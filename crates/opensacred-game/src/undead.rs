@@ -289,108 +289,169 @@ fn rise(
 /// (`models::linger`): the creatures made, none where `old` is gone. Its place and facing are the
 /// original's object's, which rises, changes its type or is raised itself (docs/re/fight.md, "The
 /// undead that rise again"; docs/re/arts.md, "The creatures' own spells"; #4938). Where it is the
-/// `same` object as `old`, an undead that rises or changes its type (`0x541E8D`, `0x532E3C`), it
-/// keeps `old`'s rank, most health, flags word and mark ([`Marked`]) too, as the original's object
-/// keeps its own (#3386, #3385).
+/// `same` object as `old`, an undead that rises or changes its type (`0x541E8D`, `0x532E3C`) or a
+/// dead raised by the black magicians (`0x523220`), it keeps `old`'s rank, most health, flags
+/// word, mark ([`Marked`]) and items too, as the original's object keeps its own (#3386, #3385).
 pub(crate) fn remake(
     world: &mut World,
     old: Entity,
     (kind, level, hostile): (u32, u32, bool),
     (on, same): (Level, bool),
 ) -> Vec<Entity> {
-    let Some(stood) = world.get::<Transform>(old).copied() else {
-        return Vec::new();
-    };
-    let at = stood.translation;
-    let Some(heights) = world.get_resource::<Heights>() else {
-        return Vec::new();
-    };
-    let floor = heights.floor(on).map_or(0, |(_, floor)| i32::from(floor));
-    let (x, y) = crate::paths::cell_of(at.x, at.z);
-    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-        return Vec::new();
-    };
-    let kept = (
-        world.get::<ScriptName>(old).cloned(),
-        world.get::<Talk>(old).cloned(),
-        world.get::<Trades>(old).copied(),
-        world.get::<OnDeath>(old).cloned(),
-    );
-    let itself = same.then(|| itself(world, old));
-    // What it holds and wears, kept as its object is in the original, given back to the one made
-    // in place of its type's (#3402, #3477).
-    let carried = same.then(|| crate::npcs::KeptItems::of(world, old));
-    crate::models::keep_look(world, old);
-    let request = crate::npcs::Spawn {
-        creature: kind,
-        cells: vec![(x, y)],
-        floor,
-        level: Some(level),
-        rank: itself.map_or(Rank::Common, |itself| itself.rank),
-        hostile: Some(hostile),
-        immortal: false,
-        roams: false,
-    };
-    let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
-        Ok(Ok(made)) => made,
-        Ok(Err(e)) => {
-            warn!("undead: no {kind} in the place of {old}: {e}");
-            crate::models::linger(world, old, None);
-            return Vec::new();
-        }
-        Err(e) => {
-            warn!("undead: no {kind} in the place of {old}: {e}");
-            crate::models::linger(world, old, None);
-            return Vec::new();
-        }
-    };
-    crate::models::linger(world, old, made.first().copied());
-    for &entity in &made {
-        if let Some(carried) = &carried {
-            carried.give(world, entity);
-        }
-        let Ok(mut new) = world.get_entity_mut(entity) else {
-            continue;
-        };
-        // Where `old` stood in its cell and its way, from which it rose: the made one is made on
-        // its cell's centre, facing its placement's way.
-        if let Some(mut transform) = new.get_mut::<Transform>() {
-            transform.translation = stood.translation;
-            transform.rotation = stood.rotation;
-        }
-        let (name, talk, trades, on_death) = kept.clone();
-        if let Some(name) = name {
-            new.insert(name);
-        }
-        if let Some(talk) = talk {
-            new.insert(talk);
-        }
-        if let Some(trades) = trades {
-            new.insert(trades);
-        }
-        if let Some(on_death) = on_death {
-            new.insert(on_death);
-        }
-        let Some(itself) = itself else {
-            continue;
-        };
-        if let (Some(most), Some(mut health)) = (itself.most, new.get_mut::<Health>()) {
-            health.current = most;
-            health.most = most;
-        }
-        if let (Some(flags), Some(mut mind)) = (itself.flags, new.get_mut::<Mind>()) {
-            mind.flags = flags;
-        }
-        if itself.marked {
-            new.insert(Marked);
-        }
-    }
-    made
+    Remade::of(world, old, (kind, level, hostile), (on, same))
+        .map_or_else(Vec::new, |remade| remade.make(world))
 }
 
-/// What an undead keeps of itself as it rises or changes its type ([`remake`]): its rank, its
-/// most health, its flags word, the last its mind's while it lives, else its body's, and the
-/// mark of a bonus against the undead ([`Marked`], #3385).
+/// A creature to be made in the place of another ([`remake`]): what it is made as, where the one
+/// it replaces stood, and what it keeps of it.
+pub(crate) struct Remade {
+    /// The one it replaces, taken away as it is made.
+    old: Entity,
+    /// What it is made as: its type, level, rank, side, cell and floor.
+    pub(crate) request: crate::npcs::Spawn,
+    /// Where `old` stood in its cell and its way.
+    stood: Transform,
+    /// `old`'s names, dialogue, trades and death's functions.
+    kept: (
+        Option<ScriptName>,
+        Option<Talk>,
+        Option<Trades>,
+        Option<OnDeath>,
+    ),
+    /// What `old` keeps of itself, where the one made is the same object.
+    itself: Option<Itself>,
+    /// What `old` holds and wears, where the one made is the same object.
+    pub(crate) carried: Option<crate::npcs::KeptItems>,
+}
+
+impl Remade {
+    /// What a creature of the type `kind` and the level `level`, hostile as `hostile`, is made as
+    /// in the place of `old` on the level `on`, and what it keeps of `old`, the more where it is
+    /// the `same` object ([`remake`]); none where `old` is gone.
+    pub(crate) fn of(
+        world: &mut World,
+        old: Entity,
+        (kind, level, hostile): (u32, u32, bool),
+        (on, same): (Level, bool),
+    ) -> Option<Self> {
+        let stood = world.get::<Transform>(old).copied()?;
+        let at = stood.translation;
+        let heights = world.get_resource::<Heights>()?;
+        let floor = heights.floor(on).map_or(0, |(_, floor)| i32::from(floor));
+        let (x, y) = crate::paths::cell_of(at.x, at.z);
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            return None;
+        };
+        let kept = (
+            world.get::<ScriptName>(old).cloned(),
+            world.get::<Talk>(old).cloned(),
+            world.get::<Trades>(old).copied(),
+            world.get::<OnDeath>(old).cloned(),
+        );
+        let itself = same.then(|| itself(world, old));
+        // What it holds and wears, kept as its object is in the original, given back to the one
+        // made in place of its type's (#3402, #3477).
+        let carried = same.then(|| crate::npcs::KeptItems::of(world, old));
+        let request = crate::npcs::Spawn {
+            creature: kind,
+            cells: vec![(x, y)],
+            floor,
+            level: Some(level),
+            rank: itself.map_or(Rank::Common, |itself| itself.rank),
+            hostile: Some(hostile),
+            immortal: false,
+            roams: false,
+        };
+        Some(Self {
+            old,
+            request,
+            stood,
+            kept,
+            itself,
+            carried,
+        })
+    }
+
+    /// Makes the creature and takes `old` away ([`remake`]): the creatures made.
+    pub(crate) fn make(self, world: &mut World) -> Vec<Entity> {
+        let Self {
+            old,
+            request,
+            stood,
+            kept,
+            itself,
+            carried,
+        } = self;
+        let kind = request.creature;
+        crate::models::keep_look(world, old);
+        let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
+            Ok(Ok(made)) => made,
+            Ok(Err(e)) => {
+                warn!("undead: no {kind} in the place of {old}: {e}");
+                crate::models::linger(world, old, None);
+                return Vec::new();
+            }
+            Err(e) => {
+                warn!("undead: no {kind} in the place of {old}: {e}");
+                crate::models::linger(world, old, None);
+                return Vec::new();
+            }
+        };
+        crate::models::linger(world, old, made.first().copied());
+        for &entity in &made {
+            if let Some(carried) = &carried {
+                carried.give(world, entity);
+            }
+            let Ok(mut new) = world.get_entity_mut(entity) else {
+                continue;
+            };
+            // Where `old` stood in its cell and its way, from which it rose: the made one is made
+            // on its cell's centre, facing its placement's way.
+            if let Some(mut transform) = new.get_mut::<Transform>() {
+                transform.translation = stood.translation;
+                transform.rotation = stood.rotation;
+            }
+            let (name, talk, trades, on_death) = kept.clone();
+            if let Some(name) = name {
+                new.insert(name);
+            }
+            if let Some(talk) = talk {
+                new.insert(talk);
+            }
+            if let Some(trades) = trades {
+                new.insert(trades);
+            }
+            if let Some(on_death) = on_death {
+                new.insert(on_death);
+            }
+            let Some(itself) = itself else {
+                continue;
+            };
+            if let (Some(most), Some(mut health)) = (itself.most, new.get_mut::<Health>()) {
+                health.current = most;
+                health.most = most;
+            }
+            if let (Some(flags), Some(mut mind)) = (itself.flags, new.get_mut::<Mind>()) {
+                mind.flags = flags;
+            }
+            if itself.marked {
+                new.insert(Marked);
+            }
+        }
+        made
+    }
+
+    /// The most health it keeps of the one it replaces, where it is the same object.
+    #[cfg(test)]
+    pub(crate) fn most(&self) -> Option<u32> {
+        self.itself.and_then(|itself| itself.most)
+    }
+}
+
+/// What an undead keeps of itself as it rises or changes its type, or a dead as the black
+/// magicians raise it ([`remake`]): its rank, its most health, its flags word, the last its mind's
+/// while it lives, else its body's, and the mark of a bonus against the undead ([`Marked`],
+/// #3385).
 #[derive(Clone, Copy, Debug)]
 struct Itself {
     rank: Rank,

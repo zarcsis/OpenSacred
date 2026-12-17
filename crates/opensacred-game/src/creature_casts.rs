@@ -1440,13 +1440,37 @@ fn act(
 }
 
 /// Raises the nearest dead creature of the caster's sector that it may raise (`0x523220`; #1856;
-/// docs/decisions/ai.md, "The raising's nearest dead"): it stands up on
-/// its cell of its type and level, whole, hostile as it was, its flags' [`casts::RAISED`], with a
-/// ring about it (`FX_REANIMATE`, 924, `reanimations`).
+/// docs/decisions/ai.md, "The raising's nearest dead"): it stands up on its cell as itself
+/// ([`raising`]), its flags' [`casts::RAISED`] set, with a ring about it (`FX_REANIMATE`, 924,
+/// `reanimations`).
 fn raise(world: &mut World, caster: Entity, kind: u32, here: Vec3) {
+    let Some((corpse, remade)) = raising(world, kind, here) else {
+        debug!("creature_casts: {caster} finds no dead to raise");
+        return;
+    };
+    let creature = remade.request.creature;
+    for raised in remade.make(world) {
+        let Ok(mut risen) = world.get_entity_mut(raised) else {
+            continue;
+        };
+        if let Some(mut mind) = risen.get_mut::<Mind>() {
+            mind.flags |= casts::RAISED;
+        }
+        info!("creature_casts: {caster} raises {corpse}, a {creature}, as {raised}");
+        if let Some(at) = risen.get::<Transform>().map(|at| at.translation) {
+            crate::reanimations::ring_in(world, at);
+        }
+    }
+}
+
+/// The dead creature nearest `here` in its sector that a caster of the type `kind` may raise
+/// (`casts::raisable`), and what it stands up as: the same creature of its type, level and rank,
+/// whole, hostile as it was, its flags word, mark and items its own (`0x523220`,
+/// `undead::remake`'s same object).
+fn raising(world: &mut World, kind: u32, here: Vec3) -> Option<(Entity, crate::undead::Remade)> {
     let sector = crate::music::sector_of(here.x, here.z);
     let mut corpses = world.query::<(Entity, &crate::npcs::Corpse, &Transform)>();
-    let found = corpses
+    let (corpse, dead) = corpses
         .iter(world)
         .filter(|(_, corpse, at)| {
             crate::music::sector_of(at.translation.x, at.translation.z) == sector
@@ -1456,37 +1480,15 @@ fn raise(world: &mut World, caster: Entity, kind: u32, here: Vec3) {
             let d = |at: &Transform| (at.translation - here).xz().length();
             d(a.2).total_cmp(&d(b.2))
         })
-        .map(|(entity, corpse, _)| (entity, *corpse, corpse.hostile));
-    let Some((corpse, dead, hostile)) = found else {
-        debug!("creature_casts: {caster} finds no dead to raise");
-        return;
-    };
-    let Some(level) = world
-        .get::<crate::fight::Health>(corpse)
-        .map(|health| health.level)
-    else {
-        return;
-    };
-    for raised in crate::undead::remake(
+        .map(|(entity, corpse, _)| (entity, *corpse))?;
+    let level = world.get::<crate::fight::Health>(corpse)?.level;
+    let remade = crate::undead::Remade::of(
         world,
         corpse,
-        (dead.creature, level, hostile),
-        (dead.level, false),
-    ) {
-        let Ok(mut risen) = world.get_entity_mut(raised) else {
-            continue;
-        };
-        if let Some(mut mind) = risen.get_mut::<Mind>() {
-            mind.flags |= casts::RAISED;
-        }
-        info!(
-            "creature_casts: {caster} raises {corpse}, a {}, as {raised}",
-            dead.creature
-        );
-        if let Some(at) = risen.get::<Transform>().map(|at| at.translation) {
-            crate::reanimations::ring_in(world, at);
-        }
-    }
+        (dead.creature, level, dead.hostile),
+        (dead.level, true),
+    )?;
+    Some((corpse, remade))
 }
 
 /// A creature's summoning (the object 777, `FX_BIGSUMMON`, of the spell 3): its caster, the
@@ -2527,6 +2529,65 @@ mod tests {
         // The spit at its own share of the clip played, the flowers' later.
         assert!((at(casts::SPIT) - casts::SPIT_AT).abs() < 1e-6);
         assert!((acts_after(casts::SPIT, 186) - casts::spit_at(186)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_raised_dead_stands_up_as_itself_of_its_rank_and_most_health_its_items_its_own() {
+        // docs/re/arts.md, "The creatures' own spells", 43 (#5404): the black magicians' raising
+        // stands the same creature up, the nearest of its sector, so that a champion stays one.
+        let mut world = World::new();
+        world.insert_resource(Heights::row(&[0x40; 12]));
+        let cell = |x: f32| Vec3::new(x * crate::iso::CELL, 0.0, 0.5 * crate::iso::CELL);
+        let corpse = |world: &mut World, x, rank, most| {
+            world
+                .spawn((
+                    crate::npcs::Corpse {
+                        creature: 76,
+                        class: 0,
+                        dialogue: false,
+                        level: None,
+                        hostile: true,
+                        flags: 0,
+                    },
+                    Transform::from_translation(cell(x)),
+                    crate::fight::Health {
+                        current: 0,
+                        most,
+                        level: 12,
+                    },
+                    crate::fight::Ranked(rank),
+                    crate::npcs::Arms::holding_bow(1234),
+                ))
+                .id()
+        };
+        let champion = corpse(&mut world, 3.5, crate::fight::Rank::Champion, 900);
+        corpse(&mut world, 8.5, crate::fight::Rank::Common, 100);
+        let (raised, remade) = raising(&mut world, 263, cell(0.5)).expect("a dead to raise");
+        assert_eq!(raised, champion);
+        assert_eq!(
+            remade.request,
+            crate::npcs::Spawn {
+                creature: 76,
+                cells: vec![(3, 0)],
+                floor: 0,
+                level: Some(12),
+                rank: crate::fight::Rank::Champion,
+                hostile: Some(true),
+                immortal: false,
+                roams: false,
+            }
+        );
+        assert_eq!(remade.most(), Some(900));
+        let items = remade.carried.as_ref().map(crate::npcs::KeptItems::items);
+        assert_eq!(items, Some(vec![1234]));
+        // A black magician raises none of its own kind.
+        world
+            .query::<&mut crate::npcs::Corpse>()
+            .iter_mut(&mut world)
+            .for_each(|mut corpse| {
+                corpse.creature = 264;
+            });
+        assert!(raising(&mut world, 263, cell(0.5)).is_none());
     }
 
     #[test]
