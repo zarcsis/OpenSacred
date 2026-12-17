@@ -181,10 +181,37 @@ A hero held by a knock-back takes the order and waits for the hold's end, as a c
 2. it lacks the confusion's `+0x1F4` bit `0x20000` (`0x54EA6E`; docs/re/arts.md, "The Seraphim's spells");
 3. its id is above 16 and its simulating client (`+0x39`) is the local player (`0x54EA7E`–`0x54EA9D`);
 4. it stands: the AI's state 0 in any sub-state, the action 0, and the action's sub-state below 100 (`0x54EAA3`–`0x54EAC5`);
-5. it lacks `+0x1F4` bit `0x8000000`, the hold of `CreateNPC`'s tag `0x74` and of a carried creature (`0x54EACB`; "A held creature" below);
-6. its `REFKEY` (`0x44A1C0`) is its type (`0x54EADB`–`0x54EAE5`).
+5. it lacks `+0x1F4` bit `0x8000000` (`0x54EACB`, the branch leaving where the bit is set): the bit of `CreateNPC`'s tag `0x74` (docs/02 §7.3) and of a carried creature (docs/re/netscript.md, "The other kinds, the waits and the cinema"), and of a player under the effect 15, whom the gate 3 refuses already;
+6. it bears no name of its own: `sdk_REFKEY` (`0x44A1C0`, a `__thiscall` on it) answers its type `+0x10` (`0x54EADB`–`0x54EAE5`: the call at `0x54EADD`, the comparison at `0x54EAE2`), the branch at `0x54EAE5` leaving where the two differ.
 
-Then comes the group's alarm, before the rolls (`0x54EAEB`–`0x54EB1E`): a creature of a group (`+0x249` not 0) of which another member fights (`0x46B370` with its group and its own id, "Groups" below) raises its group's alarm and returns.
+**The creatures that bear a name** (gate 6):
+
+- `sdk_REFKEY` answers the creature's key `+0x3C` where it is not 0, else its type's name key (`0x428830`: the types' table's `+0x20`), else 0.
+- A creature's key is 0 until something names it (**seen**: every fill's creature of no name read `+0x3C` 0, docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"), and every creature type of `items.pak` but the type 7 has its own number for its name key (docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`").
+- So the gate passes a creature of no key and refuses one that a script or a fill named:
+  - a `CreateNPC`'s creature of a `res:` name, its `0x01` (the number of a name of digits, the text's key of another; docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)");
+  - a fill's creature that a `MakeGroup` rule names (docs/re/spawning.md, "`MakeGroup`");
+  - a group's member that `SetGroupState`'s `0x01` names (docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`");
+  - a creature of the type 7, whose name key is 6, which no script makes.
+- No name's key is a creature's type: a rule's `1D` keeps its number (17,554 to 17,773 in the rules), its `1E` the text's id with the bit `0x80000000` (`sdk_QB_RESOLVE`, `0x672740`, 0 where the texts lack it), its `16` 0 (`sdk_FIELD_READER`, `0x472BC0`); and no `CreateNPC` of the Seraphim's tree names its creature by its own type's number.
+- So a creature that bears a name never fidgets, never takes a step of its own and never raises its group's alarm by the idle action.
+- Nothing else of the AI reads the key: the idle action's three calls are the only ones of `sdk_REFKEY` in it (`0x54EADD`, and `0x54F3FA` and `0x54F75E` for the homes of a step below).
+  So its own timer, the hero's look within 800, a fellow's alarm and a blow wake it as any other, and it raises the take-up's and the blows' alarms (`0x5442DC`, `0x5337CE`, `0x535DD3`) as any other ("Groups" below).
+- **Seen** (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"): fill creatures of the key 17554 beyond the look's gate were refused at each of some 160 looks in 50 s and stood on their cells, while those of no key beside them rolled and walked about, fidgeting now and then.
+- **Seen** (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"): while a 308 of a group shot at the hero, a held 308 of its group beyond the gate raised the group's alarm at 10 of its 14 idle actions, and two 267s of the key 17557, at the same looks, none.
+- **Seen** (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"): `rede222`'s `CreateNPC` creature of the tag `0x74`, its flags `0x8002000`, was refused at the gate 5 at each of 28 looks.
+- A fill's creature that its sector's exit keeps and its next `Enter` puts back comes back without its key (docs/re/spawning.md, "The sectors' functions"), so that it takes the idle action as one of no name from then on.
+  **Seen** (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"): two 279s of the key 17554 came back at their cells with the key 0 and passed the gate to the rolls.
+
+How many bear a name in the 20 trees, whose sectors' `Enter` functions are alike:
+
+- 3,320 of the 22,762 `MakeGroup` rules carry a name: the keys 17,554 to 17,557, 17,768 to 17,771 and 17,773 by `1D`, and three text keys by `1E`.
+- Of the 14,000 lines of the sectors' 5,309 `FillSector`s, 8,258 hostile, 629 make a type that a rule of their own `Enter` names, all of them hostile: some 7 % of the fills' hostile creatures (**estimate**: 1,220 of 17,131 by the records' mean density and the lines' weights), of 36 types.
+- Among them every 140 (the rules' 17768), 142, 143, 145, 146, 258, 264, 266, 269 to 271, 296 and 297 of the fills, and nine in ten or more of their 257, 262, 263, 265, 267, 268, 274, 278, 279 and 287 (**estimate**, the same weights).
+- About the Seraphim's start, the fills to its west and north (46 to 52, 35 to 44) name their soldiers 279 and their 257, 280, 284, 286, 288, 289 and 295 by 17554, and their 264 to 267 and 269 by 17557.
+- Of the Seraphim's tree's 6,412 `CreateNPC` records, 2,356 name their creature by `res:`, 992 of them hostile; 143 carry the tag `0x74`, 12 of them hostile.
+
+After the gates comes the group's alarm, before the rolls (`0x54EAEB`–`0x54EB1E`): a creature of a group (`+0x249` not 0) of which another member fights (`0x46B370` with its group and its own id, "Groups" below) raises its group's alarm and returns.
 The call (`0x46AE70` at `0x54EB19`) passes the group, the distance 0 and the creature's own id, so that the alarm runs on the group's list.
 The branch takes no roll and writes nothing on the creature, no timer, no flag and no target: every idle action of such a member raises the alarm while a fellow fights, and makes it neither fidget nor step.
 The raiser stands, so the alarm finds it fighting no one and wakes the group's other members in the AI's state 0 (`sdk_WAKE`), sending none a target ("Groups" below).
@@ -203,12 +230,16 @@ Past the alarm come the rolls (from `0x54EB23`):
 - Otherwise, in one case of four (22.5 % in all), it takes a step: a creature that an `Init` function or the start script made walks to a point within 150 of itself along each axis, or home in one case of four; one that an `Enter` function made (`+0x14` bit `0x80000000`, `FillSector`'s among them) walks to its place turned about the hero by −30° to +30°, keeping its distance, and its home moves there.
   The step is an order to walk somewhere (the event 4: AI 2, then the moving action), which sets no gait: the moving action walks a creature whose gait (`+0x1F8`) is 0; one whose last come-on ran runs, standing in its band or not, since nothing clears the gait as a walk ends ("An order to walk: the event 4" below).
   The order walks only a creature of no behaviour: one of the guards' mode, a fill's hostile one of the word `0x4001`, runs its guards' behaviour at the order, and walks to its moved home by that ("The guards' mode on a hostile creature" below).
-- A hostile creature beyond the look's gate and within its range so steps about once a second while it stands, the look giving it the idle action at each look.
+- A hostile creature of no name of its own beyond the look's gate and within its range so steps about once a second while it stands, the look giving it the idle action at each look.
   Its own timer's wake adds a roll only where it stands within 1,500 of the hero along x and 1,000 along y and the test of the levels fails, in one case of three (`0x543E37`); farther it goes dormant again at once with no roll ("Dormant and awake" above).
   So does one 400 to 800 off while the hero walks ("Dormant and awake" above): **seen**, a thief of 50,41 walking at a third of the walking hero's looks (docs/re/evidence/fight.md, "An archer's wakes between its shots: the hero standing, walking and far").
 - Its home is where it was made (`+0x2B9` its sector, `+0x2BD` and `+0x2C1` its place, `+0x2C5` its layer), set by the creature maker (`0x480D40`).
-- A step of a creature of an `Enter` function in a group (`+0x249`) moves the whole group (`0x54F2AE` to `0x54F725`): `0x4C4F60` copies the group's list of members from the script manager's map (`0xAB4490`), and every member, the stepper among them, is sent its own place moved by the step and `U[−50, 50]` along each axis, its home set within 50 more of that, by the event 4, a member that walks already sent anew; nothing draws a group back to where its fill placed it.
-  So with the hero 800 to the look's range off, a pack whose members roll at each look (`1 − 0.775ⁿ` for `n` standing members) walks nearly all the time, to and fro on an arc about the hero at its distance (**seen** with the thieves of 48,38).
+- A step of a creature of an `Enter` function in a group (`+0x249`) moves the whole group (`0x54F2AE` to `0x54F725`): `0x4C4F60` copies the group's list of members from the script manager's map (`0xAB4490`).
+  Every member, the stepper among them, is sent its own place moved by the step and `U[−50, 50]` along each axis by the event 4 (`0x54F712`), a member that walks already sent anew; nothing draws a group back to where its fill placed it.
+  A member's home is set within 50 more of that place only where it bears no name of its own (`sdk_REFKEY` its type, `0x54F3FA`–`0x54F430`), so that a named member walks with its group's steps and keeps the home that its making gave it.
+  A member of the confusion's bit `0x20000` is sent nothing, its home moved all the same where it bears no name (`0x54F436`).
+  **Seen**: a 266 of the key 17557 walked some 27 cells in 7 s with its group's steps, refused at each of its own idle actions (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38").
+  So with the hero 800 to the look's range off, a pack whose members roll at each look (`1 − 0.775ⁿ` for `n` standing members of no name) walks nearly all the time, to and fro on an arc about the hero at its distance (**seen** with the thieves of 48,38).
   A creature of an `Init` function or the start script sends itself alone.
 - The formation of `+0x25F` `0xD160` (`0x54F446` to `0x54F695`, `0x54F8A8` to `0x54FB08`: the first member turns, the others walk to a file behind it) is never reached in GOG 2.28: no instruction stores `0xD160` in `+0x25F`, and the scripts' tag `0x73` sets it to 64 alone.
 
@@ -433,7 +464,8 @@ A group's creatures do not follow one another: when one of a group of an `Enter`
 A fill's creature takes as its group a dword of the fill's data, `+0x18` from its entry's place (`0x47EFA9`–`0x47F002`; **hypothesis**: a number that the fill's record gives the entry), entered in the groups' map where it is above 0 (`0x4A9EF0` at `0x47EFD0`).
 So a fill's pack shares the alarm, and a creature of the group 0 has none.
 **Seen**: one roll of the fill of 48,38 made a pack of four 307s of one group and three creatures of another beside its creatures of no group, and another roll made none of a group (docs/re/evidence/fight.md, "A fill's pack between its shots: the group's alarm traced"; docs/re/evidence/fight.md, "A fill of no groups: a soldier's take-ups at its timer").
-Four calls raise the group's alarm (`0x46AE70`): a member's take-up of a target, in one case of two (`0x5442DC`); a member that a strike's event reaches (`0x5337CE`, and once more in one case of three at the handler's tail, `0x535DD3`; docs/re/fight.md, "At range: the AI's state 8"); and the idle action of a standing member while another fights (`0x54EB19`, "The idle action" above).
+Four calls raise the group's alarm (`0x46AE70`): a member's take-up of a target, in one case of two (`0x5442DC`); a member that a strike's event reaches (`0x5337CE`, and once more in one case of three at the handler's tail, `0x535DD3`; docs/re/fight.md, "At range: the AI's state 8"); and the idle action of a standing member while another fights (`0x54EB19`).
+The idle action's alarm is raised only by a member that bears no name of its own ("The idle action" above, its gate 6).
 The alarm is a `__thiscall` on the script manager (`0xAACF80`), the group's number, a distance and the raiser's id on the stack; each of the four passes the distance 0, which takes the group's list from the manager's map (`+0x7510`).
 It passes over the raiser, and each member that is no creature, whose simulating client (`+0x39`) is not the local player, or whose AI's state is not 0 (`0x46B17F`).
 Idle is the AI's state 0 alone, whatever its sub-state and its action: a member whose strike or shot plays, its AI in the state 0 since that order, is reached too, and an archer sent while its shot plays raises its shots' chain (docs/re/fight.md, "The shots' chain").
@@ -591,7 +623,7 @@ A creature that holds it is "a holder" below.
 - Its AI's idle state (`0x542B20`) reads no bit: it looks, wakes, takes its target and comes at it by its fight's states, which write the AI's state and the moving action themselves (**seen** for quest 74's demon, docs/re/fight.md, "Sides").
 - The fight's specials write the AI's state 6 or 11 and the order block themselves ("The creatures' spells"), so a holder casts and makes its own arts.
 - Its idle action (`0x54EA30`) reads no bit: it raises its group's alarm and fidgets in one case of ten ("The idle action").
-- The idle action's step is the event 4, which it drops; an `Enter` function's creature has its home moved all the same, its home written before the send (`0x54F772`–`0x54F778`, the send at `0x54F7F4`; a group's at `0x54F415`–`0x54F430`, the sends at `0x54F712`).
+- The idle action's step is the event 4, which it drops; an `Enter` function's creature has its home moved all the same, its home written before the send (`0x54F772`–`0x54F778`, the send at `0x54F7F4`; a group's member of no name of its own at `0x54F415`–`0x54F430`, the sends at `0x54F712`).
 - `NPC_Goto` under the anim mode queues a walk (the kind 1, `0x59A885`) that writes the AI's state 2 and the moving action itself, with no event, so that a holder takes it (docs/re/netscript.md, "The anim mode and the creatures' queues").
 - The behaviours (`0x4EE030`, `0x4EF150`) read no bit but at the townsfolk's meeting above.
 - A player's horse whose rider (`+0x1EC`, an id from 1 to 16) holds no bit loses its own bits `0x490` at each tick that its standing action finds it idle (`0x544992`–`0x5449AA`).
@@ -797,7 +829,7 @@ A run changed by an entry of `0x0E` and `0x46` makes peaceful creatures of the w
   So a hero that far leaves a creature's bit 0 as it is, whatever its life.
 - An order to walk does not walk it.
   The event 4 gives a creature that takes it the AI's state 2 with the order's point (`0x52F142`; a standing one nearer than 30 to the point along both axes only turns, `0x52F08C`), and the state 2 carries the order out, the point copied into the moving action, only for a creature with none of the flags that `0x4EE030` passes on (`0x4EE220`–`0x4EE299`); one of the guards' mode runs the guards' behaviour instead, whatever its bit 0 (`0x4EE1A4`), which reads nothing of the order.
-  The orders that reach a hostile creature of a fill are the idle action's steps, its own and those of its group's members (`0x54EA30`, "The idle action" above), and a step moves the creature's home to its point before it sends the event.
+  The orders that reach a hostile creature of a fill are the idle action's steps, its own and those of its group's members (`0x54EA30`, "The idle action" above), and a step moves the home of a creature of no name of its own to its point before it sends the event.
 - So at the tick after a step the guards' behaviour runs (`0x4EF972`–`0x4EFD0E`), in this order:
   1. farther than 1,500 from the local hero in a straight line it takes the AI's state 0, dormant, with its standing clip and its timer set to its period less the distance over 250 plus a third of `rand() % 10 + 1` (`0x4EF988`–`0x4EFA26`): the step is not walked, though the home has moved;
   2. by night, of an odd id and with nothing in its slot 12, it takes a torch, and by day it puts a torch away (`0x4EFA2B`–`0x4EFAFD`, "The peaceful creatures' behaviours");
@@ -1556,3 +1588,4 @@ Of the specials' answers 1: which paths beyond the mark 8's, the keep-back's and
 Of the casters' deadline: whether every other reader of `+0x24D` tests it strictly below the whole seconds of the moment, as the mark 1's and the minimummies' do; the mark 8's and the others' are not read one by one.
 Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s after each throw lets the far daggers miss the arts' roll ("The other marks", `0x20D`), which a run with the strike traced at 4 and at 6 cells would settle.
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
+Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.

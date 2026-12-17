@@ -4501,6 +4501,24 @@ pub(crate) fn dash_knocks(mut commands: Commands, dashed: Query<(Entity, &DashKn
     }
 }
 
+/// Gives each creature's mind whether it bears a name of its own
+/// (`opensacred_rules::minds::Mind::named`, its key `+0x3C`): a `CreateNPC`'s name of the prefix
+/// `res:`, or a fill's rule's or a `SetGroupState`'s key ([`crate::npcs::Called`]).
+fn names(
+    mut creatures: Query<(
+        &mut Mind,
+        Option<&crate::npcs::ScriptName>,
+        Has<crate::npcs::Called>,
+    )>,
+) {
+    for (mut mind, script, called) in &mut creatures {
+        let named = called || script.is_some_and(|name| name.0.starts_with("res:"));
+        if mind.named != named {
+            mind.named = named;
+        }
+    }
+}
+
 impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Minds>()
@@ -4508,7 +4526,7 @@ impl Plugin for AiPlugin {
             .init_resource::<FightRules>()
             .add_systems(
                 Update,
-                (open, sight, think, aside, behave, pursue, face)
+                (open, names, sight, think, aside, behave, pursue, face)
                     .chain()
                     .in_set(Thinks)
                     .after(crate::crowd::gather)

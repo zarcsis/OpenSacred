@@ -1038,7 +1038,8 @@ const DAEMONS_TYPE_HIGH: f32 = 60.0;
 /// far about home or itself it goes.
 const PARTS: u32 = 6;
 const PART: i32 = 100;
-/// The flag that keeps a creature from parting (`CreateNPC`'s tag `0x74`).
+/// The flag that keeps a creature from parting and from its idle action (`CreateNPC`'s tag
+/// `0x74`; `0x54EACB`).
 const STAYS: u32 = 0x800_0000;
 /// How near the hero a creature not hostile that walks steps aside, how far about itself it
 /// looks for a point it reaches, and in how many tries (`0x547070`).
@@ -1137,6 +1138,13 @@ pub struct Mind {
     /// again after a load.
     #[serde(skip)]
     pub confused: bool,
+    /// Whether it bears a name of its own, its key (`+0x3C`) not 0: a `CreateNPC`'s `res:` name, a
+    /// fill's rule's or a `SetGroupState`'s, so that its `sdk_REFKEY` (`0x44A1C0`) is not its type.
+    /// Its idle action passes it over ([`idle_action`], `0x54EADB`–`0x54EAE5`), and its group's step
+    /// moves not its home ([`Self::fellow_steps`], `0x54F3FA`). Its names give it again after a
+    /// load.
+    #[serde(skip)]
+    pub named: bool,
     /// Whether the friendship of its side with the heroes' is broken: a soldier's ([`SOLDIERS`])
     /// while a hero bears a horse's theft's effect 19 (`0x582D50` at `0x584616` sets the
     /// relation of the sides 7 and 1 to 0, keeping the one before, which its end `0x586D80`
@@ -1385,6 +1393,7 @@ impl Mind {
             descends: false,
             turned: false,
             confused: false,
+            named: false,
             provoked: false,
             foe_of_bearer: false,
             activity: activity::NONE,
@@ -2323,10 +2332,14 @@ impl Mind {
 
     /// The step of a group's member, the stepper among them, whose fellow of an `Enter` function
     /// stepped by `step` (`0x54F2AE` to `0x54F725`): the same step from `here`, within 50 more
-    /// along each axis, and its home within 50 more of that, a walking member sent anew.
+    /// along each axis, a walking member sent anew; its home within 50 more of that, unless it
+    /// bears a name of its own ([`Self::named`], `0x54F3FA`–`0x54F430`).
     pub fn fellow_steps(&mut self, here: Spot, step: Spot, rng: &mut impl Dice) -> Spot {
         let target = about(here + step, FELLOW, rng);
-        self.home = about(target, FELLOW, rng);
+        let home = about(target, FELLOW, rng);
+        if !self.named {
+            self.home = home;
+        }
         target
     }
 
@@ -4948,7 +4961,9 @@ enum Idle {
 
 /// What the idle action makes a creature at `here` do (`0x54EA30`): nothing, before its rolls,
 /// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`), for a black horse
-/// (`0x54EA61`, #4319) and for one confused ([`Mind::confused`], `0x54EA6E`); its group's alarm,
+/// (`0x54EA61`, #4319), for one confused ([`Mind::confused`], `0x54EA6E`), for one of
+/// `CreateNPC`'s tag `0x74` ([`STAYS`], `0x54EACB`) and for one that bears a name of its own
+/// ([`Mind::named`], `0x54EADB`–`0x54EAE5`); its group's alarm,
 /// before its rolls too, for a member of a group of which
 /// another member fights (`fellow_fights`, `0x54EAEB`–`0x54EB1E`); else in one case of ten it
 /// fidgets ([`fidget`]), else in one case of four it steps: within 150 along each axis, or home in
@@ -4960,7 +4975,12 @@ fn idle_action(
     fellow_fights: bool,
     rng: &mut impl Dice,
 ) -> Option<Idle> {
-    if mind.rides || mind.creature == BLACK_HORSE || mind.confused {
+    if mind.rides
+        || mind.creature == BLACK_HORSE
+        || mind.confused
+        || mind.flags & STAYS != 0
+        || mind.named
+    {
         return None;
     }
     if fellow_fights && mind.group.is_some() {
