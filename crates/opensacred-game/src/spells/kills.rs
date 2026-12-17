@@ -5,10 +5,13 @@
 use super::*;
 
 /// Each creature that the hero kills (its fall not a creature's) while the hero holds the
-/// tentacles' effect bursts and raises a tentacle at its place, which strikes about itself once a
-/// second for the record's value 1, 10 s, and its sink (`0x533818`, `0x53382F`, #2104); while it
-/// holds the call of death's, it raises its value and the object 1010 sounds and shows its sign
-/// at the corpse (`0x5339F3`, `doom_signs`).
+/// tentacles' effect bursts, whatever its class, and raises a tentacle at its place, which strikes
+/// about itself once a second for the record's value 1, 10 s, and its sink (`0x533818`,
+/// `0x53382F`, #2104): an undead whose rise was rolled so never rises and gives nothing; a
+/// skeleton warrior's body of the type it changes into takes the burst in its place
+/// (`undead::change`), raising nothing of its own (docs/re/fight.md, "The kill under the
+/// tentacles"). While the hero holds the call of death's, it raises its value and the object 1010
+/// sounds and shows its sign at the corpse (`0x5339F3`, `doom_signs`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy observer takes its queries as arguments"
@@ -19,21 +22,24 @@ pub(super) fn killed(
     arts: Option<Res<crate::arts::HeroArts>>,
     dead: Query<
         (
-            &Dies,
+            (&Dies, Option<&crate::undead::Rises>),
             &GlobalTransform,
             Option<&InTheWay>,
             Option<&crate::arrows::Size>,
+            (Has<crate::npcs::Talk>, Option<&crate::npcs::OnDeath>),
         ),
         Without<Body>,
     >,
     mut heroes: Query<(Entity, &mut Effects, Option<&Combat>), With<Body>>,
     mut points: MessageWriter<crate::sfx::PlayAt>,
 ) {
-    let Ok((dies, at, way, size)) = dead.get(died.entity) else {
+    let Ok(((dies, rises), at, way, size, (talks, on_death))) = dead.get(died.entity) else {
         return;
     };
-    // A sudden death is no strike's kill (`0x52F3C3`, #4044).
-    if dies.by_creature || dies.sudden {
+    // A sudden death is no strike's kill (`0x52F3C3`, #4044); a changed skeleton warrior's new
+    // body is the kill's own, already counted.
+    if dies.by_creature || dies.sudden || rises.is_some_and(|rises| rises.changes_into().is_some())
+    {
         return;
     }
     let Some((hero, mut effects, combat)) = heroes.iter_mut().next() else {
@@ -92,7 +98,10 @@ pub(super) fn killed(
         crate::hums::Hum(TENTACLES_LOOP),
         DespawnOnExit(AppState::InGame),
     ));
-    if !dies.rises {
+    // Not followed (#5607): a body that a dialogue or a script holds takes the burst's cloud and
+    // sound, then dies and lies as any, an undead so held rising as rolled (`0x4E9869`).
+    let held = talks || on_death.is_some_and(|on_death| on_death.0.holds());
+    if !held {
         commands.entity(died.entity).insert(crate::undead::Bursts);
     }
     debug!(

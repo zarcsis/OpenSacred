@@ -488,6 +488,77 @@ fn a_chain_lightning_ends_as_its_last_strike_lies_outside_the_3_by_3_about_the_h
     );
 }
 
+#[test]
+fn the_tentacles_kill_bursts_an_undead_that_would_rise_and_one_tentacle_rises_a_kill() {
+    // docs/re/fight.md, "The kill under the tentacles": the kill bursts its victim whatever its
+    // class (`0x53382F`), an undead whose rise was rolled too, which so never rises; a skeleton
+    // warrior's body of its new type is the kill's own, raising no second tentacle; a body that
+    // a dialogue holds is not destroyed.
+    let tentacles = opensacred_data::tables::Spell {
+        id: opensacred_rules::spells::TENTACLES,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 5,
+        regeneration: [10, 2],
+        effects: [[0, 0]; 13],
+        values: [[44, 1], [10, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0x100,
+        flags: 0,
+    };
+    let mut world = World::new();
+    world.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![tentacles],
+            weapon_arts: Vec::new(),
+        }),
+        ..default()
+    });
+    world.init_resource::<Messages<crate::sfx::PlayAt>>();
+    world.add_observer(killed);
+    let mut effects = Effects::default();
+    effects.add(
+        Effect {
+            id: opensacred_rules::spells::TENTACLED,
+            whole: 2,
+            value: 0.0,
+            art: u32::from(opensacred_rules::spells::TENTACLES),
+            level: 0,
+        },
+        30.0,
+    );
+    world.spawn((Body::standing(), effects));
+    let rising = || {
+        let mut dies = Dies::default();
+        dies.rises = true;
+        dies
+    };
+    let undead = world.spawn(GlobalTransform::default()).id();
+    world.entity_mut(undead).insert(rising());
+    world.flush();
+    let changed = world.spawn(GlobalTransform::default()).id();
+    world
+        .entity_mut(changed)
+        .insert((rising(), crate::undead::Rises::of(Some(113))));
+    let talker = world
+        .spawn((
+            GlobalTransform::default(),
+            crate::npcs::Talk("a dialogue".into()),
+        ))
+        .id();
+    world.entity_mut(talker).insert(Dies::default());
+    world.flush();
+    let bursts = |world: &World, entity| world.get::<crate::undead::Bursts>(entity).is_some();
+    assert!(bursts(&world, undead));
+    assert!(!bursts(&world, changed) && !bursts(&world, talker));
+    let raised = world.query::<&Tentacle>().iter(&world).count();
+    assert_eq!(raised, 2, "the undead's and the talker's");
+}
+
 /// A hero of the creature type `kind` wearing what gives the creature's flags `flags`, with
 /// the spring's record (its effect 11 of `95 + 5·L`, its seconds `70 + 2·L`).
 fn spring_world(kind: u32, flags: u32) -> (World, Entity) {
