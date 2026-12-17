@@ -318,11 +318,7 @@ pub(super) fn act(
                 // Not followed (#5416): for the local hero each point sends `0x45`, running its
                 // cell's triggers.
                 let level = body.level();
-                let passes = |[x, z]: [f32; 2]| {
-                    let cell = crate::paths::cell_of(x, z);
-                    heights.walkable_on(cell, level)
-                };
-                let stands = |[x, z]: [f32; 2]| heights.standing(x, z, level).is_some();
+                let (passes, stands) = crate::script_attacks::teleport_tests(&heights, level);
                 let [x, z] = spells::teleport(
                     [here.x, here.z],
                     [act.point.x, act.point.z],

@@ -372,13 +372,30 @@ fn phase(
     }
 }
 
+/// The teleport's two tests of a point on the level `on` (`0x522742`): whether it passes the
+/// point, a cell that may be walked on or that an arrow flies over ([`Heights::passes`],
+/// `0x636A60`); and whether its caster may stand there, a cell that may be walked on, in the
+/// loaded sectors (`0x636DB0`).
+pub(crate) fn teleport_tests(
+    heights: &Heights,
+    on: Level,
+) -> (
+    impl Fn([f32; 2]) -> bool + '_,
+    impl Fn([f32; 2]) -> bool + '_,
+) {
+    let passes = move |[x, z]: [f32; 2]| heights.passes(crate::paths::cell_of(x, z), on);
+    let stands = move |[x, z]: [f32; 2]| {
+        heights.walkable_on(crate::paths::cell_of(x, z), on) && heights.standing(x, z, on).is_some()
+    };
+    (passes, stands)
+}
+
 /// The end of a creature's teleport from `here` toward `to` on its level `on`: along the line and
 /// past `to`, which stops a player's alone, as far as `points` steps, the last point where it may
 /// stand, at its ground's height there, else at `here`'s (`spells::teleport_through`,
 /// `0x522742`).
 fn teleport_end(heights: &Heights, here: Vec3, to: Vec3, on: Level, points: u32) -> Vec3 {
-    let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
-    let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
+    let (passes, stands) = teleport_tests(heights, on);
     let [x, z] = spells::teleport_through([here.x, here.z], [to.x, to.z], points, passes, stands);
     Vec3::new(x, heights.standing(x, z, on).unwrap_or(here.y), z)
 }
@@ -396,8 +413,7 @@ pub(crate) fn send_teleport(
     (from, here, toward, on): (Vec3, Vec3, Vec3, Level),
     (points, rate): (u32, f32),
 ) {
-    let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
-    let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
+    let (passes, stands) = teleport_tests(heights, on);
     let [x, z] = spells::teleport_through(
         [from.x, from.z],
         [toward.x, toward.z],
@@ -576,6 +592,22 @@ mod tests {
         let to = from + Vec3::Z * 30.0;
         assert!((phase.to - to).length() < 1e-3, "{}", phase.to);
         assert!((phase.left.unwrap() - spells::TELEPORT_TIME / 1.2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_teleport_passes_a_cell_that_arrows_fly_over_but_stands_only_on_one_walked_on() {
+        // docs/re/arts.md, "`PHASEN` (1), the teleport": each point passes `0x636A60`, a cell
+        // walked on or of the ground byte's low nibble 2; its end the last on which it may stand
+        // (`0x636DB0`, a cell walked on).
+        let heights = Heights::row(&[0x40, 0x42, 0x40]);
+        let here = iso::ground(0.5, 0.5);
+        let toward = iso::ground(2.5, 0.5);
+        // Ten points 10 apart along the row: over the water of cell 1 onto cell 2.
+        let end = teleport_end(&heights, here, toward, None, 10);
+        assert!((end - (here + Vec3::X * 90.0)).length() < 1e-3, "{end}");
+        // Seven: its last four points on the water, where it may not stand.
+        let end = teleport_end(&heights, here, toward, None, 7);
+        assert!((end - (here + Vec3::X * 20.0)).length() < 1e-3, "{end}");
     }
 
     #[test]

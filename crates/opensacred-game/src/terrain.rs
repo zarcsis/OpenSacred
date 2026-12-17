@@ -697,9 +697,9 @@ impl Heights {
         }
     }
 
-    /// Whether a flying object passes a cell at a level (`0x636D20`): one that may be walked on
-    /// ([`Self::walkable_on`]) or that an arrow flies over ([`Self::flown_over`]), as a trap's
-    /// ball and a bolt fly over a cliff's edge (#2109).
+    /// Whether a flying object passes a cell at a level (`0x636D20`, `0x636A60`): one that may be
+    /// walked on ([`Self::walkable_on`]) or that an arrow flies over ([`Self::flown_over`]), as a
+    /// trap's ball and a bolt fly over a cliff's edge (#2109).
     pub fn passes(&self, cell: (i32, i32), level: Level) -> bool {
         self.walkable_on(cell, level) || self.flown_over(cell, level)
     }
