@@ -6388,11 +6388,10 @@ pub fn tagged_level(
 /// The level that the hero of level `hero` gives a follower of its hire, of rank `rank` and type
 /// `creature`, big or not, standing in a sector of `values` (`sdk_HIRE`'s second setting,
 /// `0x54D14C`), and that the hero's own setting of its level gives each follower it keeps whose
-/// level is below the hero's scaled (the level's setter `0x564D60` at its end; read 2026-11-18 for
-/// #2896): the hero's level scaled by the difficulty with a survival counter of 0 (`0x552230(L,
-/// 0)`), held as the setter holds the follower ([`Rank::held`]) by its own sector's highest and the
-/// difficulty's `LevelKap`. **Seen**: a Seraphim of level 15 hired a creature of level 2 at her
-/// start on bronze, which then stood at its sector's 4.
+/// level is below the hero's scaled (the level's setter `0x564D60` at its end): the hero's level
+/// scaled by the difficulty with a survival counter of 0 (`0x552230(L, 0)`), held as the setter
+/// holds the follower ([`Rank::held`]) by its own sector's highest and the difficulty's
+/// `LevelKap`.
 pub fn follower_level(
     hero: u32,
     (rank, creature, big): (Rank, u32, bool),

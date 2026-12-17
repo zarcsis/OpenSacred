@@ -1365,6 +1365,17 @@ fn a_create_npc_of_a_turned_area_makes_the_lists_type() {
             .expect("made")
             .expect("placed")
     };
+    // Its last spell's name: a spell, the chooser's 255 for a name not known, or its mark
+    // cleared by `ECS_NOSPELL` (`0x483D01`).
+    let spelled = |name: &str| made(&[op(ART, Value::Str(name.into()))]);
+    let meteor = spelled("ECS_METEOR");
+    assert_eq!((meteor.spell, meteor.unmarked), (26, false));
+    let hellfire = spelled("ECS_HELLFIRE");
+    assert_eq!((hellfire.spell, hellfire.unmarked), (255, false));
+    let none = spelled("ECS_NOSPELL");
+    assert_eq!((none.spell, none.unmarked), (0, true));
+    let plain = made(&[]);
+    assert_eq!((plain.spell, plain.unmarked), (0, false));
     // An `Enter`'s soldier in the guards' mode (`_46`), peaceful, keeps its type: its record
     // has no `0x6B`, as the original's soldiers came again after `GoodToBad` (#1102).
     assert!(!made(&[op(0x46, Value::Marker)]).turns());
@@ -2837,7 +2848,21 @@ fn a_createnpcs_spell_is_the_readers_number_of_its_name() {
     assert_eq!(script_spell("ECS_BIGSUMMON 264"), 3);
     // A name the reader does not know, the black magician 08's hellfire, and none.
     assert_eq!(script_spell("ECS_HELLFIRE"), 255);
-    assert_eq!(script_spell("ECS_NOSPELL"), 255);
+    assert_eq!(script_spell("ECS_NOSPELL"), -1);
+}
+
+#[test]
+fn the_two_values_of_no_spell_clear_the_mark_the_other_way_round_in_a_createnpc_and_a_rule() {
+    let (none, unknown) = (script_spell("ECS_NOSPELL"), script_spell("ECS_SHIELDED"));
+    // `CreateNPC`'s `ECS_NOSPELL` clears the mark, its name not known is the chooser's 255.
+    assert_eq!(created_spell(none), Given::Unmarked);
+    assert_eq!(created_spell(unknown), Given::Spell(255));
+    // A rule's name not known clears the mark, its `ECS_NOSPELL` is the chooser's 255.
+    assert_eq!(ruled_spell(unknown), Given::Unmarked);
+    assert_eq!(ruled_spell(none), Given::Spell(255));
+    // A spell is its number in both.
+    assert_eq!(created_spell(26), Given::Spell(26));
+    assert_eq!(ruled_spell(26), Given::Spell(26));
 }
 
 #[test]
@@ -4601,7 +4626,7 @@ fn a_figure_shows_its_items_by_their_slots() {
 
 #[test]
 fn a_filled_magician_takes_one_of_its_rules_spells() {
-    let rule = |types: Vec<u32>, spells: Vec<u8>| Rule {
+    let rule = |types: Vec<u32>, spells: Vec<i32>| Rule {
         types,
         items: [(-1, 0), (0, 0), (-1, 0)],
         spells,
@@ -4609,16 +4634,22 @@ fn a_filled_magician_takes_one_of_its_rules_spells() {
     };
     let rules = [rule(vec![258, 262], vec![5, 43]), rule(vec![258], vec![34])];
     let mut rng = spawning::Rng::of(48, 39, 0);
-    let taken: HashSet<u8> = (0..50)
+    let taken: HashSet<Given> = (0..50)
         .filter_map(|_| spell_of(&rules, 258, &mut rng))
         .collect();
     // By the first rule that names it, either of its spells.
-    assert_eq!(taken, HashSet::from([5, 43]));
+    assert_eq!(taken, HashSet::from([Given::Spell(5), Given::Spell(43)]));
     assert_eq!(spell_of(&rules, 999, &mut rng), None);
     assert_eq!(
         spell_of(&[rule(vec![311], Vec::new())], 311, &mut rng),
         None
     );
+    // A rule's name not known, as 265's `ECS_SHIELDED`, clears its mark; its `ECS_NOSPELL`, as
+    // 311's, leaves the chooser's 255.
+    let unknown = rule(vec![265], vec![script_spell("ECS_SHIELDED")]);
+    assert_eq!(spell_of(&[unknown], 265, &mut rng), Some(Given::Unmarked));
+    let none = rule(vec![311], vec![script_spell("ECS_NOSPELL")]);
+    assert_eq!(spell_of(&[none], 311, &mut rng), Some(Given::Spell(255)));
 }
 
 #[test]

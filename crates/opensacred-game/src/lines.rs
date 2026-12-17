@@ -252,6 +252,8 @@ fn show(
         // The window's pixels in the interface's, which `UiScale` scales (`hud::scale`).
         let point = point / ui_scale.0;
         let mut top = point.y;
+        // Not followed (#5559): the gold's word stands 20 higher; an event of no text (−1) 80
+        // higher with no word; one of `+0x1C` n above 1 90·n higher.
         for said in &mut says.lines {
             let (risen, share) = run(SHOWS - said.left);
             let (left, at_top) = (Val::Px(point.x - WIDTH / 2.0), Val::Px(top - risen));

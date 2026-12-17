@@ -781,8 +781,7 @@ pub fn stops_its_master(hostile: bool, class: u8, word: u32) -> bool {
 /// types by their numbers and the types whose record has [`CRITTER_RECORD`], and [`FLYING`] on
 /// the hornets ([`BORN_FLYING`]), which so fly from their making (#2569).
 /// `CreateNPC` writes the whole word from its tags (`0x4839F6`), so that only a fill's creatures
-/// keep them (read in the original 2026-10-22, #468: a fill's rabbit `0x1000040`, `CreateNPC`'s
-/// chickens `0x20` alone).
+/// keep them (a fill's rabbit `0x1000040`, `CreateNPC`'s chickens `0x20` alone).
 pub fn constructed(creature: u32, record_flags: u8) -> u32 {
     let critter = matches!(
         creature,

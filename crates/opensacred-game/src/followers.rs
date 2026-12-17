@@ -396,6 +396,8 @@ fn summoned(world: &mut World, entity: Entity) {
 /// side 3 where it was the animals' or hostile to its master, out of the hero's hostiles; with an
 /// entry in the portraits' column where `listed` (the hire's third argument, #3102).
 fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
+    // Not followed (#5557): `sdk_HIRE` keeps the worn items of 19 slots as kind-100 records of
+    // `+0xB0` bit 8, put back on at a dismissal or a letting go.
     let Ok(mut creature) = world.get_entity_mut(entity) else {
         return;
     };

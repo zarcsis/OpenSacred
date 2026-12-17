@@ -37,15 +37,15 @@ pub(super) struct Gear {
 
 /// A `MakeGroup` rule (`0x4AB940`): the creature types it equips, its three items' pools and
 /// chances in percent (`87`, `88`, `89`; a pool of −1 or a chance of 0 gives nothing), and its
-/// spells (`67`, up to ten, each kept as a `CreateNPC`'s, [`script_spell`]), of which each
-/// creature it equips takes one at random (#2949), and its name, the id of the text that its
+/// spells (`67`, up to ten, each the reader's value, [`script_spell`]), of which each creature it
+/// equips takes one at random ([`ruled_spell`], #2949), and its name, the id of the text that its
 /// last `1D` (a `res:` number), `1E` or `16` names (`+0x74`), which the creatures it names are
 /// called by ([`called_of`], #3071).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Rule {
     pub(super) types: Vec<u32>,
     pub(super) items: [(i32, u32); 3],
-    pub(super) spells: Vec<u8>,
+    pub(super) spells: Vec<i32>,
     pub(super) name: Option<u32>,
 }
 
@@ -138,7 +138,7 @@ pub(super) fn rules(tree: &Tree) -> HashMap<(u32, u32), Vec<Rule>> {
                 .iter()
                 .filter_map(|o| match (o.tag, &o.value) {
                     (ART, Value::Str(name)) => Some(script_spell(name)),
-                    (ART, Value::I32(spell)) => u8::try_from(*spell).ok(),
+                    (ART, Value::I32(spell)) => Some(*spell),
                     _ => None,
                 })
                 .take(RULE_SPELLS)
@@ -180,13 +180,14 @@ pub(super) fn called_of(rules: &[Rule], creature: u32) -> Option<u32> {
 
 /// The spell that a creature of `creature` takes by the first of the sector's rules that names
 /// it, one of the rule's at random (`0x47F8E0`, `+0x2B6`; **hypothesis** for the roll, a draw of
-/// the fill's dice after its items'); none where no rule names it or its rule has none (#2949).
-pub(super) fn spell_of(rules: &[Rule], creature: u32, rng: &mut spawning::Rng) -> Option<u8> {
+/// the fill's dice after its items'), or its mark cleared ([`ruled_spell`]); none where no rule
+/// names it or its rule has none (#2949).
+pub(super) fn spell_of(rules: &[Rule], creature: u32, rng: &mut spawning::Rng) -> Option<Given> {
     let rule = rules.iter().find(|r| r.types.contains(&creature))?;
     let count = u32::try_from(rule.spells.len()).ok().filter(|&n| n > 0)?;
     rule.spells
         .get(usize::try_from(rng.below(count)).unwrap_or(0))
-        .copied()
+        .map(|&value| ruled_spell(value))
 }
 
 /// The weapon kinds after which a creature takes no second item: the two-handed, the staves, the

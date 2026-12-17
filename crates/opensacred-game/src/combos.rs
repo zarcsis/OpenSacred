@@ -390,7 +390,9 @@ const LISTED: usize = 55;
 ///
 /// The first step is the order's (`0x542B5B`), on its creature as the launch test takes it
 /// (`0x51D840`): the kind 1 and the jumps on one he may strike, the kind 4 on a body, else
-/// refused; the kind 0 on one he may strike, else at the point; the kind 3 at the point.
+/// refused; the kind 0 on one he may strike, else at the point; the kind 3 at the point; a boon
+/// and the kinds 2 and 5 on the hero, as the next ones (docs/decisions/arts.md, "Combo's self-boon
+/// after a kill").
 ///
 /// The next ones take their creature anew by the art's kind (`0x4FE870`, from `0x4FEA68`):
 ///

@@ -1,5 +1,6 @@
 //! The creatures' life and their way of fighting (docs/re/ai.md): each is dormant until its own
-//! timer or the hero's look wakes it, and dormant again farther than 1,500 from the hero; a
+//! timer or the hero's look wakes it, and dormant again farther from the hero than its range
+//! (`Mind::range`: the townsfolk's by the zoom, the others' 1,500); a
 //! hostile creature in the hero's reach steps about by the idle action (`0x54EA30`), a group's
 //! members together; a peaceful animal awake flees, steps away and strolls about home, and a
 //! guard keeps its post, and a townsperson rolls what it does next at each of the hero's looks,
@@ -72,8 +73,8 @@ const PLAYMATES: f32 = 600.0;
 const SETTLEMENT: u8 = 0x2;
 /// How near a hostile of the hero's puts a townsperson in danger (`0x4F0BDA`).
 const DANGER: f32 = 800.0;
-/// How far a townsperson seeks a door, and the cells about a door it goes in to and out to, in
-/// how many tries (`0x4EE300`, `0x4EEFA0`, `0x4F1AB9`).
+/// How far a townsperson seeks a door (`0x4EEFA0` and the evening's way), and the cells about a
+/// door it goes in to and out to, in how many tries (`0x4EE300`, `0x4F1AB9`).
 const DOOR_WITHIN: f32 = 1_500.0;
 const INDOORS: (i32, i32) = (2, 9);
 const OUTDOORS: (i32, i32) = (-4, 5);
@@ -122,8 +123,9 @@ pub struct Mind {
 
 /// A creature's mind as a save keeps it (#3757; the original's creature's AI's state and order,
 /// `+0xFC` to `+0x14F`, docs/re/saves.md, "A creature's record"): its thought whole, its clock of
-/// the real time from the save's time ([`minds::Mind::rebase`]), and the creatures and doors it
-/// goes to by their names (`names`), none where a load finds none.
+/// the real time from the save's time ([`minds::Mind::rebase`]; docs/decisions/ai.md, "A caster's
+/// deadline put on the load's clock"), and the creatures and doors it goes to by their names
+/// (`names`), none where a load finds none.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedMind {
     thinks: minds::Mind,
@@ -1414,7 +1416,9 @@ fn think(
         }
     }
     // A step or a walk home is the event 4, which a deaf one drops, its home moved all the same
-    // (`0x52EE6B`, `0x54F772`–`0x54F7F4`; docs/re/ai.md, "The bit `0x10` of `+0x200`").
+    // (`0x52EE6B`, `0x54F772`–`0x54F7F4`; docs/re/ai.md, "The bit `0x10` of `+0x200`"); it walks
+    // in this update (docs/decisions/ai.md, "A step from a creature's own idle handler walks in
+    // that tick").
     for (entity, target) in steps {
         if let Ok((_, _, way, mind, ..)) = creatures.get(entity) {
             if mind.thinks.deaf() {
@@ -2995,7 +2999,8 @@ fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
 /// for another creature or where none fits: one it may stand on, to which its straight way runs
 /// clear of all but the creatures (the order's test, `0x4FD0F0`, its flag 1), but whose straight
 /// way back to it some creature blocks (`0x4FCC80`, its flag 0; the target and itself aside),
-/// and from which a way leads to its target (`0x4F7710`).
+/// and from which a way leads to its target (`0x4F7710`); each point tested from where it
+/// stands (docs/decisions/ai.md, "The dryads' leap's search").
 fn dryads_leap(
     (entity, mind): (Entity, &Mind),
     (here, target, target_size): (Vec3, Vec3, u32),
@@ -3146,8 +3151,8 @@ fn outdoors(door: Vec3, heights: &Heights, rng: &mut Rng) -> Option<Vec3> {
 }
 
 /// Where a townsperson at `here` in danger runs from its threat, the nearest of `hostiles` within
-/// 800 (`0x4F0BDA`), as the rules send it (`opensacred_rules::minds::runs_from`); `None` out of
-/// danger.
+/// 800 (`0x4F0BDA`), as the rules send it (`opensacred_rules::minds::runs_from`), not into a
+/// house (docs/decisions/ai.md, "Townsfolk's traders, doors and danger"); `None` out of danger.
 fn danger(here: Vec3, hostiles: &[Vec3], rng: &mut Rng) -> Option<Vec3> {
     let threat = hostiles
         .iter()
@@ -3492,8 +3497,9 @@ fn behave(
             swings.push((door, false));
         }
         // At its door's outer point it opens the door and walks through to its inner point onto
-        // the building's floor (the sub-states 9 and 7); one that stopped farther than 350 from
-        // the door gives up, to decide again.
+        // the building's floor (the sub-states 9 and 7); one that stopped farther than
+        // [`OPENS_WITHIN`] from the door gives up, to decide again (docs/decisions/ai.md,
+        // "Townsfolk's traders, doors and danger").
         if let Some((door, at, inner)) = mind.entering.take()
             && (at - here).xz().length() <= OPENS_WITHIN
         {
@@ -3636,7 +3642,8 @@ fn behave(
                 }
             }
         }
-        // A townsperson awake in danger runs from its threat, at every tick it stands.
+        // A townsperson awake in danger runs from its threat, at every tick it stands
+        // (docs/decisions/ai.md, "Townsfolk's traders, doors and danger").
         if mind.active
             && folk
             && !mind.dialogue
@@ -3658,7 +3665,7 @@ fn behave(
         // A townsperson awake decides at a look of the hero's, unless its dialogue holds it.
         if mind.active && folk && nearest.looked && !mind.dialogue {
             let (x, y) = sector(here);
-            // The nearest door within 1,500 of the 3 × 3 sectors (`0x4EE300`).
+            // The nearest door within [`DOOR_WITHIN`] of the 3 × 3 sectors (`0x4EEFA0`).
             let nearest_door = doors
                 .iter()
                 .copied()
@@ -3710,6 +3717,9 @@ fn behave(
             // it goes into the house of the nearest door, by stages from afar, and without a
             // door it wanders.
             let before_daemon = daemon_near(daemon.0, spot(here), spot(hero));
+            // Not followed (#5550): before the Daemon a townsperson is in danger only while the
+            // hero has solved fewer than 25 quests (`+0x2CF`); else its line is yellow or green by
+            // its rolls and it walks to within 50 to 150 of her.
             // Before the Daemon, in one case of three, it shows its fear over itself
             // (`0x4F0DAC`, red while the hero has solved fewer than 25 quests).
             if before_daemon
@@ -3949,6 +3959,8 @@ fn behave(
             }
         }
         if !mind.active || folk {
+            // Not followed (#5552): a creature of a behaviour that stands crowded wakes
+            // (`0x54647A`), and so an animal strolls at once.
             let on_ground = way.level.is_none();
             if let Some(target) = mind.parts(spot(here), (crowded, on_ground), &mut minds.rng) {
                 let target = point(target, here.y);
@@ -3966,9 +3978,7 @@ fn behave(
             }
             continue;
         }
-        // Held, a cage's or a knockback's, it moves not: the hold's factor of the clips (`+0x2C9`,
-        // the effect 15's value, 0 for the plant cage) times its walk's speed (**hypothesis**,
-        // `0x4F510F`; docs/re/ai.md, "Open"), which a decision of its behaviour leaves standing.
+        // Held (`+0x200` bit `0x40000`, `Mind::held`), it takes no behaviour's decision.
         if mind.held() {
             continue;
         }
@@ -4105,8 +4115,10 @@ fn face_shooed(
 /// The member `entity` of the group `group` that the group's alarm reaches, idle, sent at the
 /// raiser's target `foe`, a creature or the hero (none), which the event `0x100` carries
 /// (`0x46AE70`, `0x52FA63`): at a creature it joins whatever its side ([`minds::Mind::joins`]),
-/// never at itself; at the hero it comes if it hears the alarm, hostile
-/// ([`minds::Mind::hears_alarm`]), and any other, a follower among them, keeps its foe (#1638).
+/// never at itself (docs/decisions/ai.md, "No alarm sends a member, nor a ridden horse its rider,
+/// at itself"); at the hero it comes if it hears the alarm, hostile ([`minds::Mind::hears_alarm`];
+/// docs/decisions/ai.md, "A group's alarm at the hero sends its hostile members alone"), and any
+/// other, a follower among them, keeps its foe (#1638).
 /// Sent, it enters its fight by `entry` ([`minds::Mind::enters`]). Whether it goes.
 fn sent_by_alarm(
     mind: &mut Mind,
@@ -4185,6 +4197,8 @@ fn alarm(
     // The struck members, their groups, whom they fight (a creature, the hero, or no one) and
     // where in the tick the hit sends the alarm's members.
     let mut alarms: Vec<(Entity, u32, Option<Option<Entity>>, Entry)> = Vec::new();
+    // Not followed (#5553): in a group the event 5's tail raises the alarm again in one case of
+    // three after the turn, and a dead raiser sends the idle members at the local hero.
     for hit in hits.read() {
         if let Ok((_, mind)) = creatures.get(hit.target)
             && let Some(group) = mind.group
@@ -4222,7 +4236,8 @@ fn alarm(
             // A ridden horse in the world sends the event `0x100` on to its rider, a creature
             // that is no horse (`0x52FA63`), which takes it as any creature does; but to the
             // player's hero (docs/decisions/ai.md, "A ridden horse's alarm passes the player's
-            // hero by").
+            // hero by"), the raiser and the alarm's foe (docs/decisions/ai.md, "No alarm sends a
+            // member, nor a ridden horse its rider, at itself").
             if let (Some(foe), Ok(ridden)) = (fights, ridden.get(entity))
                 && mind.group == Some(group)
                 && mind.idle()

@@ -710,8 +710,9 @@ enum Charge {
 /// The marks of a creature that swoops at its target in melee (`0x4D74F9`–`0x4D765B`;
 /// docs/re/ai.md, "The flyers", "Swooping"), each the whole mark, its `0xF000` bits with it, as the
 /// specials' dispatch compares it (`0x4D51B1`, #3972): `0x80`, which the Vampiress's distracting
-/// bat 595 takes as her art 1036 makes it ([`Mind::distracts`]), and `0x100`, which none takes;
-/// the dark elves' `0x1FF` and 701's `0x1FE`, which hold both bits, have cases of their own.
+/// bat 595 takes as her art 1036 makes it ([`Mind::distracts`]), and `0x100`, which her blood bat
+/// 594 of 1035 takes ([`crate::arts::BAT_FEEDS`], [`crate::arts::bat_mark`]); the dark elves'
+/// `0x1FF` and 701's `0x1FE`, which hold both bits, have cases of their own.
 const SWOOPS: [u16; 2] = [0x80, 0x100];
 /// The mark of the flyers that take their swoop at a melee decision on the ground by a roll
 /// `rand() % 4` of [`SWOOP_ROLL`], the gargoyles, the harpies and the flight lizards (the table
@@ -729,8 +730,8 @@ pub const SWOOP_BEYOND: f32 = 350.0;
 /// home (the original's beyond 32,000 along an axis is farther too) it flies off to 350 from the
 /// target on its own side;
 /// farther than 750 it flies at the target; moving with its heading's cosine to the target below
-/// 0.8, it flies to a point 300 off along its heading turned by 0.05 rad (**hypothesis** as to
-/// the turn), else it passes again.
+/// 0.8, it flies to a point 300 off along its heading turned by 0.05 rad, else it passes again
+/// (docs/decisions/ai.md, "A swooping flyer's turn").
 const TURN_NEAR: f32 = 300.0;
 const TURN_HOME: f32 = 450.0;
 const TURN_OFF: f32 = 350.0;
@@ -1011,7 +1012,7 @@ const STROLLS: u32 = 101;
 /// (`0x4F0953`).
 const TAKES_OFF_WILD: f32 = 200.0;
 const TAKES_OFF_FARM: f32 = 231.0;
-/// How far a wild flyer's take-off carries it (`0x4F03CA`–`0x4F0451`, read 2026-11-08, #2250):
+/// How far a wild flyer's take-off carries it (`0x4F03CA`–`0x4F0451`):
 /// along each axis away from the one it fears five times the run's draw, and 400 times that
 /// axis's distance over the whole, its sign not taken.
 const TAKE_OFF_RUNS: f32 = 5.0;
@@ -1254,8 +1255,9 @@ pub struct Mind {
     awake: bool,
     clock: f32,
     period: f32,
-    /// Knocked back and held (`+0x200` bit `0x40000`): it thinks nothing until its timer fires
-    /// with its slide over ([`Self::knocked`]).
+    /// Held (`+0x200` bit `0x40000`) by a knock-back ([`Self::knocked`]), where it thinks nothing
+    /// until its timer fires with its slide over, or by [`Self::held_at_least`] or
+    /// [`Self::let_go`], where a fighter still decides and strikes but takes no step.
     held: bool,
     /// The ticks it still stands before its fight's decision acts, after it went into its fight
     /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]), after
@@ -1306,7 +1308,8 @@ impl Mind {
     /// Its clock of the real time moved by `by` seconds: a caster's deadline (`+0x24D`), kept by
     /// a save as the seconds from the save's time and put on the load's, where the original's
     /// load takes it back raw, so that it has passed after a load (docs/re/saves.md, "What a
-    /// load gives back of the doings").
+    /// load gives back of the doings"; docs/decisions/ai.md, "A caster's deadline put on the load's
+    /// clock").
     pub fn rebase(&mut self, by: f64) {
         self.cast_deadline += by;
     }
@@ -1564,7 +1567,7 @@ impl Mind {
         self.stepped = false;
     }
 
-    /// Struck by an attacker hostile to it, a creature hostile to the local hero or that hero's
+    /// Struck by an attacker it is hostile to, a creature hostile to the local hero or that hero's
     /// follower turns on it (the event 5's handler's tail, `0x535A72`–`0x535C45`; docs/re/ai.md,
     /// "Foes among the creatures", #3470): it takes the flags' bit 0, and, neither held
     /// (`0x535B5C`) nor in a throw's flight (`flying`, `+0x14` bit `0x100000`, `0x535B4F`;
@@ -2306,8 +2309,9 @@ impl Mind {
     }
 
     /// The alarm of the group `group` (`0x46AE70`): it sends the group's hostile members at the
-    /// hero, one standing after its shot among them ([`Self::after_shot`]); whether it sends this
-    /// one, which leaves any other as it is.
+    /// hero, one standing after its shot among them ([`Self::after_shot`]; docs/decisions/ai.md, "A
+    /// group's alarm at the hero sends its hostile members alone"); whether it sends this one,
+    /// which leaves any other as it is.
     pub fn hears_alarm(&mut self, group: u32) -> bool {
         if self.group == Some(group)
             && self.hostile()
@@ -2540,7 +2544,7 @@ impl Mind {
 
     /// The order of the art `art` at its target, at whose end its melee takes its target up again
     /// from its start, its counters cleared, the order's own among them (the AI's state 0,
-    /// `0x51D041`–`0x51D076`, `0x4FE80A`; docs/re/fight.md, "The stand under the special
+    /// the state 11's end `0x4FE80A`; docs/re/fight.md, "The stand under the special
     /// mode"): cleared at the order, as no decision comes before the end ([`Self::cast_ends`]).
     fn ordered_art(&mut self, art: u16) -> Pursues {
         self.cast_ends();
@@ -2650,6 +2654,7 @@ impl Mind {
                     let toward = (target - here).unit();
                     let cosine = heading.x * toward.x + heading.y * toward.y;
                     if cosine < TURN_COSINE {
+                        // docs/decisions/ai.md, "A swooping flyer's turn".
                         let turned = heading.turned(-TURN_STEP.to_degrees());
                         return Some(Pursues::Swoops {
                             to: here + turned * TURN_AHEAD,
@@ -2689,7 +2694,8 @@ impl Mind {
         self.clock = self.period - seconds;
     }
 
-    /// Whether it is held after a knockback ([`Self::knocked`]).
+    /// Whether it is held (`+0x200` bit `0x40000`): after a knock-back ([`Self::knocked`]), or by
+    /// [`Self::held_at_least`] or [`Self::let_go`].
     pub fn held(&self) -> bool {
         self.held
     }
@@ -2734,7 +2740,6 @@ impl Mind {
         self.fled
     }
 
-    /// It leaves its fight, with the hero or a creature.
     /// Stopped by a knock-back or a stun (`0x54E6D0`): it leaves its fight, and where it fought, the
     /// stop clears `+0x200` bit `0x10` too.
     fn stops(&mut self) {
@@ -2744,6 +2749,8 @@ impl Mind {
         self.leaves_fight();
     }
 
+    /// It leaves its fight, with the hero or a creature: its fight's flags, counts and walks
+    /// cleared.
     fn leaves_fight(&mut self) {
         self.fighting = false;
         self.taking_up = 0;
@@ -2796,9 +2803,10 @@ impl Mind {
         std::mem::take(&mut self.hero_after_cast)
     }
 
-    /// Its mark set to 0 by Anducar's guard's third roll (`0x4DB1AB`–`0x4DB24C`): it runs no
-    /// specials from then on but a boss's or a champion's keep-back, until its type is set again
-    /// (docs/re/ai.md, "The other marks").
+    /// Its mark set to 0 (`+0x25F`), by Anducar's guard's third roll (`0x4DB1AB`–`0x4DB24C`) or by
+    /// the spell that its record gives it (`0x483D01`, `0x47F08A`): it runs no specials from then
+    /// on but a boss's or a champion's keep-back, until its type is set again (docs/re/ai.md, "The
+    /// other marks", "The creatures' spells").
     pub fn unmark(&mut self) {
         self.phase = Some(0);
     }
@@ -2922,6 +2930,8 @@ impl Mind {
             // The medium spider shoots at each decision of its melee where it has no group, else
             // in one of three, and strikes hand to hand at the others (`0x4D4E50`'s mark 4, its
             // branch `0x4D5BD9`; docs/re/ai.md, "Its melee is its shot", #3697).
+            // Not followed (#5558): a medium spider of a group that misses the roll turns its
+            // mark from 4 to `0x400`, and the goblins' case turns it back.
             if !comes_on
                 && self.creature == crate::undead::MEDIUM_SPIDER
                 && (self.group.is_none() || rng.below(3) == casts::SPIDER_SHOOTS_ON)
@@ -3108,7 +3118,8 @@ impl Mind {
             }
             // It keeps its walk 100 or more from its point; else, while another hornet lives in
             // the hero's list, it circles the hero (`0x4DAB44`). Either deciding again at its next
-            // tick, its count set under no mode (`0x4DABBC`, `0x4DAD36`).
+            // tick, its count set under no mode (`0x4DABBC`, `0x4DAD36`; docs/decisions/ai.md, "The
+            // specials' walks run their counts whatever the sub-state").
             OwnMark::Queen => {
                 if sight
                     .walk
@@ -3339,7 +3350,8 @@ impl Mind {
             // It walks on or stands in one decision of three, leaves its fight where it has no
             // straight line to the hero, and within twice its reach hides by a coin or while the
             // hero attacks it (`0x4D9789`). Each decides again at its next tick, its count set under
-            // no mode (`0x4D9A40`, `0x4D9A54`).
+            // no mode (`0x4D9A40`, `0x4D9A54`; docs/decisions/ai.md, "The specials' walks run their
+            // counts whatever the sub-state").
             OwnMark::Larva => {
                 if sight.walk.is_some() || rng.below(3) == 0 {
                     return Some(Pursues::Faces);
@@ -3414,8 +3426,9 @@ impl Mind {
                 }
             }
             // Each decision stores its count with the special mode (`0x4D71BF`), so that it
-            // stands after its band's walk, its blink or its turn; its splinters' end clears it
-            // ([`Self::cast_ends`]).
+            // stands after its band's walk or its turn, a blink that moves it standing nothing;
+            // its splinters' end clears it ([`Self::cast_ends`]; docs/decisions/ai.md, "The
+            // specials' walks run their counts whatever the sub-state").
             OwnMark::Blinker => {
                 self.stands = casts::BLINKER_STANDS;
                 self.comes = self.comes.saturating_add(1);
@@ -3593,7 +3606,9 @@ impl Mind {
             break 'decided Pursues::Strolls(point, self.class != 5);
         };
         // Its run writes its melee's sub-state 6 (`0x4DB412`), whose decision after the run's end
-        // stands out its count and then may dodge ([`Self::walk_goes_on`]).
+        // stands out its count and then may dodge ([`Self::walk_goes_on`]); within
+        // [`casts::GUARD_RUN_NEAR`] it stands, under no sub-state (docs/decisions/ai.md, "The
+        // specials' walks run their counts whatever the sub-state").
         let run = matches!(decided, Pursues::Strolls(..));
         if rng.below(casts::GUARD_ANSWERS) != 0 {
             self.walks_on |= run;
@@ -3775,7 +3790,8 @@ impl Mind {
         if casts::mage_stays(rng.below(bound), d, clear()) {
             return turns(rng);
         }
-        // Anducar's copy sets its count first (`0x4D7057`).
+        // Anducar's copy sets its count first (`0x4D7057`; docs/decisions/ai.md, "The specials'
+        // walks run their counts whatever the sub-state").
         if matches!(creature, casts::ANDUCAR | casts::ANDUCARS_DEMON) {
             self.stands = casts::MAGE_RUN_STANDS;
         }
@@ -4513,7 +4529,9 @@ impl Mind {
     /// Where it parts to at this tick of the world, standing at `here`, `crowded` by another in its
     /// cell (`0x544890`): unless it stays (`CreateNPC`'s tag `0x74`), has a dialogue, is a trader
     /// or fights, in one tick of 6, to a point by [`parting`]. A type that flies takes its flight
-    /// to part where it stands `on_ground`, on no building's floor (`0x545D36`, #2569).
+    /// to part where it stands `on_ground`, on no building's floor (`0x545D36`, #2569). A script's
+    /// hold keeps none from parting (docs/decisions/ai.md, "Parting and stepping aside by a
+    /// creature's own cell").
     pub fn parts(
         &mut self,
         here: Spot,
@@ -4582,7 +4600,7 @@ impl Mind {
     /// dungeon (`outdoors`: `+0x24` 0, not a sector of `0x63D180`), takes off ([`Self::flying`])
     /// on a stroll and on its way home, a wild one on its flight from one nearer than 200, which
     /// then carries it farther ([`take_off`]), a farm one on its step away from one nearer than
-    /// 231 (`0x4EF150`, read 2026-11-08, #2250); fleeing from one farther, it walks
+    /// 231 (`0x4EF150`); fleeing from one farther, it walks
     /// ([`Self::gait`]).
     pub fn behaves(
         &mut self,
@@ -6266,6 +6284,10 @@ pub enum Evening {
 /// stages of 700 toward it, within 150 more, from farther than 1,000, and without a door it
 /// wanders within 400 of itself.
 pub fn evening_way(here: Spot, inside: bool, door: Option<Spot>, rng: &mut impl Dice) -> Evening {
+    // Not followed (#5551): out of danger the evening's way goes for a door in 5 ticks of 7, else
+    // puts away its left hand's item (not at night outdoors) and walks under a building in 46 of
+    // 101; indoors on a free cell it leaves in 5 of 7, by its own door or the nearest, else rolls
+    // standing.
     match door {
         _ if inside => Evening::Indoors,
         Some(door) if (door - here).length() > DOOR_FAR => {

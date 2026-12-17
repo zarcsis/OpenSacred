@@ -106,6 +106,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         container: None,
         uses: None,
         spell: 0,
+        unmarked: false,
         quest_weapon: None,
     }
 }
@@ -1013,9 +1014,11 @@ pub fn place(
                         placement.cell,
                     );
                 }
-                // A magician's spell of the rule (#2949).
-                if let Some(spell) = spell_of(rules, made.creature, &mut rng) {
-                    placement.spell = spell;
+                // A magician's spell of the rule (#2949), or its mark cleared.
+                match spell_of(rules, made.creature, &mut rng) {
+                    Some(Given::Spell(spell)) => placement.spell = spell,
+                    Some(Given::Unmarked) => placement.unmarked = true,
+                    None => {}
                 }
                 // The name its rules call it by (#3071).
                 placement.called = called_of(rules, made.creature);
@@ -1034,7 +1037,8 @@ pub fn place(
                     };
                 // Its side as the creature maker leaves it for the entry's hostility (#580).
                 placement.side = minds::made_side(placement.class, made.creature, made.hostile);
-                // A pack's group, by its sector, its record and its leader.
+                // A pack's group, by its sector, its record and its leader (docs/decisions/ai.md,
+                // "A fill's group numbered by its sector, record and leader").
                 placement.group = made.pack.and_then(|leader| {
                     let run = u32::try_from(index * 100 + leader).ok()? % 1000;
                     Some((at.0 % 100 * 100 + at.1 % 100) * 1000 + run)

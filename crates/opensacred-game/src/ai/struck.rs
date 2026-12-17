@@ -9,7 +9,7 @@ use super::*;
 /// shot (`0x535AC6`–`0x535B36`): no hero's.
 const TURNS_STRIKERS: u16 = 0x80;
 
-/// Turns each creature struck by an attacker hostile to it on that attacker, where it is hostile
+/// Turns each creature struck by an attacker it is hostile to on that attacker, where it is hostile
 /// to the hero or the hero's follower, no horse ridden and alive (the event 5's handler's tail,
 /// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures", #3470, #3590), a follower
 /// by a creature alone, as the hero is no foe of its own: it takes the AI's

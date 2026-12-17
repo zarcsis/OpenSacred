@@ -2,10 +2,11 @@
 //! off by its behaviour (`opensacred_rules::minds::Mind::behaves`), the hornets fly from their
 //! making (#2569); a flyer's every walk is flown at its speed aloft ([`take_wing`]), climbing to
 //! its height over the ground as it moves, at most half its distance to its target in melee, and
-//! where it stands it comes down and lands, but the hornets, which keep flying on the ground
-//! (`0x5941A0`); its death sets it down at once (`0x44D520`). Aloft, its shadow lies on the
-//! ground under it (`shadows::Plane`, #3884), as the raise moves the original's model alone and
-//! keeps the object's height `+0xF0` the ground's (`0x44D56A`, `0x596927`).
+//! where it stands it comes down and lands, but the Daemon's type 9, the hornets and the bats,
+//! which keep flying on the ground (`0x5941A0`, `minds::lands`); its death sets it down at once
+//! (`0x44D520`). Aloft, its shadow lies on the ground under it (`shadows::Plane`, #3884), as the
+//! raise moves the original's model alone and keeps the object's height `+0xF0` the ground's
+//! (`0x44D56A`, `0x596927`).
 
 use bevy::prelude::*;
 use opensacred_rules::minds;
@@ -89,10 +90,10 @@ fn take_wing(inserted: On<Insert<Walk>>, mut walks: Query<(&mut Walk, &Mind)>) {
 /// the hero, `0x596600`), and comes down where it stands (`minds::climbs`), its model on its
 /// place's ground plus its height, its shadow's plane that ground ([`Plane`]); landed, its flying
 /// is over (`+0x1F4` bit `0x200000` cleared,
-/// `0x598FDD`) and it stands in its idle clip (`npcs::stance`), but a hornet keeps flying on the
-/// ground (`minds::lands`). One that flies no more, dead, is on the ground at once.
-/// A flyer is aloft from its flight's first frame; the walk that its behaviour gives it as it
-/// takes off comes a frame after its flying.
+/// `0x598FDD`) and it stands in its idle clip (`npcs::stance`), but the Daemon's type 9, a hornet
+/// or a bat keeps flying on the ground (`minds::lands`). One that flies no more, dead, is on the
+/// ground at once. A flyer is aloft from its flight's first frame; the walk that its behaviour
+/// gives it as it takes off comes a frame after its flying.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
