@@ -464,6 +464,18 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     }
 }
 
+/// Whether the Dwarf's `Rundum` with a gun ends after the shots of this run: its run past its last
+/// hit point, `ready` (`Act::ready`), marks its act, the first such run where its clip has none,
+/// and it plays on to the second tick after its stance (`finished`), as the original's sets its
+/// ending flag alone there (`0x516017`, `0x516025`; docs/re/arts.md, "Which arts end at their
+/// act").
+pub(super) fn gun_rundum_ends(playing: &mut Playing, ready: bool, finished: bool) -> bool {
+    if ready && playing.fired >= playing.points.len() {
+        playing.act();
+    }
+    finished
+}
+
 /// A `Rundum` or the whirling blow: its strikes about its weapon's or its hand's bone until its
 /// clip ends, and the Dwarf's with a gun his shots at its hit points (`0x515C21` to
 /// `0x516028`).
@@ -505,9 +517,9 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ..
     } = *act;
     // The Dwarf's with a gun fires at each of its clip's hit points, its target first,
-    // the gathered three in turn, the fifth at no one, turning to each, and ends after
-    // its last, its clip playing on (`0x515C21` to `0x516028`, #3122); each shot at
-    // the world's first tick after its point, as its executor runs (seen, #3607).
+    // the gathered three in turn, the fifth at no one, turning to each, its last marking
+    // its act, its clip playing on to its stance (`0x515C21` to `0x516028`, #3122); each
+    // shot at the world's first tick after its point, as its executor runs (seen, #3607).
     if making.art == arts::DWARF_RUNDUM && gun_held {
         while tick.seconds.is_some()
             && playing
@@ -549,7 +561,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             }
             playing.fired += 1;
         }
-        if finished || playing.fired >= playing.points.len() {
+        if gun_rundum_ends(playing, ready, finished) {
             end(commands);
         }
         return;
