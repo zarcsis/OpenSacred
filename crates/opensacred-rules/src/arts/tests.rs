@@ -2000,6 +2000,18 @@ fn the_roar_knocks_back_and_holds_the_hostiles_about_its_maker() {
 }
 
 #[test]
+fn a_right_button_press_walks_while_its_art_is_not_ready_and_stops_where_it_is_refused() {
+    // docs/re/arts.md, "The right button" (#5364): readiness first, the launch test after.
+    let unasked = || -> bool { panic!("the launch test is asked of a ready art alone") };
+    assert_eq!(click(false, false, unasked), Click::Walks);
+    assert_eq!(click(false, true, unasked), Click::Nothing);
+    assert_eq!(click(true, false, || false), Click::Stops);
+    assert_eq!(click(true, true, || false), Click::Stops);
+    assert_eq!(click(true, false, || true), Click::Makes);
+    assert_eq!(click(true, true, || true), Click::Makes);
+}
+
+#[test]
 fn an_arts_first_run_tests_its_way_for_the_launch_type_1_made_from_a_distance() {
     // docs/re/arts.md, "The maker's turn" (#5363): the classes' 130, 1010's 80.
     assert!(first_run_tests_way(1, 130));

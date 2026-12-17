@@ -62,8 +62,8 @@ pub(crate) fn point_reached(
 /// attack ending; with the art not ready it walks to the creature's place instead, as the
 /// original's handler of the order takes it (about `0x52FE40`, docs/re/arts.md, "The right
 /// button", #654), and with Ctrl held does nothing, the walk to himself that the original's then
-/// posts doing nothing (`0x52FE9D`, seen, #3434). A press of the left button ends an order not yet
-/// under way.
+/// posts doing nothing (`0x52FE9D`, seen, #3434); a ready art that the launch test refuses stops
+/// him ([`stand_refused`]). A press of the left button ends an order not yet under way.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -244,111 +244,148 @@ pub(crate) fn aim(
             tramples.write(crate::trample::Start);
             continue;
         }
-        // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
-        // target's level, a corpse's where it lies, or the floor under the cursor of a point;
-        // refused, he stands, nothing played, nothing told.
-        let point_level = || {
-            let (Some(heights), Some(buildings)) = (heights.as_deref(), buildings.as_deref())
-            else {
-                return body.level();
-            };
-            crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
-                .and_then(|picked| picked.level)
-        };
-        let target_level = match launch {
-            Some(3) => Some(point_level()),
-            _ if target == hero => None,
-            _ => crate::npcs::level_of(
-                ways.get(target).ok(),
-                None,
-                corpses.get(target).ok().map(|(.., corpse)| corpse),
-            ),
-        };
-        if launch.is_some_and(|launch| {
-            opensacred_rules::arts::launch_refused(launch, body.level(), target_level)
-        }) {
-            info!("making: {art} refused at {target}, on another level");
-            continue;
-        }
-        // An art on an enemy wants a line of sight or a way to it (`0x51DD7B`, `0x51DDC5`,
-        // #3361); refused, it ends, and the hero's own play blends his stance in (`hero::run`;
-        // docs/decisions/arts.md, "Refused art's stance at the hero's blend").
-        if launch == Some(1)
-            && target != hero
-            && heights.as_deref().is_some_and(|heights| {
-                !enemy_reached((at.translation(), body.level()), place, heights)
-            })
-        {
-            info!("making: {art} refused at {target}, no line nor way to it");
-            continue;
-        }
-        // The stone, the cage, 19 and 36 are refused at a creature above their bound of levels
-        // (`0x51D840` at `0x51D90D`, #3239).
-        let hero_level = experience
-            .as_deref()
-            .map_or(1, |experience| experience.level);
-        if spell
-            && launch == Some(1)
-            && target != hero
-            && let Ok((_, _, mind, _)) = creatures.get(target)
-            && let Some(level) = arts.arts.level_in_play(
-                art,
-                Creature {
-                    kind: arts.kind,
-                    level: hero_level,
-                    player: true,
-                },
-            )
-        {
-            let boss = ranks
-                .get(target)
-                .is_ok_and(|rank| rank.0 == fight::Rank::Boss);
-            if !opensacred_rules::spells::level_admits(art, (mind.level, boss), (hero_level, level))
-            {
-                info!("making: {art} refused at {target}, of a level too high");
-                continue;
+        // An art not ready asks no launch test: it walks him to its target's place, or under
+        // Ctrl does nothing; a ready one the launch test refuses stops him where he stands,
+        // nothing played, nothing told (`arts::click`).
+        let ready = arts.arts.get(art).is_none() || arts.arts.ready(art);
+        let refusal = 'refusal: {
+            if !ready {
+                break 'refusal None;
             }
-        }
-        let standing = heights
-            .as_deref()
-            .map(|heights| standing(heights, at.translation(), body.level()));
-        match may_make(&arts, art, (effects, pack.as_deref(), riding), standing) {
-            Ok(()) => {
-                // A boon's target is its maker (the launch type 5, `0x51D840`).
-                let target = if matches!(
-                    arts::style(art),
-                    Some(Style::Boon | Style::Frenzy | Style::Bolts | Style::Glance | Style::Dash)
-                ) {
-                    hero
-                } else {
-                    target
+            // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
+            // target's level, a corpse's where it lies, or the floor under the cursor of a point.
+            let point_level = || {
+                let (Some(heights), Some(buildings)) = (heights.as_deref(), buildings.as_deref())
+                else {
+                    return body.level();
                 };
-                info!("making: the hero makes {art} on {target}");
-                commands
-                    .entity(hero)
-                    .remove::<(crate::attack::Attack, crate::attack::Striking)>()
-                    .insert(Making {
-                        art,
-                        target,
-                        point,
-                        level: None,
-                    });
+                crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
+                    .and_then(|picked| picked.level)
+            };
+            let target_level = match launch {
+                Some(3) => Some(point_level()),
+                _ if target == hero => None,
+                _ => crate::npcs::level_of(
+                    ways.get(target).ok(),
+                    None,
+                    corpses.get(target).ok().map(|(.., corpse)| corpse),
+                ),
+            };
+            if launch.is_some_and(|launch| {
+                opensacred_rules::arts::launch_refused(launch, body.level(), target_level)
+            }) {
+                break 'refusal Some("on another level");
             }
-            Err(_)
-                if arts.arts.get(art).is_some()
-                    && !arts.arts.ready(art)
-                    && keys.pressed(crate::controls::Action::StrikeAtOnce) =>
+            // An art on an enemy wants a line of sight or a way to it (`0x51DD7B`, `0x51DDC5`,
+            // #3361); refused, the hero's own play blends his stance in (`hero::run`;
+            // docs/decisions/arts.md, "Refused art's stance at the hero's blend").
+            if launch == Some(1)
+                && target != hero
+                && heights.as_deref().is_some_and(|heights| {
+                    !enemy_reached((at.translation(), body.level()), place, heights)
+                })
             {
+                break 'refusal Some("no line nor way to it");
+            }
+            // The stone, the cage, 19 and 36 are refused at a creature above their bound of
+            // levels (`0x51D840` at `0x51D90D`, #3239).
+            let hero_level = experience
+                .as_deref()
+                .map_or(1, |experience| experience.level);
+            if spell
+                && launch == Some(1)
+                && target != hero
+                && let Ok((_, _, mind, _)) = creatures.get(target)
+                && let Some(level) = arts.arts.level_in_play(
+                    art,
+                    Creature {
+                        kind: arts.kind,
+                        level: hero_level,
+                        player: true,
+                    },
+                )
+            {
+                let boss = ranks
+                    .get(target)
+                    .is_ok_and(|rank| rank.0 == fight::Rank::Boss);
+                let admits = opensacred_rules::spells::level_admits(
+                    art,
+                    (mind.level, boss),
+                    (hero_level, level),
+                );
+                if !admits {
+                    break 'refusal Some("of a level too high");
+                }
+            }
+            None
+        };
+        let ctrl = keys.pressed(crate::controls::Action::StrikeAtOnce);
+        match arts::click(ready, ctrl, || refusal.is_none()) {
+            arts::Click::Nothing => {
                 info!("making: {art} is not ready: under Ctrl the hero does nothing");
             }
-            Err(_) if arts.arts.get(art).is_some() && !arts.arts.ready(art) => {
+            arts::Click::Walks => {
                 info!("making: {art} is not ready: the hero walks to {target}");
                 commands
                     .entity(hero)
                     .remove::<(crate::attack::Attack, crate::attack::Striking, Making)>();
                 body.send(place);
             }
-            Err(why) => info!("making: {why}"),
+            arts::Click::Stops => {
+                let why = refusal.unwrap_or_default();
+                info!("making: {art} refused at {target}, {why}: the hero stops");
+                stand_refused(&mut commands, hero, &mut body, spell);
+            }
+            arts::Click::Makes => {
+                let standing = heights
+                    .as_deref()
+                    .map(|heights| standing(heights, at.translation(), body.level()));
+                match may_make(&arts, art, (effects, pack.as_deref(), riding), standing) {
+                    Ok(()) => {
+                        // A boon's target is its maker (the launch type 5, `0x51D840`).
+                        let target = if matches!(
+                            arts::style(art),
+                            Some(
+                                Style::Boon
+                                    | Style::Frenzy
+                                    | Style::Bolts
+                                    | Style::Glance
+                                    | Style::Dash
+                            )
+                        ) {
+                            hero
+                        } else {
+                            target
+                        };
+                        info!("making: the hero makes {art} on {target}");
+                        commands
+                            .entity(hero)
+                            .remove::<(crate::attack::Attack, crate::attack::Striking)>()
+                            .insert(Making {
+                                art,
+                                target,
+                                point,
+                                level: None,
+                            });
+                    }
+                    Err(why) => info!("making: {why}"),
+                }
+            }
         }
+    }
+}
+
+/// Stops the hero where he stands whose art the launch test refuses, his walk and his attack
+/// ended: a weapon art's state stops its maker (`0x4FE81A`, `0x54E6D0(1, 0)`), and a spell's
+/// cast, which the walk gave way to, ends at its start (`0x51E1B7`; docs/re/arts.md, "The right
+/// button").
+fn stand_refused(commands: &mut Commands, hero: Entity, body: &mut Body, spell: bool) {
+    commands
+        .entity(hero)
+        .remove::<(crate::attack::Attack, crate::attack::Striking)>();
+    if spell {
+        body.stop();
+    } else {
+        body.halt();
     }
 }
