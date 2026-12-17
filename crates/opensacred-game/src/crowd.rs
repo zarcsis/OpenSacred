@@ -195,8 +195,8 @@ const LISTED: usize = 55;
 /// At a tick of the world whose time takes the look's timer above 0.3 s (`0x5375C0`, #617), looks
 /// for the hero's hostile creatures: those alive that are hostile to the hero by their sides and
 /// types (`0x548F30`, `ai::Mind::hostile`), or whose sides are turned over (the effect 14,
-/// `0x5472FB`, #3976), in the 3 × 3 sectors about the hero and within [`RANGE`]; not by their
-/// flags word, whose bits 0 and 1 a summoned follower has too (#1013).
+/// `0x5472FB`, #3976), in the 3 × 3 sectors about the hero and within [`minds::RANGE`]; not by
+/// their flags word, whose bits 0 and 1 a summoned follower has too (#1013).
 pub(crate) fn look(
     tick: Res<WorldTick>,
     mut nearest: ResMut<Nearest>,
