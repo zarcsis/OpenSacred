@@ -3304,14 +3304,13 @@ pub fn terrify(
     hero: Query<
         (
             &Transform,
-            &Body,
             Option<&crate::effects::Effects>,
             Option<&Combat>,
             Option<&Holding>,
             Has<Downed>,
             Has<crate::knock_down::KnockHeld>,
         ),
-        Without<crate::ai::Mind>,
+        (With<Body>, Without<crate::ai::Mind>),
     >,
     mut creatures: Query<
         (
@@ -3328,8 +3327,7 @@ pub fn terrify(
     if !nearest.looked || nearest.hostiles.is_empty() {
         return;
     }
-    let Some((at, body, effects, hero_combat, holding, downed, knock_held)) = hero.iter().next()
-    else {
+    let Some((at, effects, hero_combat, holding, downed, knock_held)) = hero.iter().next() else {
         return;
     };
     // Held, down or knocked back, its terror fells none (`0x5474AB`, #4147), nor at the first
@@ -3353,7 +3351,7 @@ pub fn terrify(
         last: true,
         ..Slayer::of(&effects, holding, hero_combat)
     };
-    let walks = body.moving().is_some();
+    let walks = nearest.hero_moves;
     for &entity in &nearest.hostiles {
         let Ok((transform, mut health, mind, worth, (rank, combat, marked), queued)) =
             creatures.get_mut(entity)
