@@ -171,7 +171,7 @@ pub fn gather(
 /// places about the hero (`0xAD3CE0`, filled by `0x547070`, docs/re/motions.md, "The fight
 /// stance"; docs/re/fight.md, "Melee: the AI's state 4"): looked for every 0.3 s of the world's
 /// ticks (`minds::Look`, #617) among the creatures of the 3 × 3 sectors about the hero within
-/// [`RANGE`], at most 55, nearest first.
+/// [`minds::RANGE`], at most 55, nearest first.
 /// The distance to the nearest is kept as it was while none is found, 0 before any is, as the
 /// client's is when the process starts.
 #[derive(Resource, Default)]
@@ -189,17 +189,14 @@ pub struct Nearest {
     /// The look's timer.
     look: minds::Look,
 }
-/// How far it looks, in world units: the client's `(S + 45) · 25` (`0x547070`) taken at 60 frames
-/// a second (docs/decisions/fight.md, "The hero's look reaches a fixed 2,625").
-const RANGE: f32 = 2_625.0;
 /// How many hostiles the list keeps.
 const LISTED: usize = 55;
 
 /// At a tick of the world whose time takes the look's timer above 0.3 s (`0x5375C0`, #617), looks
 /// for the hero's hostile creatures: those alive that are hostile to the hero by their sides and
 /// types (`0x548F30`, `ai::Mind::hostile`), or whose sides are turned over (the effect 14,
-/// `0x5472FB`, #3976), in the 3 × 3 sectors about the hero and within [`RANGE`]; not by their
-/// flags word, whose bits 0 and 1 a summoned follower has too (#1013).
+/// `0x5472FB`, #3976), in the 3 × 3 sectors about the hero and within [`minds::RANGE`]; not by
+/// their flags word, whose bits 0 and 1 a summoned follower has too (#1013).
 pub(crate) fn look(
     tick: Res<WorldTick>,
     mut nearest: ResMut<Nearest>,
@@ -227,7 +224,7 @@ pub(crate) fn look(
             (x - sx).abs() <= 1.0 && (y - sy).abs() <= 1.0
         })
         .map(|(entity, t, _)| ((t.translation - hero.translation).xz().length(), entity))
-        .filter(|&(d, _)| d < RANGE)
+        .filter(|&(d, _)| d < minds::RANGE)
         .collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
     found.truncate(LISTED);

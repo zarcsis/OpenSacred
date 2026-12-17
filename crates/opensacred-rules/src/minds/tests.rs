@@ -8105,6 +8105,28 @@ fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_a
 }
 
 #[test]
+fn the_heros_look_wakes_and_gives_the_idle_action_as_far_as_it_lists() {
+    // docs/decisions/fight.md, "The hero's look reaches a fixed 2,625": the hero standing 2,000
+    // off, not held, beyond the hostile one's gate.
+    let mut rng = Rng::of(48, 38, 4);
+    let mut member = Mind::new(
+        Spot::default(),
+        0x1,
+        (true, false),
+        Some(5000),
+        SPEEDS,
+        (640, 3),
+    );
+    let senses = Senses {
+        fellow_fights: true,
+        ..sensing(2_000.0, 0.0, (true, false, false))
+    };
+    let thought = member.think(&senses, |_| true, || false, |_| true, &mut rng);
+    assert!(thought.alarm, "{thought:?}");
+    assert!(look_wakes(false, (0, false), 2_000.0, (false, false)));
+}
+
+#[test]
 fn a_woman_slaps_her_partner_in_one_meeting_of_eleven_from_100_to_140() {
     let mut rng = Rng::of(50, 39, 4);
     let home = Spot::default();
