@@ -306,8 +306,8 @@ pub struct ScriptClip {
     pub(super) slot: u16,
     pub(super) loops: u32,
     pub(super) playing: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
-    /// The share of a creature's cast's clip at which its spell acts (`0x521D60`; #1852), which
-    /// [`ClipActs`] marks once it passes; none for another clip.
+    /// The share of a creature's cast's clip played at which its spell acts (`0x521D60`; #1852),
+    /// which [`ClipActs`] marks once it passes; none for another clip.
     pub(super) acts_at: Option<f32>,
     /// The rate it plays at where not its attack speed's (a trampled creature's fall, 1.0).
     pub(super) rate: Option<f32>,
@@ -524,11 +524,11 @@ impl ScriptClip {
         Self::new(slot, 1)
     }
 
-    /// A creature's cast's clip of the slot `slot`, once, its spell acting at the share `share`
-    /// (`creature_casts`, #1852).
-    pub(crate) fn casting(slot: u16, share: f32) -> Self {
+    /// A creature's cast's clip of the slot `slot`, once, its spell acting once the share `played`
+    /// of the clip has played (`creature_casts`, #1852).
+    pub(crate) fn casting(slot: u16, played: f32) -> Self {
         Self {
-            acts_at: Some(share),
+            acts_at: Some(played),
             ..Self::new(slot, 1)
         }
     }
