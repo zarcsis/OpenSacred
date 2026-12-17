@@ -531,8 +531,8 @@ const DOOR_FAR: f32 = 1_000.0;
 const DOOR_STAGE: f32 = 700.0;
 const DOOR_STAGE_ASTRAY: i32 = 150;
 const WANDERS: i32 = 400;
-/// How near the Daemon puts the townsfolk in danger, while the hero has solved fewer than 25
-/// quests (`0x4F0BDA`, the hero's `+0x2CF`; **hypothesis**: the quests solved, none yet).
+/// How near the Daemon puts the townsfolk in danger, while the hero has fewer than 25 quests'
+/// rewards (`0x4F0BDA`, the hero's `+0x2CF`, the count that `Gewinn` raises).
 const DAEMON_NEAR: f32 = 500.0;
 /// How far a child runs from the Daemon (`0x539F60`).
 const FLEES_DAEMON: f32 = 700.0;
@@ -4734,7 +4734,6 @@ const STILL: std::ops::RangeInclusive<u32> = 163..=166;
 /// Whether a creature of the type `creature` stays where it is made (#967): one of the category
 /// `0x20` ([`STILL`]) takes no behaviour, its AI's state 2 putting it back to idle (`0x4EE030`),
 /// and its moving action stops as it starts, whoever orders the walk (`0x4F4770` at `0x4F47DA`).
-/// Seen in the original: a fish stood on its cell for two minutes with the hero beside it.
 pub fn still(creature: u32) -> bool {
     STILL.contains(&creature)
 }
@@ -6016,7 +6015,9 @@ pub fn keeps(here: Spot, master: Spot) -> Keeps {
 /// y's first (`0x4F431D` to `0x4F4380`: the sine of the first, the cosine of the second), so that
 /// a point lies within 195 of the master along each axis rather than on its circle. Each point's
 /// floor is rolled before it: the ground for a follower on the ground, else one from the ground
-/// to its own floor (`rand() % (f + 1)`, at `0x4F42E1` and before each later point).
+/// to its own floor (`rand() % (f + 1)`, at `0x4F42E1` and before each later point). The heading
+/// is the master's in the world (docs/decisions/ai.md, "A follower's step off along its master's
+/// heading in the world").
 pub fn stepping_off(
     master: Spot,
     heading: f32,
