@@ -349,6 +349,15 @@ impl Playing {
         self.acted.get_or_insert(0);
     }
 
+    /// A spell's one act (`0x522480`): its hit counted, and the ticks after it counted from here
+    /// on, so that an attack ordered meanwhile is taken at the second ([`Playing::lets_go`]), as
+    /// the cast's `+0x200` bit `0x10` clears within a tick or two of the act (docs/re/arts.md, "A
+    /// click during the cast", #5393).
+    fn spell_acts(&mut self) {
+        self.struck = 1;
+        self.act();
+    }
+
     /// Whether its first clip has blended in, `done` of its clip played: until then each later
     /// run of a weapon art's executor returns at once, so that its act comes at the first run
     /// after the blend however early its point lies (its maker's `+0x241`, the slot blending in,

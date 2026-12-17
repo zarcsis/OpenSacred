@@ -32,10 +32,10 @@ pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     } = *act;
     // Once the share of its clip still to play falls below the spell's, it acts
     // once: its regeneration starts and its object does what it does (`0x521D60`,
-    // `0x522480`; `spells`); with less than 0.3 s of its clip to play after, or its
-    // clip done, it ends.
+    // `0x522480`; `spells`), and an attack ordered after it is taken; with less than 0.3 s
+    // of its clip to play after, or its clip done, it ends.
     if playing.struck == 0 && playing.points.first().is_some_and(|&p| due(p, done)) {
-        playing.struck = 1;
+        playing.spell_acts();
         arts.start(making.art);
         // The fireball turns him again as it acts, to its target's place of that tick
         // where it has one (`0x522480` at `0x5235D1`), from the saddle his horse with

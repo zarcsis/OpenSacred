@@ -617,6 +617,25 @@ fn a_spell_holds_the_bit_0x10_until_its_act_and_an_art_by_its_own_runs() {
 }
 
 #[test]
+fn an_attack_ordered_after_a_spells_act_is_taken_at_the_second_tick_after_it() {
+    // docs/re/arts.md, "A click during the cast" (#5393): not held to the cast's end.
+    let mut cast = Playing {
+        style: Style::Cast(154),
+        ..Playing::stand_in(Entity::PLACEHOLDER)
+    };
+    assert!(!cast.lets_go());
+    cast.spell_acts();
+    assert!(cast.struck == 1 && !cast.holds_bit(2));
+    // The ticks of the world after it, as `styles::advance` counts them.
+    let mut taken = Vec::new();
+    for _ in 0..3 {
+        taken.push(cast.lets_go());
+        cast.acted = cast.acted.map(|ticks| ticks + 1);
+    }
+    assert_eq!(taken, [false, false, true]);
+}
+
+#[test]
 fn the_daemons_attacke_with_a_bow_is_the_attackes_shot() {
     // Her `Attacke` 1092 with a bow or a crossbow is 1063's shot, as every class's own (#5042);
     // with a gun, bare-handed or for her other arts, no shot.
