@@ -1580,3 +1580,38 @@ The claims it bears: docs/re/arts.md, "The Wood Elf's spells".
 The cast's clip, the slot 84 at the blend 0.2 and the rate 1.2, started at 587.891 s; a goblin warrior 76 of level 1, his level, came at 4136,2657, peaceful, of the side 3 and the flags `0x101`, its master the hero.
 
 The claims it bears: docs/re/arts.md, "The creatures' own spells".
+
+## The left clicks during a combo
+
+**Seen** 2026-12-17 for #5470 under the driver (docs/03 §3.8): the save `all-arts-gladiator` at 4126,2657, the god mode, 12:00 and the day's speed 0, the zoom 1; an immortal goblin warrior 76 of level 1 spawned hostile two cells east (4128,2657) and held for 150 s; `combos set 0 1059:1 1058:1` and `combos select 0`.
+Each run gave `combos ready` and `arts ready`, a right click on the goblin's body at the pixel (612, 385) and, in four runs, a left click there; times are from the order's first run.
+Traced: the order `0x4FD0F0` (the AI's state and sub-state, the action and its sub-state), the runner `0x4FE870`, its step's event `0x4FEF73`, its end past the last step `0x4FF077`, the left click's write of the AI's state 1 `0x52FD7A`, the state 1's wait `0x53AAC1` (the action and `+0x2B8`), the idle handler's combo end `0x542C81`, `0x593320` and the strikes.
+- No click: 1059's clip 211 at 0.12 s, its strikes at 0.65, 1.20, 1.77 and 2.28 s; the runner gave the second step at the tick after the last strike (2.40 s), 1058's clip 202 started at 2.52 s and struck at 3.18 s, and the runner reached its end past the last step at 3.28 s.
+- A click at 0.45 s, in the frame of 1059's first strike: the AI's state 11 became 1 on the goblin; the state 1's wait came at every tick after (the action 8, `+0x2B8` `0x14200`, its bit 8 clear) through the four strikes; the runner, called in the state 1, gave the second step at 2.20 s; 1058 struck at 2.98 s and the runner's end came at 3.10 s; no attack's clip and no strike followed.
+- A click 0.10 s after the runner gave the second step (2.27 s), in the next tick, before that step's order ran: the AI's state 11 became 1 and no run of the step's order came; the attack's clip 84 started 0.22 s after the click, the idle handler ended the combo 0.33 s after it, and the strike came 0.78 s after it.
+- A click in 1058's clip, 0.43 s after its start and 0.23 s before its strike: the state 1 waited; 1058 struck, and at the next tick the runner, called in the state 1, reached its end past the last step; no attack's clip and no strike followed.
+- A click 0.30 s after the runner's end, 1058's clip still playing: the click wrote the state 1 over the AI's state 0, and the state 1's handler found `+0x2B8` `0x14208`, its bit 8 set, in the same tick; the attack's clip 84 came 0.22 s after the click and the strike 0.78 s after it.
+- The combo `1058:1, 1059:1`, the hero seven cells west of the goblin (4116,2656), the left click on the goblin's body at its pixel of the moment (`point #1089`, 44 above) 0.45 s after the right click, while the first step's order walked (its action 1): the AI's state 11 became 1 at 0.32 s; no art was made; the hero walked on, the attack's clip 84 came 0.67 s after the click, the idle handler ended the combo 0.78 s after it, and the strike came 1.22 s after it.
+- The same, the hero at 4121,2657 and the left click at the goblin's pixel of the start (856, 510), the hero a cell on by then: no write of the state 1 came; the idle handler ended the combo at 0.53 s, within two ticks of the click, which came 0.43 s after the right click; no art was made, and the hero walked east to 4129,2656.
+
+The claims it bears: docs/re/arts.md, "A left click during a combo", "A combo's run".
+
+## A combo's refused steps
+
+**Seen** 2026-12-17 for #5469 under the driver (docs/03 §3.8): the scene of "The left clicks during a combo"; `combos set 0 1015:1 1015:1 1015:1 1058:1`, `combos ready`, `arts ready` and a right click on the held goblin's body; the traces of that entry, and the launch test's answer at `0x4FD484` (AL) and the refusal's branch `0x4FD488`.
+- The first step's order (297.090 s): the launch test answered 0 for 1015, of the launch type 2, on the hostile goblin, `0x4FD488` was reached, and the runner, called with the action 0 at its sub-state 1, gave the second step in the same frame.
+- The second step's order (297.207 s), its creature the hero himself, passed the test, and 1015's clip 151 started in that frame at the blend 0.5 and the rate 1.
+- The runner gave the third step at 298.324 s, at that clip's end; its order (298.424 s) was refused under 1015's effect, and the runner gave the fourth step in the same frame.
+- The fourth step's order (298.540 s), 1058, passed, its clip 202 started, and it struck the goblin at 299.224 s; the order went through its sub-state 2 at 299.873 s with the action 0, and no runner was called.
+
+The claims it bears: docs/re/arts.md, "A step's ends".
+
+## A combo's creature killed on its walk
+
+**Seen** 2026-12-17 for #5469 under the driver (docs/03 §3.8): the save `all-arts-gladiator`, the god mode; goblin warriors 76 of level 1 spawned hostile some six cells off the Gladiator and held, the immortal goblin of "The left clicks during a combo" farther; `combos set 0 1058:1 1059:1`, `combos ready`, `arts ready`, a right click on a goblin's body and the driver's `kill` 0.35 to 0.4 s later; the traces of that entry, and the deaths.
+- The hero at 4107,2679, the goblin at 4114,2679: the order's first run (424.656 s) gave the action 1, a walk; the kill's strikes came at 424.894 s and the goblin's death at 424.990 s; the order's later runs walked on, and at 425.423 s, the hero at 4111,2679, three cells from the body, it made 1058, its clip 202 starting.
+  The runner waited at 426.173 s and gave the second step at 426.290 s; the kind 1, its creature dead, took the immortal goblin some 15 cells off, and the order walked from 426.390 s.
+  At 431.590 s, at 4126,2659, two cells from that goblin, the order's run found the action 1 and, in the same frame, a stop played the standing slot 15 at the blend 0.1, its loops `3.4·10^38` and the rate 1 (`0x54E6D0`'s); no art was made, and the idle handler ended the combo at the next tick (431.706 s).
+- The hero at 4118,2672, the goblin at 4120,2673: 1058's clip started at the order's first later run, 0.10 s after it and before the kill (365.811 s); the runner gave the second step at 366.590 s, its kind 1 took the immortal goblin some ten cells off, and the order walked there and made 1059 at 4126,2659 (369.523 s), its four strikes on that goblin and the runner's end past the last step at 371.807 s.
+
+The claims it bears: docs/re/arts.md, "The order's distance", "A step's ends".

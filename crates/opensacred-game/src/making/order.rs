@@ -16,6 +16,7 @@ use super::*;
 /// distance 0, then starts its clip ([`Playing`]); one it may not make ends.
 pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     let end = parts.end();
+    let refuse = parts.refuse();
     let reach = parts.reach();
     let Around {
         commands,
@@ -66,8 +67,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         return;
     }
     // An art made at a point wants it on the hero's floor, a straight way to it and a
-    // cell there he may stand on, else it ends without its regeneration, the hero
-    // standing (`0x51D840`, its case 3).
+    // cell there he may stand on, else its launch test refuses it, without its
+    // regeneration, the hero standing (`0x51D840`, its case 3).
     if launch(arts, making.art) == Some(3)
         && let Some(point) = making.point
     {
@@ -80,7 +81,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 making.art
             );
             body.stop();
-            end(commands);
+            refuse(commands);
             return;
         }
     }
@@ -194,8 +195,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         end(commands);
         return;
     };
-    // The awakening takes a dead creature that it may raise within 400, with a straight
-    // way to it, else it ends without its regeneration (`0x513868`).
+    // The awakening takes a dead creature that it may raise, else its launch test refuses it
+    // (`0x51D840`, its case 4), within 400 with a straight way to it, else its executor ends
+    // it, without its regeneration (`0x513868`, `0x513B09`).
     let raises = arts::style(making.art) == Some(Style::Raise);
     let bow = holding.and_then(|holding| bow_shot(making.art, holding.0.ranged, holding.0.gun));
     // The class of the gun in hand of one of the Dwarf's own three (#3122), a musket's
@@ -205,21 +207,28 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         .map(|holding| arts::executors_class(holding.0.class, holding.0.gun));
     if raises {
         let level = body.level();
-        let takes = corpses.get(making.target).is_ok_and(|(at, corpse)| {
-            let at = at.translation();
+        let Some((at, _)) = corpses.get(making.target).ok().filter(|(_, corpse)| {
             arts::raises(corpse.class, corpse.creature, corpse.dialogue, false)
-                && (at - here).xz().length() <= arts::RAISES_WITHIN
-                && crate::paths::clear(here.xz(), at.xz(), |cell| heights.walkable_on(cell, level))
-        });
-        if !takes {
+        }) else {
             info!("making: {} finds no dead creature to raise", making.art);
+            refuse(commands);
+            return;
+        };
+        let at = at.translation();
+        if (at - here).xz().length() > arts::RAISES_WITHIN
+            || !crate::paths::clear(here.xz(), at.xz(), |cell| heights.walkable_on(cell, level))
+        {
+            info!(
+                "making: {}'s dead creature lies too far or out of the way",
+                making.art
+            );
             end(commands);
             return;
         }
     }
     // The mortar wants its target's place, else its point, on the hero's floor and in a
-    // dungeon a straight way to it, else it ends without its regeneration, the hero
-    // standing (`0x51D840`).
+    // dungeon a straight way to it, else its launch test refuses it, without its
+    // regeneration, the hero standing (`0x51D840`).
     if arts::style(making.art) == Some(Style::Mortar) {
         let level = body.level();
         let aimed = creatures.get(making.target).ok().map(|(_, at, ..)| {
@@ -241,7 +250,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 making.art
             );
             body.stop();
-            end(commands);
+            refuse(commands);
             return;
         }
     }
@@ -257,7 +266,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         .map(|(_, at, ..)| at.translation());
     if making.target != hero && !raises && !changeling {
         // On an enemy hostile; one of the launch type 2 on a friend, which the aim
-        // admitted (#3124).
+        // admitted (#3124); else its launch test refuses it (`0x51D840`, its cases 1 and 2).
         let friendly = launch(arts, making.art) == Some(2);
         let Some((target, target_reach)) = creatures
             .get(making.target)
@@ -265,7 +274,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             .filter(|(_, _, mind, health)| (mind.hostile() || friendly) && health.current > 0)
             .map(|(_, at, mind, _)| (at.translation(), reach(mind)))
         else {
-            end(commands);
+            // Not followed (#5621): on its walk the order goes on to its creature's body and
+            // makes the art there, its target dead (`0x4FD0F0`'s later runs).
+            refuse(commands);
             return;
         };
         // With a bow, the `Rundum`, the `Hardhit` and the `Attacke` are shots made where
@@ -520,6 +531,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // Its comets at her left hand for its seconds (861, `0x50C633`).
         crate::elf_sights::multi_shot(commands, hero, level, seconds);
         arts.start(making.art);
+        // Not followed (#5622): under a combo the runner gives the next step at once, its
+        // test of the clip waived (`0x50C773`).
         end(commands);
         return;
     }
@@ -573,6 +586,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         if shot != arts::BOW_RUNDUM {
             arts.start_with(making.art, 1.0, None);
         }
+        // Not followed (#5622): under a combo the runner gives the next step at the shot's end
+        // (`0x4FDAC8`), and a special arrow's without a bow at once (`0x50C7AF`).
         end(commands);
         return;
     }

@@ -421,6 +421,14 @@ pub(crate) fn aim(
     }
 }
 
+/// Whether an attack ordered while the art `playing` plays waits at this frame ([`engage`]): until
+/// the second tick after the art's last act ([`crate::making::Playing::lets_go`]), and on while a
+/// combo runs (`combo_runs`), whose next step or end past its last takes it away
+/// (`0x53AA63`–`0x53AAC8`; docs/re/arts.md, "A left click during a combo").
+pub(crate) fn waits_for_art(playing: Option<&crate::making::Playing>, combo_runs: bool) -> bool {
+    playing.is_some_and(|playing| !playing.lets_go() || combo_runs)
+}
+
 /// What a gun's shot needs to strike: the shooter's gun's muzzle ([`crate::gun_fires::muzzle`])
 /// and the terrain's line of sight or flight ([`crate::making::in_sight`]).
 type GunSight<'w, 's> = (
@@ -538,13 +546,14 @@ fn engage(
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
     ),
-    (difficulty, arts, the_hero, under, nearest, arsenal): (
+    (difficulty, arts, the_hero, under, nearest, arsenal, combo): (
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::hero::Hero>>,
         Res<crate::under_cursor::UnderCursor>,
         Res<crate::crowd::Nearest>,
         Option<Res<crate::arsenal::Arsenal>>,
+        Option<Res<crate::combos::ComboRun>>,
     ),
     sight: GunSight,
 ) {
@@ -582,8 +591,13 @@ fn engage(
         // Ordered while an art plays, it waits until the second tick after the art's last act,
         // or the art's end (`aim`, #1215; docs/re/arts.md, "The click after the act", #4203), a
         // Ctrl click on the ground too (docs/decisions/arts.md, "A Ctrl click on the ground while
-        // an art plays").
-        if playing.is_some_and(|playing| !playing.lets_go()) {
+        // an art plays"); while a combo runs it waits on, its next step or its end past its last
+        // taking the click away (`combos`, `0x53AA63`–`0x53AAC8`; docs/re/arts.md, "A left click
+        // during a combo").
+        let combo_runs = combo
+            .as_deref()
+            .is_some_and(|combo| combo.running.is_some());
+        if waits_for_art(playing, combo_runs) {
             continue;
         }
         let target = attack
