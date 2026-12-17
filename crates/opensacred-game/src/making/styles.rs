@@ -239,6 +239,20 @@ impl Parts<'_, '_> {
         move |commands: &mut Commands| end_art(commands, hero)
     }
 
+    /// What ends the hero's order that its launch test refuses (`0x51D840`): at its first run, as
+    /// it stands ([`refuse_art`]), so that a running combo gives its next step; on its walk as any
+    /// end ([`end_art`]).
+    pub(super) fn refuse(&self) -> impl Fn(&mut Commands) + use<> {
+        let (hero, first) = (self.hero, !self.on_the_way);
+        move |commands: &mut Commands| {
+            if first {
+                refuse_art(commands, hero);
+            } else {
+                end_art(commands, hero);
+            }
+        }
+    }
+
     /// The reach of the hero and a creature, by their sizes (`0x4DBC60`, #642).
     pub(super) fn reach(&self) -> impl Fn(&Mind) -> u32 + use<> {
         let size = self.size;
