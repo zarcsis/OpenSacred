@@ -1488,7 +1488,7 @@ fn an_enter_groups_step_sends_its_held_member_and_moves_its_confused_ones_home_a
                 thief,
                 Transform::from_translation(at),
                 InTheWay::of(0, 0, None),
-                layered.clone(),
+                layered,
             ))
             .id()
     };
