@@ -199,8 +199,9 @@ use crate::{arts, drops, making};
 /// poison's layer (#5253); the version 131 whether the hero's next step is a placement's first
 /// (#5268); the version 132 a bolt's mark of its first contact left out, the BFG striking once a
 /// second (#5271); the version 133 a bubble's stand where a cell stopped it or an arrow burst it
-/// (#5273); the version 134 what the kept creatures away from the world did as they went (#5293).
-pub const VERSION: u32 = 134;
+/// (#5273); the version 134 what the kept creatures away from the world did as they went (#5293);
+/// the version 135 whether a placement's spell cleared its creature's mark (#5543).
+pub const VERSION: u32 = 135;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

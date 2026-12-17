@@ -341,6 +341,15 @@ impl Makers {
         } else {
             0
         };
+        // A `CreateNPC`'s last spell, or its mark cleared.
+        let given = (record.kind == CREATE_NPC)
+            .then(|| {
+                ops.iter().rev().find_map(|o| match (o.tag, &o.value) {
+                    (ART, Value::Str(name)) => Some(created_spell(script_spell(name))),
+                    _ => None,
+                })
+            })
+            .flatten();
         Ok(Some(Placement {
             born: None,
             model: model.clone(),
@@ -499,17 +508,11 @@ impl Makers {
                     })
                 })
                 .flatten(),
-            spell: if record.kind == CREATE_NPC {
-                ops.iter()
-                    .rev()
-                    .find_map(|o| match (o.tag, &o.value) {
-                        (ART, Value::Str(name)) => Some(script_spell(name)),
-                        _ => None,
-                    })
-                    .unwrap_or(0)
-            } else {
-                0
+            spell: match given {
+                Some(Given::Spell(spell)) => spell,
+                _ => 0,
             },
+            unmarked: given == Some(Given::Unmarked),
             quest_weapon: if record.kind == CREATE_NPC {
                 quest_weapon(ops)
             } else {
