@@ -566,3 +566,13 @@ The claims it bears: docs/re/ai.md, "The creatures' spells".
 **Seen** 2026-11-18 for #2896: a Seraphim of level 15 hired a creature of level 2 at her start on bronze, which then stood at its sector's highest level, 4.
 
 The claims it bears: docs/re/ai.md, "The scripts' hired followers".
+
+## The mark 1's first test with a goblin nearer the hero
+
+**Seen** 2026-12-17 for #5497 under the driver of #448 (`load all-arts-gladiator`, `god on`, `time 12:00`, `day-speed 0`, `cell 4133,2657`; probes at `0x4D5462` and `0x4D546B` and at the roll `0x4D5478`, each reading the caster's id `+0xC`, and the preset `look`, its count returned):
+- the creatures: an orc shaman 67 of level 3 spawned hostile 4 cells east of the Gladiator, and a goblin warrior 76 of level 1 spawned hostile and immortal a cell west of her, which struck her;
+- the look returned 0 before the spawns and 2 at each of its calls after, every 0.3 s, its argument (its range) 2,375 to 2,851 by the frames' times, its median 2,625 and 2,546 to 2,627 at nine calls of ten;
+- the shaman's 590 decisions over some 95 s, through four let-goes of hers (`hold … on`, then `off` a second later) and a hold of the goblin, each passed the list's test of more than one (`0x4D546B`) and none reached the roll: the goblin, nearer the hero, headed the list;
+- the hero then put at 4138,2658, beside the shaman and 7 cells from the goblin: from the look's next calls each of her decisions reached the roll, 14 of the 18 that followed.
+
+The claims it bears: docs/re/ai.md, "The stand count's stores"; docs/re/motions.md, "The fight stance".

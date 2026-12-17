@@ -2825,3 +2825,4 @@ The hero's loader `0x585C60` reads every entry of a hero's file, a network hero'
 - Which of the hold's bit's readers keeps the held hero from his next strike, and what an art under way does as the hold comes ("The spells' lock and their objects' tables").
 - What the caster's twenty slots `+0x263` do at a recast of the choir 66: whether a live choir's object 1011 (`0x527EFB` to `0x527F48`) moves onto the new creature ("The Daemon's spells", 66).
 - Whether a mounted Seraphim's bolts of 1019 at a point with no target fly along her mount's facing, some 85° off the point that she turns to (**hypothesis**; "The Seraphim's", "Her shots with 1018's and 1019's effects").
+- Whether anything reads the effect 13's whole value, which the domination makes the Vampiress's level (`0x5124A6`; "The Vampiress's", 1024).
