@@ -491,9 +491,9 @@ fn a_chain_lightning_ends_as_its_last_strike_lies_outside_the_3_by_3_about_the_h
 #[test]
 fn the_tentacles_kill_bursts_an_undead_that_would_rise_and_one_tentacle_rises_a_kill() {
     // docs/re/fight.md, "The kill under the tentacles": the kill bursts its victim whatever its
-    // class (`0x53382F`), an undead whose rise was rolled too, which so never rises; a skeleton
-    // warrior's body of its new type is the kill's own, raising no second tentacle; a body that
-    // a dialogue holds is not destroyed.
+    // class (`0x53382F`), one that rises too, though the hero's kill makes none rise there
+    // (`undead::Fate::last_under_tentacles`); a skeleton warrior's body of its new type is the
+    // kill's own, raising no second tentacle; a body that a dialogue holds is not destroyed.
     let tentacles = opensacred_data::tables::Spell {
         id: opensacred_rules::spells::TENTACLES,
         name: 0,

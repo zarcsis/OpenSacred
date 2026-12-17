@@ -7,11 +7,11 @@ use super::*;
 /// Each creature that the hero kills (its fall not a creature's) while the hero holds the
 /// tentacles' effect bursts, whatever its class, and raises a tentacle at its place, which strikes
 /// about itself once a second for the record's value 1, 10 s, and its sink (`0x533818`,
-/// `0x53382F`, #2104): an undead whose rise was rolled so never rises and gives nothing; a
-/// skeleton warrior's body of the type it changes into takes the burst in its place
-/// (`undead::change`), raising nothing of its own (docs/re/fight.md, "The kill under the
-/// tentacles"). While the hero holds the call of death's, it raises its value and the object 1010
-/// sounds and shows its sign at the corpse (`0x5339F3`, `doom_signs`).
+/// `0x53382F`, #2104; docs/re/fight.md, "The kill under the tentacles"): an undead whose rise was
+/// rolled dies its last death there, its rewards given, a skeleton warrior whole
+/// (`undead::Fate::last_under_tentacles`; docs/decisions/fight.md, "The undead's death under
+/// the tentacles is its last"). While the hero holds the call of death's, it raises its value
+/// and the object 1010 sounds and shows its sign at the corpse (`0x5339F3`, `doom_signs`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy observer takes its queries as arguments"

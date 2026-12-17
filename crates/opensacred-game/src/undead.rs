@@ -132,6 +132,16 @@ impl Fate {
             Self::Bursts | Self::Dies => None,
         }
     }
+
+    /// Its fate at the kill of a killer under the tentacles' effect, `tentacled`, which bursts it
+    /// at once (`spells::kills`, `0x53382F`): a rise rolled is its last death, its rewards given
+    /// (docs/decisions/fight.md, "The undead's death under the tentacles is its last").
+    pub fn last_under_tentacles(self, tentacled: bool) -> Self {
+        match self {
+            Self::Rises(_) if tentacled => Self::Dies,
+            fate => fate,
+        }
+    }
 }
 
 /// An undead that a bonus against the undead marked (`+0x2B7` bit `0x80`; `fight` marks it,
