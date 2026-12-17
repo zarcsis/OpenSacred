@@ -4138,29 +4138,41 @@ impl Arts {
         }
     }
 
-    /// Gives the entries their bonuses of the items' bonuses `bonuses` (each an art's id and a
-    /// value, [`crate::fight::art_bonuses`]), the old ones cleared (`0x5796A0` at `0x57AC6E`):
-    /// each art taken to its generic one (`0x52DA80`, [`generic`]) and found as `0x581D40` finds
-    /// it ([`Arts::index`]), its value added to that entry's bonus not for good
-    /// (`0x581F80(index, v, 0, 0)`), refused where the bonus would pass 255; then `weapon_arts`,
-    /// the items' bonus of every weapon art ([`crate::fight::concentration`]), to each entry of
-    /// the second table but 1019 so (`0x57A9E3`: `0x581F80(index, v, 0, 1)`); then `every`, the
+    /// Gives the entries of a creature of the type `kind` their bonuses of the items' bonuses
+    /// `bonuses` (each an art's id and a value, [`crate::fight::art_bonuses`]), the old ones
+    /// cleared (`0x5796A0` at `0x57AC6E`): each art taken to its generic one (`0x52DA80`,
+    /// [`generic`]) and found as `0x581D40` finds it ([`Arts::index`]), its value added to that
+    /// entry's bonus not for good, and to its linked form's ([`Arts::linked`]) (`0x581F80(index, v,
+    /// 0, 0)`), refused where the bonus would pass 255; then `weapon_arts`, the items' bonus of
+    /// every weapon art ([`crate::fight::concentration`]), to each entry of the second table but
+    /// 1019, the linked forms left (`0x57A9E3`: `0x581F80(index, v, 0, 1)`); then `every`, the
     /// sets' bonus of every art held (`0x571710`, sets 19 and 47), to each entry so.
-    pub fn set_bonuses(&mut self, bonuses: &[(u16, u16)], (weapon_arts, every): (u16, u16)) {
+    pub fn set_bonuses(
+        &mut self,
+        bonuses: &[(u16, u16)],
+        (weapon_arts, every): (u16, u16),
+        kind: u32,
+    ) {
         for entry in &mut self.entries {
             entry.bonus = 0;
         }
         let raise = |entry: &mut Entry, value: u16| {
             let raised = u32::from(entry.bonus) + u32::from(value);
-            if let Ok(bonus) = u8::try_from(raised) {
+            let bonus = u8::try_from(raised).ok();
+            if let Some(bonus) = bonus {
                 entry.bonus = bonus;
             }
+            bonus.is_some()
         };
         for &(art, value) in bonuses {
             let Some(index) = self.index(generic(art)) else {
                 continue;
             };
-            raise(&mut self.entries[index], value);
+            if raise(&mut self.entries[index], value)
+                && let Some(with) = self.linked(self.entries[index].art, kind)
+            {
+                raise(&mut self.entries[with], value);
+            }
         }
         if weapon_arts > 0 {
             for entry in &mut self.entries {
@@ -4324,26 +4336,24 @@ impl Arts {
         {
             entry.remaining += entry.time - before;
         }
-        if linked {
-            let with = RAISED_WITH
-                .iter()
-                .find(|&&(raised, _)| raised == art)
-                .and_then(|&(_, with)| self.index(with));
-            match with {
-                Some(with) => {
-                    self.raise(with, levels, for_good, false, context);
-                }
-                None => {
-                    let other = counterpart(art, context.kind);
-                    if other != art
-                        && let Some(other) = self.index(other)
-                    {
-                        self.raise(other, levels, for_good, false, context);
-                    }
-                }
-            }
+        if linked && let Some(with) = self.linked(art, context.kind) {
+            self.raise(with, levels, for_good, false, context);
         }
         true
+    }
+
+    /// The index of the entry that `0x581F80` raises with `art` of a creature of the type `kind`,
+    /// unless told to leave it: the art raised with it (`RAISED_WITH`) where the creature holds
+    /// it, else its [`counterpart`] where that is another that it holds.
+    fn linked(&self, art: u16, kind: u32) -> Option<usize> {
+        let with = RAISED_WITH
+            .iter()
+            .find(|&&(raised, _)| raised == art)
+            .and_then(|&(_, with)| self.index(with));
+        with.or_else(|| {
+            let other = counterpart(art, kind);
+            (other != art).then(|| self.index(other)).flatten()
+        })
     }
 
     /// Teaches `art` of `table` by `levels`, as that many runes would (`0x580750`, `0x581D40`,
