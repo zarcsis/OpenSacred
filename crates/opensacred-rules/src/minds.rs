@@ -2063,6 +2063,7 @@ impl Mind {
             hero,
             hero_moves,
             hero_held,
+            looked_held,
             takes_on,
             walking,
             striking,
@@ -2086,7 +2087,7 @@ impl Mind {
         // its wake restarts the timer's period, whose firing below wakes nothing (#4561).
         if seen && distance < RANGE && !self.held && !self.on_guard() && !striking {
             if !self.hostile()
-                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
+                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held))
             {
                 self.called();
             } else {
@@ -4790,17 +4791,32 @@ fn fires(clock: &mut f32, period: f32) -> bool {
     true
 }
 
-/// The hero's look about, every 0.3 s (`0x547070`), its timer's: the time gathered toward the
-/// next look.
+/// The hero's look about, every 0.3 s (`0x547070`), its timer's.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Look(f32);
+pub struct Look {
+    /// The time gathered toward the next look.
+    clock: f32,
+    /// Whether a hold of the hero held its timer back at the last tick.
+    held: bool,
+}
 
 impl Look {
-    /// Whether the hero looks in a tick of `dt` seconds: at the first tick that takes its timer
-    /// above 0.3 s, which keeps what is above, so that the looks come 2 or 3 ticks apart (#617).
-    pub fn looks(&mut self, dt: f32) -> bool {
-        self.0 += dt;
-        fires(&mut self.0, LOOK_EVERY)
+    /// Whether the hero looks in a tick of `dt` seconds, and if so whether it finds itself held:
+    /// at the first tick that takes its timer above 0.3 s, which keeps what is above, so that the
+    /// looks come 2 or 3 ticks apart (#617); none while a hold that sets its timer holds it,
+    /// `held`, at whose end the timer fires anew, its look finding the hero held still
+    /// (`0x531BB6`, `0x53918C` before `0x539538`; docs/re/ai.md, "Dormant and awake").
+    pub fn looks(&mut self, dt: f32, held: bool) -> Option<bool> {
+        if held {
+            self.held = true;
+            self.clock = 0.0;
+            return None;
+        }
+        if std::mem::take(&mut self.held) {
+            return Some(true);
+        }
+        self.clock += dt;
+        fires(&mut self.clock, LOOK_EVERY).then_some(false)
     }
 }
 
@@ -4820,9 +4836,11 @@ pub struct Senses<'a> {
     pub hero: Spot,
     pub hero_moves: bool,
     /// Whether the hero is held (`+0x200` bit `0x40000`, a knock-back's or a knock-down's hold):
-    /// its look wakes no hostile creature then ([`passes_gate`]), and a take-up of it ends
-    /// dormant (`0x543E93`).
+    /// a take-up of it ends dormant (`0x543E93`).
     pub hero_held: bool,
+    /// Whether the hero's look of this tick found it held, the first at its hold's end
+    /// ([`Look::looks`]): it wakes no hostile creature then ([`passes_gate`]).
+    pub looked_held: bool,
     pub takes_on: bool,
     /// Whether it walks or its strike or its shot plays, its action not 0: it takes no idle
     /// action then (`0x54EAA3`–`0x54EAC5`), nor a walk home.
