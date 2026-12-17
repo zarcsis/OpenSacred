@@ -570,7 +570,7 @@ pub(super) fn advance<'a>(
     // whole (`arts::ends_after_stance`, #4203). An attack ordered while it plays is taken at
     // the second tick after its last act (`Playing::act`), and its strike's clip ends the art
     // (`attack::engage`; docs/decisions/arts.md, "Art after its act ended by the attack's
-    // strike"); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
+    // strike", "A Ctrl click on the ground while an art plays"); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
     // docs/re/arts.md, "Her arts' ends", "The click after the act", #4072). It acts only
     // once its first clip has blended in (`Playing::blended`, #4259).
     let finished = arts::ends_after_stance(playing.stance);

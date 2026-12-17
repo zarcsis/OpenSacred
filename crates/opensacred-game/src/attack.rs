@@ -545,7 +545,9 @@ fn engage(
     ) in &mut heroes
     {
         // Ordered while an art plays, it waits until the second tick after the art's last act,
-        // or the art's end (`aim`, #1215; docs/re/arts.md, "The click after the act", #4203).
+        // or the art's end (`aim`, #1215; docs/re/arts.md, "The click after the act", #4203), a
+        // Ctrl click on the ground too (docs/decisions/arts.md, "A Ctrl click on the ground while
+        // an art plays").
         if playing.is_some_and(|playing| !playing.lets_go()) {
             continue;
         }
@@ -1088,7 +1090,8 @@ fn engage(
             .play(&mut player, *node, blend)
             .set_speed(played);
         // Over the clip of an art that has let it go, which ends with it (docs/decisions/arts.md,
-        // "Art after its act ended by the attack's strike").
+        // "Art after its act ended by the attack's strike", "A Ctrl click on the ground while an
+        // art plays").
         if playing.is_some() {
             debug!("attack: the hero's strike takes the action from its art");
             crate::making::cut_art(&mut commands, hero);
