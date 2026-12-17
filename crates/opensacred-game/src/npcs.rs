@@ -395,6 +395,10 @@ struct Placement {
     /// An NPC's script's spell, its `CreateNPC`'s last [`ART`] ([`script_spell`], `+0x2B6`), which
     /// a magician's chooser takes first (`0x4D31C0`, #1869); 0 for none.
     spell: u8,
+    /// Whether the spell given it cleared its mark ([`records::Given::Unmarked`]), so that it runs
+    /// no specials.
+    #[serde(default)]
+    unmarked: bool,
     /// The script name, lower case, of the one weapon whose strikes it takes, its `CreateNPC`'s
     /// last [`QUEST_WEAPON`] (`fight::QuestWeapon`); none for none.
     #[serde(default)]

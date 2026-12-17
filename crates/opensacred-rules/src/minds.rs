@@ -2803,9 +2803,10 @@ impl Mind {
         std::mem::take(&mut self.hero_after_cast)
     }
 
-    /// Its mark set to 0 by Anducar's guard's third roll (`0x4DB1AB`–`0x4DB24C`): it runs no
-    /// specials from then on but a boss's or a champion's keep-back, until its type is set again
-    /// (docs/re/ai.md, "The other marks").
+    /// Its mark set to 0 (`+0x25F`), by Anducar's guard's third roll (`0x4DB1AB`–`0x4DB24C`) or by
+    /// the spell that its record gives it (`0x483D01`, `0x47F08A`): it runs no specials from then
+    /// on but a boss's or a champion's keep-back, until its type is set again (docs/re/ai.md, "The
+    /// other marks", "The creatures' spells").
     pub fn unmark(&mut self) {
         self.phase = Some(0);
     }

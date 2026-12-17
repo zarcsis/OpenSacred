@@ -159,8 +159,8 @@ pub(super) const NO_SPELL: &str = "ecs_nospell";
 pub(super) const TELEPORTS: &str = "ecs_teleport";
 
 /// The spells that the records' reader gives the names of [`ART`] (`0x473306` on), each name
-/// whole and case aside; `ECS_NOSPELL` is −1, whose low byte a creature keeps (#1869).
-pub(super) const SPELL_NAMES: [(&str, u8); 27] = [
+/// whole and case aside; [`NO_SPELL`] is [`NO_SPELL_VALUE`] (#1869).
+pub(super) const SPELL_NAMES: [(&str, u8); 26] = [
     ("ecs_teleport", 1),
     ("ecs_superfluid", 4),
     ("ecs_firestrike", 5),
@@ -187,28 +187,67 @@ pub(super) const SPELL_NAMES: [(&str, u8); 27] = [
     ("ecs_reanimate", 43),
     ("ecs_healing", 7),
     ("ecs_fireskin", 24),
-    (NO_SPELL, u8::MAX),
 ];
+/// The value that the records' reader gives [`NO_SPELL`] (`0x473306` on).
+pub(super) const NO_SPELL_VALUE: i32 = -1;
 /// The summon's name, which the reader takes by its first 13 letters, a type after a space
 /// kept apart (`+0x261`): the spell 3.
 pub(super) const SUMMONS: &str = "ecs_bigsummon";
 /// What the reader gives a name it does not know, which it starts from (`0x4732B0`).
 pub(super) const UNKNOWN_SPELL: u8 = 0xFF;
 
-/// The spell that a creature keeps of a `CreateNPC`'s [`ART`] named `name` (`+0x2B6`, the low
-/// byte of the reader's value, `0x483D0A`): [`SPELL_NAMES`]', the summon's 3, else 255, which a
-/// magician's chooser takes for a spell of none (`casts::mage_spell`).
-pub(super) fn script_spell(name: &str) -> u8 {
+/// The value that the records' reader gives an [`ART`] named `name` (`0x473306` on): the summon's
+/// 3, [`SPELL_NAMES`]', [`NO_SPELL_VALUE`] for [`NO_SPELL`], else [`UNKNOWN_SPELL`].
+pub(super) fn script_spell(name: &str) -> i32 {
     if name
         .get(..SUMMONS.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(SUMMONS))
     {
         return 3;
     }
+    if name.eq_ignore_ascii_case(NO_SPELL) {
+        return NO_SPELL_VALUE;
+    }
     SPELL_NAMES
         .iter()
         .find(|(known, _)| name.eq_ignore_ascii_case(known))
-        .map_or(UNKNOWN_SPELL, |&(_, spell)| spell)
+        .map_or(i32::from(UNKNOWN_SPELL), |&(_, spell)| i32::from(spell))
+}
+
+/// What a creature keeps of the spell given it (docs/re/ai.md, "The creatures' spells").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Given {
+    /// Its spell (`+0x2B6`), the low byte of the reader's value: 255 a magician's chooser takes
+    /// for a spell of none (`casts::mage_spell`).
+    Spell(u8),
+    /// Its mark cleared (`+0x25F` 0): it runs no specials and fights hand to hand.
+    Unmarked,
+}
+
+/// What a creature keeps of a `CreateNPC`'s [`ART`] of the reader's value `value`: the mark
+/// cleared for [`NO_SPELL_VALUE`] (`0x483D01`), else the value's low byte (`0x483D0A`).
+pub(super) fn created_spell(value: i32) -> Given {
+    if value == NO_SPELL_VALUE {
+        Given::Unmarked
+    } else {
+        Given::Spell(low_byte(value))
+    }
+}
+
+/// What a creature that a `MakeGroup` rule equips keeps of the rule's spell of the reader's value
+/// `value`, which the rule keeps whole (`0x4AB940`): the mark cleared for [`UNKNOWN_SPELL`]
+/// (`0x47F08A`), else the value's low byte, 255 for [`NO_SPELL_VALUE`] (`0x47F09B`).
+pub(super) fn ruled_spell(value: i32) -> Given {
+    if value == i32::from(UNKNOWN_SPELL) {
+        Given::Unmarked
+    } else {
+        Given::Spell(low_byte(value))
+    }
+}
+
+/// The low byte of a reader's value.
+fn low_byte(value: i32) -> u8 {
+    value.to_le_bytes()[0]
 }
 /// The operand that `npcs` adds to a `Morph` that waited its turn in its creature's queue as it
 /// hands it to the world's records ([`take_steps`]): its level and health kept (the step

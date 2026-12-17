@@ -268,6 +268,9 @@ pub(super) fn spawn(
         );
         mind.hold(placement.dialogue, placement.trades != 0, placement.kept);
         mind.spell = placement.spell;
+        if placement.unmarked {
+            mind.unmark();
+        }
         mind.fun = placement.clips.fun_slots;
         if let Some(name) = &placement.quest_weapon {
             entity.insert(fight::QuestWeapon(name.clone()));
