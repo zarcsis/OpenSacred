@@ -298,13 +298,12 @@ pub(crate) fn aim(
             {
                 break 'refusal Some("no line nor way to it");
             }
-            // The stone, the cage, 19 and 36 are refused at a creature above their bound of
-            // levels (`0x51D840` at `0x51D90D`, #3239).
+            // The stone, the cage, 19, 36 and the master's bite 1031 are refused at a creature
+            // above their bound of levels (`0x51D840` at `0x51D90D`, #3239).
             let hero_level = experience
                 .as_deref()
                 .map_or(1, |experience| experience.level);
-            if spell
-                && launch == Some(1)
+            if launch == Some(1)
                 && target != hero
                 && let Ok((_, _, mind, _)) = creatures.get(target)
                 && let Some(level) = arts.arts.level_in_play(
