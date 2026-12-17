@@ -101,8 +101,12 @@ fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
         .init_resource::<DyingDice>()
         .add_systems(Update, die);
     let mut effects = crate::effects::Effects::default();
+    // The Dark Elf's 1044 (`souls::catches`).
     effects.add(
-        opensacred_rules::fight::Effect::new(opensacred_rules::arts::SOULCATCHER, 1.0),
+        opensacred_rules::fight::Effect {
+            art: 1044,
+            ..opensacred_rules::fight::Effect::new(opensacred_rules::arts::SOULCATCHER, 1.0)
+        },
         40.0,
     );
     app.world_mut()

@@ -269,7 +269,7 @@ pub(crate) fn die(
             let size = size.map_or(arrows::size(0), |size| size.0);
             let beside = at.is_some_and(|at| {
                 catchers.iter().any(|(catcher, body, effects)| {
-                    effects.holds(opensacred_rules::arts::SOULCATCHER)
+                    crate::souls::catches(effects)
                         && body.level() == way.level
                         && opensacred_rules::undead::beside_soulcatcher(
                             (catcher.translation - at.translation).xz().length(),

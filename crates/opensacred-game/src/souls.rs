@@ -1,7 +1,7 @@
 //! The souls of the bodies that vanish, and the Dark Elf's soulcatcher 1044 (#757; docs/re/arts.md,
 //! "The Dark Elf's"): each body that vanishes as it has lain its time (`bodies`, `0x541491`) makes
-//! its soul (780 by the FX event `0xC`), which homes on the Dark Elf where his effect 35 holds within
-//! 550 of it (the object 869, `0x5FF7C0`), and else rises where it lay, homing on nothing (#3133;
+//! its soul (780 by the FX event `0xC`), which homes on the Dark Elf where his 1044 holds within 550
+//! of it (the object 869, `0x5FF7C0`; [`catches`]), and else rises where it lay, homing on nothing (#3133;
 //! the class 5, the fire ghoul and the bodies held lying never vanish so). A homing soul flies toward
 //! him at `⌊10·t⌋` units a second, `t` its age, and as it
 //! reaches him, nearer than his size and its own, heals him `10 + 30·L` up to his most health
@@ -35,6 +35,14 @@ const NECK: [&str; 2] = [crate::making::NECK, "__Root"];
 /// in one update on another thread, so that the original may not always sound it.
 const ABSORBED_AFTER: f32 = 255.0 / 250.0;
 const ABSORBED: u32 = 2069;
+
+/// Whether `effects` hold the Dark Elf's soulcatcher: the effect 35 that his 1044 gives him for
+/// the life of its object 869, which the souls and the dying look for (`0x5FF7C0`), not the effect
+/// 35 by which other spells lock themselves on their bearers (`opensacred_rules::spells::BORNE`,
+/// keyed by those spells; #5392).
+pub(crate) fn catches(effects: &Effects) -> bool {
+    effects.holds_keyed(SOULCATCHER, 1044)
+}
 
 /// A soul on its way to the Dark Elf: his entity, its level, its age in seconds and the health it
 /// gives him.
@@ -158,7 +166,7 @@ pub(crate) struct Vanished {
     pub(crate) level: Level,
 }
 
-/// Sends the soul of each body that vanishes: to the hero where his effect 35 holds within
+/// Sends the soul of each body that vanishes: to the hero where his 1044 holds ([`catches`]) within
 /// [`SOUL_REACH`] of it on its level (`0x5ABB20`, #4397), of the health that his 1044 at its level
 /// in play gives, else rising where it lay, homing on nothing.
 fn catch(
@@ -169,9 +177,7 @@ fn catch(
     heroes: Query<(Entity, &Transform, &Body, &Effects)>,
 ) {
     let catcher = arts.as_deref().and_then(|arts| {
-        let (hero, at, body, _) = heroes
-            .iter()
-            .find(|(.., effects)| effects.holds(SOULCATCHER))?;
+        let (hero, at, body, _) = heroes.iter().find(|(.., effects)| catches(effects))?;
         let level = arts.arts.level_in_play(
             1044,
             opensacred_rules::arts::Creature {
@@ -289,7 +295,7 @@ fn home(
     }
 }
 
-/// The soulcatcher's absorption of each soul faded out, at the Dark Elf while its effect holds:
+/// The soulcatcher's absorption of each soul faded out, at the Dark Elf while his 1044 holds:
 /// its sound, and its twirls' swelling (`soulcatchers`).
 fn absorb(
     mut commands: Commands,
@@ -307,10 +313,7 @@ fn absorb(
             continue;
         }
         commands.entity(entity).despawn();
-        if heroes
-            .get(soul.to)
-            .is_ok_and(|effects| effects.holds(SOULCATCHER))
-        {
+        if heroes.get(soul.to).is_ok_and(catches) {
             sounds.write(crate::sfx::Play {
                 sound: crate::sfx::Of::Id(ABSORBED),
                 at: Some(soul.to),
@@ -349,6 +352,26 @@ mod tests {
         assert!(!homes((at, None), (near, Some((0, 0, 1)))));
         assert!(!homes((at, Some((0, 0, 1))), (near, None)));
         assert!(!homes((at, None), (Vec3::new(SOUL_REACH, 0.0, 0.0), None)));
+    }
+
+    #[test]
+    fn the_souls_take_the_dark_elfs_1044_alone_for_a_soulcatcher() {
+        use opensacred_rules::{fight::Effect, spells::BORNE};
+        let effect = |art| Effect {
+            id: SOULCATCHER,
+            whole: 0,
+            value: 0.0,
+            art,
+            level: 0,
+        };
+        // The Dwarf under the mines' sign 56, which locks it with its effect 35 (#5392).
+        let mut dwarf = Effects::default();
+        assert_eq!(BORNE, SOULCATCHER);
+        dwarf.add(effect(56), 10_000.0);
+        assert!(!catches(&dwarf));
+        let mut elf = Effects::default();
+        elf.add(effect(1044), 40.0);
+        assert!(catches(&elf));
     }
 
     /// The sector (0, 0) of open ground, every cell walked on.
