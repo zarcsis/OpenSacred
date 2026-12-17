@@ -1447,6 +1447,69 @@ fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
 }
 
 #[test]
+fn an_enter_groups_step_sends_its_held_member_and_moves_its_confused_ones_home_alone() {
+    // docs/re/ai.md, "The idle action": every member is sent the event 4 (`0x54F2AE`–`0x54F725`),
+    // which a held one takes for its hold's end, and a confused one is sent nothing, its home
+    // moved (`0x54F436`).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<FightRules>()
+        .init_resource::<crate::fight::Experience>()
+        .init_resource::<crate::frame::WorldTick>()
+        .insert_resource(open_field())
+        .add_systems(Update, think);
+    app.world_mut().resource_mut::<Nearest>().looked = true;
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    app.world_mut().spawn((
+        Transform::from_translation(at_cell(10.5, 10.5)),
+        Body::standing(),
+    ));
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let mut member = |x: f32, mind: &dyn Fn(&mut Mind)| {
+        let at = at_cell(x, 50.5);
+        let mut thief = Mind::new(at, 0x1, (true, false), Some(9), [70.0, 180.0], (307, 14));
+        mind(&mut thief);
+        app.world_mut()
+            .spawn((
+                thief,
+                Transform::from_translation(at),
+                InTheWay::of(0, 0, None),
+                layered,
+            ))
+            .id()
+    };
+    let stepper = member(20.5, &|_| {});
+    let held = member(22.5, &|mind| mind.knocked(600.0));
+    let confused = member(24.5, &|mind| mind.confused = true);
+    let home = app.world().get::<Mind>(confused).unwrap().home;
+    for _ in 0..200 {
+        app.update();
+        if app.world().get::<Walk>(stepper).is_some() {
+            break;
+        }
+    }
+    let world = app.world();
+    assert!(world.get::<Walk>(stepper).is_some(), "no step");
+    assert!(world.get::<Walk>(held).is_some());
+    assert!(world.get::<Walk>(confused).is_none());
+    assert_ne!(world.get::<Mind>(confused).unwrap().home, home);
+}
+
+#[test]
 fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
     // docs/re/ai.md, "Foes among the creatures" (#5454): the effect 13's bit leaves its choice as
     // it is, the hero's look taking it into its fight, and its melee stops it at each decision.

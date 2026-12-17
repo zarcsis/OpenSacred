@@ -2245,8 +2245,13 @@ impl Mind {
         // "At range: the AI's state 8").
         if idle && !walking && (!self.fighting || self.after_shot()) && !self.to_door {
             match idle_action(self, (here, hero), fellow_fights, rng) {
-                // A hostile one of the guards' mode takes its behaviour instead, its home moved
-                // to the step (#3073).
+                // A step of a member of an `Enter` function's group moves the whole group, itself
+                // among them, one of the guards' mode too (`0x54F2AE`; [`Self::fellow_steps`]).
+                Some(Idle::Step(step)) if self.enter && self.group.is_some() => {
+                    thought.step = Some(step);
+                }
+                // A lone hostile one of the guards' mode takes its behaviour instead, its home
+                // moved to the step (#3073).
                 Some(Idle::Step(step)) if self.guards_instead() => self.home = step,
                 Some(Idle::Step(step)) => {
                     thought.step = Some(step);
@@ -2453,6 +2458,13 @@ impl Mind {
     /// Whether it goes for a door in its way (the AI's state 1).
     pub fn to_door(&self) -> bool {
         self.to_door
+    }
+
+    /// An order to walk, the event 4, which it takes whatever its action and its AI's state
+    /// (`0x52F13D`–`0x52F177`; docs/re/ai.md, "An order to walk: the event 4"): it goes for its
+    /// door no more.
+    pub fn takes_order(&mut self) {
+        self.to_door = false;
     }
 
     /// Standing by the door it went for, which it opened or could not, it takes the AI's state 0
