@@ -82,6 +82,14 @@ pub(crate) fn gold_sound() -> sfx::Play {
 #[derive(Component)]
 pub struct Picks(Entity);
 
+impl Picks {
+    /// The hero sent to take `item`, for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn of(item: Entity) -> Self {
+        Self(item)
+    }
+}
+
 /// The hero's walk to take an item as a save keeps it (#3763): the item by its name.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedPicks {
