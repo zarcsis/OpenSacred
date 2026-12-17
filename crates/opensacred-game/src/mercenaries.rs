@@ -7,7 +7,8 @@
 //! cursor (`0x6D6760`); its values, its clips and its fight are made anew as an archer's rearming
 //! makes them (`npcs::Rearms`). An item that it may use, put on or not, makes it remark how the
 //! item compares with its hands' old ones (the event (8, `0x10`), `remarks::Remark::Equipment`,
-//! #1733); an item refused posts (8, `0x11`), which no case of the sound manager plays. A potion
+//! #1733); an item refused makes none, as the original's (8, `0x11`) is played by no case of the
+//! sound manager. A potion
 //! held the follower drinks (`0x54AA80` on it, #2904), as the belt's are drunk (`belt::drunk`),
 //! the potion gone from the cursor where it does anything.
 

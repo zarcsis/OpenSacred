@@ -463,7 +463,8 @@ pub(super) fn deleted(ops: &[opensacred_data::netscript::Operand]) -> Option<(St
 }
 
 /// The group of a `CreateNPC` of the operands `ops` (#669): its last tag [`GROUP`]'s number, if
-/// it is not 0, kept apart from the fills' packs, whose numbers stay below [`SCRIPT_GROUP`].
+/// it is not 0, kept apart from the fills' packs, whose numbers stay below [`SCRIPT_GROUP`]
+/// (docs/decisions/ai.md, "A fill's group numbered by its sector, record and leader").
 pub(super) fn script_group(ops: &[opensacred_data::netscript::Operand]) -> Option<u32> {
     ops.iter()
         .rev()

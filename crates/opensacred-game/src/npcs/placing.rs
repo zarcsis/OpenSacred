@@ -1034,7 +1034,8 @@ pub fn place(
                     };
                 // Its side as the creature maker leaves it for the entry's hostility (#580).
                 placement.side = minds::made_side(placement.class, made.creature, made.hostile);
-                // A pack's group, by its sector, its record and its leader.
+                // A pack's group, by its sector, its record and its leader (docs/decisions/ai.md,
+                // "A fill's group numbered by its sector, record and leader").
                 placement.group = made.pack.and_then(|leader| {
                     let run = u32::try_from(index * 100 + leader).ok()? % 1000;
                     Some((at.0 % 100 * 100 + at.1 % 100) * 1000 + run)

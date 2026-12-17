@@ -100,7 +100,8 @@ impl Crowd {
     }
 
     /// Whether another creature than `entity` stands in `cell` at `level`, the hero among them
-    /// (`0x54FCB0`).
+    /// (`0x54FCB0`): its own cell alone (docs/decisions/ai.md, "Parting and stepping aside by a
+    /// creature's own cell").
     pub fn crowded(&self, cell: Cell, level: Level, entity: Entity) -> bool {
         self.cells.get(&(cell, level)).is_some_and(|here| {
             here.iter()

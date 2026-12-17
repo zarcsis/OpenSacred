@@ -1174,6 +1174,8 @@ fn press_horse(
         return;
     };
     let here = hero.translation;
+    // Not followed (#5556): no horse is put or called where the master's sector is one of
+    // `0x63D260`'s places (the dungeons).
     if let Ok((mut at, mind, mut way, mut layered)) = horses.get_mut(horse) {
         let far = (at.translation - here).xz().length();
         if far > horses::BUTTON_MOUNTS_WITHIN && seat.is_none() && body.level().is_none() {

@@ -543,6 +543,8 @@ impl Body {
     /// about it are in ([`land`]), and its next step is tested, as after the engine's teleport
     /// (`sdk_ENGINE_TP`, `0x54D9D0`).
     pub fn put(&mut self, transform: &mut Transform, position: Vec3, arrival: Arrival) {
+        // Not followed (#5555): the hero's teleport puts each listed follower near him, at its own
+        // size (`+0x2B8` bit 2), its home the new place, else on his place.
         self.teleport(transform, position);
         self.landing = Some((paths::cell_of(position.x, position.z), arrival));
         self.just_placed = true;

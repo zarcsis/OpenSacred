@@ -89,9 +89,9 @@ pub const DEMON_FIRE: u16 = 50;
 /// What a big demon casts at a decision of its melee (`0x4D5B95`), standing: in one decision of
 /// three (a roll `rand() % 3` of 0, `0x4D5D96`–`0x4D5E94`) with a straight way to its target
 /// (`way`), the eye lasers in two cases of three (`choice`, a `rand() % 3` below 2) or the fire, with
-/// no deadline; without the way, none, and it fights hand to hand: the walk about its target that
-/// its specials order there (`0x4D5E99`–`0x4D5F2D`) goes on into the melee's decision, which turns
-/// it at its target at the next tick (docs/re/fight.md, "The stand under the special mode").
+/// no deadline; without the way, none, and it fights hand to hand at once, with no walk about its
+/// target (`0x4D5E99`–`0x4D5F2D`; docs/decisions/ai.md, "A big demon without a way fights at
+/// once").
 pub fn big_demon_casts(roll: u32, way: bool, choice: u32) -> Option<u16> {
     (roll.is_multiple_of(3) && way).then_some(if choice % 3 < 2 {
         EYE_LASERS
@@ -983,7 +983,8 @@ pub const SPIDER_LEAP_RISE: f32 = 150.0;
 /// The factor of the line to its target in its throw's velocity on the ground (the 10.0 of the
 /// double `0x890C78` and the float `0x89076C`).
 const SPIDER_LEAP_FACTOR: f32 = 10.0;
-/// A part of that line shorter than this along an axis is a roll instead (the other 10.0).
+/// A part of that line shorter than this along an axis is a roll instead (the double
+/// `0x890C78`'s other 10.0).
 const SPIDER_LEAP_SHORT: f32 = 10.0;
 /// That roll, `R(0, 100) − 50` (the float `0x8907D0`).
 const SPIDER_LEAP_SPREAD: u32 = 101;
@@ -1192,7 +1193,8 @@ pub const DRYADS_ARTS: [u16; 3] = [1062, 1004, 1008];
 
 /// The leap's search (`0x4D86BC`–`0x4D8879`): from the angle `R(0, 628)/100` radians, by 0.1 a
 /// try while below that and 60.28, a point `R(300, 500)` from `here` along it, the first that
-/// `fits`; none where none does.
+/// `fits`; none where none does, the dryad left where it stands (docs/decisions/ai.md, "The
+/// dryads' leap's search").
 pub fn leap_point(
     here: Spot,
     rng: &mut impl Dice,
@@ -1667,8 +1669,7 @@ pub fn aid_chance(creature: u32) -> Option<u32> {
 /// What a magician casts on a friend (`0x4D31C0`), with a roll `rand() % 101` below its chance
 /// ([`aid_chance`]): the heal on a friend under three quarters of its health (`wounded`), else on
 /// one that fights (`fighting`) the fire skin in two cases of three (`shield`, a `rand() % 3` below
-/// 2) or the stone skin; none without such a friend (**hypothesis** for the friends' rule, whose
-/// float operands are lost).
+/// 2) or the stone skin; none without such a friend.
 pub fn aid(roll: u32, chance: u32, (wounded, fighting): (bool, bool), shield: u32) -> Option<u16> {
     if roll % 101 >= chance {
         return None;

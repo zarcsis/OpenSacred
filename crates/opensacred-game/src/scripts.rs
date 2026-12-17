@@ -3163,6 +3163,8 @@ fn living_groups<'a>(
     npcs: Option<&npcs::Npcs>,
     minds: impl Iterator<Item = &'a Mind>,
 ) -> HashSet<u32> {
+    // Not followed (#5554): `GroupIsDead` takes the members ahead of the first living one out of
+    // the group's list and sets their group to 0.
     let mut living = npcs.map(npcs::Npcs::living_groups).unwrap_or_default();
     living.extend(
         minds
