@@ -68,13 +68,12 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             });
         // The Daemon's 1094 cuts its clip as it gives its effects.
         let ends = boon.as_ref().is_some_and(|boon| boon.ends);
-        // An art of the launch type 2 made on a friend gives it its effects and its
-        // sights there (`0x5490B0`; 1015's target, the wards' objects at it; #3124).
-        let bearer = if launch(arts, making.art) == Some(2) && creatures.contains(playing.target) {
-            playing.target
-        } else {
-            hero
-        };
+        let bearer = bearer(
+            launch(arts, making.art),
+            making.art,
+            (hero, playing.target),
+            creatures.contains(playing.target),
+        );
         if let Some(boon) = boon {
             info!("making: {} gives {bearer} {:?}", making.art, boon.effects);
             // The soulcatcher's object 869 hangs at him for its effect's time,
@@ -229,5 +228,23 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     }
     if finished {
         end(commands);
+    }
+}
+
+/// Who takes the effects and the sights of the boon `art`, of the launch type `launch`, that
+/// `hero` makes on `target`: a creature (`on_creature`) that an art of the launch type 2 is made
+/// on, his friend (`0x5490B0`; 1015's target, the wards' objects at it; #3124), else the hero; the
+/// Daemon's forms change their maker's form whatever creature they are made on, as no other hero
+/// is there to take it (`0x51A3D8`).
+pub(super) fn bearer(
+    launch: Option<u8>,
+    art: u16,
+    (hero, target): (Entity, Entity),
+    on_creature: bool,
+) -> Entity {
+    if launch == Some(2) && !arts::forms(art) && on_creature {
+        target
+    } else {
+        hero
     }
 }

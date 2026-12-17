@@ -189,17 +189,28 @@ pub(crate) fn aim(
             // is on (`0x51D840`).
             (Some(5), ..) if spell => (hero, at.translation(), Some(ground)),
             (Some(2), true, _) => (hero, at.translation(), None),
-            // A follower of his alive on his floor, his friend (`0x5490B0`, #3124), but for the
-            // Daemon's forms, which are his alone.
+            // The Daemon's forms pass over any creature alive, made on her with it for the
+            // order's target, which she and her mount turn to (`0x51D840`, its type 2 case;
+            // `arts::mount_turn`, `boons`).
             (Some(2), false, _)
-                if !arts::forms(art)
-                    && let Some(friend) = under.and_then(|entity| {
-                        let (_, place, _, health) = creatures.get(entity).ok()?;
-                        let (follower, way) = followers.get(entity).ok()?;
-                        let on_floor = way.is_none_or(|way| way.level == body.level());
-                        (follower.master == hero && health.current > 0 && on_floor)
-                            .then(|| (entity, place.translation()))
-                    }) =>
+                if arts::forms(art)
+                    && let Some(creature) =
+                        under.filter(|&entity| entity != hero).and_then(|entity| {
+                            let (_, place, _, health) = creatures.get(entity).ok()?;
+                            (health.current > 0).then(|| (entity, place.translation()))
+                        }) =>
+            {
+                (creature.0, creature.1, Some(ground))
+            }
+            // A follower of his alive on his floor, his friend (`0x5490B0`, #3124).
+            (Some(2), false, _)
+                if let Some(friend) = under.and_then(|entity| {
+                    let (_, place, _, health) = creatures.get(entity).ok()?;
+                    let (follower, way) = followers.get(entity).ok()?;
+                    let on_floor = way.is_none_or(|way| way.level == body.level());
+                    (follower.master == hero && health.current > 0 && on_floor)
+                        .then(|| (entity, place.translation()))
+                }) =>
             {
                 (friend.0, friend.1, Some(ground))
             }

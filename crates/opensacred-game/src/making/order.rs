@@ -840,6 +840,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             .map(|boon| vec![boon.point])
             .unwrap_or_default();
         // What it takes off and gives as it starts (the Daemon's 1094).
+        // Not followed (#5591): a form made on a creature takes the keys off that creature at
+        // its order (`0x51C5F0`), off her only at its act, and not at all on a friend of hers
+        // on her floor (`0x51A39B` to `0x51A3D0`).
         if let Some(boon) = boon.filter(|b| !b.clears.is_empty() || !b.starts.is_empty()) {
             commands
                 .entity(hero)
