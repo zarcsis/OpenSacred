@@ -81,7 +81,7 @@ pub(super) const BIG_DEMON: u32 = 53;
 /// flags (`quests::Turn`), as `I32x3`; past the scripts' last tag, `0xA0`.
 pub(crate) const AREA_TURN: u8 = 0xF0;
 /// The tags of `CreateNPC` that set `+0x200` bit `0x200` (`0x482510`), which keeps a creature
-/// out of its first update's flags (`opensacred_rules::minds::Mind::hold`).
+/// out of its first update's flags (`opensacred_rules::minds::Mind::first_update`).
 pub(super) const KEEPS: [u8; 4] = [0x1A, 0x70, 0x71, 0x72];
 /// The tag of a `CreateNPC` whose number puts its creature in that group (`+0x249`, through
 /// `0x4A9EF0`, at `0x483A46`), and the bit that keeps the scripts' groups apart from the fills'
