@@ -63,7 +63,8 @@ pub(crate) fn point_reached(
 /// original's handler of the order takes it (about `0x52FE40`, docs/re/arts.md, "The right
 /// button", #654), and with Ctrl held does nothing, the walk to himself that the original's then
 /// posts doing nothing (`0x52FE9D`, seen, #3434); a ready art that the launch test refuses stops
-/// him ([`stand_refused`]). A press of the left button ends an order not yet under way.
+/// him ([`stand_refused`]). A press of the left button ends an order not yet under way. A held
+/// hero takes no press (`hero_held`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -108,6 +109,7 @@ pub(crate) fn aim(
             Without<Dies>,
             Without<fight::Downed>,
             Without<fight::Pushed>,
+            Without<crate::hero_held::HeroHeld>,
         ),
     >,
 ) {

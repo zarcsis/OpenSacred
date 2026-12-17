@@ -375,6 +375,50 @@ fn a_walk_in_the_claw_jumps_flight_takes_the_action_and_ends_the_flight() {
 }
 
 #[test]
+fn the_dwarfs_gun_rundum_marks_its_act_at_its_last_shot_and_plays_on_to_its_stance() {
+    // docs/re/arts.md, "Which arts end at their act" (#5443): its run past its last hit point sets
+    // the ending flag alone, so that it ends at the second tick after its stance.
+    let mut world = World::new();
+    let target = world.spawn_empty().id();
+    let mut playing = Playing {
+        style: Style::Rundum,
+        points: vec![0.2, 0.35, 0.5, 0.6, 0.65],
+        ..Playing::stand_in(target)
+    };
+    // Its fourth shot fired: no act yet.
+    playing.fired = 4;
+    assert!(!strikes::gun_rundum_ends(&mut playing, true, false));
+    assert_eq!(playing.acted, None);
+    // Its fifth, at a tick: its act marked, and it plays on.
+    playing.fired = 5;
+    assert!(!strikes::gun_rundum_ends(&mut playing, true, false));
+    assert_eq!(playing.acted, Some(0));
+    // An attack ordered meanwhile is taken at the second tick after the act.
+    playing.acted = Some(2);
+    assert!(playing.lets_go());
+    assert!(!strikes::gun_rundum_ends(&mut playing, true, false));
+    assert_eq!(playing.acted, Some(2));
+    // The second tick after its stance started ends it.
+    let finished = arts::ends_after_stance(Some(2));
+    assert!(strikes::gun_rundum_ends(&mut playing, true, finished));
+    // A frame between the ticks, or one in its clip's blend, marks nothing.
+    let mut between = Playing {
+        fired: 5,
+        ..playing.clone()
+    };
+    between.acted = None;
+    assert!(!strikes::gun_rundum_ends(&mut between, false, false));
+    assert_eq!(between.acted, None);
+    // A clip of no hit point marks it at its first run past the blend, with no shot.
+    let mut none = Playing {
+        style: Style::Rundum,
+        ..Playing::stand_in(target)
+    };
+    assert!(!strikes::gun_rundum_ends(&mut none, true, false));
+    assert_eq!(none.acted, Some(0));
+}
+
+#[test]
 fn a_flight_that_a_wall_stops_sparks_at_its_flier() {
     use opensacred_data::world::{Cell, SIDE, Sector};
     use std::time::Duration;
