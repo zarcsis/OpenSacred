@@ -30,6 +30,13 @@ pub struct Index {
     /// cannot read from their bytecode. None in an index written before it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub leads: BTreeMap<String, Lead>,
+    /// The places that the tree's `DefPos`s (23) define, as its load keeps them before any record
+    /// runs, whatever the flow (`0x46F9B0`, `0x45F220`; docs/re/netscript.md, "The tree's load and
+    /// its tables"): by each name lower-cased the numbers of its last definition in the start's
+    /// and then the functions' order, which the game cannot read from their bytecode. None in an
+    /// index written before it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, Vec<i32>>,
 }
 
 /// Where a `Teleport` leads, as its record names it: its last operand of the tags `0x04`,

@@ -121,11 +121,21 @@ pub struct Started {
 }
 
 impl Started {
+    /// The places that the tree's load knows before any record runs ([`Index::places`]).
+    pub fn loaded_places(&self) -> quests::Positions {
+        let mut places = quests::Positions::default();
+        places.underlay(loaded_places(&self.index));
+        places
+    }
+
     /// The scripts as a loaded save left them, in place of the start's run (#1958): its state, its
-    /// functions done and its `rand()`, and none of the start's talks and texts, which the saved
-    /// game showed as it began.
+    /// places over those that the tree's load knows, its functions done and its `rand()`, and none
+    /// of the start's talks and texts, which the saved game showed as it began.
     pub fn resume(&mut self, saved: Saved) {
         self.state = saved.state;
+        // The tree's load fills its places as a save loads too; those that the save's runs
+        // defined lie over them (docs/decisions/netscript.md, "Places kept whole through a save").
+        self.state.positions.underlay(loaded_places(&self.index));
         self.done = saved.done;
         self.rng = saved.rng;
         self.mode = saved.mode;
@@ -564,10 +574,7 @@ pub fn run(
         .collect();
     sectors.sort();
     let runtime = runtime(assets, tree, index)?;
-    let mut state = quests::Scripts {
-        difficulty,
-        ..quests::Scripts::default()
-    };
+    let mut state = new_state(difficulty, runtime.index());
     let mut rng = seed.dice(SEED);
     let (start, begins, infos) = {
         let mut recorder = Recorder::new((tree, &creatures), runtime.index(), &mut state, &mut rng);
@@ -640,6 +647,26 @@ pub fn run(
             resumed: false,
         },
     })
+}
+
+/// The scripts' state of a new game on the difficulty `difficulty` as its start begins, the
+/// places that the tree of `index` defines known ([`loaded_places`]).
+fn new_state(difficulty: u8, index: &Index) -> quests::Scripts {
+    let mut state = quests::Scripts {
+        difficulty,
+        ..quests::Scripts::default()
+    };
+    state.positions.underlay(loaded_places(index));
+    state
+}
+
+/// The places that the tree of `index` defines, as its load keeps them before any record runs
+/// (`Index::places`; docs/re/netscript.md, "The tree's load and its tables").
+fn loaded_places(index: &Index) -> impl Iterator<Item = (&str, &[i32])> {
+    index
+        .places
+        .iter()
+        .map(|(name, numbers)| (name.as_str(), numbers.as_slice()))
 }
 
 /// Whether the scripts in `assets` were translated with this game's calls (#1399): the converter
@@ -1906,8 +1933,10 @@ impl Host for Recorder<'_> {
                 Handled::Done
             }
             "def_pos" => {
-                if let Some(name) = tags.texts("_01").first() {
-                    self.state.positions.define(name, &tags.numbers("_0B"));
+                match tags.texts("_01").as_slice() {
+                    [name, like, ..] => self.state.positions.define_like(name, like),
+                    [name] => self.state.positions.define(name, &tags.numbers("_0B")),
+                    [] => {}
                 }
                 Handled::Done
             }

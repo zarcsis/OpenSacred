@@ -830,6 +830,64 @@ fn a_place_defined_again_replaces_its_numbers() {
         Some(&[5536, 2291, 0, 7][..])
     );
     assert_eq!(positions.get("nowhere"), None);
+    // A number −1 fills none, and a place without its x and its y is not kept (`0x478780`).
+    positions.define("pos_posTochter", &[7]);
+    positions.define("filled", &[-1, 4, -1, 5, 6, 7]);
+    assert_eq!(positions.get("pos_postochter"), Some(&[1, 2, 3][..]));
+    assert_eq!(positions.get("filled"), Some(&[4, 5, 6, 7][..]));
+}
+
+#[test]
+fn a_place_of_a_second_name_takes_its_cell_and_radius() {
+    // docs/re/netscript.md, "Spawns and markers": `0x478780`'s two names.
+    let mut positions = Positions::default();
+    positions.define("LOC_RG1_ZIEL1", &[1246, 3422, 5, 2]);
+    positions.define("LOC_RG1_ZIEL2", &[7, 8]);
+    positions.define("LOC_RG1_DUNGEONZIEL1", &[0, 0]);
+    positions.define_like("LOC_RG1_DUNGEONZIEL1", "loc_rg1_ziel1");
+    positions.define_like("LOC_RG1_DUNGEONZIEL2", "LOC_RG1_ZIEL2");
+    positions.define_like("LOC_RG1_DUNGEONZIEL3", "nowhere");
+    assert_eq!(
+        positions.get("loc_rg1_dungeonziel1"),
+        Some(&[1246, 3422, 5, -1][..])
+    );
+    assert_eq!(
+        positions.get("loc_rg1_dungeonziel2"),
+        Some(&[7, 8, -1, -1][..])
+    );
+    assert_eq!(positions.get("loc_rg1_dungeonziel3"), None);
+    let place = positions.place("loc_rg1_dungeonziel1").unwrap();
+    assert_eq!(
+        (place.cell, place.radius, place.level),
+        ((1246, 3422), 5, 0)
+    );
+}
+
+#[test]
+fn the_loads_places_lie_under_those_the_runs_defined() {
+    // docs/re/netscript.md, "The tree's load and its tables".
+    let mut positions = Positions::default();
+    positions.define("pos_arena2002_1", &[10, 20]);
+    let loaded: [(&str, &[i32]); 3] = [
+        ("POS_ARENA2002_1", &[1, 2]),
+        ("pos_teleportZiel2404", &[3, 4, 0, 2, 9]),
+        ("nameless", &[]),
+    ];
+    positions.underlay(loaded);
+    assert_eq!(positions.get("pos_arena2002_1"), Some(&[10, 20][..]));
+    assert_eq!(
+        positions.get("pos_teleportziel2404"),
+        Some(&[3, 4, 0, 2][..])
+    );
+    assert_eq!(positions.get("nameless"), None);
+    let places: Vec<(&str, Place)> = positions.places().collect();
+    assert_eq!(
+        places,
+        [
+            ("pos_arena2002_1", Place::of(&[10, 20]).unwrap()),
+            ("pos_teleportziel2404", Place::of(&[3, 4, 0, 2]).unwrap()),
+        ]
+    );
 }
 
 #[test]

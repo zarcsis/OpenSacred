@@ -7,7 +7,11 @@ use super::*;
 
 /// A runtime of the Luau files `sources` (name, source), each function indexed by its key.
 fn runtime(sources: &[(&str, &str)]) -> Runtime {
-    let mut index = Index::default();
+    runtime_of(sources, Index::default())
+}
+
+/// The runtime of `sources`, their functions added to `index`.
+fn runtime_of(sources: &[(&str, &str)], mut index: Index) -> Runtime {
     let mut bytecode = BTreeMap::new();
     for &(file, source) in sources {
         bytecode.insert(
@@ -1857,6 +1861,105 @@ fn a_loaded_start_takes_the_saves_scripts_and_none_of_its_windows() {
     assert_eq!(live.variable("started"), 0);
     assert_eq!(live.variable("played"), 3);
     assert_eq!(live.saved(), saved);
+}
+
+#[test]
+fn a_place_that_a_function_not_run_defines_is_known_from_the_start() {
+    // docs/re/netscript.md, "The tree's load and its tables": `Region20Init` defines the arena's
+    // place, and quest 2002's function sends the hero there before it runs.
+    let index = Index {
+        places: BTreeMap::from([("pos_arena2002_1".into(), vec![3205, 2910, 0, 1])]),
+        ..Index::default()
+    };
+    let runtime = runtime_of(
+        &[(
+            "functions.luau",
+            "local F = {}\n\
+                 F[\"Region20Init\"] = function()\n\
+                 def_pos { _01 = \"pos_arena2002_1\", _0B = { 3205, 2910, 0, 1 } }\n\
+                 return true\n\
+                 end\n\
+                 F[\"monster2_2002\"] = function()\n\
+                 teleport { _04 = \"pos_arena2002_1\" }\n\
+                 return true\n\
+                 end\n\
+                 F[\"QIS_OnEnter2600\"] = function()\n\
+                 def_pos { _01 = { \"LOC_RG1_DUNGEONZIEL1\", \"pos_arena2002_1\" } }\n\
+                 teleport { _04 = \"loc_rg1_dungeonziel1\" }\n\
+                 return true\n\
+                 end\n\
+                 return F",
+        )],
+        index,
+    );
+    let state = new_state(0, runtime.index());
+    let started = Started {
+        assets: PathBuf::new(),
+        tree: "TEST".into(),
+        index: runtime.index().clone(),
+        state,
+        done: runtime.done(),
+        rng: Rng::of(0, 0, SEED),
+        creatures: HashSet::new(),
+        begins: Vec::new(),
+        infos: Vec::new(),
+        mode: Mode::default(),
+        resumed: false,
+    };
+    let mut live = Live::new(runtime, started);
+    assert_eq!(
+        live.run_named("monster2_2002").teleports,
+        [Teleport {
+            cell: (3205, 2910),
+            layer: 1,
+            heading: None,
+        }]
+    );
+    // A place of a second name takes its cell and radius, not its level (`0x478780`).
+    assert_eq!(
+        live.run_named("QIS_OnEnter2600").teleports,
+        [Teleport {
+            cell: (3205, 2910),
+            layer: 0,
+            heading: None,
+        }]
+    );
+}
+
+#[test]
+fn a_saves_places_lie_over_those_that_the_trees_load_knows() {
+    // docs/re/netscript.md, "The tree's load and its tables": the load fills its places as a
+    // save loads too, and a save of an older game named none of them.
+    let index = Index {
+        places: BTreeMap::from([("moved".into(), vec![1, 2]), ("unrun".into(), vec![3, 4])]),
+        ..Index::default()
+    };
+    let runtime = runtime_of(&[], index);
+    let mut started = Started {
+        assets: PathBuf::new(),
+        tree: "TEST".into(),
+        index: runtime.index().clone(),
+        state: quests::Scripts::default(),
+        done: runtime.done(),
+        rng: Rng::of(0, 0, SEED),
+        creatures: HashSet::new(),
+        begins: Vec::new(),
+        infos: Vec::new(),
+        mode: Mode::default(),
+        resumed: false,
+    };
+    let mut played = quests::Scripts::default();
+    played.positions.define("moved", &[5, 6]);
+    started.resume(Saved {
+        state: played,
+        done: Vec::new(),
+        rng: Rng::of(1, 2, 3),
+        mode: Mode::default(),
+    });
+    assert_eq!(started.state.positions.get("moved"), Some(&[5, 6][..]));
+    assert_eq!(started.state.positions.get("unrun"), Some(&[3, 4][..]));
+    let loaded = started.loaded_places();
+    assert_eq!(loaded.get("moved"), Some(&[1, 2][..]));
 }
 
 /// The scripts of `runtime` as they go on after its start script ran.

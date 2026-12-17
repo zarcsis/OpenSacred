@@ -114,12 +114,13 @@ impl Npcs {
             .map_or(0, |values| (values.lowest + values.highest) / 2)
     }
 
-    /// Reads the records of the scripts that ran, `tree` (`scripts::run`), and the tables, and
-    /// what of them the hero's template's items `worn` are ([`Self::hero_holds`]), for the game
-    /// of the seed `game`.
+    /// Reads the records of the scripts that ran, `tree` (`scripts::run`), the places that the
+    /// tree's load knows, `loaded` (`scripts::Started::loaded_places`), under those that the
+    /// records define, and the tables, and what of them the hero's template's items `worn` are
+    /// ([`Self::hero_holds`]), for the game of the seed `game`.
     pub fn read(
         shared: &sectors::Shared,
-        tree: &Tree,
+        (tree, loaded): (&Tree, &quests::Positions),
         worn: &[u32],
         (difficulty, game): (opensacred_rules::drops::Difficulty, crate::seed::Game),
     ) -> Result<Self> {
@@ -218,7 +219,11 @@ impl Npcs {
                     .map(move |r| (std::ptr::from_ref(r), region))
             })
             .collect();
-        let positions = positions(records.iter().copied());
+        let mut places: Places = loaded
+            .places()
+            .map(|(name, place)| (name.to_owned(), place))
+            .collect();
+        places.extend(positions(records.iter().copied()));
         let targets = goto_targets(&records);
         // The NPCs' models' clips by their slots, each model read once.
         let mut model_slots: HashMap<String, motions::Slots> = HashMap::new();
@@ -237,13 +242,9 @@ impl Npcs {
                 started: !in_sectors.contains(&std::ptr::from_ref(*record)),
                 region: regions.get(&std::ptr::from_ref(*record)).copied(),
             };
-            if let Some(placement) = makers.placement(
-                record,
-                ops,
-                origin,
-                (&positions, &targets),
-                &mut model_slots,
-            )? {
+            if let Some(placement) =
+                makers.placement(record, ops, origin, (&places, &targets), &mut model_slots)?
+            {
                 placements.push(placement);
                 made.insert(std::ptr::from_ref(*record), placements.len() - 1);
             }
@@ -428,7 +429,7 @@ impl Npcs {
                 .iter()
                 .flat_map(|balance| balance.tail_4.iter().map(|row| (row.key, row.words)))
                 .collect(),
-            places: positions,
+            places,
             pending: Vec::new(),
             played: HashSet::new(),
             near: HashMap::new(),
