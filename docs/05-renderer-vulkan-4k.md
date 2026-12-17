@@ -203,6 +203,7 @@ The models', the items' and the effects' textures come as KTX2 since #700, the o
 7. **Size:** upscaling all textures ×4 gives ≈25 GB in BC7 (estimate), so HD packs are selective and separate.
 
 HD packs are derived from the game assets and, like the assets themselves, are not published.
+An HD pack is a mod of the asset layer alone, built into a folder among the player's mods (docs/13 §2.1).
 
 ## 6. Platforms
 
