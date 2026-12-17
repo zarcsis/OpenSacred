@@ -2629,3 +2629,77 @@ fn a_creature_off_the_timer_regenerates_none_until_it_runs_again() {
     }
     assert!(health(&app) > 10, "{}", health(&app));
 }
+
+#[test]
+fn the_tentacles_kill_of_an_undead_that_would_rise_is_its_last_death_its_rewards_given() {
+    // docs/decisions/fight.md, "The undead's death under the tentacles is its last": the
+    // console's kill as the hero's, by dice by which the magic skeleton rises.
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 10.0,
+        defence: 10.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let run = |tentacled: bool| {
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 0, 0)));
+        world.init_resource::<Experience>();
+        world.init_resource::<Rules>();
+        let mut effects = crate::effects::Effects::default();
+        if tentacled {
+            effects.add(
+                opensacred_rules::fight::Effect {
+                    id: opensacred_rules::spells::TENTACLED,
+                    whole: 2,
+                    value: 0.0,
+                    art: u32::from(opensacred_rules::spells::TENTACLES),
+                    level: 0,
+                },
+                30.0,
+            );
+        }
+        world.spawn((Transform::default(), crate::hero::Body::standing(), effects));
+        let mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            opensacred_rules::ways::HOSTILE,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (48, 1),
+        );
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 7,
+        };
+        let skeleton = world
+            .spawn((
+                Transform::from_xyz(100.0, 0.0, 0.0),
+                health,
+                mind,
+                combat,
+                Worth([100, 0]),
+            ))
+            .id();
+        let lines = world.run_system_cached_with(kill, 5).unwrap().unwrap();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        let rises = world.get::<Dies>(skeleton).map(|dies| dies.rises);
+        (rises, world.resource::<Experience>().points)
+    };
+    // Alone, it falls to rise again and gives nothing.
+    assert_eq!(run(false), (Some(true), 0));
+    // Under the tentacles it dies its last death and gives its experience.
+    let (rises, points) = run(true);
+    assert_eq!(rises, Some(false));
+    assert!(points > 0);
+}

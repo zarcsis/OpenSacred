@@ -2435,7 +2435,9 @@ fn death(
                 striker.level,
             );
         }
-        fate
+        // Under the tentacles a rise rolled is a last death, after the magic skeleton's drain,
+        // which comes all the same (`0x532E8D`).
+        fate.last_under_tentacles(striker.hero && tentacled(&killer))
     });
     // An Underworld hunter's hunted one bursts as it dies (`0x5337FF`).
     let hunted = striker
@@ -3153,6 +3155,9 @@ fn items_experience(holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
 /// fall is a last death.
 struct Slayer<'a> {
     banished: bool,
+    /// Whether it holds the tentacles' effect, under which a fall is a last death
+    /// ([`crate::undead::Fate::last_under_tentacles`]).
+    tentacled: bool,
     /// Whether the creatures it fells die their last death, rolling no rise: the terror's, which
     /// sets their most health 0 (`+0x4D4`; docs/re/fight.md, "The terror (852)").
     last: bool,
@@ -3160,6 +3165,14 @@ struct Slayer<'a> {
     sets: Option<&'a opensacred_rules::set_bonuses::Stats>,
     holding: Option<&'a Holding>,
     combat: Option<&'a Combat>,
+}
+
+/// Whether the `effects` of a killer hold the Daemon's tentacles' effect 41
+/// (`opensacred_rules::spells::TENTACLED`), which bursts its kills (`spells::kills`).
+fn tentacled(effects: &[opensacred_rules::fight::Effect]) -> bool {
+    effects
+        .iter()
+        .any(|effect| effect.id == opensacred_rules::spells::TENTACLED)
 }
 
 /// The stored attributes of a creature's `combat`, none without it.
@@ -3176,6 +3189,7 @@ impl<'a> Slayer<'a> {
         let sets = holding.map(|holding| &holding.0.sets);
         Self {
             banished: potions::banishes(effects),
+            tentacled: tentacled(effects),
             last: false,
             bonus: (
                 killers_bonus(holding, attributes_of(combat), effects),
@@ -3220,6 +3234,7 @@ impl<'a> Slayer<'a> {
                     ),
                 ),
             )
+            .last_under_tentacles(self.tentacled)
         };
         if let crate::undead::Fate::Bursts = fate {
             commands.entity(entity).insert(crate::undead::Bursts);
