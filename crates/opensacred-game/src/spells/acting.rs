@@ -397,36 +397,36 @@ pub(super) fn act(
                 // docs/decisions/arts.md, "The changeling takes the nearest 20"), each into an
                 // animal at random (`0x795E20`); not an animal that stands in for one changed,
                 // which holds the effect.
-                let mut changed: Vec<(Entity, f32, bool)> = hearers
+                let mut changed: Vec<(Entity, f32, fight::Rank)> = hearers
                     .iter()
                     .filter(|(entity, _, mind, ..)| mind.hostile() && !animals.contains(*entity))
                     .filter_map(|(entity, at, mind, ..)| {
                         let d = (at.translation() - here).xz().length();
-                        let boss = targets
+                        let rank = targets
                             .get(entity)
                             .ok()
                             .and_then(|(.., rank)| rank)
-                            .is_some_and(|rank| rank.0 == fight::Rank::Boss);
+                            .map_or(fight::Rank::Common, |rank| rank.0);
                         (d < spells::CHANGES_WITHIN
                             && spells::changes(
                                 mind.class,
                                 mind.big,
                                 mind.level,
-                                boss,
+                                rank,
                                 experience.level,
                                 act.level,
                             ))
-                        .then_some((entity, d, boss))
+                        .then_some((entity, d, rank))
                     })
                     .collect();
                 changed.sort_by(|a, b| a.1.total_cmp(&b.1));
                 changed.truncate(spells::CHANGES_MOST);
-                for (entity, _, boss) in changed {
+                for (entity, _, rank) in changed {
                     let roll = dice
                         .0
                         .below(u32::try_from(spells::ANIMALS.len()).unwrap_or(1));
                     let animal = spells::ANIMALS[usize::try_from(roll).unwrap_or(0)];
-                    let seconds = spells::changed_seconds(record, act.level, boss);
+                    let seconds = spells::changed_seconds(record, act.level, rank);
                     commands.queue(move |world: &mut World| change(world, entity, animal, seconds));
                 }
             }
