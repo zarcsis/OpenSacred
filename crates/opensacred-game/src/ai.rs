@@ -1387,19 +1387,21 @@ fn think(
     // A group's members, the stepper among them, step by the same step, each within 50 more and
     // its home within 50 of its target; a walking member is sent anew (`0x54F2AE` to `0x54F725`).
     for (group, step) in grouped {
-        for (entity, transform, _, mut mind, _, _, (knocked, _), _) in &mut creatures {
-            let sliding = knocked.is_some();
-            // Not one that goes for a door, nor one knocked back.
-            if mind.group != Some(group) || mind.to_door() || sliding || mind.held() {
+        for (entity, transform, _, mut mind, ..) in &mut creatures {
+            if mind.group != Some(group) {
                 continue;
             }
             let here = transform.translation;
             let target = mind.fellow_steps(spot(here), spot(step), &mut minds.rng);
-            // A hostile one of the guards' mode takes its behaviour instead, its home moved
-            // (#3073).
-            if mind.guards_instead() {
+            // A confused one is sent nothing, its home moved all the same (`0x54F436`); a hostile
+            // one of the guards' mode takes its behaviour instead, its home moved (#3073).
+            if mind.confused || mind.guards_instead() {
                 continue;
             }
+            // The event 4 takes it whatever it does (`0x52F13D`): one going for a door leaves it,
+            // and one held or knocked walks as its hold ends, its walk waiting (`npcs::walking`).
+            mind.opening = None;
+            mind.takes_order();
             steps.push((entity, point(target, here.y)));
         }
     }
