@@ -532,3 +532,74 @@ fn the_heros_melee_comes_on_at_a_foe_on_another_level_and_strikes_on_its_level()
         .unwrap();
     assert_eq!(ticks, 2);
 }
+
+/// The hero of [`ordered_at`] at a creature `distance` away, holding the Seraphim's effects
+/// `effects`, its shots' clips the railgun's at the node 6 and the BFG's at the node 7, each of
+/// the fractions 0.3 and 0.6, shooting three ticks after its order; and the node its clip plays.
+fn shooting_at(distance: f32, effects: &[u32]) -> (App, Entity, Entity, AnimationNodeIndex) {
+    let (mut app, hero, _, player) = ordered_at(distance);
+    let node = AnimationNodeIndex::new;
+    app.world_mut().resource_mut::<Clips>().bolts = [
+        Some((node(6), Handle::default(), [0.3, 0.6])),
+        Some((node(7), Handle::default(), [0.3, 0.6])),
+    ];
+    let mut held = crate::effects::Effects::default();
+    for &effect in effects {
+        held.add(opensacred_rules::fight::Effect::new(effect, 1.0), 30.0);
+    }
+    app.world_mut().entity_mut(hero).insert(held);
+    for _ in 0..3 {
+        frame::<crate::voices::Speak>(&mut app, true);
+    }
+    let main = app
+        .world()
+        .get::<AnimationTransitions>(player)
+        .and_then(AnimationTransitions::get_main_animation)
+        .unwrap_or(node(0));
+    (app, hero, player, main)
+}
+
+#[test]
+fn with_both_bolts_effects_her_shot_plays_the_staffs_clip_and_looses_the_railguns_two_bolts() {
+    // docs/re/arts.md, "Her shots with 1018's and 1019's effects" (#5373): the clip the effect
+    // 16's, the bolts the effect 17's, at any distance.
+    for distance in [100.0, 300.0] {
+        let (mut app, hero, player, main) = shooting_at(distance, &[BFG, RAILGUN]);
+        let striking = app
+            .world()
+            .get::<Striking>(hero)
+            .map(|striking| striking.bolt);
+        assert_eq!(striking, Some(Some(Bolt::Bfg)), "{distance}");
+        assert_eq!(main, AnimationNodeIndex::new(7), "{distance}");
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player)
+            .unwrap()
+            .animation_mut(main)
+            .unwrap()
+            .seek_to(0.35);
+        let fired = frame::<crate::bolts::Fire>(&mut app, true);
+        assert_eq!(
+            fired
+                .iter()
+                .map(|fire| (fire.bolt, fire.only))
+                .collect::<Vec<_>>(),
+            [(Bolt::Railgun, Some(0))],
+            "{distance}"
+        );
+    }
+    // With the effect 16 alone and no staff in her hand, beyond 200 her shot looses nothing.
+    let (mut app, hero, player, main) = shooting_at(300.0, &[BFG]);
+    assert_eq!(
+        app.world()
+            .get::<Striking>(hero)
+            .map(|striking| striking.bolt),
+        Some(Some(Bolt::Bfg))
+    );
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(main)
+        .unwrap()
+        .seek_to(0.35);
+    assert!(frame::<crate::bolts::Fire>(&mut app, true).is_empty());
+}

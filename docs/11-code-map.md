@@ -550,6 +550,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/arrows.rs`: The archers' arrows
 - `crates/opensacred-rules/src/arts.rs`: A creature's combat arts
 - `crates/opensacred-rules/src/arts/attacke.rs`: An `Attacke`'s targets and its ends
+- `crates/opensacred-rules/src/arts/bolts.rs`: The Seraphim's bolts
 - `crates/opensacred-rules/src/breath.rs`: The Daemon's breath of fire's flight (docs/re/arts.md, "The Daemon's"; docs/re/effects.md, "The breath
 - `crates/opensacred-rules/src/butterflies.rs`: The butterflies' swarms
 - `crates/opensacred-rules/src/casts.rs`: The creatures' casts
