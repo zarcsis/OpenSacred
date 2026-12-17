@@ -431,6 +431,40 @@ pub(super) fn make(
     }
 }
 
+/// What a walk ordered while an art plays does at this frame ([`walk_ordered`]).
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum WalkOrdered {
+    /// It is lost: the maker's `+0x200` bit `0x10` holds.
+    Lost,
+    /// It waits for the world's next tick.
+    Waits,
+    /// It takes the action from the art, and the hero walks off; `ends_flight`, a flight under
+    /// way ends with the art where it has brought the hero.
+    Takes {
+        /// Whether the flight under way, if any, ends with the art.
+        ends_flight: bool,
+    },
+}
+
+/// What a walk ordered while `playing` of the art `art` plays does, `at_tick` whether the world
+/// ticks in this frame: lost while the maker's `+0x200` bit `0x10` holds ([`Playing::holds_bit`],
+/// `0x52EE6B`), the jumps' flights to their landing among them; else, at the world's next tick, it
+/// takes the action, before the art's act or after it (`0x4EE030`), in the Vampiress's claw jump
+/// 1032's flight too, which ends where it has brought her; but the Dark Elf's leap flies on, and
+/// the hero walks on from its landing (`hero::run`; docs/re/arts.md, "A walk while an art plays",
+/// "The click after the act", #4123).
+pub(super) fn walk_ordered(playing: &Playing, art: u16, at_tick: bool) -> WalkOrdered {
+    if playing.holds_bit(art) {
+        WalkOrdered::Lost
+    } else if at_tick {
+        WalkOrdered::Takes {
+            ends_flight: playing.style != Style::Panther,
+        }
+    } else {
+        WalkOrdered::Waits
+    }
+}
+
 /// The art in play brought to this frame: a walk ordered while it plays, its clip after a load or
 /// under a new graph, and its stance once its clip's end blends into it; its [`Act`], or none
 /// where it has ended.
@@ -446,6 +480,7 @@ pub(super) fn advance<'a>(
         speed,
         animations,
         leaps,
+        heights,
         nearest,
         ..
     } = around;
@@ -458,27 +493,32 @@ pub(super) fn advance<'a>(
         effects,
         riding,
         clips,
+        ref mut transform,
         ref mut body,
         ref mut player,
         ref mut transitions,
         ref mut arts,
         ..
     } = *parts;
-    // A walk ordered while it plays takes the action from it at the next tick of the
-    // world, before its act or after it, and the hero walks off (`0x4EE030`); while the
-    // maker's `+0x200` bit `0x10` holds, and while a flight carries the hero, the walk is
-    // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123), but in the
-    // Dark Elf's leap, which sets no bit: there it walks on from the landing (`hero::run`;
-    // docs/re/arts.md, "The click after the act"). A walk's point may lie however far
+    // A walk ordered while it plays (`walk_ordered`); a walk's point may lie however far
     // (docs/decisions/arts.md, "Walk to a point beyond 2,000 taken").
     if body.ordered() {
-        let flight_holds = leaps.contains(hero) && playing.style != Style::Panther;
-        if playing.holds_bit(making.art) || flight_holds {
-            body.stop();
-        } else if tick.seconds.is_some() {
-            info!("making: a walk takes the action from {}", making.art);
-            cut_art(commands, hero);
-            return None;
+        match walk_ordered(&playing, making.art, tick.seconds.is_some()) {
+            WalkOrdered::Lost => body.stop(),
+            WalkOrdered::Waits => {}
+            WalkOrdered::Takes { ends_flight } => {
+                info!("making: a walk takes the action from {}", making.art);
+                cut_art(commands, hero);
+                // Out of its flight, on the ground under where it has brought the hero, as a
+                // cell that stops it puts it (`flights::leap`).
+                if ends_flight && leaps.contains(hero) {
+                    let at = transform.translation;
+                    transform.translation.y =
+                        heights.standing(at.x, at.z, body.level()).unwrap_or(at.y);
+                    commands.entity(hero).remove::<Leap>();
+                }
+                return None;
+            }
         }
     }
     let at_tick = tick.seconds.is_some();
