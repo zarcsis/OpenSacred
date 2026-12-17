@@ -885,3 +885,24 @@ fn a_knocks_stop_ends_a_creatures_cast_and_walk_but_spares_an_idle_one_and_one_n
         Some(arts::HIT_CLIP)
     );
 }
+
+#[test]
+fn the_cannons_shot_passes_a_cell_that_arrows_fly_over_and_stops_at_a_wall() {
+    // docs/re/arts.md, "The Dwarf's": the shot steps to the first cell that `0x636A60` refuses,
+    // passing those of the ground byte's low nibble 2 (fences, low walls, water); a wall's (1)
+    // stops it.
+    use opensacred_rules::arts::{CANNON_STEP, CANNON_STEPS};
+    let from = crate::iso::ground(0.5, 0.5).xz();
+    let mut grounds = [0x40; 11];
+    grounds[5] = 0x42;
+    let open = crate::terrain::Heights::row(&grounds);
+    let all = CANNON_STEP * f32::from(u8::try_from(CANNON_STEPS).unwrap());
+    assert_eq!(super::guns::cannon_reach(&open, from, Vec2::X, None), all);
+    // Its 13th step of 40 from the cell's middle is the first on the wall's cell 10.
+    grounds[10] = 0x41;
+    let walled = crate::terrain::Heights::row(&grounds);
+    assert_eq!(
+        super::guns::cannon_reach(&walled, from, Vec2::X, None),
+        12.0 * CANNON_STEP
+    );
+}
