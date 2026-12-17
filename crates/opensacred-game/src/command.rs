@@ -2009,10 +2009,13 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                         world.write_message(crate::trample::Start);
                         first.push(format!("{art} reaches the horse, whose trample it starts"));
                     } else {
+                        // The hero's own effects for the lock too: the target is chosen by
+                        // `make_art` after the test.
                         crate::making::may_make(
                             world.resource::<crate::arts::HeroArts>(),
                             art,
                             (
+                                effects.as_ref(),
                                 effects.as_ref(),
                                 world.get_resource::<crate::pickup::Pack>(),
                                 riding,
