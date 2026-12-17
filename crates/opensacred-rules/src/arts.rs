@@ -2203,6 +2203,15 @@ pub fn order_distance(art: u16, distance: i32) -> i32 {
     }
 }
 
+/// Whether an art's first run wants a straight way to its target before it turns its maker: one
+/// of the launch type `launch` 1 made from the record's distance `distance` above 0 (`+0x4C`,
+/// `+0x48`), its shots with a bow among them; without the way the maker stands with no turn and
+/// the art ends (the executors' first runs, `0x502348`, `0x5059EF`, `0x509B6B`, `0x50BF36`,
+/// `0x50DFE3`, `0x51317C`, `0x51852B`, `0x51B38A`; docs/re/arts.md, "The maker's turn").
+pub fn first_run_tests_way(launch: u8, distance: i32) -> bool {
+    launch == 1 && distance > 0
+}
+
 /// Whether the maker of `art` holds `+0x200` bit `0x10`, `acts` the acts the art has made (the
 /// game's count of them, a jump's flight 1 and its landing 2, the flamethrower's flames 1 and
 /// their end 2): the bit by which a walk's event is dropped (`0x52EE6B`; docs/re/arts.md, "A walk
