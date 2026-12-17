@@ -157,16 +157,60 @@ fn a_creature_sees_the_hero_near_it_and_before_it_on_the_screen() {
 #[test]
 fn the_heros_look_wakes_for_its_sight_the_hostile_of_bit_0_near_and_the_peaceful() {
     // A hostile creature of the bit 0 through the look's gate, not fighting.
-    assert!(look_wakes(true, (0x1, false), 799.0, (false, false)));
-    assert!(!look_wakes(true, (0x1, false), 800.0, (false, false)));
-    assert!(look_wakes(true, (0x1, false), 400.0, (true, false)));
-    assert!(!look_wakes(true, (0x1, false), 401.0, (true, false)));
-    assert!(!look_wakes(true, (0x4000, false), 100.0, (false, false)));
-    assert!(!look_wakes(true, (0x1, true), 100.0, (false, false)));
-    assert!(!look_wakes(true, (0x1, false), 100.0, (false, true)));
-    // One not hostile within the look's range, the hero held or not.
-    assert!(look_wakes(false, (0, false), RANGE - 1.0, (true, true)));
-    assert!(!look_wakes(false, (0, false), RANGE, (false, false)));
+    assert!(look_wakes(true, (0x1, false), 799.0, (false, false, true)));
+    assert!(!look_wakes(true, (0x1, false), 800.0, (false, false, true)));
+    assert!(look_wakes(true, (0x1, false), 400.0, (true, false, true)));
+    assert!(!look_wakes(true, (0x1, false), 401.0, (true, false, true)));
+    assert!(!look_wakes(
+        true,
+        (0x4000, false),
+        100.0,
+        (false, false, true)
+    ));
+    assert!(!look_wakes(true, (0x1, true), 100.0, (false, false, true)));
+    assert!(!look_wakes(true, (0x1, false), 100.0, (false, true, true)));
+    // One not hostile within the look's range, the hero held or not, while the hero's AI's
+    // state is 0; the hostile one's gate asks it not.
+    assert!(look_wakes(
+        false,
+        (0, false),
+        RANGE - 1.0,
+        (true, true, true)
+    ));
+    assert!(!look_wakes(false, (0, false), RANGE, (false, false, true)));
+    assert!(!look_wakes(false, (0, false), 500.0, (false, false, false)));
+    assert!(look_wakes(true, (0x1, false), 500.0, (false, false, false)));
+}
+
+#[test]
+fn the_heros_look_wakes_a_peaceful_creature_only_while_the_heros_ai_state_is_0() {
+    // docs/re/ai.md, "Dormant and awake": a townsperson 600 off, the look passing over it while
+    // the hero's AI's state is not 0, its wake giving it its timer's period.
+    let mut rng = Rng::of(48, 38, 4);
+    let mut think = |mind: &mut Mind, hero_idle| {
+        let senses = Senses {
+            hero_idle,
+            ..sensing(600.0, 0.0, (true, false, false))
+        };
+        mind.think(&senses, |_| true, || false, |_| true, &mut rng)
+    };
+    let townsperson = Mind::new(
+        Spot::default(),
+        TOWNSFOLK,
+        (false, false),
+        None,
+        SPEEDS,
+        (100, 3),
+    );
+    let mut passed = townsperson.clone();
+    assert!((0..50).all(|_| think(&mut passed, false) == Thought::default()));
+    assert!(passed.dormant());
+    let mut woken = townsperson;
+    think(&mut woken, true);
+    assert!(!woken.dormant() && woken.clock == woken.period);
+    // A hostile thief of bit 0 within the gate is woken to its take-up whatever the hero does.
+    let mut thief = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (640, 3));
+    assert!(think(&mut thief, false).attacks);
 }
 
 #[test]
@@ -3901,6 +3945,7 @@ fn sensing<'a>(d: f32, dt: f32, (seen, moves, held): (bool, bool, bool)) -> Sens
         hero_moves: moves,
         hero_held: held,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -6218,6 +6263,7 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -6257,6 +6303,7 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -6534,6 +6581,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -6627,6 +6675,7 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -6751,6 +6800,7 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -6813,6 +6863,7 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             hero_moves: false,
             hero_held: false,
             looked_held: false,
+            hero_idle: true,
             takes_on,
             walking: false,
             striking: false,
@@ -6929,6 +6980,7 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: false,
         walking: false,
         striking: false,
@@ -7297,7 +7349,7 @@ fn the_heros_look_waits_out_its_hold_and_its_first_after_finds_it_held() {
     assert!(think(&mut fresh, false).attacks);
     assert!(!think(&mut thief, true).attacks);
     assert!(think(&mut thief, false).attacks);
-    assert!(look_wakes(false, (0, false), 600.0, (false, true)));
+    assert!(look_wakes(false, (0, false), 600.0, (false, true, true)));
 }
 
 #[test]
@@ -8168,7 +8220,7 @@ fn the_heros_look_wakes_and_gives_the_idle_action_as_far_as_it_lists() {
     };
     let thought = member.think(&senses, |_| true, || false, |_| true, &mut rng);
     assert!(thought.alarm, "{thought:?}");
-    assert!(look_wakes(false, (0, false), 2_000.0, (false, false)));
+    assert!(look_wakes(false, (0, false), 2_000.0, (false, false, true)));
 }
 
 #[test]
@@ -8323,6 +8375,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -8394,6 +8447,7 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -8429,6 +8483,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -8520,6 +8575,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -8697,6 +8753,7 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -8864,6 +8921,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -8937,6 +8995,7 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,
@@ -9456,6 +9515,7 @@ fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
         hero_moves: false,
         hero_held: false,
         looked_held: false,
+        hero_idle: true,
         takes_on: true,
         walking: false,
         striking: false,

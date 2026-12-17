@@ -135,7 +135,7 @@ A row's status is seen for the run of docs/re/evidence/ai.md, "The hero's AI's s
 | clicks a foe hand to hand | 1 from the click to its next update; 4 while it decides and comes on (docs/re/fight.md, "Melee: the AI's state 4"); 0 while its strike plays (the action 3), the button held too | seen, the come-on code |
 | clicks a foe with a ranged weapon in a hand | 1, then 8 while it decides; 0 while its shot plays (the action 5; docs/re/fight.md, "The hero's attack") | code |
 | casts a spell | 6 from the order through the cast (the action 4) to the tick after its end | seen |
-| makes a weapon art | 11 from the order through its walk and its action | seen |
+| makes a weapon art | 11 from the order through its walk and its action; one that is a shot, with a bow or a crossbow (the action 5), to the order's run at the tick after the shot starts, then 0 (`0x4FDAD2`), and under a combo to the shot's end (`0x4FDAC8`; docs/re/arts.md, "The arts' clips") | seen; the shot code |
 | talks to a creature | 1 from the click to its next update (docs/re/netscript.md, "The talk's start"); then 10 through its walk to the creature, its action 7 and the whole dialogue, the state waiting while that action stands in its sub-state 0 or 1 (`0x529C60`), until the window closes | seen, a window of some 28 s; the state 1 code |
 | drinks a potion | as it was: the drink writes no AI's state (`0x54AA80`) | seen, 0 before and after |
 | clicks an item on the ground | 1 through its walk and its pick-up's clip, then 0 (docs/re/items.md, "The walk") | seen |

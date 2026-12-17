@@ -189,11 +189,41 @@ pub struct Nearest {
     /// Whether that look found the hero held, the first at its hold's end (`minds::Look::looks`),
     /// whose gate wakes no hostile creature and whose terror fells none (`0x5474AB`).
     pub looked_held: bool,
+    /// Whether that look found the hero walking, its moving clip playing (`hero::Body::moving`)
+    /// through the two ticks after it arrives: the look's gate and its terror reach 400 then
+    /// (its action 1 in any sub-state, `0x5474D4`).
+    pub hero_moves: bool,
+    /// Whether that look found the hero's AI's state 0, as what the hero does stands for it: no
+    /// order of a click or a held button to take at the tick ([`Body::ordered`]), no walk to a
+    /// horse (`riding::Seat`) and nothing of [`Busy`] (docs/decisions/ai.md, "The hero's AI's
+    /// state at the looks stood in by what she does"). The look wakes and stops a creature not
+    /// hostile only then (`0x547905`; docs/re/ai.md, "The hero's AI's state at the looks").
+    pub hero_idle: bool,
     /// The look's timer.
     look: minds::Look,
 }
 /// How many hostiles the list keeps.
 const LISTED: usize = 55;
+
+/// A hero whose AI's state is not 0, by what it does (docs/re/ai.md, "The hero's AI's state at
+/// the looks"): an attack whose strike or shot does not play, deciding or coming on (the states
+/// 1, 4 and 8); a spell or an art ordered or made (`making::Making`, the states 6 and 11); a talk,
+/// its walk and its window (10); a walk to an item, a container, a door or a stash, and an
+/// item's pick-up (1); the collecting (12).
+type Busy = Or<(
+    (
+        With<crate::attack::Attack>,
+        Without<crate::attack::Striking>,
+    ),
+    With<crate::making::Making>,
+    With<crate::talk::Talking>,
+    With<crate::pickup::Picks>,
+    With<crate::pickup::Picking>,
+    With<crate::pickup::Collects>,
+    With<crate::containers::Opens>,
+    With<crate::doors::Opens>,
+    With<crate::stashes::Searches>,
+)>;
 
 /// At a tick of the world whose time takes the look's timer above 0.3 s (`0x5375C0`, #617), looks
 /// for the hero's hostile creatures: those alive that are hostile to the hero by their sides and
@@ -208,26 +238,32 @@ const LISTED: usize = 55;
 pub(crate) fn look(
     tick: Res<WorldTick>,
     mut nearest: ResMut<Nearest>,
-    hero: Query<
-        (
-            &Transform,
-            Has<crate::knock_down::KnockHeld>,
-            Has<crate::fight::Downed>,
-        ),
-        With<Body>,
-    >,
+    hero: Query<(
+        &Transform,
+        &Body,
+        Has<crate::knock_down::KnockHeld>,
+        Has<crate::fight::Downed>,
+        Option<&crate::riding::Seat>,
+    )>,
+    busy: Query<(), (With<Body>, Busy)>,
     creatures: Query<(Entity, &Transform, &crate::ai::Mind), Without<Dies>>,
 ) {
     let nearest = &mut *nearest;
     let hero = hero.iter().next();
     // Knocked back or lying knocked down, the hero is held (`+0x200` bit `0x40000`).
-    let held = hero.is_some_and(|(_, knocked, downed)| knocked || downed);
+    let held = hero.is_some_and(|(_, _, knocked, downed, _)| knocked || downed);
     let look = nearest.look.looks(tick.seconds.unwrap_or_default(), held);
     nearest.looked = look.is_some();
     nearest.looked_held = look == Some(true);
-    let (Some((hero, ..)), true) = (hero, nearest.looked) else {
+    let (Some((hero, body, _, _, seat)), true) = (hero, nearest.looked) else {
         return;
     };
+    nearest.hero_moves = body.moving().is_some();
+    // The look comes before the hero's orders are taken in its tick: an order of this tick is
+    // the AI's state 2 that a click or a held button writes, which stands until that update.
+    nearest.hero_idle = !body.ordered()
+        && !matches!(seat, Some(crate::riding::Seat::Approaching { .. }))
+        && busy.is_empty();
     let sector = |p: Vec3| {
         let side = crate::iso::CELL * 64.0;
         ((p.x / side).floor(), (p.z / side).floor())
@@ -355,6 +391,58 @@ mod tests {
         assert_eq!(tick(&mut app), (false, false));
         assert_eq!(tick(&mut app), (false, false));
         assert_eq!(tick(&mut app), (true, false));
+    }
+
+    #[test]
+    fn the_look_finds_the_hero_walking_to_its_stopping_ticks_and_its_ai_state_by_its_doings() {
+        // docs/re/ai.md, "Dormant and awake" and "The hero's AI's state at the looks".
+        let mut app = App::new();
+        app.init_resource::<Nearest>()
+            .init_resource::<WorldTick>()
+            .add_systems(Update, look);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::default(), Body::arrived()))
+            .id();
+        let foe = app.world_mut().spawn_empty().id();
+        // Each tick of 0.35 s takes the look's timer above its period.
+        let look = |app: &mut App| {
+            app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.35);
+            app.update();
+            let nearest = app.world().resource::<Nearest>();
+            assert!(nearest.looked);
+            (nearest.hero_moves, nearest.hero_idle)
+        };
+        // Arrived, its walk's clip playing on: it walks for the gate, in the AI's state 0.
+        assert_eq!(look(&mut app), (true, true));
+        // A click's order to take at the tick: the AI's state 2.
+        let mut body = Body::standing();
+        body.send(Vec3::X);
+        app.world_mut().entity_mut(hero).insert(body);
+        assert_eq!(look(&mut app), (false, false));
+        // An attack deciding or coming on, then its strike playing.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert((Body::standing(), crate::attack::Attack::ordered(foe)));
+        assert_eq!(look(&mut app), (false, false));
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::attack::Striking::stand_in());
+        assert_eq!(look(&mut app), (false, true));
+        // A walk to a horse.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(crate::attack::Attack, crate::attack::Striking)>()
+            .insert(crate::riding::Seat::Approaching {
+                horse: foe,
+                point: Vec3::ZERO,
+                heading: Vec3::X,
+            });
+        assert_eq!(look(&mut app), (false, false));
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::riding::Seat>();
+        assert_eq!(look(&mut app), (false, true));
     }
 
     #[test]

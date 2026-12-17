@@ -1057,22 +1057,24 @@ fn think(
     (balance, rules): (Res<FightRules>, Option<Res<crate::fight::Rules>>),
     experience: Res<crate::fight::Experience>,
     doors: Doors,
-    hero: Query<(
-        &Transform,
-        &Body,
-        Option<&crate::hero::Size>,
-        Option<&crate::spells::Unseen>,
+    hero: Query<
         (
-            Has<crate::attack::Striking>,
-            Option<&crate::attack::Attack>,
-            Option<&crate::fight::Holding>,
+            &Transform,
+            Option<&crate::hero::Size>,
+            Option<&crate::spells::Unseen>,
+            (
+                Has<crate::attack::Striking>,
+                Option<&crate::attack::Attack>,
+                Option<&crate::fight::Holding>,
+            ),
+            (
+                Has<crate::knock_down::KnockHeld>,
+                Has<crate::fight::Downed>,
+                Has<crate::hero::Fallen>,
+            ),
         ),
-        (
-            Has<crate::knock_down::KnockHeld>,
-            Has<crate::fight::Downed>,
-            Has<crate::hero::Fallen>,
-        ),
-    )>,
+        With<Body>,
+    >,
     kind: Option<Res<crate::hero::Hero>>,
     mut creatures: Query<
         (
@@ -1109,7 +1111,7 @@ fn think(
         Query<&mut crate::npcs::ShotEnded>,
     ),
 ) {
-    let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed, fallen))) =
+    let Some((hero, size, unseen, (striking, attack, holding), (knock_held, downed, fallen))) =
         hero.iter().next()
     else {
         return;
@@ -1155,7 +1157,7 @@ fn think(
     let side = crate::iso::CELL * 64.0;
     let sector = |p: Vec3| ((p.x / side).floor(), (p.z / side).floor());
     let (sx, sy) = sector(hero);
-    let hero_moves = body.moving().is_some();
+    let hero_moves = nearest.hero_moves;
     // The steps taken this tick: a creature, its target, and its group's step to share; the
     // groups whose alarm goes, each with its raiser and the raiser's target, a creature or the
     // hero (none); and those whose alarm a standing member raises, with that member.
@@ -1271,6 +1273,7 @@ fn think(
             hero_moves,
             hero_held,
             looked_held: nearest.looked_held,
+            hero_idle: nearest.hero_idle,
             takes_on: crate::fight::takes_on(
                 on_bronze(mind.level),
                 experience.level,
@@ -3160,9 +3163,9 @@ fn danger(here: Vec3, hostiles: &[Vec3], rng: &mut Rng) -> Option<Vec3> {
 
 /// Sends the creatures not hostile that walk under an order of their own within 91 of the hero,
 /// at its look, to a point within 200 of themselves that they reach, the first of 10 tries
-/// (`opensacred_rules::minds::Mind::steps_aside`, `0x547070`): only while the hero's AI is in its
-/// state 0, not attacking, and only a creature whose AI is not, whose walk is not one of the AI's
-/// state 0 (`Walk::is_idle`). A script's walk, the original's `NPC_Goto`, stops at the hero
+/// (`opensacred_rules::minds::Mind::steps_aside`, `0x547070`): only while the look finds the
+/// hero's AI's state 0 (`crowd::Nearest::hero_idle`), and only a creature whose AI is not, whose
+/// walk is not one of the AI's state 0 (`Walk::is_idle`). A script's walk, the original's `NPC_Goto`, stops at the hero
 /// instead, whom the step's test does not let it pass (#977). The original's look stops such a
 /// creature and uses its point for nothing (docs/decisions/ai.md, "Creature walking by the
 /// standing hero steps aside"); a deaf one drops that stop, the event 4 (`0x52EE6B`), and walks
@@ -3177,13 +3180,13 @@ fn aside(
     nearest: Res<Nearest>,
     heights: Res<Heights>,
     crowd: Res<Crowd>,
-    hero: Query<(&Transform, Has<crate::attack::Attack>), With<Body>>,
+    hero: Query<&Transform, With<Body>>,
     creatures: Query<
         (Entity, &Transform, &InTheWay, &Mind, &Walk),
         (Without<Body>, Without<crate::sectors::OffTimer>),
     >,
 ) {
-    let (Some((hero, false)), true) = (hero.iter().next(), nearest.looked) else {
+    let (Some(hero), true) = (hero.iter().next(), nearest.looked && nearest.hero_idle) else {
         return;
     };
     let hero = hero.translation;
@@ -4401,7 +4404,7 @@ impl crate::doings::Saves for Shoos {
 fn sight(
     mut commands: Commands,
     nearest: Res<Nearest>,
-    heroes: Query<(&Transform, &Body)>,
+    heroes: Query<&Transform, With<Body>>,
     mut creatures: Query<
         (
             Entity,
@@ -4419,13 +4422,12 @@ fn sight(
     heights: Res<Heights>,
     mut npcs: ResMut<Npcs>,
 ) {
-    let Ok((hero, body)) = heroes.single() else {
+    let Ok(hero) = heroes.single() else {
         return;
     };
     let at = spot(hero.translation);
-    let moves = body.target().is_some();
     // No look comes while the hero is held, and the first at its hold's end finds it held.
-    let held = nearest.looked_held;
+    let (moves, held, idle) = (nearest.hero_moves, nearest.looked_held, nearest.hero_idle);
     for (entity, transform, mut mind, way, (on_death, placed), woken) in &mut creatures {
         if woken {
             commands.entity(entity).remove::<Woken>();
@@ -4441,7 +4443,7 @@ fn sight(
                 hostile,
                 (mind.flags, fighting),
                 (here - at).length(),
-                (moves, held),
+                (moves, held, idle),
             );
         if !looks && !(woken && !fighting) {
             continue;

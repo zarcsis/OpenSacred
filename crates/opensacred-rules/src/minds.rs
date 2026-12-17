@@ -2016,8 +2016,9 @@ impl Mind {
 
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
     /// (`0x5375C0`, `0x542B20`): the hero's look first wakes a dormant creature not hostile within
-    /// its [`RANGE`] and a hostile one of bit 0 through its gate ([`passes_gate`]), and gives the
-    /// idle action to the other hostile ones in range; then the timer of a hostile creature or a
+    /// its [`RANGE`] while the hero's AI's state is 0 (`Senses::hero_idle`), and a hostile one of
+    /// bit 0 through its gate ([`passes_gate`]), and gives the idle action to the other hostile
+    /// ones in range; then the timer of a hostile creature or a
     /// townsperson fires every 5 s (2.5 s for one that `CreateNPC` woke) and wakes it where it is
     /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
@@ -2064,6 +2065,7 @@ impl Mind {
             hero_moves,
             hero_held,
             looked_held,
+            hero_idle,
             takes_on,
             walking,
             striking,
@@ -2084,11 +2086,15 @@ impl Mind {
         // neither a held creature (`0x59F580`'s test of `+0x200` bit `0x40000`) nor a hostile one
         // on guard (the AI's state 2, which the look, the idle action and its group's alarm, all
         // of the state 0, do not reach; #3073), nor one whose strike or shot plays (`0x54782F`);
-        // its wake restarts the timer's period, whose firing below wakes nothing (#4561).
+        // its wake restarts the timer's period, whose firing below wakes nothing (#4561). One not
+        // hostile it passes over, waking it not and giving it nothing, while the hero's AI's
+        // state is not 0 (`0x547905`).
         if seen && distance < RANGE && !self.held && !self.on_guard() && !striking {
-            if !self.hostile()
-                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held))
-            {
+            if !self.hostile() {
+                if hero_idle {
+                    self.called();
+                }
+            } else if self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held) {
                 self.called();
             } else {
                 idle = true;
@@ -4841,6 +4847,9 @@ pub struct Senses<'a> {
     /// Whether the hero's look of this tick found it held, the first at its hold's end
     /// ([`Look::looks`]): it wakes no hostile creature then ([`passes_gate`]).
     pub looked_held: bool,
+    /// Whether the hero's AI's state (`+0xFC`) was 0 at its look: the look wakes a creature not
+    /// hostile only then (`0x547905`; docs/re/ai.md, "The hero's AI's state at the looks").
+    pub hero_idle: bool,
     pub takes_on: bool,
     /// Whether it walks or its strike or its shot plays, its action not 0: it takes no idle
     /// action then (`0x54EAA3`–`0x54EAC5`), nor a walk home.
@@ -5896,17 +5905,17 @@ const SIGHT_ANGLE: f32 = 1.0;
 /// Whether the hero's look wakes a creature `distance` from it, whose sight it then tests
 /// (`0x547070` at `0x547B3F` and `0x547839`, #2475): a hostile one of the flags word `flags`'s
 /// bit 0 through the look's gate ([`passes_gate`]) that does not fight, or one not hostile within
-/// the look's range.
+/// the look's range while the hero's AI's state is 0, `idle` (`0x547905`).
 pub fn look_wakes(
     hostile: bool,
     (flags, fighting): (u32, bool),
     distance: f32,
-    (moves, held): (bool, bool),
+    (moves, held, idle): (bool, bool, bool),
 ) -> bool {
     if hostile {
         flags & 0x1 != 0 && !fighting && passes_gate(distance, moves, held)
     } else {
-        distance < RANGE
+        idle && distance < RANGE
     }
 }
 

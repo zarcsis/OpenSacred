@@ -422,6 +422,17 @@ impl Body {
         }
     }
 
+    /// A body arrived where it walked, its walk's clip playing on through its stopping ticks, for
+    /// the tests.
+    #[cfg(test)]
+    pub(crate) fn arrived() -> Self {
+        Body {
+            moving: Some(Gait::Walk),
+            stopping: Some(STOPS),
+            ..Self::standing()
+        }
+    }
+
     pub fn moving(&self) -> Option<Gait> {
         self.moving
     }
