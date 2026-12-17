@@ -307,48 +307,46 @@ fn agility_raises_both_multipliers_and_concentration_every_weapon_art() {
 #[test]
 fn the_daemons_forms_raise_a_second_multiplier_by_their_level() {
     let rules = Rules::default();
-    let form = |art, whole| Effect {
+    // The form's resistance, the one effect keyed by it, its whole value its level.
+    let form = |art, id, whole| Effect {
         whole,
         art,
-        level: 0x100,
-        ..Effect::new(effects::TURNS, 0.871)
+        ..Effect::new(id, 210.0)
     };
     // The fire form raises the fire's, the poison form the poison's, the energy form the
     // magic's, by `DaemonDamageBonus` (2) times 0.01 times the level.
-    let rise = |art, whole| form_rise(&form(art, whole), &rules);
-    assert_eq!(rise(1098, 10).map(|(kind, _)| kind), Some(1));
-    assert_eq!(rise(1099, 10).map(|(kind, _)| kind), Some(3));
-    assert_eq!(rise(1100, 10).map(|(kind, _)| kind), Some(2));
-    let by = |art, whole| rise(art, whole).map_or(0.0, |(_, by)| by);
-    assert!((by(1100, 10) - 0.2).abs() < 1e-6);
-    assert!((by(1098, 1) - 0.02).abs() < 1e-6);
-    // Another art's effect 53, or another effect of the form, raises none.
-    assert_eq!(rise(1097, 10), None);
-    assert_eq!(rise(1101, 10), None);
-    let resistance = Effect {
-        art: 1100,
-        ..Effect::new(9, 210.0)
+    let rise = |art, id, whole| form_rise(&form(art, id, whole), &rules);
+    assert_eq!(rise(1098, 8, 10).map(|(kind, _)| kind), Some(1));
+    assert_eq!(rise(1099, 10, 10).map(|(kind, _)| kind), Some(3));
+    assert_eq!(rise(1100, 9, 10).map(|(kind, _)| kind), Some(2));
+    let by = |art, id, whole| rise(art, id, whole).map_or(0.0, |(_, by)| by);
+    assert!((by(1100, 9, 10) - 0.2).abs() < 1e-6);
+    assert!((by(1098, 8, 1) - 0.02).abs() < 1e-6);
+    // Another form's resistance, another kind's, or another effect of the form raises none.
+    assert_eq!(rise(1097, 7, 10), None);
+    assert_eq!(rise(1101, 8, 10), None);
+    assert_eq!(rise(1098, 9, 10), None);
+    let turns = Effect {
+        whole: 10,
+        art: crate::arts::DAEMON_FORM,
+        level: 0x200,
+        ..Effect::new(effects::TURNS, 0.871)
     };
-    assert_eq!(form_rise(&resistance, &rules), None);
+    assert_eq!(form_rise(&turns, &rules), None);
     // In the recompute the energy form of the level 10 raises the magic's multiplier by 0.2,
-    // as #4096's measures in the original, and no other.
+    // as #4096's measures in the original, and no other; a resistance not the form's, none.
     let wolf = a_wolf();
     let with = |effects: &[Effect]| combat_with(&wolf, 10, Holds::default(), &[], effects, &rules);
-    let plain = with(&[resistance]);
-    let energy = with(&[
-        Effect {
-            level: 0x200,
-            ..form(1100, 10)
-        },
-        resistance,
-    ]);
+    let plain = with(&[turns, form(0, 9, 10)]);
+    let energy = with(&[turns, form(1100, 9, 10)]);
     assert!((energy.multipliers[2] - plain.multipliers[2] - 0.2).abs() < 1e-5);
     assert!((energy.multipliers[3] - plain.multipliers[3]).abs() < 1e-6);
     assert!((energy.multipliers[1] - plain.multipliers[1]).abs() < 1e-6);
     // The fire form raises the fire's, where the original's raises the poison's.
-    let fire = with(&[form(1098, 10), resistance]);
-    assert!((fire.multipliers[1] - plain.multipliers[1] - 0.2).abs() < 1e-5);
-    assert!((fire.multipliers[3] - plain.multipliers[3]).abs() < 1e-6);
+    let fire = with(&[turns, form(1098, 8, 10), form(0, 9, 10)]);
+    let resisting = with(&[turns, form(0, 8, 10), form(0, 9, 10)]);
+    assert!((fire.multipliers[1] - resisting.multipliers[1] - 0.2).abs() < 1e-5);
+    assert!((fire.multipliers[3] - resisting.multipliers[3]).abs() < 1e-6);
 }
 
 #[test]

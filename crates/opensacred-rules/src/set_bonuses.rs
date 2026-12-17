@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 
 use opensacred_data::tables::WeaponArt;
 
-use crate::arts::DAEMON_FORM;
 use crate::drops::Difficulty;
 use crate::fight::{Effect, ItemValues, KINDS};
 
@@ -765,8 +764,8 @@ pub const KEPT_FORM_MARK: u16 = 0x1234;
 
 /// The effects of the form that set 55 keeps, of its `record` at the level `level`
 /// (`0x563C29`–`0x563E95`): the form's own ([`crate::arts::form`]) but the effect 60, its effects
-/// 3 and 1 keyed by [`DAEMON_FORM`] and its effect 7 marked by [`KEPT_FORM_MARK`], each for
-/// [`KEPT_FORM_HELD`]; none for a record of another form.
+/// 3 and 1 keyed by [`crate::arts::DAEMON_FORM`] as the form's are and its effect 7 marked by
+/// [`KEPT_FORM_MARK`], each for [`KEPT_FORM_HELD`]; none for a record of another form.
 pub fn kept_form(record: &WeaponArt, level: u32) -> Vec<(Effect, f32)> {
     if record.id != KEPT_FORM {
         return Vec::new();
@@ -778,10 +777,7 @@ pub fn kept_form(record: &WeaponArt, level: u32) -> Vec<(Effect, f32)> {
         .into_iter()
         .filter_map(|(effect, _)| {
             let kept = match effect.id {
-                1 | 3 => Effect {
-                    art: DAEMON_FORM,
-                    ..effect
-                },
+                1 | 3 => effect,
                 7 => Effect {
                     level: KEPT_FORM_MARK,
                     ..effect
