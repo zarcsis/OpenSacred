@@ -57,6 +57,7 @@ use crate::npcs::{Door, Npcs, Object, Plays, PutAt, Rearms, Strikes, Swing, Talk
 use crate::paths;
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
+use houses::*;
 use struck::turn_on_attackers;
 
 /// The sparks of a flyer's swoop and a rider's pass at their target: the object 842 made there
@@ -73,9 +74,13 @@ const PLAYMATES: f32 = 600.0;
 const SETTLEMENT: u8 = 0x2;
 /// How near a hostile of the hero's puts a townsperson in danger (`0x4F0BDA`).
 const DANGER: f32 = 800.0;
-/// How far a townsperson seeks a door (`0x4EEFA0` and the evening's way), and the cells about a
-/// door it goes in to and out to, in how many tries (`0x4EE300`, `0x4F1AB9`).
+/// How far a townsperson takes the nearest door, on the evening's way, going in and going dormant
+/// in a house (`0x4F1068`, `0x4F39BF`, `0x4EEFCB`), and the cells about a door it goes in to and
+/// out to, in how many tries (`0x4EE300`, `0x4F1AB9`).
 const DOOR_WITHIN: f32 = 1_500.0;
+/// How near a townsperson the nearest door of its own sector is taken before those of the
+/// sectors about it (`0x4EE4AE`–`0x4EE4C1`).
+const OWN_SECTORS_DOOR: f32 = 300.0;
 const INDOORS: (i32, i32) = (2, 9);
 const OUTDOORS: (i32, i32) = (-4, 5);
 const DOOR_TRIES: usize = 15;
@@ -3037,115 +3042,8 @@ fn come_on(mind: &Mind, hero: Vec3, way: &InTheWay, runs: bool, within: f32) -> 
     walk.within(within).coming_on()
 }
 
-/// The world point at the centre of global cell `cell`, on the ground plane.
-fn centre((x, y): (i32, i32)) -> Option<Vec3> {
-    let (x, y) = (
-        f32::from(i16::try_from(x).ok()?),
-        f32::from(i16::try_from(y).ok()?),
-    );
-    Some(crate::iso::ground(x + 0.5, y + 0.5))
-}
-
-/// A whole number at random from `low` to `high`, both included.
-fn among(low: i32, high: i32, rng: &mut Rng) -> i32 {
-    let span = u32::try_from(high - low + 1).unwrap_or(1);
-    low + i32::try_from(rng.below(span)).unwrap_or(0)
-}
-
-/// How near its door a townsperson going in opens it and walks through (`0x4F0F5E`).
-const OPENS_WITHIN: f32 = 350.0;
-
 /// How near its point a caster's run about its target ends (`0x4D51ED`, #1852).
 const STROLL_WITHIN: f32 = 20.0;
-
-/// The way a townsperson at `here` on the ground goes into a house by the door `door` at `at`
-/// with its `points` (the sub-states 8, 9 and 7, docs/re/ai.md, "Houses and doors", #431):
-/// farther than 350 from the door, to its outer point, from which it goes on ([`Entering`]);
-/// within 350, through the door to its inner point on the building's floor, opening it. `None`
-/// where the door has no inner point on a floor or no outer one on the ground.
-fn entering(
-    (door, at, points): (Entity, Vec3, Option<DoorPoints>),
-    here: Vec3,
-    heights: &Heights,
-) -> Option<Entering> {
-    let points = points?;
-    let ((inner, true), (outer, false)) = (points.inner?, points.outer?) else {
-        return None;
-    };
-    let inner = centre(inner)?;
-    let level = heights.level_of(paths::cell_of(inner.x, inner.z));
-    let inner = inner.with_y(heights.standing(inner.x, inner.z, level).unwrap_or(here.y));
-    if (at - here).xz().length() > OPENS_WITHIN {
-        Some(Entering::ToDoor(
-            centre(outer)?.with_y(here.y),
-            (door, at, inner),
-        ))
-    } else {
-        Some(Entering::Through(door, inner))
-    }
-}
-
-/// How near a door's point a townsperson whose roll stops walks off (`0x4F332F`).
-const BY_DOOR_POINT: f32 = 24.0;
-
-/// Whether a townsperson at `here` stands within [`BY_DOOR_POINT`] of a point of the door
-/// `door`, its inner or its outer one (`0x4F332F`).
-fn by_door_point(door: Option<(Entity, Vec3, Option<DoorPoints>)>, here: Vec3) -> bool {
-    door.and_then(|(_, _, points)| points)
-        .is_some_and(|points| {
-            [points.inner, points.outer]
-                .into_iter()
-                .flatten()
-                .filter_map(|(cell, _)| centre(cell))
-                .any(|point| (point - here).xz().length() <= BY_DOOR_POINT)
-        })
-}
-
-/// A stage of a townsperson's going in ([`entering`]).
-enum Entering {
-    /// To the door's outer point, the door, where it stands and its inner point to go on to.
-    ToDoor(Vec3, (Entity, Vec3, Vec3)),
-    /// Through the door to its inner point.
-    Through(Entity, Vec3),
-}
-
-/// The cell a townsperson goes in to by the door at `door` (`0x4EEFA0`): of 15 cells 2 to 9
-/// cells from the door's along each axis, either way, that a building's ground floor holds and
-/// that one may stand on, the farthest from the door; and its level.
-fn indoors(door: Vec3, heights: &Heights, rng: &mut Rng) -> Option<(Vec3, crate::terrain::Level)> {
-    let (dx, dy) = paths::cell_of(door.x, door.z);
-    (0..DOOR_TRIES)
-        .filter_map(|_| {
-            let mut offset = || {
-                let d = among(INDOORS.0, INDOORS.1, rng);
-                if rng.below(2) == 0 { -d } else { d }
-            };
-            let cell = (dx + offset(), dy + offset());
-            let level = heights.level_of(cell)?;
-            heights
-                .walkable_on(cell, Some(level))
-                .then_some((centre(cell)?, Some(level)))
-        })
-        .max_by(|a, b| {
-            let (da, db) = ((a.0 - door).length_squared(), (b.0 - door).length_squared());
-            da.total_cmp(&db)
-        })
-}
-
-/// The cell a townsperson goes out to by the door at `door` (`0x4F1AB9`): the first of 15 cells
-/// -4 to 5 cells from the door's along each axis that no building covers and that one may walk
-/// on.
-fn outdoors(door: Vec3, heights: &Heights, rng: &mut Rng) -> Option<Vec3> {
-    let (dx, dy) = paths::cell_of(door.x, door.z);
-    (0..DOOR_TRIES).find_map(|_| {
-        let cell = (
-            dx + among(OUTDOORS.0, OUTDOORS.1, rng),
-            dy + among(OUTDOORS.0, OUTDOORS.1, rng),
-        );
-        let at = centre(cell)?;
-        (heights.building(at.x, at.z).is_none() && heights.walkable_on(cell, None)).then_some(at)
-    })
-}
 
 /// Where a townsperson at `here` in danger runs from its threat, the nearest of `hostiles` within
 /// 800 (`0x4F0BDA`), as the rules send it (`opensacred_rules::minds::runs_from`), not into a
@@ -3387,7 +3285,18 @@ fn behave(
         .filter_map(|&hostile| creatures.get(hostile).ok())
         .map(|(_, transform, ..)| transform.translation)
         .collect();
-    // The doors at their logical positions, with their points, at the hero's looks.
+    // The doors at their logical positions, with their points, and those barred, at the hero's
+    // looks.
+    let barred: Vec<Entity> = if nearest.looked {
+        doors
+            .iter()
+            .filter(|(_, _, door)| npcs.as_ref().is_some_and(|npcs| npcs.locked(door)))
+            .map(|(entity, ..)| entity)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let barred = |door: Entity| barred.contains(&door);
     let doors: Vec<(Entity, Vec3, Option<DoorPoints>)> = if nearest.looked {
         doors
             .iter()
@@ -3510,7 +3419,9 @@ fn behave(
             );
             mind.door = Some(door);
             swings.push((door, true));
-            walks.push((entity, Walk::to(inner, way.level, mind.speed)));
+            // Before the Daemon it runs through.
+            let runs = daemon_near(daemon.0, spot(here), spot(hero));
+            walks.push((entity, townsfolk_walk(inner, way.level, &mind, runs)));
             continue;
         }
         // At the trader it walked to, it talks once (the sub-states 12 and 13), and stays, where
@@ -3611,17 +3522,11 @@ fn behave(
         if mind.active && (here - hero).xz().length() > mind.range(zoom) {
             mind.active = false;
             // At dusk and by night one on the ground goes dormant in a house: by the nearest door
-            // within 1,500 of it, put there at once (`0x4F0ADC`, `0x4EEFA0`).
+            // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`).
             if folk && evening && way.level.is_none() {
-                let door = doors
-                    .iter()
-                    .map(|&(_, at, _)| at)
-                    .filter(|&at| (at - here).xz().length() <= DOOR_WITHIN)
-                    .min_by(|a, b| {
-                        (*a - here)
-                            .length_squared()
-                            .total_cmp(&(*b - here).length_squared())
-                    });
+                let door = nearest_door(here, &doors, barred)
+                    .map(|(_, at, _)| at)
+                    .filter(|&at| (at - here).xz().length() <= DOOR_WITHIN);
                 if let Some((at, level)) =
                     door.and_then(|door| indoors(door, &heights, &mut minds.rng))
                 {
@@ -3662,29 +3567,25 @@ fn behave(
         // A townsperson awake decides at a look of the hero's, unless its dialogue holds it.
         if mind.active && folk && nearest.looked && !mind.dialogue {
             let (x, y) = sector(here);
-            // The nearest door within [`DOOR_WITHIN`] of the 3 × 3 sectors (`0x4EEFA0`).
-            let nearest_door = doors
-                .iter()
-                .copied()
-                .filter(|&(_, at, _)| {
-                    let (ax, ay) = sector(at);
-                    (ax - x).abs() <= 1.0
-                        && (ay - y).abs() <= 1.0
-                        && (at - here).xz().length() <= DOOR_WITHIN
-                })
-                .min_by(|a, b| {
-                    (a.1 - here)
-                        .length_squared()
-                        .total_cmp(&(b.1 - here).length_squared())
-                });
-            let door = nearest_door.map(|(_, at, _)| at);
+            // The nearest door (`0x4EE300`), which the day's way leaves by and the roll's stop
+            // measures from, and the one the evening's way and the going in take, within
+            // [`DOOR_WITHIN`] (`0x4F1068`, `0x4F39BF`).
+            // Not followed (#5652): these two leave out the door of `+0x124`, one within 350 of
+            // which their event `0x21` left closed.
+            let nearest_door = nearest_door(here, &doors, barred);
+            let door_within =
+                nearest_door.filter(|&(_, at, _)| (at - here).xz().length() <= DOOR_WITHIN);
+            let door = door_within.map(|(_, at, _)| at);
             // Going through it, it opens its door (`0x4FC8D0`).
-            let through = |mind: &mut Mind, swings: &mut Vec<(Entity, bool)>| {
-                if let Some((door, ..)) = nearest_door {
-                    mind.door = Some(door);
-                    swings.push((door, true));
-                }
-            };
+            let through =
+                |mind: &mut Mind,
+                 swings: &mut Vec<(Entity, bool)>,
+                 by: Option<(Entity, Vec3, Option<DoorPoints>)>| {
+                    if let Some((door, ..)) = by {
+                        mind.door = Some(door);
+                        swings.push((door, true));
+                    }
+                };
             // Going in, it walks to the door's outer point from afar, and within 350 opens it and
             // walks through to its inner point (#431); without the points, through the
             // building's entrance to a cell inside.
@@ -3692,7 +3593,7 @@ fn behave(
                            swings: &mut Vec<(Entity, bool)>,
                            rng: &mut Rng|
              -> Option<Vec3> {
-                match nearest_door.and_then(|door| entering(door, here, &heights)) {
+                match door_within.and_then(|door| entering(door, here, &heights)) {
                     Some(Entering::ToDoor(outer, then)) => {
                         mind.entering = Some(then);
                         Some(outer)
@@ -3704,7 +3605,7 @@ fn behave(
                     }
                     None => {
                         let (inside, _) = door.and_then(|door| indoors(door, &heights, rng))?;
-                        through(mind, swings);
+                        through(mind, swings, door_within);
                         Some(inside)
                     }
                 }
@@ -3759,7 +3660,9 @@ fn behave(
                         "ai: {entity} {why:?} from {:.0},{:.0} to {:.0},{:.0}",
                         here.x, here.z, target.x, target.z
                     );
-                    walks.push((entity, Walk::to(target, way.level, mind.speed)));
+                    // Outdoors, before the Daemon, it runs (`0x4F138D`, `0x4F17B7`).
+                    let runs = before_daemon && !inside;
+                    walks.push((entity, townsfolk_walk(target, way.level, &mind, runs)));
                 }
                 continue;
             }
@@ -3772,7 +3675,8 @@ fn behave(
             // Indoors on a free cell, it leaves by day (`0x4F1AB9`).
             if way.level.is_some()
                 && !crowded
-                && let Some(target) = door.and_then(|door| outdoors(door, &heights, &mut minds.rng))
+                && let Some(target) =
+                    nearest_door.and_then(|(_, door, _)| outdoors(door, &heights, &mut minds.rng))
             {
                 debug!(
                     "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
@@ -3782,7 +3686,7 @@ fn behave(
                     target.x,
                     target.z
                 );
-                through(&mut mind, &mut swings);
+                through(&mut mind, &mut swings, nearest_door);
                 mind.activity = activity::GOES_OUT;
                 walks.push((entity, Walk::to(target, way.level, mind.speed)));
                 continue;
@@ -4556,6 +4460,7 @@ impl Plugin for AiPlugin {
     }
 }
 
+mod houses;
 mod struck;
 #[cfg(test)]
 mod tests;

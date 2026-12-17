@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `ai/houses`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
@@ -380,10 +380,19 @@ Deciding (its sub-state `+0xFE` 0, `0x4F0D66`) takes the evening's way at dusk, 
 
 - The evening's way (`0x4F0F5E`: `+0x261` 8 in danger, 7 else), outdoors, in danger or in five ticks of seven (out of danger `rand() % 7` above 4 takes the way indoors, `0x4F0F83`–`0x4F0F93`; the torch's test follows, `0x4F0FA8`):
   - by night (not at dusk), in the single player's game, with its left hand empty and not of the types 71 or 512 to 600 or class 6, it takes a torch (`TORCH_SMALL_ON`, type `0x1600`, slot 12; any odd id or not);
-  - it walks to the nearest door within 1,500 but the last it used (gait 1, or 2 in danger): farther than 1,000, 700 toward it, within 150 more along each axis; farther than 350, to the door's outer point; within 350 it opens the door if it is closed and walks through it, to its outer point and then its inner one on the building's floor;
-  - without a door it walks to a point within 400 of itself, or, in danger with a threat, 700 away from the threat along the line, within 100 more along each axis.
+  - it seeks the nearest door (`0x4EE300` at `0x4F1056`, "Houses and doors" below), leaving out the one that `+0x124` names ("The door left out" below), and takes it only within 1,500 of itself, a test of the way's own on `0x5370B0`'s rounded straight distance (`0x4F1063`–`0x4F106D`);
+  - every walk the way orders takes the gait 1, or 2 in danger, by the danger of the tick that orders it: the walks toward the door, to its outer and its inner point, and the walk without a door (`0x4F1691`, `0x4F138D`, `0x4F396D`, `0x4F17B7`);
+  - farther than 350 from the door it clears `+0x124` (`0x4F16A5`) and walks to the door's outer point (`0x43B290` with the flag 1) on the ground (`+0x160` 0), its sub-state 1, which decides again once it stands (`0x4F333D`);
+    farther than 1,000 it walks instead 700 toward the door and `rand() % 301 − 150` more along each axis (`0x4F16B1`–`0x4F173E`);
+  - within 350 it writes the door's id into `+0x124` (`0x4F10B1`), sends a closed door the event `0x21` with its own id (`0x4F10CE`), which the door handles at once, and reads the trigger's state again (`0x4F1317`–`0x4F132B`);
+    still closed, as for a key that the hero lacks (docs/re/fight.md, "Doors in the way"), its tick ends in the sub-state 0, so that its next decision leaves that door out;
+    open, it walks to the door's outer point (the flag 1) on the building's floor (`+0x160` 1), its sub-state 7 (`0x4F1331`–`0x4F139A`);
+  - the sub-state 7 (`0x4F37F2`) waits for no arrival: the AI's state 2 runs the branch at every tick whatever the townsperson's action (`0x4EE030`), and at its next run the sub-state 7 sends the door the event `0x21` again if it is closed;
+    it then walks to the door's inner point (`0x43B290` with the flag 0) on the building's floor, its sub-state 2 ("Going in" below), so that the walk to the outer point lasts one tick of the AI's state 2;
+    with `+0x124` 0 or 1, or naming no object of a door's type, the sub-state 7 takes the AI's state 0 instead (`0x4F363D`);
+  - without a door it walks on the ground, its sub-state 1, to a point `rand() % 801 − 400` from itself along each axis, or, in danger with a threat at a distance above 0, 700 away from the threat along the line and `rand() % 201 − 100` more along each axis (`0x4F1749`–`0x4F186F`).
 - The evening's way indoors (`0x4F1883`, where a creature on the first floor, `+0x24` 1, goes at once), or outdoors in two ticks of seven out of danger: it puts away what its left hand holds unless it is night outdoors (any item, not only a torch), and in 46 ticks of 101 walks to the farthest of 15 cells 2 to 9 cells from it under a building, on its floor.
-- The day's way: outdoors by day, or indoors, it puts away what its left hand holds; indoors, out of danger, on a free cell, in five ticks of seven it leaves: through its door, or the nearest, opened if closed, to the first of 15 cells within 4 or 5 of the door's cell outside the buildings; otherwise, standing, it rolls.
+- The day's way (`0x4F1AB9`): outdoors by day, or indoors, it puts away what its left hand holds; indoors, out of danger, on a free cell, in five ticks of seven it leaves: through its door (`+0x124`, "The door left out" below), or the nearest, opened if closed, to the first of 15 cells within 4 or 5 of the door's cell outside the buildings; otherwise, standing, it rolls.
 
 ### The roll
 
@@ -404,19 +413,61 @@ So an ordinary townsperson: in 26 rolls one partner, one animal, one partner and
 ### Houses and doors
 
 - The doors are the objects of the category 10 (`items.pak` 5650 to 5766, `Door_*`), which the `Enter` functions' `CreateObj` makes and the script manager keeps by sector (`0xAB4490`).
-  The nearest door (`0x4EE300`) is one of its own sector within 300, else the nearest of the 3 × 3 sectors, whose trigger's word lacks bit 15 (**hypothesis**: locked); bit 0 of that word is open, and the event `0x21` to the door turns it (`0x4FC8D0`).
+- **The nearest door** (`0x4EE300`, a `cdecl` of a sector, a place and a floor, the creature's `+0x18` to `+0x24`, and an id to leave out) is the nearest to that place in a straight line, its root rounded to the nearest integer, of the doors in the script manager's lists of the 3 × 3 sectors about it, ties to the first found:
+  - its own sector's list first: the nearest there is taken at once where it lies below 300 (`0x4EE4AE`–`0x4EE4C1`);
+  - else the nearest of the nine lists, its own sector's kept among them and then the eight of `0x634840` in their order, below 10,000 (the first best, `0x4EE320`); none, 0;
+  - a door counts alike in both passes: not the id left out, its object found (`0x5FE000`), of a type of the category 10 (`0x428130`), with a trigger (`+0x34`, `0x634150`) whose state (`+0x0A`) lacks bit 15, the bar that keeps a door from opening (`0x415F00`);
+    and on the creature's floor (`+0x24`), or on the other of the ground and the first floor where the creature stands on one of them;
+  - a sector's list of more than 1,000 is emptied rather than read, a guard (`0x4EE38B`).
+  Bit 0 of the trigger's state (`0x4FC8D0` reads the state) is open, and the event `0x21` to the door turns it (its handler `0x44BCD0`, docs/re/fight.md, "Doors in the way").
+- The search has no bound but the 10,000; its callers bring their own:
+
+  | Caller | Where | Leaves out | Takes the door |
+  |---|---|---|---|
+  | `0x4F1056` | the evening's way, outdoors | `+0x124` | within 1,500 (`0x5370B0`, `0x4F1068`) |
+  | `0x4F39AD` | going in, the sub-state 8 | `+0x124` | within 1,500 (`0x4F39BF`) |
+  | `0x4F36B7` | another door, the sub-state 5, where `+0x124` names a door | `+0x124` | farther than 150 (`0x4F36D1`), a way found to it |
+  | `0x4F1B79` | the day's way's leaving, with `+0x124` 0 | none | at any distance |
+  | `0x4F324A` | the roll's stop, 10 to 25 | none | where its point on the creature's side lies within 24 (`0x4B2350`) |
+  | `0x4EEFCB` | the dusk's put into a house (`0x4EEFA0`) | none | within 1,500 (`0x5370B0`) |
+
+- **The door left out** is the creature's `+0x124`, a field that the townsfolk's ways share with the moving action's retry and with the AI's states 1, 6 and 11:
+
+  | Address | Where | Writes |
+  |---|---|---|
+  | `0x4F10B1`, `0x4F3A09` | the evening's way and the sub-state 8, a door within 350 | the door's id, before the door is opened |
+  | `0x4F16A5`, `0x4F3BEB` | the same, a door farther than 350 | 0 |
+  | `0x4F1E12` | the day's way's leaving, with `+0x124` 0 | the nearest door's id, the door opened first if closed |
+  | `0x4F1E1D` | the same, the nearest door's object not found | 1 |
+  | `0x4F348C` | the sub-state 2 on a building's floor, `+0x124` naming a door | 0, after the event `0x21` to the door if it is open |
+  | `0x4F35EF` | the sub-state 3 on the ground, likewise | 0, likewise |
+  | `0x4F24B7` | the roll's 1 | the animal's id |
+  | `0x4F53CE` | the moving action in the AI's states 2 and 4, no way found and `+0x124` 0 | 1, its one try more (docs/re/movement.md, "Searching again") |
+  | `0x4F56C6` | the moving action giving its walk up, outside the casters' band | 0 |
+  | `0x53D0AE`, `0x53D58C` | the AI's state 1 at a creature | a count of its stands, raised at each; 0 once, above 3 (`0x53D4A9`), it orders that creature to a point within 50 of its own (the event 4) |
+  | `0x5302BB` | an order of the AI's state 6 or 11 | 0 |
+
+  So a door stays left out from the tick the townsperson comes within 350 of it until the next of these writes: chiefly its walk toward a door farther than 350, its arrival on a building's floor or on the ground (the sub-states 2 and 3), or a walk that the moving action gives up.
+  A walk that finds no way while `+0x124` names a door takes no try more: the moving action takes the id for its retry's mark, gives the walk up and clears it (`0x4F53C2`, `0x4F56C6`).
+  The day's way's leaving takes for its door whatever object a `+0x124` other than 0 and 1 names, at any distance and of any type (`0x4F1E2C`, `0x4F20C1`); 1 leaves it with no door.
 - Each door's type has an outer and an inner point (`0x43B290`): offsets in world units added to the door's position, its `0x04` cell's centre (docs/02 §7.3).
   For 50 types the call's flag picks one of a pair, the inner point for a creature on a building's floor and the outer for one on the ground (`0x53A170` passes whether the creature's floor byte, `+0x24`, is 0, and the creature's place less the door's, which the call turns into the point's offsets; **confirmed** by code).
   For 44, the doors of the dungeons, the prisons, the dwarves, the gates, the fences, the cage, two castles' gates and one of `Door_NeuHof01`'s types, the call gives of two points the one nearer the creature.
   **Seen**: docs/re/evidence/ai.md, "The hero's points at the dungeon door 1383 of 58,1".
+  The townsfolk's ways hand the call no place of the creature's: its two words are locals that their path leaves unwritten (`0x4F1339`, `0x4F1634`, `0x4F3270`, `0x4F3914`, `0x4F3B0D`, `0x4F3B6F`), so that at a door of these 44 types the point a townsperson takes rests on what the words hold (**hypothesis**: by the code, not seen).
   The other 23 types fall to a default that the client logs, 6 of them placed (48 doors, most of them the palisades').
   Over the 117 types the offsets' components reach 175 (median 67), and the points lie 53 to 218 from the door's position (median 110).
 - The client's points against the doors (docs/02 §5.7), compared as a range and not copied (docs/08 §3): at the 470 houses' doors whose types give a pair (one of them by the default), the inner point lies 29 to 98 units onto the floor's side of the door's cell's centre and the outer 40 to 105 onto the ground's, from the 10th to the 90th percentile (medians 54 and 71).
   Along the heading's direction the inner lies −39 to +28 from the cell's centre (median −3), and the outer −52 to +11 (median −34).
   The inner stands on the building's floor at 467 of them and the outer on the ground at 453.
   At the other 595 doors of the types of two points, these lie on opposite sides of the leaf at 520, 41 to 129 from the door's cell's centre across it (median 68).
-- Going in (sub-states 8, 9, 7 and 2): it seeks the door, walks to its outer point, opens it, walks to its inner point onto the building's floor, and closes the door behind it; one that stops outside tries another door farther than 150, reachable (sub-state 5), else gives up.
-  Leaving (sub-state 3) closes the door behind it too.
+- **Going in** (the roll's 4, 6 and 7 at `0x4F25FA`, and the end of a trader's visit at `0x4F3E4E`) runs the sub-states 8, 9, 7 and 2:
+  - the sub-state 8 (`0x4F3988`) seeks the door as the evening's way does, leaving out `+0x124` and within 1,500 (`0x4F39AD`–`0x4F39CC`), and without one takes the AI's state 0 (`0x4F3C8C`);
+    farther than 350 it walks as that way does, its gait 1 or 2 in danger, but in the sub-state 9 (`0x4F3B6C`–`0x4F3C87`), which seeks again once it stands (`0x4F3CA6`); within 350 it takes that way's steps up to the sub-state 7 (`0x4F39FF`–`0x4F3B67`);
+  - the sub-state 2 (`0x4F3356`): once on a building's floor (`+0x24` above 0) it takes the AI's state 0 and, where `+0x124` names a door, sends that door the event `0x21` if it is open, to close it, and clears `+0x124` (`0x4F348C`);
+    an open door that a hero marked ignores the event (docs/re/fight.md, "Doors in the way"); on the ground with its walk over, the sub-state 5 (`0x4F34AD`);
+  - the sub-state 5 (`0x4F3650`), where `+0x124` names a door: the nearest other door farther than 150 that a way reaches on the ground (`0x4F7710`, a second try `R(0, 100) − 50` off along each axis), to whose own place it walks in the sub-state 1 at the gait it has (`0x4F37A6`–`0x4F37E4`); with no such door the AI's state 0, and with `+0x124` naming none the sub-state 0.
+- **Leaving** (the sub-state 3, `0x4F34B9`): once on the ground it takes the AI's state 0 and, where `+0x124` names a door, closes it as the sub-state 2 does and clears `+0x124` (`0x4F35EF`); on a floor, once it stands, the sub-state 0.
 
 ### Partners
 
@@ -1588,4 +1639,5 @@ Of the specials' answers 1: which paths beyond the mark 8's, the keep-back's and
 Of the casters' deadline: whether every other reader of `+0x24D` tests it strictly below the whole seconds of the moment, as the mark 1's and the minimummies' do; the mark 8's and the others' are not read one by one.
 Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s after each throw lets the far daggers miss the arts' roll ("The other marks", `0x20D`), which a run with the strike traced at 4 and at 6 cells would settle.
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
+Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
 Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.
