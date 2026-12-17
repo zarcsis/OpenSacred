@@ -2292,3 +2292,25 @@ fn a_soul_and_a_hell_disk_whose_target_is_taken_out_of_the_world_end_and_a_purga
     let lives = disks.map(|disk| app.world().get_entity(disk).is_ok());
     assert_eq!(lives, [false, false, true, true, true]);
 }
+
+#[test]
+fn a_banishing_circle_takes_at_its_cast_and_its_steps_only_the_creatures_on_its_floor() {
+    // docs/decisions/arts.md, "Spells' zones on their caster's floor": `inside` is the test of
+    // the circle's cast (`acting::act`) and of a creature's step onto a cell (`banish`).
+    let floor = |n: u16| Some((7, 9, n));
+    let zone = Banishing {
+        centre: Vec3::ZERO,
+        cell: crate::paths::cell_of(0.0, 0.0),
+        level: floor(1),
+        left: 10.0,
+    };
+    let near = Vec3::new(crate::iso::CELL, 0.0, 0.0);
+    assert!(inside(&zone, near, floor(1)));
+    assert!(!inside(&zone, near, floor(2)));
+    assert!(!inside(&zone, near, None));
+    assert!(!inside(
+        &zone,
+        Vec3::new(10.0 * crate::iso::CELL, 0.0, 0.0),
+        floor(1)
+    ));
+}

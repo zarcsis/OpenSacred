@@ -175,6 +175,8 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 };
                 let mut stunned = commands.entity(entity);
                 stunned.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
+                // Each by its own period (docs/decisions/arts.md, "Viper holds each by its own
+                // period").
                 stunned
                     .entry::<Mind>()
                     .and_modify(move |mut mind| mind.stunned(seconds));

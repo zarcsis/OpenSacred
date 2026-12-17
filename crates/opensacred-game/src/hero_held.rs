@@ -2,7 +2,7 @@
 //! creature's flesh to stone or plant cage gives it, it stands frozen, its clips paused, and its
 //! orders are dropped as they come, its walk, its attack, its art and its pick-up, so that it
 //! takes up none of them once free (docs/re/ai.md, "The creatures' spells"; docs/re/arts.md,
-//! "The spells' lock and their objects' tables").
+//! "The spells' lock and their objects' tables"; docs/decisions/arts.md, "The held hero frozen").
 
 use bevy::prelude::*;
 

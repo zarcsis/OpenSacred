@@ -449,7 +449,8 @@ pub(super) fn act(
                 // 5·L + 3; every hostile one in it, sent away or not, gets the fear's symbol at
                 // its feet (`0x59F960`, the object 864 of 16 at `0x59FD33`).
                 for (entity, at, mind, ..) in &hearers {
-                    if !inside(&zone, at.translation()) || !mind.hostile() {
+                    let level = sent.get(entity).ok().and_then(|(_, way, _)| way.level);
+                    if !inside(&zone, at.translation(), level) || !mind.hostile() {
                         continue;
                     }
                     commands.spawn(fear(entity));

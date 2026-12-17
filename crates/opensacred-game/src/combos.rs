@@ -395,7 +395,8 @@ const LISTED: usize = 55;
 /// The next ones take their creature anew by the art's kind (`0x4FE870`, from `0x4FEA68`):
 ///
 /// - a boon, and the kinds 2 and 5, the hero himself, but the Daemon's 1094 and 1097 to 1100,
-///   which keep their creature; the kind 3 the order's point;
+///   which keep their creature; the kind 3 the order's point (docs/decisions/arts.md, "Combo's
+///   self-boon after a kill");
 /// - a jump (1003, 1017, 1032), another always: the first of the list other than the step's
 ///   creature that he may strike and reaches;
 /// - the kind 1 keeps a creature he may strike; else, of the list, the first of the highest score
@@ -508,6 +509,7 @@ fn target_of(
 /// Gives the running combo's steps (`0x542B5B`, `0x4FE870`): the first at once, each next at the
 /// runner's call, once its step's art has acted and little of its clip is left
 /// ([`Playing::next_step_due`]), or once its action ended by itself; a step without an art passes,
+/// the first too (docs/decisions/arts.md, "Combo's empty first step passes"),
 /// and the combo ends at the call after its last art, or at the give of a fourth. Each step is an
 /// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
 /// asked; one the launch test refuses, its creature or its level, passes at the next update

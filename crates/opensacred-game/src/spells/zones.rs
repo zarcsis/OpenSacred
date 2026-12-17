@@ -2,8 +2,8 @@
 //! [`Banishing`], those it sends away ([`Banished`], [`inside`]), its run, [`banish`], and the
 //! fear's symbol ([`fear`]) (docs/re/arts.md, "The Mage's other spells"; docs/re/effects.md, "The
 //! ring of frost", "The banishing circle's runes"). A zone counts on apart from its look, by the
-//! frame's time, and a save keeps it (docs/decisions/arts.md,
-//! "Spells' zones counted by the frame's time",
+//! frame's time, on its caster's floor alone, and a save keeps it (docs/decisions/arts.md,
+//! "Spells' zones counted by the frame's time", "Spells' zones on their caster's floor",
 //! "Spells' zones' countdown without its double loss", "Spells' zones kept through a load").
 
 use super::*;
@@ -34,10 +34,11 @@ pub(super) struct Banished {
     pub(super) from: Vec3,
 }
 
-/// Whether world point `at` stands in `zone`: within 4 cells of its cell along each axis
-/// (`opensacred_rules::spells::in_zone`).
-pub(super) fn inside(zone: &Banishing, at: Vec3) -> bool {
-    spells::in_zone(crate::paths::cell_of(at.x, at.z), zone.cell)
+/// Whether a creature at world point `at` on level `level` stands in `zone`: on its level, within
+/// 4 cells of its cell along each axis (`opensacred_rules::spells::in_zone`; docs/decisions/arts.md,
+/// "Spells' zones on their caster's floor").
+pub(super) fn inside(zone: &Banishing, at: Vec3, level: Level) -> bool {
+    level == zone.level && spells::in_zone(crate::paths::cell_of(at.x, at.z), zone.cell)
 }
 
 /// Counts each banishing circle down, and sends away anew each hostile creature on its level at
@@ -82,7 +83,7 @@ pub(super) fn banish(
         }
         if let Some((_, zone)) = zones
             .iter()
-            .find(|(_, zone)| way.level == zone.level && inside(zone, at.translation))
+            .find(|(_, zone)| inside(zone, at.translation, way.level))
         {
             commands.spawn(fear(creature));
             commands
