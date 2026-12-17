@@ -2571,6 +2571,15 @@ fn her_shots_are_bolts_while_their_effects_hold() {
     assert_eq!(Bolt::of(true, false, None), Some(Bolt::Bfg));
     assert_eq!(Bolt::of(true, false, Some(200.0)), None);
     assert_eq!(Bolt::of(false, false, Some(500.0)), None);
+    // With both, a shot at any distance by the BFG's clip, its bolts the railgun's (#5373).
+    assert_eq!(Bolt::of(true, true, Some(50.0)), Some(Bolt::Bfg));
+    assert_eq!(Bolt::of(true, true, Some(300.0)), Some(Bolt::Bfg));
+    assert_eq!(Bolt::fired(true, true, true), Some(Bolt::Railgun));
+    assert_eq!(Bolt::fired(false, true, false), Some(Bolt::Railgun));
+    // The BFG's bolt only from its staff in the right hand; without either, none.
+    assert_eq!(Bolt::fired(true, false, true), Some(Bolt::Bfg));
+    assert_eq!(Bolt::fired(true, false, false), None);
+    assert_eq!(Bolt::fired(false, false, true), None);
     // The railgun's damages by the spells' multipliers, the BFG's by the weapons'.
     assert!(Bolt::Railgun.spells());
     assert!(!Bolt::Bfg.spells());

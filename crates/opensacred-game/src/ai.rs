@@ -2544,11 +2544,7 @@ fn pursue(
                 );
                 let bolt = opensacred_rules::arts::Bolt::of(bfg, railgun, None);
                 let staff = hands.is_some_and(|hands| hands.staff);
-                let fires = if railgun {
-                    Some(opensacred_rules::arts::Bolt::Railgun)
-                } else {
-                    (bfg && staff).then_some(opensacred_rules::arts::Bolt::Bfg)
-                };
+                let fires = opensacred_rules::arts::Bolt::fired(bfg, railgun, staff);
                 // Its start writes its arrows' or bolts' count into its dodge's word
                 // (`0x4DD097`–`0x4DD367`).
                 mind.counts(fires.map_or(1, opensacred_rules::arts::Bolt::count));
