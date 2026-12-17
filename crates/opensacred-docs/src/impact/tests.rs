@@ -164,6 +164,34 @@ fn a_citation_may_run_on_to_the_next_line_whose_own_are_left_to_it() {
     );
 }
 
+#[test]
+fn a_citation_broken_at_its_slash_names_its_code_site() {
+    let checkout = Checkout::new(
+        "impact-split",
+        &[
+            (
+                "crates/opensacred-a/src/fight.rs",
+                "//! The fight.\n\n/// The strike (docs/re/\n/// fight.md, \"Health\").\npub fn strike() -> u32 {\n    1\n}\n",
+            ),
+            (
+                "docs/re/fight.md",
+                "# Fight\n\n## Health\n\nThe strike takes health.\n",
+            ),
+        ],
+    );
+    let diff = "\
+diff --git a/docs/re/fight.md b/docs/re/fight.md
+--- a/docs/re/fight.md
++++ b/docs/re/fight.md
+@@ -5 +5 @@
+-The strike takes life.
++The strike takes health.
+";
+    let list = impact(&checkout.0, &parse(diff)).unwrap();
+    let wanted = "- \"health\": crates/opensacred-a/src/fight.rs:3 `fight::strike`";
+    assert!(list.contains(wanted), "{wanted} missing from:\n{list}");
+}
+
 /// The checkout of `files` in a directory of its own under the system's temporary one, removed
 /// when it drops.
 struct Checkout(std::path::PathBuf);

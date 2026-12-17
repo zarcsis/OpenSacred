@@ -245,7 +245,7 @@ pub fn code_map(root: &Path) -> io::Result<String> {
 
 /// A file's text as the citations are searched in it: of a Rust source or a shader the comment
 /// lines alone, of the others every line; each without its comment's marker, on one line, so that
-/// a citation wrapped over two lines reads whole.
+/// a citation wrapped over two lines reads whole ([`joins`]).
 pub(crate) fn prose(path: &str, text: &str) -> String {
     let code = path.ends_with(".rs") || path.ends_with(".wesl");
     let mut flat = String::with_capacity(text.len());
@@ -255,13 +255,25 @@ pub(crate) fn prose(path: &str, text: &str) -> String {
             .iter()
             .find_map(|marker| line.strip_prefix(marker));
         match body {
-            Some(body) if code || !path.ends_with(".md") => flat.push_str(body.trim_start()),
+            Some(body) if code || !path.ends_with(".md") => {
+                let body = body.trim();
+                flat.push_str(body);
+                if joins(body) {
+                    continue;
+                }
+            }
             _ if code => continue,
             _ => flat.push_str(line),
         }
         flat.push(' ');
     }
     flat
+}
+
+/// Whether a comment line of the text `body` runs on into the next one with no space between: a
+/// path broken at its slash, as `docs/decisions/` before `arts.md, "…"`.
+pub(crate) fn joins(body: &str) -> bool {
+    body.ends_with('/') && !body.ends_with("//")
 }
 
 /// A heading or a row's name as it is compared: without backticks, in lower case, its spaces
@@ -652,6 +664,23 @@ mod tests {
             check("x.md", text, &all, &documents, &mut broken);
             assert_eq!(broken.len(), count, "{text}: {broken:?}");
         }
+        // A citation broken at its slash over two comment lines is read whole: its title, and
+        // its file, which a directory would have hidden.
+        for (source, count) in [
+            ("/// docs/re/\n/// fight.md, \"The hit\".\n", 0),
+            ("/// docs/re/\n/// fight.md, \"The miss\".\n", 1),
+            ("/// docs/re/\n/// melee.md, \"The hit\".\n", 1),
+        ] {
+            let mut broken = Vec::new();
+            check(
+                "x.rs",
+                &prose("x.rs", source),
+                &all,
+                &documents,
+                &mut broken,
+            );
+            assert_eq!(broken.len(), count, "{source}: {broken:?}");
+        }
     }
 
     #[test]
@@ -695,6 +724,14 @@ mod tests {
             prose("a.py", "# See docs/03\nx = 1\n"),
             "See docs/03 x = 1 "
         );
+        // A path broken at its slash runs on into the next line; a document's line does not.
+        let split = "/// See docs/decisions/\n/// arts.md, \"The hit\".\n";
+        assert_eq!(
+            prose("a.rs", split),
+            "See docs/decisions/arts.md, \"The hit\". "
+        );
+        assert_eq!(prose("a.md", "See a/\nb\n"), "See a/ b ");
+        assert_eq!(prose("a.rs", "// a //\n// b\n"), "a // b ");
     }
 
     /// The map of `docs/11-code-map.md` is what the headers give. `UPDATE_CODE_MAP=1` writes it.
