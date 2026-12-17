@@ -1358,25 +1358,12 @@ fn the_bats_come_of_their_type_by_her_level_and_the_sectors() {
         Some((ArtClip::Slot(145), 1.0))
     );
     assert_eq!([1035, 1036, 1037].map(bat), [594, 595, 596]);
-    let attack = WeaponArt {
-        factor: [0.0, 5.0],
-        ..weapon_art(1035, [20.0, 12.0], 64)
-    };
-    let confuse = WeaponArt {
-        factor: [2.0, 0.0],
-        ..weapon_art(1036, [20.0, 12.0], 64)
-    };
-    assert_eq!([bats_most(&attack, 1), bats_most(&attack, 3)], [5, 15]);
-    // 1036 and 1037 by the floats compiled in, whatever their records' factors (#4101).
-    let defend = WeaponArt {
-        factor: [2.0, 0.0],
-        ..weapon_art(1037, [20.0, 12.0], 64)
-    };
+    // All three by the floats compiled in, whatever their records' factors, 1035's `5·L` too
+    // (#4101, #5449); the level 0 keeps one.
     assert_eq!(
-        [1, 3, 4, 7, 8, 21, 22, 100].map(|level| bats_most(&confuse, level)),
-        [1, 1, 2, 2, 3, 3, 4, 4]
+        [0, 1, 3, 4, 7, 8, 21, 22, 100].map(bats_most),
+        [1, 1, 1, 2, 2, 3, 3, 4, 4]
     );
-    assert_eq!(bats_most(&defend, 22), 4);
     // Seen: bats of the level 37 at 64,41 for her of level 1 with the art at 1 and of level 30
     // with it at 10; and a bat of level 2 at her level 1 at 3274,2530 (#4101).
     assert_eq!(bat_level(1, 37), 37);

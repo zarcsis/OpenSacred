@@ -2443,31 +2443,24 @@ pub fn bat(art: u16) -> u32 {
     }
 }
 
-/// How many bats of its type the art `record` keeps at the level in play `level` (`0x50E6C0`):
-/// 1035 its factor, `[+0x50] + [+0x54]·L` (5·L), at least 1 (`0x51CC30`); 1036 and 1037
-/// `⌊(34·L + 8)/(7·L + 35)⌋` of the floats compiled in, whatever their records' factors
-/// (`0x5113C3`, `0x51065A`): 1 at the levels 1 to 3, 2 at 4 to 7, 3 at 8 to 21 and 4 from 22 on
-///.
-pub fn bats_most(record: &WeaponArt, level: u32) -> u32 {
-    if record.id == 1035 {
-        u32::try_from(whole_units(f64::from(factor(record, level))))
-            .unwrap_or(1)
-            .max(1)
-    } else {
-        let most = BATS_KEPT
-            .0
+/// How many bats of its type each of the Vampiress's 1035, 1036 and 1037 keeps at the level in
+/// play `level` (`0x50E6C0`): `⌊(34·L + 8)/(7·L + 35)⌋` of the floats compiled in, at least 1,
+/// whatever their records' factors (1035's `0x51CC30`, 1036's and 1037's inline at `0x5113C3` and
+/// `0x51065A`): 1 at the levels 1 to 3, 2 at 4 to 7, 3 at 8 to 21 and 4 from 22 on.
+pub fn bats_most(level: u32) -> u32 {
+    let most = BATS_KEPT
+        .0
+        .saturating_mul(level)
+        .saturating_add(BATS_KEPT.1)
+        / BATS_KEPT
+            .2
             .saturating_mul(level)
-            .saturating_add(BATS_KEPT.1)
-            / BATS_KEPT
-                .2
-                .saturating_mul(level)
-                .saturating_add(BATS_KEPT.3);
-        most.max(1)
-    }
+            .saturating_add(BATS_KEPT.3);
+    most.max(1)
 }
 
-/// The four numbers of 1036's and 1037's count of bats kept, `⌊(34·L + 8)/(7·L + 35)⌋` (the floats
-/// at `0x8910B4`, `0x890918`, `0x8909EC` and `0x8910B0`).
+/// The four numbers of the bats' count kept, `⌊(34·L + 8)/(7·L + 35)⌋` (the floats at
+/// `0x8910B4`, `0x890918`, `0x8909EC` and `0x8910B0`).
 const BATS_KEPT: (u32, u32, u32, u32) = (34, 8, 7, 35);
 
 /// The level of a bat that the Vampiress of level `hero` calls in a sector whose range's middle

@@ -172,14 +172,12 @@ pub(super) fn bats(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     playing.struck = 1;
     playing.act();
     arts.start(making.art);
-    if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
-        crate::followers::bats(
-            commands,
-            hero,
-            arts::bat(making.art),
-            arts::bats_most(record, playing.level),
-        );
-    }
+    crate::followers::bats(
+        commands,
+        hero,
+        arts::bat(making.art),
+        arts::bats_most(playing.level),
+    );
 }
 
 /// Her master's bite: below 0.6 left of its clip its target, if the bite takes it, has its

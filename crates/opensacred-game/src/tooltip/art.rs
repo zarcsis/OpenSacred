@@ -1087,14 +1087,10 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 seconds(n(1097), ftol(f64::from(arts::CURSE_SECONDS))),
             ]
         }
-        // The bats that the art keeps: 1035 its record's factor (5·L), where the original's line
-        // takes the constants compiled in by which 1036 and 1037 keep theirs, 1 to 4
-        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code", #4101).
+        // The bats that the art keeps, 1 to 4 by its level.
         1035..=1037 => vec![whole(
             n(1105),
-            v.weapon.map_or(0, |w| {
-                i64::from(opensacred_rules::arts::bats_most(w, v.level))
-            }),
+            i64::from(opensacred_rules::arts::bats_most(v.level)),
         )],
         1042 => vec![
             metres(n(1104), f64::from(0.02_f32) * v.w50()),
