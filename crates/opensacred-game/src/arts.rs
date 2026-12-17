@@ -255,7 +255,7 @@ fn regenerate(
     let weapon_arts = opensacred_rules::fight::concentration(base, experience.level, &holds);
     let every = u16::try_from(holds.sets.all_arts).unwrap_or(u16::MAX);
     let mut raised = arts.arts.clone();
-    raised.set_bonuses(&bonuses, (weapon_arts, every));
+    raised.set_bonuses(&bonuses, (weapon_arts, every), arts.kind);
     let raised_anew = raised != arts.arts;
     if raised_anew {
         arts.arts = raised;
