@@ -265,6 +265,44 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
 }
 
 #[test]
+fn a_burn_that_kills_kills_for_nobody_and_names_no_attacker() {
+    // docs/re/arts.md, "The Gladiator's", 1016: the resolution takes no attacker for nobody's
+    // strike: its dead one gives no experience, and its struck one turns on nobody.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Burn>()
+        .add_message::<Struck>()
+        .add_message::<SetBlow>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Rules>()
+        .add_systems(Update, burn);
+    let health = Health {
+        current: 5,
+        most: 5,
+        level: 1,
+    };
+    let goblin = app
+        .world_mut()
+        .spawn((fighter(0.0, 0.0, 0.0), health, GlobalTransform::default()))
+        .id();
+    app.world_mut().write_message(Burn {
+        target: goblin,
+        damages: [12.0, 0.0, 0.0, 0.0],
+    });
+    app.update();
+    let dies = app.world().get::<Dies>(goblin).expect("the goblin dies");
+    assert!(!dies.killed);
+    let struck: Vec<Struck> = app
+        .world()
+        .resource::<Messages<Struck>>()
+        .iter_current_update_messages()
+        .copied()
+        .collect();
+    assert_eq!(struck.len(), 1);
+    assert_eq!(struck[0].attacker, None);
+}
+
+#[test]
 fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
     // docs/re/fight.md, "A knock-down": a player held (`+0x200` bit `0x40000`), lying or
     // knocked back, takes any blow's damage as 0, nobody's too.
