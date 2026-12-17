@@ -3332,8 +3332,9 @@ pub fn terrify(
     else {
         return;
     };
-    // Held, down or knocked back, its terror fells none (`0x5474AB`, #4147).
-    let downed = downed || knock_held;
+    // Held, down or knocked back, its terror fells none (`0x5474AB`, #4147), nor at the first
+    // look at its hold's end, which finds it held still.
+    let downed = downed || knock_held || nearest.looked_held;
     let value = holding.map_or(0.0, |holding| {
         opensacred_rules::fight::item_effect(
             &holding.0.items,

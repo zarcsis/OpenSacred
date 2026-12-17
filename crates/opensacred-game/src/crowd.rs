@@ -186,6 +186,9 @@ pub struct Nearest {
     /// Whether the hero looked at this tick: the creatures' thought asks it too, as the same
     /// look wakes them (`ai`).
     pub looked: bool,
+    /// Whether that look found the hero held, the first at its hold's end (`minds::Look::looks`),
+    /// whose gate wakes no hostile creature and whose terror fells none (`0x5474AB`).
+    pub looked_held: bool,
     /// The look's timer.
     look: minds::Look,
 }
@@ -196,19 +199,33 @@ const LISTED: usize = 55;
 /// for the hero's hostile creatures: those alive that are hostile to the hero by their sides and
 /// types (`0x548F30`, `ai::Mind::hostile`), or whose sides are turned over (the effect 14,
 /// `0x5472FB`, #3976), in the 3 × 3 sectors about the hero and within [`minds::RANGE`]; not by
-/// their flags word, whose bits 0 and 1 a summoned follower has too (#1013).
+/// their flags word, whose bits 0 and 1 a summoned follower has too (#1013); none while the hero
+/// is knocked back or lies knocked down ([`minds::Look::looks`]).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 pub(crate) fn look(
     tick: Res<WorldTick>,
     mut nearest: ResMut<Nearest>,
-    hero: Query<&Transform, With<Body>>,
+    hero: Query<
+        (
+            &Transform,
+            Has<crate::knock_down::KnockHeld>,
+            Has<crate::fight::Downed>,
+        ),
+        With<Body>,
+    >,
     creatures: Query<(Entity, &Transform, &crate::ai::Mind), Without<Dies>>,
 ) {
     let nearest = &mut *nearest;
-    nearest.looked = nearest.look.looks(tick.seconds.unwrap_or_default());
-    if !nearest.looked {
-        return;
-    }
-    let Some(hero) = hero.iter().next() else {
+    let hero = hero.iter().next();
+    // Knocked back or lying knocked down, the hero is held (`+0x200` bit `0x40000`).
+    let held = hero.is_some_and(|(_, knocked, downed)| knocked || downed);
+    let look = nearest.look.looks(tick.seconds.unwrap_or_default(), held);
+    nearest.looked = look.is_some();
+    nearest.looked_held = look == Some(true);
+    let (Some((hero, ..)), true) = (hero, nearest.looked) else {
         return;
     };
     let sector = |p: Vec3| {
@@ -305,6 +322,39 @@ mod tests {
         assert!(crowd.stops_but((5, 5), None, (guard, false), captain));
         assert!(!crowd.stops_but((1, 1), None, (guard, false), captain));
         assert!(crowd.stops_but((1, 1), None, (captain, false), hero));
+    }
+
+    #[test]
+    fn the_hero_held_makes_no_look_and_its_first_at_the_holds_end_finds_it_held() {
+        // docs/re/ai.md, "Dormant and awake": a knock-back's 3 s, then the looks of the ticks.
+        let mut app = App::new();
+        app.init_resource::<Nearest>()
+            .init_resource::<WorldTick>()
+            .add_systems(Update, look);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                Body::standing(),
+                crate::knock_down::KnockHeld(3.0),
+            ))
+            .id();
+        let tick = |app: &mut App| {
+            app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.125);
+            app.update();
+            let nearest = app.world().resource::<Nearest>();
+            (nearest.looked, nearest.looked_held)
+        };
+        for _ in 0..24 {
+            assert_eq!(tick(&mut app), (false, false));
+        }
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::knock_down::KnockHeld>();
+        assert_eq!(tick(&mut app), (true, true));
+        assert_eq!(tick(&mut app), (false, false));
+        assert_eq!(tick(&mut app), (false, false));
+        assert_eq!(tick(&mut app), (true, false));
     }
 
     #[test]

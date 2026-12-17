@@ -962,6 +962,7 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
                 hero: spot(Vec3::new(400.0, 0.0, 0.0)),
                 hero_moves: false,
                 hero_held: false,
+                looked_held: false,
                 takes_on: true,
                 walking: false,
                 striking: false,
