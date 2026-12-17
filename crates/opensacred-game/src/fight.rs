@@ -171,8 +171,8 @@ impl Hit {
 
 /// A strike from nobody, an attacker's id of 0: a fire smoke's or a bursting geyser's (`fx`,
 /// #2518), a ghost's of the scripts' field (`pill_fields`), a fence's of lightning
-/// (`laser_fences`, #2916) or a slave's of Shaddar's (`shaddar_slaves`, #2919), of fixed
-/// damages, sure ([`burn`]).
+/// (`laser_fences`, #2916), a slave's of Shaddar's (`shaddar_slaves`, #2919) or a glance of the
+/// Gladiator's 1016 (`glance`), of fixed damages, sure ([`burn`]).
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Burn {
     pub target: Entity,
@@ -2884,7 +2884,7 @@ fn burn(
             DespawnOnExit(AppState::InGame),
         ));
         if health.current == 0 {
-            info!("fight: a fire burns {} to death", burn.target);
+            info!("fight: nobody's strike kills {}", burn.target);
             commands.entity(burn.target).insert(Dies::unkilled());
         }
     }
