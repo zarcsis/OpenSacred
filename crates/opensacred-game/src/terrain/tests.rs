@@ -90,8 +90,8 @@ fn a_liquids_cell_tells_its_bed_and_its_sector_its_liquids() {
     );
 }
 
-#[test]
-fn an_object_takes_its_cell_which_the_way_goes_round() {
+/// A sector of one cell repeated, its ground byte `ground`.
+fn plain(ground: u8) -> Sector {
     let cell = Cell {
         tile: 0,
         overlays: Vec::new(),
@@ -100,9 +100,9 @@ fn an_object_takes_its_cell_which_the_way_goes_round() {
         heights2: [0; 4],
         offsets: [0; 2],
         flags: 0,
-        ground: 0x40,
+        ground,
     };
-    let sector = Sector {
+    Sector {
         x: 0,
         y: 0,
         id: 0,
@@ -111,9 +111,24 @@ fn an_object_takes_its_cell_which_the_way_goes_round() {
         statics: Vec::new(),
         layers: Vec::new(),
         buildings: Vec::new(),
-    };
+    }
+}
+
+#[test]
+fn a_flyer_passes_a_closed_trigger_on_the_ground_outside_a_dungeon_alone() {
     let mut heights = Heights::default();
-    heights.add(&sector);
+    heights.add(&plain(0x40));
+    heights.occupy((5, 5), None);
+    assert!(heights.flown_onto((5, 5), None, false));
+    assert!(!heights.flown_onto((5, 5), None, true));
+    // Its neighbour, which nothing holds, in a dungeon too.
+    assert!(heights.flown_onto((5, 6), None, true));
+}
+
+#[test]
+fn an_object_takes_its_cell_which_the_way_goes_round() {
+    let mut heights = Heights::default();
+    heights.add(&plain(0x40));
     // A chest at (5, 5) on the ground.
     heights.occupy((5, 5), None);
     assert!(heights.walkable((5, 5)), "its cell may be walked on");

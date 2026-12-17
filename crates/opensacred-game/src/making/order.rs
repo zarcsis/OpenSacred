@@ -60,6 +60,10 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         ref mut arts,
         ..
     } = *parts;
+    // The hero in a dungeon's sector, whose lines of flight pass no closed trigger (`0x63D180`).
+    let dungeon = dungeons
+        .as_deref()
+        .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
     // The order's state runs at the world's ticks alone, so that the art's clip starts
     // at the first tick after its order (`0x4FD0F0` in the creature's update at
     // `0x5398F6`; docs/re/arts.md, "At the world's ticks", #4135).
@@ -74,7 +78,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     {
         let level = body.level();
         let walkable = |cell| heights.walkable_on(cell, level);
-        let flown = |cell| heights.flown_onto(cell, level);
+        let flown = |cell| heights.flown_onto(cell, level, dungeon);
         if !point_reached((here, level), (point, level), (flown, walkable)) {
             info!(
                 "making: no straight way leads to {}'s point, or it may not be stood on",
@@ -236,12 +240,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             (at.translation(), on)
         });
         let point = aimed.or_else(|| making.point.map(|point| (point, level)));
-        let dungeon = dungeons
-            .as_deref()
-            .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
         let reaches = point.is_some_and(|point| {
             mortar_reaches((here, level), point, dungeon, |cell| {
-                heights.flown_onto(cell, level)
+                heights.flown_onto(cell, level, dungeon)
             })
         });
         if !reaches {
@@ -284,7 +285,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // only by a line of sight to the target, which the order asks again as he walks.
         let level = body.level();
         let by_gun = gun.and_then(|class| {
-            arts::gun_order_distance(class, || in_sight(here, target, level, heights))
+            arts::gun_order_distance(class, || in_sight(here, target, level, (heights, dungeon)))
         });
         let distance = if bow.is_some() {
             0
@@ -370,9 +371,13 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // without its clip or its regeneration, his own play blending his stance in
         // (docs/decisions/arts.md, "Refused art's stance at the hero's blend").
         if arts::first_run_tests_way(record.launch, record.distance)
-            && !first_run_way((here, level), target, gun.is_some(), heights, |cell, at| {
-                crowd.stops_but(cell, at, (hero, true), making.target)
-            })
+            && !first_run_way(
+                (here, level),
+                target,
+                gun.is_some(),
+                (heights, dungeon),
+                |cell, at| crowd.stops_but(cell, at, (hero, true), making.target),
+            )
         {
             info!("making: {} finds no way to its target", making.art);
             body.stop();
@@ -771,7 +776,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // `0x51B65D`, #3173).
         let level = body.level();
         let walkable = |cell| heights.walkable_on(cell, level);
-        let flown = |cell| heights.flown_onto(cell, level);
+        let flown = |cell| heights.flown_onto(cell, level, dungeon);
         if !point_reached((here, level), (point, level), (flown, walkable)) {
             info!("making: no straight way for the jump or the charge to its target");
             // Ended, it still reaches its executor's switch, which streaks its weapons
@@ -903,7 +908,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             let hostile = mind.hostile() && health.current > 0;
             Some((entity, at.translation(), reach(mind), hostile))
         });
-        gathers((here, body.level(), making.target), listed, heights)
+        gathers(
+            (here, body.level(), making.target),
+            listed,
+            (heights, dungeon),
+        )
     } else {
         Vec::new()
     };

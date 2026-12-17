@@ -658,8 +658,11 @@ fn choose(
                     (ray.origin + ray.direction.as_vec3() * along, level)
                 };
                 let walkable = |cell| heights.walkable_on(cell, level);
+                let dungeon = dungeons
+                    .as_deref()
+                    .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
                 // The line of the straight way's test with the flyer's flag (`0x51D840`, #3358).
-                let flown = |cell| heights.flown_onto(cell, level);
+                let flown = |cell| heights.flown_onto(cell, level, dungeon);
                 if !mortar {
                     return crate::making::point_reached(
                         (here, level),
@@ -674,9 +677,6 @@ fn choose(
                         Some((at.translation(), on))
                     })
                     .unwrap_or_else(ground);
-                let dungeon = dungeons
-                    .as_deref()
-                    .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
                 crate::making::mortar_reaches((here, level), point, dungeon, flown)
             };
             // An art on an enemy, a line of sight or a way to it (`0x51DD7B`, #3361).
@@ -686,11 +686,15 @@ fn choose(
                 else {
                     return false;
                 };
+                let here = transform.translation;
                 creatures.get(foe).is_ok_and(|(_, at, ..)| {
                     crate::making::enemy_reached(
-                        (transform.translation, body.level()),
+                        (here, body.level()),
                         at.translation(),
                         heights,
+                        dungeons
+                            .as_deref()
+                            .is_some_and(|dungeons| dungeons.holds(here.x, here.z)),
                     )
                 })
             };
