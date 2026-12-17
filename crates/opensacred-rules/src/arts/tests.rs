@@ -157,7 +157,11 @@ fn the_items_bonuses_raise_the_arts_they_name_by_their_generic_ones() {
     };
     // Another class's `Attacke` (1059) finds hers through the generic 1002; an art not held and
     // a bonus that passes 255 count for nothing.
-    held.set_bonuses(&[(1059, 2), (18, 1), (1057, 5), (18, 255)], (0, 0));
+    held.set_bonuses(
+        &[(1059, 2), (18, 1), (1057, 5), (18, 255)],
+        (0, 0),
+        SERAPHIM,
+    );
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(18, 1), (1071, 2)]);
     assert_eq!(held.entries[1].in_play(), 3);
@@ -179,11 +183,49 @@ fn the_items_bonus_of_every_weapon_art_leaves_the_spells_and_1019() {
             entry(Table::WeaponArts, 1085, 5, 3),
         ],
     };
-    held.set_bonuses(&[(1080, 1)], (1, 0));
+    held.set_bonuses(&[(1080, 1)], (1, 0), crate::horses::DWARF);
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1080, 2), (55, 0), (1019, 0), (1085, 1)]);
-    held.set_bonuses(&[], (0, 2));
+    held.set_bonuses(&[], (0, 2), crate::horses::DWARF);
     assert!(held.entries.iter().all(|e| e.bonus == 2));
+}
+
+#[test]
+fn an_items_art_bonus_raises_the_linked_form_too() {
+    // The Vampiress's day and night `Rundum`, 1073 and 1038, at 1: an item's +2 to 1073 raises
+    // both (`0x581F80(index, v, 0, 0)` at `0x57AC6E`), and so from the night's side.
+    let pair = || Arts {
+        entries: vec![
+            entry(Table::WeaponArts, 1073, 1, 3),
+            entry(Table::WeaponArts, 1038, 1, 3),
+        ],
+    };
+    for (art, kind) in [(1073, VAMPIRESS_BY_DAY), (1038, VAMPIRESS_BY_NIGHT)] {
+        let mut held = pair();
+        held.set_bonuses(&[(art, 2)], (0, 0), kind);
+        let in_play: Vec<_> = held.entries.iter().map(|e| (e.art, e.in_play())).collect();
+        assert_eq!(in_play, [(1073, 3), (1038, 3)], "{art}");
+    }
+    // The Daemon's 1091 raises its other form 1094 by its counterpart, and 1092 its 1097.
+    let mut daemon = Arts {
+        entries: vec![
+            entry(Table::WeaponArts, 1091, 1, 3),
+            entry(Table::WeaponArts, 1094, 2, 3),
+            entry(Table::WeaponArts, 1092, 1, 3),
+            entry(Table::WeaponArts, 1097, 1, 3),
+        ],
+    };
+    daemon.set_bonuses(&[(1091, 1), (1092, 3)], (0, 0), DAEMON);
+    let bonuses: Vec<_> = daemon.entries.iter().map(|e| (e.art, e.bonus)).collect();
+    assert_eq!(bonuses, [(1091, 1), (1094, 1), (1092, 3), (1097, 3)]);
+    // The bonus of every weapon art and the sets' leave the linked forms: once each.
+    daemon.set_bonuses(&[], (1, 2), DAEMON);
+    assert!(daemon.entries.iter().all(|e| e.bonus == 3));
+    // A bonus refused at 255 raises no linked form.
+    let mut held = pair();
+    held.set_bonuses(&[(1073, 255), (1073, 1)], (0, 0), VAMPIRESS_BY_DAY);
+    let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
+    assert_eq!(bonuses, [(1073, 255), (1038, 255)]);
 }
 
 #[test]
