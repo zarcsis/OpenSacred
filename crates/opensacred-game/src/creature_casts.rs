@@ -26,7 +26,7 @@
 //! druid sets its thorns after its blink ([`DruidThorns`], #1883).
 
 use bevy::prelude::*;
-use opensacred_rules::arts::bolt_damages;
+use opensacred_rules::arts::bolt_damages_by;
 use opensacred_rules::particles::{GoblinLanding, SpikesKind};
 use opensacred_rules::{casts, spells};
 
@@ -838,8 +838,12 @@ fn act(
         };
         let factor = rules.0.creature_spell_damage(level);
         let multipliers = combat.map_or([1.0; 4], |combat| combat.spells);
-        let damages = bolt_damages(record, i32::try_from(level).unwrap_or(1), multipliers)
-            .map(|damage| scaled(damage, factor));
+        let damages = bolt_damages_by(
+            record,
+            i32::try_from(level).unwrap_or(1),
+            multipliers,
+            factor,
+        );
         let here = at.translation;
         let target = places.get(cast.target).map(GlobalTransform::translation);
         let toward = target.unwrap_or(cast.point);
@@ -2369,8 +2373,12 @@ fn druid_thorns(
         let multipliers = combat.map_or([1.0; 4], |combat| combat.spells);
         for ((x, y), level) in casts::druid_thorns(blink.level) {
             let factor = rules.0.creature_spell_damage(level);
-            let damages = bolt_damages(record, i32::try_from(level).unwrap_or(1), multipliers)
-                .map(|damage| scaled(damage, factor));
+            let damages = bolt_damages_by(
+                record,
+                i32::try_from(level).unwrap_or(1),
+                multipliers,
+                factor,
+            );
             let centre = blink.target + Vec3::new(x, 0.0, y);
             crate::spells::thorns(
                 &mut commands,

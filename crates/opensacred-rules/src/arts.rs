@@ -17,7 +17,9 @@ use crate::spawning::Dice;
 pub use attacke::{
     TargetGone, attacke_end_blend, attacke_end_counted, attacke_target, attacke_target_gone,
 };
-pub use bolts::{BFG_BEYOND, Bolt, SECOND_BOLT_LEFT, bolt_damages, second_bolt_due};
+pub use bolts::{
+    BFG_BEYOND, Bolt, SECOND_BOLT_LEFT, bolt_damages, bolt_damages_by, second_bolt_due,
+};
 
 /// The bit of an entry's flags that marks an art new to the spells page: the adder sets it on
 /// every art it adds (`0x580750`), a rune's and a new game's first alike, and a rune on every art
