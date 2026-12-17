@@ -34,6 +34,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         corpses,
         ways,
         nearest,
+        crowd,
         heights,
         dungeons,
         ..
@@ -353,6 +354,20 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             "making: {} made {distance:.0} from its target, its distance {at:.0}",
             making.art
         );
+        // Its first run wants its way to its target before it turns him, with a gun the Dwarf's
+        // line of sight (`0x518484` to `0x51852B`); refused, he stands with no turn and it ends
+        // without its clip or its regeneration, his own play blending his stance in
+        // (docs/decisions/arts.md, "Refused art's stance at the hero's blend").
+        if arts::first_run_tests_way(record.launch, record.distance)
+            && !first_run_way((here, level), target, gun.is_some(), heights, |cell, at| {
+                crowd.stops_but(cell, at, (hero, true), making.target)
+            })
+        {
+            info!("making: {} finds no way to its target", making.art);
+            body.stop();
+            end(commands);
+            return;
+        }
         // From the saddle his order turns the horse with him by its executor, off the
         // line to its target, a shot of a bow as a shot does (`0x4DBAD0`, `0x4DBB70`;
         // docs/re/horses.md, "The mount's turns"; seen, #2908, #4045); an art of no such
@@ -591,18 +606,6 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         } else {
             info!("making: {} wants a bow or a crossbow", making.art);
         }
-        end(commands);
-        return;
-    }
-    // With a gun the Dwarf's own three test a line of sight to their target from his floor,
-    // the way of the flyer's flag, at their first run; without it he stands and the art
-    // ends without its clip or its regeneration (`0x518484` to `0x51852B`).
-    if gun.is_some()
-        && making.target != hero
-        && let Ok((_, at, ..)) = creatures.get(making.target)
-        && !in_sight(here, at.translation(), body.level(), heights)
-    {
-        info!("making: {} sees no line to its target", making.art);
         end(commands);
         return;
     }

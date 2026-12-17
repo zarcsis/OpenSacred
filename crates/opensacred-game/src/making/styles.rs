@@ -145,6 +145,8 @@ pub(super) struct Around<'w, 's> {
     pub(super) points: MessageWriter<'w, crate::sfx::PlayAt>,
     /// The creatures nearest each cell.
     pub(super) nearest: Res<'w, crate::crowd::Nearest>,
+    /// The creatures standing in each cell, which stop the hero's way.
+    pub(super) crowd: Res<'w, crate::crowd::Crowd>,
     /// The ground's heights and cells, where one may stand and fly.
     pub(super) heights: Res<'w, crate::terrain::Heights>,
     /// The guns' shots heard.
@@ -590,6 +592,25 @@ pub(super) fn advance<'a>(
         at_tick,
         standing,
         gun_held,
+    })
+}
+
+/// Whether an art's first run finds its way from `here` on the level `level` to its creature at
+/// `target` ([`arts::first_run_tests_way`]): a walk's line of cells that no creature but its target
+/// stops (`stops`, the hero's step's; `0x4FCC80` with the target's id, its flag 0), or with a gun
+/// in the Dwarf's hands a line of sight ([`in_sight`], its flag 1).
+pub(super) fn first_run_way(
+    (here, level): (Vec3, crate::terrain::Level),
+    target: Vec3,
+    gun: bool,
+    heights: &crate::terrain::Heights,
+    stops: impl Fn(crate::paths::Cell, crate::terrain::Level) -> bool,
+) -> bool {
+    if gun {
+        return in_sight(here, target, level, heights);
+    }
+    crate::paths::straight(here.xz(), target.xz(), |cell| {
+        heights.walkable_on(cell, level) && !stops(cell, level)
     })
 }
 

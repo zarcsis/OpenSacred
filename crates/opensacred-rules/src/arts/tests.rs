@@ -2000,6 +2000,18 @@ fn the_roar_knocks_back_and_holds_the_hostiles_about_its_maker() {
 }
 
 #[test]
+fn an_arts_first_run_tests_its_way_for_the_launch_type_1_made_from_a_distance() {
+    // docs/re/arts.md, "The maker's turn" (#5363): the classes' 130, 1010's 80.
+    assert!(first_run_tests_way(1, 130));
+    assert!(first_run_tests_way(1, 80));
+    // Made where it stands, a jump's, or of another launch type: none.
+    assert!(!first_run_tests_way(1, 0));
+    assert!(!first_run_tests_way(1, -290));
+    assert!(!first_run_tests_way(2, 130));
+    assert!(!first_run_tests_way(0, 130));
+}
+
+#[test]
 fn the_jump_flies_to_its_target_and_strikes_as_it_lands() {
     assert_eq!(style(1017), Some(Style::Jump));
     assert_eq!(

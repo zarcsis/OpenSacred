@@ -271,6 +271,31 @@ fn an_art_on_an_enemy_wants_a_line_of_sight_or_a_way() {
 }
 
 #[test]
+fn an_arts_first_run_wants_a_walks_line_that_no_creature_but_its_target_stops() {
+    // docs/re/arts.md, "The maker's turn" (#5363): 1059 at a goblin within reach behind a wall
+    // that a way goes round, which the click's test admits, is refused at its first run.
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let gapped = column_walled(Some(20));
+    let (here, there) = (at(2.0, 5.0), at(4.0, 5.0));
+    assert!(enemy_reached((here, None), there, &gapped));
+    let none = |_, _| false;
+    assert!(!first_run_way((here, None), there, false, &gapped, none));
+    // On the same side, the line; one creature on it the line goes round, three across it
+    // stop it.
+    let (near, beyond) = (at(5.0, 5.0), at(7.0, 5.0));
+    assert!(first_run_way((near, None), beyond, false, &gapped, none));
+    let between = crate::paths::cell_of(at(6.0, 5.0).x, at(6.0, 5.0).z);
+    let one = |cell, _| cell == between;
+    assert!(first_run_way((near, None), beyond, false, &gapped, one));
+    let stands =
+        |cell: crate::paths::Cell, _| cell.0 == between.0 && (cell.1 - between.1).abs() <= 1;
+    assert!(!first_run_way((near, None), beyond, false, &gapped, stands));
+    // With a gun the line of sight, which the wall stops too.
+    assert!(!first_run_way((here, None), there, true, &gapped, none));
+    assert!(first_run_way((near, None), beyond, true, &gapped, stands));
+}
+
+#[test]
 fn the_dwarfs_gun_rundum_gathers_the_hostiles_in_his_sight() {
     let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
     let walled = column_walled(None);
