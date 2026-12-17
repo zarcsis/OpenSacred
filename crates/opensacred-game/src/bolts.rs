@@ -27,7 +27,7 @@
 //! the ground's layer (`buildings::OnLayer`; docs/re/effects.md, "Where in the frame").
 
 use bevy::prelude::*;
-use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, bolt_damages};
+use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, bolt_damages_by};
 use opensacred_rules::{flight, particles};
 
 use crate::crowd::InTheWay;
@@ -611,17 +611,14 @@ fn fire(
                 combat.multipliers
             }
         });
-        let damages = bolt_damages(spell, level, multipliers);
         // A creature's through its spells' factor at the effect's level (`0x56A800`).
-        let damages = match (hero, &rules) {
-            (false, Some(rules)) => {
-                let factor = rules
-                    .0
-                    .creature_spell_damage(u32::try_from(level).unwrap_or(1));
-                damages.map(|damage| crate::creature_casts::scaled(damage, factor))
-            }
-            _ => damages,
+        let factor = match (hero, &rules) {
+            (false, Some(rules)) => rules
+                .0
+                .creature_spell_damage(u32::try_from(level).unwrap_or(1)),
+            _ => 1.0,
         };
+        let damages = bolt_damages_by(spell, level, multipliers, factor);
         let direction = (shot.toward - at.translation)
             .xz()
             .try_normalize()

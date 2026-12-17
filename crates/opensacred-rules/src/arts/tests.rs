@@ -2635,6 +2635,19 @@ fn her_shots_are_bolts_while_their_effects_hold() {
         bolt_damages(&bfg, 3_000, [100.0; 4]),
         [65_534.0, 0.0, 0.0, 0.0]
     );
+    // A creature's spell factor in the product truncated once (`0x56A800`, `0x5ABF21`): 25 at
+    // 0.597 is 14, not 14.93; 7 times 1.5 at 0.597 is 6, where 10.5 truncated first would give 5.
+    let mut bolt = spell(51, [0, 0], 0);
+    bolt.effects[0] = [25, 0];
+    bolt.effects[1] = [7, 0];
+    assert_eq!(
+        bolt_damages_by(&bolt, 1, [1.0, 1.5, 1.0, 1.0], 0.597),
+        [14.0, 6.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        bolt_damages_by(&bfg, 3_000, [100.0; 4], 0.6),
+        [65_534.0, 0.0, 0.0, 0.0]
+    );
 }
 
 #[test]
