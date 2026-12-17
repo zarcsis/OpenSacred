@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The game's frames checked across sizes by relations that need no reference frame (#5324, docs/10 §8).
+"""The game's frames checked across sizes by relations, and against local references (#5324, #5477, docs/10 §8).
 
 Purpose: 4K, wide and odd screens checked without a person. For each scene and size it starts opensacred-game hidden
 (`--hidden --mute --fixed-step 16 --seed`, its own `--settings` and `--log-file`, `--remote` on a free port), runs
@@ -19,7 +19,10 @@ by more than 12, at most 1 % of them; a frame at twice the size is read in block
    pixels, a whole number at the sizes checked, where the ground stands at one height in both cells; the hero's
    place is left out;
 6. interface: the rectangles of `ui dump` at the second height are the first's times the heights' ratio, within the
-   layout's rounding of docs/10 §8, `(level + 3) / 2 * (1 + k)` pixels, and the fonts the first's times it.
+   layout's rounding of docs/10 §8, `(level + 3) / 2 * (1 + k)` pixels, and the fonts the first's times it;
+7. reference: the first frame of each size agrees, interface and all, with the reference approved for the scene and
+   size under the assets' mark (`references`, #5477); one that differs is written beside it with its blocks that
+   differ marked. Under a mark of no reference nothing is compared, and the run says so.
 
 The interface is left out of 3 to 5 by the rectangles of `ui dump` that draw: its texts, images, fills and
 materials, but for a node over the whole window, the weather's (`skies`), which draws the world's. A scene of the
@@ -29,11 +32,14 @@ world whole (the map).
 Usage:
   uv run python -I tools/game/sizes.py --out <scratch>/sizes             # every scene, every relation
   uv run python -I tools/game/sizes.py --out <scratch>/sizes --scenes town --relations 3,5
+  uv run python -I tools/game/sizes.py --out <scratch>/sizes --scenes town --approve   # its frames the references
 
 Each failure prints the line that runs it again; `--no-run` checks again the runs that an earlier call left under
---out. The frames, the dumps and the games' logs stay under --out: they are pictures of the converted assets and stay
-local (docs/08 §3). The game is the checkout's release build (`cargo build --release -p opensacred-game`), or --game;
-its assets the main checkout's, or --assets.
+--out. `--approve` makes the first frames of the runs that an earlier call left under --out the scenes' references,
+the game not started; the report `report.html` under --out shows each frame beside its reference and the original's
+frame of the scene where `--original` holds one, `<scene>.png`. The frames, the dumps, the games' logs and the store
+of references stay local: they are pictures of the converted assets (docs/08 §3). The game is the checkout's release
+build (`cargo build --release -p opensacred-game`), or --game; its assets the main checkout's, or --assets.
 """
 
 import argparse
@@ -49,6 +55,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKOUT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import references  # noqa: E402
 import remote  # noqa: E402
 
 # The fixed step's milliseconds and the run's seed: one script and one seed give the same frames (#5320).
@@ -104,7 +111,9 @@ SCENES = {
               ['wait ready', 'god on', 'spawn 76 --at +4,+0 --count 12 --level 1 --hostile', SETTLE],
               WORLD, []),
 }
-RELATIONS = (1, 2, 3, 4, 5, 6)
+RELATIONS = (1, 2, 3, 4, 5, 6, 7)
+# The run's file of the assets' mark its frames show (`references.assets_mark`).
+MARK = 'mark.txt'
 
 
 def free_port():
@@ -119,6 +128,11 @@ def again(scene, relation):
     return f'uv run python -I tools/game/sizes.py --out <out> --scenes {scene} --relations {relation}'
 
 
+def approving(scene):
+    """The line that makes a scene's frames under --out its references."""
+    return f'uv run python -I tools/game/sizes.py --out <out> --scenes {scene} --approve'
+
+
 class Run:
     """One run of a scene at a size: its directory, its frames and its dump."""
 
@@ -126,15 +140,20 @@ class Run:
         self.scene, self.size = scene, size
         self.dir = os.path.join(out, scene, f'{size[0]}x{size[1]}{tag}')
         self.dump = []
+        self.mark = None
 
     def frame(self, name):
         return os.path.join(self.dir, f'{name}.ppm')
 
-    def go(self, game, assets, shifts):
-        """Starts the game, waits for its two frames, reads its dump, takes the shifts' frames and quits."""
+    def go(self, game, assets, shifts, mark):
+        """Starts the game, waits for its two frames, reads its dump, takes the shifts' frames and quits; the
+        assets' mark `mark` kept with them."""
         # The run's own directory, its last run's frames, settings and heroes gone.
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
+        self.mark = mark
+        with open(os.path.join(self.dir, MARK), 'w', encoding='utf-8', newline='') as file:
+            file.write(f'{mark}\n')
         options, steps, shows, _ = SCENES[self.scene]
         script = os.path.join(self.dir, 'script.txt')
         # A game pauses; a menu's frames are taken as they come, under the fixed step.
@@ -191,6 +210,10 @@ class Run:
             raise RuntimeError(f'no run under {self.dir}')
         with open(path, encoding='utf-8') as file:
             self.dump = [json.loads(line) for line in file]
+        mark = os.path.join(self.dir, MARK)
+        if os.path.exists(mark):
+            with open(mark, encoding='utf-8') as file:
+                self.mark = file.read().strip()
         return self
 
     def wait_for(self, path, process):
@@ -312,6 +335,39 @@ def compare(first, second, k, offset, rects, region=None):
     return (different / compared if compared else 0.0), compared
 
 
+def differing_blocks(first, second):
+    """The blocks `(bx, by)` of `BLOCK` pixels in which two frames of one size differ, as `compare` counts them."""
+    width, height, _ = first
+    nx, ny = width // BLOCK, height // BLOCK
+    mine = block_sums(first, 0, 0, BLOCK, nx, ny)
+    theirs = block_sums(second, 0, 0, BLOCK, nx, ny)
+    small = BLOCK * BLOCK
+    return [(bx, by) for by in range(ny) for bx in range(nx)
+            if any(abs(mine[by][3 * bx + c] - theirs[by][3 * bx + c]) / small > TOLERANCE for c in range(3))]
+
+
+def against_reference(run, tag, store):
+    """Relation 7 for the run of tag `tag`: its first frame against the reference of its scene and size under its
+    mark. Returns whether it agrees (None where there is no reference) and the report's row."""
+    ppm = run.frame('a')
+    frame = read_ppm(ppm)
+    png = os.path.join(run.dir, 'a.png')
+    references.write_png(png, frame)
+    path = references.reference(store, run.mark, run.scene, run.size, 'a') if run.mark else None
+    if not path or not os.path.exists(path):
+        return None, (run.scene, run.size, tag, 'no reference', png, None, None)
+    theirs = references.read_png(path)
+    if theirs[:2] != frame[:2]:
+        return False, (run.scene, run.size, tag, f'changed: the reference is {theirs[0]}x{theirs[1]}', png, path, None)
+    blocks = differing_blocks(frame, theirs)
+    share = len(blocks) / ((frame[0] // BLOCK) * (frame[1] // BLOCK))
+    if share <= SHARE:
+        return True, (run.scene, run.size, tag, 'same', png, path, None)
+    diff = os.path.join(run.dir, 'a-diff.png')
+    references.write_png(diff, references.marked(frame, blocks, BLOCK))
+    return False, (run.scene, run.size, tag, f'changed: {share:.2%} of the blocks differ', png, path, diff)
+
+
 def identical(first, second):
     """Whether two frames' files hold the same pixels."""
     return read_ppm(first) == read_ppm(second)
@@ -384,16 +440,18 @@ def shift_check(run, n):
     return share, compared, None
 
 
-def check(scene, runs, relations, failures):
-    """Checks the scene's relations on its runs, printing each, and adds the failures."""
+def check(scene, runs, relations, failures, store, rows):
+    """Checks the scene's relations on its runs, printing each, and adds the failures and the report's rows; the
+    references are the store's at `store`."""
     _, _, shows, shifts = SCENES[scene]
     world = shows == WORLD
 
-    def report(relation, ok, detail):
-        line = f'{"PASS" if ok else "FAIL"} {relation} {scene}: {detail}'
+    def report(relation, ok, detail, approve=False):
+        line = f'{"NONE" if ok is None else "PASS" if ok else "FAIL"} {relation} {scene}: {detail}'
         print(line, flush=True)
-        if not ok:
-            failures.append(f'{line}\n  again: {again(scene, relation)}')
+        if ok is False:
+            failures.append(f'{line}\n  again: {again(scene, relation)}'
+                            + (f'\n  approve: {approving(scene)}' if approve else ''))
 
     base = runs['base']
     if 1 in relations:
@@ -436,6 +494,17 @@ def check(scene, runs, relations, failures):
         found = nodes_scale(base.dump, runs['double'].dump, k)
         report(6, not found, f'{len(base.dump)} nodes at {k:g} times the height'
                + (': ' + '; '.join(found[:5]) if found else ''))
+    if 7 in relations:
+        if not base.mark or not references.has_mark(store, base.mark):
+            report(7, None, f'no references under the assets\' mark {base.mark}: nothing compared; approve with '
+                   + approving(scene))
+        for tag, run in runs.items():
+            if tag == 'repeat':
+                continue
+            ok, row = against_reference(run, tag, store)
+            rows.append(row)
+            if base.mark and references.has_mark(store, base.mark):
+                report(7, ok, f'{references.size_name(run.size)} {row[3]}', approve=True)
 
 
 def runs_needed(relations, shows):
@@ -444,19 +513,46 @@ def runs_needed(relations, shows):
     needed = {'base': BASE}
     if 1 in relations:
         needed['repeat'] = BASE
-    if 6 in relations or (3 in relations and world):
+    if 6 in relations or 7 in relations or (3 in relations and world):
         needed['double'] = DOUBLE
-    if 4 in relations and world:
+    if (4 in relations or 7 in relations) and world:
         needed['narrow'] = NARROW
         needed['wide'] = WIDE
     return needed
+
+
+def approve(out, scenes, store):
+    """Makes the first frames of the scenes' runs under `out` their references under the runs' mark; returns the
+    failures."""
+    failures = []
+    for scene in scenes:
+        _, _, shows, _ = SCENES[scene]
+        try:
+            runs = {tag: Run(out, scene, size, '').read()
+                    for tag, size in runs_needed({7}, shows).items()}
+        except RuntimeError as error:
+            failures.append(f'FAIL {scene}: {error}; run it first: {again(scene, 7)}')
+            print(failures[-1], flush=True)
+            continue
+        marks = {run.mark for run in runs.values()}
+        if len(marks) != 1 or None in marks:
+            failures.append(f'FAIL {scene}: its runs show the assets of the marks {sorted(map(str, marks))}; '
+                            f'run it again: {again(scene, 7)}')
+            print(failures[-1], flush=True)
+            continue
+        mark = marks.pop()
+        frames = [(run.size, 'a', read_ppm(run.frame('a'))) for run in runs.values()]
+        paths = references.approve(store, mark, scene, frames)
+        where = os.path.abspath(os.path.join(store, mark, scene))
+        print(f'APPROVED {scene}: {len(paths)} frames under the mark {mark} in {where}', flush=True)
+    return failures
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--out', required=True, help='the directory of the runs: their frames, dumps and logs')
     parser.add_argument('--scenes', default=','.join(SCENES), help=f'of {", ".join(SCENES)}; all by default')
-    parser.add_argument('--relations', default=','.join(map(str, RELATIONS)), help='of 1 to 6; all by default')
+    parser.add_argument('--relations', default=','.join(map(str, RELATIONS)), help='of 1 to 7; all by default')
     exe = 'opensacred-game.exe' if os.name == 'nt' else 'opensacred-game'
     parser.add_argument('--game', default=os.path.join(CHECKOUT, 'target', 'release', exe),
                         help="the game's build: the checkout's release build by default")
@@ -465,13 +561,28 @@ def main():
                         help="the converted assets: the checkout's, or the main checkout's from a worktree")
     parser.add_argument('--no-run', action='store_true',
                         help="check the runs that an earlier call left under --out, the game not started")
+    parser.add_argument('--approve', action='store_true',
+                        help="make the first frames of the scenes' runs under --out their references, the game not "
+                             "started")
+    parser.add_argument('--store', default=references.default_store(),
+                        help="the store of the reference frames: references/sizes in the game's data directory by "
+                             "default")
+    parser.add_argument('--original', help="a directory of the original's frames of the scenes, <scene>.png, which "
+                                           "the report shows beside the game's")
     args = parser.parse_args()
     scenes = [name for name in args.scenes.split(',') if name]
     unknown = [name for name in scenes if name not in SCENES]
     if unknown:
         parser.error(f'no scene {", ".join(unknown)}: {", ".join(SCENES)}')
     relations = {int(n) for n in args.relations.split(',') if n}
-    failures = []
+    if (7 in relations or args.approve) and not args.store:
+        parser.error('no store of references: give --store')
+    if args.approve:
+        failures = approve(args.out, scenes, args.store)
+        return 1 if failures else 0
+    # The mark of the assets the runs show, which the references are kept under.
+    mark = None if args.no_run else references.assets_mark(os.path.abspath(args.assets))
+    failures, rows, marks = [], [], set()
     for scene in scenes:
         _, _, shows, shifts = SCENES[scene]
         runs = {}
@@ -479,14 +590,21 @@ def main():
             run = Run(args.out, scene, size, '' if tag in ('base', 'double', 'narrow', 'wide') else f'-{tag}')
             try:
                 runs[tag] = run.read() if args.no_run else run.go(
-                    args.game, os.path.abspath(args.assets), shifts if tag == 'base' and 5 in relations else [])
+                    args.game, os.path.abspath(args.assets), shifts if tag == 'base' and 5 in relations else [],
+                    mark)
             except (RuntimeError, TimeoutError, ConnectionError) as error:
                 failures.append(f'FAIL {scene} {size[0]}x{size[1]}: {error}\n  again: {again(scene, args.relations)}')
                 print(failures[-1], flush=True)
                 # The scene's other runs would stop where this one did.
                 break
         if len(runs) == len(runs_needed(relations, shows)):
-            check(scene, runs, relations, failures)
+            check(scene, runs, relations, failures, args.store, rows)
+            marks.add(runs['base'].mark)
+    if rows:
+        print(f'\nthe report: {references.report(args.out, rows, args.original)}')
+        aside = references.other_marks(args.store, marks)
+        if aside:
+            print(f'the references of other marks set aside, never compared: {", ".join(aside)}')
     print(f'\n{len(failures)} failures' + ''.join(f'\n{line}' for line in failures))
     return 1 if failures else 0
 

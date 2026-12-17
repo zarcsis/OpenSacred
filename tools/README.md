@@ -80,7 +80,8 @@ uv run python -I tools/game/remote.py wait-log "sectors" --after 0
 ```
 
 `tools/game/sizes.py --out <scratch>/sizes [--scenes …] [--relations …]` runs scenes of the game at several window sizes and checks their frames by relations that need no reference frame (docs/10 §8, #5324): PASS or FAIL each, with the line that runs it again.
-Its frames, dumps and logs stay under `--out`.
+Its relation 7 compares each size's first frame with its local reference (`tools/game/references.py`, #5477), which `--approve` makes of the runs under `--out`; `report.html` under `--out` shows each frame beside its reference.
+Its frames, dumps, logs and references stay on the machine (docs/08 §3).
 
 With the original running beside the game under its driver, three more compare them (docs/03 §3.7):
 - `tools/game/compare.py X,Y …` puts both heroes onto each cell and compares their creatures, and `compare.py stats --types T,… --levels L,…` makes each type at each level in both and compares their fight values (#574, #587);
