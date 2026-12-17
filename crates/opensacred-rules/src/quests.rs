@@ -824,9 +824,26 @@ impl Pacified {
 pub struct Positions(BTreeMap<String, Vec<i32>>);
 
 impl Positions {
-    /// `DefPos`: the place `name` at the first four of `numbers`.
+    /// `DefPos`: the place `name` at the first four of `numbers` other than −1, each of which
+    /// fills the first of the place's four still −1; nothing of fewer than two, its x and its y
+    /// (`0x478780`; docs/re/netscript.md, "Spawns and markers").
     pub fn define(&mut self, name: &str, numbers: &[i32]) {
-        let numbers = numbers.iter().take(4).copied().collect();
+        if let Some(numbers) = kept(numbers) {
+            self.0.insert(name.to_lowercase(), numbers);
+        }
+    }
+
+    /// `DefPos` of a second name `like`: the place `name` at the place `like`'s first three
+    /// numbers, a number that it lacks and the level −1; nothing where no place is named `like`
+    /// (`0x478780`; docs/re/netscript.md, "Spawns and markers").
+    pub fn define_like(&mut self, name: &str, like: &str) {
+        let Some(numbers) = self.get(like) else {
+            return;
+        };
+        let numbers = (0..3)
+            .map(|i| numbers.get(i).copied().unwrap_or(-1))
+            .chain([-1])
+            .collect();
         self.0.insert(name.to_lowercase(), numbers);
     }
 
@@ -839,6 +856,39 @@ impl Positions {
     pub fn place(&self, name: &str) -> Option<Place> {
         Place::of(self.get(name)?)
     }
+
+    /// The places of `loaded`, each a name and its numbers, that it does not name yet, each as
+    /// [`Self::define`] takes it: the table that the tree's load fills before any record runs
+    /// (`0x46F9B0`; docs/re/netscript.md, "The tree's load and its tables"), under the places
+    /// that the runs defined.
+    pub fn underlay<'a>(&mut self, loaded: impl IntoIterator<Item = (&'a str, &'a [i32])>) {
+        for (name, numbers) in loaded {
+            if let (std::collections::btree_map::Entry::Vacant(entry), Some(numbers)) =
+                (self.0.entry(name.to_lowercase()), kept(numbers))
+            {
+                entry.insert(numbers);
+            }
+        }
+    }
+
+    /// Each name lower-cased and its place, as a record's field of a cell takes it, of the
+    /// names whose numbers make one ([`Place::of`]).
+    pub fn places(&self) -> impl Iterator<Item = (&str, Place)> {
+        self.0
+            .iter()
+            .filter_map(|(name, numbers)| Some((name.as_str(), Place::of(numbers)?)))
+    }
+}
+
+/// The numbers that a `DefPos` keeps of `numbers` ([`Positions::define`]), none of fewer than two.
+fn kept(numbers: &[i32]) -> Option<Vec<i32>> {
+    let kept: Vec<i32> = numbers
+        .iter()
+        .copied()
+        .filter(|&n| n != -1)
+        .take(4)
+        .collect();
+    (kept.len() >= 2).then_some(kept)
 }
 
 /// A `DefPos`'s place as the field reader takes it for a record's cell by its name (`0x04`,

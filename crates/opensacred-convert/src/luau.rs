@@ -324,6 +324,69 @@ fn function(out: &mut String, name: &str, records: &[Record]) -> Result<()> {
     Ok(())
 }
 
+/// The record type `DefPos`.
+const DEF_POS: u16 = 23;
+
+/// The places that the `DefPos`s of `tree`'s start and then its functions define, each by its
+/// first name (`0x01`) lower-cased, as a run of the record keeps them (`0x478780`): its numbers
+/// the first four of its `0x0B`s other than −1, or, of a second name, that place's first three so
+/// far, a number it lacks and the level −1, the record dropped where it gives no x and y or none
+/// is named so; a name defined again
+/// takes its later numbers, as the tree's load reads `StartCode.bin` and then `FunkCode.bin`
+/// through (`0x45F220`; docs/re/netscript.md, "The tree's load and its tables").
+fn places(tree: &Tree) -> BTreeMap<String, Vec<i32>> {
+    let mut places: BTreeMap<String, Vec<i32>> = BTreeMap::new();
+    let records = tree
+        .start
+        .iter()
+        .chain(tree.functions.iter().flat_map(|function| &function.records));
+    for record in records.filter(|record| record.kind == DEF_POS) {
+        let Body::Operands(operands) = &record.body else {
+            continue;
+        };
+        let names: Vec<String> = operands
+            .iter()
+            .filter_map(|operand| match (operand.tag, &operand.value) {
+                (0x01, Value::Str(name)) => Some(name.to_lowercase()),
+                _ => None,
+            })
+            .collect();
+        let numbers = match names.as_slice() {
+            [] => continue,
+            [_] => {
+                let numbers: Vec<i32> = operands
+                    .iter()
+                    .filter(|operand| operand.tag == 0x0B)
+                    .flat_map(|operand| match &operand.value {
+                        Value::I32(n) => vec![*n],
+                        Value::I32x2(n) => n.to_vec(),
+                        Value::I32x3(n) => n.to_vec(),
+                        Value::I32x4(n) => n.to_vec(),
+                        _ => Vec::new(),
+                    })
+                    .filter(|&n| n != -1)
+                    .take(4)
+                    .collect();
+                if numbers.len() < 2 {
+                    continue;
+                }
+                numbers
+            }
+            [_, like, ..] => {
+                let Some(numbers) = places.get(like) else {
+                    continue;
+                };
+                (0..3)
+                    .map(|i| numbers.get(i).copied().unwrap_or(-1))
+                    .chain([-1])
+                    .collect()
+            }
+        };
+        places.insert(names[0].clone(), numbers);
+    }
+    places
+}
+
 /// The record type `Teleport`.
 const TELEPORT: u16 = 46;
 /// A `Teleport`'s tags of a cell or a place's name, and of a place in world units.
@@ -406,7 +469,10 @@ pub fn translate(source: &str, tree: &Tree) -> Result<(BTreeMap<String, String>,
     let mut groups: BTreeMap<String, Vec<(String, &[Record])>> = BTreeMap::new();
     // Each file by its name lower-cased, the first spelling kept for the later ones (#1043).
     let mut spelt: BTreeMap<String, String> = BTreeMap::new();
-    let mut index = Index::default();
+    let mut index = Index {
+        places: places(tree),
+        ..Index::default()
+    };
     let named = [(START, -1, &tree.start), (QUEST_FLAGS, -1, &tree.quest)]
         .into_iter()
         .chain(
@@ -974,6 +1040,70 @@ mod tests {
                 ("OMO-1point".into(), Lead::Point(20_000, 30_000, 1)),
                 ("OMO-1tpraus17.3".into(), Lead::Place("tprausz17.3".into())),
                 ("OMO-1twice".into(), Lead::Cell(5, 6, 0)),
+            ])
+        );
+    }
+
+    #[test]
+    fn the_index_holds_the_places_that_the_trees_load_keeps() {
+        // docs/re/netscript.md, "The tree's load and its tables": the start's and then the
+        // functions' `DefPos`s, whatever the flow, a name defined again its later numbers.
+        let def_pos = |name: &str, numbers: &[i32]| {
+            record(
+                DEF_POS,
+                std::iter::once(op(0x01, Value::Str(name.into())))
+                    .chain(numbers.iter().map(|&n| op(0x0B, Value::I32(n))))
+                    .collect(),
+            )
+        };
+        // A place of another's cell and radius, none where that is not named yet.
+        let like = |name: &str, other: &str| {
+            record(
+                DEF_POS,
+                vec![
+                    op(0x01, Value::Str(name.into())),
+                    op(0x01, Value::Str(other.into())),
+                ],
+            )
+        };
+        let function = |name: &str, records| Function {
+            name: name.into(),
+            quest: -1,
+            region: 0,
+            records,
+        };
+        let tree = Tree {
+            start: vec![def_pos("pos_Start", &[1, 2]), def_pos("again", &[3, 4])],
+            quest: vec![def_pos("questcode", &[9, 9])],
+            functions: vec![
+                function(
+                    "Region20Init",
+                    vec![
+                        def_pos("pos_arena2002_1", &[3205, 2910, 0, 1, 7]),
+                        def_pos("AGAIN", &[5, 6]),
+                    ],
+                ),
+                function(
+                    "QIS_OnEnter2600",
+                    vec![
+                        like("LOC_RG1_DUNGEONZIEL1", "pos_arena2002_1"),
+                        like("LOC_RG1_DUNGEONZIEL2", "nowhere"),
+                    ],
+                ),
+                // No x and y, so none kept: the start's stays.
+                function("QIS_OnEnter5", vec![def_pos("pos_start", &[7])]),
+            ],
+            quests: Vec::new(),
+            regions: Vec::new(),
+        };
+        let (_, index) = translate("bin/Test", &tree).unwrap();
+        assert_eq!(
+            index.places,
+            BTreeMap::from([
+                ("again".into(), vec![5, 6]),
+                ("loc_rg1_dungeonziel1".into(), vec![3205, 2910, 0, -1]),
+                ("pos_arena2002_1".into(), vec![3205, 2910, 0, 1]),
+                ("pos_start".into(), vec![1, 2]),
             ])
         );
     }
