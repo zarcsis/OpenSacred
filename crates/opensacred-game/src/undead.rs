@@ -48,6 +48,17 @@ impl Rises {
     pub fn changes_into(&self) -> Option<u32> {
         self.into
     }
+
+    /// A hostile undead's rising after 4 s, into the type `into` where it changes, for the tests
+    /// of other modules.
+    #[cfg(test)]
+    pub(crate) fn of(into: Option<u32>) -> Self {
+        Self {
+            hostile: true,
+            lies: 4.0,
+            into,
+        }
+    }
 }
 
 /// An undead at its last death, the seconds before it burns away ([`burn`]).
@@ -488,6 +499,11 @@ pub fn change(world: &mut World, fallen: Entity, rises: Rises, by_creature: bool
     if let Some(slot) = undead::arm_lost(kind, into, coin) {
         crate::npcs::throw_hand(world, fallen, slot);
     }
+    // A burst its kill gave it, under the tentacles, is its new body's, which never lies
+    // (docs/re/fight.md, "The kill under the tentacles").
+    let bursts = world
+        .get_entity_mut(fallen)
+        .is_ok_and(|mut fallen| fallen.take::<Bursts>().is_some());
     for entity in remake(world, fallen, (into, level, rises.hostile), (on, true)) {
         let Ok(mut changed) = world.get_entity_mut(entity) else {
             continue;
@@ -502,6 +518,9 @@ pub fn change(world: &mut World, fallen: Entity, rises: Rises, by_creature: bool
         };
         dies.rises = true;
         changed.insert((dies, rises));
+        if bursts {
+            changed.insert(Bursts);
+        }
         info!("undead: {fallen}, a {kind}, falls as {entity}, a {into}");
     }
 }
@@ -511,8 +530,8 @@ pub fn change(world: &mut World, fallen: Entity, rises: Rises, by_creature: bool
 /// zombie or a ghoul bursts at once, with `CHAR_SPLASH` at it (`0x4E8DA0`), and any other
 /// vanishes at once in a dust that leaves its vertices (781's variant 4, `bodies::ends`,
 /// #1261); the fire ghoul burns away once its clip has played ([`burn_after_clip`]). One that
-/// rises lies on. A creature of another class that [`Bursts`] bursts as they do, in its type's gib
-/// set's colour.
+/// rises lies on. A creature of any class that [`Bursts`] bursts as they do, in its type's gib
+/// set's colour, one that would rise too.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -622,8 +641,8 @@ fn sparks_from(
 }
 
 /// Bursts a corpse at once (`0x4E8DA0`): its cloud in its gib set `set`'s colour (809) and
-/// `CHAR_SPLASH` at it, its body gone and destroyed at once, and under the violence its `parts` and
-/// its blood decal (`body_parts`).
+/// `CHAR_SPLASH` at it, its body gone and destroyed at once, never to rise, and under the violence
+/// its `parts` and its blood decal (`body_parts`).
 fn burst(
     commands: &mut Commands,
     (sounds, bursts): (
@@ -652,7 +671,10 @@ fn burst(
         rate: (0.5, Roll::None),
     });
     gone(commands, entity);
-    commands.entity(entity).insert(Destroyed(0.0));
+    commands
+        .entity(entity)
+        .remove::<Rises>()
+        .insert(Destroyed(0.0));
 }
 
 /// Bursts a living creature of the type `creature` that stands at `at` on `level`, as a
@@ -1029,6 +1051,41 @@ mod tests {
         let mut seen = app.world().resource::<Parts>().0.clone();
         seen.sort_unstable();
         assert_eq!(seen, [1, 2]);
+    }
+
+    #[test]
+    fn an_undead_that_would_rise_and_bursts_goes_with_its_rise() {
+        // docs/re/fight.md, "The kill under the tentacles": the burst destroys it at once, so
+        // that it never rises: its corpse and its rising gone, its body destroyed.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Messages<Play>>();
+        world.init_resource::<Messages<crate::body_parts::Burst>>();
+        let mut dies = Dies::default();
+        dies.rises = true;
+        let undead = world
+            .spawn((
+                Corpse {
+                    creature: 48,
+                    class: undead::CLASS,
+                    dialogue: false,
+                    level: None,
+                    hostile: true,
+                    flags: 0,
+                },
+                dies,
+                GlobalTransform::default(),
+                Rises::of(None),
+                Bursts,
+            ))
+            .id();
+        world.run_system_once(last).expect("the last deaths run");
+        let left = (
+            world.get::<Corpse>(undead).is_some(),
+            world.get::<Rises>(undead).is_some(),
+            world.get::<Destroyed>(undead).map(|destroyed| destroyed.0),
+        );
+        assert_eq!(left, (false, false, Some(0.0)));
     }
 
     #[test]
