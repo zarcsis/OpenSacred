@@ -4500,6 +4500,7 @@ pub(crate) fn dash_knocks(mut commands: Commands, dashed: Query<(Entity, &DashKn
         commands
             .entity(entity)
             .remove::<DashKnock>()
+            .queue(crate::making::stop)
             .insert(knock.0);
     }
 }

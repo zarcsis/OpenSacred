@@ -219,7 +219,7 @@ fn spread(
                 crate::making::hit_clip(&mut commands, target, blasting.blast.strength);
                 commands
                     .entity(target)
-                    .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
+                    .queue(crate::making::stop)
                     .insert(crate::making::Knocked {
                         by: blasting.caster,
                         left: blasting.blast.strength,

@@ -1051,7 +1051,7 @@ fn fly(
             );
             commands
                 .entity(on)
-                .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
+                .queue(crate::making::stop)
                 .insert(crate::making::Knocked {
                     by: arrow.shooter,
                     left: f32::from(u16::try_from(left).unwrap_or(u16::MAX)),
