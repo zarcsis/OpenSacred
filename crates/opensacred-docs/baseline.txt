@@ -225,7 +225,7 @@ phrasing docs/re/arts.md 1
 phrasing docs/re/blacksmith.md 19
 phrasing docs/re/character.md 29
 phrasing docs/re/containers.md 28
-phrasing docs/re/cursor.md 38
+phrasing docs/re/cursor.md 37
 phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 75
 phrasing docs/re/equipment.md 18
