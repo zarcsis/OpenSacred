@@ -2023,6 +2023,9 @@ mod tests {
         assert!(!changes(2, false, 7, Rank::Boss, 3, 1));
         assert!(!changes(2, false, 7, Rank::Champion, 3, 1));
         assert!(changes(2, false, 6, Rank::Champion, 3, 1));
+        // 8 times 1.3 is 10, not below 9.4, where a champion's 8 is.
+        assert!(!changes(2, false, 8, Rank::Boss, 11, 1));
+        assert!(changes(2, false, 8, Rank::Champion, 11, 1));
         assert!(!changes(2, true, 1, Rank::Common, 1, 1));
         assert!(!changes(10, false, 1, Rank::Common, 1, 1));
         assert_eq!(ANIMALS.len(), 14);
