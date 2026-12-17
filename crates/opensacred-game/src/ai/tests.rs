@@ -1520,3 +1520,36 @@ fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
     assert_eq!(run(false), (true, true));
     assert_eq!(run(true), (true, false));
 }
+
+#[test]
+fn a_creature_bears_a_name_of_its_own_by_its_res_name_or_its_key() {
+    // docs/re/ai.md, "The idle action", the gate 6: the key of a `CreateNPC`'s `res:` name, of a
+    // fill's rule or of a `SetGroupState`, never a plain script name.
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    let mind = || {
+        Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (279, 14),
+        )
+    };
+    let res = world
+        .spawn((mind(), crate::npcs::ScriptName("res:17095".into())))
+        .id();
+    let called = world.spawn((mind(), crate::npcs::Called(17554))).id();
+    let plain = world
+        .spawn((mind(), crate::npcs::ScriptName("rede222".into())))
+        .id();
+    let none = world.spawn(mind()).id();
+    world.run_system_once(names).unwrap();
+    let named = |world: &World, entity| world.get::<Mind>(entity).unwrap().named;
+    assert!(named(&world, res) && named(&world, called));
+    assert!(!named(&world, plain) && !named(&world, none));
+    world.entity_mut(called).remove::<crate::npcs::Called>();
+    world.run_system_once(names).unwrap();
+    assert!(!named(&world, called));
+}

@@ -3213,6 +3213,13 @@ fn a_group_steps_by_its_fellows_step_each_and_its_home_within_50() {
         let home = thief.home - target;
         assert!(home.x.abs() <= 50.0 && home.y.abs() <= 50.0);
     }
+    // docs/re/ai.md, "The idle action": one that bears a name of its own steps with its fellows,
+    // its home left where it was.
+    let mut named = Mind::new(at(0.0, 0.0), 0x1, (true, false), Some(3), SPEEDS, (267, 14));
+    named.named = true;
+    let target = named.fellow_steps(at(100.0, 100.0), at(300.0, -40.0), &mut rng);
+    assert!((target.x - 400.0).abs() <= 50.0 && (target.y - 60.0).abs() <= 50.0);
+    assert_eq!(named.home, at(0.0, 0.0));
 }
 
 #[test]
@@ -8042,6 +8049,37 @@ fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
     rider.rides = false;
     let acts = (0..500)
         .filter(|_| idle_action(&rider, (here, hero), false, &mut rng).is_some())
+        .count();
+    assert!((50..250).contains(&acts), "{acts}");
+}
+
+#[test]
+fn a_creature_of_the_tag_0x74_and_a_named_one_take_no_idle_action_before_its_rolls() {
+    // docs/re/ai.md, "The idle action", the gates 5 and 6: neither steps, fidgets nor raises its
+    // group's alarm while a fellow fights; one whose key is its type's acts as any other.
+    let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));
+    let stays = Mind::new(here, 0x1 | STAYS, (true, false), Some(4), SPEEDS, (279, 14));
+    let mut named = Mind::new(here, 0x1, (true, false), Some(4), SPEEDS, (279, 14));
+    named.named = true;
+    let (mut rng, mut fresh) = (Rng::of(48, 38, 1), Rng::of(48, 38, 1));
+    for _ in 0..500 {
+        for mind in [&stays, &named] {
+            assert!(idle_action(mind, (here, hero), false, &mut rng).is_none());
+            assert!(idle_action(mind, (here, hero), true, &mut rng).is_none());
+        }
+    }
+    // No roll taken: the dice go on as fresh ones.
+    assert_eq!(
+        [(); 8].map(|()| rng.below(1000)),
+        [(); 8].map(|()| fresh.below(1000))
+    );
+    named.named = false;
+    assert_eq!(
+        idle_action(&named, (here, hero), true, &mut rng),
+        Some(Idle::Alarm)
+    );
+    let acts = (0..500)
+        .filter(|_| idle_action(&named, (here, hero), false, &mut rng).is_some())
         .count();
     assert!((50..250).contains(&acts), "{acts}");
 }
