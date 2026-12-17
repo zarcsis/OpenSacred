@@ -187,18 +187,12 @@ impl Values<'_> {
         })
     }
 
-    /// The value `a` over the value `b`, held at `a`'s cap, `a` alone where `b` is 0 (`0x4D26E0`).
+    /// The raw value `a` over the raw value `b`, held at `a`'s cap, `a` alone where `b` is 0, as
+    /// the cast counts the objects it makes (`0x4D26E0`, `opensacred_rules::spells::ratio`).
     fn r(&self, a: usize, b: usize) -> i64 {
-        match self.v(b) {
-            0 => self.v(a),
-            over => {
-                let ratio = self.v(a) / over;
-                match self.spell.map_or(0, |s| s.caps[a]) {
-                    0 => ratio,
-                    cap => ratio.min(i64::from(cap)),
-                }
-            }
-        }
+        self.spell.map_or(0, |s| {
+            i64::from(opensacred_rules::spells::ratio(s, a, b, self.level))
+        })
     }
 
     /// The four damages, each the effect times its multiplier truncated, `weapon` the stats'
@@ -1609,6 +1603,30 @@ mod tests {
             lines[lines.len() - 2..],
             ["<INVENTAR_RES_PHYSICAL>: +10", "<INVENTAR_RES_FIRE>: +65"]
         );
+    }
+
+    #[test]
+    fn the_meteors_count_is_the_raw_values_ratio() {
+        // docs/re/arts.md, "The spells' lock and their objects' tables" (#5457): the raw values,
+        // not those held at their caps, divided, then held at the first's cap, as the cast counts.
+        let mut meteors = spell(26);
+        meteors.values[0] = [201, 100];
+        meteors.caps[0] = 16;
+        meteors.values[1] = [93, 7];
+        let tables = Tables {
+            spells: vec![meteors],
+            weapon_arts: Vec::new(),
+        };
+        let count = |level| {
+            let arts = Arts {
+                entries: vec![entry(Table::Spells, 26, level, 5.0)],
+            };
+            shown(26, &arts, &tables)
+                .into_iter()
+                .find(|line| line.starts_with("<1105>"))
+        };
+        assert_eq!(count(1).as_deref(), Some("<1105>: 3"));
+        assert_eq!(count(10).as_deref(), Some("<1105>: 7"));
     }
 
     #[test]
