@@ -451,7 +451,9 @@ impl Tree {
                     }
                     if let Some(body) = bodies[at] {
                         let next = bodies.get(at + 1).copied().flatten().unwrap_or_default();
-                        for (document, title) in citations(&format!("{body} {next}"), body.len()) {
+                        let space = if crate::joins(body) { "" } else { " " };
+                        let joined = format!("{body}{space}{next}");
+                        for (document, title) in citations(&joined, body.len()) {
                             let cited = (document, plain(&title));
                             tree.cited.entry(cited).or_default().push(place.clone());
                         }

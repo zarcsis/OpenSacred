@@ -775,6 +775,14 @@ mod tests {
                 ("fight.md".to_owned(), "doors".to_owned())
             ]
         );
+        // Broken at its slash over two comment lines, it is read whole.
+        assert_eq!(
+            cited_rows(&crate::prose(
+                "a.rs",
+                "// docs/decisions/\n// arts.md, \"Banished run away\".\n"
+            )),
+            [("arts.md".to_owned(), "banished run away".to_owned())]
+        );
     }
 
     #[test]
