@@ -10,6 +10,7 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let hit = parts.hit();
     let due = act.due();
+    let combo = around.combo_runs();
     let Around {
         commands,
         creatures,
@@ -33,12 +34,13 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     // every hostile creature alive about it, those at a part of its factor; then its
     // regeneration starts, with a target or without, and it ends at the next tick, its
     // clip playing on until the stance comes over it (`0x514790` at `0x517BB5`,
-    // `0x517BDD`, `0x517BE4`; `arts::stance_at_act`).
+    // `0x517BDD`, `0x517BE4`; `arts::stance_at_act`), or once no combo runs (`sweep_ends`).
     let Some(&point) = playing.points.first() else {
         end(commands);
         return;
     };
     if playing.struck > 0 || !due(point, done) {
+        sweep_ends(playing, making.art, combo);
         if finished {
             end(commands);
         }
@@ -88,7 +90,18 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     arts.start(making.art);
     playing.struck = 1;
     playing.act();
-    playing.stance = arts::stance_at_act(making.art);
+    sweep_ends(playing, making.art, combo);
+}
+
+/// Sets the Dwarf's 1084 `playing` to end at the next tick once it acted
+/// (`arts::stance_at_act`), but while a combo runs (`combo`): it then plays on, its own clip in
+/// play, until the combo's runner gives the next step below 0.3 of it left or ends the combo, the
+/// runner putting its sub-state 2 back to 1 (`0x4FEEDB`–`0x4FEF0D`; docs/re/arts.md, "A hero's
+/// combos").
+pub(super) fn sweep_ends(playing: &mut Playing, art: u16, combo: bool) {
+    if playing.struck > 0 && !combo && playing.stance.is_none() {
+        playing.stance = arts::stance_at_act(art);
+    }
 }
 
 /// The Gladiator's smite: its target and the hero's hostiles nearer it than the two's reach,

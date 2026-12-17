@@ -1083,3 +1083,70 @@ fn a_spells_lock_reads_its_targets_effects_but_of_the_launch_types_0_and_5() {
     assert!(refused(25, 1, &locked, None));
     assert!(refused(1044, 1, &art_locked, Some(Some(&free))));
 }
+
+#[test]
+fn under_a_combo_the_dwarfs_sweep_and_a_short_cast_play_on_to_the_runners_test() {
+    // docs/re/arts.md, "A hero's combos", "The spells' cast" (#5468).
+    let target = Entity::PLACEHOLDER;
+    let acted = Playing {
+        struck: 1,
+        ..Playing::stand_in(target)
+    };
+    // The Dwarf's 1084 at its act under a combo plays on, its own clip in play: the runner gives
+    // no step with half its clip left, and one below 0.3 left.
+    let mut sweep = Playing {
+        style: Style::Sweep,
+        ..acted.clone()
+    };
+    strikes::sweep_ends(&mut sweep, arts::SWEEP, true);
+    assert_eq!(sweep.stance, None);
+    let due = |left: f32, playing: &Playing| {
+        opensacred_rules::combos::next_step_due(
+            true,
+            left,
+            arts::SWEEP,
+            playing.stance.is_some(),
+            None,
+        )
+    };
+    assert!(!due(0.5, &sweep));
+    assert!(due(0.29, &sweep));
+    // Once the combo has gone, and without one at its act, it ends at the next tick.
+    strikes::sweep_ends(&mut sweep, arts::SWEEP, false);
+    assert_eq!(sweep.stance, Some(1));
+    let mut alone = Playing {
+        style: Style::Sweep,
+        ..acted.clone()
+    };
+    strikes::sweep_ends(&mut alone, arts::SWEEP, false);
+    assert_eq!(alone.stance, Some(1));
+    // A stance that its clip's end started is kept, and before its act it ends not.
+    let mut late = Playing {
+        stance: Some(0),
+        ..acted.clone()
+    };
+    strikes::sweep_ends(&mut late, arts::SWEEP, false);
+    assert_eq!(late.stance, Some(0));
+    let mut early = Playing::stand_in(target);
+    strikes::sweep_ends(&mut early, arts::SWEEP, false);
+    assert_eq!(early.stance, None);
+
+    // A cast of a clip of 0.8 s that acted, with 0.29 s of it left: alone it ends; under a combo
+    // it plays on, the runner giving no step until less than 0.3 of its clip is left, 0.24 s.
+    let cast = Playing {
+        style: Style::Cast(154),
+        seconds: 0.8,
+        ..acted
+    };
+    assert!(magic::cast_ends(&cast, 0.29, false, false));
+    assert!(!magic::cast_ends(&cast, 0.29, false, true));
+    let step = |left: f32| {
+        opensacred_rules::combos::next_step_due(true, left / 0.8, 154, false, Some(left))
+    };
+    assert!(!step(0.29));
+    assert!(step(0.23));
+    // Its clip done, it ends under a combo too; before its act it ends not.
+    assert!(magic::cast_ends(&cast, 0.0, true, true));
+    let unacted = Playing { struck: 0, ..cast };
+    assert!(!magic::cast_ends(&unacted, 0.1, false, false));
+}
