@@ -1163,6 +1163,47 @@ fn a_creature_goes_for_the_doors_point_on_its_side() {
 }
 
 #[test]
+fn a_townsperson_takes_its_own_sectors_door_within_300_else_the_nearest_unbarred_about_it() {
+    let side = crate::iso::CELL * 64.0;
+    let at = |x: f32| Vec3::new(x, 0.0, side / 2.0);
+    // By the east edge of its sector: a door of its own 280 west, one of the next sector 150
+    // east, and one three sectors east, out of the 3 × 3.
+    let here = at(side - 100.0);
+    let mut world = World::new();
+    let [own, next, far] = [(); 3].map(|_| world.spawn_empty().id());
+    let taken = |doors: &[(Entity, Vec3, Option<DoorPoints>)], barred: &dyn Fn(Entity) -> bool| {
+        nearest_door(here, doors, barred).map(|(door, ..)| door)
+    };
+    let none = |_| false;
+    let doors = [
+        (own, at(side - 380.0), None),
+        (next, at(side + 50.0), None),
+        (far, at(3.0 * side + 10.0), None),
+    ];
+    assert_eq!(taken(&doors, &none), Some(own));
+    // Its own 320 off, the nearest of the 3 × 3; its own barred, the next.
+    let farther = [(own, at(side - 420.0), None), doors[1]];
+    assert_eq!(taken(&farther, &none), Some(next));
+    assert_eq!(taken(&doors, &|door| door == own), Some(next));
+    // None within the 3 × 3.
+    assert_eq!(taken(&doors[2..], &none), None);
+}
+
+#[test]
+fn a_townsperson_runs_its_ways_before_the_daemon() {
+    let mind = minds::Mind::new(
+        Spot::default(),
+        0x8,
+        (true, true),
+        None,
+        [70.0, 180.0],
+        (640, 3),
+    );
+    assert!(townsfolk_walk(Vec3::X, None, &mind, true).runs());
+    assert!(!townsfolk_walk(Vec3::X, None, &mind, false).runs());
+}
+
+#[test]
 fn a_creature_goes_for_a_marked_closed_door_of_its_own_sector() {
     let mut world = World::new();
     let (ours, theirs, open) = (
