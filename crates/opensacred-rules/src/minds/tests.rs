@@ -3941,9 +3941,9 @@ fn an_archer_after_its_shot_answers_its_groups_alarm_with_no_test_of_the_take_up
     // Its group's alarm, at a creature or at the hero, sends it to its decision, which shoots.
     let chain = bandit.chain();
     let mut called = bandit.clone();
-    assert!(!bandit.joins(11) && !bandit.hears_alarm(11));
-    assert!(bandit.joins(10));
-    assert!(bandit.hostile() && called.hears_alarm(10));
+    assert!(!bandit.joins(11, false) && !bandit.hears_alarm(11, false));
+    assert!(bandit.joins(10, false));
+    assert!(bandit.hostile() && called.hears_alarm(10, false));
     for mind in [&mut bandit, &mut called] {
         assert!(!mind.after_shot() && mind.fighting());
         let shot = mind.pursue(&at_range(400.0, None), || false, &mut rng);
@@ -3954,7 +3954,7 @@ fn an_archer_after_its_shot_answers_its_groups_alarm_with_no_test_of_the_take_up
     }
     // Deaf, it takes no call.
     bandit.deaf = true;
-    assert!(bandit.after_shot() && !bandit.joins(10) && !bandit.hears_alarm(10));
+    assert!(bandit.after_shot() && !bandit.joins(10, false) && !bandit.hears_alarm(10, false));
 }
 
 /// What a creature at the origin senses of the hero `d` off along x as it thinks: whether the
@@ -6345,7 +6345,7 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
     // Going for its door it thinks nothing and hears no alarm, and at the door it looks for
     // the hero again at once.
     opener.group = Some(9);
-    opener.hears_alarm(9);
+    opener.hears_alarm(9, false);
     assert!(!opener.fighting);
     let thought = opener.think(&senses(true), |_| true, || true, |_| true, &mut rng);
     assert_eq!(thought, Thought::default());
@@ -6570,9 +6570,9 @@ fn a_wake_by_a_call_starts_the_timers_period_again() {
         (76, 8),
     );
     member.clock = 1.0;
-    assert!(member.wakes(7) && member.awake && member.clock == PERIOD);
+    assert!(member.wakes(7, false) && member.awake && member.clock == PERIOD);
     member.clock = 1.0;
-    assert!(member.wakes(7) && member.clock == 1.0);
+    assert!(member.wakes(7, false) && member.clock == 1.0);
 }
 
 #[test]
@@ -8746,12 +8746,12 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
     let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
     assert!(!thought.attacks && !bear.active && !bear.fighting());
     // Its group's alarm wakes it, and it takes its guard's behaviour, not the hero's pursuit.
-    assert!(!bear.wakes(8) && bear.wakes(7));
+    assert!(!bear.wakes(8, false) && bear.wakes(7, false));
     let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
     assert!(!thought.attacks && bear.active && !bear.fighting());
     assert!(bear.guards(Spot::default(), at(300.0, 0.0)) && bear.fighting());
     // Busy, it neither wakes nor joins; one idle joins its fellow's fight.
-    assert!(!bear.wakes(7) && !bear.joins(7));
+    assert!(!bear.wakes(7, false) && !bear.joins(7, false));
     let mut fellow = Mind::new(
         at(0.0, 0.0),
         0x4000,
@@ -8761,7 +8761,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         (538, 6),
     );
     fellow.side = 14;
-    assert!(fellow.joins(7) && fellow.fighting());
+    assert!(fellow.joins(7, false) && fellow.fighting());
     // With bit 0 it comes at the hero as before.
     let mut marked = Mind::new(at(0.0, 0.0), 0x4001, (false, false), None, SPEEDS, (537, 6));
     marked.side = 14;
@@ -8812,8 +8812,8 @@ fn a_creature_waiting_in_its_queue_is_deaf_to_its_foes() {
     guard.active = true;
     assert!(!guard.guards(here, at(100.0, 0.0)));
     assert!(!guard.sent_at());
-    assert!(!guard.joins(7));
-    assert!(!guard.hears_alarm(7));
+    assert!(!guard.joins(7, false));
+    assert!(!guard.hears_alarm(7, false));
     let mut rng = Rng::of(1, 2, 3);
     for _ in 0..60 {
         assert!(guard.parts(here, (true, true), &mut rng).is_none());
@@ -8840,7 +8840,9 @@ fn an_emerged_creature_is_deaf_until_its_cast_acts_or_a_stop_in_its_fight() {
     let mut demon = on_guard();
     demon.group = Some(7);
     demon.emerges();
-    assert!(demon.deaf() && !demon.sent_at() && !demon.joins(7) && !demon.hears_alarm(7));
+    assert!(
+        demon.deaf() && !demon.sent_at() && !demon.joins(7, false) && !demon.hears_alarm(7, false)
+    );
     assert!(!demon.guards(here, at(100.0, 0.0)));
     demon.cast_acts();
     assert!(!demon.deaf() && demon.sent_at());
@@ -8877,10 +8879,10 @@ fn the_groups_alarm_sends_its_hostile_idle_members_at_the_hero() {
     };
     let mut idle = member();
     assert!(idle.hostile());
-    assert!(!idle.hears_alarm(8));
-    assert!(idle.hears_alarm(7) && idle.fighting());
+    assert!(!idle.hears_alarm(8, false));
+    assert!(idle.hears_alarm(7, false) && idle.fighting());
     // Not one that fights already, goes for a door, waits deaf, or is no foe of the heroes.
-    assert!(!idle.hears_alarm(7));
+    assert!(!idle.hears_alarm(7, false));
     let mut to_door = member();
     to_door.to_door = true;
     let mut deaf = member();
@@ -8889,9 +8891,52 @@ fn the_groups_alarm_sends_its_hostile_idle_members_at_the_hero() {
     friend.turned = true;
     assert!(!friend.hostile());
     for mut other in [to_door, deaf] {
-        assert!(!other.hears_alarm(7));
+        assert!(!other.hears_alarm(7, false));
     }
-    assert!(!friend.hears_alarm(7));
+    assert!(!friend.hears_alarm(7, false));
+}
+
+#[test]
+fn the_groups_alarm_reaches_a_striker_and_an_archer_in_mid_shot_and_no_guard_on_guard() {
+    // docs/re/ai.md, "Groups": the alarm reaches each member in the AI's state 0 whatever its
+    // action (`0x46B17F`), which a strike's order sets (`0x4E4CF0`); not one on guard (the state
+    // 2) nor one going for a door (1).
+    let member = || {
+        Mind::new(
+            Spot::default(),
+            0x1,
+            (false, false),
+            Some(7),
+            SPEEDS,
+            (76, 14),
+        )
+    };
+    // A member that fights, its melee strike playing, joins a fellow's fight and comes at the
+    // hero; not between its strikes.
+    let mut striker = member();
+    assert!(striker.hears_alarm(7, false) && striker.fighting());
+    assert!(!striker.joins(7, false) && !striker.hears_alarm(7, false));
+    assert!(striker.joins(7, true) && striker.fighting());
+    assert!(striker.hears_alarm(7, true) && !striker.hears_alarm(8, true));
+    let mut to_door = member();
+    to_door.to_door = true;
+    assert!(!to_door.hears_alarm(7, true) && !to_door.joins(7, true));
+    // An archer in mid-shot wakes at the alarm of a fellow that fights no one.
+    let mut rng = Rng::of(48, 38, 2);
+    let mut bandit = archer();
+    bandit.group = Some(7);
+    assert!(!bandit.wakes(7, false));
+    let shot = bandit.pursue(&at_range(400.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(!bandit.wakes(8, true) && !bandit.awake);
+    assert!(bandit.wakes(7, true) && bandit.awake);
+    // A hostile guard on guard hears none of it; off guard, it does.
+    let mut guard = member();
+    guard.flags = 0x4000;
+    assert!(guard.guards_instead() && guard.on_guard());
+    assert!(!guard.hears_alarm(7, false) && !guard.joins(7, false) && !guard.wakes(7, false));
+    guard.active = false;
+    assert!(guard.hears_alarm(7, false) && guard.fighting());
 }
 
 #[test]

@@ -2352,17 +2352,12 @@ impl Mind {
         target
     }
 
-    /// The alarm of the group `group` (`0x46AE70`): it sends the group's hostile members at the
-    /// hero, one standing after its shot among them ([`Self::after_shot`]; docs/decisions/ai.md, "A
-    /// group's alarm at the hero sends its hostile members alone"); whether it sends this one,
-    /// which leaves any other as it is.
-    pub fn hears_alarm(&mut self, group: u32) -> bool {
-        if self.group == Some(group)
-            && self.hostile()
-            && (!self.fighting || self.after_shot())
-            && !self.to_door
-            && !self.deaf
-        {
+    /// The alarm of the group `group` (`0x46AE70`): it sends the group's hostile members that it
+    /// reaches at the hero ([`Self::reached_by_alarm`], its strike or shot playing where
+    /// `striking`; docs/decisions/ai.md, "A group's alarm at the hero sends its hostile members
+    /// alone"); whether it sends this one, which leaves any other as it is.
+    pub fn hears_alarm(&mut self, group: u32, striking: bool) -> bool {
+        if self.reached_by_alarm(group, striking) && self.hostile() && !self.deaf {
             self.answers_alarm();
             true
         } else {
@@ -2422,18 +2417,27 @@ impl Mind {
         self.active && self.hostile()
     }
 
-    /// Whether it is idle for its group's alarm: in the AI's state 0, neither fighting, going for
-    /// a door nor taking its behaviour (`0x46AE70` takes the members of the AI's state 0).
+    /// Whether it is idle: in the AI's state 0 out of its fight, neither fighting, going for a
+    /// door nor taking its behaviour.
     pub fn idle(&self) -> bool {
         !self.fighting && !self.to_door && !self.active
     }
 
+    /// Whether its group `group`'s alarm reaches it, in the AI's state 0 whatever its action
+    /// (`0x46B17F`): idle ([`Self::idle`]), after its shot or in mid-shot ([`Self::after_shot`]),
+    /// or its strike playing (`striking`), as a strike's order sets the AI's state 0 (`0x4E4CF0`);
+    /// so not one on guard ([`Self::on_guard`], the state 2) nor one going for a door (1).
+    fn reached_by_alarm(&self, group: u32, striking: bool) -> bool {
+        self.group == Some(group) && !self.to_door && (self.idle() || self.after_shot() || striking)
+    }
+
     /// The alarm of its group `group` raised by a member that was struck and fights a creature
-    /// (`0x46AE70`, the event `0x100` with the member's target, `0x52FA63`): an idle member, or one
-    /// standing after its shot ([`Self::after_shot`]), takes that creature for its foe, whatever
-    /// its side; whether it does. One with a ranged weapon fights it at range (#670).
-    pub fn joins(&mut self, group: u32) -> bool {
-        if self.group != Some(group) || !(self.idle() || self.after_shot()) || self.deaf {
+    /// (`0x46AE70`, the event `0x100` with the member's target, `0x52FA63`): a member that it
+    /// reaches ([`Self::reached_by_alarm`], its strike or shot playing where `striking`) takes
+    /// that creature for its foe, whatever its side; whether it does. One with a ranged weapon
+    /// fights it at range (#670).
+    pub fn joins(&mut self, group: u32, striking: bool) -> bool {
+        if !self.reached_by_alarm(group, striking) || self.deaf {
             return false;
         }
         self.answers_alarm();
@@ -2441,10 +2445,11 @@ impl Mind {
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights no one, alive
-    /// (`0x46AE70`, `sdk_WAKE`): an idle member wakes, its timer's period started again
-    /// ([`Self::called`]), and decides at its next tick; whether it does.
-    pub fn wakes(&mut self, group: u32) -> bool {
-        if self.group != Some(group) || !self.idle() {
+    /// (`0x46AE70`, `sdk_WAKE`): a member that it reaches ([`Self::reached_by_alarm`], its strike
+    /// or shot playing where `striking`) wakes where it is dormant, its timer's period started
+    /// again ([`Self::called`]), and decides at its next tick; whether it hears the alarm.
+    pub fn wakes(&mut self, group: u32, striking: bool) -> bool {
+        if !self.reached_by_alarm(group, striking) {
             return false;
         }
         self.called();

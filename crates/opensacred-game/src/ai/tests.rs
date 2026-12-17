@@ -50,7 +50,7 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(sent_by_alarm(
         &mut hostile,
         wolf,
-        (10, Some(bear)),
+        (10, Some(bear), false),
         (Entry::Sent, true)
     ));
     assert!(hostile.fighting());
@@ -60,14 +60,14 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(!sent_by_alarm(
         &mut peaceful,
         wolf,
-        (10, None),
+        (10, None, false),
         (Entry::Sent, true)
     ));
     assert!(!peaceful.fighting());
     assert!(sent_by_alarm(
         &mut peaceful,
         wolf,
-        (10, Some(bear)),
+        (10, Some(bear), false),
         (Entry::Sent, true)
     ));
     assert_eq!(peaceful.foe(), Some(bear));
@@ -76,13 +76,13 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(!sent_by_alarm(
         &mut target,
         bear,
-        (10, Some(bear)),
+        (10, Some(bear), false),
         (Entry::Sent, true)
     ));
     assert!(!sent_by_alarm(
         &mut target,
         wolf,
-        (11, Some(bear)),
+        (11, Some(bear), false),
         (Entry::Sent, true)
     ));
     assert!(!target.fighting());
@@ -90,7 +90,7 @@ fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     assert!(sent_by_alarm(
         &mut target,
         wolf,
-        (10, None),
+        (10, None, false),
         (Entry::Sent, true)
     ));
     assert!(target.fighting() && target.foe().is_none());
@@ -585,7 +585,7 @@ fn a_groups_alarm_leaves_a_follower_its_foe() {
     };
     // A wolf of the group 10 that fights the hero, and its idle fellow.
     let mut wolf = hostile(10);
-    assert!(wolf.hears_alarm(10));
+    assert!(wolf.hears_alarm(10, false));
     let wolf = app.world_mut().spawn(wolf).id();
     let fellow = app.world_mut().spawn(hostile(10)).id();
     // The elf archer that follows the hero, sent at another creature (#1638).
@@ -854,7 +854,7 @@ fn a_standing_members_alarm_wakes_its_groups_idle_members_alone() {
                 let mut heard = Vec::new();
                 for (entity, mut mind) in &mut minds {
                     let wait = waits.get_mut(entity).ok();
-                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, 10) {
+                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, (10, false)) {
                         heard.push(entity);
                     }
                 }

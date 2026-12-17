@@ -1041,8 +1041,8 @@ pub(crate) fn unseen_hero(
 /// creatures' thought (`opensacred_rules::minds::Mind::think`), and walks them where it sends
 /// them: a creature without a straight line to the hero to the door in its way, if it finds one.
 /// It raises the groups' alarms that the thought raises: one that takes its target up sends the
-/// group's idle members at it, and one that stands while a fellow fights wakes them
-/// ([`woken_by_alarm`], #4639).
+/// group's members that the alarm reaches at it ([`sent_by_alarm`]), and one that stands while a
+/// fellow fights wakes them ([`woken_by_alarm`], #4639).
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -1434,17 +1434,19 @@ fn think(
                 .insert(walk(target, mind.speed, way));
         }
     }
-    // The alarm sends a group's idle members at its raiser's target, the event `0x100` carrying
-    // it (`0x46AE70`, `0x4DC503`–`0x4DC577`): at a creature any idle member, at the hero the
-    // hostile ones; a member in mid-shot takes it in its shots' chain and aims its playing shot
-    // at that target (docs/re/fight.md, "The shots' chain", #3313); one dormant after its shot
-    // decides at once (#4370).
+    // The alarm sends a group's members that it reaches at its raiser's target, the event
+    // `0x100` carrying it (`0x46AE70`, `0x4DC503`–`0x4DC577`; `minds::Mind::joins`): at a
+    // creature any of them, at the hero the hostile ones; a member in mid-shot takes it in its
+    // shots' chain and aims its playing shot at that target (docs/re/fight.md, "The shots'
+    // chain", #3313); one dormant after its shot decides at once (#4370), and one whose strike
+    // plays takes the target as its strike goes on.
     let the_hero = heroes.iter().next();
     for (raiser, group, foe) in alarms {
         for (entity, _, _, mut mind, ..) in &mut creatures {
             if entity == raiser {
                 continue;
             }
+            let striking = shots.contains(entity);
             if let Ok(mut strikes) = shots.get_mut(entity)
                 && strikes.is_shot()
             {
@@ -1458,17 +1460,18 @@ fn think(
                     strikes.retarget(target);
                 }
             } else if (!mind.fighting()
+                || striking
                 || waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant))
                 // In the update of its raiser, before the tick's fight (#4300;
                 // docs/decisions/ai.md, "The creatures' updates in no order within a tick").
-                && sent_by_alarm(&mut mind, entity, (group, foe), (Entry::Sent, true))
+                && sent_by_alarm(&mut mind, entity, (group, foe, striking), (Entry::Sent, true))
             {
                 commands.entity(entity).remove::<crate::npcs::ShotEnded>();
             }
         }
     }
-    // The alarm of a member that stands, which fights no one, wakes the group's idle members, each
-    // to decide at its next tick (`0x46AE70`, `sdk_WAKE` from `0x46B336`;
+    // The alarm of a member that stands, which fights no one, wakes the group's members that it
+    // reaches, each to decide at its next tick (`0x46AE70`, `sdk_WAKE` from `0x46B336`;
     // docs/decisions/ai.md, "The creatures' updates in no order within a tick").
     for (raiser, group) in wakes {
         let mut woken = 0;
@@ -1480,7 +1483,7 @@ fn think(
                     entity,
                     &mut mind,
                     wait,
-                    group,
+                    (group, shots.contains(entity)),
                 ));
             }
         }
@@ -4113,24 +4116,24 @@ fn face_shooed(
     }
 }
 
-/// The member `entity` of the group `group` that the group's alarm reaches, idle, sent at the
-/// raiser's target `foe`, a creature or the hero (none), which the event `0x100` carries
-/// (`0x46AE70`, `0x52FA63`): at a creature it joins whatever its side ([`minds::Mind::joins`]),
-/// never at itself (docs/decisions/ai.md, "No alarm sends a member, nor a ridden horse its rider,
-/// at itself"); at the hero it comes if it hears the alarm, hostile ([`minds::Mind::hears_alarm`];
-/// docs/decisions/ai.md, "A group's alarm at the hero sends its hostile members alone"), and any
-/// other, a follower among them, keeps its foe (#1638).
+/// The member `entity` of the group `group`, its strike or shot playing where `striking`, sent
+/// at the raiser's target `foe`, a creature or the hero (none), which the event `0x100` carries
+/// (`0x46AE70`, `0x52FA63`): at a creature it joins whatever its side where the alarm reaches it
+/// ([`minds::Mind::joins`]), never at itself (docs/decisions/ai.md, "No alarm sends a member, nor
+/// a ridden horse its rider, at itself"); at the hero it comes if it hears the alarm, hostile
+/// ([`minds::Mind::hears_alarm`]; docs/decisions/ai.md, "A group's alarm at the hero sends its
+/// hostile members alone"), and any other, a follower among them, keeps its foe (#1638).
 /// Sent, it enters its fight by `entry` ([`minds::Mind::enters`]). Whether it goes.
 fn sent_by_alarm(
     mind: &mut Mind,
     entity: Entity,
-    (group, foe): (u32, Option<Entity>),
+    (group, foe, striking): (u32, Option<Entity>, bool),
     (entry, before): (Entry, bool),
 ) -> bool {
     let sent = match foe {
         Some(foe) if foe == entity => false,
-        Some(_) => mind.joins(group),
-        None => mind.hears_alarm(group),
+        Some(_) => mind.joins(group, striking),
+        None => mind.hears_alarm(group, striking),
     };
     if sent {
         mind.foe = foe;
@@ -4139,18 +4142,18 @@ fn sent_by_alarm(
     sent
 }
 
-/// The member `entity` of the group `group` that the group's alarm reaches from a raiser that
-/// fights no one and lives (`0x46AE70`, `sdk_WAKE` from `0x46B336`): one dormant after its shot
-/// (`wait`) is roused, to take its target up at the next tick as the hero's look does; one that
-/// has taken its target up again after its shot is passed by; any other wakes where it is idle
-/// ([`minds::Mind::wakes`]), its sight running where it sees the hero ([`Woken`], #3149).
-/// Whether it hears the alarm.
+/// The member `entity` of the group `group`, its strike or shot playing where `striking`, that
+/// the group's alarm reaches from a raiser that fights no one and lives (`0x46AE70`, `sdk_WAKE`
+/// from `0x46B336`): one dormant after its shot (`wait`) is roused, to take its target up at the
+/// next tick as the hero's look does; one that has taken its target up again after its shot is
+/// passed by; any other wakes where the alarm reaches it ([`minds::Mind::wakes`]), its sight
+/// running where it sees the hero ([`Woken`], #3149). Whether it hears the alarm.
 fn woken_by_alarm(
     commands: &mut Commands,
     entity: Entity,
     mind: &mut Mind,
     wait: Option<Mut<crate::npcs::ShotEnded>>,
-    group: u32,
+    (group, striking): (u32, bool),
 ) -> bool {
     match wait {
         Some(wait) if !wait.dormant() => false,
@@ -4159,7 +4162,7 @@ fn woken_by_alarm(
             true
         }
         _ => {
-            let wakes = mind.wakes(group);
+            let wakes = mind.wakes(group, striking);
             if wakes {
                 commands.entity(entity).insert(Woken);
             }
@@ -4169,9 +4172,10 @@ fn woken_by_alarm(
 }
 
 /// Raises the group's alarm of each creature in a group that a strike reaches, as the strike's
-/// event comes (`0x5337CE`, `0x46AE70`), whatever the strike resolves to: the group's other idle
-/// members (`minds::Mind::idle`) take its foe for theirs where it fights a creature, come at the
-/// hero where it fights the hero, and else wake, to decide at their next tick (#669); so the
+/// event comes (`0x5337CE`, `0x46AE70`), whatever the strike resolves to: the group's other
+/// members that it reaches (`minds::Mind::joins`), a striker's among them, take its foe for
+/// theirs where it fights a creature, come at the hero where it fights the hero, and else wake,
+/// to decide at their next tick (#669); so the
 /// start's bears by the boss 689, hostile guards without the flags' bit 0 that the hero's look
 /// does not wake, wake as the boss strikes one of them and take their guards' behaviour. A
 /// member in mid-shot that the alarm of a member that fights reaches takes it in its shots' chain
@@ -4220,6 +4224,7 @@ fn alarm(
             if entity == struck {
                 continue;
             }
+            let striking = shots.contains(entity);
             if let (Some(foe), Ok(mut strikes)) = (fights, shots.get_mut(entity))
                 && strikes.is_shot()
             {
@@ -4257,13 +4262,16 @@ fn alarm(
             }
             let heard = match (fights, wait) {
                 (Some(foe), wait) => {
-                    let sent = sent_by_alarm(&mut mind, entity, (group, foe), (entry, false));
+                    let sent =
+                        sent_by_alarm(&mut mind, entity, (group, foe, striking), (entry, false));
                     if sent && wait.is_some() {
                         commands.entity(entity).remove::<crate::npcs::ShotEnded>();
                     }
                     sent
                 }
-                (None, wait) => woken_by_alarm(&mut commands, entity, &mut mind, wait, group),
+                (None, wait) => {
+                    woken_by_alarm(&mut commands, entity, &mut mind, wait, (group, striking))
+                }
             };
             woken += usize::from(heard);
         }
