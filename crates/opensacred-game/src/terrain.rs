@@ -631,14 +631,14 @@ impl Heights {
             }
     }
 
-    /// Whether a flyer aloft may step into a cell at a level (`0x4EBCA0` for a creature of
-    /// `+0x1F4` bit `0x200000`, #2250): on the ground, one that may be walked on or one of the
-    /// nibble 2 low enough that the Daemon wades over it in her form of 1094 ([`Self::wadable_on`],
-    /// the same test), a closed trigger's too, which a flyer on the ground outside a dungeon
-    /// passes; in an inside layer, one a walker may step into.
-    pub fn flown_onto(&self, (cx, cy): (i32, i32), level: Level) -> bool {
-        if level.is_some() {
-            return self.walkable_on((cx, cy), level);
+    /// Whether a flyer aloft, in a dungeon's sector or not (`dungeon`), may step into a cell at a
+    /// level (`0x4EBCA0` for a creature of `+0x1F4` bit `0x200000`, #2250): on the ground, one
+    /// that may be walked on or one of the nibble 2 low enough that the Daemon wades over it in
+    /// her form of 1094 ([`Self::wadable_on`], the same test), a closed trigger's too outside a
+    /// dungeon (`0x63D180`); in an inside layer, one a walker may step into.
+    pub fn flown_onto(&self, (cx, cy): (i32, i32), level: Level, dungeon: bool) -> bool {
+        if level.is_some() || dungeon {
+            return self.walkable_on((cx, cy), level) || self.wadable_on((cx, cy), level);
         }
         self.walkable((cx, cy))
             || match (u32::try_from(cx), u32::try_from(cy)) {

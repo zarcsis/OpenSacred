@@ -722,6 +722,7 @@ fn shot_archer(group: Option<u32>, rng: &mut Rng) -> Mind {
         targeted: false,
         hero_size: 20,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,

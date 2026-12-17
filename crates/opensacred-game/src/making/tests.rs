@@ -262,12 +262,27 @@ fn an_art_on_an_enemy_wants_a_line_of_sight_or_a_way() {
     let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
     let walled = column_walled(None);
     // On the same side, the line.
-    assert!(enemy_reached((at(5.0, 5.0), None), at(9.0, 5.0), &walled));
+    assert!(enemy_reached(
+        (at(5.0, 5.0), None),
+        at(9.0, 5.0),
+        &walled,
+        false
+    ));
     // Beyond the wall, neither a line nor a way (#3361).
-    assert!(!enemy_reached((at(1.0, 5.0), None), at(6.0, 5.0), &walled));
+    assert!(!enemy_reached(
+        (at(1.0, 5.0), None),
+        at(6.0, 5.0),
+        &walled,
+        false
+    ));
     // A gap down the wall: no line, but a way.
     let gapped = column_walled(Some(20));
-    assert!(enemy_reached((at(1.0, 5.0), None), at(6.0, 5.0), &gapped));
+    assert!(enemy_reached(
+        (at(1.0, 5.0), None),
+        at(6.0, 5.0),
+        &gapped,
+        false
+    ));
 }
 
 #[test]
@@ -277,22 +292,58 @@ fn an_arts_first_run_wants_a_walks_line_that_no_creature_but_its_target_stops() 
     let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
     let gapped = column_walled(Some(20));
     let (here, there) = (at(2.0, 5.0), at(4.0, 5.0));
-    assert!(enemy_reached((here, None), there, &gapped));
+    assert!(enemy_reached((here, None), there, &gapped, false));
     let none = |_, _| false;
-    assert!(!first_run_way((here, None), there, false, &gapped, none));
+    assert!(!first_run_way(
+        (here, None),
+        there,
+        false,
+        (&gapped, false),
+        none
+    ));
     // On the same side, the line; one creature on it the line goes round, three across it
     // stop it.
     let (near, beyond) = (at(5.0, 5.0), at(7.0, 5.0));
-    assert!(first_run_way((near, None), beyond, false, &gapped, none));
+    assert!(first_run_way(
+        (near, None),
+        beyond,
+        false,
+        (&gapped, false),
+        none
+    ));
     let between = crate::paths::cell_of(at(6.0, 5.0).x, at(6.0, 5.0).z);
     let one = |cell, _| cell == between;
-    assert!(first_run_way((near, None), beyond, false, &gapped, one));
+    assert!(first_run_way(
+        (near, None),
+        beyond,
+        false,
+        (&gapped, false),
+        one
+    ));
     let stands =
         |cell: crate::paths::Cell, _| cell.0 == between.0 && (cell.1 - between.1).abs() <= 1;
-    assert!(!first_run_way((near, None), beyond, false, &gapped, stands));
+    assert!(!first_run_way(
+        (near, None),
+        beyond,
+        false,
+        (&gapped, false),
+        stands
+    ));
     // With a gun the line of sight, which the wall stops too.
-    assert!(!first_run_way((here, None), there, true, &gapped, none));
-    assert!(first_run_way((near, None), beyond, true, &gapped, stands));
+    assert!(!first_run_way(
+        (here, None),
+        there,
+        true,
+        (&gapped, false),
+        none
+    ));
+    assert!(first_run_way(
+        (near, None),
+        beyond,
+        true,
+        (&gapped, false),
+        stands
+    ));
 }
 
 #[test]
@@ -315,17 +366,24 @@ fn the_dwarfs_gun_rundum_gathers_the_hostiles_in_his_sight() {
         (far, here + Vec3::X * 1_000.0, 60, true),
     ];
     assert_eq!(
-        gathers((here, None, target), listed, &walled),
+        gathers((here, None, target), listed, (&walled, false)),
         [near, nearer, next]
     );
     // The wall gapped, the one behind it is in sight.
     let gapped = column_walled(Some(5));
     assert_eq!(
-        gathers((here, None, target), listed, &gapped),
+        gathers((here, None, target), listed, (&gapped, false)),
         [behind, near, nearer]
     );
     // Only the target listed: none.
-    assert!(gathers((here, None, target), listed.into_iter().take(1), &walled).is_empty());
+    assert!(
+        gathers(
+            (here, None, target),
+            listed.into_iter().take(1),
+            (&walled, false)
+        )
+        .is_empty()
+    );
 }
 
 #[test]

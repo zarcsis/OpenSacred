@@ -22,14 +22,16 @@ pub(crate) fn mortar_reaches(
 /// `here` on the level `level` (`0x51D840`, its case 1): a line of sight to it, the straight way's
 /// test with the flyer's flag (`0x51DD7B`), else a way to its place (`0x4F7710` at `0x51DDC5`;
 /// docs/re/arts.md, "The special weapon arts", #3361), whose search leaves the hero's clip's
-/// rate alone (docs/decisions/arts.md, "Cursor's art test leaves the hero's stance's rate").
+/// rate alone (docs/decisions/arts.md, "Cursor's art test leaves the hero's stance's rate"); the
+/// line from a dungeon's sector or not (`dungeon`).
 pub(crate) fn enemy_reached(
     (here, level): (Vec3, crate::terrain::Level),
     target: Vec3,
     heights: &crate::terrain::Heights,
+    dungeon: bool,
 ) -> bool {
     crate::paths::straight(here.xz(), target.xz(), |cell| {
-        heights.flown_onto(cell, level)
+        heights.flown_onto(cell, level, dungeon)
     }) || crate::ai::way_to(
         here,
         level,
@@ -72,11 +74,12 @@ pub(crate) fn point_reached(
 pub(crate) fn aim(
     mut commands: Commands,
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
-    (pointer, under, heights, buildings): (
+    (pointer, under, heights, buildings, dungeons): (
         Res<crate::hud::Pointer>,
         Res<crate::under_cursor::UnderCursor>,
         Option<Res<crate::terrain::Heights>>,
         Option<Res<crate::buildings::Buildings>>,
+        Option<Res<crate::daynight::Dungeons>>,
     ),
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
     (selected, arts, pack, mut tramples): (
@@ -296,7 +299,11 @@ pub(crate) fn aim(
             if launch == Some(1)
                 && target != hero
                 && heights.as_deref().is_some_and(|heights| {
-                    !enemy_reached((at.translation(), body.level()), place, heights)
+                    let here = at.translation();
+                    let dungeon = dungeons
+                        .as_deref()
+                        .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
+                    !enemy_reached((here, body.level()), place, heights, dungeon)
                 })
             {
                 break 'refusal Some("no line nor way to it");

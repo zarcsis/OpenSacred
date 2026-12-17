@@ -3919,6 +3919,7 @@ impl Mind {
             listed,
             hero_size,
             outdoors,
+            ground,
             levels_meet,
             way,
             held,
@@ -3968,14 +3969,16 @@ impl Mind {
             self.dashing = true;
             return Some(Pursues::Dashes);
         }
-        // A flyer of the mark 2 on the ground takes its swoop by its roll (`0x4DB7E0`, #3707).
-        if !self.flying && self.swoops_by_roll() && rng.below(4) == SWOOP_ROLL {
+        // A flyer of the mark 2 on the ground outside a dungeon takes its swoop by its roll
+        // (`0x4DB7E0`, `0x63D260` at `0x4D757F`, #3707).
+        if outdoors && !self.flying && self.swoops_by_roll() && rng.below(4) == SWOOP_ROLL {
             self.flying = true;
             self.swoop = Swoop::Pass;
         }
-        // A creature of a swooping mark flies at its target and swoops (`0x4D74F9`–`0x4D765B`,
-        // the sub-states 7 and 8; #3589).
-        if self.swoops() {
+        // A creature of a swooping mark on the ground, a dungeon's too, flies at its target and
+        // swoops (`0x4D74F9`–`0x4D765B`, the sub-states 7 and 8; #3589); off it, it takes the
+        // default.
+        if ground && self.swoops() {
             self.flying = true;
             self.descends = false;
             return self.swoop((here, hero), walk, reach);
@@ -5038,8 +5041,12 @@ pub struct Pursuit {
     /// The hero's size ([`size`]), of which and the creature's the reach is the mean.
     pub hero_size: u32,
     /// Whether it stands on the ground outside a dungeon (`+0x24` 0, not a sector of
-    /// `0x63D180`), where a crow fleeing wounded takes off.
+    /// `0x63D180`), where a crow fleeing wounded takes off and a flyer of the mark 2 takes its
+    /// swoop by its roll (`0x63D260`).
     pub outdoors: bool,
+    /// Whether it stands on the ground (`+0x24` 0), a dungeon's too, where alone the fight's
+    /// specials swoop (`0x4D74F9`–`0x4D74FE`).
+    pub ground: bool,
     /// Whether its target strikes it down as it would flee wounded: the hero of set 58's six
     /// pieces ([`crate::set_bonuses::STRIKES_FLEEING`]) by the levels ([`struck_down`]).
     pub strikes_down: bool,
