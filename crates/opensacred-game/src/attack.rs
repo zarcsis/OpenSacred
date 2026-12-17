@@ -504,12 +504,13 @@ fn engage(
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
     ),
-    (difficulty, arts, the_hero, under, nearest): (
+    (difficulty, arts, the_hero, under, nearest, arsenal): (
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::hero::Hero>>,
         Res<crate::under_cursor::UnderCursor>,
         Res<crate::crowd::Nearest>,
+        Option<Res<crate::arsenal::Arsenal>>,
     ),
     sight: GunSight,
 ) {
@@ -562,7 +563,7 @@ fn engage(
             .and_then(|(_, _, mind, _)| mind)
             .is_some_and(|mind| mind.hostile());
         // With the Seraphim's effect 17, or 16 beyond 200, it shoots bolts (`0x53A170` at
-        // `0x53AACE`).
+        // `0x53AACE`), by the effect 16's clip where that holds (`Bolt::of`).
         let bolt = effects.and_then(|effects| {
             let distance = target.map(|(at, ..)| {
                 (at.translation() - transform.translation)
@@ -571,6 +572,13 @@ fn engage(
             });
             Bolt::of(effects.holds(BFG), effects.holds(RAILGUN), distance)
         });
+        // The bolts its shot looses as it looses them, the effect 17's, else the effect 16's from
+        // its staff in its hand (`Bolt::fired`).
+        let staff = arsenal
+            .as_deref()
+            .is_some_and(crate::arsenal::Arsenal::staff);
+        let fired = effects
+            .and_then(|effects| Bolt::fired(effects.holds(BFG), effects.holds(RAILGUN), staff));
         // With a bow or a crossbow in hand it shoots (the AI's state 8 for a hero, #784).
         let ranged = holding.is_some_and(|holding| holding.0.ranged) || bolt.is_some();
         // The class of what it holds and its hits' share of a strike (`0x4EA1F0`, `0x4EA3F0`).
@@ -678,9 +686,10 @@ fn engage(
             // two weapons it hits twice whatever its clip, each hit of half the share (`0x4EA3F0`,
             // #2748), the hero being of the heroes' class, which takes its second hit (#3686).
             // A railgun's second bolt once its clip's second fraction is left (`0x4DE20A`, #4398).
+            let firing = striking.bolt.and(fired);
             let due = ticked
                 && !arrow
-                && match striking.bolt {
+                && match firing {
                     Some(Bolt::Railgun) if striking.struck == 1 => {
                         opensacred_rules::arts::second_bolt_due(done, striking.fractions[1])
                     }
@@ -721,12 +730,14 @@ fn engage(
             }
             if due {
                 striking.struck += 1;
-                if let Some(bolt) = striking.bolt {
+                if striking.bolt.is_some() {
                     // Its first bolt leaves at the clip's first hit toward its target, or the point
                     // it strikes (`0x4DDD2A`, `0x4DE162`, `0x4DE5EC`), a railgun's second at its
-                    // own tick, which the bolts fly and hit.
+                    // own tick, which the bolts fly and hit; none where it looses none.
                     let only = u32::from(striking.struck) - 1;
-                    if only < bolt.count() {
+                    if let Some(bolt) = firing
+                        && only < bolt.count()
+                    {
                         bolts.write(crate::bolts::Fire {
                             shooter: hero,
                             toward: target.unwrap_or(attack.point),
@@ -817,7 +828,7 @@ fn engage(
                 && (striking.bolt.is_none() || bolt.is_some())
                 && minds::held_shot_goes_on(left)
             {
-                let whole = striking.bolt == Some(Bolt::Railgun) || gun;
+                let whole = firing == Some(Bolt::Railgun) || gun;
                 let played = if whole {
                     active.speed()
                 } else {

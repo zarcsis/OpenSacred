@@ -1,12 +1,10 @@
-//! The arms that the heroes' arts change. The Seraphim's 1018 (#754; docs/re/arts.md, "The
-//! Seraphim's"): while her effect [`arts::BFG`] holds, her hands hold the item [`arts::BFG_ITEM`]
-//! alone, with its values, its model and the clips of its class, her own items put away (the adder
-//! `0x582D50`); as it ends the item goes and the weapon set's change inside the taker's call puts
-//! her set's items back (`0x586D80`, `0x6E1923`–`0x6E19E9`). Her 1019 (#2211; docs/re/arts.md, "The
-//! Seraphim's"): while her effect [`arts::RAILGUN`] holds, her hands hold nothing, each weapon in
-//! them bursting into sparks of its shape as it comes (the adder's case 17 makes an object 856 of
-//! the variant 2 at each and takes them out of her hands, `0x556A30`), and they come back as it
-//! ends. The hero's own arms are made anew as the items in its hands change, a weapon set chosen or
+//! The arms that the heroes' arts change. The Seraphim's 1018 and 1019 (#754, #2211;
+//! docs/re/arts.md, "The Seraphim's", "The hands as the effects come and go"): as her effect
+//! [`arts::BFG`] comes her hands take the item [`arts::BFG_ITEM`] alone, with its values, its model
+//! and the clips of its class (the adder `0x582D50`), and as [`arts::RAILGUN`] comes they hold
+//! nothing, each weapon in them, that staff too, bursting into sparks of its shape (its case 17's
+//! objects 856, `0x556A30`); as either ends, the weapon set's change inside the taker's call puts
+//! her set's items back (`0x586D80`, `0x6E1923`–`0x6E19E9`), whatever the other. The hero's own arms are made anew as the items in its hands change, a weapon set chosen or
 //! a weapon hurled out of its hand ([`Maker`], [`Rearm`], #1348, #4029).
 
 use bevy::prelude::*;
@@ -31,14 +29,16 @@ pub struct Arms {
     pub blade: Option<crate::making::Blade>,
 }
 
-/// The hero's own arms, those of the Seraphim's effects [`arts::BFG`] and [`arts::RAILGUN`], and
-/// the effect whose arms it bears, none for its own.
+/// The hero's own arms, those of the Seraphim's effects [`arts::BFG`] and [`arts::RAILGUN`], the
+/// effect whose arms it bears, none for its own, and how many of the two effects its arms were last
+/// made for ([`bear`]).
 #[derive(Resource)]
 pub struct Arsenal {
     own: Arms,
     bfg: Option<Arms>,
     bolts: Option<Arms>,
     borne: Option<u32>,
+    seen: [usize; 2],
 }
 
 impl Arsenal {
@@ -48,7 +48,14 @@ impl Arsenal {
             bfg: None,
             bolts: None,
             borne: None,
+            seen: [0; 2],
         }
+    }
+
+    /// Whether the effect [`arts::BFG`]'s staff is in the hero's right hand, by which its shots
+    /// loose that effect's bolt (`0x556F50(13)` at `0x4DE38C`, `opensacred_rules::arts::Bolt::fired`).
+    pub fn staff(&self) -> bool {
+        self.borne == Some(arts::BFG)
     }
 
     /// The Seraphim's, with the arms of her effect [`arts::BFG`].
@@ -222,6 +229,36 @@ fn wear(
     hero.speeds = arms.form.speeds.map(|s| f32::from(s) * hero.pace * speed.0);
 }
 
+/// How many effects [`arts::BFG`] and [`arts::RAILGUN`] `effects` holds, a second of one added as
+/// it comes again.
+fn counts(effects: &Effects) -> [usize; 2] {
+    [arts::BFG, arts::RAILGUN].map(|id| {
+        effects
+            .timed()
+            .iter()
+            .filter(|timed| timed.effect.id == id)
+            .count()
+    })
+}
+
+/// The arms that the hero bears after its effects change from the counts `seen` to `now`
+/// ([`counts`]), the effect whose arms they are, none for its own, `borne` before: the effect
+/// [`arts::RAILGUN`]'s empty hands as one comes, else [`arts::BFG`]'s staff as one comes, else
+/// its own as the last of either goes, else as they were (`0x582D50`, `0x586D80`).
+fn borne_after(seen: [usize; 2], now: [usize; 2], borne: Option<u32>) -> Option<u32> {
+    let came = |at: usize| now[at] > seen[at];
+    let went = |at: usize| now[at] == 0 && seen[at] > 0;
+    if came(1) {
+        Some(arts::RAILGUN)
+    } else if came(0) {
+        Some(arts::BFG)
+    } else if went(0) || went(1) {
+        None
+    } else {
+        borne
+    }
+}
+
 /// The dice of the weapons' sparks (`rand()`).
 #[derive(Resource)]
 struct Sparks(crate::spawning::Rng);
@@ -255,11 +292,11 @@ fn shatter(
     let Some(arsenal) = arsenal else {
         return;
     };
-    if arsenal.bolts.is_none() || arsenal.borne == Some(arts::RAILGUN) {
+    if arsenal.bolts.is_none() {
         return;
     }
     for (body, effects, at) in &bodies {
-        if !effects.holds(arts::RAILGUN) || effects.holds(arts::BFG) {
+        if counts(effects)[1] <= arsenal.seen[1] {
             continue;
         }
         let origin = at.translation();
@@ -291,7 +328,7 @@ fn shatter(
 }
 
 /// Gives the hero the arms of its effect [`arts::BFG`] or [`arts::RAILGUN`] as the effect comes,
-/// and its own back as it goes.
+/// and its own back as either goes ([`borne_after`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -323,16 +360,21 @@ fn bear(
         return;
     }
     for wearer in &mut bodies {
-        let borne = [(arts::BFG, &arsenal.bfg), (arts::RAILGUN, &arsenal.bolts)]
-            .into_iter()
-            .find(|(effect, arms)| arms.is_some() && wearer.2.holds(*effect));
-        let wanted = borne.map(|(effect, _)| effect);
+        let now = counts(wearer.2);
+        let wanted = borne_after(arsenal.seen, now, arsenal.borne).filter(|&effect| match effect {
+            arts::BFG => arsenal.bfg.is_some(),
+            _ => arsenal.bolts.is_some(),
+        });
+        arsenal.seen = now;
         if wanted == arsenal.borne {
             continue;
         }
-        let arms = borne
-            .and_then(|(_, arms)| arms.clone())
-            .unwrap_or_else(|| arsenal.own.clone());
+        let arms = match wanted {
+            Some(arts::BFG) => arsenal.bfg.clone(),
+            Some(_) => arsenal.bolts.clone(),
+            None => None,
+        }
+        .unwrap_or_else(|| arsenal.own.clone());
         arsenal.borne = wanted;
         info!("arsenal: the hero bears the arms of the effect {wanted:?}");
         wear(
@@ -436,5 +478,30 @@ impl Plugin for ArsenalPlugin {
                     .in_set(crate::frame::Step::HeroSpawn),
             )
             .add_systems(OnExit(AppState::InGame), leave);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn her_hands_take_the_arms_of_the_effect_that_came_last_and_her_own_as_either_goes() {
+        // docs/re/arts.md, "The hands as the effects come and go" (#5373).
+        let (bfg, bolts) = (Some(arts::BFG), Some(arts::RAILGUN));
+        assert_eq!(borne_after([0, 0], [1, 0], None), bfg);
+        // The effect 17 coming while 16 holds takes the staff out of her hands.
+        assert_eq!(borne_after([1, 0], [1, 1], bfg), bolts);
+        // Its end gives her her own, the staff staying out while 16 holds on.
+        assert_eq!(borne_after([1, 1], [1, 0], bolts), None);
+        // The effect 16 coming again puts the staff in her hand; its end gives her her own.
+        assert_eq!(borne_after([0, 1], [1, 1], bolts), bfg);
+        assert_eq!(borne_after([1, 1], [0, 1], bfg), None);
+        // A second 17 while one holds empties her hands again; nothing coming or going keeps
+        // them, nor one of two going.
+        assert_eq!(borne_after([0, 1], [0, 2], None), bolts);
+        assert_eq!(borne_after([1, 1], [1, 1], bfg), bfg);
+        assert_eq!(borne_after([2, 0], [1, 0], None), None);
+        assert_eq!(borne_after([2, 0], [1, 0], bfg), bfg);
     }
 }
