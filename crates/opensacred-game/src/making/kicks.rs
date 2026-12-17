@@ -209,6 +209,7 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 /// roll and held (`0x4FF0B0` at `0x4FFB75`).
 pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
+    let ready = act.ready();
     let Around {
         commands,
         dice,
@@ -232,8 +233,9 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     // At its first run each hostile creature within its radius of the hero, or of
     // the friend it is made on (`0x5490B0`, #3124), by a kick's roll, is knocked back
     // from there and held; then its regeneration starts and its clip plays on
-    // (`0x4FF0B0` at `0x4FFB75`), that run its act (`0x50073A`).
-    if playing.struck == 0 {
+    // (`0x4FF0B0` at `0x4FFB75`), that run its act (`0x50073A`), the first past its clip's
+    // blend.
+    if playing.struck == 0 && ready {
         playing.struck = 1;
         playing.act();
         let here = creatures

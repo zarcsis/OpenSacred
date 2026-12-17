@@ -268,10 +268,16 @@ pub(super) struct Act<'a> {
 }
 
 impl Act<'_> {
+    /// Whether its executor's run goes on to the art's case in this frame: at a tick of the world,
+    /// once its first clip has blended in (docs/re/arts.md, "The wait for the clip's blend").
+    pub(super) fn ready(&self) -> bool {
+        self.at_tick && self.blended
+    }
+
     /// Whether a point of the clip, its share still to play, is due with `done` of it played:
-    /// at a tick of the world, once its first clip has blended in (`arts::due`).
+    /// once it is [`Self::ready`] (`arts::due`).
     pub(super) fn due(&self) -> impl Fn(f32, f32) -> bool + use<> {
-        let ready = self.at_tick && self.blended;
+        let ready = self.ready();
         move |point: f32, done: f32| ready && arts::due(point, done)
     }
 }

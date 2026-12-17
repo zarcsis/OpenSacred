@@ -56,7 +56,9 @@ pub(super) fn blades(
         return;
     }
     for (hero, mut playing, blade, making) in &mut heroes {
-        if playing.style != Style::Blades {
+        // From the first run past its clip's blend (docs/re/arts.md, "The wait for the clip's
+        // blend"), which `styles::make` before this tells (`Playing::blended`).
+        if playing.style != Style::Blades || playing.blend > 0.0 {
             continue;
         }
         let Some(blade) = blade.copied() else {

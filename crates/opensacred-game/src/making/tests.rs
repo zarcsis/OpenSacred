@@ -44,6 +44,103 @@ fn an_art_acts_only_once_its_first_clip_has_blended_in() {
 }
 
 #[test]
+fn an_arts_case_runs_at_a_tick_once_its_first_clip_has_blended_in() {
+    // docs/re/arts.md, "The wait for the clip's blend" (#5360): the roar 1014, a `Rundum` and an
+    // `Attacke` of no hit point go on to their case where `Act::ready` holds, a point of the clip
+    // where it is past too (`Act::due`).
+    let mut world = World::new();
+    let target = world.spawn_empty().id();
+    let hero = world
+        .spawn(Playing {
+            length: 3.98,
+            seconds: 3.98,
+            blend: 0.2,
+            ..Playing::stand_in(target)
+        })
+        .id();
+    // The first tick at 0.1 s, in the blend; a frame between the ticks past it; the next tick.
+    for (seconds, at_tick, ready) in [(0.1, true, false), (0.25, false, false), (0.3, true, true)] {
+        let done = seconds / 3.98;
+        let mut entity = world.entity_mut(hero);
+        let Some(mut playing) = entity.get_mut::<Playing>() else {
+            panic!("the hero plays no art");
+        };
+        let blended = playing.blended(done);
+        let act = Act {
+            playing,
+            done,
+            finished: false,
+            blended,
+            at_tick,
+            standing: AnimationNodeIndex::new(0),
+            gun_held: false,
+        };
+        assert_eq!(act.ready(), ready, "at {seconds} s");
+        // The Dwarf's 1080's hit point, 0.015 of its clip, comes with it; a later one waits.
+        assert_eq!(act.due()(0.015, done), ready, "at {seconds} s");
+        assert!(!act.due()(0.5, done));
+    }
+}
+
+#[test]
+fn the_hurled_blades_strike_nothing_before_their_clip_has_blended_in() {
+    // docs/re/arts.md, "The wait for the clip's blend" (#5360): 1054's blades.
+    #[derive(Resource, Default)]
+    struct Struck(Vec<Entity>);
+    fn struck(mut hits: MessageReader<fight::Hit>, mut struck: ResMut<Struck>) {
+        struck.0.extend(hits.read().map(|hit| hit.target));
+    }
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_message::<Spark>()
+        .add_systems(Update, (blades, struck).chain());
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    let target = app.world_mut().spawn_empty().id();
+    let hero = app
+        .world_mut()
+        .spawn((
+            Playing {
+                style: Style::Blades,
+                blend: 0.2,
+                ..Playing::stand_in(target)
+            },
+            Blade {
+                right: true,
+                size: 50.0,
+            },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Name::new("Bone_weapon_01"),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    let mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    assert!(mind.hostile());
+    let health = Health {
+        current: 40,
+        most: 100,
+        level: 1,
+    };
+    let goblin = app
+        .world_mut()
+        .spawn((GlobalTransform::IDENTITY, mind, health))
+        .id();
+    // At the blade's point, but in the blend: no strike.
+    app.update();
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    // The blend run (`Playing::blended` clears it): struck.
+    if let Some(mut playing) = app.world_mut().get_mut::<Playing>(hero) {
+        playing.blend = 0.0;
+    }
+    app.update();
+    assert_eq!(app.world().resource::<Struck>().0, [goblin]);
+}
+
+#[test]
 fn an_art_playing_plays_its_clip_again_after_a_load_its_hits_counted_on() {
     use crate::doings::{Moment, Saves};
     let mut world = World::new();

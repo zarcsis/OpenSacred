@@ -188,6 +188,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let reach = parts.reach();
     let hit = parts.hit();
     let due = act.due();
+    let ready = act.ready();
     let Around {
         commands,
         speed,
@@ -220,9 +221,10 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     } = *act;
     // Its strikes at its points, then its clip plays on to its end, its last strike
     // its act (seen for 1059, docs/re/arts.md, "The click after the act", #4203).
-    // With no hit points its act is marked at once and it plays on so too (#4264).
+    // With no hit points its act is marked at its first run past the blend and it plays
+    // on so too (#4264).
     let Some(&point) = playing.points.get(playing.struck) else {
-        if playing.points.is_empty() {
+        if playing.points.is_empty() && ready {
             playing.act();
         }
         if finished && playing.lost {
@@ -470,6 +472,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let reach = parts.reach();
     let hit = parts.hit();
     let due = act.due();
+    let ready = act.ready();
     let Around {
         commands,
         tick,
@@ -566,9 +569,10 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         return;
     }
     // It looks for the creatures about its bones as its executor runs, on the
-    // world's tick (docs/re/arts.md, "At the world's ticks"), the Gladiator's from
-    // 0.3 of its clip and the Dwarf's without a gun from 0.4 (#4083).
-    if !arts::rundum_looks(making.art, done) || tick.seconds.is_none() {
+    // world's tick (docs/re/arts.md, "At the world's ticks") once its clip has blended
+    // in, the Gladiator's from 0.3 of its clip and the Dwarf's without a gun from 0.4
+    // (#4083).
+    if !arts::rundum_looks(making.art, done) || !ready {
         return;
     }
     // The tables apart from the arts, whose regeneration each strike starts.
