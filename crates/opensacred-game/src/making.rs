@@ -386,6 +386,16 @@ impl Playing {
         }
     }
 
+    /// An art's action of no clip at `target` that acted two ticks ago, a click after it taken
+    /// ([`Playing::lets_go`]), for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn letting_go_at(target: Entity) -> Self {
+        Self {
+            acted: Some(2),
+            ..Self::stand_in(target)
+        }
+    }
+
     /// An `Attacke` of no clip at `target` that found its target gone ([`Playing::lost`]), for the
     /// other modules' tests.
     #[cfg(test)]
@@ -439,11 +449,26 @@ pub(crate) fn end_art(commands: &mut Commands, hero: Entity) {
         .remove::<(Making, Playing, OnTheWay)>();
 }
 
-/// The hero's art or its order taken by a walk or an attack, the original's AI state no longer a
-/// making's (6 or 11), at which a running combo ends (`combos`, `0x542C6A`); a combo's next step
-/// takes it away.
+/// The hero's art or its order taken by a walk or an attack, the original's AI state fallen back
+/// to 0, at which a running combo ends (`combos`, `0x542C6A`; docs/re/arts.md, "A combo's run"); a
+/// combo's next step takes it away.
 #[derive(Component)]
 pub(crate) struct Cut;
+
+/// The hero's order to make an art that its launch test refused at its first run (`0x51D840`), at
+/// which a running combo gives its next step (`combos`, `0x4FD488`–`0x4FD4AB`, `0x51D6C9`;
+/// docs/re/arts.md, "A step's ends"); a combo's next step takes it away.
+#[derive(Component)]
+pub(crate) struct Refused;
+
+/// Ends the order that `hero` was given as [`end_art`] does, refused by its launch test
+/// ([`Refused`]).
+pub(crate) fn refuse_art(commands: &mut Commands, hero: Entity) {
+    commands
+        .entity(hero)
+        .remove::<(Making, Playing, OnTheWay)>()
+        .insert(Refused);
+}
 
 /// Ends the art that `hero` makes as [`end_art`] does, taken by a walk or an attack ([`Cut`]).
 pub(crate) fn cut_art(commands: &mut Commands, hero: Entity) {

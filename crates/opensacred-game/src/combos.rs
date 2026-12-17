@@ -514,11 +514,12 @@ fn target_of(
 /// the first too (docs/decisions/arts.md, "Combo's empty first step passes"),
 /// and the combo ends at the call after its last art, or at the give of a fourth. Each step is an
 /// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
-/// asked; one the launch test refuses, its creature or its level, passes at the next update
-/// (`0x51D6C9`, `0x4FD488`).
+/// asked; one the launch test refuses, at its give for its creature or its level, or at its
+/// order's first run ([`crate::making::Refused`]), passes at the next update (`0x51D6C9`,
+/// `0x4FD488`).
 /// The combo stops where a walk or an attack takes the step ([`crate::making::Cut`]), or the
-/// hero's order ends before its art played: its AI state no longer coming on or making an art (6
-/// or 11, `0x542C6A`).
+/// hero's order ends otherwise before its art played: its AI state fallen back to 0
+/// (`0x542C6A`; docs/re/arts.md, "A step's ends").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -540,7 +541,7 @@ fn steps(
             Option<&Playing>,
             Option<&crate::effects::Effects>,
             &Body,
-            Has<crate::making::Cut>,
+            (Has<crate::making::Cut>, Has<crate::making::Refused>),
         ),
         Without<Dies>,
     >,
@@ -563,7 +564,7 @@ fn steps(
     let Some(mut current) = run.running else {
         return;
     };
-    let (Some(combos), Some(arts), Ok((hero, at, making, playing, effects, body, cut))) =
+    let (Some(combos), Some(arts), Ok((hero, at, making, playing, effects, body, (cut, refused)))) =
         (combos, arts, heroes.single())
     else {
         run.running = None;
@@ -584,8 +585,9 @@ fn steps(
         info!("combos: the combo stops, a walk or an attack takes its step");
         run.running = None;
         return;
-    } else if current.seen {
-        // Its art ended by itself, at its act or after its clip: the runner's call at its end.
+    } else if current.seen || refused {
+        // Its art ended by itself, at its act or after its clip, or its order's launch test
+        // refused it at its first run: the runner's call at its end.
         true
     } else {
         info!("combos: the combo stops, the hero's order gone");
@@ -665,6 +667,8 @@ fn steps(
         if target != hero {
             current.target = Some(target);
         }
+        // Not followed (#5623): the rest of the launch test, which the order's first run asks
+        // (`0x51D840` at `0x4FD47F`), its refusals giving the next step.
         // The launch test's levels (`opensacred_rules::arts::launch_refused`): a step at a
         // creature or a corpse on another level is refused, the hero standing; the point of one
         // at a point is the order's ground at his height, on his floor.
@@ -685,6 +689,7 @@ fn steps(
             crate::attack::Attack,
             crate::attack::Striking,
             crate::making::Cut,
+            crate::making::Refused,
         )>();
         if refused {
             info!(
@@ -713,7 +718,10 @@ fn steps(
         run.running = (current.step < STEPS).then_some(current);
         return;
     }
+    // Its end gives the hero the AI's state 0, over a click held through its last art
+    // (`0x4FF077`–`0x4FF08C`; docs/re/arts.md, "A left click during a combo").
     info!("combos: the combo ends past its last step");
+    commands.entity(hero).remove::<crate::attack::Attack>();
     run.running = None;
 }
 
@@ -1010,6 +1018,123 @@ mod tests {
         app.update();
         assert!(making(&app));
         assert_eq!(running(&app).map(|run| run.step), Some(2));
+    }
+
+    #[test]
+    fn a_step_its_orders_launch_test_refused_gives_the_next_and_another_end_stops_the_combo() {
+        // docs/re/arts.md, "A step's ends" (#5469).
+        let mut app = App::new();
+        let mut combos = HeroCombos::default();
+        let combo = &mut combos.0[0];
+        combo.steps = [Some((1059, 1)), Some((1058, 1)), None, None];
+        combo.time = 10.0;
+        combo.regenerated = 10.0;
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(HeroArts::default())
+            .add_systems(Update, (uses, steps).chain());
+        let foe = app.world_mut().spawn(GlobalTransform::default()).id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        let run = Run {
+            index: 0,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        };
+        let running = |app: &App| app.world().resource::<ComboRun>().running;
+        let art = |app: &App| app.world().get::<Making>(hero).map(|making| making.art);
+
+        // The first step's order refused at its first run, nothing played: the second is given
+        // at the next update, the refusal's mark gone.
+        app.world_mut().resource_mut::<ComboRun>().start(run);
+        app.update();
+        assert_eq!(art(&app), Some(1059));
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<Making>()
+            .insert(crate::making::Refused);
+        app.update();
+        assert_eq!(art(&app), Some(1058));
+        assert_eq!(running(&app).map(|run| run.step), Some(2));
+        assert!(app.world().get::<crate::making::Refused>(hero).is_none());
+
+        // An order that ends otherwise before its art played stops the combo.
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        app.world_mut().resource_mut::<ComboRun>().start(run);
+        app.update();
+        assert_eq!(art(&app), Some(1059));
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        app.update();
+        assert_eq!(running(&app), None);
+        assert_eq!(art(&app), None);
+    }
+
+    #[test]
+    fn a_click_during_a_steps_art_waits_and_is_lost_to_the_next_step_and_to_the_combos_end() {
+        // docs/re/arts.md, "A left click during a combo" (#5470).
+        let mut app = App::new();
+        let mut combos = HeroCombos::default();
+        let combo = &mut combos.0[0];
+        combo.steps = [Some((1059, 1)), Some((1058, 1)), None, None];
+        combo.time = 10.0;
+        combo.regenerated = 10.0;
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(HeroArts::default())
+            .add_systems(Update, (uses, steps).chain());
+        let foe = app.world_mut().spawn(GlobalTransform::default()).id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        });
+        let clicked = |app: &App| app.world().get::<crate::attack::Attack>(hero).is_some();
+        let running = |app: &App| app.world().resource::<ComboRun>().running;
+
+        // A click in the first step's art, acted two ticks ago: alone it would be taken, under the
+        // combo it waits; the second step's give takes it away.
+        app.update();
+        let playing = Playing::letting_go_at(foe);
+        assert!(!crate::attack::waits_for_art(Some(&playing), false));
+        assert!(crate::attack::waits_for_art(Some(&playing), true));
+        app.world_mut()
+            .entity_mut(hero)
+            .insert((Playing::stand_in(foe), crate::attack::Attack::ordered(foe)));
+        app.update();
+        assert!(clicked(&app) && running(&app).is_some());
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::letting_go_at(foe));
+        app.update();
+        assert_eq!(running(&app).map(|run| run.step), Some(2));
+        assert!(!clicked(&app));
+
+        // A click in the last step's art is lost at the combo's end past it.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert((Playing::stand_in(foe), crate::attack::Attack::ordered(foe)));
+        app.update();
+        assert!(clicked(&app) && running(&app).is_some());
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::letting_go_at(foe));
+        app.update();
+        assert_eq!(running(&app), None);
+        assert!(!clicked(&app));
     }
 
     #[test]

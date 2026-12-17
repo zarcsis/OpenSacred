@@ -511,8 +511,9 @@ A combo is ordered as an art of `0x200` plus its index (the right button, below)
 Its arts' executors take their level by three tests in turn (**confirmed** by code, `0x4FF175`–`0x4FF1E5` in the Gladiator's): where `+0x2B4` and `+0x2B3` are both nonzero, the level of `0x56ABE0(+0x2B4 − 1, +0x2B3 − 1)`; else, where the mark `+0x401` holds, `0x56ABE0(mark − 1, 4)`; else the art's own level (`0x580A10`).
 `0x56ABE0(combo, step)` gives the step's level for the steps 0 to 3, and for 4 the level of the last of the steps 3 down to 1 that holds an art and a level, else the step 0's.
 The first test reads the step's own level, as the runner raises `+0x2B3` after it sends the step (`0x4FEF73` on) and the executor's first run comes after; the runner passes empty steps only in its calls after an act, so a step's executor never reads a risen index.
-A fourth step that holds an art ends the combo at its own give (`+0x2B3` reaching 4 resets both, `0x4FEF73` on), so its executor reads through the mark: its own level where the mark still holds.
-The step's give zeroes the action, at which the update clears the mark ("A combo's run" below), so whether the mark holds at the fourth step's first run depends on the order of that clear and the order's action (**hypothesis**); where it does not hold, the fourth step is made at the art's own level and its use goes to the art's own regeneration.
+A fourth step that holds an art ends the combo at its own give (`+0x2B3` reaching 4 resets both, `0x4FEF73` on), so its executor reads through the mark: its own level where the mark holds.
+The mark holds there wherever an earlier step's art acted: only the idle handler clears it (`0x542CA5`, the one store to `+0x401` but the combo's start's at `0x5301AC`), in the AI's state 0 with no combo running ("A combo's run" below), and the step's event gives the AI's state 11 at the give, so that no idle update comes between the give and the step's first run (**confirmed** by code).
+So the fourth step is made at its own level and its use goes to the combos; after three steps that all were refused or held no art, the mark is not set, and the fourth step is made at the art's own level and its use goes to the art's own regeneration.
 Its description (`0x581550`) has three modes: 1 the steps raw, 2 a line for each step of its art's name and its level, and 3 those and then `+0x1A` over `+0x1E` (`+0x1A` alone where `+0x1E` is 0) to one decimal between the regeneration's label and its unit, the texts 1107 and 1146 (**seen** in a slot's tooltip).
 
 **A combo's description** (`0x581550(index, text, mode)`, a `__thiscall` on the stats of three stack arguments; **confirmed** by code, the tooltip's look **seen** where marked).
@@ -544,10 +545,16 @@ Its callers are two: the combos page's draw with the mode 2 (`0x6BFA2F`, "The co
 **A combo's run** (**confirmed** by code; **seen** where marked).
 - The right button with a combo on it (the engine's `+0x58` 2, its id at `+0x5A`) sends the hero the art's order, the event `0x105`, with the combo's id; the creature's handler (`0x530186` to `0x530276`), where no combo runs (`+0x2B4` is 0), finds the combo of that id, and where it is ready (`0x581A60`) sets `+0x2B4` to its index and 1, `+0x2B3` to 0 and `+0x401` to 0, and keeps the order's creature and point at `0xAD3EA8` to `0xAD3EB4`; a combo not ready, or one the four hold not, does nothing, and with Ctrl held makes the event a walk to the hero himself, which does nothing either ("The right button" below, seen for an art; `0x5301E6` to `0x530224`).
 - The creature's handler drops an order of the player, the event whose senders `+8` and `+0xC` are both 0 (the mouse's, `0x617C34`–`0x617C50`), while the mark `+0x401` holds (`0x530178`) or a combo runs (`0x530186`), whatever its kind: an art's, a spell's or a combo's.
-- The creature's update (`0x542B5B`) gives the first step at once: the event `0x105` of the step's art in the creature's form (`0x552370`) on the kept creature and point, with the combo and the step, and `+0x2B3` rises, even where that step holds no art.
-  With a step past the first, an AI state other than a spell's cast or a weapon art's making (6 or 11, which the handler sets at `0x53027B`; docs/re/ai.md, "Two states") ends the combo (`0x542C6A`), as a walk the player orders.
-  So a combo whose first step is empty gives nothing and ends at the next update, the AI's state neither 6 nor 11 (`0x542C6A`–`0x542C88`).
+- The creature's idle handler (`0x542B20`, which the update's switch `0x539DE4` calls in the AI's state 0 alone) gives the first step at once (`0x542B5B`): the event `0x105` of the step's art in the creature's form (`0x552370`) on the kept creature and point, with the combo and the step, and `+0x2B3` rises, even where that step holds no art.
+  With a step past the first, the same handler ends the combo (`0x542C6A`–`0x542C88`): its test of the states 6 and 11 (a spell's cast and a weapon art's making, which the order's handler sets at `0x53027B`; docs/re/ai.md, "Two states") never meets them there, so that the combo ends at the first update that finds the creature in the AI's state 0.
+  So whatever writes the AI's state 0 ends the combo at the next update: a stop (`0x54E6D0`), an order's end ("A step's ends" below), a walk the player orders (its handler writes 0, "A walk while an art plays"), a left click's attack as it strikes ("A left click during a combo" below).
+  The AI's states 1, 4 and 8, a left click's approach and attack, hold the combo while they last.
+  The handler skips its work where `+0x14` holds the bit `0x100000` or `+0x200` the hold's bit `0x40000` (`0x542B3E`–`0x542B55`; "The kicks"), so that a held creature's combo neither gives its first step nor ends while the hold stands.
+  Its give of the first step and its end of the combo both jump past the mark's clear (`0x542C58`, `0x542C68`, `0x542C8F`), so that the mark outlives the combo's end by an update at least.
+  So a combo whose first step is empty gives nothing and ends at the next update (`0x542C6A`–`0x542C88`).
 - The runner (`0x4FE870`), while the art's action plays, gives each next step once less than 0.3 of its clip is left to play, the event replacing the action; a step without an art passes, and the combo ends (`+0x2B4` and `+0x2B3` back to 0) past its fourth, so at the call after its last art is given.
+  Its test of the clip is waived for the multi-shot 1005's block and where the slot in play is the creature's standing slot (`0x5467A0(0)` against `+0x64`), so that a step refused or ended with the hero standing is passed at once.
+  Its end past the fourth step also writes the AI's state and sub-state 0 (`0x4FF077`–`0x4FF08C`).
   The hero's list of hostiles (`0xAD3CE0`), from which the steps take their creatures, is the local hero's: his look (`0x547070`, called at `0x53918C` alone, from `0x5375C0`) fills it every 0.3 s from the 3 × 3 sectors within its range, and writes its count `0xAD3BC8` (`0x539244`) (**confirmed** by code).
   Each entry is an id and a distance, 8 bytes; listed are the creatures of a type of category 2 or 3 (`0x426220`) without `+0x14` bit `0x10`, alive and hostile to the hero (`0x548F30`) or of `+0x1F4` bit `0x40000`, with no event queued.
   The step's creature is the block's target that the runner is handed: the action's block `+0x154` from the executors, the order's `+0x100` from `0x4FD0F0`.
@@ -571,16 +578,16 @@ Its callers are two: the combos page's draw with the mode 2 (`0x6BFA2F`, "The co
   **Seen**: in a combo of 1059, 1059 and 1003, the first step's `Attacke` killed its target at its first hit point and struck the next goblin at its other three; the second, of the kind 1 with its creature dead, struck that goblin, nearer than a boar; the jump flew to the first living hostile of his list but the step's creature and struck it as it landed; with two wolves alone about him, which never struck him, the jump found none and the combo ended at its third step (docs/re/evidence/arts.md, "A combo of 1059, 1059 and 1003 among goblins, a boar and wolves").
 - The runner is called by the weapon arts' executors in their sub-state 1 at each run after the act (`+0x16C`, the block's `+0x18`, set), in place of the end's `+0x2B8` bit 8 (the Gladiator's `0x502281`–`0x50228C`, the Dwarf's tail `0x518425`–`0x518446`, the Daemon's `0x51B2D1`–`0x51B2F0`).
   They call it too at the first run that finds the stance queued after the clip (`+0x214`) empty, in place of the sub-state 2 (`0x4FF2A0`–`0x4FF2B7`, `0x514974`–`0x51498D`; the Wood Elf's `0x50C762`–`0x50C7AF`).
-  The order (`0x4FD0F0`) calls it at a refusal at its first run (`0x4FD488`–`0x4FD4AB`) and in its sub-state 1 for the action 5 at its sub-state 2, a shot's end; the spells' cast (`0x51D150`) in its sub-state 4 ("The spells' cast" below) and at a refusal (`0x51D6C9`).
-  So no step is given before its art acted, but where its clip ends first (`+0x214` empty) or its order is refused.
+  The order (`0x4FD0F0`) calls it at a refusal at its first run (`0x4FD488`–`0x4FD4AB`) and in its sub-state 1 for the action 5 at its sub-state 2, a shot's end (`0x4FDAC8`); the spells' cast (`0x51D150`) in its sub-state 4 ("The spells' cast" below) and at a refusal, a tick after it (`0x51D6C9`).
+  So no step is given before its art acted, but where its clip ends first (`+0x214` empty) or its order is refused ("A step's ends" below).
   Waiting, the runner puts a weapon art's sub-state 2 back to 1 (the actions 8 to 15, `0x4FEEDB`–`0x4FEF0D`): an art that ends at its act plays on under a combo, its action held, until the runner's test passes.
   The Dwarf's 1079 (`0x515500`, `0x515507`), 1084 (`0x517BDD`, `0x517BE4`) and 1083 (`0x5183B4`) and the Daemon's 1092 with its target gone (`0x5199E4`) reach the runner in their act's run, through their executors' tails.
   1083 plays the standing slot at its act, blended in over 0.15 (`0x5183BB`), so the slot in play stays 1083's until the blend ends and the next step comes then.
   1084 plays no clip on its act's path (`0x517BE4` to `0x518425`: its strikes, its objects 842 and its regeneration's start), so that its own clip stays in play.
   **Seen**: in a combo of 1079 then 1078 the runner was reached at 1079's strike, in its act's run, and 1078's clip started at the next tick, 0.117 s after it (docs/re/evidence/arts.md, "The combo's step after the Dwarf's 1079").
-  The Gladiator's `Attacke` with no target left returns without the runner (`0x4FF827`, `0x4FF82E`); its next run, the sub-state 2 (`0x4FF257`), ends the art without it, and the update ends the combo at its AI's state 0 (`0x542C6A`).
+  The Gladiator's `Attacke` with no target left returns without the runner (`0x4FF827`, `0x4FF82E`); its next run, the sub-state 2 (`0x4FF257`), ends the art without it, and the order's sub-state 2 gives the hero the AI's state 0 (`0x4FD5D4`), at which the idle handler ends the combo at the next update (`0x542C6A`).
 - The executors take the step's level (`0x56ABE0`, above), and an art's use (`0x562470`) while a combo runs (`+0x2B4`), with the kind 3, or while the mark at `+0x401` (the stats' `+0x59`) holds goes to the combos instead of its kind's arts: the running combo's regeneration goes back to 0 and the mark takes its number, then every combo's regeneration loses the art's time, held within 0 and its time; the arts' own regeneration does not start.
-  The update clears the mark wherever the creature's action is idle (`+0x150` 0, `0x542C91`–`0x542CA5`), a combo running too, past its test of the AI's states 6 and 11 (`0x542C6A`).
+  The idle handler clears the mark where no combo runs and the creature's action is idle (`+0x150` 0, `0x542C91`–`0x542CA5`); with a combo running it gives the first step or ends the combo, both past the clear (above).
 - The time −40·`v` of a yellow potion (the kind 3) sets every combo's regeneration to `c·T/d` held at its time `T`, `c` the balance's cocktail by the time's band (`JumboComboCocktail` 300 below −3999, `ComboCocktail` 200 below −1999, else `DriversComboCocktail` 120) and `d` the difficulty's `PotionDiv` (1 to 5): no share of 100 is taken, so that every cocktail fills every combo.
 - The regeneration's tick (`0x562730`) adds while the time regenerated is below the combo's time, without holding it there (**seen**: 24.01 of 24).
 - **Seen**, the Seraphim's combo of 1071 and 1070 at level 1 (24 s, its speed 1.22) on an immortal wolf (docs/re/evidence/arts.md, "A combo's run beside the game's"):
@@ -589,6 +596,68 @@ Its callers are two: the combos page's draw with the mode 2 (`0x6BFA2F`, "The co
   - then 1071 made alone ran its regeneration (12.6 s left after 2.4 s, 1070 to its 5.6) and left the combo's.
 
 A combo not ready does nothing, with Ctrl too, as the walk under Ctrl does nothing for an art not ready ("The right button" below).
+
+**A step's ends** (**confirmed** by code; **seen** where marked).
+A step's order runs as an order of its art ("An art in a strike", "The order's distance"); what follows is what each of its ends does to the combo.
+- The order's first run (`0x4FD0F0` at `+0xFE` 0) ends in five ways, and only the launch test's refusal calls the runner:
+
+  | End | Where | The combo |
+  |---|---|---|
+  | no record: the art 0 or above 5000, or none in the weapon arts' table (`0x4D1AF0`) | the function's head, at any run | the stop (`0x4FE81A`, `0x54E6D0(1, 0)`): the AI's state 0, the combo's end at the next update |
+  | the launch test refuses (`0x51D840` at `0x4FD47F`), where neither Ctrl nor the dryads' mark skipped it | `0x4FD484` | the runner in the same run (`0x4FD4A6`), the order kept at its first run |
+  | the jumps 1003, 1017 and 1032 find no straight way to the target's place (`0x4FCC80`; their goal `+0x259` set back) | the make at once | the stop, the combo's end |
+  | the step back finds no point it may stand on | the step back | the stop, the combo's end |
+  | the action is none of 0, 1, 3 and 5 | `0x4FE1F6`–`0x4FE20F` | the AI's state and sub-state 0, no stop, the combo's end; only a first step meets this, a step's event zeroing the action |
+
+- So every refusal of the launch test is answered with the next step, a weapon art's in the tick of the refusal and a spell's a tick after it (below).
+  The test's refusals before its cases: the Vampiress's arts out of her form, the bound of levels of the spells 19, 25, 36 and 40 and the art 1031, an art under an effect that refuses it (`0x582B00`), the Dwarf's weapons and cannon, the Daemon's footprint and wading.
+  Its cases refuse: for the type 1 a creature not alive, one he may not strike, one off his floor, or one that neither a line of sight nor a way reaches; for the type 2 one that is no friend alive; for the type 3 a point off his floor, with no straight way, or not to stand on; for the type 4 none he may raise ("The special weapon arts" below).
+  The default case, a launch type above 5, stops the maker itself (`0x51E017`) before it refuses; no record reaches it, their launch types all 0 to 5 (**confirmed** on the data).
+- Where the runner's test of the clip fails at a refusal, it returns, and the order runs its first run again at each tick, its launch test with it, until the runner gives a step; the art still playing calls the runner at its own runs too ("A combo's run" above).
+- The runner's end where it finds no creature (`0x4FECBD`) writes no AI state, so that the refused order's next run, the combo over, stops the maker (`0x4FE81A`).
+- **Seen** (docs/re/evidence/arts.md, "A combo's refused steps"): the Gladiator's combo of 1015, 1015, 1015 and 1058 on a hostile goblin; the first step's test refused 1015 (the launch type 2) on the goblin, and the runner gave the second step in the same frame, the hero standing.
+  The second, 1015 on the hero himself, played its clip at the next tick; the third was refused under 1015's own effect, and the runner gave the fourth in the same frame; 1058 struck the goblin and ended with no runner, the combo over from its give.
+- The order's later runs (`+0xFE` 1) end nothing ("The order's distance" below): a step whose creature dies on the walk is walked on and made at the body.
+  **Seen**: a step's 1058 on a goblin killed 0.33 s after the order was made 0.43 s after the death, three cells from the body, and the next step's kind 1 took the next goblin (docs/re/evidence/arts.md, "A combo's creature killed on its walk").
+  A stop on the walk ends the combo: **seen**, the next step's walk ended two cells from its goblin in a stop (`0x54E6D0`'s standing slot), no art made, and the idle handler ended the combo at the next tick (docs/re/evidence/arts.md, "A combo's creature killed on its walk").
+  Which stop it was is a **hypothesis**: one of the moving action's (`0x4F4770` at `0x4F5E0B`, `0x4F72C3` or `0x4F731F`).
+  The order's sub-state 2, after the art's end, gives the hero the AI's state 0 (`0x4FD5D4`), so that a step whose art ends without the runner ends the combo at the next update.
+- The executors' first runs that end without the runner write the AI's state 0, so that the idle handler ends the combo at the next update, before the executor runs again:
+  - the way test of an art of the launch type 1 and a distance above 0: the Gladiator's `0x502348` and `0x502372`–`0x5023AA`, the Seraphim's `0x5059EF`–`0x505A32`, the Dwarf's `0x51852B`–`0x51856C`, and `0x4FCC80` called so at `0x50DFE3`, `0x512AD1` and `0x51B38A`;
+  - the backbreaker on a creature of another class (`0x502D37`, its action left at 8);
+  - the Seraphim's 1013, 1020 and 1054 with a bow or a crossbow (`0x5061F1`, "A refused art's later runs" below).
+- Others set the sub-state 2 at their first run with no runner, so that the next run ends the art and the order's sub-state 2 gives the AI's state 0:
+  - the jumps' way or cell (`0x502656`, `0x505CEC`, `0x50C1FE`), the panther's point (`0x50A070`), the dash (`0x513A75`, `0x513A8B`) and the charge (`0x51B6D5`);
+  - the awakening's dead creature gone, beyond 400 or with no way (`0x513B09` from `0x513873`, `0x513886`, `0x5138D7`);
+  - the hurled weapon with none in hand (`0x5031C6`, `0x4FF82E`) and the Gladiator's `Attacke` with no target (`0x4FF827`).
+- With the runner: the Wood Elf's multi-shot 1005 (`0x50C773`, the runner's test waived for it), her special arrows 1004 and 1006 to 1008 without a bow or a crossbow (`0x50C7AF`), and the Vampiress's 1030 to 1037 out of her night's form (`0x5132D2`–`0x5132F0`).
+- A shot, an art's with a bow or a crossbow in hand (the action 5), gives the next step at its end: the order's sub-state 1 calls the runner at the shot's sub-state 2 (`0x4FDAC8`), and without a combo gives the AI's state 0 (`0x4FDAD2`).
+- A spell's step refused at its cast's start (`0x51E110` false) sets the cast's sub-state 5 (`0x51D453`); the cast's next run, a tick later, calls the runner under a combo (`0x51D6C9`–`0x51D6D4`), else ends the action and writes the AI's state 0 (`0x51D6EF`–`0x51D713`).
+  The cast's AI state 6 waits meanwhile, its action still 4 ("The spells' cast" below).
+  The cast's start refuses at four places alone: no spell's record (`0x51E180`), the launch test for the local player's creature (`0x51E1B7`, `0x51E1C2`), and the spells 13 (`0x51E9CC`) and 33 (`0x52086A`) without a target.
+  Its other ends call no runner: a clip that ends before its share (the answer `0x65`) and the default end the action, and the state 6 then gives the AI's state 0; a clip of more than 1,000 s acts and ends; the spells 9 and 10 end at their clip's end; an unknown spell stops the caster and still plays its clip (`0x521BB7`).
+
+**A left click during a combo** (**confirmed** by code, **seen** where marked: docs/re/evidence/arts.md, "The left clicks during a combo").
+- The left click's event 7 tests neither the combo nor the mark: dropped while `+0x200` bit `0x10` is set, as at any time (`0x52FB88`; a spell's cast, "The spells' cast" below), it renews the target of the AI's states 4 and 8 (`0x52FDDA`), and else writes the AI's state 1 with its creature over the order's 11 (`0x52FD7A`).
+- The state 1's handler waits while the action is 8 to 15 and `+0x2B8` bit 8 is clear (`0x53AA63`–`0x53AAC8`), changing nothing (`0x53E391`).
+  Under a combo the executors' runs after the act call the runner in place of setting that bit ("A combo's run" above), so that a click while a step's art plays waits, and then:
+  - the next step's event writes the AI's state 11 over the click's 1, and the click is lost;
+    **seen**: a click in the frame of 1059's first strike waited through its four strikes, the runner gave 1058 in the state 1, and no strike of the click's came (docs/re/evidence/arts.md, "The left clicks during a combo");
+  - the runner's end past the last step writes the AI's state 0 over it (`0x4FF077`–`0x4FF08C`), and the click is lost too;
+    **seen**: a click in 1058's clip 0.23 s before its strike, the last step, and no strike after the end (docs/re/evidence/arts.md, "The left clicks during a combo");
+  - the runner's end where it finds no creature (`0x4FECBD`) writes no AI state, so that the click waits on and is taken once the art's later runs, the combo over, set the bit 8 (**hypothesis**: not seen);
+  - a fourth step that holds an art ends the combo at its give, so that its art's later runs set the bit 8 and a click during it is held and taken as after an art made alone ("The click after the act" below).
+- A click while no art's action plays takes the state 1 at once, and the hero goes to strike its creature; his AI's state comes back to 0 as the attack strikes, and the idle handler ends the combo then ("A combo's run" above):
+  - in the tick between a step's give and its order's first run, the step never made;
+    **seen**: the attack's clip 0.22 s after the click, the combo's end 0.33 s and the strike 0.78 s after it (docs/re/evidence/arts.md, "The left clicks during a combo");
+  - on a step's walk to its creature, which goes on as the click's;
+    **seen**: the attack's clip 0.67 s after the click, the combo's end 0.78 s and the strike 1.22 s after it (docs/re/evidence/arts.md, "The left clicks during a combo");
+  - in a refused step's wait while no art plays (**hypothesis**, by the same code).
+- After the runner's end past the last step the click finds the bit 8 set by the last art's later runs and is taken at once.
+  **Seen**: a click 0.30 s after the end, 1058 still playing: the attack's clip 0.22 s after it and the strike 0.78 s after it (docs/re/evidence/arts.md, "The left clicks during a combo").
+- So a click during a combo never cuts a step's art: it is lost where a step follows it or the combo ends past its last step, and it strikes, ending the combo, only where it falls outside a step's art or after the combo's end.
+- A click on the ground, the event 4, takes the step's action as any walk does ("A walk while an art plays") and ends the combo at the next idle update.
+  **Seen**: the combo's end within two ticks of the click, no art made, the hero walking on east (docs/re/evidence/arts.md, "The left clicks during a combo").
 
 ## The combos page
 
@@ -673,7 +742,7 @@ At its first run (the sub-state 0), once the launch test passes, it writes the a
 Ctrl held as the order runs (`GetAsyncKeyState(VK_CONTROL)`) skips the launch test for the leaps, the arts 1004 and 1006 to 1008 and a class's bow arts with a bow or a crossbow in hand ("The order's distance" below; `0x4FD21E`–`0x4FD22B` and the like), and the dryads' mark `0x20E` skips it always (`0x4FD34D`–`0x4FD358`) (**confirmed** by code).
 The flag is read at `0x4FD462`, before the test at `0x4FD47F`.
 **Seen**: with Ctrl held, the Wood Elf's 1061 with her bow on bare ground played the shot's clip and started its regeneration; without Ctrl the same press made nothing (docs/re/evidence/arts.md, "Ctrl with the bow's Rundum on bare ground").
-An order that the launch test refuses writes nothing and stops the maker (`0x4FE81A`), but at its first run (`+0xFE` 0) under a combo, where the runner gives the next step instead (`0x4FD488`–`0x4FD4AB`).
+The test runs at the order's first run alone (`+0xFE` 0); an order that it refuses writes nothing and stops the maker (`0x4FE81A`), but under a combo (`+0x2B4` above 0), where the order calls the runner instead in the same run and stays at its first run until the runner gives a step (`0x4FD488`–`0x4FD4AB`; "A step's ends").
 The classes' executors: the Gladiator's `0x4FF0B0`, the Seraphim's `0x5038F0`, the Dark Elf's `0x506770`, the Wood Elf's `0x50AC00`, the arts 1000 to 1002 `0x50CD10`, the Vampiress's `0x50E6C0`, the Dwarf's `0x514790`, the Daemon's `0x5192E0`, the spells' `0x522480`; a shot, an art's with a bow among them, is the action 5's `0x4DCB80` (docs/re/fight.md).
 `0x5481F0` (`__fastcall` on a player's hero, `RET 4`, its stack argument unread) picks an art for the hero himself, as an autopilot would (**confirmed** by code).
 Its two callers run only under the bit `0x20` of `0x182EE3C`, the cheats' and debugging word: the look's at `0x548048` and `0x54805B`, with the action 0 and its sub-state below 100, and the strike's handler's tail at `0x535B9C`, which a player's hero reaches only under that bit (`0x535999`–`0x5359AD`).
@@ -764,6 +833,13 @@ The order (`0x4FD0F0`) makes the art, taking the class's action of the arts (`0x
   - nearer than `D − 35`, its step back's point is taken again from where it stands (`0x4FDB8A`–`0x4FDD98`), with 7 more tries, the vector turned by `±k · 45`, `k` from 1 to 7 and its sign + for an odd `k`, also as radians: 58°, 243°, 175°, 127°, 292°, 10° and 48°; with none it walks on to the point it had;
   - else, from 35 short of `D` to 30 beyond it, it makes the art at once, still moving (`0x4FDE34`).
 - Standing again (its walk ended at its point, or stopped short of it), it makes the art where it stands, at whatever distance (`0x4FD87A`).
+- No later run ends the order: its target dead, it walks on to the target's place, the body's while it lies, and makes the art within the window or where it stands; a target whose id names no object any more is made on at once, the window's tests asking for the object (`0x4FDE34`).
+  **Seen**: a combo's first step, 1058 on a goblin seven cells off killed 0.33 s after the order, walked on and was made three cells from the body (docs/re/evidence/arts.md, "A combo's creature killed on its walk").
+  A stop while it walks writes the AI's state 0, which ends the order and a combo with it ("A step's ends").
+- In the action 5, a shot's, each later run gives the AI's state 0 without a combo (`0x4FDAD2`), and under one calls the runner once the shot is at its sub-state 2 (`0x4FDAC8`); in the class's action of the arts it waits.
+- At the order's sub-state 2, which the art's end writes, a creature that is no player's hero (`+0x200` bit `0x40` clear) whose target is alive and hostile (`0x548F60`) hands itself the event `0x100` on it (`0x4FD5C9`); else it takes the AI's state and sub-state 0 (`0x4FD5D4`).
+  Then a hero of the heroes' class with no combo running (`0x4FD5F6`) and the left button held (`0x655920`) goes to strike the creature under the cursor, one he may strike within the two creatures' reach and 15: the AI's state 4, 8 with a ranged weapon (`0x54A2A0`), its target that creature (`0x4FD677`–`0x4FD695`).
+- Any other sub-state stops the maker and logs the wrong state (`0x4FD4D0`).
 - So the step back ends where the maker is first found past `D − 35` at a tick, and the walk to the target up to 30 beyond `D`; an art started after either takes no battle cry (docs/re/sound.md, "The battle cry").
 - **Seen**: 1010 (`D` 80) stepped back at a run under the bit `0x800`, facing away from his way, and was made at the next tick or the second, 54 to 80 from the goblin; 1058 (`D` 125) was made 2 or 3 ticks on, 99 to 131 from it; walking to the target he made them 7 and 28 beyond `D`; crowded, he took the order's second and third points, and a walk stopped short made the art where he stood (docs/re/evidence/arts.md, "The step back of 1010 and the walk of 1058 to a goblin").
 - A rider's step back goes to the point forward, his horse not walking backwards (**hypothesis**: not seen).
@@ -785,7 +861,7 @@ From the clip's start to the stance's queued start 1.84, 1.25, 0.74 and 1.05 s p
 So the stance blends in over the clip's last 0.07 s and stands whole at its end, the art ends 0.08 to 0.18 s after the clip, at the second tick after the stance's start, and 1058's action holds through the whole clip after its strike (**seen**: docs/re/evidence/arts.md, "The arts' ends beside the game's").
 
 **Seen**: before 1019 she stood in the sword's stance, and after it in the empty hands' stance, arms held out before her with the bolts at her hands (docs/re/evidence/arts.md, "The stance after 1019 beside the game's").
-A left click on a hostile creature after an art's act is taken once a run of the executor after the act has set `+0x2B8` bit 8 ("The Gladiator's", the hurled weapon; "The click after the act" below).
+A left click on a hostile creature after an art's act is taken once a run of the executor after the act has set `+0x2B8` bit 8 ("The Gladiator's", the hurled weapon; "The click after the act" below), which no run sets while a combo runs ("A left click during a combo").
 
 **The click after the act** (**seen**: docs/re/evidence/arts.md, "The click after the act beside the game's"; the code read for 1013 in "The Gladiator's", the hurled weapon, and for the Vampiress in "Her arts' ends"):
 - A left click on a hostile creature while an art plays is held until the executor's run a tick after the art's act has set `+0x2B8` bit 8, then taken at the next tick as a click on a standing hero is.
@@ -1189,7 +1265,7 @@ The arts of the second table whose classes (`+0x70`) are 0 belong to no hero: 10
 - At the next tick the AI's switch runs before the action's: the state 2's handler (`0x4EE030`), the action not 6 and the order's point within 2,000 of the maker along both axes, sets the action 1 (`0x4EE289`), its sub-state 0 unless it moved already, copies the order over the action's block, clears `+0x200` bit `0x800`, and sets the AI's state 0 (`0x4EE220`–`0x4EE2A0`); the executor runs no more.
   A point farther than 2,000 only puts the AI's state 0 (`0x4EE2AA`), and the art plays on.
 - Nothing of the art's later runs comes: its act (its effect, its strike, its objects, the regeneration started at the act), the ending flag `+0x16C` (the first run sets it to 0, the act to 1), `+0x2B8` bit 8 (set only by the runs after the act), a combo's next step (taken only by the runs at the clip's end, `0x4FE870`) and the art's end (the sub-state 2, which clears `+0x1F4` bit `0x800000` and `+0x200` bit `0x10` and gives the AI's sub-state 2 and its event `0x100` on the target).
-  Neither the walk's case nor its handler touches `+0x2B4` (`0x52EE60`–`0x52F160`, `0x4EE030`–`0x4EE300`), but a combo running past its first step ends at the creature's next update, its AI's state no longer 6 or 11 (`0x542C6A`, "A hero's combos" above).
+  Neither the walk's case nor its handler touches `+0x2B4` (`0x52EE60`–`0x52F160`, `0x4EE030`–`0x4EE300`), but a combo running past its first step ends at the update after the walk's handler writes the AI's state 0, by the idle handler (`0x542C6A`, "A combo's run" above).
 - What the first run did stays: the maker's turn, its sounds and the objects it made, a regeneration it started (the Seraphim's hurled blades 1054, the Vampiress's `Rundum` on foot and her bow shots, "The regeneration" above; the Seraphim's `Rundum` 1069 at its first run of the sub-state 1), and its clip until the walk's gait replaces it.
 - The bit `0x10` is set at the first run by the Gladiator's jump 1003 (`0x502649`, after its clip 144) and his backbreaker 1010 (`0x5030AF`), the Seraphim's 1017, 1018 and 1019 (`0x505CDF`, `0x50612A`, `0x50618D`), the Vampiress's 1022 and 1023 (`0x51432C`, with the four objects 863 of her change), the Wood Elf's jump of the slot 84 (`0x50C1E2`, after that clip at the jump's rate by the distance), and by their places in the cases the Daemon's charge 1091 (`0x51B6C5`, after its running clip) and her 1094 (`0x51BCAC`, after its clip 150); at the act by the Vampiress's 1030 (`0x51006E`, before the bones are asked) and the Dwarf's flamethrower 1085 (`0x516D18`, "The Dwarf's"); the Daemon's executor's `0x51C644` is not identified (the scan of the stores in "The Seraphim's", 1018).
   Each art's end clears it (the executors' sub-state 2), the jumps at their landing, the backbreaker at its let-go and 1094 at its point (`0x519B6B`) before that ("The Seraphim's", 1018; "Four that start late" above), or a stop (`0x54E6D0`).
@@ -1351,7 +1427,8 @@ The turn comes before the first run reads the class of what she holds (`0x546F80
 - **A refused art's later runs** (1013, 1020 and 1054 with a bow or a crossbow; **confirmed** by code unless marked otherwise).
   The refusal clears the AI's state and sub-state (`+0xFC`, `+0xFE`) but leaves the action 9 (`+0x150`), the art's sub-state 1 (`+0x152`, set at `0x505A51` before the switch) and the action's ending flag `+0x16C` at 0.
   A creature's tick runs its AI's state (`0x5375C0`, the table at `0x539DE4`) and then the executor of its action whatever that state is (the table at `0x539E20`, the action 9 calling `0x5038F0` at `0x539988`), so that the refused art's sub-state 1 runs at the next tick.
-  That run with no clip queued (`+0x214` 0) sets the sub-state 2 (`0x503B52`), or with a combo running goes to the combo's next step (`0x4FE870`), and the run after ends the action (`0x503AA4`–`0x503B04`, 1020's heading set again to its own angle, as above): nothing struck and no regeneration started.
+  That run with no clip queued (`+0x214` 0) sets the sub-state 2 (`0x503B52`), and the run after ends the action (`0x503AA4`–`0x503B04`, 1020's heading set again to its own angle, as above): nothing struck and no regeneration started.
+  Its branch to a combo's next step (`0x4FE870`) is not reached: in that tick the AI's switch, running first, finds the state 0 and its idle handler ends the combo ("A combo's run").
   The refusal (`0x5061F1`) plays and queues no clip, the stance being queued only on the path not refused (above), so `+0x214` holds what was queued before it.
   The queue sets it (`0x5491FF`), and so does `0x53CCA9`; `0x593320`, which plays a clip, clears it (`0x593476`), and so do the animation step where the clip in play gives way to the queued one (`0x5948A6`, `0x594C21`) and `0x4E74EB`.
   With a clip queued from before and no blend under way (`+0x241` 0), the run instead measures the clip in play (`+0x48`) and goes to the art's case of the sub-state 1 (the switch at `0x503CF6`).
@@ -2338,7 +2415,8 @@ Neither is a beam: each is a bolt that flies straight and hits by a circle about
 **Confirmed** by code unless marked otherwise.
 A creature's spell is an action of its own (`0x51D150`), whose order the creature keeps from `+0x154`: its target's id, the sector's word (`+0x158`), the point's x and y (`+0x15C`, `+0x160`) and floor (`+0x168`), a flag that ends it (`+0x16C`) and the spell (`+0x174`, 1 to 72).
 
-- **The start.** The action reserves its objects' ids, as many as `0x4D2350` gives for the spell and at most 20 (from `+0x263`), and starts the cast (`0x51E110`); a cast that does not start aborts the action.
+- **The start.** The action reserves its objects' ids, as many as `0x4D2350` gives for the spell and at most 20 (from `+0x263`), and starts the cast (`0x51E110`).
+  A cast that does not start sets the action's sub-state 5 (`0x51D453`), whose run at the next tick calls the combos' runner where a combo runs (`0x51D6C9`–`0x51D6D4`) and else writes the action 0 and the AI's state 0 (`0x51D6EF`–`0x51D713`; "A step's ends").
   It writes that count to `+0x25D` first (`0x51D1C0`, `0x51D1F3`), so that a cast refused at its start leaves it there too (docs/re/fight.md, "Melee: the AI's state 4", the dodge's word).
   A spell `+0x174` below 1 or above 72 stops the creature at any run of the action instead (`0x51D184`–`0x51D190`, `0x54E6D0(1, 0)` at `0x51D77A`), writing no count.
   The cast tests the launch type (`0x51D840`, below) for the local player's hero and refuses on failure, writes the spell to `+0x1FD`, and plays the spell's clip (`0x593320`), blended in over 0.2 at the rate of the stats' `+0x3E` over 100 (1.2 for most creatures).
@@ -2829,7 +2907,7 @@ The hero's loader `0x585C60` reads every entry of a hero's file, a network hero'
 - Whether an order of the Seraphim's 1013, 1020 or 1054 with a bow or a crossbow in hand ever finds a clip queued, so that the refused art strikes and 1020 starts its regeneration after all ("The Seraphim's", "A refused art's later runs").
 - Whether, in a game of one player, the Dwarf or a follower of his ever holds 1089's effects as his cry comes, so that its renewal runs ("The Dwarf's", 1089).
 - Whether a hero's `+0x245`, his dialogue's number, is ever above 0, which a combo's step of the kind 4 asks ("A hero's combos").
-- Whether the mark holds at a combo's fourth step's first run, by the order of its clear and the step's action ("A hero's combos").
+- What stops a combo's step on its walk to its creature short of the window, two cells from it in one run where an earlier run made the art from the same cell: which stop of the moving action, and whether a creature in the way or the walk's own end ("A step's ends").
 - Whether anything sets the bit `0x20` of `0x182EE3C`, which no direct writer sets ("An art in a strike").
 - What a bow's art ordered under Ctrl on a peaceful creature does, and the leaps under Ctrl on bare ground, both past the launch test by the code and not seen ("An art in a strike").
 - Whether a player's own right press leaves the event's `+0x14` 0 as the driver's does (**hypothesis**: yes), and a walk with Ctrl held under the hurled weapon with a bow in hand (the state 8, `0x4DBFC0`), not seen ("The Gladiator's", 1013).
