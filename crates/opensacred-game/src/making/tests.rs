@@ -887,6 +887,23 @@ fn a_knocks_stop_ends_a_creatures_cast_and_walk_but_spares_an_idle_one_and_one_n
 }
 
 #[test]
+fn the_flamers_flames_burn_and_end_at_its_runs_alone() {
+    // docs/re/arts.md, "The Dwarf's", 1085: at every run while what is left of its clip lies
+    // below 0.65 its line burns, and below 0.2 it ends; its runs come at the world's ticks alone
+    // ("At the world's ticks"), so that a frame between them does neither.
+    use super::guns::Flames;
+    for (left, runs, flames) in [
+        (0.7, true, Flames::Wait),
+        (0.5, true, Flames::Burn),
+        (0.5, false, Flames::Wait),
+        (0.1, true, Flames::End),
+        (0.1, false, Flames::Wait),
+    ] {
+        assert_eq!(Flames::at(left, runs), flames, "{left} left, runs {runs}");
+    }
+}
+
+#[test]
 fn the_cannons_shot_passes_a_cell_that_arrows_fly_over_and_stops_at_a_wall() {
     // docs/re/arts.md, "The Dwarf's": the shot steps to the first cell that `0x636A60` refuses,
     // passing those of the ground byte's low nibble 2 (fences, low walls, water); a wall's (1)
