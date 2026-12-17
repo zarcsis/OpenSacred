@@ -159,13 +159,18 @@ impl Bolt {
 
 /// The damages that a bolt of the first table's record `spell` deals, its shooter's effect of the
 /// whole value `level` and its shooter's damage multipliers `multipliers` (its spells' or its
-/// weapons', [`Bolt::spells`]; `0x4D2310`): each kind's `base + step·L` times its multiplier,
-/// truncated and held at 65,534; the shooter's spell factor, 1 for a hero (`0x56A800`), is left
-/// out.
+/// weapons', [`Bolt::spells`]; `0x4D2310`), a hero's: [`bolt_damages_by`] of the factor 1.
 pub fn bolt_damages(spell: &Spell, level: i32, multipliers: [f32; 4]) -> [f32; 4] {
+    bolt_damages_by(spell, level, multipliers, 1.0)
+}
+
+/// [`bolt_damages`] of a shooter of the spell factor `factor`, a creature's
+/// (`fight::Rules::creature_spell_damage`, `0x56A800`): each kind's `base + step·L` times its
+/// multiplier and the factor, truncated once and held at 65,534 (`0x5ABF21`–`0x5ABFD6`).
+pub fn bolt_damages_by(spell: &Spell, level: i32, multipliers: [f32; 4], factor: f64) -> [f32; 4] {
     std::array::from_fn(|kind| {
         let [base, step] = spell.effects[kind].map(f64::from);
-        let value = f64::from(level).mul_add(step, base) * f64::from(multipliers[kind]);
+        let value = f64::from(level).mul_add(step, base) * f64::from(multipliers[kind]) * factor;
         narrow(value.trunc().clamp(0.0, 65_534.0))
     })
 }
