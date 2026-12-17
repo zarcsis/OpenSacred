@@ -861,9 +861,9 @@ fn make_art(world: &mut World, art: u16) -> Result<String, String> {
     // The changeling, of the launch type 0, keeps the creature for its target and turns her
     // to it (`0x51D840`, `0x5131C7`, #4124).
     let (target, distance) = nearest.ok_or("no hostile creature is about")?;
-    // The stone, the cage, 19 and 36 are refused at a creature above their bound of levels
-    // (`0x51D840` at `0x51D90D`, #3239), as the right button's.
-    if launch == Some(1) && art < 1000 {
+    // The stone, the cage, 19, 36 and the master's bite 1031 are refused at a creature above
+    // their bound of levels (`0x51D840` at `0x51D90D`, #3239), as the right button's.
+    if launch == Some(1) {
         let hero_level = world
             .get_resource::<fight::Experience>()
             .map_or(1, |experience| experience.level);
@@ -2699,6 +2699,89 @@ mod tests {
         assert_eq!(world.resource::<fight::Experience>().level, 1);
         assert!(line.lines[0].starts_with("the hero is level 1 with 0 experience"));
         assert!(run(world, "experience -5").is_err());
+    }
+
+    #[test]
+    fn the_masters_bite_is_refused_at_a_creature_above_its_bound_of_levels() {
+        // docs/re/arts.md, "The spells' lock and their objects' tables": 1031, of the launch
+        // type 1, is refused at its target above `0.4·l + 5·L`, 14 at the Vampiress's level 10
+        // and the art's 2.
+        use opensacred_rules::arts as rules;
+        let bite = opensacred_data::tables::WeaponArt {
+            id: 1031,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [0.0, 0.0],
+            value_58: [12.0, 3.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 0,
+            flags: 0,
+        };
+        let mut app = app("bite");
+        let world = app.world_mut();
+        world.insert_resource(crate::arts::HeroArts {
+            arts: rules::Arts {
+                entries: vec![rules::Entry {
+                    table: rules::Table::WeaponArts,
+                    art: 1031,
+                    level: 2,
+                    bonus: 0,
+                    flags: 0,
+                    time: 0.0,
+                    factor: 1.0,
+                    remaining: 0.0,
+                }],
+            },
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![bite],
+            }),
+            ..default()
+        });
+        world.insert_resource(fight::Experience::default());
+        world.resource_mut::<fight::Experience>().level = 10;
+        let hero = world.spawn((Transform::default(), Body::standing())).id();
+        let creature = |level| {
+            let mut mind = ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (567, 2),
+            );
+            (mind.side, mind.level) = (2, level);
+            (
+                GlobalTransform::from_translation(Vec3::new(20.0, 0.0, 0.0)),
+                mind,
+                fight::Health {
+                    current: 50,
+                    most: 50,
+                    level,
+                },
+            )
+        };
+        let high = world.spawn(creature(15)).id();
+        let refused = make_art(world, 1031).unwrap_err();
+        assert!(refused.contains("of a level too high"), "{refused}");
+        assert!(world.get::<crate::making::Making>(hero).is_none());
+        world.entity_mut(high).despawn();
+        let low = world.spawn(creature(14)).id();
+        make_art(world, 1031).unwrap();
+        assert_eq!(
+            world
+                .get::<crate::making::Making>(hero)
+                .map(|making| making.target),
+            Some(low)
+        );
     }
 
     #[test]
