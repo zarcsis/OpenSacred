@@ -60,9 +60,20 @@ Three things wake it:
   - the attack action (`0x4E4CF0` at `0x4E58E4`), at the young that a creature spawns as it attacks: a type 75 at the attacker's half level plus 1, of the side of `0x52E420(1, 2)` (the giant spider's, by its type: **hypothesis**).
   So the sight runs, the hero in view, at each of those moments: a woken boss's announcement as `CreateNPC` or `SetNPCState` makes it, a group's members as the alarm wakes them, a follower as it is hired, an undead as it rises.
   A creature that fights is not woken, so that one that fights before it sees the hero keeps its sight pending; a pending sight also keeps an idle creature from going dormant as too weak (`0x543DEC`).
-- the hero's look about (`0x547070`, every 0.3 s over the 3 × 3 sectors about it, within `(S + 45)·25` world units, `S` the rate of the drawn frames, at most about 2,625, docs/re/motions.md, "The fight stance"): it wakes the creatures not hostile to the hero at any distance of that range, and those hostile of an id above 16 with bit 0 of their flags nearer than 800, and no farther than 400 while the hero walks (its action 1), while the hero is not held (its `+0x200` bit `0x40000`, `0x5474AB`; the gate `0x54749D`–`0x5474E4`, the distance `0x4B2710`'s rounded root); to every other hostile one in range it gives the idle action (below), at every look in the single player's game (`0x547863`), and in one case of three on a network (`0x547843`–`0x54785B`); a creature not hostile within 90 of the hero (`0x4B2710`'s root rounded to the nearest) that moves under an order of its own (its action and its AI's state both other than 0) and has no script's order queued (`+0x588`), while the hero's AI state is 0, is stopped, and does not step aside.
+- the hero's look about (`0x547070`, every 0.3 s over the 3 × 3 sectors about it, within `(S + 45)·25` world units, `S` the rate of the drawn frames, at most about 2,625, docs/re/motions.md, "The fight stance"; the distance `0x4B2710`'s root rounded to the nearest), which takes each creature in range by one of two branches (`0x5472C9`–`0x54732A`).
+  The peaceful branch (`0x54786D`) takes a creature dead (its AI's state 9, its action 6 or its health 0) or not hostile to the hero (`0x548F30`), unless its flags word has the bit `0x40000` of the effect 14 ("A creature turned over by the effect 14" below); the hostile branch takes every other.
+  The peaceful branch takes too any creature with a script's order queued (`+0x588`), hostile or not, and does nothing to it (`0x5478E0`–`0x5478FF`).
+  For a creature of the peaceful branch it asks, in this order: the hero's AI's state (`+0xFC`) 0 (`0x547905`); the creature simulated by the hero's client (its byte `+0x39` the hero's id, `0x547912`–`0x54791C`; every creature in the single player's game); the creature's slot 18 (`+0x1EC`) not the hero, so not the hero's mount (`0x547922`; docs/re/horses.md, "The types and the links").
+  Where they pass, a creature within 90 of the hero (`0x54792E`) that moves under an order of its own (its action and its AI's state both other than 0) is stopped, and does not step aside (below); any other nearer than 4,000 (`0x547B31`), so any in range, is woken (`0x547B3F`).
+  Where one fails, the creature gets nothing in the single player's game, neither the wake nor the idle action; on a network the branch at `0x547B49` runs (not read).
+  So the look wakes no peaceful creature, and stops none, while the hero's AI's state is other than 0, whatever the creature does ("The hero's AI's state at the looks" below).
+  The hostile branch wakes those of an id above 16 with bit 0 of their flags nearer than 800, and no farther than 400 while the hero walks, while the hero is not held (its `+0x200` bit `0x40000`, `0x5474AB`; the gate `0x54749D`–`0x5474E4`).
+  To every other hostile one in range it gives the idle action (below), at every look in the single player's game (`0x547863`), and in one case of three on a network (`0x547843`–`0x54785B`).
   **Seen** at each of 3,593 looks at a thief 308 (docs/re/evidence/fight.md, "An archer's wakes between its shots: the hero standing, walking and far"): a look that passed the gate woke it or found it fighting, and one that failed gave it the idle action; the gate passed at 796 and 798 and failed at 801 and 804 with the hero standing, and passed at 400 and failed at 404 with her walking.
   So a hostile creature 400 to 800 off while the hero walks steps and fidgets as one beyond 800 does ("The idle action" below), and only its own timer, a call of its group or a blow wakes it.
+  The hero walks for the gate while its action is 1, whatever its sub-state (`0x5474D4`), the sub-state 2 among them, in which it stands at its point after it arrives.
+  So the looks of the two ticks after an arrival find the hero walking: its action turns 2 at the second, after that tick's look, which comes before the action's switch in the hero's update (the arrival's ticks **seen**, docs/re/movement.md, "The hero's orders and its stop").
+  **Seen**: ten looks that found the hero at its point, unmoving, in the action 1's sub-state 2, two of them 233 ms apart (docs/re/evidence/ai.md, "The hero's AI's state at its looks through the play").
   A hero held by a hold that sets its timer makes no look while the hold lasts, the look running only at its timer's firing, which the hold puts at its end ("A held creature" below).
   The look of that firing (`0x53918C`) comes before the bit's clearing in the same update (`0x539538`), finds the hero held, and gives the idle action.
   **Seen** under a hold set from outside: no look in 10 s of the hero's hold, and the first at its end gave a thief the idle action (docs/re/evidence/fight.md, "The hero's looks through a hold: a thief beside the held Seraphim").
@@ -72,7 +83,7 @@ Three things wake it:
   So the idle action of the first look after a hold's end delays the take-up where it makes the archer fidget, one case in ten ("The idle action" below).
   **Seen** once in 19 holds: the thief's sub-state 102 at the next three looks, each leaving it dormant, and its take-up at the fourth, 1.2 s after the end; in the other 18 the second look took it up, 0.22 to 0.35 s after the end (docs/re/evidence/fight.md, "The looks after a hold's end: a thief's fidget").
   The look (`0x5478E0`–`0x547B13`, `0x52F019`–`0x52F035`; **confirmed** by code) tries up to 10 points at random within 200 of the creature along each axis (`rand() % 401 − 200`) for a cell that the hero, not the creature, may step on (`0x4F7CE0`) and reach by the search (`0x4F8AF0`), and sends the creature the event 4 with the first such cell's centre and the mode (`+0x14`) 0; the event 4's handler, given a point whose two coordinates are not 0 and the mode 0, stops the creature (`0x54E6D0(1, 0)`) and reads nothing more of the point; where none of the 10 cells passes, nothing is sent and the creature walks on.
-  Stopped so, the creature stands in the AI's state 0, dormant, and the next look, its action now 0, wakes it (`0x547B3F`), so that its own decisions take it up again: a townsperson's behaviour, a guard's fight.
+  Stopped so, the creature stands in the AI's state 0, dormant, and the next look that finds the hero's AI's state 0 wakes it (`0x547B3F`), its action now 0, so that its own decisions take it up again: a townsperson's behaviour, a guard's fight.
   **Seen**: docs/re/evidence/ai.md, "The look's stop of an owned horse and of guards beside the Seraphim".
   That a step aside was meant is a **hypothesis**: the search for a reachable point, which the handler reads only as not 0, suggests it, and so do three other senders of the event 4 of the mode 0 that compute a point too, the standing action's two (`0x545750`, which sets the gait 2 first, and `0x545C19`, an owned horse's, at the first of 24 points 15° apart that the way-maker `0x4F7710` reaches) and the quests' goal check (`0x4723C7` in `0x471790`, which takes a follower out of its master's party and sends it so to an object's place).
   The walks ordered by the event 4 elsewhere carry the mode 1 or 2, which the handler copies into the order (`+0x100`, the moving action's `+0x154` after it, "The guards' mode on a hostile creature" below), and one of the point 0 leaves the AI's state 2 for 0 and puts a moving creature's action in its sub-state 100 (`0x52F19F`–`0x52F1C1`; the event's vtable `0x89095C`, the kind 4; the whole case: "An order to walk: the event 4" below).
@@ -105,6 +116,34 @@ Its attack sets the AI's state, its sub-state 0 and the target alone (`0x54427A`
 **Seen**: in two runs of some five minutes beside the Vampiress, every end of three ice druids' looks, 328 of them, was the attack (docs/re/evidence/ai.md, "Three ice druids' looks ending in the attack").
 **Seen**: three ice druids outside the chapel's wall, the hero inside, ended every look for 40 s at the second end, no straight line, their door search answering 0, and stood or stepped about, none attacking (docs/re/evidence/ai.md, "Three ice druids beyond the chapel's wall").
 So a wall, or anything else that breaks the straight line with no door in it, holds a druid idle as long as it stands between them; which thing stood between the hero and the druid that stood 5 cells off for some 150 s was not seen (**hypothesis**: a static of the place, its line restored as the hero walked two cells nearer).
+
+### The hero's AI's state at the looks
+
+The look reads the hero's AI's state as the hero's last update and the orders since left it: it runs in the hero's update before the AI's switch (`0x53918C`, "The world's tick").
+A click's order reaches the hero's handler as the engine receives the mouse's event (docs/re/movement.md, "The hero's orders and its stop"; docs/re/arts.md, "The right button"), so that the state it writes stands until the hero's next update.
+The held left button's order to walk is posted at the end of every tick while the hero walks (`0x60F130`; docs/re/movement.md, "The hero's orders and its stop"), so that its AI's state 2 stands at every look of the hold (**confirmed** by code).
+A shot plays in the AI's state 0, as the hero's strike hand to hand does: the state 8 orders the action 5 and sets the AI's state 0 (`0x4DC9B6`–`0x4DC9CD`; **confirmed** by code).
+**Seen** at 1,792 looks: each that found the hero's AI's state 0 woke every peaceful creature that the branch tested, 12 to 25 a look, and none that found another state woke any (docs/re/evidence/ai.md, "The hero's AI's state at its looks through the play").
+
+A row's status is seen for the run of docs/re/evidence/ai.md, "The hero's AI's state at its looks through the play", and code for a reading of the code alone.
+
+| What the hero does | Its AI's state at the looks | Status |
+|---|---|---|
+| stands | 0 | seen |
+| walks by a click on the ground | 2 from the click to its next update, whose look may find it so; 0 from that update to the walk's end | seen |
+| walks by the left button held | as by a click for the 0.4 s after the press; then 2 at every look until the release | seen, 12 looks in a row |
+| clicks a foe hand to hand | 1 from the click to its next update; 4 while it decides and comes on (docs/re/fight.md, "Melee: the AI's state 4"); 0 while its strike plays (the action 3), the button held too | seen, the come-on code |
+| clicks a foe with a ranged weapon in a hand | 1, then 8 while it decides; 0 while its shot plays (the action 5; docs/re/fight.md, "The hero's attack") | code |
+| casts a spell | 6 from the order through the cast (the action 4) to the tick after its end | seen |
+| makes a weapon art | 11 from the order through its walk and its action; one that is a shot, with a bow or a crossbow (the action 5), to the order's run at the tick after the shot starts, then 0 (`0x4FDAD2`), and under a combo to the shot's end (`0x4FDAC8`; docs/re/arts.md, "The arts' clips") | seen; the shot code |
+| talks to a creature | 1 from the click to its next update (docs/re/netscript.md, "The talk's start"); then 10 through its walk to the creature, its action 7 and the whole dialogue, the state waiting while that action stands in its sub-state 0 or 1 (`0x529C60`), until the window closes | seen, a window of some 28 s; the state 1 code |
+| drinks a potion | as it was: the drink writes no AI's state (`0x54AA80`) | seen, 0 before and after |
+| clicks an item on the ground | 1 through its walk and its pick-up's clip, then 0 (docs/re/items.md, "The walk") | seen |
+| clicks a container, a door or a horse | 1 through its walk (docs/re/containers.md, "The walk"; docs/re/horses.md, "Mounting") | code |
+| presses the Collect button | 12 (docs/re/items.md, "The automatic pick-up (the AI's state 12)") | code |
+| is held by a knock-down, a knock-back or a stun | no look while the hold lasts ("Dormant and awake" above) | seen there |
+
+So the look wakes and stops the peaceful creatures while the hero stands, walks by clicks, strikes or shoots, or drinks; it passes over them while the hero walks by the held button, goes to a foe or decides its fight, casts, makes an art, talks, or goes to an item, a container, a door or a horse.
 
 ## An order to walk: the event 4
 
@@ -281,7 +320,7 @@ A creature flies while its flags word holds the bit `0x200000` (`+0x1F4`), which
 ## The townsfolk
 
 The townsfolk are the creatures of the flags 8 and `0x400` (`CreateNPC`'s tags `0x2B` and `0x42`, `0x4C` as 8, and the `Enter` functions' creatures without flags that the first update does not pass over) and the jugglers of `0x10000000`; their branch of `0x4EF150` starts at `0x4F0A6A`.
-They have no timer of their own: most of what they do ends in the AI's state 0, and they decide again when the hero's look wakes them, every 0.3 s within its range.
+They have no timer of their own: most of what they do ends in the AI's state 0, and they decide again when the hero's look wakes them, every 0.3 s within its range while the hero's AI's state is 0 ("The hero's AI's state at the looks").
 
 ### Range, dialogue and the far ones
 

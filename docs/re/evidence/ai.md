@@ -576,3 +576,21 @@ The claims it bears: docs/re/ai.md, "The scripts' hired followers".
 - the hero then put at 4138,2658, beside the shaman and 7 cells from the goblin: from the look's next calls each of her decisions reached the roll, 14 of the 18 that followed.
 
 The claims it bears: docs/re/ai.md, "The stand count's stores"; docs/re/motions.md, "The fight stance".
+
+## The hero's AI's state at its looks through the play
+
+**Seen** 2026-12-17 for #5502 under the driver of #448, two saves: `load all-arts-mage` at 3289,2503 and about, among the fills' animals and two townsfolk, and `load all-arts-seraphim` in the start's chapel, `god on` in both.
+- The probes: the look's entry `0x547070` with the hero's AI's state and sub-state, its action and sub-state and its place; the peaceful branch's test `0x547905` with the creature, its distance and the hero's AI's state; its wake `0x547B3F` and its stop `0x547951`; the potion's use `0x54AA80`.
+- Over 1,792 looks, 12 to 25 peaceful creatures tested at each: the 1,626 that found the hero's AI's state 0 woke every one tested (one tested none), and the 166 that found another state woke none; no stop came, a creature within 90 tested twice, standing at a look of the state 0 and at one of the state 10.
+- Standing: the state 0 with the action 0 at every look.
+- A walk by one click 6 cells east: the looks found 0 with the action 1 to its end; at another click's walk a look in the click's tick found 2 with the action 0, the next 0 with the action 1.
+- The left button held 240 frames on a pixel 288 to the right of the hero's on the screen: the first look after the press found 0 with the action 1; the next 12, over 3.3 s, found 2 with the action 1, the hero moving; the first after the release found 0.
+- A goblin warrior 76 of level 10 spawned hostile 3 cells off, clicked three times and then held 200 frames: the state 1 with the action 0 at the looks of two clicks' ticks; 4 in its sub-states 2 and 6 at 8 looks; 0 with the strike's action 3 at 6 looks, five of them in the hold.
+- The Mage's spells 5 and 2 made at it by the driver's `arts make`: the state 6 in its sub-state 0 at the order's look, 6.1 with the cast's action 4 and at one look after it, then 0.
+- The Seraphim's art 1071 made twice at an immortal goblin 4 cells off: the state 11 in its sub-state 1 with the action 1 and then the art's action 9 at 32 looks, then 0.
+- A click on a townsperson 297 with a dialogue, 6 cells off: the state 10 in its sub-state 1 with the action 1 through the walk (5 looks), 10.2 with the action 7 in its sub-state 1 through the dialogue, 93 looks over 27.5 s, 10.3 with the action 7 in its sub-state 6 at the window's close by its link, then 0.
+- The key Space, which reached the potion's use once: 0 with the action 0 at every look before and after it.
+- A sword 1712 made by the driver's `item` 4 cells off and clicked: the state 1 in its sub-state 3 with the action 1 and then the standing action's sub-state `0x66` at 7 looks, then 0, the sword taken; two clicks at another item's pixel fell on the ground and were walks.
+- Ten looks found the hero at its point, its place the next look's, in the action 1's sub-state 2: two 233 ms apart after the held walk, then 0; one at the end of each of eight other walks, clicked ones, the walk to the talk and the walk to the sword; one look after a clicked walk found the action 2.
+
+The claims it bears: docs/re/ai.md, "Dormant and awake", "The hero's AI's state at the looks".
