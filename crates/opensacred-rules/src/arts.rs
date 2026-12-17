@@ -3917,6 +3917,33 @@ pub fn counterpart(art: u16, kind: u32) -> u16 {
     }
 }
 
+/// What the hero's press of the right button with an art orders (the handler of its event, about
+/// `0x52FE40`; docs/re/arts.md, "The right button").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// A walk to its target's place: the art is not ready.
+    Walks,
+    /// Nothing: the art is not ready and Ctrl is held (`0x52FE92`).
+    Nothing,
+    /// The hero stops where he stands: the launch test refuses it (`0x4FE81A`, `0x51E1B7`).
+    Stops,
+    /// The art is made.
+    Makes,
+}
+
+/// What the right button orders with an art `ready` or not, Ctrl held (`ctrl`) or not: one not
+/// ready walks to its target's place, or under Ctrl does nothing, before the launch test asks
+/// anything; a ready one is made where the launch test admits it (`admitted`), which the weapon
+/// arts' state asks at `0x4FD47F` and a spell's cast at `0x51E1B7`, else the hero stops.
+pub fn click(ready: bool, ctrl: bool, admitted: impl FnOnce() -> bool) -> Click {
+    match (ready, ctrl) {
+        (false, true) => Click::Nothing,
+        (false, false) => Click::Walks,
+        (true, _) if admitted() => Click::Makes,
+        (true, _) => Click::Stops,
+    }
+}
+
 /// Whether the launch test refuses an art or a spell of the launch type `launch` made from the
 /// level `maker` at a target on the level `target` (`0x51D840`; docs/re/fight.md, "Across a
 /// building's levels"): on an enemy (1), on a friend (2) and on the dead (4) its target's layer
