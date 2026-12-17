@@ -266,7 +266,10 @@ pub(super) fn spawn(
             placement.speed,
             (creature, placement.class),
         );
-        mind.hold(placement.dialogue, placement.trades != 0, placement.kept);
+        mind.first_update(
+            placement.side,
+            (placement.dialogue, placement.trades != 0, placement.kept),
+        );
         mind.spell = placement.spell;
         if placement.unmarked {
             mind.unmark();
@@ -308,7 +311,6 @@ pub(super) fn spawn(
                 ),
             ));
         }
-        mind.side = placement.side;
         // The category `0x20`'s, which the original draws under the water too (`0x434070`).
         if minds::still(creature) {
             entity.insert((Still, models::Sinks));
