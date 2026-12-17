@@ -15,7 +15,7 @@
 
 use opensacred_data::tables::Spell;
 
-use crate::fight::{Effect, to_f32};
+use crate::fight::{Effect, Rank, to_f32};
 
 /// The Mage's spells: the stone skin, `STEINHAUT`; the fireball, `FEUERBALL`, his first; the
 /// healing, `HEILKRAFT`; and the regeneration, `REIKI`.
@@ -81,23 +81,27 @@ pub const ANIMALS: [u32; 14] = [
 const CHANGES_BOSS: f32 = 1.3;
 
 /// Whether the changeling at the level `level` of the Wood Elf of level `hero` changes a
-/// creature of `Creature.pak` class `class`, of a big type or not, of the level `creature`, a
-/// boss or not (`0x525C8C`, `0x795E20`): of no big type nor the class 10, its level, a boss's
-/// times 1.3, below `0.4·l + 5·L`.
-pub fn changes(class: u8, big: bool, creature: u32, boss: bool, hero: u32, level: u32) -> bool {
-    let creature = if boss {
-        to_f32(creature) * CHANGES_BOSS
+/// creature of `Creature.pak` class `class`, of a big type or not, of the level `creature`, of
+/// the rank `rank` (`0x525C8C`, `0x795E20`): of no big type nor the class 10, its level, a
+/// boss's times 1.3 truncated (`0x525DCE`), below `0.4·l + 5·L`.
+pub fn changes(class: u8, big: bool, creature: u32, rank: Rank, hero: u32, level: u32) -> bool {
+    let creature = if rank == Rank::Boss {
+        (to_f32(creature) * CHANGES_BOSS).trunc()
     } else {
         to_f32(creature)
     };
     class != 10 && !big && creature < 0.4 * to_f32(hero) + 5.0 * to_f32(level)
 }
 
-/// How long the changeling of `spell` at the level `level` keeps a creature changed, a boss or
-/// not (`0x795E20`): `v₀` seconds, a third for a boss.
-pub fn changed_seconds(spell: &Spell, level: u32, boss: bool) -> f32 {
+/// How long the changeling of `spell` at the level `level` keeps a creature of the rank `rank`
+/// changed (`0x795E20`): `v₀` seconds, a third for a boss or a champion.
+pub fn changed_seconds(spell: &Spell, level: u32, rank: Rank) -> f32 {
     let seconds = to_f32(value(spell, 0, level));
-    if boss { seconds / 3.0 } else { seconds }
+    if matches!(rank, Rank::Boss | Rank::Champion) {
+        seconds / 3.0
+    } else {
+        seconds
+    }
 }
 
 /// The Wood Elf's spells: the speed, the bubble, the thorns, the plant cage, the lost souls and
@@ -2004,14 +2008,26 @@ mod tests {
     fn the_changeling_changes_the_weaker_creatures_for_its_seconds() {
         // GOG 2.28's 36: v₀ 14 + L at most 30.
         let changeling = record(CHANGELING, &[], [14, 1], 30);
-        assert_eq!(changed_seconds(&changeling, 1, false), 15.0);
-        assert_eq!(changed_seconds(&changeling, 1, true), 5.0);
-        assert_eq!(changed_seconds(&changeling, 40, false), 30.0);
-        assert!(changes(2, false, 5, false, 1, 1));
-        assert!(!changes(2, false, 6, false, 1, 1));
-        assert!(!changes(2, false, 5, true, 1, 1));
-        assert!(!changes(2, true, 1, false, 1, 1));
-        assert!(!changes(10, false, 1, false, 1, 1));
+        assert_eq!(changed_seconds(&changeling, 1, Rank::Common), 15.0);
+        assert_eq!(changed_seconds(&changeling, 1, Rank::Levelled), 15.0);
+        // A boss and a champion stay a third.
+        assert_eq!(changed_seconds(&changeling, 1, Rank::Boss), 5.0);
+        assert_eq!(changed_seconds(&changeling, 1, Rank::Champion), 5.0);
+        assert_eq!(changed_seconds(&changeling, 10, Rank::Champion), 8.0);
+        assert_eq!(changed_seconds(&changeling, 40, Rank::Common), 30.0);
+        assert!(changes(2, false, 5, Rank::Common, 1, 1));
+        assert!(!changes(2, false, 6, Rank::Common, 1, 1));
+        assert!(!changes(2, false, 5, Rank::Boss, 1, 1));
+        // A boss's level times 1.3 truncated: 6.5 is 6, below 6.2; a champion's is its own.
+        assert!(changes(2, false, 5, Rank::Boss, 3, 1));
+        assert!(!changes(2, false, 7, Rank::Boss, 3, 1));
+        assert!(!changes(2, false, 7, Rank::Champion, 3, 1));
+        assert!(changes(2, false, 6, Rank::Champion, 3, 1));
+        // 8 times 1.3 is 10, not below 9.4, where a champion's 8 is.
+        assert!(!changes(2, false, 8, Rank::Boss, 11, 1));
+        assert!(changes(2, false, 8, Rank::Champion, 11, 1));
+        assert!(!changes(2, true, 1, Rank::Common, 1, 1));
+        assert!(!changes(10, false, 1, Rank::Common, 1, 1));
         assert_eq!(ANIMALS.len(), 14);
     }
 
