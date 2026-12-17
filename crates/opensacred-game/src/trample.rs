@@ -362,7 +362,7 @@ fn pass(
             if !knocked {
                 commands
                     .entity(creature)
-                    .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
+                    .queue(crate::making::stop)
                     .insert((
                         crate::making::Knocked {
                             by: horse,

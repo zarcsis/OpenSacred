@@ -636,7 +636,9 @@ pub(super) const STANCE_WITHIN: f32 = 550.0;
 /// stance into it while the hero's nearest hostile is within 550 units, wherever the NPC stands,
 /// and back into its idle otherwise, blending over 0.15 s (`0x5467A0`, which a standing creature
 /// asks at every update, `0x544890`; docs/re/motions.md, "The fight stance"), over 0.2 s where a
-/// far shot stopped its walk ([`Halted`]). A standing one that talks ([`Talks`]) or plays its
+/// far shot stopped its walk ([`Halted`]). One knocked back keeps a standing clip in play, its
+/// standing action refused while it is held (`0x5448CA`), and takes it at once, with no blend,
+/// where its stop ended another (`crate::making::stop`, `0x54E778`). A standing one that talks ([`Talks`]) or plays its
 /// instrument ([`Plays`]) plays that clip first, a flyer aloft its flight's, and a horse under its
 /// rider its walk or its run as [`Steered`] tells.
 #[expect(
@@ -653,7 +655,12 @@ pub fn stance(
             Option<&Walk>,
             Has<Talks>,
             Option<&Plays>,
-            (Has<crate::flight::Aloft>, Option<&Steered>, Has<Halted>),
+            (
+                Has<crate::flight::Aloft>,
+                Option<&Steered>,
+                Has<Halted>,
+                Has<crate::making::Knocked>,
+            ),
         ),
         (Without<Strikes>, Without<Dies>, Without<ScriptClip>),
     >,
@@ -661,7 +668,7 @@ pub fn stance(
     speed: Res<hero::GameSpeed>,
 ) {
     let fight = nearest.distance < STANCE_WITHIN;
-    for (entity, npc, walk, talks, plays, (aloft, steered, halted)) in &npcs {
+    for (entity, npc, walk, talks, plays, (aloft, steered, halted, knocked)) in &npcs {
         if halted {
             commands.entity(entity).remove::<Halted>();
         }
@@ -736,9 +743,22 @@ pub fn stance(
                     .is_none_or(|active| (active.speed() < 0.0) == reversed)
         });
         if playing.is_none() {
+            let standing = transitions.get_main_animation().is_some_and(|main| {
+                clips.same(main, clips.idle)
+                    || clips.stance.is_some_and(|stance| clips.same(main, stance))
+            });
+            if knocked && standing {
+                continue;
+            }
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
             let rate = if reversed { -rate } else { rate };
-            let blend = if halted { HALT_BLEND } else { BLEND };
+            let blend = if knocked {
+                Duration::ZERO
+            } else if halted {
+                HALT_BLEND
+            } else {
+                BLEND
+            };
             transitions
                 .play(&mut player, wanted, blend)
                 .repeat()

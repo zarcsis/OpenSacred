@@ -262,16 +262,13 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 // Its hit clip, roared at, knocked or not (`0x593770`, #3141).
                 hit_clip(commands, entity, left);
                 if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
-                    commands
-                        .entity(entity)
-                        .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                        .insert(Knocked {
-                            by: hero,
-                            left,
-                            held,
-                            throw: None,
-                            unheld: false,
-                        });
+                    commands.entity(entity).queue(stop).insert(Knocked {
+                        by: hero,
+                        left,
+                        held,
+                        throw: None,
+                        unheld: false,
+                    });
                 }
             }
             info!("making: {} roars at {roared} creatures", making.art);
@@ -342,19 +339,16 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         // #3142).
         crate::holding_sights::burn(commands, playing.target, hold);
         // Its hit clip at the rate 1.0 (`0x5182F3`, seen, #3141).
-        commands
-            .entity(playing.target)
-            .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-            .insert((
-                Knocked {
-                    by: hero,
-                    left: 0.0,
-                    held: hold,
-                    throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
-                    unheld: false,
-                },
-                crate::npcs::ScriptClip::fall(arts::HIT_CLIP),
-            ));
+        commands.entity(playing.target).queue(stop).insert((
+            Knocked {
+                by: hero,
+                left: 0.0,
+                held: hold,
+                throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
+                unheld: false,
+            },
+            crate::npcs::ScriptClip::fall(arts::HIT_CLIP),
+        ));
         hits.write(fight::Hit {
             share: arts::hurl_factor(record, playing.level),
             ..hit(playing.target, playing)
@@ -494,16 +488,13 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     record.and_then(|record| arts::knockback(record, playing.level, mind.level))
             {
                 hit_clip(commands, playing.target, to_f32(left));
-                commands
-                    .entity(playing.target)
-                    .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                    .insert(Knocked {
-                        by: hero,
-                        left: to_f32(left),
-                        held: 0.0,
-                        throw: None,
-                        unheld: false,
-                    });
+                commands.entity(playing.target).queue(stop).insert(Knocked {
+                    by: hero,
+                    left: to_f32(left),
+                    held: 0.0,
+                    throw: None,
+                    unheld: false,
+                });
             }
         }
         arts.start(making.art);

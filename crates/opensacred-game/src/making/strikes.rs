@@ -646,16 +646,13 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 && let Ok((_, _, mind, _)) = creatures.get(chosen)
                 && knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, chosen))
             {
-                commands
-                    .entity(chosen)
-                    .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                    .insert(Knocked {
-                        by: hero,
-                        left,
-                        held: 0.0,
-                        throw: None,
-                        unheld: false,
-                    });
+                commands.entity(chosen).queue(stop).insert(Knocked {
+                    by: hero,
+                    left,
+                    held: 0.0,
+                    throw: None,
+                    unheld: false,
+                });
             }
         }
     }
