@@ -99,9 +99,12 @@ impl Mul<f32> for Spot {
     }
 }
 
-/// How often the hero looks about, in seconds (`0x547070`), and how far, in world units.
+/// How often the hero looks about, in seconds (`0x547070`).
 const LOOK_EVERY: f32 = 0.3;
-pub const RANGE: f32 = 1_875.0;
+/// How far the hero's look reaches, in world units, for its list, its wake and its idle action:
+/// the client's `(S + 45) · 25` (`0x547070`) taken at 60 frames a second (docs/decisions/fight.md,
+/// "The hero's look reaches a fixed 2,625").
+pub const RANGE: f32 = 2_625.0;
 /// How near the hero's look wakes a hostile creature of bit 0: below this standing, at most
 /// this while the hero moves ([`passes_gate`]).
 const WAKES: f32 = 800.0;
@@ -2013,8 +2016,8 @@ impl Mind {
 
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
     /// (`0x5375C0`, `0x542B20`): the hero's look first wakes a dormant creature not hostile within
-    /// 1,875 and a hostile one of bit 0 through its gate ([`passes_gate`]), and gives the idle
-    /// action to the other hostile ones in range; then the timer of a hostile creature or a
+    /// its [`RANGE`] and a hostile one of bit 0 through its gate ([`passes_gate`]), and gives the
+    /// idle action to the other hostile ones in range; then the timer of a hostile creature or a
     /// townsperson fires every 5 s (2.5 s for one that `CreateNPC` woke) and wakes it where it is
     /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
