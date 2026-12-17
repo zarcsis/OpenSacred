@@ -1270,6 +1270,7 @@ fn think(
             hero: spot(hero),
             hero_moves,
             hero_held,
+            looked_held: nearest.looked_held,
             takes_on: crate::fight::takes_on(
                 on_bronze(mind.level),
                 experience.level,
@@ -4400,12 +4401,7 @@ impl crate::doings::Saves for Shoos {
 fn sight(
     mut commands: Commands,
     nearest: Res<Nearest>,
-    heroes: Query<(
-        &Transform,
-        &Body,
-        Has<crate::knock_down::KnockHeld>,
-        Has<crate::fight::Downed>,
-    )>,
+    heroes: Query<(&Transform, &Body)>,
     mut creatures: Query<
         (
             Entity,
@@ -4423,12 +4419,13 @@ fn sight(
     heights: Res<Heights>,
     mut npcs: ResMut<Npcs>,
 ) {
-    let Ok((hero, body, knock_held, downed)) = heroes.single() else {
+    let Ok((hero, body)) = heroes.single() else {
         return;
     };
     let at = spot(hero.translation);
     let moves = body.target().is_some();
-    let held = knock_held || downed;
+    // No look comes while the hero is held, and the first at its hold's end finds it held.
+    let held = nearest.looked_held;
     for (entity, transform, mut mind, way, (on_death, placed), woken) in &mut creatures {
         if woken {
             commands.entity(entity).remove::<Woken>();
