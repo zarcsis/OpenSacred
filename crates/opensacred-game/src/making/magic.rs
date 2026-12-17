@@ -6,10 +6,12 @@
 use super::*;
 
 /// A spell's cast: once the share of its clip still to play falls below the spell's it acts
-/// once, and it ends with less than 0.3 s of its clip after (`0x521D60`, `0x522480`).
+/// once, and it ends with less than 0.3 s of its clip after (`0x521D60`, `0x522480`), or under a
+/// combo with its clip ([`cast_ends`]).
 pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let due = act.due();
+    let combo = around.combo_runs();
     let Around {
         commands,
         creatures,
@@ -32,8 +34,8 @@ pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     } = *act;
     // Once the share of its clip still to play falls below the spell's, it acts
     // once: its regeneration starts and its object does what it does (`0x521D60`,
-    // `0x522480`; `spells`), and an attack ordered after it is taken; with less than 0.3 s
-    // of its clip to play after, or its clip done, it ends.
+    // `0x522480`; `spells`), and an attack ordered after it is taken; then it ends
+    // (`cast_ends`).
     if playing.struck == 0 && playing.points.first().is_some_and(|&p| due(p, done)) {
         playing.spell_acts();
         arts.start(making.art);
@@ -58,9 +60,17 @@ pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         });
     }
     let left = (1.0 - done) * playing.seconds;
-    if finished || (playing.struck > 0 && left < spells::STANDS_WITHIN) {
+    if cast_ends(playing, left, finished, combo) {
         end(commands);
     }
+}
+
+/// Whether a cast `playing` with `left` seconds of its clip to play ends at this frame: with its
+/// clip done (`finished`), or once it acted with less than 0.3 s left (`spells::STANDS_WITHIN`),
+/// but where a combo runs (`combo`), whose runner it calls at that point in its place, never
+/// ending by itself (`0x51D61F`–`0x51D63F`; docs/re/arts.md, "The spells' cast").
+pub(super) fn cast_ends(playing: &Playing, left: f32, finished: bool, combo: bool) -> bool {
+    finished || (!combo && playing.struck > 0 && left < spells::STANDS_WITHIN)
 }
 
 /// The Dark Elf's traps: below 0.7 left of its clip he throws its ball to the action's point,

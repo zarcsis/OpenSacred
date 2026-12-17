@@ -173,6 +173,19 @@ pub(super) struct Around<'w, 's> {
     >,
     /// Every entity's place.
     pub(super) places: Query<'w, 's, &'static GlobalTransform>,
+    /// The combo that runs, under which the arts that would end before the combo's runner gives
+    /// its next step play on ([`Around::combo_runs`]).
+    pub(super) combo: Option<Res<'w, crate::combos::ComboRun>>,
+}
+
+impl Around<'_, '_> {
+    /// Whether a combo runs, its runner holding the step's art until it gives the next step or
+    /// ends the combo (`0x4FE870`; docs/re/arts.md, "A hero's combos").
+    pub(super) fn combo_runs(&self) -> bool {
+        self.combo
+            .as_deref()
+            .is_some_and(|combo| combo.running.is_some())
+    }
 }
 
 /// The hero's own parts that its order and its art read and change, beside [`Around`].
