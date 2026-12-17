@@ -84,13 +84,14 @@ pub(crate) fn aim(
         Option<Res<crate::pickup::Pack>>,
         MessageWriter<crate::trample::Start>,
     ),
-    (creatures, corpses, ranks, experience, followers, ways): (
+    (creatures, corpses, ranks, experience, followers, ways, bearers): (
         Query<(Entity, &GlobalTransform, &Mind, &Health), Without<Dies>>,
         Query<(Entity, &GlobalTransform, &crate::npcs::Corpse)>,
         Query<&fight::Ranked>,
         Option<Res<fight::Experience>>,
         Query<(&crate::followers::Follower, Option<&crate::crowd::InTheWay>)>,
         Query<&crate::crowd::InTheWay>,
+        Query<&crate::effects::Effects>,
     ),
     mut heroes: Query<
         (
@@ -351,7 +352,18 @@ pub(crate) fn aim(
                 let standing = heights
                     .as_deref()
                     .map(|heights| standing(heights, at.translation(), body.level()));
-                match may_make(&arts, art, (effects, pack.as_deref(), riding), standing) {
+                // A spell's lock on its target's effects (`0x51DA76`).
+                let locks = lock_holder(
+                    (art, launch),
+                    effects,
+                    (target != hero).then(|| bearers.get(target).ok()),
+                );
+                match may_make(
+                    &arts,
+                    art,
+                    (effects, locks, pack.as_deref(), riding),
+                    standing,
+                ) {
                     Ok(()) => {
                         // A boon's target is its maker (the launch type 5, `0x51D840`).
                         let target = if matches!(

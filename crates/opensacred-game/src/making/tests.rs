@@ -963,3 +963,33 @@ fn a_landing_of_1091_takes_off_a_forms_turn_and_fierceness_but_leaves_its_resist
         assert_eq!(left, [(resistance, u32::from(form))], "{form}");
     }
 }
+
+#[test]
+fn a_spells_lock_reads_its_targets_effects_but_of_the_launch_types_0_and_5() {
+    // docs/re/arts.md, "The spells' lock and their objects' tables": the test refuses a spell
+    // while its target holds an effect keyed by it, its caster for the launch types 0 and 5 or
+    // without a creature for its target (`0x51DA76`); a weapon art's lock is its maker's.
+    let keyed = |art| {
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art,
+                ..opensacred_rules::fight::Effect::new(0x22, 1.0)
+            },
+            10.0,
+        );
+        effects
+    };
+    let (locked, free, art_locked) = (keyed(25), crate::effects::Effects::default(), keyed(1044));
+    let refused = |art: u16, launch, own, target| {
+        lock_holder((art, Some(launch)), Some(own), target)
+            .is_some_and(|effects| effects.holds_any(arts::refused_while(art)))
+    };
+    assert!(refused(25, 1, &free, Some(Some(&locked))));
+    assert!(!refused(25, 1, &locked, Some(Some(&free))));
+    assert!(!refused(25, 2, &locked, Some(None)));
+    assert!(refused(25, 5, &locked, Some(Some(&free))));
+    assert!(refused(25, 0, &locked, Some(Some(&free))));
+    assert!(refused(25, 1, &locked, None));
+    assert!(refused(1044, 1, &art_locked, Some(Some(&free))));
+}

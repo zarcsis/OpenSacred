@@ -796,6 +796,13 @@ pub fn refused_while(art: u16) -> &'static [u16] {
     }
 }
 
+/// Whether the effects whose keys refuse `art` of the launch type `launch` ([`refused_while`]) are
+/// those of its target, where that is a creature (`0x51D840` at `0x51DA76`): a spell's, but of the
+/// launch types 0 and 5; else, and for a weapon art always, its maker's.
+pub fn locked_on_target(art: u16, launch: u8) -> bool {
+    art < 1000 && !matches!(launch, 0 | 5)
+}
+
 /// Whether an art of the flags `flags` (the spell's `+0x90`, the weapon art's `+0x74`) may be made
 /// on horseback, its rider holding a ranged weapon (a bow, a crossbow or a gun) where `bow`
 /// (`0x4D25A0`, `0x4D1BE0`): with the bit 1 (on horseback only with a bow) and no bow, never; else

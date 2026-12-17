@@ -443,11 +443,12 @@ fn choose(
         Query<(), With<Node>>,
         Option<Res<crate::frame::HeldBack>>,
     ),
-    (under_cursor, (hero_ids, followers), owners, mut described, keys): (
+    (under_cursor, (hero_ids, followers, bearers), owners, mut described, keys): (
         Res<crate::under_cursor::UnderCursor>,
         (
             Query<Entity, With<Body>>,
             Query<&crate::followers::Follower>,
+            Query<&crate::effects::Effects>,
         ),
         crate::riding::HorseOwners,
         ResMut<Described>,
@@ -719,7 +720,26 @@ fn choose(
                     .map(|((_, transform, body, ..), heights)| {
                         crate::making::standing(heights, transform.translation, body.level())
                     });
-            crate::making::may_make(arts, art, (effects, pack.as_deref(), riding), standing).is_ok()
+            // A spell's lock on the effects of the living creature under the cursor, its target
+            // (`0x51DA76`).
+            let target = under_cursor.0.filter(|&entity| {
+                !hero_ids.contains(entity)
+                    && creatures
+                        .get(entity)
+                        .is_ok_and(|(_, _, _, health, ..)| health.current > 0)
+            });
+            let locks = crate::making::lock_holder(
+                (art, launch),
+                effects,
+                target.map(|entity| bearers.get(entity).ok()),
+            );
+            crate::making::may_make(
+                arts,
+                art,
+                (effects, locks, pack.as_deref(), riding),
+                standing,
+            )
+            .is_ok()
                 && admits(
                     launch,
                     opensacred_rules::arts::forms(art),
