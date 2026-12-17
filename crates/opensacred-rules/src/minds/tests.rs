@@ -8002,6 +8002,35 @@ fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
 }
 
 #[test]
+fn a_confused_creature_takes_no_idle_action_before_its_rolls_nor_its_groups_alarm() {
+    // docs/re/ai.md, "The idle action", item 2 (`0x54EA6E`, #5454): the effect 13's bit.
+    let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));
+    let mut confused = Mind::new(here, 0x1, (true, false), Some(5000), SPEEDS, (640, 3));
+    confused.confused = true;
+    let (mut rng, mut fresh) = (Rng::of(48, 54, 1), Rng::of(48, 54, 1));
+    for _ in 0..1000 {
+        assert!(idle_action(&confused, (here, hero), false, &mut rng).is_none());
+        // Its gate comes before the group's alarm.
+        assert!(idle_action(&confused, (here, hero), true, &mut rng).is_none());
+    }
+    // No roll taken: the dice go on as fresh ones.
+    assert_eq!(
+        [(); 8].map(|()| rng.below(1000)),
+        [(); 8].map(|()| fresh.below(1000))
+    );
+    // Its confusion over, it fidgets and steps again, and raises the alarm.
+    confused.confused = false;
+    let acts = (0..1000)
+        .filter(|_| idle_action(&confused, (here, hero), false, &mut rng).is_some())
+        .count();
+    assert!((100..500).contains(&acts), "{acts}");
+    assert_eq!(
+        idle_action(&confused, (here, hero), true, &mut rng),
+        Some(Idle::Alarm)
+    );
+}
+
+#[test]
 fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_actions_stead() {
     // docs/re/ai.md, "The idle action" (`0x54EAEB`–`0x54EB1E`).
     let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));

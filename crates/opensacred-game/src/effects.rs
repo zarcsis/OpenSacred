@@ -745,6 +745,8 @@ fn refit_npcs(
     >,
 ) {
     for (effects, arms, health, mut mind, mut combat, mut npc, mut regenerates) in &mut creatures {
+        // The effect 13 confuses it while it holds (`+0x1F4` bit `0x20000`).
+        mind.confused = effects.holds(opensacred_rules::arts::DOMINATED);
         // The effect 14 turns its sides over while it holds (its adder sets `+0x1F4` bit
         // `0x40000`, its taker clears it).
         let turned = effects.holds(opensacred_rules::spells::CONVERTED);

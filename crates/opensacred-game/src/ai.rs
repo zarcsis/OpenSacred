@@ -1086,10 +1086,7 @@ fn think(
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
             ),
-            (
-                Option<&crate::effects::Effects>,
-                Option<&crate::fight::Ranked>,
-            ),
+            Option<&crate::fight::Ranked>,
         ),
         (
             Without<Body>,
@@ -1170,7 +1167,7 @@ fn think(
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
     let on_bronze = |level| rules.as_ref().map_or(level, |rules| rules.on_bronze(level));
-    for (entity, transform, way, mut mind, walking, layered, (knocked, flung), (effects, ranked)) in
+    for (entity, transform, way, mut mind, walking, layered, (knocked, flung), ranked) in
         &mut creatures
     {
         // Knocked, it slides; thrown by the Dwarf's 1083 or let go by the backbreaker, it is in a
@@ -1264,13 +1261,11 @@ fn think(
             .find(|other| other.entity == entity)
             .or(listed_others.first())
             .map_or(0.0, |other| (other.at - hero).xz().length());
-        // A creature that the Vampiress dominates does not see her for a foe (the effect 13), nor
-        // any the hero in its water form (`0x54A6D0`).
-        let dominated = unseen
-            || effects.is_some_and(|effects| effects.holds(opensacred_rules::arts::DOMINATED));
+        // No creature sees the hero in its water form for a foe (`0x54A6D0`); one confused by
+        // the effect 13 sees it, takes it for its target and stands in its melee (`pursue`).
         let senses = Senses {
             dt,
-            seen: look && (x - sx).abs() <= 1.0 && (y - sy).abs() <= 1.0 && !dominated,
+            seen: look && (x - sx).abs() <= 1.0 && (y - sy).abs() <= 1.0 && !unseen,
             here: spot(here),
             hero: spot(hero),
             hero_moves,
