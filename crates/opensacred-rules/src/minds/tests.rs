@@ -299,26 +299,28 @@ fn a_creature_goes_home_only_far_from_it_and_from_the_hero_in_another_sector() {
     };
     let full = Some((42, 42));
     // Of the hero's level, 3,000 from home: never; 6,000: it goes, the hero 600 off.
-    assert!(!thief(1).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
-    assert!(thief(1).leash(at(6_000.0, 0.0), (600.0, 1), true, full));
+    assert!(!thief(1).leash(at(3_000.0, 0.0), (600.0, 1), (true, true), full));
+    assert!(thief(1).leash(at(6_000.0, 0.0), (600.0, 1), (true, true), full));
     // Not in melee, nor in its home's sector, nor wounded.
-    assert!(!thief(1).leash(at(6_000.0, 0.0), (200.0, 1), true, full));
-    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), false, full));
-    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), true, Some((30, 42))));
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (200.0, 1), (true, true), full));
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), (false, true), full));
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), (true, true), Some((30, 42))));
+    // Nor one of a master, whatever its flags (`+0x251`).
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), (true, false), full));
     // More than 3 levels above the hero, 3,000 from home: it goes; 3 above, not.
-    assert!(thief(5).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
-    assert!(!thief(4).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
+    assert!(thief(5).leash(at(3_000.0, 0.0), (600.0, 1), (true, true), full));
+    assert!(!thief(4).leash(at(3_000.0, 0.0), (600.0, 1), (true, true), full));
     // Farther than 2,500 and 5,000: at either, it stays.
-    assert!(!thief(5).leash(at(2_500.0, 0.0), (600.0, 1), true, full));
-    assert!(!thief(1).leash(at(5_000.0, 0.0), (600.0, 1), true, full));
+    assert!(!thief(5).leash(at(2_500.0, 0.0), (600.0, 1), (true, true), full));
+    assert!(!thief(1).leash(at(5_000.0, 0.0), (600.0, 1), (true, true), full));
     // Gone, it fights no more.
     let mut gone = thief(1);
-    assert!(gone.leash(at(6_000.0, 0.0), (600.0, 1), true, full));
+    assert!(gone.leash(at(6_000.0, 0.0), (600.0, 1), (true, true), full));
     assert!(!gone.fighting());
     // At range the leash holds none: it gives up beyond 2,000 of its target alone (#4377).
     let mut archer = thief(5);
     archer.ranged = true;
-    assert!(!archer.leash(at(6_000.0, 0.0), (600.0, 1), true, full));
+    assert!(!archer.leash(at(6_000.0, 0.0), (600.0, 1), (true, true), full));
     assert!(archer.fighting());
 }
 

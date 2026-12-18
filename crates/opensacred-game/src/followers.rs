@@ -1058,9 +1058,8 @@ fn flight(
 }
 
 /// Each follower that does not fight keeps by its master, at every tick of the world, as the
-/// rules decide (`opensacred_rules::minds::keeps`, `on_the_way`, `Mind::helps`): its home moves
-/// with the master, and it is sent at a creature that comes at the master within 350 (600 at
-/// range), else, standing while the master attacks, at the second of the hero's hostiles near the
+/// rules decide (`opensacred_rules::minds::keeps`, `on_the_way`, `Mind::helps`), its home kept:
+/// it is sent at a creature that comes at the master within 350 (600 at range), else, standing while the master attacks, at the second of the hero's hostiles near the
 /// master or at the master's target; else it is put near the master from farther than 1,500,
 /// walks or runs to it from farther than 240 as the master goes, and steps off from nearer than
 /// 150, on its way heading for the master again from farther than 270 and stopping within 170.
@@ -1155,7 +1154,6 @@ fn keep(
         }
         let master = master_at.translation;
         let here = transform.translation;
-        mind.home = spot(master);
         // The first point behind the master, round about it, where it may stand on the master's
         // floor, put there on its own with a way to the master; else it stays (`0x4EBF20`).
         let level = body.level();
@@ -2070,6 +2068,40 @@ mod tests {
         );
         let (world, escort) = escort_after(Heights::default(), 100.0, None, None);
         assert!(world.get::<Walk>(escort).is_none());
+    }
+
+    #[test]
+    fn a_hired_creature_keeps_its_home_as_its_master_walks_and_once_let_go() {
+        // docs/re/ai.md, "The scripts' hired followers": the hire and the letting go keep its
+        // home (`+0x2B9`).
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let at = Vec3::new(300.0, 0.0, 0.0);
+        let hero = world.spawn((Transform::default(), Body::standing())).id();
+        let mind = Mind::new(at, 0x2001, (false, false), None, [70.0, 180.0], (76, 2));
+        let home = mind.home;
+        let hired = world
+            .spawn((
+                mind,
+                Transform::from_translation(at),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        hire(&mut world, hired, hero, true);
+        for x in [0.0, 1_000.0, 2_000.0] {
+            world.get_mut::<Transform>(hero).unwrap().translation.x = x;
+            world.run_system_once(keep).unwrap();
+            assert_eq!(world.get::<Mind>(hired).unwrap().home, home);
+        }
+        world.entity_mut(hired).insert(Hired(Hire::LetsGo));
+        take_hires(&mut world);
+        assert!(world.get::<Follower>(hired).is_none());
+        assert_eq!(world.get::<Mind>(hired).unwrap().home, home);
     }
 
     #[test]
