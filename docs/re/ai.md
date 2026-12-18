@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `ai/houses`, `ai/partners`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
