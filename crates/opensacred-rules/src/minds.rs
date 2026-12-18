@@ -6383,12 +6383,31 @@ pub fn escort_woken(spell: u8, here: Spot, master: Spot) -> bool {
     ESCORT_WOKEN_SPELLS.contains(&spell) && (master - here).length() < ESCORT_WOKEN_WITHIN
 }
 
+/// Whether the hero is in danger for its followers of the flag 4 (`0x4EF150` with the flag 4):
+/// its nearest hostile at `nearest` nearer than 300, or the hero `fighting`.
+pub fn escort_danger(nearest: Option<f32>, fighting: bool) -> bool {
+    fighting || !escort_reaimed(nearest)
+}
+
 /// Whether a follower of the flag 4 at `here` stands rather than keeps by its master at
-/// `master` (`0x4EF150`, `0x4F363D`): while the hero is in danger, its nearest hostile at
-/// `nearest` nearer than 300 or its master fighting, and the master farther than 500 from it.
-pub fn escort_stands(here: Spot, master: Spot, nearest: Option<f32>, fighting: bool) -> bool {
-    let danger = fighting || nearest.is_some_and(|d| d < ESCORT_DANGER);
+/// `master` in danger ([`escort_danger`]) (`0x4F363D`): the master farther than 500 from it;
+/// nearer, its master's danger orders its flight ([`escort_flees`]).
+pub fn escort_stands(here: Spot, master: Spot, danger: bool) -> bool {
     danger && (master - here).length() > ESCORT_STANDS_BEYOND
+}
+
+/// Whether a follower of the flag 4 at `here` is ordered off in its master's danger
+/// ([`escort_danger`]), the master at `master` within 500 of it (`0x4EF150` at `0x539F60`): its
+/// flight, which a step off or a walk to the master that follows overwrites.
+pub fn escort_flees(here: Spot, master: Spot, danger: bool) -> bool {
+    danger && (master - here).length() <= ESCORT_STANDS_BEYOND
+}
+
+/// Whether a walking follower of the flag 4 of a player's master heads for the master again
+/// ([`OnTheWay::HeadsAgain`]), the hero's nearest hostile at `nearest`: not while that one is
+/// nearer than 300, its master's fight not counted (`0x4F4F10`–`0x4F4F34`).
+pub fn escort_reaimed(nearest: Option<f32>) -> bool {
+    !nearest.is_some_and(|d| d < ESCORT_DANGER)
 }
 
 /// What a follower walking at `here` does on its way about its master at `master` (`0x4F4770`).
@@ -6403,8 +6422,9 @@ pub enum OnTheWay {
 }
 
 /// What a follower walking at `here` does about its master at `master`, unless it steps off
-/// from it (the walk's mode 3, `0x4F4770`).
-pub fn on_the_way(here: Spot, master: Spot, stepping_off: bool) -> Option<OnTheWay> {
+/// from it (the walk's mode 3, `0x4F4770`): it heads again only where it `reaims`
+/// ([`escort_reaimed`]).
+pub fn on_the_way(here: Spot, master: Spot, stepping_off: bool, reaims: bool) -> Option<OnTheWay> {
     let d = (master - here).length();
     if d > PUT_NEAR {
         Some(OnTheWay::PutNear)
@@ -6412,7 +6432,7 @@ pub fn on_the_way(here: Spot, master: Spot, stepping_off: bool) -> Option<OnTheW
         None
     } else if d < ARRIVES {
         Some(OnTheWay::Stops)
-    } else if d > HEADS_AGAIN {
+    } else if d > HEADS_AGAIN && reaims {
         Some(OnTheWay::HeadsAgain)
     } else {
         None
