@@ -940,6 +940,96 @@ pub(crate) fn spot(point: Vec3) -> Spot {
     Spot::new(point.x, point.z)
 }
 
+/// A follower as its master's alert finds it (`0x4E0010`).
+#[derive(Clone, Copy)]
+struct Alerted {
+    /// The follower.
+    entity: Entity,
+    /// Its master.
+    master: Entity,
+    /// Where it stands.
+    at: Vec3,
+    /// Whether it is of the flag 4 ([`Follower::escorted`]).
+    escorts: bool,
+    /// Whether it is the Vampiress's guarding bat (the mark `0x200`, `0x4E0183`), which the alert
+    /// passes over.
+    guards: bool,
+    /// The creature it fights, where it fights one.
+    foe: Option<Entity>,
+    /// Whether it fights, or casts (the AI's state 6).
+    busy: bool,
+    /// Whether it moves (`+0x150` 1).
+    moves: bool,
+}
+
+/// What the alerts of the creatures `comers` that come at the masters (each with where it stands
+/// and whether at range, [`minds::defends`]) do to the followers `listed`, in their masters'
+/// lists' order (`0x4E0010`; docs/re/ai.md, "Followers", "Its foes", "Its flight"): each walks its
+/// master's list, which
+/// - a follower that fights the comer already ends;
+/// - a follower that fights another, or casts, is passed by;
+/// - a follower hostile to the comer by `hates` (`0x548F60`) is sent at it, which ends the alert;
+/// - one of the flag 4 standing within 400 of its master runs, the alert going on, and one farther
+///   or moving ends it;
+/// - the guarding bat and the rest are passed by.
+///
+/// Returns the followers sent, each with its comer, and the followers of the flag 4 that run.
+fn alerts(
+    listed: &[Alerted],
+    comers: &[(Entity, Vec3, bool)],
+    master_at: impl Fn(Entity) -> Option<Vec3>,
+    hates: impl Fn(Entity, Entity) -> bool,
+) -> (Vec<(Entity, Entity)>, Vec<Entity>) {
+    let mut sent: Vec<(Entity, Entity)> = Vec::new();
+    let mut runs: Vec<Entity> = Vec::new();
+    let mut masters: Vec<Entity> = Vec::new();
+    for one in listed {
+        if !masters.contains(&one.master) {
+            masters.push(one.master);
+        }
+    }
+    for master in masters {
+        let Some(at) = master_at(master) else {
+            continue;
+        };
+        for &(comer, comer_at, ranged) in comers {
+            if !minds::defends(spot(at), spot(comer_at), ranged) {
+                continue;
+            }
+            for one in listed.iter().filter(|one| one.master == master) {
+                if one.escorts {
+                    if (one.at - at).xz().length().round() > RUNS_WITHIN || one.moves {
+                        break;
+                    }
+                    if !runs.contains(&one.entity) {
+                        runs.push(one.entity);
+                    }
+                    continue;
+                }
+                if one.guards {
+                    continue;
+                }
+                let foe = sent
+                    .iter()
+                    .find(|&&(sent, _)| sent == one.entity)
+                    .map(|&(_, foe)| foe)
+                    .or(one.foe);
+                if foe == Some(comer) {
+                    break;
+                }
+                if one.busy || foe.is_some() {
+                    continue;
+                }
+                if hates(one.entity, comer) {
+                    sent.push((one.entity, comer));
+                    break;
+                }
+            }
+        }
+    }
+    (sent, runs)
+}
+
 /// Each follower that does not fight keeps by its master, at every tick of the world, as the
 /// rules decide (`opensacred_rules::minds::keeps`, `on_the_way`, `Mind::helps`): its home moves
 /// with the master, and it is sent at a creature that comes at the master within 350 (600 at
@@ -971,6 +1061,7 @@ fn keep(
         Without<Follower>,
     >,
     others: Query<(Entity, &GlobalTransform, &Mind), (Without<Follower>, Without<Dies>)>,
+    list: Res<List>,
     mut followers: Query<
         (
             Entity,
@@ -991,11 +1082,41 @@ fn keep(
         .filter(|(_, _, mind)| mind.hostile() && mind.fighting() && mind.foe().is_none())
         .map(|(entity, at, mind)| (entity, at.translation(), mind.ranged))
         .collect();
-    // The foes the followers are sent at in this tick, each at one follower.
-    let mut sent: Vec<Entity> = followers
+    // The alerts of the creatures that come at the masters, each walking its master's list in
+    // its order, the hero's followers' list's (`0x4E0010`).
+    let mut listed: Vec<Alerted> = followers
         .iter()
-        .filter_map(|(.., mind, _, _, _)| mind.foe())
+        .map(
+            |(entity, transform, _, mind, follower, walk, casting)| Alerted {
+                entity,
+                master: follower.master,
+                at: transform.translation,
+                escorts: follower.escorted,
+                guards: mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0,
+                foe: mind.foe(),
+                busy: mind.fighting() || casting,
+                moves: walk.is_some(),
+            },
+        )
         .collect();
+    listed.sort_by_key(|one| {
+        list.0
+            .iter()
+            .position(|&entity| entity == one.entity)
+            .unwrap_or(usize::MAX)
+    });
+    let (sent, runs) = alerts(
+        &listed,
+        &attackers,
+        |master| masters.get(master).ok().map(|(at, ..)| at.translation),
+        |one, comer| {
+            followers
+                .get(one)
+                .ok()
+                .zip(others.get(comer).ok())
+                .is_some_and(|((_, _, _, mind, ..), (_, _, comer))| mind.hates(comer))
+        },
+    );
     for (entity, transform, way, mut mind, mut follower, walk, casting) in &mut followers {
         let Ok((master_at, body, attack, making, playing, wounds)) = masters.get(follower.master)
         else {
@@ -1037,13 +1158,10 @@ fn keep(
             continue;
         }
         // One of the flag 4 seeks no fight: within 400 of its master and standing, it runs from a
-        // creature that comes at the master (`0x4E0010`, `0x539F60`).
+        // creature that comes at the master as the alert reaches it (`0x4E0010`, `0x539F60`).
         if follower.escorted {
-            let comes = attackers
-                .iter()
-                .any(|&(_, at, ranged)| minds::defends(spot(master), spot(at), ranged));
             let from = (here - master).xz();
-            if comes && walk.is_none() && from.length() <= RUNS_WITHIN {
+            if runs.contains(&entity) {
                 let to = if (RUNS_ALONG.0..=RUNS_ALONG.1).contains(&from.length()) {
                     here.xz() + from.normalize() * RUNS_BEYOND
                 } else {
@@ -1062,12 +1180,12 @@ fn keep(
                 continue;
             }
         }
-        // A creature that comes at the master sends the first follower not fighting at it,
-        // unless one fights it already (`0x4E0010`), but her guarding bat (`0x4E0183`, #4103).
-        let guards = mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0;
-        let defends = attackers.iter().find(|&&(foe, at, ranged)| {
-            !guards && !sent.contains(&foe) && minds::defends(spot(master), spot(at), ranged)
-        });
+        // A creature that comes at the master sends the follower its alert reaches
+        // ([`alerts`]).
+        let defends = sent
+            .iter()
+            .find(|&&(one, _)| one == entity)
+            .map(|&(_, foe)| foe);
         // While the master attacks: the second of the hero's hostiles near the master, else the
         // master's target (`0x4F4044`).
         let target = attack
@@ -1092,7 +1210,6 @@ fn keep(
         // `0x4EE030`; docs/re/ai.md, "Followers").
         let behaves = minds::keeps(spot(here), spot(master)) != Keeps::Stands;
         let foe = defends
-            .map(|&(foe, ..)| foe)
             .or_else(|| {
                 behaves
                     .then(|| mind.helps(spot(master), target, second))
@@ -1104,7 +1221,6 @@ fn keep(
         {
             mind.enters(entry, false);
             debug!("followers: {entity} goes at {foe} for {}", follower.master);
-            sent.push(foe);
             follower.stepping_off = false;
             commands.entity(entity).remove::<Walk>();
             continue;
@@ -1657,6 +1773,104 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_walks_its_masters_list_ended_by_a_follower_at_its_comer_or_a_far_or_moving_escort()
+    {
+        // docs/re/ai.md, "Followers", "Its flight" (`0x4E0010`).
+        let mut world = World::new();
+        let [master, comer, other, a, b, c] = [(); 6].map(|()| world.spawn_empty().id());
+        let at = |x: f32| Vec3::new(x, 0.0, 0.0);
+        let one = |entity, x: f32| Alerted {
+            entity,
+            master,
+            at: at(x),
+            escorts: false,
+            guards: false,
+            foe: None,
+            busy: false,
+            moves: false,
+        };
+        let comers = [(comer, at(100.0), false)];
+        let alert = |listed: &[Alerted], hostile: &[Entity]| {
+            alerts(
+                listed,
+                &comers,
+                |_| Some(at(0.0)),
+                |one, _| hostile.contains(&one),
+            )
+        };
+        let hostile = [a, b, c];
+        // The first idle one hostile to the comer is sent, and the alert ends there.
+        assert_eq!(
+            alert(&[one(a, 50.0), one(b, 50.0)], &hostile),
+            (vec![(a, comer)], vec![])
+        );
+        // One that fights the comer already ends it before the next; one that fights another is
+        // passed by, as one not hostile to the comer is.
+        let at_comer = Alerted {
+            foe: Some(comer),
+            busy: true,
+            ..one(a, 50.0)
+        };
+        let at_other = Alerted {
+            foe: Some(other),
+            busy: true,
+            ..one(a, 50.0)
+        };
+        assert_eq!(alert(&[at_comer, one(b, 50.0)], &hostile), (vec![], vec![]));
+        assert_eq!(
+            alert(&[one(b, 50.0), at_comer], &hostile),
+            (vec![(b, comer)], vec![])
+        );
+        assert_eq!(
+            alert(&[at_other, one(b, 50.0)], &hostile),
+            (vec![(b, comer)], vec![])
+        );
+        assert_eq!(
+            alert(&[one(a, 50.0), one(b, 50.0)], &[b]),
+            (vec![(b, comer)], vec![])
+        );
+        // The guarding bat is passed by.
+        let bat = Alerted {
+            guards: true,
+            ..one(a, 50.0)
+        };
+        assert_eq!(
+            alert(&[bat, one(b, 50.0)], &hostile),
+            (vec![(b, comer)], vec![])
+        );
+        // Escorts within 400 run, the alert going on; a moving one or one beyond 400 ends it.
+        let escort = |entity, x| Alerted {
+            escorts: true,
+            ..one(entity, x)
+        };
+        assert_eq!(
+            alert(
+                &[escort(a, 300.0), escort(b, 400.4), one(c, 50.0)],
+                &hostile
+            ),
+            (vec![(c, comer)], vec![a, b])
+        );
+        let walking = Alerted {
+            moves: true,
+            ..escort(a, 50.0)
+        };
+        assert_eq!(
+            alert(&[walking, escort(b, 50.0)], &hostile),
+            (vec![], vec![])
+        );
+        assert_eq!(
+            alert(&[escort(a, 401.0), escort(b, 50.0), one(c, 50.0)], &hostile),
+            (vec![], vec![])
+        );
+        // A comer beyond 350 of the master raises no alert.
+        let far = [(comer, at(400.0), false)];
+        assert_eq!(
+            alerts(&[one(a, 50.0)], &far, |_| Some(at(0.0)), |_, _| true),
+            (vec![], vec![])
+        );
+    }
+
+    #[test]
     fn a_follower_takes_its_masters_target_walking_or_standing_but_in_its_band() {
         // docs/re/ai.md, "Followers": its behaviour runs whatever its action, out of the band of
         // 150 to 240 about the master alone (`0x5445E6`, `0x4F4044`).
@@ -1666,6 +1880,7 @@ mod tests {
         world.insert_resource(Dice(Rng::of(1, 2, 3)));
         world.init_resource::<Heights>();
         world.init_resource::<Nearest>();
+        world.init_resource::<List>();
         let at = |x: f32| Transform::from_translation(Vec3::new(x, 0.0, 0.0));
         let goblin = world
             .spawn((
