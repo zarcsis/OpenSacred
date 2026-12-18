@@ -1204,6 +1204,141 @@ fn a_townsperson_runs_its_ways_before_the_daemon() {
 }
 
 #[test]
+fn a_follower_takes_its_partners_gait_and_steps_off_to_a_point_in_a_straight_line() {
+    // docs/re/ai.md, "Partners", "The gait": after a walking partner or the hero at its gait,
+    // after a standing creature at a walk, and off a partner at its gait kept standing.
+    let mind = Mind::new(Vec3::ZERO, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    let walking = Walk::run(Vec3::X, None, 180.0);
+    let runner = Partner::creature(Vec3::ZERO, &mind, Some(&walking), (false, false));
+    assert!(runner.runs && runner.run_after());
+    let walker = Partner::creature(
+        Vec3::ZERO,
+        &mind,
+        Some(&Walk::to(Vec3::X, None, 70.0)),
+        (true, false),
+    );
+    assert!(!walker.runs && !walker.run_after());
+    let stood = Partner::creature(Vec3::ZERO, &mind, None, (true, false));
+    assert!(stood.runs && !stood.run_after());
+    assert!(Partner::hero(Vec3::ZERO, true, false).run_after());
+    assert!(!Partner::hero(Vec3::ZERO, false, false).run_after());
+    // Its step-off's point in a straight line on the ground, none beyond it.
+    let heights = open_field();
+    let here = at_cell(30.0, 20.0);
+    assert!(reaches(here, None, spot(at_cell(40.0, 20.0)), &heights));
+    assert!(!reaches(here, None, spot(at_cell(-40.0, 20.0)), &heights));
+}
+
+#[test]
+fn a_creature_keeps_the_gait_of_its_last_walk_standing() {
+    let mut app = App::new();
+    app.add_systems(Update, gaits);
+    let mind = || Mind::new(Vec3::ZERO, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    let creature = app
+        .world_mut()
+        .spawn((mind(), Walk::run(Vec3::X, None, 180.0)))
+        .id();
+    app.update();
+    assert!(app.world().get::<Ran>(creature).is_some());
+    app.world_mut().entity_mut(creature).remove::<Walk>();
+    app.update();
+    assert!(app.world().get::<Ran>(creature).is_some());
+    app.world_mut()
+        .entity_mut(creature)
+        .insert(Walk::to(Vec3::X, None, 70.0));
+    app.update();
+    assert!(app.world().get::<Ran>(creature).is_none());
+}
+
+#[test]
+fn a_meeting_turns_back_an_idle_partner_and_ends_at_one_that_trades_or_plays_a_clip_once() {
+    // docs/re/ai.md, "Partners", "The meeting".
+    let mut world = World::new();
+    let (follower, partner) = (world.spawn_empty().id(), world.spawn_empty().id());
+    let rng = (0..)
+        .map(|seed| Rng::of(3, 4, seed))
+        .find(|rng| rng.clone().below(2) == 0)
+        .unwrap();
+    let standing = Partner::hero(Vec3::X * 150.0, false, false);
+    let standing = Partner {
+        player: false,
+        ..standing
+    };
+    let meet = |creature: u32, seen: Partner| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x8,
+            (true, true),
+            None,
+            [70.0, 180.0],
+            (creature, 3),
+        );
+        mind.partner = Some(partner);
+        let (mut turns, mut doings, mut stops) = (Vec::new(), Vec::new(), Vec::new());
+        let talk = meets(
+            (follower, Vec3::ZERO),
+            (partner, &seen),
+            (&mut mind, false),
+            &mut rng.clone(),
+            (&mut turns, &mut doings, &mut stops),
+        );
+        assert!(mind.partner.is_none() && mind.last == Some(partner));
+        (talk, turns, doings, stops)
+    };
+    // An idle partner standing in the AI's state 0 is turned back alone, and listens.
+    let (talk, turns, doings, stops) = meet(640, standing);
+    assert_eq!(talk, Talk::Talks);
+    assert_eq!(turns, [(follower, standing.at), (partner, Vec3::ZERO)]);
+    assert_eq!(doings, [(partner, activity::LISTENS)]);
+    assert!(stops.is_empty());
+    // One walking, or on its own way in the AI's state 2, is stopped too.
+    for moving in [
+        Partner {
+            walks: true,
+            ..standing
+        },
+        Partner {
+            active: true,
+            ..standing
+        },
+    ] {
+        assert_eq!(meet(640, moving).3, [partner]);
+    }
+    // A deaf one is neither turned nor stopped, and listens.
+    let (talk, turns, doings, stops) = meet(
+        640,
+        Partner {
+            deaf: true,
+            walks: true,
+            ..standing
+        },
+    );
+    assert_eq!(talk, Talk::Talks);
+    assert_eq!(turns, [(follower, standing.at)]);
+    assert!(doings == [(partner, activity::LISTENS)] && stops.is_empty());
+    // One that trades or plays a clip once ends the meeting at the follower's turn.
+    for busy in [
+        Partner {
+            trades: true,
+            ..standing
+        },
+        Partner {
+            once: true,
+            walks: true,
+            ..standing
+        },
+    ] {
+        let (talk, turns, doings, stops) = meet(640, busy);
+        assert_eq!(talk, Talk::Silent);
+        assert_eq!(turns, [(follower, standing.at)]);
+        assert!(doings.is_empty() && stops.is_empty());
+    }
+    // A child forgets its partner and turns to none.
+    let (talk, turns, ..) = meet(229, standing);
+    assert!(talk == Talk::Silent && turns.is_empty());
+}
+
+#[test]
 fn a_creature_goes_for_a_marked_closed_door_of_its_own_sector() {
     let mut world = World::new();
     let (ours, theirs, open) = (
