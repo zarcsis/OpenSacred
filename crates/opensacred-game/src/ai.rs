@@ -1233,8 +1233,8 @@ fn think(
         // throw's flight, which its timer counts not (`+0x14` bit `0x100000`, #4115).
         let sliding = knocked.is_some();
         let flight = flung || knocked.is_some_and(|knocked| knocked.throw.is_some());
-        // A knocked creature thinks nothing while it slides, but for its timer while it is held
-        // (`opensacred_rules::minds::Mind::knocked`).
+        // A knocked creature thinks nothing while it slides, but for its timer and the hero's
+        // look's idle action while it is held (`opensacred_rules::minds::Mind::knocked`).
         if sliding && !mind.held() {
             continue;
         }
