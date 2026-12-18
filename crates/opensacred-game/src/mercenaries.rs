@@ -10,7 +10,7 @@
 //! #1733); an item refused makes none, as the original's (8, `0x11`) is played by no case of the
 //! sound manager. A potion
 //! held the follower drinks (`0x54AA80` on it, #2904), as the belt's are drunk (`belt::drunk`),
-//! the potion gone from the cursor where it does anything.
+//! the potion gone from the cursor whatever it does ([`gives_potion`]).
 
 use bevy::prelude::*;
 use opensacred_rules::drops::Dropped;
@@ -67,6 +67,39 @@ fn name_key(name: Option<&ScriptName>, creature: u32) -> u32 {
         .unwrap_or(creature)
 }
 
+/// Gives the potion held on the cursor to `follower` to drink, as the belt's are drunk
+/// (`belt::drunk`), the potion leaving the cursor used up whatever it does (`0x6D6C70`,
+/// `0x54AA80` on the follower; docs/re/ai.md, "A hireling's hands"). Whether the cursor held a
+/// potion.
+fn gives_potion(
+    commands: &mut Commands,
+    (follower, health): (Entity, &mut Health),
+    pack: &mut Pack,
+    (healing, sounds, dice): (
+        &potions::Potions,
+        &mut MessageWriter<crate::sfx::Play>,
+        &mut Rng,
+    ),
+) -> bool {
+    let Some(item) = pack
+        .held
+        .as_ref()
+        .map(|held| held.dropped.item)
+        .filter(|&item| potions::kind(item).is_some())
+    else {
+        return false;
+    };
+    crate::belt::drunk(
+        commands,
+        (follower, false),
+        (health, None),
+        (item, healing),
+        (None, sounds, dice),
+    );
+    pack.held = None;
+    crate::belt::used_up(sounds);
+    true
+}
 /// A left click on a follower's entry of the column (`0x6D6C70`'s entries 1 to 4).
 #[expect(
     clippy::too_many_arguments,
@@ -112,26 +145,14 @@ fn press(
     let Ok(((arms, mind, mut health, combat), given, name)) = followers.get_mut(follower) else {
         return;
     };
-    // A potion held the follower drinks, and it leaves the cursor used up where it does anything
-    // (`0x6D6C70`, `0x54AA80` on the follower; seen, #2904).
-    if let Some(item) = pack
-        .held
-        .as_ref()
-        .map(|held| held.dropped.item)
-        .filter(|&item| potions::kind(item).is_some())
-    {
-        let healing = healing.map(|h| h.0).unwrap_or_default();
-        let dice = dice.get_or_insert_with(|| crate::seed::dice(2904));
-        if crate::belt::drunk(
-            &mut commands,
-            (follower, false),
-            (&mut health, None),
-            (item, &healing),
-            (None, &mut sounds, dice),
-        ) {
-            pack.held = None;
-            crate::belt::used_up(&mut sounds);
-        }
+    let healing = healing.map(|h| h.0).unwrap_or_default();
+    let dice = dice.get_or_insert_with(|| crate::seed::dice(2904));
+    if gives_potion(
+        &mut commands,
+        (follower, &mut health),
+        &mut pack,
+        (&healing, &mut sounds, dice),
+    ) {
         return;
     }
     let health = &*health;
@@ -264,5 +285,65 @@ mod tests {
         let scripted = ScriptName("merc_1".to_owned());
         assert_eq!(name_key(Some(&scripted), 322), 322);
         assert_eq!(name_key(None, 77), 77);
+    }
+
+    #[test]
+    fn a_potion_pressed_on_a_follower_leaves_the_cursor_whatever_it_does() {
+        // docs/re/ai.md, "A hireling's hands" (`0x6D6C70`, `0x54AA80`).
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<Pack>();
+        let follower = world.spawn_empty().id();
+        // The small healing potion and the drivers' combo cocktail, which no follower drinks
+        // to any end (`belt::drunk`), and a sword.
+        let (heals, cocktail, sword) = (5171, 5172, 1711);
+        let mut press = |item: u32, current: u32| {
+            world.resource_mut::<Pack>().held = Some(crate::pickup::Held {
+                key: 0,
+                dropped: Dropped {
+                    kind: opensacred_rules::drops::Kind::Other,
+                    item,
+                    level: 0,
+                    key: 16,
+                    quality: 0,
+                    amount: 1,
+                    values: None,
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+                size: (1, 1),
+            });
+            world
+                .run_system_once(
+                    move |mut commands: Commands,
+                          mut pack: ResMut<Pack>,
+                          mut sounds: MessageWriter<crate::sfx::Play>| {
+                        let mut health = Health {
+                            current,
+                            most: 48,
+                            level: 1,
+                        };
+                        let healing = potions::Potions::new([30, 60, 100], 1);
+                        let given = gives_potion(
+                            &mut commands,
+                            (follower, &mut health),
+                            &mut pack,
+                            (&healing, &mut sounds, &mut Rng::of(1, 2, 3)),
+                        );
+                        (given, health.current, pack.held.is_none())
+                    },
+                )
+                .unwrap()
+        };
+        // Wounded, it heals; whole, the potion is spent all the same, and so is a cocktail.
+        assert_eq!(press(heals, 10), (true, 24, true));
+        assert_eq!(press(heals, 48), (true, 48, true));
+        assert_eq!(press(cocktail, 10), (true, 10, true));
+        // Not a potion: it stays on the cursor for the hands.
+        assert_eq!(press(sword, 10), (false, 10, false));
     }
 }
