@@ -1068,8 +1068,8 @@ fn keep(
         let defends = attackers.iter().find(|&&(foe, at, ranged)| {
             !guards && !sent.contains(&foe) && minds::defends(spot(master), spot(at), ranged)
         });
-        // Standing while the master attacks: the second of the hero's hostiles near the master,
-        // else the master's target (`0x4F4044`).
+        // While the master attacks: the second of the hero's hostiles near the master, else the
+        // master's target (`0x4F4044`).
         let target = attack
             .and_then(crate::attack::Attack::target)
             .or(playing.map(crate::making::Playing::target))
@@ -1087,10 +1087,14 @@ fn keep(
         } else {
             minds::Entry::Own
         };
+        // Its behaviour, which takes them, runs walking or standing, but not within the band of
+        // 150 to 240 about the master, where it stands until an alert or a blow (`0x5445E6`,
+        // `0x4EE030`; docs/re/ai.md, "Followers").
+        let behaves = minds::keeps(spot(here), spot(master)) != Keeps::Stands;
         let foe = defends
             .map(|&(foe, ..)| foe)
             .or_else(|| {
-                walk.is_none()
+                behaves
                     .then(|| mind.helps(spot(master), target, second))
                     .flatten()
             })
@@ -1650,6 +1654,58 @@ mod tests {
         world.write_message(hit(goblin, hero));
         world.run_system_once(answer_strikes).unwrap();
         assert_eq!(world.get::<Mind>(free).unwrap().foe(), None);
+    }
+
+    #[test]
+    fn a_follower_takes_its_masters_target_walking_or_standing_but_in_its_band() {
+        // docs/re/ai.md, "Followers": its behaviour runs whatever its action, out of the band of
+        // 150 to 240 about the master alone (`0x5445E6`, `0x4F4044`).
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        let at = |x: f32| Transform::from_translation(Vec3::new(x, 0.0, 0.0));
+        let goblin = world
+            .spawn((
+                Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2)),
+                GlobalTransform::from_translation(Vec3::new(400.0, 0.0, 0.0)),
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                at(0.0),
+                Body::standing(),
+                crate::making::Making {
+                    art: 0,
+                    target: goblin,
+                    point: None,
+                    level: None,
+                },
+            ))
+            .id();
+        let mut follower = |x: f32, walks: bool| {
+            let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+            mind.flags = minds::FOLLOWS;
+            mind.side = HIRED_SIDE;
+            let mut entity =
+                world.spawn((mind, Follower::of(hero), at(x), InTheWay::of(0, 0, None)));
+            if walks {
+                entity.insert(Walk::to(Vec3::ZERO, None, 70.0));
+            }
+            entity.id()
+        };
+        let in_band = follower(200.0, false);
+        let walking_in_band = follower(220.0, true);
+        let walking = follower(300.0, true);
+        let near = follower(100.0, false);
+        world.run_system_once(keep).unwrap();
+        let foe = |entity| world.get::<Mind>(entity).unwrap().foe();
+        assert_eq!(foe(in_band), None);
+        assert_eq!(foe(walking_in_band), None);
+        assert_eq!(foe(walking), Some(goblin));
+        assert_eq!(foe(near), Some(goblin));
     }
 
     #[test]
