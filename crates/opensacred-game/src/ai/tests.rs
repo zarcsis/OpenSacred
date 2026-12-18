@@ -623,6 +623,8 @@ fn a_guard_takes_the_nearest_creature_hostile_to_it_of_the_sectors_about_it() {
         level: 11,
         size: 130,
         turned: false,
+        fighting: false,
+        tagged: false,
     };
     let me = Entity::from_raw_u32(1).unwrap();
     let side = crate::iso::CELL * 64.0;
@@ -1103,6 +1105,7 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
                 own: 0.0,
                 ranked: false,
                 fellow_fights: false,
+                followed: false,
             };
             archer
                 .thinks
@@ -1810,6 +1813,105 @@ fn an_enter_groups_step_sends_its_held_member_and_moves_its_confused_ones_home_a
     assert!(world.get::<Walk>(held).is_some());
     assert!(world.get::<Walk>(confused).is_none());
     assert_ne!(world.get::<Mind>(confused).unwrap().home, home);
+}
+
+#[test]
+fn the_heros_hired_follower_stops_an_idle_goblins_look_among_the_fighters() {
+    // docs/re/ai.md, "Foes among the creatures": the scan of the hero's list of followers
+    // (`0x543278`–`0x543387`) comes before the look's roll, which it spares.
+    let takes_the_fighter = |hired: bool, seed: usize| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .insert_resource(Minds {
+                rng: crate::seed::dice(seed),
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(open_field())
+            .add_systems(Update, think);
+        app.world_mut().resource_mut::<Nearest>().looked = true;
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at_cell(10.5, 10.5)),
+                Body::standing(),
+            ))
+            .id();
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let mut spawn = |at: Vec3, mind: Mind| {
+            app.world_mut()
+                .spawn((
+                    mind,
+                    Transform::from_translation(at),
+                    InTheWay::of(0, 0, None),
+                    layered,
+                ))
+                .id()
+        };
+        // A goblin, and a soldier of the side 7 fighting nearer it than the hero.
+        let goblin = Mind::new(
+            at_cell(14.5, 10.5),
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        let goblin = spawn(at_cell(14.5, 10.5), goblin);
+        let mut soldier = Mind::new(
+            at_cell(13.5, 10.5),
+            0x4000,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (689, 14),
+        );
+        soldier.side = 7;
+        assert!(soldier.send_at(goblin));
+        let soldier = spawn(at_cell(13.5, 10.5), soldier);
+        if hired {
+            // The hero's hired follower, far off.
+            let mut follower = Mind::new(
+                at_cell(40.5, 40.5),
+                0,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            );
+            follower.flags = minds::FOLLOWS;
+            follower.side = crate::followers::HIRED_SIDE;
+            let follower = spawn(at_cell(40.5, 40.5), follower);
+            app.world_mut()
+                .entity_mut(follower)
+                .insert(crate::followers::Follower::of(hero));
+        }
+        for _ in 0..40 {
+            app.update();
+            let mind = app.world().get::<Mind>(goblin).unwrap();
+            if mind.fighting() {
+                return mind.foe() == Some(soldier);
+            }
+        }
+        panic!("the goblin took no target");
+    };
+    assert!((0..20).any(|seed| takes_the_fighter(false, seed)));
+    assert!(!(0..20).any(|seed| takes_the_fighter(true, seed)));
 }
 
 #[test]

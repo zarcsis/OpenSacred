@@ -4004,6 +4004,7 @@ fn sensing<'a>(d: f32, dt: f32, (seen, moves, held): (bool, bool, bool)) -> Sens
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     }
 }
 
@@ -4093,6 +4094,9 @@ fn a_take_up_of_the_hero_held_ends_dormant_and_of_a_foe_goes_on() {
         takes_on: true,
         size: SIZE,
         creature: GOBLIN,
+        side: FIGHTERS,
+        fights: true,
+        marked: false,
     }];
     let mut rng = Rng::of(48, 38, 4);
     let (mut at_foe, mut at_hero) = (0, 0);
@@ -5141,6 +5145,134 @@ fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_till_the_h
         goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
         Some(Pursues::StandsOff)
     );
+}
+
+/// The side of the fighters that the looks' tests weigh, none of their lookers'.
+const FIGHTERS: u8 = 15;
+
+#[test]
+fn an_idle_hostiles_look_takes_a_near_fighter_or_a_marked_one_in_one_tick_of_three() {
+    use crate::spawning::Script;
+    // docs/re/ai.md, "Foes among the creatures": the hero 500 off, a goblin of the side 2.
+    let goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    let hero = at(500.0, 0.0);
+    let foe = |x: f32, side: u8, fights: bool, marked: bool| Foe {
+        at: at(x, 0.0),
+        takes_on: true,
+        size: SIZE,
+        creature: GOBLIN,
+        side,
+        fights,
+        marked,
+    };
+    let look = |mind: &Mind, foes: &[Foe], followed: bool, rolls: Vec<u32>| {
+        let mut script = Script::new(rolls);
+        let picked = mind.picks_foe((at(0.0, 0.0), hero), foes, followed, &mut script);
+        (picked, script.taken())
+    };
+    let fighter = foe(200.0, FIGHTERS, true, false);
+    // The look's roll of 2 gives it, and each found is taken in two cases of three.
+    assert_eq!(look(&goblin, &[fighter], false, vec![2, 1]), (Some(0), 2));
+    assert_eq!(look(&goblin, &[fighter], false, vec![2, 0]), (None, 2));
+    assert_eq!(look(&goblin, &[fighter], false, vec![1, 1]), (None, 1));
+    // The hero's list holding a follower that stops the looks, it draws no roll and looks not.
+    assert_eq!(look(&goblin, &[fighter], true, vec![2, 1]), (None, 0));
+    // The last taken counts.
+    let two = [fighter, foe(300.0, FIGHTERS, true, false)];
+    assert_eq!(look(&goblin, &two, false, vec![2, 1, 1]), (Some(1), 3));
+    assert_eq!(look(&goblin, &two, false, vec![2, 1, 0]), (Some(0), 3));
+    // Not fighting, of its own side or farther than the hero, a plain one is passed, with no
+    // roll drawn; no farther than the hero by the rounded distances, it is taken.
+    for passed in [
+        foe(200.0, FIGHTERS, false, false),
+        foe(200.0, 2, true, false),
+        foe(500.6, FIGHTERS, true, false),
+    ] {
+        assert_eq!(look(&goblin, &[passed], false, vec![2, 1]), (None, 1));
+    }
+    assert_eq!(
+        look(
+            &goblin,
+            &[foe(500.4, FIGHTERS, true, false)],
+            false,
+            vec![2, 1]
+        ),
+        (Some(0), 2)
+    );
+    // A marked one, turned or of the scripts' tag, whatever its side, its fight and its distance
+    // against the hero's, but nearer than 800 by the rounded distance.
+    let marked = foe(799.4, 2, false, true);
+    assert_eq!(look(&goblin, &[marked], false, vec![2, 1]), (Some(0), 2));
+    let beyond = foe(799.6, 2, false, true);
+    assert_eq!(look(&goblin, &[beyond], false, vec![2, 1]), (None, 1));
+    // So is a fighter nearer than 800 alone, the hero farther.
+    let far_hero = |foes: &[Foe]| {
+        let mut script = Script::new(vec![2, 1]);
+        goblin.picks_foe((at(0.0, 0.0), at(2_000.0, 0.0)), foes, false, &mut script)
+    };
+    assert_eq!(far_hero(&[foe(799.4, FIGHTERS, true, false)]), Some(0));
+    assert_eq!(far_hero(&[foe(799.6, FIGHTERS, true, false)]), None);
+}
+
+#[test]
+fn the_side_5_the_turned_and_the_type_75_look_always_and_take_those_their_cases_admit() {
+    use crate::spawning::Script;
+    let hero = at(500.0, 0.0);
+    let foe = |side: u8, creature: u32| Foe {
+        at: at(700.0, 0.0),
+        takes_on: true,
+        size: SIZE,
+        creature,
+        side,
+        fights: false,
+        marked: false,
+    };
+    let look = |mind: &Mind, foe: Foe, followed: bool, rolls: Vec<u32>| {
+        let mut script = Script::new(rolls);
+        let picked = mind.picks_foe((at(0.0, 0.0), hero), &[foe], followed, &mut script);
+        (picked, script.taken())
+    };
+    // A black rider of the side 5 looks whatever its roll and the hero's followers, and takes
+    // one that does not fight, farther than the hero, of a side not 3, 5 or 6.
+    let mut rider = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    rider.side = LOOKS_ALWAYS;
+    assert_eq!(
+        look(&rider, foe(2, GOBLIN), false, vec![0, 1]),
+        (Some(0), 2)
+    );
+    assert_eq!(look(&rider, foe(2, GOBLIN), true, vec![1]), (Some(0), 1));
+    for spared in SPARED_BY_SIDE_5 {
+        assert_eq!(
+            look(&rider, foe(spared, GOBLIN), false, vec![0, 1]),
+            (None, 1)
+        );
+    }
+    // One turned over takes any.
+    let mut turned = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    turned.turned = true;
+    assert_eq!(look(&turned, foe(5, GOBLIN), true, vec![1]), (Some(0), 1));
+    // The type 75 takes those of its own side too, not of the types it spares.
+    let spider = Mind::new(
+        at(0.0, 0.0),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (AGAINST_ALL, 2),
+    );
+    assert_eq!(look(&spider, foe(2, GOBLIN), true, vec![1]), (Some(0), 1));
+    for spared in SPARED_BY_AGAINST_ALL {
+        assert_eq!(look(&spider, foe(2, spared), true, vec![1]), (None, 0));
+    }
+    // A plain goblin takes none of them.
+    let goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    assert_eq!(look(&goblin, foe(2, GOBLIN), false, vec![2, 1]), (None, 1));
+}
+
+#[test]
+fn a_follower_of_the_flag_0x100_or_of_the_scripts_tag_0x50_stops_the_looks() {
+    assert!(stops_looks(FOLLOWS) && stops_looks(TAGGED) && stops_looks(0x1_0101));
+    assert!(!stops_looks(0) && !stops_looks(0x4 | 0x1));
 }
 
 /// A goblin warrior (76, class 8) fighting the hero in melee.
@@ -6360,6 +6492,7 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     // Idle by the hero without a straight line, it goes for the door in its way.
     let mut opener = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -6400,6 +6533,7 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let mut rider = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     assert!(
@@ -6678,6 +6812,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     for (ranged, ticks) in [(false, 2), (true, 1)] {
         let mut rng = Rng::of(50, 40, 8);
@@ -6772,6 +6907,7 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     // A creature of a script, woken as it is made, with the period 2.5 s.
     let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -6897,6 +7033,7 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     // A creature of a script, awake as it is made, by the hero: with a straight line it
     // attacks; without, it goes for a door that is found, and is busy with it.
@@ -6960,6 +7097,7 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             own: 0.0,
             ranked: false,
             fellow_fights: false,
+            followed: false,
         }
     }
     // Awake as it is made; the idle action, where it comes, is a fidget at the roll 0.
@@ -7043,6 +7181,9 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             takes_on: true,
             size: SIZE,
             creature,
+            side: FIGHTERS,
+            fights: true,
+            marked: false,
         }];
         let thought = think(&senses(500.0, true, &foe), (true, false, false), looks);
         assert_eq!(
@@ -7077,6 +7218,7 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let ranked = Senses {
         ranked: true,
@@ -8386,6 +8528,7 @@ fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_a
     );
     let senses = Senses {
         fellow_fights: true,
+        followed: false,
         ..sensing(600.0, 0.0, (true, true, false))
     };
     for _ in 0..60 {
@@ -8402,6 +8545,7 @@ fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_a
     for senses in [
         Senses {
             fellow_fights: true,
+            followed: false,
             ..sensing(RANGE, 0.0, (true, false, false))
         },
         Senses {
@@ -8429,6 +8573,7 @@ fn the_heros_look_wakes_and_gives_the_idle_action_as_far_as_it_lists() {
     );
     let senses = Senses {
         fellow_fights: true,
+        followed: false,
         ..sensing(2_000.0, 0.0, (true, false, false))
     };
     let thought = member.think(&senses, |_| true, || false, |_| true, &mut rng);
@@ -8563,6 +8708,9 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         takes_on: false,
         size: SIZE,
         creature: GOBLIN,
+        side: FIGHTERS,
+        fights: true,
+        marked: false,
     };
     // The nearest of those nearer than 1,000, whatever their order; none beyond.
     let listed = [
@@ -8601,6 +8749,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let thought = goblin.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks && goblin.fighting);
@@ -8675,6 +8824,7 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let mut rng = Rng::of(30, 73, 1);
     let attacks = |mind: &mut Mind, rng: &mut Rng| {
@@ -8711,6 +8861,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     // A plain hostile one steps about, beyond its wake's reach.
     let mut rng = Rng::of(30, 73, 1);
@@ -8835,6 +8986,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     // The hero's look gives it the idle action alone, without bit 0.
     let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
@@ -9058,6 +9210,7 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let bear = || {
         let mut bear = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (537, 6));
@@ -9069,6 +9222,9 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         takes_on: true,
         size: SIZE,
         creature: GOBLIN,
+        side: FIGHTERS,
+        fights: true,
+        marked: false,
     }];
     let (mut at_boss, mut at_hero) = (0, 0);
     for _ in 0..600 {
@@ -9090,12 +9246,18 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
             takes_on: true,
             size: SIZE,
             creature: GOBLIN,
+            side: FIGHTERS,
+            fights: true,
+            marked: false,
         },
         Foe {
             at: at(-810.0, 0.0),
             takes_on: true,
             size: SIZE,
             creature: GOBLIN,
+            side: FIGHTERS,
+            fights: true,
+            marked: false,
         },
     ];
     let mut blocked = 0;
@@ -9195,6 +9357,9 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         takes_on: true,
         size: SIZE,
         creature: GOBLIN,
+        side: FIGHTERS,
+        fights: true,
+        marked: false,
     };
     let listed = [(
         hunted,
@@ -9226,6 +9391,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         own: 600.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
     hunter.side = 2;
@@ -9244,6 +9410,9 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         takes_on: true,
         size: SIZE,
         creature: GOBLIN,
+        side: FIGHTERS,
+        fights: true,
+        marked: false,
     }];
     let far = (
         Foe {
@@ -9299,6 +9468,7 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     // A goblin made by a fill, not woken, sent at the hero.
     let fighting = || {
@@ -9819,6 +9989,7 @@ fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
         own: 0.0,
         ranked: false,
         fellow_fights: false,
+        followed: false,
     };
     let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
     assert!(mind.sent_at());
