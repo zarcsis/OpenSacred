@@ -332,7 +332,7 @@ Dates come from GitHub metadata, CHANGELOGs and release pages (verified from the
 | M1 Converter | openheilig's format descriptions, the grn2glb and open-grn readers as references, sacred-sdk's `sacred_hash` and disassembler |
 | M2 Vertical slice | OpenGothic's rendering and UI recipes |
 | M3–M4 Rules and quests | the sacred-bild function export and sacred-sdk's addresses, into the local Ghidra project; sacred-bild's RE_NOTES, sacred-sdk's opcode tables, openheilig's bytecode documents |
-| M7 HD assets | the experience of the community's HD mods (PureHD, ReBorn HD): what players consider important |
+| M7 HD assets and mods | the experience of the community's HD mods (PureHD, ReBorn HD): what players consider important |
 
 ## Open questions
 

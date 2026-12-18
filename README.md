@@ -23,7 +23,7 @@ Multiplayer comes after version 1.0; until then there is no networking. Original
 | M4 Quests and world: the scripts translated into Luau and run through the play (the quests, the triggers, the timers, the teleports, the world's changes), the dialogues and the icons over the creatures, the townsfolk's day, the weather's choice | done |
 | M5 UI and effects: the original's main menu and choice of the hero, the difficulty levels, the interface over the world, the inventory, the character's sheet, the trade and the blacksmith, the quest log and the maps, the effects, the weather drawn, the sound by the profiles, the movies, the saves | done |
 | M6 Version 1.0 for Windows 11: the settings' menu, 4K and HiDPI, polish, the Underworld campaign's script forms, the difficulty's chances in the creatures' minds, the campaigns played through | its issues done; every subsystem's audit, a review of the architecture and the maintainer's play-through before version 1.0 |
-| M7 HD assets: upscaling and the HD packs, built by the converter's second stage | research begun; after version 1.0 |
+| M7 HD assets and mods: upscaling and the HD packs, built by the converter's second stage; mods that the player turns on, the game's own among them | research begun; after version 1.0 |
 | M8 Platforms: Linux, macOS on Apple silicon, Android, the gamepad | after version 1.0; native builds from source run already on Linux and macOS, unofficially |
 | M9 Multiplayer: the campaigns played together over the network | after version 1.0 |
 

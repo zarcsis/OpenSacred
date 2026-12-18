@@ -72,11 +72,15 @@
   The exit criterion, the maintainer's own play-through, is what version 1.0 waits for (PLAN.md G5, #2479).
 * **Status 2026-12-06:** the fight's audit, the first subsystem's, filed about a hundred issues in M6 (#4344, #4418); the other subsystems follow by their churn (#4345).
   Before the play-through every subsystem is audited and the architecture reviewed as a whole, until the quality stands high and the bugs are cleaned out as far as they can be (the maintainer's decision of 2026-12-06, #4465).
+* **Status 2026-12-17:** the engine's part of the mods is M6's (PLAN.md ADR-14, docs/13 §10): the hero's skill slots by data, the statistics window's lists of any length, and modifiability among what the audits and the architect's review weigh; version 1.0 waits for none of the mods' loader.
 
-### M7. HD assets
+### M7. HD assets and mods
 
 * The upscale pipeline and alpha processing into masters that stage B builds (#694), path-based substitution; HD packs for the ground, characters and UI.
+* The mods (PLAN.md ADR-14, docs/13): the loader with the manifest and the asset layers, the patches of the tables by record and key, the saves' and the heroes' record of their mods, the menus' Mods entry, the HD packs as mods, and the release's own mods, the hero's fifteen skill slots the first; their order is docs/13 §10.
+* **Exit criterion of the mods:** a player turns the release's fifteen skill slots on in the menus, makes a hero under them and loads its save under them, and a save made without them still loads as it was made.
 * **Status 2026-11-17:** research begun, on the lighting, the shading and the sprites' depth (#2622, #1437, #2604, #2621; PLAN.md §10); the upscale pipeline has not started.
+* **Status 2026-12-17:** the mods designed (#5624); none of their loader started.
 
 ### M8. Platforms
 
