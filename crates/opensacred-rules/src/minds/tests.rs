@@ -9818,6 +9818,12 @@ fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
         fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![1])),
         Some(Pursues::Faces)
     );
+    // At its near reach itself, no blink either.
+    let at_reach = hornets_sight(casts::BLINKER_NEAR, false);
+    assert_eq!(
+        fighting(271).cast(&at_reach, &cast, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Faces)
+    );
     let mut mage = fighting(271);
     assert_eq!(
         mage.cast(

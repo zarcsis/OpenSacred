@@ -2166,6 +2166,7 @@ mod tests {
     fn a_magician_keeps_its_band_casts_and_stays() {
         assert!(mage_leaves_band(650.0, false, 1, 1.0) && !mage_leaves_band(650.0, false, 20, 1.0));
         assert!(mage_leaves_band(300.0, true, 1, 1.0) && !mage_leaves_band(300.0, false, 1, 1.0));
+        assert!(!mage_leaves_band(MAGE_NEAR, true, 1, 1.0));
         // Slowed to 0.1 or less, it takes no band's walk (`0x4D61F8`–`0x4D622E`).
         assert!(mage_leaves_band(650.0, false, 1, 0.5) && !mage_leaves_band(650.0, false, 1, 0.1));
         assert!(band_walks(650.0, 266) && !band_walks(650.0, 183) && !band_walks(270.0, 266));
