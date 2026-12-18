@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `ai/houses`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `ai/houses`, `ai/partners`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
@@ -480,12 +480,40 @@ So an ordinary townsperson: in 26 rolls one partner, one animal, one partner and
   3. with the local hero farther than 1,500 it goes dormant, but for a follower whose partner is the local hero and that is no child (`0x43F670` at `0x4EF2D9`), which is put near it (`0x4EBF20` at `0x4EF2E8`; "Followers" below) and goes on;
      the test takes `0x5370B0`'s rounded distance to the local hero (`0x4EF2A2`–`0x4EF2E8`, the 1,500 at `0x4EF2B7`);
      dormant (`0x4EF3BC`), a follower takes the AI's state and sub-state 0, its standing clip (`0x5467A0`, `0x593320`) and a roll for its timer, and keeps its partner, a child following the hero among them;
-  4. its partner not found (`0x5FE000`), it takes the AI's state 0.0 and its standing clip and ends its tick (`0x4F40A3`);
+  4. its partner's id looked up (`0x5FE000`) and taken as a creature (`__RTDynamicCast`, `0x84A961`; `0x4EF318`–`0x4EF343`), where that finds none it takes the AI's state 0.0 and its standing clip and ends its tick (`0x4F40A3`), its partner and its flag 4 kept ("The partner's lookup" below);
      else `d` below is `0x5370B0`'s rounded root from it to its partner (`0x4EF34F`);
   5. the danger, which may end the tick (below);
   6. a healer's cast ("The scripts' hired followers", the behaviour's item 5), which passes over the follow to the meeting's test;
   7. the follow, only where its action's sub-state `+0x152` is below 100 (`0x4EF4BD`): nearer than 150 the step-off, farther than 900 the forgetting, farther than 240 the walk, from 150 to 240 nothing (below);
   8. the meeting's test (below).
+- **The partner's lookup** reads the id's slot of the object manager's table, and the creature keeps no stamp beside the id (docs/re/objects.md, "The objects' table"; **confirmed** by code, not seen):
+  - the slot answers whatever object it holds, a destroyed one (`+0x14` bit `0x10`) among them, until the maker gives it to a new object, after at least 127 others in a game of one player;
+  - so a partner dead is found as its corpse, and one destroyed, by its body's end or by its sector's exit, at the place its object last held, out of the world;
+  - a partner that its sector's exit spares, an `Init`'s creature, is found where it stands off the timer (docs/re/spawning.md, "The sectors' functions");
+  - a slot given to a new creature makes that creature the partner, whatever its type, side or place, and the follow goes on after it;
+  - a slot given to an object that is no creature finds nothing, step 4's end.
+- **A partner not found** leaves its follower standing, its own behaviour never run (**confirmed** by code, not seen):
+  - the AI's state 0 gives a standing creature of the bits `0x104` the state 2 at its next tick, dormant or awake (`0x542CAE`, `0x5444B5`–`0x5445DF`, `0x5445E6`–`0x5446C9`);
+  - that handler looks the partner up without the cast, and holds the creature in the state 0 for the tick where the slot's object, a creature or not, stands 150 to 240 from it;
+  - the state 2 runs the flag 4 first, before the townsfolk's own flags (`0x4EE0B3`–`0x4EE0CC`), and the follow finds nothing again;
+  - so the creature stands in its standing clip, in the AI's states 0 and 2 by turns, as long as its partner's id finds no creature;
+  - nothing that it does by itself clears its flag 4 or `+0x251` meanwhile: the idle action and the AI's state 2 write neither, and each store that clears them (below) needs a walk, a creature at that id, its death, a master's list or a script.
+  The stores of −1 at `+0x251` (a scan of the executable's stores at the displacement), each clearing the flag 4 too:
+
+  | Address | Where |
+  |---|---|
+  | `0x4EF28B`, `0x4EF6CF`, `0x4EF94F` | the follow's forgettings: the child off a settlement's ground, beyond 900, the meeting's test |
+  | `0x4FC4E7` | the meeting |
+  | `0x4F56E0` | the moving action giving its walk up, for a partner of an id above 16 and a word of `0x1006DCF8` |
+  | `0x4F63C5` | the moving action of a child on a cell off a settlement's ground and not in the local hero's list, sent home |
+  | `0x53AF22` | the AI's state 1 of the creature that it follows, going to it (`0x53AEFE`–`0x53AF22`) |
+  | `0x53F7EE`, `0x53FAAD` | its own death (`0x53ECA0`) |
+  | `0x54D3DC` | its dismissal from its master's list (`0x54D380`) |
+  | `0x52E735`, `0x52EAA1`, `0x530360` | the event `0x10B` without a master, the scripts' letting go |
+  | `0x47234E` | a quest's release (`0x471790`) |
+  | `0x463E3F` | the scripts' removal of the creature (`0x463A70`) |
+
+  So such a follower takes its own behaviour up again only where its partner's slot is given to a creature, which it then follows, where it dies, where a script lets it go, removes it or writes its flags word, or where its sector's exit destroys it, an `Enter`'s creature, which that sector's next `Enter` makes anew with no partner.
 - **The danger** (`0x4EF356`–`0x4EF455`) holds where one of two holds:
   - the local hero's list of hostiles holds one or more (`0xAD3BC8` above 0) and its first, the nearest, lies below 300 from that hero (`0xAD3CE4`), whoever the partner is and wherever the follower stands;
     the list and its distances are the hero's look's, every 0.3 s, each the rounded root of `0x4B2710` from the hero (`0x547070`; docs/re/motions.md, "The fight stance");
@@ -512,6 +540,10 @@ So an ordinary townsperson: in 26 rolls one partner, one animal, one partner and
   - All 10 failing, it takes the AI's state 0.0 and ends its tick (`0x4F00B4`): its partner kept and no meeting; an order off of the danger stands, so that a follower of a partner above 16, out of the state 4, then runs.
 - **The forgetting** (`d` above 900, `0x4EF6AF`–`0x4EF6DF`): its partner a creature of an id above 16 and its own word holding a bit of `0x1006DD08`, it clears its flag 4, writes its partner −1 and ends its tick (`0x4F46D2`), `+0x24D` kept; the 900 passes over a player partner.
 - **The walk** (`d` above 240, `0x4EF6E4`–`0x4EF724`): to the partner's place (`+0x1C`, `+0x20`, its floor `+0x24`) in the mode 0, at the partner's gait (`+0x1F8`, copied at `0x4EF6FD`–`0x4EF715`); then comes the meeting's test.
+  - The follow writes no stop of its own (`+0x174`, `+0x176`).
+  - Its moving action, at each of its ticks (`0x4F4C57`–`0x4F4F60`, for a creature with no mount, `+0x1EC` 0, and a word without `0x20000000`), re-aims it at the partner's place and floor where the partner, looked up by its slot alone, stands farther than 270 (`0x5370B0`, `0x4F4F09`), with the mode 0 and a stop within 200 (`+0x174` 1, `+0x176` 200);
+    a follower of a player is not re-aimed while the hero's nearest hostile lies below 300 ("The scripts' hired followers", "Moving").
+  - So a townsperson that walks after a partner farther than 270 stops within 200 of where the partner then stands, and its next run finds it there for the meeting's test.
 - **The gait** `+0x1F8` is 1 a walk and 2 a run, 0 before its first writer; each order of a walk writes it or keeps it, and a walk's end clears nothing, so that a creature standing keeps its last walk's ("An order to walk: the event 4").
   - The follow copies its partner's at each walk and step-off it orders, an adult's and a child's alike, whatever its own (`0x4EF687`, `0x4EF6FD`).
   - The moving action's start, in the same update (the action's switch running after the AI's, "What the order comes to"), sets it again for a creature of `0x104` whose walk's mode is not 3 (`0x4F51C6`–`0x4F524D`).
@@ -994,7 +1026,9 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
     Each point's coordinates are the master's plus `195·cos` and `195·sin` of its angle, each axis turned by its own roll (below), truncated (`0x84A1F4`); its three rolls (its floor's where the follower is off the ground, the y's, the x's) are drawn only as that point is tried.
     Each point's two axes are turned by rolls of their own, `(U[0, 100] − 50)/60` radians each, the y's sine of the first and the x's cosine of the second (`0x4F431D` to `0x4F4380`, 195 at `0x89101C`, 1/60 at `0x891020`), so that a point lies within the turn along each axis rather than on the circle of 195.
     Each point's floor, which its way's start `0x4F7710` takes with it, is rolled before the point: the ground where the follower stands on the ground, else one at random from the ground to its own floor (its byte `+0x24`, `rand() % (f + 1)`, at `0x4F42E1` and before each later point; **hypothesis**: a way down the stairs).
-  A follower takes its master's pace (`0x585070`): the getter of the pace (the stats' `+0x40`) answers, for a creature with a master of the flags `0x104` that its master's list holds, or whose master is a player (an id below 17), its master's pace by the same getter; a mounted one (`+0x1EC`) of the types of `0x4266F0` keeps its own (not read), and the Daemon under an effect keyed by 1097 takes another value (not read); its time's factor stays its own (`0x537160`).
+  A follower takes its master's pace (`0x585070`): the getter of the pace (the stats' `+0x40`) answers, for a creature with a master of the flags `0x104` that its master's list holds, its master's pace by the same getter;
+  its branch for one that the list does not hold and whose master is a player (an id below 17) is never taken: it first passes over a creature whose `+0x251` is the master's id (`0x585137`–`0x585143`), which the master looked up by that id always has, so that a child following the hero keeps its own pace;
+  a mounted one (`+0x1EC`) of the types of `0x4266F0` keeps its own (not read), and the Daemon under an effect keyed by 1097 takes another value (not read); its time's factor stays its own (`0x537160`).
 - **Its foes.** A creature coming at the master, within 350 of it, or 600 where it has a ranged weapon, a mark of `0x25` or a scripts' spell (`+0x2B6`; `0x4E0084`–`0x4E00B5`), gives the first follower of the flag `0x100` not fighting and hostile to it the event `0x100` against it (`0x4E0010`).
   The alert's callers are the melee at `0x4E0663`, the fight at range at `0x4DC34C` and the hit on a creature with followers at `0x535A08`.
   The alert (`0x4E0010`, on the master, with the creature that comes at it) runs only where the master's list holds 1 to 99 records; its distance is `0x5370B0`'s, rounded, and its 600 is for a comer with a ranged weapon in a hand (`0x54A2A0`), a mark (`+0x25F`) of any bit of `0x25` (the marks 1, 4 and `0x20`) or a scripts' spell (`+0x2B6` not 0).
@@ -1706,3 +1740,4 @@ Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
 Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
 Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.
+Of the partners ("Partners"): a follower standing by a partner's slot that an object of no creature took, and one walking after a dead or destroyed partner's object, neither seen; whether a meeting with a dead partner goes past its step 4, by the action's sub-state `+0x152` that a body holds (not read); and whether the partner's search (`0x4EE9C0`) takes a dead creature of the class 3, whose life it tests only for a type of the heroes' class.

@@ -56,10 +56,10 @@ pub(super) struct Partner {
     /// Whether it plays a clip once, a talk, a fidget or a script's clip, its action's sub-state
     /// at 100 or more, which a meeting finds not idle (`0x4FC57A`).
     pub(super) once: bool,
-    /// Whether it trades (`+0x200 & 0x7000`, `0x4FC5AC`).
+    /// Whether it trades ([`minds::Mind::trader`]), which ends a meeting (`0x4FC5AC`).
     pub(super) trades: bool,
-    /// Whether it is deaf, so that a meeting neither turns nor stops it (the mask `0x490`,
-    /// `0x4FC5CB`).
+    /// Whether it is deaf ([`minds::Mind::deaf`]), so that a meeting neither turns nor stops it
+    /// (`0x4FC5CB`).
     pub(super) deaf: bool,
     /// Whether it takes its behaviour, the AI's state 2, out of which a meeting's stop takes it
     /// (`0x54E6D0`).
@@ -164,6 +164,8 @@ pub(super) fn meets(
     turns.push((entity, partner.at));
     // Not followed (#5658): a creature of a dialogue of its own meets only a partner whose talk
     // bears an icon above 50 (`0x499E90`, `0x4FC588`–`0x4FC5A6`).
+    // Not followed (#5663): the trade is `+0x200 & 0x7000` alone, and a partner of the bits `0x80`
+    // or `0x400` or riding is neither turned nor stopped (`0x4FC5AC`–`0x4FC613`).
     if partner.once || partner.trades {
         return Talk::Silent;
     }

@@ -1232,8 +1232,8 @@ fn keep(
 }
 
 /// A follower of the hero walks and runs at the hero's pace, its walk's and run's clips with it
-/// (`0x585070`: a creature of the flags `0x104` whose master lists it, or a player's, takes its
-/// master's pace), times its own time's factor, the effect 15's (`0x537160`); the mounted, which
+/// (`0x585070`: a creature of the flags `0x104` whose master lists it takes its master's pace),
+/// times its own time's factor, the effect 15's (`0x537160`); the mounted, which
 /// keep their own, are not followers of the game.
 fn paces(
     hero: Option<Res<crate::hero::Hero>>,

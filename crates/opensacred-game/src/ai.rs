@@ -3438,10 +3438,11 @@ fn behave(
             continue;
         }
         // A creature with a partner follows it, before its own behaviour, while the hero is
-        // within 1,500 of it; a child forgets it where the hero stands off a settlement's ground,
-        // but one of her followers (`0x4EF191`–`0x4EF29D`).
+        // within 1,500 of it; a child forgets it where the hero stands off a settlement's ground
+        // (`0x4EF191`–`0x4EF29D`), the hero's followers skipped above.
         if let Some(partner) = mind.partner {
-            if mind.keeps_to_settlements() && !in_settlement && !followers.contains(entity) {
+            mind.activity = activity::FOLLOWS;
+            if mind.keeps_to_settlements() && !in_settlement {
                 mind.partner = None;
                 continue;
             }
@@ -3449,16 +3450,19 @@ fn behave(
                 mind.active = false;
                 continue;
             }
+            // Not followed (#5664): a partner in the action 3 or 5 or the AI's state 11 or 6 with
+            // `+0x158` set fights too (`0x4EF373`–`0x4EF455`).
             let found = if partner == the_hero {
                 Some(Partner::hero(hero, hero_runs, hero_attacks))
             } else {
                 followed.get(&partner).copied()
             };
+            // Not followed (#5665): the original finds its partner by its id's slot alone
+            // (`0x5FE000`), a dead one as its body, and stands where the slot holds no creature.
             let Some(found) = found else {
                 mind.partner = None;
                 continue;
             };
-            mind.activity = activity::FOLLOWS;
             let at = found.at;
             // Not followed (#5659): it follows while it plays a clip once (`0x4EF4BD`).
             let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
@@ -3475,6 +3479,9 @@ fn behave(
                     Walk::to(to, way.level, mind.speed)
                 }
             };
+            // Not followed (#5661): its walk takes its partner's floor (`0x4EF6E4`–`0x4EF724`),
+            // and its step-off the ground or a floor up to its own at random
+            // (`0x4EF63C`–`0x4EF681`).
             match why {
                 // In danger, its partner farther than 500, it stands (`0x4F363D`).
                 // Not followed (#5657): within 500 it is ordered off first (`0x539F60`).
@@ -3482,6 +3489,8 @@ fn behave(
                 Why::Follows => {
                     // Not followed (#5659): its walk's each search takes its partner's gait again
                     // (`0x4F6073`–`0x4F61D9`).
+                    // Not followed (#5660): its moving action re-aims it at its partner farther
+                    // than 270 and stops it within 200 (`0x4F4C57`–`0x4F4F60`).
                     walks.push((entity, gait(at, found.run_after())));
                     if minds::forgets_on_its_way((at - here).xz().length()) {
                         mind.last = Some(partner);
@@ -3495,6 +3504,8 @@ fn behave(
                         walks.push((entity, gait(point(target, at.y), found.runs)));
                     }
                 }
+                // Not followed (#5662): within 150 it steps off first, and stands with no point
+                // reached (`0x4F00B4`).
                 Why::Meets => {
                     let npc = clips.get(entity).ok();
                     let meeting = (&mut turns, &mut doings, &mut stops);
@@ -3516,6 +3527,8 @@ fn behave(
                         Talk::Silent => {}
                     }
                 }
+                // Beyond 900 it forgets its partner, its last kept (`0x4EF6AF`–`0x4EF6DF`).
+                Why::GoesBack => mind.partner = None,
                 _ => {
                     mind.last = Some(partner);
                     mind.partner = None;

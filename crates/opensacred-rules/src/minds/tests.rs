@@ -8048,13 +8048,13 @@ fn a_townsperson_follows_its_partner_and_meets_it() {
     let partner = |d: f32| at(d, 0.0);
     assert_eq!(follow(here, partner(950.0), (false, false)), Why::GoesBack);
     assert_eq!(follow(here, partner(500.0), (false, false)), Why::Follows);
-    assert_eq!(follow(here, partner(220.0), (false, false)), Why::GoesBack);
+    assert_eq!(follow(here, partner(220.0), (false, false)), Why::Forgets);
     assert_eq!(follow(here, partner(150.0), (false, false)), Why::Meets);
     assert_eq!(follow(here, partner(81.0), (false, false)), Why::Meets);
     assert_eq!(follow(here, partner(60.0), (false, false)), Why::StepsOff);
     // The hero is never left behind for its distance.
     assert_eq!(follow(here, partner(950.0), (true, false)), Why::Follows);
-    assert_eq!(follow(here, partner(220.0), (true, false)), Why::GoesBack);
+    assert_eq!(follow(here, partner(220.0), (true, false)), Why::Forgets);
 }
 
 #[test]
@@ -8108,7 +8108,7 @@ fn a_townsperson_in_danger_stands_beyond_500_from_its_partner_and_steps_off_at_w
 
 #[test]
 fn a_child_of_the_townsfolk_keeps_to_the_settlements() {
-    // docs/re/ai.md, "Partners": a child of the flag 8, `0x8000` taken as 8.
+    // docs/re/ai.md, "Partners": a child of the flag 8 alone, `0x8000` not taken for it.
     let mind = |flags, creature| {
         Mind::new(
             Spot::default(),
@@ -8120,7 +8120,8 @@ fn a_child_of_the_townsfolk_keeps_to_the_settlements() {
         )
     };
     assert!(mind(TOWNSFOLK, 229).keeps_to_settlements());
-    assert!(mind(TOWNSFOLK_TOO, 705).keeps_to_settlements());
+    assert!(mind(TOWNSFOLK, 705).keeps_to_settlements());
+    assert!(!mind(TOWNSFOLK_TOO, 705).keeps_to_settlements());
     assert!(!mind(CITIZEN, 229).keeps_to_settlements());
     assert!(!mind(TOWNSFOLK, 640).keeps_to_settlements());
 }

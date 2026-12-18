@@ -1934,11 +1934,11 @@ impl Mind {
         CHILDREN.contains(&self.creature)
     }
 
-    /// Whether, a child of the townsfolk's flag 8 (`0x8000` taken as 8), it forgets its partner
-    /// where the hero stands off a settlement's ground (`0x4EF191`–`0x4EF29D`; docs/re/ai.md,
-    /// "Partners").
+    /// Whether, a child of the townsfolk's flag 8, it forgets its partner where the hero stands off
+    /// a settlement's ground (`0x4EF191`–`0x4EF29D`, the flag's test at `0x4EF1A6`, which takes
+    /// no [`TOWNSFOLK_TOO`] for 8; docs/re/ai.md, "Partners").
     pub fn keeps_to_settlements(&self) -> bool {
-        self.is_child() && self.flags & (TOWNSFOLK | TOWNSFOLK_TOO) != 0
+        self.is_child() && self.flags & TOWNSFOLK != 0
     }
 
     /// Whether its type may take a torch by night (`0x4EFA50`, `0x4F0FA8`): none of the type 71,
@@ -5730,7 +5730,8 @@ fn about(at: Spot, within: i32, rng: &mut impl Dice) -> Spot {
 
 /// Why a creature walks by itself: it flees at a run, steps away, goes back home or to its post,
 /// strolls, parts from another in its cell, or steps out of the hero's way; a townsperson visits
-/// an animal, goes home, takes a partner, follows it, steps off from it or meets it, trades,
+/// an animal, goes home, takes a partner, follows it, steps off from it, meets it, stands by it in
+/// danger or forgets it, trades,
 /// plays, gathers about another at play, goes in or out by a door, wanders, is put into a house
 /// or juggles; a hostile creature attacks the hero or gives up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5748,6 +5749,7 @@ pub enum Why {
     StepsOff,
     Meets,
     Stands,
+    Forgets,
     Trades,
     Plays,
     Gathers,
@@ -5926,14 +5928,15 @@ pub fn trader_for<T: Copy>(here: Spot, mut traders: Vec<(T, Spot)>) -> Option<T>
 
 /// What a townsperson standing at `here` does about its partner at `partner`, the hero or not,
 /// in danger or not ([`in_danger`]) (`0x4EF150` with the flag 4, `0x4FC490`): in danger it stands
-/// farther than 500 from it (`0x4F363D`); else farther than 900 it forgets it, but never the
-/// hero, a player, which it follows; between 80 and 200 it meets it and forgets it; farther than
-/// 240 it walks up to it ([`forgets_on_its_way`]); within 80 it steps off to 220 from it
-/// ([`steps_off`]); else it forgets it. The original steps off within 150 (`0x4EF565`), and then
-/// has a creature of the townsfolk's flags (`0x8408`; a child alone where its partner is a player)
-/// meet its partner from 80 to 200 (`0x4EF72B`–`0x4EF774`), which stops the step-off it ordered
-/// (`0x4FC490`), so that only within 80 a townsperson steps off; every partner here is a
-/// townsperson's (#3234).
+/// farther than 500 from it (`0x4F363D`); else farther than 900 it goes back to its own behaviour,
+/// its last partner kept (`0x4EF6AF`–`0x4EF6DF`), but never from the hero, a player, which it
+/// follows; between 80 and 200 it meets it and forgets it; farther than 240 it walks up to it
+/// ([`forgets_on_its_way`]); within 80 it steps off to 220 from it ([`steps_off`]); else it
+/// forgets it, as its last partner (`0x4EF949`–`0x4EF967`). The original steps off within 150
+/// (`0x4EF565`), and then has a creature of the townsfolk's flags (`0x8408`; a child alone where
+/// its partner is a player) meet its partner from 80 to 200 (`0x4EF72B`–`0x4EF774`), which stops
+/// the step-off it ordered (`0x4FC490`), so that only within 80 a townsperson steps off; every
+/// partner here is a townsperson's (#3234).
 pub fn follow(here: Spot, partner: Spot, (hero, danger): (bool, bool)) -> Why {
     let d = (partner - here).length();
     if danger && d > STANDS_IN_DANGER {
@@ -5947,7 +5950,7 @@ pub fn follow(here: Spot, partner: Spot, (hero, danger): (bool, bool)) -> Why {
     } else if d <= MEETS.0 {
         Why::StepsOff
     } else {
-        Why::GoesBack
+        Why::Forgets
     }
 }
 
