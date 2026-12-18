@@ -6148,8 +6148,11 @@ pub const TAGGED: u32 = 0x1_0000;
 /// but for those that look always (`+0x1F4 & 0x10100`, `0x543278`–`0x543387`; docs/re/ai.md,
 /// "Foes among the creatures"): of [`FOLLOWS`], as the hire by a hero gives, or [`TAGGED`].
 pub fn stops_looks(flags: u32) -> bool {
-    flags & (FOLLOWS | TAGGED) != 0
+    flags & STOPS_LOOKS != 0
 }
+
+/// The flags' bits of [`stops_looks`].
+const STOPS_LOOKS: u32 = FOLLOWS | TAGGED;
 
 /// The bits of a creature's flags word that its hire keeps (`sdk_HIRE` at `0x54D088` to
 /// `0x54D094`): the kept body's `0x2000` (`undead::LIES_ON`), the confusion's and the effect

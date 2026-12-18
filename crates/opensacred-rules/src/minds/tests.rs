@@ -5216,6 +5216,18 @@ fn an_idle_hostiles_look_takes_a_near_fighter_or_a_marked_one_in_one_tick_of_thr
     };
     assert_eq!(far_hero(&[foe(799.4, FIGHTERS, true, false)]), Some(0));
     assert_eq!(far_hero(&[foe(799.6, FIGHTERS, true, false)]), None);
+    // Off the origin, the distances are from where it stands.
+    let off = |x: f32| {
+        let mut script = Script::new(vec![2, 1]);
+        let fighter = Foe {
+            at: at(1_000.0 + x, 0.0),
+            ..fighter
+        };
+        let (here, hero) = (at(1_000.0, 0.0), at(1_500.0, 0.0));
+        goblin.picks_foe((here, hero), &[fighter], false, &mut script)
+    };
+    assert_eq!(off(200.0), Some(0));
+    assert_eq!(off(600.0), None);
 }
 
 #[test]
