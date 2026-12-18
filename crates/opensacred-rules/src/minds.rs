@@ -2717,7 +2717,7 @@ impl Mind {
         self.stands = casts::KEEP_PAUSE;
         self.comes = self.comes.saturating_add(1);
         let d = (sight.hero - sight.here).length();
-        if casts::leaves_band(d, self.cast_ordered(), self.comes) {
+        if casts::leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
             return Some(None);
         }
         if sight.walk.is_none() && rng.below(3) == 2 {
@@ -3254,7 +3254,7 @@ impl Mind {
         }
         self.stands = casts::STANDS;
         self.comes = self.comes.saturating_add(1);
-        if casts::leaves_band(d, self.cast_ordered(), self.comes) {
+        if casts::leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
             let to = target + (here - target).unit() * casts::BAND_POINT;
             return Some(self.walks_into_band(to));
         }
@@ -3636,7 +3636,8 @@ impl Mind {
             OwnMark::Blinker => {
                 self.stands = casts::BLINKER_STANDS;
                 self.comes = self.comes.saturating_add(1);
-                if d > casts::BLINKER_FAR && self.comes < casts::BAND_MOVES {
+                let unslowed = casts::unslowed(sight.time);
+                if d > casts::BLINKER_FAR && self.comes < casts::BAND_MOVES && unslowed {
                     if sight.walk.is_some() {
                         return Some(Pursues::Faces);
                     }
@@ -3648,7 +3649,7 @@ impl Mind {
                         );
                     }
                 }
-                if d < casts::BLINKER_NEAR {
+                if d < casts::BLINKER_NEAR && unslowed {
                     return Some(Pursues::Blinks);
                 }
                 if rng.below(2) == 0 {
@@ -3777,7 +3778,7 @@ impl Mind {
                     break 'decided fire;
                 }
             }
-            if casts::mage_leaves_band(d, self.cast_ordered(), self.comes) {
+            if casts::mage_leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
                 break 'decided self.band_answer(sight);
             }
             if sight.walk.is_some() {
@@ -3898,7 +3899,7 @@ impl Mind {
     fn keeps_mages_band(&mut self, sight: &Pursuit) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
-        if !casts::mage_leaves_band(d, self.cast_ordered(), self.comes) {
+        if !casts::mage_leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
             return None;
         }
         Some(self.band_answer(sight))
@@ -5256,6 +5257,9 @@ pub struct Pursuit {
     pub boss: bool,
     /// Its target's level, against which its own weighs its dodge ([`dodges`]).
     pub target_level: u32,
+    /// Its clips' factor (`+0x2C9`), its time's ([`crate::fight::time_factor`]), 1.0 where no
+    /// effect 15 slows it: at [`casts::SLOWED_TO`] or below it takes no band's walk.
+    pub time: f32,
 }
 
 /// The types whose models have the slot 179 (`*_FLY_LOOP`), of the flying types the crows alone

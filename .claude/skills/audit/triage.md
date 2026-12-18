@@ -37,6 +37,7 @@ Your output: `<DIR>\triage.md`.
 5. **Text fixes**: the note's lines to correct (line, what is wrong, the right substance), the comments (path:line, what), the rows to correct or to cite (row, code site), the passages about our code (line ranges) with the true claims each holds and where they go.
 6. **The mover**: the consolidated ranges for `opensacred-docs seen`, in order, without overlaps, each checked to be a run's setup and observations.
 7. **Architecture**: the observations, merged and ranked, each with its place.
-8. **Counts**: findings in, merged, dropped as wrong (with the slice), out by verdict; the reviewers' counts summed.
+8. **Mods**: the reviewers' places merged, `M<n>`, each with its verdict by docs/13 §8: an issue on one of its three grounds, named, or dropped.
+9. **Counts**: findings in, merged, dropped as wrong (with the slice), out by verdict; the mods' places found, filed and dropped; the reviewers' counts summed.
 
 Your answer, when done: the path, the counts by verdict, and the five most important bugs in a line each.

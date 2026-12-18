@@ -468,6 +468,9 @@ pub(super) fn pursue(
             target_level: foe
                 .and_then(|foe| foes.get(&foe))
                 .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
+            time: effects.map_or(1.0, |effects| {
+                opensacred_rules::fight::time_factor(&effects.list())
+            }),
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;

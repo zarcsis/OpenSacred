@@ -427,9 +427,23 @@ pub const BAND_FAR: f32 = 300.0;
 pub const BAND_MOVES: u8 = 25;
 
 /// Whether a caster at `distance` from its target walks back into its band, `ordered` a cast
-/// before, `moves` its decisions on its casting path in this fight, this one counted.
-pub fn leaves_band(distance: f32, ordered: bool, moves: u8) -> bool {
-    moves < BAND_MOVES && ((distance < BAND_NEAR && ordered) || distance > BAND_FAR)
+/// before, `moves` its decisions on its casting path in this fight, this one counted, its clips'
+/// factor `time` ([`unslowed`]).
+pub fn leaves_band(distance: f32, ordered: bool, moves: u8, time: f32) -> bool {
+    moves < BAND_MOVES
+        && unslowed(time)
+        && ((distance < BAND_NEAR && ordered) || distance > BAND_FAR)
+}
+
+/// The clips' factor (`+0x2C9`) at or below which a caster takes no band's walk, and the black
+/// magician 10 no blink (the float at `0x8907DC`).
+pub const SLOWED_TO: f32 = 0.1;
+
+/// Whether a caster whose clips' factor (`+0x2C9`, its time's, `crate::fight::time_factor`) is
+/// `time` stands above [`SLOWED_TO`], so that it may walk into its band or blink
+/// (`0x4D54FD`–`0x4D5543`, `0x4D61F8`–`0x4D622E`, `0x4D71CB`–`0x4D71F9`, `0x4D7209`–`0x4D7225`).
+pub fn unslowed(time: f32) -> bool {
+    time > SLOWED_TO
 }
 
 /// How far about its target a caster runs to where it neither casts nor keeps its band.
@@ -654,9 +668,12 @@ pub const MAGE_FAR: f32 = 600.0;
 pub const MAGE_MOVES: u8 = 20;
 
 /// Whether a magician at `distance` from its target leaves its decision for its band's walk,
-/// `ordered` a cast before, `moves` its decisions in this fight, this one counted.
-pub fn mage_leaves_band(distance: f32, ordered: bool, moves: u8) -> bool {
-    moves < MAGE_MOVES && ((distance < MAGE_NEAR && ordered) || distance > MAGE_FAR)
+/// `ordered` a cast before, `moves` its decisions in this fight, this one counted, its clips'
+/// factor `time` ([`unslowed`]).
+pub fn mage_leaves_band(distance: f32, ordered: bool, moves: u8, time: f32) -> bool {
+    moves < MAGE_MOVES
+        && unslowed(time)
+        && ((distance < MAGE_NEAR && ordered) || distance > MAGE_FAR)
 }
 
 /// Whether the band's walk (`0x4E0300`'s sub-state 1 in the special mode) walks a caster of type
@@ -2147,8 +2164,11 @@ mod tests {
 
     #[test]
     fn a_magician_keeps_its_band_casts_and_stays() {
-        assert!(mage_leaves_band(650.0, false, 1) && !mage_leaves_band(650.0, false, 20));
-        assert!(mage_leaves_band(300.0, true, 1) && !mage_leaves_band(300.0, false, 1));
+        assert!(mage_leaves_band(650.0, false, 1, 1.0) && !mage_leaves_band(650.0, false, 20, 1.0));
+        assert!(mage_leaves_band(300.0, true, 1, 1.0) && !mage_leaves_band(300.0, false, 1, 1.0));
+        assert!(!mage_leaves_band(MAGE_NEAR, true, 1, 1.0));
+        // Slowed to 0.1 or less, it takes no band's walk (`0x4D61F8`–`0x4D622E`).
+        assert!(mage_leaves_band(650.0, false, 1, 0.5) && !mage_leaves_band(650.0, false, 1, 0.1));
         assert!(band_walks(650.0, 266) && !band_walks(650.0, 183) && !band_walks(270.0, 266));
         assert!(mage_stays(0, 500.0, true) && !mage_stays(1, 500.0, true));
         assert!(!mage_stays(0, 399.0, true) && !mage_stays(0, 500.0, false));
@@ -2193,9 +2213,12 @@ mod tests {
 
     #[test]
     fn a_caster_keeps_its_band_and_casts_by_its_rolls() {
-        assert!(leaves_band(200.0, true, 0) && !leaves_band(200.0, false, 0));
-        assert!(leaves_band(400.0, false, 0) && !leaves_band(400.0, false, BAND_MOVES));
-        assert!(!leaves_band(270.0, true, 0));
+        assert!(leaves_band(200.0, true, 0, 1.0) && !leaves_band(200.0, false, 0, 1.0));
+        assert!(leaves_band(400.0, false, 0, 1.0) && !leaves_band(400.0, false, BAND_MOVES, 1.0));
+        assert!(!leaves_band(270.0, true, 0, 1.0));
+        // Slowed to 0.1 or less, it takes no band's walk (`0x4D54FD`–`0x4D5543`); the stone's 1e-4 neither.
+        assert!(leaves_band(400.0, false, 0, 0.5) && !leaves_band(400.0, false, 0, SLOWED_TO));
+        assert!(!leaves_band(200.0, true, 0, 1e-4));
         assert!(casts(2, true, true) && !casts(1, true, true) && !casts(2, false, true));
         assert!(!casts(2, true, false));
         // Alone or the nearest, it fights hand to hand in one decision of three.
