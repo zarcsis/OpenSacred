@@ -6916,6 +6916,46 @@ fn each_way_into_a_fight_takes_the_original_ticks_to_its_first_act() {
 }
 
 #[test]
+fn a_held_hostile_beyond_the_looks_gate_takes_its_idle_action_and_stays_held() {
+    // docs/re/ai.md, "Dormant and awake" and "A held creature": the look's wake skips a held
+    // creature (`0x59F580`), but its idle action reaches one beyond the gate (`0x54EA30`), whose
+    // step waits for the hold's end.
+    let mut rng = Rng::of(50, 40, 8);
+    let mut think = |mind: &mut Mind, senses: &Senses| {
+        mind.think(senses, |_| true, || false, |_| true, &mut rng)
+    };
+    let mut goblin = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    goblin.knocked(0.0);
+    let mut acts = 0;
+    for _ in 0..60 {
+        let thought = think(&mut goblin, &sensing(900.0, 0.0, (true, false, false)));
+        assert!(!thought.attacks && goblin.held());
+        acts += usize::from(thought.step.is_some() || thought.fidget.is_some());
+    }
+    assert!(acts > 0);
+    // Unlooked at, or within the gate, it takes nothing, held on.
+    for senses in [
+        sensing(900.0, 0.0, (false, false, false)),
+        sensing(300.0, 0.0, (true, false, false)),
+    ] {
+        let mut held = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+        held.knocked(0.0);
+        for _ in 0..60 {
+            assert_eq!(think(&mut held, &senses), Thought::default(), "{senses:?}");
+        }
+        assert!(held.held());
+    }
+    // One held in its fight, by the bare-handed `Attacke`, takes none.
+    let mut fighter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    fighter.fighting = true;
+    fighter.held_at_least(10.0);
+    for _ in 0..60 {
+        let thought = think(&mut fighter, &sensing(900.0, 0.0, (true, false, false)));
+        assert!(thought.step.is_none() && thought.fidget.is_none() && fighter.held());
+    }
+}
+
+#[test]
 fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
     let mut rng = Rng::of(50, 40, 8);
     let senses = |dt, sliding| Senses {
