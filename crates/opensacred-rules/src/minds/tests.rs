@@ -1675,7 +1675,9 @@ fn the_dryad_druid_blinks_about_its_target_and_decides_again_two_seconds_after()
         matches!(decided, Some(Pursues::DruidBlinks { .. })),
         "{decided:?}"
     );
-    // The deadline's whole second, then two.
+    // Only once the blink moved it, the deadline's whole second, then two.
+    assert_eq!(druid.cast_deadline, 0.0);
+    druid.druid_blinked(cast.now);
     assert_eq!(druid.cast_deadline, 50.0 + casts::DRUID_DEADLINE);
 }
 
@@ -2816,6 +2818,9 @@ fn a_minimummy_blinks_throws_runs_or_strikes() {
         (to - (near.hero + at(0.0, 3.0 * reach))).length() < 1e-2,
         "{to:?}"
     );
+    // Its deadline goes 2 s on only once the blink moved it.
+    assert_eq!(mummy.cast_deadline, 0.0);
+    mummy.mummy_blinked(50.0);
     assert!((mummy.cast_deadline - 52.0).abs() < 1e-9);
     // Its deadline running, it runs about the hero at 3 reaches, standing 15 decisions.
     let far = hornets_sight(3.0 * reach, false);

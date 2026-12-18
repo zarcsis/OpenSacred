@@ -3030,6 +3030,20 @@ impl Mind {
         self.leaves_fight();
     }
 
+    /// Moved by a minimummy's blink ([`Pursues::BlinksTo`]): its deadline [`casts::MUMMY_DEADLINE`]
+    /// on from `now`, the real clock's seconds; a blink that the teleport refuses leaves it
+    /// (`0x4D907D`–`0x4D9374`).
+    pub fn mummy_blinked(&mut self, now: f64) {
+        self.cast_deadline = now + casts::MUMMY_DEADLINE;
+    }
+
+    /// Moved by the dryad druid's blink ([`Pursues::DruidBlinks`]): its deadline the whole seconds
+    /// of `now`, the real clock's, and [`casts::DRUID_DEADLINE`]; a blink that the teleport
+    /// refuses leaves it (`0x4D6760`).
+    pub fn druid_blinked(&mut self, now: f64) {
+        self.cast_deadline = now.floor() + casts::DRUID_DEADLINE;
+    }
+
     /// Its cast refused at its start (`0x51D23E`, the action 4's sub-state 5 at `0x51D6C9`, the
     /// action 0 and the AI's state 0 at `0x51D705`–`0x51D713`; docs/re/ai.md, "The creatures'
     /// spells"): it stops and leaves its fight awake, so that its next thought takes its target
@@ -3423,8 +3437,8 @@ impl Mind {
                     target + Spot::new(degrees.cos(), degrees.sin()) * distance
                 };
                 if cast.elite || self.creature == casts::TUKTUK {
+                    // Its deadline goes on only where the blink moves it ([`Self::mummy_blinked`]).
                     if d < (casts::MUMMY_NEAR * reach).floor() {
-                        self.cast_deadline = cast.now + casts::MUMMY_DEADLINE;
                         let to = about(&mut || rng.below(361), casts::MUMMY_FAR * reach);
                         return Some(Pursues::BlinksTo(to));
                     }
@@ -3951,13 +3965,12 @@ impl Mind {
         // Its moves go back to 0 (`0x4D625C`).
         self.comes = 0;
         // The dryad druid blinks about its target where it fights it, and sets thorns there
-        // (`0x4D6350`): it decides again 2 s after.
+        // (`0x4D6350`): moved, it decides again 2 s after ([`Self::druid_blinked`]).
         if creature == casts::DRYAD_DRUID
             && casts::druid_blinks(rng.below(6), clear(), sight.targeted)
         {
             let reach = reach_f32(self.size(), sight.hero_size);
             let (x, y) = casts::druid_blink(rng.below(361), reach);
-            self.cast_deadline = cast.now.floor() + casts::DRUID_DEADLINE;
             return Some(Pursues::DruidBlinks {
                 to: target + Spot::new(x, y),
                 level: self.level,
@@ -5624,7 +5637,9 @@ pub enum Pursues {
     MakesArt { art: u16 },
     /// A brain-footer stares at its target of the strength `strength` and stops (#2567).
     Stares { strength: f32 },
-    /// A minimummy blinks to the point, a battle fog where it leaves and where it lands (#2565).
+    /// A minimummy blinks to the point, a battle fog where it leaves and where it lands (#2565),
+    /// its deadline renewed ([`Mind::mummy_blinked`]); where it may not stand there, its melee
+    /// decides as though its special answered none, coming on and striking (`0x4D5F37`).
     BlinksTo(Spot),
     /// A minimummy takes a dagger ([`casts::DAGGER`]) into its empty right hand (#2575).
     TakesDagger,
@@ -5643,7 +5658,8 @@ pub enum Pursues {
     /// decides again at its next tick.
     Hides { from: u32 },
     /// The dryad druid blinks to the point about its target and sets thorns about the target
-    /// ([`casts::druid_thorns`] of its level), where it may stand there (#1883).
+    /// ([`casts::druid_thorns`] of its level), its deadline renewed ([`Mind::druid_blinked`]),
+    /// where it may stand there; else nothing (#1883).
     DruidBlinks { to: Spot, level: u32 },
     /// At range, too near the hero, it backs off to the point, at a run or not, at a walk
     /// backwards in one case of two (docs/re/movement.md, "The walk backwards").
