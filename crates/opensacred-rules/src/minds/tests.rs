@@ -3330,6 +3330,7 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     // off it does neither.
     let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off, true);
     assert_eq!(way(300.0, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(270.0, false), None);
     // One not re-aimed walks on, and stops all the same.
     let held_off = |d: f32| on_the_way(at(1000.0 + d, 1000.0), master, false, false);
     assert_eq!(held_off(300.0), None);
