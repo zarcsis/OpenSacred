@@ -209,6 +209,42 @@ fn a_knock_above_10_plays_the_hit_clip_and_a_weaker_none() {
 }
 
 #[test]
+fn the_dominations_target_is_stopped_unheld_under_the_effect_13_of_her_level() {
+    // docs/re/arts.md, "The Vampiress's", 1024: it is stopped, held by nothing, and takes the
+    // effect 13 for the art's seconds, of the whole value her level.
+    let mut world = World::new();
+    let mut mind = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        Some(7),
+        [70.0, 180.0],
+        (76, 14),
+    );
+    assert!(mind.hears_alarm(7, false) && mind.fighting());
+    let goblin = world.spawn(mind).id();
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    {
+        let mut commands = Commands::new(&mut queue, &world);
+        vampiress::dominated(&mut commands, goblin, 20.0, 4);
+    }
+    queue.apply(&mut world);
+    let Some(mind) = world.get::<Mind>(goblin) else {
+        panic!("the goblin has no mind");
+    };
+    assert!(!mind.held() && !mind.fighting());
+    let mut effects = crate::effects::Effects::default();
+    effects.add(
+        opensacred_rules::fight::Effect {
+            whole: 4,
+            ..opensacred_rules::fight::Effect::new(opensacred_rules::arts::DOMINATED, 0.0)
+        },
+        20.0,
+    );
+    assert_eq!(world.get::<crate::effects::Effects>(goblin), Some(&effects));
+}
+
+#[test]
 fn a_rundum_looks_about_the_right_blade_then_the_left_one() {
     let (right, hand, left, here) = (Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE);
     let points = |r, h: Option<Vec3>, l| rundum_points((r, || h), l, here).collect::<Vec<_>>();

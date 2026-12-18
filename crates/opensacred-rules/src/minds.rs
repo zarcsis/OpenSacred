@@ -2591,6 +2591,12 @@ impl Mind {
     /// its fight and stands as a knocked creature does, but is not held, and thinks again as its
     /// slide ends.
     pub fn knocked_unheld(&mut self) {
+        self.stopped();
+    }
+
+    /// Stopped where it stands (`0x54E6D0`), unheld: it leaves its fight and stands, and thinks
+    /// again at its next update.
+    pub fn stopped(&mut self) {
         self.stops();
         self.to_door = false;
     }
