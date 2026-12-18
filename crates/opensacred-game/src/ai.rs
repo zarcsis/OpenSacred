@@ -479,7 +479,9 @@ fn take_pushes(
 /// the flight's order `0x539F60(0)`; docs/re/ai.md, "Foes among the creatures", "What the order
 /// comes to", #3591). A horse, an animal and one with no living target stand, as the original's
 /// melee state stops them at once (`opensacred_rules::minds::Mind::runs_off_struck`); one in a
-/// throw's flight takes its throw first.
+/// throw's flight takes its throw first, and a holder of its `+0x200` bit `0x10`, a cast's or a
+/// deaf mind's, is spared (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit
+/// `0x10`").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -499,6 +501,7 @@ fn run_off(
             (
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
+                Has<crate::creature_casts::Casting>,
             ),
         ),
         (
@@ -513,11 +516,15 @@ fn run_off(
         if hit.attacker == hit.target {
             continue;
         }
-        let Ok((mut mind, at, way, follower, horse, (knocked, flung))) = minds.get_mut(hit.target)
+        let Ok((mut mind, at, way, follower, horse, (knocked, flung, casting))) =
+            minds.get_mut(hit.target)
         else {
             continue;
         };
         if flung || knocked.is_some_and(|knock| knock.throw.is_some()) {
+            continue;
+        }
+        if casting || mind.thinks.deaf() {
             continue;
         }
         let follows_hero = follower.is_some_and(|follower| heroes.contains(follower.master));
