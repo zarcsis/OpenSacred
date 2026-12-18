@@ -1737,7 +1737,7 @@ fn the_leash_holds_a_creature_fighting_the_heros_follower_and_no_archer() {
 }
 
 /// The sectors (0, 0) and (1, 0), walkable all over.
-fn open_field() -> Heights {
+pub(crate) fn open_field() -> Heights {
     use opensacred_data::world::{Cell, SIDE, Sector};
     let cell = Cell {
         tile: 0,

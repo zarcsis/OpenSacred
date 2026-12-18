@@ -2119,4 +2119,4 @@ mod partners;
 mod pursuit;
 mod struck;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
