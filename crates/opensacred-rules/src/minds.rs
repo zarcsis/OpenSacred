@@ -2165,12 +2165,14 @@ impl Mind {
             // keeps the hostile creatures' way only while the hero is there alive and it is
             // hostile to him; else it loses its bit 0 for good and takes its behaviour below
             // (`0x543091`–`0x5430F6`; docs/re/ai.md, "The guards' mode on a hostile creature").
-            // One without the bit loses nothing.
+            // One without the bit loses nothing. Its sides turned over count among the original's
+            // behaviours' bits (`0x1006DCF8`), so a turned one, the hero no foe of its, loses the
+            // bit too (docs/re/ai.md, "Foes among the creatures").
             if !far
                 && !self.after_shot()
                 && !striking
                 && !self.fighting
-                && self.flags & BEHAVIOURS != 0
+                && (self.flags & BEHAVIOURS != 0 || self.turned)
                 && (hero_down || !self.hostile())
             {
                 self.flags &= !0x1;
@@ -2191,6 +2193,8 @@ impl Mind {
                 }
             } else if self.hostile()
                 && !self.fighting
+                // Not followed (#5674): one of no bit 0 takes its behaviour whatever its flags, a
+                // creature of none doing nothing (`0x542B20`, `0x4EE030`).
                 && (self.flags & 0x1 != 0 || self.flags & BEHAVIOURS == 0)
             {
                 let from_home = (here - self.home).abs();
