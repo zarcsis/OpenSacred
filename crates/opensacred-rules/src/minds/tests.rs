@@ -8605,6 +8605,8 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
     let thought = goblin.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks && goblin.fighting);
     assert_eq!(thought.foe, Some(1 + 1));
+    // Its flags' bit 0 is gone for good, as the behaviours' (`0x40001` to `0x40000`).
+    assert_eq!(goblin.flags, 0);
     // From its idle state's thought, three ticks to its first walk or strike (#4300).
     let up = |mind: &mut Mind| (0..3).map(|_| mind.takes_up()).collect::<Vec<_>>();
     assert_eq!(
