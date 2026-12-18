@@ -9889,3 +9889,32 @@ fn a_creature_talked_to_is_deaf_until_its_talk_ends() {
     listener.talks(false);
     assert!(!listener.deaf() && listener.sent_at());
 }
+
+#[test]
+fn the_event_0x100_retargets_a_fighter_whose_fight_does_not_decide() {
+    // docs/re/ai.md, "Foes among the creatures", the event `0x100` (`0x52FA63`–`0x52FB2B`): a
+    // fighter in its sub-state 0 keeps its fight, any other takes the event's foe, deciding.
+    let mut rng = Rng::of(1, 2, 3);
+    let mut goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+    assert!(goblin.sent_at() && goblin.fighting() && goblin.deciding);
+    assert!(!goblin.sent_at());
+    // Its melee's decision takes it out of the sub-state 0, coming on: sent again, it decides.
+    goblin.pursue(&at_range(600.0, None), || true, &mut rng);
+    assert!(goblin.fighting() && !goblin.deciding);
+    assert!(goblin.sent_at() && goblin.deciding);
+    assert!(!goblin.sent_at());
+    // An archer deciding keeps its fight; in or after its shot it takes the event, deciding with
+    // no take-up's test after the shot.
+    let mut bandit = archer();
+    assert!(!bandit.sent_at());
+    assert!(matches!(
+        bandit.pursue(&at_range(400.0, None), || true, &mut rng),
+        Some(Pursues::Shoots { .. })
+    ));
+    assert!(bandit.after_shot());
+    assert!(bandit.sent_at() && bandit.deciding && !bandit.after_shot());
+    assert!(!bandit.sent_at());
+    // Moving to its band, the sub-state 1, it takes it too.
+    bandit.deciding = false;
+    assert!(bandit.sent_at() && bandit.deciding);
+}

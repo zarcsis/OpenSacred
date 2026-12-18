@@ -1247,8 +1247,10 @@ pub struct Mind {
     /// Whether it goes for a door in its way (the AI's state 1 with the door its target,
     /// `0x4D4800`).
     to_door: bool,
-    /// At range: whether it decides (the sub-state 0) rather than moves to its band (1), and
-    /// whether that decision follows a shot, which ends in the AI's state 0 (`0x4DBFC0`).
+    /// Whether its fight decides at its next update (the sub-state 0 of the AI's state 4 or 8),
+    /// as each way into its fight leaves it: in melee its next decision takes it out
+    /// ([`Self::pursue`]), at range a decision that moves it to its band (the sub-state 1), the
+    /// shot's order leaving it idle in the AI's state 0 ([`Self::after_shot`], `0x4DBFC0`).
     deciding: bool,
     shot: bool,
     /// Riding a horse (out of the world with a mount, `+0x14` bit 2 and `+0x1EC`). The
@@ -1633,14 +1635,19 @@ impl Mind {
         true
     }
 
-    /// A follower sent at a foe by the event `0x100` (`0x52FA63`): it takes the AI's state 4, or 8
-    /// with a ranged weapon, as any creature does, unless it fights already; whether it does.
+    /// A creature sent at a foe by the event `0x100` (`0x52FA63`–`0x52FB2B`; docs/re/ai.md,
+    /// "Foes among the creatures"): unless it is deaf (`+0x200` bit `0x10`) or its fight decides
+    /// already (the AI's state 4 or 8 in its sub-state 0, `deciding`), it takes the AI's state 4,
+    /// or 8 with a ranged weapon, deciding, with no take-up's test after a shot, the foe its
+    /// target: a walking or striking fighter, and one in or after its shot, among them; whether
+    /// it does.
     pub fn sent_at(&mut self) -> bool {
-        if self.fighting || self.deaf {
+        if self.deaf || (self.fighting && self.deciding && !self.shot) {
             return false;
         }
         self.fighting = true;
         self.deciding = true;
+        self.shot = false;
         self.active = false;
         true
     }
@@ -1813,8 +1820,13 @@ impl Mind {
     /// What every decision of its melee does first (`0x4E05DE`–`0x4E062F`, `0x4E0E45`,
     /// `0x4E1443`): its shots' chain set back, and a flyer no flyer but in its flight from the
     /// fight (its sub-state 3: a fled one walking) and its swoop (the sub-states 7 and 8), the
-    /// hornets taking it again at once (#2577), coming down from where it is.
+    /// hornets taking it again at once (#2577), coming down from where it is. The decision takes
+    /// it out of its sub-state 0 ([`Self::sent_at`]), to a walk, a strike or a flight.
     fn decides_in_melee(&mut self, sight: &Pursuit) {
+        // Not followed (#5669): a decision of the sub-state 0 whose special answers 1 keeps that
+        // sub-state, deciding again at its next update (docs/re/fight.md, "The stand under the
+        // special mode").
+        self.deciding = false;
         self.shots.reset();
         self.walks_on = false;
         if self.flying

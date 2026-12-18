@@ -176,8 +176,16 @@ fn the_prince_sends_its_idle_members_near_at_the_hero_and_the_guard_clears_its_l
     let far = world
         .spawn((member(249, Some(3)), Transform::from_xyz(1100.0, 0.0, 0.0)))
         .id();
-    // Beyond its reach and 30, its fan by a coin of 0, calling its group.
+    // A member near that fights another and has decided since, so that the event would take it.
     let (pursuit, cast) = sight(false);
+    let mut busy = member(249, Some(3));
+    assert!(busy.send_at(far));
+    busy.thinks
+        .pursue(&pursuit, || true, &mut crate::spawning::Rng::of(1, 2, 3));
+    let busy = world
+        .spawn((busy, Transform::from_xyz(900.0, 0.0, 0.0)))
+        .id();
+    // Beyond its reach and 30, its fan by a coin of 0, calling its group.
     let decided = world.get_mut::<Mind>(prince).unwrap().thinks.cast(
         &pursuit,
         &cast,
@@ -191,6 +199,8 @@ fn the_prince_sends_its_idle_members_near_at_the_hero_and_the_guard_clears_its_l
     world.run_system_once(answer).unwrap();
     assert!(world.get::<Mind>(idle).unwrap().fighting());
     assert!(!world.get::<Mind>(far).unwrap().fighting());
+    // It calls no member that fights (`0x4EB890`).
+    assert_eq!(world.get::<Mind>(busy).unwrap().foe(), Some(far));
     // Anducar's guard's third roll sets every mark of its list to 0, the prince's too.
     let mut guard = member(184, Some(3));
     assert!(guard.send_at_hero());
