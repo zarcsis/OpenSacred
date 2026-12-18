@@ -6594,7 +6594,7 @@ fn the_hero_with_a_bow_shoots_where_it_stands_within_its_band() {
 }
 
 #[test]
-fn a_timer_fires_after_its_period_less_its_jitter_and_counts_for_the_timed_and_the_held() {
+fn a_timer_fires_after_its_period_less_its_jitter_counts_for_all_and_wakes_the_timed() {
     let mut rng = Rng::of(50, 40, 8);
     // A hostile creature woken by `CreateNPC` (the period 2.5 s), its clock at 0: run 2.55 s,
     // its timer fires, wakes it and keeps 0.05 s less the jitter `0.1·r − 1.5`.
@@ -6617,24 +6617,40 @@ fn a_timer_fires_after_its_period_less_its_jitter_and_counts_for_the_timed_and_t
     early.awake = false;
     early.run_timer(2.4, (false, false), &mut rng);
     assert!(!early.awake);
-    // A creature of none of the timed flags counts no time but held, and its hold ends by it.
-    let mut untimed = Mind::new(
-        Spot::default(),
-        0x4000,
-        (false, false),
-        None,
-        SPEEDS,
-        (76, 8),
+    // A creature of none of the timed flags counts its time too, but its firing wakes it not and
+    // keeps no jitter; held, its hold ends by it, and it stays dormant (`0x53947B`–`0x53954A`).
+    let made = |flags| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            flags,
+            (false, false),
+            None,
+            SPEEDS,
+            (76, 8),
+        );
+        mind.clock = 0.0;
+        mind.awake = false;
+        mind
+    };
+    let mut untimed = made(0x20);
+    untimed.run_timer(PERIOD - 0.1, (false, false), &mut rng);
+    assert!(!untimed.awake && (untimed.clock - (PERIOD - 0.1)).abs() < 1e-4);
+    untimed.run_timer(0.2, (false, false), &mut rng);
+    assert!(
+        !untimed.awake && (untimed.clock - 0.1).abs() < 1e-4,
+        "{}",
+        untimed.clock
     );
-    untimed.clock = 0.0;
-    untimed.awake = false;
-    untimed.run_timer(30.0, (false, false), &mut rng);
-    assert!(!untimed.awake && untimed.clock == 0.0);
     untimed.stunned(3.0);
     untimed.run_timer(2.9, (false, false), &mut rng);
     assert!(untimed.held());
     untimed.run_timer(0.2, (false, false), &mut rng);
-    assert!(!untimed.held() && untimed.awake);
+    assert!(!untimed.held() && !untimed.awake);
+    // One of the flags' bit 0 its hold's end wakes.
+    let mut timed = made(0x1);
+    timed.stunned(3.0);
+    timed.run_timer(3.1, (false, false), &mut rng);
+    assert!(!timed.held() && timed.awake);
 }
 
 #[test]
