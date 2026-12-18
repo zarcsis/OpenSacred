@@ -3383,6 +3383,10 @@ fn behave(
             && !dungeons
                 .as_deref()
                 .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
+        // Its first test (`0x4EF97D`).
+        if mind.guards_far((here - hero).xz().length(), &mut minds.rng) {
+            continue;
+        }
         // A guard awake within 1,500 of the hero takes a torch into its empty left hand by night
         // and puts it away by day (`0x4EFA50`), before it looks for a foe.
         if mind.active
@@ -3578,7 +3582,7 @@ fn behave(
         }
         let crowded = crowd.crowded(paths::cell_of(here.x, here.z), way.level, entity);
         let folk = mind.is_townsperson();
-        if mind.active && (here - hero).xz().length() > mind.range(zoom) {
+        if mind.active && !mind.is_guard() && (here - hero).xz().length() > mind.range(zoom) {
             mind.active = false;
             // At dusk and by night one on the ground goes dormant in a house: by the nearest door
             // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`).

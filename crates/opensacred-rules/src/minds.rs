@@ -990,6 +990,12 @@ const GOBLIN_WARRIOR: u32 = 76;
 pub const BLACK_HORSE: u32 = 261;
 /// How far from the hero a creature of a behaviour goes dormant again (`0x5370B0`, the distance).
 pub const BEHAVES_WITHIN: f32 = 1_500.0;
+/// The distance from the hero by whose whole parts a guard's timer is set back a second each as
+/// its behaviour leaves it dormant far ([`Mind::guards_far`], `0x4EF998`–`0x4EFA26`).
+const FAR_PER_SECOND: f32 = 250.0;
+/// The share of its roll from 1 to 10 that a guard's timer gains as its behaviour leaves it
+/// dormant far ([`Mind::guards_far`], the float at `0x890910`).
+const FAR_ROLL_SHARE: f32 = 0.333_333_34;
 /// One that an animal may fear ([`Mind::fears`]): where it stands, whether it is an animal (the
 /// types that `0x426A30` and `0x4266F0` test, of the classes 4 and 6), its flags word (`+0x1F4`),
 /// whether it attacks (`0x4EB890`: it has a target in the AI's state 4 or 8, or its action's in
@@ -2042,6 +2048,22 @@ impl Mind {
         }
     }
 
+    /// Whether a guard awake by its behaviour, walking or standing, the hero `distance` off, goes
+    /// dormant there: farther than [`BEHAVES_WITHIN`], the distance rounded, it leaves its
+    /// behaviour, a walk of its going on to its point, and its timer's count is set to its period
+    /// less the whole parts of [`FAR_PER_SECOND`] in that distance plus [`FAR_ROLL_SHARE`] of a
+    /// roll from 1 to 10 (`0x4EF97D`–`0x4EFA26`; docs/re/ai.md, "A behaviour's far dormancy").
+    pub fn guards_far(&mut self, distance: f32, rng: &mut impl Dice) -> bool {
+        let distance = distance.round();
+        if !(self.active && self.is_guard() && distance > BEHAVES_WITHIN) {
+            return false;
+        }
+        self.active = false;
+        let roll = f32::from(u16::try_from(rng.below(10)).unwrap_or(0)) + 1.0;
+        self.clock = self.period - (distance / FAR_PER_SECOND).floor() + roll * FAR_ROLL_SHARE;
+        true
+    }
+
     /// How far from the hero it goes dormant again while it stands awake by its behaviour: a
     /// townsperson farther than 600 times the camera's `zoom`, any other farther than 1,500.
     pub fn range(&self, zoom: f32) -> f32 {
@@ -2505,13 +2527,13 @@ impl Mind {
         self.shot = false;
     }
 
-    /// Whether a hostile creature of the guards' mode `0x4000` (a fill's run that a `ReplaceSpawn`
-    /// of `0x46` changed, `0x4001`) takes its guards' behaviour in place of the walk of an idle
-    /// step, its own or its group fellow's, which takes it: an order to walk sets its AI's state 2
-    /// (`0x52F142`), whose behaviour runs for the mode whatever its bit 0 (`0x4EE030` at
-    /// `0x4EE1A4`; docs/re/ai.md, "The guards' mode on a hostile creature", #3073).
+    /// Whether a creature of the guards' mode `0x4000` (a fill's run that a `ReplaceSpawn` of
+    /// `0x46` changed, `0x4001`, among them) takes its guards' behaviour in place of the walk of an
+    /// idle step, its own or its group fellow's, which takes it: an order to walk sets its AI's
+    /// state 2 (`0x52F142`), whose behaviour runs for the mode whatever its bit 0 and its side
+    /// (`0x4EE030` at `0x4EE1A4`; docs/re/ai.md, "The guards' mode on a hostile creature", #3073).
     pub fn guards_instead(&mut self) -> bool {
-        if self.hostile() && self.is_guard() && !self.fighting {
+        if self.is_guard() && !self.fighting {
             self.active = true;
             true
         } else {
@@ -6691,8 +6713,8 @@ pub fn lands(creature: u32) -> bool {
 /// ([`Mind::nearest_feared`], [`flight`]), walks back within 50 of home from farther than 380
 /// along an axis, and strolls within 100 of home by chance; a farm animal (`0x10`, `0x20`) steps
 /// away from the nearest it fears, to the point beyond itself, and strolls within 150 of home; a
-/// guard (`0x4000`) strolls within 200 of its post by chance, else walks
-/// back to it from farther than 90 along an axis. The animals decide only standing, a guard
+/// guard (`0x4000`) strolls within 200 of its post by chance, where one with a dialogue does
+/// nothing (`0x4F00BB`), else walks back to it from farther than 90 along an axis. The animals decide only standing, a guard
 /// walking to `walking` too, at every tick whatever its action (`0x4EE030` tests the action
 /// `+0x150` for the animals alone; #608): so a guard on a stroll farther than 90 turns back to
 /// its post and strays hardly a tick's walk beyond it. The walk's target and why it walks.
@@ -6723,8 +6745,8 @@ fn behaviour(
         return strolls.then(|| (about(mind.home, STROLL_FARM, rng), Why::Strolls));
     }
     if mind.flags & GUARD != 0 {
-        if strolls && !mind.dialogue {
-            return Some((about(mind.home, STROLL_GUARD, rng), Why::Strolls));
+        if strolls {
+            return (!mind.dialogue).then(|| (about(mind.home, STROLL_GUARD, rng), Why::Strolls));
         }
         let from_post = (here - mind.home).abs();
         let back = from_post.x > POST || from_post.y > POST;
