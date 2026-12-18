@@ -8059,6 +8059,19 @@ fn a_guard_strolls_about_its_post_and_goes_back_to_it() {
     );
     let (_, why) = behaviour(&guard, far, None, (true, stroll), &mut rng).unwrap();
     assert_eq!(why, Why::Strolls);
+    // One with a dialogue does nothing at the roll, though it stands 100 off its post, and walks
+    // back to it otherwise (`0x4F00BB`).
+    let mut talker = Mind::new(post, 0x4000, (false, true), None, SPEEDS, (0, 3));
+    talker.dialogue = true;
+    let off = post + at(100.0, 0.0);
+    assert_eq!(behaviour(&talker, off, None, (true, None), &mut rng), None);
+    assert_eq!(
+        behaviour(&talker, off, None, (false, None), &mut rng),
+        Some((post, Why::GoesBack))
+    );
+    // A townsperson, of no animal's flags nor the guards' mode, takes none of this.
+    let folk = Mind::new(post, 0x8, (false, true), None, SPEEDS, (0, 3));
+    assert_eq!(behaviour(&folk, off, None, (true, None), &mut rng), None);
     // An animal decides only standing.
     let rabbit = Mind::new(post, of_type(516), (true, false), None, SPEEDS, (516, 6));
     let strayed = post + at(500.0, 0.0);
@@ -8989,9 +9002,63 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
     assert!(!thought.attacks && thought.step.is_none() && !guard.fighting());
     // A foe within 500 takes it into its fight.
     assert!(guard.guards(Spot::default(), at(400.0, 0.0)) && !guard.on_guard());
-    // Fighting, or peaceful, or of no guards' mode, it does not.
-    assert!(!guard.guards_instead() && !on_guard().guards_instead());
-    assert!(!plain.guards_instead());
+    // Fighting, or of no guards' mode, it does not; one of the mode does whatever its side, a
+    // peaceful one's step taking it awake to its behaviour (`0x4EE1A4`).
+    assert!(!guard.guards_instead() && !plain.guards_instead());
+    let mut peaceful = on_guard();
+    peaceful.active = false;
+    assert!(!peaceful.hostile() && peaceful.guards_instead() && peaceful.active);
+    assert!(!peaceful.on_guard());
+}
+
+#[test]
+fn a_guard_far_from_the_hero_goes_dormant_its_timer_set_back_by_the_distance_and_a_roll() {
+    // docs/re/ai.md, "A behaviour's far dormancy" (`0x4EF97D`–`0x4EFA26`).
+    let mut rng = Rng::of(50, 39, 6);
+    let guard = || {
+        let mut guard = Mind::new(
+            Spot::default(),
+            0x4001,
+            (false, true),
+            None,
+            SPEEDS,
+            (32, 2),
+        );
+        guard.active = true;
+        guard
+    };
+    // Within 1,500, the distance rounded, it stays awake; one dormant, or of no guards' mode,
+    // is not taken.
+    let mut near = guard();
+    assert!(!near.guards_far(1_500.4, &mut rng) && near.active);
+    let mut dormant = guard();
+    dormant.active = false;
+    assert!(!dormant.guards_far(1_600.0, &mut rng));
+    let mut plain = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (32, 2));
+    plain.active = true;
+    assert!(!plain.guards_far(1_600.0, &mut rng) && plain.active);
+    // Farther, its count is its period less the whole 250s of the distance, plus a third of a
+    // roll from 1 to 10.
+    for distance in [1_500.6, 1_749.0, 2_000.0] {
+        let mut far = guard();
+        let roll = f32::from(u16::try_from(rng.clone().below(10)).unwrap()) + 1.0;
+        assert!(far.guards_far(distance, &mut rng) && !far.active);
+        let whole = (distance.round() / 250.0).floor();
+        assert_eq!(far.clock, far.period - whole + roll * FAR_ROLL_SHARE);
+        // So the timer of a hostile one, its wake at its making taken, wakes it once that much is
+        // counted.
+        far.awake = false;
+        let fires = whole - roll * FAR_ROLL_SHARE;
+        let mut counted = 0.0;
+        while !far.awake && counted < 10.0 {
+            far.run_timer(0.05, (false, false), &mut rng);
+            counted += 0.05;
+        }
+        assert!(
+            (counted - fires).abs() < 0.1,
+            "{distance}: {counted} against {fires}"
+        );
+    }
 }
 
 #[test]

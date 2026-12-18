@@ -2116,6 +2116,48 @@ fn a_creature_bears_a_name_of_its_own_by_its_res_name_or_its_key() {
 }
 
 #[test]
+fn a_walking_guard_far_from_the_hero_goes_dormant_its_walk_going_on() {
+    // docs/re/ai.md, "A behaviour's far dormancy" (`0x4EF97D`–`0x4EFA26`): nothing stops it.
+    let after = |off: f32| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(1),
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        let here = at_cell(10.5, 10.5);
+        app.world_mut().spawn((
+            Transform::from_translation(here + Vec3::X * off),
+            Body::standing(),
+        ));
+        let mut mind = Mind::new(here, 0x4000, (false, true), None, [70.0, 180.0], (32, 7));
+        mind.active = true;
+        let post = here + Vec3::Z * 50.0;
+        let guard = app
+            .world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(here),
+                InTheWay::of(0, 0, None),
+                Walk::to(post, None, 70.0),
+            ))
+            .id();
+        app.update();
+        let walks = app.world().get::<Walk>(guard).map(Walk::target);
+        (walks, app.world().get::<Mind>(guard).unwrap().active)
+    };
+    let post = at_cell(10.5, 10.5) + Vec3::Z * 50.0;
+    assert_eq!(after(1_600.0), (Some(post), false));
+    assert_eq!(after(1_400.0), (Some(post), true));
+}
+
+#[test]
 fn a_held_creature_parts_not_from_its_crowded_cell() {
     // docs/re/ai.md, "A held creature": the hold stops the standing action (`0x5448CA`), whose
     // parting it is (`0x544890`).
