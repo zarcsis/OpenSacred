@@ -5106,7 +5106,7 @@ fn the_type_56_dashes_at_its_target_by_its_roll_and_strikes_it_within_its_reach(
 }
 
 #[test]
-fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_till_the_hold_ends() {
+fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_and_stops_its_fight() {
     let free = |x: f32| listed(at(x, 0.0), 0, at(x, 0.0));
     let held = |x: f32| Pursuit {
         held: Some(20),
@@ -5126,29 +5126,45 @@ fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_till_the_h
         dasher.pursue(&free(400.0), || true, &mut Rolls(vec![1; 20])),
         Some(Pursues::Dashes)
     );
-    // Another type by the balance's roll in 1,000: 20 fights on, 19 stands off, and standing
-    // off it rolls no more until its target is free again, when it strikes.
+    assert!(!dasher.fighting());
+    // Another type by the balance's roll in 1,000: 20 fights on, 19 stands off.
     let mut goblin = goblin();
     assert_ne!(
         goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
         Some(Pursues::StandsOff)
     );
+    assert!(goblin.fighting());
+    goblin.deaf = true;
     assert_eq!(
         goblin.pursue(&held(130.0), || true, &mut Rolls(vec![19])),
         Some(Pursues::StandsOff)
     );
-    assert_eq!(
-        goblin.pursue(&held(130.0), || true, none),
-        Some(Pursues::StandsOff)
+    // Standing off, it stops (`0x54E6D0(1, 0)`): out of its fight, its bit `0x10` cleared, so
+    // that its target free again it strikes not.
+    assert!(!goblin.fighting() && !goblin.deaf);
+    assert_eq!(goblin.pursue(&free(130.0), || true, none), None);
+    // The hero's look at the hold's end finds her held and takes it not; the next does, and it
+    // comes at her.
+    let mut rng = Rng::of(48, 38, 3);
+    let thought = goblin.think(
+        &Senses {
+            looked_held: true,
+            ..sensing(130.0, 0.0, (true, false, true))
+        },
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
     );
-    assert!(matches!(
-        goblin.pursue(&free(130.0), || true, &mut Rolls(vec![1; 20])),
-        Some(Pursues::Strikes(_))
-    ));
-    assert_ne!(
-        goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
-        Some(Pursues::StandsOff)
+    assert!(!thought.attacks && !goblin.fighting());
+    let thought = goblin.think(
+        &sensing(130.0, 0.0, (true, false, false)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
     );
+    assert!(thought.attacks, "{thought:?}");
 }
 
 /// The side of the fighters that the looks' tests weigh, none of their lookers'.
