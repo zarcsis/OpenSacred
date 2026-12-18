@@ -3291,13 +3291,17 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         target_led: false,
         target_idle: false,
     };
-    // No cage (0), no cast (0), no stay by its roll (1), its stay beyond 400 (0 of 3).
-    let mut rolls = Script::new(vec![0, 0, 1, 0]);
-    assert_eq!(
-        demon.cast(&sight, &cast, || true, &mut rolls),
-        Some(Pursues::Faces)
-    );
-    assert_eq!(demon.stands, casts::MAGE_RUN_STANDS);
+    // No cage (0), no cast (0), no stay by its roll (1), its stay beyond 400 (0 or 1 of 3), which
+    // neither turns it nor walks it.
+    for roll in [0, 1] {
+        demon.stands = 0;
+        let mut rolls = Script::new(vec![0, 0, 1, roll]);
+        assert_eq!(
+            demon.cast(&sight, &cast, || true, &mut rolls),
+            Some(Pursues::Stays)
+        );
+        assert_eq!(demon.stands, casts::MAGE_RUN_STANDS);
+    }
     // Its third case beyond 400, and any at 400, runs 700 about its target, at a run.
     for (x, roll) in [(500.0, 2), (400.0, 0)] {
         demon.stands = 0;
@@ -9995,6 +9999,113 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
     mage.cast(&near, &cast, || true, &mut rolls);
     assert_eq!(mage.comes, 0);
     assert!(rolls.taken() > 0);
+}
+
+/// A magician of the mark 8 counts a move at each decision before its plant cage, so that a cage
+/// brings its band's entry's bound of [`casts::MAGE_MOVES`] a move nearer (`0x4D5F79`–`0x4D5F90`).
+#[test]
+fn a_magician_of_the_mark_8_counts_a_move_at_its_cage_too() {
+    use crate::spawning::Script;
+    let caster = || {
+        let mut mage = fighting(266);
+        mage.level = 10;
+        mage.comes = casts::MAGE_MOVES - 2;
+        mage
+    };
+    let free = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let far = hornets_sight(900.0, false);
+    // Its cage at 600 by a roll of 2 of 4, the deadline's roll after it, its move counted.
+    let mut mage = caster();
+    let cage = mage.cast(
+        &hornets_sight(600.0, false),
+        &hornets_cast(0, (0, false), false),
+        || true,
+        &mut Script::new(vec![2, 0]),
+    );
+    assert_eq!(
+        cage,
+        Some(Pursues::Casts {
+            spell: casts::CAGE,
+            variant: 0
+        })
+    );
+    assert_eq!(mage.comes, casts::MAGE_MOVES - 1);
+    // Its next decision, farther than its band, reaches the bound and decides on: no cast by a
+    // roll of 0, its stay by a roll of 0 of 10 with its deadline running, its turn.
+    let answer = mage.cast(&far, &free, || true, &mut Script::new(vec![0, 0]));
+    assert_eq!((answer, mage.comes), (Some(Pursues::Faces), 0));
+    // With no cage before, the same decision takes its band's walk.
+    let mut mage = caster();
+    let answer = mage.cast(&far, &free, || true, &mut Script::new(vec![]));
+    assert!(matches!(answer, Some(Pursues::KeepsBand(_))));
+}
+
+/// A magician of the mark 8 marks its order given only where it chooses a spell: Sharifa's choice
+/// of none leaves it unmarked, so that her next decision within [`casts::MAGE_NEAR`] casts rather
+/// than walk into her band (`0x4D6A70`).
+#[test]
+fn a_magician_of_the_mark_8_choosing_no_spell_marks_no_order() {
+    use crate::spawning::Script;
+    let mut sharifa = fighting(casts::SHARIFA);
+    let near = hornets_sight(300.0, false);
+    let free = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    // Its cast by a roll of 1, the deadline's roll, her choice of none by 20 of 21.
+    let answer = sharifa.cast(&near, &free, || true, &mut Script::new(vec![1, 0, 20]));
+    assert_eq!(
+        (answer, sharifa.cast_ordered()),
+        (Some(Pursues::Faces), false)
+    );
+    // Past her deadline, her next decision casts her fire strike by 0 of 21.
+    let later = CastSight {
+        now: 1_000.0,
+        ..free
+    };
+    let answer = sharifa.cast(&near, &later, || true, &mut Script::new(vec![1, 0, 0]));
+    assert_eq!(
+        answer,
+        Some(Pursues::Casts {
+            spell: 5,
+            variant: 0
+        })
+    );
+    assert!(sharifa.cast_ordered());
+}
+
+/// A magician of the mark 8 of the class 5, the goblin mage 143, walks its run about its target,
+/// any other running it (`0x4D6C00`–`0x4D6C12`).
+#[test]
+fn a_magician_of_the_mark_8_of_the_class_5_walks_its_run() {
+    use crate::spawning::Script;
+    let free = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    for (creature, class, runs) in [(143, 5, false), (266, 2, true)] {
+        let mut mage = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, class),
+        );
+        mage.fighting = true;
+        // No cast by a roll of 0, nearer than 400 no stay, its run at 0 degrees.
+        let answer = mage.cast(
+            &hornets_sight(300.0, false),
+            &free,
+            || true,
+            &mut Script::new(vec![0, 0, 0]),
+        );
+        assert_eq!(answer, Some(Pursues::Strolls(at(600.0, 0.0), runs)));
+        assert_eq!(mage.stands, casts::MAGE_RUN_STANDS);
+    }
 }
 
 #[test]
