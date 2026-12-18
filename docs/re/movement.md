@@ -82,8 +82,12 @@ A creature that ticks in an idle sector walks no step there all the same (**conf
   One of them, never drawn before, was stopped so by the walk's first order at its start in an active sector, and walked from the next order on (what made its model then was not read).
 
 A layer is 0 for the ground, or the index of a building's floor's `Static.PAK` record; `0x635E50` reads a record of 64 bytes by its index (through the file's table of 12-byte entries at `0x100`, into a cache of up to 8,192 records), its sector's number at `+0x0C`, the index of its inside layer at `+0x2D` and the floor's height at `+0x33`.
-`0x6354D0` (the world, a cell position, `n`) gives the record of a position's building for `n` 0 and of its floor `n` above, or 0; `0x635400` (the world, a building's record) counts its floors.
+`0x6354D0` (the world, a cell position, `n`) gives the record of a position's building for `n` 0 and of its floor `n` above, or 0 where the position's ground cell is no building's or its building has fewer than `n` floors; `0x635400` (the world, a building's record) counts its floors.
+`0x635440` gives 0 so for a floor beyond its building's.
+A building's own record taken as a layer reads the ground's cell, so that the layer of `0x6354D0(cell, 0)` and the layer 0 read the same cell.
+The record names no inside layer (its `+0x2D` 0 in 1,244 of the 1,246 records of flag `0x10`, the fill `0xCD` in the other two; **confirmed** on `Static.PAK`), and `0x634C50` reads the ground's cell for the sector's first header, the ground's, of size 0 (docs/02 §5.2).
 The scripts' teleport (`sdk_ENGINE_TP`, `0x54D9D0`) builds the position of its cell and floor with the number 0, takes the floor's record as the layer (0 for the ground), and places the creature only where the creature's own test of a cell, `0x4EBCA0` (the creature, the position, the layer and 1, as the test of a step `0x4F7E10` calls it), lets it stand.
+The floor's record is `0x6354D0`'s for the given floor at the cell, so the ground's cell is tested where the cell is no building's or its building has fewer floors (`0x54DC37`–`0x54DC7A`); the put that follows takes its floor at the place ("Changing layers", "The given floor").
 `0x636310` (the world, a world position) gives the height a position stands at on its floor: `0x636520`'s on the ground, else `0x636520`'s on the floor's layer plus the floor's `+0x33` times 28; `0x636520` (the world, a world position, a layer) returns it on the x87 stack.
 The scripts' tree of trigger cells (`0xAB44C8`, below) is a binary search tree from that root: a node's key at `+4`, its trigger's index at `+8`, and the nodes of the lower and higher keys at `+0x0C` and `+0x10` (`0x4C48E0` searches it); the index names a 16-byte record of the world's table from `+0x268` to `+0x26C` (`0x634150`).
 
@@ -105,6 +109,16 @@ Read 2026-10-18 (#99).
   The statics come from `Static.PAK` alone, opened for reading (`0x633B4D`) and read by index through `0x635E50`, and no record of its 1,038,014 has the flag `0x80` (**confirmed** by the data).
   No code sets that bit of a static's `+0x08` (**confirmed** by a byte scan of `Sacred.exe` for its `or`s), so no cell's chain ever holds a teleport and the nibble 3 changes no layer, on the ground's 17 cells of it or elsewhere; the teleports in play are the scripts' (`sdk_ENGINE_TP`, above).
 - A creature that comes onto a building's mass (1 or 2) on the ground, of a type outside `0x300`…`0x39C` (the types 768 to 924, 157 effects' objects, `TYPE_FX_*`, and no creature), is put onto the building's layer 1 where the cell is walkable there.
+
+**The given floor** (**confirmed** by code): before the moves of the nibbles 3 and 5 to 10, `0x5FCCB0` takes the new position's floor byte as its caller gives it, and the object's layer by the ground cell at the new place.
+
+- An object on the ground given a floor `n` above 0 goes onto the floor `n` of the building there, and stays on the ground where there is none or it has fewer floors (`0x5FCEAE`–`0x5FCEDD`: `0x6354D0` for the building, `0x635440` for its floor).
+- An object on a layer goes onto the ground where the place's ground cell is no building's (`0x5FCF5E`–`0x5FCF7B`, `0x634EC0`).
+- Where that cell is another building's than its layer's, it goes onto that building's floor of its floor byte, the ground where that building has fewer floors (`0x5FCF81`–`0x5FCFE6`); for the floor 0 that is the building's own record, which reads the ground's cells ("Which cells may be walked on").
+- Within its own layer's building it keeps its layer, whatever the floor given (`0x5FCFC7`).
+- Last, its floor byte becomes its layer's floor (`0x6353A0`, `0x5FDE26`–`0x5FDE32`), 0 on the ground.
+
+So an object moved off its building keeps its floor's number only where the building at its new place has that floor, and else comes onto the ground there.
 
 For the local player's hero and the creatures it owns (an object whose id is the local player's, `0x7D84A0`, or a creature whose owner, `+0x1EC`, is), the same steps set the building's state, the word at `+0x0A` of its trigger's record (docs/re/drawing.md, "Buildings: masks and layers"), through `cTrigger::resetState` (`0x416280`, every bit) and `cTrigger::setState` (`0x415F00`):
 
@@ -142,6 +156,7 @@ It tries the straight line first, cell by cell, and else searches the window: `0
 Read again 2026-10-25 (#981): the straight line runs from the creature's cell to the target's cell by whole cells, a step along the longer axis each time and one along the shorter where the line's error carries over, so that it does not depend on where in its cell the creature stands; at a diagonal step it tests the two cells beside the corner too.
 Each cell it tests with `0x4FAA60`, which takes the cells within a square of a radius about it, `+0x399` of the creature: 0 for most, 1 or 2 for 23 types by their id, set at each call before the line ("The wide walkers" below).
 The line counts as clear at the target's cell, or, longer than 5 cells, once two thirds of it are clear.
+It tests its cells on the walker's own floor byte and layer (`0x4FAA60` with `+0x24` at `0x4FB0DA`, `0x4EBCA0` with `+0x2C` at `0x4FB0F4`) and asks nothing of the target's floor, so that a line clear on the walker's floor is its way to a target of another floor; a target in the walker's own cell, of whatever floor, is answered with the two points at once (`0x4FABE0`'s 2).
 Seen 2026-10-25 with #448's driver: on open grass about (3183, 2503) the hero sent 7 cells east and 2 south ran along the line, through (3181, 2500), (3182, 2501) to (3185, 2501), (3186, 2502), not along a way's diagonals; by the barrel of (5938, 404) it walked its way's cells.
 
 ### The search (`0x4F8AF0`)
@@ -150,7 +165,7 @@ Read 2026-11-04 (#1346, **confirmed** by code; its ways on the world's files by 
 
 - **Floor numbers, not layers.**
   The grid is the window's 55 × 55 cells times 8 floor numbers (`0xABA8F8`, each a value and a link of 16 bits).
-  A cell at the floor number `f` is tested by the test of a step (`0x4F7E10`) on `0x6354D0(cell, f)`: the ground for 0, else the floor `f` of the building there, and the ground where there is none.
+  A cell at the floor number `f` is tested by the test of a step (`0x4F7E10`) on `0x6354D0(cell, f)`: the ground for 0, else the floor `f` of the building there, and the ground where there is none or it has fewer floors.
   So the floor number 1 is a building's floor 1 within its walls and the ground about it, a walk passing between them wherever their walkable cells meet.
 - **Changes of floor** (`0x4F87C0`) are taken only where the walker's floor byte differs from the target's (`0x4F8E48`); otherwise the entrances, the exits and the stairs are cells like the others.
   A change is a teleport static with its trigger open (`0x6356E0`; none in the data, "Changing layers"), a stair (the ground's nibble 5 up a floor, 6 down, 7 up two, 8 down two, with the cell's offsets), an entrance (9) from the floor 0 to 1 alone and an exit (10) from 1 to 0 alone.

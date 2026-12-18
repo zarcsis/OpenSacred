@@ -1120,8 +1120,8 @@ fn called(
         return Called::Walks(here + about);
     }
     let heading = crate::followers::heading(hero);
-    match crate::followers::near_master(here, heading, None, zoom, heights) {
-        Some(at) => Called::Put(at, Some(here)),
+    match crate::followers::near_master(here, heading, (0, 0), zoom, heights) {
+        Some((at, _)) => Called::Put(at, Some(here)),
         None => Called::Put(here, None),
     }
 }
