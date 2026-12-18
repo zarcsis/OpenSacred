@@ -552,22 +552,37 @@ fn run_off(
     }
 }
 
-/// Fells each swooping flyer that a blow of some damage struck aloft, by a roll of 0 to 100 below
-/// `⌊100·d/(h + d)⌋` of the blow's damage `d` and its health left `h` (the event 5's handler's
-/// tail, `0x535C89`–`0x535D89`; docs/re/ai.md, "Foes among the creatures", #3589): it is held 3
-/// s as a knock-back holds, stops and plays its slot 173 once, its swoop starting again from its
-/// pass, its flyer's bit kept; and it hops from where it is, thrown by
+/// A swooping flyer that a blow turned on its attacker aloft, the attacker, whose blow's damage
+/// may fell it ([`swoop_falls`]): the fall is the turn's, which precedes it in the event 5's
+/// handler's tail (`0x535C89`).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct TurnedAloft(pub(crate) Entity);
+
+/// Fells each swooping flyer that a blow of some damage struck aloft as it turned it on its
+/// attacker ([`TurnedAloft`]), by a roll of 0 to 100 below `⌊100·d/(h + d)⌋` of the blow's damage
+/// `d` and its health left `h` (the event 5's handler's tail, `0x535C89`–`0x535D89`; docs/re/ai.md,
+/// "Foes among the creatures", #3589): it stops, out of its fight, and is held as a knock-back
+/// holds, its timer set to fire in [`minds::SWOOP_FALL_HOLD`] (`minds::Mind::falls_from_swoop`),
+/// and plays its slot 173 once, its flyer's bit kept; and it hops from where it is, thrown by
 /// [`minds::SWOOP_FALL_HOP`] and [`minds::SWOOP_FALL_RISE`] (`backbreaker::Flung`).
 fn swoop_falls(
     mut commands: Commands,
     mut blows: MessageReader<crate::fight::Struck>,
     mut rolls: ResMut<Minds>,
-    mut minds: Query<(&mut Mind, &crate::fight::Health), Without<crate::npcs::Dies>>,
+    mut minds: Query<
+        (&mut Mind, &crate::fight::Health, Option<&TurnedAloft>),
+        Without<crate::npcs::Dies>,
+    >,
 ) {
     for blow in blows.read() {
-        let Ok((mut mind, health)) = minds.get_mut(blow.target) else {
+        let Ok((mut mind, health, aloft)) = minds.get_mut(blow.target) else {
             continue;
         };
+        // Its blow's turn read, a hit or a miss.
+        if aloft.is_none_or(|aloft| Some(aloft.0) != blow.attacker) {
+            continue;
+        }
+        commands.entity(blow.target).remove::<TurnedAloft>();
         if !mind.swooping() || blow.damage == 0 {
             continue;
         }
@@ -581,7 +596,6 @@ fn swoop_falls(
             blow.target
         );
         mind.falls_from_swoop();
-        mind.held_at_least(minds::SWOOP_FALL_HOLD);
         commands
             .entity(blow.target)
             .remove::<(Walk, Strikes)>()
@@ -4462,9 +4476,10 @@ fn names(
 /// The struck creatures' answers to the tick's hits, in the order of the original's handler of a
 /// strike's event: the group's alarm first (`0x5337CE`), which reads the struck one as it stood
 /// before the hit ([`alarm`]), then the tail's turn on the attacker
-/// ([`turn_on_attackers`], `0x535A72`–`0x535C45`) and the run off ([`run_off`]).
+/// ([`turn_on_attackers`], `0x535A72`–`0x535C45`), a swooping flyer's fall that the turn makes
+/// ([`swoop_falls`], `0x535C89`–`0x535D89`) and the run off ([`run_off`]).
 fn struck_answers() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
-    (alarm, turn_on_attackers, run_off).chain()
+    (alarm, turn_on_attackers, swoop_falls, run_off).chain()
 }
 
 impl Plugin for AiPlugin {
@@ -4485,7 +4500,6 @@ impl Plugin for AiPlugin {
                     .run_if(crate::frame::ticked),
             )
             .add_systems(Update, struck_answers().in_set(Step::Crowd).before(think))
-            .add_systems(Update, swoop_falls.in_set(Step::Crowd).before(think))
             .add_message::<SwoopPassed>()
             .add_message::<Push>()
             .add_systems(Update, take_pushes.in_set(Step::Crowd).after(pursue))

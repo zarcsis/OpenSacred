@@ -115,14 +115,17 @@ fn a_cast_at_an_enemy_the_ground_or_the_dead_wants_its_caster_s_level() {
 }
 
 #[test]
-fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
+fn a_swooping_bat_turned_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<crate::fight::Struck>()
         .add_message::<crate::fight::SetBlow>()
         .init_resource::<Minds>()
         .add_systems(Update, swoop_falls);
-    let bat = |app: &mut App, swooping: bool| {
+    let goblin = app.world_mut().spawn_empty().id();
+    let other = app.world_mut().spawn_empty().id();
+    // A bat of the Vampiress's, turned aloft on `turned_on` where it is given.
+    let bat = |app: &mut App, swooping: bool, turned_on: Option<Entity>| {
         let mut mind = Mind::new(
             Vec3::ZERO,
             0x1,
@@ -139,15 +142,28 @@ fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
             most: 100,
             level: 10,
         };
-        app.world_mut().spawn((mind, health)).id()
+        let mut bat = app.world_mut().spawn((mind, health));
+        if let Some(attacker) = turned_on {
+            bat.insert(TurnedAloft(attacker));
+        }
+        bat.id()
     };
-    let swooping = bat(&mut app, true);
-    let landed = bat(&mut app, false);
-    let missed = bat(&mut app, true);
-    for (target, damage) in [(swooping, 1_000), (landed, 1_000), (missed, 0)] {
+    let swooping = bat(&mut app, true, Some(goblin));
+    let landed = bat(&mut app, false, Some(goblin));
+    let missed = bat(&mut app, true, Some(goblin));
+    // Not turned by the blow, or turned on another, it does not fall.
+    let unturned = bat(&mut app, true, None);
+    let by_another = bat(&mut app, true, Some(other));
+    for (target, damage) in [
+        (swooping, 1_000),
+        (landed, 1_000),
+        (missed, 0),
+        (unturned, 1_000),
+        (by_another, 1_000),
+    ] {
         app.world_mut().write_message(crate::fight::Struck {
             target,
-            attacker: None,
+            attacker: Some(goblin),
             damage,
             health: 0,
             most: 100,
@@ -157,9 +173,18 @@ fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
     }
     app.update();
     let clip = |entity| app.world().get::<crate::npcs::ScriptClip>(entity).is_some();
-    // Its whole health in one blow: a chance of 100 in 101.
+    // Its whole health in one blow: a chance of 100 in 101. Felled, it stops, held.
     assert!(clip(swooping));
-    assert!(!clip(landed) && !clip(missed));
+    let mind = |entity| app.world().get::<Mind>(entity).unwrap();
+    assert!(!mind(swooping).fighting() && mind(swooping).held());
+    for stays in [landed, missed, unturned, by_another] {
+        assert!(!clip(stays) && mind(stays).fighting());
+    }
+    // The blow's turn read, a hit or a miss; another's turn waits for its own blow.
+    let aloft = |entity| app.world().get::<TurnedAloft>(entity).map(|aloft| aloft.0);
+    assert_eq!(aloft(swooping), None);
+    assert_eq!(aloft(missed), None);
+    assert_eq!(aloft(by_another), Some(other));
     // The felled one hops from where it is.
     let hop = |entity| {
         app.world()
@@ -173,6 +198,72 @@ fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
         ))
     );
     assert!(hop(landed).is_none() && hop(missed).is_none());
+}
+
+#[test]
+fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Struck>()
+        .init_resource::<Minds>()
+        .add_systems(Update, struck_answers());
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    // A gargoyle swooping at the hero.
+    let gargoyle = |app: &mut App, held: bool| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (61, 0),
+        );
+        assert!(mind.thinks.sent_at());
+        mind.thinks.flying = true;
+        if held {
+            mind.thinks.held_at_least(1.0);
+        }
+        assert!(mind.hostile() && mind.swooping());
+        let health = crate::fight::Health {
+            current: 0,
+            most: 100,
+            level: 10,
+        };
+        app.world_mut()
+            .spawn((mind, health, Transform::default(), InTheWay::of(0, 0, None)))
+            .id()
+    };
+    let free = gargoyle(&mut app, false);
+    let held = gargoyle(&mut app, true);
+    for target in [free, held] {
+        app.world_mut().write_message(crate::fight::Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
+            ward: false,
+            object: false,
+        });
+        app.world_mut().write_message(crate::fight::Struck {
+            target,
+            attacker: Some(hero),
+            damage: 1_000,
+            health: 0,
+            most: 100,
+            shooter: None,
+            through: None,
+        });
+    }
+    app.update();
+    let clip = |entity| app.world().get::<crate::npcs::ScriptClip>(entity).is_some();
+    // Its whole health in one blow: a chance of 100 in 101; held, it is turned on none.
+    assert!(clip(free) && !app.world().get::<Mind>(free).unwrap().fighting());
+    assert!(!clip(held));
 }
 
 #[test]
@@ -656,6 +747,7 @@ fn a_struck_idle_member_raises_its_alarm_before_it_turns_on_its_attacker() {
         });
     });
     app.add_message::<crate::fight::Hit>()
+        .add_message::<crate::fight::Struck>()
         .init_resource::<Minds>()
         .add_systems(Update, struck_answers());
     let hostile = || {
