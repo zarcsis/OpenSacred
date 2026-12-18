@@ -128,7 +128,8 @@ const COUNT_LEAST: f32 = -150.0;
 const PERIOD_MOST: f32 = 150.0;
 const PERIOD_HOSTILE: f32 = 2.5;
 const JITTER: f32 = 1.5;
-/// The flags whose creatures' own timers wake them: the hostile ones and the townsfolk.
+/// The flags whose creatures their own timers' firings wake: the hostile ones and the townsfolk
+/// (`0x53949A`, `0x5394EE`).
 const TIMED: u32 = 0x3 | 0x408;
 /// How long a knocked-back creature is held, its timer set to fire then (`0x531AF7`: `+0x208`
 /// set to `+0x204` less the float 3.0 at `0x890768`; [`Mind::knocked`]).
@@ -2051,11 +2052,12 @@ impl Mind {
         }
     }
 
-    /// Runs its timer `dt` seconds on (the creatures' update, `0x53947B`–`0x53954A`): a creature
-    /// of the timed flags or held counts it, and its firing that finds it dormant
+    /// Runs its timer `dt` seconds on (the creatures' update, `0x53947B`–`0x53954A`): every
+    /// creature counts it, and its firing that finds one of the timed flags ([`TIMED`]) dormant
     /// ([`Self::dormant`]) wakes it, the jitter taken off what the timer kept (`0x5375C0`, #617);
-    /// one that finds it awake wakes nothing and keeps no jitter, its next firing a period later
-    /// (`0x53949A`, `0x5394EE`, #4560). Its firing lets a held creature go where it slides no more.
+    /// one that finds it awake, or of other flags, wakes nothing and keeps no jitter, its next
+    /// firing a period later (#4560). Its firing lets a held creature go where it slides no more,
+    /// whatever its flags.
     /// Before it counts, a count set back below [`COUNT_LEAST`] is put to 0 and a period above
     /// [`PERIOD_MOST`] to [`PERIOD`], so that no hold lasts longer than [`PERIOD_MOST`] and a
     /// period; and it counts no time while the creature is in a throw's `flight`, though it tests
@@ -2063,25 +2065,23 @@ impl Mind {
     /// [`Self::think`] runs it first, and a creature that thinks not, a script's clip or queue
     /// running, still runs it (#3628).
     pub fn run_timer(&mut self, dt: f32, (sliding, flight): (bool, bool), rng: &mut impl Dice) {
-        if self.flags & TIMED != 0 || self.held {
-            if !flight {
-                if self.clock < COUNT_LEAST {
-                    self.clock = 0.0;
-                }
-                if self.period > PERIOD_MOST {
-                    self.period = PERIOD;
-                }
-                self.clock += dt;
+        if !flight {
+            if self.clock < COUNT_LEAST {
+                self.clock = 0.0;
             }
-            if fires(&mut self.clock, self.period) {
-                if self.dormant() {
-                    let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
-                    self.clock -= jitter - JITTER;
-                    self.awake = true;
-                }
-                if !sliding {
-                    self.held = false;
-                }
+            if self.period > PERIOD_MOST {
+                self.period = PERIOD;
+            }
+            self.clock += dt;
+        }
+        if fires(&mut self.clock, self.period) {
+            if self.flags & TIMED != 0 && self.dormant() {
+                let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
+                self.clock -= jitter - JITTER;
+                self.awake = true;
+            }
+            if !sliding {
+                self.held = false;
             }
         }
     }
