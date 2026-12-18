@@ -912,27 +912,29 @@ pub(crate) fn view_zoom(cameras: &Query<&Projection, crate::iso::Eye>) -> f32 {
 
 /// The first point behind a master at `master` of the heading `heading`, round about it at
 /// [`minds::put_near`]'s points, where a follower or a horse may stand on the master's floor
-/// `level` with a way to the master (`0x4EBF20`); none where no point serves.
+/// number `on` there, with the level of its own floor number `own` there, where the put moves it,
+/// and a way from it to the master (`0x4EBF20`, `sdk_ENGINE_TP`; docs/re/ai.md, "Followers"); a
+/// floor that the point's building lacks is the ground ([`Heights::on_floor`]). None where no
+/// point serves.
+/// Departs by docs/decisions/ai.md, "A follower's put passes a point its move refuses".
 pub(crate) fn near_master(
     master: Vec3,
     heading: f32,
-    level: crate::terrain::Level,
+    (on, own): (usize, usize),
     zoom: f32,
     heights: &Heights,
-) -> Option<Vec3> {
-    minds::put_near(spot(master), heading, zoom)
-        .find(|&to| {
-            let cell = crate::paths::cell_of(to.x, to.y);
-            heights.walkable_on(cell, level)
-                && heights.standing(to.x, to.y, level).is_some()
-                && crate::ai::way_to(
-                    Vec3::new(to.x, master.y, to.y),
-                    level,
-                    spot(master),
-                    heights,
-                )
-        })
-        .map(|to| Vec3::new(to.x, master.y, to.y))
+) -> Option<(Vec3, crate::terrain::Level)> {
+    minds::put_near(spot(master), heading, zoom).find_map(|to| {
+        let cell = crate::paths::cell_of(to.x, to.y);
+        let tested = heights.on_floor(cell, on);
+        let level = heights.on_floor(cell, own);
+        let at = Vec3::new(to.x, master.y, to.y);
+        (heights.walkable_on(cell, tested)
+            && heights.standing(to.x, to.y, tested).is_some()
+            && heights.walkable_on(cell, level)
+            && crate::ai::way_to(at, level, spot(master), heights))
+        .then_some((at, level))
+    })
 }
 
 /// The rules' point of the ground under world point `point`.
@@ -1129,13 +1131,14 @@ fn keep(
         let master = master_at.translation;
         let here = transform.translation;
         mind.home = spot(master);
-        // The first point behind the master, round about it, where it may stand with a way to
-        // the master; else it stays (`0x4EBF20`).
+        // The first point behind the master, round about it, where it may stand on the master's
+        // floor, put there on its own with a way to the master; else it stays (`0x4EBF20`).
         let level = body.level();
         let of = follower.master;
+        let floors = (heights.floor_number(level), heights.floor_number(way.level));
         let put_near = |commands: &mut Commands| {
-            let put = near_master(master, heading(master_at), level, zoom, &heights);
-            if let Some(at) = put {
+            let put = near_master(master, heading(master_at), floors, zoom, &heights);
+            if let Some((at, level)) = put {
                 debug!("followers: {entity} is put near {} at {at:?}", of);
                 commands
                     .entity(entity)
@@ -1171,12 +1174,13 @@ fn keep(
                     };
                     here.xz() + Vec2::new(about(), about())
                 };
+                // Onto the master's floor number at its point (`0x539F60`).
                 debug!("followers: {entity} runs from the fight to {to:?}");
-                commands.entity(entity).insert(Walk::run(
-                    Vec3::new(to.x, here.y, to.y),
-                    way.level,
-                    mind.run,
-                ));
+                let onto = heights.on_floor(crate::paths::cell_of(to.x, to.y), floors.0);
+                let to = Vec3::new(to.x, here.y, to.y);
+                commands
+                    .entity(entity)
+                    .insert(Walk::run(to, way.level, mind.run).onto(onto));
                 continue;
             }
         }
@@ -1867,6 +1871,91 @@ mod tests {
         assert_eq!(
             alerts(&[one(a, 50.0)], &far, |_| Some(at(0.0)), |_, _| true),
             (vec![], vec![])
+        );
+    }
+
+    #[test]
+    fn a_put_takes_the_masters_floor_number_and_its_own_at_the_point_the_ground_where_none() {
+        // docs/re/ai.md, "Followers", "Put near the master" (`0x4EBF20`, `0x6354D0`).
+        let heights = crate::terrain::tests::two_floors();
+        let first = Some((0, 0, 1));
+        let cell = |at: Vec3| crate::paths::cell_of(at.x, at.z);
+        // A master upstairs puts a follower on the ground about him, off the house, his floor's
+        // number naming the ground there.
+        let upstairs = crate::iso::ground(5.5, 4.5);
+        let (at, level) = near_master(upstairs, 0.0, (2, 0), 1.0, &heights).unwrap();
+        assert_eq!(level, None);
+        assert_eq!(heights.building_at(cell(at)), None);
+        // A follower upstairs is put on the ground about a master outside.
+        let outside = crate::iso::ground(5.5, 30.5);
+        let (at, level) = near_master(outside, 0.0, (0, 1), 1.0, &heights).unwrap();
+        assert_eq!(level, None);
+        assert!(heights.walkable_on(cell(at), None));
+        // Near a master on floor 1, one on floor 1 too stands on it over the house's mass; one on
+        // the ground passes that point, which its own floor refuses, for one it may stand on.
+        let inside = crate::iso::ground(5.5, 5.5);
+        let (over, level) = near_master(inside, 4.0, (1, 1), 10.0, &heights).unwrap();
+        assert_eq!(level, first);
+        assert!(!heights.walkable_on(cell(over), None));
+        let (beside, level) = near_master(inside, 4.0, (1, 0), 10.0, &heights).unwrap();
+        assert_eq!(level, None);
+        assert!(
+            heights.walkable_on(cell(beside), None) && heights.walkable_on(cell(beside), first)
+        );
+        assert_ne!(cell(beside), cell(over));
+    }
+
+    #[test]
+    fn an_escorts_flight_goes_onto_its_masters_floor_number_at_its_point() {
+        // docs/re/ai.md, "Followers", "Its flight" (`0x539F60`, `0x53A0F7`).
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.insert_resource(crate::terrain::tests::two_floors());
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let master = crate::iso::ground(5.5, 5.5);
+        let here = crate::iso::ground(5.5, 8.5);
+        // A goblin of the side 2, hostile, that fights the hero.
+        let mut goblin = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        goblin.side = 2;
+        assert!(goblin.sent_at() && goblin.hostile());
+        world.spawn((
+            goblin,
+            GlobalTransform::from_translation(crate::iso::ground(6.5, 8.5)),
+        ));
+        let hero = world
+            .spawn((
+                Transform::from_translation(master),
+                Body::standing_on(Some((0, 0, 1))),
+            ))
+            .id();
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.flags = minds::ESCORTED;
+        mind.side = HIRED_SIDE;
+        let run = mind.run;
+        let escort = world
+            .spawn((
+                mind,
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero)
+                },
+                Transform::from_translation(here),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        world.run_system_once(keep).unwrap();
+        let from = (here - master).xz();
+        let to = here.xz() + from.normalize() * RUNS_BEYOND;
+        let to = Vec3::new(to.x, here.y, to.y);
+        let moment = crate::doings::Moment::default();
+        let saved = |walk: &Walk| crate::doings::Saves::saved(walk, &moment);
+        // Off the house his floor 1 names the ground there.
+        assert_eq!(
+            world.get::<Walk>(escort).and_then(saved),
+            saved(&Walk::run(to, None, run).onto(None))
         );
     }
 

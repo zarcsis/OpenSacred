@@ -292,6 +292,7 @@ Read 2026-11-08 for #2288 in the code (**confirmed** where not marked), and seen
   It moves the horse by `sdk_ENGINE_TP`, which puts it back on the timer (`0x640640`) and into its sector's list, onto the first of those points where the horse may stand and from which a way leads to the hero's place.
   From that point the horse walks to the hero's place at the put, to stop within 350 (`+0x174` 1, `+0x176` 350; docs/re/movement.md, "Searching again").
   With no such point the horse is put on the hero's own place.
+  The floors play no part in it: the call wants the hero's floor byte 0 (`0x530D75`), and a horse on the ground has 0 too, so that the points, the move and the hero's place are each taken on the ground (**confirmed** by code; docs/re/ai.md, "Put near the master").
   **Seen**: a horse left some 2,250 cells off came to stand 19 cells from the hero, who ran to it and mounted it; after a save made with the horse so far and its load from the main menu, the call brought it again (docs/re/evidence/horses.md, "A horse left 2,250 cells away, saved, loaded and called").
   **Seen**: the horse brought so after the load was walking 6 s after the call, and was found later at 3196,2514, on its way from 3207,2510 to the hero's place at the call, 3191,2519 (docs/re/evidence/horses.md, "A horse left 2,250 cells away, saved, loaded and called").
 - Nothing makes an owned horse follow its owner; the first AI update passes over every class-4 creature (docs/re/ai.md), so a horse stands where it was left (**hypothesis**: by the absence of a reader).

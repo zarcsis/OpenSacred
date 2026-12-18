@@ -417,7 +417,7 @@ fn the_stairs_take_the_hero_between_a_buildings_floors() {
 /// and the cells in front of it on row 7 exits; floor 1 over cells 4..=7 on rows 4..=7, its
 /// back row a wall, the door, the exits in front of it, and a stair up at (6, 5) to (5, 4) of
 /// floor 2, over cells 3..=6 on rows 3..=6.
-fn two_floors() -> Heights {
+pub(crate) fn two_floors() -> Heights {
     let mut cells = vec![cell(0x40, 0, [0, 0]); SIDE * SIDE];
     for x in 4..=6_i8 {
         let column = usize::try_from(x).unwrap();
