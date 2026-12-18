@@ -20,7 +20,7 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
 |---|---|---|---|
 | `+0x154` | `DEFAULT_BUTTON` | (665, 49) 203 × 21 | the header bar |
 | `+0x210` | `UI_STAT_BTN_BASE` | (898, 10) 34 × 33 | the close button |
-| `+0x2CC + 0xBC · i`, i < 8 | `DEFAULT_BUTTON` | (888, 72 + 19i) 16 × 16 | the "+" buttons, hidden at a new game |
+| `+0x2CC + 0xBC · i`, i < 8 | `DEFAULT_BUTTON` | (888, 72 + 19i) 16 × 16 | the "+" buttons, hidden at a new game but for the first under `DEFAULT_SKILLS` 0 ("The setting `DEFAULT_SKILLS`") |
 | `+0x8AC + 0xBC · i`, i < 8 | `DEFAULT_BUTTON` | 0 × 0 at (0, 0), hidden, no parent | not read |
 | `+0xE8C`, `+0xF08` | `STATIC` | (656, 20) 256 × 286, (656, 306) 256 × 256 | the two backgrounds |
 
@@ -33,6 +33,8 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
   - the name, green `0xFF00EF00`, at (8, 24): the creature's key `+0x3C`, else its type's (`sdk_REFKEY`); text 1070 right in (8, 24, 188), the level `+0x56` right in (8, 24, 220);
   - separators, a pixel of `0xFFAC8A67` across at y 48, 222, 263, 305 and 365;
   - the "+" shown while attribute points (`+0x23`) or skill points (`+0x42`) wait, or while the learning mode is on (`0x6AC310`), and drawn by the lists: the attributes' six while attribute points wait, the skills' at each slot that holds one and at the first empty slot while skills wait to be learnt, the learning mode's at each skill to learn; a "+" shown but not drawn still takes a click;
+  - the skills' list, drawn after (`0x6AAA0C`, `0x6AAA46`), also shows the "+" of the first empty slot while skills wait to be learnt, whatever points wait (`0x6A9EFE`), and hides the "+" of each empty slot while none wait (`0x6A9E22`);
+    so the skills' panel at the level 2 has the "+" 0 and 1 alone, and a new hero under `DEFAULT_SKILLS` 0 its "+" 0 ("The setting `DEFAULT_SKILLS`");
   - the header bar but in the learning mode;
   - the upper panel, from y 48: over the header bar its text (1096 the skills', 1145 the attributes') centred in (26, 47, 180), a shadow of `0xA0000000` 2 pixels down and right, `0xFFFFFF80`, `0xFFFFFF10` under the mouse, and the points of the list right in (8, 48, 236) in `0xFFFFFF80`;
   - the skills (`0x6A9790`): each slot's at y 69 + 19i, the name (text 9399 + the skill) at x 8, the level (its base `+0x2C` and its bonus `+0x34`, at most 255) right in (189, y, 39), `0xFF41A4FF` where the bonus raises it, `0xFFFF6347` where the base is at the hero's level or above; the first empty slot, while skills wait to be learnt (`+0x44`), text 1099 and their count in yellow `0xFFFFFF00`;
@@ -61,7 +63,7 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
 ## The skills
 
 The name of the skill n is text 9399 + n and its description 9499 + n, for 1 to 33.
-A new game's hero holds two skills, its type's record's `skills` (`Creature.pak +0x14`, `+0x15`), each at the base 1, and no other (`0x586C00`; docs/re/saves.md, "A new game's hero").
+A new game's hero holds two skills, its type's record's `skills` (`Creature.pak +0x14`, `+0x15`), each at the base 1, and no other (`0x586C00`; docs/re/saves.md, "A new game's hero"), where `DEFAULT_SKILLS` is 1, its default; where it is 0, it holds none and two to learn ("The setting `DEFAULT_SKILLS`").
 The classes' lists at `Creature.pak +0x16` begin with those two again; the first eight offered, with only those two held:
 
 | Class | The first eight skills offered |
@@ -77,6 +79,30 @@ The classes' lists at `Creature.pak +0x16` begin with those two again; the first
 
 The templates' creature section `0xC7` holds their skills and points (docs/02 §9): a template holds the same two skills at the base 1 and no point, which a new game does not read.
 The slots' order matters: the list shows them in order, a new skill takes the first empty one, and the stats take the skills in that order (`0x5823E0`, `0x582450` the first slot that holds a skill).
+
+### The setting `DEFAULT_SKILLS`
+
+The key `DEFAULT_SKILLS` of `Settings.cfg` starts a new hero with its type's two skills, or with none and two of the player's choosing.
+
+- Its getter (`0x81F5F0`, on the settings `0x182EE78`) answers whether the key's value read as a number (`0x84B24A`) is not 0; where the key is missing it writes 1 into the store (`0x662DF0`) and answers yes.
+- Its one caller is the end of the engine's constructor (`cEngine_ctor`, the call at `0x60C8CE`), which runs as a game starts from the main menu: a new game of a class, a new game of an imported hero and a load.
+  **Seen**: the getter ran at each of those three starts, and not at a load from within a game, which keeps the engine (docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- Answered no, it takes the local hero (`0x603E30`) where its experience (the stats' `+0x0C`) is 0 and its level (`+0x56`) 1: the slots 0 and 1 hold no skill (`+0x24`, `+0x25` set to 0) and two skills wait to be learnt (`+0x44` set to 2) (`0x60C8D7`–`0x60C8F9`).
+- Nothing else changes: the slots' bases (`+0x2C`, `+0x2D`) stay 1, the skill and attribute points 0, and the stats are not made anew, so that the values made with the type's two skills stand until the stats are next made anew (`0x5796A0`), as the first learning makes them.
+- So a new hero starts with no skill, two to learn and no point (**seen**: the driver's `skills` of a new Seraphim read no slot, 0 skill points and 2 to learn; docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- The test is the hero's alone: every start from the main menu of a hero at the level 1 without experience empties its first two slots again, the skills it learnt there to be learnt anew.
+  **Seen**: a Seraphim that had learnt 12 and 9, saved at the level 1 and loaded from the main menu, held none and two to learn; one saved with 1 experience kept her two; an exported new Seraphim that had learnt 25 and 14 held none and two to learn in the Ancaria campaign's game of her import (docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- A hero imported into a single player's Underworld campaign is of the level 25 at least (docs/re/underworld.md, "The choice"), so that the key never reaches it.
+- A template's hero, the network's new hero, is of the level 1 without experience (docs/re/saves.md, "What a template holds beside it"), and the test reads no network flag.
+  **Hypothesis**: a network game's client empties its slots so; what its server keeps of them is not read.
+- The learning mode is open at once, at the level 1: the skills' list shows text 1099 and the count 2 in yellow at the slot 0 with its "+" (`0x6A9EFE`, "The window"), which opens the learning mode with no point waiting (**seen**, docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- It offers the first eight of the class's list less those held (`0x581070`): with none held, the type's two skills and the first six of its row above (the Seraphim's 14, 2, 12, 25, 1, 3, 4, 10).
+  The first learnt takes the slot 0, and the "+" of the slot 1 then offers the first eight of the rest (**seen**: after 12, the Seraphim's 14, 2, 25, 1, 3, 4, 10, 9; 9 learnt into the slot 1; docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- The taskbar's "+" stays hidden at that start (**seen**: the driver's `ui` listed no `points`; docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- The levels give the same points as to a hero of the type's skills, the skills to learn counted with the slots held (docs/re/fight.md, "The hero's levels").
+  **Seen** with none learnt: 1 skill point at the level 2, then 2 more and a third skill to learn at the level 3 (docs/re/evidence/character.md, "`DEFAULT_SKILLS` 0: a new Seraphim, a load and an import").
+- No window shows or writes the key: the options window writes fifteen others (docs/re/menus.md, "What each control reads and writes").
+  It stands in the file because the getter's default goes into the store, which the program writes whole (`0x662AD0`, from `WinMain` and `initApp` as from the options' OK).
 
 ## The hovered lines and their panels
 
@@ -129,7 +155,6 @@ Read 2026-10-30 for #1525 by code (`0x6A9F20`'s callees, capstone scans), and **
 - The flag `0x40000` of the headers; the "+"'s step `h + 9` is 19, `h` the system font's line of 10 (docs/re/questbook.md, "The statistics' book (type 3, `cUI_StatsTab`)"; #3101).
 - The font 7's size.
 - `0x75AA30` and what `cCommand_onInvClose` does while it holds; the region (680..780, 50..70) that a click also toggles the header by.
-- Which code leaves the "+" 2 to 7 hidden on the skills' panel while `0x6AC310` shows all eight on the attributes'.
 
 ## In `opensacred-game`
 

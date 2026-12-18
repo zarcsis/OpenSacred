@@ -239,6 +239,7 @@ A new game of a class (`SINGLE_GO`) makes its hero of four things, none of them 
 - **The stats**: the stats' constructor (`0x55E1B0` at `0x52DEB3`, the stats at the creature's `+0x3A8`) clears their `+0x08` to `+0xF5` and `+0x128` to `+0x13F`, so that the hero starts with no experience, no gold, no attribute or skill points and no skill to learn (docs/02 §9, "The creature").
 - Their set-up by the type (`0x586C00` at `0x55E2A7`) takes the type's record (`0x43AD80`; docs/02 §6.2): its `base` (`+0x0C` to `+0x11`) for the six base attributes (`+0x4A` to `+0x54`), and its two `skills` (`+0x14`, `+0x15`) into the first two slots, each at the base 1.
   - A type of no hero's class (`0x426650` false) takes the first six of its `skills_extra` into the slots 2 to 7 too; a hero holds no skill but the two.
+  - Where `Settings.cfg`'s `DEFAULT_SKILLS` is 0, the engine's constructor then empties the hero's two slots and gives it two skills to learn (docs/re/character.md, "The setting `DEFAULT_SKILLS`").
   - The level is 1 (`0x564D60(1, 0, 0)`, and `+0x56` set to 1 where it is 0), and the experience of the level 1 is 0 (`0x564D60` sets `+0x0C` only from the level 2).
 - **The arts** (`0x55FE20` at `0x586D48`): the list is emptied, then the type's art is added at the level 1 through `0x580750`, by the jump table at `0x560090`:
 
