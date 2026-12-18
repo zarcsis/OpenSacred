@@ -337,6 +337,10 @@ pub struct Body {
     climbed: bool,
     /// The clip playing: standing, walking or running.
     moving: Option<Gait>,
+    /// The gait of its last step, kept as it stands, `None` before its first (`+0x1F8`, which
+    /// the moving action writes at each step, `0x4F5193`, `0x4F6155`): the gait its followers
+    /// take (`crate::followers`).
+    gait: Option<Gait>,
     /// Arrived where it went, the ticks of the world it still runs in place, its moving action
     /// left only at the second tick after (#640).
     stopping: Option<u8>,
@@ -400,6 +404,7 @@ impl Body {
             level: None,
             climbed: false,
             moving: None,
+            gait: None,
             stopping: None,
             unplaced: false,
             landing: None,
@@ -422,6 +427,15 @@ impl Body {
         }
     }
 
+    /// A body standing where its last step at `gait` took it, for the tests.
+    #[cfg(test)]
+    pub(crate) fn stood_after(gait: Gait) -> Self {
+        Body {
+            gait: Some(gait),
+            ..Self::standing()
+        }
+    }
+
     /// A body arrived where it walked, its walk's clip playing on through its stopping ticks, for
     /// the tests.
     #[cfg(test)]
@@ -435,6 +449,11 @@ impl Body {
 
     pub fn moving(&self) -> Option<Gait> {
         self.moving
+    }
+
+    /// The gait of its last step, kept as it stands, `None` before its first.
+    pub fn gait(&self) -> Option<Gait> {
+        self.gait
     }
 
     pub fn level(&self) -> Level {
@@ -1112,6 +1131,7 @@ pub fn spawn(
             level: None,
             climbed: false,
             moving: None,
+            gait: None,
             stopping: None,
             unplaced: false,
             landing: hero.floor.map(|floor| {
@@ -1900,6 +1920,7 @@ pub fn run(
                 }
             }
         }
+        body.gait = moving.or(body.gait);
         // The state changes only with the clip: before the model's player exists, the next
         // frame tries again. A strike plays its own clip (`attack`), an art its own (`making`), a
         // pick-up its own (`pickup`), a fall its own ([`fall`]), and a defence under Shift its
@@ -2507,6 +2528,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_hero_keeps_its_last_steps_gait_as_it_stands() {
+        // `+0x1F8`, which its followers take (docs/re/ai.md, "Followers", "Moving").
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(100));
+        world.insert_resource(time);
+        world.init_resource::<crate::frame::WorldTick>();
+        world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+        world.init_resource::<Heights>();
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let hero = world
+            .spawn((Transform::default(), Body::standing(), Flies))
+            .id();
+        let mut step = |target: Option<Vec3>, gait: Gait| {
+            world.resource_mut::<Hero>().gait = gait;
+            world.get_mut::<Body>(hero).unwrap().target = target;
+            world.run_system_once(run).unwrap();
+            world.get::<Body>(hero).unwrap().gait()
+        };
+        let far = Some(Vec3::new(1_000.0, 0.0, 0.0));
+        assert_eq!(step(None, Gait::Walk), None);
+        assert_eq!(step(far, Gait::Run), Some(Gait::Run));
+        // Standing, it keeps it whatever Shift says now.
+        assert_eq!(step(None, Gait::Walk), Some(Gait::Run));
+        assert_eq!(step(far, Gait::Walk), Some(Gait::Walk));
+        assert_eq!(step(None, Gait::Run), Some(Gait::Walk));
+    }
+
     /// Whether a hero whose model's scene holds an animation player (`player`), where the hero has
     /// its clips (`clips`), is ready once the scene has spawned, before [`animate`] plays a clip.
     fn ready_once_spawned(player: bool, clips: bool) -> bool {
@@ -2556,27 +2611,8 @@ mod tests {
             .world_mut()
             .resource_mut::<Assets<bevy::world_serialization::WorldAsset>>()
             .add(bevy::world_serialization::WorldAsset::new(scene));
-        app.world_mut().spawn((
-            WorldAssetRoot(scene),
-            Body {
-                order: None,
-                target: None,
-                onto: None,
-                level: None,
-                climbed: false,
-                moving: None,
-                stopping: None,
-                unplaced: false,
-                landing: None,
-                pinned: None,
-                course: None,
-                backwards: false,
-                reversed: false,
-                halted: false,
-                just_placed: false,
-                placed: 0,
-            },
-        ));
+        app.world_mut()
+            .spawn((WorldAssetRoot(scene), Body::standing()));
         app.update();
         app.world().resource::<Ready>().0
     }

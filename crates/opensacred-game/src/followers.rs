@@ -1230,7 +1230,9 @@ fn keep(
             commands.entity(entity).remove::<Walk>();
             continue;
         }
-        let runs = body.moving() == Some(Gait::Run);
+        // At the master's gait, its last step's as it stands, and a run before its first
+        // (`0x4F6100`).
+        let runs = body.gait() != Some(Gait::Walk);
         let to_master = |within: f32| {
             let walk = if runs {
                 Walk::run(master, way.level, mind.run)
@@ -1957,6 +1959,53 @@ mod tests {
         assert_eq!(
             world.get::<Walk>(escort).and_then(saved),
             saved(&Walk::run(to, None, run).onto(None))
+        );
+    }
+
+    #[test]
+    fn a_follower_goes_to_its_master_at_its_last_steps_gait_and_at_a_run_before_its_first() {
+        // docs/re/ai.md, "Followers", "Moving" (`0x4F6100`).
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.init_resource::<Heights>();
+        world.init_resource::<Nearest>();
+        world.init_resource::<List>();
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.flags = minds::FOLLOWS;
+        mind.side = HIRED_SIDE;
+        let (speed, run) = (mind.speed, mind.run);
+        let mut follower = |z: f32, body: Body| {
+            let master = Vec3::new(0.0, 0.0, z);
+            let hero = world
+                .spawn((Transform::from_translation(master), body))
+                .id();
+            let at = Transform::from_translation(master + Vec3::X * 300.0);
+            let entity = (
+                mind.clone(),
+                Follower::of(hero),
+                at,
+                InTheWay::of(0, 0, None),
+            );
+            (world.spawn(entity).id(), master)
+        };
+        let after_a_run = follower(0.0, Body::stood_after(Gait::Run));
+        let after_a_walk = follower(5_000.0, Body::stood_after(Gait::Walk));
+        let before_a_step = follower(10_000.0, Body::standing());
+        world.run_system_once(keep).unwrap();
+        let moment = crate::doings::Moment::default();
+        let saved = |walk: &Walk| crate::doings::Saves::saved(walk, &moment);
+        let walk = |(entity, _): (Entity, Vec3)| world.get::<Walk>(entity).and_then(saved);
+        let goes = |walk: Walk| saved(&walk.within(minds::FOLLOWER_STOPS));
+        assert_eq!(walk(after_a_run), goes(Walk::run(after_a_run.1, None, run)));
+        assert_eq!(
+            walk(after_a_walk),
+            goes(Walk::to(after_a_walk.1, None, speed))
+        );
+        assert_eq!(
+            walk(before_a_step),
+            goes(Walk::run(before_a_step.1, None, run))
         );
     }
 
