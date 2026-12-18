@@ -191,8 +191,11 @@ fn answer(
             };
             match call {
                 Call::Members => {
+                    // A member that lives, is hostile to the hero and fights nothing (`0x4EB890`
+                    // of 0).
                     if health.is_none_or(|health| health.current > 0)
                         && mind.hostile()
+                        && !mind.fighting()
                         && (at.translation - here).xz().length() <= PRINCE_CALLS
                     {
                         mind.send_at_hero();

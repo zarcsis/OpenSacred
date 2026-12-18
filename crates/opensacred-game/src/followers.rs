@@ -1420,8 +1420,9 @@ fn answer_strikes(
                 }
                 continue;
             }
+            // One that fights sends itself nothing (`0x4EB890` of 0 at `0x535E8F`).
             let guards = mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0;
-            if guards || !mind.send_at(foe) {
+            if guards || mind.fighting() || !mind.send_at(foe) {
                 continue;
             }
             // In the update of its master's striker, or between two ticks for a missile, after
@@ -1576,7 +1577,31 @@ mod tests {
         let busy = world
             .spawn((follower(76), Follower::of(hero), at(50.0)))
             .id();
-        world.get_mut::<Mind>(busy).unwrap().send_at(hero);
+        // Fighting, and decided since, so that the event would take it.
+        let sight = opensacred_rules::minds::Pursuit {
+            here: minds::Spot::new(50.0, 0.0),
+            hero: minds::Spot::new(0.0, 0.0),
+            walk: None,
+            striking: false,
+            health: Some((100, 100)),
+            target_makes: false,
+            listed: None,
+            targeted: false,
+            hero_size: 20,
+            outdoors: true,
+            ground: true,
+            strikes_down: false,
+            levels_meet: true,
+            way: true,
+            held: None,
+            hired: false,
+            boss: false,
+            target_level: 1,
+        };
+        let mut mind = world.get_mut::<Mind>(busy).unwrap();
+        assert!(mind.send_at(hero));
+        mind.thinks
+            .pursue(&sight, || true, &mut crate::spawning::Rng::of(1, 2, 3));
         let escort = Follower {
             escorted: true,
             ..Follower::of(hero)
