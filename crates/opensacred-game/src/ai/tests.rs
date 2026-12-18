@@ -2114,3 +2114,53 @@ fn a_creature_bears_a_name_of_its_own_by_its_res_name_or_its_key() {
     world.run_system_once(names).unwrap();
     assert!(!named(&world, called));
 }
+
+#[test]
+fn a_held_creature_parts_not_from_its_crowded_cell() {
+    // docs/re/ai.md, "A held creature": the hold stops the standing action (`0x5448CA`), whose
+    // parting it is (`0x544890`).
+    let parted = |held: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(1),
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(40.5, 40.5)),
+            Body::standing(),
+        ));
+        let here = at_cell(10.5, 10.5);
+        let mut spawn = |held: bool| {
+            let mut mind = Mind::new(here, 0x1, (true, false), None, [70.0, 180.0], (76, 2));
+            if held {
+                mind.knocked(0.0);
+            }
+            let way = InTheWay::of(0, 0, None);
+            let entity = app
+                .world_mut()
+                .spawn((mind, Transform::from_translation(here), way))
+                .id();
+            app.world_mut().resource_mut::<Crowd>().add(
+                paths::cell_of(here.x, here.z),
+                entity,
+                way,
+            );
+            entity
+        };
+        let goblin = spawn(held);
+        spawn(false);
+        (0..60).any(|_| {
+            app.update();
+            app.world().get::<Walk>(goblin).is_some()
+        })
+    };
+    assert!(parted(false));
+    assert!(!parted(true));
+}

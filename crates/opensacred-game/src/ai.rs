@@ -3914,6 +3914,13 @@ fn behave(
                 }
             }
         }
+        // Held (`+0x200` bit `0x40000`, `Mind::held`), it neither parts, its standing action
+        // returning at once (`0x5448CA`), nor takes a behaviour's decision, every hold but the
+        // bare-handed `Attacke`'s stopping it into the idle state, which does nothing while it is
+        // held (`0x542B4B`; docs/re/ai.md, "A held creature").
+        if mind.held() {
+            continue;
+        }
         if !mind.active || folk {
             // Not followed (#5552): a creature of a behaviour that stands crowded wakes
             // (`0x54647A`), and so an animal strolls at once.
@@ -3932,10 +3939,6 @@ fn behave(
                 // (`flight::take_wing`).
                 walks.push((entity, Walk::to(target, way.level, mind.speed).idle()));
             }
-            continue;
-        }
-        // Held (`+0x200` bit `0x40000`, `Mind::held`), it takes no behaviour's decision.
-        if mind.held() {
             continue;
         }
         // The nearest it fears in its own sector, each within its distance; it flees whatever
