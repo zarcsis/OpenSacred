@@ -20,8 +20,8 @@
 //!
 //! The scripts hire too (#657, docs/re/ai.md, "The scripts' hired followers"): a `CreateNPC` or
 //! a `SetNPCState` of the tag `0x4B` a follower as above, of `0x37` or `0x71` one of the flag 4,
-//! which never fights, runs from a creature that comes at its master and stands while the hero is
-//! in danger far from it (#1061), and `0x39` and `0x65` let it go; `0x71`'s mark in its quest
+//! which never fights, runs from a creature that comes at its master, and in the hero's danger
+//! stands far from it (#1061) and flees near it, and `0x39` and `0x65` let it go; `0x71`'s mark in its quest
 //! and the quests' hook of the letting go serve the dynamic quests alone, which never run.
 //!
 //! A follower that its `CreateNPC`'s `0x67` marks as a healer (`ECS_HEALING`, the spell 7), as the
