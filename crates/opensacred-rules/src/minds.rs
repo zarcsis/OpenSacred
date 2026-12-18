@@ -1292,8 +1292,9 @@ pub struct Mind {
     clock: f32,
     period: f32,
     /// Held (`+0x200` bit `0x40000`) by a knock-back ([`Self::knocked`]), where it thinks nothing
-    /// until its timer fires with its slide over, or by [`Self::held_at_least`] or
-    /// [`Self::let_go`], where a fighter still decides and strikes but takes no step.
+    /// but the hero's look's idle action until its timer fires with its slide over, or by
+    /// [`Self::held_at_least`] or [`Self::let_go`], where a fighter still decides and strikes but
+    /// takes no step.
     held: bool,
     /// The ticks it still stands before its fight's decision acts, after it went into its fight
     /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]), after
@@ -2111,8 +2112,8 @@ impl Mind {
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
     /// (`0x5375C0`, `0x542B20`): the hero's look first wakes a dormant creature not hostile within
     /// its [`RANGE`] while the hero's AI's state is 0 (`Senses::hero_idle`), and a hostile one of
-    /// bit 0 through its gate ([`passes_gate`]), and gives the idle action to the other hostile
-    /// ones in range; then the timer of a hostile creature or a
+    /// bit 0 through its gate ([`passes_gate`]), neither held, and gives the idle action to the
+    /// other hostile ones in range, held or not; then the timer of a hostile creature or a
     /// townsperson fires every 5 s (2.5 s for one that `CreateNPC` woke) and wakes it where it is
     /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
@@ -2178,19 +2179,22 @@ impl Mind {
         let distance = (here - hero).length();
         let mut idle = false;
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
-        // neither a held creature (`0x59F580`'s test of `+0x200` bit `0x40000`) nor a hostile one
-        // on guard (the AI's state 2, which the look, the idle action and its group's alarm, all
-        // of the state 0, do not reach; #3073), nor one whose strike or shot plays (`0x54782F`);
-        // its wake restarts the timer's period, whose firing below wakes nothing (#4561). One not
-        // hostile it passes over, waking it not and giving it nothing, while the hero's AI's
-        // state is not 0 (`0x547905`).
-        if seen && distance < RANGE && !self.held && !self.on_guard() && !striking {
+        // no hostile one on guard (the AI's state 2, which the look, the idle action and its
+        // group's alarm, all of the state 0, do not reach; #3073), nor one whose strike or shot
+        // plays (`0x54782F`); its wake, which skips a held creature (`0x59F580`'s test of
+        // `+0x200` bit `0x40000`), restarts the timer's period, whose firing below wakes nothing
+        // (#4561), and its idle action reaches a held one too (`0x54EA30`). One not hostile it
+        // passes over, waking it not and giving it nothing, while the hero's AI's state is not 0
+        // (`0x547905`).
+        if seen && distance < RANGE && !self.on_guard() && !striking {
             if !self.hostile() {
-                if hero_idle {
+                if hero_idle && !self.held {
                     self.called();
                 }
             } else if self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held) {
-                self.called();
+                if !self.held {
+                    self.called();
+                }
             } else {
                 idle = true;
             }
@@ -2199,8 +2203,17 @@ impl Mind {
         if !self.turned {
             self.waits_turned = false;
         }
-        // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (#3073).
-        if self.held || self.on_guard() {
+        // Nor does a hostile one on guard think (#3073).
+        if self.on_guard() {
+            return thought;
+        }
+        // Held, its idle state thinks nothing (`0x542B20` at `0x542B4B`), but the look's idle
+        // action reaches it, whose step waits for the hold's end (docs/re/ai.md, "A held
+        // creature").
+        if self.held {
+            if idle {
+                self.idle_acts(&mut thought, (here, hero), (walking, fellow_fights), rng);
+            }
             return thought;
         }
         if self.awake {
@@ -2331,30 +2344,46 @@ impl Mind {
                 self.active = true;
             }
         }
-        // One dormant after its shot steps and fidgets as any dormant one does (docs/re/fight.md,
-        // "At range: the AI's state 8").
-        if idle && !walking && (!self.fighting || self.after_shot()) && !self.to_door {
-            match idle_action(self, (here, hero), fellow_fights, rng) {
-                // A step of a member of an `Enter` function's group moves the whole group, itself
-                // among them, one of the guards' mode too (`0x54F2AE`; [`Self::fellow_steps`]).
-                Some(Idle::Step(step)) if self.enter && self.group.is_some() => {
-                    thought.step = Some(step);
-                }
-                // A lone hostile one of the guards' mode takes its behaviour instead, its home
-                // moved to the step (#3073).
-                Some(Idle::Step(step)) if self.guards_instead() => self.home = step,
-                Some(Idle::Step(step)) => {
-                    thought.step = Some(step);
-                    if self.enter {
-                        self.home = step;
-                    }
-                }
-                Some(Idle::Fidget(fidget)) => thought.fidget = Some(fidget),
-                Some(Idle::Alarm) => thought.alarm = true,
-                None => {}
-            }
+        if idle {
+            self.idle_acts(&mut thought, (here, hero), (walking, fellow_fights), rng);
         }
         thought
+    }
+
+    /// Its idle action into `thought` ([`idle_action`], `0x54EA30`), where it stands, `walking`
+    /// not, fights not or stands dormant after its shot, and goes for no door; a fellow of its
+    /// group fighting where `fellow_fights`.
+    fn idle_acts(
+        &mut self,
+        thought: &mut Thought,
+        (here, hero): (Spot, Spot),
+        (walking, fellow_fights): (bool, bool),
+        rng: &mut impl Dice,
+    ) {
+        // One dormant after its shot steps and fidgets as any dormant one does (docs/re/fight.md,
+        // "At range: the AI's state 8").
+        if walking || (self.fighting && !self.after_shot()) || self.to_door {
+            return;
+        }
+        match idle_action(self, (here, hero), fellow_fights, rng) {
+            // A step of a member of an `Enter` function's group moves the whole group, itself
+            // among them, one of the guards' mode too (`0x54F2AE`; [`Self::fellow_steps`]).
+            Some(Idle::Step(step)) if self.enter && self.group.is_some() => {
+                thought.step = Some(step);
+            }
+            // A lone hostile one of the guards' mode takes its behaviour instead, its home
+            // moved to the step (#3073).
+            Some(Idle::Step(step)) if self.guards_instead() => self.home = step,
+            Some(Idle::Step(step)) => {
+                thought.step = Some(step);
+                if self.enter {
+                    self.home = step;
+                }
+            }
+            Some(Idle::Fidget(fidget)) => thought.fidget = Some(fidget),
+            Some(Idle::Alarm) => thought.alarm = true,
+            None => {}
+        }
     }
 
     /// Gone into its fight by `entry`: it stands through [`Self::takes_up`] for the ticks before
@@ -2580,8 +2609,8 @@ impl Mind {
     /// creature's events' handler): it leaves its fight and stands (`0x54E6D0`: the AI's state 0,
     /// the action 0), and is held (`+0x200` bit `0x40000`), its timer set to fire in [`HELD`]
     /// seconds, or in `held` where that is longer (the roar's, `0x4FF0B0` at `0x4FFDCA`); held,
-    /// it thinks nothing (`0x542B20`), and the first firing of its timer that finds its slide
-    /// over lets it go and wakes it (`0x5375C0`).
+    /// it thinks nothing but the hero's look's idle action ([`Self::think`]), and the first
+    /// firing of its timer that finds its slide over lets it go and wakes it (`0x5375C0`).
     pub fn knocked(&mut self, held: f32) {
         self.held_for(HELD.max(held));
     }
