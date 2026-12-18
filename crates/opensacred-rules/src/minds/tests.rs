@@ -3328,8 +3328,13 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     assert_eq!(off(149.4), Keeps::StepsOff);
     // On its way to the master it heads again from beyond 270 and stops within 170; stepping
     // off it does neither.
-    let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off);
+    let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off, true);
     assert_eq!(way(300.0, false), Some(OnTheWay::HeadsAgain));
+    // One not re-aimed walks on, and stops all the same.
+    let held_off = |d: f32| on_the_way(at(1000.0 + d, 1000.0), master, false, false);
+    assert_eq!(held_off(300.0), None);
+    assert_eq!(held_off(160.0), Some(OnTheWay::Stops));
+    assert_eq!(held_off(1_600.0), Some(OnTheWay::PutNear));
     assert_eq!(way(200.0, false), None);
     assert_eq!(way(160.0, false), Some(OnTheWay::Stops));
     assert_eq!(way(100.0, true), None);
@@ -3353,16 +3358,18 @@ fn an_escort_steps_off_220_at_random_and_stands_far_from_a_fight() {
         assert_eq!(on, 0);
     }
     let here = Spot::new(1_000.0, 1_400.0);
-    // 600 from its master: it stands while a hostile is near the hero or the master fights.
-    assert!(escort_stands(here, master, Some(250.0), false));
-    assert!(escort_stands(here, master, None, true));
-    assert!(!escort_stands(here, master, Some(350.0), false));
-    assert!(!escort_stands(
-        Spot::new(1_000.0, 1_600.0),
-        master,
-        Some(250.0),
-        true
-    ));
+    // The hero is in danger while a hostile is nearer than 300 or the master fights.
+    assert!(escort_danger(Some(250.0), false) && escort_danger(None, true));
+    assert!(!escort_danger(Some(300.0), false) && !escort_danger(None, false));
+    // 600 from its master it stands in danger; within 500 it flees, at 500 too.
+    assert!(escort_stands(here, master, true) && !escort_stands(here, master, false));
+    assert!(!escort_flees(here, master, true));
+    let near = Spot::new(1_000.0, 1_500.0);
+    assert!(!escort_stands(near, master, true) && escort_flees(near, master, true));
+    assert!(!escort_flees(near, master, false));
+    // Walking, it heads for its master again but while a hostile is nearer than 300.
+    assert!(escort_reaimed(None) && escort_reaimed(Some(300.0)));
+    assert!(!escort_reaimed(Some(299.0)));
 }
 
 #[test]
