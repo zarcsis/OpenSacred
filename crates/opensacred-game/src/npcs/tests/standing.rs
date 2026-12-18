@@ -184,3 +184,76 @@ fn a_knocked_creature_takes_its_standing_clip_at_once_and_keeps_one_in_play() {
     assert!(!playing(&app, struck, art));
     assert_eq!(main(&app, standing), Some(stance_node));
 }
+
+#[test]
+fn a_held_creatures_walk_stands_till_its_first_step_and_one_underway_walks_on() {
+    // docs/re/ai.md, "A held creature": held, its moving action takes no step (`0x4F479E`), so a
+    // walk ordered in the hold waits standing in its sub-state 0 until the timer fires, and one
+    // that had stepped stays in its walk, the sub-state 1.
+    let node = AnimationNodeIndex::new;
+    let (idle, walk_clip) = (node(0), node(1));
+    let mut world = bevy::ecs::world::World::new();
+    world.insert_resource(Time::<()>::default());
+    world.insert_resource(crowd::Nearest::default());
+    world.insert_resource(hero::GameSpeed::default());
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions.play(&mut player, idle, Duration::ZERO).repeat();
+    let player = world.spawn((player, transitions)).id();
+    let clips = Clips {
+        graph: Handle::default(),
+        idle,
+        walk: Some(walk_clip),
+        run: None,
+        fly: None,
+        stance: None,
+        idle_again: node(2),
+        stance_again: None,
+        talk: None,
+        fun: [None; 4],
+        attacks: Vec::new(),
+        dying: Vec::new(),
+        scripted: HashMap::new(),
+        layered: None,
+    };
+    let mut mind = crate::ai::Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    mind.held_at_least(3.0);
+    assert!(mind.held());
+    let npc = world
+        .spawn((
+            Npc {
+                gltf: Handle::default(),
+                model: String::new(),
+                names: ClipNames::default(),
+                graph: Some(clips),
+                player: Some(player),
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                stilled: None,
+            },
+            Walk::to(Vec3::new(500.0, 0.0, 0.0), None, 70.0),
+            mind,
+        ))
+        .id();
+    let main = |world: &bevy::ecs::world::World| {
+        world
+            .get::<AnimationTransitions>(player)
+            .and_then(AnimationTransitions::get_main_animation)
+    };
+    // Ordered in the hold, it stands.
+    world.run_system_once(stance).ok();
+    assert_eq!(main(&world), Some(idle));
+    // Its first step, once the hold has ended, takes its walk's clip, which a hold coming then
+    // leaves in play.
+    let Some(mut walk) = world.get_mut::<Walk>(npc) else {
+        panic!("the goblin has no walk");
+    };
+    walk.moved = true;
+    world.run_system_once(stance).ok();
+    assert_eq!(main(&world), Some(walk_clip));
+}
