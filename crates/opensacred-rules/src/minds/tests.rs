@@ -4722,8 +4722,12 @@ fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
     // At its band, its pass strikes and flies on 350 beyond the target along its line.
     let next = bat.pursue(&sight(off(band, 0.0), None), || true, &mut rng);
     assert!(swoops(next, off(-SWOOP_BEYOND, 0.0), true), "{next:?}");
-    // Felled, it passes again at once.
+    // Felled, it stops, held 3 s, its flyer's bit kept; sent at its foe again, as its master's
+    // alert sends it in the same frame, it passes again at once.
     bat.falls_from_swoop();
+    assert!(!bat.fighting && bat.held() && bat.flying);
+    assert_eq!(bat.clock, bat.period - SWOOP_FALL_HOLD);
+    assert!(bat.sent_at());
     let next = bat.pursue(&sight(off(0.0, band), None), || true, &mut rng);
     assert!(swoops(next, off(0.0, -SWOOP_BEYOND), true), "{next:?}");
     // Its pass's strike moved its home to its place (#3707).
