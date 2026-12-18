@@ -2,9 +2,9 @@
 //! hire (`sdk_HIRE`, `0x54CF70`), the Wood Elf's unicorn (the spell 3) and the Vampiress's wolf
 //! (1026 and 1027). A follower keeps the band of 150 to 240 about its master: farther it walks or
 //! runs to it as the master goes, nearer it steps off, and farther than 1,500 it is put near it
-//! (`0x4EF150` with the flag `0x100`, `0x4F4770`, `0x4EBF20`). It fights for its master: the
-//! second of the hero's hostiles near the master while the master fights, else the master's
-//! target, a creature that comes at the master (`0x4F4044`, `0x4E0010`), and as the master is
+//! (`0x4EF150` with the flag `0x100`, `0x4F4770`, `0x4EBF20`). It fights for its master: out of
+//! its band the second of the hero's hostiles near the master while the master fights, else the
+//! master's target, a creature that comes at the master (`0x4F4044`, `0x4E0010`), and as the master is
 //! struck the second of the hero's hostiles near it, else its attacker (`0x535E8F`,
 //! [`answer_strikes`]), as any creature fights another (`ai::pursue`, #630), and no leash sends
 //! it home. No sector keeps it (`npcs::Spawn::roams`); it stays by a fallen hero and takes its health back as the hero rises
