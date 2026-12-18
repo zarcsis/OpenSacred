@@ -6945,6 +6945,14 @@ fn a_held_hostile_beyond_the_looks_gate_takes_its_idle_action_and_stays_held() {
         }
         assert!(held.held());
     }
+    // One held in its fight, by the bare-handed `Attacke`, takes none.
+    let mut fighter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    fighter.fighting = true;
+    fighter.held_at_least(10.0);
+    for _ in 0..60 {
+        let thought = think(&mut fighter, &sensing(900.0, 0.0, (true, false, false)));
+        assert!(thought.step.is_none() && thought.fidget.is_none() && fighter.held());
+    }
 }
 
 #[test]
