@@ -3338,6 +3338,7 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     // not while the master walks.
     assert!(pulled(at(3_001.0, 1000.0), master, true));
     assert!(!pulled(at(2_999.0, 1000.0), master, true));
+    assert!(!pulled(at(3_000.0, 1000.0), master, true));
     assert!(!pulled(at(3_100.0, 1000.0), master, false));
 }
 
