@@ -4459,6 +4459,14 @@ fn names(
     }
 }
 
+/// The struck creatures' answers to the tick's hits, in the order of the original's handler of a
+/// strike's event: the group's alarm first (`0x5337CE`), which reads the struck one as it stood
+/// before the hit ([`alarm`]), then the tail's turn on the attacker
+/// ([`turn_on_attackers`], `0x535A72`–`0x535C45`) and the run off ([`run_off`]).
+fn struck_answers() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
+    (alarm, turn_on_attackers, run_off).chain()
+}
+
 impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Minds>()
@@ -4476,12 +4484,7 @@ impl Plugin for AiPlugin {
                     .in_set(Step::Crowd)
                     .run_if(crate::frame::ticked),
             )
-            .add_systems(
-                Update,
-                (alarm, turn_on_attackers, run_off)
-                    .in_set(Step::Crowd)
-                    .before(think),
-            )
+            .add_systems(Update, struck_answers().in_set(Step::Crowd).before(think))
             .add_systems(Update, swoop_falls.in_set(Step::Crowd).before(think))
             .add_message::<SwoopPassed>()
             .add_message::<Push>()

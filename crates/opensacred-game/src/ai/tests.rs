@@ -644,6 +644,55 @@ fn a_guard_takes_the_nearest_creature_hostile_to_it_of_the_sectors_about_it() {
 }
 
 #[test]
+fn a_struck_idle_member_raises_its_alarm_before_it_turns_on_its_attacker() {
+    // docs/re/ai.md, "Groups": the alarm of the hit (`0x5337CE`) before the tail's turn
+    // (`0x535A72`–`0x535C45`), so that an idle member struck by the hero fights no one as it
+    // raises it, and its fellows wake alone.
+    let mut app = App::new();
+    app.edit_schedule(Update, |schedule| {
+        schedule.set_build_settings(bevy::ecs::schedule::ScheduleBuildSettings {
+            ambiguity_detection: bevy::ecs::schedule::LogLevel::Error,
+            ..default()
+        });
+    });
+    app.add_message::<crate::fight::Hit>()
+        .init_resource::<Minds>()
+        .add_systems(Update, struck_answers());
+    let hostile = || {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, true),
+            Some(10),
+            [70.0, 180.0],
+            (567, 2),
+        );
+        mind.side = 2;
+        mind
+    };
+    let wolf = app.world_mut().spawn(hostile()).id();
+    let fellow = app.world_mut().spawn(hostile()).id();
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    app.world_mut().write_message(crate::fight::Hit {
+        attacker: hero,
+        target: wolf,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+    });
+    app.update();
+    // The struck wolf turns on the hero; its fellow wakes, and fights no one.
+    let struck = app.world().get::<Mind>(wolf).unwrap();
+    assert!(struck.fighting() && struck.foe().is_none());
+    assert!(!app.world().get::<Mind>(fellow).unwrap().fighting());
+}
+
+#[test]
 fn a_groups_alarm_leaves_a_follower_its_foe() {
     let mut app = App::new();
     app.add_message::<crate::fight::Hit>()
