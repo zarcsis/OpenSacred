@@ -1519,6 +1519,12 @@ impl Mind {
         hostile(self.side, self.creature, other.side, other.creature)
     }
 
+    /// Whether it is hostile to `other`, [`Self::hostile_to`]'s answer turned over where either's
+    /// sides are ([`Self::turned`], `0x423580` at `0x4238C6`).
+    pub fn hates(&self, other: &Self) -> bool {
+        self.hostile_to(other) != (self.turned || other.turned)
+    }
+
     /// It waits in its queue on a `Wait` of the conditions `0x58` to `0x5C`, `deaf`, or no more
     /// (`0x59CAA5`, docs/re/netscript.md, "`Wait`"): under `+0x200` bit `0x10` a creature takes no
     /// event `0x100` (`0x52FA63`), the guards' and the alarms' call to fight, and does not part;
@@ -1609,20 +1615,28 @@ impl Mind {
         self.stepped = false;
     }
 
+    /// Struck, a creature hostile to the local hero or that hero's follower takes the flags' bit 0
+    /// ([`crate::ways::HOSTILE`]), hostile to its attacker or not (the event 5's handler's tail,
+    /// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures"); one hostile to its
+    /// attacker turns on it too ([`Self::turns_on`]).
+    pub fn struck(&mut self) {
+        self.flags |= crate::ways::HOSTILE;
+    }
+
     /// Struck by an attacker it is hostile to, a creature hostile to the local hero or that hero's
     /// follower turns on it (the event 5's handler's tail, `0x535A72`–`0x535C45`; docs/re/ai.md,
-    /// "Foes among the creatures", #3470): it takes the flags' bit 0, and, neither held
-    /// (`0x535B5C`) nor in a throw's flight (`flying`, `+0x14` bit `0x100000`, `0x535B4F`;
-    /// docs/re/ai.md, "A held creature", #3622), neither `busy` (a script's order queued, a cast,
-    /// its weapon arts' action, a door's way) nor playing its own strike or shot (`striking`,
-    /// which only an attacker of a mark of the bit `0x80` breaks), it takes the AI's state 4, or 8
-    /// with a ranged weapon, deciding, its attacker its target; one in that state already takes
-    /// its attacker for its target alone, its decision's sub-state and its counts as they were
-    /// (`0x535C89`–`0x535CD7`). One standing after its shot ([`Self::after_shot`]), in the AI's
-    /// state 0, takes the state afresh, deciding with no test of the take-up that follows a shot.
-    /// The hit leaves its hold as it is. Whether it takes its attacker.
+    /// "Foes among the creatures", #3470): it takes the flags' bit 0 ([`Self::struck`]), and,
+    /// neither held (`0x535B5C`) nor in a throw's flight (`flying`, `+0x14` bit `0x100000`,
+    /// `0x535B4F`; docs/re/ai.md, "A held creature", #3622), neither `busy` (a script's order
+    /// queued, its weapon arts' action, a door's way) nor playing its own strike or shot
+    /// (`striking`, which only an attacker of a mark of the bit `0x80` breaks), it takes the AI's
+    /// state 4, or 8 with a ranged weapon, deciding, its attacker its target; one in that state
+    /// already takes its attacker for its target alone, its decision's sub-state and its counts as
+    /// they were (`0x535C89`–`0x535CD7`). One standing after its shot ([`Self::after_shot`]), in
+    /// the AI's state 0, takes the state afresh, deciding with no test of the take-up that follows
+    /// a shot. The hit leaves its hold as it is. Whether it takes its attacker.
     pub fn turns_on(&mut self, busy: bool, striking: bool, flying: bool) -> bool {
-        self.flags |= 0x1;
+        self.struck();
         if self.held || flying || busy || striking {
             return false;
         }
