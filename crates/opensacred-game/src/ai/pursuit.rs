@@ -1296,6 +1296,7 @@ pub(super) fn pursue(
                     transform.rotation = crate::hero::facing(hero - here);
                 }
             }
+            Pursues::Stays => {}
             Pursues::TurnsAs(facing) => {
                 transform.rotation = crate::hero::facing(Vec3::new(facing.x, 0.0, facing.y));
             }
