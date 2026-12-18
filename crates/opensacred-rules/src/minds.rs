@@ -2701,9 +2701,12 @@ impl Mind {
         self.fighting && self.flying && self.swoops()
     }
 
-    /// A swooping flyer felled: its swoop starts again from its pass as it decides next.
+    /// A swooping flyer felled (`0x535C89`–`0x535D89`; docs/re/ai.md, "Foes among the
+    /// creatures"): it stops, out of its fight (`0x54E6D0(1, 0)`), and is held as a knock-back
+    /// holds, its timer set to fire in [`SWOOP_FALL_HOLD`], its flyer's bit kept; its swoop starts
+    /// again from its pass.
     pub fn falls_from_swoop(&mut self) {
-        self.swoop = Swoop::Pass;
+        self.held_for(SWOOP_FALL_HOLD);
     }
 
     /// A swooping flyer set down by its pass's terror ([`pass_terror`], `0x54E6D0(1, 0)`,

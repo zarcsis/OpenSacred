@@ -23,9 +23,10 @@ const TURNS_STRIKERS: u16 = 0x80;
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
 /// else `0x217` (`0x535C4B`–`0x535C78`, #3499); one that fights already keeps its choosing. One
 /// turned from another state stands the ticks of the hit's entry ([`hit_entry`],
-/// `minds::Mind::enters`), as the hit's tick runs after its fight. A changeling's animal is turned
-/// on none: it strikes nothing (`spells::StandsIn`; docs/decisions/arts.md, "Changeling a
-/// stand-in for its creature").
+/// `minds::Mind::enters`), as the hit's tick runs after its fight. One turned aloft in its swoop is
+/// marked for the fall that its blow's damage may make ([`super::TurnedAloft`]). A changeling's
+/// animal is turned on none: it strikes nothing (`spells::StandsIn`; docs/decisions/arts.md,
+/// "Changeling a stand-in for its creature").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -50,6 +51,7 @@ pub(super) fn turn_on_attackers(
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
                 Has<crate::npcs::ShotEnded>,
+                Option<&super::TurnedAloft>,
             ),
         ),
         (
@@ -81,7 +83,7 @@ pub(super) fn turn_on_attackers(
             (casting, ordered, makes, queue),
             mut strikes,
             follower,
-            (knocked, flung, shot_ended),
+            (knocked, flung, shot_ended, aloft),
         )) = minds.get_mut(hit.target)
         else {
             continue;
@@ -114,7 +116,16 @@ pub(super) fn turn_on_attackers(
         // In a throw's flight: the Dwarf's 1083's or the backbreaker's (`+0x14` bit `0x100000`).
         let flying = flung || knocked.is_some_and(|knock| knock.throw.is_some());
         let striking = strikes.is_some();
-        if mind.turns_on(foe, busy, striking && !breaks, flying) {
+        let turns = mind.turns_on(foe, busy, striking && !breaks, flying);
+        // Turned aloft in its swoop, its blow's damage may fell it ([`super::swoop_falls`]).
+        if turns && mind.swooping() {
+            commands
+                .entity(hit.target)
+                .insert(super::TurnedAloft(hit.attacker));
+        } else if aloft.is_some_and(|aloft| aloft.0 == hit.attacker) {
+            commands.entity(hit.target).remove::<super::TurnedAloft>();
+        }
+        if turns {
             debug!(
                 "ai: {} turns on {}, which struck it",
                 hit.target, hit.attacker
