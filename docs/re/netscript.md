@@ -317,7 +317,7 @@ Read off the client with Ghidra 2026-10-26 (#1001), **confirmed** by code unless
   Quest 51's `Init51` makes the dying soldier `res:18203` and sets him to 0 at once, and his dialogue holds his body to be spoken to (#2444).
 - That a creature left without health by a `SetHP` drops nothing as it dies is a **hypothesis**.
 - The stop (`0x54E6D0(1, 0)`, read 2026-11-10 for #2477 by a subagent, **confirmed** by code) does nothing where the creature already stands (the action 0 and the AI's state 0) or its health is below 2; otherwise it starts the standing clip, sets the action 0 of the sub-state 1 and the AI's state 0 of the sub-state 0, and clears `+0x200` bit `0x10`.
-  So a `SetHP` above 0 lifts a body where it lies, at that share of its most health, from any function, not its death's alone; the rise to the full health with the experience's loss (`0x53E460`) is the dying state's own, after the death's functions.
+  So a `SetHP` above 0 lifts a body where it lies, at that share of its most health, from any function, not its death's alone; the rise to the full health with a share of the gold lost (`0x53E460`; docs/re/fight.md, "Health") is the dying state's, after the death's functions, and a hired follower's letting go's (docs/re/ai.md, "Letting go").
   The Underworld's `the_end_of_uw` lifts Vilya at 1 % and sets her to 0 again in the same run, which lays her down again, her dialogue `endofall` holding her body; `Game_over` lifts her at 100.
 
 ## `SetCV`

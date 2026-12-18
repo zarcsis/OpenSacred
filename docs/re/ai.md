@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `effects`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
@@ -1132,7 +1132,7 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
 - **The meaning of `0x200`**: it only keeps the word's `0x100`, so `0x4B` makes the fighting follower of "Followers"; `0x37` and `0x71` then clear `0x100` and set 4 (`0x462A99`), even when no hero was found.
   `0x71`'s `0x800` marks it in the first quest of the table (`+0x31C`) whose creature list (records of `0x2C` at `+0x1C`) holds it: the quest's `+0x10` goes from bit 1 to bit 2, and the record's `+4` from `0x20` to `0x40` (`0x462AC2`).
 - **`CreateNPC`'s** differ (`0x484774`): `0x4B` calls `sdk_HIRE` the same way; `0x37` and `0x71` instead send the creature the event `0x10B` (`+0x14` 4, `+0x18` the given master's id or the local player's).
-  The handler (`0x52E7D2`, `0x52EB3E`) sets `+0x251`, adds 4 to its own word, which stays unmasked, wakes it and lists it as `(id, kind 1, keep 1)`; level and side stay as they were.
+  The handler (`0x530415` for a living creature, `0x52E7D2` and `0x52EB3E` for a dead one) sets `+0x251`, adds 4 to its own word, which stays unmasked, wakes it and lists it as `(id, kind 1, keep 1)`; level and side stay as they were.
 - **When the flag 4's behaviour runs**: only standing.
   The state 2 passes the flag 4 first, before `0x100`, while the action `+0x150` is 0, and puts a moving one back to the state 0 (`0x4EE030`).
   The state 0's handler gives a standing one (`+0x152` below 100) the state 2 unless its master stands 150 to 240 from it (`0x5445E6`).
@@ -1191,9 +1191,24 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
 - **Letting go** (`0x462BB9`, the bit `0x400` without `0x100`):
   1. it calls the quests' hook `0x471790(master, id, 2, +0x94)`: in a quest of the type 1 whose record of the creature has the flag 8, the quest takes `+0x10` bit `0x80`, or, its byte `+9` being 0, goes from the state 2 to 4 through `0x471000` (**hypothesis**: an escort delivered);
   2. it then sends the creature, as controlled by the local player, the event `0x10B` with no master;
-  3. the handler (`0x52E702`, `0x52EA6E`) has the master's `sdk_PARTY_REMOVE` drop its record (the last moved into its place) and put its worn items back on (`0x5563D0`), rises it where it has `+0x2B7` bit 8, sets its master to −1 and clears `+0x1F4` bits 4 and `0x100`;
-  4. last, `0x54E6D0(1)` stops it if it acts or is out of the state 0 and is alive: the action 0, `+0x152` 1, the state 0 and the sub-state 0, and its idle clip;
-  5. its side, level and home stay (the home is moved by a teleport of the hero), and so does the word that the hire stripped: it stands idle unless a mode in the same record (applied before) or the scripts move it.
+  3. the handler has the master's `sdk_PARTY_REMOVE` drop its record (the last moved into its place) and put its worn items back on (`0x5563D0`), rises it where it has `+0x2B7` bit 8, sets its master to −1 and clears `+0x1F4` bits 4 and `0x100`;
+     its three copies are alike: a living creature's (`0x530309`–`0x530380`), a dead one's (the AI's state 9, `0x52E6DE`–`0x52E755`), and a dead one's that keeps its body (`+0x1F4` bit `0x2000`) or has a dialogue of the table (`0x52EA4A`–`0x52EAC1`);
+  4. the rise (`0x53E460(0)` at `0x530352`, `0x52E727` and `0x52EA93`) tests the bit alone, neither the creature's life, its action, its AI's state nor its master, so a living creature of the bit rises too:
+     - its AI's state and sub-state become 0 and its action 0, the action's sub-state 0 where the action was another or the sub-state above 1;
+     - its gold (the stats' `+0x46`) loses the difficulty's share that a hero's rise takes (docs/re/fight.md, "Health"), nothing where that share is 0;
+     - every effect 23, 30 and 31 is taken away with its bit (`0x582B30(0)`: `+0x1F4` bit `0x4000000`, `+0x2B8` bit `0x20`), so its bleeding, its poisons and its knock-out end (docs/re/arts.md, "The effects");
+     - its stats are recomputed with the most health (`0x5796A0(0, 1)`), and its health and the health shown are set to that most (`+0x4D8` and `+0x4D0` from `+0x4D4`);
+     - `+0x5C` is set to 0, and `+0x200` loses the fight stance's bit `0x8000` and takes the bit `0x100000`;
+     - the bit `0x100000` is read only where a creature is made again from the network's packet (`0x6016E0` at `0x60184C`, which clears it and sets the AI's state and the action 0; **hypothesis**: no other reader, by a scan of the tests of `+0x200`);
+     - the argument 0 tells the network nothing, where the death's 20 s rise passes 1 (`0x54D760(0x169)`, which does nothing outside a network game);
+     - the hero's part of the rise (the event `0x109`, the listed creatures' health filled) runs for a creature of the heroes' class (`0x426650`) alone;
+     - so a living follower of the bit, let go, stands where it is with its health full and those effects gone, and loses a share of its gold where it holds any;
+  5. a dead one of the bit rises so at once, at the letting go, at its full health, as a follower kept in the list does after its 20 s ("Its death" above):
+     - its standing action, at its next tick, clears its body's mark `+0xB0` bit 2 (`0x5448D6`, unless held) and in its sub-state 0 plays its standing clip at the blend 0.15 (docs/re/motions.md, "Where a clip starts in its loop");
+     - its butterflies (the object 874 of 20 s made as it fell) end only with their own seconds, so they circle its head until 20 s after its fall (docs/re/effects.md, "The butterflies over a head");
+  6. last, the copies' common end stops it (`0x54E6D0(1, 0)` at `0x5303EB`) only where it is in an action or out of the AI's state 0 and its health is 2 or more: its standing slot where that does not play already, the action 0 in its sub-state 1, the AI's state 0.0, `+0x200` bit `0x10` cleared;
+     so the stop halts a living creature without the bit, leaves a body without the bit lying, and does nothing to one that the rise has just put in the action 0 and the AI's state 0;
+  7. its side, level and home stay (the home is moved by a teleport of the hero), and so does the word that the hire stripped: it stands idle unless a mode in the same record (applied before) or the scripts move it.
 - **A quest's release** (`0x471790` mode 1, `0x472300` to `0x47245E`): in a quest of the type 2 (`+9` 1, state bit 2) with enough of its creatures in the hero's list, each record of the flags 4 or `0x10` is let go: flag 4 cleared, master −1, removed from the list, `+0x200` bit `0x200` cleared, and an order (the event 4) to walk to the hook's creature's place (**hypothesis**: the quest's giver at its solution).
 
 **Seen**: docs/re/evidence/ai.md, "The Dark Elf's first quest's master hired".
@@ -1207,7 +1222,7 @@ The flags word's `0x2000` is the tag `0x45` of `CreateNPC` and `SetNPCState` (do
 - the scripts' writers of the word keep it as they write the rest (`0x4616A4`, `0x4AC2AF`: `(F & 0x2000) | new`), and so does the hire (`0x54D094`, `0xEFF62000`, above).
 So the bit is a body kept where it lies, its talk and its script with it, until a script lets it go; the quest 2101's five bodies are such (docs/re/netscript.md, its tags `0x45` and `0x80`).
 
-Not read: what reads a record's kind (0, 1 or 100); the quests' hook beyond the branches above.
+Not read: what reads a record's kind (0, 1 or 100); the quests' hook beyond the branches above; the creature's `+0x5C`, which a rise sets to 0.
 
 ### A hireling's hands
 
