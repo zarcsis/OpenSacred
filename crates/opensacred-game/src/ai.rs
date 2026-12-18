@@ -19,9 +19,9 @@
 //! its sector that a hero turned, and opens it ([`open`], docs/decisions/fight.md, "Doors' measured
 //! points and giving up").
 //! The creatures of hostile sides fight one another (#630): a guard awake attacks the nearest
-//! creature hostile to it within 500, and an idle hostile creature, in one tick of three, takes
-//! for its foe instead of the hero a creature that fights near it; they fight as they fight the
-//! hero, in melee or at range (#670; docs/re/ai.md, "Foes among the creatures").
+//! creature hostile to it within 500, and an idle hostile creature's look may take for its foe
+//! instead of the hero a creature of its sector (`minds::Mind::think`); they fight as they fight
+//! the hero, in melee or at range (#670; docs/re/ai.md, "Foes among the creatures").
 //! By night the guards and the townsfolk take torches into their left hands, and put them away by
 //! day (#61; docs/re/ai.md, "The torches by night").
 //! A caster decides its cast before its pursuit (`minds::Mind::cast`, #1852): `creature_casts`
@@ -337,6 +337,10 @@ struct Other {
     size: u32,
     /// Whether its sides are turned over (`minds::Mind::turned`).
     turned: bool,
+    /// Whether it fights, the AI's state 4 or 8 (`minds::Mind::fighting`).
+    fighting: bool,
+    /// Whether its flags hold the scripts' tag `0x50` (`minds::TAGGED`).
+    tagged: bool,
 }
 
 impl Other {
@@ -350,6 +354,8 @@ impl Other {
             level: mind.level,
             size: mind.size(),
             turned: mind.turned,
+            fighting: mind.fighting(),
+            tagged: mind.flags & minds::TAGGED != 0,
         }
     }
 
@@ -1110,6 +1116,7 @@ fn think(
             (
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
+                Option<&crate::followers::Follower>,
             ),
             Option<&crate::fight::Ranked>,
         ),
@@ -1119,6 +1126,14 @@ fn think(
             Without<crate::carried::Carried>,
             Without<crate::sectors::OffTimer>,
         ),
+    >,
+    acting: Query<
+        (),
+        Or<(
+            With<Strikes>,
+            With<crate::creature_casts::Casting>,
+            With<crate::creature_arts::Ordered>,
+        )>,
     >,
     (queued, npcs, mut shots, heroes, mut waits): (
         Query<
@@ -1147,13 +1162,32 @@ fn think(
         (unseen, holding),
         attacking,
     );
-    // The creatures that fight, which an idle hostile creature of their sector may take for its
-    // foe (`0x54338B`).
-    let fighters: Vec<Other> = creatures
+    // The creatures that an idle hostile creature of their sector weighs for its foe
+    // (`0x5433F2`–`0x54361A`).
+    let others: Vec<Other> = creatures
         .iter()
-        .filter(|(.., mind, _, _, _, _)| mind.fighting())
         .map(|(entity, transform, _, mind, ..)| Other::of(entity, transform.translation, mind))
         .collect();
+    // Whether the hero's list of followers holds one that stops the plain looks
+    // (`0x543278`–`0x543387`).
+    let followed = creatures
+        .iter()
+        .any(|(_, _, _, mind, _, _, (.., follower), _)| {
+            follower.is_some_and(|follower| heroes.contains(follower.master))
+                && minds::stops_looks(mind.flags)
+        });
+    // As the look weighs it: it fights in the AI's state 4 or 8, with its strike or its shot
+    // playing, or in a cast or a weapon art that a special orders (the AI's states 6 and 11),
+    // its target any (`0x5434C2`–`0x543508`).
+    let looked = |other: &Other, takes_on| Foe {
+        at: spot(other.at),
+        takes_on,
+        size: other.size,
+        creature: other.creature,
+        side: other.side,
+        fights: other.fighting || acting.contains(other.entity),
+        marked: other.tagged || other.turned,
+    };
     // The members of a group that fight, with their groups: in the AI's state 4 or 8, or their
     // strike or shot playing, but none dormant after its shot's end, which stands in the AI's
     // state 0 and its action 0 (`0x46B370`).
@@ -1192,7 +1226,7 @@ fn think(
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
     let on_bronze = |level| rules.as_ref().map_or(level, |rules| rules.on_bronze(level));
-    for (entity, transform, way, mut mind, walking, layered, (knocked, flung), ranked) in
+    for (entity, transform, way, mut mind, walking, layered, (knocked, flung, _), ranked) in
         &mut creatures
     {
         // Knocked, it slides; thrown by the Dwarf's 1083 or let go by the backbreaker, it is in a
@@ -1219,34 +1253,25 @@ fn think(
         }
         let here = transform.translation;
         let (x, y) = sector(here);
-        // The creatures of its sector that fight, of another side, hostile to it, which an idle
-        // hostile creature may take for its foe, and whether it takes each on by its level.
-        // One whose sides are turned over takes its old friends so, its own side among them.
+        // The living creatures of its sector hostile to it, the sides turned over by either
+        // turning the answer, which an idle hostile creature weighs for its foe, and whether it
+        // takes each on by its level.
         let candidates: Vec<&Other> = if (mind.hostile() || mind.turned) && !mind.fighting() {
-            fighters
+            others
                 .iter()
                 .filter(|other| {
-                    other.entity != entity
-                        && (other.side != mind.side || other.turned || mind.turned)
-                        && sector(other.at) == (x, y)
-                        && other.hated_by(&mind)
+                    other.entity != entity && sector(other.at) == (x, y) && other.hated_by(&mind)
                 })
                 .collect()
         } else {
             Vec::new()
         };
+        let takes_on = |other: &Other| {
+            crate::fight::takes_on(on_bronze(mind.level), other.level, balance.experience)
+        };
         let foes: Vec<Foe> = candidates
             .iter()
-            .map(|other| Foe {
-                at: spot(other.at),
-                takes_on: crate::fight::takes_on(
-                    on_bronze(mind.level),
-                    other.level,
-                    balance.experience,
-                ),
-                size: other.size,
-                creature: other.creature,
-            })
+            .map(|other| looked(other, takes_on(other)))
             .collect();
         // The hero's hostiles but itself, as foes and as the Underworld's pairs see them, and its
         // own distance from the hero, where it is in the list, else the first's.
@@ -1262,16 +1287,7 @@ fn think(
             .iter()
             .map(|other| {
                 (
-                    Foe {
-                        at: spot(other.at),
-                        takes_on: crate::fight::takes_on(
-                            on_bronze(mind.level),
-                            other.level,
-                            balance.experience,
-                        ),
-                        size: other.size,
-                        creature: other.creature,
-                    },
+                    looked(other, takes_on(other)),
                     minds::Listed {
                         creature: other.creature,
                         class: other.class,
@@ -1325,6 +1341,7 @@ fn think(
                     .iter()
                     .any(|&(fellows, fellow)| fellows == group && fellow != entity)
             }),
+            followed,
         };
         // A line of sight to its target, the straight way's test with the flyer's flag, over the
         // water and the fences (`0x4FCC80` from `0x544138`, #3358), on its floor of the building
@@ -2733,8 +2750,8 @@ fn pursue(
                     debug!("ai: {entity}'s {spell} turned onto no hostile of the hero");
                 }
             }
-            // From the hero held by a knock-back it stands off, its strike and walk ended
-            // (`0x54E6D0(1, 0)`, #4147).
+            // From the hero held by a knock-back it stands off, stopped out of its fight, its
+            // strike and walk ended (`0x54E6D0(1, 0)`).
             Pursues::StandsOff => {
                 debug!("ai: {entity} stands off from the held hero");
                 commands.entity(entity).remove::<(Walk, Strikes)>();
@@ -3234,6 +3251,8 @@ fn behave(
             level: 0,
             size: minds::SIZE,
             turned: false,
+            fighting: false,
+            tagged: false,
         }))
         .collect();
     // Whether the hero stands on a settlement's ground, where the children gather about it.

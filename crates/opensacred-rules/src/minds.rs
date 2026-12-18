@@ -598,9 +598,17 @@ const ATTACKS_WITHIN: f32 = 800.0;
 pub const FOUGHT_WITH_NO_WAY: [u32; 3] = [203, 351, 352];
 const GIVES_UP: f32 = 2_000.0;
 /// In how many ticks of one an idle hostile creature looks among the creatures of its sector for
-/// one that fights, and of how many cases it takes each it finds in all but one (`0x54338B`).
+/// one that fights, and of how many cases it takes each it finds in all but one (`0x5433AB`,
+/// `0x5435CC`–`0x543616`).
 const LOOKS_FOR_FOES: u32 = 3;
 const TAKES_FOE: u32 = 3;
+/// The side whose creatures look at every idle take-up and take any creature hostile to them but
+/// those of the sides [`SPARED_BY_SIDE_5`] (`0x5433BD`, `0x543585`–`0x5435CA`).
+const LOOKS_ALWAYS: u8 = 5;
+const SPARED_BY_SIDE_5: [u8; 3] = [3, 5, 6];
+/// The types that the look of the type [`AGAINST_ALL`], which looks at every idle take-up, passes
+/// over when they neither fight nor stand nearer than the hero (`0x5433D6`, `0x543585`–`0x5435CA`).
+const SPARED_BY_AGAINST_ALL: [u32; 4] = [AGAINST_ALL, 55, 99, 109];
 /// How near a guard attacks the nearest creature hostile to it (`0x4EF150`, `0x4EEE40`).
 const GUARD_ATTACKS: f32 = 500.0;
 /// The size of a creature of a type without one of its own, of which the reach of two creatures
@@ -1268,10 +1276,6 @@ pub struct Mind {
     /// not: a load takes its fight up anew.
     #[serde(skip)]
     dashing: bool,
-    /// Whether it stands off from its target, a player's hero held by a knock-back, until the hold
-    /// ends (#4147), which a save keeps not.
-    #[serde(skip)]
-    stands_off: bool,
     /// At range: whether it moves at a run (`+0x1F8`), the chain of its shots (`+0x210`), and
     /// whether a call to fight reached it in mid-shot since its last update.
     runs_at_range: bool,
@@ -1440,7 +1444,6 @@ impl Mind {
             charge: Charge::None,
             swoop: Swoop::Pass,
             dashing: false,
-            stands_off: false,
             runs_at_range: false,
             shots: Chain::default(),
             called: false,
@@ -1698,30 +1701,58 @@ impl Mind {
     }
 
     /// The foe an idle hostile creature at `here` takes instead of the hero at `hero`
-    /// (`0x54338B`): in one tick of three it looks among the creatures of its sector that fight,
-    /// of another side and hostile to it, alive (`foes`, which the caller finds), and takes each
-    /// within 800 of it and no farther than the hero in two cases of three, the last it takes
-    /// counting; one with a ranged weapon too, which fights it at range (#670). Its index in
-    /// `foes`, or `None` for the hero.
+    /// (`0x543278`–`0x54361A`; docs/re/ai.md, "Foes among the creatures"): it looks in one tick
+    /// of three, by a roll drawn only while the hero's list of followers holds none that stops the
+    /// looks (`followed`, [`stops_looks`]), and at every tick, followed or not, where it
+    /// [`Self::looks_always`]. It looks among the living creatures of its sector hostile to it
+    /// (`foes`, which the caller finds), and admits each nearer than 800, the distances rounded:
+    /// one of the bits [`TAGGED`] or turned ([`Foe::marked`]); one of another side that fights,
+    /// no farther than the hero; and any other its own case admits ([`Self::admits_in_look`]).
+    /// It takes each admitted in two cases of three, the last it takes counting; one with a
+    /// ranged weapon too, which fights it at range (#670). Its index in `foes`, or `None` for the
+    /// hero.
     fn picks_foe(
         &self,
-        here: Spot,
-        hero: Spot,
+        (here, hero): (Spot, Spot),
         foes: &[Foe],
+        followed: bool,
         rng: &mut impl Dice,
     ) -> Option<usize> {
-        if foes.is_empty() || rng.below(LOOKS_FOR_FOES) != 2 {
+        let rolled = !followed && rng.below(LOOKS_FOR_FOES) == 2;
+        if !rolled && !self.looks_always() {
             return None;
         }
-        let to_hero = (hero - here).length();
+        // Not followed (#5677): the hero is weighed as any creature of the sector, in her place
+        // in its list, taken again in the place of one taken before her.
+        let to_hero = (hero - here).length().round();
         let mut picked = None;
         for (index, foe) in foes.iter().enumerate() {
-            let d = (foe.at - here).length();
-            if d < ATTACKS_WITHIN && d <= to_hero && rng.below(TAKES_FOE) != 0 {
+            let d = (foe.at - here).length().round();
+            let admitted = foe.marked
+                || (foe.side != self.side && foe.fights && d <= to_hero)
+                || self.admits_in_look(foe);
+            if d < ATTACKS_WITHIN && admitted && rng.below(TAKES_FOE) != 0 {
                 picked = Some(index);
             }
         }
         picked
+    }
+
+    /// Whether it looks at every idle take-up, whatever the roll and the hero's followers: of
+    /// the side [`LOOKS_ALWAYS`], turned over ([`Self::turned`]) or of the type [`AGAINST_ALL`]
+    /// (`0x5433BD`–`0x5433D6`).
+    fn looks_always(&self) -> bool {
+        self.side == LOOKS_ALWAYS || self.turned || self.creature == AGAINST_ALL
+    }
+
+    /// Whether its own case admits `foe` to its look, one of its own side or one that does not
+    /// fight or stands farther than the hero among them (`0x543585`–`0x5435CA`): the side
+    /// [`LOOKS_ALWAYS`] one not of the sides [`SPARED_BY_SIDE_5`], one turned over any, and the
+    /// type [`AGAINST_ALL`] one not of the types [`SPARED_BY_AGAINST_ALL`].
+    fn admits_in_look(&self, foe: &Foe) -> bool {
+        (self.side == LOOKS_ALWAYS && !SPARED_BY_SIDE_5.contains(&foe.side))
+            || self.turned
+            || (self.creature == AGAINST_ALL && !SPARED_BY_AGAINST_ALL.contains(&foe.creature))
     }
 
     /// As its strike in melee ends, whether the next one chains (`0x4E4CF0`, the attack action's
@@ -2087,9 +2118,9 @@ impl Mind {
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
     /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
     /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting walks home in one
-    /// case of six from farther than 200, else takes for its target the hero or, in one tick of
-    /// three, a creature that fights
-    /// near it ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and comes at it from
+    /// case of six from farther than 200, else takes for its target the hero or a creature of its
+    /// sector that its look takes ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and
+    /// comes at it from
     /// within 800 when it takes it on, has it within its reach, is a boss or a champion of no
     /// group (`Senses::ranked`) or has a sight pending ([`SIGHT`]), and it has a line of sight to
     /// it as a flyer would, over the water and the fences (`clear`, asked with the target's point),
@@ -2141,6 +2172,7 @@ impl Mind {
             own,
             ranked,
             fellow_fights,
+            followed,
         } = *senses;
         let mut thought = Thought::default();
         let distance = (here - hero).length();
@@ -2217,10 +2249,10 @@ impl Mind {
                         thought.home = Some(self.home);
                     }
                 } else {
-                    // Its target: the hero, or a creature that fights near it (`0x54338B`); else
+                    // Its target: the hero, or a creature its look takes (`0x5433F2`); else
                     // the Underworld's foe of its pair among the hero's hostiles (`0x543631`,
                     // #2905), its index after the fighters'.
-                    let foe = self.picks_foe(here, hero, foes, rng);
+                    let foe = self.picks_foe((here, hero), foes, followed, rng);
                     let pairs: Vec<Listed> = listed.iter().map(|&(_, seen)| seen).collect();
                     let foe =
                         underworld_foe((self.creature, self.class), &pairs, own, || rng.below(2))
@@ -2874,7 +2906,6 @@ impl Mind {
         self.fled = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;
-        self.stands_off = false;
         self.placing = None;
         self.stepped = false;
         self.shot = false;
@@ -4009,18 +4040,14 @@ impl Mind {
             return Some(Pursues::GivesUp);
         }
         // From a player's hero held by a knock-back it stands off, the type 56 always and another
-        // by the balance's roll in 1,000 at a tick, until the hold ends (`0x4E066C`–`0x4E069B`,
-        // `0x54E6D0(1, 0)` at `0x4E4C69`; docs/re/ai.md, "A held creature", #4147).
-        match held {
-            Some(chance)
-                if self.stands_off || self.creature == DASHER || rng.below(1000) < chance =>
-            {
-                self.stands_off = true;
-                self.dashing = false;
-                return Some(Pursues::StandsOff);
-            }
-            Some(_) => {}
-            None => self.stands_off = false,
+        // by the balance's roll in 1,000 at a tick: it stops, out of its fight, until its idle
+        // state takes its target up again (`0x4E066C`–`0x4E069B`, `0x54E6D0(1, 0)` at
+        // `0x4E4C69`; docs/re/ai.md, "A held creature").
+        if let Some(chance) = held
+            && (self.creature == DASHER || rng.below(1000) < chance)
+        {
+            self.stops();
+            return Some(Pursues::StandsOff);
         }
         // The type 56's dash, a tick at a time until its target lies within its reach, where it
         // strikes it (the sub-state 13, `0x4E1522`–`0x4E1ADE`, #4133).
@@ -4969,6 +4996,8 @@ pub struct Senses<'a> {
     pub flight: bool,
     /// The hero's size ([`size`]), of which and the creature's the reach is the mean.
     pub hero_size: u32,
+    /// The living creatures of its sector hostile to it, which its look weighs
+    /// ([`Mind::picks_foe`]).
     pub foes: &'a [Foe],
     pub listed: &'a [(Foe, Listed)],
     pub own: f32,
@@ -4980,6 +5009,10 @@ pub struct Senses<'a> {
     /// target, or with its strike or its shot playing, whatever its place, which raises the
     /// group's alarm in its idle action's stead ([`Thought::alarm`]).
     pub fellow_fights: bool,
+    /// Whether the local hero's list of followers holds one whose flags stop an idle hostile's
+    /// look ([`stops_looks`]), which only those that look always take then
+    /// ([`Mind::think`]).
+    pub followed: bool,
 }
 
 /// A creature that an idle hostile creature may take for its foe ([`Senses::foes`]): where it
@@ -4992,6 +5025,16 @@ pub struct Foe {
     pub size: u32,
     /// Its type (`+0x10`), of which [`FOUGHT_WITH_NO_WAY`] is asked.
     pub creature: u32,
+    /// Its side (`+0x1F0`), against the looker's.
+    pub side: u8,
+    /// Whether it fights: the AI's state 4 or 8 with a target, or its strike or its shot
+    /// playing (the action 3 or 5), or the AI's state 6 or 11 with the action's target
+    /// (`0x5434C2`–`0x543508`).
+    pub fights: bool,
+    /// Whether its flags hold the bit [`TAGGED`] or its sides are turned over (`+0x1F4` bits
+    /// `0x50000`, `0x54349E`), which admit it to every look whatever its side, its fight and its
+    /// distance against the hero's.
+    pub marked: bool,
 }
 
 /// What a creature's thought makes it do this tick ([`Mind::think`]).
@@ -5495,7 +5538,8 @@ pub enum Pursues {
     /// target and decides again at its next update (`0x4E51FD`–`0x4E5207`, `0x4E521C`,
     /// `0x4E6303`–`0x4E6324`; docs/re/fight.md, "Stepping off its target", #4582).
     Refused,
-    /// It stands off from its target, a player's hero held by a knock-back (#4147).
+    /// It stands off from its target, a player's hero held by a knock-back: stopped, out of its
+    /// fight, which its thought takes up again once the hero's look wakes it ([`Mind::think`]).
     StandsOff,
     /// It makes the weapon art `art` at its target, as a special orders it (the AI's state 11,
     /// #2564).
@@ -6092,6 +6136,20 @@ pub fn sees(here: Spot, heading: Spot, hero: Spot) -> bool {
 /// "Followers"), which a hiring gives a creature with its master (`+0x251`): it keeps near the
 /// master and fights for it ([`keeps`], [`Mind::helps`], [`defends`]).
 pub const FOLLOWS: u32 = 0x100;
+
+/// The flags' bit of the scripts' tag `0x50` (docs/re/netscript.md), which admits its creature to
+/// every idle hostile's look ([`Foe::marked`]).
+pub const TAGGED: u32 = 0x1_0000;
+
+/// Whether a follower of the local hero of the flags word `flags` stops the idle hostiles' looks
+/// but for those that look always (`+0x1F4 & 0x10100`, `0x543278`–`0x543387`; docs/re/ai.md,
+/// "Foes among the creatures"): of [`FOLLOWS`], as the hire by a hero gives, or [`TAGGED`].
+pub fn stops_looks(flags: u32) -> bool {
+    flags & STOPS_LOOKS != 0
+}
+
+/// The flags' bits of [`stops_looks`].
+const STOPS_LOOKS: u32 = FOLLOWS | TAGGED;
 
 /// The bits of a creature's flags word that its hire keeps (`sdk_HIRE` at `0x54D088` to
 /// `0x54D094`): the kept body's `0x2000` (`undead::LIES_ON`), the confusion's and the effect
