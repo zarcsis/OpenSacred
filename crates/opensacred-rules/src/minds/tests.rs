@@ -8069,6 +8069,9 @@ fn a_guard_strolls_about_its_post_and_goes_back_to_it() {
         behaviour(&talker, off, None, (false, None), &mut rng),
         Some((post, Why::GoesBack))
     );
+    // A townsperson, of no animal's flags nor the guards' mode, takes none of this.
+    let folk = Mind::new(post, 0x8, (false, true), None, SPEEDS, (0, 3));
+    assert_eq!(behaviour(&folk, off, None, (true, None), &mut rng), None);
     // An animal decides only standing.
     let rabbit = Mind::new(post, of_type(516), (true, false), None, SPEEDS, (516, 6));
     let strayed = post + at(500.0, 0.0);
