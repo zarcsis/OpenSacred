@@ -449,12 +449,58 @@ fn escort(world: &mut World, entity: Entity) {
     }
 }
 
+/// Lets the follower `entity` go, out of its master's list already (the event `0x10B`'s handler
+/// without a master; docs/re/ai.md, "Letting go"): its flags word's bits 4 and `0x100` cleared,
+/// its side and home kept. One that a script keeps to rise ([`RisesAgain`], `+0x2B7` bit 8)
+/// rises where it stands, dead or alive, its health full, its bleeding, poison and knock-out
+/// ended and out of its fight (`0x53E460(0)`); any other alive stops where it stands, its walk,
+/// strike and cast ended (`0x54E6D0(1, 0)`), and a dead one lies on.
+fn let_go(world: &mut World, entity: Entity) {
+    let Ok(mut creature) = world.get_entity_mut(entity) else {
+        return;
+    };
+    let unbound = |flags: &mut u32| *flags &= !(minds::FOLLOWS | minds::ESCORTED);
+    if let Some(mut mind) = creature.get_mut::<Mind>() {
+        unbound(&mut mind.flags);
+    }
+    if let Some(mut stashed) = creature.get_mut::<Stashed>() {
+        unbound(&mut stashed.mind.flags);
+    }
+    let rises = creature.contains::<RisesAgain>();
+    if !creature.contains::<Dies>() {
+        creature.remove::<(Walk, crate::npcs::Strikes, crate::creature_casts::Casting)>();
+        if let Some(mut mind) = creature.get_mut::<Mind>() {
+            if rises {
+                mind.rises();
+            } else {
+                mind.stopped();
+            }
+        }
+    }
+    if !rises {
+        return;
+    }
+    if let Some(mut health) = creature.get_mut::<Health>() {
+        health.current = health.most;
+    }
+    if let Some(mut effects) = creature.get_mut::<crate::effects::Effects>() {
+        effects.rise();
+    }
+    if let Some(stashed) = creature.take::<Stashed>() {
+        info!(
+            "followers: {entity}, a {}, rises as it is let go",
+            stashed.mind.creature
+        );
+        lift(&mut world.commands(), entity, &stashed);
+        world.flush();
+    }
+}
+
 /// Carries out the scripts' hires and lettings go (#657): a hire by the local hero
 /// (`sdk_HIRE`, [`hire`]), of the flag 4 for `0x37` and `0x71` ([`escort`]), the follower's
 /// level set by the hero's for `0x4B` and for any of a `SetNPCState` ([`ByState`],
-/// `npcs::level_follower`, #2896); a letting go
-/// (`0x462BB9`, the event `0x10B` without a master): out of the hero's list, its master −1, the
-/// flags word's bits 4 and `0x100` cleared, stopped (`0x54E6D0`), its side and home kept.
+/// `npcs::level_follower`, #2896); a letting go (`0x462BB9`, the event `0x10B` without a
+/// master): out of the hero's list, its master −1 ([`let_go`]).
 fn take_hires(world: &mut World) {
     let hires: Vec<(Entity, Hire)> = world
         .query::<(Entity, &Hired)>()
@@ -474,10 +520,7 @@ fn take_hires(world: &mut World) {
         match (hire_of, hero) {
             (Hire::LetsGo, _) => {
                 if creature.take::<Follower>().is_some() {
-                    creature.remove::<Walk>();
-                    if let Some(mut mind) = creature.get_mut::<Mind>() {
-                        mind.flags &= !(minds::FOLLOWS | minds::ESCORTED);
-                    }
+                    let_go(world, entity);
                     info!("followers: {entity} is let go");
                 }
             }
@@ -1481,7 +1524,8 @@ const LIES_BEFORE_RISING: f32 = 20.0;
 
 /// Raises each dead follower of the hero that a script keeps to rise (`npcs::RisesAgain`,
 /// `+0x2B7` bit 8, #2459) once it has lain 20 s (the dying action's lying step `0x53FB40`, then
-/// `0x53E460`): its mind and its place in the way back, out of its fight, and its health full;
+/// `0x53E460`): its mind and its place in the way back, out of its fight, its health full, and its
+/// bleeding, poison and knock-out ended;
 /// it stays in the hero's list throughout. A follower of a creature does not rise.
 #[expect(
     clippy::type_complexity,
@@ -1491,9 +1535,18 @@ fn rise_again(
     mut commands: Commands,
     time: Res<Time>,
     heroes: Query<(), With<Body>>,
-    mut dead: Query<(Entity, &Follower, &mut Stashed, &mut Health), (With<Dies>, With<RisesAgain>)>,
+    mut dead: Query<
+        (
+            Entity,
+            &Follower,
+            &mut Stashed,
+            &mut Health,
+            Option<&mut crate::effects::Effects>,
+        ),
+        (With<Dies>, With<RisesAgain>),
+    >,
 ) {
-    for (entity, follower, mut stashed, mut health) in &mut dead {
+    for (entity, follower, mut stashed, mut health, effects) in &mut dead {
         if !heroes.contains(follower.master) {
             continue;
         }
@@ -1502,6 +1555,9 @@ fn rise_again(
             continue;
         }
         health.current = health.most;
+        if let Some(mut effects) = effects {
+            effects.rise();
+        }
         info!(
             "followers: {entity}, a {}, rises at {}/{}",
             stashed.mind.creature, health.current, health.most
@@ -2225,6 +2281,95 @@ mod tests {
     }
 
     #[test]
+    fn a_let_go_follower_stops_and_one_kept_to_rise_rises_at_once_dead_or_alive() {
+        // docs/re/ai.md, "Letting go" (`0x53E460(0)`, `0x54E6D0(1, 0)`).
+        use crate::effects::Effects;
+        use crate::npcs::Strikes;
+
+        let mut world = World::new();
+        let hero = world.spawn(Body::standing()).id();
+        let goblin = world.spawn_empty().id();
+        let health = |current| Health {
+            current,
+            most: 539,
+            level: 11,
+        };
+        let bleeding = || {
+            let mut effects = Effects::default();
+            effects.bleed_by_script(5.0, 10.0);
+            effects
+        };
+        let mut fighter = Mind::new(
+            Vec3::ZERO,
+            minds::FOLLOWS,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (697, 3),
+        );
+        fighter.side = HIRED_SIDE;
+        assert!(fighter.send_at(goblin) && fighter.fighting());
+        let alive = |world: &mut World, rises: bool| {
+            let mut entity = world.spawn((
+                fighter.clone(),
+                Follower::of(hero),
+                health(100),
+                bleeding(),
+                Walk::to(Vec3::X, None, 70.0),
+                Strikes::at(goblin, 0),
+                Hired(Hire::LetsGo),
+            ));
+            if rises {
+                entity.insert(RisesAgain);
+            }
+            entity.id()
+        };
+        let dead = |world: &mut World, rises: bool| {
+            let stashed = Stashed {
+                mind: fighter.clone(),
+                way: InTheWay::of(0, 0, None),
+                lain: 3.0,
+            };
+            let mut entity = world.spawn((
+                Follower::of(hero),
+                health(0),
+                bleeding(),
+                Dies::default(),
+                stashed,
+                Hired(Hire::LetsGo),
+            ));
+            if rises {
+                entity.insert(RisesAgain);
+            }
+            entity.id()
+        };
+        let stops = alive(&mut world, false);
+        let rises = alive(&mut world, true);
+        let lies = dead(&mut world, false);
+        let rises_dead = dead(&mut world, true);
+        take_hires(&mut world);
+        for entity in [stops, rises, rises_dead] {
+            assert!(world.get::<Follower>(entity).is_none());
+            assert!(world.get::<Walk>(entity).is_none());
+            assert!(world.get::<Strikes>(entity).is_none());
+            let mind = world.get::<Mind>(entity).unwrap();
+            assert!(!mind.fighting() && !mind.follows());
+        }
+        // Stopped, it keeps its wounds; risen, it is whole, its bleeding ended.
+        assert_eq!(world.get::<Health>(stops).unwrap().current, 100);
+        assert!(world.get::<Effects>(stops).unwrap().bleeds());
+        for entity in [rises, rises_dead] {
+            assert_eq!(world.get::<Health>(entity).unwrap().current, 539);
+            assert!(!world.get::<Effects>(entity).unwrap().bleeds());
+        }
+        assert!(world.get::<Dies>(rises_dead).is_none());
+        assert!(world.get::<InTheWay>(rises_dead).is_some());
+        // A dead one not kept to rise lies on, let go.
+        assert!(world.get::<Dies>(lies).is_some());
+        assert!(!world.get::<Stashed>(lies).unwrap().mind.follows());
+    }
+
+    #[test]
     fn a_follower_kept_to_rise_stands_again_20_s_after_its_death() {
         let mut world = World::new();
         world.insert_resource(Time::<()>::default());
@@ -2245,6 +2390,8 @@ mod tests {
             listed: true,
         };
         let dead = |world: &mut World, master, rises: bool| {
+            let mut bleeding = crate::effects::Effects::default();
+            bleeding.bleed_by_script(5.0, 10.0);
             let mut entity = world.spawn((
                 follower(master),
                 Health {
@@ -2252,6 +2399,7 @@ mod tests {
                     most: 539,
                     level: 11,
                 },
+                bleeding,
                 Dies::default(),
                 Stashed {
                     mind: mind.clone(),
@@ -2284,6 +2432,8 @@ mod tests {
         assert!(world.get::<Mind>(shareefa).is_some());
         assert!(world.get::<InTheWay>(shareefa).is_some());
         assert_eq!(world.get::<Health>(shareefa).map(|h| h.current), Some(539));
+        let effects = world.get::<crate::effects::Effects>(shareefa);
+        assert!(!effects.unwrap().bleeds());
         assert!(world.get::<Follower>(shareefa).is_some());
         lie(&mut world, 60.0);
         assert!(world.get::<Dies>(plain).is_some());
