@@ -1737,6 +1737,68 @@ fn the_leash_holds_a_creature_fighting_the_heros_follower_and_no_archer() {
     assert!(fighting(elsewhere));
 }
 
+#[test]
+fn a_boss_minimummy_whose_blink_is_refused_strikes_hand_to_hand() {
+    // docs/re/ai.md, "The other marks" (`0x20D`): a blink whose point it may not stand on answers
+    // as no special does, so that its melee strikes; one that moves it leaves its fight (#5540).
+    let blinks = |heights: Heights| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(heights)
+            .add_systems(Update, pursue);
+        let at = at_cell(10.0, 5.0);
+        app.world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()));
+        // A boss minimummy fighting the hero, within the reach of the two.
+        let mut mind = Mind::new(at, 0x1, (false, true), None, [70.0, 180.0], (192, 2));
+        mind.side = 2;
+        assert!(mind.send_at_hero());
+        let reach = minds::reach_f32(mind.thinks.size(), minds::SIZE);
+        let here = at + Vec3::new(reach - 1.0, 0.0, 0.0);
+        let mummy = app
+            .world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(here),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crate::fight::Ranked(crate::fight::Rank::Boss),
+                crate::fight::Health {
+                    current: 42,
+                    most: 42,
+                    level: 1,
+                },
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        let moved = world
+            .get::<Transform>(mummy)
+            .unwrap()
+            .translation
+            .distance(here)
+            > 1.0;
+        let fighting = world.get::<Mind>(mummy).unwrap().fighting();
+        (moved, fighting, world.get::<Strikes>(mummy).is_some())
+    };
+    // On a field it blinks away, out of its fight, striking nothing.
+    assert_eq!(blinks(open_field()), (true, false, false));
+    // Where no ground is loaded, its blink refused, it strikes in its fight.
+    assert_eq!(blinks(Heights::default()), (false, true, true));
+}
+
 /// The sectors (0, 0) and (1, 0), walkable all over.
 pub(crate) fn open_field() -> Heights {
     use opensacred_data::world::{Cell, SIDE, Sector};

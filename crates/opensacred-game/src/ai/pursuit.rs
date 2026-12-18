@@ -648,6 +648,17 @@ pub(super) fn pursue(
             };
             mind.cast(&sight, &sight_of_cast, line, &mut minds.rng)
         });
+        // A minimummy's blink to a point it may not stand on answers as no special does, so that
+        // its melee decides on (`0x4D5F37`; docs/re/ai.md, "The other marks").
+        let cast = cast.map(|order| {
+            order.filter(|order| match *order {
+                Pursues::BlinksTo(to) => {
+                    let at = point(to, here.y);
+                    heights.standing(at.x, at.z, way.level).is_some()
+                }
+                _ => true,
+            })
+        });
         if casting {
             continue;
         }
@@ -1310,8 +1321,8 @@ pub(super) fn pursue(
                 commands.entity(entity).insert(walk.within(STROLL_WITHIN));
             }
             Pursues::BlinksTo(to) => {
-                // Where it may stand, with a battle fog where it leaves and where it lands
-                // (`0x54D9D0`, `0x4D8F49`); else nothing.
+                // Where it may stand, which the special's answer above tested, with a battle fog
+                // where it leaves and where it lands (`0x54D9D0`, `0x4D8F49`).
                 let at = point(to, here.y);
                 if let Some(height) = heights.standing(at.x, at.z, way.level) {
                     let to = Vec3::new(at.x, height, at.z);
@@ -1331,6 +1342,7 @@ pub(super) fn pursue(
                     );
                     transform.translation = to;
                     teleported(&mut commands, entity, &mut mind);
+                    mind.mummy_blinked(now);
                 }
             }
             Pursues::Leaps(to) => {
@@ -1459,6 +1471,7 @@ pub(super) fn pursue(
                 transform.translation = to;
                 transform.rotation = crate::hero::facing(hero - to);
                 teleported(&mut commands, entity, &mut mind);
+                mind.druid_blinked(now);
                 commands
                     .entity(entity)
                     .insert(crate::creature_casts::DruidThorns {
