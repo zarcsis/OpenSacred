@@ -1032,6 +1032,31 @@ fn alerts(
     (sent, runs)
 }
 
+/// The flight of a follower of the flag 4 at `here` on `level`, from its master at `master` of
+/// the floor number `floor`, at the run `run` (`0x539F60(0)`; docs/re/ai.md, "Followers", "Its
+/// flight"): 700 beyond itself along the line from the master where it stands 10 to 1,000 off,
+/// else to a point within 400 of itself along each axis, onto the master's floor number there.
+fn flight(
+    here: Vec3,
+    master: Vec3,
+    (level, floor): (crate::terrain::Level, usize),
+    run: f32,
+    (heights, rng): (&Heights, &mut Rng),
+) -> Walk {
+    let from = (here - master).xz();
+    let to = if (RUNS_ALONG.0..=RUNS_ALONG.1).contains(&from.length()) {
+        here.xz() + from.normalize() * RUNS_BEYOND
+    } else {
+        let mut about = || {
+            f32::from(u16::try_from(rng.below(2 * RUNS_ABOUT + 1)).unwrap_or(0))
+                - f32::from(u16::try_from(RUNS_ABOUT).unwrap_or(0))
+        };
+        here.xz() + Vec2::new(about(), about())
+    };
+    let onto = heights.on_floor(crate::paths::cell_of(to.x, to.y), floor);
+    Walk::run(Vec3::new(to.x, here.y, to.y), level, run).onto(onto)
+}
+
 /// Each follower that does not fight keeps by its master, at every tick of the world, as the
 /// rules decide (`opensacred_rules::minds::keeps`, `on_the_way`, `Mind::helps`): its home moves
 /// with the master, and it is sent at a creature that comes at the master within 350 (600 at
@@ -1163,27 +1188,18 @@ fn keep(
         }
         // One of the flag 4 seeks no fight: within 400 of its master and standing, it runs from a
         // creature that comes at the master as the alert reaches it (`0x4E0010`, `0x539F60`).
-        if follower.escorted {
-            let from = (here - master).xz();
-            if runs.contains(&entity) {
-                let to = if (RUNS_ALONG.0..=RUNS_ALONG.1).contains(&from.length()) {
-                    here.xz() + from.normalize() * RUNS_BEYOND
-                } else {
-                    let mut about = || {
-                        f32::from(u16::try_from(dice.0.below(2 * RUNS_ABOUT + 1)).unwrap_or(0))
-                            - f32::from(u16::try_from(RUNS_ABOUT).unwrap_or(0))
-                    };
-                    here.xz() + Vec2::new(about(), about())
-                };
-                // Onto the master's floor number at its point (`0x539F60`).
-                debug!("followers: {entity} runs from the fight to {to:?}");
-                let onto = heights.on_floor(crate::paths::cell_of(to.x, to.y), floors.0);
-                let to = Vec3::new(to.x, here.y, to.y);
-                commands
-                    .entity(entity)
-                    .insert(Walk::run(to, way.level, mind.run).onto(onto));
-                continue;
-            }
+        if follower.escorted && runs.contains(&entity) {
+            debug!("followers: {entity} runs from the fight");
+            let walk = flight(
+                here,
+                master,
+                (way.level, floors.0),
+                mind.run,
+                (&heights, &mut dice.0),
+            );
+            follower.stepping_off = false;
+            commands.entity(entity).insert(walk);
+            continue;
         }
         // A creature that comes at the master sends the follower its alert reaches
         // ([`alerts`]).
@@ -1239,8 +1255,11 @@ fn keep(
             };
             walk.within(within)
         };
+        let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
         if walk.is_some() {
-            match minds::on_the_way(spot(here), spot(master), follower.stepping_off) {
+            // One of the flag 4 heads again but while a hostile is near the hero (`0x4F4F10`).
+            let reaims = !follower.escorted || minds::escort_reaimed(nearest_hostile);
+            match minds::on_the_way(spot(here), spot(master), follower.stepping_off, reaims) {
                 Some(OnTheWay::PutNear) => {
                     put_near(&mut commands);
                 }
@@ -1280,19 +1299,23 @@ fn keep(
                 ));
             continue;
         }
-        // One of the flag 4 stands while the hero is in danger far from it (`0x4F363D`); a healer
-        // never does.
+        // One of the flag 4 in the hero's danger, after its put from farther than 1,500 and but a
+        // healer (`0x4EF2E8`): farther than 500 from the master it stands (`0x4F363D`); nearer
+        // it is ordered off, which its step off or its walk to the master overwrites
+        // (`0x539F60`).
         let fighting = attack.and_then(crate::attack::Attack::target).is_some()
             || playing.is_some()
             || making.is_some();
-        let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
-        if follower.escorted
+        let keeps = minds::keeps(spot(here), spot(master));
+        let danger = follower.escorted
+            && keeps != Keeps::PutNear
             && u16::from(mind.spell) != opensacred_rules::casts::HEAL
-            && minds::escort_stands(spot(here), spot(master), nearest_hostile, fighting)
-        {
+            && minds::escort_danger(nearest_hostile, fighting);
+        if minds::escort_stands(spot(here), spot(master), danger) {
             continue;
         }
-        match minds::keeps(spot(here), spot(master)) {
+        let flees = minds::escort_flees(spot(here), spot(master), danger);
+        match keeps {
             Keeps::PutNear => {
                 put_near(&mut commands);
             }
@@ -1325,13 +1348,26 @@ fn keep(
                 let reaches = |&(to, on): &(minds::Spot, u8)| {
                     crate::ai::way_onto(here, way.level, (to, Some(onto(on))), &heights)
                 };
-                // One of the flag 4 tries its ten points 220 off at random, and stands where it
-                // reaches none (`0x4FCC80`).
+                // One of the flag 4 tries its ten points 220 off at random, and where it reaches
+                // none stands, or flees in danger, its flight's order left (`0x4FCC80`).
                 let (to, on) = if follower.escorted {
                     let points = minds::escort_stepping_off(spot(master), on_floor, &mut dice.0);
                     match points.iter().copied().find(reaches) {
                         Some(point) => point,
-                        None => continue,
+                        None => {
+                            if flees {
+                                debug!("followers: {entity} flees in its master's danger");
+                                let walk = flight(
+                                    here,
+                                    master,
+                                    (way.level, floors.0),
+                                    mind.run,
+                                    (&heights, &mut dice.0),
+                                );
+                                commands.entity(entity).insert(walk);
+                            }
+                            continue;
+                        }
                     }
                 } else {
                     let points = minds::stepping_off(
@@ -1958,6 +1994,82 @@ mod tests {
             world.get::<Walk>(escort).and_then(saved),
             saved(&Walk::run(to, None, run).onto(None))
         );
+    }
+
+    /// A world of `heights` with the hero standing at the origin and an escort of his at `x`,
+    /// walking to `walks` where given, the hero's nearest hostile at `hostile` where given;
+    /// the escort after a tick of [`keep`].
+    fn escort_after(
+        heights: Heights,
+        x: f32,
+        walks: Option<Vec3>,
+        hostile: Option<f32>,
+    ) -> (World, Entity) {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        world.insert_resource(heights);
+        world.init_resource::<List>();
+        let mut nearest = Nearest::default();
+        if let Some(d) = hostile {
+            nearest.hostiles = vec![world.spawn_empty().id()];
+            nearest.distance = d;
+        }
+        world.insert_resource(nearest);
+        let hero = world
+            .spawn((Transform::from_translation(Vec3::ZERO), Body::standing()))
+            .id();
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.flags = minds::ESCORTED;
+        mind.side = HIRED_SIDE;
+        let mut escort = world.spawn((
+            mind,
+            Follower {
+                escorted: true,
+                ..Follower::of(hero)
+            },
+            Transform::from_translation(Vec3::new(x, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ));
+        if let Some(to) = walks {
+            escort.insert(Walk::run(to, None, 180.0));
+        }
+        let escort = escort.id();
+        world.run_system_once(keep).unwrap();
+        (world, escort)
+    }
+
+    #[test]
+    fn an_escort_in_danger_flees_on_unaimed_and_is_put_near_from_afar() {
+        // docs/re/ai.md, "The scripts' hired followers" (`0x4F4F10`, `0x4EF2E8`, `0x539F60`).
+        let away = Vec3::new(1_000.0, 0.0, 0.0);
+        let target = |(world, escort): (World, Entity)| world.get::<Walk>(escort).map(Walk::target);
+        // Fleeing 300 off while a hostile is near the hero, it runs on; with none it heads for
+        // its master again.
+        let field = crate::ai::tests::open_field;
+        assert_eq!(
+            target(escort_after(field(), 300.0, Some(away), Some(200.0))),
+            Some(away)
+        );
+        assert_eq!(
+            target(escort_after(field(), 300.0, Some(away), None)),
+            Some(Vec3::ZERO)
+        );
+        // Standing 1,600 off in danger, it is put near its master.
+        let (world, escort) = escort_after(field(), 1_600.0, None, Some(200.0));
+        assert!(world.get::<PutAt>(escort).is_some());
+        // Standing 100 off in danger with no point to step off to, it flees from its master;
+        // out of danger it stands.
+        let (world, escort) = escort_after(Heights::default(), 100.0, None, Some(200.0));
+        let walk = world.get::<Walk>(escort).unwrap();
+        assert!(
+            walk.runs() && walk.target().x > 100.0,
+            "{:?}",
+            walk.target()
+        );
+        let (world, escort) = escort_after(Heights::default(), 100.0, None, None);
+        assert!(world.get::<Walk>(escort).is_none());
     }
 
     #[test]
