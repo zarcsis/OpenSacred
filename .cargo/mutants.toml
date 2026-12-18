@@ -54,6 +54,9 @@ exclude_re = [
     # Equivalent: a bat's mark's kept bits `mark & 0xF000` and its art's bit `| bit` as `^ bit`,
     # the two apart (#4103); the function's one `|`.
     'replace \| with \^ in Mind::bat_marked$',
+    # Equivalent: a child's townsfolk's flags `TOWNSFOLK | TOWNSFOLK_TOO` as `^`, the two bits apart
+    # (`0x8` and `0x8000`, #5513); the function's one `|`.
+    'replace \| with \^ in Mind::keeps_to_settlements$',
     # Equivalent: the standing creatures' flags `0x800 | 0x1000` as `^`, the two bits apart
     # (#4458); a constant's mutant names no function.
     'minds\.rs:\d+:\d+: replace \| with \^$',

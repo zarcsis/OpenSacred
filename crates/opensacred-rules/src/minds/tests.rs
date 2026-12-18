@@ -8071,6 +8071,15 @@ fn a_townsperson_in_danger_stands_beyond_500_from_its_partner_and_steps_off_at_w
     assert_eq!(follow(here, partner(500.0), (false, true)), Why::Follows);
     assert_eq!(follow(here, partner(60.0), (false, true)), Why::StepsOff);
     assert_eq!(follow(here, partner(600.0), (false, false)), Why::Follows);
+    // Out of danger it walks up to a creature at 900 and goes back from one beyond, its distance
+    // taken from wherever it stands.
+    assert_eq!(follow(here, partner(900.0), (false, false)), Why::Follows);
+    let off = at(1000.0, 1000.0);
+    assert_eq!(follow(off, at(1100.0, 1000.0), (false, false)), Why::Meets);
+    assert_eq!(
+        follow(off, at(1950.0, 1000.0), (false, false)),
+        Why::GoesBack
+    );
     // Walking after the hero, it forgets her from 1,380.
     assert!(!forgets_on_its_way(1379.0) && forgets_on_its_way(1380.0));
     // Its step-off's points: at angles of whole radians below 361, truncated toward 0, the first
