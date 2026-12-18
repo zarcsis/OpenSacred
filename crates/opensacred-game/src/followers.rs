@@ -1147,8 +1147,9 @@ fn keep(
             }
             put.is_some()
         };
-        // Farther than 2,000 it leaves its fight to be put near the master (`0x545E0E`).
-        if minds::pulled(spot(here), spot(master)) {
+        // Farther than 2,000 it leaves its fight to be put near the master that stands, no walk
+        // of its (`0x545E0E`).
+        if minds::pulled(spot(here), spot(master), body.moving().is_none()) {
             if put_near(&mut commands) {
                 mind.called_off();
             }

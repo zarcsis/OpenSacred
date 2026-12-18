@@ -6433,10 +6433,10 @@ pub fn put_near(master: Spot, heading: f32, zoom: f32) -> impl Iterator<Item = S
 }
 
 /// Whether a follower at `here` is put near its master at `master` whatever it does, fighting
-/// or not: farther than 2,000, as its master stands (`0x545E0E` to `0x546007`, for a master of
-/// `+0x200` bit `0x40`; **hypothesis**: the heroes').
-pub fn pulled(here: Spot, master: Spot) -> bool {
-    (master - here).length() > PULLED
+/// or not: farther than 2,000, where its master `stands`, by its standing action (`0x545E0E` to
+/// `0x546007`, for a master of `+0x200` bit `0x40`; **hypothesis**: the heroes').
+pub fn pulled(here: Spot, master: Spot, stands: bool) -> bool {
+    stands && (master - here).length() > PULLED
 }
 
 /// Whether a creature at `foe` that comes at a follower's master at `master` sends the follower
