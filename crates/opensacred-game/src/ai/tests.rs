@@ -276,7 +276,17 @@ fn a_struck_guard_runs_off_from_the_living_foe_it_fights_and_the_others_stand() 
     let fights_the_dead = guard(world, Some(dead), false);
     let calm = guard(world, None, false);
     let horse = guard(world, Some(goblin), true);
-    for target in [fights, fights_the_dead, calm, horse] {
+    // One that casts at its foe holds its `+0x200` bit `0x10`.
+    let casting = guard(world, Some(goblin), false);
+    world
+        .entity_mut(casting)
+        .insert(crate::creature_casts::Casting::new(
+            1,
+            0,
+            goblin,
+            Vec3::ZERO,
+        ));
+    for target in [fights, fights_the_dead, calm, horse, casting] {
         assert!(!app.world().get::<Mind>(target).unwrap().hostile());
         app.world_mut().write_message(crate::fight::Hit {
             attacker: goblin,
@@ -298,7 +308,7 @@ fn a_struck_guard_runs_off_from_the_living_foe_it_fights_and_the_others_stand() 
     assert!((walk.target() - Vec3::new(-700.0, 0.0, 0.0)).length() < 1e-3);
     let mind = app.world().get::<Mind>(fights).unwrap();
     assert!(mind.fighting() && mind.foe() == Some(goblin));
-    for stands in [fights_the_dead, calm, horse] {
+    for stands in [fights_the_dead, calm, horse, casting] {
         assert!(app.world().get::<Walk>(stands).is_none());
     }
 }
@@ -355,8 +365,75 @@ fn the_heros_follower_struck_by_a_goblin_turns_on_it_and_not_on_the_hero() {
     app.update();
     let mind = |entity| app.world().get::<Mind>(entity).unwrap();
     assert!(mind(struck).fighting() && mind(struck).foe() == Some(goblin));
-    assert!(!mind(by_the_hero).fighting());
-    assert!(!mind(others).fighting());
+    // Struck by the hero, it takes the flags' bit 0 alone.
+    assert!(!mind(by_the_hero).fighting() && mind(by_the_hero).flags & 0x1 != 0);
+    assert!(!mind(others).fighting() && mind(others).flags & 0x1 == 0);
+}
+
+#[test]
+fn a_struck_goblin_takes_bit_0_unless_it_holds_the_bit_0x10_and_turns_on_a_turned_goblin() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .init_resource::<Minds>()
+        .add_systems(Update, turn_on_attackers);
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    let goblin = || {
+        Mind::new(
+            Vec3::ZERO,
+            0x4000,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        )
+    };
+    let mut turned = goblin();
+    turned.turned = true;
+    let turned = app.world_mut().spawn(turned).id();
+    let kin = app.world_mut().spawn(goblin()).id();
+    let by_kin = app.world_mut().spawn(goblin()).id();
+    let by_turned = app.world_mut().spawn(goblin()).id();
+    // A goblin deaf to its foes, as in a script's wait, and one that casts.
+    let mut deaf = goblin();
+    deaf.waits(true, false);
+    let deaf = app.world_mut().spawn(deaf).id();
+    let casting = app
+        .world_mut()
+        .spawn((
+            goblin(),
+            crate::creature_casts::Casting::new(1, 0, hero, Vec3::ZERO),
+        ))
+        .id();
+    let hit = |attacker, target| crate::fight::Hit {
+        attacker,
+        target,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+    };
+    for (attacker, target) in [
+        (kin, by_kin),
+        (turned, by_turned),
+        (hero, deaf),
+        (hero, casting),
+    ] {
+        app.world_mut().write_message(hit(attacker, target));
+    }
+    app.update();
+    let mind = |entity| app.world().get::<Mind>(entity).unwrap();
+    // Struck by its kin, it takes the flags' bit 0 alone; by a turned one, it turns on it.
+    assert!(!mind(by_kin).fighting() && mind(by_kin).flags & 0x1 != 0);
+    assert!(mind(by_turned).fighting() && mind(by_turned).foe() == Some(turned));
+    // The holders of the bit `0x10` take neither.
+    for spared in [deaf, casting] {
+        assert!(!mind(spared).fighting() && mind(spared).flags & 0x1 == 0);
+    }
 }
 
 #[test]

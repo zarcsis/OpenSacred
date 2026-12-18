@@ -792,6 +792,29 @@ fn a_struck_creature_turns_on_its_attacker_unless_busy_or_striking() {
 }
 
 #[test]
+fn a_creature_struck_by_one_it_is_not_hostile_to_takes_bit_0_alone() {
+    let mut goblin = Mind::new(at(0.0, 0.0), 0x4000, (false, false), None, SPEEDS, (76, 2));
+    goblin.struck();
+    assert!(goblin.flags == 0x4001 && !goblin.fighting);
+}
+
+#[test]
+fn a_turned_creature_and_one_of_its_kin_hate_each_other() {
+    // Two goblins of one side are friends, until either's sides are turned over by the effect 14
+    // (`0x423580` at `0x4238C6`); both turned, the answer turns over once.
+    let goblin = || Mind::new(at(0.0, 0.0), 0x4000, (false, false), None, SPEEDS, (76, 2));
+    let (plain, mut turned) = (goblin(), goblin());
+    turned.turned = true;
+    assert!(!plain.hostile_to(&turned) && !plain.hates(&goblin()));
+    assert!(plain.hates(&turned) && turned.hates(&plain) && turned.hates(&turned));
+    // Of the sides 2 and 3, foes by their sides, they are friends while either is turned.
+    let mut foe = Mind::new(at(0.0, 0.0), 0x4000, (false, false), None, SPEEDS, (76, 3));
+    assert!(plain.hates(&foe) && !turned.hates(&foe));
+    foe.turned = true;
+    assert!(!plain.hates(&foe));
+}
+
+#[test]
 fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
     use crate::spawning::Script;
     let mut dragon = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (52, 10));

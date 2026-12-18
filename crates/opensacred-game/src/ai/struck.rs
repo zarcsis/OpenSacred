@@ -11,12 +11,14 @@ const TURNS_STRIKERS: u16 = 0x80;
 
 /// Turns each creature struck by an attacker it is hostile to on that attacker, where it is hostile
 /// to the hero or the hero's follower, no horse ridden and alive (the event 5's handler's tail,
-/// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures", #3470, #3590), a follower
-/// by a creature alone, as the hero is no foe of its own: it takes the AI's
-/// state 4 or 8 against it, unless it is held or in a throw's flight (#3622), a script's order
-/// waits for it, it casts or makes a weapon art, a script's wait, its emergence or its talk
-/// with the hero holds its `+0x200` bit `0x10` (`0x534FB2`, `minds::Mind::deaf`), or its own
-/// strike or shot plays and the attacker's mark has no bit `0x80`; a shot that such an attacker
+/// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures", #3470, #3590): it takes the
+/// flags' bit 0 (`minds::Mind::struck`), hostile to its attacker or not, the sides that either
+/// has turned over turning the answer (`minds::Mind::hates`), and the hero no foe of her own
+/// follower; and, hostile to it, the AI's state 4 or 8 against it, unless it is held or in a
+/// throw's flight (#3622), a script's order waits for it, it makes a weapon art, or its own
+/// strike or shot plays and the attacker's mark has no bit `0x80`. A cast, a script's wait, its
+/// emergence or its talk with the hero, which hold its `+0x200` bit `0x10` (`0x534FB2`,
+/// `minds::Mind::deaf`), spare it the bit and the turn alike. A shot that such an attacker
 /// breaks into turns at it, its chain raised (`minds::Mind::struck_mid_shot`). A Fetzer that it
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
 /// else `0x217` (`0x535C4B`–`0x535C78`, #3499); one that fights already keeps its choosing. One
@@ -84,22 +86,25 @@ pub(super) fn turn_on_attackers(
         else {
             continue;
         };
-        // The hero's follower (`+0x251` the local player), whom the hero's own blows turn not.
+        // A holder of its `+0x200` bit `0x10` is spared the tail: the handler returns at its test
+        // (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
+        if casting || mind.thinks.deaf() {
+            continue;
+        }
+        // The hero's follower (`+0x251` the local player).
         let follows_hero = follower.is_some_and(|follower| heroes.contains(follower.master));
-        if !mind.hostile() && !(follows_hero && !by_hero) {
+        if !mind.hostile() && !follows_hero {
             continue;
         }
-        let hostile_to_it = attacker
+        // The hero's own blows turn none but one hostile to the hero, her follower not.
+        let hates = attacker
             .as_ref()
-            .is_none_or(|(other, _)| mind.thinks.hostile_to(other));
-        if !hostile_to_it {
+            .map_or(mind.hostile(), |(other, _)| mind.thinks.hates(other));
+        if !hates {
+            mind.thinks.struck();
             continue;
         }
-        let busy = casting
-            || ordered
-            || makes
-            || queue.is_some_and(|queue| !queue.is_empty())
-            || mind.thinks.deaf();
+        let busy = ordered || makes || queue.is_some_and(|queue| !queue.is_empty());
         let breaks = attacker
             .as_ref()
             .is_some_and(|(_, mark)| mark & TURNS_STRIKERS != 0);
