@@ -1268,10 +1268,6 @@ pub struct Mind {
     /// not: a load takes its fight up anew.
     #[serde(skip)]
     dashing: bool,
-    /// Whether it stands off from its target, a player's hero held by a knock-back, until the hold
-    /// ends (#4147), which a save keeps not.
-    #[serde(skip)]
-    stands_off: bool,
     /// At range: whether it moves at a run (`+0x1F8`), the chain of its shots (`+0x210`), and
     /// whether a call to fight reached it in mid-shot since its last update.
     runs_at_range: bool,
@@ -1440,7 +1436,6 @@ impl Mind {
             charge: Charge::None,
             swoop: Swoop::Pass,
             dashing: false,
-            stands_off: false,
             runs_at_range: false,
             shots: Chain::default(),
             called: false,
@@ -2868,7 +2863,6 @@ impl Mind {
         self.fled = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;
-        self.stands_off = false;
         self.placing = None;
         self.stepped = false;
         self.shot = false;
@@ -4003,18 +3997,14 @@ impl Mind {
             return Some(Pursues::GivesUp);
         }
         // From a player's hero held by a knock-back it stands off, the type 56 always and another
-        // by the balance's roll in 1,000 at a tick, until the hold ends (`0x4E066C`–`0x4E069B`,
-        // `0x54E6D0(1, 0)` at `0x4E4C69`; docs/re/ai.md, "A held creature", #4147).
-        match held {
-            Some(chance)
-                if self.stands_off || self.creature == DASHER || rng.below(1000) < chance =>
-            {
-                self.stands_off = true;
-                self.dashing = false;
-                return Some(Pursues::StandsOff);
-            }
-            Some(_) => {}
-            None => self.stands_off = false,
+        // by the balance's roll in 1,000 at a tick: it stops, out of its fight, until its idle
+        // state takes its target up again (`0x4E066C`–`0x4E069B`, `0x54E6D0(1, 0)` at
+        // `0x4E4C69`; docs/re/ai.md, "A held creature").
+        if let Some(chance) = held
+            && (self.creature == DASHER || rng.below(1000) < chance)
+        {
+            self.stops();
+            return Some(Pursues::StandsOff);
         }
         // The type 56's dash, a tick at a time until its target lies within its reach, where it
         // strikes it (the sub-state 13, `0x4E1522`–`0x4E1ADE`, #4133).
@@ -5489,7 +5479,8 @@ pub enum Pursues {
     /// target and decides again at its next update (`0x4E51FD`–`0x4E5207`, `0x4E521C`,
     /// `0x4E6303`–`0x4E6324`; docs/re/fight.md, "Stepping off its target", #4582).
     Refused,
-    /// It stands off from its target, a player's hero held by a knock-back (#4147).
+    /// It stands off from its target, a player's hero held by a knock-back: stopped, out of its
+    /// fight, which its thought takes up again once the hero's look wakes it ([`Mind::think`]).
     StandsOff,
     /// It makes the weapon art `art` at its target, as a special orders it (the AI's state 11,
     /// #2564).

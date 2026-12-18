@@ -2733,8 +2733,8 @@ fn pursue(
                     debug!("ai: {entity}'s {spell} turned onto no hostile of the hero");
                 }
             }
-            // From the hero held by a knock-back it stands off, its strike and walk ended
-            // (`0x54E6D0(1, 0)`, #4147).
+            // From the hero held by a knock-back it stands off, stopped out of its fight, its
+            // strike and walk ended (`0x54E6D0(1, 0)`).
             Pursues::StandsOff => {
                 debug!("ai: {entity} stands off from the held hero");
                 commands.entity(entity).remove::<(Walk, Strikes)>();
