@@ -54,6 +54,11 @@ The evidence: the claim's status and its basis (read at `0x…`, seen, oracle); 
 
 At most five, a line each with its place, of these kinds only: `rule-in-game` (a rule of the original decided in `opensacred-game` where `opensacred-rules` should hold it), `too-large` (a file no agent reads whole), `twice` (one logic in two places), `loose-flags` (a state held as loose booleans), `bare-number` (a value of the original as a literal, not a named constant whose doc names its address), `untested` (code that follows a claim and no test pins), `dead` (code nothing calls).
 
+### Mods
+
+At most three, a line each with its place, of these kinds only (docs/13 §8): `around-the-layers` (a file of the assets read otherwise than through the layers, or a table otherwise than through the tables' loader), `shadowed-data` (a value that a table gives held again as a constant, a literal or a text typed apart), `fixed-count` (a count that a table gives or bounds held as an array's length, a loop's bound or a window's rows, in a saved structure above all).
+A constant of the original that no table gives, the shape of a formula and an effect written in code are no findings.
+
 ### Mover
 
 The lines of your slice that tell a run of the original rather than a claim (`**Seen** …` paragraphs, a run's setup), as ranges for the evidence mover: `26`, `74-75`.

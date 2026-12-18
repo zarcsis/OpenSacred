@@ -55,6 +55,7 @@ Give `D` to a reviewer of its own, or to the smallest slice's.
 | A row stale, or cited by no code | a text fix: the row, or its code site's citation |
 | A passage of a note about our game | deleted; its true claims of the original kept at their place |
 | Provenance in a note (dates, "read … for #N", "since #N") | stripped wholesale |
+| A place of the mods' kinds (docs/13 §8) | an issue only on one of §8's three grounds; else counted and dropped |
 
 A row whose harm to the play cannot be ruled out at a glance waits for the maintainer (`CLAUDE.md`, "Issues and pull requests"); the others are added.
 
@@ -80,6 +81,7 @@ The body follows the template, and holds after "What and why" the audit's counts
 | Bugs; gaps; questions; rows added; text fixes | |
 | Lines of provenance; lines about our code | |
 | Bugs the second reader corrected | |
+| Mods' places found; filed; dropped | |
 | The note's bytes before and after | |
 
 The answers' pull request adds its verdicts: the note right, wrong, partly, open; and the bugs, gaps and rows they made.
