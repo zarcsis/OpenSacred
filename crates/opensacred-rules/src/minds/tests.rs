@@ -637,6 +637,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -688,7 +689,17 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
             Some(Pursues::Faces)
         );
     }
-    // Nearer than 240 with its order given, it walks back to 270 from its target.
+    // Nearer than 240 with its order given, it walks back to 270 from its target; slowed to
+    // 0.1 or less, it does not (`0x4D54FD`–`0x4D5543`).
+    let slowed = Pursuit {
+        time: casts::SLOWED_TO,
+        ..sight(200.0)
+    };
+    let mut rolls = Script::new(vec![0, 1]);
+    assert_ne!(
+        skeleton.clone().cast(&slowed, &cast, || true, &mut rolls),
+        Some(Pursues::KeepsBand(at(-70.0, 0.0)))
+    );
     let mut rolls = Script::new(vec![0, 1]);
     assert_eq!(
         skeleton.cast(&sight(200.0), &cast, || true, &mut rolls),
@@ -841,6 +852,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -959,6 +971,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1053,6 +1066,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = |ranged_target| CastSight {
         ranged_target,
@@ -1180,6 +1194,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -1269,6 +1284,7 @@ fn hornets_sight(distance: f32, targeted: bool) -> Pursuit {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     }
 }
 
@@ -1466,6 +1482,23 @@ fn anducars_guard_runs_about_its_target_by_its_index_and_clears_its_groups_marks
     assert_eq!(
         decide(&mut guard, false, &plain, vec![0, 0, 1, 90, 0]),
         Some(Pursues::KeepsBand(at(330.0, 0.0)))
+    );
+    // Beyond 600 its band's entry walks it back; slowed to 0.1 or less, not (`0x4D61F8`–`0x4D622E`).
+    let far = |time: f32| Pursuit {
+        time,
+        ..hornets_sight(650.0, false)
+    };
+    let band = Some(Pursues::KeepsBand(at(650.0 - casts::BAND_POINT, 0.0)));
+    let mut rolls = Script::new(vec![1; 8]);
+    assert_eq!(
+        anducars_guard(None).cast(&far(1.0), &plain, || true, &mut rolls),
+        band
+    );
+    let mut rolls = Script::new(vec![1; 8]);
+    let slowed = far(casts::SLOWED_TO);
+    assert_ne!(
+        anducars_guard(None).cast(&slowed, &plain, || true, &mut rolls),
+        band
     );
     // Its target fighting it and no cast (a second roll of 1), a third roll of 2: its group's
     // marks set to 0 and the band's walk, with no last roll; with no group, the walk alone.
@@ -2049,6 +2082,13 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     // it keeps back.
     let mut goblin = fighting(76);
     assert!(decide(&mut goblin, &sight(300.0, 120), &boss(3), vec![2, 0]).is_some());
+    // Slowed to 0.1 or less, it comes on from beyond no more, and keeps back (`0x4D54FD`–`0x4D5543`).
+    let mut goblin = fighting(76);
+    let slowed = Pursuit {
+        time: casts::SLOWED_TO,
+        ..sight(301.0, 120)
+    };
+    assert!(decide(&mut goblin, &slowed, &boss(3), vec![2, 0]).is_some());
     let mut goblin = fighting(76);
     for _ in 0..24 {
         goblin.stands = 0;
@@ -2882,6 +2922,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -2922,7 +2963,17 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
             variant: 0
         })
     );
-    // Near after its cast, it walks back to 270 from its target.
+    // Near after its cast, it walks back to 270 from its target; slowed to 0.1 or less, not
+    // (`0x4D61F8`–`0x4D622E`).
+    let slowed = Pursuit {
+        time: casts::SLOWED_TO,
+        ..sight(200.0)
+    };
+    let mut rolls = Script::new(vec![0]);
+    assert_ne!(
+        mage.clone().cast(&slowed, &cast, || true, &mut rolls),
+        Some(Pursues::KeepsBand(at(-70.0, 0.0)))
+    );
     let mut rolls = Script::new(vec![0]);
     assert_eq!(
         mage.cast(&sight(200.0), &cast, || true, &mut rolls),
@@ -2966,6 +3017,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -3062,6 +3114,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = |target_level| CastSight {
         ranged_target: false,
@@ -3206,6 +3259,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         hired: false,
         boss: false,
         target_level: 1,
+        time: 1.0,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -3601,6 +3655,7 @@ fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
         target_makes: false,
         listed: None,
         targeted: false,
+        time: 1.0,
     };
     let mut guard = on_guard();
     guard.fighting = true;
@@ -3659,6 +3714,7 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
         target_makes: false,
         listed: None,
         targeted: false,
+        time: 1.0,
     };
     let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
     mind.fighting = true;
@@ -3706,6 +3762,7 @@ fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
         target_makes: false,
         listed: None,
         targeted: false,
+        time: 1.0,
     };
     let goblin = || {
         let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
@@ -3776,6 +3833,7 @@ fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
         target_makes: false,
         listed: None,
         targeted: false,
+        time: 1.0,
     };
     for (creature, outdoors, flies) in [(513, true, true), (513, false, false), (76, true, false)] {
         let mut mind = Mind::new(
@@ -3826,6 +3884,7 @@ fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
         target_makes: true,
         listed: None,
         targeted: false,
+        time: 1.0,
     };
     assert_eq!(goblin.pursue(&sight(false), || true, &mut rng), None);
     assert!(matches!(
@@ -3863,6 +3922,7 @@ fn at_range(d: f32, walk: Option<Walking>) -> Pursuit {
         target_makes: false,
         listed: None,
         targeted: false,
+        time: 1.0,
     }
 }
 
@@ -5349,6 +5409,7 @@ fn listed(here: Spot, index: usize, first: Spot) -> Pursuit {
         target_makes: false,
         listed: Some((index, first)),
         targeted: false,
+        time: 1.0,
     }
 }
 
@@ -9747,7 +9808,22 @@ fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
     );
     mage.cast_ends();
     assert_eq!(mage.stands, 0);
-    // Near, it blinks and then stands.
+    // Near, it blinks and then stands; slowed to 0.1 or less, it does not blink but takes the
+    // coin of its splinters (`0x4D7209`–`0x4D7225`).
+    let slowed = Pursuit {
+        time: casts::SLOWED_TO,
+        ..hornets_sight(100.0, false)
+    };
+    assert_eq!(
+        fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Faces)
+    );
+    // At its near reach itself, no blink either.
+    let at_reach = hornets_sight(casts::BLINKER_NEAR, false);
+    assert_eq!(
+        fighting(271).cast(&at_reach, &cast, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Faces)
+    );
     let mut mage = fighting(271);
     assert_eq!(
         mage.cast(
@@ -9782,6 +9858,15 @@ fn the_black_magician_10_past_its_far_reach_walks_into_its_band_until_its_last_m
         Some(Pursues::KeepsBand(at(400.0 - casts::BAND_POINT, 0.0)))
     );
     assert_eq!((mage.comes, mage.mirrors), (1, BAND_WALKED));
+    // Slowed to 0.1 or less, it takes no band's walk (`0x4D71CB`–`0x4D71F9`).
+    let slowed = Pursuit {
+        time: casts::SLOWED_TO,
+        ..hornets_sight(400.0, false)
+    };
+    assert_eq!(
+        fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Faces)
+    );
     assert!(mage.banding);
     // At the far reach itself, its coin turns it.
     let mut mage = fighting(271);
