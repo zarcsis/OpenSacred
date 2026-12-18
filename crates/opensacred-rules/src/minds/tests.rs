@@ -3334,9 +3334,12 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     assert_eq!(way(160.0, false), Some(OnTheWay::Stops));
     assert_eq!(way(100.0, true), None);
     assert_eq!(way(1_600.0, true), Some(OnTheWay::PutNear));
-    // Farther than 2,000 it is put near the master whatever it does.
-    assert!(pulled(at(3_001.0, 1000.0), master));
-    assert!(!pulled(at(2_999.0, 1000.0), master));
+    // Farther than 2,000 it is put near the master whatever it does, as the master stands, and
+    // not while the master walks.
+    assert!(pulled(at(3_001.0, 1000.0), master, true));
+    assert!(!pulled(at(2_999.0, 1000.0), master, true));
+    assert!(!pulled(at(3_000.0, 1000.0), master, true));
+    assert!(!pulled(at(3_100.0, 1000.0), master, false));
 }
 
 #[test]
