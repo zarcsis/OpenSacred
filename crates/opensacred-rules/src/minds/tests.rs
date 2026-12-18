@@ -6816,13 +6816,16 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
     assert!(stunned.held());
     stunned.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!stunned.held());
-    // The cannon's knock leaves the fight and holds nothing (#3430).
-    let mut shot = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    shot.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
-    assert!(shot.fighting);
-    shot.to_door = true;
-    shot.knocked_unheld();
-    assert!(!shot.held() && !shot.fighting && !shot.to_door);
+    // The cannon's knock and the Vampiress's domination stop it: it leaves the fight, held by
+    // nothing, and thinks at its next update.
+    for stop in [Mind::knocked_unheld as fn(&mut Mind), Mind::stopped] {
+        let mut shot = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+        shot.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
+        assert!(shot.fighting);
+        shot.to_door = true;
+        stop(&mut shot);
+        assert!(!shot.held() && !shot.fighting && !shot.to_door);
+    }
     // The bare-handed Attacke holds it 3 s at least, its fight kept (#3429).
     let mut gripped = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     gripped.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
@@ -8949,11 +8952,12 @@ fn an_emerged_creature_is_deaf_until_its_cast_acts_or_a_stop_in_its_fight() {
     standing.emerges();
     standing.knocked(0.0);
     assert!(standing.deaf());
-    // One knocked back, stunned or shot back by the cannon in its fight loses it.
+    // One knocked back, stunned, shot back by the cannon or dominated in its fight loses it.
     for stop in [
         Mind::knocked as fn(&mut Mind, f32),
         Mind::stunned,
         |mind: &mut Mind, _| mind.knocked_unheld(),
+        |mind: &mut Mind, _| mind.stopped(),
     ] {
         let mut fighting = on_guard();
         assert!(fighting.guards(here, at(100.0, 0.0)));

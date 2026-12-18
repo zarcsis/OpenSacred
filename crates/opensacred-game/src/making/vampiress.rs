@@ -73,6 +73,7 @@ pub(super) fn dominate(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         commands,
         creatures,
         ranks,
+        experience,
         ..
     } = around;
     let Parts {
@@ -114,22 +115,10 @@ pub(super) fn dominate(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         && common
     {
         let seconds = arts::domination_seconds(record, playing.level, health.level);
-        let effect = opensacred_rules::fight::Effect {
-            whole: 1,
-            ..opensacred_rules::fight::Effect::new(arts::DOMINATED, 0.0)
-        };
-        let mut dominated = commands.entity(playing.target);
-        dominated.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-        dominated
-            .entry::<Mind>()
-            .and_modify(|mut mind| mind.stunned(0.1));
-        dominated
-            .entry::<crate::effects::Effects>()
-            .or_default()
-            .and_modify(move |mut effects| effects.add(effect, seconds));
+        dominated(commands, playing.target, seconds, experience.level);
         // Its object 857 at it (`0x5124CE`), looping `VAMP_BEHERRSCHUNG_LOOP` while
         // it lives, its ring about its neck (`vamp_sights`).
-        dominated.with_child((
+        commands.entity(playing.target).with_child((
             crate::hums::Hum(DOMINATION_LOOP),
             crate::spells::Fades(opensacred_rules::particles::Domination::life(seconds)),
             Transform::default(),
@@ -140,6 +129,25 @@ pub(super) fn dominate(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             making.art, playing.target
         );
     }
+}
+
+/// Her domination's `target` stopped where it stands, unheld, its walk and strike ended, and
+/// given the effect 13 for `seconds` of the whole value `level`, her level (`0x512445`–`0x5124B5`;
+/// docs/re/arts.md, "The Vampiress's").
+pub(super) fn dominated(commands: &mut Commands, target: Entity, seconds: f32, level: u32) {
+    let effect = opensacred_rules::fight::Effect {
+        whole: i32::try_from(level).unwrap_or(i32::MAX),
+        ..opensacred_rules::fight::Effect::new(arts::DOMINATED, 0.0)
+    };
+    let mut dominated = commands.entity(target);
+    dominated.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
+    dominated
+        .entry::<Mind>()
+        .and_modify(|mut mind| mind.stopped());
+    dominated
+        .entry::<crate::effects::Effects>()
+        .or_default()
+        .and_modify(move |mut effects| effects.add(effect, seconds));
 }
 
 /// Her bats: below 0.87 left of its clip a bat of its type beside her as her follower
