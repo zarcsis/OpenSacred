@@ -337,9 +337,9 @@ pub struct Body {
     climbed: bool,
     /// The clip playing: standing, walking or running.
     moving: Option<Gait>,
-    /// The gait of its last step, kept as it stands, `None` before its first (`+0x1F8`, which
-    /// the moving action writes at each step, `0x4F5193`, `0x4F6155`): the gait its followers
-    /// take (`crate::followers`).
+    /// The gait of its last step, kept as it stands, `None` before its first: the gait its
+    /// followers take (`crate::followers`; `+0x1F8`, which Shift sets as a walk starts and at
+    /// each search again, `0x4F5193`, `0x4F6155`).
     gait: Option<Gait>,
     /// Arrived where it went, the ticks of the world it still runs in place, its moving action
     /// left only at the second tick after (#640).
