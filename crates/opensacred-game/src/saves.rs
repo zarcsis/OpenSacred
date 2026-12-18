@@ -200,8 +200,10 @@ use crate::{arts, drops, making};
 /// (#5268); the version 132 a bolt's mark of its first contact left out, the BFG striking once a
 /// second (#5271); the version 133 a bubble's stand where a cell stopped it or an arrow burst it
 /// (#5273); the version 134 what the kept creatures away from the world did as they went (#5293);
-/// the version 135 whether a placement's spell cleared its creature's mark (#5543).
-pub const VERSION: u32 = 135;
+/// the version 135 whether a placement's spell cleared its creature's mark (#5543); the version 136
+/// whether a creature's last walk ran, which its follower takes, in place of a follower's own
+/// gait after its partner (#5513).
+pub const VERSION: u32 = 136;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

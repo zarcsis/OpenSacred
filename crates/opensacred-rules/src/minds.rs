@@ -507,6 +507,18 @@ const MEETS: (f32, f32) = (80.0, 200.0);
 const CATCHES_UP: f32 = 240.0;
 const STEPS_OFF: f32 = 220.0;
 const STEP_OFF_TRIES: usize = 10;
+/// How many angles of a whole radian a step-off's point is taken at, `rand() % 361`
+/// (`0x4EF593`–`0x4EF5A4`).
+const STEP_OFF_ANGLES: u32 = 361;
+/// How near the hero the nearest of its hostiles puts a townsperson that follows its partner in
+/// danger, strictly (`0x4EF356`–`0x4EF373`, the hero's list's first distance `0xAD3CE4`).
+const DANGER_NEAR_HERO: f32 = 300.0;
+/// Farther than which from its partner a townsperson that follows it in danger stands
+/// (`0x4EF466`).
+const STANDS_IN_DANGER: f32 = 500.0;
+/// From which distance to its partner a townsperson that walks after it forgets it, the hero
+/// among partners (`0x4EF933`).
+const FORGETS_FROM: f32 = 1380.0;
 /// How near a townsperson the second nearest trader is taken rather than the nearest
 /// (`0x4EE660`).
 const TRADER_WITHIN: f32 = 800.0;
@@ -1920,6 +1932,13 @@ impl Mind {
     /// Whether it is a child, by its type.
     pub fn is_child(&self) -> bool {
         CHILDREN.contains(&self.creature)
+    }
+
+    /// Whether, a child of the townsfolk's flag 8 (`0x8000` taken as 8), it forgets its partner
+    /// where the hero stands off a settlement's ground (`0x4EF191`–`0x4EF29D`; docs/re/ai.md,
+    /// "Partners").
+    pub fn keeps_to_settlements(&self) -> bool {
+        self.is_child() && self.flags & (TOWNSFOLK | TOWNSFOLK_TOO) != 0
     }
 
     /// Whether its type may take a torch by night (`0x4EFA50`, `0x4F0FA8`): none of the type 71,
@@ -5728,6 +5747,7 @@ pub enum Why {
     Follows,
     StepsOff,
     Meets,
+    Stands,
     Trades,
     Plays,
     Gathers,
@@ -5904,17 +5924,21 @@ pub fn trader_for<T: Copy>(here: Spot, mut traders: Vec<(T, Spot)>) -> Option<T>
     }
 }
 
-/// What a townsperson standing at `here` does about its partner at `partner`, the hero or not
-/// (`0x4EF150` with the flag 4, `0x4FC490`): farther than 900 it forgets it, but never the hero,
-/// a player, which it follows; between 80 and 200 it meets it and forgets it; farther than 240 it
-/// walks up to it; within 80 it steps off to 220 from it ([`steps_off`]); else it forgets it.
-/// The original steps off within 150 (`0x4EF565`), and then has a creature of the townsfolk's
-/// flags (`0x8408`; a child alone where its partner is a player) meet its partner from 80 to 200
-/// (`0x4EF72B`–`0x4EF774`), which stops the step-off it ordered (`0x4FC490`), so that only within
-/// 80 a townsperson steps off; every partner here is a townsperson's (#3234).
-pub fn follow(here: Spot, partner: Spot, hero: bool) -> Why {
+/// What a townsperson standing at `here` does about its partner at `partner`, the hero or not,
+/// in danger or not ([`in_danger`]) (`0x4EF150` with the flag 4, `0x4FC490`): in danger it stands
+/// farther than 500 from it (`0x4F363D`); else farther than 900 it forgets it, but never the
+/// hero, a player, which it follows; between 80 and 200 it meets it and forgets it; farther than
+/// 240 it walks up to it ([`forgets_on_its_way`]); within 80 it steps off to 220 from it
+/// ([`steps_off`]); else it forgets it. The original steps off within 150 (`0x4EF565`), and then
+/// has a creature of the townsfolk's flags (`0x8408`; a child alone where its partner is a player)
+/// meet its partner from 80 to 200 (`0x4EF72B`–`0x4EF774`), which stops the step-off it ordered
+/// (`0x4FC490`), so that only within 80 a townsperson steps off; every partner here is a
+/// townsperson's (#3234).
+pub fn follow(here: Spot, partner: Spot, (hero, danger): (bool, bool)) -> Why {
     let d = (partner - here).length();
-    if d > FOLLOWS_WITHIN {
+    if danger && d > STANDS_IN_DANGER {
+        Why::Stands
+    } else if d > FOLLOWS_WITHIN {
         if hero { Why::Follows } else { Why::GoesBack }
     } else if d > MEETS.0 && d < MEETS.1 {
         Why::Meets
@@ -5927,19 +5951,37 @@ pub fn follow(here: Spot, partner: Spot, hero: bool) -> Why {
     }
 }
 
-/// Where a creature steps off to from its partner at `partner`: the first of 10 points 220 from
-/// it at random that it may stand on (`free`).
+/// Whether a townsperson that follows its partner is in danger (`0x4EF356`–`0x4EF455`): the
+/// nearest of the hero's hostiles as its last look found it (`hero_nearest`, none where it found
+/// none) below 300 from the hero, or its partner fighting (`partner_fights`).
+pub fn in_danger(hero_nearest: Option<f32>, partner_fights: bool) -> bool {
+    hero_nearest.is_some_and(|d| d < DANGER_NEAR_HERO) || partner_fights
+}
+
+/// Whether a townsperson that walks after its partner `d` from it forgets it as it goes, at 1,380
+/// or more (`0x4EF933`): so only the hero, a partner that [`follow`] does not forget beyond 900.
+pub fn forgets_on_its_way(d: f32) -> bool {
+    d >= FORGETS_FROM
+}
+
+/// Where a creature steps off to from its partner at `partner` (`0x4EF565`–`0x4EF6AD`): the first
+/// of 10 points 220 from it that it `reaches`, each at an angle of `rand() % 361` whole radians,
+/// its coordinates truncated toward 0 (`0x84A1F4`).
 pub fn steps_off(
     partner: Spot,
     rng: &mut impl Dice,
-    mut free: impl FnMut(Spot) -> bool,
+    mut reaches: impl FnMut(Spot) -> bool,
 ) -> Option<Spot> {
     (0..STEP_OFF_TRIES)
         .map(|_| {
-            let degrees = f32::from(u16::try_from(rng.below(360)).unwrap_or(0));
-            partner + Spot::new(STEPS_OFF, 0.0).turned(degrees)
+            let angle = f32::from(u16::try_from(rng.below(STEP_OFF_ANGLES)).unwrap_or(0));
+            let (sin, cos) = angle.sin_cos();
+            Spot::new(
+                (partner.x + STEPS_OFF * cos).trunc(),
+                (partner.y + STEPS_OFF * sin).trunc(),
+            )
         })
-        .find(|&to| free(to))
+        .find(|&to| reaches(to))
 }
 
 /// The flags word's bit of a sight pending (`+0x1F4` bit `0x400000`): a `CreateNPC`'s,

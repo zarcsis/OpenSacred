@@ -58,6 +58,8 @@ use crate::paths;
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
 use houses::*;
+pub use partners::Ran;
+use partners::*;
 use struck::turn_on_attackers;
 
 /// The sparks of a flyer's swoop and a rider's pass at their target: the object 842 made there
@@ -103,9 +105,8 @@ pub struct Mind {
     pub thinks: minds::Mind,
     /// The creature it went to last, which it does not go to next (`+0x24D`).
     last: Option<Entity>,
-    /// The partner it follows (`+0x251`, the flag 4), and whether it runs after it.
+    /// The partner it follows (`+0x251`, the flag 4).
     partner: Option<Entity>,
-    runs_after: bool,
     /// The trader it walks to, at which it talks.
     visiting: Option<Entity>,
     /// The door it goes through, which it closes behind it (`+0x124`).
@@ -138,7 +139,6 @@ pub struct SavedMind {
     last: Option<Entity>,
     #[serde(with = "crate::names::optional")]
     partner: Option<Entity>,
-    runs_after: bool,
     #[serde(with = "crate::names::optional")]
     visiting: Option<Entity>,
     #[serde(with = "crate::names::optional")]
@@ -192,7 +192,6 @@ impl crate::doings::Saves for Mind {
             thinks,
             last: self.last,
             partner: self.partner,
-            runs_after: self.runs_after,
             visiting: self.visiting,
             door: self.door,
             opening: self.opening,
@@ -215,7 +214,6 @@ impl crate::doings::Saves for Mind {
             thinks,
             last: found(saved.last),
             partner: found(saved.partner),
-            runs_after: saved.runs_after,
             visiting: found(saved.visiting),
             door: found(saved.door),
             opening: found(saved.opening),
@@ -245,7 +243,6 @@ impl Mind {
             thinks: minds::Mind::new(spot(home), flags, made, group, speeds, kind),
             last: None,
             partner: None,
-            runs_after: false,
             visiting: None,
             door: None,
             opening: None,
@@ -3156,9 +3153,10 @@ fn behave(
     nearest: Res<Nearest>,
     crowd: Res<Crowd>,
     (heights, dungeons): (Res<Heights>, Option<Res<crate::daynight::Dungeons>>),
-    (hero, keys): (
+    (hero, keys, hero_gait): (
         Query<(Entity, &Transform, &Body, Option<&crate::attack::Attack>)>,
         crate::controls::Keys,
+        Option<Res<crate::hero::Hero>>,
     ),
     cameras: Query<&Projection, crate::iso::Eye>,
     doors: Query<(Entity, &Object, &Door), Without<Mind>>,
@@ -3174,7 +3172,7 @@ fn behave(
         ),
     >,
     forms: Option<Res<crate::forms::Forms>>,
-    (followers, queued, arms, clips): (
+    (followers, queued, arms, clips, (ran, once)): (
         Query<(), With<crate::followers::Follower>>,
         Query<
             (),
@@ -3185,6 +3183,10 @@ fn behave(
         >,
         Query<&crate::npcs::Arms>,
         Query<&crate::npcs::Npc>,
+        (
+            Query<(), With<Ran>>,
+            Query<(), Or<(With<crate::npcs::ScriptClip>, With<Talks>)>>,
+        ),
     ),
 ) {
     let Some((the_hero, hero, body, attack)) = hero.iter().next() else {
@@ -3194,6 +3196,8 @@ fn behave(
     let shoos = body.moving().is_none() && keys.pressed(crate::controls::Action::Walk);
     // The hero attacks while its attack has a target (`0x4EB890`).
     let hero_attacks = attack.is_some_and(|attack| attack.target().is_some());
+    // The hero's gait, which a child that follows her takes (docs/re/ai.md, "Partners").
+    let hero_runs = hero_gait.is_none_or(|hero| hero.gait == crate::hero::Gait::Run);
     let hero = hero.translation;
     // Every creature as a guard sees it, for the nearest hostile to it, the hero among them
     // (`0x4EEE40`): the hero of its side 1 and a type of no exception's.
@@ -3266,21 +3270,16 @@ fn behave(
     } else {
         [Vec::new(), Vec::new(), Vec::new()]
     };
-    // The partners' places, whether they walk, whether they are traders, and whether they are
-    // deaf.
-    let followed: std::collections::HashMap<Entity, (Vec3, bool, bool, bool)> = creatures
+    // The creatures that others follow as their partners.
+    let followed: std::collections::HashMap<Entity, Partner> = creatures
         .iter()
         .filter_map(|(_, _, _, mind, _)| mind.partner)
         .filter_map(|partner| {
             let (_, transform, _, mind, walk) = creatures.get(partner).ok()?;
+            let kept = (ran.contains(partner), once.contains(partner));
             Some((
                 partner,
-                (
-                    transform.translation,
-                    walk.is_some(),
-                    mind.trader,
-                    mind.thinks.deaf(),
-                ),
+                Partner::creature(transform.translation, mind, walk, kept),
             ))
         })
         .collect();
@@ -3439,82 +3438,82 @@ fn behave(
             continue;
         }
         // A creature with a partner follows it, before its own behaviour, while the hero is
-        // within 1,500 of it.
+        // within 1,500 of it; a child forgets it where the hero stands off a settlement's ground,
+        // but one of her followers (`0x4EF191`–`0x4EF29D`).
         if let Some(partner) = mind.partner {
+            if mind.keeps_to_settlements() && !in_settlement && !followers.contains(entity) {
+                mind.partner = None;
+                continue;
+            }
             if (here - hero).xz().length() > BEHAVES_WITHIN {
                 mind.active = false;
                 continue;
             }
-            // A child follows the hero only while it stands on a settlement's ground.
-            let after_hero = partner == the_hero;
-            let found = if after_hero {
-                in_settlement.then_some((hero, false, false, false))
+            let found = if partner == the_hero {
+                Some(Partner::hero(hero, hero_runs, hero_attacks))
             } else {
                 followed.get(&partner).copied()
             };
-            let Some((at, partner_walks, partner_trades, partner_deaf)) = found else {
+            let Some(found) = found else {
                 mind.partner = None;
                 continue;
             };
             mind.activity = activity::FOLLOWS;
-            let why = follow(spot(here), spot(at), after_hero);
+            let at = found.at;
+            // Not followed (#5659): it follows while it plays a clip once (`0x4EF4BD`).
+            let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
+            let danger = minds::in_danger(nearest_hostile, found.fights);
+            let why = follow(spot(here), spot(at), (found.player, danger));
             debug!(
                 "ai: {entity} {why:?} from {:.0},{:.0} about {partner} at {:.0},{:.0}",
                 here.x, here.z, at.x, at.z
             );
-            match why {
-                Why::Follows if mind.runs_after => {
-                    walks.push((entity, Walk::run(at, way.level, mind.run)));
+            let gait = |to: Vec3, runs: bool| {
+                if runs {
+                    Walk::run(to, way.level, mind.run)
+                } else {
+                    Walk::to(to, way.level, mind.speed)
                 }
-                Why::Follows => walks.push((entity, Walk::to(at, way.level, mind.speed))),
+            };
+            match why {
+                // In danger, its partner farther than 500, it stands (`0x4F363D`).
+                // Not followed (#5657): within 500 it is ordered off first (`0x539F60`).
+                Why::Stands => {}
+                Why::Follows => {
+                    // Not followed (#5659): its walk's each search takes its partner's gait again
+                    // (`0x4F6073`–`0x4F61D9`).
+                    walks.push((entity, gait(at, found.run_after())));
+                    if minds::forgets_on_its_way((at - here).xz().length()) {
+                        mind.last = Some(partner);
+                        mind.partner = None;
+                    }
+                }
+                // To no point that it reaches it stands, its partner kept (`0x4F00B4`).
                 Why::StepsOff => {
-                    let free = |to: Spot| {
-                        let cell = paths::cell_of(to.x, to.y);
-                        heights.walkable_on(cell, way.level)
-                            && !crowd.stops(cell, way.level, entity, false)
-                    };
-                    match steps_off(spot(at), &mut minds.rng, free) {
-                        Some(target) => walks
-                            .push((entity, Walk::to(point(target, at.y), way.level, mind.speed))),
-                        None => mind.partner = None,
+                    let reached = |to: Spot| reaches(here, way.level, to, &heights);
+                    if let Some(target) = steps_off(spot(at), &mut minds.rng, reached) {
+                        walks.push((entity, gait(point(target, at.y), found.runs)));
                     }
                 }
                 Why::Meets => {
-                    // They meet: an adult, in one case of two, turns to its partner, which stops
-                    // and turns back, and talks.
-                    mind.last = Some(partner);
-                    mind.partner = None;
-                    mind.activity = activity::NONE;
-                    if mind.talks_at_meeting(&mut minds.rng) {
-                        mind.activity = mind.talks_of(&mut minds.rng);
-                        turns.push((entity, at));
-                        if !partner_trades {
-                            // A deaf partner is neither turned nor stopped (`0x4FC5CB`, the
-                            // mask `0x490`).
-                            if !partner_deaf {
-                                turns.push((partner, here));
-                            }
-                            doings.push((partner, activity::LISTENS));
-                            if partner_walks && !partner_deaf {
-                                stops.push(partner);
-                            }
-                        }
-                        // A woman's slap in place of her talk, her attack's clip once (#2251).
-                        let distance = (at - here).xz().length();
-                        match clips.get(entity) {
-                            Ok(npc) if mind.slaps(distance, &mut minds.rng) => {
-                                debug!("ai: {entity} slaps {partner} from {distance:.0}");
-                                mind.activity = activity::SLAPS;
-                                doings.push((partner, activity::SLAPPED));
+                    let npc = clips.get(entity).ok();
+                    let meeting = (&mut turns, &mut doings, &mut stops);
+                    let mind = (&mut *mind, npc.is_some());
+                    let met = (partner, &found);
+                    match meets((entity, here), met, mind, &mut minds.rng, meeting) {
+                        Talk::Slaps => {
+                            if let Some(npc) = npc {
+                                debug!("ai: {entity} slaps {partner}");
                                 let slot = npc.fidget_slot(minds::Fidget::Attack);
                                 commands
                                     .entity(entity)
                                     .insert(crate::npcs::ScriptClip::fidget(slot));
                             }
-                            _ => {
-                                commands.entity(entity).insert(Talks);
-                            }
                         }
+                        Talk::Talks => {
+                            commands.entity(entity).insert(Talks);
+                        }
+                        Talk::Silent => {}
                     }
                 }
                 _ => {
@@ -3755,7 +3754,6 @@ fn behave(
                 Decision::Partner((partner, _), home) => {
                     debug!("ai: {entity} {:?} {partner}", Why::TakesPartner);
                     mind.partner = Some(partner);
-                    mind.runs_after = false;
                     mind.activity = if home {
                         activity::GOES_HOME
                     } else {
@@ -3803,10 +3801,7 @@ fn behave(
                             walks.push((entity, Walk::run(to, way.level, mind.run)));
                             playing.push((entity, here));
                         }
-                        Child::FollowsHero => {
-                            mind.partner = Some(the_hero);
-                            mind.runs_after = true;
-                        }
+                        Child::FollowsHero => mind.partner = Some(the_hero),
                         Child::LooksUp => turns.push((entity, hero)),
                         Child::Speaks(line) => {
                             turns.push((entity, hero));
@@ -3935,8 +3930,13 @@ fn behave(
     for (entity, walk) in walks {
         commands.entity(entity).insert(walk);
     }
+    // A partner stopped at a meeting stands in the AI's state 0, its behaviour ended
+    // (`0x54E6D0`).
     for entity in stops {
         commands.entity(entity).remove::<Walk>();
+        if let Ok((.., mut mind, _)) = creatures.get_mut(entity) {
+            mind.active = false;
+        }
     }
     for (door, open) in swings {
         commands.entity(door).insert(Swing::to(open));
@@ -3964,7 +3964,6 @@ fn behave(
             {
                 debug!("ai: {entity} {:?} {leader}", Why::Gathers);
                 mind.partner = Some(leader);
-                mind.runs_after = true;
             }
         }
     }
@@ -4447,7 +4446,9 @@ impl Plugin for AiPlugin {
             .init_resource::<FightRules>()
             .add_systems(
                 Update,
-                (open, names, sight, think, aside, behave, pursue, face)
+                (
+                    open, names, sight, think, aside, gaits, behave, pursue, face,
+                )
                     .chain()
                     .in_set(Thinks)
                     .after(crate::crowd::gather)
@@ -4478,6 +4479,7 @@ impl Plugin for AiPlugin {
 }
 
 mod houses;
+mod partners;
 mod struck;
 #[cfg(test)]
 mod tests;

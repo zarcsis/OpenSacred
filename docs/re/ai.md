@@ -472,12 +472,77 @@ So an ordinary townsperson: in 26 rolls one partner, one animal, one partner and
 ### Partners
 
 - A partner (`+0x251`) is the nearest creature of the 3 × 3 sectors, at any distance, of class 3 (`Creature.pak`), not of the heroes' kind, other than itself and its last partner (`+0x24D`; `0x4EE9C0`).
-- Following (the flag 4, while it stands): with the hero farther than 1,500 it goes dormant, but for a follower whose partner is the local hero and that is no child (`0x43F670` at `0x4EF2D9`), which is put near it (`0x4EBF20` at `0x4EF2E8`; "Followers" below); with a hostile within 300 of the hero, or its partner fighting, it stands where its partner is farther than 500, and is else ordered to flee 700 from the fight, which its follow overwrites ("The scripts' hired followers" below); its partner farther than 900 it forgets, but a player (an id up to 16), and only where its own word holds a bit of `0x1006DD08` (`0x4EF6AF`–`0x4EF6DF`); farther than 240 it walks to it at the partner's gait; within 149 it steps off to the first of 10 points 220 from it at a random angle that it can reach.
-  The test of the 1,500 takes `0x5370B0`'s rounded distance to the local hero (`0x4EF2A2`–`0x4EF2E8`, the 1,500 at `0x4EF2B7`); dormant (`0x4EF3BC`), a follower takes the AI's state and sub-state 0, its standing clip (`0x5467A0`, `0x593320`) and a roll for its timer, a child following the hero among them.
-  A partner forgotten, the creature clears its flag 4, writes its partner −1 and ends its tick (`0x4F46D2`); a player partner is never forgotten for its distance, and the creature walks after it however far (`0x4EF6E4`), farther than 240 to the partner's cell (`+0x1C`, `+0x20`, `+0x24`) at its gait (`+0x1F8`, copied at `0x4EF6FD`–`0x4EF715`).
-  Then a creature of the flags `0x8408` (the townsfolk's `0x8`, `0x400` and `0x8000`), a child alone where its partner is a player (`0x426650`, `0x43F670`), meets its partner from 80 to 200 (`0x4EF72B`–`0x4EF774`): the meeting (`0x4FC490`) stops what it does, the step-off just ordered among it, and forgets the partner; standing from 200 to 240 it forgets it too (`0x4EF933`; **confirmed** by code).
-  So a townsperson steps off only within 80.
-- Between 80 and 200 from its partner it meets it (`0x4FC490`) and forgets it: in one case of two, the adult turns to it, and the partner, idle, alive and no trader, stops and turns back; it plays its `*_TALK_A` once, or, a woman's type (`_FEM`) at 100 to 140, in one case of 11, its attack's clip (**hypothesis**: a slap).
+- Following (the flag 4, `0x4EF150(4)`) runs only while the creature stands: the AI's state 2 passes it on while its action `+0x150` is 0, and gives a moving one the AI's state 0 instead (`0x4EE0BD`–`0x4EE0DD`).
+  Its steps, in this order (**confirmed** by code):
+  1. it sets its doing `+0x261` to 1 (`0x4EF188`);
+  2. a child (`0x43F670`) of the townsfolk's flag 8 forgets its partner (`+0x251` −1, the flag 4 cleared, `+0x24D` kept) and ends its tick where the local hero's cell (`0x634AF0`) lacks the settlement's ground (`+0x1E & 2`, docs/02 §5.2), unless the hero's list of followers (`+0x39C`) names it (`0x4EF191`–`0x4EF29D`);
+     the test's two other words, exactly `0x400` or exactly `0x10000000`, cannot hold with the flag 4 set;
+  3. with the local hero farther than 1,500 it goes dormant, but for a follower whose partner is the local hero and that is no child (`0x43F670` at `0x4EF2D9`), which is put near it (`0x4EBF20` at `0x4EF2E8`; "Followers" below) and goes on;
+     the test takes `0x5370B0`'s rounded distance to the local hero (`0x4EF2A2`–`0x4EF2E8`, the 1,500 at `0x4EF2B7`);
+     dormant (`0x4EF3BC`), a follower takes the AI's state and sub-state 0, its standing clip (`0x5467A0`, `0x593320`) and a roll for its timer, and keeps its partner, a child following the hero among them;
+  4. its partner not found (`0x5FE000`), it takes the AI's state 0.0 and its standing clip and ends its tick (`0x4F40A3`);
+     else `d` below is `0x5370B0`'s rounded root from it to its partner (`0x4EF34F`);
+  5. the danger, which may end the tick (below);
+  6. a healer's cast ("The scripts' hired followers", the behaviour's item 5), which passes over the follow to the meeting's test;
+  7. the follow, only where its action's sub-state `+0x152` is below 100 (`0x4EF4BD`): nearer than 150 the step-off, farther than 900 the forgetting, farther than 240 the walk, from 150 to 240 nothing (below);
+  8. the meeting's test (below).
+- **The danger** (`0x4EF356`–`0x4EF455`) holds where one of two holds:
+  - the local hero's list of hostiles holds one or more (`0xAD3BC8` above 0) and its first, the nearest, lies below 300 from that hero (`0xAD3CE4`), whoever the partner is and wherever the follower stands;
+    the list and its distances are the hero's look's, every 0.3 s, each the rounded root of `0x4B2710` from the hero (`0x547070`; docs/re/motions.md, "The fight stance");
+  - its partner fights: in the AI's state 4 or 8 its `+0x104` is not 0, else in the action 3 or 5 or the AI's state 11 or 6 its `+0x158` is not 0 (`0x4EF373`–`0x4EF455`), any value counting, whether it names a creature or not;
+    a partner in the AI's state 4 or 8 with 0 at `+0x104` is not tested by its action;
+    a hero partner is tested by the same fields, her states as she fights told in "The hero's AI's state at the looks".
+- In danger a healer (`+0x2B6` 7) goes on as out of it (`0x4EF457`).
+  Another, its partner farther than 500 (`0x5370B0` from the partner to it, the same root, `0x4EF466`), takes the AI's state 0.0 and ends its tick (`0x4F363D`): no follow, no forgetting, no meeting; standing, it has no walk to stop, and none is ordered.
+  Within 500 it is ordered off (`0x539F60(0)`, at `0x4EF479`) and goes on to the follow as out of danger.
+- **The order off** (`0x539F60` with no point; "Foes among the creatures"):
+  - it runs from its partner where that is a player (an id from 1 to 16; `0x539FBA`–`0x539FD0`), else from itself, its own fight's test failing in the AI's state 2;
+  - the walk (`+0x150` 1, `+0x152` 0) at the run (`+0x1F8` 2), to 700 beyond the follower along the line from the one it runs from where that one stands 10 to 1,000 off, else to `rand() % 801 − 400` along each axis from itself, on that one's floor, in the mode 0 (`+0x164`);
+  - it sets the stop mode `+0x174` to 0, clears `+0x200` bit `0x800`, sets `+0x210` to 1.0, and writes the one it runs from as its step's goal (`+0x259`);
+  - a follower of a partner of an id above 16 takes the AI's state 4 and its sub-state 3 too, which the melee state turns at its next tick, before it steps, into the AI's state 0.0 and the action 0 in its sub-state 1 where it has no living target at `+0x104` ("Foes among the creatures", "What the order comes to").
+- So in danger within 500 (**confirmed** by code, not seen):
+  - the step-off and the walk overwrite the order's point, floor, mode, gait, action and sub-state; its stop mode 0, the bit `0x800` cleared and `+0x210` stay, and for the step-off `+0x259` too (the walk's start writes the partner there, `0x4F51E6`);
+  - from 150 to 240, where the follow orders nothing, the order stands and the follower runs off, but from 150 to 200 for a creature of the meeting's test, whose meeting stops it (below);
+  - a follower of a partner of an id above 16 stands whatever was ordered, stopped at its next tick, unless no step-off point is found, which takes it out of the state 4 (below);
+  - a follower of a player keeps its AI's state 2 and runs off or follows as ordered, and its moving action does not re-aim it at its partner while the hero's nearest hostile lies below 300 ("The scripts' hired followers", "Moving").
+- **The step-off** (`d` below 150, `0x4EF565`–`0x4EF6AD`): up to 10 tries, each a point at the angle `a = rand() % 361` taken as radians (`0x4EF593`–`0x4EF5A4`), the partner's place plus `220·cos a` along the world's x and `220·sin a` along its y, each truncated toward 0 (`0x84A1F4`, the 220 at `0x89102C`).
+  - A try passes where the straight way (`0x4FCC80`) leads from the follower's own place to the point, asked on the follower's own floor (the point takes its sector word and floor), with its own id and the flag 0 (`0x4EF5CC`–`0x4EF613`): a walk's line of cells that no creature stops, whose last cell, the point's, passes closed (docs/re/movement.md, "The straight way (`0x4FCC80`)").
+  - No way is searched (`0x4F7710`), and nothing tests that the follower may stand on the point.
+  - With a point it walks there (`+0x150` 1, `+0x152` 0) at the partner's gait (`+0x1F8` copied, `0x4EF687`–`0x4EF697`) in the mode 3 (`+0x164`), on the ground for a follower on the ground, else on a floor `rand() % (f + 1)` of its own `f` (`+0x24`), drawn after the test (`0x4EF63C`–`0x4EF681`); then comes the meeting's test.
+  - All 10 failing, it takes the AI's state 0.0 and ends its tick (`0x4F00B4`): its partner kept and no meeting; an order off of the danger stands, so that a follower of a partner above 16, out of the state 4, then runs.
+- **The forgetting** (`d` above 900, `0x4EF6AF`–`0x4EF6DF`): its partner a creature of an id above 16 and its own word holding a bit of `0x1006DD08`, it clears its flag 4, writes its partner −1 and ends its tick (`0x4F46D2`), `+0x24D` kept; the 900 passes over a player partner.
+- **The walk** (`d` above 240, `0x4EF6E4`–`0x4EF724`): to the partner's place (`+0x1C`, `+0x20`, its floor `+0x24`) in the mode 0, at the partner's gait (`+0x1F8`, copied at `0x4EF6FD`–`0x4EF715`); then comes the meeting's test.
+- **The gait** `+0x1F8` is 1 a walk and 2 a run, 0 before its first writer; each order of a walk writes it or keeps it, and a walk's end clears nothing, so that a creature standing keeps its last walk's ("An order to walk: the event 4").
+  - The follow copies its partner's at each walk and step-off it orders, an adult's and a child's alike, whatever its own (`0x4EF687`, `0x4EF6FD`).
+  - The moving action's start, in the same update (the action's switch running after the AI's, "What the order comes to"), sets it again for a creature of `0x104` whose walk's mode is not 3 (`0x4F51C6`–`0x4F524D`).
+    It takes the partner's where the partner walks (its action 1, `0x547060`) or is a player (an id up to 16), and 1 after a creature of an id above 16 that stands; a 0 so taken becomes 2 after a player and 1 after a creature.
+  - That start writes the partner's id at `+0x259` too (`0x4F51E6`).
+  - Each search again of the walk sets the gait so once more where the follower is in none of the AI's states 4, 8 and 1 (`0x4F6073`–`0x4F61D9`).
+  - The step-off's mode 3 keeps the gait copied, a 0 made a walk at the start (2 for a type of the heroes' class, `0x4F5293`–`0x4F52B1`).
+  - So a townsperson walks after a standing townsperson and walks or runs after a walking one as that one does, and a child runs or walks after the hero as her own last walk did.
+    The gait 2 that the children's gathering writes (`0x4EE820`, "Children and jugglers" below), which orders no walk, lasts only until the follow's first walk copies the hero's.
+  - The hero's gait is set by Shift at the start of each walk of hers and at each search again (`0x4F5193`–`0x4F51BC`, `0x4F6155`–`0x4F61B6`): a run (2) becomes a walk (1) while it is held and a walk a run while it is not, a 0 becomes a run, and she keeps it standing (0 before her first walk, then 2: **seen**, docs/re/objects.md, "The objects' table").
+- **The meeting's test** (`0x4EF72B`–`0x4EF96D`), for a creature of the flags `0x8408` (the townsfolk's `0x8`, `0x400` and `0x8000`) whose partner is of no type of the heroes' class (`0x426650`) or that is itself a child (`0x43F670`); for any other the tick ends:
+  - with `d` above 80 and below 200 (`0x4EF765`–`0x4EF774`), its partner found again, it meets it (`0x4FC490`; in a network game an event of it, `0x182EBEC`);
+  - else it forgets its partner (`+0x24D` takes it, `+0x251` −1, the flag 4 cleared; `0x4EF949`–`0x4EF967`) where `d` is 1,380 or more (`0x4EF933`) or where it does not walk (`+0x150` not 1), and keeps it while it walks.
+  - So such a creature keeps its partner while it walks after it or steps off within 80, meets it from 80 to 200, the step-off just ordered among it, and forgets it standing from 200 to 240 and at 1,380 or more.
+  - So a townsperson steps off only within 80, and a child forgets the hero from 1,380 to 1,500, beyond which it goes dormant first; a follower of the scripts' flag 4 never forgets her ("The scripts' hired followers", the behaviour's item 7).
+- **The meeting** (`0x4FC490`, its argument the partner's id; **confirmed** by code), in order:
+  1. the creature takes the AI's state 0.0 and, where it acts, the action 0, its `+0x152` left as it was; its doing `+0x261` 0, its partner as its last (`+0x24D`), `+0x251` −1, and its flag 4 cleared (`0x4FC49C`–`0x4FC4F1`);
+  2. a child ends there (`0x4FC4F7`), and so does a roll `rand() % 2` of 0 (`0x4FC504`–`0x4FC519`);
+  3. its partner found, it turns to it at once (`0x44DD90` at `0x4FC575`);
+  4. the partner's action's sub-state `+0x152` at 100 or more ends it (`0x4FC57A`): this alone is the partner's idleness, read of no AI's state and no action;
+     so a partner walking (the action 1 below its sub-state 100), a townsperson on its own way in the AI's state 2 among them, goes on, and one playing a clip once (the standing action's sub-states `0x65` to `0x67`, its own talk's among them) does not;
+  5. a creature with a dialogue of its own (`+0x245` above 0) ends it where its partner's talk (`0x549920`) bears an icon of 50 or less (`0x499E90` with no creature, `0x4FC588`–`0x4FC5A6`; docs/re/netscript.md, "The icons over the creatures"), the dialogues' and the trades' icons among them;
+  6. a partner of a trader's bit (`+0x200 & 0x7000`: the smiths' `0x1000`, the merchants' `0x2000`, the wizards' `0x4000`) ends it (`0x4FC5AC`): no turn of the partner, no doings and no clip;
+  7. a partner alive (`0x549080`: its AI's state not 9, its action not 6, its health `+0x4D8` not 0), of none of the bits `0x490` of `+0x200` (`0x10` the holder's, `0x80` a dialogue's, `0x400` a script's text; "The bit `0x10` of `+0x200`") and riding nothing (`+0x14 & 2` clear) is stopped (`0x54E6D0(0, 0)`) and turned to the creature at once (`0x4FC5BB`–`0x4FC613`);
+     any other is neither, and the steps below come either way;
+  8. the stop acts only on a partner that acts or stands out of the AI's state 0 with a health of 2 or more: its standing clip, the action 0 in its sub-state 1, the AI's state 0.0, `+0x200` bit `0x10` cleared (`0x54E6D0`);
+     so a partner standing idle in the AI's state 0 is turned alone, and one on its own way in the AI's state 2 is stopped and turned;
+  9. the creature's doing becomes 2, or in one case of two `30 + rand() % 7`, its partner's 3, its own `+0x152` `0x65`, and it plays its `*_TALK_A` once (`+0x154` 177, `+0x158` 1), or the slap below (`0x4FC618`–`0x4FC6ED`).
+- So between 80 and 200 from its partner a townsperson meets it and forgets it; in one case of two it turns to it and, its partner idle and no trader, plays its `*_TALK_A` once.
+  A woman's type (`_FEM`) at 100 to 140 plays instead, in one case of 11, its attack's clip (**hypothesis**: a slap).
+  Its partner then turns back where it is alive, of none of the bits `0x490` and riding nothing, and is stopped too where it acts or stands out of the AI's state 0.
   The woman's test (**confirmed** by code) is its type's `items.pak` name (`0x43CED0`) holding `_FEM` by `strstr`, the case as written, so `CITIZEN_FEM`, `FARMER_FEM`, `NOBLE_FEM`, `THIEF_FEM` and `THIEF2_FEM` and not the lowercase `_fem` of the others; it comes after the talk's doing (2, or a topic's 30 to 36) and the partner's 3, for two creatures of ids above 16, `rand() % 11 == 0` first and then the partner's distance above 100 and below 140; the slap's clip is the action 4's slot of `0x5467A0`, its doing 35 and its partner's 30, where the talk's is the slot 177.
 
 ### Children and jugglers
@@ -1004,16 +1069,16 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
   4. danger: the hero's count of near hostiles (`0xAD3BC8`) above 0 with the nearest (`0xAD3CE4`) below 300, or the master fighting (the AI's state 4 or 8 with `+0x104`, or the action 3 or 5 or the state 11 or 6 with `+0x158`):
      - a healer (`+0x2B6` 7) skips this test;
      - its master farther than 500, measured from the master, gives it the state 0 for the tick (`0x4F363D`), so it neither follows nor flees while the danger lasts;
-     - within 500 it is ordered to flee (`0x539F60`, below), but the follow overwrites that order unless no step-off point is found;
+     - within 500 it is ordered to flee (`0x539F60`, below), and the follow's step-off or walk overwrites that order's point, mode and gait, which stands where the follow orders nothing ("Partners" above, the danger);
   5. a healer within 350 of a master at two thirds of its health or less casts `HEILKRAFT` (7) at the local hero (the state 6);
   6. the follow (`+0x152` below 100):
-     - nearer than 150, it steps off to the first of 10 points 220 from the master, at an angle of `rand() % 361` taken as radians, that its way reaches (`0x4FCC80`); the floor is the ground, or a random one up to its own; it goes at the master's gait `+0x1F8`, the move's mode 3; with no point found it takes the state 0, and a flight already ordered goes on;
+     - nearer than 150, it steps off to the first of 10 points 220 from the master, at an angle of `rand() % 361` taken as radians, to which the straight way leads from it (`0x4FCC80`, "Partners" above, the step-off); the floor is the ground, or a random one up to its own; it goes at the master's gait `+0x1F8`, the move's mode 3; with no point found it takes the state 0, and a flight already ordered goes on;
      - farther than 240, it walks to the master's place at the master's gait (mode 0);
      - in between, it stands;
   7. it never forgets the hero: the 900 holds only for partners of an id above 16 with a word of `0x1006DD08` (`0x4EF6AF`), and the meeting only for words of `0x8408` (`0x4EF72B`).
 - **Moving** (`0x4F4770`), for a follower of `0x104` not in the states 4, 8 or 1 and of a mode other than 3:
   - with its master farther than 270, it is re-aimed at every tick at the master's place, to stop within 200 (`0x4F4F09`: `+0x174` 1, `+0x176` 200);
-  - a flag 4's is not re-aimed while the hero is in danger as above (`0x4F4F21`);
+  - a flag 4's of a player master is not re-aimed while the hero's list of hostiles holds one below 300 (`0x4F4F10`–`0x4F4F34`), its master's fight not counted, and a flag 4's of a creature master always is;
   - when its way is recomputed, its gait becomes the master's, or 2 where that is 0 (`0x4F6100`);
   - farther than 1,500 from a player (its master's id 1 to 16, its word of `0x104`) it is put near (`0x4F5E92`–`0x4F5EBB`), as the `0x100` behaviour's (`0x4F3FCF`–`0x4F3FEA`, the bit tested before the distance); both test `0x182EE3C` bit `0x10000`, which `initApp` sets at every start (`0x816B8A`) and nothing clears;
     `initApp` (`0x815F70`) clears the word and, after its command line's tests, sets the bit unconditionally (`0x816B8A`–`0x816B97`), beside the search for `sedtp` that sets `0x182EE54` alone; no other store of the word touches the bit (its stores: docs/re/arts.md, "An art in a strike").

@@ -95,6 +95,9 @@ pub struct Doing {
     #[entities]
     mind: Option<crate::ai::SavedMind>,
     woken: Option<crate::ai::Woken>,
+    /// Whether its last walk ran, the gait it keeps standing.
+    #[serde(default)]
+    ran: Option<crate::ai::Ran>,
     shoos: Option<crate::ai::Shoos>,
     /// Its body: where it walks and how (#3758), and its height aloft.
     walk: Option<crate::npcs::SavedWalk>,
@@ -208,6 +211,7 @@ impl Doing {
         let doing = Self {
             mind: saved::<crate::ai::Mind>(world, entity, &at),
             woken: saved::<crate::ai::Woken>(world, entity, &at),
+            ran: saved::<crate::ai::Ran>(world, entity, &at),
             shoos: saved::<crate::ai::Shoos>(world, entity, &at),
             walk: saved::<crate::npcs::Walk>(world, entity, &at),
             aloft: saved::<crate::flight::Aloft>(world, entity, &at),
@@ -293,6 +297,7 @@ impl Doing {
         };
         put::<crate::ai::Mind>(&mut creature, self.mind, &at);
         put::<crate::ai::Woken>(&mut creature, self.woken, &at);
+        put::<crate::ai::Ran>(&mut creature, self.ran, &at);
         put::<crate::ai::Shoos>(&mut creature, self.shoos, &at);
         put::<crate::npcs::Walk>(&mut creature, self.walk, &at);
         put::<crate::flight::Aloft>(&mut creature, self.aloft, &at);
@@ -560,6 +565,7 @@ pub const DERIVED: &[&str] = &[
 pub const SAVED: &[&str] = &[
     "opensacred_game::ai::Mind",
     "opensacred_game::ai::Woken",
+    "opensacred_game::ai::partners::Ran",
     "opensacred_game::ai::Shoos",
     "opensacred_game::npcs::Walk",
     "opensacred_game::flight::Aloft",
