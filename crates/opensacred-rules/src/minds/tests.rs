@@ -8046,15 +8046,84 @@ fn a_townsperson_runs_700_from_its_threat() {
 fn a_townsperson_follows_its_partner_and_meets_it() {
     let here = Spot::default();
     let partner = |d: f32| at(d, 0.0);
-    assert_eq!(follow(here, partner(950.0), false), Why::GoesBack);
-    assert_eq!(follow(here, partner(500.0), false), Why::Follows);
-    assert_eq!(follow(here, partner(220.0), false), Why::GoesBack);
-    assert_eq!(follow(here, partner(150.0), false), Why::Meets);
-    assert_eq!(follow(here, partner(81.0), false), Why::Meets);
-    assert_eq!(follow(here, partner(60.0), false), Why::StepsOff);
+    assert_eq!(follow(here, partner(950.0), (false, false)), Why::GoesBack);
+    assert_eq!(follow(here, partner(500.0), (false, false)), Why::Follows);
+    assert_eq!(follow(here, partner(220.0), (false, false)), Why::Forgets);
+    assert_eq!(follow(here, partner(150.0), (false, false)), Why::Meets);
+    assert_eq!(follow(here, partner(81.0), (false, false)), Why::Meets);
+    assert_eq!(follow(here, partner(60.0), (false, false)), Why::StepsOff);
     // The hero is never left behind for its distance.
-    assert_eq!(follow(here, partner(950.0), true), Why::Follows);
-    assert_eq!(follow(here, partner(220.0), true), Why::GoesBack);
+    assert_eq!(follow(here, partner(950.0), (true, false)), Why::Follows);
+    assert_eq!(follow(here, partner(220.0), (true, false)), Why::Forgets);
+}
+
+#[test]
+fn a_townsperson_in_danger_stands_beyond_500_from_its_partner_and_steps_off_at_whole_radians() {
+    // docs/re/ai.md, "Partners".
+    let here = Spot::default();
+    let partner = |d: f32| at(d, 0.0);
+    // In danger: the hero's nearest hostile below 300 from the hero, or its partner fighting.
+    assert!(in_danger(Some(299.0), false) && !in_danger(Some(300.0), false));
+    assert!(!in_danger(None, false) && in_danger(None, true));
+    // In danger it stands beyond 500, after the hero too, and follows as out of danger within.
+    assert_eq!(follow(here, partner(600.0), (false, true)), Why::Stands);
+    assert_eq!(follow(here, partner(950.0), (true, true)), Why::Stands);
+    assert_eq!(follow(here, partner(500.0), (false, true)), Why::Follows);
+    assert_eq!(follow(here, partner(60.0), (false, true)), Why::StepsOff);
+    assert_eq!(follow(here, partner(600.0), (false, false)), Why::Follows);
+    // Out of danger it walks up to a creature at 900 and goes back from one beyond, its distance
+    // taken from wherever it stands.
+    assert_eq!(follow(here, partner(900.0), (false, false)), Why::Follows);
+    let off = at(1000.0, 1000.0);
+    assert_eq!(follow(off, at(1100.0, 1000.0), (false, false)), Why::Meets);
+    assert_eq!(
+        follow(off, at(1950.0, 1000.0), (false, false)),
+        Why::GoesBack
+    );
+    // Walking after the hero, it forgets her from 1,380.
+    assert!(!forgets_on_its_way(1379.0) && forgets_on_its_way(1380.0));
+    // Its step-off's points: at angles of whole radians below 361, truncated toward 0, the first
+    // that it reaches.
+    struct Angles(Vec<u32>);
+    impl crate::spawning::Dice for Angles {
+        fn below(&mut self, n: u32) -> u32 {
+            assert_eq!(n, 361);
+            self.0.remove(0)
+        }
+    }
+    let from = at(1000.5, -1000.5);
+    let mut tried = Vec::new();
+    let mut dice = Angles(vec![0, 2, 3]);
+    let to = steps_off(from, &mut dice, |to| {
+        tried.push(to);
+        tried.len() == 3
+    });
+    assert_eq!(to, Some(at(782.0, -969.0)));
+    assert_eq!(tried[..2], [at(1220.0, -1000.0), at(908.0, -800.0)]);
+    // None reached in its ten tries.
+    let mut dice = Angles(vec![5; 10]);
+    assert_eq!(steps_off(from, &mut dice, |_| false), None);
+    assert!(dice.0.is_empty());
+}
+
+#[test]
+fn a_child_of_the_townsfolk_keeps_to_the_settlements() {
+    // docs/re/ai.md, "Partners": a child of the flag 8 alone, `0x8000` not taken for it.
+    let mind = |flags, creature| {
+        Mind::new(
+            Spot::default(),
+            flags,
+            (true, true),
+            None,
+            SPEEDS,
+            (creature, 3),
+        )
+    };
+    assert!(mind(TOWNSFOLK, 229).keeps_to_settlements());
+    assert!(mind(TOWNSFOLK, 705).keeps_to_settlements());
+    assert!(!mind(TOWNSFOLK_TOO, 705).keeps_to_settlements());
+    assert!(!mind(CITIZEN, 229).keeps_to_settlements());
+    assert!(!mind(TOWNSFOLK, 640).keeps_to_settlements());
 }
 
 #[test]
