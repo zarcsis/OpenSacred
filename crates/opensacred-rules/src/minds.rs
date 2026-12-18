@@ -4340,8 +4340,9 @@ impl Mind {
 
     /// The leash (`0x4E4023`–`0x4E419C`, read whole for #2489): fighting in melee, not at range
     /// (the AI's state 4 alone), the hero or the hero's follower `d` from it, of the level
-    /// `level`, at its full health `health`, of no master and not of class 1, with its target
-    /// farther than 533 and its home in another sector than its own (`home_elsewhere`), it leaves
+    /// `level`, at its full health `health`, of no master (`masterless`, `+0x251` 0 or below) and
+    /// not of class 1, with its target farther than 533 and its home in another sector than its
+    /// own (`home_elsewhere`), it leaves
     /// the fight and walks home where it stands more than 3 levels above its target and farther
     /// than 2,500 from home, or farther than 5,000 from home; whether it does. So the start's
     /// outlaws, of the hero's level, never go home in melee. Which targets hold it is the
@@ -4350,14 +4351,14 @@ impl Mind {
         &mut self,
         here: Spot,
         (d, level): (f32, u32),
-        home_elsewhere: bool,
+        (home_elsewhere, masterless): (bool, bool),
         health: Option<(u32, u32)>,
     ) -> bool {
         let from_home = (here - self.home).length();
         let goes = self.fighting
             && !self.ranged
             && health.is_some_and(|(current, most)| current >= most)
-            && self.flags & FOLLOWS == 0
+            && masterless
             && self.class != HEROES
             && d > LEASH_BEYOND
             && home_elsewhere

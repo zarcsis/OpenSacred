@@ -664,7 +664,7 @@ pub(super) fn pursue(
                 mind.leash(
                     spot(here),
                     ((target - here).xz().length(), level),
-                    home_elsewhere,
+                    (home_elsewhere, follower.is_none()),
                     sight.health,
                 )
             });

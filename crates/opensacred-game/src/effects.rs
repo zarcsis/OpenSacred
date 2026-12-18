@@ -31,6 +31,14 @@ pub struct Timed {
     pub source: Option<Entity>,
 }
 
+/// The effects that a rise takes off: the bleeding (23), the poison (30) and the knock-out (31)
+/// (`0x582BBC`).
+const RISE_ENDS: [u32; 3] = [
+    opensacred_rules::arts::BLEEDS,
+    opensacred_rules::fight::effects::SLOWS,
+    opensacred_rules::fight::effects::KNOCKOUT,
+];
+
 /// A creature's effects, in the order they were added.
 #[derive(
     Component, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize, MapEntities,
@@ -324,6 +332,12 @@ impl Effects {
             }
             None => false,
         }
+    }
+
+    /// A rise's end of its bleeding, poison and knock-out: every effect of [`RISE_ENDS`] taken
+    /// off (`0x582B30(0)`, from `0x53E460` at `0x53E545`; docs/re/ai.md, "Letting go").
+    pub fn rise(&mut self) {
+        self.0.retain(|timed| !RISE_ENDS.contains(&timed.effect.id));
     }
 
     /// Takes off every effect of `id`.
