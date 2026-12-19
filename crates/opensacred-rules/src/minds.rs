@@ -3110,6 +3110,10 @@ impl Mind {
         // A mark set to 0 takes the default, the keep-back aside (`0x4D51D8`–`0x4D51E0`).
         let caster = self.phase != Some(0)
             && (mark_1.is_some() || dragon || demon || mage || own.is_some() || shot.is_some());
+        // Its casts, shots and spits as it comes on and at its decisions ask its own mark word of
+        // 4, whatever its type (`0x4E1F5C`, `0x4D5B95`).
+        let mark_4 = self.mark() == casts::MARK_4;
+        let shot = shot.filter(|_| mark_4);
         let goblin = self.mark() == casts::GOBLINS_MARK;
         // A boss or a champion that casts nothing may keep back ([`Self::keeps_back`], #2563).
         if !caster && !goblin && !cast.elite {
@@ -3125,7 +3129,7 @@ impl Mind {
         // A big demon casts as it comes on too (`0x4E1F73`), the spider shoots so alone, and a
         // dragon breathes its fire so.
         let comes_on = sight.walk.is_some_and(|walk| walk.comes_on);
-        if demon && comes_on {
+        if demon && mark_4 && comes_on {
             let roll = rng.below(101);
             let spell = casts::big_demon_approaches(d, roll, rng.below(5))?;
             // Its order sets the step's counters as a special's (`0x4E1FD2`, `0x4E203C`).

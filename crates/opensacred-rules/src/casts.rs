@@ -593,6 +593,11 @@ const MARKS: &[(std::ops::RangeInclusive<u32>, u16)] = &[
     (701..=701, GENERIC_MARK),
 ];
 
+/// The mark whose creatures cast, shoot or spit as they come on and at their decisions, the
+/// dragons, the big demons, the spiders, the crab queen and the fire ghoul (`0x4E1F5C`,
+/// `0x4D5B95`).
+pub const MARK_4: u16 = 4;
+
 /// The mark of a creature of type `creature` (`0x43C540`), 0 for none.
 pub fn mark(creature: u32) -> u16 {
     MARKS
