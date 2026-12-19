@@ -763,12 +763,18 @@ pub(crate) fn teleport(
 /// Sets the hero's experience to `points`, or adds them to it where `add`, its level and points
 /// as its kills would give them (`Experience::add`); `fight::level_up` then rebuilds its health
 /// and values. A rise adds the difference, so that the points spent stay spent (#1522); a fall
-/// starts again from none. A line of what it has.
+/// starts again from none, the skills it holds kept (`Experience::restarted`). A line of what it
+/// has.
 fn experience(world: &mut World, points: u64, add: bool) -> Result<String, String> {
     let rules = world
         .get_resource::<fight::Rules>()
         .ok_or("no fight is played")?
         .clone();
+    let base = world
+        .query_filtered::<&fight::Base, With<Body>>()
+        .iter(world)
+        .next()
+        .map(|base| base.0);
     let mut experience = world
         .get_resource_mut::<fight::Experience>()
         .ok_or("no fight is played")?;
@@ -776,9 +782,10 @@ fn experience(world: &mut World, points: u64, add: bool) -> Result<String, Strin
         _ if add => points,
         Some(more) => more,
         None => {
-            *experience = fight::Experience(opensacred_rules::fight::Experience::starting(
-                rules.skills(),
-            ));
+            *experience = fight::Experience(match &base {
+                Some(base) => opensacred_rules::fight::Experience::restarted(rules.skills(), base),
+                None => opensacred_rules::fight::Experience::starting(rules.skills()),
+            });
             points
         }
     };

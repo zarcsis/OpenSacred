@@ -4370,4 +4370,4 @@ impl Arts {
 mod attacke;
 mod bolts;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
