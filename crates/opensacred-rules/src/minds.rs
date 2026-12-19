@@ -5353,7 +5353,7 @@ pub struct CastSight {
     /// The living creatures that its summons made (its list `+0x39C`; **hypothesis**: those that
     /// a creature's summon makes, which it does not hire), by which a summon becomes another.
     pub followers: u32,
-    /// A magician's friends within [`casts::FRIENDS_WITHIN`]: whether one is wounded
+    /// A magician's friends, near enough ([`casts::friend_near`]): whether one is wounded
     /// ([`casts::wounded`]), and whether one fights.
     pub friends: (bool, bool),
     /// Its id, of which a hornet's flank and the queen's circle take its parity and its low bits
