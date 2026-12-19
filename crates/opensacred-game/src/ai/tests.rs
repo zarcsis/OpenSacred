@@ -2331,3 +2331,24 @@ fn a_magicians_own_heal_or_shield_and_its_aid_each_take_their_friend() {
         Some(9)
     );
 }
+
+#[test]
+fn a_creature_with_a_ranged_weapon_or_of_the_mages_type_is_a_ranged_target() {
+    // docs/re/ai.md, "The creatures' spells" (`0x4D5C8F`…`0x4D5CC7`): the mark 4's third case
+    // asks its target, any creature, whether it holds a ranged weapon or is the Mage.
+    let creature = |creature, ranged| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (creature, 2),
+        );
+        mind.ranged = ranged;
+        mind
+    };
+    assert!(ranged_creature(&creature(279, true)));
+    assert!(ranged_creature(&creature(MAGE, false)));
+    assert!(!ranged_creature(&creature(279, false)));
+}

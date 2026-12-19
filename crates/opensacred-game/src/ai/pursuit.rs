@@ -229,6 +229,13 @@ pub(super) fn pursue(
             *summoned.entry(by.0).or_default() += 1;
         }
     }
+    // The creatures that are a ranged target, at which a creature of the mark 4 takes its special
+    // the more (#5545).
+    let ranged: std::collections::HashSet<Entity> = creatures
+        .iter()
+        .filter(|(_, _, _, mind, ..)| ranged_creature(mind))
+        .map(|(entity, ..)| entity)
+        .collect();
     // The hero's followers, which a magician's cast takes for the hero (#1869).
     let hero_followers: std::collections::HashSet<Entity> = creatures
         .iter()
@@ -547,12 +554,14 @@ pub(super) fn pursue(
                 // The hero of set 52's six pieces, whose holds may be turned (#3437).
                 uncaged: foe.is_none()
                     && holding.is_some_and(|holding| holding.0.sets.turns_holds()),
-                // The hero with a bow or a crossbow in a hand (`0x54A2A0`), or the Mage (the
-                // type 3), by which a creature of the mark 4 takes its special the more
-                // (#3263); a creature fought, none.
-                ranged_target: foe.is_none()
-                    && (holding.is_some_and(|holding| holding.0.ranged)
-                        || kind.as_deref().is_some_and(|hero| hero.creature == MAGE)),
+                // Its target with a bow or a crossbow in a hand (`0x54A2A0`), or the Mage (the
+                // type 3), by which a creature of the mark 4 takes its special the more (#3263):
+                // the hero by what he holds and his class, a creature fought by its own (#5545).
+                ranged_target: foe.map_or(
+                    holding.is_some_and(|holding| holding.0.ranged)
+                        || kind.as_deref().is_some_and(|hero| hero.creature == MAGE),
+                    |foe| ranged.contains(&foe),
+                ),
                 elite: rank.is_some_and(|rank| rank.0 != crate::fight::Rank::Common),
                 hostiles: hand_to_hand,
                 crowded: nearest.hostiles.len() > 1,
@@ -1494,6 +1503,13 @@ pub(super) fn pursue(
             }
         }
     }
+}
+
+/// Whether a creature of `mind` is a ranged target, at which a creature of the mark 4 takes its
+/// special the more (`0x4D5C8F`…`0x4D5CC7`): a ranged weapon in a hand (`0x54A2A0`) or the
+/// Mage's type ([`MAGE`]).
+pub(super) fn ranged_creature(mind: &Mind) -> bool {
+    mind.ranged || mind.creature == MAGE
 }
 
 /// Whether a strike that chained goes on into the pursuit's order `pursued`: a strike ordered at
