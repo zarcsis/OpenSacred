@@ -270,7 +270,9 @@ What the original fixes, and where the rule mod's data stands in for it:
 
 What the engine holds so that the mod is these values alone:
 
-- the hero's slots a list of any length in the rules (`opensacred_rules::fight::Base`, `opensacred_rules::fight::Experience`) and in a save's character (`saves::Character`), an older save's fixed slots still read (PLAN.md ADR-08);
+- the rules' own table of the hero, `rules/hero.ron` (`opensacred_rules::hero::Hero`), read by the tables' loader where the assets hold it, else the original's values, each field checked against its range as it is read;
+- the hero's slots as many as its type's record names skills, its two and its class's list's sixteen (`opensacred_rules::fight::SLOTS`), more than any table can open, so that `opensacred_rules::fight::Base` keeps a fixed array;
+- a save's slots (`saves::Character`) a tuple up to the last slot held, read at any count up to the most, an older save's eight still read (PLAN.md ADR-08);
 - the statistics window's list of the skills and its learning mode's list drawn to any count of rows, scrolled where the rows pass the panel (docs/re/character.md, "The window"), with no change on the screen under the defaults;
 - every text that tells a count or a level of these taken from the table (CLAUDE.md, "Code conventions").
 
@@ -282,13 +284,13 @@ The classes' lists of skills are `tables/creatures.ron`'s already, and the mod p
 | the fifteen skill slots | a slot opened at every fifth level from 5 to 65; the learning mode offering the class's whole list; the skill points' share and most the maintainer's choice |
 | the starting skills left to the player | none held at the start, two to learn |
 
-The first as its patch, its whole data layer; the fields' names are those that the slots' work settles:
+The first as its patch, its whole data layer, by the fields of `opensacred_rules::hero::Skills`:
 
 ```ron
 // patches/rules/hero.ron
 (
     skills: (
-        opens_at: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65],
+        opens_at: Some([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65]),
         offered: 13,
     ),
 )
@@ -301,15 +303,13 @@ A row leaves this table with the pull request that does its work, which brings t
 
 | Milestone | Work | After |
 |---|---|---|
-| M6 | the hero's skill slots by the rules' own table (§9) | |
-| M6 | the statistics window's lists of any length (§9) | the slots |
-| M6 | modifiability in the audits and the architect's review (§8) | |
+| M6 | the statistics window's lists of any length (§9) | |
 | M7 | the loader: the manifest, the places, the set and its order, the asset layers, the refusals of §6 | |
 | M7 | the patches, and the rules' own tables through them (§2.2) | the loader |
 | M7 | the saves' and the heroes' record of their mods, the load's question, the choice's line (§3, §4) | the patches |
 | M7 | the menus' Mods entry | the loader |
 | M7 | the release's own mods in its archive | the loader; the record before any rule mod ships |
-| M7 | the fifteen skill slots and the starting skills, two mods (§9) | the patches, the record, M6's slots and window |
+| M7 | the fifteen skill slots and the starting skills, two mods (§9) | the patches, the record, M6's window |
 | M7 | the HD packs as mods (§2.1) | the loader; the upscaling (docs/05 §5) |
 | M7 | the API's reference, generated (§7) | the patches |
 | M9 | the host's and the clients' agreement (§5) | M9's design |

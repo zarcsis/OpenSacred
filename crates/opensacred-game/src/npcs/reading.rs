@@ -448,7 +448,7 @@ impl Npcs {
             classes,
             factors: factors(balance),
             respawns: respawns(balance),
-            fight: fight::Rules::at(balance, difficulty),
+            fight: fight::Rules::at(balance, tables.hero()?, difficulty),
             items: fight::Templates::new(&modifiers, weapons).with_balance(balance),
             rules: rules(tree),
             pools,

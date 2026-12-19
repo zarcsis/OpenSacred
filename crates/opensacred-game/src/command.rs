@@ -776,7 +776,9 @@ fn experience(world: &mut World, points: u64, add: bool) -> Result<String, Strin
         _ if add => points,
         Some(more) => more,
         None => {
-            *experience = fight::Experience::default();
+            *experience = fight::Experience(opensacred_rules::fight::Experience::starting(
+                rules.skills(),
+            ));
             points
         }
     };

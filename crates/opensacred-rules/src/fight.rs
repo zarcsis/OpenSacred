@@ -12,6 +12,7 @@ use opensacred_data::tables::{Balance, Creature, Weapon, WeaponModifier};
 
 use crate::arts;
 use crate::drops::{self, Difficulty};
+use crate::hero;
 use crate::set_bonuses::Special;
 use crate::spawning::{Dice, SpawnValues};
 
@@ -66,20 +67,31 @@ impl Default for Experience {
     }
 }
 
-/// The skill slots a hero holds at the start (**hypothesis**, docs/re/character.md).
-const HELD_SKILLS: u32 = 2;
 /// The highest level (`0x57F8D0`).
-const TOP_LEVEL: u32 = 216;
+pub(crate) const TOP_LEVEL: u32 = 216;
+/// The levels that each open one more skill to learn where the balance lacks its `skilllearn1` to
+/// `skilllearn6` (the balance's `0x308` to `0x31C`; docs/re/fight.md, "The hero's levels").
+const SKILL_LEVELS: [u32; 6] = [3, 6, 12, 20, 30, 50];
 
 impl Experience {
+    /// The experience of a new hero under `skills`: the first level, no points, and the skills it
+    /// may learn at the start.
+    pub fn starting(skills: &hero::Skills) -> Self {
+        Self {
+            to_learn: skills.to_learn,
+            ..Self::default()
+        }
+    }
+
     /// The experience of a hero carried from its file (`0x585260`; docs/02 §9, "The creature";
     /// #2362): its `points` at its `level`, the attribute and skill points and the skills to learn
-    /// that the file leaves it, and the skills it learnt, those of its `held` slots past the two it
-    /// started with.
+    /// that the file leaves it, and the skills it learnt, those of its `held` slots past those that
+    /// a new hero holds under `skills`.
     pub fn carried(
         (points, level): (u64, u32),
         (attribute_points, skill_points, to_learn): (u32, u32, u32),
         held: u32,
+        skills: &hero::Skills,
     ) -> Self {
         Self {
             points,
@@ -87,7 +99,7 @@ impl Experience {
             attribute_points,
             skill_points,
             to_learn,
-            learnt: held.saturating_sub(HELD_SKILLS),
+            learnt: held.saturating_sub(skills.held),
         }
     }
 
@@ -108,9 +120,10 @@ impl Experience {
     }
 
     /// Adds `earned` (`0x57E160`), the experience held below the top level's end, and gives the
-    /// levels it reaches: for each, an attribute point, and for each level `p` reached, half,
-    /// rounded up, of the skill slots held and open (two held, one more open from each of the
-    /// balance's `skilllearn` levels up to `p`); returns whether the level grew.
+    /// levels it reaches: for each, an attribute point, and for each level `p` reached, the skill
+    /// points of the skill slots held and open ([`hero::Skills::points`]: those a new hero holds,
+    /// those learnt and to learn, and one more open from each of the rules' levels that open one
+    /// up to `p`); returns whether the level grew.
     pub fn add(&mut self, earned: u64, rules: &Rules) -> bool {
         self.points = (self.points + earned).min(level_end(TOP_LEVEL) - 1);
         let reached = level_of(self.points, self.level);
@@ -124,8 +137,11 @@ impl Experience {
                 .iter()
                 .filter(|&&t| from < t && t <= p)
                 .count();
-            let n = HELD_SKILLS + self.learnt + self.to_learn + u32::try_from(opened).unwrap_or(0);
-            self.skill_points += n.div_ceil(2);
+            let n = rules.skills.held
+                + self.learnt
+                + self.to_learn
+                + u32::try_from(opened).unwrap_or(0);
+            self.skill_points += rules.skills.points(n);
         }
         self.attribute_points += reached - from;
         let opened = rules
@@ -964,7 +980,11 @@ pub struct Rules {
     /// `d + 1` and `d + 2` up to gold, its fifth and [`PLATINUM_FADE_END`] on platinum, none on
     /// niobium (`0x57DEB2`'s cases).
     start_levels: Option<[f32; 2]>,
-    skill_levels: [u32; 6],
+    /// The levels that each open one more skill to learn: the balance's `skilllearn1` to
+    /// `skilllearn6`, or the hero's table's ([`Rules::with_hero`]).
+    skill_levels: Vec<u32>,
+    /// The hero's skill slots of the rules' own table ([`Rules::with_hero`]).
+    skills: hero::Skills,
     ranks: Ranks,
     range: [f32; 3],
     bands: Bands,
@@ -1036,7 +1056,8 @@ impl Default for Rules {
             effects: EffectCurves::default(),
             level_cap: 50.0,
             start_levels: Some([START_LEVELS[1], START_LEVELS[2]]),
-            skill_levels: [3, 6, 12, 20, 30, 50],
+            skill_levels: SKILL_LEVELS.to_vec(),
+            skills: hero::Skills::default(),
             ranks: Ranks::default(),
             range: [250.0, 1000.0, 0.25],
             bands: Bands::default(),
@@ -1397,18 +1418,15 @@ impl Rules {
                     .and_then(|v| i16::try_from(v).ok())
                     .map_or(START_LEVELS[i], f32::from)
             }),
-            skill_levels: {
-                let mut levels = default.skill_levels;
-                for (i, level) in levels.iter_mut().enumerate() {
-                    if let Some(value) = b
-                        .i32(&format!("skilllearn{}", i + 1))
+            skill_levels: SKILL_LEVELS
+                .iter()
+                .enumerate()
+                .map(|(i, &or)| {
+                    b.i32(&format!("skilllearn{}", i + 1))
                         .and_then(|v| u32::try_from(v).ok())
-                    {
-                        *level = value;
-                    }
-                }
-                levels
-            },
+                        .unwrap_or(or)
+                })
+                .collect(),
             ranks: Ranks::of(b, column),
             range: {
                 let [least, most, share] = default.range;
@@ -1508,9 +1526,31 @@ impl Rules {
                 .i32("SleepIdleSetIdleChance")
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(default.stands_off),
+            skills: default.skills,
             hardened,
             of: difficulty,
         }
+    }
+
+    /// These rules under the hero's table `hero`: its skill slots, and its levels that open one
+    /// more skill where it names them, the balance's where not.
+    #[must_use]
+    pub fn with_hero(self, hero: &hero::Hero) -> Self {
+        Self {
+            skill_levels: hero.skills.opens_at.clone().unwrap_or(self.skill_levels),
+            skills: hero.skills.clone(),
+            ..self
+        }
+    }
+
+    /// The hero's skill slots of the rules' own table ([`Rules::with_hero`]).
+    pub fn skills(&self) -> &hero::Skills {
+        &self.skills
+    }
+
+    /// The skills that the learning mode offers ([`hero::Skills::offered`]).
+    pub fn offered(&self) -> usize {
+        usize::try_from(self.skills.offered).unwrap_or(usize::MAX)
     }
 
     /// The chance in 1,000 at a tick that a creature of another type than the dash's stands off
@@ -1810,6 +1850,16 @@ pub fn recordless(id: u32) -> Creature {
     }
 }
 
+/// The skill slots of a [`Base`]: every skill that its type's record names, its two (`+0x14`,
+/// `+0x15`) and its class's list's sixteen (`+0x16`), the most that a hero can hold under any of
+/// the hero's tables ([`hero::Skills`]).
+pub const SLOTS: usize = 18;
+
+/// The skill slots that the stats' maker fills for a creature that is no hero (`0x586C00`).
+const NPC_SLOTS: usize = 8;
+
+mod slots;
+
 /// A creature type's values of `Creature.pak` that its fight takes: its six base attributes
 /// (`+0x0C`), its six bonuses (`+0x2A`: a kind and a target; their values `+0x36` and the
 /// opponents' classes `+0x3C`), the per cent of each kind's damage that it takes off on each
@@ -1824,15 +1874,18 @@ pub struct Base {
     pub bonus_class: [u8; 6],
     pub damping: [[u8; 5]; KINDS],
     pub experience: [u16; 2],
-    /// Its eight skill slots (`0x586C00`): `+0x14`, `+0x15` and, for a type not of class 1, the
-    /// first six of `+0x16`; 0 for none. A hero learns into its empty slots ([`Base::learn`]).
-    pub skills: [u8; 8],
+    /// Its skill slots, 0 for none: of the original's eight (`0x586C00`), `+0x14`, `+0x15` and,
+    /// for a type not of class 1, the first six of `+0x16`. A hero learns into its empty slots
+    /// ([`Base::learn`]).
+    #[serde(with = "slots")]
+    pub skills: [u8; SLOTS],
     /// The hero's attribute points spent on each attribute (`e_i`, the stats' `+0x1C`…,
     /// `0x580E90`), which its attributes and its multipliers take; 0 for an NPC.
     pub extras: [u8; 6],
     /// The hero's skills' base levels by slot (the stats' `+0x2C`…, `0x5824A0`), 0 for a slot
     /// at its first level (1).
-    pub levels: [u8; 8],
+    #[serde(with = "slots")]
+    pub levels: [u8; SLOTS],
     /// The class's skills to learn, in their order (`Creature.pak +0x16`, `0x581070`).
     pub learnable: [u8; 16],
     /// Whether its creature is in the Vampiress's night form (`+0x14` bit `0x2000`), which takes
@@ -1877,15 +1930,15 @@ impl Base {
             damping: creature.damping,
             experience: creature.experience,
             skills: {
-                let mut skills = [0; 8];
+                let mut skills = [0; SLOTS];
                 skills[..2].copy_from_slice(&creature.skills);
                 if creature.class != crate::minds::HEROES {
-                    skills[2..].copy_from_slice(&creature.skills_extra[..6]);
+                    skills[2..NPC_SLOTS].copy_from_slice(&creature.skills_extra[..NPC_SLOTS - 2]);
                 }
                 skills
             },
             extras: [0; 6],
-            levels: [0; 8],
+            levels: [0; SLOTS],
             learnable: creature.skills_extra,
             night: false,
             vision: false,
@@ -1906,9 +1959,25 @@ impl Base {
         }
     }
 
+    /// The values of a new hero of `creature` under `skills`: those of [`Base::of`] with the
+    /// first [`hero::Skills::held`] of its record's two skills alone.
+    pub fn hero(creature: &Creature, skills: &hero::Skills) -> Self {
+        let mut base = Self::of(creature);
+        let held = usize::try_from(skills.held).unwrap_or(usize::MAX);
+        for skill in base
+            .skills
+            .iter_mut()
+            .take(creature.skills.len())
+            .skip(held)
+        {
+            *skill = 0;
+        }
+        base
+    }
+
     /// The skills that the hero may learn now (`0x581070`): its class's list, less the skills
-    /// it holds, the first eight in order.
-    pub fn learnable_now(&self) -> Vec<u8> {
+    /// it holds, the first `offered` in order ([`Rules::offered`]).
+    pub fn learnable_now(&self, offered: usize) -> Vec<u8> {
         let mut held: Vec<u8> = self.skills.iter().copied().filter(|&s| s != 0).collect();
         self.learnable
             .iter()
@@ -1926,7 +1995,7 @@ impl Base {
                     None => true,
                 }
             })
-            .take(8)
+            .take(offered)
             .collect()
     }
 
@@ -3361,7 +3430,7 @@ fn npc_slots(level: u32) -> usize {
         3..=6 => 1,
         7..=20 => 2,
         21..=35 => 3,
-        _ => 8,
+        _ => NPC_SLOTS,
     }
 }
 
@@ -3404,12 +3473,12 @@ pub fn grown_by(b: u32, level: u32) -> u32 {
 /// truncated, an effect `e` of 600 to 798 to the first slot that holds the skill `e − 599`
 /// (`0x5824A0(slot, v, 0)`), the effect 849 to every slot; each set's skill to the first slot that
 /// holds it (`0x571710`); each held within 0 and 255.
-pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; 8] {
+pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
     let items = &holds.items;
     let attributes = base.attributes.map(u32::from);
     let grown: [u32; 6] =
         std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
-    let mut sums = [0_i64; 8];
+    let mut sums = [0_i64; SLOTS];
     for bonus in items
         .iter()
         .flat_map(|item| item.bonuses)
