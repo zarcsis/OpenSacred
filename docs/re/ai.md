@@ -1368,7 +1368,29 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   - `CreateNPC`'s −1 (`ECS_NOSPELL`) clears the creature's mark (`+0x25F` 0, `0x483D01`), and its 255 of a name not known is kept (`0x483D0A`), which the chooser takes for a spell of none;
   - a rule's 255 clears the mark (`0x47F08A`), and its −1 is kept, its low byte 255 at `+0x2B6` (`0x47F09B`), the rule keeping the reader's whole value (`0x4AB940`);
   - a creature whose mark is cleared runs no specials and fights hand to hand ("The Underworld's bosses' specials", the default).
-  A summon (3) the chooser places about the target at the caster's distance from it, the rounded root of the squared distance: from an angle `rand() % 361 + 1` degrees on, a degree at a time and round once (its π 3.1415), the first point on which a creature may stand (`0x4EBC40`); with none it chooses again.
+  A summon (3) the chooser places on the circle about the caster that passes through its target: its radius `r` the rounded root of the squared distance between the two (`0x4D3927`–`0x4D3975`), its point `caster + r·(cos a, sin a)`, each coordinate truncated (`0x84A1F4`), `a` a whole degree times 3.1415/180 (the doubles at `0x890E08` and `0x890E00`).
+  Its search draws a start `s = rand() % 361` (`0x4D391A`) and tests from `s + 1` on, a degree at a time modulo 360, until it comes back to `s`, taking the first point on which the caster may stand (`0x4EBC40` with 1; `0x4D397D`–`0x4D3A23`).
+  For `s` from 0 to 359 it so tests once each of the 359 whole degrees but `s`, which it leaves untested.
+  For `s` 360 (90 of the 32,768 values of `rand()`) it starts at 361, which is 1°, never meets 360 again, and goes round until it finds a point, without end where there is none.
+  The tested point's floor byte is the low byte of the caster's `y` (`0x4D39AC`, `0x4D39E1`), not its floor `+0x24`: on a building's cells the test is of that building's floor of that number where it has one, and else, as everywhere off a building, of the ground's cells (`0x6354D0`; docs/re/movement.md, "Which cells may be walked on").
+  The point found becomes the order's place (`+0x108`, `+0x10C`), with the target's id, sector's word and floor byte (`0x4D3B4A`–`0x4D3B62`), as for every spell.
+  With none found, the chooser chooses again (`0x4D3A29`–`0x4D3A49`):
+  - it clears the AI's state and sub-state (`+0xFC`, `+0xFE`), jumps back to `0x4D3209`, the read of the type that begins its type's switch, and runs the whole choice again, the target read anew from the decision (`0x4D38ED`);
+  - only what comes before that read is not run again: the first look-up of the target, the mark's test and the chance's −1 (`0x4D31CD`–`0x4D31F9`);
+  - each pass draws anew, in this order:
+    - the type's switch and its rolls, or the spell of `+0x2B6`, the same at every pass (`0x4D3293`–`0x4D32AE`);
+    - the cage's turn, its `rand() % 3` and its coin (`0x4D3541`, `0x4D3552`);
+    - the aid's chance, set again on the path of the types without a case of their own (`0x4D3299`), its roll `rand() % 101` (`0x4D36D5`) and, where it finds a friend that fights and none under three quarters, the shield's `rand() % 3`;
+    - the rolls of a spell out of 1 to 72 (`0x4D37F7`–`0x4D386B`);
+    - the followers' turn of the summon into 43 where `rand() % 5` gives 1, else 5, for a caster of 1 to 99 followers (the count `(+0x3A0 − +0x39C)/9`, `0x4D3885`–`0x4D38EA`);
+    - the summon's start `rand() % 361` (`0x4D391A`);
+  - a type of no case of its own whose `+0x2B6` is 0 keeps the spell of the pass before (`+0x120`, which the caller sets 0 before the first pass, `0x4D698E`), so that once its rolls of a spell out of 1 to 72 have given the summon, every later pass keeps it;
+  - nothing bounds the loop, neither a counter nor a flag against the summon: a pass ends it only where its choice is not the summon when the placement comes, or where its search finds a point;
+  - each pass has the circle, the world and the followers of the one before, so that the same points fail but for the one degree that each search leaves untested;
+  - so a caster whose choice is always the summon (`+0x2B6` 3: 266 and 311 by `CreateNPC`, 311 and 312 by the rules that name it), with no followers and no point to stand on, leaves only by the aid: in 30 of its 101 rolls (311 and 312 too), to a friend under three quarters of its health (7) or one that fights (24 or 2);
+  - with no such friend, as for a caster on the hero's side or one with no other of the hero's hostiles within 700 (the friends above), the chooser never returns, nor the creatures' update that runs it;
+  - a pass that ends with another spell returns it with the AI's state and sub-state 0, which the caller does not write again (the state 6 written before the chooser, `0x4D6976`; its return `0x4D6A61`–`0x4D6A79`), so that the decision ends in the AI's state 0 with the order written, and the state 6 that would cast it does not run (**hypothesis**, not seen);
+  - the caster's deadline is renewed before the chooser (`0x4D69B1`–`0x4D6A2F`), whatever it chooses.
   The creature it makes is of `0x426F60` of the caster's type: 543 or 567 by a `rand()` for the black magicians 258 and 262 to 271, 68 or 70 for the priest 312, 76 or 118 for the goblin mage 127, 587 for the wood elf 02 (105) and 325, 142 for 143, 145 for the god (144), 545 for any other (the Wood Elf's unicorn 72 and the Vampiress's wolf 588 the heroes').
   **Seen**: docs/re/evidence/ai.md, "A black magician 264's summon".
   So the summoned creature stands of its caster's level and side (**hypothesis**, of the one case seen), and while it lives its caster counts it among its followers, by which its next summon becomes the fireball or the raising (**hypothesis**: the list `+0x39C` holds it, as the one summon in 40 s suggests).

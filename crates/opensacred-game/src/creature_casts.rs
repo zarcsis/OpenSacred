@@ -408,6 +408,24 @@ impl bevy::ecs::entity::MapEntities for Casting {
     }
 }
 
+/// Where a creature at `here` on `level` that summons at its target at `target` makes its
+/// creature (the order's place, `0x4D3B4A`): on the circle about it through its target, the first
+/// point of a cell that may be walked on on its own level ([`casts::summon_point`], its start a
+/// roll of `rng`; docs/decisions/ai.md, "The summon's place tested on the caster's floor"); none
+/// where none is.
+pub(crate) fn summon_place(
+    (here, target): (Vec3, Vec3),
+    level: Level,
+    heights: &Heights,
+    rng: &mut impl opensacred_rules::spawning::Dice,
+) -> Option<Vec3> {
+    let radius = (target - here).xz().length().round();
+    let start = u16::try_from(rng.below(361)).unwrap_or(0);
+    let stands = |(x, z): (f32, f32)| heights.walkable_on(crate::paths::cell_of(x, z), level);
+    casts::summon_point((here.x, here.z), radius, start, stands)
+        .map(|(x, z)| Vec3::new(x, here.y, z))
+}
+
 /// A creature's cast under way, which a save keeps with its target by its name (#3766), a
 /// target that the load finds not none's ([`Entity::PLACEHOLDER`]), as a target gone in play: the
 /// cast plays on and ends; its clip, the scripts' clip, plays anew at a load
@@ -1161,21 +1179,9 @@ fn act(
                 }
             }
             casts::SUMMON => {
-                // About its target at its own distance from it, the first point a creature may
-                // stand on; some 1.5 s later its type's creature stands there (#1869).
-                let Ok(place) = target else {
-                    continue;
-                };
-                let distance = (place - here).xz().length().round();
-                let start = u16::try_from(dice.0.below(361)).unwrap_or(0);
-                let stands = |(x, z): (f32, f32)| {
-                    heights.walkable_on(crate::paths::cell_of(x, z), way.level)
-                };
-                let Some((x, z)) = casts::summon_point((place.x, place.z), distance, start, stands)
-                else {
-                    debug!("creature_casts: {entity} finds no place to summon at");
-                    continue;
-                };
+                // At the order's place, which its decision found ([`summon_place`]); some 1.5 s
+                // later its type's creature stands there (#1869).
+                let (x, z) = (cast.point.x, cast.point.z);
                 let creature = casts::summoned(mind.creature, dice.0.below(2));
                 crate::followers::summoning_sound(&mut commands, Vec3::new(x, here.y, z));
                 crate::summon_looks::spawn(&mut commands, Vec3::new(x, here.y, z), entity);
@@ -3393,5 +3399,57 @@ mod tests {
             )]
         );
         assert_eq!(world.query::<&Flame>().iter(world).count(), 0);
+    }
+
+    #[test]
+    fn a_summons_place_is_on_the_circle_about_its_caster_through_its_target_where_it_may_stand() {
+        // docs/re/ai.md, "The creatures' spells": the order's place, found as the summon is
+        // chosen; none where no cell of the circle may be walked on.
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        use opensacred_rules::spawning::Script;
+        let heights = |ground| {
+            let cell = Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground,
+            };
+            let mut heights = Heights::default();
+            heights.add(&Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells: vec![cell; SIDE * SIDE],
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+            heights
+        };
+        let here = crate::iso::ground(30.5, 30.5);
+        let target = crate::iso::ground(36.5, 30.5);
+        let radius = (target - here).xz().length().round();
+        let place = summon_place(
+            (here, target),
+            None,
+            &heights(0x40),
+            &mut Script::new(vec![90]),
+        );
+        let place = place.unwrap_or(target);
+        assert!(
+            ((place - here).xz().length() - radius).abs() < 1.5,
+            "{place}"
+        );
+        assert!((place - target).xz().length() > 1.0, "{place}");
+        let walled = heights(0x41);
+        assert_eq!(
+            summon_place((here, target), None, &walled, &mut Script::new(vec![90])),
+            None
+        );
     }
 }
