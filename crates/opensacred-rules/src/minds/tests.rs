@@ -1165,6 +1165,48 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
     );
 }
 
+/// A creature of a mark-4 type whose own mark word is 0, a raised or a scripted elite's, neither
+/// casts nor shoots as it comes on, nor spits at its decisions (docs/re/ai.md, "The creatures'
+/// spells", `0x4E1F5C`, `0x4D51D8`–`0x4D51E0`).
+#[test]
+fn an_unmarked_creature_of_a_mark_4_type_neither_casts_nor_shoots_coming_on_nor_spits() {
+    use crate::spawning::Script;
+    let coming = |distance| Pursuit {
+        walk: Some(Walking {
+            target: at(distance, 0.0),
+            comes_on: true,
+            runs: true,
+        }),
+        ..hornets_sight(distance, false)
+    };
+    let cast = CastSight {
+        elite: true,
+        ..hornets_cast(0, (0, false), false)
+    };
+    // The demon, the giant spider and the medium spider coming on from 600, and the giant spider
+    // standing at 300; every roll 2: below 5 of 101, the spit's 2 of 3.
+    for (creature, sight) in [
+        (53, coming(600.0)),
+        (55, coming(600.0)),
+        (75, coming(600.0)),
+        (55, hornets_sight(300.0, false)),
+    ] {
+        let mut marked = fighting(creature);
+        let answer = marked.cast(&sight, &cast, || true, &mut Script::new(vec![2; 8]));
+        assert!(
+            matches!(answer, Some(Pursues::Casts { .. })),
+            "{creature} {answer:?}"
+        );
+        let mut unmarked = fighting(creature);
+        unmarked.phase = Some(0);
+        let answer = unmarked.cast(&sight, &cast, || true, &mut Script::new(vec![2; 8]));
+        assert!(
+            !matches!(answer, Some(Pursues::Casts { .. })),
+            "{creature} {answer:?}"
+        );
+    }
+}
+
 #[test]
 fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
     use crate::spawning::Script;
