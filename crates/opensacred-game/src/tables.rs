@@ -1,7 +1,7 @@
 //! The tables of `tables/` that the start and every game's load read (`items.ron`,
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
 //! `mercenaries.ron`, `stairs.ron`), and the rules' own table of `rules/` (`hero.ron`, the
-//! original's values where the assets hold none; docs/13 §2.2): each read and parsed once, when
+//! game's defaults where the assets hold none; docs/13 §2.2): each read and parsed once, when
 //! first asked for, and shared through `sectors::Shared` (#830).
 
 use std::collections::HashMap;
@@ -126,7 +126,7 @@ impl Tables {
     }
 
     /// `rules/hero.ron`, the rules' own table of the hero, within its fields' ranges
-    /// ([`Hero::check`]); the original's values where the assets hold no such file.
+    /// ([`Hero::check`]); the game's defaults where the assets hold no such file.
     pub fn hero(&self) -> Result<&Hero> {
         self.hero
             .get_or_init(|| {
@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn the_heros_table_is_the_originals_without_a_file_and_checked_with_one() {
+    fn the_heros_table_is_the_defaults_without_a_file_and_checked_with_one() {
         let dir =
             std::env::temp_dir().join(format!("opensacred-game-rules-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -209,7 +209,7 @@ mod tests {
             std::fs::write(dir.join("rules").join(HERO), text).unwrap();
             Tables::new(&dir)
         };
-        // A slot every fifth level from 5 to 65, thirteen offered, the rest the original's.
+        // A slot every fifth level from 5 to 65, thirteen offered, the rest the defaults.
         let tables = write(
             "(skills: (opens_at: Some([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65]), offered: 13))",
         );
@@ -220,7 +220,7 @@ mod tests {
                 hero.skills.held,
                 hero.skills.opens_at.as_ref().map(Vec::len)
             ),
-            (13, 2, Some(13))
+            (13, 0, Some(13))
         );
         let out = write("(skills: (offered: 17))")
             .hero()

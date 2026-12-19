@@ -203,8 +203,10 @@ use crate::{arts, drops, making};
 /// the version 135 whether a placement's spell cleared its creature's mark (#5543); the version 136
 /// whether a creature's last walk ran, which its follower takes, in place of a follower's own
 /// gait after its partner (#5513); the version 137 the skill slots of the rules' own count, each
-/// base's slots up to its last held, which an older save's eight read into (#5625).
-pub const VERSION: u32 = 137;
+/// base's slots up to its last held, which an older save's eight read into (#5625); the version
+/// 138 the experience without its count of the skills learnt, which a load counts from the base
+/// (#5634).
+pub const VERSION: u32 = 138;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -1956,7 +1958,10 @@ fn put_character(
     }
     // The taskbar's "+" as the hero's points left it (`0x585260`, #1992).
     world.insert_resource(crate::points::Plus::loaded(&hero.experience));
-    world.insert_resource(crate::fight::Experience(hero.experience));
+    // Its skill slots counted from its base, which no save keeps apart from it.
+    world.insert_resource(crate::fight::Experience(
+        hero.experience.holding(&hero.base),
+    ));
     // Put back, not gained: no line of it over the hero.
     world.insert_resource(crate::rewards::Unearned(true));
     if let Some(mut arts) = world.get_resource_mut::<arts::HeroArts>() {
@@ -2671,6 +2676,33 @@ pub(crate) mod tests {
             (slots.arts, slots.selected),
             ([Some(1022), None, None, None, None], 1)
         );
+    }
+
+    #[test]
+    fn a_load_counts_the_heros_skill_slots_from_its_base() {
+        // A Dwarf of level 29 holding five skills, one to learn, as an older save read him: its
+        // count of the skills learnt passed over.
+        let mut base = opensacred_rules::fight::Base::default();
+        base.skills[..5].copy_from_slice(&[2, 10, 11, 5, 29]);
+        let text = ron::to_string(&Experience::carried((1_800_000, 29), (0, 9, 1), 5))
+            .unwrap()
+            .replace("to_learn:1)", "to_learn:1,learnt:3)");
+        let read: Experience = ron::from_str(&text).unwrap();
+        let saved = Character {
+            experience: read,
+            base,
+            ..character()
+        };
+        let mut world = bevy::prelude::World::new();
+        let entity = world.spawn_empty().id();
+        put_character(&mut world, entity, &saved, Some(99));
+        let rules = opensacred_rules::fight::Rules::default();
+        let mut loaded = world.resource::<crate::fight::Experience>().0;
+        let mut carried = Experience::carried((1_800_000, 29), (0, 9, 1), 5);
+        let to_30 = opensacred_rules::fight::level_end(29) - 1_800_000;
+        assert!(loaded.add(to_30, &rules) && carried.add(to_30, &rules));
+        // Level 30 counts his five slots, the one to learn and the one it opens.
+        assert_eq!((loaded.skill_points, carried.skill_points), (13, 13));
     }
 
     #[test]

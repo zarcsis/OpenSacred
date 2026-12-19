@@ -50,8 +50,11 @@ pub struct Experience {
     pub attribute_points: u32,
     pub skill_points: u32,
     to_learn: u32,
-    /// The skills learnt, whose slots count in the skill points as they did open.
-    learnt: u32,
+    /// The skill slots that hold a skill, which count in a level's skill points (`0x57E160`):
+    /// counted from the hero's base as its character is put on it ([`Experience::holding`]),
+    /// one more for each skill learnt.
+    #[serde(skip)]
+    held: u32,
 }
 
 impl Default for Experience {
@@ -62,7 +65,7 @@ impl Default for Experience {
             attribute_points: 0,
             skill_points: 0,
             to_learn: 0,
-            learnt: 0,
+            held: 0,
         }
     }
 }
@@ -74,24 +77,35 @@ pub(crate) const TOP_LEVEL: u32 = 216;
 const SKILL_LEVELS: [u32; 6] = [3, 6, 12, 20, 30, 50];
 
 impl Experience {
-    /// The experience of a new hero under `skills`: the first level, no points, and the skills it
-    /// may learn at the start.
+    /// The experience of a new hero under `skills`: the first level, no points, the skills it
+    /// holds and those it may learn at the start.
     pub fn starting(skills: &hero::Skills) -> Self {
         Self {
             to_learn: skills.to_learn,
+            held: skills.held,
+            ..Self::default()
+        }
+    }
+
+    /// The experience of a hero of `base` started again at the first level under `skills`: no
+    /// points, its slots held counted, and the skills to learn of the start that it does not
+    /// hold.
+    pub fn restarted(skills: &hero::Skills, base: &Base) -> Self {
+        let held = base.held();
+        Self {
+            to_learn: (skills.held + skills.to_learn).saturating_sub(held),
+            held,
             ..Self::default()
         }
     }
 
     /// The experience of a hero carried from its file (`0x585260`; docs/02 §9, "The creature";
     /// #2362): its `points` at its `level`, the attribute and skill points and the skills to learn
-    /// that the file leaves it, and the skills it learnt, those of its `held` slots past those that
-    /// a new hero holds under `skills`.
+    /// that the file leaves it, and its `held` slots.
     pub fn carried(
         (points, level): (u64, u32),
         (attribute_points, skill_points, to_learn): (u32, u32, u32),
         held: u32,
-        skills: &hero::Skills,
     ) -> Self {
         Self {
             points,
@@ -99,7 +113,16 @@ impl Experience {
             attribute_points,
             skill_points,
             to_learn,
-            learnt: held.saturating_sub(skills.held),
+            held,
+        }
+    }
+
+    /// This experience on the hero of `base`, the slots it holds counted.
+    #[must_use]
+    pub fn holding(self, base: &Base) -> Self {
+        Self {
+            held: base.held(),
+            ..self
         }
     }
 
@@ -121,9 +144,9 @@ impl Experience {
 
     /// Adds `earned` (`0x57E160`), the experience held below the top level's end, and gives the
     /// levels it reaches: for each, an attribute point, and for each level `p` reached, the skill
-    /// points of the skill slots held and open ([`hero::Skills::points`]: those a new hero holds,
-    /// those learnt and to learn, and one more open from each of the rules' levels that open one
-    /// up to `p`); returns whether the level grew.
+    /// points of the skill slots held and open ([`hero::Skills::points`]: those that hold a
+    /// skill, those to learn, and one more open from each of the rules' levels that open one up
+    /// to `p`); returns whether the level grew.
     pub fn add(&mut self, earned: u64, rules: &Rules) -> bool {
         self.points = (self.points + earned).min(level_end(TOP_LEVEL) - 1);
         let reached = level_of(self.points, self.level);
@@ -137,10 +160,7 @@ impl Experience {
                 .iter()
                 .filter(|&&t| from < t && t <= p)
                 .count();
-            let n = rules.skills.held
-                + self.learnt
-                + self.to_learn
-                + u32::try_from(opened).unwrap_or(0);
+            let n = self.held + self.to_learn + u32::try_from(opened).unwrap_or(0);
             self.skill_points += rules.skills.points(n);
         }
         self.attribute_points += reached - from;
@@ -1975,6 +1995,12 @@ impl Base {
         base
     }
 
+    /// The skill slots that hold a skill.
+    pub fn held(&self) -> u32 {
+        let held = self.skills.iter().filter(|&&skill| skill != 0).count();
+        u32::try_from(held).unwrap_or(u32::MAX)
+    }
+
     /// The skills that the hero may learn now (`0x581070`): its class's list, less the skills
     /// it holds, the first `offered` in order ([`Rules::offered`]).
     pub fn learnable_now(&self, offered: usize) -> Vec<u8> {
@@ -2033,7 +2059,7 @@ impl Base {
             return false;
         };
         experience.to_learn -= 1;
-        experience.learnt += 1;
+        experience.held += 1;
         self.skills[slot] = skill;
         self.levels[slot] = 1;
         true
@@ -2053,7 +2079,7 @@ impl Base {
                 let Some(slot) = self.skills.iter().position(|&s| s == 0) else {
                     return false;
                 };
-                experience.learnt += 1;
+                experience.held += 1;
                 self.skills[slot] = skill;
                 slot
             }

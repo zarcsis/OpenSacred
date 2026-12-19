@@ -1334,7 +1334,8 @@ const MORE_TEXTS: [&str; 2] = ["1100", "1159"];
 
 /// The rows whose "+" the window draws (`0x6A8DF0`, `0x6A9790`), while points wait or the learning
 /// mode is on (`0x6AC310`): the attributes' six with attribute points, the learning mode's skills
-/// to learn, else the skills held and the first empty slot while skills wait to be learnt.
+/// to learn, else the skills held; and the first empty slot's while skills wait to be learnt,
+/// whatever points wait (`0x6A9EFE`).
 fn pluses(
     experience: &opensacred_rules::fight::Experience,
     (held, candidates): (usize, usize),
@@ -1354,17 +1355,31 @@ fn pluses_of(
     (held, candidates): (usize, usize),
     (attributes, learning): (bool, bool),
 ) -> Vec<u8> {
-    let shown = attribute_points > 0 || skill_points > 0 || learning;
-    let rows = if !shown {
-        0
-    } else if attributes {
+    let rows = if attributes {
         if attribute_points > 0 { 6 } else { 0 }
     } else if learning {
         if to_learn > 0 { candidates } else { 0 }
+    } else if attribute_points > 0 || skill_points > 0 {
+        held
     } else {
-        held + usize::from(to_learn > 0 && held < 8)
+        0
     };
-    (0..8).take(rows).collect()
+    let mut pluses: Vec<u8> = (0..8).take(rows).collect();
+    if !(attributes || learning) && to_learn > 0 && held < 8 {
+        pluses.push(u8::try_from(held).unwrap_or(u8::MAX));
+    }
+    pluses
+}
+
+/// Whether a click on the "+" of the row `row` is taken (`0x6AC310`, `0x6A9EFE`): every "+" while
+/// points wait or the learning mode is on, else the first empty slot's of the skills while skills
+/// wait to be learnt.
+fn takes_click(
+    (points, learning, attributes): (bool, bool, bool),
+    to_learn: u32,
+    (row, first_empty): (usize, Option<usize>),
+) -> bool {
+    points || learning || (!attributes && to_learn > 0 && first_empty == Some(row))
 }
 
 /// The text of `sheet` of the name `name` among those it keeps.
@@ -2128,7 +2143,7 @@ fn spend(
         return;
     }
     let points = experience.attribute_points > 0 || experience.skill_points > 0;
-    if !(points || learning.0) {
+    if !(points || learning.0 || experience.to_learn() > 0) {
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
@@ -2140,13 +2155,21 @@ fn spend(
     }) else {
         return;
     };
-    plus.glowing = false;
     let Some((mut base, holding, effects, mut combat, mut regenerates, mut health, saddle)) =
         heroes.iter_mut().next()
     else {
         return;
     };
     let slot = usize::from(i);
+    let first_empty = base.skills.iter().position(|&skill| skill == 0);
+    if !takes_click(
+        (points, learning.0, attributes.0),
+        experience.to_learn(),
+        (slot, first_empty),
+    ) {
+        return;
+    }
+    plus.glowing = false;
     let level = experience.level;
     let spent = if experience.attribute_points > 0 && i <= 5 && attributes.0 {
         base.0.raise_attribute(slot, &mut experience.0)
@@ -2690,6 +2713,22 @@ mod tests {
         );
         experience.attribute_points = 0;
         assert!(pluses(&experience, (2, 6), (true, false)).is_empty());
+        // Its points spent, the first empty slot's "+" alone while the skill waits to be learnt
+        // (`0x6A9EFE`), and its click alone taken.
+        experience.skill_points = 0;
+        assert_eq!(pluses(&experience, (2, 6), (false, false)), [2]);
+        let taken = |row| takes_click((false, false, false), 1, (row, Some(2)));
+        assert_eq!((taken(0), taken(1), taken(2)), (false, false, true));
+        assert!(!takes_click((false, false, true), 1, (2, Some(2))));
+        assert!(!takes_click((false, false, false), 0, (2, Some(2))));
+        assert!(takes_click((true, false, false), 0, (0, Some(2))));
+        // A new hero holds none, its "+" 0 open to the learning mode at the level 1.
+        let new = opensacred_rules::fight::Experience::starting(rules.skills());
+        assert_eq!(pluses(&new, (0, 8), (false, false)), [0]);
+        assert_eq!(
+            pluses(&new, (0, 8), (false, true)),
+            [0, 1, 2, 3, 4, 5, 6, 7]
+        );
     }
 
     #[test]

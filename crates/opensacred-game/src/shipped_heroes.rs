@@ -48,13 +48,6 @@ pub fn characters(shared: &crate::sectors::Shared, tables: &Tables) -> Vec<(u8, 
         }
     };
     let balance = shared.tables.balance().ok();
-    let skills = match shared.tables.hero() {
-        Ok(hero) => hero.skills.clone(),
-        Err(e) => {
-            warn!("shipped_heroes: the hero's table: {e:#}");
-            opensacred_rules::hero::Skills::default()
-        }
-    };
     saved
         .iter()
         .filter_map(|hero| {
@@ -62,7 +55,7 @@ pub fn characters(shared: &crate::sectors::Shared, tables: &Tables) -> Vec<(u8, 
                 character(
                     hero,
                     opensacred_rules::fight::Base::of(&record),
-                    (&shared.assets, balance, &skills),
+                    (&shared.assets, balance),
                     Some(tables),
                 )
             });
@@ -80,19 +73,19 @@ pub fn characters(shared: &crate::sectors::Shared, tables: &Tables) -> Vec<(u8, 
 /// The character of the installation's hero `saved`: its values over its class's `base` (its
 /// record's of `Creature.pak`), its combat arts its file's, their times by the arts' tables of
 /// `assets` and the balance and by its skills (which the game's values make anew with its items'
-/// bonuses as the hero stands, `arts`), its items made by `tables`, its experience counted under
-/// the hero's table's `skills`, and its wins those its summary tells.
+/// bonuses as the hero stands, `arts`), its items made by `tables`, and its wins those its
+/// summary tells.
 pub fn character(
     saved: &SavedHero,
     mut base: opensacred_rules::fight::Base,
-    (assets, balance, skills): (&Path, Option<&Balance>, &opensacred_rules::hero::Skills),
+    (assets, balance): (&Path, Option<&Balance>),
     tables: Option<&Tables>,
 ) -> Result<Character> {
     let hero = Shipped(&saved.hero);
     let kind = saved.hero.class;
     let class = Class::of_creature(kind).with_context(|| format!("no hero's class {kind}"))?;
     hero.base(&mut base);
-    let experience = hero.experience(skills);
+    let experience = hero.experience();
     let skills = crate::fight::hero_skills(&base, experience.level, &Default::default());
     let arts =
         crate::arts::HeroArts::new_game(assets, kind, &saved.hero.arts, skills, balance).arts;
@@ -240,11 +233,8 @@ impl Shipped<'_> {
     }
 
     /// Its experience: its points at its level, the points and skills its file leaves it, and
-    /// the skills it holds past those a new hero holds under `skills` counted as it learnt them.
-    fn experience(
-        &self,
-        skills: &opensacred_rules::hero::Skills,
-    ) -> opensacred_rules::fight::Experience {
+    /// the slots that hold its skills.
+    fn experience(&self) -> opensacred_rules::fight::Experience {
         let s = &self.0.stats;
         let held = s.skills.iter().filter(|&&skill| skill != 0).count();
         opensacred_rules::fight::Experience::carried(
@@ -255,7 +245,6 @@ impl Shipped<'_> {
                 u32::from(s.to_learn),
             ),
             u32::try_from(held).unwrap_or(0),
-            skills,
         )
     }
 
@@ -398,7 +387,7 @@ mod tests {
             ..HeroEntry::default()
         };
         let shipped = Shipped(&hero);
-        let experience = shipped.experience(&opensacred_rules::hero::Skills::default());
+        let experience = shipped.experience();
         assert_eq!(
             (
                 experience.points,
@@ -478,11 +467,7 @@ mod tests {
         let character = character(
             &saved,
             opensacred_rules::fight::Base::default(),
-            (
-                Path::new("no assets"),
-                None,
-                &opensacred_rules::hero::Skills::default(),
-            ),
+            (Path::new("no assets"), None),
             None,
         )
         .unwrap();

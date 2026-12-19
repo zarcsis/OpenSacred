@@ -2521,7 +2521,12 @@ fn the_levels_end_at_the_originals_experience() {
 #[test]
 fn a_level_gives_an_attribute_point_and_skill_points_by_the_slots() {
     let rules = Rules::default();
-    let mut experience = Experience::default();
+    // A hero of the original's start: its record's two skills held.
+    let mut experience = Experience::starting(&hero::Skills {
+        held: hero::HELD,
+        to_learn: 0,
+        ..hero::Skills::default()
+    });
     assert!(!experience.add(299, &rules));
     // Level 2: one attribute point, one skill point.
     assert!(experience.add(1, &rules));
@@ -2716,9 +2721,9 @@ fn a_skills_effects_list_its_curves_at_its_level() {
 #[test]
 fn a_skill_learnt_takes_the_first_empty_slot_and_keeps_the_points_count() {
     let rules = Rules::default();
-    let mut experience = Experience::default();
     let mut base = Base::of(&recordless(163));
     base.skills = slots([12, 25, 0, 0, 0, 0, 0, 0]);
+    let mut experience = Experience::default().holding(&base);
     base.learnable = [12, 25, 1, 3, 4, 10, 9, 22, 7, 8, 0, 0, 0, 0, 0, 0];
     // The list less the skills held, the first eight.
     assert_eq!(
@@ -2796,9 +2801,9 @@ fn the_slots_are_saved_to_the_last_held_and_read_at_any_count_up_to_their_most()
 #[test]
 fn a_skill_given_takes_no_points_and_counts_as_learnt() {
     let rules = Rules::default();
-    let mut experience = Experience::default();
     let mut base = Base::of(&recordless(163));
     base.skills = slots([2, 10, 0, 0, 0, 0, 0, 0]);
+    let mut experience = Experience::default().holding(&base);
     // The Dwarf's smithing at 5, Constitution raised to 3, at level 1 with no points.
     assert!(base.give_skill(33, 5, &mut experience));
     assert!(base.give_skill(10, 3, &mut experience));
@@ -4792,8 +4797,7 @@ fn a_knocked_down_hero_keeps_a_ninth_of_its_health() {
 #[test]
 fn a_carried_hero_counts_its_learnt_skills_in_its_next_levels_points() {
     // The installation's Dwarf: level 29, five skills held, one to learn, nine points.
-    let skills = hero::Skills::default();
-    let mut dwarf = Experience::carried((1_800_000, 29), (0, 9, 1), 5, &skills);
+    let mut dwarf = Experience::carried((1_800_000, 29), (0, 9, 1), 5);
     assert_eq!(
         (dwarf.level, dwarf.skill_points, dwarf.to_learn()),
         (29, 9, 1)
@@ -4810,17 +4814,19 @@ fn a_carried_hero_counts_its_learnt_skills_in_its_next_levels_points() {
         ),
         (30, 1, 13, 2)
     );
-    // Carried under a table whose new hero holds none, his five count all the same.
-    let none = hero::Hero {
-        skills: hero::Skills { held: 0, ..skills },
+    // Under the original's table, whose new hero holds two, his five count all the same.
+    let original = hero::Hero {
+        skills: hero::Skills {
+            held: hero::HELD,
+            to_learn: 0,
+            ..hero::Skills::default()
+        },
     };
-    let mut carried = Experience::carried((1_800_000, 29), (0, 9, 1), 5, &none.skills);
-    assert!(carried.add(
+    assert!(kept.add(
         level_end(29) - 1_800_000,
-        &Rules::default().with_hero(&none)
+        &Rules::default().with_hero(&original)
     ));
-    assert!(kept.add(level_end(29) - 1_800_000, &Rules::default()));
-    assert_eq!(carried.skill_points, kept.skill_points);
+    assert_eq!(kept.skill_points, dwarf.skill_points);
 }
 
 #[test]

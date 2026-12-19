@@ -28,8 +28,17 @@ fn grown(base: &mut Base, experience: &mut Experience, level: u32, rules: &Rules
     points
 }
 
+/// The original's table: its new hero holds its record's two skills and learns none.
+fn original() -> Skills {
+    Skills {
+        held: HELD,
+        to_learn: 0,
+        ..Skills::default()
+    }
+}
+
 #[test]
-fn the_tables_defaults_are_the_originals() {
+fn the_tables_defaults_are_the_originals_but_the_starting_skills_chosen() {
     let hero = Hero::default();
     assert_eq!(hero.check(), Ok(()));
     assert_eq!(Rules::default().with_hero(&hero), Rules::default());
@@ -41,8 +50,10 @@ fn the_tables_defaults_are_the_originals() {
             skills.slots_a_point,
             skills.offered
         ),
-        (2, 0, 2, 8)
+        (0, 2, 2, 8)
     );
+    // The original's two held become two to learn.
+    assert_eq!((HELD, CHOSEN), (2, 2));
     assert_eq!((skills.opens_at.as_ref(), skills.most_points), (None, None));
     // The record's two skills and its class's list of sixteen, as `Creature.pak` holds them.
     let record = recordless(1);
@@ -69,7 +80,7 @@ fn a_file_reads_with_its_missing_fields_the_originals() {
 #[test]
 fn each_field_is_checked_against_its_range() {
     let with = |change: fn(&mut Skills)| {
-        let mut hero = Hero::default();
+        let mut hero = Hero { skills: original() };
         change(&mut hero.skills);
         hero.check()
     };
@@ -168,14 +179,8 @@ fn a_slot_every_fifth_level_and_thirteen_offered_learn_the_whole_list() {
 }
 
 #[test]
-fn a_new_hero_of_none_held_and_two_to_learn_holds_none() {
-    let rules = Rules::default().with_hero(&Hero {
-        skills: Skills {
-            held: 0,
-            to_learn: 2,
-            ..Skills::default()
-        },
-    });
+fn a_new_hero_holds_none_and_learns_two_of_its_classs_list() {
+    let rules = Rules::default();
     let mut record = recordless(1);
     record.class = crate::minds::HEROES;
     record.skills = [12, 25];
@@ -201,13 +206,40 @@ fn a_new_hero_of_none_held_and_two_to_learn_holds_none() {
     // Learnt, its skills count as they did to learn.
     let points = grown(&mut base, &mut experience, 3, &rules);
     assert_eq!(points, [1, 2]);
-    // The default hero of its type holds its record's two.
-    let default = Base::hero(&record, &Skills::default());
-    assert_eq!(default.skills[..3], [12, 25, 0]);
-    assert_eq!(
-        Experience::starting(&Skills::default()),
-        Experience::default()
-    );
+    // Its record's two learnt first, then the list's next.
+    assert_eq!(base.skills[..4], [12, 25, 1, 0]);
+    // The original's new hero holds its record's two, and its levels give the same points.
+    let mut held = Base::hero(&record, &original());
+    assert_eq!(held.skills[..3], [12, 25, 0]);
+    let mut start = Experience::starting(&original());
+    let rules_held = Rules::default().with_hero(&Hero { skills: original() });
+    assert_eq!(grown(&mut held, &mut start, 3, &rules_held), [1, 2]);
+}
+
+#[test]
+#[ignore = "needs the game files in OriginalGame/"]
+fn each_classs_new_hero_holds_none_and_is_offered_its_records_two_first() {
+    let rules = Rules::default();
+    // The eight classes' types (docs/02 §6.2).
+    let heroes: Vec<_> = crate::arts::tests::game_heroes()
+        .into_iter()
+        .filter(|record| [1, 2, 3, 4, 5, 6, 8, 9].contains(&record.id))
+        .collect();
+    assert_eq!(heroes.len(), 8);
+    for record in heroes {
+        let mut base = Base::hero(&record, rules.skills());
+        let mut experience = Experience::starting(rules.skills());
+        assert_eq!(base.skills, [0; crate::fight::SLOTS], "{}", record.id);
+        assert_eq!(experience.to_learn(), 2, "{}", record.id);
+        let offered = base.learnable_now(rules.offered());
+        assert_eq!(offered[..2], record.skills, "{}", record.id);
+        assert_eq!(offered.len(), 8, "{}", record.id);
+        for skill in record.skills {
+            assert!(base.learn(skill, &mut experience), "{}", record.id);
+        }
+        assert_eq!(base.skills, Base::of(&record).skills, "{}", record.id);
+        assert_eq!(experience.to_learn(), 0, "{}", record.id);
+    }
 }
 
 #[test]
@@ -246,4 +278,30 @@ fn the_tables_levels_take_the_balances_place() {
     let mut three = Experience::default();
     assert!(three.add(level_end(2), &balance_levels));
     assert_eq!(three.to_learn(), 1);
+}
+
+#[test]
+fn a_hero_started_again_keeps_its_skills_and_learns_the_starts_it_lacks() {
+    let slots = |held: &[u8]| {
+        let mut slots = [0; crate::fight::SLOTS];
+        slots[..held.len()].copy_from_slice(held);
+        slots
+    };
+    let mut base = seraphim();
+    base.skills = slots(&[]);
+    let skills = Skills::default();
+    // Holding none, its two to learn again; holding one, one; holding three, none.
+    let none = Experience::restarted(&skills, &base);
+    assert_eq!((none.to_learn(), none.level, none.skill_points), (2, 1, 0));
+    base.skills = slots(&[12]);
+    assert_eq!(Experience::restarted(&skills, &base).to_learn(), 1);
+    base.skills = slots(&[12, 25, 1]);
+    let mut three = Experience::restarted(&skills, &base);
+    assert_eq!(three.to_learn(), 0);
+    // Its three slots count in the level 2's points: ⌈3/2⌉.
+    assert!(three.add(level_end(1), &Rules::default()));
+    assert_eq!(three.skill_points, 2);
+    // Under the original's table its two held, none to learn.
+    base.skills = slots(&[12, 25]);
+    assert_eq!(Experience::restarted(&original(), &base).to_learn(), 0);
 }

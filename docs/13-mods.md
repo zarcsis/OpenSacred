@@ -118,7 +118,7 @@ A patch adds and changes; it takes no record out, which other records may name.
   A mod's Fluent files under `patches/text/`, at the texts' paths, give messages by their ids: one whose id the game holds replaces it, another is added.
 - **The rules' own tables.**
   What the original keeps in its code and not in its files, a count, a limit or a rule's choice, the rules hold as named constants (CLAUDE.md, "Documentation").
-  Where a mod needs one, it becomes a field of a table of the rules' own, under `rules/`: a typed record whose every field defaults to the original's value.
+  Where a mod needs one, it becomes a field of a table of the rules' own, under `rules/`: a typed record whose every field defaults to the original's value, or to the game's own where a row of `docs/decisions/` departs from it.
   Such a table has no file among the converted assets, the base game reads its defaults, and a mod patches it as any table.
   Each field has its range, which the load checks; the rules' property tests run over the range, and the oracle's vectors pin the defaults (docs/03 §3.4).
 
@@ -270,7 +270,7 @@ What the original fixes, and where the rule mod's data stands in for it:
 
 What the engine holds so that the mod is these values alone:
 
-- the rules' own table of the hero, `rules/hero.ron` (`opensacred_rules::hero::Hero`), read by the tables' loader where the assets hold it, else the original's values, each field checked against its range as it is read;
+- the rules' own table of the hero, `rules/hero.ron` (`opensacred_rules::hero::Hero`), read by the tables' loader where the assets hold it, else the game's defaults, each field checked against its range as it is read;
 - the hero's slots as many as its type's record names skills, its two and its class's list's sixteen (`opensacred_rules::fight::SLOTS`), more than any table can open, so that `opensacred_rules::fight::Base` keeps a fixed array;
 - a save's slots (`saves::Character`) a tuple up to the last slot held, read at any count up to the most, an older save's eight still read (PLAN.md ADR-08);
 - the statistics window's list of the skills and its learning mode's list drawn to any count of rows, scrolled where the rows pass the panel (docs/re/character.md, "The window"), with no change on the screen under the defaults;
@@ -282,9 +282,8 @@ The classes' lists of skills are `tables/creatures.ron`'s already, and the mod p
 | Mod | Its values |
 |---|---|
 | the fifteen skill slots | a slot opened at every fifth level from 5 to 65; the learning mode offering the class's whole list; the skill points' share and most the maintainer's choice |
-| the starting skills left to the player | none held at the start, two to learn |
 
-The first as its patch, its whole data layer, by the fields of `opensacred_rules::hero::Skills`:
+Its patch, its whole data layer, by the fields of `opensacred_rules::hero::Skills`:
 
 ```ron
 // patches/rules/hero.ron
@@ -309,7 +308,7 @@ A row leaves this table with the pull request that does its work, which brings t
 | M7 | the saves' and the heroes' record of their mods, the load's question, the choice's line (§3, §4) | the patches |
 | M7 | the menus' Mods entry | the loader |
 | M7 | the release's own mods in its archive | the loader; the record before any rule mod ships |
-| M7 | the fifteen skill slots and the starting skills, two mods (§9) | the patches, the record, M6's window |
+| M7 | the fifteen skill slots, a mod (§9) | the patches, the record, M6's window |
 | M7 | the HD packs as mods (§2.1) | the loader; the upscaling (docs/05 §5) |
 | M7 | the API's reference, generated (§7) | the patches |
 | M9 | the host's and the clients' agreement (§5) | M9's design |

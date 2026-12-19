@@ -428,34 +428,41 @@ fn game_tables() -> Tables {
     }
 }
 
-fn game_file(path: &str) -> Vec<u8> {
+pub(crate) fn game_file(path: &str) -> Vec<u8> {
     let file = opensacred_locate::original().join(path);
     std::fs::read(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
 }
 
-/// The skills of the heroes' types of `OriginalGame/PAK/Creature.pak`, at level 1, by type.
-fn game_skills() -> Vec<(u32, Vec<(u8, u32)>)> {
+/// The records of the heroes' types of `OriginalGame/PAK/Creature.pak`, by type.
+pub(crate) fn game_heroes() -> Vec<opensacred_data::tables::Creature> {
     let creatures = opensacred_formats::tables::creatures(&game_file("PAK/Creature.pak")).unwrap();
     creatures
         .iter()
         .filter(|c| (1..=9).contains(&c.id))
-        .map(|c| {
-            let record = opensacred_data::tables::Creature {
-                id: c.id,
-                class: c.class,
-                flags: c.flags,
-                experience: c.experience,
-                base: c.base,
-                skills: c.skills,
-                skills_extra: c.skills_extra,
-                speed: c.speed,
-                bonus: c.bonus,
-                bonus_value: c.bonus_value,
-                bonus_class: c.bonus_class,
-                damping: c.damping,
-            };
-            let base = crate::fight::Base::of(&record);
-            (c.id, crate::fight::skills(&base, 1, true))
+        .map(|c| opensacred_data::tables::Creature {
+            id: c.id,
+            class: c.class,
+            flags: c.flags,
+            experience: c.experience,
+            base: c.base,
+            skills: c.skills,
+            skills_extra: c.skills_extra,
+            speed: c.speed,
+            bonus: c.bonus,
+            bonus_value: c.bonus_value,
+            bonus_class: c.bonus_class,
+            damping: c.damping,
+        })
+        .collect()
+}
+
+/// The skills of the heroes' types of `OriginalGame/PAK/Creature.pak`, at level 1, by type.
+fn game_skills() -> Vec<(u32, Vec<(u8, u32)>)> {
+    game_heroes()
+        .iter()
+        .map(|record| {
+            let base = crate::fight::Base::of(record);
+            (record.id, crate::fight::skills(&base, 1, true))
         })
         .collect()
 }
