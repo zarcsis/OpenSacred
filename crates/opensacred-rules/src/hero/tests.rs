@@ -169,22 +169,22 @@ fn a_slot_every_fifth_level_and_thirteen_offered_learn_the_whole_list() {
 
 #[test]
 fn a_new_hero_of_none_held_and_two_to_learn_holds_none() {
-    let skills = Skills {
-        held: 0,
-        to_learn: 2,
-        ..Skills::default()
-    };
     let rules = Rules::default().with_hero(&Hero {
-        skills: skills.clone(),
+        skills: Skills {
+            held: 0,
+            to_learn: 2,
+            ..Skills::default()
+        },
     });
     let mut record = recordless(1);
     record.class = crate::minds::HEROES;
     record.skills = [12, 25];
     record.skills_extra = seraphim().learnable;
-    let mut base = Base::hero(&record, &skills);
+    // As the game makes a new hero, by the rules' table.
+    let mut base = Base::hero(&record, rules.skills());
     assert_eq!(base.learnable, record.skills_extra);
     assert_eq!(base.skills, [0; crate::fight::SLOTS]);
-    let mut experience = Experience::starting(&skills);
+    let mut experience = Experience::starting(rules.skills());
     assert_eq!((experience.to_learn(), experience.skill_points), (2, 0));
     // Its type's two skills are offered first (docs/re/character.md, "The setting
     // `DEFAULT_SKILLS`").

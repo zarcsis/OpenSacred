@@ -2787,7 +2787,10 @@ fn the_slots_are_saved_to_the_last_held_and_read_at_any_count_up_to_their_most()
     let error = serde_json::from_value::<Base>(more)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("at most 18 skill slots"), "{error}");
+    assert!(
+        error.contains("invalid length 19, expected at most 18 skill slots"),
+        "{error}"
+    );
 }
 
 #[test]
