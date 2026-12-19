@@ -2269,3 +2269,65 @@ fn a_held_creature_parts_not_from_its_crowded_cell() {
     assert!(parted(false));
     assert!(!parted(true));
 }
+
+#[test]
+fn a_magicians_own_heal_or_shield_and_its_aid_each_take_their_friend() {
+    // docs/re/ai.md, "The creatures' spells" (`0x4D3580`…`0x4D37F7`): the hero's hostiles in his
+    // list's order but the caster, those it is not hostile to, nearer than 700; its type's heal on
+    // the least share, its shield on the greatest, itself where none is below or above it; the
+    // aid's heal on the first wounded, its shield on the last that fights.
+    let id = |bits| Entity::from_raw_u32(bits).unwrap();
+    let mut mage = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, true),
+        Some(10),
+        [70.0, 180.0],
+        (266, 2),
+    );
+    mage.side = 2;
+    let friend = |bits, at: Vec3, creature, health, fights| Friend {
+        entity: id(bits),
+        at,
+        side: 2,
+        creature,
+        health: (health, 100),
+        fights,
+    };
+    let friends = [
+        friend(1, Vec3::new(100.0, 0.0, 0.0), 266, 90, true),
+        friend(9, Vec3::ZERO, 266, 50, true),
+        friend(2, Vec3::new(0.0, 40.0, 699.4), 266, 20, false),
+        friend(3, Vec3::new(700.0, 0.0, 0.0), 266, 10, true),
+        // The spider 75, hostile to all.
+        friend(4, Vec3::new(50.0, 0.0, 0.0), 75, 5, true),
+        friend(5, Vec3::new(200.0, 0.0, 0.0), 266, 60, true),
+    ];
+    let near = friends_of(&friends, (id(9), &mage), Vec3::ZERO);
+    let ids: Vec<u32> = near.iter().map(|f| f.entity.index_u32()).collect();
+    assert_eq!(ids, [1, 2, 5]);
+    let who = |found: Option<(Entity, Vec3)>| found.map(|(entity, _)| entity.index_u32());
+    assert_eq!(who(aided(opensacred_rules::casts::HEAL, &near)), Some(2));
+    assert_eq!(
+        who(aided(opensacred_rules::casts::FIRE_SKIN, &near)),
+        Some(5)
+    );
+    assert_eq!(who(aided(opensacred_rules::casts::HEAL, &near[..1])), None);
+    let own = |health| Some((id(9), Vec3::ZERO, health, 100));
+    for (spell, health, expected) in [
+        (opensacred_rules::casts::HEAL, 50, 2),
+        (opensacred_rules::casts::HEAL, 10, 9),
+        (opensacred_rules::casts::FIRE_SKIN, 50, 1),
+        (opensacred_rules::casts::STONE_SKIN, 95, 9),
+    ] {
+        assert_eq!(
+            who(friend_by_share(spell, own(health), &near)),
+            Some(expected),
+            "{spell} {health}"
+        );
+    }
+    assert_eq!(
+        who(friend_by_share(opensacred_rules::casts::HEAL, own(50), &[])),
+        Some(9)
+    );
+}

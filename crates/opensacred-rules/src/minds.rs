@@ -3985,27 +3985,24 @@ impl Mind {
                 (cast.hero_low, cast.followers),
                 rng,
             );
-            // Its friend's heal or shield by its chance (#1854).
+            // Its friend's heal or shield by its chance (#1854), its roll drawn also where its
+            // type's choice is a heal or a shield, which gives the aid up and goes to a friend or
+            // to itself, always cast (`0x4D36CD`–`0x4D36D5`).
             let aid = casts::aid_chance(creature).and_then(|chance| {
                 let roll = rng.below(101);
                 casts::aid(roll, chance, cast.friends, rng.below(3))
             });
-            // On a friend, it needs one of its kind; none, it stops. Sharifa's heal of the hero
-            // goes to her friend of the least share of health, herself where none is below her,
-            // so that it always has one (#1883).
-            let spell = aid.or(spell).filter(|&spell| {
-                !casts::on_a_friend(spell)
-                    || if spell == casts::HEAL {
-                        cast.friends.0 || (creature == casts::SHARIFA && cast.hero_low)
-                    } else {
-                        cast.friends.1
-                    }
-            });
+            let decided = match (spell, aid) {
+                (Some(spell), _) if casts::on_a_friend(spell) => {
+                    Pursues::Casts { spell, variant: 0 }
+                }
+                (_, Some(spell)) => Pursues::Aids { spell },
+                (Some(spell), None) => Pursues::Casts { spell, variant: 0 },
+                (None, None) => return Some(Pursues::Faces),
+            };
             // Its order's mark comes with an order alone (`0x4D6A70`).
-            return Some(spell.map_or(Pursues::Faces, |spell| {
-                self.mirrors = ORDER_GIVEN;
-                Pursues::Casts { spell, variant: 0 }
-            }));
+            self.mirrors = ORDER_GIVEN;
+            return Some(decided);
         }
         // It turns to its target, and the god and Anducar's copy may fight hand to hand after the
         // turn (`0x4D6C22`–`0x4D6C7D`, `0x4D6B17`, `0x4D7152`–`0x4D71A0`).
@@ -5356,7 +5353,7 @@ pub struct CastSight {
     /// The living creatures that its summons made (its list `+0x39C`; **hypothesis**: those that
     /// a creature's summon makes, which it does not hire), by which a summon becomes another.
     pub followers: u32,
-    /// A magician's friends within [`casts::FRIENDS_WITHIN`]: whether one is wounded
+    /// A magician's friends, near enough ([`casts::friend_near`]): whether one is wounded
     /// ([`casts::wounded`]), and whether one fights.
     pub friends: (bool, bool),
     /// Its id, of which a hornet's flank and the queen's circle take its parity and its low bits
@@ -5598,8 +5595,13 @@ pub enum Pursues {
     /// In the band, turned to the hero, it strikes by the choice of its attack's clip (one of
     /// five), unless it strikes already.
     Strikes(Option<u32>),
-    /// A caster casts its spell of the variant at its target (#1852, [`Mind::cast`]).
+    /// A caster casts its spell of the variant at its target (#1852, [`Mind::cast`]); a heal or a
+    /// shield ([`casts::on_a_friend`]) of a magician's type's choice on the friend of the least
+    /// share of health or of the greatest ([`casts::by_share`]).
     Casts { spell: u16, variant: u8 },
+    /// A magician's aid of its chance ([`casts::aid`]), its heal on the first friend wounded or its
+    /// shield on the last that fights (`0x4D36D5`–`0x4D37F7`).
+    Aids { spell: u16 },
     /// A caster's hold at the hero, the stone or the plant cage, that the hero's set 52 turns
     /// onto another ([`casts::turned_hold`], #3437): cast toward the hero still, it holds `onto`.
     HoldsTurned { spell: u16, onto: casts::Turned },
