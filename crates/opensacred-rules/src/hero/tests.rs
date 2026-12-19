@@ -279,3 +279,29 @@ fn the_tables_levels_take_the_balances_place() {
     assert!(three.add(level_end(2), &balance_levels));
     assert_eq!(three.to_learn(), 1);
 }
+
+#[test]
+fn a_hero_started_again_keeps_its_skills_and_learns_the_starts_it_lacks() {
+    let slots = |held: &[u8]| {
+        let mut slots = [0; crate::fight::SLOTS];
+        slots[..held.len()].copy_from_slice(held);
+        slots
+    };
+    let mut base = seraphim();
+    base.skills = slots(&[]);
+    let skills = Skills::default();
+    // Holding none, its two to learn again; holding one, one; holding three, none.
+    let none = Experience::restarted(&skills, &base);
+    assert_eq!((none.to_learn(), none.level, none.skill_points), (2, 1, 0));
+    base.skills = slots(&[12]);
+    assert_eq!(Experience::restarted(&skills, &base).to_learn(), 1);
+    base.skills = slots(&[12, 25, 1]);
+    let mut three = Experience::restarted(&skills, &base);
+    assert_eq!(three.to_learn(), 0);
+    // Its three slots count in the level 2's points: ⌈3/2⌉.
+    assert!(three.add(level_end(1), &Rules::default()));
+    assert_eq!(three.skill_points, 2);
+    // Under the original's table its two held, none to learn.
+    base.skills = slots(&[12, 25]);
+    assert_eq!(Experience::restarted(&original(), &base).to_learn(), 0);
+}
