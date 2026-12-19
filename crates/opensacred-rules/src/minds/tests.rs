@@ -10082,6 +10082,79 @@ fn a_magician_of_the_mark_8_choosing_no_spell_marks_no_order() {
     assert!(sharifa.cast_ordered());
 }
 
+/// A magician's type's own heal or shield is cast with no friend for it, and gives up the aid of
+/// its chance, whose roll is drawn still (docs/re/ai.md, "The friends", `0x4D36CD`).
+#[test]
+fn a_magicians_own_heal_or_shield_is_cast_without_a_friend_and_gives_up_its_aid() {
+    use crate::spawning::Script;
+    let decide = |creature: u32, scripted: u16, friends: (bool, bool), rolls: Vec<u32>| {
+        let mut mage = fighting(creature);
+        let sight = CastSight {
+            at_hero: false,
+            scripted,
+            friends,
+            ..hornets_cast(0, (0, false), false)
+        };
+        let mut rng = Script::new(rolls);
+        let answer = mage.cast(&hornets_sight(300.0, false), &sight, || true, &mut rng);
+        (answer, mage.cast_ordered(), rng.below(1000))
+    };
+    let cast = |spell| Some(Pursues::Casts { spell, variant: 0 });
+    // Its cast by a roll of 1, the deadline's roll, the aid's roll of 101 and its shield's of 3;
+    // the next roll, 9, comes after them.
+    for (creature, spell) in [(266, casts::FIRE_SKIN), (267, casts::HEAL)] {
+        for friends in [(false, false), (true, true)] {
+            assert_eq!(
+                decide(creature, spell, friends, vec![1, 0, 0, 0, 9]),
+                (cast(spell), true, 9),
+                "{creature} {friends:?}"
+            );
+        }
+    }
+}
+
+/// A magician's aid by its chance is a decision of its own: the heal of a friend wounded, else the
+/// fire skin or the stone skin of one that fights, else its type's spell.
+#[test]
+fn a_magicians_aid_heals_a_wounded_friend_or_shields_one_that_fights() {
+    use crate::spawning::Script;
+    let decide = |friends: (bool, bool), rolls: Vec<u32>| {
+        let mut mage = fighting(266);
+        let sight = CastSight {
+            at_hero: false,
+            scripted: 5,
+            friends,
+            ..hornets_cast(0, (0, false), false)
+        };
+        let answer = mage.cast(
+            &hornets_sight(300.0, false),
+            &sight,
+            || true,
+            &mut Script::new(rolls),
+        );
+        (answer, mage.cast_ordered())
+    };
+    let aids = |spell| (Some(Pursues::Aids { spell }), true);
+    assert_eq!(decide((true, true), vec![1, 0, 29]), aids(casts::HEAL));
+    assert_eq!(
+        decide((false, true), vec![1, 0, 0, 1]),
+        aids(casts::FIRE_SKIN)
+    );
+    assert_eq!(
+        decide((false, true), vec![1, 0, 0, 0]),
+        aids(casts::STONE_SKIN)
+    );
+    let fire = (
+        Some(Pursues::Casts {
+            spell: 5,
+            variant: 0,
+        }),
+        true,
+    );
+    assert_eq!(decide((true, true), vec![1, 0, 30]), fire);
+    assert_eq!(decide((false, false), vec![1, 0, 0]), fire);
+}
+
 /// A magician of the mark 8 of the class 5, the goblin mage 143, walks its run about its target,
 /// any other running it (`0x4D6C00`–`0x4D6C12`).
 #[test]

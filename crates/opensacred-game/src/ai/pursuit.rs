@@ -186,18 +186,22 @@ pub(super) fn pursue(
             },
         )
         .collect();
-    // The hero's hostiles alive, which a magician aids (#1854): each with its place, whether it
-    // is wounded and whether it fights.
-    let friends: Vec<(Entity, Vec3, bool, bool)> = creatures
+    // The hero's list of hostiles alive, in its order, of which a magician aids its friends
+    // (#1854, `0xAD3CE0`).
+    let friends: Vec<Friend> = nearest
+        .hostiles
         .iter()
-        .filter(|(_, _, _, mind, _, _, health, ..)| {
-            mind.hostile() && health.is_some_and(|health| health.current > 0)
-        })
-        .map(|(entity, transform, _, mind, _, _, health, ..)| {
-            let wounded = health.is_some_and(|health| {
-                opensacred_rules::casts::wounded(health.current, health.most)
-            });
-            (entity, transform.translation, wounded, mind.fighting())
+        .filter_map(|&friend| {
+            let (_, transform, _, mind, _, _, health, ..) = creatures.get(friend).ok()?;
+            let health = health.filter(|health| health.current > 0)?;
+            Some(Friend {
+                entity: friend,
+                at: transform.translation,
+                side: mind.side,
+                creature: mind.creature,
+                health: (health.current, health.most),
+                fights: mind.fighting(),
+            })
         })
         .collect();
     // The creatures not hostile to the hero alive, with their places and their health: the
@@ -515,20 +519,10 @@ pub(super) fn pursue(
             && walked();
         let stares = opensacred_rules::casts::stare(mind.creature).is_some();
         let demon = opensacred_rules::casts::big_demon(mind.creature);
-        // A magician's friends within its reach of them, the first wounded and the first that
-        // fights (#1854).
-        let near: Vec<&(Entity, Vec3, bool, bool)> = friends
-            .iter()
-            .filter(|(friend, at, ..)| {
-                *friend != entity
-                    && (*at - here).xz().length() <= opensacred_rules::casts::FRIENDS_WITHIN
-            })
-            .collect();
-        let wounded_friend = near
-            .iter()
-            .find(|(.., wounded, _)| *wounded)
-            .map(|f| (f.0, f.1));
-        let fighting_friend = near.iter().find(|(.., fights)| *fights).map(|f| (f.0, f.1));
+        // A magician's friends (#1854), the one its aid would heal and the one it would shield.
+        let near = friends_of(&friends, (entity, &mind), here);
+        let wounded_friend = aided(opensacred_rules::casts::HEAL, &near);
+        let fighting_friend = aided(opensacred_rules::casts::FIRE_SKIN, &near);
         // A caster's decision first (#1852), while it casts none; the casts the game follows.
         // A boss's or a champion's keep-back too, whatever its mark (#2563), and the goblins' run
         // round their group's striker (#4666).
@@ -712,6 +706,11 @@ pub(super) fn pursue(
         }
         let Some(pursues) = pursued else {
             continue;
+        };
+        // A magician's aid is cast as its other spells are, on the friend that the aid finds (#5541).
+        let (pursues, aids) = match pursues {
+            Pursues::Aids { spell } => (Pursues::Casts { spell, variant: 0 }, true),
+            pursues => (pursues, false),
         };
         if !mind.fighting() {
             mind.foe = None;
@@ -1132,28 +1131,29 @@ pub(super) fn pursue(
                 // Its cast's start writes its count, whether its launch test refuses it below, and
                 // an art of its marks' (the flowers' leap) as its order first runs.
                 mind.orders(spell, true);
-                // A heal or a shield on its friend (#1854), else at its target; Sharifa's heal on
-                // the friend of the least share of health within 700, herself first (#1883).
-                let friend = if spell == opensacred_rules::casts::HEAL
-                    && mind.creature == opensacred_rules::casts::SHARIFA
-                {
-                    let own = health.map(|health| (entity, here, health.current, health.most));
-                    let candidates: Vec<((Entity, Vec3), u32, u32)> = own
-                        .into_iter()
-                        .chain(allies.iter().copied().filter(|&(ally, at, ..)| {
-                            ally != entity
-                                && (at - here).xz().length()
-                                    < opensacred_rules::casts::FRIENDS_WITHIN
-                        }))
-                        .map(|(who, at, current, most)| ((who, at), current, most))
-                        .collect();
-                    opensacred_rules::casts::least_share(&candidates)
-                } else if spell == opensacred_rules::casts::HEAL {
-                    wounded_friend
-                } else {
-                    fighting_friend
-                };
+                // A heal or a shield on its friend (#1854), else at its target: the aid's on the
+                // friend it found, its type's own on the friend of the least share of health or of
+                // the greatest, itself first (#5541); Sharifa's heal on the creatures not hostile
+                // to the hero (#1883).
                 let (aimed, hero) = if opensacred_rules::casts::on_a_friend(spell) {
+                    let own = health.map(|health| (entity, here, health.current, health.most));
+                    let friend = if aids {
+                        aided(spell, &near)
+                    } else if mind.creature == opensacred_rules::casts::SHARIFA {
+                        let candidates: Vec<((Entity, Vec3), u32, u32)> = own
+                            .into_iter()
+                            .chain(allies.iter().copied().filter(|&(ally, at, ..)| {
+                                ally != entity
+                                    && opensacred_rules::casts::friend_near(
+                                        (at - here).xz().length(),
+                                    )
+                            }))
+                            .map(|(who, at, current, most)| ((who, at), current, most))
+                            .collect();
+                        opensacred_rules::casts::by_share(spell, &candidates)
+                    } else {
+                        friend_by_share(spell, own, &near)
+                    };
                     friend.unwrap_or((entity, here))
                 } else if opensacred_rules::casts::on_itself(spell) {
                     (entity, here)
@@ -1199,6 +1199,8 @@ pub(super) fn pursue(
                     );
                 }
             }
+            // Made a cast above.
+            Pursues::Aids { .. } => {}
             // A hold that the hero's set 52 turns (#3437): cast toward the hero still, at the
             // caster itself or at the hero's nearest hostile; with none listed it casts nothing
             // (**hypothesis**: the launch test refuses an order at no creature), and no level's
@@ -1510,6 +1512,72 @@ pub(super) fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
                 }
         )
     )
+}
+
+/// One of the hero's list of hostiles alive (`0xAD3CE0`), whom a magician may aid (#1854).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Friend {
+    /// The creature.
+    pub entity: Entity,
+    /// Its place.
+    pub at: Vec3,
+    /// Its side and its type, by which the caster is hostile to it or not.
+    pub side: u8,
+    pub creature: u32,
+    /// Its health and its most.
+    pub health: (u32, u32),
+    /// Whether it fights (the query `0x11`).
+    pub fights: bool,
+}
+
+/// The friends of a magician, `caster` of its mind, at `here` (`0x4D3580`…`0x4D36CD`): those of
+/// `friends`, in their order, but itself, to which it is not hostile (`0x549000`), near enough
+/// ([`opensacred_rules::casts::friend_near`]).
+pub(super) fn friends_of<'a>(
+    friends: &'a [Friend],
+    (caster, mind): (Entity, &Mind),
+    here: Vec3,
+) -> Vec<&'a Friend> {
+    friends
+        .iter()
+        .filter(|friend| {
+            friend.entity != caster
+                && !minds::hostile(mind.side, mind.creature, friend.side, friend.creature)
+                && opensacred_rules::casts::friend_near((friend.at - here).xz().length())
+        })
+        .collect()
+}
+
+/// The friend of `near` whom a magician's aid ([`opensacred_rules::casts::aid`]) gives `spell`,
+/// with its place (`0x4D36D5`–`0x4D37F7`): the heal the first wounded
+/// ([`opensacred_rules::casts::wounded`]), a shield the last that fights; none without one.
+pub(super) fn aided(spell: u16, near: &[&Friend]) -> Option<(Entity, Vec3)> {
+    let found = if spell == opensacred_rules::casts::HEAL {
+        near.iter()
+            .find(|friend| opensacred_rules::casts::wounded(friend.health.0, friend.health.1))
+    } else {
+        near.iter().rev().find(|friend| friend.fights)
+    };
+    found.map(|friend| (friend.entity, friend.at))
+}
+
+/// The friend of `near` or the caster, `own` of its place and its health, whom the heal or a
+/// shield of a magician's type's choice goes to, with its place
+/// ([`opensacred_rules::casts::by_share`]).
+pub(super) fn friend_by_share(
+    spell: u16,
+    own: Option<(Entity, Vec3, u32, u32)>,
+    near: &[&Friend],
+) -> Option<(Entity, Vec3)> {
+    let candidates: Vec<((Entity, Vec3), u32, u32)> = own
+        .map(|(who, at, health, most)| ((who, at), health, most))
+        .into_iter()
+        .chain(
+            near.iter()
+                .map(|friend| ((friend.entity, friend.at), friend.health.0, friend.health.1)),
+        )
+        .collect();
+    opensacred_rules::casts::by_share(spell, &candidates)
 }
 
 /// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none

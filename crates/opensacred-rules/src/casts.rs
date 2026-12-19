@@ -1669,8 +1669,15 @@ pub fn on_a_friend(spell: u16) -> bool {
     matches!(spell, HEAL | FIRE_SKIN | STONE_SKIN)
 }
 
-/// How far a magician's friends are that it aids (`0x4D31C0`): the hero's hostiles within 700.
+/// How far a magician's friends are that it aids (`0x4D31C0`): the hero's hostiles nearer than
+/// 700 ([`friend_near`]).
 pub const FRIENDS_WITHIN: f32 = 700.0;
+
+/// Whether a creature `distance` from a magician is near enough to be its friend: the distance
+/// rounded, under [`FRIENDS_WITHIN`] (`0x4D360F`–`0x4D3614`).
+pub fn friend_near(distance: f32) -> bool {
+    distance.round() < FRIENDS_WITHIN
+}
 
 /// The chance of 101 by which a magician of type `creature` aids a friend instead of its type's
 /// spell (`0x4D31C0`): 30, 60 for the priestess (311) and the priest (312); none for the types of a
@@ -1685,8 +1692,8 @@ pub fn aid_chance(creature: u32) -> Option<u32> {
 
 /// What a magician casts on a friend (`0x4D31C0`), with a roll `rand() % 101` below its chance
 /// ([`aid_chance`]): the heal on a friend under three quarters of its health (`wounded`), else on
-/// one that fights (`fighting`) the fire skin in two cases of three (`shield`, a `rand() % 3` below
-/// 2) or the stone skin; none without such a friend.
+/// one that fights (`fighting`) the fire skin in two cases of three (`shield`, a `rand() % 3` not
+/// 0) or the stone skin; none without such a friend.
 pub fn aid(roll: u32, chance: u32, (wounded, fighting): (bool, bool), shield: u32) -> Option<u16> {
     if roll % 101 >= chance {
         return None;
@@ -1694,7 +1701,7 @@ pub fn aid(roll: u32, chance: u32, (wounded, fighting): (bool, bool), shield: u3
     if wounded {
         Some(HEAL)
     } else if fighting {
-        Some(if shield % 3 < 2 {
+        Some(if shield % 3 != 0 {
             FIRE_SKIN
         } else {
             STONE_SKIN
@@ -1720,17 +1727,19 @@ pub fn hero_low(health: u32, most: u32) -> bool {
     health < most / 3
 }
 
-/// The friend of the least share of health for the heal of a magician's type's choice
-/// (`0x4D3580`…`0x4D36CD`): of `candidates`, each its health and its most, the first of the
-/// least share, the caster's own first in the list; none of an empty list.
-pub fn least_share<T: Copy>(candidates: &[(T, u32, u32)]) -> Option<T> {
+/// The friend that the heal or a shield of a magician's type's own choice goes to
+/// (`0x4D3580`…`0x4D36CD`): of `candidates`, each its health and its most, the caster's own first
+/// in the list, the first of the least share of health for the heal ([`HEAL`]) and of the
+/// greatest for a shield; none of an empty list.
+pub fn by_share<T: Copy>(spell: u16, candidates: &[(T, u32, u32)]) -> Option<T> {
     let share = |health: u32, most: u32| f64::from(health) / f64::from(most.max(1));
+    let heal = spell == HEAL;
     candidates
         .iter()
-        .fold(None, |least: Option<(T, f64)>, &(who, health, most)| {
+        .fold(None, |kept: Option<(T, f64)>, &(who, health, most)| {
             let this = share(health, most);
-            match least {
-                Some((_, low)) if this >= low => least,
+            match kept {
+                Some((_, held)) if if heal { this >= held } else { this <= held } => kept,
                 _ => Some((who, this)),
             }
         })
@@ -2133,7 +2142,8 @@ mod tests {
         assert_eq!(aid(29, 30, (true, true), 0), Some(HEAL));
         assert_eq!(aid(30, 30, (true, true), 0), None);
         assert_eq!(aid(0, 30, (false, true), 1), Some(FIRE_SKIN));
-        assert_eq!(aid(0, 30, (false, true), 2), Some(STONE_SKIN));
+        assert_eq!(aid(0, 30, (false, true), 2), Some(FIRE_SKIN));
+        assert_eq!(aid(0, 30, (false, true), 0), Some(STONE_SKIN));
         assert_eq!(aid(0, 30, (false, false), 0), None);
         assert!(wounded(74, 100) && !wounded(75, 100));
         assert!(on_a_friend(HEAL) && !on_a_friend(5));
@@ -2281,12 +2291,25 @@ mod tests {
         assert!(hero_low(99, 300) && !hero_low(100, 300));
         // Sharifa at 90 of 100, the hero at 40 of 150, a follower at 50 of 60.
         assert_eq!(
-            least_share(&[(0, 90, 100), (1, 40, 150), (2, 50, 60)]),
+            by_share(HEAL, &[(0, 90, 100), (1, 40, 150), (2, 50, 60)]),
             Some(1)
         );
         // None below the caster's own: herself.
-        assert_eq!(least_share(&[(0, 10, 100), (1, 40, 150)]), Some(0));
-        assert_eq!(least_share::<u8>(&[]), None);
+        assert_eq!(by_share(HEAL, &[(0, 10, 100), (1, 40, 150)]), Some(0));
+        assert_eq!(by_share::<u8>(HEAL, &[]), None);
+    }
+
+    #[test]
+    fn a_magicians_own_shield_goes_to_the_friend_of_the_greatest_share_its_heal_to_the_least() {
+        // The caster at 50 of 100, friends at 80 of 100, 40 of 50 and 30 of 100.
+        let friends = [(0, 50, 100), (1, 80, 100), (2, 40, 50), (3, 30, 100)];
+        assert_eq!(by_share(FIRE_SKIN, &friends), Some(1));
+        assert_eq!(by_share(STONE_SKIN, &friends), Some(1));
+        assert_eq!(by_share(HEAL, &friends), Some(3));
+        // None above the caster's own share, or below it: itself.
+        assert_eq!(by_share(FIRE_SKIN, &[(0, 90, 100), (1, 45, 50)]), Some(0));
+        assert_eq!(by_share(HEAL, &[(0, 45, 50), (1, 90, 100)]), Some(0));
+        assert!(friend_near(699.4) && !friend_near(699.5) && !friend_near(700.0));
     }
 
     /// Dice that answer `rolls` in turn, each below its `n`.
