@@ -10083,7 +10083,7 @@ fn a_magician_of_the_mark_8_choosing_no_spell_marks_no_order() {
 }
 
 /// A magician's type's own heal or shield is cast with no friend for it, and gives up the aid of
-/// its chance, whose roll is drawn still (docs/re/ai.md, "The friends", `0x4D36CD`).
+/// its chance, whose roll is drawn still (docs/re/ai.md, "The creatures' spells", `0x4D36CD`).
 #[test]
 fn a_magicians_own_heal_or_shield_is_cast_without_a_friend_and_gives_up_its_aid() {
     use crate::spawning::Script;

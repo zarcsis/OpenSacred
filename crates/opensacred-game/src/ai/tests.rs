@@ -2272,10 +2272,10 @@ fn a_held_creature_parts_not_from_its_crowded_cell() {
 
 #[test]
 fn a_magicians_own_heal_or_shield_and_its_aid_each_take_their_friend() {
-    // docs/re/ai.md, "The friends" (`0x4D3580`…`0x4D37F7`): the hero's hostiles in his list's
-    // order but the caster, those it is not hostile to, nearer than 700; its type's heal on the
-    // least share, its shield on the greatest, itself where none is below or above it; the aid's
-    // heal on the first wounded, its shield on the last that fights.
+    // docs/re/ai.md, "The creatures' spells" (`0x4D3580`…`0x4D37F7`): the hero's hostiles in his
+    // list's order but the caster, those it is not hostile to, nearer than 700; its type's heal on
+    // the least share, its shield on the greatest, itself where none is below or above it; the
+    // aid's heal on the first wounded, its shield on the last that fights.
     let id = |bits| Entity::from_raw_u32(bits).unwrap();
     let mut mage = Mind::new(
         Vec3::ZERO,

@@ -1701,7 +1701,7 @@ pub fn aid(roll: u32, chance: u32, (wounded, fighting): (bool, bool), shield: u3
     if wounded {
         Some(HEAL)
     } else if fighting {
-        Some(if shield % 3 != 0 {
+        Some(if !shield.is_multiple_of(3) {
             FIRE_SKIN
         } else {
             STONE_SKIN
