@@ -1,7 +1,8 @@
 //! The tables of `tables/` that the start and every game's load read (`items.ron`,
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
-//! `mercenaries.ron`, `stairs.ron`): each read and parsed once, when first asked for, and shared
-//! through `sectors::Shared` (#830).
+//! `mercenaries.ron`, `stairs.ron`), and the rules' own table of `rules/` (`hero.ron`, the
+//! original's values where the assets hold none; docs/13 §2.2): each read and parsed once, when
+//! first asked for, and shared through `sectors::Shared` (#830).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use opensacred_data::tables::{
     BALANCE, Balance, CREATURES, Creature, ITEMS, Item, MERCENARIES, MOTIONS, Mercenary, Motion,
     STAIRS, Stair, TYPE_NAMES, TypeName, WEAPONS, Weapon,
 };
+use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
 
 use crate::files;
@@ -22,6 +24,9 @@ type Parsed<T> = OnceLock<Result<T, String>>;
 /// The tables, parsed when first asked for: none of their files changes while the game runs.
 pub struct Tables {
     dir: PathBuf,
+    /// The rules' own tables' directory, `rules/`.
+    rules: PathBuf,
+    hero: Parsed<Hero>,
     items: Parsed<Vec<Item>>,
     weapons: Parsed<Vec<Weapon>>,
     creatures: Parsed<Vec<Creature>>,
@@ -39,6 +44,8 @@ impl Tables {
     pub fn new(assets: &Path) -> Self {
         Self {
             dir: assets.join("tables"),
+            rules: assets.join("rules"),
+            hero: OnceLock::new(),
             items: OnceLock::new(),
             weapons: OnceLock::new(),
             creatures: OnceLock::new(),
@@ -118,6 +125,25 @@ impl Tables {
             .map(|&[x, y]| (i32::from(x), i32::from(y)))
     }
 
+    /// `rules/hero.ron`, the rules' own table of the hero, within its fields' ranges
+    /// ([`Hero::check`]); the original's values where the assets hold no such file.
+    pub fn hero(&self) -> Result<&Hero> {
+        self.hero
+            .get_or_init(|| {
+                let path = self.rules.join(HERO);
+                if !files::exists(&path) {
+                    return Ok(Hero::default());
+                }
+                let hero: Hero = parse(&path)?;
+                hero.check()
+                    .map_err(|e| format!("checking {}: {e}", path.display()))?;
+                bevy::log::info!("tables: {} read", path.display());
+                Ok(hero)
+            })
+            .as_ref()
+            .map_err(|e| anyhow!("{e}"))
+    }
+
     /// The path of the table `file`, for messages.
     pub fn path(&self, file: &str) -> PathBuf {
         self.dir.join(file)
@@ -126,17 +152,20 @@ impl Tables {
     /// The table `file`, read and parsed into `cell` the first time.
     fn parsed<'a, T: DeserializeOwned>(&self, cell: &'a Parsed<T>, file: &str) -> Result<&'a T> {
         cell.get_or_init(|| {
-            let path = self.path(file);
-            let text = files::read_to_string(&path)
-                .map_err(|e| format!("reading {}: {e}", path.display()))?;
-            let table =
-                ron::from_str(&text).map_err(|e| format!("parsing {}: {e}", path.display()))?;
+            let table = parse(&self.path(file))?;
             bevy::log::debug!("tables: {file} parsed");
             Ok(table)
         })
         .as_ref()
         .map_err(|e| anyhow!("{e}"))
     }
+}
+
+/// The table at `path`, read and parsed, or why it could not be.
+fn parse<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let text =
+        files::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    ron::from_str(&text).map_err(|e| format!("parsing {}: {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -166,6 +195,46 @@ mod tests {
         );
         std::fs::write(dir.join("tables").join(ITEMS), "[]").unwrap();
         assert!(tables.items().is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_heros_table_is_the_originals_without_a_file_and_checked_with_one() {
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-game-rules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rules")).unwrap();
+        assert_eq!(Tables::new(&dir).hero().unwrap(), &Hero::default());
+        let write = |text: &str| {
+            std::fs::write(dir.join("rules").join(HERO), text).unwrap();
+            Tables::new(&dir)
+        };
+        // A slot every fifth level from 5 to 65, thirteen offered, the rest the original's.
+        let tables = write(
+            "(skills: (opens_at: Some([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65]), offered: 13))",
+        );
+        let hero = tables.hero().unwrap();
+        assert_eq!(
+            (
+                hero.skills.offered,
+                hero.skills.held,
+                hero.skills.opens_at.as_ref().map(Vec::len)
+            ),
+            (13, 2, Some(13))
+        );
+        let out = write("(skills: (offered: 17))")
+            .hero()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            out.contains("checking") && out.contains("skills.offered"),
+            "{out}"
+        );
+        let unknown = write("(skills: (offerd: 13))")
+            .hero()
+            .unwrap_err()
+            .to_string();
+        assert!(unknown.contains("parsing"), "{unknown}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

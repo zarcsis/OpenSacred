@@ -238,9 +238,13 @@ pub struct Rules(pub opensacred_rules::fight::Rules);
 
 impl Rules {
     /// The rules of the balance `balance` on `difficulty` (#1086), the original's values where it
-    /// lacks them.
-    pub fn at(balance: Option<&Balance>, difficulty: opensacred_rules::drops::Difficulty) -> Self {
-        Self(opensacred_rules::fight::Rules::at(balance, difficulty))
+    /// lacks them, under the hero's table `hero` (`tables::Tables::hero`).
+    pub fn at(
+        balance: Option<&Balance>,
+        hero: &opensacred_rules::hero::Hero,
+        difficulty: opensacred_rules::drops::Difficulty,
+    ) -> Self {
+        Self(opensacred_rules::fight::Rules::at(balance, difficulty).with_hero(hero))
     }
 }
 
@@ -266,6 +270,12 @@ pub struct Base(pub opensacred_rules::fight::Base);
 impl Base {
     pub fn of(creature: &Creature) -> Self {
         Self(opensacred_rules::fight::Base::of(creature))
+    }
+
+    /// A new hero's of `creature` under the hero's table's `skills`
+    /// (`opensacred_rules::fight::Base::hero`).
+    pub fn hero(creature: &Creature, skills: &opensacred_rules::hero::Skills) -> Self {
+        Self(opensacred_rules::fight::Base::hero(creature, skills))
     }
 }
 
@@ -3978,7 +3988,11 @@ impl Plugin for FightPlugin {
             .init_resource::<Rules>()
             .add_systems(
                 OnEnter(AppState::InGame),
-                |mut experience: ResMut<Experience>| *experience = Experience::default(),
+                |rules: Res<Rules>, mut experience: ResMut<Experience>| {
+                    *experience = Experience(opensacred_rules::fight::Experience::starting(
+                        rules.skills(),
+                    ));
+                },
             )
             .add_systems(
                 Update,

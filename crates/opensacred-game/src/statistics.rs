@@ -1192,11 +1192,12 @@ fn whole(value: f32) -> u32 {
     whole
 }
 
-/// What the window shows of the hero now.
+/// What the window shows of the hero now, its learning mode offering offered skills
+/// (`opensacred_rules::fight::Rules::offered`).
 fn sheet(
     texts: &Texts,
     name: &str,
-    experience: &opensacred_rules::fight::Experience,
+    (experience, offered): (&opensacred_rules::fight::Experience, usize),
     (base, combat, health): (&Base, &Combat, &Health),
     (pack, holds): (&Pack, &opensacred_rules::fight::Holds),
     (foe, minutes): (Option<Foe>, u32),
@@ -1222,7 +1223,7 @@ fn sheet(
         .zip(&totals)
         .map(|(&(id, at), &(_, total))| (skill_name(id), total, at))
         .collect();
-    let candidate_ids = base.learnable_now();
+    let candidate_ids = base.learnable_now(offered);
     let candidates: Vec<String> = candidate_ids.iter().copied().map(skill_name).collect();
     let pluses = pluses(
         experience,
@@ -1445,7 +1446,7 @@ fn show(
             let mut sheet = sheet(
                 texts,
                 name,
-                &experience,
+                (&experience, rules.offered()),
                 (&base, combat, health),
                 (&pack, &opensacred_rules::fight::Holds::default()),
                 (foe.0, 0),
@@ -1473,7 +1474,7 @@ fn show(
                     let mut sheet = sheet(
                         texts,
                         &name,
-                        &experience.0,
+                        (&experience.0, rules.offered()),
                         (base, combat, health),
                         (&pack, &holds),
                         (foe.0, played.minutes()),
@@ -2162,7 +2163,7 @@ fn spend(
         }
     } else if !attributes.0 {
         learning.0 = false;
-        base.learnable_now()
+        base.learnable_now(rules.offered())
             .get(slot)
             .is_some_and(|&skill| base.0.learn(skill, &mut experience.0))
     } else {
@@ -2238,7 +2239,7 @@ pub(crate) fn skills_command(
     }
     let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
     let bonuses = opensacred_rules::fight::skill_bonuses(&base, experience.level, &holds);
-    let mut lines: Vec<String> = (0..8)
+    let mut lines: Vec<String> = (0..opensacred_rules::fight::SLOTS)
         .filter(|&slot| base.skills[slot] != 0)
         .map(|slot| {
             let bonus = match bonuses[slot] {

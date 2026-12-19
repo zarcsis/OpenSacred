@@ -578,10 +578,10 @@ fn load(
     }
     let [idle, walk, run] = clips.moving.clone();
     let footsteps = sound::Footsteps::read(tables, [&walk, &run], &profile, sound)?;
-    // The balance's values of the fight, and the hero's own by its type's record and its
-    // template's items (#486).
+    // The balance's values of the fight under the hero's table, and the hero's own by its type's
+    // record and its template's items (#486).
     let balance = tables.balance().ok();
-    let rules = fight::Rules::at(balance, difficulty);
+    let rules = fight::Rules::at(balance, tables.hero()?, difficulty);
     let record = record(tables, game.creature.unwrap_or(class.creature()))?;
     // The Vampiress's other form, her night's (#758).
     let forms = (class == Class::Vampiress && game.hero.is_none())
@@ -711,7 +711,7 @@ fn load(
     hero.armed = npcs.hero_armed(&worn);
     hero.blade = npcs.hero_blade(&worn);
     hero.held = held;
-    let base = fight::Base::of(&record);
+    let base = fight::Base::hero(&record, rules.skills());
     let skills = fight::hero_skills(&base, fight::HERO_LEVEL, &holding.0);
     // Its template's combat arts not marked new to the spells page, with their records' times
     // shortened by its skills (#506, #507).

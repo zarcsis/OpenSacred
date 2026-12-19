@@ -570,10 +570,12 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight.rs`: The fight's rules as far as the game follows them
 - `crates/opensacred-rules/src/fight/magic.rs`: The item maker's magic bonus
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
+- `crates/opensacred-rules/src/fight/slots.rs`: The skill slots' form in a save
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
 - `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame
+- `crates/opensacred-rules/src/hero.rs`: The rules' own table of the hero
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
@@ -657,6 +659,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/zhadum.rs`: The zhadum
 - `crates/opensacred-rules/tests/fight_properties.rs`: Properties of the fight's formulas on random inputs
 - `crates/opensacred-rules/tests/grid_properties.rs`: Properties of the backpack's grid on random sequences of its operations
+- `crates/opensacred-rules/tests/hero_properties.rs`: Properties of the hero's skill slots over every field's range of the rules' own table of the hero
 - `crates/opensacred-rules/tests/oracle.rs`: The fight's formulas and the game's rolls against the vectors that `opensacred-oracle` records from the developer's own `Sacred.exe`
 - `crates/opensacred-rules/tests/ways_properties.rs`: Properties of the ways on random maps
 

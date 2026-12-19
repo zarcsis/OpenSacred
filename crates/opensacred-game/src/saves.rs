@@ -202,8 +202,9 @@ use crate::{arts, drops, making};
 /// (#5273); the version 134 what the kept creatures away from the world did as they went (#5293);
 /// the version 135 whether a placement's spell cleared its creature's mark (#5543); the version 136
 /// whether a creature's last walk ran, which its follower takes, in place of a follower's own
-/// gait after its partner (#5513).
-pub const VERSION: u32 = 136;
+/// gait after its partner (#5513); the version 137 the skill slots of the rules' own count, each
+/// base's slots up to its last held, which an older save's eight read into (#5625).
+pub const VERSION: u32 = 137;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -3245,6 +3246,33 @@ pub(crate) mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("`item`"), "{error}");
+    }
+
+    #[test]
+    fn a_characters_skill_slots_are_written_to_the_last_held_and_read_from_the_originals_eight() {
+        let mut character = character();
+        character.base.skills[..3].copy_from_slice(&[12, 25, 4]);
+        character.base.levels[..3].copy_from_slice(&[3, 0, 1]);
+        let text = ron::to_string(&character).unwrap();
+        assert!(text.contains("skills:(12,25,4)"), "{text}");
+        assert_eq!(
+            ron::from_str::<Character>(&text).unwrap().base,
+            character.base
+        );
+        // A slot past the original's eight reads back.
+        let mut more = character.clone();
+        more.base.skills[14] = 9;
+        more.base.levels[14] = 2;
+        let text = ron::to_string(&more).unwrap();
+        assert_eq!(ron::from_str::<Character>(&text).unwrap().base, more.base);
+        // The version 136's character, its eight slots each.
+        let older = ron::to_string(&character)
+            .unwrap()
+            .replace("skills:(12,25,4)", "skills:(12,25,4,0,0,0,0,7)")
+            .replace("levels:(3,0,1)", "levels:(3,0,1,0,0,0,0,0)");
+        let read = ron::from_str::<Character>(&older).unwrap();
+        assert_eq!(read.base.skills[..8], [12, 25, 4, 0, 0, 0, 0, 7]);
+        assert_eq!(read.base.levels, character.base.levels);
     }
 
     #[test]
