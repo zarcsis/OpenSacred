@@ -8,6 +8,54 @@
 
 use super::*;
 
+/// What the order of an art finds of its creature at a run ([`order_target`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Aim {
+    /// Its place, and the reach of the hero and it.
+    At(Vec3, u32),
+    /// On the order's walk, gone from the world, its id naming no object: the art is made at
+    /// once where the hero stands (`0x4FDE34`).
+    Gone,
+    /// Refused by the launch test (`0x51D840`, its cases 1 and 2).
+    Refused,
+}
+
+/// What the order of an art at `target` finds of it (`0x4FD0F0`; docs/re/arts.md, "The order's
+/// distance"), its reach of the hero by `reach`: at its first run a creature alive and hostile,
+/// or a friend for an art of the launch type 2 (`friendly`); on its walk (`walking`), which no
+/// later run ends, also one struck down, dying or lying dead where its body lies, by its mind,
+/// and [`Aim::Gone`] where no creature of the id nor body of a mind is left.
+pub(super) fn order_target(
+    (target, walking, friendly): (Entity, bool, bool),
+    (creatures, dying): (&Living, &Lying),
+    reach: impl Fn(&Mind) -> u32,
+) -> Aim {
+    let creature = creatures.get(target).ok();
+    let alive = creature
+        .filter(|(_, _, mind, health)| (mind.hostile() || friendly) && health.current > 0)
+        .map(|(_, at, mind, _)| Aim::At(at.translation(), reach(mind)));
+    if !walking {
+        return alive.unwrap_or(Aim::Refused);
+    }
+    let lying = || {
+        creature
+            .filter(|(.., health)| health.current == 0)
+            .map(|(_, at, mind, _)| Aim::At(at.translation(), reach(mind)))
+            .or_else(|| {
+                let (at, mind, stashed) = dying.get(target).ok()?;
+                let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+                Some(Aim::At(at.translation(), reach(mind)))
+            })
+    };
+    match alive.or_else(lying) {
+        Some(aim) => aim,
+        // Not followed (#5729): on its walk a creature turned peaceful is walked on to and the
+        // art made at it.
+        None if creature.is_some() => Aim::Refused,
+        None => Aim::Gone,
+    }
+}
+
 /// The hero's order before its art plays (`0x4FD0F0`; docs/re/arts.md, "The order's distance"):
 /// an art made at a point wants a straight way there, a spell is cast where the hero stands, and
 /// any other art comes on to its distance `D` (the record's 1 to 99, else the reach of the two
@@ -31,6 +79,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         tables,
         graphs,
         creatures,
+        dying,
         cries,
         corpses,
         ways,
@@ -269,16 +318,20 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // On an enemy hostile; one of the launch type 2 on a friend, which the aim
         // admitted (#3124); else its launch test refuses it (`0x51D840`, its cases 1 and 2).
         let friendly = launch(arts, making.art) == Some(2);
-        let Some((target, target_reach)) = creatures
-            .get(making.target)
-            .ok()
-            .filter(|(_, _, mind, health)| (mind.hostile() || friendly) && health.current > 0)
-            .map(|(_, at, mind, _)| (at.translation(), reach(mind)))
-        else {
-            // Not followed (#5621): on its walk the order goes on to its creature's body and
-            // makes the art there, its target dead (`0x4FD0F0`'s later runs).
-            refuse(commands);
-            return;
+        let aim = order_target(
+            (making.target, on_the_way, friendly),
+            (creatures, dying),
+            &reach,
+        );
+        let gone = aim == Aim::Gone;
+        let (target, target_reach) = match aim {
+            Aim::At(target, target_reach) => (target, target_reach),
+            // Made at once where the hero stands, of no distance.
+            Aim::Gone => (here, 0),
+            Aim::Refused => {
+                refuse(commands);
+                return;
+            }
         };
         // With a bow, the `Rundum`, the `Hardhit` and the `Attacke` are shots made where
         // the hero stands (`0x4FD0F0`); with a gun the Dwarf's own three too, a pistol's
@@ -302,7 +355,16 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         let distance = (target - here).with_y(0.0).length();
         // On the level it stands on, which the hero's way to it is tested on
         // (`0x4F8560`).
-        let onto = ways.get(making.target).ok().map(|way| way.level);
+        let onto = ways
+            .get(making.target)
+            .ok()
+            .map(|way| way.level)
+            .or_else(|| {
+                dying
+                    .get(making.target)
+                    .ok()
+                    .and_then(|(.., stashed)| stashed.map(|stashed| stashed.way.level))
+            });
         // A rider within 120 of it at the order (`0x4FE630`).
         let within = if riding { arts::RIDER_WITHIN } else { within };
         let reach = if !on_the_way {
@@ -311,7 +373,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             // Its walk over, it makes the art where it stands (`0x4FD87A`).
             Reach::Make
         } else if tick.seconds.is_some() {
-            arts::on_the_way(at, distance)
+            if gone {
+                Reach::Make
+            } else {
+                arts::on_the_way(at, distance)
+            }
         } else {
             return;
         };
@@ -370,7 +436,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // line of sight (`0x518484` to `0x51852B`); refused, he stands with no turn and it ends
         // without its clip or its regeneration, his own play blending his stance in
         // (docs/decisions/arts.md, "Refused art's stance at the hero's blend").
-        if arts::first_run_tests_way(record.launch, record.distance)
+        if !gone
+            && arts::first_run_tests_way(record.launch, record.distance)
             && !first_run_way(
                 (here, level),
                 target,
@@ -389,7 +456,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // docs/re/horses.md, "The mount's turns"; seen, #2908, #4045); an art of no such
         // turn keeps the pair's facing.
         let toward = (target - here).with_y(0.0);
-        if !riding {
+        if gone {
+            // Its creature gone, he keeps his facing.
+        } else if !riding {
             transform.rotation = hero::facing(toward);
         } else if let Some(turn) = bow
             .map(|_| opensacred_rules::horses::MountTurn::Shot)

@@ -71,13 +71,35 @@ pub(super) fn bow_shot(art: u16, ranged: bool, gun: bool) -> Option<u16> {
     .filter(|_| ranged && !gun)
 }
 
+/// The creatures alive: their places, minds and health ([`Around::creatures`]).
+pub(super) type Living<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GlobalTransform,
+        &'static Mind,
+        &'static Health,
+    ),
+    (Without<Dies>, Without<Body>),
+>;
+
+/// The creatures that die or lie dead: their places and minds, their own while they die, kept
+/// once they lie ([`Around::dying`]).
+pub(super) type Lying<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static GlobalTransform,
+        Option<&'static Mind>,
+        Option<&'static crate::npcs::Stashed>,
+    ),
+    With<Dies>,
+>;
+
 /// What the hero's order and its art read and change about the hero: [`make`]'s resources, queries
 /// and messages, which the functions of the styles take.
 #[derive(SystemParam)]
-#[expect(
-    clippy::type_complexity,
-    reason = "a system's queries, as Bevy takes them"
-)]
 pub(super) struct Around<'w, 's> {
     /// The commands that change the world.
     pub(super) commands: Commands<'w, 's>,
@@ -106,19 +128,10 @@ pub(super) struct Around<'w, 's> {
     /// The animation graphs.
     pub(super) graphs: Res<'w, Assets<AnimationGraph>>,
     /// The creatures alive: their places, minds and health.
-    pub(super) creatures: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static GlobalTransform,
-            &'static Mind,
-            &'static Health,
-        ),
-        (Without<Dies>, Without<Body>),
-    >,
-    /// The creatures that die or lie dead, whom a kick's sparks still reach.
-    pub(super) dying: Query<'w, 's, (), With<Dies>>,
+    pub(super) creatures: Living<'w, 's>,
+    /// The creatures that die or lie dead, whom a kick's sparks still reach and an order walks
+    /// on to.
+    pub(super) dying: Lying<'w, 's>,
     /// The models' children, through which their bones are found.
     pub(super) children: Query<'w, 's, &'static Children>,
     /// The bones by their names and places.
