@@ -605,7 +605,7 @@ enum ExportsAction {
 }
 
 /// What the stand of the animations does.
-#[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
 enum StageAction {
     /// The clips of the creature type TYPE's model, with no game played: each one's name, its
     /// motion slots, its length in seconds and its motion's own factor of speed where it is not 1,
@@ -616,6 +616,20 @@ enum StageAction {
     List {
         #[arg(value_name = "TYPE")]
         creature: u32,
+    },
+    /// N frames of the stand's clip at equal times from its start, drawn into one PNG at FILE
+    /// in rows, each cropped to the creature's box over them all
+    ///
+    /// The frames are posed and captured one at a time once the creature is drawn, whatever the
+    /// clock and the pause, so that two sheets of one creature and clip are the same bytes on
+    /// one machine. The rows hold as many frames as the fewest that make a square. A script
+    /// waits until the sheet is written, as it waits for a screenshot, and `wait staged` waits
+    /// for it too; the log tells its end (`stage: the sheet FILE written`).
+    Sheet {
+        file: PathBuf,
+        /// The frames, the first at the clip's start
+        #[arg(long, value_name = "N")]
+        frames: u32,
     },
     /// End the stand's bare game, to the main menu
     Off,
@@ -661,7 +675,7 @@ pub enum Wait {
     /// --fixed-step those that wait for what loads
     Steps { n: u32 },
     /// The stand's subject drawn, its clip's pose on a frame shown, what it holds attached and the
-    /// models about it drawn, or nothing left to show (`stage TYPE`)
+    /// models about it drawn, and its sheet written, or nothing left to show (`stage TYPE`)
     Staged,
 }
 
@@ -1964,6 +1978,10 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             Ok(Outcome::say(format!("the stand loads, to show {shown}")))
         }
         Command::Stage {
+            action: Some(StageAction::Sheet { file, frames }),
+            ..
+        } => Ok(Outcome::say(crate::stage::sheet(world, file, frames)?)),
+        Command::Stage {
             action: Some(StageAction::Off),
             ..
         } => {
@@ -2635,7 +2653,7 @@ pub fn exec_lines(text: &str) -> Vec<String> {
 enum Waiting {
     Ready,
     Arrived,
-    /// Until the stand's subject is drawn ([`crate::stage::staged`]).
+    /// Until the stand has drawn what it was asked to show ([`crate::stage::staged`]).
     Staged,
     Frames(u32),
     /// Until the real time is this far on.
@@ -2660,13 +2678,14 @@ impl Script {
 
 /// Whether what the script waits for has come; it counts a frame of a wait for frames. A script
 /// also waits for the screenshots it asked for to be written, so that a `quit` or a teleport
-/// after a `screenshot` cannot come before its frame (#202), and for a save that waits for its
-/// picture to be written (#4019).
+/// after a `screenshot` cannot come before its frame (#202), for a save that waits for its
+/// picture to be written (#4019), and for the stand's sheet (`stage sheet`).
 fn waited(world: &mut World) -> bool {
     if world
         .get_resource::<screenshot::Saving>()
         .is_some_and(screenshot::Saving::pending)
         || crate::saves::saving(world)
+        || world.contains_resource::<crate::stage::Sheet>()
     {
         return false;
     }
@@ -2814,6 +2833,15 @@ mod tests {
             staged("stage off"),
             (None, None, 0.0, Vec::new(), Some(StageAction::Off))
         );
+        assert_eq!(
+            staged("stage sheet C:/sheets/76.png --frames 12").4,
+            Some(StageAction::Sheet {
+                file: PathBuf::from("C:/sheets/76.png"),
+                frames: 12
+            })
+        );
+        // A sheet names its frames.
+        assert!(parse("stage sheet C:/sheets/76.png").is_err());
         // A type goes with no action, and an action takes no clip.
         assert!(parse("stage 76 off").is_err());
         assert!(parse("stage list 76 --clip GBWR_IDLE_1H").is_err());
