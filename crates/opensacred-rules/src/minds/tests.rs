@@ -754,6 +754,39 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
 }
 
 #[test]
+fn a_caster_of_the_mark_1_runs_about_its_target_at_a_walk_whatever_its_class() {
+    use crate::spawning::Script;
+    // docs/re/ai.md, "The creatures' spells": the mark 1's run goes at the gait 1 for every type
+    // (`0x4D58B4`, `0x4D58DB`): a mummy of the class 5 and an orc shaman of another.
+    for (creature, class) in [(44, 5), (67, 2)] {
+        let mut caster = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, class),
+        );
+        caster.fighting = true;
+        assert_eq!(caster.mark(), 1);
+        // In its band: no stone, its casting path, no cast, its run by a roll of 2, its
+        // deadline's roll, the angle 90.
+        let mut rolls = Script::new(vec![0, 0, 0, 2, 0, 90]);
+        let run = caster.cast(
+            &hornets_sight(270.0, false),
+            &hornets_cast(0, (0, false), false),
+            || true,
+            &mut rolls,
+        );
+        let Some(Pursues::Strolls(to, false)) = run else {
+            panic!("{creature}: {run:?}");
+        };
+        assert!((to - at(270.0, casts::STROLL)).length() < 0.01, "{to:?}");
+        assert_eq!(caster.stands, casts::STANDS);
+    }
+}
+
+#[test]
 fn a_raised_creature_keeps_of_its_mark_the_0xf000_bits_alone() {
     let mut raised = Mind::new(at(0.0, 0.0), 0x1, (false, false), None, SPEEDS, (76, 2));
     raised.phase = Some(0x9284);
