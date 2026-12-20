@@ -130,6 +130,16 @@ impl Attack {
             ..Self::ordered(target)
         }
     }
+
+    /// The hero's shot of the combat art `special` at `point`, of no creature, at once, as
+    /// [`Self::shot`]: an art whose launch test Ctrl skipped on the ground (`0x4FD462`).
+    pub fn shot_at(point: Vec3, special: crate::arrows::Special) -> Self {
+        Self {
+            target: None,
+            point,
+            ..Self::shot(Entity::PLACEHOLDER, special)
+        }
+    }
 }
 
 /// Ends the hero's attack `attack` with its strike: a combat art's shot with the combos' runner's

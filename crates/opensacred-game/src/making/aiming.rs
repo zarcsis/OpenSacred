@@ -65,8 +65,10 @@ pub(crate) fn point_reached(
 /// original's handler of the order takes it (about `0x52FE40`, docs/re/arts.md, "The right
 /// button", #654), and with Ctrl held does nothing, the walk to himself that the original's then
 /// posts doing nothing (`0x52FE9D`, seen, #3434); a ready art that the launch test refuses stops
-/// him ([`stand_refused`]). A press of the left button ends an order not yet under way. A held
-/// hero takes no press (`hero_held`).
+/// him ([`stand_refused`]). With Ctrl held a leap, a special arrow or a class's bow art with a
+/// bow in hand is made on bare ground too, at its point, its launch test skipped
+/// ([`opensacred_rules::arts::launch_skipped`]). A press of the left button ends an order not yet
+/// under way. A held hero takes no press (`hero_held`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -158,6 +160,15 @@ pub(crate) fn aim(
         });
         let launch = launch(&arts, art);
         let spell = art < 1000;
+        let ctrl = keys.pressed(crate::controls::Action::StrikeAtOnce);
+        // Ctrl held skips the launch test of a leap, a special arrow or a class's bow art with a
+        // bow in hand (`0x4FD462`).
+        let skips = ctrl
+            && opensacred_rules::arts::launch_skipped(
+                art,
+                arts.kind,
+                holding.map_or(0, |holding| holding.class),
+            );
         // The right button on the hero himself, picked, makes him the target (seen: the
         // Gladiator's 1015, of the launch type 2, made on himself so, and on himself by a click
         // on the ground too; refused on a hostile creature).
@@ -247,8 +258,9 @@ pub(crate) fn aim(
             // pick of himself dropped (`0x51D840`, `0x61762A`; seen for the traps, the guns and
             // the spells, #4046).
             (Some(0), _, None) => (hero, ground, Some(ground)),
-            // Not followed (#5441): Ctrl held makes a leap, a special arrow or a class's bow art
-            // with a bow in hand at the ground's point, its launch test skipped (`0x4FD462`).
+            // Its launch test skipped, it is made at the ground's point (seen for the Wood Elf's
+            // 1061 with her bow, docs/re/arts.md, "An art in a strike").
+            _ if skips => (hero, ground, Some(ground)),
             _ => continue,
         };
         let riding = crate::riding::riding_with(seat, holding);
@@ -268,7 +280,7 @@ pub(crate) fn aim(
         // nothing played, nothing told (`arts::click`).
         let ready = arts.arts.get(art).is_none() || arts.arts.ready(art);
         let refusal = 'refusal: {
-            if !ready {
+            if !ready || skips {
                 break 'refusal None;
             }
             // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
@@ -341,7 +353,6 @@ pub(crate) fn aim(
             }
             None
         };
-        let ctrl = keys.pressed(crate::controls::Action::StrikeAtOnce);
         match arts::click(ready, ctrl, || refusal.is_none()) {
             arts::Click::Nothing => {
                 info!("making: {art} is not ready: under Ctrl the hero does nothing");
