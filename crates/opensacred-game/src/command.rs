@@ -205,8 +205,25 @@ enum Command {
     Coverage { on: Option<Switch> },
     /// The stand of the animations (#5748): end the game played, if any, and start a bare one,
     /// with no script, sector, music or interface, held still on a backdrop of its own, the hero
-    /// hidden at its centre; or what an action does
+    /// hidden at its centre; with a TYPE, a creature of that type on it, playing a clip; or what
+    /// an action does
+    ///
+    /// The creature stands at the stand's centre, peaceful and common, turned to the heading,
+    /// and plays the clip CLIP looping, its standing clip without one, by the real time, the
+    /// game's speed and its motion's own factor; on a stand already up it takes the place of the
+    /// one shown, with no load. A clip that `stage list TYPE` does not list goes to the events'
+    /// channel as `clip missing` (its `creature` and `clip`), and the stand shows nothing; `wait
+    /// staged` waits until the creature is drawn.
+    #[command(args_conflicts_with_subcommands = true)]
     Stage {
+        #[arg(value_name = "TYPE")]
+        creature: Option<u32>,
+        /// The clip, by its name in the model as `stage list` gives it, case aside
+        #[arg(long)]
+        clip: Option<String>,
+        /// The heading that the creature faces, in degrees on the screen: 0 to the right, 90 down
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        heading: f32,
         #[command(subcommand)]
         action: Option<StageAction>,
     },
@@ -638,6 +655,9 @@ pub enum Wait {
     /// N steps: frames on which the game's time ran, as a paused game's do not, nor under
     /// --fixed-step those that wait for what loads
     Steps { n: u32 },
+    /// The stand's subject drawn, its clip's pose on a frame shown and the models about it drawn,
+    /// or nothing left to show (`stage TYPE`)
+    Staged,
 }
 
 /// The seconds that `hold` holds a creature by default: no hold lasts longer than these and a
@@ -1881,13 +1901,55 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let report = crate::coverage::command(world, on.map(|on| on == Switch::On))?;
             Ok(Outcome::made(report.lines(), report.json()))
         }
-        Command::Stage { action: None } => {
+        Command::Stage {
+            creature: None,
+            action: None,
+            ..
+        } => {
+            world.remove_resource::<crate::stage::Next>();
             world.insert_resource(Request(crate::stage::bare_game()));
             set_state(world, AppState::Loading);
             Ok(Outcome::say("the stand loads"))
         }
         Command::Stage {
+            creature: Some(creature),
+            clip,
+            heading,
+            action: None,
+        } => {
+            let data = world
+                .get_resource::<crate::game::Data>()
+                .ok_or("the assets are not read yet")?;
+            let listing = crate::stage::list(&data.0, creature)?;
+            let clip = match clip {
+                None => None,
+                Some(asked) => match listing.clip(&asked) {
+                    Some(name) => Some(name.to_owned()),
+                    None => {
+                        crate::stage::missing(world, creature, &asked);
+                        return Err(format!("creature {creature} has no clip {asked}"));
+                    }
+                },
+            };
+            let shown = format!(
+                "creature {creature} playing {}",
+                clip.as_deref().unwrap_or("its standing clip")
+            );
+            world.insert_resource(crate::stage::Next(crate::stage::Subject::Creature {
+                creature,
+                clip,
+                heading,
+            }));
+            if world.contains_resource::<crate::stage::Stand>() {
+                return Ok(Outcome::say(format!("the stand shows {shown}")));
+            }
+            world.insert_resource(Request(crate::stage::bare_game()));
+            set_state(world, AppState::Loading);
+            Ok(Outcome::say(format!("the stand loads, to show {shown}")))
+        }
+        Command::Stage {
             action: Some(StageAction::Off),
+            ..
         } => {
             if !world.contains_resource::<crate::stage::Stand>() {
                 return Err("no stand stands".into());
@@ -1897,6 +1959,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Stage {
             action: Some(StageAction::List { creature }),
+            ..
         } => {
             let data = world
                 .get_resource::<crate::game::Data>()
@@ -2019,6 +2082,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 },
                 immortal,
                 roams: false,
+                heading: None,
             };
             let made = world
                 .run_system_cached_with(npcs::spawn_creatures, request)
@@ -2554,6 +2618,8 @@ pub fn exec_lines(text: &str) -> Vec<String> {
 enum Waiting {
     Ready,
     Arrived,
+    /// Until the stand's subject is drawn ([`crate::stage::staged`]).
+    Staged,
     Frames(u32),
     /// Until the real time is this far on.
     Until(Duration),
@@ -2613,6 +2679,7 @@ fn waited(world: &mut World) -> bool {
                 body.target().is_none() && !body.ordered() && body.moving().is_none()
             })
         }
+        Some(Waiting::Staged) => crate::stage::staged(world),
         Some(Waiting::Frames(n)) => *n == 0,
         Some(Waiting::Until(at)) => world.resource::<Time<Real>>().elapsed() >= *at,
         Some(Waiting::Steps(at)) => world.get_resource::<Steps>().map_or(0, Steps::ran) >= *at,
@@ -2657,6 +2724,7 @@ fn script(world: &mut World) {
                         Waiting::Until(elapsed + Duration::from_secs_f32(s.max(0.0)))
                     }
                     Wait::Steps { n } => Waiting::Steps(ran + u64::from(n)),
+                    Wait::Staged => Waiting::Staged,
                 });
                 // The wait starts with the next frame: `wait frames 3` lets three render.
                 return;
@@ -2685,6 +2753,35 @@ mod tests {
 
     fn parse(line: &str) -> Result<Command, clap::Error> {
         Line::try_parse_from(words(line).unwrap()).map(|line| line.command)
+    }
+
+    #[test]
+    fn the_stand_takes_a_type_its_clip_and_its_heading_or_an_action_alone() {
+        let staged = |line| match parse(line) {
+            Ok(Command::Stage {
+                creature,
+                clip,
+                heading,
+                action,
+            }) => (creature, clip, heading, action),
+            other => panic!("not stage: {other:?}"),
+        };
+        assert_eq!(staged("stage"), (None, None, 0.0, None));
+        assert_eq!(
+            staged("stage 76 --clip GBWR_IDLE_1H --heading -45"),
+            (Some(76), Some("GBWR_IDLE_1H".to_owned()), -45.0, None)
+        );
+        assert_eq!(
+            staged("stage list 76"),
+            (None, None, 0.0, Some(StageAction::List { creature: 76 }))
+        );
+        assert_eq!(
+            staged("stage off"),
+            (None, None, 0.0, Some(StageAction::Off))
+        );
+        // A type goes with no action, and an action takes no clip.
+        assert!(parse("stage 76 off").is_err());
+        assert!(parse("stage list 76 --clip GBWR_IDLE_1H").is_err());
     }
 
     #[test]
@@ -2753,6 +2850,12 @@ mod tests {
             parse("wait steps 5"),
             Ok(Command::Wait {
                 until: Wait::Steps { n: 5 }
+            })
+        ));
+        assert!(matches!(
+            parse("wait staged"),
+            Ok(Command::Wait {
+                until: Wait::Staged
             })
         ));
         assert!(matches!(parse("step 3"), Ok(Command::Step { n: 3 })));

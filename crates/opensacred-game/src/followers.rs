@@ -355,6 +355,7 @@ fn hire_summoned(world: &mut World, summoning: Summoning, at: Vec3) {
         hostile: Some(false),
         immortal: false,
         roams: true,
+        heading: None,
     };
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,
@@ -610,6 +611,7 @@ fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
         hostile: Some(false),
         immortal: false,
         roams: true,
+        heading: None,
     };
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,
@@ -780,6 +782,7 @@ fn raise_dead(world: &mut World, master: Entity, corpse: Entity, level: u32, sec
         hostile: Some(false),
         immortal: false,
         roams: true,
+        heading: None,
     };
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,
@@ -897,6 +900,7 @@ fn make_spiders(world: &mut World, target: Entity, count: u32, level: u32) {
         hostile: Some(false),
         immortal: false,
         roams: true,
+        heading: None,
     };
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,

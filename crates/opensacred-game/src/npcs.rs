@@ -695,6 +695,18 @@ pub(crate) struct Hits {
     share: f32,
 }
 
+/// What an NPC gives up to a tool that plays its clips alone ([`Npc::give_up_player`]).
+pub(crate) struct GivenUp {
+    /// Its model's animation player.
+    pub player: Entity,
+    /// The player's graph.
+    pub graph: Handle<AnimationGraph>,
+    /// Its model.
+    pub gltf: Handle<Gltf>,
+    /// The name of the clip that it stands in, none for its model's first.
+    pub stands_in: Option<String>,
+}
+
 impl Npc {
     /// Its hits' share of a strike: a half with two weapons ([`Hits`]).
     pub(crate) fn share(&self) -> f32 {
@@ -704,6 +716,21 @@ impl Npc {
     /// The entity of its model's animation player, once it has its clips.
     pub(crate) fn player(&self) -> Option<Entity> {
         self.player
+    }
+
+    /// Gives its animation player up to a tool that plays it alone, the stand (`stage`): the
+    /// player, its graph, its model and the name of the clip that it stands in, once it has its
+    /// clips. The clips' systems ([`stance`], [`script_clips`], [`instrument`], [`hit_layer`])
+    /// find no player of its from then on.
+    pub(crate) fn give_up_player(&mut self) -> Option<GivenUp> {
+        let graph = self.graph.as_ref()?.graph.clone();
+        let player = self.player.take()?;
+        Some(GivenUp {
+            player,
+            graph,
+            gltf: self.gltf.clone(),
+            stands_in: self.names.stand.clone(),
+        })
     }
 
     /// An NPC of no model whose clips `player` plays, for the tests of other modules.
