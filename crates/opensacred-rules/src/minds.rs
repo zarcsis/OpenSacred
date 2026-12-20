@@ -3903,6 +3903,8 @@ impl Mind {
     /// group of more than one whose first member is another, it walks to its place by that member
     /// ([`casts::princes_guard_place`]) at that member's gait, or nearer than
     /// [`casts::PLACE_NEAR`] to it turns as that member faces; else it fights hand to hand.
+    /// Either of the walk and the turn decides again at its next tick, its count set under no mode
+    /// (`0x4DA7EC`, `0x4DA89D`; docs/re/ai.md, "The stand count's stores").
     fn princes_guard(&mut self, sight: &Pursuit, cast: &CastSight) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
@@ -3921,10 +3923,8 @@ impl Mind {
         let (first, index) = (group.first?, group.index?);
         let place = casts::princes_guard_place(first.at, first.facing, index, self.size());
         if (place - here).length().round() < casts::PLACE_NEAR {
-            self.stands = casts::PLACE_TURN_STANDS;
             return Some(Pursues::TurnsAs(first.facing));
         }
-        self.stands = casts::PLACE_WALK_STANDS;
         Some(Pursues::Strolls(place, first.runs))
     }
 
