@@ -205,15 +205,17 @@ enum Command {
     Coverage { on: Option<Switch> },
     /// The stand of the animations (#5748): end the game played, if any, and start a bare one,
     /// with no script, sector, music or interface, held still on a backdrop of its own, the hero
-    /// hidden at its centre; with a TYPE, a creature of that type on it, playing a clip; or what
-    /// an action does
+    /// hidden at its centre; with a TYPE, a creature of that type on it, playing a clip and
+    /// holding the weapons asked; or what an action does
     ///
     /// The creature stands at the stand's centre, peaceful and common, turned to the heading,
     /// and plays the clip CLIP looping, its standing clip without one, by the real time, the
     /// game's speed and its motion's own factor; on a stand already up it takes the place of the
-    /// one shown, with no load. A clip that `stage list TYPE` does not list goes to the events'
-    /// channel as `clip missing` (its `creature` and `clip`), and the stand shows nothing; `wait
-    /// staged` waits until the creature is drawn.
+    /// one shown, with no load. Each `--weapon` puts a weapon or a shield in its hands, in their
+    /// order, as a script's `CreateNPC` gives a creature its items: its clips then those of what
+    /// it holds. A clip that `stage list TYPE` does not list goes to the events' channel as
+    /// `clip missing` (its `creature` and `clip`), and the stand shows nothing; `wait staged`
+    /// waits until the creature is drawn.
     #[command(args_conflicts_with_subcommands = true)]
     Stage {
         #[arg(value_name = "TYPE")]
@@ -224,6 +226,9 @@ enum Command {
         /// The heading that the creature faces, in degrees on the screen: 0 to the right, 90 down
         #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
         heading: f32,
+        /// A weapon or a shield that the creature holds, by its item type; again for another
+        #[arg(long = "weapon", value_name = "ITEM")]
+        weapons: Vec<u32>,
         #[command(subcommand)]
         action: Option<StageAction>,
     },
@@ -600,7 +605,7 @@ enum ExportsAction {
 }
 
 /// What the stand of the animations does.
-#[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
 enum StageAction {
     /// The clips of the creature type TYPE's model, with no game played: each one's name, its
     /// motion slots, its length in seconds and its motion's own factor of speed where it is not 1,
@@ -611,6 +616,20 @@ enum StageAction {
     List {
         #[arg(value_name = "TYPE")]
         creature: u32,
+    },
+    /// N frames of the stand's clip at equal times from its start, drawn into one PNG at FILE
+    /// in rows, each cropped to the creature's box over them all
+    ///
+    /// The frames are posed and captured one at a time once the creature is drawn, whatever the
+    /// clock and the pause, so that two sheets of one creature and clip are the same bytes on
+    /// one machine. The rows hold as many frames as the fewest that make a square. A script
+    /// waits until the sheet is written, as it waits for a screenshot, and `wait staged` waits
+    /// for it too; the log tells its end (`stage: the sheet FILE written`).
+    Sheet {
+        file: PathBuf,
+        /// The frames, the first at the clip's start
+        #[arg(long, value_name = "N")]
+        frames: u32,
     },
     /// End the stand's bare game, to the main menu
     Off,
@@ -655,8 +674,8 @@ pub enum Wait {
     /// N steps: frames on which the game's time ran, as a paused game's do not, nor under
     /// --fixed-step those that wait for what loads
     Steps { n: u32 },
-    /// The stand's subject drawn, its clip's pose on a frame shown and the models about it drawn,
-    /// or nothing left to show (`stage TYPE`)
+    /// The stand's subject drawn, its clip's pose on a frame shown, what it holds attached and the
+    /// models about it drawn, and its sheet written, or nothing left to show (`stage TYPE`)
     Staged,
 }
 
@@ -1915,12 +1934,16 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             creature: Some(creature),
             clip,
             heading,
+            weapons,
             action: None,
         } => {
             let data = world
                 .get_resource::<crate::game::Data>()
                 .ok_or("the assets are not read yet")?;
             let listing = crate::stage::list(&data.0, creature)?;
+            if let Some(item) = crate::stage::unheld(&data.0, &weapons)? {
+                return Err(format!("item {item} is neither a weapon nor a shield"));
+            }
             let clip = match clip {
                 None => None,
                 Some(asked) => match listing.clip(&asked) {
@@ -1931,14 +1954,21 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                     }
                 },
             };
+            let held: Vec<String> = weapons.iter().map(u32::to_string).collect();
             let shown = format!(
-                "creature {creature} playing {}",
-                clip.as_deref().unwrap_or("its standing clip")
+                "creature {creature} playing {}{}",
+                clip.as_deref().unwrap_or("its standing clip"),
+                if held.is_empty() {
+                    String::new()
+                } else {
+                    format!(", holding {}", held.join(", "))
+                }
             );
             world.insert_resource(crate::stage::Next(crate::stage::Subject::Creature {
                 creature,
                 clip,
                 heading,
+                items: weapons,
             }));
             if world.contains_resource::<crate::stage::Stand>() {
                 return Ok(Outcome::say(format!("the stand shows {shown}")));
@@ -1947,6 +1977,10 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             set_state(world, AppState::Loading);
             Ok(Outcome::say(format!("the stand loads, to show {shown}")))
         }
+        Command::Stage {
+            action: Some(StageAction::Sheet { file, frames }),
+            ..
+        } => Ok(Outcome::say(crate::stage::sheet(world, file, frames)?)),
         Command::Stage {
             action: Some(StageAction::Off),
             ..
@@ -2083,6 +2117,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 immortal,
                 roams: false,
                 heading: None,
+                items: Vec::new(),
             };
             let made = world
                 .run_system_cached_with(npcs::spawn_creatures, request)
@@ -2618,7 +2653,7 @@ pub fn exec_lines(text: &str) -> Vec<String> {
 enum Waiting {
     Ready,
     Arrived,
-    /// Until the stand's subject is drawn ([`crate::stage::staged`]).
+    /// Until the stand has drawn what it was asked to show ([`crate::stage::staged`]).
     Staged,
     Frames(u32),
     /// Until the real time is this far on.
@@ -2643,13 +2678,14 @@ impl Script {
 
 /// Whether what the script waits for has come; it counts a frame of a wait for frames. A script
 /// also waits for the screenshots it asked for to be written, so that a `quit` or a teleport
-/// after a `screenshot` cannot come before its frame (#202), and for a save that waits for its
-/// picture to be written (#4019).
+/// after a `screenshot` cannot come before its frame (#202), for a save that waits for its
+/// picture to be written (#4019), and for the stand's sheet (`stage sheet`).
 fn waited(world: &mut World) -> bool {
     if world
         .get_resource::<screenshot::Saving>()
         .is_some_and(screenshot::Saving::pending)
         || crate::saves::saving(world)
+        || world.contains_resource::<crate::stage::Sheet>()
     {
         return false;
     }
@@ -2762,23 +2798,50 @@ mod tests {
                 creature,
                 clip,
                 heading,
+                weapons,
                 action,
-            }) => (creature, clip, heading, action),
+            }) => (creature, clip, heading, weapons, action),
             other => panic!("not stage: {other:?}"),
         };
-        assert_eq!(staged("stage"), (None, None, 0.0, None));
+        assert_eq!(staged("stage"), (None, None, 0.0, Vec::new(), None));
         assert_eq!(
             staged("stage 76 --clip GBWR_IDLE_1H --heading -45"),
-            (Some(76), Some("GBWR_IDLE_1H".to_owned()), -45.0, None)
+            (
+                Some(76),
+                Some("GBWR_IDLE_1H".to_owned()),
+                -45.0,
+                Vec::new(),
+                None
+            )
+        );
+        // A weapon each time, in their order.
+        assert_eq!(
+            staged("stage 76 --weapon 1729 --weapon 1200"),
+            (Some(76), None, 0.0, vec![1729, 1200], None)
         );
         assert_eq!(
             staged("stage list 76"),
-            (None, None, 0.0, Some(StageAction::List { creature: 76 }))
+            (
+                None,
+                None,
+                0.0,
+                Vec::new(),
+                Some(StageAction::List { creature: 76 })
+            )
         );
         assert_eq!(
             staged("stage off"),
-            (None, None, 0.0, Some(StageAction::Off))
+            (None, None, 0.0, Vec::new(), Some(StageAction::Off))
         );
+        assert_eq!(
+            staged("stage sheet C:/sheets/76.png --frames 12").4,
+            Some(StageAction::Sheet {
+                file: PathBuf::from("C:/sheets/76.png"),
+                frames: 12
+            })
+        );
+        // A sheet names its frames.
+        assert!(parse("stage sheet C:/sheets/76.png").is_err());
         // A type goes with no action, and an action takes no clip.
         assert!(parse("stage 76 off").is_err());
         assert!(parse("stage list 76 --clip GBWR_IDLE_1H").is_err());

@@ -1,14 +1,19 @@
 //! The stand of the animations (#5748): the bare game that it stands in ([`Stand`], #5763), with
 //! no script, sector, music or interface, held still on a backdrop of its own, the hero hidden at
 //! its centre; the subject on it ([`Subject`], #5764), a creature that plays one of its clips by
-//! the stand's own clock, its animation player taken from its NPC's systems; and a creature
+//! the stand's own clock, its animation player taken from its NPC's systems, holding the weapons
+//! asked ([`unheld`], #5765); and a creature
 //! type's clips listed from its model's file, each with its slots, its length and its motion's own
 //! factor of speed ([`list`], [`Listing`]), which the command `stage list` prints with no game
-//! played.
+//! played. A sheet lays the clip's frames at equal times into one picture ([`Sheet`], [`lay`],
+//! #5749).
+
+use std::path::PathBuf;
 
 use bevy::animation::graph::AnimationNodeIndex;
 use bevy::gltf::Gltf;
 use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use serde_json::{Value, json};
@@ -33,6 +38,13 @@ pub const ZOOM: f32 = 1.0;
 /// The hour of the stand's clock, noon, whose light stands still.
 const NOON: u32 = 12;
 
+/// The most frames that a sheet takes (`stage sheet`).
+pub const MOST_FRAMES: u32 = 256;
+
+/// The frames that a sheet's frame is rendered with its pose before it is captured: the pose set
+/// on the first, shown on the next.
+const POSE_FRAMES: u32 = 2;
+
 /// The bare game that the stand stands in while it is played (#5763): its game's
 /// [`NewGame::bare`], held by the pause, the backdrop's colour that it took the place of, and the
 /// subject that it shows.
@@ -55,22 +67,29 @@ impl Stand {
 }
 
 /// Whether the stand has drawn what it was asked to show, which `wait staged` waits for: with no
-/// subject asked next ([`Next`]), its subject posed and the models about the hero drawn
-/// ([`crate::drawn::Drawn::ready`]), its textures and pipelines among them; or no subject shown,
-/// none asked or its clip missing.
+/// subject asked next ([`Next`]) and no sheet being drawn ([`Sheet`]), its subject drawn up
+/// ([`drawn_up`]); or no subject shown, none asked or its clip missing.
 pub fn staged(world: &World) -> bool {
-    if world.contains_resource::<Next>() {
-        return false;
-    }
-    match world.get_resource::<Stand>() {
-        Some(stand) if stand.shown.is_some() => {
-            stand.posed()
-                && world
-                    .get_resource::<crate::drawn::Drawn>()
-                    .is_some_and(crate::drawn::Drawn::ready)
-        }
-        _ => true,
-    }
+    !world.contains_resource::<Next>() && !world.contains_resource::<Sheet>() && drawn_up(world)
+}
+
+/// Whether the stand's subject is drawn: posed, the items that it holds attached
+/// ([`npcs::Equipment`]) and the models about the hero drawn ([`crate::drawn::Drawn::ready`]),
+/// its textures and pipelines among them; or no subject shown.
+fn drawn_up(world: &World) -> bool {
+    let Some(stand) = world.get_resource::<Stand>() else {
+        return true;
+    };
+    let Some(shown) = &stand.shown else {
+        return true;
+    };
+    stand.posed()
+        && world
+            .get::<npcs::Equipment>(shown.entity)
+            .is_none_or(npcs::Equipment::is_empty)
+        && world
+            .get_resource::<crate::drawn::Drawn>()
+            .is_some_and(crate::drawn::Drawn::ready)
 }
 
 /// What the stand shows (#5764).
@@ -86,6 +105,9 @@ pub enum Subject {
         /// The heading that it faces, in a placement's degrees (`npcs::heading`): 0 to the
         /// screen's right, 90 down.
         heading: f32,
+        /// The weapons and the shields that it holds, by their types, as a `CreateNPC`'s items
+        /// ([`npcs::Spawn::items`]), none for its type's own.
+        items: Vec<u32>,
     },
 }
 
@@ -185,8 +207,11 @@ fn put_up(world: &mut World) {
     };
     take_down(world);
     let Subject::Creature {
-        creature, heading, ..
-    } = subject.clone();
+        creature,
+        heading,
+        ref items,
+        ..
+    } = subject;
     let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
         return;
     };
@@ -200,6 +225,7 @@ fn put_up(world: &mut World) {
         immortal: false,
         roams: true,
         heading: Some(heading),
+        items: items.clone(),
     };
     let made = match world.run_system_cached_with(npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,
@@ -219,6 +245,34 @@ fn put_up(world: &mut World) {
             playing: None,
         });
     }
+}
+
+/// The first of the item types `items` that is neither a weapon nor a shield, which the stand's
+/// creature cannot hold: by the category (docs/02 §6.1) of the `items.pak` record that it shows,
+/// its own or its nearest ancestor's ([`npcs::shown`]), as the assets' tables `data` give them.
+pub fn unheld(data: &Shared, items: &[u32]) -> Result<Option<u32>, String> {
+    let error = |e: anyhow::Error| format!("{e:#}");
+    let records = data.tables.items().map_err(error)?;
+    let weapons = data.tables.weapons().map_err(error)?;
+    let parent = |item| {
+        weapons
+            .iter()
+            .find(|weapon| weapon.id == item)
+            .map(|weapon| weapon.parent)
+    };
+    let record = |item| records.iter().find(|record| record.slot == item);
+    Ok(first_unheld(items, |item| {
+        npcs::shown(item, parent, record).map_or(0, npcs::category)
+    }))
+}
+
+/// The first of the items `items` that is neither a weapon nor a shield by its category
+/// `category` ([`unheld`]).
+fn first_unheld(items: &[u32], category: impl Fn(u32) -> u8) -> Option<u32> {
+    items
+        .iter()
+        .copied()
+        .find(|&item| !matches!(category(item), npcs::WEAPON | npcs::SHIELD))
 }
 
 /// Whether the stand shows a subject, the condition of the systems that play its clip.
@@ -324,10 +378,11 @@ fn take_player(
 
 /// Plays the subject's clip by the stand's own clock: at each frame after the first, the real
 /// time's seconds by the game's speed and the motion's own factor, the clip's pose set there,
-/// looping, whatever the pause holds.
+/// looping, whatever the pause holds; while a sheet is drawn, at the time that its frame asks.
 fn play(
     mut stand: ResMut<Stand>,
     (real, speed, factors): (Res<Time<Real>>, Res<GameSpeed>, Res<motions::Factors>),
+    sheet: Option<Res<Sheet>>,
     mut players: Query<&mut AnimationPlayer>,
 ) {
     let Some(played) = stand
@@ -337,7 +392,8 @@ fn play(
     else {
         return;
     };
-    if played.seeks > 0 {
+    // A sheet's frames are posed at their own times ([`draw_sheet`]).
+    if played.seeks > 0 && sheet.is_none() {
         played.played += real.delta_secs() * speed.0 * factors.of(played.clip);
     }
     let Ok(mut player) = players.get_mut(played.player) else {
@@ -369,9 +425,296 @@ fn end(
     clear.0 = stand.backdrop;
     commands.remove_resource::<Stand>();
     commands.remove_resource::<Next>();
+    commands.remove_resource::<Sheet>();
     for mut cursor in &mut cursors {
         cursor.visible = true;
     }
+}
+
+/// A sheet of the stand's clip that `stage sheet` asked for (#5749): its frames at equal times of
+/// the clip from its start, each posed and captured in turn once the subject is drawn up
+/// ([`draw_sheet`]), then laid into one PNG ([`lay`]).
+#[derive(Resource)]
+pub struct Sheet {
+    /// The PNG's file, as the command gave it.
+    path: PathBuf,
+    /// The frames to take, 1 to [`MOST_FRAMES`].
+    frames: u32,
+    /// The frames captured, in their order.
+    taken: Vec<Frame>,
+    /// The frames rendered with the next frame's pose, none before it is set.
+    posed: Option<u32>,
+    /// Whether the next frame's capture is asked and not taken yet.
+    capturing: bool,
+}
+
+/// A frame of a sheet: its size in pixels and its pixels' red, green, blue and alpha, rows from
+/// the top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// Its pixels, four bytes each.
+    pub rgba: Vec<u8>,
+}
+
+/// A sheet laid out ([`lay`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Laid {
+    /// Its width in pixels.
+    pub width: u32,
+    /// Its height in pixels.
+    pub height: u32,
+    /// The width and the height of each frame's cell: the creature's box over all its frames.
+    pub cell: (u32, u32),
+    /// The cells in a row ([`columns`]).
+    pub columns: u32,
+    /// Its pixels' red, green and blue, rows from the top.
+    pub rgb: Vec<u8>,
+}
+
+/// Asks the stand for a sheet of `frames` frames of its clip into `path`, as `stage sheet` does:
+/// what the command tells.
+pub fn sheet(world: &mut World, path: PathBuf, frames: u32) -> Result<String, String> {
+    let stand = world.get_resource::<Stand>().ok_or("no stand stands")?;
+    if stand.shown.is_none() && !world.contains_resource::<Next>() {
+        return Err("the stand shows no creature".into());
+    }
+    if world.contains_resource::<Sheet>() {
+        return Err("a sheet is being drawn".into());
+    }
+    if !(1..=MOST_FRAMES).contains(&frames) {
+        return Err(format!("a sheet takes 1 to {MOST_FRAMES} frames"));
+    }
+    let told = format!("the stand draws {frames} frames into {}", path.display());
+    world.insert_resource(Sheet {
+        path,
+        frames,
+        taken: Vec::new(),
+        posed: None,
+        capturing: false,
+    });
+    Ok(told)
+}
+
+/// Draws the sheet asked for ([`Sheet`]), a frame at a time, whatever the clock and the pause:
+/// once the subject is drawn up ([`drawn_up`]), each frame's time of the clip set, rendered
+/// [`POSE_FRAMES`] frames, then captured ([`captured`]); the frames all taken, laid and written
+/// ([`write_sheet`]). A creature asked next once the sheet has begun, or none shown, gives it up.
+fn draw_sheet(world: &mut World) {
+    let Some(sheet) = world.get_resource::<Sheet>() else {
+        return;
+    };
+    if sheet.capturing {
+        return;
+    }
+    let begun = sheet.posed.is_some() || !sheet.taken.is_empty();
+    let (frames, taken, posed) = (sheet.frames, sheet.taken.len(), sheet.posed);
+    if world.contains_resource::<Next>() {
+        if begun {
+            give_up(world, "another creature was asked");
+        }
+        return;
+    }
+    if !world
+        .get_resource::<Stand>()
+        .is_some_and(|stand| stand.shown.is_some())
+    {
+        give_up(world, "the stand shows no creature");
+        return;
+    }
+    if !begun && !drawn_up(world) {
+        return;
+    }
+    if u32::try_from(taken).is_ok_and(|taken| taken >= frames) {
+        write_sheet(world);
+        return;
+    }
+    match posed {
+        None => {
+            // The frame's share of the clip: below 256 frames, exact in an `f32`.
+            let share = f32::from(u16::try_from(taken).unwrap_or(u16::MAX))
+                / f32::from(u16::try_from(frames).unwrap_or(u16::MAX));
+            let mut stand = world.resource_mut::<Stand>();
+            if let Some(played) = stand
+                .shown
+                .as_mut()
+                .and_then(|shown| shown.playing.as_mut())
+            {
+                played.played = played.length * share;
+            }
+            world.resource_mut::<Sheet>().posed = Some(0);
+        }
+        Some(rendered) if rendered < POSE_FRAMES => {
+            world.resource_mut::<Sheet>().posed = Some(rendered + 1);
+        }
+        Some(_) => {
+            world.spawn(Screenshot::primary_window()).observe(captured);
+            let mut sheet = world.resource_mut::<Sheet>();
+            sheet.posed = None;
+            sheet.capturing = true;
+        }
+    }
+}
+
+/// Takes a sheet's frame from its capture ([`draw_sheet`]).
+fn captured(
+    captured: On<ScreenshotCaptured>,
+    mut commands: Commands,
+    sheet: Option<ResMut<Sheet>>,
+) {
+    let Some(mut sheet) = sheet else {
+        return;
+    };
+    sheet.capturing = false;
+    match captured.image.clone().try_into_dynamic() {
+        Ok(frame) => {
+            let frame = frame.to_rgba8();
+            sheet.taken.push(Frame {
+                width: frame.width(),
+                height: frame.height(),
+                rgba: frame.into_raw(),
+            });
+        }
+        Err(e) => {
+            error!(
+                "stage: the sheet {}: a frame's format: {e}",
+                sheet.path.display()
+            );
+            commands.remove_resource::<Sheet>();
+        }
+    }
+}
+
+/// Gives the sheet up, for the reason `why`.
+fn give_up(world: &mut World, why: &str) {
+    if let Some(sheet) = world.remove_resource::<Sheet>() {
+        error!("stage: the sheet {}: {why}", sheet.path.display());
+    }
+}
+
+/// Lays the sheet's frames ([`lay`]) and writes them to its file as a PNG, its end told in the
+/// log.
+fn write_sheet(world: &mut World) {
+    let Some(sheet) = world.remove_resource::<Sheet>() else {
+        return;
+    };
+    let written = lay(&sheet.taken).and_then(|laid| {
+        let bytes = png(&laid)?;
+        std::fs::write(&sheet.path, bytes).map_err(|e| e.to_string())?;
+        Ok(laid)
+    });
+    match written {
+        Ok(laid) => info!(
+            "stage: the sheet {} written: {} frames of {} by {} in {} columns",
+            sheet.path.display(),
+            sheet.taken.len(),
+            laid.cell.0,
+            laid.cell.1,
+            laid.columns
+        ),
+        Err(e) => error!("stage: the sheet {}: {e}", sheet.path.display()),
+    }
+}
+
+/// The cells in a row of a sheet of `n` frames: the fewest whose square holds them all, at least
+/// one.
+pub fn columns(n: usize) -> usize {
+    let root = n.isqrt();
+    if root * root < n {
+        root + 1
+    } else {
+        root.max(1)
+    }
+}
+
+/// The sheet of `frames`, all of one size, in rows of [`columns`] cells: each frame cropped to the
+/// creature's box, the smallest that holds every pixel of every frame whose colour is not the
+/// backdrop's, the first frame's top left pixel; the cells that no frame fills of the backdrop.
+pub fn lay(frames: &[Frame]) -> Result<Laid, String> {
+    let first = frames.first().ok_or("no frame taken")?;
+    if frames
+        .iter()
+        .any(|frame| (frame.width, frame.height) != (first.width, first.height))
+    {
+        return Err("the frames differ in size".into());
+    }
+    let backdrop: [u8; 3] = first
+        .rgba
+        .get(..3)
+        .and_then(|pixel| pixel.try_into().ok())
+        .ok_or("a frame of no pixel")?;
+    let width = usize::try_from(first.width).map_err(|e| e.to_string())?;
+    let mut bounds: Option<[usize; 4]> = None;
+    for frame in frames {
+        for (at, pixel) in frame.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if pixel[..3] == backdrop {
+                continue;
+            }
+            let (x, y) = (at % width, at / width);
+            bounds = Some(match bounds {
+                None => [x, y, x, y],
+                Some([left, top, right, bottom]) => {
+                    [left.min(x), top.min(y), right.max(x), bottom.max(y)]
+                }
+            });
+        }
+    }
+    let [left, top, right, bottom] = bounds.ok_or("the creature shows on no frame")?;
+    let cell = (right - left + 1, bottom - top + 1);
+    let columns = columns(frames.len());
+    let rows = frames.len().div_ceil(columns);
+    let (sheet_width, sheet_height) = (columns * cell.0, rows * cell.1);
+    let mut rgb = backdrop.repeat(sheet_width * sheet_height);
+    for (index, frame) in frames.iter().enumerate() {
+        let (x0, y0) = ((index % columns) * cell.0, (index / columns) * cell.1);
+        for y in 0..cell.1 {
+            let from = ((top + y) * width + left) * 4;
+            let row = frame
+                .rgba
+                .get(from..from + cell.0 * 4)
+                .ok_or("a frame shorter than its size")?;
+            let to = ((y0 + y) * sheet_width + x0) * 3;
+            for (out, pixel) in rgb
+                .get_mut(to..to + cell.0 * 3)
+                .ok_or("a sheet shorter than its size")?
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip(row.as_chunks::<4>().0)
+            {
+                out.copy_from_slice(&pixel[..3]);
+            }
+        }
+    }
+    let size = |n: usize| u32::try_from(n).map_err(|e| e.to_string());
+    Ok(Laid {
+        width: size(sheet_width)?,
+        height: size(sheet_height)?,
+        cell: (size(cell.0)?, size(cell.1)?),
+        columns: size(columns)?,
+        rgb,
+    })
+}
+
+/// The PNG of the sheet `laid`, at eight bits a channel.
+fn png(laid: &Laid) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, laid.width, laid.height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder
+        .write_header()
+        .map_err(|e| format!("writing the sheet's header: {e}"))?;
+    writer
+        .write_image_data(&laid.rgb)
+        .map_err(|e| format!("writing the sheet's pixels: {e}"))?;
+    writer
+        .finish()
+        .map_err(|e| format!("ending the sheet's PNG: {e}"))?;
+    Ok(bytes)
 }
 
 /// The stand of the animations.
@@ -386,6 +729,7 @@ impl Plugin for StagePlugin {
                 (
                     (
                         put_up.run_if(resource_exists::<Next>),
+                        draw_sheet.run_if(resource_exists::<Sheet>),
                         (take_player, play).chain().run_if(showing),
                     )
                         .chain()

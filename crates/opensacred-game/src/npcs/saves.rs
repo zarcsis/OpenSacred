@@ -802,6 +802,7 @@ pub(super) fn respawn_following(
                 immortal: false,
                 roams: true,
                 heading: None,
+                items: Vec::new(),
             };
             (npcs.requested(&request, &data.0.assets)?, None)
         }
