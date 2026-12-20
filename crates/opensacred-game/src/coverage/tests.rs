@@ -70,7 +70,7 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
         )]),
         next: 0,
     };
-    let report = Report::of(&coverage, &every, &excluded);
+    let report = Report::of(coverage.on, &coverage.run, &every, &excluded);
     assert_eq!(
         report.lines(),
         [
@@ -137,5 +137,118 @@ fn the_plugin_counts_the_frames_events_while_on_and_nothing_while_off() {
     assert_eq!(
         app.world().resource::<Coverage>().run[&Category::Creatures],
         BTreeSet::from(["77".to_owned()])
+    );
+}
+
+/// A fresh directory for one test's file.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "opensacred-game-coverage-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The ids run of the creature types `creatures` and the sectors `sectors`.
+fn run(creatures: &[&str], sectors: &[&str]) -> BTreeMap<Category, BTreeSet<String>> {
+    let set = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect();
+    BTreeMap::from([
+        (Category::Creatures, set(creatures)),
+        (Category::Sectors, set(sectors)),
+    ])
+}
+
+#[test]
+fn two_runs_merge_into_one_file_a_union_by_category_read_back() {
+    let path = scratch("merge").join("coverage.ron");
+    // No file: nothing held.
+    assert_eq!(Kept::read(path.clone()).unwrap().held, Counts::new());
+    merge_into(&path, &run(&["76", "9"], &["50,44"])).unwrap();
+    let first = Kept::read(path.clone()).unwrap();
+    assert_eq!(first.held["creatures"].len(), 2);
+    let written = merge_into(&path, &run(&["76", "77"], &[])).unwrap();
+    let read = Kept::read(path.clone()).unwrap().held;
+    assert_eq!(read, written);
+    assert_eq!(
+        read,
+        Counts::from([
+            (
+                "creatures".to_owned(),
+                BTreeSet::from(["76", "77", "9"].map(String::from))
+            ),
+            ("sectors".to_owned(), BTreeSet::from(["50,44".to_owned()])),
+        ])
+    );
+    // UTF-8 RON with LF line ends.
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains('\n') && !text.contains('\r'));
+}
+
+#[test]
+fn a_category_this_game_does_not_know_is_kept_as_it_is() {
+    let path = scratch("unknown").join("coverage.ron");
+    std::fs::write(&path, r#"{"quests": ["12:3"], "creatures": ["1"]}"#).unwrap();
+    let written = merge_into(&path, &run(&["2"], &[])).unwrap();
+    assert_eq!(written["quests"], BTreeSet::from(["12:3".to_owned()]));
+    assert_eq!(written["creatures"].len(), 2);
+    // A file that does not read is refused.
+    std::fs::write(&path, "not RON").unwrap();
+    assert!(Kept::read(path.clone()).is_err());
+    assert!(merge_into(&path, &run(&["3"], &[])).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "not RON");
+}
+
+#[test]
+fn the_report_counts_the_files_ids_with_the_runs() {
+    let kept = Kept {
+        path: PathBuf::from("coverage.ron"),
+        held: Counts::from([
+            ("creatures".to_owned(), BTreeSet::from(["1".to_owned()])),
+            ("quests".to_owned(), BTreeSet::from(["4".to_owned()])),
+        ]),
+        merged: false,
+    };
+    let coverage = Coverage {
+        on: true,
+        run: run(&["2"], &["1,1"]),
+        next: 0,
+    };
+    assert_eq!(counted(&coverage, Some(&kept)), run(&["1", "2"], &["1,1"]));
+    assert_eq!(counted(&coverage, None), coverage.run);
+}
+
+#[test]
+fn the_file_counts_from_the_start_and_takes_the_runs_ids_as_the_game_ends() {
+    let path = scratch("ending").join("coverage.ron");
+    std::fs::write(&path, r#"{"creatures": ["1"]}"#).unwrap();
+    let mut app = App::new();
+    app.init_resource::<Events>()
+        .add_message::<AppExit>()
+        .insert_resource(Kept::read(path.clone()).unwrap())
+        .add_plugins(CoveragePlugin);
+    app.update();
+    // On from the start.
+    assert!(app.world().resource::<Coverage>().on);
+    death(&mut app.world_mut().resource_mut::<Events>(), 76);
+    app.update();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        r#"{"creatures": ["1"]}"#
+    );
+    // The frame that asks the game to end merges the run's ids, its own events among them, once.
+    death(&mut app.world_mut().resource_mut::<Events>(), 77);
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+    assert_eq!(
+        Kept::read(path.clone()).unwrap().held["creatures"],
+        BTreeSet::from(["1", "76", "77"].map(String::from))
+    );
+    std::fs::write(&path, r#"{"creatures": []}"#).unwrap();
+    app.update();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        r#"{"creatures": []}"#
     );
 }

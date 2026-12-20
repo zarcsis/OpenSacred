@@ -1,9 +1,11 @@
 //! The coverage of the content run (#5476, #5756): the ids of each [`Category`] that have run
 //! since `coverage on`, read from the events' channel (`events`), beside every id of it that the
 //! assets' tables name, less those excluded with their reasons ([`EXCLUSIONS`]); the command
-//! `coverage` reports them ([`Report`]). Off by default: nothing counts before `coverage on`.
+//! `coverage` reports them ([`Report`]). Off by default: nothing counts before `coverage on`, or
+//! `--coverage FILE`, which keeps the counts across runs in its file ([`Kept`], #5757).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -32,7 +34,7 @@ impl Category {
     /// Every category, in the report's order.
     pub const ALL: [Category; 2] = [Category::Creatures, Category::Sectors];
 
-    /// Its name, as the report and the exclusions give it.
+    /// Its name, as the report, the exclusions and a file of [`Kept`] give it.
     pub fn name(self) -> &'static str {
         match self {
             Category::Creatures => "creatures",
@@ -107,6 +109,117 @@ impl Coverage {
     }
 }
 
+/// The ids run, by the name of their category, as a file of [`Kept`] holds them.
+pub type Counts = BTreeMap<String, BTreeSet<String>>;
+
+/// The counts kept across runs in a file, as `--coverage FILE` asks (#5757): what it held as the
+/// game started, which the command `coverage` reports with the run's, and into which the run's
+/// counts are merged as the game ends ([`keep`]). The file is RON of [`Counts`], UTF-8 with LF
+/// line ends; a category that this game does not know is kept as it is.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct Kept {
+    /// The file.
+    pub path: PathBuf,
+    /// What it held as the game started, none where there was no file.
+    pub held: Counts,
+    /// Whether the run's counts have been merged into it.
+    merged: bool,
+}
+
+impl Kept {
+    /// The counts kept in the file at `path`, none where there is no file; an error where it does
+    /// not read.
+    pub fn read(path: PathBuf) -> Result<Self, String> {
+        Ok(Self {
+            held: held(&path)?,
+            path,
+            merged: false,
+        })
+    }
+}
+
+/// What the file at `path` holds, none where there is no file.
+fn held(path: &Path) -> Result<Counts, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Counts::new()),
+        Err(e) => return Err(format!("reading {}: {e}", path.display())),
+    };
+    ron::from_str(&text).map_err(|e| format!("reading {}: {e}", path.display()))
+}
+
+/// The ids of each category that `held` holds and `run` has run, a union by category; the
+/// categories of `held` alone kept as they are.
+pub fn merged(held: &Counts, run: &BTreeMap<Category, BTreeSet<String>>) -> Counts {
+    let mut merged = held.clone();
+    for (category, ids) in run {
+        merged
+            .entry(category.name().to_owned())
+            .or_default()
+            .extend(ids.iter().cloned());
+    }
+    merged
+}
+
+/// Merges the ids that `run` has run into the file at `path` as it holds them now, and writes it
+/// as RON with LF line ends: the counts written.
+pub fn merge_into(
+    path: &Path,
+    run: &BTreeMap<Category, BTreeSet<String>>,
+) -> Result<Counts, String> {
+    let counts = merged(&held(path)?, run);
+    let pretty = ron::ser::PrettyConfig::default().new_line("\n");
+    let text = ron::ser::to_string_pretty(&counts, pretty)
+        .map_err(|e| format!("writing {}: {e}", path.display()))?;
+    std::fs::write(path, text + "\n").map_err(|e| format!("writing {}: {e}", path.display()))?;
+    Ok(counts)
+}
+
+/// Merges the run's counts into the file of [`Kept`], once, as the game ends: the channel's last
+/// events read first. The log tells what it wrote, or why it could not.
+pub fn keep(world: &mut World) {
+    let Some(kept) = world.get_resource::<Kept>() else {
+        return;
+    };
+    if kept.merged {
+        return;
+    }
+    let path = kept.path.clone();
+    world.resource_scope(|world, mut coverage: Mut<Coverage>| {
+        if coverage.on
+            && let Some(events) = world.get_resource::<Events>()
+        {
+            coverage.read(events);
+        }
+        match merge_into(&path, &coverage.run) {
+            Ok(counts) => info!(
+                "coverage: {} ids kept in {}",
+                counts.values().map(BTreeSet::len).sum::<usize>(),
+                path.display()
+            ),
+            Err(e) => error!("coverage: {e}"),
+        }
+    });
+    world.resource_mut::<Kept>().merged = true;
+}
+
+/// The ids run of each category: the run's, with those that the file of `kept` held as the game
+/// started.
+fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTreeSet<String>> {
+    let mut counted = coverage.run.clone();
+    if let Some(kept) = kept {
+        for category in Category::ALL {
+            if let Some(ids) = kept.held.get(category.name()) {
+                counted
+                    .entry(category)
+                    .or_default()
+                    .extend(ids.iter().cloned());
+            }
+        }
+    }
+    counted
+}
+
 /// Every id of each category that the assets' tables name: the denominators.
 fn every(data: &Data) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
     let creatures = data
@@ -172,9 +285,11 @@ pub struct Report {
 }
 
 impl Report {
-    /// The report of `coverage` against `every` id of each category, less `excluded`.
+    /// The report of the ids `run` of each category, the counting `on` or not, against `every`
+    /// id of each category, less `excluded`.
     pub fn of(
-        coverage: &Coverage,
+        on: bool,
+        run: &BTreeMap<Category, BTreeSet<String>>,
         every: &BTreeMap<Category, BTreeSet<String>>,
         excluded: &[Excluded],
     ) -> Self {
@@ -193,8 +308,7 @@ impl Report {
                     .filter(|id| !excluded.iter().any(|excluded| &excluded.id == *id))
                     .cloned()
                     .collect();
-                let run = coverage
-                    .run
+                let run = run
                     .get(&category)
                     .into_iter()
                     .flatten()
@@ -209,10 +323,7 @@ impl Report {
                 }
             })
             .collect();
-        Self {
-            on: coverage.on,
-            categories,
-        }
+        Self { on, categories }
     }
 
     /// Its lines: whether it counts, then each category's `run / all` and its excluded, and the
@@ -261,7 +372,8 @@ impl Report {
     }
 }
 
-/// The command `coverage`: turns the counting on or off where `on` is given, then reports it.
+/// The command `coverage`: turns the counting on or off where `on` is given, then reports it,
+/// with the counts of the file of [`Kept`] where there is one.
 pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
     if let Some(on) = on {
         world.resource_scope(|world, mut coverage: Mut<Coverage>| {
@@ -276,11 +388,28 @@ pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
         .get_resource::<Data>()
         .ok_or("the assets are not read yet")?;
     let every = every(data)?;
-    Ok(Report::of(
-        world.resource::<Coverage>(),
-        &every,
-        &exclusions()?,
-    ))
+    let coverage = world.resource::<Coverage>();
+    let run = counted(coverage, world.get_resource::<Kept>());
+    Ok(Report::of(coverage.on, &run, &every, &exclusions()?))
+}
+
+/// Turns the counting on as the game starts, for a file of [`Kept`].
+fn start(mut coverage: ResMut<Coverage>, events: Option<ResMut<Events>>) {
+    if let Some(mut events) = events {
+        coverage.turn(true, &mut events);
+    }
+}
+
+/// Merges the run's counts into the file of [`Kept`] once the game is to end ([`keep`]): at the
+/// frame whose systems asked it to. The command `quit` merges them itself, as remote control runs
+/// it after this.
+fn ending(world: &mut World) {
+    if world
+        .get_resource::<Messages<AppExit>>()
+        .is_some_and(|exits| !exits.is_empty())
+    {
+        keep(world);
+    }
 }
 
 /// Counts what the channel's events of the frame tell has run, while the counting is on.
@@ -295,12 +424,17 @@ pub struct CoveragePlugin;
 
 impl Plugin for CoveragePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Coverage>().add_systems(
-            Last,
-            count
-                .after(crate::events::Recorded)
-                .run_if(|coverage: Res<Coverage>| coverage.on),
-        );
+        app.init_resource::<Coverage>()
+            .add_systems(Startup, start.run_if(resource_exists::<Kept>))
+            .add_systems(
+                Last,
+                (
+                    count
+                        .after(crate::events::Recorded)
+                        .run_if(|coverage: Res<Coverage>| coverage.on),
+                    ending.after(count).run_if(resource_exists::<Kept>),
+                ),
+            );
     }
 }
 

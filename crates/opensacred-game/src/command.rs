@@ -198,7 +198,9 @@ enum Command {
     ///
     /// The counting reads the events' channel, whose kinds fight and streaming it takes as it
     /// turns on; the categories are the creature types killed and the sectors spawned. A content
-    /// that cannot be reached is excluded with its reason in `coverage-exclusions.ron`. In the
+    /// that cannot be reached is excluded with its reason in `coverage-exclusions.ron`. Under
+    /// `--coverage FILE` the counting is on from the start and the ids run are those that FILE
+    /// held as the game started with the run's, which the game merges into FILE as it ends. In the
     /// remote protocol's format `json` (docs/10 §8) an object of `on` and `categories`, each of
     /// `category`, `run` (its ids), `all` (their count), `not_run` (its ids) and `excluded` (each
     /// of `id` and `reason`).
@@ -1676,6 +1678,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             Ok(Outcome::made(lines, serde_json::json!({ "saves": listed })))
         }
         Command::Quit => {
+            crate::coverage::keep(world);
             world.write_message(AppExit::Success);
             Ok(Outcome::say("quitting"))
         }
