@@ -210,7 +210,7 @@ The command line's options, the commands' among them: §1 there.
 
 * `opensacred/exec` with the format `json` (#5743) answers a command's output as one JSON value, whose fields the command's help names (docs/12 §2), made from the structure its lines are made from, so that the two cannot part.
   A command without a JSON output of its own answers its lines there, as an array of strings, so that no call fails for the format alone; a format other than `text` and `json` is refused.
-  `creatures`, `stats`, `arts`, `skills` and `combos` have their JSON (#5744); `tools/game/compare.py`, `conformance.py` and `arts.py` read the game's side of `creatures` and `stats` from it.
+  `creatures`, `stats`, `arts`, `skills`, `combos`, `wear`, `cell-info` and `saves` have their JSON (#5744, #5745); `tools/game/compare.py`, `conformance.py` and `arts.py` read the game's side of `creatures` and `stats` from it.
 * `opensacred/events` reads the channel of the game's events (`events`, #5321): the last 10,000, each numbered from 1, at the game's time in seconds, of a kind and a name with its fields.
   Its kinds: `fight` (`hit`, `strike`, `death`, `experience`, named as the original's driver's traces of its group `fight`, docs/03 §3.8), `quest` (`set-up`, `triggered`, `won`, `lost`, `finished`), `clip` (`begun`, `ended`) and `streaming` (`spawned`, `dropped`); each system's doc in `events` gives its fields.
   Remote control takes `fight`, `quest` and `streaming` as it starts, `clip` on the command `events on clip` alone; a kind tells of what changes after it is turned on, and nothing of it runs while it is off.
