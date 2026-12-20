@@ -173,13 +173,9 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     art: u32::from(making.art),
                     level: 0,
                 };
-                let mut stunned = commands.entity(entity);
-                stunned.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-                // Each by its own period (docs/decisions/arts.md, "Viper holds each by its own
-                // period").
-                stunned
-                    .entry::<Mind>()
-                    .and_modify(move |mut mind| mind.stunned(seconds));
+                // Stopped first (`0x54E6D0`), each by its own period (docs/decisions/arts.md,
+                // "Viper holds each by its own period").
+                let mut stunned = crate::making::stun(commands, entity, seconds);
                 stunned
                     .entry::<crate::effects::Effects>()
                     .or_default()
