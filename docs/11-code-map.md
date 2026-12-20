@@ -575,6 +575,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
 - `crates/opensacred-rules/src/fight/slots.rs`: The skill slots' form in a save
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
+- `crates/opensacred-rules/src/fight/tests/guns.rs`: Tests of the guns' fall-off of a strike's sum by its distance
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
 - `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame
