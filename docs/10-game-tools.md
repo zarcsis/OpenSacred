@@ -239,6 +239,10 @@ The command line's options, the commands' among them: §1 there.
   A reference is approved only by `--approve`, which makes the first frames of the runs under `--out` the scenes' references, the game not started; a run under a mark with no references compares nothing and says so, and the references of another mark are set aside, never compared.
   `report.html` under `--out` shows each frame beside its reference and, where `--original` holds `<scene>.png`, the original's frame of the scene, for the review alone: the original draws at 1,024 × 768 (docs/05 §1, "Resolution").
   The full matrix runs by hand; the store and the report are pictures of the converted assets and stay on the machine (docs/08 §3).
+* `tools/game/scenario.py` (#5474) reads scenarios: TOML files, or JSON for generators, of the game's script lines and of expectations, in the format its header gives.
+  A scenario's steps run as one script within the game, under the fixed step and one seed, so that a run repeats; the n-th `command` event of the run is the n-th line of the script, which a step's label names.
+  `check` reads a run's directory after the run (`scenario.json`, `events.jsonl`) and writes its `findings.json`, PASS, FAIL or NONE a check.
+  Its expectations bear on the channel's events, on the labelled steps' JSON, and on another run's same measure within a tolerance: an absolute value, a share of the value expected, or the two sides' spread.
 * Bevy's own methods (`rpc.discover`, `world.query`, `world.get_resources`, `world.mutate_resources`, …) see what is registered for reflection, which is none of the game's types yet.
 * `world.mutate_components` of `bevy_remote` 0.20 panics on an entity that is gone (`World::entity_mut`), so that a call on an object of a sector that has unloaded ended the game (#456, 2026-10-21).
   The game registers its own method under that name after Bevy's, which takes its place: it looks the entity up and answers `ENTITY_NOT_FOUND` (-23401) for one that is gone, as Bevy's other methods on an entity do, and hands the rest to Bevy's.
