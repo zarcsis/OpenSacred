@@ -1685,12 +1685,13 @@ pub fn friend_near(distance: f32) -> bool {
 }
 
 /// The chance of 101 by which a magician of type `creature` aids a friend instead of its type's
-/// spell (`0x4D31C0`): 30, 60 for the priestess (311) and the priest (312); none for the types of a
-/// choice of their own (183, 127, 143, 144, 182, 212, 697).
-pub fn aid_chance(creature: u32) -> Option<u32> {
+/// spell (`0x4D31C0`): 30, 60 for the priestess (311) and the priest (312) without a script's spell
+/// (`scripted` 0, `0x4D33B2`, `0x4D3422`); none for the types of a choice of their own (183, 127,
+/// 143, 144, 182, 212, 697).
+pub fn aid_chance(creature: u32, scripted: u16) -> Option<u32> {
     match creature {
         183 | 127 | 143 | 144 | 182 | 212 | 697 => None,
-        311 | 312 => Some(60),
+        311 | 312 if scripted == 0 => Some(60),
         _ => Some(30),
     }
 }
@@ -2141,9 +2142,14 @@ mod tests {
 
     #[test]
     fn a_magician_aids_a_wounded_or_fighting_friend_by_its_chance() {
-        assert_eq!(aid_chance(127), None);
-        assert_eq!(aid_chance(312), Some(60));
-        assert_eq!(aid_chance(266), Some(30));
+        assert_eq!(aid_chance(127, 0), None);
+        assert_eq!(aid_chance(127, 5), None);
+        assert_eq!(aid_chance(311, 0), Some(60));
+        assert_eq!(aid_chance(312, 0), Some(60));
+        assert_eq!(aid_chance(311, 5), Some(30));
+        assert_eq!(aid_chance(312, 5), Some(30));
+        assert_eq!(aid_chance(266, 0), Some(30));
+        assert_eq!(aid_chance(266, 5), Some(30));
         assert_eq!(aid(29, 30, (true, true), 0), Some(HEAL));
         assert_eq!(aid(30, 30, (true, true), 0), None);
         assert_eq!(aid(0, 30, (false, true), 1), Some(FIRE_SKIN));
