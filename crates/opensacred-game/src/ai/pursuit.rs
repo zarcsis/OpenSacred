@@ -1586,12 +1586,6 @@ pub(super) fn friend_by_share(
     opensacred_rules::casts::by_share(spell, &candidates)
 }
 
-/// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none
-/// for another creature or where none fits: one it may stand on, to which its straight way runs
-/// clear of all but the creatures (the order's test, `0x4FD0F0`, its flag 1), but whose straight
-/// way back to it some creature blocks (`0x4FCC80`, its flag 0; the target and itself aside),
-/// and from which a way leads to its target (`0x4F7710`); each point tested from where it
-/// stands, in a dungeon's sector or not (docs/decisions/ai.md, "The dryads' leap's search").
 /// Where a creature `entity` at `here` on its level hides from its target `aimed` at `hero`
 /// ([`Pursues::Hides`] from the angle `from`): the first of its points on the ground that it may
 /// stand on, out of its target's straight line, with a path to it (`0x4D98A4`); none where it
@@ -1613,6 +1607,12 @@ fn hiding_place(
     })
 }
 
+/// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none
+/// for another creature or where none fits: one it may stand on, to which its straight way runs
+/// clear of all but the creatures (the order's test, `0x4FD0F0`, its flag 1), but whose straight
+/// way back to it some creature blocks (`0x4FCC80`, its flag 0; the target and itself aside),
+/// and from which a way leads to its target (`0x4F7710`); each point tested from where it
+/// stands, in a dungeon's sector or not (docs/decisions/ai.md, "The dryads' leap's search").
 fn dryads_leap(
     (entity, mind): (Entity, &Mind),
     (here, target, target_size): (Vec3, Vec3, u32),
