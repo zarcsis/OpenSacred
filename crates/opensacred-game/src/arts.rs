@@ -197,10 +197,7 @@ impl HeroArts {
             .entries
             .iter()
             .map(|e| {
-                let table = match e.table {
-                    Table::Spells => "spell",
-                    Table::WeaponArts => "art",
-                };
+                let table = table_name(e.table);
                 let bonus = if e.bonus > 0 {
                     format!("+{}", e.bonus)
                 } else {
@@ -217,6 +214,36 @@ impl HeroArts {
                 )
             })
             .collect()
+    }
+
+    /// Its arts as JSON: an object each of the values of its line ([`Self::lines`]), unrounded,
+    /// the slot null for none.
+    pub fn json(&self) -> serde_json::Value {
+        self.arts
+            .entries
+            .iter()
+            .map(|e| {
+                serde_json::json!({
+                    "table": table_name(e.table),
+                    "art": e.art,
+                    "level": e.level,
+                    "bonus": e.bonus,
+                    "learnt": e.taught(),
+                    "slot": (e.slot() != 0).then_some(e.slot()),
+                    "time": e.time,
+                    "factor": e.factor,
+                    "to_run": e.remaining,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The name of an art's table in the lines and the JSON of `arts`.
+fn table_name(table: Table) -> &'static str {
+    match table {
+        Table::Spells => "spell",
+        Table::WeaponArts => "art",
     }
 }
 
@@ -356,5 +383,45 @@ mod tests {
         assert!(arts.learn(18, 255).is_err());
         arts.arts.entries.clear();
         assert_eq!(arts.lines(), ["no combat arts"]);
+    }
+
+    #[test]
+    fn the_arts_json_holds_the_values_of_their_lines() {
+        let template = [HeroArt {
+            table: 2,
+            id: 1071,
+            level: 3,
+            bonus: 2,
+            flags: 0x0300,
+            time: 15.375,
+            factor: 0.5,
+            remaining: 7.125,
+        }];
+        let mut arts = HeroArts::new_game(Path::new("no assets"), 1, &template, Vec::new(), None);
+        arts.learn(18, 2).unwrap();
+        // A factor of its own, which a new game and a learning make anew.
+        arts.arts.entries[0].factor = 0.5;
+        assert_eq!(
+            arts.lines(),
+            [
+                "art 1071 level 3+2 slot 3 time 15.4 s, factor 0.5, to run 7.1 s",
+                "spell 18 level 2 learnt time 0.0 s, factor 1, to run 0.0 s"
+            ]
+        );
+        assert_eq!(
+            arts.json(),
+            serde_json::json!([
+                {
+                    "table": "art", "art": 1071, "level": 3, "bonus": 2, "learnt": false,
+                    "slot": 3, "time": 15.375, "factor": 0.5, "to_run": 7.125,
+                },
+                {
+                    "table": "spell", "art": 18, "level": 2, "bonus": 0, "learnt": true,
+                    "slot": null, "time": 0.0, "factor": 1.0, "to_run": 0.0,
+                },
+            ])
+        );
+        arts.arts.entries.clear();
+        assert_eq!(arts.json(), serde_json::json!([]));
     }
 }

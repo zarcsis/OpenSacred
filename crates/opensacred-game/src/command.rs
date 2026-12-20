@@ -463,12 +463,20 @@ enum Command {
     /// Each prints its table, `spell` or `art`, `learnt` where it is new to the spells page, and
     /// its shortcut's slot; what is still to run runs down in steps of the world's tick, about
     /// 0.1 s, as the original's.
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `made` (the line of what
+    /// `make` made, or null), `arts` and `selected` (the art selected, or null); `arts` each of
+    /// `table` (spell or art), `art`, `level`, `bonus`, `learnt`, `slot` (or null), `time`,
+    /// `factor` and `to_run`, its seconds, unrounded.
     Arts {
         #[command(subcommand)]
         action: Option<ArtsAction>,
     },
     /// The hero's skills, as the original's driver lists them: each slot's skill, base and the
     /// items' bonus, the skill points and the skills to learn
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `skills`, each slot that
+    /// holds one of `slot` (from 0), `skill`, `base` and `bonus`, then `points` and `to_learn`.
     Skills {
         #[command(subcommand)]
         action: Option<SkillsAction>,
@@ -476,6 +484,11 @@ enum Command {
     /// The hero's four combos: the combo that runs, its step and the mark of its uses, then each
     /// one's steps, its time, its speed, what of it has regenerated, and the time its tooltip
     /// gives, its time over its speed
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `run` (`running`, the
+    /// combo 1 to 4 that runs, and its `step`, or nulls, and `mark`) and `combos`, each of
+    /// `combo` (1 to 4), `id`, `steps` (each an art and its level), `time`, `speed`,
+    /// `regenerated` and `shown`, the tooltip's time, unrounded.
     Combos {
         #[command(subcommand)]
         action: Option<CombosAction>,
@@ -2114,7 +2127,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Arts { action } => {
             in_game(world)?;
-            let mut first = Vec::new();
+            let mut made = None;
             {
                 let mut arts = world
                     .get_resource_mut::<crate::arts::HeroArts>()
@@ -2183,7 +2196,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                     });
                     if tramples {
                         world.write_message(crate::trample::Start);
-                        first.push(format!("{art} reaches the horse, whose trample it starts"));
+                        made = Some(format!("{art} reaches the horse, whose trample it starts"));
                     } else {
                         // The hero's own effects for the lock too: the target is chosen by
                         // `make_art` after the test.
@@ -2198,22 +2211,27 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                             ),
                             standing,
                         )?;
-                        first.push(make_art(world, art)?);
+                        made = Some(make_art(world, art)?);
                     }
                 }
                 _ => {}
             }
-            let mut lines = first;
-            lines.extend(world.resource::<crate::arts::HeroArts>().lines());
-            if let Some(art) = world.resource::<crate::making::Selected>().0 {
+            let mut lines: Vec<String> = made.iter().cloned().collect();
+            let arts = world.resource::<crate::arts::HeroArts>();
+            lines.extend(arts.lines());
+            let listed = arts.json();
+            let selected = world.resource::<crate::making::Selected>().0;
+            if let Some(art) = selected {
                 lines.push(format!("selected {art}"));
             }
-            Ok(Outcome::of(lines))
+            let json = serde_json::json!({ "made": made, "arts": listed, "selected": selected });
+            Ok(Outcome::made(lines, json))
         }
         Command::Skills { action } => {
             in_game(world)?;
             let give = action.map(|SkillsAction::Learn { skill, base }| (skill, base.unwrap_or(1)));
-            Ok(Outcome::of(crate::statistics::skills_command(world, give)?))
+            let skills = crate::statistics::skills_command(world, give)?;
+            Ok(Outcome::made(skills.lines(), skills.json()))
         }
         Command::Combos { action } => {
             in_game(world)?;
@@ -2251,9 +2269,12 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 }
                 None => {}
             }
-            let mut lines = vec![world.resource::<crate::combos::ComboRun>().line()];
-            lines.extend(world.resource::<crate::combos::HeroCombos>().lines());
-            Ok(Outcome::of(lines))
+            let run = world.resource::<crate::combos::ComboRun>();
+            let combos = world.resource::<crate::combos::HeroCombos>();
+            let mut lines = vec![run.line()];
+            lines.extend(combos.lines());
+            let json = serde_json::json!({ "run": run.json(), "combos": combos.json() });
+            Ok(Outcome::made(lines, json))
         }
         Command::State => {
             let snapshot = world

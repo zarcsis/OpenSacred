@@ -2214,6 +2214,77 @@ fn spend(
     );
 }
 
+/// A skill slot that holds a skill, as `skills` lists it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SkillSlot {
+    /// The slot, from 0.
+    pub slot: usize,
+    /// The skill it holds.
+    pub skill: u8,
+    /// Its base, at least 1.
+    pub base: u8,
+    /// The items' bonus to it.
+    pub bonus: u8,
+}
+
+/// The hero's skills as the console's `skills` lists them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SkillsListed {
+    /// The slots that hold a skill, in their order.
+    pub slots: Vec<SkillSlot>,
+    /// The skill points to spend.
+    pub points: u32,
+    /// The skills still to learn.
+    pub to_learn: u32,
+}
+
+impl SkillsListed {
+    /// Its lines, as the original's driver answers its `skills`: a slot a line, then the points
+    /// and the skills to learn.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines: Vec<String> = self
+            .slots
+            .iter()
+            .map(|slot| {
+                let bonus = match slot.bonus {
+                    0 => String::new(),
+                    bonus => format!("+{bonus}"),
+                };
+                format!(
+                    "slot {}: skill {} base {}{bonus}",
+                    slot.slot, slot.skill, slot.base
+                )
+            })
+            .collect();
+        lines.push(format!(
+            "skill points {}, skills to learn {}",
+            self.points, self.to_learn
+        ));
+        lines
+    }
+
+    /// Its JSON, of the values of its lines ([`Self::lines`]).
+    pub fn json(&self) -> serde_json::Value {
+        let slots: Vec<serde_json::Value> = self
+            .slots
+            .iter()
+            .map(|slot| {
+                serde_json::json!({
+                    "slot": slot.slot,
+                    "skill": slot.skill,
+                    "base": slot.base,
+                    "bonus": slot.bonus,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "skills": slots,
+            "points": self.points,
+            "to_learn": self.to_learn,
+        })
+    }
+}
+
 /// The console's `skills` (#1925), as the original's driver answers it: the hero's skill slots
 /// that hold one, each one's skill, base and the items' bonus, then its skill points and skills
 /// to learn; with `give`, the skill given first at its base whatever the points and the level
@@ -2221,7 +2292,7 @@ fn spend(
 pub(crate) fn skills_command(
     world: &mut World,
     give: Option<(u8, u8)>,
-) -> Result<Vec<String>, String> {
+) -> Result<SkillsListed, String> {
     let mut state = bevy::ecs::system::SystemState::<(
         Option<ResMut<Experience>>,
         Option<Res<Rules>>,
@@ -2262,26 +2333,20 @@ pub(crate) fn skills_command(
     }
     let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
     let bonuses = opensacred_rules::fight::skill_bonuses(&base, experience.level, &holds);
-    let mut lines: Vec<String> = (0..opensacred_rules::fight::SLOTS)
+    let slots = (0..opensacred_rules::fight::SLOTS)
         .filter(|&slot| base.skills[slot] != 0)
-        .map(|slot| {
-            let bonus = match bonuses[slot] {
-                0 => String::new(),
-                bonus => format!("+{bonus}"),
-            };
-            format!(
-                "slot {slot}: skill {} base {}{bonus}",
-                base.skills[slot],
-                base.levels[slot].max(1)
-            )
+        .map(|slot| SkillSlot {
+            slot,
+            skill: base.skills[slot],
+            base: base.levels[slot].max(1),
+            bonus: bonuses[slot],
         })
         .collect();
-    lines.push(format!(
-        "skill points {}, skills to learn {}",
-        experience.skill_points,
-        experience.to_learn()
-    ));
-    Ok(lines)
+    Ok(SkillsListed {
+        slots,
+        points: experience.skill_points,
+        to_learn: experience.to_learn(),
+    })
 }
 
 /// The learning mode left as the window shows (`0x6A5FA0`).
@@ -2448,6 +2513,47 @@ impl Plugin for StatisticsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_skills_print_as_the_original_drivers_and_give_the_same_values_as_json() {
+        let listed = SkillsListed {
+            slots: vec![
+                SkillSlot {
+                    slot: 0,
+                    skill: 4,
+                    base: 3,
+                    bonus: 0,
+                },
+                SkillSlot {
+                    slot: 2,
+                    skill: 14,
+                    base: 1,
+                    bonus: 5,
+                },
+            ],
+            points: 6,
+            to_learn: 1,
+        };
+        assert_eq!(
+            listed.lines(),
+            [
+                "slot 0: skill 4 base 3",
+                "slot 2: skill 14 base 1+5",
+                "skill points 6, skills to learn 1"
+            ]
+        );
+        assert_eq!(
+            listed.json(),
+            serde_json::json!({
+                "skills": [
+                    { "slot": 0, "skill": 4, "base": 3, "bonus": 0 },
+                    { "slot": 2, "skill": 14, "base": 1, "bonus": 5 },
+                ],
+                "points": 6,
+                "to_learn": 1,
+            })
+        );
+    }
 
     #[test]
     fn a_win_counts_on_its_difficulty_up_to_254_and_the_scripts_mode_27_gives_one() {
