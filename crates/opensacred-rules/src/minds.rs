@@ -1211,6 +1211,11 @@ pub struct Mind {
     /// [`Self::pursue`] then makes not.
     #[serde(skip)]
     asked_first: bool,
+    /// Whether its specials stopped it out of its fight to take the idle action, which its next
+    /// thought takes ([`Self::think`], `0x4D9C20`; docs/decisions/ai.md, "A Fetzer's idle action
+    /// at its next thought").
+    #[serde(skip)]
+    idle_asked: bool,
     /// Whether a hero's bonus 846 split it, or it was made of a split (`+0x1FC` bit 2,
     /// [`Mind::split_off`]), which splits it no more.
     #[serde(default)]
@@ -1434,6 +1439,7 @@ impl Mind {
             sixth: false,
             stood: false,
             asked_first: false,
+            idle_asked: false,
             split: false,
             cast_deadline: 0.0,
             stands: 0,
@@ -2199,7 +2205,8 @@ impl Mind {
         } = *senses;
         let mut thought = Thought::default();
         let distance = (here - hero).length();
-        let mut idle = false;
+        // Its idle action, asked by the look below, or by its specials as they stopped it.
+        let mut idle = std::mem::take(&mut self.idle_asked);
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
         // no hostile one on guard (the AI's state 2, which the look, the idle action and its
         // group's alarm, all of the state 0, do not reach; #3073), nor one whose strike or shot
@@ -3381,17 +3388,23 @@ impl Mind {
                 return Some(self.ordered_art(art));
             }
             // A Fetzer chooses its phase once (`0x4D9A62`): `0x217` where no other Fetzer
-            // fights the hero; where one does that the hero attacks, `0x21B` in one case of three,
-            // else `0x217`; else it waits; it stands this decision whichever, and decides anew at
-            // the next, its count of 1 reaching no stand (`0x4D9B4B`, `0x4D9C0B`). Then the Dark
-            // Elf's `Attacke` by its phase's roll (`0x4DA90D`, `0x4DA9EC`).
+            // fights the hero; where one does and its own target fights it, `0x21B` in one case of
+            // three, else `0x217`, standing this decision and deciding anew at the next, its count
+            // of 1 reaching no stand (`0x4D9B4B`, `0x4D9C0B`); where its own target fights another,
+            // it stops, out of its fight, and takes the idle action, its mark kept (`0x4D9C19`,
+            // `0x4D9C20`). Then the Dark Elf's `Attacke` by its phase's roll (`0x4DA90D`,
+            // `0x4DA9EC`).
             OwnMark::Fetzer => {
                 let b = match self.mark() {
                     casts::FETZER_CHOOSES => {
-                        match cast.fetzer {
-                            None => self.phase = Some(casts::FETZER_PHASE),
-                            Some(true) => self.fetzer_struck(rng.below(3)),
-                            Some(false) => {}
+                        if !cast.fetzer {
+                            self.phase = Some(casts::FETZER_PHASE);
+                        } else if sight.targeted {
+                            self.fetzer_struck(rng.below(3));
+                        } else {
+                            self.stops();
+                            self.idle_asked = true;
+                            return Some(Pursues::Idles);
                         }
                         return Some(Pursues::Faces);
                     }
@@ -5378,9 +5391,10 @@ pub struct CastSight {
     pub listed: u32,
     /// The game's difficulty, which the specials' rolls take ([`casts::special_passes`]).
     pub difficulty: Difficulty,
-    /// Another Fetzer (202, 344) of the hero's list that fights the hero, and whether the hero
-    /// attacks it, which a Fetzer's choice of its phase weighs (`0x4D9A62`, #2568).
-    pub fetzer: Option<bool>,
+    /// Whether another Fetzer (202, 344) of the hero's list fights the hero, which a Fetzer's
+    /// choice of its phase weighs with whether its own target fights it ([`Pursuit::targeted`],
+    /// `0x4D9A62`, #2568).
+    pub fetzer: bool,
     /// A brain-footer's strength against the hero by the levels ([`casts::stare_strength`]),
     /// none where it is too weak to stare (#2567).
     pub stare: Option<f32>,
@@ -5557,6 +5571,9 @@ pub enum Pursues {
     /// Too far from the hero, a larva with no straight way to it, or a prince's guard far from
     /// its target that fights nothing, it leaves the fight.
     GivesUp,
+    /// A Fetzer choosing its phase while its own target fights another stops, out of its fight,
+    /// and takes the idle action at its next thought (`0x4D9C19`, `0x4D9C20`).
+    Idles,
     /// Wounded, it runs to the point.
     Flees(Spot),
     /// It dodges from a target two levels or more above it to the point, at a run or a walk

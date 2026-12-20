@@ -520,7 +520,7 @@ fn cast_sight() -> CastSight {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,

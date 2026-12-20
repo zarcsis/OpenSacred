@@ -588,10 +588,7 @@ pub(super) fn pursue(
                 hornet_lives: hornets.iter().any(|&(other, ..)| other != entity),
                 listed: u32::try_from(nearest.hostiles.len()).unwrap_or(u32::MAX),
                 difficulty,
-                fetzer: fetzers
-                    .iter()
-                    .find(|&&other| other != entity)
-                    .map(|&other| attacked == Some(other)),
+                fetzer: fetzers.iter().any(|&other| other != entity),
                 // Whether its right hand holds an item, a minimummy's dagger (#2575).
                 armed: arms.get(entity).is_ok_and(|arms| arms.right().is_some()),
                 // A dryad of `0x20E` near its target, the point it may leap to (#2566).
@@ -740,6 +737,11 @@ pub(super) fn pursue(
             Pursues::GivesUp => {
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} {:?} at {d:.0}", Why::GivesUp);
+            }
+            Pursues::Idles => {
+                // Stopped (`0x54E6D0(1, 0)`), its idle action at its next thought.
+                debug!("ai: {entity} stops, its target fighting another, and idles");
+                commands.entity(entity).remove::<Walk>();
             }
             Pursues::StruckDown => {
                 // It stops what it does (`0x54E6D0(1, 0)`) and takes the hero's sure strike, the

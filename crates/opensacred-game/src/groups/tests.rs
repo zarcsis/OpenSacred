@@ -148,7 +148,7 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         ranged_target: false,
         listed: 0,
         difficulty: opensacred_rules::drops::Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
