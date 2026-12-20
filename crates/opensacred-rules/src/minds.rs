@@ -1406,11 +1406,10 @@ impl Mind {
         // ([`Self::first_update`]). A fill's critter is never without: its constructor's bit.
         let first =
             enter && flags == 0 && class != crate::horses::CLASS && creature != crate::horses::BOAT;
-        let flags = match (first, class) {
-            (true, 6) => FARM_LOOSE,
-            (true, _) if JUGGLERS.contains(&creature) => JUGGLER,
-            (true, _) => TOWNSFOLK,
-            (false, _) => flags,
+        let flags = if first {
+            Self::first_flags(class, creature)
+        } else {
+            flags
         };
         Self {
             home,
@@ -1490,6 +1489,45 @@ impl Mind {
             decided: false,
             shot_woken: false,
         }
+    }
+
+    /// The flags that a creature of an `Enter` function, of the class `class` and the type
+    /// `creature`, takes where its word is 0 and it is no foe of the hero's (`0x542B20`,
+    /// `0x5445D9`): the loose farm animals' for the class 6, the jugglers' for theirs, the
+    /// townsfolk's for the others.
+    fn first_flags(class: u8, creature: u32) -> u32 {
+        if class == 6 {
+            FARM_LOOSE
+        } else if JUGGLERS.contains(&creature) {
+            JUGGLER
+        } else {
+            TOWNSFOLK
+        }
+    }
+
+    /// The rule of the word 0 (`0x5444B5`–`0x5445D9`): a creature that an `Enter` function made,
+    /// of no dialogue, trade or hold ([`Self::first_update`]), neither of the horses' class nor
+    /// the boat, whose flags word is 0 takes the hostile creatures' bit 0 where the hero lives
+    /// and it is hostile to him, else its first flags ([`Self::first_flags`]). A creature turned
+    /// or confused holds its effect's bit there, `0x40000` or `0x20000`, and takes nothing.
+    fn word_zero(&mut self, hero_down: bool) {
+        if self.flags != 0
+            || self.turned
+            || self.confused
+            || !self.enter
+            || self.dialogue
+            || self.trader
+            || self.kept
+            || self.class == crate::horses::CLASS
+            || self.creature == crate::horses::BOAT
+        {
+            return;
+        }
+        self.flags = if !hero_down && self.hostile() {
+            crate::ways::HOSTILE
+        } else {
+            Self::first_flags(self.class, self.creature)
+        };
     }
 
     /// Its first update (`0x542B20`), given its side, its dialogue, whether it is a trader and
@@ -2158,7 +2196,7 @@ impl Mind {
     /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
     /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
-    /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting, it and the hero in
+    /// its fight ([`Self::woken_after_shot`]); a hostile creature of bit 0 not fighting, it and the hero in
     /// a settlement that its home is not ([`in_settlement`], `Senses::settled`), in one case of six
     /// walks home from farther than 200 or stops within it, else takes for its target the hero or
     /// a creature of its
@@ -2182,7 +2220,9 @@ impl Mind {
     /// A peaceful creature of a behaviour takes its behaviour while it stands. Woken while its
     /// strike or its shot plays, a creature takes its behaviour, one of no behaviour doing nothing;
     /// and a creature of bit 0 and of a behaviour loses its bit 0 at a wake before a hero dead or
-    /// to whom it is no foe ([`Senses::hero_down`]). While it goes for a door it thinks nothing.
+    /// to whom it is no foe ([`Senses::hero_down`]). A hostile creature of neither bit 0 nor a
+    /// behaviour does nothing awake, and one not fighting whose word is 0 takes its flags again at
+    /// the end ([`Self::word_zero`]). While it goes for a door it thinks nothing.
     pub fn think(
         &mut self,
         senses: &Senses,
@@ -2294,12 +2334,7 @@ impl Mind {
                 if self.flags & BEHAVIOURS != 0 {
                     self.active = true;
                 }
-            } else if self.hostile()
-                && !self.fighting
-                // Not followed (#5674): one of no bit 0 takes its behaviour whatever its flags, a
-                // creature of none doing nothing (`0x542B20`, `0x4EE030`).
-                && (self.flags & 0x1 != 0 || self.flags & BEHAVIOURS == 0)
-            {
+            } else if self.hostile() && !self.fighting && self.flags & 0x1 != 0 {
                 // It and the hero in a settlement, its home none, it leaves it in one case of
                 // six, standing or walking (its strike and its shot taken above): it walks home,
                 // its walk overwritten, or within 200 of its home it stops, and takes no target
@@ -2396,6 +2431,12 @@ impl Mind {
                 // A guard that fights takes its behaviour again once its fight is over.
                 self.active = true;
             }
+            // A hostile one of no bit 0 and of no behaviour does nothing awake: its word holds
+            // none of the awake part's bits (`0x542CAE`–`0x542CD4`, `0x544418`).
+        }
+        // The idle state's end: its word 0 takes its flags again (`0x54443E`).
+        if !self.fighting {
+            self.word_zero(hero_down);
         }
         if idle {
             self.idle_acts(&mut thought, (here, hero), (walking, fellow_fights), rng);

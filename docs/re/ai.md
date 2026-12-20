@@ -41,7 +41,8 @@ A dormant creature's own timer that wakes it then takes the jitter off what it k
 An idle creature (AI 0) is dormant in its sub-state 0 and looks about in 1; there is no other sleep.
 Three things wake it:
 
-- its own timer: an accumulator (`+0x208`) against its period (`+0x204`: 5 s, 2.5 s for a hostile creature of `CreateNPC`), for a creature whose flags word (`+0x1F4`) has the bits `0x3` or `0x408` (`0x53949A`, `0x5394EE`);
+- its own timer: an accumulator (`+0x208`) against its period (`+0x204`), for a creature whose flags word (`+0x1F4`) has the bits `0x3` or `0x408` (`0x53949A`, `0x5394EE`);
+  the period is 5 s as a creature is made (`0x52E0A8`), 0.3 s for a player's hero (`0x52E049`), and 2.5 s for a creature of `CreateNPC` whose word has bit 0 (`0x483A28`), so not for one of its mode 2 alone, nor for a fill's creature;
   a firing that finds the creature dormant wakes it and adds `1.5 − 0.1·(rand() % 31)` to the count, so that the next firing comes 1 to 4 s later for the period 2.5 s and 3.5 to 6.5 s later for 5 s;
   a firing that finds it awake wakes nothing and adds no jitter, the next coming a period later;
   **seen** for a thief of the period 2.5 s, the next firing 0.97 to 4.05 s after a wake and 2.38 to 2.50 s after a firing that woke nothing (docs/re/evidence/fight.md, "An archer's wakes between its shots: the hero standing, walking and far");
@@ -53,7 +54,7 @@ Three things wake it:
   - `CreateNPC` (`0x483A03`), for a creature whose word has bit 0, as it is made;
   - `SetNPCState` (`sdk_DIALOG_APPLY`, `0x461DE6`), where the word it writes has bit 0;
   - the group's alarm (`0x46B336` in `0x46AE70`), at each idle member that takes no target ("Foes among the creatures" below);
-  - the hiring (`sdk_HIRE`): a hero's (`0x54CFD6`) and a creature's (`0x54D0BB`), at the creature hired;
+  - the hiring (`sdk_HIRE`): a creature's (`0x54CFD6`, a hirer of an id above 16) and a hero's (`0x54D0BB`), at the creature hired;
   - the creatures' events' handler (`0x52E590`), three: the event `0x10B` of the kind 4 with a master, `CreateNPC`'s companions of the tags `0x37` and `0x71` ("Followers" below), in its three branches (`0x52E7F8`, `0x52EB64`, `0x53043B`), the creature taking its master and the flag 4 first;
     and one in the block of a player's hero struck by a foe (`0x535FAD`): each follower of that hero's list of the flags' bit 4 with a scripts' spell (`+0x2B6`, "The creatures' spells") of 1 to 72 within 350 of the hero is stopped (`0x54E6D0(1, 0)`) and woken, the tail of the strike at the master ("Followers", "Its foes");
   - the death's action (`0x53ECA0`), four: the undead's rising in its lying sub-mode (`0x541A8F`, `0x541F0F`, `0x5423C1`, `0x542543`), each after the risen one's health, its stance and its states 0 (docs/re/fight.md, "The undead that rise again");
@@ -92,6 +93,68 @@ Three things wake it:
 Awake (`0x542B20`), a creature farther from the hero than 1,500 along the grid's x or 1,000 along its y goes dormant again.
 Its count (`+0x208`) is put to −3 s (`0x544426`) and its AI's sub-state to 0 (`0x544430`), so that its timer next fires 3 s and a period later, 8 s for the period 5 s and 5.5 s for 2.5 s.
 The test is strict, beyond 1,500 or 1,000 (`0x542FC6`–`0x542FEE`), and comes before every other of the awake handler's, the bit 0's of a guard among them ("The guards' mode on a hostile creature").
+
+**The awake part's gate** (**confirmed** by code and **seen** where marked).
+
+- The idle handler runs its awake part only for a creature in its sub-state 1 whose action's sub-state is below 100 and whose flags word holds a bit of `0x1006DCFB`: the behaviours' bits `0x1006DCF8` with the bits `0x1` and `0x2` (`0x542CAE`–`0x542CD4`).
+- Every other update, a dormant creature's included, goes to the handler's end (`0x54443E`): the black horse's block, the rule of the word 0 ("The peaceful creatures' behaviours" below, its flags) and the sub-state 0 (`0x5445DF`).
+- So a creature woken with none of those bits goes dormant again at its next update, having done nothing.
+- In the awake part, a creature without bit 0, or one in the action 3 or 5, goes to `0x544303`.
+  With bit `0x2` it asks for a fellow's fight where it has a group (`0x46B370`) and takes the fellow's target, else stays awake (docs/re/fight.md, "At range: the AI's state 8").
+  Without bit `0x2` it takes its behaviour where its word has a behaviour's bit and its action's sub-state is below 100 (the AI's state 2, `0x544401`–`0x54440F`), and goes dormant either way (`0x544418`).
+- So a hostile creature whose word holds neither bit 0, bit `0x2` nor a behaviour's bit never takes a target of its own, the hero or another.
+- Its own timer never fires for it (its word lacks `0x3` and `0x408`), and the hero's look gives it the idle action alone (below): it stands, steps and fidgets, and raises its group's alarm while a fellow fights ("The idle action").
+- **Seen**: goblins hostile with the flags 0 stood and stepped one to ten cells from the hero through the 27 to 57 s polled, in the AI's state 0 and never taking her (docs/re/evidence/ai.md, "Hostile goblins of the flags 0 after the effect 14, and a fill's soldier").
+- Such a creature comes at a foe only where something sends it or gives it bit 0:
+  - a blow that the strike's tail reaches, which gives it bit 0 and, hostile to its attacker, takes the attacker for its target, whoever struck ("Foes among the creatures" below; **seen** for the hero's click-strike, its flags 1 and its fight within 1.7 s, docs/re/evidence/ai.md, "Hostile goblins of the flags 0 after the effect 14, and a fill's soldier");
+  - its group's alarm, which sends it the raiser's target where the raiser fights, or the local hero where the raiser is dead, by the event `0x100` ("Groups" below); the alarm's wake alone does nothing to it;
+  - a script's `Attack`, which sends it the event `0x100` with its target (docs/re/netscript.md, "The other kinds, the waits and the cinema");
+  - a word of `SetNPCState` or `SetGroupState` that holds bit 0, their tag `0x12`, or a behaviour's bit (docs/re/netscript.md, "`SetNPCState`"; docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`");
+  - the rule of the word 0, for a creature that an `Enter` function made and whose word is 0 ("The peaceful creatures' behaviours" below).
+
+**The trees' hostile creatures of no bit 0** (**confirmed** on the scripts' data; the hostility of a record of neither `0x08` nor `0x0E` taken from its type's default side, a **hypothesis**).
+A fill's hostile creature has bit 0 (below), and so the scripts' alone are such: of the Seraphim's tree's 6,412 `CreateNPC`s, 210 make a hostile creature whose word holds neither bit 0, bit `0x2` nor a behaviour's bit, and of the add-on's 3,576, 24.
+
+| Of them | Base tree | Add-on | What sends them at a foe |
+|---|---|---|---|
+| a sector's `Enter`, the word 0 (the 239s of the tag `0x24`) | 5 | 5 | the rule of the word 0, at their first update |
+| a later `SetGroupState` or `SetNPCState` of their group or name gives a mode | 26 | 0 | that record (whether it comes after was not checked) |
+| an `Attack` of their own function at the hero | 20 | 0 | that `Attack` |
+| another `Attack` of their own function that names them or their group | 104 | 1 | that `Attack`, against another; the hero only as below |
+| none | 55 | 18 | a blow, their group's alarm or a script alone |
+
+- The other `Attack`s are the staged battles of the orcs 37, 38 and 67 against the undead 32 to 34, 44, 48 and 66 (`OMO-1rg24g1_start` and their like), quest 55's groups (`OMO55KhoradNurTor`, `OMO55WP_KhoradNur`) and quest 52's zombies 33.
+  Among them is quest 10252's boss (`0x2000000`), whose `Attack` never acts (docs/re/netscript.md, "The other kinds, the waits and the cinema").
+- Those of none are the start's 24 rabbits 516 of one group (the tags `0x08` and `0x14`) and one 50 (`StartCode`), 6 of quest 56's 12 gate soldiers 296, 5 of `OMO-1rg25g1_start`, `rede222`'s 132 (`0x8002000`) and `HornLiegt74`'s 6114.
+  With them stand the sectors' `Init` functions' 17: the hornets 335 and 336 of `Sector73098Init`, the 125s and 126s of five others, a 597 and a 348; in the add-on, the same 17 and quest 7616's 48 (`0x2000000`).
+
+The creatures of the last two rows come at the hero only once a blow gives them bit 0, hers, her follower's or another creature's, or by their group's alarm once a fellow fights her or dies, or by another script.
+
+**The writers of bit 0** (**confirmed**: every store at `+0x1F4` in `Sacred.exe` that can set it).
+
+| Writer | Addresses | Whose word |
+|---|---|---|
+| the creature maker of the fills | `0x480FAC`, `0x480FBE`, `0x4810A7` | a hostile fill's creature, the word 1 ("The peaceful creatures' behaviours" below) |
+| the fill's black rider | `0x47EA26`–`0x47EA4C` | the rider, `0x80001`; its horse 0 (docs/re/horses.md, "The pair's making") |
+| `CreateNPC` | `0x4839F6` | its tags' word, bit 0 by the tag `0x12` (docs/02 §7.3) |
+| `SetNPCState`, `SetGroupState` | `0x4616B2`, `0x4620EF`, `0x462114`, `0x462121`, `0x462264`, `0x462AA4`, `0x462AAC`; `0x49F0F1` | the word of the record's tags, bit 0 by `0x12` |
+| `RegionChange` | `0x4AC2BD` in `0x4ABFE0` | the record's word, `0x2000` kept (docs/re/netscript.md, "`ReplaceSpawn` and `RegionChange`: the world's changes") |
+| the hire by a creature | `0x54CFBA` | the hired, the whole word 1 ("Followers") |
+| `FillChest`'s ghost | `0x4A0876` | the ghost of a grave or a shrine (docs/re/containers.md) |
+| the attack's young | `0x4E58DE` | the type 75 that a creature spawns as it attacks |
+| the strike's tail | `0x535AC0`, `0x535DA0` | a struck creature hostile to the local hero, or that hero's follower |
+| the rising undead | `0x54041F` | the risen one (docs/re/fight.md, "The undead that rise again") |
+| the rule of the word 0 | `0x5445D9` | an `Enter` function's creature of the word 0, hostile to the hero |
+| the type 53 | `0x544EEA`, `0x54605A` | a creature of the type 53 (not read further) |
+| the summoning | `0x5B46BF` in `0x5B4680` | the summoned, before the hire's mask `0xEFF62000` clears it ("Followers") |
+| the event 7 | `0x52FCB8` | a player's hero, at its own left click's order |
+| the event `0x214` | `0x531D88` | the creature that a disarming blow (`0x4E9900` at `0x4EA7D0`) sends it 2 s later through the kernel (`0x4EA7E7`–`0x4EA855`), taking the AI's state 13 with the thrown item its target (**hypothesis**: the disarmed one) |
+| the AI's states 12 and 13 | `0x4EAB3A`, `0x4EAC32` | the whole word 1, after `0x200` at `0x4EAAB3` (not read further; docs/re/items.md, "The automatic pick-up (the AI's state 12)") |
+
+`0x56F25E` gives a creature the bits `0x201` and the side of the stats' owner (not read further).
+A save's stream (`0x54B713`), a sector's kept creatures (`0x493C7C`, `0x493EF2`), the straight way's test (`0x4FCED4`, `0x4FD09C`, `0x4FD0C8`) and an effect's end that gives a creature its type back (`0x5880AE`) write back a word kept before; every other store ANDs bits away or ORs others in, the constructor's `0x1000000` and `0x200000` among them (`0x52E1EB`, `0x52E21B`, `0x52E246`, `0x52E2DC`).
+The timer, the hero's look, `sdk_WAKE`, a hero's hire (`0x54D094`–`0x54D0A7`, its mask `0xEFF62000` and `0x100`) and the end of the effect 14 (`0x58765E`, which clears its bit `0x40000` alone) give no bit 0.
+
 A peaceful one whose flags match `0x1006DCF8` takes its behaviour (AI 2, below).
 A hostile one first weighs a walk home (`0x543125`–`0x543272`), asked in this order:
 
@@ -292,9 +355,21 @@ The choice between home and itself measures, of each point, its y from its x, an
 A creature of `+0x1F4` bit `0x8000000` (`CreateNPC`'s tag `0x74`), of `+0x200` bit `0x10` or of the bits `0x4007000` (the traders, below), one with a dialogue (`+0x245`) or one that a script holds (`0x4A71F0`) does not part.
 A creature of a behaviour that stands crowded wakes (`0x544890`, at `0x54647A`); an animal awake strolls at once where another shares its cell, as by its chance (`0x4EF150`), and the townsfolk's machine reads the cell too (at `0x4F0D44`).
 
-The flags come from `CreateNPC`'s tags (`0x2B` 8, `0x2E` `0x10`, `0x30` `0x20`, `0x2F` and `0x31` `0x40`, `0x32` `0x80`, `0x42` `0x400`, `0x43` `0x800`, `0x44` `0x1000`, `0x46` `0x4000`, `0x4C` `0x8000`, handled as 8; docs/02 §7.3), from the creature maker's lists of types for a peaceful creature made without flags, as `FillSector` makes them (a hostile one bit 0 alone), from the word of the `ReplaceSpawn` entry that changed a fill's run, `0x4000` of its `0x46` (docs/re/spawning.md, "`FillSector`"), and, for a creature of an `Enter` function still without any at its first update, 1 if it is hostile to the hero, `0x20` for class 6, `0x10000000` for the jugglers (78, 79, 82, 104), else 8.
-In `0x542B20` the first update gives them only to a creature of id above 16, made by an `Enter` function (`+0x14` bit `0x80000000`) or of `+0x2B8` bit `0x80`, which the creature maker sets with that bit on a creature it makes while an `Enter` runs (`0x481178`–`0x4811B7`), and passes over one with a dialogue (`+0x245`), one with any of the `+0x200` bits `0x40077C0`, one of the horses' class 4 (`0x4266F0`; the heroes' is `0x426650`) and the type 1879.
-Those bits are the hero's `0x40` (docs/re/motions.md), `0x100` and `0x200` of `CreateNPC`'s tag `0x1A`, `0x200` of its tags `0x70`, `0x71` and `0x72` and of `sdk_JOIN` too (`0x482510`), the traders' `0x1000`, `0x2000`, `0x4000` and `0x4000000` (below), and `0x80` and `0x400` (not read).
+The flags come from `CreateNPC`'s tags (`0x2B` 8, `0x2E` `0x10`, `0x30` `0x20`, `0x2F` and `0x31` `0x40`, `0x32` `0x80`, `0x42` `0x400`, `0x43` `0x800`, `0x44` `0x1000`, `0x46` `0x4000`, `0x4C` `0x8000`, handled as 8; docs/02 §7.3), from the creature maker's lists of types for a peaceful creature made without flags, as `FillSector` makes them (a hostile one bit 0 alone), from the word of the `ReplaceSpawn` entry that changed a fill's run, `0x4000` of its `0x46` (docs/re/spawning.md, "`FillSector`"), and, for a creature that an `Enter` function made, from the rule of the word 0.
+
+**The rule of the word 0** (`0x5444B5`–`0x5445D9`; **confirmed** by code, **seen** where marked) runs at every update that skips the idle handler's awake part, a dormant creature's too ("Dormant and awake", "The awake part's gate"), and asks, in this order:
+
+- the flags word 0 exactly;
+- an id above 16, no dialogue (`+0x245`) and none of the `+0x200` bits `0x40077C0`;
+- not of the horses' class 4 (`0x4266F0`; the heroes' is `0x426650`), and not the type 1879;
+- made while an `Enter` ran: `+0x2B8` bit `0x80`, which the creature maker sets on a creature it makes while an `Enter` runs (`0x481178`–`0x4811B7`), or `+0x14` bit `0x80000000`, which `CreateNPC` sets so (`0x484FE8`–`0x485022`).
+
+Where all pass it writes the word: 1 where the local hero lives and the creature is hostile to it (`0x422820`, `0x423580`), else `0x20` for the class 6 (`0x426A30`), `0x10000000` for the jugglers (78, 79, 82, 104), else 8.
+So it gives such a creature its first flags at its first update, and gives them again whenever its word falls to 0, as a turned creature's does at its effect's end ("Foes among the creatures").
+**Seen**: a fill's soldier 279 whose effect 14 ended with its word 0 had the word 1 at its next update, 117 ms on, and shot at the hero within 0.5 s; 16 creatures about the hero took `0x20` in one tick (docs/re/evidence/ai.md, "Hostile goblins of the flags 0 after the effect 14, and a fill's soldier").
+A word of other bits alone takes nothing by it, as `0x2000` of the tag `0x45`, `0x8000000` of `0x74` or `0x2000000` of `0x85`; nor does a creature made while no `Enter` ran, as one of an `Init` function or of the start script.
+
+The bits `0x40077C0` are the hero's `0x40` (docs/re/motions.md), `0x100` and `0x200` of `CreateNPC`'s tag `0x1A`, `0x200` of its tags `0x70`, `0x71` and `0x72` and of `sdk_JOIN` too (`0x482510`), the traders' `0x1000`, `0x2000`, `0x4000` and `0x4000000` (below), and `0x80` and `0x400` (not read).
 So the merchant of 50,40 and the novice with a dialogue keep no flags and stand on their floors all day (**seen**: the merchant's `+0x200` `0x8002000`, the novice's dialogue `0x3BF`).
 A fill's critter is never without: it keeps the bit `0x1000000` of its constructor (docs/re/movement.md, "The objects in the way"), so that the rabbits' variants 592 and 593, on neither list below, take no behaviour and stand, parting as the crowded do (**seen**: their word `0x1000000` alone; one stood 32 s and took one step of a cell, another took one-cell steps within 2 cells with the hero beside it).
 The creature maker (`0x480D40`) gives `0x40` to the types 512 and 567 to 570 (the wolves), 513, 589 and 590 (the crows), 514, 515 and 594 to 596 (the bats), 516 (the first rabbit; not its variants 592 and 593), 530 to 533 (the deer), 536 to 538 (the bears), 540 and 541 (the bulls), 543 and 545 (the wild boars), and `0x10` to 520 to 528 (the pigs and the cows), 544 (the sheep), 550 to 558 (the horses), 560 to 563, 565 and 566 (the chickens); `CreateNPC` writes the word of its tags over them (`0x4839F6`), so that its creatures without a tag keep none.
@@ -661,7 +736,7 @@ The groups' map is the script manager's `+0x7510` (`0xAB4490`, the manager at `0
 - Death takes no one out: a dead member stays in the list while its body lies, until the body's end destroys it (docs/re/fight.md, "The bodies' end").
 - `+0x249` is written by those callers alone (`0x47EFDD`, `0x47F002`, `0x483A4B`, `0x4629FB`, `0x493CC4`, `0x493F3E`) and by three more (**confirmed**: every store at `+0x249` in `Sacred.exe`):
   - the creature's stream (`0x54B77B`);
-  - a copy from another creature (`0x54CFC4`, not read further);
+  - the hire by a creature, which gives the hired its master's group (`0x54CFC4`, "Followers");
   - `GroupIsDead`'s 0 for a member that it takes out of the list (`0x48C860` at `0x48CB10`; docs/re/netscript.md, "Variables and groups").
 - So neither a mount, an owner's link (`0x55C640`), a purchase nor a sale changes a creature's group: a horse keeps under its rider and its owner the group its making gave it (docs/re/horses.md, "Fighting from horseback").
 - `CreateNPC`'s group is 0 where its record has no `0x11` (`0x482631`, tested at `0x483A39`), so that such a creature joins no list.
@@ -683,6 +758,7 @@ The creatures of hostile sides (docs/re/fight.md, "Sides") fight one another by 
   - In the AI's state 4 or 8 deciding it keeps its fight; else it takes the AI's state 4 in its sub-state 0, or 8, its target the event's creature, the state that a left click on that creature gives (docs/re/fight.md, "The hero's attack").
   - The event's creature is the alarm's foe, so that an alarm whose raiser fights the hero, or dies (the local client's id, "Groups" above), sends a hero so reached at itself (**hypothesis** for what its melee then does; not seen).
 - An idle hostile creature's target (`0x542B20`, from `0x543113` to `0x54361A`): one of the flags' bit 0 whose action is neither 3 nor 5 (one of bit 0 and of a behaviour, while the local hero lives and it is hostile to the hero, else it loses bit 0 and takes its behaviour).
+  A hostile creature without bit 0 takes no target here, and of none of the behaviours' bits nor `0x2` none at all ("Dormant and awake", "The awake part's gate").
   Its target is the local hero (in a network game the nearest player), whose distance from it is the straight one rounded to the nearest (`0x542FF4`–`0x54302B`).
   Then, in this order (`0x543113`–`0x5433D6`):
   1. the walk home, whose roll `rand() % 6` is drawn only where its other tests pass, and which, taken, ends the update with no look ("Dormant and awake");
@@ -718,13 +794,15 @@ The creatures of hostile sides (docs/re/fight.md, "Sides") fight one another by 
   - The state 2 (`0x4EE030`) passes it the bit, after every other behaviour's (the order of "The peaceful creatures' behaviours"), and the behaviour of `0x40000` (`0x4EF150`, its case at `0x4EFE3F`) takes the nearest creature of the local hero's list of hostiles (`0xAD3CE0`, the hero's look's, whose test of the hostility takes a creature of the bit `0x40000` as hostile, `0x5472FB`) other than itself and nearer than 1,000 (`0x5370B0`), and sends itself the event `0x100` with it, so that it fights it (above: the AI's state 4, or 8 with a ranged weapon); with none, it does nothing that tick.
   - So its foe need not fight, nor be awake, nor stand in its sector: any creature of the hero's list near it, the other goblins hostile to the hero and the other turned ones alike, the nearest first.
   - The hero's look wakes it as a hostile one (`0x5472FB`), so that after the confusion's stop (`0x54E6D0(1, 0)`) it decides at the next look's tick, a few tenths of a second.
-  - Its effect ended, its sides are its own again but its bit 0 is not given back, so it fights on against the foe it took and then takes its behaviour, until a wake gives it the bit again (**seen**).
+  - Its effect's end clears the bit `0x40000` alone (`0x58765E`): its sides are its own again, its bit 0 is not given back, and it fights on against the foe it took (**seen**).
+  - Then it takes the behaviour that its word still holds; with none, its word 0, one that an `Enter` function made takes bit 0 again by the rule of the word 0 at its next idle update and comes at the hero ("The peaceful creatures' behaviours"), and any other stands dormant until a blow, its group or a script sends it ("Dormant and awake", "The awake part's gate"); no wake gives the bit.
+  - **Seen**: a fill's soldier 279 had its bit 0 again 117 ms after its effect's end and shot at the hero; goblins made by the driver stood hostile with the flags 0 through the 27 to 57 s polled, and the hero's blow gave one its bit 0 and its fight (docs/re/evidence/ai.md, "Hostile goblins of the flags 0 after the effect 14, and a fill's soldier").
 - **A creature confused by the effect 13** (`+0x1F4` bit `0x20000`; **confirmed** by code and **seen**) keeps its foes and fights none of them: its idle handler, the hero hostile to it, takes its target as above (the hero, a fighter of another side or a creature of the bits `0x50000` of its sector, a turned one among them) and attacks, and the melee state stops it at its decision (`0x4E0509`, `0x4E05C5`: `0x54E6D0(1, 0)` and the sub-state 1), so that it stands between the AI's states 0.1 and 4.0 and strikes nothing while the effect lasts; the melee stops so a turned creature too whose target is a player (an id up to 16, `0x4E0515`).
   Its behaviour (`0x4EF150`, its case at `0x4EFD29`), which it reaches only without the bit 0 or against no hostile hero, plays its attack's clip once in one case of three, else walks or runs to a point at a random angle about it, each time its timer set to fire in 2 s.
 - **Seen** (docs/re/evidence/ai.md, "Three goblins under the Dark Elf's confusion"):
   - two goblins turned by the effect 14 went from the flags `0x40001` to `0x40000` within 0.27 s and took the AI's state 4 against the nearest other goblin;
   - the confused one, the hero its target, went between the AI's states 0.1 and 4.0 and struck nothing while its effect held;
-  - a turned goblin whose effect ended stood hostile with the flags 0, fought on against its target, and had its bit 0 again some 5 s later.
+  - a turned goblin whose effect ended stood hostile with the flags 0, fought on against its target, and had its bit 0 again some 5 s later (**hypothesis**: by a blow of the goblins about it, the strike's tail being the one writer of bit 0 that reaches a creature the driver made).
 - Its target taken, the test of the levels weighs it (the rider where its target is a ridden horse, docs/re/fight.md, "Who fights: the test of the levels"), and it attacks its target within 800 along a straight line as it does the hero, at the AI's state 4 or 8: a hostile creature joins a fight beside it rather than come at the hero.
 - A hit turns a defender hostile to the local hero, or that hero's follower, on its attacker, by the tail of its handler; the resolution (`0x56B130` to `0x56D54A`) writes neither the AI's state nor the target, and the defender's handler raises its group's alarm (`0x5337CE`, "Groups"); a defender of neither kind, as the start's boss below, is not turned.
   The tail (`0x535A72`–`0x535C45`; **confirmed** by code and **seen**, below) runs where the handler's local flag holds, which the event 5 sets as it starts (`0x531F0A`): the struck creature's simulating client (`+0x39`) is the local player's (`0x7D84A0`'s `+0x14`), so in the single player's game every creature ("Two states"); then, for an NPC, where it has no creature at `+0x1EC` or rides (`+0x14` bit 2), so not a ridden horse, and for a player's hero only under the bit `0x20` of `0x182EE3C` (`0x535999`–`0x5359C9`).
@@ -771,7 +849,7 @@ The creatures of hostile sides (docs/re/fight.md, "Sides") fight one another by 
 - **Seen**: docs/re/evidence/ai.md, "The start's boss and bears in their fight".
 - Of those bears: their flags word is their mode alone, `0x4000`, without bit 0, for `CreateNPC` writes its tags' word (`0x4839F6`) and adds no bit for a hostility, and wakes a creature of a word with bit 0 (`0x4839FC`: any word with it, not bit 0 alone).
   The hero's look tests the hostility by the sides (`0x548F30` with the hero, at `0x5472EC`) and gives a hostile creature without bit 0 the idle action alone (`0x54EA30`, which writes no AI state), and the update's timer wakes only the words of the bits `0x3` or `0x408` (`0x5375C0`), so neither wakes them.
-  Woken, a creature without bit 0, or one in the action 3 or 5 whatever its bit, takes its behaviour (`0x542B20`, the AI's state 2), whatever its side: so the bears' state 2 between their strikes, and their guards' behaviour attacks the nearest creature hostile to them within 500, the hero among them (`0x4EEE40`).
+  Woken, a creature without bit 0, or one in the action 3 or 5 whatever its bit, takes the behaviour that its word holds (`0x544401`–`0x54440F`, the AI's state 2), whatever its side, and one of no behaviour nor bit `0x2` goes dormant again ("Dormant and awake", "The awake part's gate"): so the bears' state 2 between their strikes, and their guards' behaviour attacks the nearest creature hostile to them within 500, the hero among them (`0x4EEE40`).
   A struck creature in a group raises its group's alarm (`0x5337CE`, `0x46AE70`): each other member of the AI's state 0 takes the struck one's target where it fights (the event `0x100`), the local hero where it is dead, and else wakes (`sdk_WAKE`).
   `sdk_WAKE`'s other callers are a dialogue's (`0x461DE6`), the hiring and the companions' (`0x54CFD6`, `0x54D0BB`, `0x52E7F8`, `0x53043B`), a struck master's followers of the flag 4 (`0x535FAD`), the risen dead's (`0x53ECA0`) and the giant spider's young (`0x4E58E4`).
   Their group's alarm wakes them (**confirmed** in the original: the bears all woken in one frame about 0.3 s after the hero's look woke the boss, from `0x46B336` in `0x46AE70`): the start script's `CreateNPC` puts them in one group by its tag `0x11` and its number (`0x483A46`, `0x4A9EF0`, the switch of its tags at `0x4826CA`), so the boss's first strike at one of them wakes the others, which take their guards' behaviour.
@@ -1894,3 +1972,5 @@ Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by whi
 Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
 Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.
 Of the partners ("Partners"): a follower standing by a partner's slot that an object of no creature took, and one walking after a dead or destroyed partner's object, neither seen; whether a meeting with a dead partner goes past its step 4, by the action's sub-state `+0x152` that a body holds (not read); and whether the partner's search (`0x4EE9C0`) takes a dead creature of the class 3, whose life it tests only for a type of the heroes' class.
+Of the writers of bit 0 ("Dormant and awake", "The writers of bit 0"): the type 53's two (`0x544EEA`, `0x54605A`), `0x56F25E`'s bits `0x201`, the event `0x214`'s receiver and the AI's states 12 and 13's whole word 1, none read past the store.
+Of the trees' hostile creatures of no bit 0 ("Dormant and awake"): whether each of the 26 later `SetGroupState`s and `SetNPCState`s that give a mode runs after its `CreateNPC`, and the default side by type of the 116 records of neither `0x08` nor `0x0E`, neither checked; none of these creatures seen in play.
