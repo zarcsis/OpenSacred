@@ -603,3 +603,36 @@ fn with_both_bolts_effects_her_shot_plays_the_staffs_clip_and_looses_the_railgun
         .seek_to(0.35);
     assert!(frame::<crate::bolts::Fire>(&mut app, true).is_empty());
 }
+
+#[test]
+fn a_combat_arts_shot_ends_with_the_combos_runners_call_and_an_attack_without() {
+    // docs/re/arts.md, "A step's ends" (#5622): the order's sub-state 1 calls the runner at the
+    // shot's end (`0x4FDAC8`).
+    let mut world = World::new();
+    let special = crate::arrows::Special {
+        art: 1061,
+        level: 1,
+        factor: 1.0,
+        seconds: None,
+        count: 3,
+    };
+    let [shooter, striker] =
+        std::array::from_fn(|_| world.spawn(Attack::ordered(Entity::PLACEHOLDER)).id());
+    world
+        .run_system_once(move |mut commands: Commands| {
+            ended(
+                &mut commands,
+                shooter,
+                &Attack::shot(Entity::PLACEHOLDER, special),
+            );
+            ended(
+                &mut commands,
+                striker,
+                &Attack::ordered(Entity::PLACEHOLDER),
+            );
+        })
+        .unwrap();
+    let called = |hero| world.get::<crate::making::Called>(hero).is_some();
+    assert!(called(shooter) && !called(striker));
+    assert!(world.get::<Attack>(shooter).is_none() && world.get::<Attack>(striker).is_none());
+}

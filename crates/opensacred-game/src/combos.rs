@@ -510,8 +510,9 @@ fn target_of(
 
 /// Gives the running combo's steps (`0x542B5B`, `0x4FE870`): the first at once, each next at the
 /// runner's call, once its step's art has acted and little of its clip is left
-/// ([`Playing::next_step_due`]), or once its action ended by itself; a step without an art passes,
-/// the first too (docs/decisions/arts.md, "Combo's empty first step passes"),
+/// ([`Playing::next_step_due`]), once its action ended by itself, or as its order or the shot it
+/// handed over ends with the runner's call ([`crate::making::Called`]); a step without an art
+/// passes, the first too (docs/decisions/arts.md, "Combo's empty first step passes"),
 /// and the combo ends at the call after its last art, or at the give of a fourth. Each step is an
 /// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
 /// asked; one the launch test refuses, at its give for its creature or its level, or at its
@@ -541,7 +542,12 @@ fn steps(
             Option<&Playing>,
             Option<&crate::effects::Effects>,
             &Body,
-            (Has<crate::making::Cut>, Has<crate::making::Refused>),
+            (
+                Has<crate::making::Cut>,
+                Has<crate::making::Refused>,
+                Has<crate::making::Called>,
+            ),
+            Option<&crate::attack::Attack>,
         ),
         Without<Dies>,
     >,
@@ -564,8 +570,11 @@ fn steps(
     let Some(mut current) = run.running else {
         return;
     };
-    let (Some(combos), Some(arts), Ok((hero, at, making, playing, effects, body, (cut, refused)))) =
-        (combos, arts, heroes.single())
+    let (
+        Some(combos),
+        Some(arts),
+        Ok((hero, at, making, playing, effects, body, (cut, refused, called), attack)),
+    ) = (combos, arts, heroes.single())
     else {
         run.running = None;
         return;
@@ -579,15 +588,16 @@ fn steps(
             .and_then(|clips| clips.player)
             .and_then(|player| players.get(player).ok());
         playing.next_step_due(making.art, player)
-    } else if making.is_some() {
+    } else if making.is_some() || attack.is_some_and(crate::attack::Attack::art_shot) {
+        // Its order walks, or the shot it handed over plays.
         false
     } else if cut {
         info!("combos: the combo stops, a walk or an attack takes its step");
         run.running = None;
         return;
-    } else if current.seen || refused {
-        // Its art ended by itself, at its act or after its clip, or its order's launch test
-        // refused it at its first run: the runner's call at its end.
+    } else if current.seen || refused || called {
+        // Its art ended by itself, at its act or after its clip, its order's launch test
+        // refused it at its first run, or its order or its shot called the runner as it ended.
         true
     } else {
         info!("combos: the combo stops, the hero's order gone");
@@ -690,6 +700,7 @@ fn steps(
             crate::attack::Striking,
             crate::making::Cut,
             crate::making::Refused,
+            crate::making::Called,
         )>();
         if refused {
             info!(
@@ -1070,6 +1081,97 @@ mod tests {
         app.update();
         assert_eq!(art(&app), Some(1059));
         app.world_mut().entity_mut(hero).remove::<Making>();
+        app.update();
+        assert_eq!(running(&app), None);
+        assert_eq!(art(&app), None);
+    }
+
+    #[test]
+    fn the_multi_shot_and_an_arts_shot_give_the_next_step_at_once_and_at_the_shots_end() {
+        // docs/re/arts.md, "A step's ends" (#5622): the Wood Elf's multi-shot 1005 and a special
+        // arrow without a bow call the runner at once (`0x50C773`, `0x50C7AF`), a shot of an art
+        // with a bow at the shot's end (`0x4FDAC8`); a shot taken by a walk stops the combo.
+        let mut app = App::new();
+        let mut combos = HeroCombos::default();
+        let combo = &mut combos.0[0];
+        combo.steps = [Some((1005, 1)), Some((1061, 1)), Some((1058, 1)), None];
+        combo.time = 10.0;
+        combo.regenerated = 10.0;
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(HeroArts::default())
+            .add_systems(Update, (uses, steps).chain());
+        let foe = app.world_mut().spawn(GlobalTransform::default()).id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        let run = Run {
+            index: 0,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        };
+        let running = |app: &App| app.world().resource::<ComboRun>().running;
+        let art = |app: &App| app.world().get::<Making>(hero).map(|making| making.art);
+        let shot = || {
+            crate::attack::Attack::shot(
+                foe,
+                crate::arrows::Special {
+                    art: 1061,
+                    level: 1,
+                    factor: 1.0,
+                    seconds: None,
+                    count: 3,
+                },
+            )
+        };
+
+        // The multi-shot's order ends with the runner's call: the second step at the next update.
+        app.world_mut().resource_mut::<ComboRun>().start(run);
+        app.update();
+        assert_eq!(art(&app), Some(1005));
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<Making>()
+            .insert(crate::making::Called);
+        app.update();
+        assert_eq!(art(&app), Some(1061));
+        assert!(app.world().get::<crate::making::Called>(hero).is_none());
+        // Its order hands its shot over: the combo waits while it plays, and gives the third
+        // step at its end.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<Making>()
+            .insert(shot());
+        app.update();
+        assert_eq!(running(&app).map(|run| run.step), Some(2));
+        assert_eq!(art(&app), None);
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::attack::Attack>()
+            .insert(crate::making::Called);
+        app.update();
+        assert_eq!(art(&app), Some(1058));
+
+        // A shot that a walk takes ends with no call: the combo stops.
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        app.world_mut()
+            .resource_mut::<ComboRun>()
+            .start(Run { step: 1, ..run });
+        app.update();
+        assert_eq!(art(&app), Some(1061));
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<Making>()
+            .insert(shot());
+        app.update();
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::attack::Attack>();
         app.update();
         assert_eq!(running(&app), None);
         assert_eq!(art(&app), None);
