@@ -65,6 +65,9 @@ enum Command {
     /// the town stash, the merchants' stock, the map and the weather.
     Load { name: String },
     /// The saves, the newest first: each its name, its hero, class, level and difficulty
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `saves`, each of `file`,
+    /// `name`, `hero`, `class`, `level` and `difficulty`.
     Saves,
     /// End the process
     Quit,
@@ -84,6 +87,15 @@ enum Command {
     },
     /// What a cell of the loaded sectors is, the hero's by default (X,Y or +DX,+DY): its
     /// ground, the floors over it, what stands in it, and whether it is a pocket
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `cell`, `sector` and
+    /// `in_sector` (each [x, y]), `ground` (its nature), `ground_byte`, `flags`, `walkable`,
+    /// `flown_over`, `entrance`, `bridged`, `closed`, `heights` and `standing` (each the four
+    /// corners), `building` ([x, y], or null), `inside` (each of `layer`, `floor` (`building` and
+    /// `floor`, or null), `walkable`, `room`, `exit`, `stair` (`floors` and `by`, or null),
+    /// `flown_over` and `closed`), `pocket` (its places, or null) and `occupants` (each of `id`
+    /// (null for the hero), `hero`, `type`, `level` and `hostile` (or nulls), `object`, `health`
+    /// ([current, most], or null), `door` (open, closed or null), `place` and `model`).
     CellInfo {
         #[arg(value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true)]
         at: Option<At>,
@@ -311,6 +323,10 @@ enum Command {
     /// set, that hand tried first, else the other, as a drop on the bar's slot puts it, what it
     /// replaced put into the backpack, and the hero holds it from the next frame; --off 12 or 13
     /// takes a hand's item out of the set (#5063).
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `did` (the lines of what
+    /// it did), `worn` (each of `slot`, `key` (null for a weapon set's half held), `held` and
+    /// `type`) and `stats` (the hero's `stats` after a change, or null).
     Wear {
         item: Option<u32>,
         /// The slot, 0 to 18, that the item goes into
@@ -1072,116 +1088,276 @@ fn not_loaded((x, y): (i32, i32)) -> String {
 }
 
 /// The building at its anchor, as the lines name it.
+/// The line of `saves` of the save `file` of the header `header`.
+fn save_line(file: &str, header: &crate::saves::Header) -> String {
+    // A slot's file holds a name of its own (#1989).
+    let named = if header.name == file {
+        String::new()
+    } else {
+        format!(" \"{}\"", header.name)
+    };
+    format!(
+        "{file}{named}: {} the {}, level {}, {:?}",
+        header.hero,
+        header.class.name(),
+        header.level,
+        header.difficulty
+    )
+}
+
+/// The JSON object of `saves` of the save `file` of the header `header`, of the values of its
+/// line ([`save_line`]).
+fn save_json(file: &str, header: &crate::saves::Header) -> serde_json::Value {
+    serde_json::json!({
+        "file": file,
+        "name": header.name,
+        "hero": header.hero,
+        "class": header.class.name(),
+        "level": header.level,
+        "difficulty": format!("{:?}", header.difficulty),
+    })
+}
+
 fn building((x, y): crate::buildings::Anchor) -> String {
     format!("the building at {x},{y}")
 }
 
-/// The lines of `cell-info` for `cell`, which is `about`, a pocket of `pocket` places or none,
-/// with `occupants` standing in it.
-fn describe(
-    (x, y): (i32, i32),
-    about: &About,
+/// What `cell-info` tells of a cell of the loaded sectors.
+#[derive(Clone, Debug, PartialEq)]
+struct CellInfo {
+    /// The cell.
+    cell: (i32, i32),
+    /// What it is.
+    about: About,
+    /// The places reached from it where it is a pocket, else none.
     pocket: Option<usize>,
-    occupants: Vec<String>,
-) -> Vec<String> {
-    let side = i32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
-    let mut lines = vec![format!(
-        "cell {x},{y}  sector {},{}  cell {},{} of it",
-        x / side,
-        y / side,
-        x % side,
-        y % side
-    )];
-    let corners = |values: [f32; 4]| {
-        values
-            .iter()
-            .map(|v| format!("{v:.0}"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let mut ground = vec![
-        format!(
-            "ground {} (0x{:02X}, flags 0x{:02X})",
-            NATURES[usize::from(about.ground >> 4)],
-            about.ground,
-            about.flags
-        ),
-        if about.walkable {
-            "walkable"
-        } else {
-            "not walkable"
-        }
-        .to_owned(),
-    ];
-    for (holds, what) in [
-        (about.flown_over, "flown over"),
-        (about.entrance, "an entrance"),
-        (about.bridged, "a bridge"),
-        (about.closed, "closed by a trigger"),
-    ] {
-        if holds {
-            ground.push(what.to_owned());
-        }
-    }
-    lines.push(ground.join(", "));
-    lines.push(format!(
-        "heights {}  standing {}",
-        corners(about.heights),
-        corners(about.standing)
-    ));
-    lines.push(match about.building {
-        Some(anchor) => format!("of {}", building(anchor)),
-        None => "of no building".into(),
-    });
-    for inside in &about.inside {
-        let mut line = vec![format!(
-            "{}{}",
-            crate::overlay::place(Some(inside.level)),
-            match inside.floor {
-                Some((anchor, floor)) => format!(", floor {floor} of {}", building(anchor)),
-                None => String::new(),
-            }
+    /// What stands in it, in the order of their lines.
+    occupants: Vec<Occupant>,
+}
+
+impl CellInfo {
+    /// Its lines: the cell and its sector, its ground, its heights, its building, a line each of the
+    /// inside layers' cells over it, its pocket and what stands in it.
+    fn lines(&self) -> Vec<String> {
+        let (x, y) = self.cell;
+        let (about, pocket) = (&self.about, self.pocket);
+        let side = i32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
+        let mut lines = vec![format!(
+            "cell {x},{y}  sector {},{}  cell {},{} of it",
+            x / side,
+            y / side,
+            x % side,
+            y % side
         )];
-        line.push(
-            if inside.walkable {
+        let corners = |values: [f32; 4]| {
+            values
+                .iter()
+                .map(|v| format!("{v:.0}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let mut ground = vec![
+            format!(
+                "ground {} (0x{:02X}, flags 0x{:02X})",
+                NATURES[usize::from(about.ground >> 4)],
+                about.ground,
+                about.flags
+            ),
+            if about.walkable {
                 "walkable"
             } else {
                 "not walkable"
             }
             .to_owned(),
-        );
-        if inside.room {
-            line.push("a room".into());
+        ];
+        for (holds, what) in [
+            (about.flown_over, "flown over"),
+            (about.entrance, "an entrance"),
+            (about.bridged, "a bridge"),
+            (about.closed, "closed by a trigger"),
+        ] {
+            if holds {
+                ground.push(what.to_owned());
+            }
         }
-        if inside.exit {
-            line.push("an exit".into());
+        lines.push(ground.join(", "));
+        lines.push(format!(
+            "heights {}  standing {}",
+            corners(about.heights),
+            corners(about.standing)
+        ));
+        lines.push(match about.building {
+            Some(anchor) => format!("of {}", building(anchor)),
+            None => "of no building".into(),
+        });
+        for inside in &about.inside {
+            let mut line = vec![format!(
+                "{}{}",
+                crate::overlay::place(Some(inside.level)),
+                match inside.floor {
+                    Some((anchor, floor)) => format!(", floor {floor} of {}", building(anchor)),
+                    None => String::new(),
+                }
+            )];
+            line.push(
+                if inside.walkable {
+                    "walkable"
+                } else {
+                    "not walkable"
+                }
+                .to_owned(),
+            );
+            if inside.room {
+                line.push("a room".into());
+            }
+            if inside.exit {
+                line.push("an exit".into());
+            }
+            if let Some((floors, [dx, dy])) = inside.stair {
+                let way = if floors > 0 { "up" } else { "down" };
+                line.push(format!("a stair {way} {} by {dx:+},{dy:+}", floors.abs()));
+            }
+            if inside.flown_over {
+                line.push("flown over".into());
+            }
+            if inside.closed {
+                line.push("closed by a trigger".into());
+            }
+            lines.push(line.join(", "));
         }
-        if let Some((floors, [dx, dy])) = inside.stair {
-            let way = if floors > 0 { "up" } else { "down" };
-            line.push(format!("a stair {way} {} by {dx:+},{dy:+}", floors.abs()));
+        lines.push(match pocket {
+            Some(places) => format!("a pocket: {places} places reached from it"),
+            None => "no pocket: the hero walks on from it".into(),
+        });
+        if self.occupants.is_empty() {
+            lines.push("nothing stands in it".into());
+        } else {
+            lines.extend(
+                self.occupants
+                    .iter()
+                    .map(|occupant| format!("in it: {}", occupant.line())),
+            );
         }
-        if inside.flown_over {
-            line.push("flown over".into());
-        }
-        if inside.closed {
-            line.push("closed by a trigger".into());
-        }
-        lines.push(line.join(", "));
+        lines
     }
-    lines.push(match pocket {
-        Some(places) => format!("a pocket: {places} places reached from it"),
-        None => "no pocket: the hero walks on from it".into(),
-    });
-    if occupants.is_empty() {
-        lines.push("nothing stands in it".into());
-    } else {
-        lines.extend(occupants.into_iter().map(|line| format!("in it: {line}")));
+
+    /// Its JSON, of the values of its lines ([`Self::lines`]).
+    fn json(&self) -> serde_json::Value {
+        let side = i32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
+        let (x, y) = self.cell;
+        let about = &self.about;
+        let inside: Vec<serde_json::Value> = about
+            .inside
+            .iter()
+            .map(|inside| {
+                serde_json::json!({
+                    "layer": [inside.level.0, inside.level.1, inside.level.2],
+                    "floor": inside.floor.map(|((bx, by), floor)| {
+                        serde_json::json!({ "building": [bx, by], "floor": floor })
+                    }),
+                    "walkable": inside.walkable,
+                    "room": inside.room,
+                    "exit": inside.exit,
+                    "stair": inside.stair.map(|(floors, [dx, dy])| {
+                        serde_json::json!({ "floors": floors, "by": [dx, dy] })
+                    }),
+                    "flown_over": inside.flown_over,
+                    "closed": inside.closed,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "cell": [x, y],
+            "sector": [x / side, y / side],
+            "in_sector": [x % side, y % side],
+            "ground": NATURES[usize::from(about.ground >> 4)],
+            "ground_byte": about.ground,
+            "flags": about.flags,
+            "walkable": about.walkable,
+            "flown_over": about.flown_over,
+            "entrance": about.entrance,
+            "bridged": about.bridged,
+            "closed": about.closed,
+            "heights": about.heights,
+            "standing": about.standing,
+            "building": about.building.map(|(bx, by)| [bx, by]),
+            "inside": inside,
+            "pocket": self.pocket,
+            "occupants": self.occupants.iter().map(Occupant::json).collect::<Vec<_>>(),
+        })
     }
-    lines
 }
 
-/// What stands in `cell`: the hero, the creatures and the objects there, a line each.
-fn occupants(world: &mut World, cell: (i32, i32)) -> Vec<String> {
+/// The hero, a creature or an object standing in a cell, as `cell-info` tells it.
+#[derive(Clone, Debug, PartialEq)]
+struct Occupant {
+    /// Its id, none for the hero.
+    id: Option<Entity>,
+    /// A creature's type, level and whether it is hostile.
+    creature: Option<(u32, u32, bool)>,
+    /// Whether it is an object.
+    object: bool,
+    /// Its health and its most.
+    health: Option<(u32, u32)>,
+    /// A door's: whether it is open.
+    door: Option<bool>,
+    /// The inside layer where it stands in the way, by its name.
+    place: Option<String>,
+    /// Its model's file's stem.
+    model: Option<String>,
+}
+
+impl Occupant {
+    /// Its line: the hero or its id, then what it is.
+    fn line(&self) -> String {
+        let mut line = vec![match self.id {
+            Some(id) => id.to_string(),
+            None => "the hero".to_owned(),
+        }];
+        if let Some((creature, level, hostile)) = self.creature {
+            line.push(format!("type {creature} level {level}"));
+            line.push(if hostile { "hostile" } else { "peaceful" }.to_owned());
+        } else if self.object {
+            line.push("an object".into());
+        }
+        if let Some((current, most)) = self.health {
+            line.push(format!("health {current}/{most}"));
+        }
+        if let Some(open) = self.door {
+            line.push(
+                if open {
+                    "an open door"
+                } else {
+                    "a closed door"
+                }
+                .to_owned(),
+            );
+        }
+        line.extend(self.place.iter().cloned());
+        line.extend(self.model.iter().cloned());
+        line.join("  ")
+    }
+
+    /// Its JSON, of the values of its line ([`Self::line`]).
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "id": self.id.map(|id| id.to_string()),
+            "hero": self.id.is_none(),
+            "type": self.creature.map(|(creature, _, _)| creature),
+            "level": self.creature.map(|(_, level, _)| level),
+            "hostile": self.creature.map(|(_, _, hostile)| hostile),
+            "object": self.object,
+            "health": self.health.map(|(current, most)| [current, most]),
+            "door": self.door.map(|open| if open { "open" } else { "closed" }),
+            "place": self.place,
+            "model": self.model,
+        })
+    }
+}
+
+/// What stands in `cell`: the hero, the creatures and the objects there, in the order of their
+/// lines.
+fn occupants(world: &mut World, cell: (i32, i32)) -> Vec<Occupant> {
     let server = world.get_resource::<AssetServer>().cloned();
     let mut found = world.query::<(
         Entity,
@@ -1194,47 +1370,11 @@ fn occupants(world: &mut World, cell: (i32, i32)) -> Vec<String> {
         Option<&crowd::InTheWay>,
         Option<&WorldAssetRoot>,
     )>();
-    let mut lines = Vec::new();
+    let mut listed = Vec::new();
     for (entity, transform, hero, mind, health, object, door, way, root) in found.iter(world) {
         let at = object.map_or(transform.translation, |object| object.at);
         if paths::cell_of(at.x, at.z) != cell || !(hero || mind.is_some() || object.is_some()) {
             continue;
-        }
-        let mut line = vec![if hero {
-            "the hero".to_owned()
-        } else {
-            entity.to_string()
-        }];
-        if let Some(mind) = mind {
-            line.push(format!("type {} level {}", mind.creature, mind.level));
-            line.push(
-                if mind.hostile() {
-                    "hostile"
-                } else {
-                    "peaceful"
-                }
-                .to_owned(),
-            );
-        } else if object.is_some() {
-            line.push("an object".into());
-        }
-        if let Some(health) = health {
-            line.push(format!("health {}/{}", health.current, health.most));
-        }
-        if let Some(door) = door {
-            line.push(
-                if door.open {
-                    "an open door"
-                } else {
-                    "a closed door"
-                }
-                .to_owned(),
-            );
-        }
-        if let Some(way) = way
-            && way.level.is_some()
-        {
-            line.push(crate::overlay::place(way.level));
         }
         let model = root
             .zip(server.as_ref())
@@ -1244,13 +1384,20 @@ fn occupants(world: &mut World, cell: (i32, i32)) -> Vec<String> {
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned())
             });
-        if let Some(model) = model {
-            line.push(model);
-        }
-        lines.push(line.join("  "));
+        listed.push(Occupant {
+            id: (!hero).then_some(entity),
+            creature: mind.map(|mind| (mind.creature, mind.level, mind.hostile())),
+            object: object.is_some(),
+            health: health.map(|health| (health.current, health.most)),
+            door: door.map(|door| door.open),
+            place: way
+                .filter(|way| way.level.is_some())
+                .map(|way| crate::overlay::place(way.level)),
+            model,
+        });
     }
-    lines.sort();
-    lines
+    listed.sort_by_key(Occupant::line);
+    listed
 }
 
 /// Saves `keys` of the settings, as they are now.
@@ -1324,28 +1471,19 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             )))
         }
         Command::Saves => {
-            let lines: Vec<String> = crate::saves::saves(world)
-                .into_iter()
-                .map(|(file, header)| {
-                    // A slot's file holds a name of its own (#1989).
-                    let named = if header.name == file {
-                        String::new()
-                    } else {
-                        format!(" \"{}\"", header.name)
-                    };
-                    format!(
-                        "{file}{named}: {} the {}, level {}, {:?}",
-                        header.hero,
-                        header.class.name(),
-                        header.level,
-                        header.difficulty
-                    )
-                })
+            let saves = crate::saves::saves(world);
+            let mut lines: Vec<String> = saves
+                .iter()
+                .map(|(file, header)| save_line(file, header))
                 .collect();
             if lines.is_empty() {
-                return Ok(Outcome::say("no saves"));
+                lines.push("no saves".into());
             }
-            Ok(Outcome::of(lines))
+            let listed: Vec<serde_json::Value> = saves
+                .iter()
+                .map(|(file, header)| save_json(file, header))
+                .collect();
+            Ok(Outcome::made(lines, serde_json::json!({ "saves": listed })))
         }
         Command::Quit => {
             world.write_message(AppExit::Success);
@@ -1397,8 +1535,13 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 heights.level_of(cell)
             };
             let pocket = heights.pocket(cell, level);
-            let occupants = occupants(world, cell);
-            Ok(Outcome::of(describe(cell, &about, pocket, occupants)))
+            let info = CellInfo {
+                cell,
+                about,
+                pocket,
+                occupants: occupants(world, cell),
+            };
+            Ok(Outcome::made(info.lines(), info.json()))
         }
         Command::Nearest { at } => {
             in_game(world)?;
@@ -1780,14 +1923,22 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 (None, Some(slot)) => crate::equipment::Dress::Off(slot),
                 (None, None) => crate::equipment::Dress::List,
             };
-            let mut lines = world
+            let wear = world
                 .run_system_cached_with(crate::equipment::dress_by_command, dress)
                 .map_err(|e| e.to_string())??;
-            if dress != crate::equipment::Dress::List {
+            let stats = if dress == crate::equipment::Dress::List {
+                None
+            } else {
                 crate::equipment::refit_now(world)?;
-                lines.extend(debug::stats(world, None)?.lines());
-            }
-            Ok(Outcome::of(lines))
+                Some(debug::stats(world, None)?)
+            };
+            let mut lines = wear.lines();
+            lines.extend(stats.iter().flat_map(debug::Stats::lines));
+            let mut json = wear.json();
+            json["stats"] = stats
+                .as_ref()
+                .map_or(serde_json::Value::Null, debug::Stats::json);
+            Ok(Outcome::made(lines, json))
         }
         Command::Export { slot } => {
             in_game(world)?;
@@ -2524,14 +2675,23 @@ mod tests {
                 room: true,
             }],
         };
-        let lines = describe(
-            (3253, 2867),
-            &about,
-            Some(37),
-            vec!["464v1  hostile".into()],
-        );
+        let hero = Occupant {
+            id: None,
+            creature: None,
+            object: false,
+            health: Some((50, 60)),
+            door: None,
+            place: Some("inside 50,44:2".into()),
+            model: Some("hero".into()),
+        };
+        let info = CellInfo {
+            cell: (3253, 2867),
+            about: about.clone(),
+            pocket: Some(37),
+            occupants: vec![hero.clone()],
+        };
         assert_eq!(
-            lines,
+            info.lines(),
             [
                 "cell 3253,2867  sector 50,44  cell 53,51 of it",
                 "ground GRASS (0x41, flags 0x03), not walkable",
@@ -2540,19 +2700,69 @@ mod tests {
                 "inside 50,44:2, floor 1 of the building at 3250,2860, walkable, a room, a stair up \
                  1 by +2,-1, closed by a trigger",
                 "a pocket: 37 places reached from it",
-                "in it: 464v1  hostile",
+                "in it: the hero  health 50/60  inside 50,44:2  hero",
             ]
         );
-        let open = describe(
-            (1, 1),
-            &About {
+        let json = info.json();
+        assert_eq!(json["cell"], serde_json::json!([3253, 2867]));
+        assert_eq!(json["sector"], serde_json::json!([50, 44]));
+        assert_eq!(json["in_sector"], serde_json::json!([53, 51]));
+        assert_eq!(json["ground"], "GRASS");
+        assert_eq!(json["ground_byte"], 0x41);
+        assert_eq!(json["flags"], 0x03);
+        assert_eq!(json["walkable"], false);
+        assert_eq!(
+            json["heights"],
+            serde_json::json!([10.0, 12.399999618530273, 11.0, 9.0])
+        );
+        assert_eq!(json["building"], serde_json::json!([3250, 2860]));
+        assert_eq!(
+            json["inside"],
+            serde_json::json!([{
+                "layer": [50, 44, 2],
+                "floor": { "building": [3250, 2860], "floor": 1 },
+                "walkable": true, "room": true, "exit": false,
+                "stair": { "floors": 1, "by": [2, -1] },
+                "flown_over": false, "closed": true,
+            }])
+        );
+        assert_eq!(json["pocket"], 37);
+        assert_eq!(
+            json["occupants"],
+            serde_json::json!([{
+                "id": null, "hero": true, "type": null, "level": null, "hostile": null,
+                "object": false, "health": [50, 60], "door": null, "place": "inside 50,44:2",
+                "model": "hero",
+            }])
+        );
+        let entity = Entity::from_raw_u32(464).unwrap();
+        let goblin = Occupant {
+            id: Some(entity),
+            creature: Some((76, 4, true)),
+            door: Some(false),
+            place: None,
+            model: None,
+            ..hero
+        };
+        assert_eq!(
+            goblin.line(),
+            format!("{entity}  type 76 level 4  hostile  health 50/60  a closed door")
+        );
+        assert_eq!(goblin.json()["door"], "closed");
+        assert_eq!(goblin.json()["id"], entity.to_string());
+        let open = CellInfo {
+            cell: (1, 1),
+            about: About {
                 inside: Vec::new(),
                 building: None,
                 ..about
             },
-            None,
-            Vec::new(),
-        );
+            pocket: None,
+            occupants: Vec::new(),
+        };
+        assert_eq!(open.json()["building"], serde_json::Value::Null);
+        assert_eq!(open.json()["pocket"], serde_json::Value::Null);
+        let open = open.lines();
         assert_eq!(open[3], "of no building");
         assert_eq!(
             open[4..],
@@ -2560,6 +2770,26 @@ mod tests {
                 "no pocket: the hero walks on from it",
                 "nothing stands in it"
             ]
+        );
+    }
+
+    #[test]
+    fn a_save_prints_its_line_and_gives_the_same_values_as_json() {
+        let header = crate::saves::tests::header("Autumn", 1);
+        assert_eq!(
+            save_line("slot-1", &header),
+            "slot-1 \"Autumn\": Dwarf the Dwarf, level 7, Silver"
+        );
+        assert_eq!(
+            save_line("Autumn", &header),
+            "Autumn: Dwarf the Dwarf, level 7, Silver"
+        );
+        assert_eq!(
+            save_json("slot-1", &header),
+            serde_json::json!({
+                "file": "slot-1", "name": "Autumn", "hero": "Dwarf", "class": "Dwarf",
+                "level": 7, "difficulty": "Silver",
+            })
         );
     }
 
