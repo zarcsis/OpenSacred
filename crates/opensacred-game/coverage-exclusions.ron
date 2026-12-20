@@ -1,0 +1,5 @@
+// The content that the coverage of the content run cannot reach (`coverage`, #5756), each with
+// its category, its id as `coverage` names it, and the reason, as `.cargo/mutants.toml` excludes a
+// mutant: the report counts them apart and lists them with their reasons.
+[
+]

@@ -519,6 +519,11 @@ fn sectors(
     *seen = Some((turn, now_seen));
 }
 
+/// The systems that record the channel's events in `Last`, after which a reader sees the
+/// frame's (`coverage`).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Recorded;
+
 /// The channel and the systems of its kinds.
 pub struct EventsPlugin;
 
@@ -533,7 +538,8 @@ impl Plugin for EventsPlugin {
                     quest_steps.run_if(takes(Kind::Quest)),
                     clips.run_if(takes(Kind::Clip)),
                     sectors.run_if(takes(Kind::Streaming)),
-                ),
+                )
+                    .in_set(Recorded),
             );
     }
 }

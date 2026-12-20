@@ -188,6 +188,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/containers.rs`: The containers that the hero opens
 - `crates/opensacred-game/src/control_glow.rs`: The interface's controls' glow under the pointer
 - `crates/opensacred-game/src/controls.rs`: The game's keys
+- `crates/opensacred-game/src/coverage.rs`: The coverage of the content run
 - `crates/opensacred-game/src/creature_arts.rs`: The heroes' weapon arts that the fight's specials order creatures to make
 - `crates/opensacred-game/src/creature_casts.rs`: The creatures' casts
 - `crates/opensacred-game/src/credits.rs`: The credits of the main menu's Extras
