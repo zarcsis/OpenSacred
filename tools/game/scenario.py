@@ -904,8 +904,9 @@ def command_of(compiled, game, assets, port):
 
 
 def poll(port, process, timeout, end):
-    """The channel's events until the `command` record of the line `end`, polled every `POLL` seconds; and why it
-    stopped short, none where the line came: the game ended, or `timeout` seconds went by."""
+    """The channel's events up to the `command` record of the line `end`, polled every `POLL` seconds, those after it
+    left out, which the game makes as it goes on until it is ended; and why it stopped short, none where the line
+    came: the game ended, or `timeout` seconds went by."""
     events, after, start = [], 1, time.monotonic()
     while True:
         if process.poll() is not None:
@@ -917,11 +918,12 @@ def poll(port, process, timeout, end):
         except (ConnectionError, RuntimeError, OSError):
             time.sleep(POLL)
             continue
-        events += answer['events']
+        for event in answer['events']:
+            events.append(event)
+            if event['kind'] == 'command' and event.get('line') == end:
+                return events, None
         if answer['events']:
             after = answer['events'][-1]['seq'] + 1
-        if any(event['kind'] == 'command' and event.get('line') == end for event in answer['events']):
-            return events, None
         time.sleep(POLL)
 
 

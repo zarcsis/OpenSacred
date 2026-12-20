@@ -571,7 +571,10 @@ class Running(Dirs):
         answers = [ConnectionError('not yet'),
                    {'last': 2, 'events': [{'seq': 1, 'kind': 'command', 'name': 'ran', 'line': 'state'},
                                           {'seq': 2, 'kind': 'fight', 'name': 'death'}]},
-                   {'last': 3, 'events': [{'seq': 3, 'kind': 'command', 'name': 'ran', 'line': 'the end'}]}]
+                   # The game goes on after the script's last line until the runner ends it.
+                   {'last': 5, 'events': [{'seq': 3, 'kind': 'command', 'name': 'ran', 'line': 'the end'},
+                                          {'seq': 4, 'kind': 'fight', 'name': 'hit'},
+                                          {'seq': 5, 'kind': 'fight', 'name': 'strike'}]}]
         asked = []
 
         def call(port, method, params):
