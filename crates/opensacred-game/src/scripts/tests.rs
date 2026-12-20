@@ -2327,3 +2327,27 @@ fn a_shared_file_loads_from_the_tree_that_holds_it() {
     assert_eq!(live.files(), 2);
     std::fs::remove_dir_all(&assets).unwrap();
 }
+
+#[test]
+fn a_bare_games_scripts_run_nothing_as_the_hero_walks_and_the_clock_turns() {
+    let Ran { tree, started } = bare(
+        Path::new(""),
+        ("TEST", 0),
+        HashSet::new(),
+        crate::seed::Game(0),
+    );
+    assert!(tree.start.is_empty() && tree.functions.is_empty());
+    assert!(started.begins.is_empty() && started.infos.is_empty());
+    // Its runtime asks for no file.
+    let runtime = Runtime::new("TEST", started.index.clone(), |file| {
+        panic!("{file} read");
+    })
+    .expect("a runtime over an empty index");
+    let mut live = Live::new(runtime, started);
+    assert_eq!(live.walk((50, 50), 0), Effects::default());
+    assert_eq!(live.walk((51, 50), 3), Effects::default());
+    assert_eq!(live.clock(720), Effects::default());
+    assert_eq!(live.clock(780), Effects::default());
+    assert_eq!(live.step_on((3232, 3232), 0), Effects::default());
+    assert_eq!(live.run_named("StartCode"), Effects::default());
+}

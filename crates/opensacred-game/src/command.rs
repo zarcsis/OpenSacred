@@ -203,10 +203,12 @@ enum Command {
     /// `category`, `run` (its ids), `all` (their count), `not_run` (its ids) and `excluded` (each
     /// of `id` and `reason`).
     Coverage { on: Option<Switch> },
-    /// The stand of the animations: a creature type's clips (#5748)
+    /// The stand of the animations (#5748): end the game played, if any, and start a bare one,
+    /// with no script, sector, music or interface, held still on a backdrop of its own, the hero
+    /// hidden at its centre; or what an action does
     Stage {
         #[command(subcommand)]
-        action: StageAction,
+        action: Option<StageAction>,
     },
     /// Borderless full screen, or a window of WIDTH x HEIGHT; kept in the settings
     Window {
@@ -593,6 +595,8 @@ enum StageAction {
         #[arg(value_name = "TYPE")]
         creature: u32,
     },
+    /// End the stand's bare game, to the main menu
+    Off,
 }
 
 /// What `combos` does before it lists the hero's combos.
@@ -1877,8 +1881,22 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let report = crate::coverage::command(world, on.map(|on| on == Switch::On))?;
             Ok(Outcome::made(report.lines(), report.json()))
         }
+        Command::Stage { action: None } => {
+            world.insert_resource(Request(crate::stage::bare_game()));
+            set_state(world, AppState::Loading);
+            Ok(Outcome::say("the stand loads"))
+        }
         Command::Stage {
-            action: StageAction::List { creature },
+            action: Some(StageAction::Off),
+        } => {
+            if !world.contains_resource::<crate::stage::Stand>() {
+                return Err("no stand stands".into());
+            }
+            set_state(world, AppState::Menu);
+            Ok(Outcome::say("to the main menu"))
+        }
+        Command::Stage {
+            action: Some(StageAction::List { creature }),
         } => {
             let data = world
                 .get_resource::<crate::game::Data>()

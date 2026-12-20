@@ -871,6 +871,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         spider_leaps::SpiderLeapsPlugin,
         srgb::SrgbPlugin,
         stables::StablesPlugin,
+        stage::StagePlugin,
     ))
     .add_plugins((
         stargates::StargatesPlugin,
