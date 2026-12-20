@@ -197,6 +197,32 @@ The slot function `0x5467A0` takes class 0 for a creature whose flag `+0x14` has
 `0x546F80` itself does not test the bit, so that its other callers, the weapon skills and their item-above-level rule among them, take her night form's class from her hands (**seen**: the class 1 with her sword, docs/re/fight.md, "The weapon skills").
 A soldier with a sword and a kite shield is of class 1, one with a crossbow 12, a thief with a dagger 5, a dark elf with two blades 8.
 
+## The Dwarf's guns in his hands
+
+- With a musket, the class 12, the Dwarf plays his model's crossbow clips: `DWAR_IDLE_ARMBRUST` (13), `DWAR_FIDLE_ARMBRUST` (26, the stance), `DWAR_WALK_ARMBRUST` (39), `DWAR_RUN_ARMBRUST` (52) and `DWAR_ATTACK_ARMBRUST_A` (139, the shot).
+- With a pistol, the class 13, he plays his `*_PISTOLE` clips: the idle 235, the stance 236, the walk 237, the run 238 and the shot `DWAR_ATTACK_PISTOLE_A` (241 and 242).
+- His arts with a gun play their own slots (docs/re/arts.md, "The Dwarf's"): `DWAR_SPECIAL_MULTI_PISTOLE` (248) for `Rundum` and `Attacke` with either gun, `DWAR_SPECIAL_HHIT_PISTOLE` (247) for `Hardhit` with a pistol, `DWAR_ATTACK_SPECIAL05` (148) for `Hardhit` with a musket.
+  **Seen**: the slots 52, 26, 248 and 148 with the musket 1853, and 236, 241 and 247 with the pistol 1855 (docs/re/evidence/motions.md, "The Dwarf's musket and pistol beside a shield").
+- A gun hangs by its `Bone_weapon_01` from his own `Bone_weapon_01`, a child of his `Bip01 R Hand`, and a shield by his `Shildbone`, a child of his `Bip01 L Forearm` (docs/re/equipment.md, "The bones"; **confirmed** on the converted model).
+- In the frame of his `Bone_weapon_01` a gun runs along +x from its butt to its muzzle: the muskets `muskette_1` to `muskette_3` from −11 to −15 to 43 to 55, the pistols `Pistol_multi`, `Pistol_nice` and `Pistol_simple` from −1 to −3 to 20 to 30, in the models' units (**confirmed** on the converted models).
+- Where his clips put his left hand and his `Shildbone` in that frame, the medians over each clip (**confirmed** on the converted clips, their keys interpolated linearly):
+
+  | Clips | The left hand | The hands' bones apart | The `Shildbone` |
+  |---|---|---|---|
+  | `FIDLE_ARMBRUST` 26, `ATTACK_ARMBRUST_A` 139, `ATTACK_SPECIAL05` 148 | (17.6, 0.3, −5.5): at the barrel, a third of the way to the muzzle | 19.9 to 20.2 through each clip | (15.8, −2.1, −12.2): by the left hand, some 11 off the barrel's axis |
+  | `RUN_ARMBRUST` 52 | (28.5, 4.4, −6.2): at the barrel, past its middle | 29.3 to 29.6 | (31.3, 9.9, −10.1) |
+  | `IDLE_ARMBRUST` 13, `WALK_ARMBRUST` 39 | some 32 off the gun: free | 32.4 to 34.8 | – |
+  | `FIDLE_PISTOLE` 236, `ATTACK_PISTOLE_A` 241, `SPECIAL_HHIT_PISTOLE` 247 | (−1.7, −0.1, −4.3): at the butt, behind the right hand | 5.8 to 5.9, in the `Hardhit` 5.8 to 8.5 | (−5.2 to −5.6, 0, −10.5 to −10.9): behind the butt, off the barrel |
+  | `IDLE_PISTOLE` 235, `WALK_PISTOLE` 237, `RUN_PISTOLE` 238 | free | the medians 31.3 to 42.5 | – |
+  | `SPECIAL_MULTI_PISTOLE` 248 | free for the most of the clip | 5.7 to 48.6, the median 31.7 | – |
+
+- So with a musket in the stance, the run, the shot and the musket's `Hardhit` his left hand holds the barrel and a shield on his left forearm lies across it; with a pistol both hands hold its butt and a shield lies behind the gun.
+  **Seen** with the round shield 1204 (docs/re/evidence/motions.md, "The Dwarf's musket and pistol beside a shield"):
+  - in the musket's stance and shot the barrel passed behind the shield, the muzzle out past its one edge and the stock past the other to his shoulder;
+  - in the musket's `Hardhit` he fired upward with both hands, the shield behind the barrel at his left hand;
+  - at rest the musket hung barrel down in his right hand, his left hand free, and in the `Rundum` he swung it in his right hand alone, the shield held out to his side;
+  - with the pistol, in the stance, the shot and the `Hardhit`, both hands met at its grip and it pointed past the shield's edge.
+
 ## The arts' slots
 
 A combat art's executor plays its own slot of the model for the art and the class of what the creature holds, not through `0x5467A0`'s table: the Gladiator's 201 to 222, the Seraphim's 153 and 211 to 216 (docs/re/arts.md, "The arts' clips", #509).
