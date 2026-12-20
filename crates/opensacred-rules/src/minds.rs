@@ -1365,13 +1365,13 @@ pub struct Mind {
 }
 
 impl Mind {
-    /// Its clock of the real time moved by `by` seconds: a caster's deadline (`+0x24D`), kept by
-    /// a save as the seconds from the save's time and put on the load's, where the original's
-    /// load takes it back raw, so that it has passed after a load (docs/re/saves.md, "What a
-    /// load gives back of the doings"; docs/decisions/ai.md, "A caster's deadline put on the load's
-    /// clock").
+    /// Its clock of the real time moved by the whole seconds of `by`, so that a caster's deadline
+    /// (`+0x24D`) stays whole ([`casts::deadline_passed`]): kept by a save as the seconds from the
+    /// save's time and put on the load's, where the original's load takes it back raw, so that it
+    /// has passed after a load (docs/re/saves.md, "What a load gives back of the doings";
+    /// docs/decisions/ai.md, "A caster's deadline put on the load's clock").
     pub fn rebase(&mut self, by: f64) {
-        self.cast_deadline += by;
+        self.cast_deadline += by.trunc();
     }
 
     /// Its size, of which and another's the reach of two creatures is the mean ([`size`]).
@@ -3281,7 +3281,7 @@ impl Mind {
             });
         }
         let (spell, variant) = mark_1?;
-        let passed = cast.now >= self.cast_deadline;
+        let passed = casts::deadline_passed(self.cast_deadline, cast.now);
         let renew = |mind: &mut Self, rng: &mut dyn FnMut(u32) -> u32| {
             let roll = rng(3);
             mind.cast_deadline = cast.now.floor()
@@ -3485,10 +3485,11 @@ impl Mind {
                         let to = about(&mut || rng.below(361), casts::MUMMY_FAR * reach);
                         return Some(Pursues::BlinksTo(to));
                     }
-                    if (self.cast_deadline < cast.now || self.creature == casts::TUKTUK)
+                    if (casts::deadline_passed(self.cast_deadline, cast.now)
+                        || self.creature == casts::TUKTUK)
                         && rng.below(2) == 0
                     {
-                        self.cast_deadline = cast.now + casts::MUMMY_DEADLINE;
+                        self.cast_deadline = cast.now.floor() + casts::MUMMY_DEADLINE;
                         if !cast.armed {
                             return Some(Pursues::TakesDagger);
                         }
@@ -3571,7 +3572,7 @@ impl Mind {
             OwnMark::DarkElves => {
                 if d > reach + casts::SPECIAL_ARTS_REACH
                     || rng.below(3) != 0
-                    || self.cast_deadline >= cast.now
+                    || !casts::deadline_passed(self.cast_deadline, cast.now)
                 {
                     return None;
                 }

@@ -2296,6 +2296,15 @@ fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
     let mut waiting = fighting(133);
     waiting.cast_deadline = cast.now;
     assert_eq!(decide(&mut waiting, &edge, vec![0, 1, 1, 0]), None);
+    // A moment past the deadline's whole second but within it: none.
+    let later = CastSight {
+        now: cast.now + 0.9,
+        ..cast
+    };
+    assert_eq!(
+        waiting.cast(&edge, &later, || true, &mut Script::new(vec![0, 1, 1, 0])),
+        None
+    );
     let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
     assert_eq!(decide(&mut fighting(133), &beyond, vec![0, 1, 1, 0]), None);
     // The type 701 within its reach and 30 by a coin of 1, its art by a second, with no deadline.
@@ -2879,6 +2888,50 @@ fn a_goblin_of_the_mark_0x400_runs_round_the_second_member_of_its_group_that_str
         ),
         None
     );
+}
+
+#[test]
+fn a_casters_deadline_passes_below_the_whole_seconds_of_the_moment() {
+    use crate::spawning::Script;
+    // docs/re/ai.md, "The creatures' spells": the deadline is whole seconds, passed below the
+    // whole seconds of the moment, so that a wait of `D` s passes `D` to `D + 1` s after it.
+    assert!(!casts::deadline_passed(16.0, 16.99) && casts::deadline_passed(16.0, 17.0));
+    // A magic skeleton of the mark 1 casts at 10.7, its deadline then 15 (its wait of 5 s at its
+    // level 10), and casts again at 16.0, not at 15.99.
+    let mut skeleton = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (48, 5));
+    skeleton.level = 10;
+    skeleton.fighting = true;
+    let sight = hornets_sight(270.0, false);
+    // No stone, its casting path, its cast by a roll of 2, its deadline's roll or its run's.
+    let mut decide = |now| {
+        skeleton.cast_ends();
+        let cast = CastSight {
+            now,
+            ..hornets_cast(0, (0, false), false)
+        };
+        let decided = skeleton.cast(&sight, &cast, || true, &mut Script::new(vec![0, 1, 2, 0]));
+        (decided, skeleton.cast_deadline)
+    };
+    assert!(matches!(decide(10.7), (Some(Pursues::Casts { .. }), 15.0)));
+    assert_eq!(decide(15.99), (Some(Pursues::Faces), 15.0));
+    assert!(matches!(decide(16.0), (Some(Pursues::Casts { .. }), 21.0)));
+    // A minimummy takes its dagger at 10.7, its deadline then 12, and again at 13.0, not at
+    // 12.99.
+    let mut mummy = fighting(192);
+    let far = hornets_sight(3.0 * reach_f32(mummy.size(), SIZE), false);
+    let mut decide = |now| {
+        mummy.stands = 0;
+        let cast = CastSight {
+            now,
+            elite: true,
+            ..hornets_cast(0, (0, false), false)
+        };
+        let decided = mummy.cast(&far, &cast, || true, &mut Script::new(vec![0, 0]));
+        (decided, mummy.cast_deadline)
+    };
+    assert_eq!(decide(10.7), (Some(Pursues::TakesDagger), 12.0));
+    assert!(matches!(decide(12.99), (Some(Pursues::Strolls(..)), 12.0)));
+    assert_eq!(decide(13.0), (Some(Pursues::TakesDagger), 15.0));
 }
 
 #[test]
