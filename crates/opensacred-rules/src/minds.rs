@@ -1367,8 +1367,8 @@ pub struct Mind {
 impl Mind {
     /// Its clock of the real time moved by the whole seconds of `by`, so that a caster's deadline
     /// (`+0x24D`) stays whole ([`casts::deadline_passed`]): kept by a save as the seconds from the
-    /// save's time and put on the load's, where the original's load takes it back raw, so that it
-    /// has passed after a load (docs/re/saves.md, "What a load gives back of the doings";
+    /// save's time and put on the load's, where the original's load takes it back raw against a
+    /// clock of the run (docs/re/saves.md, "What a load gives back of the doings";
     /// docs/decisions/ai.md, "A caster's deadline put on the load's clock").
     pub fn rebase(&mut self, by: f64) {
         self.cast_deadline += by.trunc();
@@ -3064,10 +3064,10 @@ impl Mind {
     }
 
     /// Moved by a minimummy's blink ([`Pursues::BlinksTo`]): its deadline [`casts::MUMMY_DEADLINE`]
-    /// on from `now`, the real clock's seconds; a blink that the teleport refuses leaves it
-    /// (`0x4D907D`–`0x4D9374`).
+    /// on from the whole seconds of `now`, the real clock's; a blink that the teleport refuses
+    /// leaves it (`0x4D907D`–`0x4D9374`).
     pub fn mummy_blinked(&mut self, now: f64) {
-        self.cast_deadline = now + casts::MUMMY_DEADLINE;
+        self.cast_deadline = now.floor() + casts::MUMMY_DEADLINE;
     }
 
     /// Moved by the dryad druid's blink ([`Pursues::DruidBlinks`]): its deadline the whole seconds
@@ -3450,7 +3450,7 @@ impl Mind {
                 if !casts::special_passes(casts::STARE_B, cast.difficulty, rng.below(100) + 1)
                     || self.cast_deadline > cast.now + casts::STARE_AHEAD
                     || !clear()
-                    || cast.now < self.cast_deadline
+                    || !casts::deadline_passed(self.cast_deadline, cast.now)
                 {
                     return None;
                 }
@@ -3512,7 +3512,7 @@ impl Mind {
                 if !casts::special_passes(casts::MUMMIES_B, cast.difficulty, rng.below(100) + 1) {
                     return None;
                 }
-                self.cast_deadline = cast.now + casts::MUMMY_DEADLINE;
+                self.cast_deadline = cast.now.floor() + casts::MUMMY_DEADLINE;
                 return Some(self.ordered_art(casts::GLADIATORS_ATTACKE));
             }
             // A dryad of `0x20E` near its target, in one decision of three, leaps to the point
@@ -3550,7 +3550,7 @@ impl Mind {
             // as the casters' (`0x4D4670(1)`), its melee taken up again from its start at the
             // cast's end ([`Self::cast_ends`]); else it fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap a pseudo-spell of its casts.
             OwnMark::Trapper => {
-                if rng.below(3) != 1 || self.cast_deadline >= cast.now {
+                if rng.below(3) != 1 || !casts::deadline_passed(self.cast_deadline, cast.now) {
                     return None;
                 }
                 let roll = rng.below(3);
@@ -3637,7 +3637,7 @@ impl Mind {
             }
             _ => {}
         }
-        let passed = cast.now >= self.cast_deadline;
+        let passed = casts::deadline_passed(self.cast_deadline, cast.now);
         let casts = |spell: u16| Some(Pursues::Casts { spell, variant: 0 });
         let renew = |mind: &mut Self, roll: u32| {
             mind.cast_deadline = cast.now.floor()
@@ -3812,7 +3812,7 @@ impl Mind {
     ) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
-        let passed = cast.now >= self.cast_deadline;
+        let passed = casts::deadline_passed(self.cast_deadline, cast.now);
         let renew = |mind: &mut Self, roll: u32| {
             mind.cast_deadline = cast.now.floor()
                 + f64::from(casts::deadline(mind.level, cast.elite, cast.hostiles, roll));
@@ -3977,7 +3977,8 @@ impl Mind {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
         let creature = self.creature;
-        let passed = casts::mage_has_no_deadline(creature) || cast.now >= self.cast_deadline;
+        let passed = casts::mage_has_no_deadline(creature)
+            || casts::deadline_passed(self.cast_deadline, cast.now);
         let renew = |mind: &mut Self, roll: u32| {
             mind.cast_deadline = cast.now.floor()
                 + f64::from(casts::deadline(mind.level, cast.elite, cast.hostiles, roll));

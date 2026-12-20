@@ -1262,6 +1262,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   A caster keeps a band from its target (the special mode, `+0x128` bit 0; its entry and its walk below), and stands facing it for `+0x129` decisions of the melee's sub-state 6 (docs/re/fight.md, "The stand under the special mode").
   It casts by a roll where a straight way (`0x4FCC80`) leads to the target and its own deadline `+0x24D` has passed; else it walks to a point 280 about the target (the mark 8 300, at a run but for a type of class 5) or stands.
   The mark 1's run (`0x4D5845`–`0x4D58E3`): the count 10, a point 280 about its target at `rand() % 360` degrees, the stop mode 1 within 20, the gait `+0x1F8` 1 for every type (`0x4D58B4`, `0x4D58DB`), its sub-state kept, the answer 1.
+  It runs only by a second roll `rand() % 3` of 2, not walking, with its deadline passed, and renews the deadline as a cast does (`0x4D57AB`–`0x4D57D5`, `0x4D584E`).
   The mark 8's run writes the gait `2 − 0x426A80(type)` (`0x4D6C00`–`0x4D6C12`), a walk for a type of the class 5 and a run for any other; the demon prince's run (`0x4D85B5`–`0x4D8652`) and the ice druid's stroll (`0x4D7DC2`–`0x4D7E55`) join that tail (`0x4D6C00`, `0x4D6BF6`), a run for their types.
   Of the mark 1 the class 5 holds the mummies 44, 64, 65 and 66 and the magic skeletons 48 and 80; of the mark 8 the goblin mage 143.
   - **The band's entry** (the mark 1's, `0x4D54FD`–`0x4D5543`): nearer its target than 240 with an order given (`+0x12B` 2), or farther than 300, while its moves `+0x12A` stay below 25 and its clips' factor `+0x2C9` is above the float 0.1 (`0x8907DC`), it takes the melee's sub-state 1 (`+0xFE` 1), and the specials answer 1.
@@ -1291,7 +1292,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
     So it takes the band's walk only farther than 600.
   - Walking (its action `+0x150` 1, whatever the walk's kind `+0x152` or its sub-state), it answers 1 there (`0x4D6234`): from the sub-state 6 it takes the sub-state 1 (`0x4D6C82`–`0x4D6C9C`), from any other it keeps it (`0x4D8976`); Anducar's copy answers 1 with its sub-state kept (`0x4D6D0A`, `0x4DB7D4`).
     So a walking caster may cast its plant cage and take its band's entry, but reaches none of what follows: the moves' reset, the deadline's cap, the dryad druid's blink, the cast's rolls, the run and the turn.
-  - Its target gone, it clears the mode and answers 0 (`0x4D6256`); else its moves go back to 0 (`0x4D625C`), and a deadline more than 100 s ahead is set to 0 (`0x4D6299`–`0x4D62AF`).
+  - Its target gone, it clears the mode and answers 0 (`0x4D6256`); else its moves go back to 0 (`0x4D625C`), and a deadline more than 100 s ahead is set to 0 (`0x4D6299`–`0x4D62AF`; "The casters' deadline" below).
   - The dryad druid (216) may blink about its target here, before the cast (`0x4D62E0`–`0x4D682F`).
     The blink (**confirmed** by code): after its deadline's reset and before the cast's roll, the dryad druid in one case of six (`rand() % 6` 0), with a straight way to its target (`0x4FCC80`) and its target fighting it (`0x4EB890`), blinks (`0x4D6350`…`0x4D6824`): about its target at `rand() % 361` degrees, three times the reach of the two (`0x4DBC60`'s mean) from the target's point, teleported there through `0x54D9D0` (the point over 53.67 a cell, its level and 1), and nothing more where it may not stand there.
     Blinked, it makes the battle fog's sight (868, the FX event `0x5C`) at the point it left and at the one it reached, sets its deadline to the real clock's whole seconds and 2 (`0x4D6760`), and sets thorns (`0x4D2E10`, called from nowhere else): a group at its target's point of the thorns' record at the spell's level `L/5 + 1` of its own level `L`, and five more at `L/7 + 1`, each 100 from it at 0, 72, 144, 216 and 288 degrees (π/180 at `0x890EC8`, 100 at `0x890EB8`).
@@ -1311,10 +1312,12 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
     - Anducar's copy, which keeps its sub-state while it walks (`0x4D6D0A`), decides at each update of a walk decided in the sub-state 6.
     So it stands 3 decisions as it runs, in which a target that fights it has it strike or flee (docs/re/fight.md, "The stand under the special mode").
   - Anducar's demon farther than 400 instead stays in two cases of three, its count 3 and its sub-state kept, neither turning nor walking (`0x4D706A`–`0x4D7097`).
-- The deadline `+0x24D` is whole seconds of the real clock (it runs on through a pause): now + `⌊(6 + rand()%3 + k)·(1 − level/300)·b⌋` (`0x4D4670(1)`), `b` 0.8 for a boss or a champion, `k` the hero's hostiles of the marks 8 and `0x200` fighting hand to hand; Anducar (182), his demon (183) and the god (144) halve or quarter the absolute deadline instead, so that in effect they cast without one.
-  It has passed where it is below the whole seconds of the moment (`0x4D5622`, `0x4D57CF` for the mark 1, `0x4D939B` for the minimummies), so `D` to `D + 1` s after its renewal for a wait of `D` s.
+- The deadline `+0x24D` is whole seconds of the real clock (it runs on through a pause), counted from the specials' first decision in the run of the game ("The casters' deadline" below): now + `⌊(6 + rand()%3 + k)·(1 − level/300)·b⌋` (`0x4D4670(1)`), `b` 0.8 for a boss or a champion, `k` the hero's hostiles of the marks 8 and `0x200` fighting hand to hand.
+  The god (144) and Anducar (182) halve the absolute deadline and Anducar's demon (183) quarters it instead, so that they cast as without one once the clock is past `D` (below).
+  It has passed where it is strictly below the whole seconds of the moment, at every test of it in the specials (below), so `D` to `D + 1` s after its renewal for a wait of `D` s.
   `k` (**confirmed** by code) walks the hero's list of hostiles (`0xAD3BC8`, `0xAD3CE0`) and counts a creature whose mark (`+0x25F`) is 8 or `0x200` as values, not bits, and whose AI's state (`+0xFC`) is 4, its melee.
 - The holds on the hero: a caster of the mark 1 (the flesh to stone, 25) or 8 (the plant cage, 40; Anducar's guard its fire 70 on the same path, a homing bolt rather than a hold, docs/re/arts.md "The creatures' own spells") casts at its target from 400 to 1,500 away by a roll of 1 in `k + 4` (`0x4D4670(2)`), its level above 5 (7) and at least the hero's, the hero not held already (`+0x1F4` bit `0x8000000`) and a way to it.
+  The hold tests no deadline, and its order renews the deadline as a cast does, the ice druid's and the prince's guards' cages too ("The casters' deadline" below).
   Where its target answers the query `0x4F` (the stats' `+0x4F0` bit `0x800`, set 52 at six pieces), the order of the hold, the mark 1's stone and the mark 8's, the ice druid's (`0x209`) and the prince's guards' (`0x218`) cages, is turned in one cast of three onto the caster itself or onto the hero's nearest hostile by a coin, its point still the hero's, while the mark 8's chooser's turn of its cage is lost (docs/re/sets.md, "The holds turned by set 52"; a **hypothesis** in play until seen).
 - The casters (types of `0x43C540`):
 
@@ -1505,11 +1508,65 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
 - A weapon art ordered (the AI's state 11, `0x4FD0F0`) takes the order block (`+0x100` the target, `+0x108`/`+0x10C` its point, `+0x114` its floor, `+0x120` the art) and the action of `0x95583C` by `0x5500D0` of the type: 146, 190, 202, 203, 247, 344, 351, 352 and 354 the Dark Elf's action (10); 192, 204, 329, 342, 343, 350 and 363 the Gladiator's (8); 218 and 219 the Wood Elf's (11).
   `0x5500D0` (**confirmed** by code) gives a hero's type below 10 its own kind, 2 for the Gladiator's types above, 3 for 137 and 701, 1 for 141, 5 for 218 and 219, 7 for 80, and 4, the Dark Elf's, for 34, 48, 81, 186 and 202 by name and for every other type of 10 or more.
 - The casters of `0x1000`, the lich (34) and the animated conjurer (81) (**confirmed** by code and **seen**): their decision (`0x4DB689`…`0x4DB7B1`, from `0x4D4E50` through `0x4D74AD`, `0x4D9763` and `0x4DB67E`) takes a roll `rand() % 3`, and on any value but 1 goes to `0x4D5F33`, which clears the special mode and fights hand to hand; on 1, with its deadline `+0x24D` passed, it orders a weapon art (the state 11, `+0x110` the local hero, `+0x100` left 0 so that the art aims at the order's point, the hero's place of the moment), 1049 for 81 and 1052 for any other type of the mark (`0x4DB710`), sets the special mode (`+0x128`), the count 10 (`+0x129`) and `+0x12B` 2, and renews its deadline as the casters do (`0x4D4670(1)`); no test of the distance nor of the way.
+  Its deadline has passed strictly below the whole seconds of the moment, with no cap (`0x4DB6E5`–`0x4DB6F0`; "The casters' deadline" above).
   The count reaches no stand: the art's end gives the AI's state 0 and its sub-state 0, and the melee takes its target up again in its sub-state 0, which clears the count (docs/re/fight.md, "The stand under the special mode").
   The order is the Dark Elf's executor's (`0x5500D0` 4): the trap's record asks no distance, so the creature throws where it stands; its clip the first of the slots 109, 84 and 79 that its model has (`0x50A0FA`…`0x50A1A1`, 79 tried as the hero's path does not), at the blend 0.5 and the rate 1.0, and with less than 0.7 of it left the ball 867 from its right hand to the point (`0x509987`); the venom's ground poison 792 lies there `min(24 + L, 50)` s and strikes within 80 and the target's size once a second for `4 + 5L` physical and `4 + 5L` poison, through the caster's spells' factor (`0x5ABD80`, `0x56A800(5L − 2)`) and the traps' factor `F` of the caster's skills and third attribute (`0x5AC6E9` to `0x5AC7A3`; docs/re/arts.md, "The Dark Elf's").
   **Seen**: docs/re/evidence/ai.md, "A lich's and an animated conjurer's traps at a Daemon".
   A creature's art level is `⌊L/5⌋ + 1`, times 1.4 for a boss and 1.2 for a champion.
 - The rolls that the difficulty scales take `p` of 20, 60, 80, 100 and 130 from bronze to niobium and pass where `R(1, 100)` falls below `⌊b·p/100⌋`: `b` 40 for a plain minimummy (`0x4D2D90(40)` at `0x4D8DA1`), 30 for `0x219` (`0x4D9C2F`), 50 for `0x217` and 30 for its type 344 (`0x4DA90D`), 15 for `0x21B` (`0x4DAA03`) and for `0x21C` (`0x4DAAA1`).
+
+### The casters' deadline
+
+**Confirmed** by code: every read and write of `+0x24D` in the specials (`0x4D4E50`–`0x4DB8A0`, a scan of the code, 49 accesses); the melee (`0x4E0300`) and the mark 8's chooser (`0x4D31C0`) touch it not.
+
+- **The clock.** Each test and each store takes the moment as `n = ⌊(t − t₀)/1000⌋`, `t` the timer's milliseconds at its last tick (the low 32 bits of `0x6413E0`'s count `+0x10` times 1,000 over its frequency `+0x20`, inline or by `0x4EB5C0`), the difference and the division unsigned.
+  `t₀` (`0xAB80B4`) is `t` at the first run of the specials in a run of the game: they write it where it is 0, and no other code writes it (`0x4D4EC0`–`0x4D4EF1`).
+  So the deadline counts the whole seconds since the first decision of a run, not since the computer's start.
+- **Its test.** Every test is signed and strict: the deadline has passed where `deadline < n`; the run's `k` of the mark 8, of Anducar's copy and of Anducar's guard takes its larger value where `deadline ≥ n`.
+- **Its cap.** The marks 1 and 8, Anducar's copy, `0x209`, `0x212` and `0x219` first put to 0 a deadline that lies more than 100 s ahead (`deadline > n` and `deadline − n > 100`, signed), and their tests read it after, so that it has passed in the same decision.
+  No store of a run lies so far ahead: `D` is at most 63, `k` counting at most the 55 of the hero's list; such a deadline comes from a load or from the field's other uses (below).
+- **Its stores.** Every store is `n + D` (`0x4D4670(1)`, taken to 16 bits), `n + 2`, 0 by the cap, or the halved or quartered `n + D`; none keeps a fraction of the second.
+
+| Mark | Where | Addresses | Its test or its store |
+|---|---|---|---|
+| 1 | the stone at the hero | `0x4D53C9` | `n + D` |
+| 1 | after its count, before its band's entry | `0x4D54DD`–`0x4D54F3` | the cap |
+| 1 | the cast | `0x4D5622`, `0x4D569E` | passed; `n + D` |
+| 1 | the run | `0x4D57CF`, `0x4D584E` | passed; `n + D` |
+| 8 | the plant cage | `0x4D616C` | `n + D` |
+| 8 | after its moves' reset | `0x4D6299`–`0x4D62AF` | the cap |
+| 8, the dryad druid 216 | the blink that moved it | `0x4D6760` | `n + 2` |
+| 8 | the cast | `0x4D6898`, `0x4D6A05` | passed, read after the cap; `n + D`, then for 144 `⌊(n + D)/2⌋` (`0x4D6A12`) and for 183 `⌊(n + D)/4⌋` (`0x4D6A2F`) |
+| 8 | the run's `k` | `0x4D6A7E` | 9 where `deadline ≥ n`, else 1 |
+| 8, Anducar's copy (182, 183) | after its moves' reset | `0x4D6D73`–`0x4D6D89` | the cap |
+| 8, Anducar's copy | the cast | `0x4D6DF3`, `0x4D6F35` | passed; `n + D`, halved for 182 (`0x4D6F42`) and quartered for 183 (`0x4D6F5F`) |
+| 8, Anducar's copy | the run's `k` | `0x4D6FAE` | 4 where `deadline ≥ n`, else 1 |
+| `0x209`, the ice druid | the plant cage | `0x4D7BAA` | `n + D` |
+| `0x209` | after its moves' reset | `0x4D7CB7`–`0x4D7CCB` | the cap; nothing of the mark reads it after |
+| `0x208`, the ice elf | the cast | `0x4D7EE1` | passed |
+| `0x208`, `0x20C`; `0x1FF`, `0x20A`, `0x20B` | the tail of their orders (`0x4D7F68`; `0x4D810B` into `0x4D7F95`) | `0x4D7FAF` | `n + D` |
+| `0x1FF`, the dark elves | the art | `0x4D8041` | passed |
+| `0x20D`, a plain minimummy | 1059 | `0x4D8EA8` | `n + 2` |
+| `0x20D`, a boss, a champion or Tuktuk | the blink that moved it | `0x4D9374` | `n + 2` |
+| `0x20D`, a boss, a champion or Tuktuk | the dagger | `0x4D939B`, `0x4D9480`, `0x4D9578` | passed, or Tuktuk; `n + 2` as it makes one and as it throws |
+| `0x219`, the brain-footers | the stare | `0x4D9D0E`–`0x4D9D26`, `0x4D9D8D`, `0x4DA3BE` | the cap, after its roll and its target's test and before the way's; passed; `n + D` |
+| `0x218`, the prince's guards | the plant cage | `0x4DA67F` | `n + D` |
+| `0x212`, Anducar's guard | its fire on the cage's path | `0x4DAF21` | `n + D` |
+| `0x212` | after its moves' reset | `0x4DAFDD`–`0x4DAFF3` | the cap |
+| `0x212` | its fire by its rolls | `0x4DB083`, `0x4DB177` | passed, read after the cap; `n + D` |
+| `0x212` | the run's `k` | `0x4DB251` | 9 where `deadline ≥ n`, else 1 |
+| `0x1000`, the lich and the animated conjurer | the trap | `0x4DB6E5`, `0x4DB7A6` | passed; `n + D` |
+
+- The demon prince's fan of flames, the god's child's casts and the ice elf champion's arts renew the deadline at their tails, which no path of theirs tests; a plain minimummy's store is tested by none of its paths; each renewal of `n + D` draws the `rand()` of `0x4D4670`.
+- A halved deadline `⌊(n + D)/2⌋` lies below the moment of its own store where `n` is above `D`, and a quartered one where `n` is above `D/3`, so that each has passed at the next decision; before, in a run's first seconds, each waits to its halved or quartered second.
+- **The field's other uses.** `+0x24D` is also the count of a creature's slide (docs/re/arts.md, "The kicks") and a peaceful creature's last partner ("Partners"), and a creature is made with −1 there (`0x52DFDF`), passed at its first decision.
+  - The kicks of the heroes' arts, the event 3 of a knock (`0x531AFC`), a slide of 150 that a strike's resolution starts (`0x56E6C2`, its case not read), the horses' knock (`0x5974D3`) and the roar 1014 (`0x4FFCC5`) write it on the creature they reach, a caster among them.
+  - A slide takes its steps from it and leaves −1 at its end (`0x594E82`, `0x594F02`), and a kick of 10 or less, or one that the target's bit `0x40` turns aside, leaves −1 at once (docs/re/arts.md, "The kicks"), so that a caster knocked back has its deadline passed once it fights again.
+  - The roar writes `52 + 4·L`, at least 10, on every creature it reaches and knocks only those that its roll passes (`0x4FFCC5`–`0x4FFD22`), so that a caster not knocked keeps that value for its deadline, passed once `n` is past it.
+- **A load.** The creature's record keeps the field raw among its 253 bytes from `+0x1F0` and the load copies it back as it was (`0x54B788`; docs/re/saves.md, "A creature's record"), and no part keeps `t₀`, so that the deadline stays whole:
+  - loaded in the run that saved it, it stands on the same clock, passed or nearer by the time since the save;
+  - loaded in another run, it stands as the saving run wrote it on the loading run's clock, ahead by the saving run's `n` at the save, its wait left added, less the loading run's own `n`;
+  - so ahead, a mark of the cap puts a deadline more than 100 s ahead to 0 at its first decision that reaches the cap and casts as if it had passed, and waits out one up to 100 s ahead; the marks without the cap (`0x1FF`, `0x208`, `0x20D`, `0x1000`) wait until the loading run's `n` passes it.
 
 ### The stand count's stores
 
@@ -1667,6 +1724,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   - **Seen**: its blows at itself missed three times in five and hit for 19 and 12, the last killing it; the two spiders of a 1006 at an immortal goblin warrior missed it ten times and killed themselves by six hits of 4 to 12 within 6 s (docs/re/evidence/ai.md, "The spider's leap").
   - On a ground or a floor higher than 15 (a building's floors 2 and 3, docs/re/movement.md, "The height"), the throw's first step would find the model under the ground, set it there with no velocity and end the flight, so that the sub-state 14 never strikes and holds the spider (**hypothesis**: not seen).
 - **`0x1FF`, the dark elves 133 and 319 to 321 and the elf magician 326** (`0x4D7FBA`, **confirmed** by code unless marked): it decides only where its target is a creature nearer than the two creatures' reach and 30 (`0x5370B0`, `0x4DBC60`), by `R(0, 2)` of 0, and with its deadline `+0x24D` below the seconds of the moment; else it takes the default (`0x4D5F33`) and fights hand to hand.
+  Its deadline has passed strictly below the whole seconds of the moment, with no cap (`0x4D8041`–`0x4D804C`; "The casters' deadline" above).
   It aims at the local hero where it and the hero are hostile either way (`0x548FB0`), else at its own target, both `+0x100` and `+0x110` (`0x4D8052`–`0x4D8096`); no test of a straight way.
   It orders the AI's state 11 with a weapon art by two more rolls (`0x4D80BB`–`0x4D80FB`): `R(0, 2)` not 0 gives 1068 or 1067 by `R(0, 1)` of 1 or 0, else `R(0, 2)` not 0 gives 1049 and 0 gives 1052, so 1067 and 1068 in a third of the orders each, 1049 in two ninths and 1052 in one.
   A type 701 would take 1002 instead (`0x4D80A4`), but no type of this mark is 701 (`0x43C540` gives 701 the mark `0x1FE`).
@@ -1693,7 +1751,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
 - **`0x20D`, the minimummies 192, 329, 342, 343 and Tuktuk 363** (`0x4D8C4F`): walking it walks on.
   A boss, a champion or Tuktuk (`+0x1F4` bit `0x80000`, `+0x2B8` bit `0x40`, the type 363; `0x4D8C64`–`0x4D8C84`) decides by its distance to its target (`+0x104`), `r` the reach of the two (`0x4DBC60`; **confirmed** by code unless marked):
   - Nearer than `⌊3·r/2⌋` it blinks: the teleport to `3·r` from its target at `R(0, 360)` degrees, the point over 53.67 a cell, on its own floor (`0x4D8F49`–`0x4D9070`; "The dispatch and the common ground" above).
-  - Where the teleport moved it, a battle fog 868 by the FX event `0x5C` at the place it left (variant 1) and at the one it took (variant 2; the event's `+0x3C`, docs/re/effects.md, "The battle fog"), and its deadline `+0x24D` 2 s on (`0x4D907D`–`0x4D9374`).
+  - Where the teleport moved it, a battle fog 868 by the FX event `0x5C` at the place it left (variant 1) and at the one it took (variant 2; the event's `+0x3C`, docs/re/effects.md, "The battle fog"), and its deadline `+0x24D` the whole seconds of the moment and 2 (`0x4D907D`–`0x4D9374`).
   - Either way the blink answers 0 keeping the mode (`0x4D5F37`, from `0x4D9077` and `0x4D937A`), so that the melee's decision writes the sub-state 2 where its band's test, made before the specials, found it in its band (`0x4E139C`), else 1 (`0x4E13C4`).
   - A blink that moved it so leaves it in the idle state with that sub-state: it stands until its idle handler takes its target up, and from `3·r` it then runs about its target or throws its daggers (below).
   - A blink whose point it may not stand on leaves it in its melee: it comes on and strikes hand to hand.
@@ -1708,6 +1766,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   A plain one in a group counts the other members whose action is the strike (3) or the action of the arts of its own class (8, the table `0x9555AC` by `0x5500D0`), along the group's list (`0x4D8C8A`–`0x4D8D99`).
   - At the second it runs to a point at `R(0, 360)` degrees about its target (`+0x104`), at `⌊3·r/2⌋`, `r` the reach of the minimummy and that second member (`0x4DBC60`), on its target's floor, by the goblins' tail `0x4DB628` (`0x4D8EB3`–`0x4D8F44`).
   - With fewer, or with no group, it makes the Gladiator's art 1059 by its roll (`b` 40), else fights hand to hand.
+    The art's order sets its deadline to the whole seconds of the moment and 2 (`0x4D8E80`–`0x4D8EA8`), which no path of a plain one tests.
   The run to 3·reach writes the sub-state 6 and stands 15 updates after it; the plain one's run round keeps its sub-state and stands 15 only where it was decided in the sub-state 6 ("The stand count's stores" above).
   The dagger's hit names no thrower (**confirmed** by code unless marked).
   For an item of `+0xB0` bit 8 the flight's hit (`0x44E487` to `0x44E4BD`) puts as the attacker of its event 5 the local hero's answer to the query `0x47` (`0x55D260`), the first creature of the hero's list of hostiles (`0xAD3CE0`); a hero's own throw puts the item's `+0x39` there (docs/re/arts.md, "The Gladiator's", 1013).
@@ -1727,7 +1786,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
 - **`0x212`, Anducar's guard 184 and 249** (`0x4DAD41`; **confirmed** by code, not seen): a copy of the mark 8's decision ("The mark 8's decision" above), its spell always its fire 70.
   - It sets the special mode, its count `+0x129` to 0 and counts a move (`0x4DAD4D`–`0x4DAD64`).
   - Its fire comes first on the plant cage's path: at its target from 400 to 1,500 by the roll of 1 in `k + 4`, its level above 7, the hero not held, a straight way to the hero and the hero's level no higher than its own (`0x4DAD6C`–`0x4DAF51`; "The creatures' spells" above, the holds).
-  - Its band's entry, its walk and its target gone are the mark 8's, its moves then set to 0 and a deadline more than 100 s ahead to 0 (`0x4DAF56`–`0x4DAFF3`).
+  - Its band's entry, its walk and its target gone are the mark 8's, its moves then set to 0 and a deadline more than 100 s ahead to 0 (`0x4DAF56`–`0x4DAFF3`), which its fire's test below reads after (`0x4DB083`).
   - It casts its fire where a roll `0x443B20(0, 2)` gives 1 with a straight way (`0x4FCC80`) and its deadline passed, or else, its target fighting it (`0x4D3140`, the test of `0x4EB890` on the target's id), where a second roll `0x443B20(0, 2)` gives 0 (`0x4DB020`–`0x4DB0AE`).
     These are the mark 8's two rolls: 5 decisions of 9 with the way and the deadline passed, 3 of 9 without them, where its target fights it.
   - Where its target is a creature that follows the local hero (its `+0x251` the hero's id) and is not the hero, it writes the hero's id over its target `+0x104` before the order, so that `+0x110`, whom it fights after the cast, is the hero, with no test of the distance (`0x4DB0B4`–`0x4DB10C`).
@@ -1752,6 +1811,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   - Every way but its target gone and the third roll ends in a roll `0x443B20(0, 10)`: it answers 1, but 0 in one case of eleven, the mode 1 kept (`0x4DB4A0`–`0x4DB4B2`).
     That answer takes the band's walk after the run, the turn, the walk and the band's entry, and drops the order of its fire ("The dispatch and the common ground" above).
 - **`0x219`, the brain-footers 203, 351 and 352** (`0x4D9C2F`): by its roll (`b` 30), with a straight line to the hero and its casters' deadline passed, it beams from its bone 24 to a bone of the hero (the beam's variants 10, 11 and 12), lengthens the regeneration of the hero's arts of its kinds by `10·w` seconds, `w` its strength by the levels' weighing (`0x551530`: 0.1 to 1), gives the hero the effect 57 (its regeneration frozen as long), stops and burns the hero's sight (816 `FX_BURNINGLIGHT`); 203 sounds 2074.
+  Its tests in order (`0x4D9C2F`–`0x4D9D95`): the roll, its target `+0x104` a creature, its deadline more than 100 s ahead put to 0 (`0x4D9D0E`–`0x4D9D26`), the straight way (`0x4FCC80`, the flag 1), and its deadline strictly below the whole seconds of the moment (`0x4D9D8D`); any failing takes the default (`0x4D5F33`).
   Its stare's tail renews its deadline and answers 1 with the count 15 under no mode, so that it decides again at its next update and stands none (`0x4DA352`–`0x4DA3C9`; "The stand count's stores" above).
 - **`0x21A`, `0x217` and `0x21B`, the Fetzers 202 and 344 and the queens 247 and 354**: a Fetzer starts of `0x21A` (`0x4D9A62`, `0x4D9BFA`, the struck reaction `0x535C78`) and takes, where another Fetzer of the hero's list fights the local hero, `0x21B` in one case of three if its own target fights it, else `0x217`.
   Where its own target fights another, it stops and takes the idle action, its mark kept; where no other Fetzer fights the hero, it takes `0x217` (below).
@@ -1768,7 +1828,9 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   The 350 is the rounded distance, strictly, and the band's path has no test of a walk; the mark 8's entry is another, nearer than 350 after an order or beyond 600 while its moves stay below 20 (`0x4D61F8`–`0x4D622E`).
   Else (`0x4D73E3`–`0x4D74A8`, **confirmed** by code), on a coin (`rand() % 2` of 1) it orders its ice splinters (34) at its target (`0x4D7412`–`0x4D746E`), and either way turns to face the target (`0x4D749E`); no deadline is tested.
 - **`0x208`, the ice elf 140**: within its reach and 30, by a roll of 1 in 3 with its deadline passed, it casts of nine the lightning at the hero in six, the holy light at the hero's place in two and the holy shield on itself in one (13, 15 and 22; `0x4D7E5A`–`0x4D7FB5`, **confirmed** by code).
+  Its deadline is passed strictly below the whole seconds of the moment (`0x4D7EE1`–`0x4D7EEC`), and its cast's tail renews it (`0x4D7F68`–`0x4D7FAF`), the tail that the demon prince's fan of flames takes too (`0x4D8573`).
 - **`0x209`, the ice druid 141**: it casts the plant cage as the mark 8's; then (`0x4D7C31`–`0x4D7E55`, **confirmed** by code) it keeps its band as the mark 8's (`0x4D7C3C` as `0x4D6203`), and nearer its target than five times the two's reach (`0x4DBC60`), by a roll `rand() % 3` of 0, orders itself: by a roll of 3 not 0 the blades of light about itself (the AI's state 6 at its own id), their key on it for their time, while which they are refused, else the Seraphim's art at the local hero (the state 11), 1018 by a roll of 6 not 0 and 1019 by 0 (`0x4D7D7E`); after either its count is 10 with an order given (`+0x129`, `+0x12B` 2), which reaches no stand, the order's end taking its melee up again in the sub-state 0 (docs/re/fight.md, "The stand under the special mode"); else, farther or by the roll, it sets out for a point 280 about its target at `rand() % 360` degrees, stopping within 20, and stands 3 decisions (`+0x129` 3), at the mark 8's run's gait, by its tail (`0x4D7E55` to `0x4D6BF6`–`0x4D6C12`): a run, 141 not of the class 5; no deadline and no straight way count.
+  Its cage's order renews its deadline (`0x4D7BAA`), which it caps as the mark 8 does after its moves' reset (`0x4D7C97`–`0x4D7CCB`) and tests nowhere.
   The arts are the Seraphim's executor's, whose clip is the slot 154 for the type 141 (docs/re/arts.md, "The Seraphim's"), and their effects 16 and 17 send it to fight at range, shooting their bolts ("A creature's shots with them" there).
   **Seen**: docs/re/evidence/ai.md, "Ice druids' orders by a Vampiress's start".
 - **`0x20B`, the god's child 145**: within its reach and 30, by a roll of 1 in 3, it casts the chain lightning at the hero in three cases of four, else the lightning (33 and 13), with no deadline's test (`0x4D81FC`–`0x4D82A8`, **confirmed** by code); the chain leaps as the hero's does, to the nearest other creature hostile to the god's child, the hero among them (docs/re/arts.md, `BLITZSCHLAG`).
@@ -1827,7 +1889,6 @@ Of the scripts' hired followers: whether any `CreateNPC` escort (the tags `0x37`
 Of Sharifa (697): on which side the game makes her, and whether the event `0x100` at the hero after her heal turns a hostile Sharifa on him at once, her target already.
 Of the demon prince: whether his new point at each update, within his reach and 30 with a member counted, makes him twitch in place (**hypothesis** by code, not seen).
 Of the specials' answers 1: which paths beyond the mark 8's, the keep-back's and the black magician 10's turn the creature (`0x44DD90`), not read one by one.
-Of the casters' deadline: whether every other reader of `+0x24D` tests it strictly below the whole seconds of the moment, as the mark 1's and the minimummies' do; the mark 8's and the others' are not read one by one.
 Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s after each throw lets the far daggers miss the arts' roll ("The other marks", `0x20D`), which a run with the strike traced at 4 and at 6 cells would settle.
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
 Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
