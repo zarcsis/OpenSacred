@@ -596,12 +596,12 @@ fn remark(
         Query<(Entity, &GlobalTransform), With<Body>>,
         Query<(&GlobalTransform, &Mind), (Without<Body>, Without<Dies>)>,
     ),
-    (assets, audio, mut instances, mut named): (
+    (assets, audio, mut instances, (mut named, mut sounding)): (
         Res<AssetServer>,
         // The lines by name, at the speech's volume (`volumes`).
         Res<AudioChannel<crate::volumes::Speech>>,
         ResMut<Assets<AudioInstance>>,
-        ResMut<NamedLine>,
+        (ResMut<NamedLine>, ResMut<crate::sounding::Sounding>),
     ),
     (names, texts, settings): (
         Query<&crate::npcs::TextName>,
@@ -633,7 +633,7 @@ fn remark(
             voices.clock_back(now);
         }
         // A click speaks only while no line by name plays, before its roll (`0x67E691`).
-        if matches!(post, Remark::Click { .. }) && named.plays(&audio) {
+        if matches!(post, Remark::Click { .. }) && named.plays(&sounding, &audio) {
             continue;
         }
         let quiet = post.timer().is_none()
@@ -683,7 +683,7 @@ fn remark(
                 let Some(id) = equipment_line(key, value, n) else {
                     continue;
                 };
-                if named.plays(&audio) {
+                if named.plays(&sounding, &audio) {
                     continue;
                 }
                 if let Some(voices) = voices.as_mut() {
@@ -699,7 +699,7 @@ fn remark(
         };
         let waits = matches!(post, Remark::Settlement { .. } | Remark::Approach);
         if waits
-            && (named.plays(&audio)
+            && (named.plays(&sounding, &audio)
                 || voices
                     .as_ref()
                     .is_some_and(|voices| voices.waiting(id, now)))
@@ -713,13 +713,18 @@ fn remark(
             name.as_deref().unwrap_or(&file)
         );
         let sample = sfx.sample(id, file, &assets);
-        let instance = audio.play(sample).miles(volume, pan).handle();
+        let instance = audio.play(sample.clone()).miles(volume, pan).handle();
+        sounding.keep::<crate::volumes::Speech>(&instance, &sample, 1.0, now);
         if waits && let Some(voices) = voices.as_mut() {
             voices.commented(id, now, 60.0);
         }
         // The hero's own, but a companion's click or equipment line.
         let hero = !matches!(post, Remark::Click { .. } | Remark::Equipment { .. });
-        named.name(&mut instances, Some(instance.clone()), hero);
+        named.name(
+            (&mut instances, &mut sounding),
+            Some(instance.clone()),
+            hero,
+        );
         commands.entity(entity).insert(Speaking(instance, true));
     }
 }

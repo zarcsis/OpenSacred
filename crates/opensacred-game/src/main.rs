@@ -270,6 +270,7 @@ mod soulcatchers;
 mod souls;
 mod sound;
 mod sound_tap;
+mod sounding;
 mod sparkles;
 mod speed_sights;
 mod spells;
@@ -859,6 +860,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         soulcatchers::SoulcatchersPlugin,
         souls::SoulsPlugin,
         sound::SoundPlugin,
+        sounding::SoundingPlugin,
         sparkles::SparklesPlugin,
         speed_sights::SpeedSightsPlugin,
     ))
