@@ -8732,7 +8732,7 @@ fn a_townsperson_in_danger_stands_beyond_500_from_its_partner_and_steps_off_at_w
     assert!(!forgets_on_its_way(1379.0) && forgets_on_its_way(1380.0));
     // Walking, it is re-aimed at its partner farther than 270, rounded, after the hero but while a
     // hostile lies below 300 from her.
-    assert!(!partner_reaimed(here, partner(270.4), false, None));
+    assert!(!partner_reaimed(off, at(1270.4, 1000.0), false, None));
     assert!(partner_reaimed(here, partner(270.6), false, Some(100.0)));
     assert!(partner_reaimed(here, partner(900.0), true, Some(300.0)));
     assert!(!partner_reaimed(here, partner(900.0), true, Some(299.0)));
