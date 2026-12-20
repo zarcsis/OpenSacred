@@ -241,6 +241,11 @@ enum Command {
     /// The named creatures within RADIUS cells of the hero (20 by default), the nearest first, each
     /// with its id, the name a save refers to it by, its distance in cells and what it is doing as
     /// a save keeps it (#3756)
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `creatures`, the nearest
+    /// first, each of `id` (as the lines print it), `name` (`"Hero"`, or `{"Placed": N}`,
+    /// `{"Born": N}`), `cells` and `doing` (null, or its fields as a save writes them, its
+    /// entities as their bits).
     Doings { radius: Option<u32> },
     /// The named creatures within RADIUS cells of the hero (20 by default), the nearest first,
     /// each with the components of the game that neither a save keeps nor a load makes again
@@ -249,6 +254,10 @@ enum Command {
     /// The hidden stashes and the scripts' mouse events within RADIUS cells of the hero (20 by
     /// default), the nearest first: each its cell, its function, its text's name, its uses and its
     /// look, and their count in all
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `radius`, `total` and
+    /// `stashes`, the nearest first, each of `cell` ([x, y]), `function`, `text`, `uses`,
+    /// `endless` and `look` (blink, sparks or hidden).
     Stashes { radius: Option<u32> },
     /// A creature's fight values, the hero's by default; ID as `creatures` prints it, or its index
     ///
@@ -1816,10 +1825,16 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Doings { radius } => {
             in_game(world)?;
-            Ok(Outcome::of(crate::doings::dump(
-                world,
-                radius.unwrap_or(20),
-            )))
+            let listed = crate::doings::dump(world, radius.unwrap_or(20));
+            let lines = listed.iter().map(crate::doings::Listed::line).collect();
+            let creatures = listed
+                .iter()
+                .map(crate::doings::Listed::json)
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Outcome::made(
+                lines,
+                serde_json::json!({ "creatures": creatures }),
+            ))
         }
         Command::Unsaved { radius } => {
             in_game(world)?;
@@ -1830,10 +1845,8 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Stashes { radius } => {
             in_game(world)?;
-            Ok(Outcome::of(crate::stashes::near(
-                world,
-                radius.unwrap_or(20),
-            )?))
+            let near = crate::stashes::near(world, radius.unwrap_or(20))?;
+            Ok(Outcome::made(near.lines(), near.json()))
         }
         Command::Stats { id } => {
             in_game(world)?;
