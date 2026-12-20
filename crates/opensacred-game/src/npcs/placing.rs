@@ -142,6 +142,9 @@ pub struct Spawn {
     pub roams: bool,
     /// The heading that they face, in a placement's degrees ([`heading`]), else their template's.
     pub heading: Option<f32>,
+    /// The items that they hold and wear, by their types, as a `CreateNPC`'s items in its
+    /// order (`0x54B130`, [`Makers::remade`]), none for their template's.
+    pub items: Vec<u32>,
 }
 
 impl Npcs {
@@ -167,7 +170,8 @@ impl Npcs {
     }
 
     /// What a creature of `request` is placed as ([`spawn_creatures`]): its type's template
-    /// ([`Self::template`]) as `CreateNPC` makes it, on the request's floor, of its rank.
+    /// ([`Self::template`]) as `CreateNPC` makes it, holding the request's items where it asks
+    /// for some, on the request's floor, of its rank.
     pub(super) fn requested(
         &mut self,
         request: &Spawn,
@@ -175,6 +179,13 @@ impl Npcs {
     ) -> Result<Placement, String> {
         let creature = request.creature;
         let mut placement = self.template(creature, assets)?;
+        if !request.items.is_empty() {
+            placement = self
+                .makers
+                .remade(&placement, creature, &request.items, &mut self.slots)
+                .map_err(|e| format!("{e:#}"))?
+                .ok_or_else(|| format!("type {creature} has no model"))?;
+        }
         let critter = crowd::constructed(creature, placement.creature.1);
         // Hostile or peaceful by its class's side, as the creature maker makes it for neither
         // (`0x480D40`'s −1 asks `0x549000` whether it is hostile to the local hero, at
@@ -256,8 +267,8 @@ pub(super) fn hero_riding(arts: Option<Res<crate::arts::HeroArts>>, mut npcs: Re
 /// The riding's skill, whose level raises a script's horse (`0x4266F0`).
 pub(super) const RIDING: u8 = 22;
 
-/// Spawns the creatures of `request`, as `CreateNPC` makes its own (awake when hostile), with
-/// their hands empty, kept by their sectors as a fill's are; the creatures.
+/// Spawns the creatures of `request`, as `CreateNPC` makes its own (awake when hostile),
+/// holding its items ([`Spawn::items`]), kept by their sectors as a fill's are; the creatures.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"

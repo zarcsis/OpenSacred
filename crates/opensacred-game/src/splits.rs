@@ -61,6 +61,7 @@ pub(crate) fn make(world: &mut World, split: Split) {
         immortal: false,
         roams: false,
         heading: None,
+        items: Vec::new(),
     };
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,

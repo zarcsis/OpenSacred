@@ -1,7 +1,8 @@
 //! The stand of the animations (#5748): the bare game that it stands in ([`Stand`], #5763), with
 //! no script, sector, music or interface, held still on a backdrop of its own, the hero hidden at
 //! its centre; the subject on it ([`Subject`], #5764), a creature that plays one of its clips by
-//! the stand's own clock, its animation player taken from its NPC's systems; and a creature
+//! the stand's own clock, its animation player taken from its NPC's systems, holding the weapons
+//! asked ([`unheld`], #5765); and a creature
 //! type's clips listed from its model's file, each with its slots, its length and its motion's own
 //! factor of speed ([`list`], [`Listing`]), which the command `stage list` prints with no game
 //! played.
@@ -55,22 +56,26 @@ impl Stand {
 }
 
 /// Whether the stand has drawn what it was asked to show, which `wait staged` waits for: with no
-/// subject asked next ([`Next`]), its subject posed and the models about the hero drawn
-/// ([`crate::drawn::Drawn::ready`]), its textures and pipelines among them; or no subject shown,
-/// none asked or its clip missing.
+/// subject asked next ([`Next`]), its subject posed, the items that it holds attached
+/// ([`npcs::Equipment`]) and the models about the hero drawn ([`crate::drawn::Drawn::ready`]),
+/// its textures and pipelines among them; or no subject shown, none asked or its clip missing.
 pub fn staged(world: &World) -> bool {
     if world.contains_resource::<Next>() {
         return false;
     }
-    match world.get_resource::<Stand>() {
-        Some(stand) if stand.shown.is_some() => {
-            stand.posed()
-                && world
-                    .get_resource::<crate::drawn::Drawn>()
-                    .is_some_and(crate::drawn::Drawn::ready)
-        }
-        _ => true,
-    }
+    let Some(stand) = world.get_resource::<Stand>() else {
+        return true;
+    };
+    let Some(shown) = &stand.shown else {
+        return true;
+    };
+    stand.posed()
+        && world
+            .get::<npcs::Equipment>(shown.entity)
+            .is_none_or(npcs::Equipment::is_empty)
+        && world
+            .get_resource::<crate::drawn::Drawn>()
+            .is_some_and(crate::drawn::Drawn::ready)
 }
 
 /// What the stand shows (#5764).
@@ -86,6 +91,9 @@ pub enum Subject {
         /// The heading that it faces, in a placement's degrees (`npcs::heading`): 0 to the
         /// screen's right, 90 down.
         heading: f32,
+        /// The weapons and the shields that it holds, by their types, as a `CreateNPC`'s items
+        /// ([`npcs::Spawn::items`]), none for its type's own.
+        items: Vec<u32>,
     },
 }
 
@@ -185,8 +193,11 @@ fn put_up(world: &mut World) {
     };
     take_down(world);
     let Subject::Creature {
-        creature, heading, ..
-    } = subject.clone();
+        creature,
+        heading,
+        ref items,
+        ..
+    } = subject;
     let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
         return;
     };
@@ -200,6 +211,7 @@ fn put_up(world: &mut World) {
         immortal: false,
         roams: true,
         heading: Some(heading),
+        items: items.clone(),
     };
     let made = match world.run_system_cached_with(npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,
@@ -219,6 +231,34 @@ fn put_up(world: &mut World) {
             playing: None,
         });
     }
+}
+
+/// The first of the item types `items` that is neither a weapon nor a shield, which the stand's
+/// creature cannot hold: by the category (docs/02 §6.1) of the `items.pak` record that it shows,
+/// its own or its nearest ancestor's ([`npcs::shown`]), as the assets' tables `data` give them.
+pub fn unheld(data: &Shared, items: &[u32]) -> Result<Option<u32>, String> {
+    let error = |e: anyhow::Error| format!("{e:#}");
+    let records = data.tables.items().map_err(error)?;
+    let weapons = data.tables.weapons().map_err(error)?;
+    let parent = |item| {
+        weapons
+            .iter()
+            .find(|weapon| weapon.id == item)
+            .map(|weapon| weapon.parent)
+    };
+    let record = |item| records.iter().find(|record| record.slot == item);
+    Ok(first_unheld(items, |item| {
+        npcs::shown(item, parent, record).map_or(0, npcs::category)
+    }))
+}
+
+/// The first of the items `items` that is neither a weapon nor a shield by its category
+/// `category` ([`unheld`]).
+fn first_unheld(items: &[u32], category: impl Fn(u32) -> u8) -> Option<u32> {
+    items
+        .iter()
+        .copied()
+        .find(|&item| !matches!(category(item), npcs::WEAPON | npcs::SHIELD))
 }
 
 /// Whether the stand shows a subject, the condition of the systems that play its clip.

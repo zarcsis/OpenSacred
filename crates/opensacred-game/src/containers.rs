@@ -565,6 +565,7 @@ fn raise(
         immortal: false,
         roams: false,
         heading: None,
+        items: Vec::new(),
     };
     commands.queue(move |world: &mut World| {
         match world.run_system_cached_with(crate::npcs::spawn_creatures, spawn) {

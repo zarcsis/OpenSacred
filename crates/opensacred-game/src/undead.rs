@@ -372,6 +372,7 @@ impl Remade {
             immortal: false,
             roams: false,
             heading: None,
+            items: Vec::new(),
         };
         Some(Self {
             old,

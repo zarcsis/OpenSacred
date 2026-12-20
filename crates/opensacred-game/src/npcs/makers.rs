@@ -787,17 +787,13 @@ impl Makers {
         })
     }
 
-    /// The `items.pak` record that an item of the type `item` shows: its own, or for a derived
-    /// type its nearest ancestor's that has one (`Weapon.pak +0x24`), as [`gear_table`] finds it.
+    /// The `items.pak` record that an item of the type `item` shows ([`shown`]).
     pub(super) fn record(&self, item: u32) -> Option<&Item> {
-        std::iter::successors(Some(item), |item| {
-            self.parents
-                .get(item)
-                .copied()
-                .filter(|&parent| parent != 0)
-        })
-        .take(8)
-        .find_map(|item| self.items.get(&item))
+        shown(
+            item,
+            |item| self.parents.get(&item).copied(),
+            |item| self.items.get(&item),
+        )
     }
 
     /// The placement `placement` of a `CreateNPC`'s creature made at the level `level`, each
@@ -870,6 +866,21 @@ impl Armoury<'_> {
         };
         self.catalogue.choose(wanted, self.hero, dice)
     }
+}
+
+/// The `items.pak` record that an item of the type `item` shows: its own, or for a derived type
+/// its nearest ancestor's that has one (`Weapon.pak +0x24`), as [`gear_table`] finds it; a type's
+/// parent by `parent`, 0 for none, and its own record by `record`.
+pub(crate) fn shown<'a>(
+    item: u32,
+    parent: impl Fn(u32) -> Option<u32>,
+    record: impl Fn(u32) -> Option<&'a Item>,
+) -> Option<&'a Item> {
+    std::iter::successors(Some(item), |&item| {
+        parent(item).filter(|&parent| parent != 0)
+    })
+    .take(8)
+    .find_map(record)
 }
 
 /// The shots of a model of the clips' slots `slots`: whether it has a crossbow's and a bow's.
