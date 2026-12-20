@@ -41,9 +41,9 @@ use bevy::prelude::*;
 pub use opensacred_rules::minds::of_type;
 use opensacred_rules::minds::{
     self, AT_THE_DOOR, AT_THE_DOOR_POINT, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen,
-    Entry, Evening, Foe, Pursues, Pursuit, Senses, Spot, TakeUp, Walking, Why, activity, child,
-    daemon_fear, daemon_near, door_in_the_way, evening_way, follow, opens, runs_from, steps_off,
-    townsperson, trader_for,
+    Entry, Evening, Foe, Pursues, Pursuit, Senses, Settled, Spot, TakeUp, Walking, Why, activity,
+    child, daemon_fear, daemon_near, door_in_the_way, evening_way, follow, opens, runs_from,
+    steps_off, townsperson, trader_for,
 };
 use opensacred_rules::ways::DoorPoints;
 
@@ -76,6 +76,13 @@ const AT_THE_TRADER: f32 = 150.0;
 const PLAYMATES: f32 = 600.0;
 /// The cells' flag of a settlement's ground (`+0x1E` bit 1, docs/02 §5.2).
 const SETTLEMENT: u8 = 0x2;
+
+/// Whether the cell under the world point `(x, z)` is a settlement's ([`SETTLEMENT`]).
+pub(crate) fn settled(heights: &Heights, (x, z): (f32, f32)) -> bool {
+    heights
+        .flags(paths::cell_of(x, z))
+        .is_some_and(|flags| flags & SETTLEMENT != 0)
+}
 /// How near a hostile of the hero's puts a townsperson in danger (`0x4F0BDA`).
 const DANGER: f32 = 800.0;
 /// How far a townsperson takes the nearest door, on the evening's way, going in and going dormant
@@ -1344,6 +1351,11 @@ fn think(
                     .any(|&(fellows, fellow)| fellows == group && fellow != entity)
             }),
             followed,
+            settled: Settled {
+                here: settled(&heights, (here.x, here.z)),
+                home: settled(&heights, (mind.home.x, mind.home.y)),
+                hero: settled(&heights, (hero.x, hero.z)),
+            },
         };
         // A line of sight to its target, the straight way's test with the flyer's flag, over the
         // water and the fences (`0x4FCC80` from `0x544138`, #3358), on its floor of the building
@@ -1378,8 +1390,18 @@ fn think(
                 &heights,
             );
         }
+        // Its walk home out of a settlement, or its stop near its home, is ordered into its moving
+        // action itself, not by the event 4, so that one deaf to steps takes it too
+        // (`0x543125`–`0x543272`; docs/re/ai.md, "Dormant and awake").
         if let Some(home) = thought.home {
-            steps.push((entity, point(home, here.y)));
+            debug!("ai: {entity} walks home, leaving the settlement");
+            commands
+                .entity(entity)
+                .insert(walk(point(home, here.y), mind.speed, way));
+        }
+        if thought.stops {
+            debug!("ai: {entity} stops near its home, leaving the settlement");
+            commands.entity(entity).remove::<Walk>();
         }
         if thought.attacks {
             // A fighter, else one of the hero's hostiles, its index after the fighters'.
@@ -1461,7 +1483,7 @@ fn think(
                 .insert(crate::npcs::ScriptClip::fidget(slot));
         }
     }
-    // A step or a walk home is the event 4, which a deaf one drops, its home moved all the same
+    // A step is the event 4, which a deaf one drops, its home moved all the same
     // (`0x52EE6B`, `0x54F772`–`0x54F7F4`; docs/re/ai.md, "The bit `0x10` of `+0x200`"); it walks
     // in this update (docs/decisions/ai.md, "A step from a creature's own idle handler walks in
     // that tick").

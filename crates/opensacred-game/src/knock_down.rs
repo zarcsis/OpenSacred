@@ -32,8 +32,6 @@ use crate::frame::{Unpaused, WorldTick};
 use crate::hero::{Body, Clips, GameSpeed};
 use crate::terrain::Heights;
 
-/// The ground's flag of a settlement (`+0x1E` bit 1, docs/02 §5.2), where a hero's marks clear.
-const SETTLEMENT: u8 = 2;
 /// How the fall blends in.
 const BLEND: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -308,10 +306,6 @@ fn lie(
     }
 }
 
-/// The sides for which `0x4D4DA0` answers on a settlement's cell, where the creature's home's cell
-/// is no settlement's (docs/re/fight.md, "A knock-down").
-const AWAY_IN_SETTLEMENTS: [u8; 9] = [2, 5, 6, 8, 9, 10, 11, 14, 15];
-
 /// A hero's knock-down marks clear while it stands in a settlement at its whole health
 /// (`0x54808A`, `0x4D4DA0`), at a tick of the world; so does the same bit of a creature, the mark
 /// of a bonus against the undead (`undead::Marked`, #3385), where its side is one that
@@ -330,11 +324,7 @@ fn clear(
     if tick.seconds.is_none() {
         return;
     }
-    let settled = |x: f32, z: f32| {
-        heights
-            .flags(crate::paths::cell_of(x, z))
-            .is_some_and(|flags| flags & SETTLEMENT != 0)
-    };
+    let settled = |x: f32, z: f32| crate::ai::settled(&heights, (x, z));
     for (hero, transform, health) in &heroes {
         let here = transform.translation;
         if settled(here.x, here.z) && health.current >= health.most {
@@ -343,10 +333,10 @@ fn clear(
     }
     for (creature, transform, health, mind) in &marked {
         let here = transform.translation;
-        if AWAY_IN_SETTLEMENTS.contains(&mind.side)
-            && settled(here.x, here.z)
-            && !settled(mind.home.x, mind.home.y)
-            && health.current >= health.most
+        if opensacred_rules::minds::in_settlement(
+            mind.side,
+            (settled(here.x, here.z), settled(mind.home.x, mind.home.y)),
+        ) && health.current >= health.most
         {
             debug!("knock_down: {creature}'s mark against the undead clears");
             commands.entity(creature).remove::<crate::undead::Marked>();
