@@ -3569,13 +3569,13 @@ fn keep_health(
     }
 }
 
-/// How long a damage's number shows, in seconds: its alpha falls by 60 of its 255 a second from
-/// its start, and it is freed below 0 (`0x41E4D0`, `0x41E520`, #4255); how high over the
-/// target's feet it starts, in world units, and how fast it rises, in the interface's pixels a
-/// second, whatever the zoom (its velocity (0, −25)); its colour over a creature, over the hero
-/// and over a creature that follows the hero, a player (`0x5325BD`, the struck one's `+0x251` 1
-/// to 16).
-const NUMBER_SHOWS: f32 = 255.0 / 60.0;
+/// How long a damage's number shows, in seconds of the real time, a line's (`0x41E4D0`,
+/// `0x41E520`; docs/decisions/interface.md, "Lines over the creatures fade by the time"); how high
+/// over the target's feet it starts, in world units, and how fast it rises, in the interface's
+/// pixels a second, whatever the zoom (its velocity (0, −25)); its colour over a creature, over the
+/// hero and over a creature that follows the hero, a player (`0x5325BD`, the struck one's `+0x251`
+/// 1 to 16).
+const NUMBER_SHOWS: f32 = crate::lines::SHOWS;
 const NUMBER_ABOVE: f32 = 110.0;
 const NUMBER_RISES: f32 = 25.0;
 const NUMBER_COLOR: Color = Color::srgb(1.0, 1.0, 0.0);
@@ -3669,18 +3669,32 @@ type NumberLabels<'w, 's> = Query<
     ),
 >;
 
-/// Shows each damage's number over its place, rising and fading, and takes it away when its
-/// time is out. The numbers are laid out anew at each frame, older first, by the labels' search
+/// Takes each frame's real time from each damage's number, the world paused or not, as the
+/// original's render thread steps them by its own frame's time (`0x41E520`, `0x60E611`–`0x60E62F`),
+/// and takes away one whose time is out, with its label.
+fn age(mut commands: Commands, time: Res<Time<Real>>, mut numbers: Query<(Entity, &mut Number)>) {
+    for (entity, mut number) in &mut numbers {
+        number.left -= time.delta_secs();
+        if number.left <= 0.0 {
+            if let Some(label) = number.label {
+                commands.entity(label).try_despawn();
+            }
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+/// Shows each damage's number over its place, rising and fading ([`age`] takes its time). The
+/// numbers are laid out anew at each frame, older first, by the labels' search
 /// (`0x60E8A0`, `cLabelLayout`, #4240): a number where one before it stands moves to the search's
 /// first free place, the second of two at one place 14 pixels up, and one of no free place is
 /// not drawn.
 fn rise(
     mut commands: Commands,
-    time: Res<Time>,
     assets: Res<AssetServer>,
     cameras: Query<(&Camera, &GlobalTransform, &Projection), crate::iso::Eye>,
     ui_scale: Res<UiScale>,
-    mut numbers: Query<(Entity, &mut Number)>,
+    mut numbers: Query<&mut Number>,
     mut labels: NumberLabels,
 ) {
     let Some((camera, view, projection)) = cameras.iter().next() else {
@@ -3693,15 +3707,7 @@ fn rise(
     // Each measured number's time left, its label and its box wanted: its text's width and the
     // capitals' height, 2 pixels larger each way, centred right of its place and risen.
     let mut wanted: Vec<(f32, Entity, Rect)> = Vec::new();
-    for (entity, mut number) in &mut numbers {
-        number.left -= time.delta_secs();
-        if number.left <= 0.0 {
-            if let Some(label) = number.label {
-                commands.entity(label).despawn();
-            }
-            commands.entity(entity).despawn();
-            continue;
-        }
+    for mut number in &mut numbers {
         let (risen, strength) = shown(number.left);
         let color = number.color.with_alpha(strength);
         let Some((label, (_, mut text, mut visibility, computed))) = number
@@ -4004,6 +4010,7 @@ impl Plugin for FightPlugin {
                     die_suddenly,
                     level_up,
                     keep_health,
+                    age,
                     rise,
                 )
                     .chain(),

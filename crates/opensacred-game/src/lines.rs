@@ -14,9 +14,10 @@ use crate::files;
 use crate::frame::Step;
 use crate::game::{AppState, FONT};
 
-/// How long a line shows, in seconds of the real time, fading evenly from its colour to nothing
-/// (docs/decisions/interface.md, "Lines over the creatures fade by the time").
-const SHOWS: f32 = 3.0;
+/// How long a line or a damage's number shows, in seconds of the real time, fading evenly from
+/// its colour to nothing (docs/decisions/interface.md, "Lines over the creatures fade by the
+/// time").
+pub(crate) const SHOWS: f32 = 3.0;
 /// How far right of a creature's point on the ground of the height 0 a line starts and how high
 /// over it, in the original's pixels at the zoom 1, which the zoom scales (`0x6190B5`), and how
 /// fast it rises, in pixels of the screen a second, which it does not (the slot's `0x41E4D0`, its
