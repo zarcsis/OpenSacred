@@ -65,8 +65,10 @@ pub(crate) fn point_reached(
 /// original's handler of the order takes it (about `0x52FE40`, docs/re/arts.md, "The right
 /// button", #654), and with Ctrl held does nothing, the walk to himself that the original's then
 /// posts doing nothing (`0x52FE9D`, seen, #3434); a ready art that the launch test refuses stops
-/// him ([`stand_refused`]). A press of the left button ends an order not yet under way. A held
-/// hero takes no press (`hero_held`).
+/// him ([`stand_refused`]). With Ctrl held a leap, a special arrow or a class's bow art with a
+/// bow in hand is made on bare ground too, at its point, its launch test skipped
+/// ([`opensacred_rules::arts::launch_skipped`]). A press of the left button ends an order not yet
+/// under way. A held hero takes no press (`hero_held`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"

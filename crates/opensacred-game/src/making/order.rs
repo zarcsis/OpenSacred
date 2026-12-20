@@ -681,9 +681,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         end(commands);
         return;
     }
-    // A special arrow is the hero's shot at its target, of the art's own arrows, with a
-    // bow or a crossbow in hand, its regeneration started; without one, nothing
-    // (`0x50AC00`).
+    // A special arrow is the hero's shot at its target, or at its point where Ctrl skipped
+    // its launch test, of the art's own arrows, with a bow or a crossbow in hand, its
+    // regeneration started; without one, nothing (`0x50AC00`).
     if style == Style::Arrow {
         if holding.is_some_and(|holding| holding.0.ranged) {
             // The blades' strikes carry their own factor, and fly for a time.
