@@ -3992,7 +3992,7 @@ impl Mind {
             // Its friend's heal or shield by its chance (#1854), its roll drawn also where its
             // type's choice is a heal or a shield, which gives the aid up and goes to a friend or
             // to itself, always cast (`0x4D36CD`–`0x4D36D5`).
-            let aid = casts::aid_chance(creature).and_then(|chance| {
+            let aid = casts::aid_chance(creature, cast.scripted).and_then(|chance| {
                 let roll = rng.below(101);
                 casts::aid(roll, chance, cast.friends, rng.below(3))
             });
