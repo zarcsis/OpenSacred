@@ -21,9 +21,10 @@ pub enum Hands {
 }
 
 /// The hands of a weapon of the kind `kind` (`Weapon.pak +0x1E`) and the type `item`, or its
-/// parent where its record has one (`0x5CEC00`): the left for the kinds 3, 7 (the bows) and 12
-/// (the crossbows); either for 0, 1 (the swords and axes), 5 (the daggers), 6 and 10 (the dark
-/// elves' blades); the right for the rest and the fist weapons.
+/// parent where its record has one (`0x5CEC00`): the left for the kinds 3 (the great axes), 7
+/// (the bows) and 12 (the crossbows); either for 0, 1 (the swords and axes), 5 (the daggers), 6
+/// (the throwing weapons) and 10 (the dark elves' blades); the right for the rest, the pistols
+/// (13) and the muskets (14) among them, and the fist weapons.
 pub fn hands(kind: u8, item: u32) -> Hands {
     if FISTS.contains(&item) {
         return Hands::Right;
@@ -36,8 +37,8 @@ pub fn hands(kind: u8, item: u32) -> Hands {
 }
 
 /// Whether a weapon of the kind `kind` and the type `item`, as [`hands`] takes them, is
-/// two-handed (`0x5CECD0`): the kinds 2, 3, 4 (the staves and polearms), 7 and 12, and the fist
-/// weapons.
+/// two-handed (`0x5CECD0`): the kinds 2, 3, 4, 7 and 12, and the fist weapons; not the guns
+/// (docs/re/inventory.md §5).
 pub fn two_handed(kind: u8, item: u32) -> bool {
     FISTS.contains(&item) || matches!(kind, 2 | 3 | 4 | 7 | 12)
 }
@@ -199,6 +200,25 @@ mod tests {
         // A bow in the left half and a staff in the right: refused.
         let bow = Piece::weapon(3, 7, 1800);
         assert_eq!(put([Some(bow), Some(staff)], 0, shield, false), None);
+    }
+
+    #[test]
+    fn a_gun_and_a_shield_share_a_set_whichever_comes_first() {
+        let shield = Piece::shield(8);
+        for gun in [Piece::weapon(5, 13, 1855), Piece::weapon(5, 14, 1853)] {
+            // The shield first, the gun dropped on the left half: refused there, taken right.
+            let (_, (set, replaced)) = drop([None, None], 0, shield, false).unwrap();
+            assert_eq!(
+                drop(set, 0, gun, false),
+                Some((1, ([Some(shield), Some(gun)], replaced)))
+            );
+            // The gun first, the shield dropped on the right half: refused there, taken left.
+            let (_, (set, _)) = drop([None, None], 1, gun, false).unwrap();
+            assert_eq!(
+                drop(set, 1, shield, false),
+                Some((0, ([Some(shield), Some(gun)], None)))
+            );
+        }
     }
 
     #[test]
