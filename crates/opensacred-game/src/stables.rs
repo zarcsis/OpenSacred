@@ -994,6 +994,7 @@ fn restock(world: &mut World) {
             immortal: false,
             roams: false,
             heading: None,
+            items: Vec::new(),
         };
         match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
             Ok(Ok(made)) => {

@@ -559,6 +559,6 @@ pub(crate) fn load_texture(assets: &AssetServer, texture: &str) -> Handle<Image>
 pub(super) const LIST_4: u32 = 0x80_0000;
 
 /// An item's category (`items.pak +0x2E`, the third byte of the word at `+0x2C`).
-pub(super) fn category(item: &Item) -> u8 {
+pub(crate) fn category(item: &Item) -> u8 {
     item.words_14[6].to_le_bytes()[2]
 }

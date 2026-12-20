@@ -8,8 +8,8 @@
 use super::*;
 
 /// The item categories of `items.pak +0x2E` that go in a hand (docs/02 §6.1).
-pub(super) const WEAPON: u8 = 5;
-pub(super) const SHIELD: u8 = 13;
+pub(crate) const WEAPON: u8 = 5;
+pub(crate) const SHIELD: u8 = 13;
 /// The category of the other items a hand holds by its bone (`0x401AE0`): the jugglers'
 /// instruments.
 pub(super) const HELD: u8 = 7;

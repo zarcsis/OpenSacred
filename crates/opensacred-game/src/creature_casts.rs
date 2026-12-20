@@ -1691,6 +1691,7 @@ fn summoned(
         immortal: false,
         roams: false,
         heading: None,
+        items: Vec::new(),
     };
     (request, wand)
 }
@@ -2583,6 +2584,7 @@ mod tests {
                 immortal: false,
                 roams: false,
                 heading: None,
+                items: Vec::new(),
             }
         );
         assert_eq!(remade.most(), Some(900));

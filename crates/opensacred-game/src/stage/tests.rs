@@ -90,6 +90,7 @@ fn showing(world: &mut World, seeks: Option<u32>) -> Entity {
                 creature: 76,
                 clip: None,
                 heading: 0.0,
+                items: Vec::new(),
             },
             entity,
             playing: seeks.map(|seeks| Played {
@@ -106,6 +107,19 @@ fn showing(world: &mut World, seeks: Option<u32>) -> Entity {
 }
 
 #[test]
+fn the_stands_creature_holds_weapons_and_shields_alone() {
+    // A sword (5) and a shield (13), then a ring (8).
+    let category = |item| match item {
+        1729 => npcs::WEAPON,
+        1211 => npcs::SHIELD,
+        _ => 8,
+    };
+    assert_eq!(first_unheld(&[1729, 1211], category), None);
+    assert_eq!(first_unheld(&[1729, 4001, 1211], category), Some(4001));
+    assert_eq!(first_unheld(&[], category), None);
+}
+
+#[test]
 fn a_missing_clip_goes_to_the_events_channel_and_the_stand_shows_nothing() {
     let mut world = World::new();
     let shown = showing(&mut world, None);
@@ -113,6 +127,7 @@ fn a_missing_clip_goes_to_the_events_channel_and_the_stand_shows_nothing() {
         creature: 76,
         clip: Some("W_FLY".to_owned()),
         heading: 0.0,
+        items: Vec::new(),
     }));
     missing(&mut world, 76, "W_FLY");
     let told: Vec<(&str, Value)> = world
@@ -146,11 +161,34 @@ fn the_stand_is_staged_once_its_next_subject_is_up_posed_and_drawn() {
         creature: 77,
         clip: None,
         heading: 0.0,
+        items: Vec::new(),
     }));
     assert!(!staged(&world));
     world.remove_resource::<Next>();
     world.resource_mut::<Stand>().shown = None;
     assert!(staged(&world));
+}
+
+#[test]
+fn the_stand_is_staged_once_its_creature_holds_what_it_was_given() {
+    use bevy::asset::AssetApp;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Gltf>()
+        .init_asset::<Image>();
+    let assets = app.world().resource::<AssetServer>().clone();
+    let world = app.world_mut();
+    let entity = showing(world, Some(2));
+    world.insert_resource(crate::drawn::Drawn::given_up());
+    assert!(staged(world));
+    // A shield still to attach.
+    let shield = npcs::Held::worn(0, 1200, "models/shield.glb".to_owned(), None);
+    world
+        .entity_mut(entity)
+        .insert(npcs::equipment(&assets, &[shield]));
+    assert!(!staged(world));
+    world.entity_mut(entity).remove::<npcs::Equipment>();
+    assert!(staged(world));
 }
 
 /// An app of the commands, the pause, the frame's steps and the stand, in the main menu, with a
