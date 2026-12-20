@@ -6,7 +6,8 @@
 //!
 //! A script is lines of commands: `--exec "A; B"`, `--script FILE` or the command `exec`. Its
 //! `wait` holds the next line until a game is ready, the hero has arrived, or some frames or
-//! seconds have passed; its output goes to the log.
+//! seconds have passed; its output goes to the log, and with each line's to the events' channel
+//! ([`record`]).
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -20,6 +21,7 @@ use opensacred_rules::weather::Event;
 use crate::benchmark::Benchmark;
 use crate::console::Console;
 use crate::daynight::{self, Clock};
+use crate::events::{Events, Kind};
 use crate::fixed_step::{Stepping, Steps, on_step};
 use crate::game::{AppState, Data, NewGame, Request, Shows};
 use crate::help::Help;
@@ -229,6 +231,9 @@ enum Command {
     },
     /// The state of the process, the game, the hero, the clock and the frames, the drops nearest
     /// the hero and the compass's targets: the overlay's values
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) the object that `opensacred/state`
+    /// gives.
     State,
     /// The seed of the run's rolls, which --seed gives again, and the game's
     Seed,
@@ -810,6 +815,41 @@ pub fn run(world: &mut World, line: &str) -> Result<Outcome, String> {
             ))
         }
         Err(e) => Err(e.render().to_string().trim_end().to_owned()),
+    }
+}
+
+/// Records in the events' channel, where it takes the kind `command`, the line `line` run and
+/// what it gave: `ran` with its `output`, the command's JSON where it made one, else its lines;
+/// or `failed` with its `error`.
+pub fn record(world: &mut World, line: &str, result: &Result<Outcome, String>) {
+    let time = world
+        .get_resource::<Time<Virtual>>()
+        .map_or(0.0, Time::elapsed_secs_f64);
+    let Some(mut events) = world.get_resource_mut::<Events>() else {
+        return;
+    };
+    if !events.takes(Kind::Command) {
+        return;
+    }
+    match result {
+        Ok(outcome) => {
+            let output = outcome
+                .json
+                .clone()
+                .unwrap_or_else(|| serde_json::json!(outcome.lines));
+            events.push(
+                Kind::Command,
+                "ran",
+                time,
+                serde_json::json!({ "line": line, "output": output }),
+            );
+        }
+        Err(error) => events.push(
+            Kind::Command,
+            "failed",
+            time,
+            serde_json::json!({ "line": line, "error": error }),
+        ),
     }
 }
 
@@ -2336,7 +2376,8 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let snapshot = world
                 .run_system_cached(|probe: Probe| probe.snapshot())
                 .map_err(|e| e.to_string())?;
-            Ok(Outcome::of(snapshot.lines()))
+            let json = serde_json::to_value(&snapshot).map_err(|e| e.to_string())?;
+            Ok(Outcome::made(snapshot.lines(), json))
         }
         Command::Seed => {
             let game = world.get_resource::<crate::seed::Game>().copied();
@@ -2538,7 +2579,9 @@ fn script(world: &mut World) {
             return;
         };
         info!("> {line}");
-        match run(world, &line) {
+        let result = run(world, &line);
+        record(world, &line, &result);
+        match result {
             Ok(outcome) => {
                 for line in &outcome.lines {
                     info!("{line}");
@@ -3125,5 +3168,35 @@ mod tests {
         }
         app.update();
         assert_eq!(zoom(&mut app), 0.5);
+    }
+
+    #[test]
+    fn a_scripts_commands_go_to_the_events_channel_with_their_output_once_it_takes_them() {
+        let mut app = app("record");
+        app.init_resource::<Events>();
+        app.world_mut().resource_mut::<Script>().push(exec_lines(
+            "zoom 2; events on command; zoom 0.5; nonsense; state",
+        ));
+        app.update();
+        let events = app.world().resource::<Events>();
+        let records: Vec<_> = events.since(1, &[Kind::Command]).collect();
+        let named: Vec<(&str, &str)> = records
+            .iter()
+            .map(|event| (event.name, event.fields["line"].as_str().unwrap()))
+            .collect();
+        // The zoom before the kind was taken is not recorded; the turning on itself is.
+        assert_eq!(
+            named,
+            [
+                ("ran", "events on command"),
+                ("ran", "zoom 0.5"),
+                ("failed", "nonsense"),
+                ("ran", "state"),
+            ]
+        );
+        assert!(records[1].fields["output"].is_array());
+        assert!(records[2].fields["error"].as_str().is_some());
+        // The state's output is its JSON, the object opensacred/state gives.
+        assert!(records[3].fields["output"]["version"].is_string());
     }
 }

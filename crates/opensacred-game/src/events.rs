@@ -4,7 +4,8 @@
 //! Each kind's system reads what the game already sends or holds, and runs only while its kind is
 //! on: the fight's messages and deaths, named as the original's driver's traces of its group
 //! `fight` name theirs (docs/03 §3.8); the quests' flags and the quest book; the animation
-//! players' clips; the sectors spawned.
+//! players' clips; the sectors spawned. The commands run are pushed where they run
+//! (`command::record`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -42,13 +43,22 @@ pub enum Kind {
     Clip,
     /// A sector spawned or dropped.
     Streaming,
+    /// A command that a script or remote control ran, and what it gave or why it failed.
+    Command,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 4] = [Kind::Fight, Kind::Quest, Kind::Clip, Kind::Streaming];
+    pub const ALL: [Kind; 5] = [
+        Kind::Fight,
+        Kind::Quest,
+        Kind::Clip,
+        Kind::Streaming,
+        Kind::Command,
+    ];
 
-    /// Those that remote control turns on as it starts: the clips' many records only on asking.
+    /// Those that remote control turns on as it starts: the clips' many records and the commands
+    /// only on asking.
     pub const REMOTE: [Kind; 3] = [Kind::Fight, Kind::Quest, Kind::Streaming];
 
     /// Its name, as the records and the command give it.
@@ -58,6 +68,7 @@ impl Kind {
             Kind::Quest => "quest",
             Kind::Clip => "clip",
             Kind::Streaming => "streaming",
+            Kind::Command => "command",
         }
     }
 }

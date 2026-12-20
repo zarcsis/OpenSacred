@@ -94,7 +94,9 @@ enum Format {
 fn exec(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
     let Line { line, format } = parameters(params)?;
     info!(target: "remote", "> {line}");
-    match command::run(world, &line) {
+    let result = command::run(world, &line);
+    command::record(world, &line, &result);
+    match result {
         Ok(outcome) if outcome.wait.is_some() => Err(failure(
             "wait is for scripts: poll opensacred/state instead",
         )),
