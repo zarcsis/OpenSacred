@@ -1008,7 +1008,7 @@ struct Alerted {
 }
 
 /// What the alerts of the creatures `comers` that come at the masters (each with where it stands
-/// and whether at range, [`minds::defends`]) do to the followers `listed`, in their masters'
+/// and whether from afar, [`minds::defends`]) do to the followers `listed`, in their masters'
 /// lists' order (`0x4E0010`; docs/re/ai.md, "Followers", "Its foes", "Its flight"): each walks its
 /// master's list, which
 /// - a follower that fights the comer already ends;
@@ -1037,8 +1037,8 @@ fn alerts(
         let Some(at) = master_at(master) else {
             continue;
         };
-        for &(comer, comer_at, ranged) in comers {
-            if !minds::defends(spot(at), spot(comer_at), ranged) {
+        for &(comer, comer_at, afar) in comers {
+            if !minds::defends(spot(at), spot(comer_at), afar) {
                 continue;
             }
             for one in listed.iter().filter(|one| one.master == master) {
@@ -1145,11 +1145,14 @@ fn keep(
     >,
 ) {
     let zoom = view_zoom(&cameras);
-    // The creatures that fight the hero, which come at it.
+    // The creatures that fight the hero, which come at it, and whether each alerts from afar.
     let attackers: Vec<(Entity, Vec3, bool)> = others
         .iter()
         .filter(|(_, _, mind)| mind.hostile() && mind.fighting() && mind.foe().is_none())
-        .map(|(entity, at, mind)| (entity, at.translation(), mind.ranged))
+        .map(|(entity, at, mind)| {
+            let afar = minds::alerts_from_afar(mind.ranged, mind.mark(), mind.spell);
+            (entity, at.translation(), afar)
+        })
         .collect();
     // The alerts of the creatures that come at the masters, each walking its master's list in
     // its order, the hero's followers' list's (`0x4E0010`).
