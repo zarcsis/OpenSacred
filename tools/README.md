@@ -83,7 +83,8 @@ uv run python -I tools/game/remote.py wait-log "sectors" --after 0
 Its relation 7 compares each size's first frame with its local reference (`tools/game/references.py`, #5477), which `--approve` makes of the runs under `--out`; `report.html` under `--out` shows each frame beside its reference.
 Its frames, dumps, logs and references stay on the machine (docs/08 §3).
 
-`tools/game/scenario.py check RUN [--against NAME=DIR]` checks a run of a scenario against its expectations (docs/10 §8, #5474): PASS, FAIL or NONE each, written into the run's `findings.json`.
+`tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice]` runs each case of a scenario in the game, hidden, and checks it (docs/10 §8, #5474): its run's directory holds the manifest, the events, the log and the frames, and a failed case prints the line that runs it again.
+`scenario.py check RUN [--against NAME=DIR]` checks a run of a scenario against its expectations again: PASS, FAIL or NONE each, written into the run's `findings.json`.
 A scenario is a TOML file of the game's script lines and of expectations on the events' channel and the commands' JSON; `scenario.py lint FILE…` reads scenarios and prints their cases' scripts.
 
 With the original running beside the game under its driver, three more compare them (docs/03 §3.7):
