@@ -18,7 +18,11 @@ use crate::game::Data;
 const EXCLUSIONS: &str = include_str!("../coverage-exclusions.ron");
 
 /// The kinds of the events' channel that the categories read.
-const READ: [Kind; 2] = [Kind::Fight, Kind::Streaming];
+const READ: [Kind; 4] = [Kind::Fight, Kind::Streaming, Kind::Art, Kind::Item];
+
+/// The types of the items' table whose records' categories are the items' kinds (docs/02 §6.1):
+/// the equipment's and the creatures' `.GRN`, and the `.grn` upgrades'.
+const ITEM_TYPES: [u8; 2] = [2, 34];
 
 /// A kind of content that the coverage counts.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,17 +32,33 @@ pub enum Category {
     Creatures,
     /// The sectors spawned, `X,Y` (`streaming`'s `spawned`).
     Sectors,
+    /// The arts and the spells made, by their ids (`art`'s `made`).
+    Arts,
+    /// The items' kinds that the hero picked up, wore or used, by their categories (`item`'s
+    /// `category`).
+    Kinds,
+    /// The equipment's slots that the hero wore an item in (`item`'s `worn`).
+    Slots,
 }
 
 impl Category {
     /// Every category, in the report's order.
-    pub const ALL: [Category; 2] = [Category::Creatures, Category::Sectors];
+    pub const ALL: [Category; 5] = [
+        Category::Creatures,
+        Category::Sectors,
+        Category::Arts,
+        Category::Kinds,
+        Category::Slots,
+    ];
 
     /// Its name, as the report, the exclusions and a file of [`Kept`] give it.
     pub fn name(self) -> &'static str {
         match self {
             Category::Creatures => "creatures",
             Category::Sectors => "sectors",
+            Category::Arts => "arts",
+            Category::Kinds => "kinds",
+            Category::Slots => "slots",
         }
     }
 
@@ -52,6 +72,13 @@ impl Category {
                 let sector = event.fields.get("sector")?.as_array()?;
                 Some(format!("{},{}", sector.first()?, sector.get(1)?))
             }
+            (Category::Arts, Kind::Art, "made") => event.fields.get("art").map(Value::to_string),
+            (Category::Kinds, Kind::Item, "picked" | "worn" | "used") => event
+                .fields
+                .get("category")
+                .filter(|category| !category.is_null())
+                .map(Value::to_string),
+            (Category::Slots, Kind::Item, "worn") => event.fields.get("slot").map(Value::to_string),
             _ => None,
         }
     }
@@ -220,7 +247,9 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
     counted
 }
 
-/// Every id of each category that the assets' tables name: the denominators.
+/// Every id of each category that the assets' tables name: the denominators. The arts are those
+/// of `tables/arts.ron`'s two tables, the kinds the categories of the items' table's records of
+/// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]).
 fn every(data: &Data) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
     let creatures = data
         .0
@@ -237,9 +266,40 @@ fn every(data: &Data) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
         .iter()
         .map(|sector| format!("{},{}", sector.x, sector.y))
         .collect();
+    let path = data
+        .0
+        .assets
+        .join("tables")
+        .join(opensacred_data::tables::ARTS);
+    let text = crate::files::read_to_string(&path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let tables: opensacred_data::tables::Arts =
+        ron::from_str(&text).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let arts = tables
+        .spells
+        .iter()
+        .map(|spell| spell.id)
+        .chain(tables.weapon_arts.iter().map(|art| art.id))
+        .map(|id| id.to_string())
+        .collect();
+    let kinds = data
+        .0
+        .tables
+        .items()
+        .map_err(|e| format!("{e:#}"))?
+        .iter()
+        .filter(|item| ITEM_TYPES.contains(&item.kind))
+        .map(|item| item.category().to_string())
+        .collect();
+    let slots = (0..opensacred_rules::equipment::SLOTS)
+        .map(|slot| slot.to_string())
+        .collect();
     Ok(BTreeMap::from([
         (Category::Creatures, creatures),
         (Category::Sectors, sectors),
+        (Category::Arts, arts),
+        (Category::Kinds, kinds),
+        (Category::Slots, slots),
     ]))
 }
 

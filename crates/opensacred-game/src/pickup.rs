@@ -404,6 +404,12 @@ pub struct Held {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Taken(pub u32);
 
+/// An item that the hero used, its type: a potion drunk from the pack or given to a follower, a
+/// book or a rune read, an item whose `Use:` function the scripts run (`belt`, `mercenaries`,
+/// `runes`), which the events' channel tells (`events`, #5758).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spent(pub u32);
+
 /// A quest's item that the scripts laid in the world and the hero took (`npcs::QuestItem`,
 /// #1256): its type, the function its taking runs, which `scripts` runs, and its placement, which
 /// `npcs` places no more.
@@ -1706,6 +1712,7 @@ impl Plugin for PickupPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Pack>()
             .add_message::<Taken>()
+            .add_message::<Spent>()
             .add_message::<TakenForQuest>()
             .add_message::<TakenPlaced>()
             .add_message::<TakenToRun>()

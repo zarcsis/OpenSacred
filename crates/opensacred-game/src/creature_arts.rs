@@ -146,11 +146,12 @@ fn start(
         Option<&mut Transform>,
     )>,
     places: Query<&GlobalTransform>,
-    (arts_tables, rules, mut dice, mut lines): (
+    (arts_tables, rules, mut dice, mut lines, mut made): (
         Option<Res<crate::arts::HeroArts>>,
         Res<fight::Rules>,
         ResMut<ClipDice>,
         MessageWriter<crate::voices::Speak>,
+        MessageWriter<crate::events::Made>,
     ),
 ) {
     for (entity, order, mut mind, rank, arms, transform) in &mut ordered {
@@ -200,6 +201,11 @@ fn start(
                 lines.write(crate::voices::Speak {
                     speaker: entity,
                     group: crate::voices::ATTACK,
+                });
+                made.write(crate::events::Made {
+                    maker: entity,
+                    art: order.art,
+                    level,
                 });
                 commands
                     .entity(entity)
@@ -288,6 +294,11 @@ fn start(
         if order.art == casts::ICE_DRUIDS_BFG {
             crate::sera_sights::charge_on(&mut commands, entity);
         }
+        made.write(crate::events::Made {
+            maker: entity,
+            art: order.art,
+            level,
+        });
         commands
             .entity(entity)
             .remove::<(npcs::Walk, npcs::Strikes)>()
@@ -1243,7 +1254,8 @@ pub struct CreatureArtsPlugin;
 
 impl Plugin for CreatureArtsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(DaggerDice(crate::seed::dice(2575)))
+        app.add_message::<crate::events::Made>()
+            .insert_resource(DaggerDice(crate::seed::dice(2575)))
             .insert_resource(ClipDice(crate::seed::dice(3428)))
             .insert_resource(KickDice(crate::seed::dice(4600)))
             .add_systems(
@@ -1653,6 +1665,7 @@ mod tests {
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
+            .add_message::<crate::events::Made>()
             .init_resource::<crate::crowd::Nearest>()
             .add_systems(Update, (start, strike, collect).chain());
         let target = |x| {
@@ -1766,6 +1779,7 @@ mod tests {
             .init_resource::<fight::Rules>()
             .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
             .add_message::<crate::voices::Speak>()
+            .add_message::<crate::events::Made>()
             .add_systems(Update, start);
         let mut target = |x| {
             app.world_mut()
@@ -1844,6 +1858,7 @@ mod tests {
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
+            .add_message::<crate::events::Made>()
             .init_resource::<crate::crowd::Nearest>()
             .add_systems(Update, (start, strike, collect).chain());
         let health = Health {
@@ -1955,6 +1970,7 @@ mod tests {
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
+            .add_message::<crate::events::Made>()
             .init_resource::<crate::crowd::Nearest>()
             .add_systems(Update, (start, strike, collect).chain());
         let health = Health {

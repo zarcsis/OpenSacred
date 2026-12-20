@@ -97,6 +97,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         creatures,
         dying,
         cries,
+        made,
         corpses,
         ways,
         nearest,
@@ -231,6 +232,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             "making: the hero casts {} at level {level} on {}",
             making.art, making.target
         );
+        made.write(crate::events::Made {
+            maker: hero,
+            art: making.art,
+            level,
+        });
         commands.entity(hero).insert(Playing {
             style: Style::Cast(slot),
             node,
@@ -1001,6 +1007,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     } else {
         Vec::new()
     };
+    made.write(crate::events::Made {
+        maker: hero,
+        art: making.art,
+        level,
+    });
     commands.entity(hero).remove::<OnTheWay>().insert(Playing {
         style,
         node,
