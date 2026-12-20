@@ -290,6 +290,10 @@ enum Command {
     ///
     /// They stand on the hero's floor, row by row, made as `CreateNPC` makes them, awake when
     /// hostile; their sectors keep them as a fill's creatures.
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `made` (their ids, as the
+    /// line prints them and `creatures` lists them), `type`, `cell` (the middle's [x, y]) and
+    /// `levels` (each one's, in the order of `made`).
     Spawn {
         #[arg(value_name = "TYPE")]
         creature: u32,
@@ -1197,6 +1201,35 @@ fn save_line(file: &str, header: &crate::saves::Header) -> String {
     )
 }
 
+/// The line of `spawn` of the creatures `made` of the type `creature` about the cell `centre`.
+fn spawn_line(made: &[Entity], creature: u32, centre: (i32, i32)) -> String {
+    let ids: Vec<String> = made.iter().map(ToString::to_string).collect();
+    format!(
+        "{} creatures of type {creature} about {},{}: {}",
+        made.len(),
+        centre.0,
+        centre.1,
+        ids.join(" ")
+    )
+}
+
+/// The JSON object of `spawn`, of the values of its line ([`spawn_line`]) and the creatures'
+/// `levels`, in the order of `made`.
+fn spawn_json(
+    made: &[Entity],
+    creature: u32,
+    centre: (i32, i32),
+    levels: &[Option<u32>],
+) -> serde_json::Value {
+    let ids: Vec<String> = made.iter().map(ToString::to_string).collect();
+    serde_json::json!({
+        "made": ids,
+        "type": creature,
+        "cell": [centre.0, centre.1],
+        "levels": levels,
+    })
+}
+
 /// The JSON object of `saves` of the save `file` of the header `header`, of the values of its
 /// line ([`save_line`]).
 fn save_json(file: &str, header: &crate::saves::Header) -> serde_json::Value {
@@ -1972,14 +2005,21 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let made = world
                 .run_system_cached_with(npcs::spawn_creatures, request)
                 .map_err(|e| e.to_string())??;
-            let ids: Vec<String> = made.iter().map(ToString::to_string).collect();
-            Ok(Outcome::say(format!(
-                "{} creatures of type {creature} about {},{}: {}",
-                made.len(),
-                centre.0,
-                centre.1,
-                ids.join(" ")
-            )))
+            // Each one's level as `creatures` gives it: a cell's sector levels its own.
+            let levels: Vec<Option<u32>> = made
+                .iter()
+                .map(|&id| {
+                    let entity = world.get_entity(id).ok()?;
+                    entity
+                        .get::<fight::Health>()
+                        .map(|health| health.level)
+                        .or_else(|| entity.get::<crate::ai::Mind>().map(|mind| mind.level))
+                })
+                .collect();
+            Ok(Outcome::made(
+                vec![spawn_line(&made, creature, centre)],
+                spawn_json(&made, creature, centre, &levels),
+            ))
         }
         Command::Kill { radius } => {
             in_game(world)?;
@@ -2891,6 +2931,28 @@ mod tests {
                 "no pocket: the hero walks on from it",
                 "nothing stands in it"
             ]
+        );
+    }
+
+    #[test]
+    fn a_spawn_prints_its_line_and_gives_the_same_ids_as_json_with_their_levels() {
+        let made = [
+            Entity::from_raw_u32(7).unwrap(),
+            Entity::from_raw_u32(9).unwrap(),
+        ];
+        assert_eq!(
+            spawn_line(&made, 76, (3470, -2)),
+            format!(
+                "2 creatures of type 76 about 3470,-2: {} {}",
+                made[0], made[1]
+            )
+        );
+        assert_eq!(
+            spawn_json(&made, 76, (3470, -2), &[Some(5), None]),
+            serde_json::json!({
+                "made": [made[0].to_string(), made[1].to_string()],
+                "type": 76, "cell": [3470, -2], "levels": [5, null],
+            })
         );
     }
 
