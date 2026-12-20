@@ -119,6 +119,98 @@ fn the_stands_creature_holds_weapons_and_shields_alone() {
     assert_eq!(first_unheld(&[], category), None);
 }
 
+/// A frame of 6 by 4 pixels of the backdrop (10, 20, 30) with the creature's pixels `drawn`.
+fn frame(drawn: &[(usize, usize, [u8; 3])]) -> Frame {
+    let mut rgba = [10, 20, 30, 255].repeat(6 * 4);
+    for &(x, y, [red, green, blue]) in drawn {
+        let at = (y * 6 + x) * 4;
+        rgba[at..at + 4].copy_from_slice(&[red, green, blue, 255]);
+    }
+    Frame {
+        width: 6,
+        height: 4,
+        rgba,
+    }
+}
+
+#[test]
+fn a_sheet_crops_its_frames_to_the_creatures_box_over_them_all_in_rows() {
+    // The creature over the cells x 1 to 3 and y 1 to 2 of its three frames.
+    let frames = [
+        frame(&[(1, 1, [200, 0, 0])]),
+        frame(&[(3, 2, [0, 200, 0])]),
+        frame(&[(2, 1, [0, 0, 200])]),
+    ];
+    let laid = lay(&frames).unwrap();
+    assert_eq!((laid.cell, laid.columns), ((3, 2), 2));
+    // Three frames in two rows of two cells, the fourth of the backdrop.
+    assert_eq!((laid.width, laid.height), (6, 4));
+    assert_eq!(laid.rgb.len(), 6 * 4 * 3);
+    let pixel = |x: usize, y: usize| &laid.rgb[(y * 6 + x) * 3..(y * 6 + x) * 3 + 3];
+    assert_eq!(pixel(0, 0), [200, 0, 0]);
+    assert_eq!(pixel(3 + 2, 1), [0, 200, 0]);
+    assert_eq!(pixel(1, 2), [0, 0, 200]);
+    assert_eq!(pixel(4, 3), [10, 20, 30]);
+    // A sheet of N frames: the fewest columns whose square holds them.
+    let sizes: Vec<usize> = [1, 2, 4, 5, 9, 10, 16].map(columns).to_vec();
+    assert_eq!(sizes, [1, 2, 2, 3, 3, 4, 4]);
+    let sixteen = lay(&vec![frame(&[(1, 0, [1, 1, 1]), (5, 3, [1, 1, 1])]); 16]).unwrap();
+    assert_eq!((sixteen.width, sixteen.height), (4 * 5, 4 * 4));
+}
+
+#[test]
+fn a_sheet_of_no_creature_or_of_frames_of_two_sizes_is_refused() {
+    assert_eq!(lay(&[]), Err("no frame taken".to_owned()));
+    assert_eq!(
+        lay(&[frame(&[]), frame(&[])]),
+        Err("the creature shows on no frame".to_owned())
+    );
+    let mut small = frame(&[(1, 1, [1, 2, 3])]);
+    small.width = 3;
+    assert_eq!(
+        lay(&[frame(&[(1, 1, [1, 2, 3])]), small]),
+        Err("the frames differ in size".to_owned())
+    );
+}
+
+#[test]
+fn a_sheet_is_asked_of_a_stand_with_a_creature_and_given_up_with_none() {
+    let mut world = World::new();
+    let ask = |world: &mut World, frames| sheet(world, PathBuf::from("s.png"), frames);
+    assert_eq!(ask(&mut world, 4), Err("no stand stands".to_owned()));
+    world.insert_resource(Stand {
+        backdrop: Color::BLACK,
+        shown: None,
+    });
+    assert_eq!(
+        ask(&mut world, 4),
+        Err("the stand shows no creature".to_owned())
+    );
+    world.insert_resource(Next(Subject::Creature {
+        creature: 76,
+        clip: None,
+        heading: 0.0,
+        items: Vec::new(),
+    }));
+    let frames = format!("a sheet takes 1 to {MOST_FRAMES} frames");
+    assert_eq!(ask(&mut world, 0), Err(frames.clone()));
+    assert_eq!(ask(&mut world, MOST_FRAMES + 1), Err(frames));
+    assert_eq!(
+        ask(&mut world, 4),
+        Ok("the stand draws 4 frames into s.png".to_owned())
+    );
+    assert_eq!(ask(&mut world, 4), Err("a sheet is being drawn".to_owned()));
+    // The creature asked next, the sheet waits for it, and so does `wait staged`.
+    draw_sheet(&mut world);
+    assert!(world.contains_resource::<Sheet>());
+    world.remove_resource::<Next>();
+    assert!(!staged(&world));
+    // No creature came: the sheet is given up.
+    draw_sheet(&mut world);
+    assert!(!world.contains_resource::<Sheet>());
+    assert!(staged(&world));
+}
+
 #[test]
 fn a_missing_clip_goes_to_the_events_channel_and_the_stand_shows_nothing() {
     let mut world = World::new();
