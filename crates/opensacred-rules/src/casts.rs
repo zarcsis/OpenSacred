@@ -1962,6 +1962,11 @@ mod tests {
             summon_point((1000.5, 1000.5), 200.0, 359, all),
             Some((1200.0, 1000.0))
         );
+        // At 60 degrees of the original's π, 200 off: its cosine a little above a half.
+        assert_eq!(
+            summon_point((0.0, 0.0), 200.0, 59, all),
+            Some((100.0, 173.0))
+        );
         // Nothing stands on the side y above 1000: it turns on to the first that does.
         let below = |(_, y): (f32, f32)| y <= 1000.0;
         let (_, y) = summon_point((1000.0, 1000.0), 200.0, 0, below).unwrap_or_default();
