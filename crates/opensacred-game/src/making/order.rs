@@ -824,16 +824,13 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     } else {
         arts::strike_factor(arts.kind, record, level, action.halved)
     };
-    // The backbreaker takes its target up, by its neck in his hand, and holds it (`0x4FF0B0`,
-    // `backbreaker`).
+    // The backbreaker takes its target up, by its neck in his hand, and holds it, stopped first
+    // (`0x4FF0B0`, `0x5030E4`, `backbreaker`).
     if style == Style::Backbreaker
         && let Ok((_, at, _, health)) = creatures.get(making.target)
     {
         let seconds = arts::backbreaker_hold(experience.level, health.level);
-        let mut held = commands.entity(making.target);
-        held.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-        held.entry::<Mind>()
-            .and_modify(move |mut mind| mind.stunned(seconds));
+        crate::making::stun(commands, making.target, seconds);
         crate::backbreaker::take_up(commands, making.target, hero, at.rotation());
     }
     // A smite strikes at its own point of its clip, the hurled blades throw at theirs.
