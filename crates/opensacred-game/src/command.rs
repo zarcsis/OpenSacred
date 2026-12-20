@@ -191,6 +191,16 @@ enum Command {
         #[arg(value_name = "KIND")]
         kinds: Vec<crate::events::Kind>,
     },
+    /// The coverage of the content run: turn its counting on or off, then report each category's
+    /// ids run of all the assets' tables name, those excluded, and those not run (#5756)
+    ///
+    /// The counting reads the events' channel, whose kinds fight and streaming it takes as it
+    /// turns on; the categories are the creature types killed and the sectors spawned. A content
+    /// that cannot be reached is excluded with its reason in `coverage-exclusions.ron`. In the
+    /// remote protocol's format `json` (docs/10 §8) an object of `on` and `categories`, each of
+    /// `category`, `run` (its ids), `all` (their count), `not_run` (its ids) and `excluded` (each
+    /// of `id` and `reason`).
+    Coverage { on: Option<Switch> },
     /// Borderless full screen, or a window of WIDTH x HEIGHT; kept in the settings
     Window {
         mode: Mode,
@@ -1769,6 +1779,10 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             } else {
                 format!("taking {}", taken.join(", "))
             }))
+        }
+        Command::Coverage { on } => {
+            let report = crate::coverage::command(world, on.map(|on| on == Switch::On))?;
+            Ok(Outcome::made(report.lines(), report.json()))
         }
         Command::Ui { action } => Ok(match action {
             None => Outcome::of(crate::ui_tree::list(world)),

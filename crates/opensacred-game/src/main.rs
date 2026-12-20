@@ -65,6 +65,7 @@ mod console;
 mod containers;
 mod control_glow;
 mod controls;
+mod coverage;
 mod creature_arts;
 mod creature_casts;
 mod credits;
@@ -623,12 +624,13 @@ fn run(cli: Cli) -> Result<AppExit> {
         containers::ContainersPlugin,
         control_glow::ControlGlowPlugin,
         controls::ControlsPlugin,
+        coverage::CoveragePlugin,
         creature_arts::CreatureArtsPlugin,
         creature_casts::CreatureCastsPlugin,
         credits::CreditsPlugin,
-        crowd::CrowdPlugin,
     ))
     .add_plugins((
+        crowd::CrowdPlugin,
         cursors::CursorsPlugin,
         daemon::DaemonPlugin,
         dark_helices::DarkHelicesPlugin,
