@@ -137,6 +137,8 @@ impl HeroArts {
 
     /// Every art ready at once.
     pub fn ready(&mut self) {
+        // Not followed (#5739): while a combo runs or its mark holds, the original's −1000 s
+        // fill every combo by the cocktails' rule and leave the arts as they were (`0x562470`).
         for entry in &mut self.arts.entries {
             entry.remaining = 0.0;
         }
