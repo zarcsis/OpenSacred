@@ -87,6 +87,9 @@ Its frames, dumps, logs and references stay on the machine (docs/08 §3).
 `scenario.py check RUN [--against NAME=DIR]` checks a run of a scenario against its expectations again: PASS, FAIL or NONE each, written into the run's `findings.json`.
 A scenario is a TOML file of the game's script lines and of expectations on the events' channel and the commands' JSON; `scenario.py lint FILE…` reads scenarios and prints their cases' scripts.
 
+`tools/game/clips.py --out <scratch>/clips [--types …] [--frames N]` shows every clip of every creature type on the stand and checks it by its bones' poses (docs/10 §8, #5750): that it plays, that its length is its listing's, that a looping clip closes and that an item held stays in its hand; a failure prints the line that checks its type again.
+Its poses and the game's log stay on the machine (docs/08 §3).
+
 With the original running beside the game under its driver, three more compare them (docs/03 §3.7):
 - `tools/game/compare.py X,Y …` puts both heroes onto each cell and compares their creatures, and `compare.py stats --types T,… --levels L,…` makes each type at each level in both and compares their fight values (#574, #587), the game's side read from the JSON of `creatures` and `stats` (#5743);
 - `tools/game/conformance.py [--suites …]` runs the suites of checks against the original, PASS or FAIL each, the experience, the hero, the stats, the drops, the places, the regeneration, the strikes, the arts and the movement (#600); `strikes` is the scenario `tools/game/scenarios/strikes.toml`, run in a game of its own (`--game`, `--game-assets`) into `--out` and replayed on the original (#5775);
