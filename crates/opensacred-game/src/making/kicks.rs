@@ -201,8 +201,9 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     playing.act();
 }
 
-/// The Gladiator's roar: at its first run the hostiles about him are knocked back by a kick's
-/// roll and held (`0x4FF0B0` at `0x4FFB75`).
+/// The Gladiator's roar: at its first run the hostiles about him take its slide's count where a
+/// caster keeps its deadline (`opensacred_rules::minds::Mind::roared`) and are knocked back by a
+/// kick's roll and held (`0x4FF0B0` at `0x4FFB75`).
 pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let ready = act.ready();
@@ -239,7 +240,8 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .map_or(here, |(_, at, ..)| at.translation());
         if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
             let radius = arts::roar_radius(record, playing.level);
-            let left = to_f32(arts::roar_knockback(record, playing.level));
+            let slide = arts::roar_knockback(record, playing.level);
+            let left = to_f32(slide);
             let held = arts::roar_hold(record, playing.level);
             let mut roared = 0;
             for (entity, at, mind, health) in creatures.iter() {
@@ -257,6 +259,10 @@ pub(super) fn roar(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 });
                 // Its hit clip, roared at, knocked or not (`0x593770`, #3141).
                 hit_clip(commands, entity, left);
+                commands
+                    .entity(entity)
+                    .entry::<Mind>()
+                    .and_modify(move |mut mind| mind.roared(slide));
                 if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
                     commands.entity(entity).queue(stop).insert(Knocked {
                         by: hero,
