@@ -250,6 +250,8 @@ The command line's options, the commands' among them: §1 there.
   A failed case prints the line that runs it again.
   `check` reads a run's directory after the run (`scenario.json`, `events.jsonl`) and writes its `findings.json`, PASS, FAIL or NONE a check.
   Its expectations bear on the channel's events, on the labelled steps' JSON, on the run's frames (one the same as or other than another by the share of `sizes.py`'s blocks that differ), and on another run's same measure within a tolerance: an absolute value, a share of the value expected, or the two sides' spread.
+  `scenario.replay` plays a case's script live on a game that remote control drives without a script of its own, the original's driver, into a run's directory that `check` reads alike: the waits slept, the outputs and events made the game's by an adapter, each record stamped with the adapter's clock.
+  The scenarios written by hand live in `tools/game/scenarios/`, which the runner's tests read and compile; `strikes.toml` is `conformance.py strikes`, the original's side replayed (#5775).
 * Bevy's own methods (`rpc.discover`, `world.query`, `world.get_resources`, `world.mutate_resources`, …) see what is registered for reflection, which is none of the game's types yet.
 * `world.mutate_components` of `bevy_remote` 0.20 panics on an entity that is gone (`World::entity_mut`), so that a call on an object of a sector that has unloaded ended the game (#456, 2026-10-21).
   The game registers its own method under that name after Bevy's, which takes its place: it looks the entity up and answers `ENTITY_NOT_FOUND` (-23401) for one that is gone, as Bevy's other methods on an entity do, and hands the rest to Bevy's.

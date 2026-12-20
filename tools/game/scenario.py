@@ -42,6 +42,10 @@ free port) until the script's last line, ends the game and checks the run. A run
 and its events, but for the commands' own, to the field. A failed case prints the line that runs it again. `check`
 reads a run's directory again and writes its `findings.json`.
 
+`replay` plays a case's script live on a game that its remote control drives with no script of its own (the
+original's driver), into a run's directory that `check` reads as it reads a run: its waits slept, its outputs and
+events made the game's by an adapter, so that a run of the game compares `against` it (conformance.py, `strikes`).
+
 Usage:
   uv run python -I tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice]
   uv run python -I tools/game/scenario.py check RUN [--against original=DIR] [--require original]
@@ -927,6 +931,21 @@ def poll(port, process, timeout, end):
         time.sleep(POLL)
 
 
+def write_case(case, run_dir, compiled):
+    """Writes the script `compiled` of `case` and the case itself into the run's directory `run_dir`."""
+    with open(os.path.join(run_dir, 'script.txt'), 'w', encoding='utf-8', newline='') as f:
+        f.write('\n'.join(compiled['lines']) + '\n')
+    with open(os.path.join(run_dir, 'scenario.json'), 'w', encoding='utf-8', newline='') as f:
+        json.dump(case, f, indent=1)
+        f.write('\n')
+
+
+def write_events(run_dir, events):
+    with open(os.path.join(run_dir, 'events.jsonl'), 'w', encoding='utf-8', newline='') as f:
+        for event in events:
+            f.write(json.dumps(event) + '\n')
+
+
 def run_case(case, run_dir, game, assets, given):
     """Runs `case` in the game into `run_dir`, written anew: its script, the game polled until the script's end and
     ended, its events and its manifest; gives why the run fell short, none where it did not."""
@@ -934,11 +953,7 @@ def run_case(case, run_dir, game, assets, given):
     for sub in ('frames', 'game'):
         os.makedirs(os.path.join(run_dir, sub))
     compiled = compile_case(case, run_dir)
-    with open(os.path.join(run_dir, 'script.txt'), 'w', encoding='utf-8', newline='') as f:
-        f.write('\n'.join(compiled['lines']) + '\n')
-    with open(os.path.join(run_dir, 'scenario.json'), 'w', encoding='utf-8', newline='') as f:
-        json.dump(case, f, indent=1)
-        f.write('\n')
+    write_case(case, run_dir, compiled)
     command = command_of(compiled, game, assets, sizes.free_port())
     port = int(command[command.index('--remote') + 1])
     started, start = datetime.datetime.now(datetime.timezone.utc).isoformat(), time.monotonic()
@@ -955,15 +970,72 @@ def run_case(case, run_dir, game, assets, given):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
-    with open(os.path.join(run_dir, 'events.jsonl'), 'w', encoding='utf-8', newline='') as f:
-        for event in events:
-            f.write(json.dumps(event) + '\n')
+    write_events(run_dir, events)
     manifest = manifest_of(case, run_dir, dict(given, argv=command, started=started,
                                                seconds=round(time.monotonic() - start, 3)))
     with open(os.path.join(run_dir, 'manifest.json'), 'w', encoding='utf-8', newline='') as f:
         json.dump(manifest, f, indent=1)
         f.write('\n')
     return short
+
+
+def replay(endpoint, case, run_dir, adapter, sleep=time.sleep, ready=180):
+    """Plays the script of `case` live on `endpoint` (`call` and `exec`, as `compare.Endpoint`) into `run_dir`,
+    written anew: its script, the case, and in `events.jsonl` a `command` record of each line, stamped with the
+    time it began, followed by the events that `adapter` read after it.
+
+    `events on KIND…` starts the adapter's events, `wait ready` polls the state for `ready` (at most `ready` s),
+    `state` is the state's call, `wait steps N` sleeps N of the case's steps and `wait seconds S` S seconds, and the
+    last line (`END_WAIT`) ends the replay; every other line runs through `exec`, its lines made the game's output
+    by the adapter. A line that raises is a `failed` record. The adapter gives `start(endpoint, kinds)` (the output
+    of `events on`), `output(line, lines)` (the line's JSON where the game makes one, else its lines),
+    `events(endpoint)` (the events since its last call, each with its kind, name and time), `stop(endpoint)` and
+    `now()` (its events' clock, in seconds)."""
+    shutil.rmtree(run_dir, ignore_errors=True)
+    os.makedirs(run_dir)
+    compiled = compile_case(case, run_dir)
+    write_case(case, run_dir, compiled)
+    events = []
+
+    def push(event):
+        events.append(dict(event, seq=len(events) + 1))
+
+    try:
+        for line in compiled['lines']:
+            words, began = line.split(), adapter.now()
+            try:
+                if line == END_WAIT:
+                    output = []
+                elif words[:2] == ['events', 'on']:
+                    output = adapter.start(endpoint, words[2:])
+                elif line == 'wait ready':
+                    end = time.monotonic() + ready
+                    while not endpoint.call('opensacred/state').get('ready'):
+                        if time.monotonic() > end:
+                            raise RuntimeError(f'not ready in {ready} s')
+                        sleep(POLL)
+                    output = []
+                elif line == 'state':
+                    output = endpoint.call('opensacred/state')
+                elif words[:2] == ['wait', 'steps'] and len(words) == 3:
+                    sleep(int(words[2]) * case['run']['step'] / 1000)
+                    output = []
+                elif words[:2] == ['wait', 'seconds'] and len(words) == 3:
+                    sleep(float(words[2]))
+                    output = []
+                else:
+                    output = adapter.output(line, endpoint.exec(line))
+                push({'kind': 'command', 'name': 'ran', 'line': line, 'output': output, 'time': began})
+            except (RuntimeError, OSError, ValueError, KeyError, IndexError) as e:
+                push({'kind': 'command', 'name': 'failed', 'line': line, 'error': str(e), 'time': began})
+            for event in adapter.events(endpoint):
+                push(event)
+    finally:
+        try:
+            adapter.stop(endpoint)
+        finally:
+            write_events(run_dir, events)
+    return compiled
 
 
 def twice_findings(first_dir, second_dir, case):
@@ -1008,6 +1080,14 @@ def again_line(path, case, out, args):
     return ' '.join(['uv run python -I tools/game/scenario.py'] + [script_word(word) for word in words])
 
 
+def given_of(path, game, assets):
+    """What the runs of the scenario's file `path` in the build `game` on the converted `assets` are given, for
+    their manifests."""
+    assets = os.path.abspath(assets)
+    return {'file': path, 'sha256': sha256_of(path), 'commit': commit_of(CHECKOUT), 'assets': assets,
+            'mark': references.assets_mark(assets), 'converted': converted_of(assets), 'game': game}
+
+
 def run_scenario(args):
     """`scenario.py run`: each case asked run, twice under `--twice`, checked, reported; whether all passed."""
     scenario = load(args.file)
@@ -1018,9 +1098,8 @@ def run_scenario(args):
             raise ScenarioError(f'{args.file}: no case {", ".join(unknown)}: '
                                 f'{", ".join(case["case"] for case in found)}')
         found = [case for case in found if case['case'] in args.case]
-    assets = os.path.abspath(args.assets)
-    given = {'file': args.file, 'sha256': sha256_of(args.file), 'commit': commit_of(CHECKOUT), 'assets': assets,
-             'mark': references.assets_mark(assets), 'converted': converted_of(assets), 'game': args.game}
+    given = given_of(args.file, args.game, args.assets)
+    assets = given['assets']
     passed = True
     for case in found:
         if args.seed is not None:
@@ -1052,20 +1131,23 @@ def shown(value):
     return json.dumps(value)
 
 
+def told(item):
+    """A finding's words after its status: its name, the value measured and expected, its rows and its detail."""
+    text = item['name']
+    if item['measured'] is not None:
+        text += f': {shown(item["measured"])}'
+        if item['expected'] is not None:
+            text += f' / {shown(item["expected"])}'
+    if item['rows'] is not None:
+        text += f' ({shown(item["rows"])} rows)'
+    if item['detail']:
+        text += f' - {item["detail"]}'
+    return text
+
+
 def report(findings):
     """The findings' lines: a check each, then the count."""
-    lines = []
-    for item in findings['checks']:
-        text = f'{item["status"]} {item["name"]}'
-        if item['measured'] is not None:
-            text += f': {shown(item["measured"])}'
-            if item['expected'] is not None:
-                text += f' / {shown(item["expected"])}'
-        if item['rows'] is not None:
-            text += f' ({shown(item["rows"])} rows)'
-        if item['detail']:
-            text += f' - {item["detail"]}'
-        lines.append(text)
+    lines = [f'{item["status"]} {told(item)}' for item in findings['checks']]
     failed = sum(1 for item in findings['checks'] if item['status'] == 'FAIL')
     lines.append(f'{len(findings["checks"])} checks, {failed} failed'
                  + ('' if findings['deterministic'] else ', the run not deterministic'))

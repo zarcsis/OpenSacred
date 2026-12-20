@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/game/scenario.py (#5773), which need no game: the format read from TOML and JSON and its refusals,
-the matrix's cases, the script compiled, and the checks of a run written here as its events.
+the matrix's cases, the script compiled, the checks of a run written here as its events, every scenario of
+tools/game/scenarios/, and a replay on the original's driver met here in its own lines (conformance.py, #5775).
 
 Example
   uv run python -I -m unittest discover -s tools/game -p "test_*.py"
@@ -12,7 +13,10 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import conformance  # noqa: E402
 import scenario  # noqa: E402
+
+SCENARIOS = Path(__file__).resolve().parent / 'scenarios'
 
 TOML = '''
 [scenario]
@@ -636,6 +640,145 @@ class Running(Dirs):
         self.assertEqual(line, 'uv run python -I tools/game/scenario.py run s.toml --case strikes-level=10 --out '
                                'C:\\out --seed 7 --assets "D:\\my assets" --twice --against original=C:\\o '
                                '--require original')
+
+
+class Scenarios(unittest.TestCase):
+    def test_every_scenario_of_the_directory_reads_and_compiles(self):
+        files = sorted(path for path in SCENARIOS.iterdir() if path.suffix in ('.toml', '.json'))
+        self.assertIn('strikes.toml', [path.name for path in files])
+        for path in files:
+            with self.subTest(path.name):
+                for case in scenario.cases(scenario.load(str(path))):
+                    compiled = scenario.compile_case(case, 'C:\\runs')
+                    self.assertEqual(compiled['lines'][-1], scenario.END_WAIT)
+
+    def test_strikes_has_a_case_for_each_band_of_the_attackers_level(self):
+        found = scenario.cases(scenario.load(str(SCENARIOS / 'strikes.toml')))
+        self.assertEqual([case['case'] for case in found],
+                         ['strikes-level=1', 'strikes-level=10', 'strikes-level=21'])
+        self.assertEqual(found[1]['steps'][3]['run'], 'spawn 76 --at +1,+0 --level 10 --hostile')
+        self.assertEqual([expect['name'] for expect in found[1]['expect'] if 'against' in expect],
+                         ['s between strikes', 'landed', 'damage a hit'])
+
+
+def traced(attacker, before, after, ms, defender=1):
+    """A line of the original's driver's trace `strike`, in its own format."""
+    hit = f'hit {before - after}' if before > after else 'no damage'
+    return (f'strike: attacker {attacker} type 76 cell 3471,2779 health 120/120 -> defender {defender} type 2 cell '
+            f'3470,2779 health {before}/300: health {before} -> {after}, {hit} | t {ms:.1f} ms, frame 300, 08:00, '
+            'thread 4242')
+
+
+class Driver:
+    """The original's driver as a replay meets it: its lines run, its state, and its log, in which each sleep of the
+    replay writes the trace's lines due."""
+
+    def __init__(self, due, refused=()):
+        self.ran, self.slept, self.due, self.refused = [], [], list(due), set(refused)
+        # A strike traced before the replay's events began, which it leaves out.
+        self.log = [{'sequence': 0, 'message': 'host: started'},
+                    {'sequence': 1, 'message': traced(41, 300, 290, 100.0)}]
+
+    def call(self, method, params=None):
+        if method == 'opensacred/state':
+            return {'ready': True, 'state': 'game'}
+        if method == 'opensacred/logs':
+            return [entry for entry in self.log if entry['sequence'] >= params['after']]
+        raise RuntimeError(f'no method {method}')
+
+    def exec(self, line):
+        self.ran.append(line)
+        if line in self.refused:
+            raise RuntimeError(f'{line}: refused')
+        if line.startswith('spawn'):
+            return ['made 41 type 76 cell 3471,2779 health 120/120 level 10 ai 1.0 action 0.0 hostile']
+        return [f'did {line.split()[0]}']
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        for message in self.due:
+            self.log.append({'sequence': len(self.log), 'message': message})
+        self.due = []
+
+
+class Replaying(Dirs):
+    def strikes_case(self):
+        return Against.strikes_case(self)
+
+    def replayed(self, case, driver, adapter=None):
+        run_dir = tempfile.mkdtemp(prefix='scenario-test-')
+        self.runs.append(argparse.Namespace(dir=run_dir))
+        compiled = scenario.replay(driver, case, run_dir, adapter or conformance.OriginalEvents(), driver.sleep)
+        return run_dir, compiled, scenario.read_events(os.path.join(run_dir, 'events.jsonl'))
+
+    def test_the_original_adapter_makes_the_traces_and_spawn_the_games_events_and_json(self):
+        adapter = conformance.OriginalEvents()
+        self.assertEqual(adapter.output('spawn 76 --level 10', Driver([]).exec('spawn 76')),
+                         {'made': [41], 'type': 76, 'levels': [10]})
+        self.assertEqual(adapter.output('heal', ['healed']), ['healed'])
+        driver = Driver([traced(41, 300, 288, 5000.0), traced(41, 288, 288, 6400.0),
+                         'strike: attacker 41 type 76 cell 3471,2779 -> defender 1 type 2: spared by the god mode | '
+                         't 7000.0 ms, frame 1, thread 1', traced(1, 120, 100, 6500.0, defender=41)])
+        self.assertEqual(adapter.start(driver, ['command', 'fight']), ['did trace'])
+        driver.sleep(1)
+        events = adapter.events(driver)
+        self.assertEqual(events[0], {'kind': 'fight', 'name': 'strike', 'time': 5.0, 'attacker': 41,
+                                     'defender': 1, 'health': 288, 'missed': False, 'damage': 12})
+        self.assertEqual([(e['attacker'], e['missed'], e['damage']) for e in events],
+                         [(41, False, 12), (41, True, 0), (1, False, 20)])
+        self.assertEqual(adapter.events(driver), [])
+        adapter.stop(driver)
+        self.assertEqual(driver.ran[-1], 'untrace strike')
+        with self.assertRaisesRegex(ValueError, 'no events of quest'):
+            adapter.start(driver, ['command', 'quest'])
+
+    def test_a_replay_records_each_line_its_waits_slept_and_the_traces_after_them(self):
+        case = self.strikes_case()
+        driver = Driver([traced(41, 300, 288, 5000.0), traced(41, 288, 288, 6500.0), traced(41, 288, 280, 8000.0)])
+        run_dir, compiled, events = self.replayed(case, driver)
+        records = [event for event in events if event['kind'] == 'command']
+        self.assertEqual([record['line'] for record in records], compiled['lines'])
+        self.assertTrue(all(record['name'] == 'ran' for record in records))
+        self.assertEqual(driver.slept, [10.0])
+        self.assertEqual(driver.ran[0], 'trace strike')
+        self.assertEqual(driver.ran[-1], 'untrace strike')
+        self.assertNotIn('wait steps 625', driver.ran)
+        self.assertNotIn(scenario.END_WAIT, driver.ran)
+        self.assertEqual(records[compiled['labels']['goblin']]['output'], {'made': [41], 'type': 76, 'levels': [10]})
+        self.assertEqual(records[compiled['labels']['_start']]['output'], {'ready': True, 'state': 'game'})
+        wait = next(record for record in records if record['line'] == 'wait steps 625')
+        strikes_seen = [event for event in events if event['kind'] == 'fight']
+        self.assertEqual([event['time'] for event in strikes_seen], [5.0, 6.5, 8.0])
+        self.assertTrue(all(event['seq'] > wait['seq'] for event in strikes_seen))
+        self.assertEqual([event['seq'] for event in events], list(range(1, len(events) + 1)))
+
+    def test_a_run_of_the_game_checks_against_a_replay_each_side_naming_its_own_goblin(self):
+        case = self.strikes_case()
+        driver = Driver([traced(41, 300, 290, 1000.0), traced(41, 290, 290, 2500.0), traced(41, 290, 281, 4000.0),
+                         traced(41, 281, 270, 5500.0)])
+        theirs, compiled, _ = self.replayed(case, driver)
+        ours = strikes(self.run_of(case, {'goblin': {'made': ['7v1']}}),
+                       [(1.0, 10), (2.5, None), (4.0, 9), (5.5, 11)])
+        checks = self.checks(ours, case, against={'original': theirs}, require=['original'])
+        self.assertEqual(checks['gap']['status'], 'PASS')
+        self.assertEqual(checks['gap']['rows'], [4, 4])
+        self.assertAlmostEqual(checks['gap']['expected'], 1.5)
+        self.assertEqual(checks['landed']['status'], 'PASS')
+        self.assertEqual(checks['damage']['status'], 'PASS')
+        own = {item['name']: item for item in
+               conformance.original_findings(case, scenario.Side(theirs, compiled), compiled)}
+        self.assertEqual(own['strikes in the original']['status'], 'PASS')
+        self.assertEqual(own['strikes in the original']['rows'], 4)
+
+    def test_a_line_the_original_refuses_is_a_failed_record_and_a_failure_of_its_side(self):
+        case = self.strikes_case()
+        theirs, compiled, events = self.replayed(case, Driver([], refused={'level 10'}))
+        failed = [event for event in events if event['kind'] == 'command' and event['name'] == 'failed']
+        self.assertEqual([(event['line'], event['error']) for event in failed], [('level 10', 'level 10: refused')])
+        own = {item['name']: item for item in
+               conformance.original_findings(case, scenario.Side(theirs, compiled), compiled)}
+        self.assertEqual(own['line 4: level 10 in the original']['status'], 'FAIL')
+        self.assertEqual(own['strikes in the original']['status'], 'FAIL')
 
 
 if __name__ == '__main__':
