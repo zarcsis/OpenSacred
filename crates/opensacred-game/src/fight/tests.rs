@@ -1668,14 +1668,63 @@ fn the_magic_defence_turns_a_spells_strike_aside_whole() {
 }
 
 #[test]
-fn a_number_rises_25_pixels_a_second_and_fades_from_its_start() {
+fn a_number_rises_25_pixels_a_second_and_fades_evenly_from_its_start() {
     assert_eq!(shown(NUMBER_SHOWS), (0.0, 1.0));
-    // 60 of the alpha's 255 a second: 135 of it 2 s on, 50 pixels risen, gone at 4.25 s.
+    // A line's 3 s: a third of its strength left 2 s on, 50 pixels risen.
     let (risen, strength) = shown(NUMBER_SHOWS - 2.0);
     assert!((risen - 50.0).abs() < 1e-3);
-    assert!((strength - 135.0 / 255.0).abs() < 1e-6);
-    assert!((NUMBER_SHOWS - 4.25).abs() < 1e-6);
+    assert!((strength - 1.0 / 3.0).abs() < 1e-6);
+    assert_eq!(NUMBER_SHOWS, crate::lines::SHOWS);
     assert_eq!(shown(0.0).1, 0.0);
+}
+
+#[test]
+fn a_number_rises_and_fades_on_the_real_time_while_the_world_is_paused() {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .add_systems(Update, age);
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    let label = app.world_mut().spawn_empty().id();
+    let number = app
+        .world_mut()
+        .spawn(Number {
+            at: Vec3::ZERO,
+            left: NUMBER_SHOWS,
+            text: "7".into(),
+            color: NUMBER_COLOR,
+            label: Some(label),
+        })
+        .id();
+    app.update();
+    let left = |app: &App| app.world().get::<Number>(number).map(|number| number.left);
+    let first = left(&app).unwrap();
+    for _ in 0..10 {
+        app.update();
+    }
+    // A second of the real time taken in the pause, the world's none.
+    assert!((first - left(&app).unwrap() - 1.0).abs() < 1e-3);
+    assert_eq!(app.world().resource::<Time<Virtual>>().elapsed_secs(), 0.0);
+    for _ in 0..30 {
+        app.update();
+    }
+    // Its time out, it and its label are gone.
+    assert_eq!(left(&app), None);
+    assert!(app.world().get_entity(label).is_err());
+}
+
+#[test]
+fn a_number_starts_120_pixels_over_its_struck_one_at_the_zoom_1() {
+    let at = Vec3::new(10.0, 5.0, 20.0);
+    let start = number_start(at);
+    assert_eq!((start.x, start.z), (at.x, at.z));
+    assert!((crate::iso::pixels_of(start.y - at.y) - 120.0).abs() < 1e-3);
 }
 
 #[test]
