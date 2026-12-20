@@ -2723,12 +2723,13 @@ impl Mind {
     /// The keep-back of a boss or a champion of a mark of [`casts::KEEPS_BACK`] that misses less
     /// than a twelfth of its most health, before any mark's special (`0x4D4EF6`–`0x4D51AC`,
     /// #2563): none where it does not keep back; the melee's decision (`Some(None)`) where it is
-    /// the first of the hero's list, the list holds fewer than two or the hero attacks it, and
-    /// else as it comes on, by the band's entry ([`casts::leaves_band`]); else standing, in one
-    /// case of three it walks to [`casts::KEEP_BACK`] from the hero at a random angle and stands;
-    /// else in one case of six the melee decides; else it turns to the hero where the list holds
-    /// more than three, and otherwise by a roll of 2 of 6, the melee deciding at the others. Each
-    /// keep-back stands [`casts::KEEP_PAUSE`] decisions after.
+    /// the first of the hero's list, the list holds fewer than two or the hero attacks it; else by
+    /// the band's entry ([`casts::leaves_band`]) it walks into its band, to [`casts::BAND_POINT`]
+    /// from the hero; else standing, in one case of three it walks to [`casts::KEEP_BACK`] from
+    /// the hero at a random angle and stands; else in one case of six the melee decides; else it
+    /// turns to the hero where the list holds more than three, and otherwise by a roll of 2 of 6,
+    /// the melee deciding at the others. Its band's walk and its turn stand [`casts::KEEP_PAUSE`]
+    /// decisions after, the melee's decisions none.
     fn keeps_back(
         &mut self,
         sight: &Pursuit,
@@ -2749,7 +2750,8 @@ impl Mind {
         self.comes = self.comes.saturating_add(1);
         let d = (sight.hero - sight.here).length();
         if casts::leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
-            return Some(None);
+            let to = sight.hero + (sight.here - sight.hero).unit() * casts::BAND_POINT;
+            return Some(Some(self.walks_into_band(to)));
         }
         if sight.walk.is_none() && rng.below(3) == 2 {
             self.stands = casts::KEEP_STANDS;
@@ -2758,12 +2760,12 @@ impl Mind {
             let to = sight.hero + Spot::new(cos, sin) * casts::KEEP_BACK;
             return Some(Some(Pursues::Strolls(to, false)));
         }
-        if rng.below(6) == 4 {
-            return Some(None);
-        }
-        if cast.listed > 3 || rng.below(6) >= 4 {
+        if rng.below(6) != 4 && (cast.listed > 3 || rng.below(6) >= 4) {
             return Some(Some(Pursues::Faces));
         }
+        // It leaves its mode, its count stored under none, and so stands nothing (`0x4D506E`,
+        // `0x4D51A1`).
+        self.stands = 0;
         Some(None)
     }
 

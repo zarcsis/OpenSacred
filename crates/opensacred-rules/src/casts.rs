@@ -1353,9 +1353,10 @@ pub fn special_passes(b: u32, difficulty: crate::drops::Difficulty, roll: u32) -
 /// (`0x4D4EF6`–`0x4D51AC`, #2563): none, `0x200`, `0x400`, `0x800`, `0x1000`, `0x212` and
 /// `0x217`.
 pub const KEEPS_BACK: [u16; 7] = [0, 0x200, 0x400, 0x800, 0x1000, 0x212, 0x217];
-/// Its terms: whole while it misses less than a twelfth of its most health; it comes on by the
-/// band's entry ([`leaves_band`], its own copy of the test at `0x4D501A`–`0x4D5054`); else it
-/// walks to 280 from the hero at a random angle and stands 25 decisions; each keep-back stands 2.
+/// Its terms: whole while it misses less than a twelfth of its most health; it walks into its
+/// band by the band's entry ([`leaves_band`], its own copy of the test at `0x4D501A`–`0x4D5054`);
+/// else it walks to [`KEEP_BACK`] from the hero at a random angle and stands [`KEEP_STANDS`]
+/// decisions; its band's walk and its turn stand [`KEEP_PAUSE`] after (`0x4D500F`).
 pub const KEEP_SHARE: u32 = 12;
 pub const KEEP_BACK: f32 = 280.0;
 pub const KEEP_STANDS: u8 = 25;
