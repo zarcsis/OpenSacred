@@ -384,7 +384,8 @@ struct Cli {
     /// Frames to save with --record
     #[arg(long, default_value_t = 90)]
     record_frames: u32,
-    /// Render without vsync for this many seconds, print the frame rate and exit
+    /// Render as fast as the machine does, without vsync and without the focus too, for this many
+    /// seconds, print the frame rate and exit
     #[arg(long, value_name = "SECONDS")]
     benchmark: Option<f32>,
     /// Run these commands, between semicolons, from the start (`help` lists them), for example
@@ -416,9 +417,20 @@ struct Cli {
     /// Advance the game's time by MS milliseconds every frame, whatever the wall clock, and stand it
     /// while what loads is not in, so that one script with one --seed renders the same frames at
     /// any window size, the sectors about the hero coming in at once whatever the window shows;
-    /// the script, the screenshots and the recordings run on the frames that advance it
+    /// the script, the screenshots and the recordings run on the frames that advance it, which come
+    /// as fast as the machine makes them, without vsync and without the focus too
     #[arg(long, value_name = "MS", value_parser = clap::value_parser!(u16).range(1..=250))]
     fixed_step: Option<u16>,
+}
+
+/// Whether the frames come as fast as the machine makes them: for a benchmark, which measures
+/// their rate, and under --fixed-step, whose frames step the game's time whatever the wall clock,
+/// so that a scripted run takes as long as the machine needs. Such a run presents without vsync
+/// and updates continuously without the focus too, which remote control opens the window
+/// without; another presents with vsync and, without the focus, updates at 60 Hz
+/// (`WinitSettings::game`).
+fn unpaced(cli: &Cli) -> bool {
+    cli.benchmark.is_some() || cli.fixed_step.is_some()
 }
 
 /// Threads of Bevy's compute pool, which runs the systems in parallel. Bevy gives it every
@@ -447,6 +459,7 @@ fn default_assets() -> PathBuf {
 }
 
 fn run(cli: Cli) -> Result<AppExit> {
+    let unpaced = unpaced(&cli);
     let given = cli.assets.clone().unwrap_or_else(default_assets);
     let assets = std::path::absolute(&given)
         .map_err(|e| anyhow::anyhow!("resolving {}: {e}", given.display()))?;
@@ -532,7 +545,7 @@ fn run(cli: Cli) -> Result<AppExit> {
                     )
                     .with_scale_factor_override(1.0),
                     mode: settings.display.window_mode(MonitorSelection::Primary),
-                    present_mode: if cli.benchmark.is_some() {
+                    present_mode: if unpaced {
                         PresentMode::AutoNoVsync
                     } else {
                         PresentMode::AutoVsync
@@ -990,6 +1003,9 @@ fn run(cli: Cli) -> Result<AppExit> {
         script.push(command::script_lines(&text));
     }
     app.insert_resource(script);
+    if unpaced {
+        app.insert_resource(bevy::winit::WinitSettings::continuous());
+    }
     if let Some(ms) = cli.fixed_step {
         app.insert_resource(fixed_step::Fixed(std::time::Duration::from_millis(
             u64::from(ms),
@@ -1051,4 +1067,20 @@ fn write_failure(text: &str) {
     // Nothing more can be told of a failure to write it.
     let _ = std::fs::create_dir_all(&dir)
         .and_then(|()| std::fs::write(dir.join("opensacred-error.log"), text));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_benchmark_and_a_fixed_step_go_unpaced() {
+        let unpaced = |args: &[&str]| {
+            unpaced(&Cli::try_parse_from(["opensacred-game"].iter().chain(args)).unwrap())
+        };
+        assert!(!unpaced(&[]));
+        assert!(!unpaced(&["--remote"]));
+        assert!(unpaced(&["--fixed-step", "16"]));
+        assert!(unpaced(&["--benchmark", "5"]));
+    }
 }
