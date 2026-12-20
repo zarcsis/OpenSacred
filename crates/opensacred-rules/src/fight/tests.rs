@@ -5054,3 +5054,19 @@ fn a_scald_reaches_within_fifty_and_the_creatures_size_and_cools_by_the_frames()
     assert_eq!(scald_cooled(0.1, 0.25), 0.0);
     assert_eq!(scald_cooled(0.0, 0.25), 0.0);
 }
+
+#[test]
+fn the_adder_holds_some_ids_alone_renewed_or_refused() {
+    // docs/re/arts.md, "The effects": the adder's one-alone cases.
+    for id in [TIME, 32, effects::KEPT, 50] {
+        assert_eq!(alone(id), Some(Alone::Renewed), "{id}");
+    }
+    for id in [effects::SPEEDS, 37, 61] {
+        assert_eq!(alone(id), Some(Alone::Refused), "{id}");
+    }
+    assert_eq!(alone(effects::DEFENCE), None);
+    // A first 40 of less than a second refused, one of a second taken; any other id taken.
+    assert!(refused_first(effects::KEPT, 0.99));
+    assert!(!refused_first(effects::KEPT, 1.0));
+    assert!(!refused_first(TIME, 0.5));
+}

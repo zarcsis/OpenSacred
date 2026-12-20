@@ -5,7 +5,8 @@
 //! the hero's attack, defence, damage, resistances, attack speed and regeneration, an NPC's with
 //! its pace and its hits' share too. Of the adder's own cases by the effect's id (#761), the
 //! module follows the poison's merging (30, #1354) and its cure, the potions' 33 held alone
-//! (#1353), the Daemon's form 50 held alone (#3897), and the conversion's turn of sides (14); the
+//! (#1353), the ids held alone, renewed or refused (`opensacred_rules::fight::alone`), and the
+//! conversion's turn of sides (14); the
 //! others are followed where a feature reads them. At each tick an NPC's bleeding (23) and a
 //! creature's poison (30) strike their bearer, and an NPC whose time (29) is out dies.
 
@@ -57,34 +58,48 @@ impl Effects {
     }
 
     /// Adds `effect` from `source` for `seconds` at the list's end, as `0x582D50` adds an effect
-    /// of an adder's creature.
+    /// of an adder's creature, held alone as [`Effects::add`] holds it.
     pub fn add_from(&mut self, effect: Effect, seconds: f32, source: Entity) {
-        self.0.push(Timed {
-            effect,
-            left: seconds,
-            source: Some(source),
-        });
+        if self.takes(effect, seconds) {
+            self.0.push(Timed {
+                effect,
+                left: seconds,
+                source: Some(source),
+            });
+        }
     }
 
-    /// Adds `effect` for `seconds` at the list's end; the Daemon's form 50 alone, a second
-    /// renewing the first's seconds (`0x582D50` at `0x584B16`, docs/re/arts.md, "The effects", 50;
-    /// #3897), so that 1094's two leave one, whose countdown comes in the form's last seconds.
+    /// Adds `effect` for `seconds` at the list's end, as `0x582D50` adds it, but for the ids it
+    /// holds alone ([`Effects::takes`]): so that a creature frozen by the frost's 15 that a bite
+    /// 1030, a stone or a cage holds keeps the frost's value for the hold's seconds, and 1094's
+    /// two 50s leave one, whose countdown comes in the form's last seconds (docs/re/arts.md, "The
+    /// effects").
     pub fn add(&mut self, effect: Effect, seconds: f32) {
-        // Not followed (#5411): the adder's other one-alone cases: a second 15 renews the first's
-        // seconds and keeps its value, a 28 of two sources, 32 and 40 renewed where their callers
-        // do not, 61 and 37 refused where one holds; the 15's remover gives 1.0 back only where
-        // no zone of the kind 3 holds the cell (`0x586D80`).
-        if effect.id == opensacred_rules::arts::FORMED
-            && let Some(held) = self.0.iter_mut().find(|timed| timed.effect.id == effect.id)
-        {
-            held.left = seconds;
-            return;
+        if self.takes(effect, seconds) {
+            self.0.push(Timed {
+                effect,
+                left: seconds,
+                source: None,
+            });
         }
-        self.0.push(Timed {
-            effect,
-            left: seconds,
-            source: None,
-        });
+    }
+
+    /// Whether the adder appends `effect` for `seconds` (`0x582D50`): where one of its id held
+    /// alone holds, it renews that one's seconds to `seconds` or is refused
+    /// (`opensacred_rules::fight::alone`), and where none holds a 40 of less than a second is
+    /// refused (`opensacred_rules::fight::refused_first`).
+    fn takes(&mut self, effect: Effect, seconds: f32) -> bool {
+        use opensacred_rules::fight::{Alone, alone, refused_first};
+        let held = self.0.iter_mut().find(|timed| timed.effect.id == effect.id);
+        match (alone(effect.id), held) {
+            (Some(Alone::Renewed), Some(held)) => {
+                held.left = seconds;
+                false
+            }
+            (Some(Alone::Refused), Some(_)) => false,
+            (_, None) => !refused_first(effect.id, seconds),
+            (None, Some(_)) => true,
+        }
     }
 
     /// Adds a strike's poison from `source` as `0x582D50` adds the effect 30 (at `0x583E40`;
@@ -1039,6 +1054,48 @@ mod tests {
         assert_eq!(effects.left(FORMED), Some(34.0));
         effects.add(Effect::new(2, 0.35), 34.0);
         assert_eq!(effects.0.len(), 3);
+    }
+
+    #[test]
+    fn the_adder_renews_or_refuses_the_ids_it_holds_alone() {
+        // docs/re/arts.md, "The effects": the adder's one-alone cases (#5411).
+        use opensacred_rules::fight::effects::{KEPT, SPEEDS};
+        use opensacred_rules::fight::{TIME, time_factor};
+        let keyed = |id, value, art| Effect {
+            art,
+            ..Effect::new(id, value)
+        };
+        // A creature under the frost's 15 of 0.5, bitten by 1030: one 15, the frost's value and
+        // key, its seconds the bite's.
+        let mut effects = Effects::default();
+        effects.add(keyed(TIME, 0.5, 47), 5.0);
+        effects.add(keyed(TIME, 0.0, 1030), 3.0);
+        assert_eq!(effects.0.len(), 1);
+        assert_eq!(effects.0[0].effect.art, 47);
+        assert_eq!(effects.left(TIME), Some(3.0));
+        assert!((time_factor(&effects.list()) - 0.5).abs() < 1e-6);
+        // The mark 32 and the kept boon 40 renewed so too, from a source as well.
+        effects.add(Effect::new(32, 0.0), 2.0);
+        effects.add_from(Effect::new(32, 0.0), 6.0, Entity::PLACEHOLDER);
+        effects.add(Effect::new(KEPT, 0.2), 1.0);
+        effects.add(Effect::new(KEPT, 0.4), 4.0);
+        assert_eq!(effects.0.len(), 3);
+        assert_eq!(effects.left(32), Some(6.0));
+        assert_eq!(effects.left(KEPT), Some(4.0));
+        // A second 28, 37 or 61 refused, the first's seconds kept.
+        for id in [SPEEDS, 37, 61] {
+            effects.add(Effect::new(id, 1.5), 8.0);
+            effects.add(Effect::new(id, 2.0), 20.0);
+            assert_eq!(effects.left(id), Some(8.0));
+        }
+        assert_eq!(effects.0.len(), 6);
+        // A first 40 of less than a second refused; others stack as they come.
+        let mut fresh = Effects::default();
+        fresh.add(Effect::new(KEPT, 0.2), 0.9);
+        assert!(!fresh.holds(KEPT));
+        fresh.add(Effect::new(2, 0.35), 34.0);
+        fresh.add(Effect::new(2, 0.35), 34.0);
+        assert_eq!(fresh.0.len(), 2);
     }
 
     #[test]
