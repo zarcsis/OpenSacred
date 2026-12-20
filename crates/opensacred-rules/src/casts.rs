@@ -464,6 +464,13 @@ pub fn deadline(level: u32, elite: bool, hostiles: u32, roll: u32) -> u32 {
     whole((base * level * elite).floor())
 }
 
+/// Whether a caster's deadline `deadline`, whole seconds of the real clock, has passed at `now`,
+/// the real clock's seconds: below the whole seconds of the moment (`0x4D5622`, `0x4D57CF`,
+/// `0x4D939B`), so that a wait of [`deadline`]'s `D` s passes `D` to `D + 1` s after its renewal.
+pub fn deadline_passed(deadline: f64, now: f64) -> bool {
+    deadline < now.floor()
+}
+
 /// Whether a caster of the mark 1 casts at a decision (`0x4D51ED`): a roll `rand() % 3` of 2, a
 /// straight way to its target, and its deadline passed.
 pub fn casts(roll: u32, way: bool, deadline_passed: bool) -> bool {
