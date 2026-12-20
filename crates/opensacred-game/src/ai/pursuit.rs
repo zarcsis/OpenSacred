@@ -633,13 +633,24 @@ pub(super) fn pursue(
             };
             mind.cast(&sight, &sight_of_cast, line, &mut minds.rng)
         });
-        // A minimummy's blink to a point it may not stand on answers as no special does, so that
-        // its melee decides on (`0x4D5F37`; docs/re/ai.md, "The other marks").
+        // A minimummy's blink to a point it may not stand on, and a larva's hiding with nowhere
+        // to hide, answer as no special does, so that its melee decides on (`0x4D5F37`;
+        // docs/re/ai.md, "The other marks", "The hornets and the larvae").
+        let mut hidden = None;
         let cast = cast.map(|order| {
             order.filter(|order| match *order {
                 Pursues::BlinksTo(to) => {
                     let at = point(to, here.y);
                     heights.standing(at.x, at.z, way.level).is_some()
+                }
+                Pursues::Hides { from } => {
+                    hidden = hiding_place(
+                        (entity, here, way.level),
+                        (aimed, hero),
+                        from,
+                        (&heights, &crowd),
+                    );
+                    hidden.is_some()
                 }
                 _ => true,
             })
@@ -1412,23 +1423,9 @@ pub(super) fn pursue(
                     .remove::<Walk>()
                     .insert(crate::creature_arts::Ordered { art, target: aimed });
             }
-            Pursues::Hides { from } => {
-                // The first of its points on the ground that it may stand on, out of the hero's
-                // straight line, with a path to it (`0x4D98A4`); with none it decides again.
-                let found =
-                    opensacred_rules::minds::hiding_points(spot(here), from).find_map(|to| {
-                        let at = point(to, here.y);
-                        let height = heights.standing(at.x, at.z, None)?;
-                        // The creatures on the line stop it but its target (`0x4D9995`, #3360).
-                        let seen = paths::straight(hero.xz(), at.xz(), |cell| {
-                            heights.walkable_on(cell, None)
-                                && !crowd.stops_but(cell, None, (entity, false), aimed)
-                        });
-                        (!seen && way_to(here, way.level, to, &heights))
-                            .then_some(Vec3::new(at.x, height, at.z))
-                    });
-                // Finding nowhere to hide, it decides again at its next tick.
-                if let Some(to) = found {
+            // Its place found as its order was taken, above.
+            Pursues::Hides { .. } => {
+                if let Some(to) = hidden {
                     debug!("ai: {entity} hides from the hero at {to}");
                     commands
                         .entity(entity)
@@ -1587,6 +1584,27 @@ pub(super) fn friend_by_share(
         )
         .collect();
     opensacred_rules::casts::by_share(spell, &candidates)
+}
+
+/// Where a creature `entity` at `here` on its level hides from its target `aimed` at `hero`
+/// ([`Pursues::Hides`] from the angle `from`): the first of its points on the ground that it may
+/// stand on, out of its target's straight line, with a path to it (`0x4D98A4`); none where it
+/// finds nowhere.
+fn hiding_place(
+    (entity, here, level): (Entity, Vec3, Level),
+    (aimed, hero): (Entity, Vec3),
+    from: u32,
+    (heights, crowd): (&Heights, &Crowd),
+) -> Option<Vec3> {
+    opensacred_rules::minds::hiding_points(spot(here), from).find_map(|to| {
+        let at = point(to, here.y);
+        let height = heights.standing(at.x, at.z, None)?;
+        // The creatures on the line stop it but its target (`0x4D9995`, #3360).
+        let seen = paths::straight(hero.xz(), at.xz(), |cell| {
+            heights.walkable_on(cell, None) && !crowd.stops_but(cell, None, (entity, false), aimed)
+        });
+        (!seen && way_to(here, level, to, heights)).then_some(Vec3::new(at.x, height, at.z))
+    })
 }
 
 /// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none
