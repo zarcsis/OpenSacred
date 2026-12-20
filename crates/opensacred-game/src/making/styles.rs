@@ -140,6 +140,8 @@ pub(super) struct Around<'w, 's> {
     pub(super) hits: MessageWriter<'w, fight::Hit>,
     /// The hero's battle cries.
     pub(super) cries: MessageWriter<'w, crate::voices::BattleCry>,
+    /// The arts made, as their clips begin, which the events' channel tells.
+    pub(super) made: MessageWriter<'w, crate::events::Made>,
     /// The creatures' ranks, a boss's or a champion's.
     pub(super) ranks: Query<'w, 's, &'static fight::Ranked>,
     /// Who flies a jump's flight.

@@ -122,9 +122,10 @@ fn press(
         With<Follower>,
     >,
     mut remarks: MessageWriter<Remark>,
-    (healing, mut sounds, mut dice): (
+    (healing, mut sounds, mut spent, mut dice): (
         Option<Res<crate::belt::Potions>>,
         MessageWriter<crate::sfx::Play>,
+        MessageWriter<crate::pickup::Spent>,
         Local<Option<Rng>>,
     ),
 ) {
@@ -147,12 +148,14 @@ fn press(
     };
     let healing = healing.map(|h| h.0).unwrap_or_default();
     let dice = dice.get_or_insert_with(|| crate::seed::dice(2904));
+    let held = pack.held.as_ref().map(|held| held.dropped.item);
     if gives_potion(
         &mut commands,
         (follower, &mut health),
         &mut pack,
         (&healing, &mut sounds, dice),
     ) {
+        spent.write_batch(held.map(crate::pickup::Spent));
         return;
     }
     let health = &*health;
@@ -270,7 +273,8 @@ pub struct MercenariesPlugin;
 
 impl Plugin for MercenariesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, press.run_if(in_state(AppState::InGame)));
+        app.add_message::<crate::pickup::Spent>()
+            .add_systems(Update, press.run_if(in_state(AppState::InGame)));
     }
 }
 

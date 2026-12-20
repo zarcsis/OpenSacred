@@ -79,10 +79,16 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             "  not run: 2",
             "sectors: 0 / 2 run, 0 excluded",
             "  not run: 1,1 1,2",
+            // A category of no ids in the tables is told, with none.
+            "arts: 0 / 0 run, 0 excluded",
+            "kinds: 0 / 0 run, 0 excluded",
+            "slots: 0 / 0 run, 0 excluded",
         ]
     );
+    let mut json = report.json();
+    json["categories"].as_array_mut().unwrap().truncate(2);
     assert_eq!(
-        report.json(),
+        json,
         json!({
             "on": true,
             "categories": [
@@ -97,6 +103,41 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             ],
         })
     );
+}
+
+#[test]
+fn the_arts_made_and_the_items_kinds_and_slots_are_read_from_their_events() {
+    let mut events = Events::default();
+    let mut coverage = Coverage::default();
+    coverage.turn(true, &mut events);
+    assert!(events.takes(Kind::Art) && events.takes(Kind::Item));
+    let made = |art| json!({ "maker": "5v0", "type": null, "art": art, "level": 1 });
+    events.push(Kind::Art, "made", 1.0, made(1032));
+    events.push(Kind::Art, "made", 1.0, made(12));
+    events.push(
+        Kind::Item,
+        "picked",
+        1.0,
+        json!({ "item": 5, "category": 40 }),
+    );
+    // A kind not known, before the drops' tables are read, is not counted.
+    events.push(
+        Kind::Item,
+        "used",
+        1.0,
+        json!({ "item": 6, "category": null }),
+    );
+    events.push(
+        Kind::Item,
+        "worn",
+        1.0,
+        json!({ "item": 7, "category": 3, "slot": 4 }),
+    );
+    coverage.read(&events);
+    let set = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<BTreeSet<_>>();
+    assert_eq!(coverage.run[&Category::Arts], set(&["1032", "12"]));
+    assert_eq!(coverage.run[&Category::Kinds], set(&["3", "40"]));
+    assert_eq!(coverage.run[&Category::Slots], set(&["4"]));
 }
 
 #[test]

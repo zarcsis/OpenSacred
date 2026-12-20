@@ -312,3 +312,142 @@ fn a_players_clips_are_told_as_they_begin_end_and_go_off_it() {
         "the top of the hierarchy"
     );
 }
+
+/// The records from `after` on, without their times.
+fn records_after(app: &App, after: u64) -> Vec<Value> {
+    app.world()
+        .resource::<Events>()
+        .since(after, &[])
+        .map(|event| {
+            let mut record = event.json();
+            record.as_object_mut().unwrap().remove("time");
+            record.as_object_mut().unwrap().remove("seq");
+            record
+        })
+        .collect()
+}
+
+/// A creature's mind of the type `creature`.
+fn mind(creature: u32) -> crate::ai::Mind {
+    crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (creature, 2),
+    )
+}
+
+#[test]
+fn an_art_made_is_told_with_its_maker_its_type_and_its_level() {
+    let mut app = app();
+    app.world_mut()
+        .resource_mut::<Events>()
+        .turn(&[Kind::Art], true);
+    let wolf = app.world_mut().spawn(mind(567)).id();
+    let nobody = app.world_mut().spawn_empty().id();
+    app.world_mut().write_message(Made {
+        maker: wolf,
+        art: 1032,
+        level: 4,
+    });
+    app.world_mut().write_message(Made {
+        maker: nobody,
+        art: 12,
+        level: 1,
+    });
+    app.update();
+    assert_eq!(
+        records_after(&app, 0),
+        [
+            json!({
+                "kind": "art", "name": "made",
+                "maker": wolf.to_string(), "type": 567, "art": 1032, "level": 4,
+            }),
+            json!({
+                "kind": "art", "name": "made",
+                "maker": nobody.to_string(), "type": null, "art": 12, "level": 1,
+            }),
+        ]
+    );
+}
+
+#[test]
+fn an_effect_is_told_as_a_creatures_list_holds_more_of_its_id_from_the_frame_before() {
+    use opensacred_rules::fight::Effect;
+
+    let mut app = app();
+    app.insert_resource(State::new(AppState::InGame));
+    app.world_mut()
+        .resource_mut::<Events>()
+        .turn(&[Kind::Effect], true);
+    let mut held = crate::effects::Effects::default();
+    held.add(Effect::new(3, 1.0), 10.0);
+    let wolf = app.world_mut().spawn((mind(567), held)).id();
+    app.update();
+    assert!(
+        records_after(&app, 0).is_empty(),
+        "what a list holds as the kind turns on is not given"
+    );
+    let add = |app: &mut App, id| {
+        app.world_mut()
+            .get_mut::<crate::effects::Effects>(wolf)
+            .unwrap()
+            .add(Effect::new(id, 1.0), 10.0);
+        app.update();
+    };
+    add(&mut app, 7);
+    add(&mut app, 3);
+    app.update();
+    assert_eq!(
+        records_after(&app, 0),
+        [
+            json!({
+                "kind": "effect", "name": "given",
+                "creature": wolf.to_string(), "type": 567, "effect": 7,
+            }),
+            json!({
+                "kind": "effect", "name": "given",
+                "creature": wolf.to_string(), "type": 567, "effect": 3,
+            }),
+        ]
+    );
+}
+
+#[test]
+fn the_heros_items_are_told_as_it_picks_up_uses_and_wears_them() {
+    let mut app = app();
+    app.insert_resource(State::new(AppState::InGame))
+        .init_resource::<Pack>();
+    app.world_mut()
+        .resource_mut::<Events>()
+        .turn(&[Kind::Item], true);
+    app.update();
+    app.world_mut().write_message(Taken(500));
+    app.world_mut().write_message(Spent(501));
+    let worn = opensacred_rules::drops::Dropped {
+        kind: opensacred_rules::drops::Kind::Weapon,
+        item: 7919,
+        level: 1,
+        key: 0,
+        quality: 0,
+        amount: 1,
+        values: None,
+        named: None,
+        socketed: Vec::new(),
+        name_key: 0,
+        script: None,
+    };
+    app.world_mut().resource_mut::<Pack>().worn[3] = Some((1, worn));
+    app.update();
+    app.update();
+    assert_eq!(
+        records_after(&app, 0),
+        [
+            json!({ "kind": "item", "name": "picked", "item": 500, "category": null }),
+            json!({ "kind": "item", "name": "used", "item": 501, "category": null }),
+            json!({ "kind": "item", "name": "worn", "item": 7919, "category": null, "slot": 3 }),
+        ]
+    );
+}

@@ -52,7 +52,7 @@ fn use_scripted(
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (shown, page): (Option<Res<Shown>>, Res<crate::inventory::Page>),
     mut pack: ResMut<Pack>,
-    mut used: MessageWriter<Used>,
+    (mut used, mut spent): (MessageWriter<Used>, MessageWriter<crate::pickup::Spent>),
 ) {
     if !shown.is_some_and(|shown| shown.0)
         || pack.held.is_some()
@@ -74,6 +74,7 @@ fn use_scripted(
     let item = pack.take_out(key).map_or(0, |(_, dropped)| dropped.item);
     info!("runes: the hero uses {item}, which runs {function}");
     used.write(Used(function));
+    spent.write_batch((item != 0).then_some(crate::pickup::Spent(item)));
 }
 
 /// The right button on a rune or a book of the grid, the cursor empty: the hero reads it.
@@ -90,9 +91,10 @@ fn read(
     hero: Option<Res<Hero>>,
     arts: Option<ResMut<HeroArts>>,
     combats: Query<&crate::fight::Combat, With<crate::hero::Body>>,
-    (mut sounds, mut told): (
+    (mut sounds, mut told, mut spent): (
         MessageWriter<sfx::Play>,
         MessageWriter<crate::sparkles::Told>,
+        MessageWriter<crate::pickup::Spent>,
     ),
 ) {
     if !shown.0 || pack.held.is_some() || !buttons.just_pressed(MouseButton::Right) {
@@ -125,6 +127,7 @@ fn read(
     if tables.category(dropped.item) == BOOK {
         let new = pack.read(dropped.item);
         pack.use_up(placed.key);
+        spent.write(crate::pickup::Spent(dropped.item));
         used_up(&mut sounds);
         if new {
             told.write(crate::sparkles::Told::BookButton);
@@ -176,6 +179,7 @@ fn read(
         Ok(()) => {
             told.write(crate::sparkles::Told::SpellsTab);
             pack.use_up(placed.key);
+            spent.write(crate::pickup::Spent(dropped.item));
             used_up(&mut sounds);
             info!("runes: the hero reads {}: the art {art}", dropped.item);
         }
@@ -189,6 +193,7 @@ pub struct RunesPlugin;
 impl Plugin for RunesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Used>()
+            .add_message::<crate::pickup::Spent>()
             .add_systems(
                 PreUpdate,
                 use_scripted

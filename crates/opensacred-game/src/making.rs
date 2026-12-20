@@ -509,6 +509,7 @@ pub struct MakingPlugin;
 impl Plugin for MakingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Selected>()
+            .add_message::<crate::events::Made>()
             .insert_resource(Dice(crate::seed::dice(2)))
             .add_systems(
                 Update,

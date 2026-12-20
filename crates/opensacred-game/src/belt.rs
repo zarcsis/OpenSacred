@@ -149,7 +149,10 @@ fn drink(
         (Without<Body>, Without<crate::riding::Horse>),
     >,
     mut horses: Query<&mut Health, (With<crate::riding::Horse>, Without<Body>)>,
-    mut sounds: MessageWriter<sfx::Play>,
+    (mut sounds, mut spent): (
+        MessageWriter<sfx::Play>,
+        MessageWriter<crate::pickup::Spent>,
+    ),
     mut dice: Local<Option<Rng>>,
 ) {
     // A character's press or its repeat, the first of the frame's (`0x618090`).
@@ -239,6 +242,7 @@ fn drink(
         (combos.as_deref_mut(), &mut sounds, dice),
     ) {
         pack.use_up(key);
+        spent.write(crate::pickup::Spent(item));
         play(&mut sounds, USED_UP);
     }
 }
@@ -367,7 +371,8 @@ pub struct BeltPlugin;
 
 impl Plugin for BeltPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::InGame), begin)
+        app.add_message::<crate::pickup::Spent>()
+            .add_systems(OnEnter(AppState::InGame), begin)
             .add_systems(
                 Update,
                 (light, drink.in_set(Unpaused)).run_if(in_state(AppState::InGame)),

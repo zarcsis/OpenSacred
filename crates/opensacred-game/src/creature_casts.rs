@@ -586,13 +586,24 @@ fn begin(
         Res<crate::fight::Rules>,
         Option<Res<crate::npcs::Npcs>>,
     ),
-    mut sights: MessageWriter<crate::cast_sights::CreatureCast>,
+    (mut sights, mut made): (
+        MessageWriter<crate::cast_sights::CreatureCast>,
+        MessageWriter<crate::events::Made>,
+    ),
 ) {
     for (entity, mut cast, mind, combat, rank, npc) in &mut casting {
         if cast.begun {
             continue;
         }
         cast.begun = true;
+        made.write(crate::events::Made {
+            maker: entity,
+            art: cast.spell,
+            level: rules.creature_spell_level(
+                mind.level,
+                rank.map_or(crate::fight::Rank::Common, |rank| rank.0),
+            ),
+        });
         if casts::throws_trap(cast.spell) {
             // A trap thrown as the Dark Elf's executor throws it: its clip once at the rate 1.0,
             // the ball as its share passes (`0x50A0FA`, `0x509987`, #2731).
@@ -2505,19 +2516,21 @@ pub struct CreatureCastsPlugin;
 
 impl Plugin for CreatureCastsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PendingCasts>().add_systems(
-            Update,
-            (
-                (pending, ordered, begin, act, end).chain(),
-                (summon, dismiss),
-                home,
-                throw,
-                burn,
-                spread,
-                druid_thorns,
-            )
-                .in_set(Playing),
-        );
+        app.init_resource::<PendingCasts>()
+            .add_message::<crate::events::Made>()
+            .add_systems(
+                Update,
+                (
+                    (pending, ordered, begin, act, end).chain(),
+                    (summon, dismiss),
+                    home,
+                    throw,
+                    burn,
+                    spread,
+                    druid_thorns,
+                )
+                    .in_set(Playing),
+            );
     }
 }
 
@@ -3127,6 +3140,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(crate::fight::Rules::default())
             .add_message::<crate::cast_sights::CreatureCast>()
+            .add_message::<crate::events::Made>()
             .add_systems(Update, begin);
         // An eiterblume's reach is 400 + 50·L at its level of the art, ⌊level/5⌋ + 1: 450 below
         // the level 5, 500 from 5, 550 from 10, beyond the rate's 500.

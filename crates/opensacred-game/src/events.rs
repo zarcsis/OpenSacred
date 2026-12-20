@@ -4,8 +4,8 @@
 //! Each kind's system reads what the game already sends or holds, and runs only while its kind is
 //! on: the fight's messages and deaths, named as the original's driver's traces of its group
 //! `fight` name theirs (docs/03 §3.8); the quests' flags and the quest book; the animation
-//! players' clips; the sectors spawned. The commands run are pushed where they run
-//! (`command::record`).
+//! players' clips; the sectors spawned; the arts made ([`Made`]), the effects' lists and the
+//! hero's items (#5758). The commands run are pushed where they run (`command::record`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -13,6 +13,7 @@ use bevy::animation::ActiveAnimation;
 use bevy::animation::graph::{
     AnimationGraphHandle, AnimationGraphNode, AnimationNodeIndex, AnimationNodeType,
 };
+use bevy::ecs::system::SystemParam;
 use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use clap::ValueEnum;
@@ -20,9 +21,14 @@ use opensacred_rules::quests;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::ai::Mind;
+use crate::arts::HeroArts;
+use crate::effects::Effects;
 use crate::fight::{Experience, Hit, Struck};
 use crate::game::AppState;
+use crate::hero::Body;
 use crate::npcs::Dies;
+use crate::pickup::{Pack, Spent, Taken};
 use crate::sectors::Streamer;
 
 /// The records the ring keeps.
@@ -45,16 +51,25 @@ pub enum Kind {
     Streaming,
     /// A command that a script or remote control ran, and what it gave or why it failed.
     Command,
+    /// An art or a spell made.
+    Art,
+    /// An effect given to a creature.
+    Effect,
+    /// An item that the hero picked up, wore or used.
+    Item,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Fight,
         Kind::Quest,
         Kind::Clip,
         Kind::Streaming,
         Kind::Command,
+        Kind::Art,
+        Kind::Effect,
+        Kind::Item,
     ];
 
     /// Those that remote control turns on as it starts: the clips' many records and the commands
@@ -69,6 +84,9 @@ impl Kind {
             Kind::Clip => "clip",
             Kind::Streaming => "streaming",
             Kind::Command => "command",
+            Kind::Art => "art",
+            Kind::Effect => "effect",
+            Kind::Item => "item",
         }
     }
 }
@@ -530,6 +548,186 @@ fn sectors(
     *seen = Some((turn, now_seen));
 }
 
+/// An art or a spell made, as its clip begins: its maker, its id and the level it is made at
+/// (`making`, `creature_arts`, `creature_casts`), which the kind `art` tells (#5758).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Made {
+    /// The creature that makes it, the hero or another.
+    pub maker: Entity,
+    /// The art's or the spell's id.
+    pub art: u16,
+    /// The level that it is made at.
+    pub level: u32,
+}
+
+/// The creatures' types, which the arts' and the effects' records name.
+#[derive(SystemParam)]
+struct Types<'w, 's> {
+    /// The creatures' minds, whose types they hold.
+    minds: Query<'w, 's, &'static Mind>,
+    /// The hero.
+    heroes: Query<'w, 's, (), With<Body>>,
+    /// The hero's arts, whose kind is its class's type.
+    hero: Option<Res<'w, HeroArts>>,
+}
+
+impl Types<'_, '_> {
+    /// The type of the creature `entity`: its mind's ([`Mind`]), the hero's its class's
+    /// ([`HeroArts::kind`]); none for another.
+    fn of(&self, entity: Entity) -> Option<u32> {
+        self.minds
+            .get(entity)
+            .map(|mind| mind.creature)
+            .ok()
+            .or_else(|| {
+                self.heroes
+                    .contains(entity)
+                    .then(|| self.hero.as_ref().map(|hero| hero.kind))
+                    .flatten()
+            })
+    }
+}
+
+/// The arts and the spells made (`made`): the maker, its type, the art's id and its level.
+fn arts_made(
+    mut events: ResMut<Events>,
+    time: Res<Time<Virtual>>,
+    mut made: MessageReader<Made>,
+    types: Types,
+) {
+    let time = now(&time);
+    for made in made.read() {
+        events.push(
+            Kind::Art,
+            "made",
+            time,
+            json!({
+                "maker": made.maker.to_string(),
+                "type": types.of(made.maker),
+                "art": made.art,
+                "level": made.level,
+            }),
+        );
+    }
+}
+
+/// The entries of each effect's id that a creature's list `effects` holds.
+fn entries(effects: &Effects) -> BTreeMap<u32, usize> {
+    let mut held = BTreeMap::new();
+    for timed in effects.timed() {
+        *held.entry(timed.effect.id).or_insert(0) += 1;
+    }
+    held
+}
+
+/// The effects given (`given`): an effect's id of which a creature's list holds more entries
+/// than at the frame before, the creature, its type and the id; from a game's start or load on.
+fn effects_given(
+    mut events: ResMut<Events>,
+    (time, state): (Res<Time<Virtual>>, Option<Res<State<AppState>>>),
+    (lists, mut gone): (Query<(Entity, Ref<Effects>)>, RemovedComponents<Effects>),
+    types: Types,
+    mut seen: Local<Seen<HashMap<Entity, BTreeMap<u32, usize>>>>,
+) {
+    let turn = events.turned_on(Kind::Effect);
+    let fresh = !in_game(state.as_deref()) || !seen.as_ref().is_some_and(|(was, _)| *was == turn);
+    if fresh {
+        gone.clear();
+        *seen = in_game(state.as_deref()).then(|| {
+            let held = lists.iter().map(|(entity, list)| (entity, entries(&list)));
+            (turn, held.collect())
+        });
+        return;
+    }
+    let Some((_, before)) = seen.as_mut() else {
+        return;
+    };
+    for entity in gone.read() {
+        before.remove(&entity);
+    }
+    let time = now(&time);
+    for (entity, list) in &lists {
+        if !list.is_changed() {
+            continue;
+        }
+        let holds = entries(&list);
+        let had = before.get(&entity);
+        for (&effect, &count) in &holds {
+            if count > had.and_then(|had| had.get(&effect)).copied().unwrap_or(0) {
+                events.push(
+                    Kind::Effect,
+                    "given",
+                    time,
+                    json!({
+                        "creature": entity.to_string(),
+                        "type": types.of(entity),
+                        "effect": effect,
+                    }),
+                );
+            }
+        }
+        before.insert(entity, holds);
+    }
+}
+
+/// The hero's items picked up into its pack (`picked`), used (`used`) and worn (`worn`: an item
+/// in a slot of the equipment's that held another or none at the frame before): each its type,
+/// its kind (`category`: its category, `items.pak +0x2E`, none before the drops' tables are
+/// read) and, worn, its slot; the worn from a game's start or load on.
+fn items(
+    mut events: ResMut<Events>,
+    (time, state): (Res<Time<Virtual>>, Option<Res<State<AppState>>>),
+    (mut taken, mut spent): (MessageReader<Taken>, MessageReader<Spent>),
+    (pack, tables): (Option<Res<Pack>>, Option<Res<crate::drops::Tables>>),
+    mut seen: Local<Seen<Vec<Option<u32>>>>,
+) {
+    let time = now(&time);
+    let category = |item: u32| tables.as_deref().map(|tables| tables.category(item));
+    for &Taken(item) in taken.read() {
+        events.push(
+            Kind::Item,
+            "picked",
+            time,
+            json!({ "item": item, "category": category(item) }),
+        );
+    }
+    for &Spent(item) in spent.read() {
+        events.push(
+            Kind::Item,
+            "used",
+            time,
+            json!({ "item": item, "category": category(item) }),
+        );
+    }
+    let Some(pack) = pack.filter(|_| in_game(state.as_deref())) else {
+        *seen = None;
+        return;
+    };
+    let turn = events.turned_on(Kind::Item);
+    let worn: Vec<Option<u32>> = pack
+        .worn
+        .iter()
+        .map(|worn| worn.as_ref().map(|(_, dropped)| dropped.item))
+        .collect();
+    if let Some((was, before)) = seen.as_ref()
+        && *was == turn
+    {
+        for (slot, (&wears, &had)) in worn.iter().zip(before).enumerate() {
+            if let Some(item) = wears
+                && wears != had
+            {
+                events.push(
+                    Kind::Item,
+                    "worn",
+                    time,
+                    json!({ "item": item, "category": category(item), "slot": slot }),
+                );
+            }
+        }
+    }
+    *seen = Some((turn, worn));
+}
+
 /// The systems that record the channel's events in `Last`, after which a reader sees the
 /// frame's (`coverage`).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -541,6 +739,9 @@ pub struct EventsPlugin;
 impl Plugin for EventsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Events>()
+            .add_message::<Made>()
+            .add_message::<Taken>()
+            .add_message::<Spent>()
             .add_observer(death)
             .add_systems(
                 Last,
@@ -549,6 +750,9 @@ impl Plugin for EventsPlugin {
                     quest_steps.run_if(takes(Kind::Quest)),
                     clips.run_if(takes(Kind::Clip)),
                     sectors.run_if(takes(Kind::Streaming)),
+                    arts_made.run_if(takes(Kind::Art)),
+                    effects_given.run_if(takes(Kind::Effect)),
+                    items.run_if(takes(Kind::Item)),
                 )
                     .in_set(Recorded),
             );
