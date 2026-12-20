@@ -605,9 +605,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // Its comets at her left hand for its seconds (861, `0x50C633`).
         crate::elf_sights::multi_shot(commands, hero, level, seconds);
         arts.start(making.art);
-        // Not followed (#5622): under a combo the runner gives the next step at once, its
-        // test of the clip waived (`0x50C773`).
-        end(commands);
+        // Under a combo the runner gives the next step at once, its test of the clip waived
+        // (`0x50C773`).
+        call_runner(commands, hero);
         return;
     }
     // The `Rundum` with a bow is the hero's shot of its arrows at its target and its
@@ -660,8 +660,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         if shot != arts::BOW_RUNDUM {
             arts.start_with(making.art, 1.0, None);
         }
-        // Not followed (#5622): under a combo the runner gives the next step at the shot's end
-        // (`0x4FDAC8`), and a special arrow's without a bow at once (`0x50C7AF`).
+        // Under a combo the runner gives the next step at the shot's end (`0x4FDAC8`,
+        // `crate::attack`).
         end(commands);
         return;
     }
@@ -692,10 +692,13 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .entity(hero)
                 .insert(crate::attack::Attack::shot(making.target, special));
             arts.start(making.art);
+            // Under a combo the runner gives the next step at the shot's end (`0x4FDAC8`).
+            end(commands);
         } else {
+            // Under a combo the runner gives the next step at once (`0x50C7AF`).
             info!("making: {} wants a bow or a crossbow", making.art);
+            call_runner(commands, hero);
         }
-        end(commands);
         return;
     }
     let Some(action) = clips.arts.iter().find(|a| a.style == style) else {
