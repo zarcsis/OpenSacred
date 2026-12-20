@@ -139,7 +139,8 @@ The commands are the one way in: the console, the scripts and the remote protoco
   A hold that lasts 10 s by the wall clock is given up, the log naming what held it.
   A held frame is the background's alone (#5778): of `Update` only the world's building runs (`fixed_step::Builds`, through Bevy's stepping), which takes in, or makes drawable, what the background made, so that what holds the steps, and for how many frames, changes nothing of the play; the script, sent input, screenshots and recordings wait for a step.
   A system joins the building only if it changes nothing on a frame that brings it nothing, draws no dice that the play draws and reads no clock; a hold's test is true only while the building's systems alone can make it false.
-  The player's own keys and clicks in a held frame are lost to the play, and the spoken lines still end by the audio thread's clock (#5784).
+  The player's own keys and clicks in a held frame are lost to the play.
+  A line that the play waits on (a voice, an idle noise, a breath, a remark, a voice-over) ends by the game's clock under the flag, its sample's length over its rate after it began (`sounding`, #5784); the loops, the music and the footsteps still end by the audio thread's, which steers nothing of the play.
   With `RUST_LOG=info,opensacred_game::fixed_step=debug` the log names each hold and the step it follows.
   The world takes the background's work in one order whichever thread ends first: the sectors built are taken together once the last ends, by their places, and the asset server hands over what loaded only while no load and no sector is under way.
   Every schedule of the world runs its systems one at a time, in one order: those that the schedules leave unordered would run in whichever order the threads take them, and two runs part ways (#5343).

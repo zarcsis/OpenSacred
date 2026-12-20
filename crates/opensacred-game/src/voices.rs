@@ -45,9 +45,8 @@ use bevy::prelude::{
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, Mut, Plugin, Query, Res, ResMut,
     Resource, Time, Update, Vec3, With, Without, World,
 };
-use bevy_kira_audio::prelude::{
-    Audio, AudioChannel, AudioControl, AudioInstance, AudioTween, PlaybackState,
-};
+use bevy_kira_audio::MainTrack;
+use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioInstance, AudioTween};
 use opensacred_data::tables::{IDLE_NOISES, IdleNoise, IdleNoises, IdleSound, VOICES, Voice};
 
 use crate::files;
@@ -55,7 +54,9 @@ use crate::frame::Unpaused;
 use crate::hero::{self, Body};
 use crate::npcs::Dies;
 use crate::sfx::{self, Sfx};
+use crate::sounding::Sounding;
 use crate::spawning::Rng;
+use crate::volumes::Speech;
 
 /// The groups of a creature's profile that the fight passes (docs/re/sound.md, "Profile groups").
 pub const ATTACK: u8 = 1;
@@ -454,31 +455,30 @@ pub(crate) struct Speaking(pub(crate) Handle<AudioInstance>, pub(crate) bool);
 pub struct NamedLine(Option<Handle<AudioInstance>>, bool);
 
 impl NamedLine {
-    /// Whether a line by name plays on the speech's channel `audio` (`volumes`).
-    pub(crate) fn plays(&self, audio: &AudioChannel<crate::volumes::Speech>) -> bool {
-        self.0.as_ref().is_some_and(|line| {
-            matches!(
-                audio.state(line),
-                PlaybackState::Playing { .. } | PlaybackState::Queued
-            )
-        })
+    /// Whether a line by name sounds on the speech's channel `audio` (`volumes`), as `sounding`
+    /// tells.
+    pub(crate) fn plays(&self, sounding: &Sounding, audio: &AudioChannel<Speech>) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|line| sounding.sounds(line, audio))
     }
 
-    /// Whether a line by name that the hero speaks plays on the speech's channel `audio`.
-    pub(crate) fn hero_plays(&self, audio: &AudioChannel<crate::volumes::Speech>) -> bool {
-        self.1 && self.plays(audio)
+    /// Whether a line by name that the hero speaks sounds on the speech's channel `audio`.
+    pub(crate) fn hero_plays(&self, sounding: &Sounding, audio: &AudioChannel<Speech>) -> bool {
+        self.1 && self.plays(sounding, audio)
     }
 
-    /// `line` now the line by name, the hero's where `hero`, the one before stopped; with none,
-    /// only the stop (`0x693FB0`). The line stopped, if one was.
+    /// `line` now the line by name, the hero's where `hero`, the one before stopped, in `sounding`
+    /// too; with none, only the stop (`0x693FB0`). The line stopped, if one was.
     pub(crate) fn name(
         &mut self,
-        instances: &mut Assets<AudioInstance>,
+        (instances, sounding): (&mut Assets<AudioInstance>, &mut Sounding),
         line: Option<Handle<AudioInstance>>,
         hero: bool,
     ) -> Option<Handle<AudioInstance>> {
         self.1 = hero && line.is_some();
         let old = std::mem::replace(&mut self.0, line)?;
+        sounding.stop(&old);
         if let Some(mut instance) = instances.get_mut(&old) {
             debug!("voices: the line by name stops");
             instance.stop(AudioTween::default());
@@ -490,13 +490,15 @@ impl NamedLine {
 /// [`NamedLine::name`] in `world`: `line`, a dialogue's voice-over, now the line by name, or the
 /// line by name stopped (`talk`).
 pub fn name_line(world: &mut World, line: Option<Handle<AudioInstance>>) {
-    if !world.contains_resource::<NamedLine>() {
+    if !world.contains_resource::<NamedLine>() || !world.contains_resource::<Sounding>() {
         return;
     }
     world.resource_scope(|world, mut named: Mut<NamedLine>| {
-        if let Some(mut instances) = world.get_resource_mut::<Assets<AudioInstance>>() {
-            named.name(&mut instances, line, false);
-        }
+        world.resource_scope(|world, mut sounding: Mut<Sounding>| {
+            if let Some(mut instances) = world.get_resource_mut::<Assets<AudioInstance>>() {
+                named.name((&mut instances, &mut sounding), line, false);
+            }
+        });
     });
 }
 
@@ -844,7 +846,7 @@ fn speak(
         ResMut<sfx::Placed>,
     ),
     mut instances: ResMut<Assets<AudioInstance>>,
-    mut named_line: ResMut<NamedLine>,
+    (mut named_line, mut sounding): (ResMut<NamedLine>, ResMut<Sounding>),
     time: Res<Time>,
     (names, foes): (
         Option<Res<Names>>,
@@ -864,13 +866,8 @@ fn speak(
     let the_hero = heroes.iter().next();
     let listener = the_hero.map(|(_, at)| at.translation());
     let hero_type = hero.as_ref().map(|hero| hero.creature);
-    let playing = |speaking: Option<&Speaking>| {
-        speaking.is_some_and(|s| {
-            matches!(
-                audio.state(&s.0),
-                PlaybackState::Playing { .. } | PlaybackState::Queued
-            )
-        })
+    let playing = |sounding: &Sounding, speaking: Option<&Speaking>| {
+        speaking.is_some_and(|s| sounding.sounds(&s.0, &*audio))
     };
     // The hero as its comments look at it: its level, its health in per cent and whether its
     // own grunt of its profile still sounds.
@@ -883,7 +880,7 @@ fn speak(
         |(_, _, _, speaking, (health, _))| HeroState {
             level: health.map_or(1, |h| h.level),
             health: percent(health),
-            grunts: speaking.is_some_and(|s| !s.1 && playing(Some(s))),
+            grunts: speaking.is_some_and(|s| !s.1 && playing(&sounding, Some(s))),
         },
     );
     let mut said = Vec::new();
@@ -976,8 +973,8 @@ fn speak(
                 at: Some(line.speaker),
                 rate: (0.45, sfx::Roll::Tenths),
             });
-            if named_line.plays(&speech) {
-                let stopped = named_line.name(&mut instances, None, false);
+            if named_line.plays(&sounding, &speech) {
+                let stopped = named_line.name((&mut instances, &mut sounding), None, false);
                 if speaking.is_some_and(|s| s.1 && stopped.as_ref() == Some(&s.0)) {
                     speaking = None;
                     cried = true;
@@ -997,7 +994,7 @@ fn speak(
             continue;
         };
         let waiting = voices.waits.get(&id).is_some_and(|&until| until > now);
-        let play = match play(line.group, playing(speaking), waiting) {
+        let play = match play(line.group, playing(&sounding, speaking), waiting) {
             // The line by name that the cry stopped gives way.
             Play::Plays if cried => Play::Interrupts,
             play => play,
@@ -1016,7 +1013,7 @@ fn speak(
     for cry in cries.read() {
         // It gives way to a line by name of the hero's that plays, and plays over its other
         // lines, stopping another speaker's line by name (`0x682A86`–`0x682AAA`, #3938).
-        if named_line.hero_plays(&speech) {
+        if named_line.hero_plays(&sounding, &speech) {
             continue;
         }
         if let Some((id, file)) = hero_type.and_then(|creature| {
@@ -1063,13 +1060,14 @@ fn speak(
         };
         match line.play {
             Play::GivesWay => continue,
-            Play::Plays if playing(speaking) => continue,
+            Play::Plays if playing(&sounding, speaking) => continue,
             Play::Plays | Play::Over => {}
             Play::Interrupts => {
-                if let Some(speaking) = speaking
-                    && let Some(mut old) = instances.get_mut(&speaking.0)
-                {
-                    old.stop(AudioTween::default());
+                if let Some(speaking) = speaking {
+                    sounding.stop(&speaking.0);
+                    if let Some(mut old) = instances.get_mut(&speaking.0) {
+                        old.stop(AudioTween::default());
+                    }
                 }
             }
         }
@@ -1088,14 +1086,19 @@ fn speak(
         let sample = sfx.sample(line.id, line.file, &assets);
         // A line by name at the speech's volume, the others at the effects' (`volumes`).
         let mut playing = if line.named {
-            speech.play(sample)
+            speech.play(sample.clone())
         } else {
-            audio.play(sample)
+            audio.play(sample.clone())
         };
         let instance = playing
             .miles(volume, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
+        if line.named {
+            sounding.keep::<Speech>(&instance, &sample, f64::from(rate), now);
+        } else {
+            sounding.keep::<MainTrack>(&instance, &sample, f64::from(rate), now);
+        }
         if !line.named {
             placed.follow(sfx::Following::new(
                 instance.clone(),
@@ -1112,7 +1115,11 @@ fn speak(
         );
         // A line by name stops the one that plays, a dialogue's voice-over too.
         if line.named {
-            named_line.name(&mut instances, Some(instance.clone()), true);
+            named_line.name(
+                (&mut instances, &mut sounding),
+                Some(instance.clone()),
+                true,
+            );
         }
         commands
             .entity(line.speaker)
@@ -1428,11 +1435,12 @@ fn flight(
         ),
         (Without<Body>, Without<Dies>),
     >,
-    (assets, audio, mut named_line): (
+    (assets, audio, mut named_line, mut sounding): (
         Res<AssetServer>,
         // The hero's comment at the speech's volume (`volumes`).
-        Res<AudioChannel<crate::volumes::Speech>>,
+        Res<AudioChannel<Speech>>,
         ResMut<NamedLine>,
+        ResMut<Sounding>,
     ),
     (time, mut most_engaged): (Res<Time>, ResMut<Engaged>),
 ) {
@@ -1544,7 +1552,7 @@ fn flight(
     if crate::settings::low_sound(settings.as_deref()) {
         return;
     }
-    let named = named_line.plays(&audio);
+    let named = named_line.plays(&sounding, &audio);
     let Some((id, file)) = line
         .name(hero.creature, n)
         .and_then(|name| sfx.named(&name))
@@ -1562,10 +1570,11 @@ fn flight(
     let rate = rate(sfx.roll(10), 0.0);
     let sample = sfx.sample(id, file, &assets);
     let instance = audio
-        .play(sample)
+        .play(sample.clone())
         .miles(volume, pan)
         .with_playback_rate(f64::from(rate))
         .handle();
+    sounding.keep::<Speech>(&instance, &sample, f64::from(rate), now);
     // No line by name plays: the slot only takes it, the hero's.
     named_line.0 = Some(instance.clone());
     named_line.1 = true;
@@ -1631,11 +1640,11 @@ fn breathe(
         Without<Dies>,
     >,
     (mut sfx, named_line, mut placed): (ResMut<Sfx>, Res<NamedLine>, ResMut<sfx::Placed>),
-    heard: Res<sfx::Listener>,
+    (heard, mut sounding): (Res<sfx::Listener>, ResMut<Sounding>),
     (assets, audio, mut instances): (Res<AssetServer>, Res<Audio>, ResMut<Assets<AudioInstance>>),
     (time, speech, settings): (
         Res<Time>,
-        Res<AudioChannel<crate::volumes::Speech>>,
+        Res<AudioChannel<Speech>>,
         Option<Res<crate::settings::Settings>>,
     ),
 ) {
@@ -1668,18 +1677,17 @@ fn breathe(
         0.0
     };
     state.rests -= dt;
-    let named = named_line.plays(&speech);
+    let now = time.elapsed_secs_f64();
+    let named = named_line.plays(&sounding, &speech);
     if let Some((handle, plays, sound)) = state.playing.take() {
         if named {
+            sounding.stop(&handle);
             if let Some(mut instance) = instances.get_mut(&handle) {
                 instance.stop(AudioTween::default());
             }
             return;
         }
-        if matches!(
-            audio.state(&handle),
-            PlaybackState::Playing { .. } | PlaybackState::Queued
-        ) {
+        if sounding.sounds(&handle, &*audio) {
             state.playing = Some((handle, plays, sound));
             return;
         }
@@ -1691,6 +1699,7 @@ fn breathe(
                 (entity, at.translation()),
                 *heard,
                 (&assets, &audio, &mut placed),
+                (&mut sounding, now),
             );
             state.playing = again.map(|handle| (handle, plays - 1, sound));
             return;
@@ -1722,18 +1731,21 @@ fn breathe(
         (entity, at.translation()),
         *heard,
         (&assets, &audio, &mut placed),
+        (&mut sounding, now),
     );
     state.playing = handle.map(|handle| (handle, plays, sound));
 }
 
 /// Plays the breath `sound` at the hero `hero` at `at`, at a rate's factor of 0.4 to 0.6 of its
-/// sample's (`playSFX`'s, and 0.5), placed again as it plays.
+/// sample's (`playSFX`'s, and 0.5), placed again as it plays, kept in `sounding` from the game's
+/// time `now`.
 fn play_breath(
     sfx: &mut Sfx,
     (id, file): (u32, String),
     (hero, at): (Entity, Vec3),
     heard: sfx::Listener,
     (assets, audio, placed): (&AssetServer, &Audio, &mut sfx::Placed),
+    (sounding, now): (&mut Sounding, f64),
 ) -> Option<Handle<AudioInstance>> {
     let (volume, pan) = sfx::placed_at(at, Some(at), heard);
     if volume <= 0.0 {
@@ -1742,10 +1754,11 @@ fn play_breath(
     let rate = 0.4 + 0.2 * sfx.share() + 0.5;
     let sample = sfx.sample(id, file, assets);
     let handle = audio
-        .play(sample)
+        .play(sample.clone())
         .miles(volume, pan)
         .with_playback_rate(f64::from(rate))
         .handle();
+    sounding.keep::<MainTrack>(&handle, &sample, f64::from(rate), now);
     placed.follow(sfx::Following::new(handle.clone(), Some(hero), at));
     Some(handle)
 }
@@ -1777,7 +1790,7 @@ fn idle(
     assets: Res<AssetServer>,
     audio: Res<Audio>,
     (time, heard, mut placed): (Res<Time>, Res<sfx::Listener>, ResMut<sfx::Placed>),
-    settings: Option<Res<crate::settings::Settings>>,
+    (settings, mut sounding): (Option<Res<crate::settings::Settings>>, ResMut<Sounding>),
 ) {
     // None at the lowest sound quality (`0x69CB23`).
     if crate::settings::low_sound(settings.as_deref()) {
@@ -1800,12 +1813,7 @@ fn idle(
         if !listed {
             continue;
         }
-        let speaks = speaking.is_some_and(|s| {
-            matches!(
-                audio.state(&s.0),
-                PlaybackState::Playing { .. } | PlaybackState::Queued
-            )
-        });
+        let speaks = speaking.is_some_and(|s| sounding.sounds(&s.0, &*audio));
         let group = if hostile {
             idle_group(record.map_or(AT_REST, Motions::state))
         } else {
@@ -1825,10 +1833,11 @@ fn idle(
         let rate = rate(sfx.roll(10), higher);
         let sample = sfx.sample(id, file, &assets);
         let instance = audio
-            .play(sample)
+            .play(sample.clone())
             .miles(near, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
+        sounding.keep::<MainTrack>(&instance, &sample, f64::from(rate), now);
         placed.follow(sfx::Following::new(
             instance.clone(),
             Some(creature),
