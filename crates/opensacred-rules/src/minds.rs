@@ -113,8 +113,20 @@ const WAKES_MOVING: f32 = 400.0;
 /// (`0x542B20`).
 const FAR_X: f32 = 1_500.0;
 const FAR_Y: f32 = 1_000.0;
-/// How far from home along an axis sends a hostile creature home, in one case of six.
+/// How far from its home along an axis a hostile creature that leaves a settlement walks home,
+/// in one case of six, and within which it stops instead (`0x543217`; docs/re/ai.md, "Dormant and
+/// awake").
 const AWAY: f32 = 200.0;
+/// The sides of a creature that `0x4D4DA0` holds in a settlement, on a settlement's cell where its
+/// home's cell is none ([`in_settlement`]; docs/re/ai.md, "Dormant and awake").
+pub const AWAY_IN_SETTLEMENTS: [u8; 9] = [2, 5, 6, 8, 9, 10, 11, 14, 15];
+
+/// Whether `0x4D4DA0` holds a creature of the side `side` in a settlement, not a player's hero: on
+/// a settlement's cell (`here`), its side one of [`AWAY_IN_SETTLEMENTS`], and its home's cell
+/// (`home`) no settlement's; a player's hero is so on any settlement's cell.
+pub fn in_settlement(side: u8, (here, home): (bool, bool)) -> bool {
+    here && !home && AWAY_IN_SETTLEMENTS.contains(&side)
+}
 /// A step of the idle action: within 150 along each axis (`rand() % 301 − 150`).
 const STEP: i32 = 150;
 /// How far a group's member's step strays from its fellow's (`±50`).
@@ -2146,8 +2158,10 @@ impl Mind {
     /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
     /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
-    /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting walks home in one
-    /// case of six from farther than 200, else takes for its target the hero or a creature of its
+    /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting, it and the hero in
+    /// a settlement that its home is not ([`in_settlement`], `Senses::settled`), in one case of six
+    /// walks home from farther than 200 or stops within it, else takes for its target the hero or
+    /// a creature of its
     /// sector that its look takes ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and
     /// comes at it from
     /// within 800 when it takes it on, has it within its reach, is a boss or a champion of no
@@ -2202,6 +2216,7 @@ impl Mind {
             ranked,
             fellow_fights,
             followed,
+            settled,
         } = *senses;
         let mut thought = Thought::default();
         let distance = (here - hero).length();
@@ -2285,10 +2300,19 @@ impl Mind {
                 // creature of none doing nothing (`0x542B20`, `0x4EE030`).
                 && (self.flags & 0x1 != 0 || self.flags & BEHAVIOURS == 0)
             {
-                let from_home = (here - self.home).abs();
-                if rng.below(6) == 0 && (from_home.x > AWAY || from_home.y > AWAY) {
-                    if !walking {
+                // It and the hero in a settlement, its home none, it leaves it in one case of
+                // six, standing or walking (its strike and its shot taken above): it walks home,
+                // its walk overwritten, or within 200 of its home it stops, and takes no target
+                // (`0x543125`–`0x543272`).
+                let leaves = in_settlement(self.side, (settled.here, settled.home))
+                    && settled.hero
+                    && rng.below(6) == 1;
+                if leaves {
+                    let from_home = (here - self.home).abs();
+                    if from_home.x > AWAY || from_home.y > AWAY {
                         thought.home = Some(self.home);
+                    } else {
+                        thought.stops = true;
                     }
                 } else {
                     // Its target: the hero, or a creature its look takes (`0x5433F2`); else
@@ -5078,7 +5102,7 @@ pub struct Senses<'a> {
     pub hero_idle: bool,
     pub takes_on: bool,
     /// Whether it walks or its strike or its shot plays, its action not 0: it takes no idle
-    /// action then (`0x54EAA3`–`0x54EAC5`), nor a walk home.
+    /// action then (`0x54EAA3`–`0x54EAC5`).
     pub walking: bool,
     /// Whether its strike or its shot plays (the action 3 or 5): the hero's look wakes it not
     /// (`0x54782F`), and woken so it takes its behaviour or does nothing ([`Mind::think`]).
@@ -5112,6 +5136,21 @@ pub struct Senses<'a> {
     /// look ([`stops_looks`]), which only those that look always take then
     /// ([`Mind::think`]).
     pub followed: bool,
+    /// Whether its cell, its home's and the hero's are a settlement's, by which it leaves one
+    /// ([`in_settlement`]).
+    pub settled: Settled,
+}
+
+/// Whether the cells under a creature, under its home (`+0x2B9`) and under the hero bear the
+/// settlement's flag (`+0x1E` bit 1, docs/02 §5.2), which `0x4D4DA0` reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Settled {
+    /// Its own cell's.
+    pub here: bool,
+    /// Its home's cell's.
+    pub home: bool,
+    /// The hero's cell's.
+    pub hero: bool,
 }
 
 /// A creature that an idle hostile creature may take for its foe ([`Senses::foes`]): where it
@@ -5141,6 +5180,8 @@ pub struct Foe {
 pub struct Thought {
     /// It walks home, to this point.
     pub home: Option<Spot>,
+    /// It stops where it stands, its walk ended (`0x54E6D0(1, 0)`).
+    pub stops: bool,
     /// It comes at its target (the AI's state 4).
     pub attacks: bool,
     /// It raises its group's alarm (`0x46AE70`): at its target where it attacks, else standing
