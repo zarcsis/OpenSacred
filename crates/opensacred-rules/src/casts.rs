@@ -1071,8 +1071,9 @@ pub fn trap_of(creature: u32) -> u16 {
 }
 
 /// Whether `spell` is a trap that a creature throws as a pseudo-spell of its casts, as the
-/// flowers leap ([`FLOWER_LEAP`]): ordered at the hero's place, made as the Dark Elf's executor
-/// makes it (`0x4FD0F0`, `0x506770`).
+/// flowers leap ([`FLOWER_LEAP`]): made as the Dark Elf's executor makes it (`0x4FD0F0`,
+/// `0x506770`), at the creature's own target (docs/decisions/fight.md, "The dark elves' and
+/// 701's arts at their own target").
 pub fn throws_trap(spell: u16) -> bool {
     matches!(spell, VENOM | BOMB)
 }

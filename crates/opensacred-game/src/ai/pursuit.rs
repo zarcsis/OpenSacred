@@ -1147,14 +1147,13 @@ pub(super) fn pursue(
                     friend.unwrap_or((entity, here))
                 } else if opensacred_rules::casts::on_itself(spell) {
                     (entity, here)
-                } else if opensacred_rules::casts::mark_8(mind.creature)
-                    && hero_followers.contains(&aimed)
-                    && opensacred_rules::casts::at_the_hero((heros_place - here).xz().length())
-                {
-                    // A follower of the hero within 750 of the hero: at the hero (`0x4D6939`).
-                    (the_hero, heros_place)
                 } else {
-                    (aimed, hero)
+                    at_a_foe(
+                        mind.creature,
+                        ((aimed, hero), hero_followers.contains(&aimed)),
+                        (the_hero, heros_place),
+                        here,
+                    )
                 };
                 // A friend on another level the launch test refuses, the caster itself passing
                 // (`0x51D840`; docs/re/fight.md, "A friend on another level", #3857): it casts
@@ -1565,6 +1564,27 @@ pub(super) fn friends_of<'a>(
                 && opensacred_rules::casts::friend_near((friend.at - here).xz().length())
         })
         .collect()
+}
+
+/// Where the cast of a creature of the type `creature` at a foe goes: at its own target `aimed`
+/// at `at`, the trap of a lich or an animated conjurer among them (docs/decisions/fight.md, "The
+/// dark elves' and 701's arts at their own target"); but a magician's of the mark 8 that stands
+/// at `here` within 750 of the hero `hero` at `heros_place` goes at the hero where its target is
+/// a follower of his (`follows`, `0x4D6939`).
+pub(super) fn at_a_foe(
+    creature: u32,
+    ((aimed, at), follows): ((Entity, Vec3), bool),
+    (hero, heros_place): (Entity, Vec3),
+    here: Vec3,
+) -> (Entity, Vec3) {
+    if opensacred_rules::casts::mark_8(creature)
+        && follows
+        && opensacred_rules::casts::at_the_hero((heros_place - here).xz().length())
+    {
+        (hero, heros_place)
+    } else {
+        (aimed, at)
+    }
 }
 
 /// The friend of `near` whom a magician's aid ([`opensacred_rules::casts::aid`]) gives `spell`,

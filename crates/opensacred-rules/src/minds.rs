@@ -3600,9 +3600,11 @@ impl Mind {
                 return dryads_far_art(rng).map(|art| self.ordered_art(art));
             }
             // A lich or an animated conjurer, by a roll of three of 1 and its deadline below the
-            // clock, throws its trap at the hero's place wherever it stands, its deadline renewed
-            // as the casters' (`0x4D4670(1)`), its melee taken up again from its start at the
-            // cast's end ([`Self::cast_ends`]); else it fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap a pseudo-spell of its casts.
+            // clock, throws its trap, its deadline renewed as the casters' (`0x4D4670(1)`), its
+            // melee taken up again from its start at the cast's end ([`Self::cast_ends`]); else it
+            // fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap is a pseudo-spell of its
+            // casts, aimed at its own target (docs/decisions/fight.md, "The dark elves' and 701's
+            // arts at their own target").
             OwnMark::Trapper => {
                 if rng.below(3) != 1 || !casts::deadline_passed(self.cast_deadline, cast.now) {
                     return None;
