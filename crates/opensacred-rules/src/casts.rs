@@ -1663,11 +1663,8 @@ pub fn princes_guard_place(first: Spot, facing: Spot, index: usize, size: u32) -
 }
 
 /// How near its place a prince's guard turns as its group's first member faces, the rounded root
-/// of the squares, and the decisions it stands after that turn and after its walk there
-/// (`0x4DA88C`–`0x4DA908`).
+/// of the squares (`0x4DA88C`).
 pub const PLACE_NEAR: f32 = 10.0;
-pub const PLACE_TURN_STANDS: u8 = 10;
-pub const PLACE_WALK_STANDS: u8 = 25;
 
 /// The heal and the shields a magician casts on a friend (`0x4D31C0`): `HEILKRAFT` (7), the fire
 /// skin (24) and the stone skin (2).
