@@ -7296,14 +7296,14 @@ fn a_hostile_creature_leaves_a_settlement_that_it_and_the_hero_stand_in_by_one_r
             (self.0)(n)
         }
     }
-    // The hero 300 off, taken on.
+    // It at 1000,1000, the hero 300 off, taken on.
     fn senses(walking: bool, settled: Settled) -> Senses<'static> {
         Senses {
             hero_size: SIZE,
             dt: 0.01,
             seen: false,
-            here: Spot::default(),
-            hero: at(300.0, 0.0),
+            here: at(1000.0, 1000.0),
+            hero: at(1300.0, 1000.0),
             hero_moves: false,
             hero_held: false,
             looked_held: false,
@@ -7330,7 +7330,7 @@ fn a_hostile_creature_leaves_a_settlement_that_it_and_the_hero_stand_in_by_one_r
     // The roll of six at 1, every other at 0.
     let one: fn(u32) -> u32 = |n| u32::from(n == 6);
     let zero: fn(u32) -> u32 = |_| 0;
-    let (far, near) = (at(300.0, 0.0), at(0.0, 100.0));
+    let (far, near) = (at(1300.0, 1000.0), at(1000.0, 1100.0));
     let settled = Settled {
         here: true,
         home: false,
@@ -7358,9 +7358,13 @@ fn a_hostile_creature_leaves_a_settlement_that_it_and_the_hero_stand_in_by_one_r
         assert_eq!(thought.home, Some(far));
         assert!(!thought.attacks && !thought.stops);
     }
-    // Within 200 of its home along both axes, it stops.
-    let thought = think(near, &senses(false, settled), one);
-    assert!(thought.stops && thought.home.is_none() && !thought.attacks);
+    // Beyond 200 along either axis it walks home; within 200 along both, 200 itself, it stops.
+    let thought = think(at(1000.0, 1300.0), &senses(false, settled), one);
+    assert_eq!(thought.home, Some(at(1000.0, 1300.0)));
+    for home in [near, at(1200.0, 1000.0), at(1000.0, 800.0)] {
+        let thought = think(home, &senses(false, settled), one);
+        assert!(thought.stops && thought.home.is_none() && !thought.attacks);
+    }
     // At another roll it takes its target.
     let thought = think(far, &senses(false, settled), zero);
     assert!(thought.attacks && thought.home.is_none() && !thought.stops);
