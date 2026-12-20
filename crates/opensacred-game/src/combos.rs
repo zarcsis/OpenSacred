@@ -74,6 +74,32 @@ impl HeroCombos {
             })
             .collect()
     }
+
+    /// Its combos as JSON: an object each of the values of its line ([`Self::lines`]), unrounded,
+    /// the steps each an art and its level.
+    pub fn json(&self) -> serde_json::Value {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(index, combo)| {
+                let steps: Vec<[u16; 2]> = combo
+                    .steps
+                    .iter()
+                    .flatten()
+                    .map(|&(art, level)| [art, u16::from(level)])
+                    .collect();
+                serde_json::json!({
+                    "combo": index + 1,
+                    "id": combo.id,
+                    "steps": steps,
+                    "time": combo.time,
+                    "speed": combo.speed,
+                    "regenerated": combo.regenerated,
+                    "shown": combo.shown_time(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// Whether the art `art` is one of the hero's combos (the cursor's and a slot's kind 4).
@@ -230,6 +256,16 @@ impl ComboRun {
     pub fn line(&self) -> String {
         let (running, step) = self.running.map_or((0, 0), |run| (run.index + 1, run.step));
         format!("running {running} step {step} mark {}", u8::from(self.mark))
+    }
+
+    /// Its JSON, of the values of its line ([`Self::line`]): the combo that runs (1 to 4) and its
+    /// step, or nulls, and the mark.
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "running": self.running.map(|run| run.index + 1),
+            "step": self.running.map(|run| run.step),
+            "mark": self.mark,
+        })
     }
 }
 
@@ -894,6 +930,58 @@ impl Plugin for CombosPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_combos_and_their_run_give_their_lines_values_as_json() {
+        let mut combos = HeroCombos::default();
+        combos.0[1].steps[0] = Some((1071, 2));
+        combos.0[1].steps[1] = Some((1003, 1));
+        combos.0[1].time = 40.0;
+        combos.0[1].speed = 2.0;
+        combos.0[1].regenerated = 12.5;
+        let lines = combos.lines();
+        assert_eq!(
+            lines[1],
+            format!(
+                "combo 2 ({:#x}): 1071:2 1003:1, time 40.0 s, speed 2.00, regenerated 12.5 s, \
+                 shown 20.0 s",
+                combos.0[1].id
+            )
+        );
+        let json = combos.json();
+        assert_eq!(json.as_array().map(Vec::len), Some(COMBOS));
+        assert_eq!(
+            json[1],
+            serde_json::json!({
+                "combo": 2, "id": combos.0[1].id, "steps": [[1071, 2], [1003, 1]], "time": 40.0,
+                "speed": 2.0, "regenerated": 12.5, "shown": 20.0,
+            })
+        );
+        assert_eq!(json[0]["steps"], serde_json::json!([]));
+
+        let idle = ComboRun::default();
+        assert_eq!(idle.line(), "running 0 step 0 mark 0");
+        assert_eq!(
+            idle.json(),
+            serde_json::json!({ "running": null, "step": null, "mark": false })
+        );
+        let running = ComboRun {
+            running: Some(Run {
+                index: 1,
+                step: 2,
+                target: None,
+                ground: Vec3::ZERO,
+                given: false,
+                seen: false,
+            }),
+            mark: true,
+        };
+        assert_eq!(running.line(), "running 2 step 2 mark 1");
+        assert_eq!(
+            running.json(),
+            serde_json::json!({ "running": 2, "step": 2, "mark": true })
+        );
+    }
 
     #[test]
     fn the_first_step_takes_the_orders_creature_and_the_next_their_own_by_their_kind() {
