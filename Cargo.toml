@@ -28,14 +28,16 @@ bcdec_rs = "0.2.1"
 # picking of meshes and sprites, and Bevy's UI widgets, until they are needed. Of the picking
 # stays that of the interface's nodes, which the menus' items take their pointing and clicks
 # from; png, which common_api holds already, writes the frames that `--screenshot` and
-# `--record` save. Plus the Remote Protocol of `--remote` (docs/10 §8) and the system's
-# clipboard, which the console pastes from.
+# `--record` save. Plus the Remote Protocol of `--remote` (docs/10 §8), the system's clipboard,
+# which the console pastes from, and the stepping, whose skips keep a held frame of the fixed step
+# to the world's building (`fixed_step`).
 bevy = { version = "0.20.0", default-features = false, features = [
     "async_executor",
     "bevy_anti_alias",
     "bevy_asset",
     "bevy_clipboard",
     "bevy_core_pipeline",
+    "bevy_debug_stepping",
     "bevy_gilrs",
     "bevy_gizmos_render",
     "bevy_gltf",

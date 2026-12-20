@@ -832,7 +832,14 @@ impl Plugin for ShadowsPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (attach_mask, cast, soak, ground, detail)
+                // A caster's dried removal is read in the frame after it, held or not.
+                (
+                    attach_mask,
+                    cast,
+                    soak.in_set(crate::fixed_step::Builds),
+                    ground,
+                    detail,
+                )
                     .chain()
                     .in_set(Step::Shadows),
             )

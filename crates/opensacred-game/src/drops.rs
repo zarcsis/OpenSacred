@@ -2152,7 +2152,7 @@ impl Plugin for DropsPlugin {
             .add_message::<Jump>()
             .add_observer(dies)
             .add_systems(Startup, begin)
-            .add_systems(Update, read)
+            .add_systems(Update, read.in_set(crate::fixed_step::Builds))
             .hold_steps("the drops' tables reading", resource_exists::<Reading>)
             .add_systems(
                 Update,
