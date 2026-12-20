@@ -329,6 +329,10 @@ pub fn step(
         return;
     }
     for (index, _) in made {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a footstep that waits to play, of the sound alone"
+        )]
         let stuck = footsteps.played.as_ref().is_some_and(|(step, at)| {
             audio.state(step) == PlaybackState::Queued && time.elapsed().saturating_sub(*at) > STUCK
         });

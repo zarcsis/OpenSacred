@@ -100,6 +100,10 @@ fn roar(
     let near = |at: &GlobalTransform| crate::sfx::screen_distance(at.translation(), hero) < NEAR;
     roars.0.retain(|(fall, handle)| {
         // A loop whose instance is not made yet is starting.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a loop's own sound, which steers nothing of the play"
+        )]
         let playing = instances.get(handle).is_none_or(|instance| {
             matches!(
                 instance.state(),

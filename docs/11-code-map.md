@@ -456,6 +456,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/souls.rs`: The souls of the bodies that vanish
 - `crates/opensacred-game/src/sound.rs`: Footsteps
 - `crates/opensacred-game/src/sound_tap.rs`: The game's whole mix for a recording's sound track
+- `crates/opensacred-game/src/sounding.rs`: Whether a line that the game keeps to ask about later still sounds
 - `crates/opensacred-game/src/sparkle.wesl`: A quad of the interface's sparkles
 - `crates/opensacred-game/src/sparkles.rs`: The interface's sparkles
 - `crates/opensacred-game/src/speed_sights.rs`: The Wood Elf's speed's sight

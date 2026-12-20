@@ -465,7 +465,12 @@ fn replace(
             sound.waited += dt;
             return sound.waited < STARTING;
         };
-        if matches!(instance.state(), PlaybackState::Stopped) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a placed sound let go once it stopped, which steers nothing of the play"
+        )]
+        let stopped = matches!(instance.state(), PlaybackState::Stopped);
+        if stopped {
             return false;
         }
         if let Some(of) = sound.of {

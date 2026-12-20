@@ -938,7 +938,13 @@ fn voice(world: &mut World, sounds: &[String], speaker: Entity) {
             return;
         };
         let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
-        let instance = speech.play(sample).miles(volume, pan).handle();
+        let instance = speech.play(sample.clone()).miles(volume, pan).handle();
+        let now = world
+            .get_resource::<Time>()
+            .map_or(0.0, Time::elapsed_secs_f64);
+        if let Some(mut sounding) = world.get_resource_mut::<crate::sounding::Sounding>() {
+            sounding.keep::<crate::volumes::Speech>(&instance, &sample, 1.0, now);
+        }
         voices::name_line(world, Some(instance));
     }
 }
@@ -1003,19 +1009,27 @@ fn lines(
     (assets, audio): (Res<AssetServer>, Option<Res<Audio>>),
     speech: Option<Res<AudioChannel<crate::volumes::Speech>>>,
     mut sfx: Option<ResMut<Sfx>>,
-    mut named: Option<ResMut<voices::NamedLine>>,
-    mut instances: Option<ResMut<Assets<bevy_kira_audio::AudioInstance>>>,
+    (mut named, mut sounding): (
+        Option<ResMut<voices::NamedLine>>,
+        Option<ResMut<crate::sounding::Sounding>>,
+    ),
+    (mut instances, time): (
+        Option<ResMut<Assets<bevy_kira_audio::AudioInstance>>>,
+        Res<Time>,
+    ),
 ) {
-    let (Some(sfx), Some(audio), Some(speech), Some(named), Some(instances)) = (
+    let (Some(sfx), Some(audio), Some(speech), Some(named), Some(instances), Some(sounding)) = (
         sfx.as_deref_mut(),
         audio,
         speech,
         named.as_deref_mut(),
         instances.as_deref_mut(),
+        sounding.as_deref_mut(),
     ) else {
         lines.clear();
         return;
     };
+    let now = time.elapsed_secs_f64();
     for scripts::ScriptLine(sound) in lines.read() {
         let Some(sample) = line_sample(sfx, sound, &assets) else {
             continue;
@@ -1028,8 +1042,9 @@ fn lines(
             audio.play(sample).miles(volume, pan);
             continue;
         }
-        let instance = speech.play(sample).miles(volume, pan).handle();
-        named.name(instances, Some(instance), false);
+        let instance = speech.play(sample.clone()).miles(volume, pan).handle();
+        sounding.keep::<crate::volumes::Speech>(&instance, &sample, 1.0, now);
+        named.name((instances, sounding), Some(instance), false);
     }
 }
 

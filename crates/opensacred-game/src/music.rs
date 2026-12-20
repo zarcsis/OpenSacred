@@ -234,6 +234,10 @@ impl Music {
         id: u32,
         (instance, source): (Option<&AudioInstance>, Option<&AudioSource>),
     ) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the place in a track left, which the music alone reads"
+        )]
         let heard = instance
             .and_then(|instance| instance.state().position())
             .zip(source.map(|source| source.sound.duration().as_secs_f64()));
@@ -785,6 +789,10 @@ pub fn fight(
             hero_at,
             creatures.iter().map(|(place, mind, ..)| (place, mind)),
         );
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the music's own scene, whose dice are the music's own"
+    )]
     let scene = Scene {
         foes: &foes,
         hero: health.level,
