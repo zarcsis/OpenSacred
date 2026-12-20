@@ -37,6 +37,9 @@ fn slow(
 ) {
     slowed.0.clear();
     for (npc, effects, off) in &npcs {
+        // Not followed (#5737): the 15's remover gives 1.0 back only where no zone of the kind 3
+        // holds the creature's cell, the factor kept there until the zone's step gives it again
+        // (`0x586D80` at `0x5876F6`).
         let factor = match effects {
             _ if off => 0.0,
             Some(effects) if effects.holds(opensacred_rules::fight::TIME) => {

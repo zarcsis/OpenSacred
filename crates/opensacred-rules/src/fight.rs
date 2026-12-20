@@ -4239,6 +4239,44 @@ impl Combat {
 /// remover sets back to 1.0 (`0x586D80`).
 pub const TIME: u32 = 15;
 
+/// The effects that the adder holds alone (`0x582D50`; docs/re/arts.md, "The effects"), where
+/// one of the id holds already: those whose one held takes the new one's seconds, its value and
+/// key kept ([`TIME`], the Shaddar's slaves' mark 32, [`effects::KEPT`] and the Daemon's form 50,
+/// `0x584B16`), and those refused ([`effects::SPEEDS`], the sunglasses' 37 and 61).
+const RENEWED_ALONE: [u32; 4] = [TIME, 32, effects::KEPT, 50];
+const REFUSED_ALONE: [u32; 3] = [effects::SPEEDS, 37, 61];
+/// The least seconds of an effect [`effects::KEPT`] that the adder takes where none holds
+/// (`0x583580`–`0x583592`).
+const KEPT_LEAST: f32 = 1.0;
+
+/// How the effects' adder takes an effect of an id held alone ([`alone`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alone {
+    /// The one held takes the new one's seconds, and keeps its value and its key.
+    Renewed,
+    /// The new one is refused.
+    Refused,
+}
+
+/// How the adder takes an effect of the id `id` where one of the id holds already
+/// (`0x582D50`): renewing it or refused, by [`RENEWED_ALONE`] and [`REFUSED_ALONE`]; none where
+/// it is appended as any other.
+pub fn alone(id: u32) -> Option<Alone> {
+    if RENEWED_ALONE.contains(&id) {
+        Some(Alone::Renewed)
+    } else if REFUSED_ALONE.contains(&id) {
+        Some(Alone::Refused)
+    } else {
+        None
+    }
+}
+
+/// Whether the adder refuses an effect of the id `id` for `seconds` where none of the id holds:
+/// an [`effects::KEPT`] of less than [`KEPT_LEAST`] (`0x583580`–`0x583592`).
+pub fn refused_first(id: u32, seconds: f32) -> bool {
+    id == effects::KEPT && seconds < KEPT_LEAST
+}
+
 /// An NPC's time's factor by its effects `effects` (`0x537160`): the value of the last effect 15
 /// that holds, 0 made 1e-4 so that 0 all but freezes it, else 1.0; its walk and run and their
 /// clips go at its pace times it (`Combat::pace_factor`).
