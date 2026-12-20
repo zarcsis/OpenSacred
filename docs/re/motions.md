@@ -166,6 +166,44 @@ Read 2026-11-28 for #3939 (**confirmed** by code, and **seen** where marked).
   - at the first update after the call, 2 ms on, the clip in play was still the form's stance 145, the blend having not yet put 148 in its place.
   So the 0.11, 0.67 and 0.90 at which 148 came in for #3934 (docs/re/arts.md, "The effects", 50) were the clock's phase, and the clip itself began at its start.
 
+## A looping clip's wrap
+
+Read in `granny.dll` 1.2b at its base `0x10000000` (**confirmed** by code, and **seen** where marked).
+
+- A control's clip time is Granny's clock less the control's start, times its speed, wrapped by its clip's length while it lies below its loops' count of lengths (`0x100016E0`, docs/re/effects.md, "Granny's parameters").
+- The length is the controlled animation's `+0x80` (its virtual `+4`, `0x1001AA80`), which its maker copies from the animation's `+8` (`0x1001AC40`): the clip's last key's time (docs/02 §4.2).
+- Each time step samples every bone but the root at that clip time with the tracks' own wrap off: the bones' pass `0x1001B270` hands `0x1001B120` the flag 0, under which it neither wraps the time nor takes keys across the clip's end, and a split track's sampler (`0x100022B0`) evaluates curves padded to hold their first and last keys (docs/02 §4.2).
+  The root's track goes another way ("A clip over the clip in play" below).
+- So at a clip time of 0 each bone stands at its first keys, and as the time nears the length at its last keys.
+- Nothing blends one loop into the next: the first step past the length samples the clip near its start, so that a bone whose last keys lie off its first moves by that difference within one frame, at each wrap.
+- **Seen**: at each of 5,891 and then 6,830 steps of 21 and 26 controls the clip time was `fmod((clock − start)·speed, length)` exactly, the lengths those of the clips of the creatures about (docs/re/evidence/motions.md, "A rabbit's run wrapped by Granny's clock").
+  A rabbit's run (`RABT_RUN_BH`, 0.38 s, at the speed 1.625) passed its end 12 times in 2.97 s, each time between two frames in a row, from 0.367 to 0.376 s of the clip to 0.014 to 0.075 s.
+
+**The clips that jump most** (**confirmed** on the data: the bones' places in the model composed from its bind pose and the clip's keys, at 17 times evenly spaced from the clip's start to its end).
+Of the 851 clips of the looping slots (1 to 52, standing, the stance, walking and running, and the class 13's 235 to 238) that the creature types' models fill, 75 have a bone whose last place lies off its first by more than twice its largest move between two of those times in a row, and by more than 2° or a hundredth of the model's size.
+In them, the bones whose own last keys lie farthest from their first, the turn between the two, and the vertices weighted on each bone:
+
+| Clips (types) | Bones | Drawn |
+|---|---|---|
+| The dark elves' (`DELV`, `DLNP`, `DLN2`: 4, 319, 320, 326, 327) and the ice elves' (`ICEE`, `ICEC`: 140, 146) `*_FIDLE_1H_KLINGE` and `*_FIDLE_2H_KLINGE` | `elve_magician_body` 90° | none |
+| Their `*_IDLE_1H` | the tail's `Bip01 Tail1` to `Tail3`, 10° to 24° | none |
+| Their walks and runs (`*_WALK_*`, `*_RUN_*`) | `elve_magician_body` 89° to 91° in the walks and `*_RUN_ARMBRUST`; the tail up to 19°; the legs' bones up to 28°; the left forearm 17° in `DLNP_WALK_1H_KLINGE` and `DLN2_WALK_1H_KLINGE` | none on the first two; 11 to 74 on each leg's bone, 32 on the forearm |
+| `RABT_RUN_BH` (516) | the left foot 102°, the left thigh 94°, the right calf 73°, the right thigh 64° | 7, 17, 17 and 16 |
+| `CITF_RUN_BH` (657); `CIFC_RUN_BH` (702) and `WFC1_RUN_BH` to `WFC3_RUN_BH` (229 to 231) | the left foot 52°; 36° | 25; 36 |
+| `MEDU_IDLE_STAB`, `WOGG_IDLE_STAB`, `WOCH_IDLE_STAB` (136, 144, 145) | the mouths' bones `1_mouth1` to `12_mouth2`, up to 45° | 2 to 8 on each |
+| `MEDU_FIDLE_STAB` | `Bone132` 170°, `Bone133` 126°, `Bone202` 93°, `Bone58` 89° | 5 to 13 on each, 58 to 78 with the bones under them |
+| `SERA_FIDLE_2H` (1, 135), `ELFF_FIDLE_2H` (5), `ICEF_FIDLE_2H` (141), `MAGE_FIDLE_2H` (3), `WILB_FIDLE_2H` (83); `MAGE_FIDLE_STAB`, `WILB_FIDLE_STAB` | the left upper arm and hand 8.3°; 16.6°; turned evenly through the clip, at most 0.5° between two times in a row in the stances of two hands | 29 to 45 on the upper arm, 27 to 40 on the hand |
+| `ELFF_RUN_STAB`, `ICEF_RUN_STAB` | the head and `Bip01 Neck1` 34° | 185 on the head |
+| `ELFF_RUN_1H`, `ELFF_RUN_BOGEN`, `ICEF_RUN_1H`, `ICEF_RUN_BOGEN`, `DRF1_RUN_1H` (218) | the ponytail's `Bip01 Ponytail11` to `14`, `23` and `24`, 11° to 28° | 3 or 4 on each |
+| `DWAR_WALK_1H`, `DWAR_WALK_2H_AXT`, `DWAR_WALK_ARMBRUST`, `DWAR_WALK_PISTOLE` (8) | the left thigh 23°, the left calf 21°, `Bone03` 20°, `Bip01 Ponytail1` 13° | 25, 32, 4 and 11 |
+| `MINO_RUN_BH` (41 to 43), `BMAG_RUN_BH` (258), `DRUD_RUN_BH` (310), `DPI1_RUN_BH`, `DPI2_RUN_BH` (214, 215), `FEGH_RUN_BH` (73), `DAEM_RUN_2WAFFEN` (9), `PI02_WALK_BH` (172) | the calves, thighs and feet 10° to 40°, the minotaurs' `Bip01 Ponytail23` and `24` 27°, the Daemon's right forearm 22° | 22 to 70 on each leg's bone, 18 on the ponytail's, 32 on the forearm |
+| `MESP_IDLE_BH`, `MESP_WALK_BH` (75), `SAAB_RUN_BH`, `SAB1_RUN_BH` (199, 340), `FLIZ_IDLE_BH` (35) | their own bones, `Bone09` to `Bone37` and `Bip01 L wing02`, 5° to 24° | 14 to 31 on each |
+
+- **`elve_magician_body`** in the seven models of the dark and the ice elves (`DARKELVE`, `DARKELVENPC`, `DARKELVENPC2`, `DARKELVE2B`, `DARKELVE_SLAVE`, `ICE_ELVE`, `ICE_ELVE_CHAMP`) is the node of their body mesh's object, which bears its name, a bone under `__Root` with no bone under it (**confirmed** on the data).
+  No vertex of their meshes is weighted on it, the body mesh being skinned to the `Bip01` bones, and no string of `Sacred.exe` names it.
+  In the clips that move it, it turns about one axis from 3° to 5° at its first key to about 94°, comes within 6° of that 0.26 to 0.29 s into the clip and holds there, so that each wrap turns it back by about 90°, moving nothing drawn.
+- The dark elves' tail, `Bip01 Tail` to `Tail3`, and their `Dummy13` carry no vertex either.
+
 ## A clip over the clip in play
 
 Read 2026-11-24 for #3637 in `granny.dll` 1.2b at its base `0x10000000` (the exports `_GrannySetAnimationParameter@24` into `0x10033460`, `_GrannyReleaseControlledAnimation@12` into `0x10033030`, `_GrannyAdvanceTime@12` into the clock's `0x10007080`; Granny's parameters 0 to 3 are docs/re/effects.md, "Granny's parameters") and in `Sacred.exe` (**confirmed** by code, and **seen** where marked).

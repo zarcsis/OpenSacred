@@ -307,6 +307,8 @@ Offsets are from the start of the GRN file, i.e. from the record's `dataOffset` 
 - **Animation tracks, confirmed on file 2026-10-16** by `grn_dump.py` on all 4,993 files; the record layout follows openheilig (`formats/granny-grn.md`), the counts and checks were measured on our files.
   - `1205` → one `1200` → `1201` and `1203`, all three without own data in every file; `1203` → `1204` tracks.
     There is no clip length field: a clip lasts until its last key.
+    `granny.dll` makes an animation's length, as it loads it, the greatest of its tracks' own (`0x1001C760`), a split track's being the last time of its first time curve, the translation's (`0x10002170`); so a clip's length is its last key's time, at which a looping clip wraps (**confirmed** by code; docs/re/motions.md, "A looping clip's wrap").
+    An interleaved track's own length is not read.
   - A track starts with `u32` channel (the 1-based transform channel, which the form's `0C02` gives exactly one bone), `u32` 0 and `u32` layout: 1 split (255,493 tracks), 0 interleaved (3,069).
   - Split: a 52-byte header: the layout words, then `u32` interpolation modes of the translation, the rotation and the scale/shear, `u32` key counts nt, nq, ns (at least 1 each), `u32` time selectors, always 0, 1, 2, and a zero word.
     Then the times of the three curves (`f32`), then the keys: `f32[3]` translations, `f32[4]` quaternions `x, y, z, w`, `f32[9]` scale/shear matrices; the record is exactly `52 + 16·nt + 20·nq + 40·ns` bytes.
@@ -327,6 +329,9 @@ Offsets are from the start of the GRN file, i.e. from the record's `dataOffset` 
     Mode 0 holds the key at or before the time, mode 1 blends neighbouring keys linearly, mode 2 is a quadratic B-spline whose keys are control points.
     On the span from key j to key j + 1, with the times ta ≤ tb < tc ≤ td of keys j − 1, j, j + 1, j + 2 (indices clamped to the curve): `f1 = (t − tb)/(tc − tb)`, `f2 = (t − ta)/(tc − ta)`, `g = f1 + f2 − f1·f2`, `h = f1·(t − tb)/(td − tb)`, and keys j − 1, j, j + 1 weigh `1 − g`, `g − h`, `h`.
     For evenly spaced keys this is the uniform quadratic B-spline; the curve starts at the first key with zero slope and ends at the last key, and every span is a quadratic polynomial in time.
+    The ends, **confirmed** by code: `granny.dll` pads each curve of a split track as it loads it (`0x10003030`), with three times before the first key, a second apart, and two after the last, equal to it, the first and the last key repeated in their places.
+    Its sampler (`0x100022B0`) takes the span by the first padded time from the fourth on that is not below the time, and weighs the keys by the curve's mode, 0 to 3 (the rotation's at `0x100025F0`).
+    So the clamped indices above give its values: the padded times before the first key weigh only copies of the first key, and the padded times after the last equal the last key's, at which the curve reaches the last key.
     A rotation turns keys j − 1 and j into the hemisphere of key j + 1, blends, then normalizes.
     Where the turn of one span differs from the next one's, the curve jumps at the key between them: at 1,242 keys of the converted files (a motion counted once per file that carries it).
   - Facing: with its clips a model keeps the facing of its bind pose.
@@ -433,6 +438,7 @@ In short: the format is solved, **the runtime has been solved by nobody**. open-
     A rotation keyframe holds the normalized curve and its slope; where the spline strays from the original by more than 0.001°, a span gets keyframes in its middle (9% more keyframes).
     A test checks every curve of the game: translations within a few f32 ulps, rotations within 0.0025° (curves with a jump excepted).
     A linear curve becomes a linear sampler, a mode 0 curve a step sampler, interleaved frames linear samplers; a curve whose keys are all equal two keyframes at its ends.
+    A clip's glTF animation lasts its GRN's length and begins and ends at its first and last keys (§4.2), so that a looping clip whose last keys lie off its first jumps at its wrap as the original's does (**confirmed** on the data: the 75 such clips of the creatures' looping slots, docs/re/motions.md, "A looping clip's wrap", within 0.05° and 0.01 units, a scaled type's model by its scale).
   - A track whose scale/shear has shear (1,532) is sampled at its keys and at least every 1/60 s: the outer node's rotation and scale and the bone's own rotation, with the eigenvectors kept continuous from sample to sample.
   - A clip gives every bone that another clip of the same file moves constant channels of its bind pose (21,384 bones), because Granny poses unmoved bones in their bind pose and an engine keeps what the last clip left.
   - Results: 7,185 animations, 507,802 bound tracks, 21.1 million keyframes.
