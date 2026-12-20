@@ -20,8 +20,15 @@ pub enum Hands {
     Either,
 }
 
-/// The hands of a weapon of the kind `kind` (`Weapon.pak +0x1E`) and the type `item`, or its
-/// parent where its record has one (`0x5CEC00`): the left for the kinds 3, 7 (the bows) and 12
+/// The type by which [`hands`] and [`two_handed`] tell a fist weapon, of a weapon of the type
+/// `item` whose record's parent (`Weapon.pak +0x24`) is `parent`, 0 for none (`0x5CEC00`,
+/// `0x5CECD0`): the parent where its record has one, else the type.
+pub fn grip_type(item: u32, parent: u32) -> u32 {
+    if parent == 0 { item } else { parent }
+}
+
+/// The hands of a weapon of the kind `kind` (`Weapon.pak +0x1E`) and the type `item` as
+/// [`grip_type`] gives it (`0x5CEC00`): the left for the kinds 3, 7 (the bows) and 12
 /// (the crossbows); either for 0, 1 (the swords and axes), 5 (the daggers), 6 and 10 (the dark
 /// elves' blades); the right for the rest and the fist weapons.
 pub fn hands(kind: u8, item: u32) -> Hands {
@@ -199,6 +206,25 @@ mod tests {
         // A bow in the left half and a staff in the right: refused.
         let bow = Piece::weapon(3, 7, 1800);
         assert_eq!(put([Some(bow), Some(staff)], 0, shield, false), None);
+    }
+
+    #[test]
+    fn a_fist_weapon_of_a_derived_type_is_told_by_its_records_parent() {
+        // The type 2885, whose record's parent is the fist weapon 4067, of the kind 0.
+        assert_eq!(grip_type(2885, 4067), 4067);
+        assert_eq!(grip_type(4067, 0), 4067);
+        assert_eq!(hands(0, grip_type(2885, 4067)), Hands::Right);
+        assert!(two_handed(0, grip_type(2885, 4067)));
+        // A sword derived of another sword stays one-handed.
+        assert_eq!(hands(0, grip_type(2804, 1210)), Hands::Either);
+        assert!(!two_handed(0, grip_type(2804, 1210)));
+        // So a shield goes beside it in place of the fist weapon, not beside it.
+        let fist = Piece::weapon(1, 0, grip_type(2885, 4067));
+        let shield = Piece::shield(8);
+        assert_eq!(
+            put([None, Some(fist)], 0, shield, false),
+            Some(([Some(shield), None], Some(fist)))
+        );
     }
 
     #[test]
