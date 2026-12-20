@@ -1201,11 +1201,29 @@ pub(super) fn pursue(
                     debug!("ai: {entity} would cast {spell} at {aimed} on another level, refused");
                     refused(&mut commands, entity, &mut mind, true);
                 } else {
+                    // A summon's place is found as it decides, about the caster through its
+                    // target; with none it casts nothing and leaves its fight awake
+                    // (docs/decisions/ai.md, "A summon with no place to stand casts nothing").
+                    let point = if spell == opensacred_rules::casts::SUMMON {
+                        crate::creature_casts::summon_place(
+                            (here, hero),
+                            way.level,
+                            &heights,
+                            &mut minds.rng,
+                        )
+                    } else {
+                        Some(hero)
+                    };
                     let d = (hero - here).xz().length();
-                    debug!("ai: {entity} casts {spell} at {aimed} from {d:.0}");
-                    commands.entity(entity).remove::<Walk>().insert(
-                        crate::creature_casts::Casting::new(spell, variant, aimed, hero),
-                    );
+                    if let Some(point) = point {
+                        debug!("ai: {entity} casts {spell} at {aimed} from {d:.0}");
+                        commands.entity(entity).remove::<Walk>().insert(
+                            crate::creature_casts::Casting::new(spell, variant, aimed, point),
+                        );
+                    } else {
+                        debug!("ai: {entity} finds no place to summon at {d:.0} from it");
+                        refused(&mut commands, entity, &mut mind, true);
+                    }
                 }
             }
             // Made a cast above.

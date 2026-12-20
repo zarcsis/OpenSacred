@@ -839,31 +839,38 @@ pub fn summoned(creature: u32, coin: u32) -> u32 {
     }
 }
 
-/// Where a creature's summon makes its creature (the chooser `0x4D31C0`'s spell 3): about its
-/// target at `target` at the caster's distance `distance` from it, the whole units of the rounded
-/// root, at the first of the angles from `start + 1` degrees on, a degree at a time and round
-/// once, `start` a `rand() % 361`, whose point `stands` lets a creature stand on; none where none
-/// does, and it casts none. Its π is the original's 3.1415.
+/// Where a creature's summon makes its creature (the chooser `0x4D31C0`'s spell 3,
+/// `0x4D3927`–`0x4D3A23`): on the circle about the caster at `caster` through its target,
+/// `radius` the rounded distance between the two, at the first whole degree from `start + 1` on, a
+/// degree at a time modulo 360 until `start` comes again, `start` a `rand() % 361`, whose point,
+/// each coordinate truncated, `stands` lets the caster stand on; none where none does. A start of
+/// 360 goes round once from 1 (docs/decisions/ai.md, "A summon with no place to stand casts
+/// nothing"). Its π is the original's 3.1415.
 pub fn summon_point(
-    target: (f32, f32),
-    distance: f32,
+    caster: (f32, f32),
+    radius: f32,
     start: u16,
     stands: impl Fn((f32, f32)) -> bool,
 ) -> Option<(f32, f32)> {
-    let mut angle = start + 1;
-    for _ in 0..360 {
-        let radians = f32::from(angle) * SUMMON_PI / 180.0;
-        let point = (
-            target.0 + distance * radians.cos(),
-            target.1 + distance * radians.sin(),
-        );
-        if stands(point) {
-            return Some(point);
-        }
-        angle = (angle + 1) % 360;
-    }
-    None
+    let tries = if start < SUMMON_STARTS_ROUND {
+        359
+    } else {
+        360
+    };
+    (1..=tries)
+        .map(|step| {
+            let radians = f32::from((start + step) % 360) * SUMMON_PI / 180.0;
+            (
+                (caster.0 + radius * radians.cos()).trunc(),
+                (caster.1 + radius * radians.sin()).trunc(),
+            )
+        })
+        .find(|&point| stands(point))
 }
+
+/// The summon's start of a search that meets no start again, `rand() % 361`'s last value: the
+/// original's goes round without end (`0x4D391A`).
+const SUMMON_STARTS_ROUND: u16 = 360;
 
 /// The π of the summon's angles (the chooser `0x4D31C0`'s), short of the true one.
 #[expect(
@@ -1941,22 +1948,38 @@ mod tests {
     }
 
     #[test]
-    fn a_summon_makes_its_casters_creature_about_the_target_at_its_distance() {
+    fn a_summon_makes_its_casters_creature_about_it_through_its_target() {
         // The black magician 264 of level 30 made a 567 (seen in the original).
         assert_eq!(summoned(264, 0), 567);
         assert_eq!(summoned(264, 1), 543);
         assert_eq!(summoned(312, 1), 68);
         assert_eq!(summoned(311, 0), 545);
         assert_eq!(summoned(5, 0), 72);
-        // The first point that stands, a degree on from the start.
+        // About the caster, the first point that stands a degree on from the start, each
+        // coordinate truncated.
         let all = |_| true;
-        let (x, y) = summon_point((1000.0, 1000.0), 200.0, 359, all).unwrap_or_default();
-        assert!((x - 1200.0).abs() < 0.1 && (y - 1000.0).abs() < 0.1);
+        assert_eq!(
+            summon_point((1000.5, 1000.5), 200.0, 359, all),
+            Some((1200.0, 1000.0))
+        );
+        // At 60 degrees of the original's π, 200 off: its cosine a little above a half.
+        assert_eq!(
+            summon_point((0.0, 0.0), 200.0, 59, all),
+            Some((100.0, 173.0))
+        );
         // Nothing stands on the side y above 1000: it turns on to the first that does.
         let below = |(_, y): (f32, f32)| y <= 1000.0;
         let (_, y) = summon_point((1000.0, 1000.0), 200.0, 0, below).unwrap_or_default();
         assert!(y <= 1000.0);
         assert_eq!(summon_point((0.0, 0.0), 100.0, 0, |_| false), None);
+        // The start itself is left untested, but by a start of 360, which goes round once from 1.
+        let east = |(x, y): (f32, f32)| x > 0.0 && y == 0.0;
+        assert_eq!(summon_point((0.0, 0.0), 100.0, 0, east), None);
+        assert_eq!(summon_point((0.0, 0.0), 100.0, 5, east), Some((100.0, 0.0)));
+        assert_eq!(
+            summon_point((0.0, 0.0), 100.0, 360, east),
+            Some((100.0, 0.0))
+        );
     }
 
     #[test]
