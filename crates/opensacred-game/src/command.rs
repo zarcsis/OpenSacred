@@ -609,13 +609,15 @@ enum ExportsAction {
 enum StageAction {
     /// The clips of the creature type TYPE's model, with no game played: each one's name, its
     /// motion slots, its length in seconds and its motion's own factor of speed where it is not 1,
-    /// by their lowest slot
+    /// by their lowest slot; without a TYPE, the creature types that have a model, each with its
+    /// model's file
     ///
     /// In the remote protocol's format `json` (docs/10 §8) an object of `creature`, `model` (its
-    /// file in the assets) and `clips`, each of `name`, `slots`, `length` and `factor`, unrounded.
+    /// file in the assets) and `clips`, each of `name`, `slots`, `length` and `factor`, unrounded;
+    /// without a TYPE, an object of `creatures`, each of `creature` and `model`.
     List {
         #[arg(value_name = "TYPE")]
-        creature: u32,
+        creature: Option<u32>,
     },
     /// N frames of the stand's clip at equal times from its start, drawn into one PNG at FILE
     /// in rows, each cropped to the creature's box over them all
@@ -628,6 +630,26 @@ enum StageAction {
     Sheet {
         file: PathBuf,
         /// The frames, the first at the clip's start
+        #[arg(long, value_name = "N")]
+        frames: u32,
+    },
+    /// The poses of the stand's clip at N equal times from its start to its end, both of them:
+    /// each node of the creature's model that its animation moves, and each item that it holds,
+    /// placed in its model
+    ///
+    /// Each pose is set and read at once, whatever the clock and the pause, once the creature is
+    /// drawn with what it holds, which `wait staged` waits for; until then the command is
+    /// refused. A place leaves the creature's own placement out: it is the product of the
+    /// transforms from the model's root, in the model's units. The lines give the clip's length,
+    /// then a line a pose of its time and the place of each item held. In the remote protocol's
+    /// format `json` (docs/10 §8) an object of `creature`, `clip`, `length` (in seconds, as its
+    /// animation gives it) and `poses`, each of `time` (in seconds from the clip's start), `bones`,
+    /// each of `name`, `translation` (`x`, `y`, `z`) and `rotation` (a quaternion's `x`, `y`, `z`,
+    /// `w`), and `held`, each of `item` (its type), `on` (`left`, `right` or `back`), `bone` (the
+    /// creature's node that it hangs from), `translation` and `rotation` (its model's root's),
+    /// unrounded; `tools/game/clips.py` checks the clips by them.
+    Poses {
+        /// The poses, the first at the clip's start and the last at its end
         #[arg(long, value_name = "N")]
         frames: u32,
     },
@@ -1982,6 +2004,13 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             ..
         } => Ok(Outcome::say(crate::stage::sheet(world, file, frames)?)),
         Command::Stage {
+            action: Some(StageAction::Poses { frames }),
+            ..
+        } => {
+            let poses = crate::stage::poses(world, frames)?;
+            Ok(Outcome::made(poses.lines(), poses.json()))
+        }
+        Command::Stage {
             action: Some(StageAction::Off),
             ..
         } => {
@@ -1998,6 +2027,23 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let data = world
                 .get_resource::<crate::game::Data>()
                 .ok_or("the assets are not read yet")?;
+            let Some(creature) = creature else {
+                let types = crate::stage::types(&data.0)?;
+                let lines = types
+                    .iter()
+                    .map(|(creature, model)| format!("creature {creature}: {model}"))
+                    .collect();
+                let json = serde_json::json!({
+                    "creatures": types
+                        .iter()
+                        .map(|(creature, model)| serde_json::json!({
+                            "creature": creature,
+                            "model": model,
+                        }))
+                        .collect::<Vec<_>>(),
+                });
+                return Ok(Outcome::made(lines, json));
+            };
             let listing = crate::stage::list(&data.0, creature)?;
             Ok(Outcome::made(listing.lines(), listing.json()))
         }
@@ -2826,9 +2872,19 @@ mod tests {
                 None,
                 0.0,
                 Vec::new(),
-                Some(StageAction::List { creature: 76 })
+                Some(StageAction::List { creature: Some(76) })
             )
         );
+        assert_eq!(
+            staged("stage list").4,
+            Some(StageAction::List { creature: None })
+        );
+        assert_eq!(
+            staged("stage poses --frames 9").4,
+            Some(StageAction::Poses { frames: 9 })
+        );
+        // The poses name their count.
+        assert!(parse("stage poses").is_err());
         assert_eq!(
             staged("stage off"),
             (None, None, 0.0, Vec::new(), Some(StageAction::Off))
