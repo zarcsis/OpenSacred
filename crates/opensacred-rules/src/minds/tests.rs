@@ -3635,10 +3635,24 @@ fn a_follower_takes_the_second_hostile_near_its_master_else_the_masters_target()
     );
     assert_eq!(wolf.helps(master, Some(1), None), Some(1));
     assert_eq!(wolf.helps(master, None, Some((2, at(10.0, 0.0)))), None);
-    // A creature that comes at the master sends it within 350, at range 600.
+    // A creature that comes at the master sends it within 350, from afar 600: one with a ranged
+    // weapon, of the marks 1, 4 or `0x20`, or of a scripts' spell (`0x4E0084`–`0x4E00B5`).
     assert!(defends(master, at(340.0, 0.0), false));
     assert!(!defends(master, at(360.0, 0.0), false));
     assert!(defends(master, at(590.0, 0.0), true));
+    assert!(!defends(master, at(610.0, 0.0), true));
+    let afar = |ranged, mark, spell| {
+        defends(
+            master,
+            at(500.0, 0.0),
+            alerts_from_afar(ranged, mark, spell),
+        )
+    };
+    assert!(afar(true, 0, 0) && afar(false, 1, 0) && afar(false, 4, 0) && afar(false, 0x20, 0));
+    assert!(afar(false, 0, 7) && afar(false, 0x21, 0));
+    assert!(
+        !afar(false, 0, 0) && !afar(false, 2, 0) && !afar(false, 8, 0) && !afar(false, 0x218, 0)
+    );
     // A strike at the master sends it at the second hostile within 300, else the attacker.
     let struck = at(1_000.0, 0.0);
     assert_eq!(answers_strike(struck, 1, Some((2, at(1_290.0, 0.0)))), 2);

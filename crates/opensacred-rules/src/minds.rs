@@ -6355,12 +6355,16 @@ const ASIDE_TURN: f32 = 1.51;
 /// it stops (`0x4F4770`).
 const HEADS_AGAIN: f32 = 270.0;
 const ARRIVES: f32 = 170.0;
-/// How near its master a creature that comes at the master sends a follower at it, at range
-/// farther (`0x4E0010`), and how near the master the second of the hero's hostiles takes a
-/// follower's help (`0x4F4044`).
+/// How near its master a creature that comes at the master sends a follower at it, from afar
+/// farther ([`alerts_from_afar`], `0x4E0010`), and how near the master the second of the hero's
+/// hostiles takes a follower's help (`0x4F4044`).
 const DEFENDS: f32 = 350.0;
 const DEFENDS_AT_RANGE: f32 = 600.0;
 const HELPS_WITHIN: f32 = 350.0;
+/// The bits of a mark (`+0x25F`) by which a creature coming at a follower's master alerts it from
+/// [`DEFENDS_AT_RANGE`] ([`alerts_from_afar`]): the shamans' holds 1, the big demons' 4 and the
+/// spiders' `0x20`.
+const DEFENDS_MARKS: u16 = 0x25;
 /// How near a struck master the second of the hero's hostiles takes the followers that the
 /// strike sends (`0x535E8F`).
 const ANSWERS_WITHIN: f32 = 300.0;
@@ -6567,10 +6571,18 @@ pub fn pulled(here: Spot, master: Spot, stands: bool) -> bool {
 }
 
 /// Whether a creature at `foe` that comes at a follower's master at `master` sends the follower
-/// at it (`0x4E0010`): within 350 of the master, 600 for one at range.
-pub fn defends(master: Spot, foe: Spot, ranged: bool) -> bool {
-    let within = if ranged { DEFENDS_AT_RANGE } else { DEFENDS };
+/// at it (`0x4E0010`): within [`DEFENDS`] of the master, [`DEFENDS_AT_RANGE`] for one that alerts
+/// from afar (`afar`, [`alerts_from_afar`]).
+pub fn defends(master: Spot, foe: Spot, afar: bool) -> bool {
+    let within = if afar { DEFENDS_AT_RANGE } else { DEFENDS };
     (foe - master).length() < within
+}
+
+/// Whether a creature coming at a follower's master alerts the follower from afar ([`defends`],
+/// `0x4E0084`–`0x4E00B5`): one with a ranged weapon in a hand (`ranged`, `0x54A2A0`), of a mark
+/// with any bit of [`DEFENDS_MARKS`] (`mark`) or of a scripts' spell (`spell`, `+0x2B6` not 0).
+pub fn alerts_from_afar(ranged: bool, mark: u16, spell: u8) -> bool {
+    ranged || mark & DEFENDS_MARKS != 0 || spell != 0
 }
 
 /// The foe that a strike by `attacker` at a follower's master at `master` sends each of its
