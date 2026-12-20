@@ -226,6 +226,23 @@ impl Music {
         }
     }
 
+    /// A music of no sector and no track, which plays nothing: a bare game's (`stage`).
+    pub fn silent() -> Self {
+        let world = World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let sound = Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        };
+        Self::new(&world, &sound)
+    }
+
     /// The track `id` of the stream left as its fade-out begins (`0x69498E`): the place of its
     /// `instance` and its length, from its `source`, kept while the fights' calm holds
     /// ([`Places::keep`]).

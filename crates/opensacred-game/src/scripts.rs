@@ -649,6 +649,41 @@ pub fn run(
     })
 }
 
+/// The scripts of a bare game, the stand's (`stage`): the tree `tree` over an empty index, so
+/// that no start, sector, region, quest or timer's function runs and no file of the tree is read,
+/// with a new game's state on the difficulty `difficulty`; the assets `assets`, the creatures'
+/// types `creatures` and the game's seed `seed` as [`run`] takes them.
+pub fn bare(
+    assets: &Path,
+    (tree, difficulty): (&str, u8),
+    creatures: HashSet<u32>,
+    seed: crate::seed::Game,
+) -> Ran {
+    let index = Index::default();
+    Ran {
+        tree: Tree {
+            start: Vec::new(),
+            quest: Vec::new(),
+            functions: Vec::new(),
+            quests: Vec::new(),
+            regions: Vec::new(),
+        },
+        started: Started {
+            assets: assets.to_owned(),
+            tree: tree.to_owned(),
+            state: new_state(difficulty, &index),
+            index,
+            done: Vec::new(),
+            rng: seed.dice(SEED),
+            creatures,
+            begins: Vec::new(),
+            infos: Vec::new(),
+            mode: Mode::default(),
+            resumed: false,
+        },
+    }
+}
+
 /// The scripts' state of a new game on the difficulty `difficulty` as its start begins, the
 /// places that the tree of `index` defines known ([`loaded_places`]).
 fn new_state(difficulty: u8, index: &Index) -> quests::Scripts {
