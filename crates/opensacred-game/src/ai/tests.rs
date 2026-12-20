@@ -1800,6 +1800,64 @@ fn a_boss_minimummy_whose_blink_is_refused_strikes_hand_to_hand() {
     assert_eq!(blinks(Heights::default()), (false, true, true));
 }
 
+#[test]
+fn a_larva_the_hero_attacks_with_nowhere_to_hide_strikes_hand_to_hand() {
+    // docs/re/ai.md, "The hornets and the larvae" (`0x215`): a larva the hero attacks within
+    // twice its reach hides, and finding no point out of his straight line on an open field, its
+    // melee decides at once, so that it strikes rather than stand (#5583).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue);
+    let at = at_cell(10.0, 5.0);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(at), Body::standing()))
+        .id();
+    // An insect larva fighting the hero, within the reach of the two.
+    let mut mind = Mind::new(at, 0x1, (false, true), None, [70.0, 180.0], (191, 2));
+    mind.side = 2;
+    assert!(mind.send_at_hero());
+    let reach = minds::reach_f32(mind.thinks.size(), minds::SIZE);
+    let here = at + Vec3::new(reach - 1.0, 0.0, 0.0);
+    let larva = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crate::fight::Health {
+                current: 30,
+                most: 30,
+                level: 1,
+            },
+        ))
+        .id();
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::attack::Attack::ordered(larva));
+    let strikes = (0..40).any(|_| {
+        app.update();
+        let world = app.world();
+        assert!(world.get::<Walk>(larva).is_none(), "the larva hid");
+        world.get::<Strikes>(larva).is_some()
+    });
+    assert!(strikes, "the larva never struck");
+}
+
 /// The sectors (0, 0) and (1, 0), walkable all over.
 pub(crate) fn open_field() -> Heights {
     use opensacred_data::world::{Cell, SIDE, Sector};
