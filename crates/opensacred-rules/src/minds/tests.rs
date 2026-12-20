@@ -4129,6 +4129,7 @@ fn sensing<'a>(d: f32, dt: f32, (seen, moves, held): (bool, bool, bool)) -> Sens
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     }
 }
 
@@ -6650,6 +6651,7 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     // Idle by the hero without a straight line, it goes for the door in its way.
     let mut opener = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -6691,6 +6693,7 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let mut rider = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     assert!(
@@ -6986,6 +6989,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     for (ranged, ticks) in [(false, 2), (true, 1)] {
         let mut rng = Rng::of(50, 40, 8);
@@ -7121,6 +7125,7 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     // A creature of a script, woken as it is made, with the period 2.5 s.
     let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -7250,6 +7255,7 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     // A creature of a script, awake as it is made, by the hero: with a straight line it
     // attacks; without, it goes for a door that is found, and is busy with it.
@@ -7279,6 +7285,89 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         &mut rng,
     );
     assert!(!thought.door && !beast.to_door());
+}
+
+#[test]
+fn a_hostile_creature_leaves_a_settlement_that_it_and_the_hero_stand_in_by_one_roll_of_six() {
+    // docs/re/ai.md, "Dormant and awake" (`0x543125`–`0x543272`).
+    struct Rolls(fn(u32) -> u32);
+    impl crate::spawning::Dice for Rolls {
+        fn below(&mut self, n: u32) -> u32 {
+            (self.0)(n)
+        }
+    }
+    // The hero 300 off, taken on.
+    fn senses(walking: bool, settled: Settled) -> Senses<'static> {
+        Senses {
+            hero_size: SIZE,
+            dt: 0.01,
+            seen: false,
+            here: Spot::default(),
+            hero: at(300.0, 0.0),
+            hero_moves: false,
+            hero_held: false,
+            looked_held: false,
+            hero_idle: true,
+            takes_on: true,
+            walking,
+            striking: false,
+            hero_down: false,
+            sliding: false,
+            flight: false,
+            foes: &[],
+            listed: &[],
+            own: 0.0,
+            ranked: false,
+            fellow_fights: false,
+            followed: false,
+            settled,
+        }
+    }
+    let think = |home: Spot, senses: &Senses, roll: fn(u32) -> u32| {
+        let mut mind = Mind::new(home, 0x1, (false, true), None, SPEEDS, (GOBLIN, 8));
+        mind.think(senses, |_| true, || false, |_| true, &mut Rolls(roll))
+    };
+    // The roll of six at 1, every other at 0.
+    let one: fn(u32) -> u32 = |n| u32::from(n == 6);
+    let zero: fn(u32) -> u32 = |_| 0;
+    let (far, near) = (at(300.0, 0.0), at(0.0, 100.0));
+    let settled = Settled {
+        here: true,
+        home: false,
+        hero: true,
+    };
+    // Outside a settlement, or the hero outside it, or its home in one, it takes its target.
+    for outside in [
+        Settled::default(),
+        Settled {
+            hero: false,
+            ..settled
+        },
+        Settled {
+            home: true,
+            ..settled
+        },
+    ] {
+        let thought = think(far, &senses(false, outside), one);
+        assert!(thought.attacks && thought.home.is_none() && !thought.stops);
+    }
+    // Both in it, its home none, the roll at 1: it walks home, walking or standing, and takes
+    // no target.
+    for walking in [false, true] {
+        let thought = think(far, &senses(walking, settled), one);
+        assert_eq!(thought.home, Some(far));
+        assert!(!thought.attacks && !thought.stops);
+    }
+    // Within 200 of its home along both axes, it stops.
+    let thought = think(near, &senses(false, settled), one);
+    assert!(thought.stops && thought.home.is_none() && !thought.attacks);
+    // At another roll it takes its target.
+    let thought = think(far, &senses(false, settled), zero);
+    assert!(thought.attacks && thought.home.is_none() && !thought.stops);
+    // `0x4D4DA0` holds a creature in a settlement by its side, its home none.
+    assert!(in_settlement(8, (true, false)) && in_settlement(15, (true, false)));
+    assert!(!in_settlement(8, (true, true)) && !in_settlement(8, (false, false)));
+    assert!(!in_settlement(3, (true, false)) && !in_settlement(12, (true, false)));
 }
 
 #[test]
@@ -7314,6 +7403,7 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             ranked: false,
             fellow_fights: false,
             followed: false,
+            settled: Settled::default(),
         }
     }
     // Awake as it is made; the idle action, where it comes, is a fidget at the roll 0.
@@ -7435,6 +7525,7 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let ranked = Senses {
         ranked: true,
@@ -8758,6 +8849,7 @@ fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_a
     let senses = Senses {
         fellow_fights: true,
         followed: false,
+        settled: Settled::default(),
         ..sensing(600.0, 0.0, (true, true, false))
     };
     for _ in 0..60 {
@@ -8775,6 +8867,7 @@ fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_a
         Senses {
             fellow_fights: true,
             followed: false,
+            settled: Settled::default(),
             ..sensing(RANGE, 0.0, (true, false, false))
         },
         Senses {
@@ -8803,6 +8896,7 @@ fn the_heros_look_wakes_and_gives_the_idle_action_as_far_as_it_lists() {
     let senses = Senses {
         fellow_fights: true,
         followed: false,
+        settled: Settled::default(),
         ..sensing(2_000.0, 0.0, (true, false, false))
     };
     let thought = member.think(&senses, |_| true, || false, |_| true, &mut rng);
@@ -8979,6 +9073,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let thought = goblin.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks && goblin.fighting);
@@ -9054,6 +9149,7 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let mut rng = Rng::of(30, 73, 1);
     let attacks = |mind: &mut Mind, rng: &mut Rng| {
@@ -9091,6 +9187,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     // A plain hostile one steps about, beyond its wake's reach.
     let mut rng = Rng::of(30, 73, 1);
@@ -9270,6 +9367,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     // The hero's look gives it the idle action alone, without bit 0.
     let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
@@ -9495,6 +9593,7 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let bear = || {
         let mut bear = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (537, 6));
@@ -9676,6 +9775,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
     hunter.side = 2;
@@ -9753,6 +9853,7 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     // A goblin made by a fill, not woken, sent at the hero.
     let fighting = || {
@@ -10478,6 +10579,7 @@ fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
     assert!(mind.sent_at());

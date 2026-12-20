@@ -108,9 +108,7 @@ pub(super) fn behave(
         }))
         .collect();
     // Whether the hero stands on a settlement's ground, where the children gather about it.
-    let in_settlement = heights
-        .flags(paths::cell_of(hero.x, hero.z))
-        .is_some_and(|flags| flags & SETTLEMENT != 0);
+    let in_settlement = super::settled(&heights, (hero.x, hero.z));
     // The children at play this tick, whom the others follow.
     let mut playing: Vec<(Entity, Vec3)> = Vec::new();
     // The camera's zoom, its scale.

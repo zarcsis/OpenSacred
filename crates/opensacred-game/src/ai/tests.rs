@@ -1199,6 +1199,7 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
                 ranked: false,
                 fellow_fights: false,
                 followed: false,
+                settled: Settled::default(),
             };
             archer
                 .thinks
