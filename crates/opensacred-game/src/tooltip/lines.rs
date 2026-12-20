@@ -421,8 +421,9 @@ fn name_lines(item: &Item, words: &Words) -> Vec<Line> {
         if !lore.is_empty() {
             lines.push(Line::of(lore, WHITE));
         }
-        // The kinds held in both hands and the fist weapons, a derived one's by its record's
-        // parent (`0x5CECD0`).
+        // The kinds held in both hands, the muskets among them, and the fist weapons, a derived
+        // one's by its record's parent (`0x5CECD0`; docs/decisions/items.md, "Muskets held in
+        // both hands").
         let grip = opensacred_rules::sets::grip_type(item.item, item.record.parent);
         if opensacred_rules::sets::two_handed(item.record.kind, grip) {
             lines.push(Line::of(words.of("EWX_TWOHANDED"), WHITE));
@@ -921,6 +922,9 @@ mod tests {
         assert!(!two_handed(4073, 0, 0));
         assert!(two_handed(2885, 0, 4067));
         assert!(!two_handed(2804, 0, 1210));
+        // A musket in both hands, a pistol in one.
+        assert!(two_handed(1853, 14, 0));
+        assert!(!two_handed(1855, 13, 0));
     }
 
     #[test]
