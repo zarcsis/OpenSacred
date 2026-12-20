@@ -2109,18 +2109,20 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     };
     assert!((to - at(280.0, 290.0)).length() < 1e-2, "{to:?}");
     assert_eq!(goblin.stands, casts::KEEP_STANDS);
-    // Else by a roll of 4 of 6 the melee decides; else it turns to the hero where the list
-    // holds more than three, else by a roll of 4 or 5 of 6.
+    // Else by a roll of 4 of 6 the melee decides, standing nothing after; else it turns to the
+    // hero where the list holds more than three, else by a roll of 4 or 5 of 6, to stand its
+    // pause.
     let mut goblin = fighting(76);
     assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 4]), None);
-    assert_eq!(goblin.stands, casts::KEEP_PAUSE);
-    goblin.stands = 0;
+    assert_eq!(goblin.stands, 0);
     let faces = Some(Pursues::Faces);
     assert_eq!(decide(&mut goblin, &near, &boss(4), vec![0, 0]), faces);
+    assert_eq!(goblin.stands, casts::KEEP_PAUSE);
     goblin.stands = 0;
     assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 0, 4]), faces);
     goblin.stands = 0;
     assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 0, 3]), None);
+    assert_eq!(goblin.stands, 0);
     // Walking, it walks not off.
     goblin.stands = 0;
     let walking = Pursuit {
@@ -2132,8 +2134,8 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
         ..near
     };
     assert_eq!(decide(&mut goblin, &walking, &boss(3), vec![2, 0]), None);
-    // At 300 it keeps back; from beyond, it comes on, the melee deciding, for 25 moves; then
-    // it keeps back.
+    // At 300 it keeps back; from beyond, it walks into its band, to 270 from the hero, for 25
+    // moves, its pause after; then it keeps back.
     let mut goblin = fighting(76);
     assert!(decide(&mut goblin, &sight(300.0, 120), &boss(3), vec![2, 0]).is_some());
     // Slowed to 0.1 or less, it comes on from beyond no more, and keeps back (`0x4D54FD`–`0x4D5543`).
@@ -2144,12 +2146,14 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     };
     assert!(decide(&mut goblin, &slowed, &boss(3), vec![2, 0]).is_some());
     let mut goblin = fighting(76);
+    let band = Some(Pursues::KeepsBand(at(41.0, 10.0)));
     for _ in 0..24 {
         goblin.stands = 0;
         assert_eq!(
             decide(&mut goblin, &sight(301.0, 120), &boss(3), vec![2, 0]),
-            None
+            band
         );
+        assert_eq!(goblin.stands, casts::KEEP_PAUSE);
     }
     goblin.stands = 0;
     assert!(matches!(
@@ -2166,7 +2170,7 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     goblin.mirrors = ORDER_GIVEN;
     assert_eq!(
         decide(&mut goblin, &sight(239.0, 120), &boss(3), vec![2, 0]),
-        None
+        Some(Pursues::KeepsBand(at(-21.0, 10.0)))
     );
     goblin.stands = 0;
     assert!(matches!(
