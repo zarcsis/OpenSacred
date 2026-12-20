@@ -806,7 +806,7 @@ fn a_guns_shot_falls_off_beyond_its_range() {
     assert_eq!(lost_to_a_gun(MUSKETS_FAMILY, 143.0, None, true), 100);
     assert_eq!(lost_to_a_gun(MUSKETS_FAMILY, 675.0, None, true), 57);
     assert_eq!(lost_to_a_gun(PISTOLS_FAMILY, 675.0, None, true), 29);
-    // The Dwarf's `Attacke` and `Rundum` with it fall off too, his kick does not.
+    // The Dwarf's `Attacke` and `Rundum` with it fall off too, a kick does not.
     assert_eq!(lost_to_a_gun(MUSKETS_FAMILY, 675.0, Some(1080), false), 57);
     assert_eq!(lost_to_a_gun(MUSKETS_FAMILY, 675.0, Some(1078), false), 57);
     assert_eq!(lost_to_a_gun(MUSKETS_FAMILY, 675.0, Some(1093), false), 100);
