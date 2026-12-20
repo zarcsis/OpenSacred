@@ -2561,3 +2561,28 @@ fn a_creature_with_a_ranged_weapon_or_of_the_mages_type_is_a_ranged_target() {
     assert!(ranged_creature(&creature(MAGE, false)));
     assert!(!ranged_creature(&creature(279, false)));
 }
+
+#[test]
+fn a_trap_goes_at_its_throwers_own_target_and_a_mark_8_cast_at_a_near_heros_follower_at_him() {
+    // docs/decisions/fight.md, "The dark elves' and 701's arts at their own target" (#5544): a
+    // lich's venom and an animated conjurer's bomb at the follower that it fights, not at the
+    // hero's place.
+    let id = |bits| Entity::from_raw_u32(bits).unwrap();
+    let hero = (id(1), Vec3::new(100.0, 0.0, 0.0));
+    let follower = (id(2), Vec3::new(300.0, 0.0, 0.0));
+    let here = Vec3::ZERO;
+    for trapper in [34, 81] {
+        assert!(opensacred_rules::casts::throws_trap(
+            opensacred_rules::casts::trap_of(trapper)
+        ));
+        assert_eq!(at_a_foe(trapper, (follower, true), hero, here), follower);
+    }
+    // A magician of the mark 8 casts at the hero instead, but only at his follower and only
+    // within 750 of him (`0x4D6939`).
+    let magician = 266;
+    assert!(opensacred_rules::casts::mark_8(magician));
+    assert_eq!(at_a_foe(magician, (follower, true), hero, here), hero);
+    assert_eq!(at_a_foe(magician, (follower, false), hero, here), follower);
+    let far = (hero.0, Vec3::new(1000.0, 0.0, 0.0));
+    assert_eq!(at_a_foe(magician, (follower, true), far, here), follower);
+}
