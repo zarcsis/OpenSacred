@@ -352,6 +352,43 @@ fn a_strike_hits_once_at_the_first_tick_past_its_fraction_within_1_5_times_its_b
 }
 
 #[test]
+fn a_guns_shot_within_the_reach_strikes_no_melee_hit_at_its_fraction() {
+    // docs/re/fight.md, "A gun's shot": the shot strikes once, as its clip begins, near and far
+    // (#5806); its clip's fraction takes no swing's hit, whatever the distance.
+    let (mut app, hero, _, player) = ordered_at(reach());
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            gun: true,
+            ..Default::default()
+        }));
+    for _ in 0..3 {
+        frame::<crate::voices::Speak>(&mut app, true);
+    }
+    assert!(app.world().get::<Striking>(hero).is_some());
+    frame::<crate::sfx::Blow>(&mut app, false);
+    seek(&mut app, player, 0.6);
+    let world = app.world_mut();
+    world.resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    let world = app.world_mut();
+    let hits: Vec<fight::Hit> = world
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    let blows: Vec<crate::sfx::Blow> = world
+        .resource_mut::<Messages<crate::sfx::Blow>>()
+        .drain()
+        .collect();
+    assert!(hits.is_empty(), "{hits:?}");
+    assert!(blows.is_empty(), "{blows:?}");
+    // Its strikes counted on, by which a held shot goes on at its clip's end.
+    assert_eq!(app.world().get::<Striking>(hero).map(|s| s.struck), Some(1));
+}
+
+#[test]
 fn a_held_button_chains_the_next_strike_as_the_clip_has_its_turn_left_with_no_line() {
     // docs/re/fight.md, "The hero's attack": held, the next strike starts as the current one's
     // hits are struck and its clip has the turn to the next left, at any frame; the strikes it
