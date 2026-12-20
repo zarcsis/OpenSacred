@@ -515,9 +515,9 @@ fn target_of(
 /// passes, the first too (docs/decisions/arts.md, "Combo's empty first step passes"),
 /// and the combo ends at the call after its last art, or at the give of a fourth. Each step is an
 /// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
-/// asked; one the launch test refuses, at its give for its creature or its level, or at its
-/// order's first run ([`crate::making::Refused`]), passes at the next update (`0x51D6C9`,
-/// `0x4FD488`).
+/// asked; one the launch test refuses, its whole test asked at its give
+/// ([`crate::making::refused_before_cases`] among it), or at its order's first run
+/// ([`crate::making::Refused`]), passes at the next update (`0x51D6C9`, `0x4FD488`).
 /// The combo stops where a walk or an attack takes the step ([`crate::making::Cut`]), or the
 /// hero's order ends otherwise before its art played: its AI state fallen back to 0
 /// (`0x542C6A`; docs/re/arts.md, "A step's ends").
@@ -528,12 +528,12 @@ fn target_of(
 fn steps(
     mut commands: Commands,
     mut run: ResMut<ComboRun>,
-    (combos, arts, clips): (
+    (combos, arts, clips, players): (
         Option<Res<HeroCombos>>,
         Option<Res<HeroArts>>,
         Option<Res<crate::hero::Clips>>,
+        Query<&AnimationPlayer>,
     ),
-    players: Query<&AnimationPlayer>,
     heroes: Query<
         (
             Entity,
@@ -565,6 +565,12 @@ fn steps(
             Option<&crate::riding::Ridden>,
             Option<&crate::npcs::Corpse>,
         )>,
+    ),
+    (bearers, ranks, pack, dungeons): (
+        Query<&crate::effects::Effects>,
+        Query<&crate::fight::Ranked>,
+        Option<Res<crate::pickup::Pack>>,
+        Option<Res<crate::daynight::Dungeons>>,
     ),
 ) {
     let Some(mut current) = run.running else {
@@ -677,21 +683,85 @@ fn steps(
         if target != hero {
             current.target = Some(target);
         }
-        // Not followed (#5623): the rest of the launch test, which the order's first run asks
-        // (`0x51D840` at `0x4FD47F`), its refusals giving the next step.
-        // The launch test's levels (`opensacred_rules::arts::launch_refused`): a step at a
-        // creature or a corpse on another level is refused, the hero standing; the point of one
-        // at a point is the order's ground at his height, on his floor.
+        // The launch test that the order's first run asks (`0x51D840` at `0x4FD47F`, the cast's
+        // at `0x51E1B7`), the hero standing at a refusal: its levels
+        // (`opensacred_rules::arts::launch_refused`), a step at a creature or a corpse on another
+        // level refused and the point of one at a point the order's ground at his height, on his
+        // floor; its refusals before its cases (`crate::making::refused_before_cases`); and at an
+        // enemy of the launch type 1 a line of sight or a way to it (`0x51DD7B`, `0x51DDC5`) and
+        // the bound of levels of the stone, the cage, 19, 36 and 1031 (`0x51D90D`).
         let target_level = (target != hero)
             .then(|| {
                 let (way, ridden, corpse) = levels.get(target).ok()?;
                 crate::npcs::level_of(way, ridden, corpse)
             })
             .flatten();
-        let refused = aimed == Aim::Refused
-            || launch.is_some_and(|launch| {
+        let refusal = 'refusal: {
+            if aimed == Aim::Refused {
+                break 'refusal Some("no creature of its kind".to_owned());
+            }
+            if launch.is_some_and(|launch| {
                 opensacred_rules::arts::launch_refused(launch, floor, target_level)
-            });
+            }) {
+                break 'refusal Some("on another level".to_owned());
+            }
+            let locks = crate::making::lock_holder(
+                (art, launch),
+                effects,
+                (target != hero).then(|| bearers.get(target).ok()),
+            );
+            let standing = heights
+                .as_deref()
+                .map(|heights| crate::making::standing(heights, here, floor));
+            if let Err(why) = crate::making::refused_before_cases(
+                &arts,
+                art,
+                (effects, locks, pack.as_deref()),
+                standing,
+            ) {
+                break 'refusal Some(why);
+            }
+            if launch == Some(1)
+                && target != hero
+                && let Ok((place, mind, ..)) = creatures.get(target)
+            {
+                let dungeon = dungeons
+                    .as_deref()
+                    .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
+                if heights.as_deref().is_some_and(|heights| {
+                    !crate::making::enemy_reached(
+                        (here, floor),
+                        place.translation(),
+                        heights,
+                        dungeon,
+                    )
+                }) {
+                    break 'refusal Some("no line nor way to it".to_owned());
+                }
+                let boss = ranks
+                    .get(target)
+                    .is_ok_and(|rank| rank.0 == crate::fight::Rank::Boss);
+                let in_play = arts.arts.level_in_play(
+                    art,
+                    opensacred_rules::arts::Creature {
+                        kind: arts.kind,
+                        level: hero_level,
+                        player: true,
+                    },
+                );
+                if in_play.is_some_and(|in_play| {
+                    !opensacred_rules::spells::level_admits(
+                        art,
+                        (mind.level, boss),
+                        (hero_level, in_play),
+                    )
+                }) {
+                    break 'refusal Some("of a level too high".to_owned());
+                }
+            }
+            None
+        };
+        let refused = refusal.is_some();
         let mut ordered = commands.entity(hero);
         ordered.remove::<(
             Making,
@@ -702,9 +772,9 @@ fn steps(
             crate::making::Refused,
             crate::making::Called,
         )>();
-        if refused {
+        if let Some(why) = &refusal {
             info!(
-                "combos: the step {} refuses {art} at {target}, by the launch test",
+                "combos: the step {} refuses {art} at {target}, by the launch test: {why}",
                 step + 1
             );
         } else {
@@ -1175,6 +1245,81 @@ mod tests {
         app.update();
         assert_eq!(running(&app), None);
         assert_eq!(art(&app), None);
+    }
+
+    #[test]
+    fn a_step_asks_the_whole_launch_test_so_that_one_under_its_own_effect_passes() {
+        // docs/re/arts.md, "A step's ends" (#5623): seen, the Gladiator's third 1015 under the
+        // effect of the second refused and the next step given; the cannon's arts refused with
+        // no cannon worn.
+        let mut app = App::new();
+        let mut combos = HeroCombos::default();
+        for (index, steps) in [
+            [Some((1015, 1)), Some((1058, 1)), None, None],
+            [Some((1085, 1)), Some((1058, 1)), None, None],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let combo = &mut combos.0[index];
+            combo.steps = steps;
+            combo.time = 10.0;
+            combo.regenerated = 10.0;
+        }
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(HeroArts::default())
+            .add_systems(Update, (uses, steps).chain());
+        let foe = app.world_mut().spawn(GlobalTransform::default()).id();
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: 1015,
+                ..opensacred_rules::fight::Effect::new(0x22, 1.0)
+            },
+            10.0,
+        );
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing(), effects))
+            .id();
+        let run = |index| Run {
+            index,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        };
+        let running = |app: &App| app.world().resource::<ComboRun>().running;
+        let art = |app: &App| app.world().get::<Making>(hero).map(|making| making.art);
+
+        // 1015 under its own effect is refused at its give, nothing ordered, and the next step
+        // comes at the next update.
+        app.world_mut().resource_mut::<ComboRun>().start(run(0));
+        app.update();
+        assert_eq!(art(&app), None);
+        assert_eq!(running(&app).map(|run| run.step), Some(1));
+        app.update();
+        assert_eq!(art(&app), Some(1058));
+
+        // 1085 with no cannon worn so too.
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        app.world_mut().resource_mut::<ComboRun>().start(run(1));
+        app.update();
+        assert_eq!(art(&app), None);
+        app.update();
+        assert_eq!(art(&app), Some(1058));
+
+        // Its effect gone, 1015 is ordered.
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::effects::Effects::default());
+        app.world_mut().resource_mut::<ComboRun>().start(run(0));
+        app.update();
+        assert_eq!(art(&app), Some(1015));
     }
 
     #[test]
