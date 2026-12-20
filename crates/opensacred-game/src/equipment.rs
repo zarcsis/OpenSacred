@@ -593,7 +593,7 @@ pub(crate) fn dress_by_command(
     mut pack: ResMut<Pack>,
     (wearing, rules, tables): (Wearing, Res<Rules>, Option<Res<Tables>>),
     mut weapon_sets: Option<ResMut<crate::sets::WeaponSets>>,
-) -> Result<Vec<String>, String> {
+) -> Result<Wear, String> {
     let tables = tables.ok_or("the items' tables are not read yet")?;
     let wearer = wearing.wearer().ok_or("no hero")?;
     let class: Vec<u8> = frames(wearer.creature)
@@ -674,8 +674,72 @@ pub(crate) fn dress_by_command(
             }
         }
     }
-    lines.extend(dressed(&pack, weapon_sets.as_deref()));
-    Ok(lines)
+    Ok(Wear {
+        did: lines,
+        worn: dressed(&pack, weapon_sets.as_deref()),
+    })
+}
+
+/// What the command `wear` did and what the hero then holds and wears.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Wear {
+    /// A line each of what it did: the items taken off and put on.
+    pub did: Vec<String>,
+    /// What the hero holds and wears by the original's slots ([`dressed`]).
+    pub worn: Vec<Dressed>,
+}
+
+impl Wear {
+    /// Its lines: what it did, then a line each of what the hero holds and wears, or that it
+    /// wears nothing.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = self.did.clone();
+        if self.worn.is_empty() {
+            lines.push("nothing worn".to_owned());
+        }
+        lines.extend(self.worn.iter().map(Dressed::line));
+        lines
+    }
+
+    /// Its JSON, of the values of its lines ([`Self::lines`]).
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "did": self.did,
+            "worn": self.worn.iter().map(Dressed::json).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// An item that the hero holds or wears in one of the original's slots, as `wear` lists it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Dressed {
+    /// The original's slot, 0 to 18.
+    pub slot: u8,
+    /// Its key in the pack, none for the selected weapon set's half held.
+    pub key: Option<u32>,
+    /// Its type.
+    pub item: u32,
+}
+
+impl Dressed {
+    /// Its line, as the original's driver's `wear` prints it: `slot N: KEY type T`, or
+    /// `slot N: held type T` for a weapon set's half.
+    pub fn line(&self) -> String {
+        match self.key {
+            Some(key) => format!("slot {}: {key} type {}", self.slot, self.item),
+            None => format!("slot {}: held type {}", self.slot, self.item),
+        }
+    }
+
+    /// Its JSON, of the values of its line ([`Self::line`]).
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "slot": self.slot,
+            "key": self.key,
+            "held": self.key.is_none(),
+            "type": self.item,
+        })
+    }
 }
 
 /// The command `wear`'s item of the type `item` put into the hand `slot` (#5063): the selected
@@ -746,32 +810,24 @@ fn unhold(
     )])
 }
 
-/// What the hero holds and wears by the original's slots 0 to 18 (docs/re/equipment.md), as the
-/// driver's `wear` prints them: `slot N: KEY type T` of each item worn in the window, its key in
-/// the pack, and `slot N: held type T` of the selected weapon set's halves, the left hand's in
-/// 12 and the right's in 13.
-fn dressed(pack: &Pack, weapon_sets: Option<&crate::sets::WeaponSets>) -> Vec<String> {
+/// What the hero holds and wears by the original's slots 0 to 18 (docs/re/equipment.md): each
+/// item worn in the window by its key in the pack, and the selected weapon set's halves held,
+/// the left hand's in 12 and the right's in 13.
+fn dressed(pack: &Pack, weapon_sets: Option<&crate::sets::WeaponSets>) -> Vec<Dressed> {
     let hands = weapon_sets.and_then(|sets| sets.halves.get(sets.selected));
-    let mut lines: Vec<String> = (0_u8..)
+    (0_u8..)
         .zip(&pack.worn)
         .filter_map(|(slot, worn)| {
-            let item = match (slot, worn, hands) {
-                (_, Some((key, dropped)), _) => format!("{key} type {}", dropped.item),
+            let (key, item) = match (slot, worn, hands) {
+                (_, Some((key, dropped)), _) => (Some(*key), dropped.item),
                 (12 | 13, None, Some(hands)) => {
-                    format!(
-                        "held type {}",
-                        hands.get(usize::from(slot - 12))?.as_ref()?.item
-                    )
+                    (None, hands.get(usize::from(slot - 12))?.as_ref()?.item)
                 }
                 _ => return None,
             };
-            Some(format!("slot {slot}: {item}"))
+            Some(Dressed { slot, key, item })
         })
-        .collect();
-    if lines.is_empty() {
-        lines.push("nothing worn".to_owned());
-    }
-    lines
+        .collect()
 }
 
 /// Makes the hero's fight anew at once with the items it wears ([`refit`]), as the next frame
@@ -1067,7 +1123,14 @@ mod tests {
     #[test]
     fn the_listing_tells_the_worn_items_by_their_keys_and_the_hands_by_the_set() {
         let mut pack = Pack::default();
-        assert_eq!(dressed(&pack, None), ["nothing worn"]);
+        let listed = |pack: &Pack, sets| {
+            Wear {
+                did: Vec::new(),
+                worn: dressed(pack, sets),
+            }
+            .lines()
+        };
+        assert_eq!(listed(&pack, None), ["nothing worn"]);
         assert!(pack.wear_picked(plain(3847), 1));
         let mut sets = crate::sets::WeaponSets {
             selected: 1,
@@ -1076,8 +1139,22 @@ mod tests {
         sets.halves[0][0] = Some(plain(7902));
         sets.halves[1][1] = Some(plain(7900));
         assert_eq!(
-            dressed(&pack, Some(&sets)),
+            listed(&pack, Some(&sets)),
             ["slot 1: 0 type 3847", "slot 13: held type 7900"]
+        );
+        let wear = Wear {
+            did: vec!["put 0 type 3847 into slot 1".into()],
+            worn: dressed(&pack, Some(&sets)),
+        };
+        assert_eq!(
+            wear.json(),
+            serde_json::json!({
+                "did": ["put 0 type 3847 into slot 1"],
+                "worn": [
+                    { "slot": 1, "key": 0, "held": false, "type": 3847 },
+                    { "slot": 13, "key": null, "held": true, "type": 7900 },
+                ],
+            })
         );
     }
 }
