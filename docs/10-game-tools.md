@@ -142,6 +142,8 @@ The commands are the one way in: the console, the scripts and the remote protoco
   Three runs of one script, two of them side by side, gave the same 13 frames to the byte over 600 steps of a walk across a sector's border.
   The script's lines and waits, `--screenshot`'s frames and a recording's run on the steps alone, so `wait frames` counts steps; a recording has no sound under it, its frames' times no longer the mix's.
   Remote control's calls come when they come, so a repeatable run is a script's.
+  Its frames come as fast as the machine makes them, as a benchmark's do (`unpaced` in `main.rs`, #5769): without vsync, and without the focus too, which remote control opens the window without and Bevy otherwise paces at 60 Hz.
+  2,500 steps of a fight, hidden at 1,920 × 1,080, took 12.8 s by the wall clock unpaced, and 43 s at 60 Hz.
   `step N` runs a paused game's time for N steps, each rendered, and `wait steps N` waits for N frames on which the game's time ran.
 
 ## 6. Commands and scripts (#173)
