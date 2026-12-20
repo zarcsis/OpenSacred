@@ -608,3 +608,16 @@ The claims it bears: docs/re/ai.md, "Dormant and awake", "The hero's AI's state 
 - the gate 5: `script rede222` made its `CreateNPC`'s 132, of the key 17436 and the flags `0x8002000` (the tags `0x74` and `0x45`), hostile 30 cells from the hero; it reached the gate 5 at each of 28 looks and never the gate 6.
 
 The claims it bears: docs/re/ai.md, "The idle action"; docs/re/spawning.md, "The sectors' functions".
+
+## Hostile goblins of the flags 0 after the effect 14, and a fill's soldier
+
+**Seen** 2026-12-20 for #5674 under the driver of #448 (the Seraphim of a new game on bronze under the god mode at 3274,2530 to 3274,2536; immortal goblin warriors 76 of the level 2 made hostile by `spawn` one to three cells off; `effect 14 1 --whole 1 --seconds 3` on a goblin; probes at the strike's tail `0x535AC0` and `0x535DA0`, at the rule of the word 0 `0x5445D9` and at the effect's end `0x58765E`, each reading the creature's id and its flags word; the creatures' states polled about every 0.17 s):
+- a goblin turned so went from the flags `0x40001` to `0x40000` and the AI's state 2.0 within 0.24 s;
+- the effect's end (`0x58765E`) left it hostile with the flags 0, and for the 57 s polled after it the goblin stood and stepped one to three cells from the standing and walking hero, its AI's state 0.0 at every poll but one (0.1, back to 0.0 at the next), its action 0, 1 or 2 and now and then the fidget 0.102, wandering up to some 12 cells, and never took her for its target;
+- in that time nothing reached `0x535AC0`, `0x535DA0` or `0x5445D9` for it;
+- the hero's click-strike at it, 94 s after the effect's end, reached `0x535AC0` with the goblin, the attacker 1 and its flags 0; within 1.7 s it held the flags 1 and the AI's state 4.2 with the hero its target, and struck her;
+- two more goblins turned so for 3 s fought the hostile ones and each other while turned; after their effects ended both stood hostile with the flags 0 for the 27 s polled, one to ten cells from the hero, in the AI's state 0.0 but for the one that fought on against its target in 4.0, stepping and fidgeting, while two other goblins of the flags 1 beside them struck the hero; nothing reached `0x535AC0` for the two;
+- a soldier 279 of the level 26 that a sector's fill had made, of the flags 1, at 3103,2466 with the hero at 3100,2461, took the effect 14 for 3 s, went to `0x40000` and the AI's state 2.0, and at its effect's end (`0x58765E`) went to the flags 0; 117 ms and 7 frames later `0x5445D9` wrote it the flags 1, and within 0.5 s it took the AI's state 8.0 and shot at the hero;
+- after a teleport, `0x5445D9` wrote the flags `0x20` to 16 creatures of the sectors about the hero in one tick.
+
+The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/ai.md, "The peaceful creatures' behaviours"; docs/re/ai.md, "Foes among the creatures".

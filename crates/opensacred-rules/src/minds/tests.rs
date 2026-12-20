@@ -7554,6 +7554,74 @@ fn a_hostile_creature_leaves_a_settlement_that_it_and_the_hero_stand_in_by_one_r
 }
 
 #[test]
+fn a_hostile_creature_of_neither_bit_0_nor_a_behaviour_stands_and_an_enter_ones_word_0_takes_bit_0()
+{
+    // docs/re/ai.md, "The awake part's gate" and "The rule of the word 0".
+    let mut rng = Rng::of(1, 2, 3);
+    let senses = sensing(300.0, 0.01, (false, false, false));
+    let down = Senses {
+        hero_down: true,
+        ..sensing(300.0, 0.01, (false, false, false))
+    };
+    let mut think = |mind: &mut Mind, senses: &Senses| {
+        mind.think(senses, |_| true, || false, |_| true, &mut rng)
+    };
+    // A script's goblin of the word 0, made by no `Enter`: woken, it takes no target, and its
+    // word stays 0.
+    let mut goblin = Mind::new(Spot::default(), 0, (false, true), None, SPEEDS, (GOBLIN, 2));
+    goblin.first_update(2, (false, false, false));
+    assert!(goblin.hostile());
+    for _ in 0..3 {
+        goblin.wake();
+        let thought = think(&mut goblin, &senses);
+        assert!(!thought.attacks && !goblin.fighting());
+        assert_eq!(goblin.flags, 0);
+    }
+    // An `Enter` function's, its word fallen to 0 as a turn's end leaves it: bit 0 at its next
+    // update, and then it takes the hero at a wake.
+    let entered = || {
+        let mut goblin = Mind::new(Spot::default(), 0, (true, false), None, SPEEDS, (GOBLIN, 2));
+        goblin.first_update(2, (false, false, false));
+        assert_eq!(goblin.flags, HOSTILE);
+        goblin.flags = 0;
+        goblin
+    };
+    let mut goblin = entered();
+    goblin.wake();
+    let thought = think(&mut goblin, &senses);
+    assert!(!thought.attacks);
+    assert_eq!(goblin.flags, HOSTILE);
+    goblin.wake();
+    assert!(think(&mut goblin, &senses).attacks);
+    // The hero dead, it takes the townsfolk's flags; an animal of class 6 the loose farm
+    // animals'.
+    let mut goblin = entered();
+    think(&mut goblin, &down);
+    assert_eq!(goblin.flags, TOWNSFOLK);
+    let mut boar = Mind::new(Spot::default(), 0, (true, false), None, SPEEDS, (543, 6));
+    boar.first_update(6, (false, false, false));
+    boar.flags = 0;
+    think(&mut boar, &down);
+    assert_eq!(boar.flags, FARM_LOOSE);
+    // Turned or confused, of a dialogue, a trade or a hold, of the horses' class or the boat,
+    // it takes nothing.
+    for change in [
+        |mind: &mut Mind| mind.turned = true,
+        |mind: &mut Mind| mind.confused = true,
+        |mind: &mut Mind| mind.dialogue = true,
+        |mind: &mut Mind| mind.trader = true,
+        |mind: &mut Mind| mind.kept = true,
+        |mind: &mut Mind| mind.class = crate::horses::CLASS,
+        |mind: &mut Mind| mind.creature = crate::horses::BOAT,
+    ] {
+        let mut goblin = entered();
+        change(&mut goblin);
+        think(&mut goblin, &senses);
+        assert_eq!(goblin.flags, 0);
+    }
+}
+
+#[test]
 fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_always_where_no_way_leads()
  {
     // Every roll by `roll` of its range: the one in three, and the rest.

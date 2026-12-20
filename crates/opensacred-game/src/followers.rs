@@ -410,8 +410,8 @@ fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
     if let Some(mut way) = creature.get_mut::<InTheWay>() {
         way.stands.hostile = false;
     }
-    // Woken as it is hired, its sight running where it sees the hero (`sdk_HIRE`, `0x54CFD6`,
-    // #3149).
+    // Woken as it is hired, its sight running where it sees the hero (`sdk_HIRE`: `0x54D0BB` for
+    // a hero's hire, `0x54CFD6` for a creature's; #3149).
     creature.insert((
         Follower {
             master,

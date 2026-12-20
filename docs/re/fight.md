@@ -686,7 +686,7 @@ The factor is a float that the creature's maker sets to 1.0 (`0x52DFB6` in `0x52
     - Without bit `0x2`, one of a behaviour's flags (`0x1006DCF8`) whose action's sub-state is below 100 takes its behaviour (the AI's state 2, `0x544401`–`0x54440F`), and a guard's behaviour sends itself the event `0x100` (docs/re/ai.md, "Foes among the creatures").
       Any creature without bit `0x2` goes dormant again, so that a wake in mid-shot, its own timer's or its group's, does nothing to a fill's creature of the flags word 1.
     - The shot's order (`0x4DC9C6`) and the raise (`0x4DC556`) both leave the AI's state 0 in its sub-state 0, dormant, so each raise by the join wants a new wake.
-      In mid-shot two wake it: its own timer (`0x53949A`, for the flags' bits `0x3`; a hostile `CreateNPC` creature's every 2.5 s, its next firing 1 to 4 s on) and its group's alarm (`sdk_WAKE`, `0x46B336`).
+      In mid-shot two wake it: its own timer (`0x53949A`, for the flags' bits `0x3`; every 5 s, `CreateNPC`'s period of 2.5 s being for a word with bit 0, `0x483A28`, so that its next firing comes 3.5 to 6.5 s on) and its group's alarm (`sdk_WAKE`, `0x46B336`).
       The hero's look wakes neither, the mode 2 lacking bit `0x1` and a creature that fights never woken (docs/re/ai.md, "Dormant and awake").
     - So the factor rises once a wake at most, at the soonest at its second tick (the join at one, the raise at the next), and the shot turns to the member's target or the hero.
       A creature of the effects 16 or 17, which holds no ranged weapon, joins in the state 4, which its melee's decision sends to the state 8 at the next tick (`0x4E03A5`), the raise one tick later.
