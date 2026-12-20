@@ -2372,6 +2372,22 @@ fn a_magicians_own_heal_or_shield_and_its_aid_each_take_their_friend() {
         who(friend_by_share(opensacred_rules::casts::HEAL, own(50), &[])),
         Some(9)
     );
+    // Sharifa's heal takes the same friends, the hero's hostiles, so never the hero: a wounded
+    // goblin beside her, else herself.
+    let mut sharifa = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (opensacred_rules::casts::SHARIFA, 2),
+    );
+    sharifa.side = 2;
+    let goblin = [friend(1, Vec3::new(100.0, 0.0, 0.0), 76, 20, true)];
+    let near = friends_of(&goblin, (id(9), &sharifa), Vec3::ZERO);
+    let heal = opensacred_rules::casts::HEAL;
+    assert_eq!(who(friend_by_share(heal, own(50), &near)), Some(1));
+    assert_eq!(who(friend_by_share(heal, own(50), &[])), Some(9));
 }
 
 #[test]

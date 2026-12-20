@@ -204,21 +204,6 @@ pub(super) fn pursue(
             })
         })
         .collect();
-    // The creatures not hostile to the hero alive, with their places and their health: the
-    // friends of a caster not hostile to him, the hero among them (Sharifa's heal, #1883).
-    let allies: Vec<(Entity, Vec3, u32, u32)> = creatures
-        .iter()
-        .filter_map(|(entity, transform, _, mind, _, _, health, ..)| {
-            let health = health.filter(|health| health.current > 0)?;
-            (!mind.hostile()).then_some((
-                entity,
-                transform.translation,
-                health.current,
-                health.most,
-            ))
-        })
-        .chain(hero_health.map(|(current, most)| (the_hero, hero, current, most)))
-        .collect();
     let hero_size = size.map_or(opensacred_rules::minds::SIZE, |size| size.0);
     // The living creatures that each caster's summons made (#1869).
     let mut summoned: std::collections::HashMap<Entity, u32> = std::collections::HashMap::new();
@@ -1144,24 +1129,12 @@ pub(super) fn pursue(
                 mind.orders(spell, true);
                 // A heal or a shield on its friend (#1854), else at its target: the aid's on the
                 // friend it found, its type's own on the friend of the least share of health or of
-                // the greatest, itself first (#5541); Sharifa's heal on the creatures not hostile
-                // to the hero (#1883).
+                // the greatest, itself first, Sharifa's heal too, whom the hero never takes
+                // (#5541).
                 let (aimed, hero) = if opensacred_rules::casts::on_a_friend(spell) {
                     let own = health.map(|health| (entity, here, health.current, health.most));
                     let friend = if aids {
                         aided(spell, &near)
-                    } else if mind.creature == opensacred_rules::casts::SHARIFA {
-                        let candidates: Vec<((Entity, Vec3), u32, u32)> = own
-                            .into_iter()
-                            .chain(allies.iter().copied().filter(|&(ally, at, ..)| {
-                                ally != entity
-                                    && opensacred_rules::casts::friend_near(
-                                        (at - here).xz().length(),
-                                    )
-                            }))
-                            .map(|(who, at, current, most)| ((who, at), current, most))
-                            .collect();
-                        opensacred_rules::casts::by_share(spell, &candidates)
                     } else {
                         friend_by_share(spell, own, &near)
                     };

@@ -1721,7 +1721,8 @@ pub fn aid(roll: u32, chance: u32, (wounded, fighting): (bool, bool), shield: u3
     }
 }
 
-/// Sharifa (697), whose heal goes to the hero under a third of his health (`0x4D31C0`).
+/// Sharifa (697), who casts her heal where the hero is under a third of his health, on the
+/// friend of the least share about her or on herself, never on the hero (`0x4D31C0`).
 pub const SHARIFA: u32 = 697;
 /// Sharifo (700), who flees a target that fights it at its stand's end whatever else holds
 /// (`0x4E0B4C`).
@@ -1764,7 +1765,7 @@ pub fn wounded(health: u32, most: u32) -> bool {
 
 /// The spell a magician of type `creature` casts (the chooser `0x4D31C0`): by its type, a script's
 /// spell (`+0x2B6`, `scripted`) first for the others, `hero_low` whether the hero's health is under
-/// a third of its most (Sharifa's heal of him), `followers` its followers; none, and it stops.
+/// a third of its most (Sharifa's heal), `followers` its followers; none, and it stops.
 /// The spells 4, 30, 32 and 33 become 13 and 35 becomes 11; a type of no spell takes 5 in one case
 /// of four, else 3 in one of five, else 34 or 43; the summon (3) while it has followers becomes 5
 /// in four cases of five, else 43. The friends' heals and shields of the others' chance (30, 60
