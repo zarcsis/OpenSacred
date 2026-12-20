@@ -371,6 +371,7 @@ impl Remade {
             hostile: Some(hostile),
             immortal: false,
             roams: false,
+            heading: None,
         };
         Some(Self {
             old,

@@ -801,6 +801,7 @@ pub(super) fn respawn_following(
                 hostile: Some(false),
                 immortal: false,
                 roams: true,
+                heading: None,
             };
             (npcs.requested(&request, &data.0.assets)?, None)
         }

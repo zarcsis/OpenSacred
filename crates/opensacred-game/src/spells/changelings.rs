@@ -190,6 +190,7 @@ pub(super) fn change(world: &mut World, original: Entity, animal: u32, seconds: 
         hostile: Some(false),
         immortal: false,
         roams: true,
+        heading: None,
     };
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,

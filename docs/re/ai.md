@@ -1315,7 +1315,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
 - **The cursor empty.** The item of the right hand (the slot 13), else of the left (12), comes off (`0x556A30(slot, 1)`) onto the cursor.
   A creature of no hero's type has no default item in a hand (`0x426580` answers the types 1, 2, 3, 6 and 8 alone), so an emptied hand stays empty.
 - **An item held** that the follower may not use (`0x54ABE0`): the event (8, `0x11`, the follower's id), which the sound manager plays nothing for (docs/re/sound.md), and nothing else.
-- **An item held that it may use.** Its grip: `0x5CEC00` answers 1 for the kinds 3, 7 and 12, 3 for 0, 1, 5, 6 and 10, else 2, and 2 for the types 4067 to 4072 by their record's parent, else their own (`+0x24`); a shield's is 1; the grips 2 and 3 take the right hand, 1 the left.
+- **An item held that it may use.** Its grip: `0x5CEC00` answers 1 for the kinds 3, 7 and 12, 3 for 0, 1, 5, 6 and 10, else 2 (the pistols, 13, and the muskets, 14, among them), and 2 for the types 4067 to 4072 by their record's parent, else their own (`+0x24`); a shield's is 1; the grips 2 and 3 take the right hand, 1 the left.
   `0x5CECD0` marks an item of both hands: the kinds 2, 3, 4, 7 and 12 and those six types.
   - An item of one hand goes into the hand of its grip (`sdk_EQUIP`, `0x555E00`), or, with the follower's skill of two weapons (6, `0x582450`, its level above 0), into the right where the left holds an item or the right none, else into the left.
     The item the hand held comes off onto the cursor; where it held none, an item of both hands comes off the left, else the right.

@@ -369,6 +369,7 @@ fn bear(world: &mut World, (place, layer): (Vec3, Level), count: u32, level: u32
         hostile: Some(true),
         immortal: false,
         roams: false,
+        heading: None,
     };
     match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => {

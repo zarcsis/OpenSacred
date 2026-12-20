@@ -532,7 +532,7 @@ pub fn types(fill: &Fill) -> impl Iterator<Item = u32> + '_ {
 /// The weapon kinds (`Weapon.pak +0x1E`) of the crossbows and the muskets (`0x427E80`), which a
 /// model shoots with the motion slot `0x8B`.
 const CROSSBOWS: [u8; 2] = [12, 14];
-/// The weapon kinds of the ranged weapons (`0x427ED0`): the bows, the crossbows, the cannons and
+/// The weapon kinds of the ranged weapons (`0x427ED0`): the bows, the crossbows, the pistols and
 /// the muskets.
 const RANGED: [u8; 4] = [7, 12, 13, 14];
 /// The weapon kinds that a creature's weapon that its model cannot shoot becomes: a bow, or a
