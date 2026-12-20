@@ -280,6 +280,7 @@ mod spits;
 mod splits;
 mod srgb;
 mod stables;
+mod stage;
 mod stargates;
 mod stashes;
 mod statics;

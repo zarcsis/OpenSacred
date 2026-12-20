@@ -201,6 +201,11 @@ enum Command {
     /// `category`, `run` (its ids), `all` (their count), `not_run` (its ids) and `excluded` (each
     /// of `id` and `reason`).
     Coverage { on: Option<Switch> },
+    /// The stand of the animations: a creature type's clips (#5748)
+    Stage {
+        #[command(subcommand)]
+        action: StageAction,
+    },
     /// Borderless full screen, or a window of WIDTH x HEIGHT; kept in the settings
     Window {
         mode: Mode,
@@ -564,6 +569,21 @@ enum ExportsAction {
     /// Write the installation's heroes, the Dwarf and the Daemon, into their slots 6 and 7 where
     /// those hold no hero
     Restore,
+}
+
+/// What the stand of the animations does.
+#[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
+enum StageAction {
+    /// The clips of the creature type TYPE's model, with no game played: each one's name, its
+    /// motion slots, its length in seconds and its motion's own factor of speed where it is not 1,
+    /// by their lowest slot
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `creature`, `model` (its
+    /// file in the assets) and `clips`, each of `name`, `slots`, `length` and `factor`, unrounded.
+    List {
+        #[arg(value_name = "TYPE")]
+        creature: u32,
+    },
 }
 
 /// What `combos` does before it lists the hero's combos.
@@ -1784,6 +1804,15 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let report = crate::coverage::command(world, on.map(|on| on == Switch::On))?;
             Ok(Outcome::made(report.lines(), report.json()))
         }
+        Command::Stage {
+            action: StageAction::List { creature },
+        } => {
+            let data = world
+                .get_resource::<crate::game::Data>()
+                .ok_or("the assets are not read yet")?;
+            let listing = crate::stage::list(&data.0, creature)?;
+            Ok(Outcome::made(listing.lines(), listing.json()))
+        }
         Command::Ui { action } => Ok(match action {
             None => Outcome::of(crate::ui_tree::list(world)),
             Some(UiAction::Press {
@@ -2669,6 +2698,7 @@ mod tests {
                 "setsnow",
                 "skills",
                 "spawn",
+                "stage",
                 "stashes",
                 "state",
                 "stats",
