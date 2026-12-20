@@ -244,8 +244,12 @@ The command line's options, the commands' among them: §1 there.
   The full matrix runs by hand; the store and the report are pictures of the converted assets and stay on the machine (docs/08 §3).
 * `tools/game/scenario.py` (#5474) reads scenarios: TOML files, or JSON for generators, of the game's script lines and of expectations, in the format its header gives.
   A scenario's steps run as one script within the game, under the fixed step and one seed, so that a run repeats; the n-th `command` event of the run is the n-th line of the script, which a step's label names.
+  `run` starts the game hidden for each case, on a free port of remote control, with the case's seed, step, size and a settings' directory of its own, reads the events' channel until the script's last line, ends the game and checks the run.
+  A run's directory, `<out>/<case>`, holds its `manifest.json` (the commit and whether the tree was clean, the version, the assets' mark, the seeds, the GPU and its driver, the size, the times), the case, the script, the events, the game's log and its frames.
+  `--twice` runs each case again: its frames must agree to the byte and its events, the commands' own aside, to the field, which the fixed step promises.
+  A failed case prints the line that runs it again.
   `check` reads a run's directory after the run (`scenario.json`, `events.jsonl`) and writes its `findings.json`, PASS, FAIL or NONE a check.
-  Its expectations bear on the channel's events, on the labelled steps' JSON, and on another run's same measure within a tolerance: an absolute value, a share of the value expected, or the two sides' spread.
+  Its expectations bear on the channel's events, on the labelled steps' JSON, on the run's frames (one the same as or other than another by the share of `sizes.py`'s blocks that differ), and on another run's same measure within a tolerance: an absolute value, a share of the value expected, or the two sides' spread.
 * Bevy's own methods (`rpc.discover`, `world.query`, `world.get_resources`, `world.mutate_resources`, …) see what is registered for reflection, which is none of the game's types yet.
 * `world.mutate_components` of `bevy_remote` 0.20 panics on an entity that is gone (`World::entity_mut`), so that a call on an object of a sector that has unloaded ended the game (#456, 2026-10-21).
   The game registers its own method under that name after Bevy's, which takes its place: it looks the entity up and answers `ENTITY_NOT_FOUND` (-23401) for one that is gone, as Bevy's other methods on an entity do, and hands the rest to Bevy's.

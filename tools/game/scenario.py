@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Scenarios of opensacred-game: their format, and the checking of a run against their expectations (#5474, #5773,
-docs/10 §8).
+"""Scenarios of opensacred-game: their format, their runs in the game, and the checking of a run against their
+expectations (#5474, #5773, #5774, docs/10 §8).
 
 Purpose: a check of the game written as data, run again to the frame. A scenario is a TOML file (or the same schema
 in JSON, for generators) of tables alone:
@@ -19,9 +19,10 @@ JSON), narrowed by `where = { PATH = MATCHER, … }`, and for events by the wind
 start and end by default) and `until = { event, where }`. A check is one of `count` (N, or `{ min, max }`), `first`
 (the fields of the first row, `first_by` its seconds after the window's start), `each`, `order` (a list of
 `{ event, where }` met in turn), `measure` (`"count"`, `"gap"`, `{ mean = PATH }`, `{ share = { … } }`, at least
-`least` rows a side) and `json = "LABEL.PATH"`; a measure or a value compares by `equals`, `near` with `within`,
-`min`, `max`, `one_of`, `length`, or `against = "NAME"` with `within`, the same measured on another run. A matcher is
-a literal, `"$LABEL.PATH"` or `{ near, within, min, max, one_of }`; a tolerance is a number or the widest of `abs`,
+`least` rows a side), `json = "LABEL.PATH"` and `frame = NAME` (`same_as` or `differs_from` another frame of the
+run, `share` the blocks of `sizes.py`'s that may differ, or must); a measure or a value compares by `equals`, `near`
+with `within`, `min`, `max`, `one_of`, `length`, or `against = "NAME"` with `within`, the same measured on another
+run. A matcher is a literal, `"$LABEL.PATH"` or `{ near, within, min, max, one_of }`; a tolerance is a number or the widest of `abs`,
 `percent` (of the value expected) and `sigmas` (of the two sides' spread). A path's segments part at dots, digits
 indexing arrays. A command that fails is a failure unless its step says `fails = true`.
 
@@ -30,11 +31,19 @@ reads an error's text.
 
 The steps run as one script inside the game (`compile`): `events on command …` first, `wait ready` where `[run]`
 names a game, `state` (the label `_start`), the steps, `state` (`_end`), then a wait that the runner ends. The n-th
-`command` event of the run is its n-th line, which a label names. `check` reads a run's directory (`scenario.json`,
-the case; `events.jsonl`, the channel's events; `script.txt` and `game.log` where they are) and writes
-`findings.json`.
+`command` event of the run is its n-th line, which a label names.
+
+`run` starts the game hidden for each case, under the case's `--seed`, `--fixed-step` and size, with a settings'
+directory of its own and the script (`--script`), polls the events' channel over remote control (`--remote` on a
+free port) until the script's last line, ends the game and checks the run. A run's directory, `<out>/<case>`, holds
+`manifest.json` (the commit, the version, the assets' mark, the seed, the GPU, the size and the times),
+`scenario.json` (the case), `script.txt`, `events.jsonl`, `game.log`, `game/` (its settings, saves and heroes),
+`frames/` and `findings.json`. `--twice` runs each case again into `<case>-twice`: its frames must agree to the byte
+and its events, but for the commands' own, to the field. A failed case prints the line that runs it again. `check`
+reads a run's directory again and writes its `findings.json`.
 
 Usage:
+  uv run python -I tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice]
   uv run python -I tools/game/scenario.py check RUN [--against original=DIR] [--require original]
   uv run python -I tools/game/scenario.py lint <scratch>/small.toml
 
@@ -43,7 +52,14 @@ Expected output: `check` prints a line per check, `PASS strikes: 3 rows` or `FAI
 when one failed. `lint` prints each case's name and its script's lines.
 Dependencies: the standard library.
 """
-import argparse, itertools, json, math, os, re, sys, tomllib
+import argparse, datetime, hashlib, itertools, json, math, os, platform, re, shutil, subprocess, sys, time, tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHECKOUT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import references  # noqa: E402
+import remote  # noqa: E402
+import sizes  # noqa: E402
 
 KINDS = ('fight', 'quest', 'clip', 'streaming')
 # The script's commands that are the runner's own.
@@ -53,7 +69,7 @@ START, END = '_start', '_end'
 END_WAIT = 'wait seconds 3600'
 RUN_DEFAULTS = {'game': '', 'step': 16, 'size': [1920, 1080], 'events': [], 'timeout': 300}
 SELECTION = {'event', 'rows', 'where', 'after', 'before', 'until'}
-CHECKS = ('count', 'first', 'each', 'order', 'measure', 'json')
+CHECKS = ('count', 'first', 'each', 'order', 'measure', 'json', 'frame')
 COMPARATORS = {'equals', 'near', 'within', 'min', 'max', 'one_of', 'length', 'against'}
 MATCHER = {'near', 'within', 'min', 'max', 'one_of'}
 TOLERANCE = {'abs', 'percent', 'sigmas'}
@@ -62,6 +78,10 @@ LABEL = re.compile(r'[a-z][a-z0-9_-]*')
 KEY = re.compile(r'[a-z_][a-z0-9_]*')
 PLACEHOLDER = re.compile(r'\{([a-z_][a-z0-9_]*)\}')
 QUOTED = re.compile(r'"([^"]*)"|\'([^\']*)\'')
+# Bevy's record of the adapter in the game's log, the GPU's driver beside its name.
+ADAPTER = re.compile(r'AdapterInfo \{ name: "([^"]*)".*?driver: "([^"]*)", driver_info: "([^"]*)", backend: (\w+)')
+# Seconds between two polls of the channel.
+POLL = 0.5
 MISSING = object()
 
 
@@ -139,12 +159,13 @@ def read(data, where):
         fail(f'{where}: [select]', 'not a table')
     for name, selection in select.items():
         selection_of(selection, f'{where}: [select.{name}]', labels)
+    frames = set(frames)
     expects = data.get('expect', [])
     if not isinstance(expects, list):
         fail(f'{where}: [[expect]]', 'not an array of tables')
     names = []
     for n, expect in enumerate(expects):
-        expect_of(expect, f'{where}: [[expect]] {n + 1}', labels, select)
+        expect_of(expect, f'{where}: [[expect]] {n + 1}', labels, select, frames)
         names.append(expect['name'])
     duplicate = sorted({name for name in names if names.count(name) > 1})
     if duplicate:
@@ -281,8 +302,9 @@ def selection_of(selection, where, labels, own=False):
         where_of(until.get('where', {}), f'{where} until where', labels)
 
 
-def expect_of(expect, where, labels, select):
-    keys_of(expect, {'name', 'of', 'first_by', 'least'} | SELECTION | set(CHECKS) | COMPARATORS, where)
+def expect_of(expect, where, labels, select, frames):
+    keys_of(expect, {'name', 'of', 'first_by', 'least', 'same_as', 'differs_from', 'share'} | SELECTION | set(CHECKS)
+            | COMPARATORS, where)
     if not isinstance(expect.get('name'), str) or not expect['name'].strip():
         fail(f'{where} name', 'none')
     where = f'{where} ({expect["name"]})'
@@ -301,7 +323,22 @@ def expect_of(expect, where, labels, select):
         selection = {key: expect[key] for key in SELECTION if key in expect}
     selection_of({key: expect[key] for key in SELECTION if key in expect}, where, labels, own=True)
     chosen = 'event' in selection or 'rows' in selection
-    if check == 'json':
+    framed = {'same_as', 'differs_from', 'share'} & set(expect)
+    if framed and check != 'frame':
+        fail(where, f'{", ".join(sorted(framed))} for frame alone')
+    if check == 'frame':
+        if chosen or 'where' in expect:
+            fail(where, 'frame takes no selection')
+        compared_with = [key for key in ('same_as', 'differs_from') if key in expect]
+        if len(compared_with) != 1:
+            fail(where, 'not one of same_as and differs_from')
+        for name in (expect['frame'], expect[compared_with[0]]):
+            if name not in frames:
+                fail(where, f'no step takes the frame {name}')
+        share = expect.get('share', 0)
+        if not is_number(share) or not 0 <= share <= 1:
+            fail(f'{where} share', 'not a share of 0 to 1')
+    elif check == 'json':
         if chosen or 'where' in expect:
             fail(where, 'json takes no selection')
         if not isinstance(expect['json'], str):
@@ -364,6 +401,26 @@ def expect_of(expect, where, labels, select):
             fail(f'{where} against', 'not a run\'s name')
     elif compared:
         fail(where, f'{", ".join(sorted(compared))} for measure and json alone')
+
+
+def frame_finding(expect, run_dir):
+    """The finding of a frame's check: the share of `sizes.py`'s blocks in which it differs from the other frame,
+    at most `share` (`sizes.SHARE` by default) for `same_as`, more than `share` (0) for `differs_from`."""
+    same = 'same_as' in expect
+    other = expect['same_as' if same else 'differs_from']
+    paths = [frame_path(run_dir, name) for name in (expect['frame'], other)]
+    missing = [path for path in paths if not os.path.exists(path)]
+    if missing:
+        return finding(expect, 'FAIL', detail=f'no frame {os.path.basename(missing[0])}')
+    first, second = (sizes.read_ppm(path) for path in paths)
+    if first[:2] != second[:2]:
+        return finding(expect, 'FAIL', detail=f'{first[0]}x{first[1]} beside {second[0]}x{second[1]}')
+    blocks = (first[0] // sizes.BLOCK) * (first[1] // sizes.BLOCK)
+    share = len(sizes.differing_blocks(first, second)) / blocks if blocks else 0.0
+    bound = expect.get('share', sizes.SHARE if same else 0.0)
+    holds = share <= bound if same else share > bound
+    return finding(expect, 'PASS' if holds else 'FAIL', share, bound, rows=blocks,
+                   detail='' if holds else ('the blocks that differ' if same else 'too few blocks differ'))
 
 
 def substitute(value, values):
@@ -683,6 +740,8 @@ def compare(expect, case, side, against, require):
 def evaluate(expect, case, side, against, require):
     """The finding of one expectation on the run `side`, `against` the runs by their names."""
     try:
+        if 'frame' in expect:
+            return frame_finding(expect, side.dir)
         if 'measure' in expect or 'json' in expect:
             return compare(expect, case, side, against, require)
         selection = selection_for(expect, case)
@@ -766,14 +825,16 @@ def script_lines(run_dir, compiled):
         return [line.strip() for line in f if line.strip()]
 
 
-def check(run_dir, case, against=None, require=(), again=''):
+def check(run_dir, case, against=None, require=(), again='', extra=()):
     """The findings of the run in `run_dir` of `case`, compared `against` the runs' directories by name, written to
-    its `findings.json`; a run named in `require` and not given fails what compares with it."""
+    its `findings.json`, the findings `extra` of the runner after its own; a run named in `require` and not given
+    fails what compares with it."""
     compiled = compile_case(case, run_dir)
     side = Side(run_dir, compiled)
     others = {name: Side(path, compile_case(case, path)) for name, path in (against or {}).items()}
     checks = commands_findings(case, side, script_lines(run_dir, compiled))
     checks += [evaluate(expect, case, side, others, set(require)) for expect in case['expect']]
+    checks += list(extra)
     findings = {'scenario': case['scenario'], 'case': case['case'], 'passed': all(
         check['status'] != 'FAIL' for check in checks), 'deterministic': deterministic(side), 'again': again,
                 'checks': checks}
@@ -781,6 +842,206 @@ def check(run_dir, case, against=None, require=(), again=''):
         json.dump(findings, f, indent=1)
         f.write('\n')
     return findings
+
+
+def commit_of(checkout):
+    """The checkout's commit and whether its tree differs from it; nones where git cannot tell."""
+    try:
+        head = subprocess.run(['git', '-C', checkout, 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                              check=True).stdout.strip()
+        status = subprocess.run(['git', '-C', checkout, 'status', '--porcelain'], capture_output=True, text=True,
+                                check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+    return head, bool(status.strip())
+
+
+def converted_of(assets):
+    """The text of the assets' `converted.ron`, which only `install` writes; none in a developer's assets."""
+    path = os.path.join(assets, 'converted.ron')
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding='utf-8', newline='') as f:
+        return f.read().strip()
+
+
+def sha256_of(path):
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def manifest_of(case, run_dir, given):
+    """The manifest of the run in `run_dir`: what the runner was `given` (the scenario's file, the commit, the
+    assets, their mark, the game, its command line, the start and the seconds), the case's seed, step and size, and
+    what the run told: the version and the seeds of its first `state`, the GPU of its log."""
+    side = Side(run_dir, compile_case(case, run_dir))
+    state = side.output(START)
+    state = state if isinstance(state, dict) else {}
+    adapter = None
+    log = os.path.join(run_dir, 'game.log')
+    if os.path.exists(log):
+        with open(log, encoding='utf-8', errors='replace', newline='') as f:
+            adapter = ADAPTER.search(f.read())
+    commit, dirty = given['commit']
+    return {
+        'scenario': {'file': given['file'], 'sha256': given['sha256'], 'case': case['case'],
+                     'values': case['values']},
+        'commit': commit, 'dirty': dirty, 'version': state.get('version'),
+        'assets': {'path': given['assets'], 'mark': given['mark'], 'converted': given['converted']},
+        'seed': case['run']['seed'], 'game_seed': state.get('game_seed'), 'step': case['run']['step'],
+        'size': case['run']['size'],
+        'gpu': {'adapter': state.get('gpu'), 'name': adapter[1] if adapter else None,
+                'driver': adapter[2] if adapter else None, 'driver_info': adapter[3] if adapter else None,
+                'backend': adapter[4] if adapter else None},
+        'game': given['game'], 'argv': given['argv'], 'os': platform.platform(), 'started': given['started'],
+        'seconds': given['seconds'],
+    }
+
+
+def command_of(compiled, game, assets, port):
+    """The game's command line of a run: the program, the assets, remote control's port, then the case's."""
+    return [game, '--assets', assets, '--remote', str(port), *compiled['args']]
+
+
+def poll(port, process, timeout, end):
+    """The channel's events until the `command` record of the line `end`, polled every `POLL` seconds; and why it
+    stopped short, none where the line came: the game ended, or `timeout` seconds went by."""
+    events, after, start = [], 1, time.monotonic()
+    while True:
+        if process.poll() is not None:
+            return events, f'the game ended ({process.returncode}) before the script did'
+        if time.monotonic() - start > timeout:
+            return events, f'the script did not end in {timeout} s'
+        try:
+            answer = remote.call(port, 'opensacred/events', {'after': after})
+        except (ConnectionError, RuntimeError, OSError):
+            time.sleep(POLL)
+            continue
+        events += answer['events']
+        if answer['events']:
+            after = answer['events'][-1]['seq'] + 1
+        if any(event['kind'] == 'command' and event.get('line') == end for event in answer['events']):
+            return events, None
+        time.sleep(POLL)
+
+
+def run_case(case, run_dir, game, assets, given):
+    """Runs `case` in the game into `run_dir`, written anew: its script, the game polled until the script's end and
+    ended, its events and its manifest; gives why the run fell short, none where it did not."""
+    shutil.rmtree(run_dir, ignore_errors=True)
+    for sub in ('frames', 'game'):
+        os.makedirs(os.path.join(run_dir, sub))
+    compiled = compile_case(case, run_dir)
+    with open(os.path.join(run_dir, 'script.txt'), 'w', encoding='utf-8', newline='') as f:
+        f.write('\n'.join(compiled['lines']) + '\n')
+    with open(os.path.join(run_dir, 'scenario.json'), 'w', encoding='utf-8', newline='') as f:
+        json.dump(case, f, indent=1)
+        f.write('\n')
+    command = command_of(compiled, game, assets, sizes.free_port())
+    port = int(command[command.index('--remote') + 1])
+    started, start = datetime.datetime.now(datetime.timezone.utc).isoformat(), time.monotonic()
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        events, short = poll(port, process, case['run']['timeout'], compiled['lines'][-1])
+    finally:
+        try:
+            remote.call(port, 'opensacred/exec', {'line': 'quit'})
+        except (ConnectionError, RuntimeError, OSError):
+            pass
+        try:
+            process.wait(30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    with open(os.path.join(run_dir, 'events.jsonl'), 'w', encoding='utf-8', newline='') as f:
+        for event in events:
+            f.write(json.dumps(event) + '\n')
+    manifest = manifest_of(case, run_dir, dict(given, argv=command, started=started,
+                                               seconds=round(time.monotonic() - start, 3)))
+    with open(os.path.join(run_dir, 'manifest.json'), 'w', encoding='utf-8', newline='') as f:
+        json.dump(manifest, f, indent=1)
+        f.write('\n')
+    return short
+
+
+def twice_findings(first_dir, second_dir, case):
+    """The findings of a case run twice: each frame the same to the byte, and the events but the commands' own the
+    same to the field, their numbers aside."""
+    found = []
+    for step in case['steps']:
+        if 'frame' in step:
+            name = f'twice: frame {step["frame"]}'
+            paths = [frame_path(run_dir, step['frame']) for run_dir in (first_dir, second_dir)]
+            if not all(os.path.exists(path) for path in paths):
+                found.append(finding(name, 'FAIL', detail='a run has no such frame'))
+            else:
+                same = sizes.identical(*paths)
+                found.append(finding(name, 'PASS' if same else 'FAIL', detail='' if same else 'the frames differ'))
+    runs = [[{key: value for key, value in event.items() if key != 'seq'}
+             for event in read_events(os.path.join(run_dir, 'events.jsonl')) if event['kind'] != 'command']
+            for run_dir in (first_dir, second_dir)]
+    parted = next((n for n, (a, b) in enumerate(zip(*runs)) if a != b), None)
+    if parted is None and len(runs[0]) != len(runs[1]):
+        parted = min(len(runs[0]), len(runs[1]))
+    if parted is None:
+        found.append(finding('twice: events', 'PASS', rows=len(runs[0])))
+    else:
+        found.append(finding('twice: events', 'FAIL', rows=[len(runs[0]), len(runs[1])],
+                             detail=f'they part at the event {parted + 1}'))
+    return found
+
+
+def again_line(path, case, out, args):
+    """The line that runs one case again, as it ran."""
+    words = ['run', path, '--case', case['case'], '--out', out]
+    for flag in ('seed', 'game', 'assets'):
+        value = getattr(args, flag)
+        if value is not None and value != DEFAULTS.get(flag):
+            words += [f'--{flag}', str(value)]
+    if args.twice:
+        words.append('--twice')
+    for flag in ('against', 'require'):
+        for item in getattr(args, flag):
+            words += [f'--{flag}', item]
+    return ' '.join(['uv run python -I tools/game/scenario.py'] + [script_word(word) for word in words])
+
+
+def run_scenario(args):
+    """`scenario.py run`: each case asked run, twice under `--twice`, checked, reported; whether all passed."""
+    scenario = load(args.file)
+    found = cases(scenario)
+    if args.case:
+        unknown = sorted(set(args.case) - {case['case'] for case in found})
+        if unknown:
+            raise ScenarioError(f'{args.file}: no case {", ".join(unknown)}: '
+                                f'{", ".join(case["case"] for case in found)}')
+        found = [case for case in found if case['case'] in args.case]
+    assets = os.path.abspath(args.assets)
+    given = {'file': args.file, 'sha256': sha256_of(args.file), 'commit': commit_of(CHECKOUT), 'assets': assets,
+             'mark': references.assets_mark(assets), 'converted': converted_of(assets), 'game': args.game}
+    passed = True
+    for case in found:
+        if args.seed is not None:
+            case = dict(case, run=dict(case['run'], seed=args.seed))
+        run_dir = os.path.join(args.out, case['case'])
+        extra = []
+        short = run_case(case, run_dir, args.game, assets, given)
+        if short:
+            extra.append(finding('run', 'FAIL', detail=short))
+        if args.twice:
+            second = f'{run_dir}-twice'
+            short = run_case(case, second, args.game, assets, given)
+            extra += [finding('run twice', 'FAIL', detail=short)] if short else twice_findings(run_dir, second, case)
+        against = {}
+        for item in args.against:
+            name, _, path = item.partition('=')
+            against[name] = os.path.join(path, case['case']) if os.path.isdir(os.path.join(path, case['case'])) \
+                else path
+        findings = check(run_dir, case, against, args.require, again_line(args.file, case, args.out, args), extra)
+        print(case['case'])
+        print('\n'.join(f'  {line}' for line in report(findings)))
+        passed = passed and findings['passed']
+    return passed
 
 
 def shown(value):
@@ -811,9 +1072,31 @@ def report(findings):
     return lines
 
 
+EXE = 'opensacred-game.exe' if os.name == 'nt' else 'opensacred-game'
+DEFAULTS = {
+    'game': os.path.join(CHECKOUT, 'target', 'release', EXE),
+    'assets': os.path.join(CHECKOUT, 'assets') if os.path.isdir(os.path.join(CHECKOUT, 'assets'))
+    else os.path.join(CHECKOUT, '..', '..', '..', 'assets'),
+}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='call', required=True)
+    p = sub.add_parser('run', help="run a scenario's cases in the game and check them")
+    p.add_argument('file')
+    p.add_argument('--out', required=True, help="the directory of the runs, a case's run in <out>/<case>")
+    p.add_argument('--case', action='append', default=[], help='a case to run, by its name: all by default')
+    p.add_argument('--seed', type=int, help="the seed of the runs' rolls, instead of the scenario's")
+    p.add_argument('--twice', action='store_true', help='run each case twice: the frames and the events must agree')
+    p.add_argument('--game', default=DEFAULTS['game'], help="the game's build: the checkout's release build by default")
+    p.add_argument('--assets', default=DEFAULTS['assets'],
+                   help="the converted assets: the checkout's, or the main checkout's from a worktree")
+    p.add_argument('--against', action='append', default=[], metavar='NAME=DIR',
+                   help="the runs to compare with, by the name that the expectations' against give: DIR/<case>, "
+                        "or DIR itself")
+    p.add_argument('--require', action='append', default=[], metavar='NAME',
+                   help='fail, not NONE, what compares with a run of that name not given')
     p = sub.add_parser('check', help="check again a run's directory, its scenario.json and events.jsonl")
     p.add_argument('run')
     p.add_argument('--against', action='append', default=[], metavar='NAME=DIR',
@@ -823,6 +1106,12 @@ def main():
     p = sub.add_parser('lint', help="read scenarios and print their cases' scripts")
     p.add_argument('files', nargs='+')
     args = parser.parse_args()
+    if args.call == 'run':
+        try:
+            return 0 if run_scenario(args) else 1
+        except ScenarioError as e:
+            print(e, file=sys.stderr)
+            return 1
     if args.call == 'lint':
         try:
             for path in args.files:

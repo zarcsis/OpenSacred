@@ -7,7 +7,7 @@ Example
 
 Dependencies: the standard library.
 """
-import io, json, math, os, shutil, sys, tempfile, tomllib, unittest
+import argparse, io, json, math, os, shutil, sys, tempfile, tomllib, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -474,6 +474,165 @@ class Failures(Dirs):
             self.assertIn('FAIL kills', out.getvalue())
         finally:
             sys.argv = argv
+
+
+def write_frame(path, width, height, pixel):
+    """A raw PPM of `width` x `height` pixels, each `pixel(x, y)` as its red, green and blue."""
+    data = bytes(channel for y in range(height) for x in range(width) for channel in pixel(x, y))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(f'P6\n{width} {height}\n255\n'.encode('ascii') + data)
+
+
+def framed(*expects):
+    steps = [{'frame': 'a'}, 'wait frames 2', {'frame': 'b'}, {'frame': 'c'}]
+    return base(script={'steps': steps}, expect=list(expects))
+
+
+class Frames(Dirs):
+    def test_a_frame_is_the_same_as_or_differs_from_another_by_the_share_of_its_blocks(self):
+        case = case_of(framed(
+            {'name': 'b like a', 'frame': 'b', 'same_as': 'a'},
+            {'name': 'c like a', 'frame': 'c', 'same_as': 'a'},
+            {'name': 'c like a, a quarter allowed', 'frame': 'c', 'same_as': 'a', 'share': 0.25},
+            {'name': 'c moved', 'frame': 'c', 'differs_from': 'a'},
+            {'name': 'b moved', 'frame': 'b', 'differs_from': 'a'},
+            {'name': 'c moved by half', 'frame': 'c', 'differs_from': 'a', 'share': 0.5},
+        ))
+        run = self.run_of(case)
+        run_dir = run.to().write()
+        grey = lambda x, y: (100, 100, 100)
+        write_frame(scenario.frame_path(run_dir, 'a'), 16, 16, grey)
+        write_frame(scenario.frame_path(run_dir, 'b'), 16, 16, lambda x, y: (105, 100, 100))
+        # A quarter of the frame, the top left 8 x 8 pixels, four blocks of sixteen, quite another colour.
+        write_frame(scenario.frame_path(run_dir, 'c'), 16, 16,
+                    lambda x, y: (250, 0, 0) if x < 8 and y < 8 else (100, 100, 100))
+        checks = self.checks(run_dir, case)
+        self.assertEqual({name: item['status'] for name, item in checks.items()},
+                         {'b like a': 'PASS', 'c like a': 'FAIL', 'c like a, a quarter allowed': 'PASS',
+                          'c moved': 'PASS', 'b moved': 'FAIL', 'c moved by half': 'FAIL'})
+        self.assertEqual(checks['c moved']['measured'], 0.25)
+
+    def test_a_frame_missing_or_of_another_size_fails(self):
+        case = case_of(framed({'name': 'b', 'frame': 'b', 'same_as': 'a'}, {'name': 'c', 'frame': 'c',
+                                                                            'same_as': 'a'}))
+        run_dir = self.run_of(case).to().write()
+        write_frame(scenario.frame_path(run_dir, 'a'), 8, 8, lambda x, y: (0, 0, 0))
+        write_frame(scenario.frame_path(run_dir, 'c'), 8, 4, lambda x, y: (0, 0, 0))
+        checks = self.checks(run_dir, case)
+        self.assertEqual(checks['b']['detail'], 'no frame b.ppm')
+        self.assertEqual(checks['c']['detail'], '8x4 beside 8x8')
+
+    def test_the_frames_checks_refusals(self):
+        refused = [
+            ({'name': 'x', 'frame': 'z', 'same_as': 'a'}, 'no step takes the frame z'),
+            ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'differs_from': 'c'}, 'not one of same_as and differs_from'),
+            ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'share': 2}, 'not a share of 0 to 1'),
+            ({'name': 'x', 'event': 'fight death', 'count': 0, 'share': 0.5}, 'share for frame alone'),
+            ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'event': 'fight death'}, 'frame takes no selection'),
+        ]
+        for expect, message in refused:
+            with self.subTest(message=message):
+                with self.assertRaises(scenario.ScenarioError) as raised:
+                    scenario.read(framed(expect), 'f.toml')
+                self.assertIn(message, str(raised.exception))
+
+
+class Running(Dirs):
+    def test_the_runs_command_line_names_the_game_its_assets_and_its_port_before_the_cases(self):
+        case = case_of(base())
+        compiled = scenario.compile_case(case, 'C:\\runs\\small')
+        command = scenario.command_of(compiled, 'game.exe', 'C:\\assets', 15800)
+        self.assertEqual(command[:5], ['game.exe', '--assets', 'C:\\assets', '--remote', '15800'])
+        self.assertEqual(command[5:], compiled['args'])
+
+    def test_the_manifest_takes_the_runs_own_state_and_its_logs_adapter(self):
+        case = case_of(base())
+        state = {'version': '1.2.3-4-gabc', 'game_seed': 99, 'gpu': 'GPU (Vulkan)'}
+        run = self.run_of(case, outputs={'_start': state})
+        log = ('    0.284 INFO  bevy_render::renderer: AdapterInfo { name: "GPU", vendor: 1, device: 2, '
+               'device_type: DiscreteGpu, driver: "Vendor", driver_info: "1.2", backend: Vulkan, '
+               'subgroup_min_size: 32 }\n')
+        run_dir = run.to().write(log=log)
+        given = {'file': 'small.toml', 'sha256': 'f00', 'commit': ('abc', False), 'assets': 'A', 'mark': 'm1',
+                 'converted': None, 'game': 'game.exe', 'argv': ['game.exe'], 'started': 'now', 'seconds': 1.5}
+        manifest = scenario.manifest_of(case, run_dir, given)
+        self.assertEqual(manifest['version'], '1.2.3-4-gabc')
+        self.assertEqual(manifest['game_seed'], 99)
+        self.assertEqual(manifest['seed'], 1)
+        self.assertEqual(manifest['step'], 16)
+        self.assertEqual(manifest['gpu'], {'adapter': 'GPU (Vulkan)', 'name': 'GPU', 'driver': 'Vendor',
+                                           'driver_info': '1.2', 'backend': 'Vulkan'})
+        self.assertEqual(manifest['assets'], {'path': 'A', 'mark': 'm1', 'converted': None})
+        self.assertEqual((manifest['commit'], manifest['dirty']), ('abc', False))
+        self.assertEqual(manifest['scenario']['case'], 'small')
+
+    def test_polling_stops_at_the_scripts_end_or_says_why_it_did_not(self):
+        answers = [ConnectionError('not yet'),
+                   {'last': 2, 'events': [{'seq': 1, 'kind': 'command', 'name': 'ran', 'line': 'state'},
+                                          {'seq': 2, 'kind': 'fight', 'name': 'death'}]},
+                   {'last': 3, 'events': [{'seq': 3, 'kind': 'command', 'name': 'ran', 'line': 'the end'}]}]
+        asked = []
+
+        def call(port, method, params):
+            asked.append(params['after'])
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        class Alive:
+            returncode = None
+
+            def poll(self):
+                return None
+
+        class Ended:
+            returncode = 3
+
+            def poll(self):
+                return 3
+
+        call_before, poll_before = scenario.remote.call, scenario.POLL
+        scenario.remote.call, scenario.POLL = call, 0
+        try:
+            events, short = scenario.poll(1, Alive(), 60, 'the end')
+            self.assertIsNone(short)
+            self.assertEqual([event['seq'] for event in events], [1, 2, 3])
+            self.assertEqual(asked, [1, 1, 3])
+            self.assertEqual(scenario.poll(1, Ended(), 60, 'the end')[1],
+                             'the game ended (3) before the script did')
+            answers.extend([{'last': 0, 'events': []}] * 3)
+            self.assertEqual(scenario.poll(1, Alive(), -1, 'the end')[1], 'the script did not end in -1 s')
+        finally:
+            scenario.remote.call, scenario.POLL = call_before, poll_before
+
+    def test_twice_compares_the_frames_to_the_byte_and_the_events_to_the_field(self):
+        case = case_of(framed())
+        first, second = self.run_of(case), self.run_of(case)
+        for run in (first, second):
+            run.to('_start').at(1).push('fight', 'death', type=76)
+        second.at(1).push('fight', 'death', type=77)
+        dirs = [run.to().write() for run in (first, second)]
+        for run_dir, red in zip(dirs, (100, 101)):
+            for name in ('a', 'b', 'c'):
+                write_frame(scenario.frame_path(run_dir, name), 4, 4,
+                            lambda x, y: (red if name == 'c' else 100, 100, 100))
+        found = {item['name']: item for item in scenario.twice_findings(*dirs, case)}
+        self.assertEqual({name: item['status'] for name, item in found.items()},
+                         {'twice: frame a': 'PASS', 'twice: frame b': 'PASS', 'twice: frame c': 'FAIL',
+                          'twice: events': 'FAIL'})
+        self.assertEqual(found['twice: events']['detail'], 'they part at the event 2')
+        found = {item['name']: item for item in scenario.twice_findings(dirs[0], dirs[0], case)}
+        self.assertTrue(all(item['status'] == 'PASS' for item in found.values()))
+
+    def test_the_again_line_runs_the_case_as_it_ran(self):
+        args = argparse.Namespace(seed=7, game=scenario.DEFAULTS['game'], assets='D:\\my assets', twice=True,
+                                  against=['original=C:\\o'], require=['original'])
+        line = scenario.again_line('s.toml', {'case': 'strikes-level=10'}, 'C:\\out', args)
+        self.assertEqual(line, 'uv run python -I tools/game/scenario.py run s.toml --case strikes-level=10 --out '
+                               'C:\\out --seed 7 --assets "D:\\my assets" --twice --against original=C:\\o '
+                               '--require original')
 
 
 if __name__ == '__main__':
