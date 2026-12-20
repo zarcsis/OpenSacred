@@ -659,7 +659,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -874,7 +874,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -993,7 +993,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -1088,7 +1088,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -1258,7 +1258,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -1351,7 +1351,7 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         hornet_lives,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -2444,9 +2444,10 @@ fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
         difficulty: Difficulty::Niobium,
         ..hornets_cast(0, (0, false), false)
     };
-    let near = hornets_sight(100.0, false);
-    let decide = |mind: &mut Mind, fetzer: Option<bool>, rolls: Vec<u32>| {
+    // Its own target fighting it, or another.
+    let decide = |mind: &mut Mind, (fetzer, targeted): (bool, bool), rolls: Vec<u32>| {
         mind.stands = 0;
+        let near = hornets_sight(100.0, targeted);
         mind.cast(&near, &cast(fetzer), || true, &mut Script::new(rolls))
     };
     let art = Some(Pursues::MakesArt {
@@ -2455,32 +2456,76 @@ fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
     // No other Fetzer fights the hero: 0x217 at once, standing a decision.
     let mut fetzer = fighting(202);
     assert_eq!(fetzer.mark(), casts::FETZER_CHOOSES);
-    assert_eq!(decide(&mut fetzer, None, vec![]), Some(Pursues::Faces));
+    assert_eq!(
+        decide(&mut fetzer, (false, false), vec![]),
+        Some(Pursues::Faces)
+    );
     assert_eq!(fetzer.mark(), casts::FETZER_PHASE);
     assert_eq!(fetzer.stands, 0);
     // Then by 50 p, 65 on niobium.
-    assert_eq!(decide(&mut fetzer, None, vec![63]), art);
-    assert_eq!(decide(&mut fetzer, None, vec![64]), None);
-    // Another fights the hero, the hero not attacking it: it waits.
-    let mut waiting = fighting(344);
+    assert_eq!(decide(&mut fetzer, (false, true), vec![63]), art);
+    assert_eq!(decide(&mut fetzer, (false, true), vec![64]), None);
+    // Another fights the hero, its own target fighting another: it stops, out of its fight,
+    // and takes the idle action at its next thought, its mark kept.
+    let mut idling = fighting(344);
     assert_eq!(
-        decide(&mut waiting, Some(false), vec![]),
+        decide(&mut idling, (true, false), vec![]),
+        Some(Pursues::Idles)
+    );
+    assert_eq!(idling.mark(), casts::FETZER_CHOOSES);
+    assert!(!idling.fighting() && idling.idle_asked);
+    // Its next thought takes the idle action, a fidget at the roll 0, once.
+    let senses = Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen: false,
+        here: Spot::default(),
+        hero: at(100.0, 0.0),
+        hero_moves: false,
+        hero_held: false,
+        looked_held: false,
+        hero_idle: true,
+        takes_on: true,
+        walking: false,
+        striking: false,
+        hero_down: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+        fellow_fights: false,
+        followed: false,
+        settled: Settled::default(),
+    };
+    let thought = idling.think(
+        &senses,
+        |_| true,
+        || false,
+        |_| true,
+        &mut Script::new(vec![]),
+    );
+    assert_eq!(thought.fidget, Some(Fidget::Attack));
+    assert!(!idling.idle_asked);
+    // Its own target fighting it: 0x21B by 0 of 3, else 0x217, standing the decision.
+    let mut fast = fighting(202);
+    assert_eq!(
+        decide(&mut fast, (true, true), vec![0]),
         Some(Pursues::Faces)
     );
-    assert_eq!(waiting.mark(), casts::FETZER_CHOOSES);
-    // One that the hero attacks: 0x21B by 0 of 3, else 0x217.
-    let mut fast = fighting(202);
-    decide(&mut fast, Some(true), vec![0]);
     assert_eq!(fast.mark(), casts::FETZER_FAST);
+    assert!(fast.fighting() && !fast.idle_asked);
     let mut plain = fighting(202);
-    decide(&mut plain, Some(true), vec![2]);
+    decide(&mut plain, (true, true), vec![2]);
     assert_eq!(plain.mark(), casts::FETZER_PHASE);
     // 0x21B by 15 p, 19 on niobium; 344 of 0x217 by 30 p, 39.
-    assert_eq!(decide(&mut fast, None, vec![17]), art);
-    assert_eq!(decide(&mut fast, None, vec![18]), None);
+    assert_eq!(decide(&mut fast, (true, false), vec![17]), art);
+    assert_eq!(decide(&mut fast, (true, false), vec![18]), None);
+    let mut waiting = fighting(344);
     waiting.phase = Some(casts::FETZER_PHASE);
-    assert_eq!(decide(&mut waiting, None, vec![37]), art);
-    assert_eq!(decide(&mut waiting, None, vec![38]), None);
+    assert_eq!(decide(&mut waiting, (false, false), vec![37]), art);
+    assert_eq!(decide(&mut waiting, (false, false), vec![38]), None);
     // Struck while it chooses it takes its phase, and keeps it after.
     let mut struck = fighting(202);
     struck.fetzer_struck(0);
@@ -2991,7 +3036,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -3086,7 +3131,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -3183,7 +3228,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
@@ -3328,7 +3373,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         hornet_lives: false,
         listed: 0,
         difficulty: Difficulty::Bronze,
-        fetzer: None,
+        fetzer: false,
         stare: None,
         group_strike: None,
         striker: None,
