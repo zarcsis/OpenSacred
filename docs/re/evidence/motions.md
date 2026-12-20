@@ -32,3 +32,19 @@ The claims it bears: docs/re/motions.md, "Where the model lacks the slot".
 - With the pistol, in the stance, the shot and the `Hardhit`, both his hands met at its grip and the pistol pointed past the shield's edge, the shield beside the gun and not over it.
 
 The claims it bears: docs/re/motions.md, "The Dwarf's guns in his hands"; docs/re/inventory.md §5.
+
+## A rabbit's run wrapped by Granny's clock
+
+**Seen** 2026-12-20 for #5810 under the driver (docs/03 §3.8), in a Seraphim's new game of the Ancaria campaign on bronze, the hero of the level 1 under the god mode.
+
+- The driver's `spawn` made a hostile, immortal goblin of the type 76 and the level 1 two cells from the hero at 3236,2511, held still by its `hold` for 150 s.
+- Traced: `granny.dll`'s control step at `0x100017B8`, after its wrap, reading the control, its clip time, its clip's length, its start, its speed, its loops and Granny's clock.
+- The first probe ran there, 5,891 steps of 21 controls, of the lengths 1.18 s (13 of them), 1.02 (3), 1.78 (2), 3.58, 3.18 and 0.98.
+- The hero went by the driver's `cell 3224,2496` and `go 3222,2494` to a rabbit of the type 516 (the id 1246), and the second probe ran there, 6,830 steps of 26 controls, with the lengths 0.38, 1.58, 0.78, 0.74, 0.9 and 1.86 besides.
+- At every step of both the clip time was `fmod((clock − start)·speed, length)` to the last digit; 88 and 105 wraps were seen.
+- The lengths were those of clips of the creatures about: the idles of the novices and the thieves (1.18), of the goblin (3.18), of a chicken (3.58) and of the rabbit (1.58), walks (1.02, 0.98), runs (0.74, 0.78; the Seraphim's 0.9) and strikes and hits (1.78).
+- The control of 0.38 s, the length of no clip of the types about but the rabbits' `RABT_RUN_BH`, ran at the speed 1.625 with 10,000 loops, 175 steps in the frames 7,208 to 7,382 (the clock 130.479 to 133.445 s).
+- It wrapped 12 times, every 0.234 s of the clock, each time between two frames in a row: the clip time before a wrap lay at 0.367 to 0.376 s, the one after it at 0.014 to 0.075 s.
+- The original was ended by the driver's `exec quit`.
+
+The claims it bears: docs/re/motions.md, "A looping clip's wrap".
