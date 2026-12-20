@@ -432,7 +432,15 @@ pub(super) fn behave(
         }
         let crowded = crowd.crowded(paths::cell_of(here.x, here.z), way.level, entity);
         let folk = mind.is_townsperson();
-        if mind.active && !mind.is_guard() && (here - hero).xz().length() > mind.range(zoom) {
+        // A townsperson of a dialogue keeps still before every test of its branch: it goes not
+        // dormant by its distance, nor into a house at dusk (`0x4F0A6A`–`0x4F0A81`; docs/re/ai.md,
+        // "Range, dialogue and the far ones").
+        let keeps_still = folk && mind.dialogue;
+        if mind.active
+            && !mind.is_guard()
+            && !keeps_still
+            && (here - hero).xz().length() > mind.range(zoom)
+        {
             mind.active = false;
             // At dusk and by night one on the ground goes dormant in a house: by the nearest door
             // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`).
