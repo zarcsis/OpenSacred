@@ -44,6 +44,26 @@ fn some_types_strike_by_a_fixed_slot() {
 }
 
 #[test]
+fn a_knock_passes_a_casters_deadline_and_the_roar_writes_its_slide_there() {
+    // docs/re/ai.md, "The casters' deadline", "The field's other uses".
+    let mut caster = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+    // Made with its deadline passed, in the run's first second too.
+    assert_eq!(caster.cast_deadline, casts::NO_DEADLINE);
+    assert!(casts::deadline_passed(caster.cast_deadline, 0.5));
+    // Knocked back, held or not, its deadline ahead is passed.
+    caster.cast_deadline = 500.0;
+    caster.knocked(0.0);
+    assert_eq!(caster.cast_deadline, casts::NO_DEADLINE);
+    caster.cast_deadline = 500.0;
+    caster.knocked_unheld();
+    assert_eq!(caster.cast_deadline, casts::NO_DEADLINE);
+    // The roar of the level 1, 52 + 4, not knocking it: it waits until the clock passes 56 itself.
+    caster.roared(56);
+    assert!(!casts::deadline_passed(caster.cast_deadline, 56.9));
+    assert!(casts::deadline_passed(caster.cast_deadline, 57.0));
+}
+
+#[test]
 fn a_minds_deadline_moves_with_the_real_clock_and_a_save_keeps_it() {
     let mut mind = Mind::new(
         Spot::new(10.0, 20.0),
@@ -1761,7 +1781,7 @@ fn the_dryad_druid_blinks_about_its_target_and_decides_again_two_seconds_after()
         "{decided:?}"
     );
     // Only once the blink moved it, the deadline's whole second, then two.
-    assert_eq!(druid.cast_deadline, 0.0);
+    assert_eq!(druid.cast_deadline, casts::NO_DEADLINE);
     druid.druid_blinked(cast.now);
     assert_eq!(druid.cast_deadline, 50.0 + casts::DRUID_DEADLINE);
 }
@@ -3006,7 +3026,7 @@ fn a_minimummy_blinks_throws_runs_or_strikes() {
         "{to:?}"
     );
     // Its deadline goes 2 s on only once the blink moved it.
-    assert_eq!(mummy.cast_deadline, 0.0);
+    assert_eq!(mummy.cast_deadline, casts::NO_DEADLINE);
     mummy.mummy_blinked(50.0);
     assert!((mummy.cast_deadline - 52.0).abs() < 1e-9);
     // Its deadline running, it runs about the hero at 3 reaches, standing 15 decisions.
