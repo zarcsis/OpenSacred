@@ -782,6 +782,74 @@ fn a_boss_by_its_rank_is_knocked_back_at_a_lower_chance() {
 }
 
 #[test]
+fn an_orders_walk_goes_on_to_its_creatures_body_and_makes_the_art_at_once_once_it_is_gone() {
+    // docs/re/arts.md, "The order's distance" (`0x4FD0F0`, #5621): no later run ends the order;
+    // on its walk a creature struck down, dying or lying dead is walked on to where its body
+    // lies, and one gone from the world is made at once; at the first run the launch test
+    // takes only a creature alive and hostile, or a friend for the launch type 2.
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    let health = |current| Health {
+        current,
+        most: 100,
+        level: 1,
+    };
+    let at = |x| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    let mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    let mut peaceful = mind.clone();
+    peaceful.turned = true;
+    let stashed = crate::npcs::Stashed {
+        mind: mind.clone(),
+        way: crate::crowd::InTheWay::of(0, 0, None),
+        lain: 1.0,
+    };
+    let targets = [
+        world.spawn((at(1.0), mind.clone(), health(40))).id(),
+        world.spawn((at(2.0), mind.clone(), health(0))).id(),
+        world
+            .spawn((at(3.0), mind, health(0), Dies::default()))
+            .id(),
+        world.spawn((at(4.0), stashed, Dies::default())).id(),
+        world.spawn((at(5.0), Dies::default())).id(),
+        world.spawn((at(6.0), peaceful, health(40))).id(),
+        world.spawn_empty().id(),
+    ];
+    world.despawn(targets[6]);
+    let aims = world
+        .run_system_once(move |creatures: Living, dying: Lying| {
+            targets.map(|target| {
+                let aim = |walking, friendly| {
+                    order::order_target(
+                        (target, walking, friendly),
+                        (&creatures, &dying),
+                        |_: &Mind| 60,
+                    )
+                };
+                [aim(false, false), aim(true, false), aim(false, true)]
+            })
+        })
+        .unwrap();
+    let on = |x| order::Aim::At(Vec3::new(x, 0.0, 0.0), 60);
+    let (refused, gone) = (order::Aim::Refused, order::Aim::Gone);
+    assert_eq!(
+        aims,
+        [
+            // Alive and hostile.
+            [on(1.0), on(1.0), on(1.0)],
+            // Struck down this frame, dying, lying dead: walked on to.
+            [refused, on(2.0), refused],
+            [refused, on(3.0), refused],
+            [refused, on(4.0), refused],
+            // A body that goes with its death, a creature gone from the world.
+            [refused, gone, refused],
+            // Turned peaceful: refused on the walk too; a friend's art takes it.
+            [refused, refused, on(6.0)],
+            [refused, gone, refused],
+        ]
+    );
+}
+
+#[test]
 fn a_kick_sparks_at_its_target_living_or_dead_and_strikes_only_the_living() {
     // docs/re/arts.md, "The kicks": the sparks come whether the target lives or not, the strike
     // dropped at a body, and none where no creature is its target.
