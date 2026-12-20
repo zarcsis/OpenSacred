@@ -97,6 +97,7 @@ fn showing(world: &mut World, seeks: Option<u32>) -> Entity {
                 player: entity,
                 node: AnimationNodeIndex::new(1),
                 clip: AssetId::default(),
+                name: "W_IDLE".to_owned(),
                 length: 1.0,
                 played: 0.0,
                 seeks,
@@ -362,4 +363,209 @@ fn a_game_not_bare_sets_no_stand_up() {
     assert_eq!(world.resource::<ClearColor>().0, Color::BLACK);
     assert!(!world.resource::<Look>().shown());
     assert_eq!(*world.resource::<State<Play>>().get(), Play::Running);
+}
+
+#[test]
+fn the_poses_go_from_the_clips_start_to_its_end() {
+    assert_eq!(times(2.0, 5), [0.0, 0.5, 1.0, 1.5, 2.0]);
+    assert_eq!(times(2.0, 1), [0.0]);
+}
+
+/// An app of the animations whose stand shows a creature that waves its right hand over a clip of
+/// one second, holding the sword 1729 in it, at the stand's time `played`: its root placed and
+/// turned in the world, its scene's node `SCENE` its animation player, `Bip01` above the hand
+/// and a mesh's node that no animation moves.
+fn waving(played: f32) -> (App, Entity) {
+    use bevy::animation::{AnimatedBy, AnimationTargetId, animated_field};
+    use bevy::asset::AssetApp;
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .init_asset::<Gltf>()
+    .init_asset::<Image>();
+    let world = app.world_mut();
+    let hand = Name::new("Bip01 R Hand");
+    let mut clip = AnimationClip::default();
+    clip.add_curve_to_target(
+        AnimationTargetId::from_name(&hand),
+        AnimatableCurve::new(
+            animated_field!(Transform::translation),
+            AnimatableKeyframeCurve::new([
+                (0.0, Vec3::new(5.0, 0.0, 0.0)),
+                (1.0, Vec3::new(5.0, 4.0, 0.0)),
+            ])
+            .unwrap(),
+        ),
+    );
+    let clip = world.resource_mut::<Assets<AnimationClip>>().add(clip);
+    let mut graph = AnimationGraph::new();
+    let node = graph.add_clip(clip.clone(), 1.0, graph.root);
+    let graph = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
+    let creature = world
+        .spawn(Transform::from_xyz(300.0, 0.0, 200.0).with_rotation(Quat::from_rotation_y(1.0)))
+        .id();
+    let mut player = AnimationPlayer::default();
+    player.play(node).set_speed(0.0);
+    let scene = world
+        .spawn((
+            Name::new("SCENE"),
+            Transform::default(),
+            player,
+            AnimationGraphHandle(graph),
+            ChildOf(creature),
+        ))
+        .id();
+    world.entity_mut(scene).insert(AnimatedBy(scene));
+    world.spawn((
+        Name::new("MESH"),
+        Transform::from_xyz(0.0, 1.0, 0.0),
+        ChildOf(scene),
+    ));
+    let pelvis = world
+        .spawn((
+            Name::new("Bip01"),
+            Transform::from_xyz(0.0, 10.0, 0.0),
+            AnimatedBy(scene),
+            ChildOf(scene),
+        ))
+        .id();
+    let hand = world
+        .spawn((
+            AnimationTargetId::from_name(&hand),
+            hand,
+            Transform::from_xyz(5.0, 0.0, 0.0),
+            AnimatedBy(scene),
+            ChildOf(pelvis),
+        ))
+        .id();
+    world.spawn((
+        npcs::Piece::in_hand(1729),
+        npcs::Wielded::right(),
+        Transform::from_xyz(1.0, 0.0, 0.0),
+        ChildOf(hand),
+    ));
+    world.insert_resource(Stand {
+        backdrop: Color::BLACK,
+        shown: Some(Shown {
+            subject: Subject::Creature {
+                creature: 76,
+                clip: Some("W_WAVE".to_owned()),
+                heading: 0.0,
+                items: vec![1729],
+            },
+            entity: creature,
+            playing: Some(Played {
+                player: scene,
+                node,
+                clip: clip.id(),
+                name: "W_WAVE".to_owned(),
+                length: 1.0,
+                played,
+                seeks: 2,
+            }),
+        }),
+    });
+    // The graph threaded for the animations, as a frame's end does.
+    app.update();
+    app.update();
+    (app, hand)
+}
+
+#[test]
+fn the_poses_place_the_creatures_moving_nodes_and_its_items_in_its_model() {
+    let (mut app, hand) = waving(1.25);
+    let poses = poses(app.world_mut(), 3).unwrap();
+    let place = |t: [f32; 3]| json!({ "translation": t, "rotation": [0.0, 0.0, 0.0, 1.0] });
+    let pose = |time: f32, raised: f32| {
+        let bone = |name: &str, t| {
+            let mut bone = place(t);
+            bone["name"] = json!(name);
+            bone
+        };
+        let mut sword = place([6.0, 10.0 + raised, 0.0]);
+        sword["item"] = json!(1729);
+        sword["on"] = json!("right");
+        sword["bone"] = json!("Bip01 R Hand");
+        json!({
+            "time": time,
+            "bones": [
+                bone("SCENE", [0.0, 0.0, 0.0]),
+                bone("Bip01", [0.0, 10.0, 0.0]),
+                bone("Bip01 R Hand", [5.0, 10.0 + raised, 0.0]),
+            ],
+            "held": [sword],
+        })
+    };
+    // The creature's own place and turn are left out, and so is the mesh's node.
+    assert_eq!(
+        poses.json(),
+        json!({
+            "creature": 76,
+            "clip": "W_WAVE",
+            "length": 1.0,
+            "poses": [pose(0.0, 0.0), pose(0.5, 2.0), pose(1.0, 4.0)],
+        })
+    );
+    assert_eq!(
+        poses.lines(),
+        [
+            "creature 76 playing W_WAVE, 1.000 s: 3 poses of 3 bones, 1 items held",
+            "  0.000 s, 1729 right on Bip01 R Hand at 6.00 10.00 0.00",
+            "  0.500 s, 1729 right on Bip01 R Hand at 6.00 12.00 0.00",
+            "  1.000 s, 1729 right on Bip01 R Hand at 6.00 14.00 0.00",
+        ]
+    );
+    // The stand's own pose set back: a quarter into its second loop.
+    let posed = app.world().get::<Transform>(hand).unwrap().translation;
+    assert_eq!(posed, Vec3::new(5.0, 1.0, 0.0));
+}
+
+#[test]
+fn the_poses_wait_for_the_stands_creature_drawn_with_what_it_holds() {
+    let mut world = World::new();
+    assert_eq!(poses(&mut world, 3), Err("no stand stands".to_owned()));
+    world.insert_resource(Stand {
+        backdrop: Color::BLACK,
+        shown: None,
+    });
+    assert_eq!(
+        poses(&mut world, 3),
+        Err("the stand shows no creature".to_owned())
+    );
+    let frames = format!("the poses take 1 to {MOST_FRAMES} frames");
+    assert_eq!(poses(&mut world, 0), Err(frames.clone()));
+    assert_eq!(poses(&mut world, MOST_FRAMES + 1), Err(frames));
+    let not_yet = Err("the stand has not drawn its creature yet: wait staged".to_owned());
+    // Its clip set on one frame alone.
+    showing(&mut world, Some(1));
+    assert_eq!(poses(&mut world, 3), not_yet);
+    // Its sword not attached yet.
+    let (mut app, _) = waving(0.0);
+    let creature = app
+        .world()
+        .resource::<Stand>()
+        .shown
+        .as_ref()
+        .unwrap()
+        .entity;
+    let assets = app.world().resource::<AssetServer>().clone();
+    let sword = npcs::Held::worn(0, 1729, "models/sword.glb".to_owned(), None);
+    app.world_mut()
+        .entity_mut(creature)
+        .insert(npcs::equipment(&assets, &[sword]));
+    assert_eq!(poses(app.world_mut(), 3), not_yet);
+    // Another creature asked next.
+    app.world_mut()
+        .entity_mut(creature)
+        .remove::<npcs::Equipment>();
+    app.world_mut().insert_resource(Next(Subject::Creature {
+        creature: 77,
+        clip: None,
+        heading: 0.0,
+        items: Vec::new(),
+    }));
+    assert_eq!(poses(app.world_mut(), 3), not_yet);
 }

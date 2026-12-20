@@ -6,7 +6,7 @@
 //! type's clips listed from its model's file, each with its slots, its length and its motion's own
 //! factor of speed ([`list`], [`Listing`]), which the command `stage list` prints with no game
 //! played. A sheet lays the clip's frames at equal times into one picture ([`Sheet`], [`lay`],
-//! #5749).
+//! #5749), and the clip's poses give its nodes' places at equal times ([`poses()`], #5750).
 
 use std::path::PathBuf;
 
@@ -28,6 +28,10 @@ use crate::npcs::Npc;
 use crate::pause::{Play, Still};
 use crate::sectors::Shared;
 use crate::{fight, models, motions, npcs, paths};
+
+mod poses;
+
+pub use poses::*;
 
 /// The stand's backdrop, the colour that the camera clears its frame to while it stands.
 pub const BACKDROP: Color = Color::srgb(0.3, 0.3, 0.3);
@@ -133,6 +137,8 @@ struct Played {
     /// The clip's node in the player's graph, and the clip.
     node: AnimationNodeIndex,
     clip: AssetId<AnimationClip>,
+    /// The clip's name in its model, empty where its model names it not.
+    name: String,
     /// The clip's length in seconds.
     length: f32,
     /// The seconds of the clip played: the real time's, by the game's speed and the motion's own
@@ -359,6 +365,17 @@ fn take_player(
         commands.queue(move |world: &mut World| missing(world, creature, &clip));
         return;
     };
+    // The clip's name in its model, its first clip's where none was asked.
+    let name = name
+        .or_else(|| {
+            gltf.and_then(|gltf| {
+                gltf.named_animations
+                    .iter()
+                    .find(|(_, named)| **named == handle)
+                    .map(|(named, _)| named.to_string())
+            })
+        })
+        .unwrap_or_default();
     let root = graph.root;
     let node = graph.add_clip(handle.clone(), 1.0, root);
     commands.entity(player).remove::<AnimationTransitions>();
@@ -370,6 +387,7 @@ fn take_player(
         player,
         node,
         clip: handle.id(),
+        name,
         length: clips.get(&handle).map_or(0.0, AnimationClip::duration),
         played: 0.0,
         seeks: 0,
@@ -851,6 +869,26 @@ impl Listing {
                 .collect::<Vec<_>>(),
         })
     }
+}
+
+/// The creature types that have a model, by their order in the creatures' table, each with its
+/// model's file as the assets name it: its record of the items' table, whose name is its model's
+/// (`npcs::model_files`), as [`list`] finds it.
+pub fn types(data: &Shared) -> Result<Vec<(u32, String)>, String> {
+    let error = |e: anyhow::Error| format!("{e:#}");
+    let items = data.tables.items().map_err(error)?;
+    let models = crate::npcs::model_files(&data.assets).map_err(error)?;
+    Ok(data
+        .tables
+        .creatures()
+        .map_err(error)?
+        .iter()
+        .filter_map(|record| {
+            let item = items.iter().find(|item| item.slot == record.id)?;
+            let model = models.get(&item.name.to_ascii_uppercase())?;
+            Some((record.id, model.clone()))
+        })
+        .collect())
 }
 
 /// The clips of the creature type `creature`: its record of the items' table, whose name is its
