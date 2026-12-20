@@ -299,6 +299,27 @@ The goblin warriors of 51,39 hold nothing, and fight with `Creature.pak`'s bonus
 The dagger 1712 (`DAGGER.GRN`, template 29: `S` 50, `w` 10, physical always, fire and magic 8 % each, `A` 20 to 80 always) at level 1 on bronze: `f` 27.5, `p` 14.25; with physical damage alone (84.6 %) 12 to 15, else 9 to 10 with an element of 3 to 4; `A` 5 to 21, `D` 0; and a bonus of effect 801 of 28 to 40, which adds 6 to 9 physical by its attribute.
 At the levels 4 and 5 of the goblins' sectors it gives 16 to 19 and 17 to 20.
 
+## Example: a base musket
+
+The base muskets 1849, 1853 and 1854 (the weapon kind 14; docs/re/arts.md, "The Dwarf's") hold no damage, no `A`, no `D` and the price 0 in their `Weapon.pak` records, and the family 31 (docs/02 §6.2).
+So the loader's pass leaves each type's record the worth 0, which keeps its price 0, and the level 1 ("The level an item asks").
+An object of a type's record, made without the item maker (`sdk_OBJ_CREATE`, as the driver's `wear` makes one), has none of the maker's values, and its shot strikes for the attack record's 15 physical (docs/re/fight.md, "A gun's shot").
+**seen**: a Dwarf of the level 1 with such a musket 1853 had each kind's least and most 0 (docs/re/evidence/fight.md, "The guns' fall-off: the Dwarf's musket and pistol near and far").
+
+Their templates (**confirmed** on `wpmod.bin`, "The template"):
+
+| Type | `S` | `w` | The kinds' chances in per cent | `A`'s chance, least and most | `D` | Word 38 | Word 40 | The triple |
+|---|---|---|---|---|---|---|---|---|
+| 1849 | 75 | 8 | the physical 100, the fire 16 | 50, 20, 40 | none | 31 | 8 | the Dwarf's class (16), the chance 100 |
+| 1853 | 70 | 8 | the same | 40, 20, 40 | none | 31 | 0 | the same |
+| 1854 | 64 | 8 | the same | 20, 20, 40 | none | 31 | 0 | the same |
+
+- Their entries give each made musket one bonus ("The magic bonus"): the 810 in one case of ten, else the skill 7's 606 in one of two, else an 801 of the condition word 7 and the attribute 2, of 12 to 24 for 1849, 10 to 20 for 1853 and 9 to 18 for 1854.
+- So a musket that the item maker makes at the level `L` takes `f = 25 + 2.5·L` and `p = max(S·f/100 + 0.5, 1)`; with the physical alone, in 84 cases of 100, its least is `⌊0.92·m⌋` and its most `⌊1.08·m⌋` of `m = ⌊p + 0.5⌋` ("The damage").
+- For 1853 at the level 1: `f` 27.5, `p` 19.75, `m` 20, the physical 18 to 21, else the physical 14 to 17 and the fire 3 to 4; `A` 5 to 11 in 40 cases of 100, else 0; the level and the level asked 1; the family 31 and the Dwarf's class bit.
+  **seen**: six muskets 1853 made at the level 1 had the physical 18 to 21 five times and 14 to 17 with the fire 3 to 4 once, `A` 0, 6 or 10, the levels 1 and the worths 647 to 832, 647 for the physical 18 to 21 and `A` 0 as "The worth of an item" gives it (docs/re/evidence/items.md, "Six muskets 1853 made at the level 1").
+- The installation's Dwarf's musket (`hero06.pax`, of the type 1853) is the maker's at the level 27 (**confirmed** on the file by the arithmetic above): `p` 65.25, the physical 49 and the fire 16 of the 65, so 45 to 52 and 14 to 17, `A` 35, the level 27, the level asked 20 and the worth 22,139.
+
 ## Drops
 
 What a killed creature drops and how the drops lie in the world, read 2026-10-21 (#404) in Ghidra and, where Ghidra leaves part of the creature's events' handler undisassembled (about `0x533BA8`–`0x534763`), in a disassembly of the same bytes.
