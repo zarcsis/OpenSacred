@@ -94,7 +94,7 @@ pub(super) fn pursue(
         Option<Res<crate::arts::HeroArts>>,
         MessageWriter<Push>,
     ),
-    (clips, scripted, makers, arms): (
+    (clips, scripted, makers, arms, bearers): (
         Query<&crate::npcs::Npc>,
         Query<&crate::npcs::ScriptClip>,
         Query<
@@ -107,6 +107,7 @@ pub(super) fn pursue(
             )>,
         >,
         Query<&crate::npcs::Arms>,
+        Query<&crate::effects::Effects>,
     ),
     (mut hits, mut passes, mut decisions): (
         MessageWriter<crate::fight::Hit>,
@@ -1098,10 +1099,8 @@ pub(super) fn pursue(
                 transform.rotation = crate::hero::facing(hero - here);
                 mind.orders(spell, true);
             }
-            // The terror sprinter mage's aura while its key holds it, refused (`0x51D840`).
-            // On itself, a spell refused while its key holds the caster (`0x51D840`); the stone
-            // and the cage at a hero above their bound of levels (`0x51D90D`, #3239); one on an
-            // enemy, on the ground or on the dead at a target on another level than its own
+            // The stone and the cage at a hero above their bound of levels (`0x51D90D`, #3239); one
+            // on an enemy, on the ground or on the dead at a target on another level than its own
             // (`0x51D840` at `0x449930`, docs/re/fight.md, "Across a building's levels", #3852).
             Pursues::Casts { spell, .. }
                 if arts.as_deref().is_some_and(|arts| {
@@ -1112,19 +1111,15 @@ pub(super) fn pursue(
                         .is_some_and(|known| {
                             decision_refused(known.launch, way.level, target_level)
                         })
-                }) || ((spell == opensacred_rules::casts::SPRINTERS_AURA
-                    || opensacred_rules::casts::on_itself(spell))
-                    && opensacred_rules::casts::refused_while_keyed(spell)
-                    && effects.is_some_and(|effects| effects.holds_any(&[spell])))
-                    || rules.as_deref().is_some_and(|rules| {
-                        let rank = rank.map_or(crate::fight::Rank::Common, |rank| rank.0);
-                        let level = rules.creature_spell_level(mind.level, rank);
-                        !opensacred_rules::spells::level_admits(
-                            spell,
-                            (hero_level, false),
-                            (mind.level, level),
-                        )
-                    }) =>
+                }) || rules.as_deref().is_some_and(|rules| {
+                    let rank = rank.map_or(crate::fight::Rank::Common, |rank| rank.0);
+                    let level = rules.creature_spell_level(mind.level, rank);
+                    !opensacred_rules::spells::level_admits(
+                        spell,
+                        (hero_level, false),
+                        (mind.level, level),
+                    )
+                }) =>
             {
                 // Refused, it stops facing its target and leaves its fight awake, its next thought
                 // taking its target up again (#4381).
@@ -1177,6 +1172,18 @@ pub(super) fn pursue(
                 if (hero - here).xz().length() > f32::EPSILON {
                     transform.rotation = crate::hero::facing(hero - here);
                 }
+                let launch = arts.as_deref().and_then(|arts| {
+                    arts.tables
+                        .spells
+                        .iter()
+                        .find(|known| known.id == spell)
+                        .and_then(|known| u8::try_from(known.launch).ok())
+                });
+                let locked = cast_locked(
+                    (spell, launch),
+                    (entity, effects),
+                    (aimed, bearers.get(aimed).ok()),
+                );
                 if opensacred_rules::casts::on_a_friend(spell)
                     && opensacred_rules::arts::launch_refused(
                         2,
@@ -1185,6 +1192,12 @@ pub(super) fn pursue(
                     )
                 {
                     debug!("ai: {entity} would cast {spell} at {aimed} on another level, refused");
+                    refused(&mut commands, entity, &mut mind, true);
+                } else if locked {
+                    // Refused while its own key holds, as the hero's.
+                    debug!(
+                        "ai: {entity} would cast {spell} at {aimed}, locked by its key, refused"
+                    );
                     refused(&mut commands, entity, &mut mind, true);
                 } else {
                     // A summon's place is found as it decides, about the caster through its
@@ -1565,6 +1578,22 @@ pub(super) fn aided(spell: u16, near: &[&Friend]) -> Option<(Entity, Vec3)> {
         near.iter().rev().find(|friend| friend.fights)
     };
     found.map(|friend| (friend.entity, friend.at))
+}
+
+/// Whether the launch test refuses the cast of `spell` of the launch type `launch` by `caster` of
+/// the effects `own` at `aimed` of the effects `target` while an effect keyed by it holds, as it
+/// refuses the hero's (`0x51D840` at `0x51DA76`, `0x582B00`, [`crate::making::lock_holder`]): on
+/// its target where that is another creature and the lock reads it, else on the caster.
+pub(super) fn cast_locked(
+    (spell, launch): (u16, Option<u8>),
+    (caster, own): (Entity, Option<&crate::effects::Effects>),
+    (aimed, target): (Entity, Option<&crate::effects::Effects>),
+) -> bool {
+    // The terror sprinter mage's aura is locked on itself, its key's bearer (**hypothesis**: its
+    // order's target is unread).
+    let other = aimed != caster && spell != opensacred_rules::casts::SPRINTERS_AURA;
+    crate::making::lock_holder((spell, launch), own, other.then_some(target))
+        .is_some_and(|effects| effects.holds_any(opensacred_rules::arts::refused_while(spell)))
 }
 
 /// The friend of `near` or the caster, `own` of its place and its health, whom the heal or a

@@ -1829,6 +1829,9 @@ mod tests {
             (locked_by(FIRE_SKIN), locked_by(FIREBALL)),
             (&[24][..], &[][..])
         );
+        let locked = |spell| !locked_by(spell).is_empty();
+        assert!(locked(17) && locked(40) && !locked(13));
+        assert!(locked(3) && locked(crate::casts::SPRINTERS_AURA) && !locked(73));
     }
 
     #[test]

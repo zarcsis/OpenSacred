@@ -1739,6 +1739,54 @@ fn the_leash_holds_a_creature_fighting_the_heros_follower_and_no_archer() {
 }
 
 #[test]
+fn a_creatures_locked_spell_reads_its_targets_effects_as_the_heros() {
+    // docs/re/arts.md, "The spells' lock and their objects' tables": the launch test refuses a
+    // creature's spell while its target holds an effect keyed by it, its caster for the launch
+    // types 0 and 5 or a cast on itself (`0x51DA76`, #5603).
+    let keyed = |art| {
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art,
+                ..opensacred_rules::fight::Effect::new(0x22, 1.0)
+            },
+            10.0,
+        );
+        effects
+    };
+    let aura = opensacred_rules::casts::SPRINTERS_AURA;
+    let (locked, free, aura_held, unlocked) = (
+        keyed(25),
+        crate::effects::Effects::default(),
+        keyed(u32::from(aura)),
+        keyed(13),
+    );
+    let (caster, aimed) = (
+        Entity::from_raw_u32(1).unwrap(),
+        Entity::from_raw_u32(2).unwrap(),
+    );
+    let refused = |spell, launch, own, (at, target)| {
+        cast_locked((spell, Some(launch)), (caster, Some(own)), (at, target))
+    };
+    assert!(refused(25, 1, &free, (aimed, Some(&locked))));
+    assert!(!refused(25, 1, &locked, (aimed, Some(&free))));
+    assert!(!refused(25, 1, &locked, (aimed, None)));
+    assert!(refused(25, 5, &locked, (aimed, Some(&free))));
+    assert!(refused(25, 0, &locked, (aimed, Some(&free))));
+    assert!(refused(25, 1, &locked, (caster, Some(&locked))));
+    assert!(!refused(13, 0, &unlocked, (aimed, None)));
+    // The terror sprinter mage's aura, of the launch type 1, by its caster's key alone.
+    assert!(refused(aura, 1, &aura_held, (aimed, Some(&free))));
+    assert!(!refused(aura, 1, &free, (aimed, Some(&aura_held))));
+    // A spell no table names is locked on its caster.
+    assert!(cast_locked(
+        (25, None),
+        (caster, Some(&locked)),
+        (aimed, Some(&free))
+    ));
+}
+
+#[test]
 fn a_boss_minimummy_whose_blink_is_refused_strikes_hand_to_hand() {
     // docs/re/ai.md, "The other marks" (`0x20D`): a blink whose point it may not stand on answers
     // as no special does, so that its melee strikes; one that moves it leaves its fight (#5540).
