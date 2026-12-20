@@ -980,7 +980,8 @@ impl Plugin for SectorsPlugin {
         app.add_systems(
             Update,
             (
-                stream,
+                // It takes in the sectors built, and starts their builds as the hero moves.
+                stream.in_set(crate::fixed_step::Builds),
                 end_idle.after(stream),
                 off_timer.after(stream),
                 walkers_cells.after(stream),

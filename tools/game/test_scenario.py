@@ -252,19 +252,28 @@ class ReadingARun(Dirs):
         checks = self.checks(run.to('made').write(), case)
         self.assertEqual(checks['line 5: heal']['detail'], 'the run ended before it')
 
-    def test_a_lost_event_or_a_hold_given_up_marks_the_run_not_deterministic(self):
+    def test_a_lost_event_or_a_hold_given_up_fails_the_run_as_not_deterministic(self):
         case = case_of(base(expect=[]))
         run = self.run_of(case)
-        self.assertTrue(scenario.check(run.to().write(log='INFO all well\n'), case)['deterministic'])
+        # A hold that ends is the fixed step's work, not a failure.
+        log = 'DEBUG opensacred_game::fixed_step: fixed step: holding after the step 4 by assets loading\n'
+        findings = scenario.check(run.to().write(log=log), case)
+        self.assertTrue(findings['deterministic'])
+        self.assertTrue(findings['passed'])
         run = self.run_of(case)
         run.to()
         run.events[3]['seq'] += 1
         for event in run.events[4:]:
             event['seq'] += 1
-        self.assertFalse(scenario.check(run.write(), case)['deterministic'])
+        findings = scenario.check(run.write(), case)
+        self.assertFalse(findings['deterministic'])
+        self.assertEqual(findings['checks'][-1]['detail'], 'an event lost between those read')
         run = self.run_of(case)
-        log = 'WARN opensacred_game::fixed_step: fixed step: held 10 s by sectors; the steps run on\n'
-        self.assertFalse(scenario.check(run.to().write(log=log), case)['deterministic'])
+        log = 'WARN opensacred_game::fixed_step: fixed step: held 10 s by models not drawn; the steps run on\n'
+        findings = scenario.check(run.to().write(log=log), case)
+        self.assertFalse(findings['deterministic'] or findings['passed'])
+        self.assertEqual((findings['checks'][-1]['name'], findings['checks'][-1]['detail']),
+                         ('the run repeats', 'a hold of the fixed step given up: models not drawn'))
 
 
 def deaths(*expects):

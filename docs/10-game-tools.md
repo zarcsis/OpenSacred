@@ -137,6 +137,10 @@ The commands are the one way in: the console, the scripts and the remote protoco
 * **The fixed step** (#5320, `fixed_step`): `--fixed-step MS` advances the clocks, the real one and the game's, by MS every frame whatever the wall clock, so that one script with one `--seed` renders the same frames on one machine.
   A frame that ends with something made in the background not in yet holds the next, its clocks standing: a sector building or waiting to spawn, a model not drawn, an asset loading and two frames after its load, a render pipeline compiling, a game or the drops' tables loading.
   A hold that lasts 10 s by the wall clock is given up, the log naming what held it.
+  A held frame is the background's alone (#5778): of `Update` only the world's building runs (`fixed_step::Builds`, through Bevy's stepping), which takes in, or makes drawable, what the background made, so that what holds the steps, and for how many frames, changes nothing of the play; the script, sent input, screenshots and recordings wait for a step.
+  A system joins the building only if it changes nothing on a frame that brings it nothing, draws no dice that the play draws and reads no clock; a hold's test is true only while the building's systems alone can make it false.
+  The player's own keys and clicks in a held frame are lost to the play, and the spoken lines still end by the audio thread's clock (#5784).
+  With `RUST_LOG=info,opensacred_game::fixed_step=debug` the log names each hold and the step it follows.
   The world takes the background's work in one order whichever thread ends first: the sectors built are taken together once the last ends, by their places, and the asset server hands over what loaded only while no load and no sector is under way.
   Every schedule of the world runs its systems one at a time, in one order: those that the schedules leave unordered would run in whichever order the threads take them, and two runs part ways (#5343).
   Three runs of one script, two of them side by side, gave the same 13 frames to the byte over 600 steps of a walk across a sector's border.

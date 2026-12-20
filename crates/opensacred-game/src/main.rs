@@ -530,8 +530,11 @@ fn run(cli: Cli) -> Result<AppExit> {
             .set(LogPlugin {
                 // gilrs warns at every start about a device it has no mapping for, such as a
                 // keyboard's game-controller collection; the game reads no gamepad yet (#440).
-                // `RUST_LOG=gilrs::gamepad=warn` shows it again.
-                filter: format!("{DEFAULT_FILTER},gilrs::gamepad=error"),
+                // `RUST_LOG=gilrs::gamepad=warn` shows it again. Bevy's stepping tells at info of
+                // each held frame of the fixed step (`fixed_step::Builds`).
+                filter: format!(
+                    "{DEFAULT_FILTER},gilrs::gamepad=error,bevy_ecs::schedule::stepping=warn"
+                ),
                 custom_layer: journal::layer,
                 ..default()
             })
