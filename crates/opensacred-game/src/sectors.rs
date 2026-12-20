@@ -437,6 +437,23 @@ fn sector_of(p: Vec3) -> (i64, i64) {
     ((p.x / size).floor() as i64, (p.z / size).floor() as i64)
 }
 
+/// The first place of the grid, by its rows, with no sector of the world index `world` within
+/// [`KEEP_RADIUS`] of it and that whole square on the grid: where no sector streams in, the
+/// stand's (`stage`); none where every place has a sector near.
+pub fn free_place(world: &World) -> Option<(u32, u32)> {
+    let held: HashSet<(u32, u32)> = world
+        .sectors
+        .iter()
+        .map(|entry| (entry.x, entry.y))
+        .collect();
+    let inside = KEEP_RADIUS..GRID - KEEP_RADIUS;
+    inside
+        .clone()
+        .flat_map(|y| inside.clone().map(move |x| (x, y)))
+        .find(|&at| around(at, KEEP_RADIUS).all(|near| !held.contains(&near)))
+        .and_then(|(x, y)| Some((u32::try_from(x).ok()?, u32::try_from(y).ok()?)))
+}
+
 /// Whether the world point `at` lies in the sectors that a load brings in about the hero at
 /// `hero` before it gives the creatures their doings back, those within [`LOAD_RADIUS`] of its
 /// sector, which [`Streamer::settled`] waits for (`doings::gather`, #3820).
@@ -1018,6 +1035,40 @@ mod tests {
             tables: Tables::new(&PathBuf::new()),
             shadows: None,
         })
+    }
+
+    #[test]
+    fn a_free_place_has_no_sector_within_the_kept_square_and_none_is_free_on_a_full_grid() {
+        let entry = |x, y| opensacred_data::world::SectorEntry {
+            x,
+            y,
+            id: 0,
+            file: String::new(),
+            music: 0,
+            area: 0,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let world = |sectors| World {
+            sectors,
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        // An empty grid's first place is the first whose square lies on the grid whole.
+        assert_eq!(free_place(&world(Vec::new())), Some((2, 2)));
+        // A sector takes each place within two of it on both axes.
+        assert_eq!(free_place(&world(vec![entry(4, 2)])), Some((7, 2)));
+        assert_eq!(free_place(&world(vec![entry(2, 4)])), Some((5, 2)));
+        assert_eq!(free_place(&world(vec![entry(3, 3)])), Some((6, 2)));
+        // A sector in every fifth place of every fifth row leaves no square of five free.
+        let every = (0..100)
+            .step_by(5)
+            .flat_map(|y| (0..100).step_by(5).map(move |x| entry(x, y)))
+            .collect();
+        assert_eq!(free_place(&world(every)), None);
     }
 
     #[test]

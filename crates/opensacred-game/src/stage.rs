@@ -1,11 +1,114 @@
-//! The stand of the animations (#5748): a creature type's clips listed from its model's file,
-//! each with its slots, its length and its motion's own factor of speed ([`list`],
-//! [`Listing`]), which the command `stage list` prints with no game played.
+//! The stand of the animations (#5748): the bare game that it stands in ([`Stand`], #5763), with
+//! no script, sector, music or interface, held still on a backdrop of its own, the hero hidden at
+//! its centre; and a creature type's clips listed from its model's file, each with its slots, its
+//! length and its motion's own factor of speed ([`list`], [`Listing`]), which the command
+//! `stage list` prints with no game played.
 
+use bevy::prelude::*;
+use bevy::window::{CursorOptions, PrimaryWindow};
 use serde_json::{Value, json};
 
+use crate::cinema::Look;
+use crate::daynight::Clock;
+use crate::frame::{Playing, Step};
+use crate::game::{AppState, NewGame, Request};
+use crate::hero::Body;
 use crate::motions;
+use crate::pause::{Play, Still};
 use crate::sectors::Shared;
+
+/// The stand's backdrop, the colour that the camera clears its frame to while it stands.
+pub const BACKDROP: Color = Color::srgb(0.3, 0.3, 0.3);
+
+/// The camera's zoom on the stand, the game's at its start.
+pub const ZOOM: f32 = 1.0;
+
+/// The hour of the stand's clock, noon, whose light stands still.
+const NOON: u32 = 12;
+
+/// The bare game that the stand stands in while it is played (#5763): its game's
+/// [`NewGame::bare`], held by the pause, and the backdrop's colour that it took the place of.
+#[derive(Resource)]
+pub struct Stand {
+    /// The camera's clear colour before the stand's [`BACKDROP`], given back as the game ends.
+    backdrop: Color,
+}
+
+/// The game that the command `stage` starts: the class's hero in a bare game, at noon and at the
+/// stand's [`ZOOM`].
+pub fn bare_game() -> NewGame {
+    NewGame {
+        bare: true,
+        time: Some(Clock::at(NOON, 0)),
+        zoom: Some(ZOOM),
+        ..default()
+    }
+}
+
+/// Sets the stand up as its bare game begins: its backdrop, and the world held still by the
+/// pause without its menu, as `pause on` holds it.
+fn begin(
+    mut commands: Commands,
+    request: Res<Request>,
+    mut clear: ResMut<ClearColor>,
+    mut still: ResMut<Still>,
+    mut play: ResMut<NextState<Play>>,
+) {
+    if !request.0.bare {
+        return;
+    }
+    commands.insert_resource(Stand { backdrop: clear.0 });
+    clear.0 = BACKDROP;
+    still.0 = true;
+    play.set(Play::Paused);
+}
+
+/// Holds the stand's look at each frame: the interface hidden with no bars, as the cinema hides
+/// it, and the hero hidden at the stand's centre, where the camera looks.
+fn hold(look: Option<ResMut<Look>>, mut bodies: Query<&mut Visibility, With<Body>>) {
+    if let Some(mut look) = look
+        && !look.shown()
+    {
+        look.hold();
+    }
+    for mut visibility in &mut bodies {
+        visibility.set_if_neq(Visibility::Hidden);
+    }
+}
+
+/// Takes the stand down as its game ends: the backdrop's colour given back, and the system's
+/// cursor shown again, which `held` hides while the stand stands.
+fn end(
+    mut commands: Commands,
+    stand: Option<Res<Stand>>,
+    mut clear: ResMut<ClearColor>,
+    mut cursors: Query<&mut CursorOptions, With<PrimaryWindow>>,
+) {
+    let Some(stand) = stand else {
+        return;
+    };
+    clear.0 = stand.backdrop;
+    commands.remove_resource::<Stand>();
+    for mut cursor in &mut cursors {
+        cursor.visible = true;
+    }
+}
+
+/// The stand of the animations.
+pub struct StagePlugin;
+
+impl Plugin for StagePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::InGame), begin)
+            .add_systems(OnExit(AppState::InGame), end)
+            .add_systems(
+                Update,
+                hold.after(Step::Shadows)
+                    .in_set(Playing)
+                    .run_if(resource_exists::<Stand>),
+            );
+    }
+}
 
 /// A creature type's clips, as `stage list` gives them ([`list`]).
 #[derive(Clone, Debug, PartialEq)]

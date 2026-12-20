@@ -42,6 +42,9 @@ pub struct Look {
     ending: bool,
     /// The real clock in seconds as last noted.
     since: f32,
+    /// Whether a tool holds the interface hidden with no bars until the game ends, the stand's
+    /// (`stage`), the scripts' flags aside.
+    held: bool,
 }
 
 impl Look {
@@ -82,9 +85,15 @@ impl Look {
         Some(high)
     }
 
-    /// Whether the look shows.
+    /// Whether the look shows, or a tool holds it ([`Self::hold`]).
     pub fn shown(&self) -> bool {
-        self.shown
+        self.shown || self.held
+    }
+
+    /// Holds the interface hidden with no bars until the game ends, as a tool's frames want it
+    /// (`stage`); the keys but the game's own tools' go to nothing meanwhile.
+    pub fn hold(&mut self) {
+        self.held = true;
     }
 }
 
@@ -154,7 +163,7 @@ fn show(
             Visibility::Hidden
         });
     }
-    if look.shown {
+    if look.shown() {
         for (entity, mut visibility) in &mut shown {
             commands.entity(entity).insert(Veiled(*visibility));
             *visibility = Visibility::Hidden;

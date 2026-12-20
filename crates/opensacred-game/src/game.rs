@@ -258,6 +258,11 @@ pub struct NewGame {
     /// gold and statistics, the hero of its class takes as it stands (#2552, #4193)
     #[arg(long)]
     pub chosen: Option<u8>,
+    /// A bare game, the stand's (`stage`, #5763): no script, no sector and no music, the hero at
+    /// a place of the grid that no sector stands near (`sectors::free_place`); the command
+    /// `stage` alone sets it
+    #[arg(skip)]
+    pub bare: bool,
 }
 
 /// The game's difficulty (`0x182EE44`, docs/re/fight.md, "The difficulty"), which its rules take
@@ -365,7 +370,8 @@ struct Zoom(f32);
 struct Loaded {
     tree: String,
     at: (u32, u32),
-    first: sectors::Built,
+    /// The first sector built, none in a bare game.
+    first: Option<sectors::Built>,
     heights: terrain::Heights,
     hero: hero::Hero,
     footsteps: sound::Footsteps,
@@ -431,7 +437,8 @@ fn template(assets: &Path, class: Class) -> Option<opensacred_data::heroes::Hero
 /// Loads the game `game` would start, of the seed `seed`: the hero at its start, the first sector
 /// built, the start script's NPCs and objects, the footsteps, the music; of a loaded save, its
 /// scripts and what their play placed in place of the start's (`resume`, #1958), and what its
-/// sectors kept of their creatures (#1959).
+/// sectors kept of their creatures (#1959); of a bare game ([`NewGame::bare`]), no script, no
+/// sector and no music, the hero at the middle cell of a place clear of the sectors.
 fn load(
     shared: &sectors::Shared,
     sound: &opensacred_data::sound::Sound,
@@ -451,16 +458,26 @@ fn load(
         .iter()
         .map(|entry| ((entry.x, entry.y), entry.area))
         .collect();
+    let ran = if game.bare {
+        scripts::bare(
+            assets,
+            (&tree, difficulty_index(game)),
+            creature_types(tables)?,
+            seed,
+        )
+    } else {
+        scripts::run(
+            assets,
+            (&tree, difficulty_index(game)),
+            |at| areas.get(&at).copied(),
+            creature_types(tables)?,
+            seed,
+        )?
+    };
     let scripts::Ran {
         tree: scripts,
         mut started,
-    } = scripts::run(
-        assets,
-        (&tree, difficulty_index(game)),
-        |at| areas.get(&at).copied(),
-        creature_types(tables)?,
-        seed,
-    )?;
+    } = ran;
     // A loaded save's start, of its seed, made the saved game's tree and placements again; its
     // scripts take the save's state, and its placements the play's changes (`Npcs::resume`) and
     // its sectors' creatures (`Npcs::remember`).
@@ -470,13 +487,20 @@ fn load(
         started.resume(saved);
     }
     let side = u32::try_from(opensacred_data::world::SIDE)?;
-    // The sector given, at its centre, or the start script's start cell.
-    let start = match game.sector {
-        Some(sector) => Err(sector),
-        None => match npcs::start_position(&scripts) {
-            Some((cell, _)) => Ok(cell),
-            None => Err((50, 39)),
-        },
+    // A bare game's middle cell of a place clear of the sectors, else the sector given, at its
+    // centre, or the start script's start cell.
+    let start = if game.bare {
+        let (x, y) = sectors::free_place(&shared.world)
+            .ok_or_else(|| anyhow!("no place of the grid stands clear of the sectors"))?;
+        Ok((x * side + side / 2, y * side + side / 2))
+    } else {
+        match game.sector {
+            Some(sector) => Err(sector),
+            None => match npcs::start_position(&scripts) {
+                Some((cell, _)) => Ok(cell),
+                None => Err((50, 39)),
+            },
+        }
     };
     // The start's floor, where the start script's `StartPosition` names one (#1017).
     let floor = game
@@ -488,15 +512,23 @@ fn load(
         Ok((x, y)) => (x / side, y / side),
         Err(sector) => sector,
     };
-    let first = sectors::build(
-        shared,
-        at,
-        crate::parallel::Spread::Wide,
-        &terrain::Decoded::default(),
-    )?
-    .ok_or_else(|| anyhow!("no sector at {},{}", at.0, at.1))?;
+    let first = if game.bare {
+        None
+    } else {
+        Some(
+            sectors::build(
+                shared,
+                at,
+                crate::parallel::Spread::Wide,
+                &terrain::Decoded::default(),
+            )?
+            .ok_or_else(|| anyhow!("no sector at {},{}", at.0, at.1))?,
+        )
+    };
     let mut heights = terrain::Heights::default();
-    heights.add(&first.sector);
+    if let Some(first) = &first {
+        heights.add(&first.sector);
+    }
     let center = match start {
         Ok((x, y)) => {
             let mut position = iso::ground(x as f32 + 0.5, y as f32 + 0.5);
@@ -505,7 +537,10 @@ fn load(
                 .unwrap_or(0.0);
             position
         }
-        Err(_) => terrain::start(&first.sector),
+        // A sector given, which a bare game never is, was built above.
+        Err(_) => first
+            .as_ref()
+            .map_or(Vec3::ZERO, |first| terrain::start(&first.sector)),
     };
     // The hero's template's items (#486): their values in its fight, the class of those in its
     // hands, by which it picks its clips, and their models (#488).
@@ -768,7 +803,11 @@ fn load(
         hero.gait = hero::Gait::Walk;
     }
     hero.target = game.target.map(|(dx, dy)| center + iso::ground(dx, dy));
-    let music = music::Music::new(&shared.world, sound);
+    let music = if game.bare {
+        music::Music::silent()
+    } else {
+        music::Music::new(&shared.world, sound)
+    };
     Ok(Loaded {
         npcs,
         scripts: started,
@@ -1105,11 +1144,10 @@ fn finish(
         "{}: {npcs} NPCs and {objects} objects at the start, {closed} cells of closed triggers",
         loaded.tree
     );
-    commands.insert_resource(sectors::Streamer::new(
-        Arc::clone(&data.0),
-        loaded.at,
-        loaded.first,
-    ));
+    commands.insert_resource(match loaded.first {
+        Some(first) => sectors::Streamer::new(Arc::clone(&data.0), loaded.at, first),
+        None => sectors::Streamer::empty(Arc::clone(&data.0)),
+    });
     commands.insert_resource(loaded.heights);
     commands.insert_resource(loaded.hero);
     commands.insert_resource(loaded.footsteps);

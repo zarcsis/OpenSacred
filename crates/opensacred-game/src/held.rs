@@ -242,9 +242,14 @@ fn follow(
     }
 }
 
-/// Hides the system's cursor while an item is held: the item is the cursor.
-fn cursor(pack: Res<Pack>, mut options: Query<&mut CursorOptions, With<PrimaryWindow>>) {
-    let visible = pack.held.is_none();
+/// Hides the system's cursor while an item is held, the item the cursor, and while the stand
+/// stands (`stage`), whose frames show none.
+fn cursor(
+    pack: Res<Pack>,
+    stand: Option<Res<crate::stage::Stand>>,
+    mut options: Query<&mut CursorOptions, With<PrimaryWindow>>,
+) {
+    let visible = pack.held.is_none() && stand.is_none();
     for mut options in &mut options {
         if options.visible != visible {
             options.visible = visible;
