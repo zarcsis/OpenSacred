@@ -6215,6 +6215,15 @@ pub fn forgets_on_its_way(d: f32) -> bool {
     d >= FORGETS_FROM
 }
 
+/// Whether a townsperson walking at `here` after its partner at `partner` is re-aimed at the
+/// partner's place, to stop within [`FOLLOWER_STOPS`] of it (`0x4F4C57`–`0x4F4F60`): the partner
+/// farther than 270, the distance rounded to the nearest (`0x5370B0`, `0x4F4F09`), and a `player`
+/// partner not while the hero's nearest hostile, at `nearest`, lies below 300
+/// ([`escort_reaimed`]).
+pub fn partner_reaimed(here: Spot, partner: Spot, player: bool, nearest: Option<f32>) -> bool {
+    (partner - here).length().round() > HEADS_AGAIN && (!player || escort_reaimed(nearest))
+}
+
 /// Where a creature steps off to from its partner at `partner` (`0x4EF565`–`0x4EF6AD`): the first
 /// of 10 points 220 from it that it `reaches`, each at an angle of `rand() % 361` whole radians,
 /// its coordinates truncated toward 0 (`0x84A1F4`).
