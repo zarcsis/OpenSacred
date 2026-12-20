@@ -47,7 +47,7 @@ PORT = 15702
 RECORDS = os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'OpenSacred', 'remote')
 SESSION = re.compile(r'[A-Za-z0-9-]+')
 # The kinds of the game's events (crates/opensacred-game's events.rs).
-EVENT_KINDS = ['fight', 'quest', 'clip', 'streaming']
+EVENT_KINDS = ['fight', 'quest', 'clip', 'streaming', 'command']
 
 
 def fnv1a(data):
@@ -331,15 +331,16 @@ def add_commands(sub):
     p.add_argument('--after', type=int, help='from this sequence number on (0; in the shell, from the last shown)')
     p.add_argument('--timeout', type=float, default=60)
     p = sub.add_parser('events', help="the game's events (docs/10 §8): fight, quest and streaming as remote control "
-                                      "starts, clip after the game's command `events on clip`")
+                                      "starts, clip and command after the game's command `events on clip` or "
+                                      "`events on command`")
     p.add_argument('--after', type=int, default=0, help='from this number on (0)')
     p.add_argument('--kinds', type=lambda text: text.split(','), default=[],
-                   help='the kinds, comma-separated: fight, quest, clip, streaming (all)')
+                   help='the kinds, comma-separated: fight, quest, clip, streaming, command (all)')
     p = sub.add_parser('wait-event', help="wait for an event of the game of a kind and a name whose fields are those "
                                           "given, and print it")
     p.add_argument('kind', choices=EVENT_KINDS)
     p.add_argument('name', help='strike, hit, death, experience; set-up, triggered, won, lost, finished; begun, '
-                                'ended; spawned, dropped')
+                                'ended; spawned, dropped; ran, failed')
     p.add_argument('fields', nargs='*', metavar='FIELD=VALUE', help='a field and its value as JSON writes it, a '
                                                                     "string's without its quotes")
     p.add_argument('--after', type=int, help='from this number on (the next event)')
