@@ -396,6 +396,11 @@ struct Cli {
     /// Run the commands of this file from the start, a line each, after those of --exec
     #[arg(long, value_name = "FILE")]
     script: Option<PathBuf>,
+    /// Count the content run from the start, as `coverage on` does, the counts kept in this file
+    /// across runs: `coverage` reports those it held with the run's, and the run's are merged into
+    /// it as the game ends; a category that this game does not know is kept as it is
+    #[arg(long, value_name = "FILE")]
+    coverage: Option<PathBuf>,
     /// Listen for remote control on this port of 127.0.0.1 (Bevy's Remote Protocol): given none,
     /// 15702, or under a Claude Code session a port of the session's own that its
     /// tools/game/remote.py finds; the window then opens without taking the focus
@@ -998,6 +1003,9 @@ fn run(cli: Cli) -> Result<AppExit> {
     }
     if let Some(path) = cli.screenshot {
         app.insert_resource(screenshot::Request::new(path, cli.frames));
+    }
+    if let Some(path) = cli.coverage {
+        app.insert_resource(coverage::Kept::read(path).map_err(anyhow::Error::msg)?);
     }
     let mut script = command::Script::default();
     if let Some(exec) = &cli.exec {
