@@ -1453,6 +1453,51 @@ fn a_follower_takes_its_partners_gait_and_steps_off_to_a_point_in_a_straight_lin
 }
 
 #[test]
+fn a_walk_after_a_partner_beyond_270_is_re_aimed_at_it_to_stop_within_200_but_a_step_off() {
+    use bevy::ecs::system::RunSystemOnce;
+    // docs/re/ai.md, "Partners", "The walk".
+    let mut world = World::new();
+    world.init_resource::<Nearest>();
+    let mind = || Mind::new(Vec3::ZERO, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    let hero_at = Vec3::new(0.0, 0.0, 900.0);
+    let hero = world
+        .spawn((Body::standing(), Transform::from_translation(hero_at)))
+        .id();
+    let far = Vec3::new(600.0, 0.0, 0.0);
+    let near = Vec3::new(-270.4, 0.0, 0.0);
+    let [partner, close] =
+        [far, near].map(|at| world.spawn((mind(), Transform::from_translation(at))).id());
+    let walk = || Walk::to(Vec3::X * 100.0, None, 70.0);
+    let mut follower = |partner: Entity, walk: Walk| {
+        let mut mind = mind();
+        mind.partner = Some(partner);
+        world.spawn((mind, Transform::default(), walk)).id()
+    };
+    let walking = follower(partner, walk());
+    let stepping_off = follower(partner, walk().stepping_off());
+    let within = follower(close, walk());
+    let after_hero = follower(hero, walk());
+    // The hero's nearest hostile below 300 from her.
+    let hostile = world.spawn_empty().id();
+    let mut nearest = world.resource_mut::<Nearest>();
+    nearest.hostiles = vec![hostile];
+    nearest.distance = 299.0;
+    world.run_system_once(reaim).unwrap();
+    let moment = crate::doings::Moment::default();
+    let saved = |walk: &Walk| crate::doings::Saves::saved(walk, &moment);
+    let walk_of = |world: &World, entity| world.get::<Walk>(entity).and_then(saved);
+    let aimed = |at: Vec3| saved(&Walk::to(at, None, 70.0).within(minds::FOLLOWER_STOPS));
+    assert_eq!(walk_of(&world, walking), aimed(far));
+    assert_eq!(walk_of(&world, stepping_off), saved(&walk().stepping_off()));
+    // A partner 270 off, rounded, is not re-aimed at; nor the hero while the hostile is near.
+    assert_eq!(walk_of(&world, within), saved(&walk()));
+    assert_eq!(walk_of(&world, after_hero), saved(&walk()));
+    world.resource_mut::<Nearest>().distance = 300.0;
+    world.run_system_once(reaim).unwrap();
+    assert_eq!(walk_of(&world, after_hero), aimed(hero_at));
+}
+
+#[test]
 fn a_creature_keeps_the_gait_of_its_last_walk_standing() {
     let mut app = App::new();
     app.add_systems(Update, gaits);

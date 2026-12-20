@@ -205,8 +205,8 @@ use crate::{arts, drops, making};
 /// gait after its partner (#5513); the version 137 the skill slots of the rules' own count, each
 /// base's slots up to its last held, which an older save's eight read into (#5625); the version
 /// 138 the experience without its count of the skills learnt, which a load counts from the base
-/// (#5634).
-pub const VERSION: u32 = 138;
+/// (#5634); the version 139 whether a creature's walk steps off from its partner (#5660).
+pub const VERSION: u32 = 139;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
