@@ -3269,6 +3269,37 @@ fn the_launch_test_refuses_a_target_or_a_point_on_another_level_by_the_launch_ty
 }
 
 #[test]
+fn ctrl_skips_the_launch_test_for_the_leaps_the_arrows_and_the_bow_arts() {
+    // docs/re/arts.md, "An art in a strike" and "The order's distance".
+    for art in [1003, 1017, 1032, 1004, 1006, 1007, 1008] {
+        for (kind, class) in [(2, 0), (5, 7), (6, 1), (3, 12)] {
+            assert!(launch_skipped(art, kind, class), "{art} {kind} {class}");
+        }
+    }
+    // A type's bow arts with a bow or a crossbow alone.
+    for (kind, arts) in [
+        (1, 1069..=1071),
+        (2, 1057..=1059),
+        (4, 1065..=1067),
+        (5, 1061..=1063),
+        (6, 1073..=1075),
+        (8, 1078..=1080),
+        (9, 1092..=1092),
+    ] {
+        for art in arts {
+            assert!(launch_skipped(art, kind, 7) && launch_skipped(art, kind, 12));
+            assert!(!launch_skipped(art, kind, 1) && !launch_skipped(art, kind, MUSKET));
+        }
+    }
+    // Another type's, or none of its type's, or another art: not skipped.
+    assert!(!launch_skipped(1061, 1, 7) && !launch_skipped(1069, 5, 7));
+    assert!(!launch_skipped(1061, 3, 7) && !launch_skipped(1061, 7, 12));
+    assert!(!launch_skipped(1093, 9, 7) && !launch_skipped(1068, 1, 7));
+    assert!(!launch_skipped(1056, 2, 7) && !launch_skipped(1060, 2, 7));
+    assert!(!launch_skipped(1005, 5, 7) && !launch_skipped(1002, 2, 0));
+}
+
+#[test]
 fn the_seraphims_hurls_and_whirl_are_refused_with_a_bow_or_a_crossbow_alone() {
     // docs/re/arts.md, "A refused art's later runs".
     for art in [1013, 1020, 1054] {
