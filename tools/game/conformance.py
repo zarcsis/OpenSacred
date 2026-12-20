@@ -151,8 +151,7 @@ def hero_suite(game, original, report):
     for level in (1, 10, 30):
         for endpoint in (game, original):
             endpoint.exec(f'level {level}')
-        found = compare.differences(compare.game_stats(game.exec('stats')),
-                                    compare.original_stats(original.exec('stats')))
+        found = compare.differences(game.stats(), original.stats())
         report.check('hero', not found, f'level {level}' + (': ' + '; '.join(found) if found else ''))
 
 
@@ -167,9 +166,8 @@ def stats_suite(game, original, report, types, levels):
                 if int(theirs[2]) != creature:
                     print(f'skip stats: type {creature} level {level}: the original made {theirs[2]}', flush=True)
                     continue
-                found = compare.differences(compare.game_stats(game.exec(f'stats {ours}')),
-                                            compare.original_stats(original.exec(f'stats {theirs[1]}')))
-            except (RuntimeError, OSError, TypeError, ValueError, IndexError) as e:
+                found = compare.differences(game.stats(ours), original.stats(theirs[1]))
+            except (RuntimeError, OSError, TypeError, ValueError, IndexError, KeyError) as e:
                 report.check('stats', False, f'type {creature} level {level}: {e}')
                 continue
             report.check('stats', not found, f'type {creature} level {level}' + (': ' + '; '.join(found) if found
@@ -436,7 +434,7 @@ def main():
     parser.add_argument('--game-port', type=int, help="the game's port (this session's game's by default)")
     parser.add_argument('--original-port', type=int, default=15703)
     args = parser.parse_args()
-    game = compare.Endpoint('the game', compare.game_port(args.game_port))
+    game = compare.Game('the game', compare.game_port(args.game_port))
     original = compare.Endpoint('the original', args.original_port)
     report = Report()
     suites = args.suites.split(',')

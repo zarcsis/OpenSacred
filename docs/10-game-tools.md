@@ -201,13 +201,16 @@ The command line's options, the commands' among them: §1 there.
 
   | Method | What it does |
   |---|---|
-  | `opensacred/exec {line}` | runs a command (§6) and returns its output or its error |
+  | `opensacred/exec {line, format}` | runs a command (§6) and returns its output or its error: its lines, or with the format `json` its JSON |
   | `opensacred/state` | the overlay's values (§5) and whether the scene is ready |
   | `opensacred/input {…}` | a key, text typed, the cursor's move to a pixel, a mouse button or the wheel, sent into the window as if from the system, so that the menu, the clicks on the ground and the keys run through their own code |
   | `opensacred/screenshot {path}` | schedules a capture; the client waits for the file |
   | `opensacred/logs {after}` | the log's records numbered `after` and later |
   | `opensacred/events {after, kinds, limit}` | the number of the last event, and the events numbered `after` and later of the kinds named, all by default, at most `limit`, the oldest first |
 
+* `opensacred/exec` with the format `json` (#5743) answers a command's output as one JSON value, whose fields the command's help names (docs/12 §2), made from the structure its lines are made from, so that the two cannot part.
+  A command without a JSON output of its own answers its lines there, as an array of strings, so that no call fails for the format alone; a format other than `text` and `json` is refused.
+  `creatures` and `stats` have their JSON, which `tools/game/compare.py`, `conformance.py` and `arts.py` read for the game's side.
 * `opensacred/events` reads the channel of the game's events (`events`, #5321): the last 10,000, each numbered from 1, at the game's time in seconds, of a kind and a name with its fields.
   Its kinds: `fight` (`hit`, `strike`, `death`, `experience`, named as the original's driver's traces of its group `fight`, docs/03 §3.8), `quest` (`set-up`, `triggered`, `won`, `lost`, `finished`), `clip` (`begun`, `ended`) and `streaming` (`spawned`, `dropped`); each system's doc in `events` gives its fields.
   Remote control takes `fight`, `quest` and `streaming` as it starts, `clip` on the command `events on clip` alone; a kind tells of what changes after it is turned on, and nothing of it runs while it is off.
@@ -237,8 +240,8 @@ The command line's options, the commands' among them: §1 there.
 * `world.mutate_components` of `bevy_remote` 0.20 panics on an entity that is gone (`World::entity_mut`), so that a call on an object of a sector that has unloaded ended the game (#456, 2026-10-21).
   The game registers its own method under that name after Bevy's, which takes its place: it looks the entity up and answers `ENTITY_NOT_FOUND` (-23401) for one that is gone, as Bevy's other methods on an entity do, and hands the rest to Bevy's.
   Bevy fixed it in bevyengine/bevy#26438, which 0.20.1 does not carry; a test of `remote` fails once the Bevy in use does, and the game's method goes then (#4843).
-* The client, `tools/game/remote.py`, uses the standard library alone: `exec "zoom 1.5"`, `state`, `wait-state`, `wait-ready`, `key F11`, `type`, `click X Y`, `move`, `wheel`, `screenshot FILE`, `logs`, `wait-log PATTERN`, `events`, `wait-event KIND NAME [FIELD=VALUE…]`, `call METHOD`, `shell`, and `--port`; `state --json` gives the state as the method returns it.
-  `shell` (#550) reads lines until `:quit`, for driving a game by hand: a line is a command of the game, one starting with `:` a call of the client with the same arguments (`:state`, `:key Escape`, `:screenshot FILE`), and `:logs` goes on from the last record shown; `:follow on` prints the new records after each line.
+* The client, `tools/game/remote.py`, uses the standard library alone: `exec "zoom 1.5"`, `state`, `wait-state`, `wait-ready`, `key F11`, `type`, `click X Y`, `move`, `wheel`, `screenshot FILE`, `logs`, `wait-log PATTERN`, `events`, `wait-event KIND NAME [FIELD=VALUE…]`, `call METHOD`, `shell`, and `--port`; `state --json` gives the state as the method returns it, `exec --json` the command's JSON.
+  `shell` (#550) reads lines until `:quit`, for driving a game by hand: a line is a command of the game, one starting with `:` a call of the client with the same arguments (`:state`, `:key Escape`, `:screenshot FILE`), and `:logs` goes on from the last record shown; `:follow on` prints the new records after each line, `:json on` the commands' JSON.
 * Claude Code runs the game so that it neither covers the maintainer's screen nor touches the maintainer's settings: `--remote --hidden --mute --settings <scratch>/settings.toml --log-file <scratch>/game.log`, the window hidden (#556).
 * Screenshots and logs taken this way are pictures of the converted assets: they stay local, but for the frames and recordings of a problem, which its issue or pull request carries as attachments (`gh … --attach`; docs/08 §3, #1222, #3654).
 * Done 2026-10-19 (#175), in a module `remote`, with the client `tools/game/remote.py` and the recipe in docs/03 §3.7.

@@ -17,6 +17,7 @@ Example
   uv run python -I tools/game/remote.py exec "new-game --class mage"
   uv run python -I tools/game/remote.py wait-ready                 # loaded, the hero animating, the sectors in place
   uv run python -I tools/game/remote.py exec "go +6,+2"
+  uv run python -I tools/game/remote.py exec --json "creatures 10"   # the creatures as JSON (docs/12 §2)
   uv run python -I tools/game/remote.py click 960 540              # as the player clicks the ground there
   uv run python -I tools/game/remote.py key Escape                 # the pause's menu
   uv run python -I tools/game/remote.py screenshot <scratch>/shot.png
@@ -28,12 +29,14 @@ Example
   uv run python -I tools/game/remote.py exec quit
   uv run python -I tools/game/remote.py --port 15703 shell         # a line a command: "cell 3296,2528", ":state", ":quit"
 
-Expected output: `exec` prints the command's lines; `state` the overlay's lines (`--json` the snapshot); `logs` a
+Expected output: `exec` prints the command's lines (`--json` its JSON output, a command without one its lines as
+a JSON array); `state` the overlay's lines (`--json` the snapshot); `logs` a
 record a line, `sequence seconds LEVEL target: message`; `events` an event a line, `seq time kind name {fields}`, the
 time the game's in seconds; `wait-ready` and `wait-state` print the state they waited for, `wait-log` and
 `wait-event` their record; an error goes to the standard error with the exit code 1. `shell` reads lines until
 `:quit` or the input's end: a line is a command of the game, a line starting with `:` one of this client's own
-(`:help` lists them), and an error ends the line rather than the shell. Dependencies: the standard library.
+(`:help` lists them; `:json on` prints the commands' JSON from then on), and an error ends the line rather than the
+shell. Dependencies: the standard library.
 """
 import argparse, glob, json, os, re, shlex, sys, tempfile, time, urllib.error, urllib.request
 
@@ -277,10 +280,21 @@ def screenshot(port, path, timeout):
     raise TimeoutError(f'{path} not written in {timeout:g} s')
 
 
+def execute(port, line, as_json=False):
+    """Runs a command of the game and prints its lines, or with `as_json` its JSON output (docs/10 §8), which for a
+    command without one of its own is its lines as a JSON array."""
+    if as_json:
+        print(json.dumps(call(port, 'opensacred/exec', {'line': line, 'format': 'json'})['output'], indent=2))
+    else:
+        print('\n'.join(call(port, 'opensacred/exec', {'line': line})['output']))
+
+
 def add_commands(sub):
     """The client's commands, for the command line and for the shell's lines that start with `:`."""
     p = sub.add_parser('exec', help='run a command of the game (help lists them)')
     p.add_argument('line')
+    p.add_argument('--json', action='store_true',
+                   help="its JSON output, whose fields the command's help names; a command without one its lines")
     p = sub.add_parser('state', help="the game's state: the overlay's values")
     p.add_argument('--json', action='store_true', help='the snapshot as JSON')
     p = sub.add_parser('wait-ready', help='wait for a game played, its hero animating, its sectors in place')
@@ -351,7 +365,7 @@ def run(port, args, after=0, waited=None):
     `after`."""
     waited = port if waited is None else waited
     if args.what == 'exec':
-        print('\n'.join(call(port, 'opensacred/exec', {'line': args.line})['output']))
+        execute(port, args.line, args.json)
     elif args.what == 'state':
         snapshot = call(port, 'opensacred/state')
         print(json.dumps(snapshot, indent=2) if args.json else '\n'.join(lines(snapshot)))
@@ -419,6 +433,9 @@ def shell_parser():
     p = sub.add_parser('follow', help="print the log's records after each line, from now on: on or off (off at the "
                                       "start)")
     p.add_argument('switch', choices=['on', 'off'])
+    p = sub.add_parser('json', help="print the commands' JSON output rather than their lines, from now on: on or "
+                                    "off (off at the start)")
+    p.add_argument('switch', choices=['on', 'off'])
     sub.add_parser('help', help="these commands; a line without ':' is a command of the game, whose own help lists "
                                 "them")
     sub.add_parser('quit', aliases=['exit'], help='end the shell, leaving the game running (also Ctrl+Z or Ctrl+D)')
@@ -462,7 +479,7 @@ def shell(port):
     if interactive:
         print(f"{name} on {HOST}:{port}: a line runs a command of the game (help lists them), "
               f"':help' the shell's own, ':quit' ends the shell")
-    after, follow = last_record(port), False
+    after, follow, as_json = last_record(port), False, False
     while True:
         try:
             line = input(f'{name}> ' if interactive else '').strip()
@@ -477,7 +494,7 @@ def shell(port):
             print(f'> {line}', flush=True)
         try:
             if not line.startswith(':'):
-                print('\n'.join(call(port, 'opensacred/exec', {'line': line})['output']))
+                execute(port, line, as_json)
             else:
                 args = parser.parse_args(words(line[1:]))
                 if args.what in ('quit', 'exit'):
@@ -488,6 +505,8 @@ def shell(port):
                     follow = args.switch == 'on'
                     if follow:
                         after = last_record(port)
+                elif args.what == 'json':
+                    as_json = args.switch == 'on'
                 else:
                     after = run(port, args, after)
             if follow:

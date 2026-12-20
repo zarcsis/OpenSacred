@@ -6,9 +6,9 @@ Purpose: a sweep of the levels, the health and the hostility of the creatures th
 given, the hero of each game goes onto it (`cell X,Y`), optionally at a level and an hour, and after the sectors have
 come in each game lists its creatures (`creatures RADIUS`). The creatures are paired by type, each with the nearest
 of the other game's within --pair cells, and the report prints the pairs whose level, most health, hostility or rank
-differ, then the creatures of one game that found no pair, by type, with their levels and most health. The game's lines
-and the original's driver's carry the same fields (`ID type T cell X,Y [floor F] health H/M level L hostile|peaceful
-[champion|boss]`). Both games must run with their remote control: the game with `--remote` (this Claude Code
+differ, then the creatures of one game that found no pair, by type, with their levels and most health. The original's
+driver's lines carry the fields `ID type T cell X,Y [floor F] health H/M level L hostile|peaceful [champion|boss]`,
+which this reads; the game's side it reads from the JSON of `creatures` and `stats` (docs/12 §2). Both games must run with their remote control: the game with `--remote` (this Claude Code
 session's port as remote.py finds it, #1397, else 127.0.0.1:15702) and the original under `tools/original/host.py`
 (127.0.0.1:15703), each in a game. Nothing is written: the report goes to the
 standard output, and it names creatures by their types and cells alone, so it may go into an issue (docs/08 §3).
@@ -19,7 +19,7 @@ Example
 
 With `stats`, each type given is made at each level in both games beside their heroes (`spawn TYPE --level L
 --peaceful --immortal`) and their `stats` compared: the most health, `A`, `D`, each kind's least and most damage, the
-resistances and the attack speed. The original's driver prints its raw values with their multipliers, each float
+resistances and the attack speed, the game's unrounded as its JSON gives them. The original's driver prints its raw values with their multipliers, each float
 exactly, taken through them as its attack record does (docs/re/fight.md): `A` and `D` times theirs, the product of
 the two floats exact as the x87 unit's 53 bits give it, truncated when not 1; each damage times the items' multiplier
 plus the attributes'; each resistance times its own. The creatures stay where they are made.
@@ -30,9 +30,8 @@ plus the attributes'; each resistance times its own. The creatures stay where th
 Expected output: a block per cell, `= 3383,2520: 11 in the game, 11 in the original, 9 paired`, then a line per
 difference (`level 4 / 1  type 297 at 3378,2517 / 3378,2517`, the game's value first) and per creature without a
 pair (`only in the original: type T level L health M at X,Y [hostile|peaceful] [champion|boss]`); with `stats`, a line
-per creature whose values differ by more than the game's one decimal (the most health, `A`, `D` and the attack
-speed) or, the damages and the resistances, than the larger of that decimal and two thousandths of the original's
-value (`type 76 level 5: D 31 / 32`, the game's first), and a count at the end. Dependencies: the standard library.
+per creature whose values differ by more than a tenth (the most health, `A`, `D` and the attack speed) or, the
+damages and the resistances, than the larger of a tenth and two thousandths of the original's value (`type 76 level 5: D 31 / 32`, the game's first), and a count at the end. Dependencies: the standard library.
 """
 import argparse, importlib.util, json, os, re, struct, sys, time, urllib.request
 
@@ -65,8 +64,10 @@ class Endpoint:
             raise RuntimeError(f"{self.name}: {answer['error'].get('message')}")
         return answer['result']
 
-    def exec(self, line):
-        return self.call('opensacred/exec', {'line': line}).get('output', [])
+    def exec(self, line, format=None):
+        """The command's output: its lines, or with `format` 'json' its JSON (docs/10 §8)."""
+        params = {'line': line} if format is None else {'line': line, 'format': format}
+        return self.call('opensacred/exec', params).get('output', [])
 
     def ready(self, timeout):
         end = time.monotonic() + timeout
@@ -77,6 +78,7 @@ class Endpoint:
         raise RuntimeError(f'{self.name}: not ready in {timeout} s')
 
     def creatures(self, radius):
+        """The creatures of the original's driver's lines that carry a health."""
         found = []
         for line in self.exec(f'creatures {radius}')[1:]:
             match = LINE.match(line)
@@ -85,6 +87,31 @@ class Endpoint:
                               'floor': int(match[5]) if match[5] else None, 'health': int(match[6]),
                               'most': int(match[7]), 'level': int(match[8]), 'side': match[9], 'rank': match[10]})
         return found
+
+    def stats(self, creature=None):
+        """The original's driver's `stats` of a creature, the hero's by default, through its multipliers."""
+        return original_stats(self.exec('stats' if creature is None else f'stats {creature}'))
+
+
+class Game(Endpoint):
+    """opensacred-game, whose `creatures` and `stats` this reads from their JSON (docs/12 §2)."""
+
+    def creatures(self, radius):
+        """The creatures that carry a health, with the fields the original's lines give."""
+        found = []
+        for c in self.exec(f'creatures {radius}', 'json')['creatures']:
+            if c['health'] is None:
+                continue
+            floor = re.fullmatch(r'floor (\d+)', c['inside'] or '')
+            found.append({'type': c['type'], 'cell': tuple(c['cell']), 'floor': int(floor[1]) if floor else None,
+                          'health': c['health'][0], 'most': c['health'][1], 'level': c['level'],
+                          'side': 'hostile' if c['hostile'] else 'peaceful',
+                          'rank': c['rank'] if c['rank'] in ('champion', 'boss') else None})
+        return found
+
+    def stats(self, creature=None):
+        """The game's `stats` of a creature, the hero's by default, its values multiplied out already."""
+        return game_stats(self.exec('stats' if creature is None else f'stats {creature}', 'json'))
 
 
 def pair(ours, theirs, within):
@@ -137,19 +164,16 @@ def single(value):
     return struct.unpack('<f', struct.pack('<f', value))[0]
 
 
-def game_stats(lines):
-    """The game's `stats`: its values multiplied out already."""
-    values = {'most': float(re.search(r' health \d+/(\d+)', lines[0])[1])}
-    for line in lines[1:]:
-        if line.startswith('A '):
-            values['A'], values['D'] = numbers(line)
-        elif line.startswith('damage'):
-            least, most = line.split(' most ')
-            values['least'], values['most damage'] = numbers(least), numbers(most)
-        elif line.startswith('resistances'):
-            values['resistances'] = numbers(line)
-        elif line.startswith('attack speed'):
-            values['speed'] = numbers(line)[0]
+def game_stats(stats):
+    """The values of the game's `stats` JSON that `differences` compares."""
+    values = {'most': float(stats['health'][1])}
+    combat = stats['combat']
+    if combat:
+        values['A'], values['D'] = combat['attack'], combat['defence']
+        values['least'] = [least for least, _ in combat['damage']]
+        values['most damage'] = [most for _, most in combat['damage']]
+        values['resistances'] = combat['resistances']
+        values['speed'] = combat['speed']
     return values
 
 
@@ -181,7 +205,7 @@ def differences(ours, theirs):
         if isinstance(a, list) and isinstance(b, list):
             if any(abs(p - q) > max(0.1, abs(q) / 500) for p, q in zip(a, b)):
                 lines.append(f"{key} {', '.join(f'{v:.1f}' for v in a)} / {', '.join(f'{v:.2f}' for v in b)}")
-        # The single values are whole, or `A` and `D` with a multiplier of 1, which the game prints to a decimal.
+        # The single values are whole, or `A` and `D` with a multiplier of 1.
         elif a is not None and b is not None and abs(a - b) > 0.1:
             lines.append(f'{key} {a:g} / {b:g}')
     return lines
@@ -200,9 +224,8 @@ def stats_sweep(game, original, args):
             try:
                 ours = game.exec(line)[-1].rsplit(': ', 1)[-1].split(',')[0].strip()
                 theirs = re.match(r'made (\d+)', original.exec(line)[-1])[1]
-                found = differences(game_stats(game.exec(f'stats {ours}')),
-                                    original_stats(original.exec(f'stats {theirs}')))
-            except (RuntimeError, OSError, TypeError, ValueError, IndexError) as e:
+                found = differences(game.stats(ours), original.stats(theirs))
+            except (RuntimeError, OSError, TypeError, ValueError, IndexError, KeyError) as e:
                 print(f'type {creature} level {level}: {e}', flush=True)
                 continue
             if found:
@@ -222,7 +245,7 @@ def main():
         parser.add_argument('--game-port', type=int, help="the game's port (this session's game's by default)")
         parser.add_argument('--original-port', type=int, default=15703)
         args = parser.parse_args()
-        stats_sweep(Endpoint('the game', game_port(args.game_port)), Endpoint('the original', args.original_port), args)
+        stats_sweep(Game('the game', game_port(args.game_port)), Endpoint('the original', args.original_port), args)
         return
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('cells', nargs='*', help='X,Y global cells')
@@ -248,7 +271,7 @@ def main():
         parsed.append((int(match[1]), int(match[2])))
     if not parsed:
         parser.error('no cells given')
-    game, original = Endpoint('the game', game_port(args.game_port)), Endpoint('the original', args.original_port)
+    game, original = Game('the game', game_port(args.game_port)), Endpoint('the original', args.original_port)
     for endpoint in (game, original):
         if args.level:
             endpoint.exec(f'level {args.level}')
