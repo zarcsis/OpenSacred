@@ -3321,8 +3321,9 @@ impl Mind {
         Some(Pursues::Faces)
     }
 
-    /// A caster's of the mark 1 run to a point [`casts::STROLL`] about its target at `target`, at a
-    /// whole degree of a roll, at a walk whatever its type (the gait 1, `0x4D58B4`, `0x4D58DB`).
+    /// The run of a caster of the mark 1 to a point [`casts::STROLL`] about its target at
+    /// `target`, at a whole degree of a roll, at a walk whatever its type (the gait 1,
+    /// `0x4D58B4`, `0x4D58DB`).
     fn runs_about(&self, target: Spot, rng: &mut impl Dice) -> Pursues {
         Self::runs(target, (casts::STROLL, false), rng)
     }
