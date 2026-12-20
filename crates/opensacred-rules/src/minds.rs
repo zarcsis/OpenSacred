@@ -2152,8 +2152,10 @@ impl Mind {
     /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
     /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
-    /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting walks home in one
-    /// case of six from farther than 200, else takes for its target the hero or a creature of its
+    /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting, it and the hero in
+    /// a settlement that its home is not ([`in_settlement`], `Senses::settled`), in one case of six
+    /// walks home from farther than 200 or stops within it, else takes for its target the hero or
+    /// a creature of its
     /// sector that its look takes ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and
     /// comes at it from
     /// within 800 when it takes it on, has it within its reach, is a boss or a champion of no

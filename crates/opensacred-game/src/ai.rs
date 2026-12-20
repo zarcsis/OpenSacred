@@ -1390,8 +1390,14 @@ fn think(
                 &heights,
             );
         }
+        // Its walk home out of a settlement, or its stop near its home, is ordered into its moving
+        // action itself, not by the event 4, so that one deaf to steps takes it too
+        // (`0x543125`–`0x543272`; docs/re/ai.md, "Dormant and awake").
         if let Some(home) = thought.home {
-            steps.push((entity, point(home, here.y)));
+            debug!("ai: {entity} walks home, leaving the settlement");
+            commands
+                .entity(entity)
+                .insert(walk(point(home, here.y), mind.speed, way));
         }
         if thought.stops {
             debug!("ai: {entity} stops near its home, leaving the settlement");
@@ -1477,7 +1483,7 @@ fn think(
                 .insert(crate::npcs::ScriptClip::fidget(slot));
         }
     }
-    // A step or a walk home is the event 4, which a deaf one drops, its home moved all the same
+    // A step is the event 4, which a deaf one drops, its home moved all the same
     // (`0x52EE6B`, `0x54F772`–`0x54F7F4`; docs/re/ai.md, "The bit `0x10` of `+0x200`"); it walks
     // in this update (docs/decisions/ai.md, "A step from a creature's own idle handler walks in
     // that tick").
