@@ -1471,12 +1471,6 @@ pub fn on_itself(spell: u16) -> bool {
     matches!(spell, HOLY_SHIELD | BLADES)
 }
 
-/// Whether the launch test refuses `spell` on a target that holds an effect keyed by it
-/// (`0x51D840`, `0x582B00`), as it refuses the hero's ([`crate::spells::locked_by`], #3237).
-pub fn refused_while_keyed(spell: u16) -> bool {
-    !crate::spells::locked_by(spell).is_empty()
-}
-
 /// What the ice elf casts within its reach and 30 (`0x4D4E50`, mark `0x208`), by a roll of 1 in 3
 /// (`roll`, a `R(0, 2)` of 0; **hypothesis** for the value) with its deadline passed: of nine
 /// (`choice`), the lightning at the hero in six, the holy light in two, the holy shield on itself
@@ -2118,8 +2112,6 @@ mod tests {
             Some(crate::spells::LIGHTNING)
         );
         assert!(prince_far(120.1, 90.0) && !prince_far(120.0, 90.0));
-        assert!(refused_while_keyed(17) && refused_while_keyed(40) && !refused_while_keyed(13));
-        assert!(refused_while_keyed(3) && refused_while_keyed(72) && !refused_while_keyed(73));
         assert!(on_itself(BLADES) && !on_itself(CHAIN));
     }
 
