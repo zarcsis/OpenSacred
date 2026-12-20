@@ -1226,7 +1226,12 @@ impl Plugin for GamePlugin {
             .init_resource::<Shows>()
             .add_systems(Startup, setup)
             .add_systems(OnEnter(AppState::Loading), (leftovers, begin))
-            .add_systems(Update, finish.run_if(in_state(AppState::Loading)))
+            .add_systems(
+                Update,
+                finish
+                    .run_if(in_state(AppState::Loading))
+                    .in_set(crate::fixed_step::Builds),
+            )
             .add_systems(OnEnter(AppState::InGame), place_camera)
             .add_systems(OnExit(AppState::InGame), leave)
             .add_systems(OnEnter(AppState::Menu), leftovers)

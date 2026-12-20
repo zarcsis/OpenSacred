@@ -2,18 +2,20 @@
 //! the real one and the game's, by one [`Fixed`] step whatever the wall clock, so that a driven run
 //! of one script with one `--seed` renders the same frames. A frame that ends with something made
 //! in the background not in yet (a sector building, a model not drawn, an asset loading, a render
-//! pipeline compiling: what the modules name by [`HoldsSteps::hold_steps`]) holds the next: its
-//! clocks stand and it is no step, and the script, the screenshots and the recordings run on the
-//! steps alone ([`on_step`]). The asset server hands over what loaded only once no load and no
-//! work of [`HoldsSteps::hold_assets`] is under way, so that it enters the world in one order
-//! whichever load ends first, and the world's systems run one at a time in one order.
-//! [`Steps`] counts the frames on which the game's time ran, which `wait steps` and `step` wait
-//! for. Without the flag every frame is a step of its own length.
+//! pipeline compiling: [`HoldsSteps::hold_steps`]) holds the next: its clocks stand, it is no
+//! step, and of `Update` only the world's building runs ([`Builds`]). The asset server hands over
+//! what loaded only once no load and no work of [`HoldsSteps::hold_assets`] is under way, so that
+//! it enters the world in one order whichever load ends first, and the world's systems run one at
+//! a time in one order. [`Steps`] counts the frames on which the game's time ran, which `wait
+//! steps` and `step` wait for. Without the flag every frame is a step of its own length.
 
 use std::time::{Duration, Instant};
 
 use bevy::asset::handle_internal_asset_events;
-use bevy::ecs::schedule::{ScheduleCleanupPolicy, SingleThreadedExecutor};
+use bevy::ecs::schedule::{
+    ApplyDeferred, NodeId, ScheduleCleanupPolicy, ScheduleLabel, SingleThreadedExecutor,
+    Stepping as Skips,
+};
 use bevy::prelude::*;
 use bevy::time::{TimeSystems, TimeUpdateStrategy};
 
@@ -81,7 +83,18 @@ const SETTLE: u32 = 2;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Hold;
 
-/// A module's test of what it makes in the background, which holds the steps while it is busy.
+/// The world's building: the systems of `Update` that a held frame runs under the flag, and the
+/// only ones, through Bevy's stepping ([`Skips`]), so that what holds the steps, and for how many
+/// frames, changes nothing of the play (#5778). A system joins it only if it takes in, or makes
+/// drawable, what the background made, changes nothing on a frame that brings it nothing, and
+/// draws no dice that the play draws and reads no clock. The script, sent input, screenshots and
+/// recordings wait for a step ([`on_step`]); the player's own keys and clicks in a held frame are
+/// lost to the play. Without the flag it is a set like another.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Builds;
+
+/// A module's test of what it makes in the background, which holds the steps while it is busy:
+/// true only while the systems of [`Builds`] alone can make it false, as no other runs meanwhile.
 pub trait HoldsSteps {
     /// Holds the next step in the frames that end with `busy` true; `why` names it in the log
     /// if the hold lasts.
@@ -174,17 +187,26 @@ fn decide(
     fixed: Option<Res<Fixed>>,
     mut holds: ResMut<Holds>,
     mut steps: ResMut<Steps>,
-    mut strategy: ResMut<TimeUpdateStrategy>,
+    (mut strategy, skips): (ResMut<TimeUpdateStrategy>, Option<ResMut<Skips>>),
 ) {
     let Holds { why: held, assets } = std::mem::take(&mut *holds);
     let Some(fixed) = fixed else {
         return;
     };
     let hold = if held.is_empty() {
-        steps.since = None;
+        if steps.since.take().is_some() {
+            debug!("fixed step: steps run again after the step {}", steps.ran);
+        }
         steps.gave_up = false;
         false
     } else {
+        if steps.since.is_none() {
+            debug!(
+                "fixed step: holding after the step {} by {}",
+                steps.ran,
+                held.join(", ")
+            );
+        }
         let since = *steps.since.get_or_insert_with(Instant::now);
         if !steps.gave_up && since.elapsed() >= AT_MOST {
             steps.gave_up = true;
@@ -198,6 +220,34 @@ fn decide(
     };
     steps.withheld = hold && assets;
     *strategy = TimeUpdateStrategy::ManualDuration(if hold { Duration::ZERO } else { fixed.0 });
+    // Bevy takes the change in as the next frame begins.
+    if let Some(mut skips) = skips.filter(|skips| skips.is_enabled() != hold) {
+        if hold {
+            skips.enable();
+        } else {
+            skips.disable();
+        }
+    }
+}
+
+/// Marks the systems of [`Builds`] to run while Bevy's stepping skips the rest of `Update`, as
+/// `Update`'s built graph lists them, again whenever its systems change in number: `Update`'s
+/// graph is built and in [`Schedules`] by `Last`.
+fn mark_builds(schedules: Res<Schedules>, mut skips: ResMut<Skips>, mut marked: Local<usize>) {
+    let Some(update) = schedules.get(Update) else {
+        return;
+    };
+    let count = update.systems_len();
+    if count == *marked {
+        return;
+    }
+    let Ok(builds) = update.graph().systems_in_set(Builds.intern()) else {
+        return;
+    };
+    for &key in builds {
+        skips.always_run_node(Update, NodeId::System(key));
+    }
+    *marked = count;
 }
 
 /// Lets the game's time of a paused game run for the steps of `step N`, and stops it after them.
@@ -273,6 +323,14 @@ impl Plugin for FixedStepPlugin {
             for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
                 schedule.set_executor(SingleThreadedExecutor::new());
             }
+            // A held frame runs of `Update` the systems of `Builds` alone, and the points where
+            // their commands apply.
+            let mut skips = Skips::new();
+            skips
+                .add_schedule(Update)
+                .always_run(Update.intern(), ApplyDeferred);
+            app.insert_resource(skips)
+                .add_systems(Last, mark_builds.before(decide));
         }
     }
 }

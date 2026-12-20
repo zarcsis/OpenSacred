@@ -897,9 +897,16 @@ impl Plugin for NpcsPlugin {
                     (region_changes, morph).chain(),
                     script_states,
                     script_healths,
-                    (hero_riding, place, take_up).chain(),
+                    // The building's: the sectors' NPCs placed, their items given their models.
+                    (
+                        hero_riding,
+                        place.in_set(crate::fixed_step::Builds),
+                        take_up,
+                    )
+                        .chain(),
                     rearm,
-                    (posed, animate).chain(),
+                    // The building's: an NPC's model given its clips, then its pose.
+                    (posed, animate).chain().in_set(crate::fixed_step::Builds),
                     door_clips,
                     (take_steps, take_hero_steps, cinema_holds).chain(),
                     (walk, carry_riders).chain(),
@@ -910,8 +917,8 @@ impl Plugin for NpcsPlugin {
                     die,
                     (script_clips, turn_emerged, big_demons_stand).chain(),
                     (stance, paced).chain(),
-                    equip,
-                    bind_worn,
+                    equip.in_set(crate::fixed_step::Builds),
+                    bind_worn.in_set(crate::fixed_step::Builds),
                 )
                     .chain()
                     .in_set(Step::Npcs),

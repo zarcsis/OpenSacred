@@ -868,7 +868,8 @@ impl Plugin for ModelsPlugin {
                 Update,
                 (convert, follow_detail, place, soak)
                     .chain()
-                    .in_set(Step::Models),
+                    .in_set(Step::Models)
+                    .in_set(crate::fixed_step::Builds),
             );
     }
 }

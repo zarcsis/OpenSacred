@@ -2277,7 +2277,13 @@ impl Plugin for HeroPlugin {
             .add_observer(still)
             .add_systems(OnEnter(AppState::InGame), load)
             .add_systems(OnExit(AppState::InGame), leave)
-            .add_systems(Update, (spawn, animate).chain().in_set(Step::HeroSpawn))
+            .add_systems(
+                Update,
+                (spawn, animate)
+                    .chain()
+                    .in_set(Step::HeroSpawn)
+                    .in_set(crate::fixed_step::Builds),
+            )
             .add_systems(
                 Update,
                 (

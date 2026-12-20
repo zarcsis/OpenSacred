@@ -527,7 +527,12 @@ pub fn water(picture: &mut ChildSpawnerCommands, texture: Handle<Image>) {
 
 /// Remembers that the main menu has shown another screen, once a screen not of the main menu
 /// shows.
-fn forget_first(screen: Res<State<Screen>>, mut first: ResMut<FirstShowing>) {
+fn forget_first(screen: Option<Res<State<Screen>>>, mut first: ResMut<FirstShowing>) {
+    // Tested here rather than as its condition, which a held frame of the fixed step, skipping
+    // the system, would spend (`fixed_step::Builds`); the screens' state is the menu's alone.
+    let Some(screen) = screen.filter(|screen| screen.is_changed()) else {
+        return;
+    };
     if !matches!(
         screen.get(),
         Screen::Main | Screen::Multiplayer | Screen::Extras | Screen::Credits
@@ -800,7 +805,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(Screen::Extras), main_screen)
             .add_systems(OnEnter(Screen::Credits), main_screen)
             .add_systems(OnExit(AppState::Menu), forget_first_for_game)
-            .add_systems(Update, forget_first.run_if(state_changed::<Screen>))
+            .add_systems(Update, forget_first)
             .add_systems(
                 Update,
                 (keys.in_set(crate::frame::Menus), light)

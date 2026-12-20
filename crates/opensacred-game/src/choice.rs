@@ -2391,7 +2391,16 @@ fn classes(mut screen: ResMut<NextState<Screen>>) {
 /// Makes a choice's screen anew as the heroes' folder is checked (`exports::Checked`), where the
 /// screen came before it: its saved heroes, the installation's among them, and the classes'
 /// Import by them.
-fn checked(screen: Option<Res<State<Screen>>>, next: Option<ResMut<NextState<Screen>>>) {
+fn checked(
+    checked: Option<Res<crate::exports::Checked>>,
+    screen: Option<Res<State<Screen>>>,
+    next: Option<ResMut<NextState<Screen>>>,
+) {
+    // Tested here rather than as its condition, which a held frame of the fixed step, skipping
+    // the system, would spend (`fixed_step::Builds`).
+    if !checked.is_some_and(|checked| checked.is_added()) {
+        return;
+    }
     let (Some(screen), Some(mut next)) = (screen, next) else {
         return;
     };
@@ -3015,10 +3024,7 @@ impl Plugin for ChoicePlugin {
             (read_figures, saved_screen).chain(),
         )
         .add_systems(Update, erase_tip.run_if(choosing_saved))
-        .add_systems(
-            Update,
-            checked.run_if(resource_added::<crate::exports::Checked>),
-        )
+        .add_systems(Update, checked)
         .add_systems(OnExit(Screen::Underworld), drop_tips)
         .add_systems(OnExit(Screen::Import), drop_tips)
         .add_systems(

@@ -803,17 +803,20 @@ def commands_findings(case, side, lines):
     return found
 
 
-def deterministic(side):
-    """Whether the run repeats: no event lost between those read, and no hold of the fixed step given up."""
+def unrepeated(side):
+    """Why the run may not repeat, none where it does: an event lost between those read, or a hold of the fixed step
+    given up, whose steps ran on by the wall clock (`fixed_step::decide`), as a system of the world's building that
+    the held frames skip would make it."""
     seqs = [event['seq'] for event in side.events]
     if any(b != a + 1 for a, b in zip(seqs, seqs[1:])):
-        return False
+        return 'an event lost between those read'
     log = os.path.join(side.dir, 'game.log')
     if os.path.exists(log):
         with open(log, encoding='utf-8', errors='replace', newline='') as f:
-            if 'fixed step: held' in f.read():
-                return False
-    return True
+            given_up = re.search(r'fixed step: held \d+ s by ([^;\n]*)', f.read())
+        if given_up:
+            return f'a hold of the fixed step given up: {given_up[1]}'
+    return None
 
 
 def script_lines(run_dir, compiled):
@@ -835,8 +838,11 @@ def check(run_dir, case, against=None, require=(), again='', extra=()):
     checks = commands_findings(case, side, script_lines(run_dir, compiled))
     checks += [evaluate(expect, case, side, others, set(require)) for expect in case['expect']]
     checks += list(extra)
+    why = unrepeated(side)
+    if why:
+        checks.append(finding('the run repeats', 'FAIL', detail=why))
     findings = {'scenario': case['scenario'], 'case': case['case'], 'passed': all(
-        check['status'] != 'FAIL' for check in checks), 'deterministic': deterministic(side), 'again': again,
+        check['status'] != 'FAIL' for check in checks), 'deterministic': why is None, 'again': again,
                 'checks': checks}
     with open(os.path.join(run_dir, 'findings.json'), 'w', encoding='utf-8', newline='') as f:
         json.dump(findings, f, indent=1)

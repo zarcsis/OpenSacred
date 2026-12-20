@@ -141,3 +141,117 @@ fn under_the_flag_the_systems_run_one_at_a_time_on_the_frames_thread() {
     assert_eq!(threads.len(), 24);
     assert!(threads.iter().all(|&id| id == std::thread::current().id()));
 }
+
+/// How many frames each counted system ran on.
+#[derive(Resource, Default)]
+struct Ran {
+    play: u32,
+    builds: u32,
+    seen: u32,
+}
+
+/// What a building system made, which another of the building sees in its frame.
+#[derive(Component)]
+struct Made;
+
+#[test]
+fn a_held_frame_runs_of_update_the_building_alone_its_commands_applied_between() {
+    let mut app = app(true);
+    app.init_resource::<Ran>()
+        .add_systems(Update, |mut ran: ResMut<Ran>| ran.play += 1)
+        .add_systems(
+            Update,
+            (
+                |mut commands: Commands, mut ran: ResMut<Ran>| {
+                    ran.builds += 1;
+                    commands.spawn(Made);
+                },
+                |made: Query<(), With<Made>>, mut ran: ResMut<Ran>| {
+                    ran.seen = u32::try_from(made.iter().count()).unwrap();
+                },
+            )
+                .chain()
+                .in_set(Builds),
+        );
+    app.finish();
+    for _ in 0..3 {
+        app.update();
+    }
+    app.world_mut().resource_mut::<Busy>().0 = true;
+    // The frame that ends busy is still a step; the three after it are held.
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Steps>().ran(), 3);
+    let ran = app.world().resource::<Ran>();
+    assert_eq!((ran.play, ran.builds), (4, 7));
+    // Each frame's building saw what it made in that frame, its commands applied at once.
+    assert_eq!(ran.seen, 7);
+    app.world_mut().resource_mut::<Busy>().0 = false;
+    for _ in 0..2 {
+        app.update();
+    }
+    let ran = app.world().resource::<Ran>();
+    assert_eq!((ran.play, ran.builds), (5, 9));
+}
+
+/// A message of the play, written on a step.
+#[derive(Message)]
+struct Sent;
+
+#[test]
+fn a_message_written_on_the_step_before_a_hold_is_read_on_the_step_after_it() {
+    let mut app = app(true);
+    app.add_message::<Sent>()
+        .init_resource::<Ran>()
+        // The reader runs before the writer, so that it reads in the next frame.
+        .add_systems(
+            Update,
+            (
+                |mut sent: MessageReader<Sent>, mut ran: ResMut<Ran>| {
+                    ran.seen += u32::try_from(sent.read().count()).unwrap();
+                },
+                |mut sent: MessageWriter<Sent>, busy: Res<Busy>| {
+                    if busy.0 {
+                        sent.write(Sent);
+                    }
+                },
+            )
+                .chain(),
+        );
+    app.finish();
+    for _ in 0..3 {
+        app.update();
+    }
+    app.world_mut().resource_mut::<Busy>().0 = true;
+    // The step that ends busy writes; the frame after it is held, and busy still.
+    for _ in 0..2 {
+        app.update();
+    }
+    app.world_mut().resource_mut::<Busy>().0 = false;
+    app.update();
+    // Two frames held, the reader skipped on them.
+    assert_eq!(app.world().resource::<Steps>().ran(), 3);
+    assert_eq!(app.world().resource::<Ran>().seen, 0);
+    app.update();
+    assert_eq!(app.world().resource::<Ran>().seen, 1);
+}
+
+#[test]
+fn without_the_flag_the_building_is_a_set_like_another() {
+    let mut app = app(false);
+    app.init_resource::<Ran>()
+        .add_systems(Update, |mut ran: ResMut<Ran>| ran.play += 1)
+        .add_systems(
+            Update,
+            (|mut ran: ResMut<Ran>| ran.builds += 1).in_set(Builds),
+        );
+    app.finish();
+    app.world_mut().resource_mut::<Busy>().0 = true;
+    for _ in 0..3 {
+        app.update();
+    }
+    let ran = app.world().resource::<Ran>();
+    assert_eq!((ran.play, ran.builds), (3, 3));
+    assert!(!app.world().contains_resource::<Skips>());
+}
