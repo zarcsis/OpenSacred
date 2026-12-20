@@ -611,9 +611,10 @@ fn swoop_falls(
             blow.target
         );
         mind.falls_from_swoop();
+        // Stopped first (docs/re/ai.md, "The holds that stop").
         commands
             .entity(blow.target)
-            .remove::<(Walk, Strikes)>()
+            .queue(crate::making::stop)
             .insert((
                 crate::npcs::ScriptClip::fidget(SWOOP_FALL_SLOT),
                 crate::backbreaker::Flung::new(opensacred_rules::arts::Flight::new(

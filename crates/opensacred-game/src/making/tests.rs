@@ -1019,6 +1019,43 @@ fn a_boon_on_a_friend_is_his_but_the_daemons_forms_change_their_maker_on_any_cre
 }
 
 #[test]
+fn a_hold_that_stops_ends_its_creatures_cast_and_walk_and_holds_it() {
+    // docs/re/ai.md, "The holds that stop" (#5594): the jump's stun, the backbreaker's take-up and
+    // the claw's and the viper's holds stop their creature first (`0x54E6D0`), its cast and its
+    // cast's clip ended, before what they give it after.
+    use crate::creature_casts::Casting;
+    use crate::npcs::{ClipActs, ScriptClip, Walk};
+    let mut world = World::new();
+    let mind = crate::ai::Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (48, 5));
+    assert!(!mind.held());
+    let caster = world
+        .spawn((
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            mind,
+            Casting::new(1, 0, Entity::PLACEHOLDER, Vec3::ZERO),
+            ScriptClip::casting(10, 0.5),
+            ClipActs,
+            Walk::to(Vec3::X, None, 1.0),
+        ))
+        .id();
+    stun(&mut world.commands(), caster, 3.0).insert(ScriptClip::fall(arts::HIT_CLIP));
+    world.flush();
+    let held = world.entity(caster);
+    assert!(!held.contains::<Casting>() && !held.contains::<ClipActs>());
+    assert!(!held.contains::<Walk>());
+    assert!(held.get::<crate::ai::Mind>().unwrap().held());
+    // What the hold gives after its stop stays.
+    assert_eq!(
+        held.get::<ScriptClip>().map(ScriptClip::slot),
+        Some(arts::HIT_CLIP)
+    );
+}
+
+#[test]
 fn a_knocks_stop_ends_a_creatures_cast_and_walk_but_spares_an_idle_one_and_one_near_death() {
     // docs/re/arts.md, "The kicks" (#5370): the event 3's stop `0x54E6D0(0, 1)`.
     use crate::creature_casts::Casting;

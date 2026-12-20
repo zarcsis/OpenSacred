@@ -287,11 +287,8 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         // docs/decisions/arts.md, "Gladiator's jump's light at each
                         // creature it stuns").
                         crate::holding_sights::burn(commands, entity, seconds);
-                        commands
-                            .entity(entity)
-                            .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                            .entry::<Mind>()
-                            .and_modify(move |mut mind| mind.stunned(seconds));
+                        // Stopped first (`0x500978`).
+                        crate::making::stun(commands, entity, seconds);
                     }
                 }
             }
@@ -311,12 +308,9 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     {
                         continue;
                     }
+                    // Stopped first (`0x54E6D0` at `0x512F6F`).
                     if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
-                        commands
-                            .entity(entity)
-                            .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                            .entry::<Mind>()
-                            .and_modify(|mut mind| mind.stunned(arts::CLAW_HOLD));
+                        crate::making::stun(commands, entity, arts::CLAW_HOLD);
                     }
                     // Its landing's record of the kind 0 (`0x51308A`), of fixed
                     // damages, which takes no hit chance (`0x56B939`, #4106).

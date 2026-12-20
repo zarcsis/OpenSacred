@@ -333,6 +333,22 @@ pub(crate) fn stop(mut creature: EntityWorldMut) {
     }
 }
 
+/// Holds the creature `entity` for `seconds` as every hold but the bare-handed `Attacke`'s does
+/// (docs/re/ai.md, "The holds that stop"): stopped first ([`stop`]), so that the art or the cast
+/// it was making ends, then stunned where it stands (`opensacred_rules::minds::Mind::stunned`);
+/// its commands, for what the hold gives it after.
+pub(crate) fn stun<'a>(
+    commands: &'a mut Commands,
+    entity: Entity,
+    seconds: f32,
+) -> EntityCommands<'a> {
+    let mut held = commands.entity(entity);
+    held.queue(stop)
+        .entry::<Mind>()
+        .and_modify(move |mut mind| mind.stunned(seconds));
+    held
+}
+
 /// A creature knocked back leaves its fight and is held until its timer fires with its slide
 /// over (`0x531AF7`, `opensacred_rules::minds::Mind::knocked`), at each knockback.
 pub(crate) fn held(knocked: On<Insert<Knocked>>, mut minds: Query<(&mut Mind, &Knocked)>) {
