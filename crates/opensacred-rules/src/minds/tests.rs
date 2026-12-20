@@ -2497,6 +2497,7 @@ fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
         ranked: false,
         fellow_fights: false,
         followed: false,
+        settled: Settled::default(),
     };
     let thought = idling.think(
         &senses,
