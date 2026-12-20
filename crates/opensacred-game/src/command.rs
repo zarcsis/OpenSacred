@@ -209,6 +209,12 @@ enum Command {
     /// original's driver lists them: each one's id, type, cell (and floor inside), health and
     /// level, and whether it is hostile or peaceful, awake, fighting, a champion or a boss, dying,
     /// or of a dialogue
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `radius` and `creatures`,
+    /// the nearest first, each of `id` (as the lines print it), `type`, `cell` ([x, y]), `inside`
+    /// (the floor or the inside layer, or null), `health` ([current, most], or null), `level`,
+    /// `hostile`, `awake`, `fighting`, `rank` (common, champion, boss or levelled), `dying`,
+    /// `dialogue` and `target` (an id, or null).
     Creatures { radius: Option<u32> },
     /// The named creatures within RADIUS cells of the hero (20 by default), the nearest first, each
     /// with its id, the name a save refers to it by, its distance in cells and what it is doing as
@@ -227,6 +233,14 @@ enum Command {
     /// Its type, level and health, the hero's base attributes, its attack and defence values, each
     /// kind's least and most damage, its resistances and its attack speed, each already multiplied
     /// where the original's driver prints them raw with their multipliers.
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `id` (null for the hero),
+    /// `type`, `level`, `health` ([current, most]), `rank` (as `creatures` gives it), `attributes`
+    /// (the six base ones, or null), `combat` (null where it has no fight values: else `attack`,
+    /// `defence`, `damage` (each kind's [least, most]), `resistances`, `multipliers` (`damage`,
+    /// `resistances` and `spells`, each kind's) and `speed`) and `effects` (each of `id`,
+    /// `value`, `whole`, `art` and `left`, its seconds), the values unrounded and the kinds in
+    /// the lines' order.
     Stats { id: Option<String> },
     /// Make COUNT creatures of type TYPE (as `creatures` prints it) on a cell and the rings about
     /// it, whatever the cells are but the hero's, as the original's driver makes them, the hero's
@@ -648,18 +662,37 @@ fn parse_position(text: &str) -> Result<(u32, u32), String> {
     Ok((number(x)?, number(y)?))
 }
 
-/// What a command gave: its lines, and for `wait` what a script waits for.
+/// What a command gave: its lines, for `wait` what a script waits for, and for a command whose
+/// output is data its JSON value too, which remote control's `"format": "json"` gives.
 #[derive(Debug, Default, PartialEq)]
 pub struct Outcome {
     pub lines: Vec<String>,
     pub wait: Option<Wait>,
+    /// The output as one JSON value, made of the structure that its lines are made of, so that
+    /// the two cannot part; none for a command whose output is its lines alone.
+    pub json: Option<serde_json::Value>,
 }
 
 impl Outcome {
     fn say(line: impl Into<String>) -> Self {
+        Self::of(vec![line.into()])
+    }
+
+    /// Its lines `lines` alone.
+    fn of(lines: Vec<String>) -> Self {
         Self {
-            lines: vec![line.into()],
+            lines,
             wait: None,
+            json: None,
+        }
+    }
+
+    /// The lines `lines` and the JSON value `json`, both of one structure.
+    fn made(lines: Vec<String>, json: serde_json::Value) -> Self {
+        Self {
+            lines,
+            wait: None,
+            json: Some(json),
         }
     }
 }
@@ -699,16 +732,14 @@ pub fn run(world: &mut World, line: &str) -> Result<Outcome, String> {
     match Line::try_parse_from(&words) {
         Ok(parsed) => execute(world, parsed.command),
         Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
-            Ok(Outcome {
-                lines: e
-                    .render()
+            Ok(Outcome::of(
+                e.render()
                     .to_string()
                     .trim_end()
                     .lines()
                     .map(Into::into)
                     .collect(),
-                wait: None,
-            })
+            ))
         }
         Err(e) => Err(e.render().to_string().trim_end().to_owned()),
     }
@@ -1314,7 +1345,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             if lines.is_empty() {
                 return Ok(Outcome::say("no saves"));
             }
-            Ok(Outcome { lines, wait: None })
+            Ok(Outcome::of(lines))
         }
         Command::Quit => {
             world.write_message(AppExit::Success);
@@ -1367,10 +1398,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             };
             let pocket = heights.pocket(cell, level);
             let occupants = occupants(world, cell);
-            Ok(Outcome {
-                lines: describe(cell, &about, pocket, occupants),
-                wait: None,
-            })
+            Ok(Outcome::of(describe(cell, &about, pocket, occupants)))
         }
         Command::Nearest { at } => {
             in_game(world)?;
@@ -1518,6 +1546,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             Ok(Outcome {
                 lines: vec![format!("{n} steps")],
                 wait: Some(Wait::Steps { n }),
+                json: None,
             })
         }
         Command::Screenshot { file } => {
@@ -1577,10 +1606,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             }))
         }
         Command::Ui { action } => Ok(match action {
-            None => Outcome {
-                lines: crate::ui_tree::list(world),
-                wait: None,
-            },
+            None => Outcome::of(crate::ui_tree::list(world)),
             Some(UiAction::Press {
                 window,
                 control,
@@ -1592,10 +1618,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 };
                 Outcome::say(crate::ui_tree::press(world, &window, &control, button)?)
             }
-            Some(UiAction::Dump) => Outcome {
-                lines: crate::ui_tree::dump(world),
-                wait: None,
-            },
+            Some(UiAction::Dump) => Outcome::of(crate::ui_tree::dump(world)),
         }),
         Command::Keys { on } => {
             let mut help = world.get_resource_mut::<Help>().ok_or("no help")?;
@@ -1618,39 +1641,35 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Creatures { radius } => {
             in_game(world)?;
-            Ok(Outcome {
-                lines: debug::creatures(world, radius.unwrap_or(20))?,
-                wait: None,
-            })
+            let creatures = debug::creatures(world, radius.unwrap_or(20))?;
+            Ok(Outcome::made(creatures.lines(), creatures.json()))
         }
         Command::Doings { radius } => {
             in_game(world)?;
-            Ok(Outcome {
-                lines: crate::doings::dump(world, radius.unwrap_or(20)),
-                wait: None,
-            })
+            Ok(Outcome::of(crate::doings::dump(
+                world,
+                radius.unwrap_or(20),
+            )))
         }
         Command::Unsaved { radius } => {
             in_game(world)?;
-            Ok(Outcome {
-                lines: crate::doings::unsaved(world, radius.unwrap_or(20)),
-                wait: None,
-            })
+            Ok(Outcome::of(crate::doings::unsaved(
+                world,
+                radius.unwrap_or(20),
+            )))
         }
         Command::Stashes { radius } => {
             in_game(world)?;
-            Ok(Outcome {
-                lines: crate::stashes::near(world, radius.unwrap_or(20))?,
-                wait: None,
-            })
+            Ok(Outcome::of(crate::stashes::near(
+                world,
+                radius.unwrap_or(20),
+            )?))
         }
         Command::Stats { id } => {
             in_game(world)?;
             let id = id.map(|id| debug::creature(world, &id)).transpose()?;
-            Ok(Outcome {
-                lines: debug::stats(world, id)?,
-                wait: None,
-            })
+            let stats = debug::stats(world, id)?;
+            Ok(Outcome::made(stats.lines(), stats.json()))
         }
         Command::Spawn {
             creature,
@@ -1716,7 +1735,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             let lines = world
                 .run_system_cached_with(fight::kill, radius.unwrap_or(5))
                 .map_err(|e| e.to_string())??;
-            Ok(Outcome { lines, wait: None })
+            Ok(Outcome::of(lines))
         }
         Command::Item {
             item,
@@ -1766,9 +1785,9 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 .map_err(|e| e.to_string())??;
             if dress != crate::equipment::Dress::List {
                 crate::equipment::refit_now(world)?;
-                lines.extend(debug::stats(world, None)?);
+                lines.extend(debug::stats(world, None)?.lines());
             }
-            Ok(Outcome { lines, wait: None })
+            Ok(Outcome::of(lines))
         }
         Command::Export { slot } => {
             in_game(world)?;
@@ -1803,7 +1822,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                     character.wins.0
                 ));
             }
-            Ok(Outcome { lines, wait: None })
+            Ok(Outcome::of(lines))
         }
         Command::Win => {
             in_game(world)?;
@@ -1928,10 +1947,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Script { function } => {
             in_game(world)?;
-            Ok(Outcome {
-                lines: crate::scripts::run_function(world, &function)?,
-                wait: None,
-            })
+            Ok(Outcome::of(crate::scripts::run_function(world, &function)?))
         }
         Command::Quest { action, quest } => {
             in_game(world)?;
@@ -1941,10 +1957,9 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 QuestAction::Exit => opensacred_rules::quests::Transition::Exit,
                 QuestAction::Lose => opensacred_rules::quests::Transition::Lose,
             };
-            Ok(Outcome {
-                lines: crate::scripts::run_transition(world, transition, quest)?,
-                wait: None,
-            })
+            Ok(Outcome::of(crate::scripts::run_transition(
+                world, transition, quest,
+            )?))
         }
         Command::Arts { action } => {
             in_game(world)?;
@@ -2042,15 +2057,12 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             if let Some(art) = world.resource::<crate::making::Selected>().0 {
                 lines.push(format!("selected {art}"));
             }
-            Ok(Outcome { lines, wait: None })
+            Ok(Outcome::of(lines))
         }
         Command::Skills { action } => {
             in_game(world)?;
             let give = action.map(|SkillsAction::Learn { skill, base }| (skill, base.unwrap_or(1)));
-            Ok(Outcome {
-                lines: crate::statistics::skills_command(world, give)?,
-                wait: None,
-            })
+            Ok(Outcome::of(crate::statistics::skills_command(world, give)?))
         }
         Command::Combos { action } => {
             in_game(world)?;
@@ -2090,16 +2102,13 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             }
             let mut lines = vec![world.resource::<crate::combos::ComboRun>().line()];
             lines.extend(world.resource::<crate::combos::HeroCombos>().lines());
-            Ok(Outcome { lines, wait: None })
+            Ok(Outcome::of(lines))
         }
         Command::State => {
             let snapshot = world
                 .run_system_cached(|probe: Probe| probe.snapshot())
                 .map_err(|e| e.to_string())?;
-            Ok(Outcome {
-                lines: snapshot.lines(),
-                wait: None,
-            })
+            Ok(Outcome::of(snapshot.lines()))
         }
         Command::Seed => {
             let game = world.get_resource::<crate::seed::Game>().copied();
@@ -2113,8 +2122,8 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             }))
         }
         Command::Wait { until } => Ok(Outcome {
-            lines: Vec::new(),
             wait: Some(until),
+            ..Outcome::default()
         }),
         Command::Exec { file } => {
             let text = std::fs::read_to_string(&file)

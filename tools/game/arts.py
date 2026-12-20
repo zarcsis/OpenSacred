@@ -126,15 +126,23 @@ class Endpoint:
             raise RuntimeError(answer['error'].get('message'))
         return answer['result']
 
-    def exec(self, line):
-        return self.call('opensacred/exec', {'line': line}).get('output', [])
+    def exec(self, line, format=None):
+        """The command's output: its lines, or with `format` 'json' its JSON (docs/10 §8)."""
+        params = {'line': line} if format is None else {'line': line, 'format': format}
+        return self.call('opensacred/exec', params).get('output', [])
 
-    def try_exec(self, line):
-        """A command's lines, or its error as one line `ERROR …`, kept in the results rather than stopping the run."""
+    def try_exec(self, line, format=None):
+        """A command's output, or its error as one line `ERROR …`, kept in the results rather than stopping the run."""
         try:
-            return self.exec(line)
+            return self.exec(line, format)
         except RuntimeError as e:
             return [f'ERROR {e}']
+
+    def try_stats(self, creature=None):
+        """A creature's `stats`, the hero's by default: the game's JSON (docs/12 §2), the original's driver's lines;
+        `fight` reads either."""
+        line = 'stats' if creature is None else f'stats {creature}'
+        return self.try_exec(line, None if self.original else 'json')
 
     def state(self):
         return self.call('opensacred/state')
@@ -339,7 +347,7 @@ def started_after(ep, art, ordered, after, within):
 
 def middle(ep, result):
     result['arts_mid'] = ep.try_exec('arts')
-    result['hero_stats_mid'] = ep.try_exec('stats')
+    result['hero_stats_mid'] = ep.try_stats()
     result['creatures_mid'] = [c['line'] for c in creatures(ep)]
 
 
@@ -451,8 +459,8 @@ def capture_art(ep, cls, art, folder, args, launch):
         result['hold'] = ep.try_exec(f'hold {made}')
     ep.try_exec('arts ready')
     ep.try_exec('pause on')
-    result['hero_stats_before'] = ep.try_exec('stats')
-    result['target_stats_before'] = ep.try_exec(f"stats {target['id']}") if target else None
+    result['hero_stats_before'] = ep.try_stats()
+    result['target_stats_before'] = ep.try_stats(target['id']) if target else None
     result['arts_before'] = ep.try_exec('arts')
     result['state_before'] = ep.state()
     if launch == ON_THE_DEAD:
@@ -484,10 +492,10 @@ def capture_art(ep, cls, art, folder, args, launch):
     result['times'] = list(args.times)
     result['frames'] = frames
     result['arts_after'] = ep.try_exec('arts')
-    result['hero_stats_after'] = ep.try_exec('stats')
+    result['hero_stats_after'] = ep.try_stats()
     about = creatures(ep)
     result['target_after'] = [c for c in about if target and c['id'] == target['id']]
-    result['target_stats_after'] = ep.try_exec(f"stats {target['id']}") if target else None
+    result['target_stats_after'] = ep.try_stats(target['id']) if target else None
     result['creatures_after'] = [c['line'] for c in about]
     result['state_after'] = ep.state()
     result['logs'] = ep.logs(after)
@@ -545,7 +553,7 @@ def command_capture(args):
 
 def snapshot(ep):
     ep.try_exec('pause on')
-    out = {'stats': ep.try_exec('stats'), 'skills': ep.try_exec('skills'), 'arts': ep.try_exec('arts'),
+    out = {'stats': ep.try_stats(), 'skills': ep.try_exec('skills'), 'arts': ep.try_exec('arts'),
            'state': ep.state()}
     ep.try_exec('pause off')
     return out
@@ -624,13 +632,13 @@ def command_saves(args):
               flush=True)
 
 
-def fight(lines, original):
-    """The fight values of a `stats` listing, the original's taken through their multipliers (compare.py)."""
-    if not lines or str(lines[0]).startswith('ERROR'):
+def fight(stats, original):
+    """The fight values of a `stats` of `try_stats`, the original's taken through their multipliers (compare.py)."""
+    if not stats or isinstance(stats, list) and str(stats[0]).startswith('ERROR'):
         return None
     try:
-        return (compare.original_stats if original else compare.game_stats)(lines)
-    except (IndexError, TypeError, ValueError):
+        return (compare.original_stats if original else compare.game_stats)(stats)
+    except (IndexError, KeyError, TypeError, ValueError):
         return None
 
 

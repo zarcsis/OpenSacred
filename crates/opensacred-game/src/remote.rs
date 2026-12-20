@@ -10,7 +10,9 @@
 //!
 //! The game's own methods, beside Bevy's (`rpc.discover`, `world.query`, …):
 //!
-//! - `opensacred/exec {"line": …}`: runs a command (`command`) and gives its output lines;
+//! - `opensacred/exec {"line": …, "format": "text"}`: runs a command (`command`) and gives its
+//!   output lines, or with `"format": "json"` its output as one JSON value where the command makes
+//!   one (`command::Outcome::json`), else its lines as an array;
 //! - `opensacred/state`: the overlay's values (`overlay::Snapshot`);
 //! - `opensacred/input {…}`: the player's input as if from the system, one of `{"key": "F11"}`
 //!   (or keys held together, `{"key": "Control+V"}`, held `hold` frames, 1 by default),
@@ -73,11 +75,24 @@ fn parameters<T: DeserializeOwned>(params: Option<Value>) -> Result<T, BrpError>
 #[derive(Deserialize)]
 struct Line {
     line: String,
+    #[serde(default)]
+    format: Format,
+}
+
+/// What `opensacred/exec` gives of a command's output.
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Format {
+    /// Its lines.
+    #[default]
+    Text,
+    /// Its JSON value, else its lines.
+    Json,
 }
 
 /// `opensacred/exec`: a command, logged under `remote`.
 fn exec(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
-    let Line { line } = parameters(params)?;
+    let Line { line, format } = parameters(params)?;
     info!(target: "remote", "> {line}");
     match command::run(world, &line) {
         Ok(outcome) if outcome.wait.is_some() => Err(failure(
@@ -87,7 +102,11 @@ fn exec(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
             for line in &outcome.lines {
                 info!(target: "remote", "{line}");
             }
-            Ok(json!({ "output": outcome.lines }))
+            let output = match (format, outcome.json) {
+                (Format::Json, Some(value)) => value,
+                _ => json!(outcome.lines),
+            };
+            Ok(json!({ "output": output }))
         }
         Err(e) => Err(failure(e)),
     }
@@ -808,7 +827,24 @@ mod tests {
         };
         let client = std::thread::spawn(move || {
             (
-                call(port, "opensacred/exec", json!({ "line": "zoom 1.5" })),
+                (
+                    call(port, "opensacred/exec", json!({ "line": "zoom 1.5" })),
+                    call(
+                        port,
+                        "opensacred/exec",
+                        json!({ "line": "zoom 1.25", "format": "json" }),
+                    ),
+                    call(
+                        port,
+                        "opensacred/exec",
+                        json!({ "line": "creatures", "format": "json" }),
+                    ),
+                    call(
+                        port,
+                        "opensacred/exec",
+                        json!({ "line": "zoom 1", "format": "xml" }),
+                    ),
+                ),
                 call(port, "opensacred/state", Value::Null),
                 call(port, "opensacred/exec", json!({ "line": "wait ready" })),
                 call(port, "opensacred/logs", json!({ "after": 0 })),
@@ -827,8 +863,24 @@ mod tests {
             app.update();
             std::thread::sleep(Duration::from_millis(2));
         }
-        let (zoom, state, wait, logs, (fight, clip, last), moved, missed) = client.join().unwrap();
+        let (
+            (zoom, as_json, creatures, xml),
+            state,
+            wait,
+            logs,
+            (fight, clip, last),
+            moved,
+            missed,
+        ) = client.join().unwrap();
         assert_eq!(zoom["result"]["output"], json!(["zoom 1.50"]));
+        // A command of no JSON of its own gives its lines as JSON too; one that makes JSON fails
+        // as its text does outside a game; a format of neither kind is refused.
+        assert_eq!(as_json["result"]["output"], json!(["zoom 1.25"]));
+        assert!(creatures["error"]["message"].is_string(), "{creatures}");
+        assert!(
+            xml["error"]["message"].as_str().unwrap().contains("xml"),
+            "{xml}"
+        );
         assert_eq!(state["result"]["state"], "menu");
         assert!(state["result"]["version"].is_string());
         assert!(
