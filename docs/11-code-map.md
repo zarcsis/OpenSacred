@@ -488,6 +488,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/srgb.rs`: The frame in sRGB values
 - `crates/opensacred-game/src/stables.rs`: The stables' horse window
 - `crates/opensacred-game/src/stage.rs`: The stand of the animations
+- `crates/opensacred-game/src/stage/heroes.rs`: The stand's heroes
 - `crates/opensacred-game/src/stage/poses.rs`: The bones' poses of the stand's clip
 - `crates/opensacred-game/src/standard.wesl`: The fragment stage of the game's extensions of Bevy's own material
 - `crates/opensacred-game/src/stargates.rs`: The look of the stargates

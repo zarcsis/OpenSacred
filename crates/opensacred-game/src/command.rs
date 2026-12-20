@@ -605,7 +605,7 @@ enum ExportsAction {
 }
 
 /// What the stand of the animations does.
-#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+#[derive(Subcommand, Debug, Clone, PartialEq)]
 enum StageAction {
     /// The clips of the creature type TYPE's model, with no game played: each one's name, its
     /// motion slots, its length in seconds and its motion's own factor of speed where it is not 1,
@@ -614,10 +614,42 @@ enum StageAction {
     ///
     /// In the remote protocol's format `json` (docs/10 §8) an object of `creature`, `model` (its
     /// file in the assets) and `clips`, each of `name`, `slots`, `length` and `factor`, unrounded;
-    /// without a TYPE, an object of `creatures`, each of `creature` and `model`.
+    /// without a TYPE, an object of `creatures`, each of `creature` and `model`. `stage list hero
+    /// CLASS` lists the class's hero's clips by its weapon sets.
+    #[command(args_conflicts_with_subcommands = true)]
     List {
         #[arg(value_name = "TYPE")]
         creature: Option<u32>,
+        #[command(subcommand)]
+        of: Option<StageListed>,
+    },
+    /// The class CLASS's hero alone on the stand, a creature of its type, holding the weapons of
+    /// its weapon set N and playing the clip CLIP, the set's standing clip without one
+    ///
+    /// The weapon sets are the classes of what a hero holds, by which its model picks its clips:
+    /// 0 bare hands, 8 a one-handed weapon in each hand, another a weapon of that kind. The stand
+    /// puts in its hands the first weapon of the set's kind that it can show, as `stage list hero
+    /// CLASS` lists them, and refuses a set that no such weapon holds, taking down what it showed.
+    /// The set's standing clip is the one that the game's hero stands in, its own cases among
+    /// them. A clip that its model has not goes to the events' channel as `clip missing`, and the
+    /// stand shows nothing; `stage sheet` and `stage poses` take the hero as they take a creature.
+    Hero {
+        #[arg(value_name = "CLASS")]
+        class: crate::game::Class,
+        /// The weapon set
+        #[arg(
+            long,
+            value_name = "N",
+            default_value_t = 0,
+            value_parser = clap::value_parser!(u8).range(0..=i64::from(crate::stage::LAST_SET))
+        )]
+        set: u8,
+        /// The clip, by its name in the model as `stage list TYPE` gives it, case aside
+        #[arg(long)]
+        clip: Option<String>,
+        /// The heading that the hero faces, in degrees on the screen: 0 to the right, 90 down
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        heading: f32,
     },
     /// N frames of the stand's clip at equal times from its start, drawn into one PNG at FILE
     /// in rows, each cropped to the creature's box over them all
@@ -655,6 +687,23 @@ enum StageAction {
     },
     /// End the stand's bare game, to the main menu
     Off,
+}
+
+/// What `stage list` lists besides a creature type's clips.
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+enum StageListed {
+    /// The clips of the class CLASS's hero by its weapon sets, with no game played: for each set,
+    /// the weapons that the stand puts in its hands (`stage hero --set N`), and its standing
+    /// clip, its fight stance's, its walk's, its run's, its attacks' and its defending clip, as
+    /// the game's hero picks them, `none` for one that its model has not
+    ///
+    /// In the remote protocol's format `json` (docs/10 §8) an object of `class`, `creature`,
+    /// `model` and `sets`, each of `set`, `items` (null where no weapon is of its kind), `stand`,
+    /// `stance`, `walk`, `run`, `attacks` and `defend`, null for a clip that its model has not.
+    Hero {
+        #[arg(value_name = "CLASS")]
+        class: crate::game::Class,
+    },
 }
 
 /// What `combos` does before it lists the hero's combos.
@@ -943,6 +992,38 @@ fn set_weather(world: &mut World, event: Event) -> Result<Outcome, String> {
 
 fn set_state(world: &mut World, state: AppState) {
     world.resource_mut::<NextState<AppState>>().set(state);
+}
+
+/// What the stand shows of `subject`, as `stage` tells it: its type, its clip and what it holds.
+fn shown_on_stand(subject: &crate::stage::Subject) -> String {
+    let crate::stage::Subject::Creature {
+        creature,
+        clip,
+        items,
+        ..
+    } = subject;
+    let held: Vec<String> = items.iter().map(u32::to_string).collect();
+    format!(
+        "creature {creature} playing {}{}",
+        clip.as_deref().unwrap_or("its standing clip"),
+        if held.is_empty() {
+            String::new()
+        } else {
+            format!(", holding {}", held.join(", "))
+        }
+    )
+}
+
+/// Asks the stand to show `subject` next, told as `shown`: on the stand up, in the place of the
+/// one shown, else as the stand's bare game loads.
+fn stage_show(world: &mut World, subject: crate::stage::Subject, shown: String) -> Outcome {
+    world.insert_resource(crate::stage::Next(subject));
+    if world.contains_resource::<crate::stage::Stand>() {
+        return Outcome::say(format!("the stand shows {shown}"));
+    }
+    world.insert_resource(Request(crate::stage::bare_game()));
+    set_state(world, AppState::Loading);
+    Outcome::say(format!("the stand loads, to show {shown}"))
 }
 
 /// Puts the hero at world point `position`: it lands on the cell there as `arrival` says once
@@ -1976,28 +2057,50 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                     }
                 },
             };
-            let held: Vec<String> = weapons.iter().map(u32::to_string).collect();
-            let shown = format!(
-                "creature {creature} playing {}{}",
-                clip.as_deref().unwrap_or("its standing clip"),
-                if held.is_empty() {
-                    String::new()
-                } else {
-                    format!(", holding {}", held.join(", "))
-                }
-            );
-            world.insert_resource(crate::stage::Next(crate::stage::Subject::Creature {
+            let subject = crate::stage::Subject::Creature {
                 creature,
                 clip,
                 heading,
                 items: weapons,
-            }));
-            if world.contains_resource::<crate::stage::Stand>() {
-                return Ok(Outcome::say(format!("the stand shows {shown}")));
-            }
-            world.insert_resource(Request(crate::stage::bare_game()));
-            set_state(world, AppState::Loading);
-            Ok(Outcome::say(format!("the stand loads, to show {shown}")))
+            };
+            let shown = shown_on_stand(&subject);
+            Ok(stage_show(world, subject, shown))
+        }
+        Command::Stage {
+            action:
+                Some(StageAction::Hero {
+                    class,
+                    set,
+                    clip,
+                    heading,
+                }),
+            ..
+        } => {
+            let data = world
+                .get_resource::<crate::game::Data>()
+                .ok_or("the assets are not read yet")?;
+            let subject = match crate::stage::hero(&data.0, class, set, clip.as_deref(), heading) {
+                Ok(subject) => subject,
+                Err(crate::stage::Unshown::Missing(clip)) => {
+                    let creature = class.creature();
+                    crate::stage::missing(world, creature, &clip);
+                    return Err(if clip.is_empty() {
+                        format!("creature {creature} has no standing clip in the set {set}")
+                    } else {
+                        format!("creature {creature} has no clip {clip}")
+                    });
+                }
+                Err(crate::stage::Unshown::Refused(why)) => {
+                    crate::stage::clear(world);
+                    return Err(why);
+                }
+            };
+            let shown = format!(
+                "the {} in its weapon set {set}: {}",
+                class.name(),
+                shown_on_stand(&subject)
+            );
+            Ok(stage_show(world, subject, shown))
         }
         Command::Stage {
             action: Some(StageAction::Sheet { file, frames }),
@@ -2021,7 +2124,21 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             Ok(Outcome::say("to the main menu"))
         }
         Command::Stage {
-            action: Some(StageAction::List { creature }),
+            action:
+                Some(StageAction::List {
+                    of: Some(StageListed::Hero { class }),
+                    ..
+                }),
+            ..
+        } => {
+            let data = world
+                .get_resource::<crate::game::Data>()
+                .ok_or("the assets are not read yet")?;
+            let listing = crate::stage::list_hero(&data.0, class)?;
+            Ok(Outcome::made(listing.lines(), listing.json()))
+        }
+        Command::Stage {
+            action: Some(StageAction::List { creature, of: None }),
             ..
         } => {
             let data = world
@@ -2872,12 +2989,18 @@ mod tests {
                 None,
                 0.0,
                 Vec::new(),
-                Some(StageAction::List { creature: Some(76) })
+                Some(StageAction::List {
+                    creature: Some(76),
+                    of: None
+                })
             )
         );
         assert_eq!(
             staged("stage list").4,
-            Some(StageAction::List { creature: None })
+            Some(StageAction::List {
+                creature: None,
+                of: None
+            })
         );
         assert_eq!(
             staged("stage poses --frames 9").4,
@@ -2901,6 +3024,57 @@ mod tests {
         // A type goes with no action, and an action takes no clip.
         assert!(parse("stage 76 off").is_err());
         assert!(parse("stage list 76 --clip GBWR_IDLE_1H").is_err());
+    }
+
+    #[test]
+    fn the_stand_takes_a_hero_by_its_class_its_weapon_set_and_its_clip() {
+        let action = |line| match parse(line) {
+            Ok(Command::Stage { action, .. }) => action,
+            other => panic!("not stage: {other:?}"),
+        };
+        assert_eq!(
+            action("stage hero dwarf"),
+            Some(StageAction::Hero {
+                class: Class::Dwarf,
+                set: 0,
+                clip: None,
+                heading: 0.0
+            })
+        );
+        assert_eq!(
+            action("stage hero wood-elf --set 7 --clip WELF_IDLE_BOGEN --heading -90"),
+            Some(StageAction::Hero {
+                class: Class::WoodElf,
+                set: 7,
+                clip: Some("WELF_IDLE_BOGEN".to_owned()),
+                heading: -90.0
+            })
+        );
+        assert_eq!(
+            action("stage hero daemon --set 13"),
+            Some(StageAction::Hero {
+                class: Class::Daemon,
+                set: crate::stage::LAST_SET,
+                clip: None,
+                heading: 0.0
+            })
+        );
+        // The sets end at the last, and a hero needs its class.
+        assert!(parse("stage hero dwarf --set 14").is_err());
+        assert!(parse("stage hero").is_err());
+        assert!(parse("stage hero gnome").is_err());
+        // The listing of a hero's sets, beside a type's.
+        assert_eq!(
+            action("stage list hero vampiress"),
+            Some(StageAction::List {
+                creature: None,
+                of: Some(StageListed::Hero {
+                    class: Class::Vampiress
+                })
+            })
+        );
+        assert!(parse("stage list 76 hero dwarf").is_err());
+        assert!(parse("stage list hero").is_err());
     }
 
     #[test]

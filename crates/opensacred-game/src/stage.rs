@@ -7,6 +7,8 @@
 //! factor of speed ([`list`], [`Listing`]), which the command `stage list` prints with no game
 //! played. A sheet lays the clip's frames at equal times into one picture ([`Sheet`], [`lay`],
 //! #5749), and the clip's poses give its nodes' places at equal times ([`poses()`], #5750).
+//! A class's hero stands on it as a creature of its type, by its weapon sets ([`hero`],
+//! [`list_hero`], #5751).
 
 use std::path::PathBuf;
 
@@ -29,8 +31,10 @@ use crate::pause::{Play, Still};
 use crate::sectors::Shared;
 use crate::{fight, models, motions, npcs, paths};
 
+mod heroes;
 mod poses;
 
+pub use heroes::*;
 pub use poses::*;
 
 /// The stand's backdrop, the colour that the camera clears its frame to while it stands.
@@ -311,6 +315,11 @@ pub fn missing(world: &mut World, creature: u32, clip: &str) {
             json!({ "creature": creature, "clip": clip }),
         );
     }
+    clear(world);
+}
+
+/// Takes the stand's subject down, and the one it was to show next, so that it shows nothing.
+pub fn clear(world: &mut World) {
     world.remove_resource::<Next>();
     take_down(world);
 }
