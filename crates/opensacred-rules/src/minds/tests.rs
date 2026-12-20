@@ -1645,7 +1645,8 @@ fn the_princes_guards_leave_far_off_and_take_their_place_by_the_first_member() {
     assert_eq!(decide(&mut guard(), far((90, 100)), &idle), None);
     assert_eq!(decide(&mut guard(), far((95, 100)), &plain), None);
     // Farther than twice its reach, the third of its group's list: to its place by the first
-    // member at that member's gait, to stand 25 decisions.
+    // member at that member's gait, and at its next decision to that place again, no stand
+    // between.
     let first = Member {
         at: at(-500.0, 0.0),
         facing: at(1.0, 0.0),
@@ -1667,8 +1668,13 @@ fn the_princes_guards_leave_far_off_and_take_their_place_by_the_first_member() {
         decide(&mut walking, hornets_sight(beyond, false), &placed(Some(2))),
         Some(Pursues::Strolls(place, false))
     );
-    assert_eq!(walking.stands, casts::PLACE_WALK_STANDS);
-    // At its place it turns as that member faces, to stand 10.
+    assert_eq!(walking.stands, 0);
+    assert_eq!(
+        decide(&mut walking, hornets_sight(beyond, false), &placed(Some(2))),
+        Some(Pursues::Strolls(place, false))
+    );
+    // At its place it turns as that member faces, and at its next decision takes that facing
+    // again rather than its target's.
     let there = Pursuit {
         here: place,
         hero: place + at(beyond, 0.0),
@@ -1679,7 +1685,11 @@ fn the_princes_guards_leave_far_off_and_take_their_place_by_the_first_member() {
         decide(&mut turning, there, &placed(Some(2))),
         Some(Pursues::TurnsAs(first.facing))
     );
-    assert_eq!(turning.stands, casts::PLACE_TURN_STANDS);
+    assert_eq!(turning.stands, 0);
+    assert_eq!(
+        decide(&mut turning, there, &placed(Some(2))),
+        Some(Pursues::TurnsAs(first.facing))
+    );
     // Not in its list, the first itself, alone, or within twice its reach: hand to hand.
     assert_eq!(
         decide(&mut guard(), hornets_sight(beyond, false), &placed(None)),
