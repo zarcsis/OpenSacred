@@ -50,6 +50,9 @@ pub struct Walk {
     /// back from the hero or an archer's back-off (`+0x200` bit `0x800`; docs/re/movement.md, "The
     /// walk backwards", #3948). A save keeps it not: a walk loaded walks on facing its way.
     pub(super) backwards: bool,
+    /// Whether it steps off from its partner, the walk's mode 3 (`+0x164`), which its moving
+    /// action does not re-aim at the partner (`ai::reaim`; docs/re/ai.md, "Partners").
+    pub(super) steps_off: bool,
 }
 
 /// A walk as a save keeps it (#3758; the original's creature's moving action, `+0x150` to
@@ -70,6 +73,8 @@ pub struct SavedWalk {
     pub(super) comes_on: bool,
     pub(super) idle: bool,
     pub(super) onto: Option<Level>,
+    #[serde(default)]
+    pub(super) steps_off: bool,
 }
 
 impl MapEntities for SavedWalk {
@@ -93,6 +98,7 @@ impl crate::doings::Saves for Walk {
             comes_on: self.comes_on,
             idle: self.idle,
             onto: self.onto,
+            steps_off: self.steps_off,
         })
     }
 
@@ -112,6 +118,7 @@ impl crate::doings::Saves for Walk {
             course: None,
             onto: saved.onto,
             backwards: false,
+            steps_off: saved.steps_off,
         })
     }
 }
@@ -168,6 +175,7 @@ impl Walk {
             course: None,
             onto: None,
             backwards: false,
+            steps_off: false,
         }
     }
 
@@ -215,6 +223,27 @@ impl Walk {
     /// Whether it walks backwards.
     pub fn is_backwards(&self) -> bool {
         self.backwards
+    }
+
+    /// The walk, a step-off from its partner ([`Walk::steps_off`]'s field).
+    pub fn stepping_off(self) -> Self {
+        Self {
+            steps_off: true,
+            ..self
+        }
+    }
+
+    /// Whether it steps off from its partner.
+    pub fn steps_off(&self) -> bool {
+        self.steps_off
+    }
+
+    /// The walk re-aimed at `target`, to stop within `within` of it, its course found again
+    /// ([`Walk::steer`]).
+    pub fn aim(&mut self, target: Vec3, within: f32) {
+        self.target = target;
+        self.within = within;
+        self.steer();
     }
 
     /// The walk, one that comes on at the hero in a fight (#387, `ai::pursue`).

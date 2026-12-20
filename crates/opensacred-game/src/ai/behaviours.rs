@@ -383,8 +383,6 @@ pub(super) fn behave(
                 Why::Follows => {
                     // Not followed (#5659): its walk's each search takes its partner's gait again
                     // (`0x4F6073`–`0x4F61D9`).
-                    // Not followed (#5660): its moving action re-aims it at its partner farther
-                    // than 270 and stops it within 200 (`0x4F4C57`–`0x4F4F60`).
                     walks.push((entity, gait(at, found.run_after())));
                     if minds::forgets_on_its_way((at - here).xz().length()) {
                         mind.last = Some(partner);
@@ -395,7 +393,8 @@ pub(super) fn behave(
                 Why::StepsOff => {
                     let reached = |to: Spot| reaches(here, way.level, to, &heights);
                     if let Some(target) = steps_off(spot(at), &mut minds.rng, reached) {
-                        walks.push((entity, gait(point(target, at.y), found.runs)));
+                        let walk = gait(point(target, at.y), found.runs).stepping_off();
+                        walks.push((entity, walk));
                     }
                 }
                 // Not followed (#5662): within 150 it steps off first, and stands with no point

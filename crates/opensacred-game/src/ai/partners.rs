@@ -1,6 +1,7 @@
 //! The townsfolk's partners as their followers find them ([`Partner`]), the gait the creatures
-//! keep standing ([`Ran`], [`gaits`]), a follower's step-off's reach ([`reaches`]) and its
-//! meeting with its partner ([`meets`]), following docs/re/ai.md, "Partners".
+//! keep standing ([`Ran`], [`gaits`]), a follower's walk re-aimed at its partner ([`reaim`]), its
+//! step-off's reach ([`reaches`]) and its meeting with its partner ([`meets`]), following
+//! docs/re/ai.md, "Partners".
 
 use super::*;
 
@@ -108,6 +109,67 @@ impl Partner {
     /// (`0x4F51C6`–`0x4F524D`).
     pub(super) fn run_after(&self) -> bool {
         self.runs && (self.walks || self.player)
+    }
+}
+
+/// Each walking townsperson that follows its partner re-aimed at the partner's place at each of
+/// the world's ticks, to stop within [`minds::FOLLOWER_STOPS`] of it, where the rules re-aim it
+/// ([`minds::partner_reaimed`], `0x4F4C57`–`0x4F4F60`): one that neither steps off
+/// ([`Walk::steps_off`]), fights (the AI's states 4 and 8), comes on nor rides, its partner
+/// found; so that it stops by where its partner then stands, for its next run's meeting
+/// (docs/re/ai.md, "Partners", "The walk"). The hero's followers keep by their master
+/// (`followers`), and one whose script's queue runs walks by its queue.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+pub(super) fn reaim(
+    nearest: Res<Nearest>,
+    hero: Query<(Entity, &Transform), With<Body>>,
+    partners: Query<
+        &Transform,
+        (
+            With<Mind>,
+            Without<Body>,
+            Without<crate::npcs::Dies>,
+            Without<crate::sectors::OffTimer>,
+        ),
+    >,
+    mut walkers: Query<
+        (&Transform, &Mind, &mut Walk),
+        (
+            Without<Body>,
+            Without<crate::followers::Follower>,
+            Without<crate::npcs::ScriptQueue>,
+            Without<crate::riding::Seat>,
+        ),
+    >,
+) {
+    let hero = hero.iter().next();
+    let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
+    for (transform, mind, mut walk) in &mut walkers {
+        let Some(partner) = mind.partner else {
+            continue;
+        };
+        if walk.steps_off() || walk.comes_on() || mind.fighting() {
+            continue;
+        }
+        let found = match hero {
+            Some((the_hero, at)) if the_hero == partner => Some((at.translation, true)),
+            _ => partners.get(partner).ok().map(|at| (at.translation, false)),
+        };
+        let Some((at, player)) = found else {
+            continue;
+        };
+        if minds::partner_reaimed(
+            spot(transform.translation),
+            spot(at),
+            player,
+            nearest_hostile,
+        ) {
+            // Not followed (#5661): it takes its partner's floor too (`0x4F4F09`).
+            walk.aim(at, minds::FOLLOWER_STOPS);
+        }
     }
 }
 

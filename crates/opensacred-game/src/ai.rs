@@ -2111,7 +2111,7 @@ impl Plugin for AiPlugin {
             .add_systems(
                 Update,
                 (
-                    open, names, sight, think, aside, gaits, behave, pursue, face,
+                    open, names, sight, think, aside, gaits, behave, reaim, pursue, face,
                 )
                     .chain()
                     .in_set(Thinks)
