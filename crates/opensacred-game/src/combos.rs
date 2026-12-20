@@ -547,7 +547,10 @@ fn steps(
                 Has<crate::making::Refused>,
                 Has<crate::making::Called>,
             ),
-            Option<&crate::attack::Attack>,
+            (
+                Option<&crate::attack::Attack>,
+                Option<&crate::fight::Holding>,
+            ),
         ),
         Without<Dies>,
     >,
@@ -579,7 +582,7 @@ fn steps(
     let (
         Some(combos),
         Some(arts),
-        Ok((hero, at, making, playing, effects, body, (cut, refused, called), attack)),
+        Ok((hero, at, making, playing, effects, body, (cut, refused, called), (attack, holding))),
     ) = (combos, arts, heroes.single())
     else {
         run.running = None;
@@ -716,7 +719,11 @@ fn steps(
             if let Err(why) = crate::making::refused_before_cases(
                 &arts,
                 art,
-                (effects, locks, pack.as_deref()),
+                (
+                    effects,
+                    locks,
+                    (pack.as_deref(), holding.map_or(0, |holding| holding.class)),
+                ),
                 standing,
             ) {
                 break 'refusal Some(why);
@@ -1251,12 +1258,13 @@ mod tests {
     fn a_step_asks_the_whole_launch_test_so_that_one_under_its_own_effect_passes() {
         // docs/re/arts.md, "A step's ends" (#5623): seen, the Gladiator's third 1015 under the
         // effect of the second refused and the next step given; the cannon's arts refused with
-        // no cannon worn.
+        // no cannon worn, and the Dwarf's 1084 with no two-handed weapon held (#5732).
         let mut app = App::new();
         let mut combos = HeroCombos::default();
         for (index, steps) in [
             [Some((1015, 1)), Some((1058, 1)), None, None],
             [Some((1085, 1)), Some((1058, 1)), None, None],
+            [Some((1084, 1)), Some((1058, 1)), None, None],
         ]
         .into_iter()
         .enumerate()
@@ -1266,10 +1274,36 @@ mod tests {
             combo.time = 10.0;
             combo.regenerated = 10.0;
         }
+        // 1084's record, of the flag of a two-handed weapon only.
+        let sweep = opensacred_data::tables::WeaponArt {
+            id: 1084,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 130,
+            // The launch type 0, on any, so that the foe needs no mind (`making::launch`).
+            launch: 0,
+            factor: [1.35, 0.15],
+            value_58: [26_000.0, 0.6],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 0x80,
+            flags: opensacred_rules::arts::TWO_HANDED_ONLY,
+        };
         app.init_resource::<ComboRun>()
             .init_resource::<crate::crowd::Nearest>()
             .insert_resource(combos)
-            .insert_resource(HeroArts::default())
+            .insert_resource(HeroArts {
+                tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: Vec::new(),
+                    weapon_arts: vec![sweep],
+                }),
+                ..default()
+            })
             .add_systems(Update, (uses, steps).chain());
         let foe = app.world_mut().spawn(GlobalTransform::default()).id();
         let mut effects = crate::effects::Effects::default();
@@ -1304,13 +1338,27 @@ mod tests {
         app.update();
         assert_eq!(art(&app), Some(1058));
 
-        // 1085 with no cannon worn so too.
-        app.world_mut().entity_mut(hero).remove::<Making>();
-        app.world_mut().resource_mut::<ComboRun>().start(run(1));
-        app.update();
-        assert_eq!(art(&app), None);
-        app.update();
-        assert_eq!(art(&app), Some(1058));
+        // 1085 with no cannon worn so too, and 1084 with a one-handed weapon held.
+        let holding =
+            |class| crate::fight::Holding(opensacred_rules::fight::Holds { class, ..default() });
+        app.world_mut().entity_mut(hero).insert(holding(1));
+        for index in [1, 2] {
+            app.world_mut().entity_mut(hero).remove::<Making>();
+            app.world_mut().resource_mut::<ComboRun>().start(run(index));
+            app.update();
+            assert_eq!(art(&app), None);
+            app.update();
+            assert_eq!(art(&app), Some(1058));
+        }
+
+        // With a two-handed weapon of either class, 1084 is ordered.
+        for class in [2, 3] {
+            app.world_mut().entity_mut(hero).remove::<Making>();
+            app.world_mut().entity_mut(hero).insert(holding(class));
+            app.world_mut().resource_mut::<ComboRun>().start(run(2));
+            app.update();
+            assert_eq!(art(&app), Some(1084));
+        }
 
         // Its effect gone, 1015 is ordered.
         app.world_mut().entity_mut(hero).remove::<Making>();
