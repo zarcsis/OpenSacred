@@ -1720,6 +1720,14 @@ fn a_number_rises_and_fades_on_the_real_time_while_the_world_is_paused() {
 }
 
 #[test]
+fn a_number_starts_120_pixels_over_its_struck_one_at_the_zoom_1() {
+    let at = Vec3::new(10.0, 5.0, 20.0);
+    let start = number_start(at);
+    assert_eq!((start.x, start.z), (at.x, at.z));
+    assert!((crate::iso::pixels_of(start.y - at.y) - 120.0).abs() < 1e-3);
+}
+
+#[test]
 fn a_number_is_yellow_red_over_the_hero_and_magenta_over_its_follower() {
     // `0x5325BD`'s colours (#4388).
     assert_eq!(number_color(false, false), Color::srgb(1.0, 1.0, 0.0));
