@@ -68,6 +68,91 @@ fn the_listing_prints_a_line_a_clip_and_gives_the_same_as_json() {
     );
 }
 
+#[test]
+fn a_clip_is_found_by_its_name_case_aside_as_the_model_names_it() {
+    let listing = warrior();
+    assert_eq!(listing.clip("w_run"), Some("W_RUN"));
+    assert_eq!(listing.clip("W_SHOT"), Some("W_SHOT"));
+    assert_eq!(listing.clip("W_WALK"), None);
+}
+
+/// A world of the events' channel taking the clips' kind and a stand that shows `entity`, its clip
+/// posed on `seeks` frames.
+fn showing(world: &mut World, seeks: Option<u32>) -> Entity {
+    let mut events = Events::default();
+    events.turn(&[Kind::Clip], true);
+    world.insert_resource(events);
+    let entity = world.spawn_empty().id();
+    world.insert_resource(Stand {
+        backdrop: Color::BLACK,
+        shown: Some(Shown {
+            subject: Subject::Creature {
+                creature: 76,
+                clip: None,
+                heading: 0.0,
+            },
+            entity,
+            playing: seeks.map(|seeks| Played {
+                player: entity,
+                node: AnimationNodeIndex::new(1),
+                clip: AssetId::default(),
+                length: 1.0,
+                played: 0.0,
+                seeks,
+            }),
+        }),
+    });
+    entity
+}
+
+#[test]
+fn a_missing_clip_goes_to_the_events_channel_and_the_stand_shows_nothing() {
+    let mut world = World::new();
+    let shown = showing(&mut world, None);
+    world.insert_resource(Next(Subject::Creature {
+        creature: 76,
+        clip: Some("W_FLY".to_owned()),
+        heading: 0.0,
+    }));
+    missing(&mut world, 76, "W_FLY");
+    let told: Vec<(&str, Value)> = world
+        .resource::<Events>()
+        .since(0, &[Kind::Clip])
+        .map(|event| (event.name, Value::Object(event.fields.clone())))
+        .collect();
+    assert_eq!(
+        told,
+        [("missing", json!({ "creature": 76, "clip": "W_FLY" }))]
+    );
+    assert!(!world.contains_resource::<Next>());
+    assert!(world.resource::<Stand>().shown.is_none());
+    assert!(world.get_entity(shown).is_err());
+    // With nothing to show, `wait staged` waits for nothing.
+    assert!(staged(&world));
+}
+
+#[test]
+fn the_stand_is_staged_once_its_next_subject_is_up_posed_and_drawn() {
+    let mut world = World::new();
+    showing(&mut world, Some(2));
+    world.init_resource::<crate::drawn::Drawn>();
+    // The models about the hero not drawn yet.
+    assert!(!staged(&world));
+    let mut posing = World::new();
+    showing(&mut posing, Some(1));
+    assert!(!staged(&posing));
+    // A subject asked next, which the one shown does not answer.
+    world.insert_resource(Next(Subject::Creature {
+        creature: 77,
+        clip: None,
+        heading: 0.0,
+    }));
+    assert!(!staged(&world));
+    world.remove_resource::<Next>();
+    world.resource_mut::<Stand>().shown = None;
+    assert!(staged(&world));
+}
+
 /// An app of the commands, the pause, the frame's steps and the stand, in the main menu, with a
 /// game's request, the camera's clear colour and the cinema's look.
 fn stand_app() -> App {

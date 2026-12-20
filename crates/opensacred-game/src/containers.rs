@@ -564,6 +564,7 @@ fn raise(
         hostile: None,
         immortal: false,
         roams: false,
+        heading: None,
     };
     commands.queue(move |world: &mut World| {
         match world.run_system_cached_with(crate::npcs::spawn_creatures, spawn) {

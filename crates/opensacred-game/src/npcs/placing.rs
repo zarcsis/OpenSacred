@@ -140,6 +140,8 @@ pub struct Spawn {
     /// Whether no sector keeps them: they go with the game alone, as the hero's followers do
     /// (`followers`), wherever it takes them.
     pub roams: bool,
+    /// The heading that they face, in a placement's degrees ([`heading`]), else their template's.
+    pub heading: Option<f32>,
 }
 
 impl Npcs {
@@ -280,6 +282,9 @@ pub fn spawn_creatures(
     let hero = experience.level;
     let side = u32::try_from(SIDE).unwrap_or(64);
     let mut made = Vec::new();
+    if let Some(heading) = request.heading {
+        placement.heading = heading;
+    }
     for &cell in &request.cells {
         placement.cell = cell;
         let at = (cell.0 / side, cell.1 / side);

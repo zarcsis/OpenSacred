@@ -1690,6 +1690,7 @@ fn summoned(
         hostile: Some(true),
         immortal: false,
         roams: false,
+        heading: None,
     };
     (request, wand)
 }
@@ -2581,6 +2582,7 @@ mod tests {
                 hostile: Some(true),
                 immortal: false,
                 roams: false,
+                heading: None,
             }
         );
         assert_eq!(remade.most(), Some(900));

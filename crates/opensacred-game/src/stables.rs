@@ -993,6 +993,7 @@ fn restock(world: &mut World) {
             hostile: Some(false),
             immortal: false,
             roams: false,
+            heading: None,
         };
         match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
             Ok(Ok(made)) => {
