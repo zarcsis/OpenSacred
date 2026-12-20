@@ -13,3 +13,22 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
 - The item maker was not called from the change to the trace's end, two and a half minutes later; the game's log told the 270's first blows dealt without a weapon.
 
 The claims it bears: docs/re/motions.md, "Where the model lacks the slot".
+
+## The Dwarf's musket and pistol beside a shield
+
+**Seen** 2026-12-20 for #5801 under the driver (docs/03 §3.8), in a Dwarf's new game of the Ancaria campaign on bronze, the hero of the level 1 at 3470,2779 under the god mode.
+
+- The driver's `wear 1853` and `wear 1204` put the musket 1853 into his slot 13 and the round shield 1204 into his slot 12; later `wear 1855` put the pistol 1855 into the slot 13 in the musket's place, the shield kept.
+- Five immortal hostile goblins of the type 76 and the level 1 were made by the driver's `spawn` a few cells from him and held still by its `hold`; the camera's zoom was 0.5.
+- Traced: `0x593320` for the hero (`--ids 1`), its second argument the slot asked.
+- His arts 1078 and 1079 were learnt by the driver's `arts learn` and made on a goblin by its `arts make`; his plain shots and his runs came by clicks on a goblin and on the ground.
+- Frames were taken every 0.07 to 0.15 s through each motion.
+- With the musket the trace gave the slots 52 (the run), 26 (the stance), 248 (`Rundum`) and 148 (`Hardhit`); with the pistol 236 (the stance), 241 (the shot) and 247 (`Hardhit`).
+- With the musket at rest he held it in his right hand, its barrel down, the shield on his left forearm and his left hand free.
+- In the stance and through the shot the musket lay at his shoulder and his left arm reached forward to hold the barrel, the shield on that forearm over the barrel's middle: the barrel passed behind the shield, the muzzle out past its one edge and the stock past the other to his shoulder.
+- The shot flashed at the muzzle beyond the shield and struck the goblin for 10, while the driver's `stats` gave his weapon's damage as 0.
+- In the `Hardhit` (148) he fired the musket upward held in both hands, the shield behind the barrel at his left hand.
+- In the `Rundum` (248) he swung the musket in his right hand alone, his left arm and its shield held out to his side.
+- With the pistol, in the stance, the shot and the `Hardhit`, both his hands met at its grip and the pistol pointed past the shield's edge, the shield beside the gun and not over it.
+
+The claims it bears: docs/re/motions.md, "The Dwarf's guns in his hands"; docs/re/inventory.md §5.

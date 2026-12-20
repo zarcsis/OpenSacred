@@ -2,7 +2,8 @@
 //! half 0 the left hand and the half 1 the right; a weapon's hands (`0x5CEC00`) and whether it is
 //! two-handed (`0x5CECD0`) by its kind; the rule of a weapon or a shield put into a half
 //! (`0x6E09C0`), the drop that tries the half under the cursor and then the other (`0x6E14C0`),
-//! and an item taken out of a half.
+//! and an item taken out of a half. The muskets are two-handed (docs/decisions/items.md, "Muskets
+//! held in both hands").
 
 use std::ops::RangeInclusive;
 
@@ -11,6 +12,11 @@ pub const SETS: usize = 5;
 
 /// The fist weapons, of the right hand and two-handed whatever their kind.
 const FISTS: RangeInclusive<u32> = 4067..=4072;
+
+/// The weapon kind of the muskets (`Weapon.pak +0x1E`), two-handed in the sets where the
+/// original's `0x5CECD0` holds them beside a shield (docs/decisions/items.md, "Muskets held in
+/// both hands").
+pub const MUSKETS: u8 = 14;
 
 /// The hands a weapon goes in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,10 +50,11 @@ pub fn hands(kind: u8, item: u32) -> Hands {
 }
 
 /// Whether a weapon of the kind `kind` and the type `item`, as [`hands`] takes them, is
-/// two-handed (`0x5CECD0`): the kinds 2, 3, 4, 7 and 12, and the fist weapons; not the guns
-/// (docs/re/inventory.md §5).
+/// two-handed (`0x5CECD0`): the kinds 2, 3, 4, 7 and 12, and the fist weapons; and the
+/// muskets ([`MUSKETS`]), which the original's is not (docs/decisions/items.md, "Muskets held
+/// in both hands"); not the pistols (docs/re/inventory.md §5).
 pub fn two_handed(kind: u8, item: u32) -> bool {
-    FISTS.contains(&item) || matches!(kind, 2 | 3 | 4 | 7 | 12)
+    FISTS.contains(&item) || matches!(kind, 2 | 3 | 4 | 7 | 12) || kind == MUSKETS
 }
 
 /// An item in a half of a set: its key, and whether it is a shield, else a weapon of its hands
@@ -185,7 +192,9 @@ mod tests {
         assert_eq!(hands(1, 4068), Hands::Right);
         assert!(two_handed(1, 4068));
         assert!(two_handed(4, 1700) && two_handed(7, 1800) && two_handed(2, 1700));
-        assert!(!two_handed(1, 1700) && !two_handed(5, 1700) && !two_handed(14, 1700));
+        assert!(!two_handed(1, 1700) && !two_handed(5, 1700) && !two_handed(13, 1855));
+        // The muskets, which the original holds in one hand.
+        assert!(two_handed(MUSKETS, 1853));
     }
 
     #[test]
@@ -229,22 +238,31 @@ mod tests {
     }
 
     #[test]
-    fn a_gun_and_a_shield_share_a_set_whichever_comes_first() {
+    fn a_pistol_shares_a_set_with_a_shield_and_a_musket_takes_it_alone() {
         let shield = Piece::shield(8);
-        for gun in [Piece::weapon(5, 13, 1855), Piece::weapon(5, 14, 1853)] {
-            // The shield first, the gun dropped on the left half: refused there, taken right.
-            let (_, (set, replaced)) = drop([None, None], 0, shield, false).unwrap();
-            assert_eq!(
-                drop(set, 0, gun, false),
-                Some((1, ([Some(shield), Some(gun)], replaced)))
-            );
-            // The gun first, the shield dropped on the right half: refused there, taken left.
-            let (_, (set, _)) = drop([None, None], 1, gun, false).unwrap();
-            assert_eq!(
-                drop(set, 1, shield, false),
-                Some((0, ([Some(shield), Some(gun)], None)))
-            );
-        }
+        let pistol = Piece::weapon(5, 13, 1855);
+        // The shield first, the pistol dropped on the left half: refused there, taken right.
+        let (_, (set, replaced)) = drop([None, None], 0, shield, false).unwrap();
+        assert_eq!(
+            drop(set, 0, pistol, false),
+            Some((1, ([Some(shield), Some(pistol)], replaced)))
+        );
+        // The pistol first, the shield dropped on the right half: refused there, taken left.
+        let (_, (set, _)) = drop([None, None], 1, pistol, false).unwrap();
+        assert_eq!(
+            drop(set, 1, shield, false),
+            Some((0, ([Some(shield), Some(pistol)], None)))
+        );
+        // A musket takes the shield's set alone, in the right half, and a shield its.
+        let musket = Piece::weapon(6, MUSKETS, 1853);
+        assert_eq!(
+            drop([Some(shield), None], 0, musket, false),
+            Some((0, ([None, Some(musket)], Some(shield))))
+        );
+        assert_eq!(
+            drop([None, Some(musket)], 1, shield, false),
+            Some((0, ([Some(shield), None], Some(musket))))
+        );
     }
 
     #[test]
@@ -285,8 +303,8 @@ mod tests {
         assert_eq!(put([None, Some(sword(4))], 0, sword(1), false), None);
         assert_eq!(put([Some(shield), None], 0, sword(1), true), None);
         // A weapon of the right hand alone never goes left.
-        let musket = Piece::weapon(5, 14, 1700);
-        assert_eq!(put([None, Some(sword(4))], 0, musket, true), None);
+        let pistol = Piece::weapon(5, 13, 1855);
+        assert_eq!(put([None, Some(sword(4))], 0, pistol, true), None);
     }
 
     #[test]
