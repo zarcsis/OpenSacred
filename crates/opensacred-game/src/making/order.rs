@@ -56,6 +56,22 @@ pub(super) fn order_target(
     }
 }
 
+/// The hero's shot of the combat art `special` that `making` orders: at its target, or, made on
+/// `hero` himself as an art whose launch test Ctrl skipped on the ground, at its point, else
+/// where he stands at `here` (`0x4FD462`).
+fn art_shot(
+    making: &Making,
+    hero: Entity,
+    here: Vec3,
+    special: crate::arrows::Special,
+) -> crate::attack::Attack {
+    if making.target == hero {
+        crate::attack::Attack::shot_at(making.point.unwrap_or(here), special)
+    } else {
+        crate::attack::Attack::shot(making.target, special)
+    }
+}
+
 /// The hero's order before its art plays (`0x4FD0F0`; docs/re/arts.md, "The order's distance"):
 /// an art made at a point wants a straight way there, a spell is cast where the hero stands, and
 /// any other art comes on to its distance `D` (the record's 1 to 99, else the reach of the two
@@ -652,7 +668,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         );
         commands
             .entity(hero)
-            .insert(crate::attack::Attack::shot(making.target, special));
+            .insert(art_shot(making, hero, here, special));
         // The `Hardhit`'s and the `Attacke`'s start of the group 0, their time to every art
         // of their kind, the Vampiress's bites and the Dark Elf's traps too (`0x5133A1`,
         // `0x50A29C`, `0x50A409`; #2995); the `Rundum`'s executor starts none, its shot
@@ -669,7 +685,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     // bow or a crossbow in hand, its regeneration started; without one, nothing
     // (`0x50AC00`).
     if style == Style::Arrow {
-        if holding.is_some_and(|holding| holding.0.ranged) && making.target != hero {
+        if holding.is_some_and(|holding| holding.0.ranged) {
             // The blades' strikes carry their own factor, and fly for a time.
             let (seconds, factor) = if making.art == 1008 {
                 let (seconds, factor) = arts::blades(record, level);
@@ -690,7 +706,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             );
             commands
                 .entity(hero)
-                .insert(crate::attack::Attack::shot(making.target, special));
+                .insert(art_shot(making, hero, here, special));
             arts.start(making.art);
             // Under a combo the runner gives the next step at the shot's end (`0x4FDAC8`).
             end(commands);

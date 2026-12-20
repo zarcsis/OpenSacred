@@ -8,6 +8,8 @@
 //! their clips at which they act and what their records give at a level. `opensacred-game` keeps
 //! the hero's list; the combos are not here.
 
+use std::ops::RangeInclusive;
+
 use opensacred_data::heroes::HeroArt;
 use opensacred_data::tables::{Arts as Tables, Balance, Spell, WeaponArt};
 
@@ -2024,6 +2026,37 @@ pub fn refused_with_bow(executor: u32, art: u16, class: u8) -> bool {
 /// Whether the art `art` is a class's own `Rundum`, which a bow makes [`BOW_RUNDUM`].
 pub fn bow_rundum(art: u16) -> bool {
     matches!(art, 1057 | 1061 | 1065 | 1069 | 1073 | 1078)
+}
+
+/// The leaps and the Wood Elf's special arrows, whose launch test Ctrl held skips whatever the
+/// hand holds (`0x4FD21E`–`0x4FD22B`, `0x4FD320`–`0x4FD348`).
+const CTRL_SKIPS: [u16; 7] = [1003, 1004, 1006, 1007, 1008, 1017, 1032];
+
+/// The bow arts of the heroes' types, whose launch test Ctrl held skips with a bow or a crossbow
+/// in the right hand (the table `0x4FE840`, `0x4FD23E`–`0x4FD317`): the Seraphim's (1), the
+/// Gladiator's (2), the Dark Elf's (4), the Wood Elf's (5), the Vampiress's (6), the Dwarf's (8)
+/// and the Daemon's (9); the types 3 and 7 none.
+const CTRL_BOW_ARTS: [(u32, RangeInclusive<u16>); 7] = [
+    (1, 1069..=1071),
+    (2, 1057..=1059),
+    (4, 1065..=1067),
+    (5, 1061..=1063),
+    (6, 1073..=1075),
+    (8, 1078..=1080),
+    (9, 1092..=1092),
+];
+
+/// Whether Ctrl held as the order of `art` runs skips its launch test, the hero of the type
+/// `kind` with what is of the class `class` in its right hand (`0x546F80(0)`), so that the art
+/// is made at the point clicked (`0x4FD462`; docs/re/arts.md, "An art in a strike"): the leaps
+/// and the special arrows whatever it holds ([`CTRL_SKIPS`]), its type's bow arts with a bow or
+/// a crossbow, the classes 7 and 12 ([`CTRL_BOW_ARTS`]).
+pub fn launch_skipped(art: u16, kind: u32, class: u8) -> bool {
+    CTRL_SKIPS.contains(&art)
+        || (matches!(class, 7 | 12)
+            && CTRL_BOW_ARTS
+                .iter()
+                .any(|(of, arts)| *of == kind && arts.contains(&art)))
 }
 
 /// How many arrows the `Rundum` or the `Attacke` with a bow at the level in play `level` looses
