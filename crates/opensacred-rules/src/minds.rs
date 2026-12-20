@@ -1453,7 +1453,7 @@ impl Mind {
             asked_first: false,
             idle_asked: false,
             split: false,
-            cast_deadline: 0.0,
+            cast_deadline: casts::NO_DEADLINE,
             stands: 0,
             banding: false,
             band_waits: 0,
@@ -2663,17 +2663,29 @@ impl Mind {
     /// the action 0), and is held (`+0x200` bit `0x40000`), its timer set to fire in [`HELD`]
     /// seconds, or in `held` where that is longer (the roar's, `0x4FF0B0` at `0x4FFDCA`); held,
     /// it thinks nothing but the hero's look's idle action ([`Self::think`]), and the first
-    /// firing of its timer that finds its slide over lets it go and wakes it (`0x5375C0`).
+    /// firing of its timer that finds its slide over lets it go and wakes it (`0x5375C0`). Its
+    /// slide's count takes a caster's deadline and leaves [`casts::NO_DEADLINE`] there at its end
+    /// (`0x531AFC`, `0x594F02`), so that it casts as if its deadline had passed once it fights
+    /// again.
     pub fn knocked(&mut self, held: f32) {
         self.held_for(HELD.max(held));
+        self.cast_deadline = casts::NO_DEADLINE;
     }
 
     /// Knocked back by the Dwarf's cannon 1087, which clears the event's hold at once (`+0x200`
     /// bit `0x40000`, `+0x204` 0, `0x51798E`; docs/re/arts.md, "The Dwarf's", #3430): it leaves
     /// its fight and stands as a knocked creature does, but is not held, and thinks again as its
-    /// slide ends.
+    /// slide ends, its deadline passed as a knocked one's ([`Self::knocked`]).
     pub fn knocked_unheld(&mut self) {
         self.stopped();
+        self.cast_deadline = casts::NO_DEADLINE;
+    }
+
+    /// Reached by the Gladiator's roar 1014, which writes its slide's count `slide` where a
+    /// caster keeps its deadline (`+0x24D`, `0x4FFCC5`–`0x4FFD22`), knocked or not: a caster it
+    /// does not knock waits until the real clock's whole seconds pass `slide` itself.
+    pub fn roared(&mut self, slide: u32) {
+        self.cast_deadline = f64::from(slide);
     }
 
     /// Stopped where it stands (`0x54E6D0`), unheld: it leaves its fight and stands, and thinks

@@ -464,6 +464,10 @@ pub fn deadline(level: u32, elite: bool, hostiles: u32, roll: u32) -> u32 {
     whole((base * level * elite).floor())
 }
 
+/// The deadline a creature is made with (`0x52DFDF`) and that a knock's slide leaves at its end
+/// (`0x594F02`): a second of the real clock before any, passed at once ([`deadline_passed`]).
+pub const NO_DEADLINE: f64 = -1.0;
+
 /// Whether a caster's deadline `deadline`, whole seconds of the real clock, has passed at `now`,
 /// the real clock's seconds: below the whole seconds of the moment (`0x4D5622`, `0x4D57CF`,
 /// `0x4D939B`), so that a wait of [`deadline`]'s `D` s passes `D` to `D + 1` s after its renewal.
