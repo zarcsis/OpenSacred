@@ -3610,7 +3610,8 @@ impl Mind {
             }
             // It walks on or stands in one decision of three, leaves its fight where it has no
             // straight line to the hero, and within twice its reach hides by a coin or while the
-            // hero attacks it (`0x4D9789`). Each decides again at its next tick, its count set under
+            // hero attacks it (`0x4D9789`), its melee deciding at once where it finds nowhere to
+            // hide ([`Pursues::Hides`]). Each decides again at its next tick, its count set under
             // no mode (`0x4D9A40`, `0x4D9A54`; docs/decisions/ai.md, "The specials' walks run their
             // counts whatever the sub-state").
             OwnMark::Larva => {
@@ -5721,7 +5722,8 @@ pub enum Pursues {
     /// A larva hides from its target (#2562): it runs to the first of [`casts::HIDE_TRIES`] points
     /// [`casts::HIDES_AT`] from it, from the angle `from` in degrees by [`casts::HIDE_STEP`], that
     /// it may stand on, with no straight line from its target and a path to it; with none it
-    /// decides again at its next tick.
+    /// answers as no special does, and its melee decides at once (docs/re/ai.md, "The hornets and
+    /// the larvae").
     Hides { from: u32 },
     /// The dryad druid blinks to the point about its target and sets thorns about the target
     /// ([`casts::druid_thorns`] of its level), its deadline renewed ([`Mind::druid_blinked`]),
