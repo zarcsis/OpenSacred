@@ -252,6 +252,8 @@ pub(crate) fn aim(
             _ => continue,
         };
         let riding = crate::riding::riding_with(seat, holding);
+        // The class of what the hero holds, which the launch test asks (`0x546F80(0)`).
+        let class = holding.map_or(0, |holding| holding.class);
         // From the saddle an art that may not be made on horseback reaches the horse, whose
         // trample it starts where it may (`0x52FEEB`, `trample`).
         if let Some(bow) = riding
@@ -369,7 +371,7 @@ pub(crate) fn aim(
                 match may_make(
                     &arts,
                     art,
-                    (effects, locks, pack.as_deref(), riding),
+                    (effects, locks, (pack.as_deref(), class), riding),
                     standing,
                 ) {
                     Ok(()) => {

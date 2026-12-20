@@ -2936,6 +2936,21 @@ pub fn wants_cannon(art: u16) -> bool {
     matches!(art, 1085..=1087)
 }
 
+/// The flag of an art's record (the spell's `+0x90`, the weapon art's `+0x74`) that it is made
+/// with a two-handed weapon only (`UI_STAT_2H_ONLY`), the Dwarf's [`HURL`] and [`SWEEP`]'s.
+pub const TWO_HANDED_ONLY: u8 = 4;
+
+/// The classes of what a creature holds (`0x546F80(0)`) that an art of [`TWO_HANDED_ONLY`] is
+/// made with (`0x51D840`).
+const TWO_HANDED: [u8; 2] = [2, 3];
+
+/// Whether the launch test refuses an art of the record's flags `flags` to a hero holding what is
+/// of the class `class` (`0x546F80(0)`): one of [`TWO_HANDED_ONLY`] unless the class is 2 or 3
+/// (`0x51D840`; docs/re/arts.md, "The Dwarf's").
+pub fn refused_one_handed(flags: u8, class: u8) -> bool {
+    flags & TWO_HANDED_ONLY != 0 && !TWO_HANDED.contains(&class)
+}
+
 /// Whether a Vampiress of type `kind` may make `art` in her form (`0x51D840`): by day none of her
 /// night arts ([`night_art`]), by night none of her day arts ([`day_art`]), any other art in
 /// either, 1023 too.

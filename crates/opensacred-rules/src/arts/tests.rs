@@ -2456,6 +2456,19 @@ fn the_dwarfs_guns_want_a_cannon_worn() {
 }
 
 #[test]
+fn the_dwarfs_hurl_and_sweep_want_a_two_handed_weapon() {
+    // docs/re/arts.md, "The Dwarf's": the flag 4 of 1083's and 1084's records.
+    for class in [2, 3] {
+        assert!(!refused_one_handed(TWO_HANDED_ONLY, class));
+    }
+    for class in [0, 1, 4, crate::fight::TWO_WEAPONS_CLASS] {
+        assert!(refused_one_handed(TWO_HANDED_ONLY | 1, class));
+    }
+    // An art without the flag is made with anything.
+    assert!(!refused_one_handed(3, 0));
+}
+
+#[test]
 fn the_dwarfs_guns_burn_shell_and_shoot() {
     // GOG 2.28's 1085: `[+0x58]` 12 + 12·L, `[+0x60]` 93 + 122·L, `[+0x68]` 50 + 20·L; 1086:
     // 9 + 13.5·L both; 1087: `[+0x50]` 18 + 27·L.
