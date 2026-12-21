@@ -4,7 +4,7 @@
 //! `coverage` reports them ([`Report`]). Off by default: nothing counts before `coverage on`, or
 //! `--coverage FILE`, which keeps the counts across runs in its file ([`Kept`], #5757).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -18,13 +18,14 @@ use crate::game::Data;
 const EXCLUSIONS: &str = include_str!("../coverage-exclusions.ron");
 
 /// The kinds of the events' channel that the categories read.
-const READ: [Kind; 6] = [
+const READ: [Kind; 7] = [
     Kind::Fight,
     Kind::Streaming,
     Kind::Art,
     Kind::Item,
     Kind::Window,
     Kind::Script,
+    Kind::Clip,
 ];
 
 /// The types of the items' table whose records' categories are the items' kinds (docs/02 §6.1):
@@ -50,11 +51,13 @@ pub enum Category {
     Windows,
     /// The scripts' functions run, by their names (`script`'s `ran`).
     Functions,
+    /// The clips that the creatures began, `TYPE,CLIP` (`clip`'s `begun`).
+    Clips,
 }
 
 impl Category {
     /// Every category, in the report's order.
-    pub const ALL: [Category; 7] = [
+    pub const ALL: [Category; 8] = [
         Category::Creatures,
         Category::Sectors,
         Category::Arts,
@@ -62,6 +65,7 @@ impl Category {
         Category::Slots,
         Category::Windows,
         Category::Functions,
+        Category::Clips,
     ];
 
     /// Its name, as the report, the exclusions and a file of [`Kept`] give it.
@@ -74,6 +78,7 @@ impl Category {
             Category::Slots => "slots",
             Category::Windows => "windows",
             Category::Functions => "functions",
+            Category::Clips => "clips",
         }
     }
 
@@ -113,6 +118,11 @@ impl Category {
             (Category::Windows, Kind::Window, "shown") => {
                 event.fields.get("window")?.as_str().map(str::to_owned)
             }
+            (Category::Clips, Kind::Clip, "begun") => {
+                let creature = event.fields.get("type")?.as_u64()?;
+                let clip = event.fields.get("clip")?.as_str()?;
+                Some(format!("{creature},{clip}"))
+            }
             (Category::Functions, Kind::Script, "ran") => {
                 event.fields.get("function")?.as_str().map(str::to_owned)
             }
@@ -130,6 +140,40 @@ pub struct Excluded {
     pub id: String,
     /// Why it cannot be reached.
     pub reason: String,
+}
+
+/// The clips of the creature types that have a model, `TYPE,CLIP`, as `stage list TYPE` lists
+/// them (`stage::types`, [`crate::motions::clips`]), read once, at the first report.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+struct Clips(BTreeSet<String>);
+
+impl Clips {
+    /// The clips of the types' models of `data`, each model read once.
+    fn of(data: &Data) -> Result<Self, String> {
+        let mut models: HashMap<String, Vec<crate::motions::Clip>> = HashMap::new();
+        let mut clips = Clips::default();
+        for (creature, model) in crate::stage::types(&data.0)? {
+            let listed = match models.entry(model) {
+                std::collections::hash_map::Entry::Occupied(read) => read.into_mut(),
+                std::collections::hash_map::Entry::Vacant(unread) => {
+                    let read = crate::motions::clips(&data.0.assets.join(unread.key()))
+                        .map_err(|e| format!("{e:#}"))?;
+                    unread.insert(read)
+                }
+            };
+            clips.add(creature, listed);
+        }
+        Ok(clips)
+    }
+
+    /// The clips `listed` of the type `creature`.
+    fn add(&mut self, creature: u32, listed: &[crate::motions::Clip]) {
+        self.0.extend(
+            listed
+                .iter()
+                .map(|clip| format!("{creature},{}", clip.name)),
+        );
+    }
 }
 
 /// The exclusions of [`EXCLUSIONS`].
@@ -289,10 +333,12 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
 /// of `tables/arts.ron`'s two tables, the kinds the categories of the items' table's records of
 /// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]), the
 /// windows those the interface names ([`crate::ui_tree::WINDOWS`]), and the functions those of the
-/// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game.
+/// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game, and the
+/// clips `clips` ([`Clips`]).
 fn every(
     data: &Data,
     functions: BTreeSet<String>,
+    clips: BTreeSet<String>,
 ) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
     let creatures = data
         .0
@@ -348,6 +394,7 @@ fn every(
             crate::ui_tree::WINDOWS.map(str::to_owned).into(),
         ),
         (Category::Functions, functions),
+        (Category::Clips, clips),
     ]))
 }
 
@@ -492,14 +539,22 @@ pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
             Ok::<_, String>(())
         })?;
     }
+    if !world.contains_resource::<Clips>() {
+        let data = world
+            .get_resource::<Data>()
+            .ok_or("the assets are not read yet")?;
+        let clips = Clips::of(data)?;
+        world.insert_resource(clips);
+    }
     let data = world
         .get_resource::<Data>()
         .ok_or("the assets are not read yet")?;
+    let clips = world.resource::<Clips>();
     let functions = world
         .get_non_send::<crate::scripts::Live>()
         .map(|live| live.functions().map(str::to_owned).collect())
         .unwrap_or_default();
-    let every = every(data, functions)?;
+    let every = every(data, functions, clips.0.clone())?;
     let coverage = world.resource::<Coverage>();
     let run = counted(coverage, world.get_resource::<Kept>());
     Ok(Report::of(coverage.on, &run, &every, &exclusions()?))
