@@ -549,6 +549,15 @@ The line's top rose 5 pixels each 0.2 s, from 242 at 1.12 s to 222 at 1.92 s, 25
 
 The claims it bears: docs/re/ai.md, "The lines over the creatures".
 
+## A reward's gold and experience lines at three zooms
+
+**Seen** 2026-12-21 for #5559 in the running original (the driver of #448): a new game of the Seraphim on bronze under the god mode, at 3300,2585 on the meadow, the driver's `gold 5000` and then `script belohnung203`, a reward that takes 500 gold and gives experience in one run, at the zooms 1, 0.5 and 2; the frames' text rows counted by colour.
+Each run showed a red gold line (a loss) over a yellow experience line, both centred on one column and rising together.
+Their baselines stood 20 pixels apart at the zoom 1, 40 at the zoom 0.5 and 16 at the zoom 2.
+A first run at the zoom 0.5, with two goblins striking the hero, showed them 50 apart, their damage numbers among the lines.
+
+The claims it bears: docs/re/ai.md, "The lines over the creatures".
+
 ## A pause's resume: the Mage's spell 26 read paused
 
 **Seen** 2026-12-04: the Mage's spell 26 of 15 s read paused, six pauses of 0.5 s against the frames between them: by the key P some 0.3 s a resume, by the setter some 0.17; and the same 0.2 to 0.3 s seen 2026-12-03 with the timer's byte written alone.

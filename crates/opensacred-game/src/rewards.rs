@@ -7,7 +7,7 @@
 //! `opensacred_rules::rewards`, #1386). `scripts` keeps them out of the functions of finished
 //! quests and reads their variables. A side quest won may give the hero a rune of its class
 //! (`0x45FC60`, #1386), and every experience that the hero gains shows a line of the points and
-//! the game's word for experience over it, under the lines it shows (`0x57E160`).
+//! the game's word for experience over it (`0x57E160`).
 //!
 //! Each `Gewinn` counts the hero's quests and, by a second count, now and then has the hero drop
 //! a piece of an item set before the rest (`0x4AC940`, `0x559BF0`, [`QuestCounts`], #2886).
@@ -235,7 +235,8 @@ fn reward(
         Says::add(
             commands,
             hero,
-            Says::own(format!("{amount} {word}").trim_end().to_owned(), colour),
+            Says::own(format!("{amount} {word}").trim_end().to_owned(), colour)
+                .higher(crate::lines::GOLD_HIGHER),
         );
     };
     for record in &records.0 {
@@ -367,10 +368,9 @@ fn quest_runes(
 #[derive(Resource, Default)]
 pub struct Unearned(pub bool);
 
-/// Shows a line of the experience the hero gained over it, under the lines it shows
-/// (`0x57E160`: the engine's event 6 of the points and the game's word for experience, at each
-/// gain of a player's): the gains of a frame together; none of an experience put back or carried
-/// ([`Unearned`]).
+/// Shows a line of the experience the hero gained over it (`0x57E160`: the engine's event 6 of
+/// the points and the game's word for experience, at each gain of a player's): the gains of a
+/// frame together; none of an experience put back or carried ([`Unearned`]).
 fn experience_line(
     mut commands: Commands,
     (experience, mut unearned): (Res<Experience>, ResMut<Unearned>),

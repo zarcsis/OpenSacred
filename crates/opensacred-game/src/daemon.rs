@@ -15,7 +15,7 @@ use crate::effects::{Effects, Wears};
 use crate::fight::{Health, Hit};
 use crate::frame::{Step, WorldTick};
 use crate::hero::Body;
-use crate::lines::Says;
+use crate::lines::{Says, UNWORDED_HIGHER};
 use crate::npcs::Dies;
 use crate::paths;
 use crate::terrain::Heights;
@@ -186,7 +186,7 @@ fn ends(
         if let Some((number, colour)) = rules::countdown(left, after, walkable) {
             commands
                 .entity(hero)
-                .insert(Says::own(number.to_string(), argb(colour)));
+                .insert(Says::own(number.to_string(), argb(colour)).higher(UNWORDED_HIGHER));
         }
         // The drowning holds while the form does, 5 s more each time while she lives.
         if effects
