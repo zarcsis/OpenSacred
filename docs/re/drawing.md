@@ -114,7 +114,10 @@ The world (`0xAD3560`) holds 64 slots of `0xCC` bytes from its `+0x842C`:
 
 - The step takes the first slot not in use, else the slot of the smallest count, the oldest (`0x639917` to `0x63993B`), and fills it (`0x41EA30` a print, `0x41EAF0` a ripple).
 - It sets bit `0x10` of the cell's flags (`+0x1E`), which no cell of the files holds (docs/02 §5.2): the cell holds a footprint.
-- The point (`0x622620`): `x' = 48·(x − y)/53.66563` and `y' = 24·(x + y)/53.66563 − h`, truncated, `(x, y)` the creature's place and `h` the height it stands at there (`0x636520`, with the floor's `+0x33` times 28 on a building's floor; docs/re/movement.md, "The height"): where the creature's own origin is drawn, on the bed of a water, on the deck of a bridge.
+- The point, which the fill writes (`+0x2C`, `+0x30`; `0x41EA30`, `0x41EAF0`): `x' = 48·(x − y)/53.66563` and `y' = 24·(x + y)/53.66563 − h`, each truncated toward 0 (`0x84A1F4`), `(x, y)` the creature's place (**confirmed** by code).
+  - The fill takes the place's `x` and `y` through the iso plane's projection `0x622620` (at `0x41EA97`, `0x41EB89`), which maps those two alone and copies the third, here the place's floor number, unread (`0x622620`–`0x622659`); the fill itself takes `h` from the second (`0x41EAB2`, `0x41EBA5`).
+  - `h` is the fill's second argument, the height that the step finds the creature standing at (`0x639853`–`0x639913`): the ground's at the place (`0x636520` on the layer 0), or on a building's floor the height on the floor's layer plus the floor's `+0x33` times 28 (docs/re/movement.md, "The height"), the ground's where no building's floor is found at the place's cell.
+  - So the point is where the creature's own origin is drawn: on the bed of a water, on the deck of a bridge.
 - A save holds the 64 slots (`0x41EF70`, from `0x63B580`), and a load gives each the count of its moment, a full life again.
 
 **The draw.**
