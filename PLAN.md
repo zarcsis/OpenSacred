@@ -23,7 +23,7 @@ A claim's status is one of the words of `CLAUDE.md`, "Documentation".
   Compatibility with the original saves is not needed.
 * **Only free tools and dependencies:** Ghidra 12.2 with an MCP server for Claude Code, Rust, Visual Studio Build Tools 2026, Vulkan SDK, Unicorn, FFmpeg, Blender, RenderDoc.
 * **Solo development, almost entirely through Claude Code.**
-  Every pull request records its Claude Code usage, which the README's badge sums (§9.1); no estimates of time or cost are kept.
+  No estimates of time or cost are kept, and the usage is not counted (§9.1).
   The first visible result, a walk through the starting region in 4K, came on 2026-10-17 (G2).
   By 2026-11-17 M0 to M5 were done and every issue then planned for M6 was closed.
   M6 has since taken what the documents' audit, the sortings of the notes and the fight's audit found (#2787, #2845, #2950, #4344).
@@ -40,7 +40,7 @@ A claim's status is one of the words of `CLAUDE.md`, "Documentation".
 | Multiplayer after version 1.0 (changed 2026-10-23: no network components were planned before) | No network code, TinCat, lobby or server before 1.0; the game is built so that a host can later run it for several players (ADR-09) |
 | Work only with the GOG version (changed 2026-10-30: the converter also takes a player's Steam installation, #1484) | The reference is GOG ENG 2.28; the tools read the user's own installation, the development tools (the oracle, the original's driver, the research scripts) the GOG one alone |
 | The game does not have to read the original formats and saves | An offline converter into open formats; the runtime reads only those; HD and upscale packs in the future |
-| Solo development almost entirely through Claude Code | The process is built around tests and text artifacts; every pull request records its usage (§9.1) |
+| Solo development almost entirely through Claude Code | The process is built around tests and text artifacts |
 | Modern toolchains: Visual Studio Build Tools 2026, latest Vulkan, newest dependencies | Latest stable Rust, scheduled dependency updates |
 | One language for the whole project, preferably Rust | Rust everywhere |
 | Only free tools and dependencies | Ghidra instead of IDA/Binary Ninja; all software and libraries are open source or free of charge |
@@ -250,7 +250,7 @@ OpenSacred/
 ├─ tools/ghidra/              scripts of the local Ghidra project (classes, names, library marks) and the bridge to pyghidra-mcp
 ├─ tools/game/                the game's remote-control client and the conformance tools
 ├─ tools/original/            the original's driver under Frida (#448)
-├─ tools/usage/  tools/stack/  tools/deps/   the process: Claude Code usage per pull request, the issues' claims and stacked pull requests, the daily dependency update
+├─ tools/stack/  tools/deps/   the process: the issues' claims and stacked pull requests, the daily dependency update
 ├─ tools/ffmpeg/              the release's own FFmpeg build under the LGPL and its pinned sources (#1499)
 ├─ release/                   the player's archive's own files: its read-me, the licenses' template, the Fira Mono license (#1500)
 ├─ docs/                      the plan's details (§14): format specifications, prose notes on the original's behavior (docs/re/), decision log (docs/decisions/), the manifests of the GOG and Steam installations
@@ -328,11 +328,10 @@ Details: [docs/05-renderer-vulkan-4k.md](docs/05-renderer-vulkan-4k.md).
 ### 9.1 Usage
 
 The work is done solo and almost entirely through Claude Code.
-Every pull request records the Claude Code usage of its branch: the tokens per model, the cost of the same tokens at API prices and the agent-hours; the README's badge sums them (`docs/usage.md`).
-The dollars are hypothetical: development runs on a Claude subscription, so they are not money spent.
 
-No estimates of time or cost are kept.
-The plan of 2026-10-16 estimated each milestone in agent-hours, maintainer hours and dollars; those estimates were dropped on 2026-11-17 as out of date (#2846), and the recorded usage is the count that stays.
+No estimates of time or cost are kept, and the usage is not counted.
+The plan of 2026-10-16 estimated each milestone in agent-hours, maintainer hours and dollars; those estimates were dropped on 2026-11-17 as out of date (#2846).
+Every pull request recorded the Claude Code usage of its branch until 2026-12-21 (#16, #5869); the merged pull requests' descriptions keep those blocks.
 
 ### 9.2 Milestones
 
@@ -361,7 +360,7 @@ The details are in their own documents: the formats in docs/02, the original's b
 * **M0 Foundation: done 2026-10-16.**
   The Cargo workspace (`opensacred-formats`, `opensacred-data`, `opensacred-convert` with its `verify`), `CLAUDE.md`, `rust-toolchain.toml`, `deny.toml`, CI on GitHub Actions, and the SHA-256 manifest of the reference GOG installation, `docs/manifest-gog-2.28.txt`, which the converter checks an installation against.
   The manifest lists 313 files: the files the game writes left it on 2026-10-17 (docs/02 §13), and the six that nothing of the project reads on 2026-10-29 (#1482).
-  The process followed on 2026-10-17: every change reaches `main` through a squash-merged pull request with green checks (#1), each pull request carries its Claude Code usage (#16, docs/usage.md), and the queue is the issues (§10.1).
+  The process followed on 2026-10-17: every change reaches `main` through a squash-merged pull request with green checks (#1), each pull request carried its Claude Code usage until 2026-12-21 (#16, #5869), and the queue is the issues (§10.1).
 * **M1 Converter: done 2026-10-17**, its four exit criteria met (docs/07 §1).
   The readers of `opensacred-formats`, cross-checked against the Python prototypes of `tools/analysis/`, and the converter's extractions: the textures, the Granny models with their animations as glTF that glTF-Validator passes without errors or warnings, the 6,050 sectors of the world with the statics' sprites, the sound, the texts, the videos, the interface, the tables, the hero templates and the NetScript trees (§7, docs/02).
   `coverage` accounts for every file of the manifest (G1), and each command records a manifest of its run, by which `all` skips what still holds.
@@ -431,7 +430,7 @@ Where its first rows stand on 2026-11-17: the animations converted and passed th
 | Combat and loot rules are recovered incorrectly | medium | medium | the Unicorn oracle and vectors; observations of the running original (#227, #448); a departure is a recorded choice, never an error left unnoticed |
 | NetScript semantics are harder than expected | medium | high | a disassembler and listings early; opcodes are covered by frequency: 45 types account for 95% of records; the translator refuses a control flow or a type it does not know (#723), and the running original is the reference (#448) |
 | Bevy breaks its API more often than is worthwhile | high | medium | scheduled updates; rules outside the engine; the fallback is Godot + godot-rust |
-| Claude Code usage limits slow the pace | medium | medium | the usage tracked from day one (docs/usage.md); a cheaper model for mechanical work; small tasks |
+| Claude Code usage limits slow the pace | medium | medium | a cheaper model for mechanical work; small tasks |
 | Maintainer burnout | medium | high | the vertical slice gives a visible result early; milestones are short |
 | Claude Code misunderstands the original's behavior | medium | medium | vector tests, screenshot tests, the decision log; Claude Code's own observations of the running original (#448); maintainer review of key formulas |
 | Game content gets into the repository (a test fixture, an issue attachment, converter output) | low | high | no game bytes in the repository or CI; tests use synthetic data or the user's local installation; the same rules for issues and pull requests (§12) |
@@ -479,7 +478,6 @@ Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2),
 | [docs/13-mods.md](docs/13-mods.md) | the mods: what one is, its layers and what each costs, the saves and the network game with them, what one may hold, modifiability in the audits, and the order of the work |
 | [docs/re/](docs/re/) | the original's behavior described in prose, per subsystem |
 | [docs/decisions/](docs/decisions/) | deliberate deviations from the original's behavior, a table per subsystem ([README](docs/decisions/README.md)) |
-| [docs/usage.md](docs/usage.md) | how Claude Code usage is recorded per pull request; the sessions before |
 | [docs/manifest-gog-2.28.txt](docs/manifest-gog-2.28.txt), [docs/manifest-steam-2.28.txt](docs/manifest-steam-2.28.txt) | the SHA-256 of the reference GOG installation's files, and of the Steam release's four files that differ |
 | [tools/README.md](tools/README.md) | the research analysis scripts, the Ghidra project's scripts, the game's remote control, the original's driver and the process tools |
 | [README.md](README.md) | the project's overview: status, requirements, getting started, the keys |
@@ -491,4 +489,3 @@ Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2),
 ## Sources
 
 * Versions as of 2026-10-16: crates.io (bevy 0.20.0, wgpu 30.0.1, fyrox 1.0.1, godot 0.5.5, kira 0.12.5, symphonia 0.6.1, rav1d 1.1.0, egui 0.37.0, cosmic-text 0.19.0); the Rust stable channel (1.99.1); Bevy 0.20 news (bevy.org/news/bevy-0-20); Godot 4.7.2 (godotengine.org); Unreal Engine 5.8 (unrealengine.com); Vulkan SDK 1.4.357.0 (lunarg.com); Visual Studio 2026 with MSVC 14.50 (devblogs.microsoft.com/cppblog); Ghidra 12.1.4 and GhidraMCP 2.0.
-* Claude prices: the Claude API reference (cached as of 2026-10-06).

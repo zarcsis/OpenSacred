@@ -283,7 +283,7 @@ Dates come from GitHub metadata, CHANGELOGs and release pages (verified from the
 * **Decompilation pace** in public projects is 27–77 functions/month per developer: OpenJKDF2 ≈27 (one person, 99 months), dethrace ≈29 on average and ≈77 in its peak 14 months with someone else's symbols, re47 solo for ≤22 months and stalled at ≈15–20%.
   For engineers with good names (RTTI, log strings, the functions shared with the server, sacred-bild's 7,631 names), ≈100–200 functions per FTE-month is plausible: a hypothesis not tested on Sacred.
 * **The Sacred baseline**: ≈5,900 game functions in 3.48 MB (≈180k logical lines of C++), 410 classes; this is about twice JKDF2 (3,169 functions per the OpenJKDF2 README) and, by estimate, about an order of magnitude more than LEGO Island (the isle function count was not obtained: hypothesis).
-  This calibration is for a team of people; the project's work is Claude Code's, whose usage every pull request records (docs/usage.md).
+  This calibration is for a team of people; the project's work is Claude Code's.
 * **Bridge → standalone exe**: TR2X 8 months, TR1X 10 months, OpenRCT2 ≈2.75 years, KeeperFX 15 years.
   The spread is explained not by the size of the game but by whether there is an exit criterion and comparison infrastructure.
   The plan has no bridge: the game is written from the start as its own Rust executable.

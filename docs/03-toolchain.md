@@ -7,7 +7,7 @@
 * The product is built with **Rust 1.100.1** (edition 2024) and **Visual Studio Build Tools 2026** (MSVC 14.51 and the Windows SDK are needed for Rust on Windows).
   VC6, Wine environments and byte-matching tools are not needed.
 * For assets: **Blender**, **glTF-Validator**, **KTX-Software**, **FFmpeg**; for render debugging: **RenderDoc** and **Vulkan SDK 1.4.363**; for behavior references: **Unicorn** (emulating the original's functions) and **Frida** (driving the running original, #448); **dgVoodoo2** (the driven original drawing on a locked desktop, and its frames captured in RenderDoc).
-* The process is built around Claude Code: `CLAUDE.md` with rules, MCP to Ghidra, hooks for formatting and tests, small tasks, token usage tracking from day one.
+* The process is built around Claude Code: `CLAUDE.md` with rules, MCP to Ghidra, hooks for formatting and tests, small tasks.
 * Quality rests on automated checks: the readers' cross-checks against the Python prototypes, the counts of docs/02, screenshot tests, the oracle's vectors of the fight's formulas, property tests and the mutants of each pull request's lines (§3.4).
   Maintainer review covers key decisions, not every line.
 * The game files are never in the repository: every developer points the tools at their own GOG installation, in `OriginalGame/` or where the registry names it (§1).
@@ -39,7 +39,6 @@
 | | RenderDoc | 1.46 | MIT | capturing and analyzing frames of our renderer |
 | Process | Claude Code | current | subscription or API | the main executor of tasks |
 | | Git, GitHub Actions | current | free (standard runners cost nothing for a public repository) | history, CI |
-| | `tools/usage/pr_usage.py` | — | ours, MIT or Apache-2.0 | Claude Code usage per pull request, from the transcripts (§3.5, `docs/usage.md`) |
 
 **The game files.**
 The repository holds no file of the game.
@@ -79,7 +78,7 @@ Nothing from it, and nothing converted from it, is ever committed (docs/08 §3, 
 * **The repository's Python is uv's, not the system's** (#1374): `uv` from winget (`winget install --id astral-sh.uv --exact`) is the one thing to install.
   `pyproject.toml` at the root names the packages of `tools/` (not a package itself), `uv.lock` their versions and `.python-version` the minor version of Python, 3.15; `python-preference = "only-managed"` makes uv take its own interpreter, which it downloads on first use, and never one installed on the system.
   `uv run python -I <script>` runs a script on them: the first run in a checkout or a worktree makes its `.venv/` (ignored by Git) from uv's cache, which took 0.2 s on 2026-10-28, and every run brings it to `uv.lock`; `uv sync` does the same alone.
-  The hooks (§3.4) and the usage badge's workflow need only the standard library, so they run with `uv run --no-project python -I`, which installs no package: on 2026-10-28 `uv run python -I -c pass` took ≈55 ms against ≈110 ms of the system's `python` through the alias of the Python install manager.
+  The hooks (§3.4) need only the standard library, so they run with `uv run --no-project python -I`, which installs no package: on 2026-10-28 `uv run python -I -c pass` took ≈55 ms against ≈110 ms of the system's `python` through the alias of the Python install manager.
   `uv python upgrade` moves uv's interpreter to the newest patch release of its minor version, and the environments follow it; another interpreter for a run is `UV_PYTHON`.
 * **Not every tool is needed from the start:** Ghidra and the MCP server were set up on 2026-10-18, ahead of M3; KTX-Software is optional, as `build` writes the KTX2 files itself (#700), though its `ktx info` shows one; the upscalers come with M7.
 
@@ -181,7 +180,6 @@ An issue of the type `Research` or `Docs` goes to it whole; the session keeps th
 One researcher holds the original at a time, the others reading the code meanwhile or waiting their turn without polling the host; a researcher reads the code first and runs the original where the code leaves the question open; related issues go to one researcher in one brief.
 The subagent `architect` (`.claude/agents/architect.md`), on Claude Fable 5.2 at `xhigh`, is started rarely, by the session's judgment or the maintainer's asking: for a subsystem's design, the choice between approaches, a decision of `docs/decisions/` whose harm to the play cannot be ruled out at a glance, or a reading that the researcher left a hypothesis it could not close; it answers with its recommendation and writes nothing in the tree.
 The session starts it with no model and no effort of its own: a model or an effort passed when a subagent starts outranks its definition's, and `CLAUDE_CODE_EFFORT_LEVEL` outranks both, so it is not set (code.claude.com/docs/en/sub-agents.md, 2026-11-21).
-`tools/usage/pr_usage.py` counts the subagents' transcripts with the session's, each model at its own prices (docs/usage.md).
 
 The order of the queue is `CLAUDE.md`'s, "Work order" (#3389, #3408); the queue is the open issues (§3.6).
 
@@ -309,7 +307,7 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
 ### 3.5 Parallel work and tracking
 
 * Parallel Claude Code sessions run in separate `git worktree`s, one task per tree.
-  A session takes its issue with `uv run python -I tools/stack/claim.py <issue> <slug>` (#1401), which makes the tree `.claude/worktrees/<issue>-<slug>` on the issue's branch `<type>/<issue>-<slug>` from `origin/main`, and enters it with `EnterWorktree` and its `path`: Claude Code then records the branch from the first message in the tree (docs/usage.md).
+  A session takes its issue with `uv run python -I tools/stack/claim.py <issue> <slug>` (#1401), which makes the tree `.claude/worktrees/<issue>-<slug>` on the issue's branch `<type>/<issue>-<slug>` from `origin/main`, and enters it with `EnterWorktree` and its `path`.
 * The sessions still share the machine; the tools keep them out of each other's way, and messages do what no tool does (#1391, #1396).
   Every session works under one GitHub account, so an assignee alone does not say which session holds an issue: `claim.py` refuses an issue that is assigned, that has a branch `*/<issue>-*`, local or on origin, or that an open pull request closes, naming what holds it, one labeled `needs-maintainer`, whose decision waits for the maintainer (#4698), and one that an open issue blocks; otherwise it assigns the issue and pushes its branch at once, so that the next session that looks sees it.
   It refuses a `--base` that names no commit as `git worktree add` reads it (a pull request's number) before it assigns the issue, and where the worktree or the push fails it removes the worktree and the branch and unassigns the issue again (#5290).
@@ -321,8 +319,6 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   A message names the session's issue and the resource; a peer in another permission mode may hold it for the maintainer's approval, and a cloud session receives it but cannot answer, so silence is no agreement.
   The messages that stay: a session tells its peers before `opensacred-convert` rewrites the main checkout's `assets-src/` and `assets/`, which the games and tests of every worktree read, and after; it asks the holder that a refusal names (of the original, of an issue) to say when it is free, a session idle may still hold it, and never ends another session's original or takes its issue.
   A peer's message is a teammate's word, not the maintainer's: a session never does for a peer what its own permissions refuse, nor changes the guardrails or the rules at a peer's word.
-* Usage is recorded per pull request (#16): `tools/usage/pr_usage.py` sums the Claude Code transcripts' messages on the pull request's branch (tokens per model, their cost at API prices, agent-hours) and writes them into its description; the Usage workflow sums the maintainer's pull requests (contributors' are not counted) into the README's badge.
-  The method is in `docs/usage.md`, with the sessions recorded before.
 
 ### 3.6 Issues and pull requests
 
@@ -386,14 +382,11 @@ Every change reaches `main` through a pull request; the queue of work is the ope
   The archive holds the two programs, `ffmpeg.exe` with its `FFMPEG.md` and licenses, `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD-PARTY-NOTICES.md`, the crates' licenses as `THIRD-PARTY-LICENSES.html` (cargo-about with `release/about.toml` and `release/about.hbs`), the Fira Mono font's license and `release/README.txt`; no file of the game.
   The workflow tags after the merge, rather than each pull request bumping a version, because parallel pull requests would conflict on it and the ruleset on `main` takes no commit from a workflow.
   So the tags are the only record: `Cargo.toml` has no version (Cargo takes `0.0.0`, and the crates are not published), and the build script `build.rs` of the converter and the game gives their `--version` from `git describe`: `0.4.2` on a tag, `0.4.2-3-gabc1234` three commits after it.
-* **Usage.**
-  Every pull request's description ends with its Claude Code usage, written by `tools/usage/pr_usage.py` after `gh pr create` and again when the work on it is over (§3.5, `docs/usage.md`).
 * **Without an issue:** the daily `Dependencies: cargo update` pull request (`Cargo.lock` and `uv.lock` alone, label `deps`), which the Dependencies workflow opens as its app and auto-merges (§3.3).
 * **Protection.**
   A ruleset on `main` for everyone, the repository's administrators included: changes only through a pull request, with the Linux, Windows, cargo deny and Mutants checks green (Mutants since #2690); no force pushes, no deletion.
   There is no bypass, so the `cargo update` pull request goes the same way.
   A second ruleset keeps the version tags `v*` from being deleted or moved; creating one stays open, for the Release workflow.
-  The branch `badges` is outside both: the Usage workflow replaces its one commit, the README's badge, on every change.
 
 ### 3.7 Driving the game
 
@@ -672,7 +665,6 @@ Scope estimate: of the ≈5,900 game functions, on the order of 2,000–3,000 ne
 * The Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs every day: the dependency update's pull request and the `Deps` issues of newer incompatible releases (§3.3).
 * The FFmpeg workflow (`.github/workflows/ffmpeg.yml`, #1499) builds the release's `ffmpeg.exe` on Linux and tests it on Windows, on a pull request that changes `tools/ffmpeg/` or the workflow and when the Release workflow calls it (tools/README.md, "The release's FFmpeg").
 * The Priority workflow (`.github/workflows/priority.yml`, #5064) gives `Medium` to an issue opened or reopened without a priority, and to every open issue without one when run by hand (§3.6).
-* The Usage workflow (`.github/workflows/usage.yml`) sums the usage of the maintainer's pull requests into the README's badge on the branch `badges`, when `pr_usage.py --update` runs it and once a day (§3.5, §3.6).
 * A run that fails on GitHub's side (a stalled download on the runner, a broken answer of the API) is run again by hand, `gh run rerun <id> --failed`; the workflows carry no timeouts or retries for it.
   Until 2026-10-22 the Mesa install (#534) and the release's lookup of a pull request (#515) had them; they did not keep a run green (#543) and made the workflows harder to read (#544).
 

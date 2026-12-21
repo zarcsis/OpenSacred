@@ -1,6 +1,6 @@
 ---
 name: pr
-description: The commands of an issue's way from the queue to a merged pull request in OpenSacred - file it, choose it, take it with claim.py into its worktree, open the pull request, its usage, the merge or needs-maintainer, the frames, the work after the merge, stacked and waiting pull requests, an issue from outside and a contributor's pull request. Use when taking an issue into work, opening or merging a pull request, or tidying up after a merge.
+description: The commands of an issue's way from the queue to a merged pull request in OpenSacred - file it, choose it, take it with claim.py into its worktree, open the pull request, the merge or needs-maintainer, the frames, the work after the merge, stacked and waiting pull requests, an issue from outside and a contributor's pull request. Use when taking an issue into work, opening or merging a pull request, or tidying up after a merge.
 ---
 
 # An issue's way to a merged pull request
@@ -39,7 +39,7 @@ uv run python -I tools/stack/claim.py <N> <slug> --base <B>  # stacked on the pu
 ```
 
 `claim.py` names what holds or blocks an issue it refuses, and refuses an issue that another account filed or that has no type of the forms'.
-Enter the worktree `.claude/worktrees/<N>-<slug>` with `EnterWorktree` and its path, so that the session's branch is recorded (docs/usage.md); while subagents write in worktrees of their own, work through `git -C` and absolute paths instead.
+Enter the worktree `.claude/worktrees/<N>-<slug>` with `EnterWorktree` and its path; while subagents write in worktrees of their own, work through `git -C` and absolute paths instead.
 A worktree's game takes the main checkout's assets: `--assets ../../../assets`.
 
 ## Open
@@ -52,7 +52,6 @@ cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or f
 cargo run -p opensacred-docs -- gaps <scratch>/pr.md        # no gap marker left of an issue the description closes (CI checks it too)
 git push -u origin <branch>
 gh pr create --assignee @me --label <issue's type in lower case> --title "Scope: what (#N)" --body-file <scratch>/pr.md
-uv run python -I tools/usage/pr_usage.py <PR> --update
 ```
 
 The body follows `.github/pull_request_template.md`: `Closes #N` on its first line, then what and why, the checks run locally, the documents updated and what the impact list named (read, and brought in line where the change left it stale), the rules.
@@ -74,7 +73,6 @@ A commit pushed after `--auto` was set can miss the squash: after the merge, che
 
 ```bash
 git -C <main checkout> fetch origin && git -C <main checkout> merge --ff-only origin/main
-uv run python -I tools/usage/pr_usage.py <PR> --update   # also once the checks are green on one that waits
 git worktree remove .claude/worktrees/<N>-<slug>          # never the session's launch worktree
 uv run python -I tools/stack/stack.py after <PR>          # the pull requests stacked on it brought up to main
 ```

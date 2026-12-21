@@ -9,7 +9,6 @@
   Version 1.0 is not hurried: it waits for every subsystem's audit, a review of the architecture and then the maintainer's own play-through (PLAN.md G5, #4465).
 * No estimates of time or cost are kept.
   Those of 2026-10-16, in agent-hours, maintainer hours and dollars, were dropped on 2026-11-17 as out of date (#2846).
-  What the work takes is recorded as it is done, in every pull request's usage and the README's badge (`docs/usage.md`).
 
 ## 1. Milestones
 
@@ -114,7 +113,7 @@ The plan of 2026-10-16 with what came of it; its items on the estimates left wit
 3. A Granny 1.2b parser; one hero model with its skeleton in glTF, checked in Blender.
 4. Reading one sector of the starting region.
 5. A Bevy application: one sector and the hero model at 3840×2160.
-6. Usage tracking in `docs/usage.md`.
+6. Usage tracking, kept until 2026-12-21 (#5869).
 
 All six were done by 2026-10-17.
 

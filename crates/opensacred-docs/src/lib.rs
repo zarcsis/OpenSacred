@@ -61,7 +61,7 @@ const ROOTS: [&str; 6] = [
 ];
 
 /// The paths that the documents name and the tree lacks on purpose, each with its reason.
-const ELSEWHERE: [(&str, &str); 11] = [
+const ELSEWHERE: [(&str, &str); 10] = [
     (
         ".claude/worktrees",
         "the sessions' worktrees, which Git ignores",
@@ -73,10 +73,6 @@ const ELSEWHERE: [(&str, &str); 11] = [
     (
         "crates/opensacred-rules/tests/fight_properties.proptest-regressions",
         "written when a property's case fails, and there is none",
-    ),
-    (
-        "tools/usage/session_cost.py",
-        "the usage script's predecessor, in the Git history",
     ),
     ("tools/data/functions_eng.tsv", "a file of sacred-bild"),
     ("docs/RE_NOTES.md", "a file of sacred-bild"),
