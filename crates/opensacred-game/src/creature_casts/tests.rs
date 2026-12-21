@@ -1,0 +1,934 @@
+use super::*;
+
+#[test]
+fn a_creatures_spell_acts_once_its_share_left_of_the_clip_falls_below_the_spells() {
+    // docs/re/ai.md, "The creatures' spells" (#5456): the share played its share left's rest.
+    let at = |spell| acts_after(spell, 76);
+    assert!((at(spells::FIREBALL) - 0.34).abs() < 1e-6);
+    assert!((at(spells::HEALING) - 0.5).abs() < 1e-6);
+    // The teleport at once; one of no share, as 9, at the clip's end.
+    assert!([at(spells::TELEPORT), at(casts::SPIDER_SHOT)] == [0.0; 2]);
+    assert!((at(9) - 1.0).abs() < 1e-6);
+    // The spit at its own share of the clip played, the flowers' later.
+    assert!((at(casts::SPIT) - casts::SPIT_AT).abs() < 1e-6);
+    assert!((acts_after(casts::SPIT, 186) - casts::spit_at(186)).abs() < 1e-6);
+}
+
+#[test]
+fn a_raised_dead_stands_up_as_itself_of_its_rank_and_most_health_its_items_its_own() {
+    // docs/re/arts.md, "The creatures' own spells", 43 (#5404): the black magicians' raising
+    // stands the same creature up, the nearest of its sector, so that a champion stays one.
+    let mut world = World::new();
+    world.insert_resource(Heights::row(&[0x40; 12]));
+    let cell = |x: f32| Vec3::new(x * crate::iso::CELL, 0.0, 0.5 * crate::iso::CELL);
+    let corpse = |world: &mut World, x, rank, most| {
+        world
+            .spawn((
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 0,
+                    dialogue: false,
+                    level: None,
+                    hostile: true,
+                    flags: 0,
+                },
+                Transform::from_translation(cell(x)),
+                crate::fight::Health {
+                    current: 0,
+                    most,
+                    level: 12,
+                },
+                crate::fight::Ranked(rank),
+                crate::npcs::Arms::holding_bow(1234),
+            ))
+            .id()
+    };
+    let champion = corpse(&mut world, 3.5, crate::fight::Rank::Champion, 900);
+    corpse(&mut world, 8.5, crate::fight::Rank::Common, 100);
+    let (raised, remade) = raising(&mut world, 263, cell(0.5)).expect("a dead to raise");
+    assert_eq!(raised, champion);
+    assert_eq!(
+        remade.request,
+        crate::npcs::Spawn {
+            creature: 76,
+            cells: vec![(3, 0)],
+            floor: 0,
+            level: Some(12),
+            rank: crate::fight::Rank::Champion,
+            hostile: Some(true),
+            immortal: false,
+            roams: false,
+            heading: None,
+            items: Vec::new(),
+        }
+    );
+    assert_eq!(remade.most(), Some(900));
+    let items = remade.carried.as_ref().map(crate::npcs::KeptItems::items);
+    assert_eq!(items, Some(vec![1234]));
+    // A black magician raises none of its own kind.
+    world
+        .query::<&mut crate::npcs::Corpse>()
+        .iter_mut(&mut world)
+        .for_each(|mut corpse| {
+            corpse.creature = 264;
+        });
+    assert!(raising(&mut world, 263, cell(0.5)).is_none());
+}
+
+#[test]
+fn a_big_demons_lasers_strike_where_either_eyes_line_reaches() {
+    let cell = |x: f32, y: f32| Vec3::new(x * crate::iso::CELL, 0.0, y * crate::iso::CELL);
+    let (left, right, target) = (cell(0.5, 0.5), cell(0.5, 2.5), cell(10.5, 0.5));
+    // A wall's cell on the left eye's line alone.
+    let wall = |c: crate::paths::Cell| c != (5, 0);
+    assert!(!crate::paths::laser_reaches(left, target, wall));
+    assert!(crate::paths::laser_reaches(right, target, wall));
+    assert!(lasers_reach([left, right], target, wall));
+    assert!(!lasers_reach([left, left], target, wall));
+    // Neither line clear: no strike.
+    let walls = |c: crate::paths::Cell| c.0 != 5;
+    assert!(!lasers_reach([left, right], target, walls));
+}
+
+#[test]
+fn a_sprinters_aura_reaches_within_its_size_and_the_sprinters() {
+    let reach = casts::SPRINTERS_AURA_REACH;
+    let size = opensacred_rules::arrows::size(0);
+    assert!(in_aura(
+        Vec2::ZERO,
+        Vec2::new(reach + size - 1.0, 0.0),
+        size
+    ));
+    assert!(!in_aura(Vec2::ZERO, Vec2::new(reach + size, 0.0), size));
+    assert!(in_aura(Vec2::ZERO, Vec2::new(0.0, reach + 19.0), 20.0));
+}
+
+#[test]
+fn a_sprinters_aura_of_a_mage_off_the_timer_gives_nothing_its_time_running_on() {
+    use std::time::Duration;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(100),
+        ))
+        .add_systems(Update, spread);
+    let mind = |creature| {
+        Mind::new(
+            Vec3::ZERO,
+            0,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (creature, 3),
+        )
+    };
+    let world = app.world_mut();
+    let mage = world
+        .spawn((
+            GlobalTransform::default(),
+            mind(212),
+            crate::sectors::OffTimer,
+        ))
+        .id();
+    let sprinter = world
+        .spawn((GlobalTransform::from_xyz(10.0, 0.0, 0.0), mind(211)))
+        .id();
+    let given = opensacred_rules::fight::Effect {
+        id: SPRINTERS_DAMAGE,
+        whole: 0,
+        value: SPRINTERS_DAMAGE_VALUE,
+        art: u32::from(casts::SPRINTERS_AURA),
+        level: 0,
+    };
+    let aura = world
+        .spawn((
+            SprintersAura {
+                mage,
+                left: 10.0,
+                cooldown: 0.0,
+                given: vec![(given, 5.0)],
+            },
+            Transform::default(),
+        ))
+        .id();
+    for _ in 0..5 {
+        app.update();
+    }
+    let world = app.world();
+    assert!(world.get::<crate::effects::Effects>(sprinter).is_none());
+    assert!(world.get::<SprintersAura>(aura).unwrap().left < 10.0);
+    // Its mage on the timer again, it gives its copy at once.
+    app.world_mut()
+        .entity_mut(mage)
+        .remove::<crate::sectors::OffTimer>();
+    app.update();
+    let effects = app.world().get::<crate::effects::Effects>(sprinter);
+    assert!(effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA])));
+}
+
+#[test]
+fn a_homing_fire_keeps_its_headings_rise_and_flies_down_at_its_target() {
+    // docs/re/effects.md, "The homing fires" (#4715).
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    use std::time::Duration;
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(33),
+        ))
+        .insert_resource(heights)
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::homing_fires::Bursts>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .add_systems(Update, home);
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, 10.5) + Vec3::Y * y;
+    let caster = app.world_mut().spawn_empty().id();
+    let target = app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
+        .id();
+    let fire = app
+        .world_mut()
+        .spawn((
+            HomingFire {
+                caster,
+                target,
+                charge: 0.0,
+                left: casts::HOMING_FLIGHT,
+                direction: (at(16.0, 0.0) - at(4.0, 0.0)).xz().normalize(),
+                rise: 0.0,
+                size: 30.0,
+                damages: [1.0, 0.0, 0.0, 0.0],
+                level: None,
+            },
+            Transform::from_translation(at(4.0, 120.0)),
+        ))
+        .id();
+    for _ in 0..12 {
+        app.update();
+    }
+    let world = app.world();
+    let (fire, place) = (
+        world.get::<HomingFire>(fire).unwrap(),
+        world.get::<Transform>(fire).unwrap().translation,
+    );
+    // Turned down across its moves, its heading points at its target, and it has come down.
+    let toward = (at(16.0, 0.0) - place).normalize();
+    assert!(fire.rise < -0.05, "{}", fire.rise);
+    assert!(fire.heading().angle_between(toward) < 0.05, "{place}");
+    assert!(place.y < 100.0, "{place}");
+}
+
+#[test]
+fn a_homing_fire_flies_over_water_and_bursts_at_rock() {
+    // docs/re/effects.md, "The homing fires": its flight ends at a cell that `0x636D20`
+    // refuses, one neither walked on nor flown over by an arrow.
+    use std::time::Duration;
+    for (ground, flies) in [(0x42, true), (0x40, true), (0x41, false)] {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(33),
+            ))
+            .insert_resource(Heights::row(&[0x40, ground, ground, 0x40]))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::homing_fires::Bursts>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+            .add_systems(Update, home);
+        let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
+        let caster = app.world_mut().spawn_empty().id();
+        let target = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
+            .id();
+        // In the middle of the two cells of `ground`, flying along them for two frames.
+        let fire = app
+            .world_mut()
+            .spawn((
+                HomingFire {
+                    caster,
+                    target,
+                    charge: 0.0,
+                    left: casts::HOMING_FLIGHT,
+                    direction: Vec2::X,
+                    rise: 0.0,
+                    size: 30.0,
+                    damages: [1.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(at(1.6, 120.0)),
+            ))
+            .id();
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().get_entity(fire).is_ok(),
+            flies,
+            "the ground {ground:#x}"
+        );
+    }
+}
+
+/// A creature of the side `side` at `at`, alive, of the level 1, walking where `walks`.
+fn creature_at(world: &mut World, side: u8, at: Vec3, walks: bool) -> Entity {
+    let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [10.0, 20.0], (76, 2));
+    mind.side = side;
+    let bundle = (
+        GlobalTransform::from_translation(at),
+        InTheWay {
+            stands: opensacred_rules::ways::InTheWay {
+                stops: true,
+                hostile: side != 3,
+                creature: true,
+            },
+            level: None,
+        },
+        mind,
+        crate::fight::Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        },
+    );
+    let creature = world.spawn(bundle).id();
+    if walks {
+        world
+            .entity_mut(creature)
+            .insert(crate::npcs::Walk::to(Vec3::X, None, 100.0));
+    }
+    creature
+}
+
+#[test]
+fn the_rings_and_the_fans_flames_strike_their_casters_foes_the_rings_only_those_that_walk() {
+    // docs/re/arts.md, "The creatures' own spells": the hits of 69 (`0x5B1947`) and 71
+    // (`0x5B1AF0`) strike each creature hostile to the caster within the sizes' sum, the
+    // rings' only one that walks or fights, a follower of the hero as the hero.
+    use bevy::ecs::system::RunSystemOnce;
+    let struck = |moving_only: bool| {
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Messages<crate::fight::Hit>>();
+        let caster = creature_at(&mut world, 2, Vec3::new(500.0, 0.0, 0.0), false);
+        let walking = creature_at(&mut world, 3, Vec3::ZERO, true);
+        let idle = creature_at(&mut world, 3, Vec3::new(10.0, 0.0, 0.0), false);
+        let fellow = creature_at(&mut world, 2, Vec3::new(0.0, 0.0, 10.0), true);
+        let far = creature_at(&mut world, 3, Vec3::new(300.0, 0.0, 0.0), true);
+        world.spawn((
+            Flame {
+                caster,
+                wait: 0.0,
+                left: 2.0,
+                cooldown: 0.0,
+                damages: [1.0; 4],
+                level: None,
+                size: 70.0,
+                moving_only,
+            },
+            Transform::default(),
+            Visibility::Hidden,
+        ));
+        world.run_system_once(burn).expect("the flames burn");
+        let mut struck: Vec<&str> = world
+            .resource::<Messages<crate::fight::Hit>>()
+            .iter_current_update_messages()
+            .map(|hit| {
+                [
+                    (walking, "walking"),
+                    (idle, "idle"),
+                    (fellow, "fellow"),
+                    (far, "far"),
+                ]
+                .into_iter()
+                .find(|&(one, _)| one == hit.target)
+                .map_or("?", |(_, name)| name)
+            })
+            .collect();
+        struck.sort_unstable();
+        struck
+    };
+    assert_eq!(struck(true), ["walking"]);
+    assert_eq!(struck(false), ["idle", "walking"]);
+}
+
+#[test]
+fn a_homing_fire_whose_target_died_turns_to_its_casters_nearest_foe_else_to_its_caster() {
+    // docs/re/arts.md, "The creatures' own spells", the homing flight: toward its target while
+    // that lives, else the nearest creature the caster may fight within a squared 100,000
+    // (`0x600570`), else toward its caster jittered.
+    use std::time::Duration;
+    let run = |foe: bool, frames: usize| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(33),
+            ))
+            .insert_resource(Heights::row(&[0x40; 12]))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::homing_fires::Bursts>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+            .add_systems(Update, home);
+        let at = |x: f32| crate::iso::ground(x, 0.5);
+        let world = app.world_mut();
+        let caster = creature_at(world, 2, at(0.5), false);
+        let dead = creature_at(world, 3, at(11.0), false);
+        world.entity_mut(dead).insert(Dies::default());
+        let next = foe.then(|| creature_at(world, 3, at(8.0), false));
+        let fire = world
+            .spawn((
+                HomingFire {
+                    caster,
+                    target: dead,
+                    charge: 0.0,
+                    left: casts::HOMING_FLIGHT,
+                    direction: -Vec2::X,
+                    rise: 0.0,
+                    size: 10.0,
+                    damages: [1.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(at(10.0) + Vec3::Y * 120.0),
+            ))
+            .id();
+        for _ in 0..frames {
+            app.update();
+        }
+        let world = app.world();
+        let fire = world.get::<HomingFire>(fire).cloned();
+        (fire, next, dead)
+    };
+    let (fire, next, _) = run(true, 1);
+    assert_eq!(fire.map(|fire| fire.target), next);
+    // None about it: its target stays the dead behind it, and it keeps on toward its caster,
+    // where toward its dead target it would turn back by 3 radians a second.
+    let (fire, _, dead) = run(false, 6);
+    let fire = fire.expect("it flies on");
+    assert_eq!(fire.target, dead);
+    assert!(fire.direction.x < -0.95, "{:?}", fire.direction);
+}
+
+#[test]
+fn a_homing_fire_whose_target_is_taken_out_of_the_world_ends_with_no_burst_after_its_charge() {
+    // docs/re/effects.md, "Shaddar's slaves": a homing flight of the flag `0x10000` ends its
+    // system at once at its target's stamp that differs, which the charge's flags do not
+    // test.
+    use std::time::Duration;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(33),
+        ))
+        .insert_resource(Heights::row(&[0x40, 0x40, 0x40, 0x40]))
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::homing_fires::Bursts>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .add_systems(Update, home);
+    let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
+    let caster = app.world_mut().spawn_empty().id();
+    let [gone, stays] = [0; 2].map(|_| {
+        app.world_mut()
+            .spawn(GlobalTransform::from_translation(at(3.5, 0.0)))
+            .id()
+    });
+    let mut fire = |target, charge| {
+        app.world_mut()
+            .spawn((
+                HomingFire {
+                    caster,
+                    target,
+                    charge,
+                    left: casts::HOMING_FLIGHT,
+                    direction: Vec2::X,
+                    rise: 0.0,
+                    size: 30.0,
+                    damages: [1.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(at(0.5, 120.0)),
+            ))
+            .id()
+    };
+    let (ends, charges, flies) = (fire(gone, 0.0), fire(gone, 0.2), fire(stays, 0.0));
+    app.update();
+    app.world_mut().despawn(gone);
+    let mut bursts = 0;
+    let mut run = |app: &mut App| {
+        app.update();
+        bursts += app
+            .world()
+            .resource::<Messages<crate::homing_fires::Bursts>>()
+            .iter_current_update_messages()
+            .count();
+    };
+    run(&mut app);
+    let lives = |app: &App, fire| app.world().get_entity(fire).is_ok();
+    assert!(!lives(&app, ends), "a fire in flight ends in that frame");
+    assert!(lives(&app, charges), "a charging fire tests no target");
+    assert!(lives(&app, flies));
+    for _ in 0..8 {
+        run(&mut app);
+    }
+    assert!(!lives(&app, charges), "it ends as its flight begins");
+    assert!(lives(&app, flies));
+    assert_eq!(bursts, 0);
+}
+
+#[test]
+fn a_guards_fire_sounds_as_it_leaves_and_as_it_bursts_and_a_big_demons_not() {
+    // docs/re/effects.md, "The homing fires": 1164 plays 2091 at its charge's end and 2001 at
+    // its burst; 910 plays neither.
+    use std::time::Duration;
+    for (kind, sounds) in [
+        (opensacred_rules::particles::HomingKind::Guard, true),
+        (opensacred_rules::particles::HomingKind::Demon, false),
+    ] {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(33),
+            ))
+            .insert_resource(Heights::row(&[0x40, 0x40, 0x41, 0x40]))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::homing_fires::Bursts>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+            .add_systems(Update, home);
+        let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
+        let caster = app.world_mut().spawn_empty().id();
+        let target = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
+            .id();
+        // Its charge ends at the second frame, and it flies along the row into the rock.
+        app.world_mut().spawn((
+            HomingFire {
+                caster,
+                target,
+                charge: 0.05,
+                left: casts::HOMING_FLIGHT,
+                direction: Vec2::X,
+                rise: 0.0,
+                size: 30.0,
+                damages: [1.0, 0.0, 0.0, 0.0],
+                level: None,
+            },
+            Transform::from_translation(at(1.6, 120.0)),
+            crate::homing_fires::Flames(kind),
+        ));
+        let (mut left, mut burst) = (Vec::new(), Vec::new());
+        for _ in 0..40 {
+            app.update();
+            let world = app.world();
+            left.extend(
+                world
+                    .resource::<Messages<crate::sfx::Play>>()
+                    .iter_current_update_messages()
+                    .map(|play| matches!(play.sound, crate::sfx::Of::Id(GUARDS_FIRE_LEAVES))),
+            );
+            burst.extend(
+                world
+                    .resource::<Messages<crate::sfx::PlayAt>>()
+                    .iter_current_update_messages()
+                    .map(|play| matches!(play.sound, crate::sfx::Of::Id(GUARDS_FIRE_BURSTS))),
+            );
+        }
+        let bursts = app
+            .world_mut()
+            .query::<&HomingFire>()
+            .iter(app.world())
+            .count();
+        assert_eq!(bursts, 0, "{kind:?}: it burst at the rock");
+        let expected = if sounds { vec![true] } else { vec![] };
+        assert_eq!((left, burst), (expected.clone(), expected), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_rings_summoned_gods_child_is_common_with_its_wand() {
+    let summoning = |creature, hired| Summoning {
+        caster: Entity::PLACEHOLDER,
+        creature,
+        level: 20,
+        side: 2,
+        floor: None,
+        left: SUMMONS,
+        hired,
+    };
+    let (child, wand) = summoned(&summoning(145, true), (5, 7), 0);
+    assert_eq!(child.rank, crate::fight::Rank::Common);
+    assert_eq!(
+        (child.creature, child.level, child.cells),
+        (145, Some(20), vec![(5, 7)])
+    );
+    assert_eq!(wand, Some(1850));
+    // Not hired, no wand; another type, none either.
+    assert_eq!(summoned(&summoning(145, false), (5, 7), 0).1, None);
+    assert_eq!(summoned(&summoning(76, true), (5, 7), 0).1, None);
+}
+
+#[test]
+fn a_flowers_leap_plays_its_clip_at_the_panthers_rate_by_its_reach() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::fight::Rules::default())
+        .add_message::<crate::cast_sights::CreatureCast>()
+        .add_message::<crate::events::Made>()
+        .add_systems(Update, begin);
+    // An eiterblume's reach is 400 + 50·L at its level of the art, ⌊level/5⌋ + 1: 450 below
+    // the level 5, 500 from 5, 550 from 10, beyond the rate's 500.
+    let flowers: Vec<(Entity, f32)> = [(1, 1.4545), (5, 0.95), (10, 1.0)]
+        .into_iter()
+        .map(|(level, rate)| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (true, false),
+                None,
+                [10.0, 20.0],
+                (186, 10),
+            );
+            mind.thinks.level = level;
+            let cast = Casting::new(casts::FLOWER_LEAP, 0, Entity::PLACEHOLDER, Vec3::ZERO);
+            (app.world_mut().spawn((cast, mind)).id(), rate)
+        })
+        .collect();
+    app.update();
+    for (flower, rate) in flowers {
+        let clip = app.world().get::<ScriptClip>(flower);
+        let played = clip.and_then(ScriptClip::rate).unwrap_or_default();
+        assert!((played - rate).abs() < 1e-3, "{played} for {rate}");
+    }
+}
+
+#[test]
+fn a_hired_creature_is_dismissed_as_its_master_dies_its_home_moved_from_afar() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_systems(Update, dismiss);
+    let mind = || {
+        Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (76, 10),
+        )
+    };
+    let master = app.world_mut().spawn_empty().id();
+    // One 700 from its home, one 300 from it.
+    let [far, near] = [700.0, 300.0].map(|x| {
+        app.world_mut()
+            .spawn((
+                Summoned(master),
+                Hired,
+                mind(),
+                Transform::from_xyz(x, 0.0, 0.0),
+            ))
+            .id()
+    });
+    // While its master lives, nothing.
+    app.update();
+    assert!(app.world().get::<Hired>(far).is_some());
+    app.world_mut().entity_mut(master).despawn();
+    app.update();
+    for (creature, home) in [(far, 700.0), (near, 0.0)] {
+        let world = app.world();
+        assert!(world.get::<Hired>(creature).is_none());
+        assert!(world.get::<Summoned>(creature).is_none());
+        let mind = world.get::<Mind>(creature).unwrap();
+        assert_eq!((mind.home.x, mind.home.y), (home, 0.0));
+    }
+}
+
+#[derive(Resource, Default)]
+struct Struck(Vec<Entity>);
+
+fn collect(mut hits: MessageReader<crate::fight::Hit>, mut struck: ResMut<Struck>) {
+    struck.0.extend(hits.read().map(|hit| hit.target));
+}
+
+#[test]
+fn a_goblin_mages_ball_strikes_the_hero_and_her_follower_not_its_friends() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Struck>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (throw, collect).chain());
+    let health = crate::fight::Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let mind = |creature, side| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (creature, 10),
+        );
+        mind.side = side;
+        mind
+    };
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    // A goblin mage of the monsters' side, the hero, a follower of hers of the townsfolk's and
+    // a goblin by her, all where its ball lands, and another follower beyond its size.
+    let caster = app
+        .world_mut()
+        .spawn((at(300.0), mind(127, 2), health))
+        .id();
+    let hero = app
+        .world_mut()
+        .spawn((at(0.0), crate::hero::Body::standing(), health))
+        .id();
+    let follower = app.world_mut().spawn((at(10.0), mind(679, 3), health)).id();
+    app.world_mut().spawn((at(-10.0), mind(76, 2), health));
+    app.world_mut().spawn((at(100.0), mind(679, 3), health));
+    app.world_mut().spawn((
+        Ball {
+            caster,
+            from: Vec3::new(300.0, 0.0, 0.0),
+            to: Vec3::ZERO,
+            flown: 1.0,
+            damages: [1.0; 4],
+            level: None,
+            heal: None,
+        },
+        Transform::default(),
+    ));
+    app.update();
+    assert_eq!(app.world().resource::<Struck>().0, vec![hero, follower]);
+}
+
+#[test]
+fn a_peaceful_goblin_mages_ball_heals_the_hero_by_it() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Struck>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (throw, collect).chain());
+    let health = |current| crate::fight::Health {
+        current,
+        most: 50,
+        level: 1,
+    };
+    let mut mind = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        None,
+        [10.0, 20.0],
+        (127, 10),
+    );
+    // A goblin mage of the townsfolk's side, peaceful to the hero.
+    mind.side = 3;
+    assert!(!mind.hostile());
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    let caster = app.world_mut().spawn((at(300.0), mind, health(50))).id();
+    let hero = app
+        .world_mut()
+        .spawn((at(0.0), crate::hero::Body::standing(), health(10)))
+        .id();
+    let heal = opensacred_data::tables::Spell {
+        id: spells::HEALING,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [0, 0],
+        effects: [[0, 0]; 13],
+        values: [[20, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+
+    app.world_mut().spawn((
+        Ball {
+            caster,
+            from: Vec3::new(300.0, 0.0, 0.0),
+            to: Vec3::ZERO,
+            flown: 1.0,
+            damages: [1.0; 4],
+            level: None,
+            heal: Some(heal),
+        },
+        Transform::default(),
+    ));
+    app.update();
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    let healed = app.world().get::<crate::fight::Health>(hero).unwrap();
+    assert_eq!(healed.current, 30);
+}
+
+#[test]
+fn a_casts_object_saved_goes_on_by_its_casters_name_in_its_look() {
+    use crate::names::{Id, Loading, Named, Names, NamesPlugin, Refs, Saving, mapped};
+    let mut saved = App::new();
+    saved.add_plugins(NamesPlugin);
+    let guard = saved.world_mut().spawn(Named(Id::Placed(3))).id();
+    let hero = saved.world_mut().spawn(Named(Id::Hero)).id();
+    let gone = saved.world_mut().spawn_empty().id();
+    let fire = HomingFire {
+        caster: guard,
+        target: hero,
+        charge: 0.2,
+        left: 3.0,
+        direction: Vec2::X,
+        rise: 0.0,
+        size: 30.0,
+        damages: [1.0, 2.0, 0.0, 0.0],
+        level: None,
+    };
+    let at = Vec3::new(1.0, 2.0, 3.0);
+    saved.world_mut().spawn((
+        fire.clone(),
+        Transform::from_translation(at),
+        crate::homing_fires::Flames(opensacred_rules::particles::HomingKind::Guard),
+    ));
+    // One of a caster that no save names, which the load leaves out.
+    saved.world_mut().spawn((
+        Flame {
+            caster: gone,
+            wait: 0.5,
+            left: 2.0,
+            cooldown: 0.0,
+            damages: [0.0; 4],
+            level: None,
+            size: 40.0,
+            moving_only: false,
+        },
+        Transform::default(),
+        Visibility::Hidden,
+    ));
+    let mut refs = Refs::default();
+    let objects = saved_objects(saved.world_mut());
+    let objects = mapped(
+        objects,
+        &mut Saving {
+            world: saved.world(),
+            refs: &mut refs,
+        },
+    );
+    let text = crate::saves::text_of(&(&refs, &objects)).unwrap();
+    let (refs, objects): (Refs, Vec<SavedCastObject>) = ron::from_str(&text).unwrap();
+    let mut loaded = App::new();
+    loaded.add_plugins(NamesPlugin);
+    loaded.world_mut().spawn_batch((0..5).map(|_| ()));
+    let guard = loaded.world_mut().spawn(Named(Id::Placed(3))).id();
+    let hero = loaded.world_mut().spawn(Named(Id::Hero)).id();
+    let objects = mapped(
+        objects,
+        &mut Loading {
+            refs: &refs,
+            names: loaded.world().resource::<Names>(),
+            lost: 0,
+        },
+    );
+    objects_again(loaded.world_mut(), objects);
+    let world = loaded.world_mut();
+    let mut fires = world.query::<(&HomingFire, &Transform, &crate::homing_fires::Flames)>();
+    let made: Vec<_> = fires
+        .iter(world)
+        .map(|(fire, place, flames)| (fire.clone(), place.translation, flames.0))
+        .collect();
+    assert_eq!(
+        made,
+        [(
+            HomingFire {
+                caster: guard,
+                target: hero,
+                ..fire
+            },
+            at,
+            opensacred_rules::particles::HomingKind::Guard
+        )]
+    );
+    assert_eq!(world.query::<&Flame>().iter(world).count(), 0);
+}
+
+#[test]
+fn a_summons_place_is_on_the_circle_about_its_caster_through_its_target_where_it_may_stand() {
+    // docs/re/ai.md, "The creatures' spells": the order's place, found as the summon is
+    // chosen; none where no cell of the circle may be walked on.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    use opensacred_rules::spawning::Script;
+    let heights = |ground| {
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground,
+        };
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let here = crate::iso::ground(30.5, 30.5);
+    let target = crate::iso::ground(36.5, 30.5);
+    let radius = (target - here).xz().length().round();
+    let place = summon_place(
+        (here, target),
+        None,
+        &heights(0x40),
+        &mut Script::new(vec![90]),
+    );
+    let place = place.unwrap_or(target);
+    assert!(
+        ((place - here).xz().length() - radius).abs() < 1.5,
+        "{place}"
+    );
+    assert!((place - target).xz().length() > 1.0, "{place}");
+    let walled = heights(0x41);
+    assert_eq!(
+        summon_place((here, target), None, &walled, &mut Script::new(vec![90])),
+        None
+    );
+}

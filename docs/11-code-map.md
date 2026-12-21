@@ -191,6 +191,16 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/coverage.rs`: The coverage of the content run
 - `crates/opensacred-game/src/creature_arts.rs`: The heroes' weapon arts that the fight's specials order creatures to make
 - `crates/opensacred-game/src/creature_casts.rs`: The creatures' casts
+- `crates/opensacred-game/src/creature_casts/auras.rs`: The terror sprinter mage's aura
+- `crates/opensacred-game/src/creature_casts/balls.rs`: The creatures' own fire bolt and the goblin mages' ball
+- `crates/opensacred-game/src/creature_casts/flames.rs`: The flames that burst as a wave comes to them
+- `crates/opensacred-game/src/creature_casts/hero_spells.rs`: The hero's spells as the creatures cast them
+- `crates/opensacred-game/src/creature_casts/homing.rs`: The homing fires
+- `crates/opensacred-game/src/creature_casts/lasers.rs`: The big demons' eye lasers
+- `crates/opensacred-game/src/creature_casts/pseudo.rs`: The pseudo-spells of what a creature makes of its own
+- `crates/opensacred-game/src/creature_casts/saves.rs`: The creatures' casts' objects as a save keeps them and makes them again
+- `crates/opensacred-game/src/creature_casts/scripts.rs`: The casts that the scripts order
+- `crates/opensacred-game/src/creature_casts/summons.rs`: The creatures' summons and raisings
 - `crates/opensacred-game/src/credits.rs`: The credits of the main menu's Extras
 - `crates/opensacred-game/src/crowd.rs`: The creatures in one another's way
 - `crates/opensacred-game/src/cursors.rs`: The cursor's looks over the world
@@ -561,6 +571,13 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/arts/attacke.rs`: An `Attacke`'s targets and its ends
 - `crates/opensacred-rules/src/arts/bolts.rs`: The Seraphim's bolts
 - `crates/opensacred-rules/src/arts/choices.rs`: The choices that the arts' making decides beside their values
+- `crates/opensacred-rules/src/arts/clips.rs`: The clips that the arts play
+- `crates/opensacred-rules/src/arts/daemon.rs`: The Daemon's arts
+- `crates/opensacred-rules/src/arts/dark_elf.rs`: The Dark Elf's arts
+- `crates/opensacred-rules/src/arts/dwarf.rs`: The Dwarf's arts
+- `crates/opensacred-rules/src/arts/gladiator.rs`: The Gladiator's arts
+- `crates/opensacred-rules/src/arts/vampiress.rs`: The Vampiress's arts
+- `crates/opensacred-rules/src/arts/wood_elf.rs`: The Wood Elf's arts
 - `crates/opensacred-rules/src/breath.rs`: The Daemon's breath of fire's flight (docs/re/arts.md, "The Daemon's"; docs/re/effects.md, "The breath
 - `crates/opensacred-rules/src/butterflies.rs`: The butterflies' swarms
 - `crates/opensacred-rules/src/casts.rs`: The creatures' casts
@@ -574,10 +591,21 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/exchange.rs`: The combat master's exchange of runes
 - `crates/opensacred-rules/src/explored.rs`: The land explored
 - `crates/opensacred-rules/src/fight.rs`: The fight's rules as far as the game follows them
+- `crates/opensacred-rules/src/fight/base.rs`: A creature type's values as its fight takes them
+- `crates/opensacred-rules/src/fight/combat.rs`: A creature's fight values
+- `crates/opensacred-rules/src/fight/experience.rs`: A hero's experience and the kills'
+- `crates/opensacred-rules/src/fight/items.rs`: The items' values that the fight takes
+- `crates/opensacred-rules/src/fight/levels.rs`: The creatures' levels and health
 - `crates/opensacred-rules/src/fight/magic.rs`: The item maker's magic bonus
+- `crates/opensacred-rules/src/fight/ranks.rs`: The creatures' ranks
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
+- `crates/opensacred-rules/src/fight/rings.rs`: The health rings under the creatures and the ranks' symbols
+- `crates/opensacred-rules/src/fight/rules.rs`: The fight's rules of the balance
+- `crates/opensacred-rules/src/fight/skills.rs`: A creature's skills as its fight takes them
 - `crates/opensacred-rules/src/fight/slots.rs`: The skill slots' form in a save
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
+- `crates/opensacred-rules/src/fight/strikes.rs`: A strike's resolution
+- `crates/opensacred-rules/src/fight/templates.rs`: The templates of the items' values
 - `crates/opensacred-rules/src/fight/tests/guns.rs`: Tests of the guns' fall-off of a strike's sum by its distance
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
@@ -655,6 +683,11 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/smith.rs`: The blacksmith
 - `crates/opensacred-rules/src/spawning.rs`: The creatures that the sectors' `FillSector` records make at random as their sectors come near
 - `crates/opensacred-rules/src/spells.rs`: The spells' cast and their objects
+- `crates/opensacred-rules/src/spells/daemon.rs`: The Daemon's spells
+- `crates/opensacred-rules/src/spells/dwarf.rs`: The Dwarf's spells
+- `crates/opensacred-rules/src/spells/mage.rs`: The Mage's spells' objects
+- `crates/opensacred-rules/src/spells/skins.rs`: The skins that the spells draw over their bearers and the visions' looks
+- `crates/opensacred-rules/src/spells/wood_elf.rs`: The Wood Elf's spells' objects
 - `crates/opensacred-rules/src/timers.rs`: Whether a creature stands off the timer by where its sector lies from the hero's
 - `crates/opensacred-rules/src/trade.rs`: The prices
 - `crates/opensacred-rules/src/trade/stock.rs`: The merchants' stock
