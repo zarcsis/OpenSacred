@@ -405,8 +405,6 @@ fn summoned(world: &mut World, entity: Entity) {
 /// side 3 where it was the animals' or hostile to its master, out of the hero's hostiles; with an
 /// entry in the portraits' column where `listed` (the hire's third argument, #3102).
 fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
-    // Not followed (#5557): `sdk_HIRE` keeps the worn items of 19 slots as kind-100 records of
-    // `+0xB0` bit 8, put back on at a dismissal or a letting go.
     let Ok(mut creature) = world.get_entity_mut(entity) else {
         return;
     };
@@ -461,12 +459,14 @@ fn escort(world: &mut World, entity: Entity) {
 }
 
 /// Lets the follower `entity` go, out of its master's list already (the event `0x10B`'s handler
-/// without a master; docs/re/ai.md, "Letting go"): its flags word's bits 4 and `0x100` cleared,
+/// without a master; docs/re/ai.md, "Letting go"): the items the hero gave it thrown down and its
+/// own put back on (`crate::mercenaries::let_go`), its flags word's bits 4 and `0x100` cleared,
 /// its side and home kept. One that a script keeps to rise ([`RisesAgain`], `+0x2B7` bit 8)
 /// rises where it stands, dead or alive, its health full, its bleeding, poison and knock-out
 /// ended and out of its fight (`0x53E460(0)`); any other alive stops where it stands, its walk,
 /// strike and cast ended (`0x54E6D0(1, 0)`), and a dead one lies on.
 fn let_go(world: &mut World, entity: Entity) {
+    crate::mercenaries::let_go(world, entity);
     let Ok(mut creature) = world.get_entity_mut(entity) else {
         return;
     };

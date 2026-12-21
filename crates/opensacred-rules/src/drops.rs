@@ -2705,6 +2705,9 @@ const JUMPS_FROM: u32 = 40;
 const JUMPS_MORE: u32 = 30;
 /// How fast a part thrown off rises at first (`0x550580`, the float `0x43160000`).
 const FLUNG_RISES: f32 = 150.0;
+/// How fast an item that a follower's put-back throws down rises at first (`0x5563D0`, the
+/// argument of `0x44DED0` at `0x55659C`).
+const PUT_BACK_RISES: f32 = 80.0;
 /// The height's fall in a second of a drop's flight, in units of the models' height a second,
 /// the share of its velocity along the ground that it loses in a second, and the share of that
 /// velocity that it moves by (`0x44DFE0` and its caller).
@@ -2797,6 +2800,26 @@ impl Flight {
             resting: false,
             arc: None,
             turns: false,
+        }
+    }
+
+    /// An item given to a follower that a put-back throws down from its place `(x, y)`
+    /// (`0x5563D0`, `0x44DED0` at `0x55659C`): at the height 0 of the world, as its model is
+    /// unloaded first (`0x44D7B0` at `0x55649F`), with the velocity `(R(−25, 25), R(−25, 25),
+    /// 80)` and the spin `R(−15, 15)` about each axis, drawn in that order; its velocity along the
+    /// ground turns back as a drop's (**hypothesis**, docs/re/ai.md, "A hireling's own items").
+    pub fn put_back(x: f32, y: f32, dice: &mut impl Dice) -> Self {
+        let mut roll = |half: u32| to_f32(dice.below(2 * half + 1)) - to_f32(half);
+        let velocity = [roll(25), roll(25), PUT_BACK_RISES];
+        let spin = [roll(15), roll(15), roll(15)];
+        Self {
+            at: [x, y, 0.0],
+            velocity,
+            angles: [0.0; 3],
+            spin,
+            resting: false,
+            arc: None,
+            turns: true,
         }
     }
 

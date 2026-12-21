@@ -524,6 +524,13 @@ impl Npcs {
         }
     }
 
+    /// The hand that an item of the type `item` goes into as a put-back puts a follower's own item
+    /// back on (`opensacred_rules::equipment::first_hand`); none for an item of no hand.
+    pub(crate) fn first_hand(&self, item: u32) -> Option<u8> {
+        let gear = self.gear.get(&item)?;
+        equipment::first_hand(gear.category, gear.kind.unwrap_or(0), item)
+    }
+
     /// Whether a hireling of `arms` takes an item of the type `item` from the cursor through its
     /// portrait (`0x6D6B90`): a shield, or a weapon whose kind's first attack's slot its model
     /// has (`0x956F80`: 79 + 5 · kind for the kinds 0 to 12, 241 for 13, 139 for 14;

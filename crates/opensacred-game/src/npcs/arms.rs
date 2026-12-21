@@ -465,21 +465,26 @@ impl Rearms {
         }
     }
 
-    /// A hireling's hands changed through its portrait (`0x6D6760`, #1771): the items of the
-    /// hands' slots `off` (12 the left, 13 the right) taken off, and an item with its values put
-    /// into the slot of `takes`, which empties first.
-    pub(crate) fn handing(off: &[u8], takes: Option<(u32, u8, fight::ItemValues)>) -> Self {
-        let away = off
+    /// A hireling's hands changed through its portrait or by a put-back (`0x6D6760`, `0x5563D0`,
+    /// #1771): the items of the hands' slots `off` (12 the left, 13 the right) taken off, and each
+    /// item of `takes` put into its slot, which empties first, with its values where they are
+    /// given, else made at its level.
+    pub(crate) fn handing(off: &[u8], takes: &[(u32, u8, Option<fight::ItemValues>)]) -> Self {
+        let mut away: Vec<Hand> = Vec::new();
+        for hand in off
             .iter()
-            .copied()
-            .chain(takes.map(|(_, slot, _)| slot))
-            .filter_map(Hand::of_slot)
-            .collect();
+            .chain(takes.iter().map(|(_, slot, _)| slot))
+            .filter_map(|&slot| Hand::of_slot(slot))
+        {
+            if !away.contains(&hand) {
+                away.push(hand);
+            }
+        }
         Self {
             away,
             takes: takes
-                .and_then(|(item, slot, values)| Some((item, Hand::of_slot(slot)?, Some(values))))
-                .into_iter()
+                .iter()
+                .filter_map(|&(item, slot, values)| Some((item, Hand::of_slot(slot)?, values)))
                 .collect(),
             disarmed: false,
             wears: Vec::new(),
@@ -643,12 +648,7 @@ pub(super) fn throw_held(
     };
     bevy::log::debug!("npcs: {entity} is disarmed of {}", held.item);
     if world.get::<Dies>(entity).is_some() {
-        if let Some((model, _)) = model {
-            world.despawn(model);
-        }
-        if let Some(mut arms) = world.get_mut::<Arms>(entity) {
-            arms.holding.retain(|(other, _)| other.hand != held.hand);
-        }
+        unwield_hand(world, entity, held.hand);
     } else {
         world
             .entity_mut(entity)
@@ -659,6 +659,31 @@ pub(super) fn throw_held(
         ((held.item, level, values), (at, floor)),
     ) {
         bevy::log::warn!("npcs: {entity}'s weapon is not thrown down: {error}");
+    }
+}
+
+/// Takes what the dead `entity`'s hand of the equipment's slot `slot` holds off its body: the
+/// hand's model gone and the item out of its [`Arms`], nothing thrown down, its values left as
+/// its death left them (a dead follower's given item thrown down, `mercenaries`, `0x54D380`).
+pub(crate) fn unwield(world: &mut bevy::prelude::World, entity: Entity, slot: u8) {
+    if let Some(hand) = Hand::of_slot(slot) {
+        unwield_hand(world, entity, hand);
+    }
+}
+
+/// Takes what `entity`'s hand `hand` holds off its body ([`unwield`]).
+fn unwield_hand(world: &mut bevy::prelude::World, entity: Entity, hand: Hand) {
+    let mut wielded = world.query::<(Entity, &Wielded, &models::OrderedWith)>();
+    let models: Vec<Entity> = wielded
+        .iter(world)
+        .filter(|(_, held, by)| by.0 == entity && held.0 == hand)
+        .map(|(model, ..)| model)
+        .collect();
+    for model in models {
+        world.despawn(model);
+    }
+    if let Some(mut arms) = world.get_mut::<Arms>(entity) {
+        arms.holding.retain(|(other, _)| other.hand != hand);
     }
 }
 

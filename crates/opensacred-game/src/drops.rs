@@ -1362,6 +1362,28 @@ pub(crate) fn throw_down(
     );
 }
 
+/// Throws `dropped`, an item the hero gave a follower, down from the follower's place `at` on
+/// `floor` as a put-back throws it (`0x5563D0`, [`Flight::put_back`]), marked as the hero's: where
+/// it lands out of the hero's reach it is moved to the hero ([`fly`]).
+pub(crate) fn throw_given(
+    In((dropped, (at, floor))): In<(Dropped, (Vec3, Level))>,
+    mut commands: Commands,
+    tables: Option<Res<Tables>>,
+    mut dice: ResMut<Dice>,
+    assets: Res<AssetServer>,
+) {
+    let Some(tables) = tables else {
+        return;
+    };
+    let flight = Flight::put_back(at.x, at.z, &mut dice.0);
+    lay(
+        &mut commands,
+        (&assets, &tables),
+        (flight, floor, true),
+        dropped,
+    );
+}
+
 /// An item lying that the hero took without room in its backpack (`pickup`, `0x5592B0`), which
 /// jumps where it lies ([`jump`]).
 #[derive(Message, Clone, Copy, Debug)]

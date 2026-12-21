@@ -225,7 +225,8 @@ pub(super) fn entered_again(entered: &mut HashMap<usize, Option<Stood>>, index: 
 /// A follower of the hero as a save keeps it (#1959): what it is made of, where it stands on which
 /// floor with its health, its flags word, side and stand in the others' way as its hiring and its
 /// summoning left them, whether it is of the flag 4, its hands' items with their values, the items
-/// the hero gave it (`mercenaries`), and its effects; whether the scripts keep it to rise again
+/// the hero gave it and its own that came off (`mercenaries`), and its effects; whether the
+/// scripts keep it to rise again
 /// ([`RisesAgain`]), and where it lies dead to rise, how long it has lain, its health its most
 /// (#2947); and the steps of its queue under the scripts' anim mode (#2890).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, MapEntities)]
@@ -239,6 +240,8 @@ pub struct Following {
     pub(super) listed: bool,
     pub(super) hands: Vec<(u32, Hand, Option<fight::ItemValues>)>,
     pub(super) given: Option<crate::mercenaries::Given>,
+    /// Its own items of its hands that came off it (`mercenaries::Own`, #5557).
+    pub(super) own: Option<crate::mercenaries::Own>,
     /// Its effects, their sources by their names (#3755).
     #[entities]
     pub(super) effects: Option<crate::effects::Effects>,
@@ -273,14 +276,17 @@ pub(super) enum Made {
 }
 
 /// What a save keeps of a follower beside its place, mind and stand ([`Following`]): its
-/// placement, its rank, its arms, the items the hero gave it, its effects, whether it rises
-/// again, and how long it has lain dead to rise.
+/// placement, its rank, its arms, the items the hero gave it and its own that came off, its
+/// effects, whether it rises again, and how long it has lain dead to rise.
 pub(super) type FollowerParts<'a> = (
     (Option<&'a Placed>, Option<&'a Named>),
     Option<&'a fight::Ranked>,
     &'a Arms,
     (
-        Option<&'a crate::mercenaries::Given>,
+        (
+            Option<&'a crate::mercenaries::Given>,
+            Option<&'a crate::mercenaries::Own>,
+        ),
         Option<&'a crate::effects::Effects>,
     ),
     bool,
@@ -294,7 +300,7 @@ pub(super) fn followed(
     (escorted, listed): (bool, bool),
     stood: Stood,
     (mind, stands): (&ai::Mind, ways::InTheWay),
-    (placed, ranked, arms, (given, effects), rises, lain): FollowerParts<'_>,
+    (placed, ranked, arms, ((given, own), effects), rises, lain): FollowerParts<'_>,
 ) -> Following {
     Following {
         made: made_of(placed, mind, ranked),
@@ -310,6 +316,7 @@ pub(super) fn followed(
             .map(|(held, values)| (held.item, held.hand, *values))
             .collect(),
         given: given.cloned(),
+        own: own.cloned(),
         effects: effects.cloned(),
         rises,
         lain,
@@ -334,7 +341,10 @@ pub fn following(world: &mut bevy::prelude::World) -> Vec<Following> {
         (&Transform, &crowd::InTheWay, Option<&fight::Health>),
         (&ai::Mind, &Arms, Option<&fight::Ranked>),
         (
-            Option<&crate::mercenaries::Given>,
+            (
+                Option<&crate::mercenaries::Given>,
+                Option<&crate::mercenaries::Own>,
+            ),
             Option<&crate::effects::Effects>,
         ),
         (Has<RisesAgain>, Option<&ScriptQueue>),
@@ -348,7 +358,10 @@ pub fn following(world: &mut bevy::prelude::World) -> Vec<Following> {
         (&Transform, &Stashed, Option<&fight::Health>),
         (&Arms, Option<&fight::Ranked>),
         (
-            Option<&crate::mercenaries::Given>,
+            (
+                Option<&crate::mercenaries::Given>,
+                Option<&crate::mercenaries::Own>,
+            ),
             Option<&crate::effects::Effects>,
         ),
     ), (With<Dies>, With<RisesAgain>)>();
@@ -520,6 +533,7 @@ pub fn lay_again(world: &mut bevy::prelude::World, bodies: Vec<SavedBody>) {
             listed: false,
             hands: Vec::new(),
             given: None,
+            own: None,
             effects: None,
             rises: false,
             lain: None,
@@ -603,6 +617,7 @@ pub fn animals_again(world: &mut bevy::prelude::World, animals: Vec<SavedAnimal>
             listed: false,
             hands: Vec::new(),
             given: None,
+            own: None,
             effects: None,
             rises: false,
             lain: None,
@@ -682,6 +697,7 @@ pub fn mount_of(world: &mut bevy::prelude::World) -> Option<Following> {
                 .collect()
         }),
         given: None,
+        own: None,
         effects: effects.cloned(),
         rises: false,
         lain: None,
@@ -751,7 +767,8 @@ pub(super) fn rearms_for(
 
 /// Spawns a saved follower where it stood ([`follow_again`]), as a sector puts a creature back
 /// ([`respawn`]): of its kept placement, its fill's or its type's, with its hands' items, the
-/// items given and its effects, going with the game alone as a hired one does.
+/// items given, its own that came off and its effects, going with the game alone as a hired one
+/// does.
 pub(super) fn respawn_following(
     In(following): In<Following>,
     mut commands: Commands,
@@ -767,6 +784,7 @@ pub(super) fn respawn_following(
         stood,
         hands,
         given,
+        own,
         effects,
         ..
     } = following;
@@ -821,6 +839,9 @@ pub(super) fn respawn_following(
     }
     if let Some(given) = given {
         creature.insert(given);
+    }
+    if let Some(own) = own {
+        creature.insert(own);
     }
     if let Some(effects) = effects {
         creature.insert(effects);

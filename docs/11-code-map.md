@@ -336,7 +336,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/master.rs`: The combat master's window
 - `crates/opensacred-game/src/menu.rs`: The main menu, its submenus and the choice of the hero
 - `crates/opensacred-game/src/menu_sound.rs`: The menus' sound
-- `crates/opensacred-game/src/mercenaries.rs`: The followers' entries of the portraits' column take a weapon or a shield from the cursor and give theirs
+- `crates/opensacred-game/src/mercenaries.rs`: The followers' entries of the portraits' column take a weapon or a shield from the cursor and give back what the hero gave them
 - `crates/opensacred-game/src/merchant.rs`: The merchant's window
 - `crates/opensacred-game/src/meteors.rs`: The look of a meteor of the hail of meteors
 - `crates/opensacred-game/src/mines.rs`: The looks of the Dwarf's mines and of their sign
