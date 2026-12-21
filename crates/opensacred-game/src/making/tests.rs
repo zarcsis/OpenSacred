@@ -1457,3 +1457,1716 @@ fn ctrl_makes_the_wood_elfs_bow_rundum_on_bare_ground_and_without_it_nothing() {
         }));
     assert_eq!(press(&mut app, true), None);
 }
+
+/// A weapon art's record `id` of the factor `factor` and the values `value_58`, `value_60` and
+/// `value_68`, for the styles' tests.
+fn weapon_art(
+    id: u16,
+    factor: [f32; 2],
+    value_58: [f32; 2],
+    (value_60, value_68): ([i32; 2], [i32; 2]),
+) -> WeaponArt {
+    WeaponArt {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [15.0, 1.0],
+        distance: 0,
+        launch: 1,
+        factor,
+        value_58,
+        value_60,
+        value_68,
+        classes: 0,
+        flags: 0,
+    }
+}
+
+/// The node at which the hero of a [`Stage`] plays its art's clip.
+const STAGE_NODE: usize = 5;
+
+/// The hero standing at the origin of a world of no ground, its art of a record in its list and
+/// ready, its model's player playing the node [`STAGE_NODE`]: [`make`] carries out the art it is
+/// given ([`Stage::play`]) frame by frame ([`Stage::run`]), as `styles::make` does in the game.
+struct Stage {
+    app: App,
+    hero: Entity,
+    player: Entity,
+}
+
+impl Stage {
+    /// The hero of the creature type `kind`, its art of `record`.
+    fn new(kind: u32, record: WeaponArt) -> Self {
+        let entry = opensacred_data::heroes::HeroArt {
+            table: 2,
+            id: record.id,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 15.0,
+            factor: 1.0,
+            remaining: 0.0,
+        };
+        let mut arts = HeroArts::new_game(
+            std::path::Path::new("no assets"),
+            kind,
+            &[entry],
+            Vec::new(),
+            None,
+        );
+        arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![record],
+        });
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<WorldTick>()
+            .insert_resource(GameSpeed(1.0))
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<fight::Rules>()
+            .init_resource::<Experience>()
+            .insert_resource(Dice(Rng::of(1, 2, 3)))
+            .init_resource::<Assets<AnimationClip>>()
+            .init_resource::<Assets<AnimationGraph>>()
+            .init_resource::<crate::motions::Factors>()
+            .init_resource::<crate::crowd::Nearest>()
+            .init_resource::<crate::crowd::Crowd>()
+            .init_resource::<crate::terrain::Heights>()
+            .insert_resource(arts)
+            .add_message::<fight::Hit>()
+            .add_message::<crate::voices::BattleCry>()
+            .add_message::<crate::events::Made>()
+            .add_message::<crate::bolts::Launch>()
+            .add_message::<crate::spells::Acts>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_message::<crate::sfx::Gunfire>()
+            .add_message::<Spark>()
+            .add_message::<crate::poison_rings::Made>()
+            .add_message::<crate::gun_fires::Impact>()
+            .add_systems(Update, make);
+        let world = app.world_mut();
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(
+            &mut player,
+            AnimationNodeIndex::new(STAGE_NODE),
+            Duration::ZERO,
+        );
+        let player = world.spawn((player, transitions)).id();
+        world.insert_resource(Clips::played_by(player));
+        let hero = world.spawn((Transform::default(), Body::standing())).id();
+        Self { app, hero, player }
+    }
+
+    /// A creature of the type 76 and the level 1 at `at`, its health `health`, hostile to the
+    /// hero or turned peaceful.
+    fn creature(&mut self, at: Vec3, hostile: bool, health: u32) -> Entity {
+        let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        mind.thinks.level = 1;
+        mind.turned = !hostile;
+        assert_eq!(mind.hostile(), hostile);
+        let health = Health {
+            current: health,
+            most: 100,
+            level: 1,
+        };
+        self.app
+            .world_mut()
+            .spawn((GlobalTransform::from_translation(at), mind, health))
+            .id()
+    }
+
+    /// The hero makes its art as `playing` on its target, `playing`'s clip at the node
+    /// [`STAGE_NODE`], the order's point `playing`'s point.
+    fn play(&mut self, playing: Playing) {
+        let art = self.app.world().resource::<HeroArts>().tables.weapon_arts[0].id;
+        let making = Making {
+            art,
+            target: playing.target,
+            point: Some(playing.point),
+            level: None,
+        };
+        let playing = Playing {
+            node: AnimationNodeIndex::new(STAGE_NODE),
+            graph: self.app.world().resource::<Clips>().graph_id(),
+            ..playing
+        };
+        self.app
+            .world_mut()
+            .entity_mut(self.hero)
+            .insert((making, playing));
+    }
+
+    /// One frame with `done` of the art's clip played, at a tick of the world where `ticked`.
+    fn run(&mut self, done: f32, ticked: bool) {
+        let world = self.app.world_mut();
+        let length = world.get::<Playing>(self.hero).map_or(1.0, |p| p.length);
+        if let Some(mut player) = world.get_mut::<AnimationPlayer>(self.player)
+            && let Some(active) = player.animation_mut(AnimationNodeIndex::new(STAGE_NODE))
+        {
+            active.seek_to(done * length);
+        }
+        world.resource_mut::<WorldTick>().seconds = ticked.then_some(0.1);
+        self.app.update();
+    }
+
+    /// The messages of `M` written since the last call.
+    fn drain<M: Message>(&mut self) -> Vec<M> {
+        self.app
+            .world_mut()
+            .resource_mut::<Messages<M>>()
+            .drain()
+            .collect()
+    }
+
+    /// The targets of the strikes written since the last call.
+    fn struck(&mut self) -> Vec<Entity> {
+        self.drain::<fight::Hit>()
+            .into_iter()
+            .map(|hit| hit.target)
+            .collect()
+    }
+
+    /// The art in play.
+    fn playing(&self) -> Option<&Playing> {
+        self.app.world().get::<Playing>(self.hero)
+    }
+
+    /// Whether its art's regeneration has started.
+    fn regenerating(&self) -> bool {
+        let arts = self.app.world().resource::<HeroArts>();
+        !arts.arts.ready(arts.tables.weapon_arts[0].id)
+    }
+}
+
+#[test]
+fn the_roar_knocks_back_the_hostiles_about_its_friend_at_its_first_tick_past_its_clips_blend() {
+    // docs/re/arts.md, "The Gladiator's", 1014, and "The wait for the clip's blend": at its first
+    // run past its clip's blend each hostile creature nearer its centre than its radius, its
+    // target where that is a friend, is knocked back and held; then its regeneration starts and
+    // its clip plays on.
+    let record = weapon_art(1014, [150.0, 10.0], [3.0, 0.35], ([52, 3], [0, 0]));
+    let level = 5;
+    let radius = to_f32(arts::roar_radius(&record, level));
+    let mut stage = Stage::new(2, record.clone());
+    let centre = Vec3::new(1_000.0, 0.0, 0.0);
+    let friend = stage.creature(centre, false, 40);
+    let near = stage.creature(centre + Vec3::X * (radius - 10.0), true, 40);
+    let beyond = stage.creature(centre + Vec3::X * (radius + 10.0), true, 40);
+    let dead = stage.creature(centre + Vec3::Z * 10.0, true, 0);
+    let peaceful = stage.creature(centre - Vec3::X * 10.0, false, 40);
+    // Beside the hero, far from his friend.
+    let by_him = stage.creature(Vec3::X * 10.0, true, 40);
+    stage.play(Playing {
+        style: Style::Roar,
+        level,
+        blend: 0.2,
+        ..Playing::stand_in(friend)
+    });
+    // Its first tick in the blend, and a frame between the ticks past it: nothing.
+    stage.run(0.1, true);
+    stage.run(0.25, false);
+    assert!(stage.drain::<Spark>().is_empty());
+    assert!(!stage.regenerating());
+    // The tick after it.
+    stage.run(0.3, true);
+    let sparked: Vec<Entity> = stage.drain::<Spark>().iter().map(|s| s.on).collect();
+    assert_eq!(sparked, [near]);
+    let world = stage.app.world();
+    assert_eq!(
+        world.get::<Knocked>(near),
+        Some(&Knocked {
+            by: stage.hero,
+            left: to_f32(arts::roar_knockback(&record, level)),
+            held: arts::roar_hold(&record, level),
+            throw: None,
+            unheld: false,
+        })
+    );
+    for other in [friend, beyond, dead, peaceful, by_him] {
+        assert!(world.get::<Knocked>(other).is_none());
+    }
+    assert!(stage.regenerating());
+    // Its act, its clip playing on; no later run roars again.
+    assert_eq!(
+        stage.playing().map(|p| (p.struck, p.acted)),
+        Some((1, Some(0)))
+    );
+    stage.run(0.5, true);
+    assert!(stage.drain::<Spark>().is_empty());
+    assert!(stage.playing().is_some());
+}
+
+#[test]
+fn an_attacke_whose_targets_id_names_nothing_ends_at_the_next_tick_by_its_makers_kind() {
+    // docs/re/arts.md, "Which arts end at their act": the Gladiator's 1059 and the Daemon's 1092
+    // end at the next tick once their target's id names no object, with no clip played; the
+    // Seraphim's 1071 strikes no more and plays on to its stance.
+    for (kind, art, ends) in [(2, 1059, true), (9, 1092, true), (1, 1071, false)] {
+        let mut stage = Stage::new(
+            kind,
+            weapon_art(art, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])),
+        );
+        let other = stage.creature(Vec3::X * 50.0, true, 40);
+        stage
+            .app
+            .world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles = vec![other];
+        let gone = stage.app.world_mut().spawn_empty().id();
+        stage.play(Playing {
+            points: vec![0.2, 0.6],
+            ..Playing::stand_in(gone)
+        });
+        stage.app.world_mut().despawn(gone);
+        stage.run(0.3, true);
+        assert!(stage.struck().is_empty(), "{art}");
+        let lost = stage.playing().map(|playing| playing.lost);
+        assert_eq!(lost, Some(ends), "{art}");
+        stage.run(0.35, true);
+        let world = stage.app.world();
+        assert_eq!(world.get::<Playing>(stage.hero).is_none(), ends, "{art}");
+        assert_eq!(world.get::<Cut>(stage.hero).is_some(), ends, "{art}");
+        // The others strike nothing at their later points either.
+        stage.run(0.7, true);
+        assert!(stage.struck().is_empty(), "{art}");
+    }
+}
+
+#[test]
+fn an_attacke_whose_target_lies_dead_strikes_the_nearest_of_the_heros_list() {
+    // docs/re/arts.md, "Which arts end at their act": a target killed by an earlier strike still
+    // names an object while its body lies, so that it is replaced by the first hostile of the
+    // hero's list within its reach, as one alive beyond the reach is.
+    let record = weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(2, record);
+    let body = stage.creature(Vec3::X * 40.0, true, 0);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(body)
+        .insert(Dies::default());
+    let other = stage.creature(Vec3::X * 50.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![other];
+    stage.play(Playing {
+        points: vec![0.2, 0.6],
+        ..Playing::stand_in(body)
+    });
+    stage.run(0.3, true);
+    assert_eq!(stage.struck(), [other]);
+    assert_eq!(stage.playing().map(|playing| playing.lost), Some(false));
+}
+
+#[test]
+fn a_rundum_strikes_about_its_bone_from_its_first_tick_past_its_clips_blend() {
+    // docs/re/arts.md, "The wait for the clip's blend": the Seraphim's `Rundum` 1069, which tests
+    // no part of its clip, strikes by its bones from its first run past the blend, at the world's
+    // ticks ("A `Rundum`'s run").
+    let mut stage = Stage::new(
+        1,
+        weapon_art(1069, [1.0, 0.0], [0.0; 2], ([100, 0], [0; 2])),
+    );
+    let hero = stage.hero;
+    stage.app.world_mut().spawn((
+        Name::new(HAND_BONE),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    let goblin = stage.creature(Vec3::X * 20.0, true, 40);
+    stage.play(Playing {
+        style: Style::Rundum,
+        blend: 0.2,
+        ..Playing::stand_in(goblin)
+    });
+    stage.run(0.1, true);
+    stage.run(0.25, false);
+    assert!(stage.struck().is_empty());
+    stage.run(0.3, true);
+    assert_eq!(stage.struck(), [goblin]);
+}
+
+#[test]
+fn a_walk_ordered_while_an_art_plays_takes_it_at_the_next_tick_and_is_lost_under_the_makers_bit() {
+    // docs/re/arts.md, "A walk while an art plays": at the world's next tick the walk takes the
+    // action from the art, before its act or after it, and ends it as a walk does (a running
+    // combo ending with it); while the maker's `+0x200` bit `0x10` holds, the walk is dropped and
+    // the art plays on.
+    let mut stage = Stage::new(2, weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    let goblin = stage.creature(Vec3::X * 50.0, true, 40);
+    stage.play(Playing {
+        points: vec![0.9],
+        ..Playing::stand_in(goblin)
+    });
+    let send = |stage: &mut Stage| {
+        let mut body = stage.app.world_mut().get_mut::<Body>(stage.hero).unwrap();
+        body.send(Vec3::new(300.0, 0.0, 300.0));
+    };
+    send(&mut stage);
+    stage.run(0.1, false);
+    assert!(stage.playing().is_some());
+    stage.run(0.15, true);
+    let world = stage.app.world();
+    assert!(world.get::<Playing>(stage.hero).is_none());
+    assert!(world.get::<Making>(stage.hero).is_none());
+    assert!(world.get::<Cut>(stage.hero).is_some());
+    assert!(world.get::<Body>(stage.hero).unwrap().ordered());
+
+    // The backbreaker 1010 before its let-go holds the bit: the walk is lost.
+    let mut stage = Stage::new(2, weapon_art(1010, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    let goblin = stage.creature(Vec3::X * 50.0, true, 40);
+    stage.play(Playing {
+        style: Style::Backbreaker,
+        ..Playing::stand_in(goblin)
+    });
+    send(&mut stage);
+    stage.run(0.1, true);
+    let world = stage.app.world();
+    assert!(world.get::<Playing>(stage.hero).is_some());
+    assert!(!world.get::<Body>(stage.hero).unwrap().ordered());
+}
+
+#[test]
+fn the_seraphims_jump_flies_short_of_its_target_and_strikes_it_as_it_lands() {
+    // docs/re/arts.md, "The Seraphim's", 1017: once `left` is below the first of her points she
+    // flies to her target's place brought nearer by half the two's reach, a twelfth of the way
+    // high, her regeneration starting; below the second she lands and strikes her target where
+    // it lives and is hostile.
+    let mut stage = Stage::new(1, weapon_art(1017, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    let at = Vec3::X * 300.0;
+    let goblin = stage.creature(at, true, 40);
+    stage.play(Playing {
+        style: Style::Jump,
+        ..Playing::stand_in(goblin)
+    });
+    let [flies, lands] = arts::jump_points(1);
+    stage.run(0.95 - flies, true);
+    assert!(stage.app.world().get::<Leap>(stage.hero).is_none());
+    stage.run(1.05 - flies, true);
+    let mind = stage.app.world().get::<Mind>(goblin).unwrap().clone();
+    let reach = minds::reach(minds::SIZE, mind.size());
+    let [x, z] = arts::jump_landing([0.0, 0.0], [at.x, at.z], Some(reach));
+    assert_eq!(
+        stage.app.world().get::<Leap>(stage.hero),
+        Some(&Leap {
+            from: Vec3::ZERO,
+            to: Vec3::new(x, 0.0, z),
+            time: arts::JUMP_FLIGHT,
+            flown: 0.0,
+            peak: arts::jump_height(at.x, 0.5),
+            stops: arts::flight_stops(1),
+        })
+    );
+    assert!(stage.regenerating());
+    assert!(stage.struck().is_empty());
+    stage.run(0.95 - lands, true);
+    assert!(stage.struck().is_empty());
+    stage.run(1.05 - lands, true);
+    assert_eq!(stage.struck(), [goblin]);
+    // Its clip plays on to its end, the landing its act.
+    assert_eq!(
+        stage.playing().map(|p| (p.struck, p.acted)),
+        Some((2, Some(0)))
+    );
+}
+
+#[test]
+fn the_gladiators_jump_strikes_the_hostiles_of_his_list_within_its_radius_as_he_lands() {
+    // docs/re/arts.md, "The Gladiator's", 1003: landing below 0.6 of his clip left, each creature
+    // of the hero's list within `L·[+0x54] + [+0x50]` that he may strike is struck once
+    // (docs/decisions/arts.md, "Gladiator's jump strikes each creature in reach once"), and
+    // stunned by the kicks' roll for its level and 3 seconds.
+    let record = weapon_art(1003, [190.0, 10.0], [1.8, 0.2], ([0; 2], [0; 2]));
+    let level = 5;
+    let (radius, _) = arts::jump_quake(&record, level);
+    let mut stage = Stage::new(2, record);
+    let target = stage.creature(Vec3::X * 300.0, true, 40);
+    let near = stage.creature(Vec3::Z * (radius - 10.0), true, 40);
+    let beyond = stage.creature(Vec3::Z * (radius + 10.0), true, 40);
+    let peaceful = stage.creature(Vec3::X * 10.0, false, 40);
+    let dead = stage.creature(Vec3::X * 20.0, true, 0);
+    let unlisted = stage.creature(Vec3::X * 30.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![peaceful, dead, near, beyond, target];
+    stage.play(Playing {
+        style: Style::Jump,
+        level,
+        ..Playing::stand_in(target)
+    });
+    let [flies, lands] = arts::jump_points(2);
+    stage.run(1.05 - flies, true);
+    assert!(stage.app.world().get::<Leap>(stage.hero).is_some());
+    assert!(stage.struck().is_empty());
+    stage.run(1.05 - lands, true);
+    assert_eq!(stage.struck(), [near]);
+    let world = stage.app.world();
+    let held = |creature| world.get::<Mind>(creature).is_some_and(|mind| mind.held());
+    assert!(held(near));
+    for other in [target, beyond, peaceful, dead, unlisted] {
+        assert!(!held(other));
+    }
+}
+
+#[test]
+fn the_daemons_charge_flies_once_its_clip_has_blended_in_and_landed_strikes_and_blasts() {
+    // docs/re/arts.md, "The Daemon's", 1091: at her first run once the blend has run she flies
+    // to her target's place brought nearer by half the two's reach; landed, every effect keyed by
+    // 1094 and by `0x4321` is taken off her, her regeneration starts, she strikes her target
+    // within the two's reach and makes her blast about her.
+    let record = weapon_art(1091, [1.35, 0.15], [150.0, 2.0], ([400, 20], [0; 2]));
+    let mut stage = Stage::new(9, record);
+    let at = Vec3::X * 300.0;
+    let goblin = stage.creature(at, true, 40);
+    let mut effects = crate::effects::Effects::default();
+    for art in [1094, arts::DAEMON_FORM, 1015] {
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art,
+                ..opensacred_rules::fight::Effect::new(1, 0.5)
+            },
+            30.0,
+        );
+    }
+    stage.app.world_mut().entity_mut(stage.hero).insert(effects);
+    stage.play(Playing {
+        style: Style::Charge,
+        blend: 0.2,
+        ..Playing::stand_in(goblin)
+    });
+    // In the blend, and past it between the ticks: no flight.
+    stage.run(0.1, true);
+    stage.run(0.25, false);
+    assert!(stage.app.world().get::<Leap>(stage.hero).is_none());
+    stage.run(0.3, true);
+    let mind = stage.app.world().get::<Mind>(goblin).unwrap().clone();
+    let reach = minds::reach(minds::SIZE, mind.size());
+    let [x, z] = arts::jump_landing([0.0, 0.0], [at.x, at.z], Some(reach));
+    let (time, peak) = arts::charge_flight(at.x);
+    let to = Vec3::new(x, 0.0, z);
+    assert_eq!(
+        stage.app.world().get::<Leap>(stage.hero),
+        Some(&Leap {
+            from: Vec3::ZERO,
+            to,
+            time,
+            flown: 0.0,
+            peak,
+            stops: arts::flight_stops(9),
+        })
+    );
+    // In her flight nothing more; landed where it brought her, the next tick.
+    stage.run(0.35, true);
+    assert!(stage.struck().is_empty() && !stage.regenerating());
+    let world = stage.app.world_mut();
+    world.entity_mut(stage.hero).remove::<Leap>();
+    world.get_mut::<Transform>(stage.hero).unwrap().translation = to;
+    stage.run(0.4, true);
+    assert_eq!(stage.struck(), [goblin]);
+    assert!(stage.regenerating());
+    let world = stage.app.world_mut();
+    let keys: Vec<u32> = world
+        .get::<crate::effects::Effects>(stage.hero)
+        .unwrap()
+        .timed()
+        .iter()
+        .map(|timed| timed.effect.art)
+        .collect();
+    assert_eq!(keys, [1015]);
+    let mut blasts = world.query::<&crate::blast::Blasting>();
+    assert_eq!(blasts.iter(world).count(), 1);
+}
+
+#[test]
+fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_acts_part() {
+    // docs/re/arts.md, "The Daemon's", 1101: once `left` is below her act's part
+    // ([`arts::DAEMON_ACTS`]), each hostile creature alive within the ring's reach and its size
+    // takes her burn of the ring's poison for its seconds; once.
+    let record = weapon_art(1101, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
+    let level = 2;
+    let mut stage = Stage::new(9, record.clone());
+    let reach = arts::RING_REACH + crate::arrows::size(0);
+    let near = stage.creature(Vec3::X * (reach - 10.0), true, 40);
+    // Beyond its reach, peaceful, dead: none burns.
+    stage.creature(Vec3::Z * (reach + 10.0), true, 40);
+    stage.creature(Vec3::X * 100.0, false, 40);
+    stage.creature(Vec3::Z * 100.0, true, 0);
+    stage.play(Playing {
+        style: Style::Ring,
+        level,
+        ..Playing::stand_in(near)
+    });
+    let burns = |stage: &Stage| {
+        stage
+            .app
+            .world()
+            .get::<crate::burns::Burns>(stage.hero)
+            .map(|burns| {
+                burns
+                    .burning()
+                    .iter()
+                    .map(|(on, burn)| (*on, burn.damage, burn.kind, burn.left))
+                    .collect::<Vec<_>>()
+            })
+    };
+    stage.run(0.95 - arts::DAEMON_ACTS, true);
+    assert_eq!(burns(&stage), None);
+    stage.run(1.05 - arts::DAEMON_ACTS, true);
+    let seconds = to_f32(arts::daemon_ratio(&record, level));
+    let poison = arts::ring_poison(&record, level, 1.0);
+    assert_eq!(burns(&stage), Some(vec![(near, poison, 3, seconds)]));
+    let rings = stage.drain::<crate::poison_rings::Made>();
+    assert_eq!(rings.len(), 1);
+    assert!(stage.regenerating());
+    // Once.
+    stage.run(0.9, true);
+    assert!(stage.drain::<crate::poison_rings::Made>().is_empty());
+}
+
+#[test]
+fn the_daemons_emperor_fans_its_bolts_and_her_breath_leaves_her_at_her_acts_part() {
+    // docs/re/arts.md, "The Daemon's": once `left` is below her act's part
+    // ([`arts::DAEMON_ACTS`]), 1103 sends its fan of bolts of its magic and its physical damage
+    // toward its target, and 1102's breath leaves her place toward the order's point.
+    let record = weapon_art(1103, [0.0, 0.0], [10.0, 10.0], ([3, 0], [1, 0]));
+    let level = 2;
+    let mut stage = Stage::new(9, record.clone());
+    let goblin = stage.creature(Vec3::X * 200.0, true, 40);
+    stage.play(Playing {
+        style: Style::Fan,
+        level,
+        ..Playing::stand_in(goblin)
+    });
+    stage.run(0.95 - arts::DAEMON_ACTS, true);
+    assert!(stage.drain::<crate::bolts::Launch>().is_empty());
+    stage.run(1.05 - arts::DAEMON_ACTS, true);
+    let bolts = stage.drain::<crate::bolts::Launch>();
+    let n = arts::daemon_ratio(&record, level);
+    assert_eq!(bolts.len(), usize::try_from(2 * n + 1).unwrap());
+    let damages = [
+        arts::ring_poison(&record, level, 1.0),
+        0.0,
+        arts::fan_magic(&record, level, 1.0),
+        0.0,
+    ];
+    for bolt in &bolts {
+        assert_eq!((bolt.shooter, bolt.damages), (stage.hero, damages));
+    }
+    assert!(stage.regenerating());
+
+    let record = weapon_art(1102, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
+    let mut stage = Stage::new(9, record);
+    let hero = stage.hero;
+    stage.play(Playing {
+        style: Style::Breath,
+        point: Vec3::X * 300.0,
+        ..Playing::stand_in(hero)
+    });
+    let breaths = |stage: &mut Stage| {
+        let world = stage.app.world_mut();
+        world.query::<&crate::breath::Breath>().iter(world).count()
+    };
+    stage.run(0.95 - arts::DAEMON_ACTS, true);
+    assert_eq!(breaths(&mut stage), 0);
+    stage.run(1.05 - arts::DAEMON_ACTS, true);
+    assert_eq!(breaths(&mut stage), 1);
+    assert!(stage.regenerating());
+}
+
+#[test]
+fn the_dwarfs_sweep_strikes_its_target_and_the_hostiles_about_it_and_ends_at_the_next_tick() {
+    // docs/re/arts.md, "The Dwarf's", 1084: at its clip's hit point its target takes the strike
+    // of its factor and each hostile creature within the sweep's reach of the target's place
+    // the strike of the sweep's factor; its regeneration starts and it ends at the next tick
+    // ("Which arts end at their act").
+    let record = weapon_art(
+        arts::SWEEP,
+        [1.35, 0.15],
+        [26_000.0, 0.6],
+        ([100, 10], [0; 2]),
+    );
+    let level = 2;
+    let mut stage = Stage::new(8, record.clone());
+    let at = Vec3::X * 60.0;
+    let target = stage.creature(at, true, 40);
+    let about = stage.creature(at + Vec3::Z * 150.0, true, 40);
+    // Beyond its sweep, peaceful, dead: none is struck.
+    stage.creature(at + Vec3::Z * 170.0, true, 40);
+    stage.creature(at + Vec3::X * 20.0, false, 40);
+    stage.creature(at - Vec3::Z * 20.0, true, 0);
+    assert!(arts::sweep_reaches(&record, [0.0, 150.0]));
+    assert!(!arts::sweep_reaches(&record, [0.0, 170.0]));
+    stage.play(Playing {
+        style: Style::Sweep,
+        points: vec![0.3],
+        level,
+        ..Playing::stand_in(target)
+    });
+    stage.run(0.25, true);
+    assert!(stage.struck().is_empty());
+    stage.run(0.35, true);
+    let hits: Vec<(Entity, f32)> = stage
+        .drain::<fight::Hit>()
+        .iter()
+        .map(|hit| (hit.target, hit.share))
+        .collect();
+    let part = arts::sweep_factor(&record, level);
+    assert_eq!(hits, [(target, 1.0), (about, part)]);
+    assert!(stage.regenerating());
+    assert!(stage.playing().is_some());
+    stage.run(0.4, true);
+    assert!(stage.playing().is_none());
+}
+
+#[test]
+fn the_dwarfs_hurl_throws_its_living_target_holds_and_strikes_it_and_ends_at_the_next_tick() {
+    // docs/re/arts.md, "The Dwarf's", 1083: at its clip's hit point its target is thrown through
+    // the air along the line from him, held for the hurl's seconds and struck with the hurl's
+    // factor; its regeneration starts and it ends at the next tick ("Which arts end at their
+    // act").
+    let record = weapon_art(arts::HURL, [400.0, 0.3], [0.9, 0.1], ([0; 2], [0; 2]));
+    let level = 3;
+    let mut stage = Stage::new(8, record.clone());
+    let at = Vec3::new(60.0, 0.0, 80.0);
+    let goblin = stage.creature(at, true, 40);
+    stage.play(Playing {
+        style: Style::Hurl,
+        points: vec![0.3],
+        level,
+        ..Playing::stand_in(goblin)
+    });
+    stage.run(0.25, true);
+    assert!(stage.struck().is_empty());
+    stage.run(0.35, true);
+    let hits: Vec<(Entity, f32)> = stage
+        .drain::<fight::Hit>()
+        .iter()
+        .map(|hit| (hit.target, hit.share))
+        .collect();
+    assert_eq!(hits, [(goblin, arts::hurl_factor(&record, level))]);
+    let world = stage.app.world();
+    let mind = world.get::<Mind>(goblin).unwrap();
+    let speed = arts::hurl_speed(&record, level, (mind.creature, mind.level), mind.big);
+    let along = at.xz().normalize() * speed;
+    assert_eq!(
+        world.get::<Knocked>(goblin),
+        Some(&Knocked {
+            by: stage.hero,
+            left: 0.0,
+            held: arts::hurl_hold(level, mind.level),
+            throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
+            unheld: false,
+        })
+    );
+    assert!(stage.regenerating());
+    stage.run(0.4, true);
+    assert!(stage.playing().is_none());
+}
+
+#[test]
+fn the_dwarfs_cannon_strikes_each_hostile_near_its_line_and_knocks_it_back_unheld() {
+    // docs/re/arts.md, "The Dwarf's", 1087: once `left` is below the cannon's part for the
+    // target's distance the shot goes along the line to his target, every hostile creature
+    // near it struck, his target with the whole damages and the others with their share, each
+    // knocked back by the kicks' roll, its hold taken off at once; its regeneration starts.
+    let record = weapon_art(1087, [9.0, 13.5], [9.0, 13.5], ([0; 2], [0; 2]));
+    let level = 5;
+    let mut stage = Stage::new(8, record.clone());
+    stage.app.insert_resource(crate::terrain::Heights::row(&[]));
+    let target = stage.creature(Vec3::X * 300.0, true, 40);
+    let beyond = stage.creature(Vec3::X * 500.0, true, 40);
+    let beside = stage.creature(Vec3::new(300.0, 0.0, 300.0), true, 40);
+    let peaceful = stage.creature(Vec3::X * 400.0, false, 40);
+    stage.play(Playing {
+        style: Style::Cannon,
+        points: vec![0.43],
+        level,
+        ..Playing::stand_in(target)
+    });
+    let shot = 1.0 - arts::cannon_left(300.0);
+    stage.run(shot - 0.05, true);
+    assert!(stage.struck().is_empty());
+    stage.run(shot + 0.05, true);
+    let hits = stage.drain::<fight::Hit>();
+    let gun = stage
+        .app
+        .world()
+        .resource::<fight::Rules>()
+        .glance_factor(&[], 0.0);
+    let damages = |on_target| arts::cannon_damages(&record, level, [1.0; 4], gun, on_target);
+    let struck: Vec<(Entity, Option<[f32; 4]>)> =
+        hits.iter().map(|hit| (hit.target, hit.fixed)).collect();
+    assert_eq!(
+        struck,
+        [
+            (target, Some(damages(true))),
+            (beyond, Some(damages(false)))
+        ]
+    );
+    assert_eq!(stage.drain::<crate::gun_fires::Impact>().len(), 2);
+    let world = stage.app.world();
+    for knocked in [target, beyond] {
+        assert_eq!(
+            world.get::<Knocked>(knocked),
+            Some(&Knocked {
+                by: stage.hero,
+                left: arts::CANNON_KNOCK,
+                held: 0.0,
+                throw: None,
+                unheld: true,
+            })
+        );
+    }
+    for other in [beside, peaceful] {
+        assert!(world.get::<Knocked>(other).is_none());
+    }
+    assert!(stage.regenerating());
+    // Once.
+    stage.run(shot + 0.1, true);
+    assert!(stage.struck().is_empty());
+}
+
+#[test]
+fn the_flamers_flames_burn_the_hostiles_before_him_on_his_layer_at_its_runs_in_its_window() {
+    // docs/re/arts.md, "The Dwarf's", 1085: from its clip's first hit point, at every run while
+    // `left` lies within its flames' part ([`arts::FLAMES`]), each creature near the flames'
+    // line on his layer, alive, hostile and reached by a straight way burns, once a burn, with
+    // the flames' fire for their seconds; below the part's end it marks its act. The creatures
+    // here stand within the line's reach whichever way it runs, or beyond it in every way.
+    let record = weapon_art(1085, [0.0; 2], [9.0, 13.5], ([3, 0], [1, 0]));
+    let level = 2;
+    let mut stage = Stage::new(8, record.clone());
+    stage.app.insert_resource(crate::terrain::Heights::row(&[]));
+    let way = |stage: &mut Stage, creature: Entity, level: crate::terrain::Level| {
+        stage
+            .app
+            .world_mut()
+            .entity_mut(creature)
+            .insert(crate::crowd::InTheWay::of(0, 0, level));
+    };
+    let near = stage.creature(Vec3::new(20.0, 0.0, 20.0), true, 40);
+    way(&mut stage, near, None);
+    // Beyond the line's reach, peaceful, on a floor above him: none burns.
+    for (at, hostile, level) in [
+        (Vec3::new(20.0, 0.0, 500.0), true, None),
+        (Vec3::new(30.0, 0.0, 20.0), false, None),
+        (Vec3::new(20.0, 0.0, 30.0), true, Some((1, 2, 0))),
+    ] {
+        let creature = stage.creature(at, hostile, 40);
+        way(&mut stage, creature, level);
+    }
+    let hero = stage.hero;
+    stage.play(Playing {
+        style: Style::Flamer,
+        points: vec![0.1],
+        level,
+        ..Playing::stand_in(hero)
+    });
+    let burned = |stage: &Stage| {
+        stage
+            .app
+            .world()
+            .get::<crate::burns::Burns>(stage.hero)
+            .map(|burns| {
+                burns
+                    .burning()
+                    .iter()
+                    .map(|(on, burn)| (*on, burn.damage, burn.kind, burn.left))
+                    .collect::<Vec<_>>()
+            })
+    };
+    // Its hit point passed, its regeneration started, but before the flames' part: no burn.
+    stage.run(1.0 - arts::FLAMES[0] - 0.05, true);
+    assert!(stage.regenerating());
+    assert_eq!(burned(&stage), None);
+    // Within its part, between the ticks: none.
+    stage.run(0.5, false);
+    assert_eq!(burned(&stage), None);
+    stage.run(0.5, true);
+    let gun = stage
+        .app
+        .world()
+        .resource::<fight::Rules>()
+        .glance_factor(&[], 0.0);
+    let fire = arts::gun_damage(record.value_58, level, 1.0, gun);
+    let seconds = to_f32(arts::flame_seconds(&record, level));
+    assert_eq!(burned(&stage), Some(vec![(near, fire, 1, seconds)]));
+    // Past the flames' part, its act.
+    stage.run(1.0 - arts::FLAMES[1] + 0.05, true);
+    assert_eq!(
+        stage.playing().map(|p| (p.struck, p.acted)),
+        Some((2, Some(0)))
+    );
+}
+
+#[test]
+fn the_dwarfs_gun_rundum_shoots_its_target_then_those_gathered_at_its_hit_points_at_the_ticks() {
+    // docs/re/arts.md, "The Dwarf's", 1078 with a gun: at each hit point of its clip, at the
+    // world's first tick past it, the shot 0 takes the order's target, the shots 1 to 3 the
+    // gathered three in turn and the shot 4 no one, toward the order's point, turning him to each;
+    // the first starts its regeneration.
+    let mut stage = Stage::new(
+        8,
+        weapon_art(arts::DWARF_RUNDUM, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])),
+    );
+    let target = stage.creature(Vec3::X * 300.0, true, 40);
+    let gathered: Vec<Entity> = [100.0, 200.0, 300.0]
+        .map(|z| stage.creature(Vec3::new(50.0, 0.0, z), true, 40))
+        .to_vec();
+    stage
+        .app
+        .world_mut()
+        .entity_mut(stage.hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            gun: true,
+            ..default()
+        }));
+    let point = Vec3::new(0.0, 0.0, 500.0);
+    stage.play(Playing {
+        style: Style::Rundum,
+        points: vec![0.2, 0.35, 0.5, 0.6, 0.65],
+        gathered: gathered.clone(),
+        point,
+        ..Playing::stand_in(target)
+    });
+    stage.run(0.1, true);
+    assert!(stage.drain::<crate::sfx::Gunfire>().is_empty());
+    // Its first two points passed at one tick: two shots.
+    stage.run(0.4, true);
+    assert_eq!(stage.struck(), [target, gathered[0]]);
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 2);
+    assert!(stage.regenerating());
+    // Between the ticks none.
+    stage.run(0.62, false);
+    assert!(stage.struck().is_empty());
+    // The rest, the last at no one, toward the order's point.
+    stage.run(0.7, true);
+    assert_eq!(stage.struck(), gathered[1..]);
+    assert_eq!(stage.drain::<crate::sfx::Gunfire>().len(), 3);
+    let rotation = stage
+        .app
+        .world()
+        .get::<Transform>(stage.hero)
+        .unwrap()
+        .rotation;
+    assert!((rotation * Vec3::X).distance(Vec3::Z) < 1e-4, "{rotation}");
+    assert_eq!(
+        stage.playing().map(|p| (p.fired, p.acted)),
+        Some((5, Some(0)))
+    );
+}
+
+/// The right button's world ([`aim`]): the Gladiator at `here` with his `Attacke` 1059, of the
+/// launch type 1, selected and in his list, the cursor at the middle of an 800 × 600 window over
+/// the ground at `over`, of the ground `heights`: the app and the hero.
+fn right_button(here: Vec3, over: Vec3, heights: crate::terrain::Heights) -> (App, Entity) {
+    use bevy::camera::CameraProjection;
+    let record = weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let entry = opensacred_data::heroes::HeroArt {
+        table: 2,
+        id: 1059,
+        level: 1,
+        bonus: 0,
+        flags: 0,
+        time: 15.0,
+        factor: 1.0,
+        remaining: 0.0,
+    };
+    let mut arts = HeroArts::new_game(
+        std::path::Path::new("no assets"),
+        2,
+        &[entry],
+        Vec::new(),
+        None,
+    );
+    arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: Vec::new(),
+        weapon_arts: vec![record],
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(crate::hud::Pointer(Some(Vec2::new(400.0, 300.0))))
+        .insert_resource(crate::under_cursor::UnderCursor(None))
+        .insert_resource(Selected(Some(1059)))
+        .insert_resource(arts)
+        .insert_resource(heights)
+        .add_message::<crate::trample::Start>()
+        .add_systems(Update, aim);
+    let world = app.world_mut();
+    let mut projection = OrthographicProjection {
+        far: 5_000.0,
+        ..OrthographicProjection::default_3d()
+    };
+    projection.update(800.0, 600.0);
+    let mut camera = Camera::default();
+    camera.computed.clip_from_view = projection.get_clip_from_view();
+    camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+        physical_size: UVec2::new(800, 600),
+        scale_factor: 1.0,
+    });
+    world.spawn((
+        camera,
+        GlobalTransform::from(
+            Transform::from_translation(over + Vec3::Y * 1_000.0).looking_at(over, Vec3::Z),
+        ),
+    ));
+    let hero = world
+        .spawn((
+            Transform::from_translation(here),
+            GlobalTransform::from_translation(here),
+            Body::standing(),
+        ))
+        .id();
+    (app, hero)
+}
+
+/// A hostile goblin of the level 1 at `at`, alive, on the level `level`, the creature under the
+/// cursor of the world of [`right_button`].
+fn goblin_under_cursor(app: &mut App, at: Vec3, level: crate::terrain::Level) -> Entity {
+    let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    mind.thinks.level = 1;
+    let health = Health {
+        current: 40,
+        most: 100,
+        level: 1,
+    };
+    let world = app.world_mut();
+    let goblin = world
+        .spawn((
+            GlobalTransform::from_translation(at),
+            mind,
+            health,
+            crate::crowd::InTheWay::of(0, 0, level),
+        ))
+        .id();
+    world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(goblin);
+    goblin
+}
+
+/// What a press of the right button left the hero of [`right_button`]: his order to make an art,
+/// whether he still attacks, where his order still to take sends him and whether he was stopped.
+type Pressed = (Option<Making>, bool, (Option<Vec3>, bool));
+
+/// A press of the right button in the world of [`right_button`], the hero's art ready where
+/// `ready`, Ctrl held where `ctrl`, the hero attacking the creature of `before` and walking to its
+/// place before it, else standing: what it left him ([`Pressed`]).
+fn press_right(
+    app: &mut App,
+    hero: Entity,
+    (ready, ctrl): (bool, bool),
+    before: Option<(Entity, Vec3)>,
+) -> Pressed {
+    let world = app.world_mut();
+    world.resource_mut::<HeroArts>().arts.entries[0].remaining = if ready { 0.0 } else { 5.0 };
+    let mut body = Body::standing();
+    let mut hero_now = world.entity_mut(hero);
+    hero_now.remove::<(Making, crate::attack::Attack)>();
+    if let Some((attacked, away)) = before {
+        body.send(away);
+        hero_now.insert(crate::attack::Attack::ordered(attacked));
+    }
+    hero_now.insert(body);
+    let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+    keys.reset_all();
+    if ctrl {
+        keys.press(KeyCode::ControlLeft);
+    }
+    let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+    buttons.reset_all();
+    buttons.press(MouseButton::Right);
+    app.update();
+    let hero = app.world().entity(hero);
+    (
+        hero.get::<Making>().copied(),
+        hero.contains::<crate::attack::Attack>(),
+        hero.get::<Body>()
+            .map_or((None, false), Body::order_and_halt),
+    )
+}
+
+/// Whether the art 1059 of the hero of [`right_button`] is ready.
+fn attacke_ready(app: &App) -> bool {
+    app.world().resource::<HeroArts>().arts.ready(1059)
+}
+
+#[test]
+fn a_ready_art_on_the_hostile_under_the_cursor_is_made_on_it_at_the_grounds_point() {
+    // docs/re/arts.md, "The right button": the order carries the creature under the cursor and
+    // the point under the cursor, not the creature's place; with the art ready the hero takes it
+    // as his weapon art's order, his attack ending.
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let (here, there, over) = (at(5.0, 5.0), at(8.0, 5.0), at(8.0, 7.0));
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[]));
+    let goblin = goblin_under_cursor(&mut app, there, None);
+    let (making, attacks, _) = press_right(&mut app, hero, (true, false), Some((goblin, there)));
+    let making = making.expect("the art is made");
+    assert_eq!(
+        (making.art, making.target, making.level),
+        (1059, goblin, None)
+    );
+    assert!(making.point.is_some_and(|point| point.distance(over) < 1.0));
+    assert!(!attacks);
+}
+
+#[test]
+fn an_art_not_ready_walks_the_hero_to_its_targets_place_and_under_ctrl_does_nothing() {
+    // docs/re/arts.md, "The right button": the hero's handler takes an art not ready as an order
+    // to walk to the target's place; with Ctrl held the hero neither moves, nor strikes, nor
+    // plays a clip.
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let (here, there, over) = (at(5.0, 5.0), at(8.0, 5.0), at(8.0, 7.0));
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[]));
+    let goblin = goblin_under_cursor(&mut app, there, None);
+    let away = at(2.0, 2.0);
+    let (making, attacks, (order, halted)) =
+        press_right(&mut app, hero, (false, false), Some((goblin, away)));
+    assert_eq!(making, None);
+    assert!(!attacks);
+    assert_eq!((order, halted), (Some(there), false));
+    // Under Ctrl, the hero standing: he stays as he stands.
+    assert_eq!(
+        press_right(&mut app, hero, (false, true), None),
+        (None, false, (None, false))
+    );
+}
+
+#[test]
+fn a_ready_art_at_a_hostile_on_another_level_stops_the_hero_and_one_not_ready_walks_to_it() {
+    // docs/re/arts.md, "The right button": the launch type 1 is refused at a target whose layer
+    // is not the hero's, which stops him where he stands, nothing made and no regeneration
+    // started; an art not ready is the walk to the target's place before the launch test is
+    // asked.
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let (here, there, over) = (at(5.0, 5.0), at(8.0, 5.0), at(8.0, 7.0));
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[]));
+    let goblin = goblin_under_cursor(&mut app, there, Some((0, 0, 1)));
+    let away = at(2.0, 2.0);
+    let (making, attacks, (order, halted)) =
+        press_right(&mut app, hero, (true, false), Some((goblin, away)));
+    assert_eq!(making, None);
+    assert!(!attacks);
+    assert_eq!((order, halted), (None, true));
+    assert!(attacke_ready(&app));
+    let (making, _, (order, _)) = press_right(&mut app, hero, (false, false), Some((goblin, away)));
+    assert_eq!((making, order), (None, Some(there)));
+}
+
+#[test]
+fn a_ready_art_at_a_hostile_with_neither_a_line_nor_a_way_to_it_stops_the_hero() {
+    // docs/re/arts.md, "The special weapon arts": an art of the launch type 1 wants a line of
+    // sight to its enemy, else a way to its place; refused, the weapon art stops the hero
+    // ("The right button").
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let (here, there, over) = (at(1.0, 5.0), at(6.0, 5.0), at(6.0, 7.0));
+    let (mut app, hero) = right_button(here, over, column_walled(None));
+    let goblin = goblin_under_cursor(&mut app, there, None);
+    let away = at(1.0, 2.0);
+    let (making, attacks, (order, halted)) =
+        press_right(&mut app, hero, (true, false), Some((goblin, away)));
+    assert_eq!(making, None);
+    assert!(!attacks);
+    assert_eq!((order, halted), (None, true));
+    assert!(attacke_ready(&app));
+    // A gap down the wall: a way round it, and the art is made.
+    app.insert_resource(column_walled(Some(20)));
+    let (making, ..) = press_right(&mut app, hero, (true, false), Some((goblin, away)));
+    assert!(making.is_some_and(|making| making.target == goblin));
+}
+
+/// The hero's facing after `seconds` of [`spin`]'s turns in eight frames, as it makes `art`.
+fn spun(art: u16, seconds: f32) -> Vec3 {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    world.init_resource::<Time>();
+    let target = world.spawn_empty().id();
+    let making = Making {
+        art,
+        target,
+        point: None,
+        level: None,
+    };
+    let hero = world
+        .spawn((
+            Transform::default(),
+            making,
+            Playing::stand_in(target),
+            Body::standing(),
+        ))
+        .id();
+    for _ in 0..8 {
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(seconds / 8.0));
+        world.run_system_once(spin).expect("spin runs");
+    }
+    world.get::<Transform>(hero).expect("the hero").rotation * Vec3::X
+}
+
+#[test]
+fn the_whirling_blow_turns_its_maker_a_whole_turn_in_360_degrees_over_its_rate_and_no_other_art() {
+    // docs/re/arts.md, "The Seraphim's", 1020: while it runs her heading turns by its rate of
+    // degrees a second of the frame's time, a whole turn in a whole turn's degrees over that
+    // rate; no other art sets the bit that turns her.
+    let turn = 360.0 / WHIRL_SPIN;
+    assert!(spun(WHIRLING_BLOW, turn / 2.0).distance(-Vec3::X) < 1e-3);
+    assert!(spun(WHIRLING_BLOW, turn).distance(Vec3::X) < 1e-3);
+    assert!(spun(WHIRLING_BLOW, turn / 8.0).distance(Vec3::X) > 0.1);
+    assert!(spun(1069, turn / 2.0).distance(Vec3::X) < 1e-6);
+}
+
+#[test]
+fn the_hurled_blades_strike_the_nearest_hostile_they_touch_at_the_ticks_each_until_another() {
+    // docs/re/arts.md, "The Seraphim's", 1054: each run strikes, with the art's factor, the
+    // creature that the point of her socket touches by the sum of its size and the item's,
+    // unless it is the one struck last, and it becomes the last; the nearest creature touched
+    // stands for the first that the original finds, and where that may not be struck nothing is
+    // (docs/decisions/arts.md, "Hurled blade strikes the nearest creature it touches").
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .add_message::<fight::Hit>()
+        .add_message::<Spark>()
+        .add_systems(Update, blades);
+    let target = app.world_mut().spawn_empty().id();
+    let blade = Blade {
+        right: true,
+        size: 50.0,
+    };
+    let hero = app
+        .world_mut()
+        .spawn((
+            Playing {
+                style: Style::Blades,
+                level: 3,
+                factor: 1.6,
+                ..Playing::stand_in(target)
+            },
+            blade,
+            Making {
+                art: 1054,
+                target,
+                point: None,
+                level: None,
+            },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Name::new(blade_bones(blade)[0]),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    let reach = opensacred_rules::arrows::SIZE + blade.size;
+    let creature = |app: &mut App, at: f32, hostile: bool| {
+        let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        mind.turned = !hostile;
+        let health = Health {
+            current: 40,
+            most: 100,
+            level: 1,
+        };
+        app.world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::X * at),
+                mind,
+                health,
+            ))
+            .id()
+    };
+    let near = creature(&mut app, reach * 0.25, true);
+    let far = creature(&mut app, reach * 0.75, true);
+    let run = |app: &mut App, ticked: bool| {
+        app.world_mut().resource_mut::<WorldTick>().seconds = ticked.then_some(0.1);
+        app.update();
+        let world = app.world_mut();
+        let sparks: Vec<(u16, Entity, Entity)> = world
+            .resource_mut::<Messages<Spark>>()
+            .drain()
+            .map(|spark| (spark.art, spark.by, spark.on))
+            .collect();
+        let hits: Vec<(Entity, f32, Option<u32>)> = world
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .map(|hit| (hit.target, hit.share, hit.art))
+            .collect();
+        assert_eq!(
+            sparks,
+            hits.iter()
+                .map(|&(on, ..)| (1054, hero, on))
+                .collect::<Vec<_>>()
+        );
+        hits
+    };
+    assert_eq!(run(&mut app, true), [(near, 1.6, Some(3))]);
+    // Between the ticks, and at the next with the last struck nearest: nothing.
+    assert!(run(&mut app, false).is_empty());
+    assert!(run(&mut app, true).is_empty());
+    // The nearest gone beyond the blade's reach: the other.
+    let away = GlobalTransform::from_translation(Vec3::X * (reach + 10.0));
+    app.world_mut().entity_mut(near).insert(away);
+    assert_eq!(run(&mut app, true), [(far, 1.6, Some(3))]);
+    // Back, it is struck again.
+    let back = GlobalTransform::from_translation(Vec3::X * (reach * 0.25));
+    app.world_mut().entity_mut(near).insert(back);
+    assert_eq!(run(&mut app, true), [(near, 1.6, Some(3))]);
+    // A peaceful creature nearer than both: nothing.
+    creature(&mut app, reach * 0.1, false);
+    app.world_mut().entity_mut(near).insert(away);
+    assert!(run(&mut app, true).is_empty());
+}
+
+/// Where the hero of [`art_in_play`] stands, on the open ground of its sector.
+const HERE: Vec3 = Vec3::new(300.0, 0.0, 300.0);
+
+/// A hostile goblin of the level 1 at `at`, whom the hero's arts take.
+fn goblin_at(world: &mut World, at: Vec3) -> Entity {
+    let mut mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+    mind.side = 2;
+    mind.level = 1;
+    world
+        .spawn((
+            Transform::from_translation(at),
+            GlobalTransform::from_translation(at),
+            mind,
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id()
+}
+
+/// A weapon art's record of `id`: its factor `10 + 20·L`, its values from `+0x58` `12 + 3·L`.
+fn plain_weapon_art(id: u16) -> WeaponArt {
+    WeaponArt {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [10.0, 1.0],
+        distance: 100,
+        launch: 1,
+        factor: [10.0, 20.0],
+        value_58: [12.0, 3.0],
+        value_60: [0; 2],
+        value_68: [0; 2],
+        classes: 0,
+        flags: 0,
+    }
+}
+
+/// An app that runs the art `art` of the style `style` in play at `target`, its point 100 east
+/// of [`HERE`], made by the hero of the kind `kind` by day at [`HERE`], of the level 10 and 100
+/// of 200 health, the records `records` its tables', its clip of 1 s at the node 5 of the player
+/// of [`Clips::played_by`]: the app, the hero and the player.
+fn art_in_play(
+    (art, style, kind): (u16, Style, u32),
+    records: Vec<WeaponArt>,
+    target: impl FnOnce(&mut World) -> Entity,
+) -> (App, Entity, Entity) {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .insert_resource(GameSpeed(1.0))
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<fight::Rules>()
+        .init_resource::<Experience>()
+        .insert_resource(Dice(Rng::of(1, 2, 3)))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<Assets<AnimationGraph>>()
+        .init_resource::<crate::motions::Factors>()
+        .init_resource::<crate::crowd::Nearest>()
+        .init_resource::<crate::crowd::Crowd>()
+        .insert_resource(crate::terrain::Heights::row(&[]))
+        .add_message::<fight::Hit>()
+        .add_message::<crate::voices::BattleCry>()
+        .add_message::<crate::events::Made>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::spells::Acts>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::sfx::Gunfire>()
+        .add_message::<Spark>()
+        .add_message::<crate::poison_rings::Made>()
+        .add_message::<crate::gun_fires::Impact>()
+        .add_systems(Update, make);
+    let world = app.world_mut();
+    world.resource_mut::<Experience>().level = 10;
+    world.insert_resource(HeroArts {
+        kind,
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: records,
+        }),
+        ..default()
+    });
+    let node = AnimationNodeIndex::new(5);
+    let mut animations = AnimationPlayer::default();
+    animations.start(node);
+    let player = world.spawn((animations, AnimationTransitions::new())).id();
+    world.insert_resource(Clips::played_by(player));
+    let target = target(world);
+    let point = HERE + Vec3::X * 100.0;
+    let hero = world
+        .spawn((
+            Transform::from_translation(HERE),
+            Body::standing(),
+            Making {
+                art,
+                target,
+                point: Some(point),
+                level: None,
+            },
+            Playing {
+                style,
+                node,
+                point,
+                ..Playing::stand_in(target)
+            },
+            Health {
+                current: 100,
+                most: 200,
+                level: 10,
+            },
+        ))
+        .id();
+    (app, hero, player)
+}
+
+/// One frame of `app`, `share` of the clip of `player` played, a tick of the world's in it where
+/// `ticked`.
+fn played_at(app: &mut App, player: Entity, share: f32, ticked: bool) {
+    let world = app.world_mut();
+    world.resource_mut::<WorldTick>().seconds = ticked.then_some(0.1);
+    if let Some(mut animations) = world.get_mut::<AnimationPlayer>(player)
+        && let Some(clip) = animations.animation_mut(AnimationNodeIndex::new(5))
+    {
+        clip.seek_to(share);
+    }
+    app.update();
+}
+
+/// The timed effects of `bearer` in `app`: their ids, whole values, keys and seconds left.
+fn timed_on(app: &App, bearer: Entity) -> Vec<(u32, i32, u32, f32)> {
+    app.world()
+        .get::<crate::effects::Effects>(bearer)
+        .map(|effects| {
+            effects
+                .timed()
+                .iter()
+                .map(|timed| {
+                    let effect = timed.effect;
+                    (effect.id, effect.whole, effect.art, timed.left)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn her_arts_act_at_their_share_take_a_click_at_the_second_tick_after_and_end_at_the_second_after_the_stance()
+ {
+    // docs/re/arts.md, "Her arts' ends": each art of her executor runs at the world's ticks, acts
+    // once at its share of the clip and plays its clip to its end; "The click after the act": a
+    // click after her act is taken at the second tick after it; "The art's end and the stance
+    // after it": the art ends at the second tick after its stance started.
+    for (art, style, left) in [
+        (1033, Style::Kiss, arts::KISSES),
+        (1024, Style::Dominate, arts::DOMINATES),
+        (1035, Style::Bats, arts::BATS),
+        (1031, Style::MasterBite, arts::MASTER_BITES),
+        (1034, Style::Raise, arts::RAISES),
+        (1026, Style::Summon, arts::SUMMONS),
+        (1030, Style::Bite, arts::BITES),
+        (1028, Style::Dash, arts::DASHES),
+        (1022, Style::Changeling, arts::CHANGES),
+    ] {
+        let kind = arts::VAMPIRESS_BY_DAY;
+        let (mut app, hero, player) = art_in_play((art, style, kind), Vec::new(), |world| {
+            goblin_at(world, HERE + Vec3::X * 60.0)
+        });
+        let playing = |app: &App| {
+            let playing = app.world().get::<Playing>(hero)?;
+            Some((
+                playing.struck,
+                playing.acted,
+                playing.lets_go(),
+                playing.stance,
+            ))
+        };
+        let point = 1.0 - left;
+        // Before its share at a tick, and past it between the ticks: no act.
+        played_at(&mut app, player, point - 0.05, true);
+        played_at(&mut app, player, point + 0.02, false);
+        assert_eq!(playing(&app), Some((0, None, false, None)), "{art}");
+        // Past it at a tick: its act; a click taken at the second tick after it.
+        played_at(&mut app, player, point + 0.02, true);
+        assert_eq!(playing(&app), Some((1, Some(0), false, None)), "{art}");
+        played_at(&mut app, player, point + 0.03, true);
+        assert_eq!(playing(&app), Some((1, Some(1), false, None)), "{art}");
+        played_at(&mut app, player, point + 0.04, true);
+        assert_eq!(playing(&app), Some((1, Some(2), true, None)), "{art}");
+        // Its stance as the clip's last blend is left, between the ticks; at its first tick the
+        // art plays on, at its second it ends.
+        played_at(&mut app, player, 0.95, false);
+        assert_eq!(playing(&app), Some((1, Some(2), true, Some(0))), "{art}");
+        played_at(&mut app, player, 0.96, true);
+        assert_eq!(playing(&app).and_then(|(.., stance)| stance), Some(1));
+        assert!(app.world().get::<Making>(hero).is_some(), "{art}");
+        played_at(&mut app, player, 0.97, true);
+        assert_eq!(playing(&app), None, "{art}");
+        assert!(app.world().get::<Making>(hero).is_none(), "{art}");
+    }
+}
+
+#[test]
+fn her_bite_holds_its_living_foe_drains_it_and_gives_her_the_drain_up_to_her_most() {
+    // docs/re/arts.md, "The Vampiress's", 1030: below `arts::BITES` left of its clip its target
+    // is held with the effect 15 keyed by 1030 for `arts::BITE_HOLD` and struck with a fixed
+    // physical damage of its drain, and she takes as much health, at most her most;
+    // docs/decisions/arts.md, "Domination and bite of a living foe alone".
+    use opensacred_rules::fight::TIME;
+    let record = plain_weapon_art(1030);
+    let drain = arts::bite_drain(&record, 1);
+    let bite = |side: u8, health: u32| {
+        let records = vec![record.clone()];
+        let (mut app, hero, player) = art_in_play(
+            (1030, Style::Bite, arts::VAMPIRESS_BY_DAY),
+            records,
+            |world| {
+                let goblin = goblin_at(world, HERE + Vec3::X * 60.0);
+                world.get_mut::<Mind>(goblin).unwrap().side = side;
+                goblin
+            },
+        );
+        app.world_mut().get_mut::<Health>(hero).unwrap().current = health;
+        played_at(&mut app, player, 1.0 - arts::BITES + 0.02, true);
+        let target = app.world().get::<Playing>(hero).unwrap().target();
+        let hits: Vec<fight::Hit> = app
+            .world_mut()
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .collect();
+        let struck: Vec<_> = hits
+            .iter()
+            .map(|hit| (hit.target, hit.fixed, hit.kind))
+            .collect();
+        let held = timed_on(&app, target);
+        let health = app.world().get::<Health>(hero).unwrap().current;
+        (target, struck, held, health)
+    };
+    let (target, struck, held, health) = bite(2, 100);
+    let fixed = Some([f32::from(u16::try_from(drain).unwrap()), 0.0, 0.0, 0.0]);
+    assert_eq!(struck, [(target, fixed, fight::Kind::Plain)]);
+    assert_eq!(held, [(TIME, 0, 1030, arts::BITE_HOLD)]);
+    assert_eq!(health, 100 + drain);
+    assert_eq!(bite(2, 190).3, 200);
+    // A friend is neither held, struck nor drained.
+    let (_, struck, held, health) = bite(3, 100);
+    assert!(struck.is_empty() && held.is_empty());
+    assert_eq!(health, 100);
+}
+
+#[test]
+fn her_domination_holds_a_living_foe_but_a_boss_under_the_effect_13_of_her_level_for_its_seconds() {
+    // docs/re/arts.md, "The Vampiress's", 1024: below `arts::DOMINATES` left of its clip its
+    // target, no boss nor champion, is stopped and takes the effect 13 of the whole value her
+    // level for its seconds; docs/decisions/arts.md, "Domination and bite of a living foe
+    // alone".
+    let record = plain_weapon_art(1024);
+    let dominate = |side: u8, rank: Option<fight::Rank>| {
+        let records = vec![record.clone()];
+        let (mut app, hero, player) = art_in_play(
+            (1024, Style::Dominate, arts::VAMPIRESS_BY_DAY),
+            records,
+            |world| {
+                let goblin = goblin_at(world, HERE + Vec3::X * 60.0);
+                world.get_mut::<Mind>(goblin).unwrap().side = side;
+                if let Some(rank) = rank {
+                    world.entity_mut(goblin).insert(fight::Ranked(rank));
+                }
+                goblin
+            },
+        );
+        played_at(&mut app, player, 1.0 - arts::DOMINATES + 0.02, true);
+        let target = app.world().get::<Playing>(hero).unwrap().target();
+        timed_on(&app, target)
+    };
+    let seconds = arts::domination_seconds(&record, 1, 1);
+    assert_eq!(dominate(2, None), [(arts::DOMINATED, 10, 0, seconds)]);
+    for rank in [fight::Rank::Boss, fight::Rank::Champion] {
+        assert!(dominate(2, Some(rank)).is_empty(), "{rank:?}");
+    }
+    assert!(dominate(3, None).is_empty());
+}
+
+#[test]
+fn her_master_bite_turns_a_foe_below_her_bound_over_and_waits_for_one_of_no_big_type() {
+    // docs/re/arts.md, "The Vampiress's", 1031: below `arts::MASTER_BITES` left of its clip its
+    // target, of no big type and of a level below `0.4·l + 5·L`, takes the effect 14 of the whole
+    // value 1 keyed by 1031 for its seconds; without a target of no big type it waits.
+    let record = plain_weapon_art(1031);
+    let bite = |level: u32, big: bool| {
+        let records = vec![record.clone()];
+        let (mut app, hero, player) = art_in_play(
+            (1031, Style::MasterBite, arts::VAMPIRESS_BY_DAY),
+            records,
+            |world| {
+                let goblin = goblin_at(world, HERE + Vec3::X * 60.0);
+                let mut mind = world.get_mut::<Mind>(goblin).unwrap();
+                mind.big = big;
+                world.get_mut::<Health>(goblin).unwrap().level = level;
+                goblin
+            },
+        );
+        played_at(&mut app, player, 1.0 - arts::MASTER_BITES + 0.02, true);
+        let playing = app.world().get::<Playing>(hero).unwrap();
+        let (struck, target) = (playing.struck, playing.target());
+        (struck, timed_on(&app, target))
+    };
+    let seconds = arts::master_bite_seconds(&record, 1);
+    let converted = opensacred_rules::spells::CONVERTED;
+    assert_eq!(bite(1, false), (1, vec![(converted, 1, 1031, seconds)]));
+    // Of the level of her bound: it acts, but takes none.
+    assert_eq!(bite(9, false), (1, Vec::new()));
+    // Of a big type: it waits.
+    assert_eq!(bite(1, true), (0, Vec::new()));
+}
+
+#[test]
+fn her_call_of_the_wolf_summons_her_kinds_wolf_of_her_level_and_the_calls_about_its_point() {
+    // docs/re/arts.md, "The Vampiress's", 1026: below `arts::SUMMONS` left of its clip a
+    // summoning at the first point about the call's that a straight way from her reaches makes a
+    // wolf of her level and the call's by day for her follower.
+    let kind = arts::VAMPIRESS_BY_DAY;
+    let (mut app, hero, player) = art_in_play((1026, Style::Summon, kind), Vec::new(), |world| {
+        world.spawn_empty().id()
+    });
+    played_at(&mut app, player, 1.0 - arts::SUMMONS + 0.02, true);
+    let summonings: Vec<_> = app
+        .world_mut()
+        .query::<(&crate::followers::Summoning, &Transform)>()
+        .iter(app.world())
+        .map(|(summoning, at)| (summoning.makes(), at.translation))
+        .collect();
+    let wolf = opensacred_rules::casts::summoned(kind, 0);
+    let level = arts::wolf_level(10, 1, false);
+    assert_eq!(summonings.len(), 1);
+    assert_eq!(summonings[0].0, (hero, wolf, level));
+    // The first radius's point, within 10 of the call's along each axis.
+    let off = summonings[0].1 - (HERE + Vec3::X * 100.0);
+    assert!(off.x.abs() <= 10.0 && off.z.abs() <= 10.0, "{off}");
+}
+
+#[test]
+fn her_awakening_stands_its_dead_up_as_her_follower_for_twice_its_factor_in_seconds() {
+    // docs/re/arts.md, "The Vampiress's", 1034: below `arts::RAISES` left of its clip its dead
+    // creature rises as her follower for twice its factor in seconds (the effect 29).
+    let record = plain_weapon_art(1034);
+    let (mut app, hero, player) = art_in_play(
+        (1034, Style::Raise, arts::VAMPIRESS_BY_DAY),
+        vec![record.clone()],
+        |world| {
+            let at = HERE + Vec3::X * 60.0;
+            let mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+            world
+                .spawn((
+                    Transform::from_translation(at),
+                    GlobalTransform::from_translation(at),
+                    crate::npcs::Corpse {
+                        creature: 76,
+                        class: 2,
+                        dialogue: false,
+                        level: None,
+                        hostile: true,
+                        flags: 0,
+                    },
+                    crate::npcs::Stashed {
+                        mind,
+                        way: crate::crowd::InTheWay::of(0, 0, None),
+                        lain: 3.0,
+                    },
+                    Dies::default(),
+                ))
+                .id()
+        },
+    );
+    app.insert_resource(crate::npcs::Npcs::bare(&[]));
+    played_at(&mut app, player, 1.0 - arts::RAISES + 0.02, true);
+    let dead = app.world().get::<Playing>(hero).unwrap().target();
+    let world = app.world();
+    assert!(world.get::<Dies>(dead).is_none());
+    assert!(world.get::<crate::npcs::Corpse>(dead).is_none());
+    let master = world
+        .get::<crate::followers::Follower>(dead)
+        .map(|f| f.master);
+    assert_eq!(master, Some(hero));
+    let flags = world.get::<Mind>(dead).unwrap().flags;
+    assert_ne!(flags & crate::followers::RAISED, 0);
+    let seconds = arts::raised_seconds(&record, 1);
+    assert_eq!(
+        timed_on(&app, dead),
+        [(crate::effects::LIFETIME, 0, 0, seconds)]
+    );
+}
+
+#[test]
+fn the_vipers_kick_stuns_its_target_and_the_heros_hostiles_within_its_radius_under_the_effect_35() {
+    // docs/re/arts.md, "The Dark Elf's", 1042: once `left` is below `arts::VIPER_LEFT`, its
+    // target and every other creature of the hero's list within `[+0x50] + [+0x54]·L` of it, each by a kick's
+    // roll, stopped, held for `[+0x58] + [+0x5C]·L` seconds, the effect 35 for that time keyed
+    // by 1042, and an object 864 at it; docs/decisions/arts.md, "Viper holds each by its own
+    // period".
+    use opensacred_rules::spells::BORNE;
+    let record = plain_weapon_art(1042);
+    let (radius, seconds) = arts::viper(&record, 1);
+    let mut others = Vec::new();
+    let (mut app, hero, player) =
+        art_in_play((1042, Style::Viper, 0), vec![record.clone()], |world| {
+            let target = goblin_at(world, HERE + Vec3::X * 60.0);
+            let near = goblin_at(world, HERE + Vec3::X * (60.0 + radius - 10.0));
+            let far = goblin_at(world, HERE + Vec3::X * (60.0 + radius + 10.0));
+            others.extend([near, far]);
+            target
+        });
+    let target = app.world().get::<Playing>(hero).unwrap().target();
+    let [near, far] = [others[0], others[1]];
+    app.world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![near, target, far];
+    played_at(&mut app, player, 1.0 - arts::VIPER_LEFT - 0.05, true);
+    assert!(timed_on(&app, target).is_empty());
+    played_at(&mut app, player, 1.0 - arts::VIPER_LEFT + 0.02, true);
+    for stung in [target, near] {
+        assert_eq!(timed_on(&app, stung), [(BORNE, 0, 1042, seconds)]);
+        assert!(app.world().get::<Mind>(stung).unwrap().held());
+    }
+    assert!(timed_on(&app, far).is_empty());
+    assert!(!app.world().get::<Mind>(far).unwrap().held());
+    let mut circles: Vec<Entity> = app
+        .world_mut()
+        .query::<&crate::dark_sights::Sight>()
+        .iter(app.world())
+        .filter(|sight| sight.kind == DarkSightKind::Circle)
+        .map(|sight| sight.bearer)
+        .collect();
+    circles.sort_unstable();
+    let mut stung = vec![target, near];
+    stung.sort_unstable();
+    assert_eq!(circles, stung);
+    // It plays on to its end.
+    assert!(app.world().get::<Making>(hero).is_some());
+}

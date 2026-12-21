@@ -1859,4 +1859,64 @@ mod tests {
         );
         assert_eq!(pointing(Point::default()), Quat::IDENTITY);
     }
+
+    #[test]
+    fn a_bow_rundums_arrows_after_the_first_fly_at_the_heros_hostiles_by_their_entries() {
+        // docs/re/arts.md, "The `Rundum` with a bow (1061)": the first flies at the target, and
+        // the arrow `i` after it, counted from 0 the target's, at the entry `i` of the hero's
+        // hostiles counted from 0, nearest first, while the list holds one, else fanned; so the
+        // nearest takes no arrow but the target's, and a target that is the second nearest two.
+        use bevy::asset::AssetApp;
+        use opensacred_rules::arts::BOW_RUNDUM;
+        let rundum = arrows::projectile(Some(BOW_RUNDUM));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .add_message::<Loose>()
+            .insert_resource(Heights::row(&[]))
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(Npcs::bare(&[rundum]))
+            .add_systems(Update, loose);
+        let world = app.world_mut();
+        let here = Vec3::new(300.0, 0.0, 300.0);
+        let shooter = world.spawn(GlobalTransform::from_translation(here)).id();
+        let places = [
+            Vec3::new(400.0, 0.0, 300.0),
+            Vec3::new(300.0, 0.0, 450.0),
+            Vec3::new(150.0, 0.0, 300.0),
+        ];
+        let foes: Vec<Entity> = places
+            .iter()
+            .map(|&place| world.spawn(GlobalTransform::from_translation(place)).id())
+            .collect();
+        world.resource_mut::<crate::crowd::Nearest>().hostiles = foes.clone();
+        world.write_message(Loose {
+            shooter,
+            target: foes[1],
+            at: None,
+            special: Some(Special {
+                art: BOW_RUNDUM,
+                level: 3,
+                factor: 1.0,
+                seconds: None,
+                count: 4,
+            }),
+        });
+        app.update();
+        // Each arrow's way along the ground, in the order loosed.
+        let flights: Vec<Vec2> = app
+            .world_mut()
+            .query::<&Arrow>()
+            .iter(app.world())
+            .map(|arrow| iso::from_point(arrow.flight.velocity()).xz().normalize())
+            .collect();
+        let at = |flight: Vec2| {
+            places
+                .iter()
+                .position(|place| flight.distance((*place - here).xz().normalize()) < 1e-3)
+        };
+        let aimed: Vec<Option<usize>> = flights.into_iter().map(at).collect();
+        assert_eq!(aimed, [Some(1), Some(1), Some(2), None]);
+    }
 }

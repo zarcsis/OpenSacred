@@ -2447,3 +2447,599 @@ fn a_banishing_circle_takes_at_its_cast_and_its_steps_only_the_creatures_on_its_
         floor(1)
     ));
 }
+
+/// A hostile goblin's components at `at` of the level `level`, as [`foe`]'s, for the spells that
+/// weigh a creature's level.
+fn foe_of_level(at: Vec3, level: u32) -> impl Bundle {
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10));
+    mind.level = level;
+    (
+        Transform::from_translation(at),
+        GlobalTransform::from_translation(at),
+        InTheWay {
+            stands: ways::InTheWay {
+                stops: true,
+                hostile: true,
+                creature: true,
+            },
+            level: None,
+        },
+        mind,
+        Health {
+            current: 50,
+            most: 50,
+            level,
+        },
+    )
+}
+
+/// The middle of global cell `(x, y)` on the ground.
+fn cell_middle(x: f32, y: f32) -> Vec3 {
+    Vec3::new(
+        (x + 0.5) * crate::iso::CELL,
+        0.0,
+        (y + 0.5) * crate::iso::CELL,
+    )
+}
+
+/// An app of frames of a tenth of a second on the ground of [`ground`], with the spells' dice.
+fn tenths() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::seed::dice(64)));
+    app
+}
+
+/// The timed effects of `id` on `creature`: their whole values, values, keys and seconds left.
+fn timed_of(app: &App, creature: Entity, id: u32) -> Vec<(i32, f32, u32, f32)> {
+    app.world()
+        .get::<Effects>(creature)
+        .map(|effects| {
+            effects
+                .timed()
+                .iter()
+                .filter(|timed| timed.effect.id == id)
+                .map(|timed| {
+                    (
+                        timed.effect.whole,
+                        timed.effect.value,
+                        timed.effect.art,
+                        timed.left,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Effects holding `effect` for `seconds`.
+fn holding(effect: Effect, seconds: f32) -> Effects {
+    let mut effects = Effects::default();
+    effects.add(effect, seconds);
+    effects
+}
+
+#[test]
+fn a_confusion_gives_each_hostile_in_its_reach_the_effect_14_or_13_of_its_casters_level_once_a_second()
+ {
+    // docs/re/arts.md, "The Dark Elf's", 1051: once a second each target within
+    // `arts::CONFUSION_REACH` and its size, no boss nor champion, without the effect 13 or 14, takes by a coin the effect 14 or
+    // 13 of the whole value the caster's level, keyed by no art, for `3·min(1, 5·L/M)` s, `M` the
+    // target's level, and is stopped.
+    use opensacred_rules::arts::{CONFUSION_REACH, DOMINATED, confusion_seconds};
+    use opensacred_rules::spells::CONVERTED;
+    let mut app = tenths();
+    app.add_systems(Update, confusions);
+    let x = |x: f32| Vec3::new(x, 0.0, 0.0);
+    let world = app.world_mut();
+    world.spawn((
+        Confusion {
+            spell_level: 2,
+            caster_level: 7,
+            level: None,
+            left: 30.0,
+            cooldown: 0.0,
+        },
+        Transform::default(),
+    ));
+    // Twelve walking within its reach, of the levels 4 and 20.
+    let near: Vec<(Entity, u32)> = (0..12u8)
+        .map(|k| {
+            let level = if k % 2 == 0 { 4 } else { 20 };
+            let at = Vec3::new(f32::from(k) * 10.0, 0.0, 50.0);
+            let walk = crate::npcs::Walk::to(Vec3::X, None, 100.0);
+            (world.spawn((foe_of_level(at, level), walk)).id(), level)
+        })
+        .collect();
+    let sized = world
+        .spawn((
+            foe_of_level(x(CONFUSION_REACH + 30.0), 4),
+            arrows::Size(50.0),
+        ))
+        .id();
+    let beyond = world
+        .spawn(foe_of_level(x(CONFUSION_REACH + arrows::size(0) + 10.0), 4))
+        .id();
+    let ranked = |rank| (foe_of_level(x(20.0), 4), fight::Ranked(rank));
+    let boss = world.spawn(ranked(fight::Rank::Boss)).id();
+    let champion = world.spawn(ranked(fight::Rank::Champion)).id();
+    let under = |id| {
+        (
+            foe_of_level(x(30.0), 4),
+            holding(Effect::new(id, 0.0), 20.0),
+        )
+    };
+    let held = world.spawn(under(DOMINATED)).id();
+    let turned = world.spawn(under(CONVERTED)).id();
+    let friend = world.spawn(foe_of_level(x(40.0), 4)).id();
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
+        mind.side = 3;
+    }
+    app.update();
+    let confused = |app: &App, creature| {
+        [CONVERTED, DOMINATED]
+            .into_iter()
+            .flat_map(|id| {
+                timed_of(app, creature, id)
+                    .into_iter()
+                    .map(move |(whole, _, art, left)| (id, whole, art, left))
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut given = Vec::new();
+    for &(creature, level) in &near {
+        let effects = confused(&app, creature);
+        assert_eq!(effects.len(), 1, "{effects:?}");
+        let (id, whole, art, left) = effects[0];
+        assert_eq!((whole, art), (7, 0));
+        assert!((left - confusion_seconds(2, level)).abs() < 1e-6, "{left}");
+        assert!(app.world().get::<crate::npcs::Walk>(creature).is_none());
+        given.push(id);
+    }
+    // The coin gives either.
+    assert!(given.contains(&CONVERTED) && given.contains(&DOMINATED));
+    // The higher target's level, the shorter.
+    assert!(confusion_seconds(2, 20) < confusion_seconds(2, 4));
+    assert_eq!(confused(&app, sized).len(), 1);
+    for creature in [beyond, boss, champion, friend] {
+        assert!(confused(&app, creature).is_empty(), "{creature}");
+    }
+    for creature in [held, turned] {
+        assert_eq!(confused(&app, creature).len(), 1, "{creature}");
+    }
+    // One that comes within its reach waits for its next second.
+    let late = app.world_mut().spawn(foe_of_level(x(60.0), 4)).id();
+    for _ in 0..5 {
+        app.update();
+    }
+    assert!(confused(&app, late).is_empty());
+    for _ in 0..7 {
+        app.update();
+    }
+    assert_eq!(confused(&app, late).len(), 1);
+}
+
+#[test]
+fn a_fogs_zone_holds_each_hostile_in_it_up_to_the_level_5l_plus_3_under_the_effect_13_while_it_stays()
+ {
+    // docs/re/arts.md, "The Dark Elf's", 1053: each creature hostile to the hero within the zone,
+    // 4 cells along each axis about its cell, of a level up to `5·L + 3`, no boss nor champion,
+    // takes the effect 13 for 1 s keyed by no art, again while it stays.
+    use opensacred_rules::arts::DOMINATED;
+    let mut app = tenths();
+    app.add_systems(Update, fogs);
+    let world = app.world_mut();
+    world.spawn(Fog {
+        cell: (10, 10),
+        level: None,
+        spell_level: 2,
+        left: 30.0,
+    });
+    let bound = 5 * 2 + 3;
+    let weak = world
+        .spawn(foe_of_level(cell_middle(14.0, 10.0), bound))
+        .id();
+    let strong = world
+        .spawn(foe_of_level(cell_middle(10.0, 10.0), bound + 1))
+        .id();
+    let outside = world.spawn(foe_of_level(cell_middle(15.0, 10.0), 1)).id();
+    let ranked = |rank| {
+        (
+            foe_of_level(cell_middle(10.0, 12.0), 1),
+            fight::Ranked(rank),
+        )
+    };
+    let boss = world.spawn(ranked(fight::Rank::Boss)).id();
+    let champion = world.spawn(ranked(fight::Rank::Champion)).id();
+    let friend = world.spawn(foe_of_level(cell_middle(9.0, 9.0), 1)).id();
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
+        mind.side = 3;
+    }
+    // One whose effect is about to go and one whose effect holds on.
+    let fog = Effect::new(DOMINATED, 0.0);
+    let going = world
+        .spawn((foe_of_level(cell_middle(6.0, 6.0), 1), holding(fog, 0.4)))
+        .id();
+    let staying = world
+        .spawn((foe_of_level(cell_middle(6.0, 14.0), 1), holding(fog, 0.6)))
+        .id();
+    app.update();
+    assert_eq!(timed_of(&app, weak, DOMINATED), [(0, 0.0, 0, 1.0)]);
+    for creature in [strong, outside, boss, champion, friend] {
+        assert!(timed_of(&app, creature, DOMINATED).is_empty(), "{creature}");
+    }
+    // Given again before it goes, while it stays.
+    let again = timed_of(&app, going, DOMINATED);
+    assert!(again.iter().any(|&(.., left)| left == 1.0), "{again:?}");
+    assert_eq!(timed_of(&app, staying, DOMINATED), [(0, 0.0, 0, 0.6)]);
+}
+
+#[test]
+fn a_banishing_circle_sends_away_a_hostile_that_steps_within_it_whatever_its_level_and_rank() {
+    // docs/re/arts.md, "The Mage's other spells", the banishing circle: a creature hostile to the
+    // hero that steps onto another cell within the zone runs again, its level and its rank not
+    // tested, and the fear's symbol comes at it; docs/decisions/arts.md, "Banished run away from
+    // the circle's centre".
+    let mut app = tenths();
+    app.add_systems(Update, banish);
+    let centre = cell_middle(10.0, 10.0);
+    let world = app.world_mut();
+    world.spawn(Banishing {
+        centre,
+        cell: crate::paths::cell_of(centre.x, centre.z),
+        level: None,
+        left: 30.0,
+    });
+    let boss = world
+        .spawn((
+            foe_of_level(cell_middle(12.0, 10.0), 90),
+            fight::Ranked(fight::Rank::Boss),
+        ))
+        .id();
+    let stands = world.spawn(foe_of_level(cell_middle(8.0, 10.0), 1)).id();
+    let friend = world.spawn(foe_of_level(cell_middle(12.0, 11.0), 1)).id();
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
+        mind.side = 3;
+    }
+    let outside = world.spawn(foe_of_level(cell_middle(16.0, 10.0), 1)).id();
+    // The first frame sees their cells; then three step onto others.
+    app.update();
+    for (creature, to) in [
+        (boss, cell_middle(13.0, 10.0)),
+        (friend, cell_middle(13.0, 11.0)),
+        (outside, cell_middle(17.0, 10.0)),
+    ] {
+        if let Some(mut at) = app.world_mut().get_mut::<Transform>(creature) {
+            at.translation = to;
+        }
+    }
+    app.update();
+    app.update();
+    let here = cell_middle(13.0, 10.0);
+    let [x, z] = spells::banished_to([here.x, here.z], [centre.x, centre.z]);
+    let target = |creature| {
+        app.world()
+            .get::<crate::npcs::Walk>(creature)
+            .map(crate::npcs::Walk::target)
+    };
+    assert_eq!(target(boss), Some(Vec3::new(x, here.y, z)));
+    for creature in [stands, friend, outside] {
+        assert_eq!(target(creature), None, "{creature}");
+    }
+    let mut feared = app
+        .world_mut()
+        .query::<&crate::dark_sights::Sight>()
+        .iter(app.world())
+        .map(|sight| sight.bearer)
+        .collect::<Vec<_>>();
+    feared.dedup();
+    assert_eq!(feared, [boss]);
+}
+
+#[test]
+fn a_ring_of_frosts_zone_slows_each_hostile_in_it_for_1_s_again_doubled_for_a_boss_and_a_dragon() {
+    // docs/re/arts.md, "The Mage's other spells", the ring of frost: in its zone of the kind 3
+    // each creature hostile to the hero takes the effect 15 of `clamp(M/(15·L), 0.3, 0.8)` for
+    // `spells::FROST_SLOWS_FOR`, again while it stays, doubled for a boss and again for the types
+    // of the class 10.
+    use opensacred_rules::fight::TIME;
+    let mut app = tenths();
+    app.add_systems(Update, frost);
+    let world = app.world_mut();
+    world.spawn(Frosting {
+        cell: (10, 10),
+        level: None,
+        spell: 2,
+        left: spells::FROST_LIFE,
+    });
+    let mut of_class = |at: Vec3, class: u8, boss: bool| {
+        let creature = world.spawn(foe_of_level(at, 12)).id();
+        if let Some(mut mind) = world.get_mut::<ai::Mind>(creature) {
+            mind.class = class;
+        }
+        if boss {
+            world
+                .entity_mut(creature)
+                .insert(fight::Ranked(fight::Rank::Boss));
+        }
+        creature
+    };
+    let goblin = of_class(cell_middle(13.0, 7.0), 0, false);
+    let boss = of_class(cell_middle(10.0, 10.0), 0, true);
+    let dragon = of_class(cell_middle(7.0, 13.0), 10, false);
+    let outside = of_class(cell_middle(10.0, 15.0), 0, false);
+    let friend = of_class(cell_middle(11.0, 11.0), 0, false);
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
+        mind.side = 3;
+    }
+    app.update();
+    let key = u32::from(spells::FROST_RING);
+    let slowed = spells::frost_slow(2, 12, false, false);
+    let held = spells::FROST_SLOWS_FOR;
+    assert!((slowed - 12.0 / 30.0).abs() < 1e-6, "{slowed}");
+    assert_eq!(timed_of(&app, goblin, TIME), [(0, slowed, key, held)]);
+    for creature in [boss, dragon] {
+        assert_eq!(
+            timed_of(&app, creature, TIME),
+            [(0, 2.0 * slowed, key, held)]
+        );
+    }
+    for creature in [outside, friend] {
+        assert!(timed_of(&app, creature, TIME).is_empty(), "{creature}");
+    }
+    // While its slow holds, none more; once it is gone, it is given again.
+    app.update();
+    assert_eq!(timed_of(&app, goblin, TIME).len(), 1);
+    app.world_mut().entity_mut(goblin).remove::<Effects>();
+    app.update();
+    assert_eq!(timed_of(&app, goblin, TIME), [(0, slowed, key, held)]);
+}
+
+/// The first table's record of the spell `id`, of the values `values` and no damage.
+fn spell_record(id: u16, values: [[u16; 2]; 3]) -> opensacred_data::tables::Spell {
+    opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 5,
+        regeneration: [10, 2],
+        effects: [[0, 0]; 13],
+        values,
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    }
+}
+
+/// An app of [`tenths`] that carries out the hero's spells of the first table's `record`, its
+/// hero standing at the origin: the app and the hero.
+fn acting(record: opensacred_data::tables::Spell) -> (App, Entity) {
+    let mut app = tenths();
+    app.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![record],
+            weapon_arts: Vec::new(),
+        }),
+        ..default()
+    })
+    .init_resource::<crate::fight::Rules>()
+    .init_resource::<fight::Experience>()
+    .add_message::<Acts>()
+    .add_message::<crate::bolts::Launch>()
+    .add_message::<crate::sfx::Play>()
+    .add_message::<crate::sfx::PlayAt>()
+    .add_message::<fight::Hit>()
+    .add_systems(Update, act);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            Body::standing(),
+        ))
+        .id();
+    (app, hero)
+}
+
+/// The spell `spell` of the level 1 that `hero` makes on itself, carried out at a frame of `app`.
+fn cast(app: &mut App, hero: Entity, spell: u16) {
+    app.world_mut().write_message(Acts {
+        caster: hero,
+        spell,
+        target: hero,
+        point: Vec3::ZERO,
+        level: 1,
+    });
+    app.update();
+}
+
+/// The creatures that the auras in `app` follow, sorted.
+fn followed(app: &mut App) -> Vec<Entity> {
+    let mut followed: Vec<Entity> = app
+        .world_mut()
+        .query::<&Aura>()
+        .iter(app.world())
+        .filter_map(|aura| aura.follows)
+        .collect();
+    followed.sort_unstable();
+    followed
+}
+
+#[test]
+fn a_banishing_circles_cast_sends_off_those_in_it_up_to_5l_plus_3_and_marks_each_hostile_in_it() {
+    // docs/re/arts.md, "The Mage's other spells", the banishing circle: at its cast each creature
+    // within the zone of a level up to `5·L + 3`, no boss nor champion, runs; each that the zone
+    // takes, hostile to the hero, gets the fear's symbol at its place, whether it runs or not.
+    let (mut app, hero) = acting(spell_record(spells::BANISHING, [[23, 2], [0, 0], [0, 0]]));
+    let bound = 5 + 3;
+    let world = app.world_mut();
+    let near = |x: f32| cell_middle(x, 0.0);
+    let weak = world.spawn(foe_of_level(near(2.0), bound)).id();
+    let strong = world.spawn(foe_of_level(near(3.0), bound + 1)).id();
+    let champion = world
+        .spawn((
+            foe_of_level(near(1.0), 1),
+            fight::Ranked(fight::Rank::Champion),
+        ))
+        .id();
+    let outside = world.spawn(foe_of_level(near(6.0), 1)).id();
+    let friend = world.spawn(foe_of_level(near(2.0), 1)).id();
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
+        mind.side = 3;
+    }
+    cast(&mut app, hero, spells::BANISHING);
+    let banished = |creature| app.world().get::<Banished>(creature).is_some();
+    assert!(banished(weak));
+    for creature in [strong, champion, outside, friend] {
+        assert!(!banished(creature), "{creature}");
+    }
+    let mut feared = app
+        .world_mut()
+        .query::<&crate::dark_sights::Sight>()
+        .iter(app.world())
+        .map(|sight| sight.bearer)
+        .collect::<Vec<_>>();
+    feared.sort_unstable();
+    let mut marked = vec![weak, strong, champion];
+    marked.sort_unstable();
+    assert_eq!(feared, marked);
+}
+
+#[test]
+fn the_choir_takes_the_living_hostiles_in_its_reach_of_no_big_type_and_not_under_it() {
+    // docs/re/arts.md, "The Daemon's spells", 66: of the creatures alive and hostile within
+    // `spells::CHOIR_REACH` of her, those of no big type and without its effect each take the effect 35 keyed by
+    // 66, an object following it, and the effect 15 of `clamp(2M/(15·L), 0.5, 1)`.
+    use opensacred_rules::fight::TIME;
+    let (mut app, hero) = acting(spell_record(spells::CHOIR, [[19, 1], [0, 0], [0, 0]]));
+    let x = |x: f32| Vec3::new(x, 0.0, 0.0);
+    let world = app.world_mut();
+    let taken = world.spawn(foe_of_level(x(100.0), 5)).id();
+    let big = world.spawn(foe_of_level(x(50.0), 5)).id();
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(big) {
+        mind.big = true;
+    }
+    let key = u32::from(spells::CHOIR);
+    let under = world
+        .spawn((
+            foe_of_level(x(60.0), 5),
+            holding(
+                Effect {
+                    art: key,
+                    ..Effect::new(BORNE, 0.0)
+                },
+                10.0,
+            ),
+        ))
+        .id();
+    let dead = world.spawn(foe_of_level(x(70.0), 5)).id();
+    if let Some(mut health) = world.get_mut::<Health>(dead) {
+        health.current = 0;
+    }
+    let far = world
+        .spawn(foe_of_level(x(spells::CHOIR_REACH + 1.0), 5))
+        .id();
+    let friend = world.spawn(foe_of_level(x(80.0), 5)).id();
+    if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
+        mind.side = 3;
+    }
+    cast(&mut app, hero, spells::CHOIR);
+    assert_eq!(followed(&mut app), [taken]);
+    let seconds = fight_seconds(20);
+    assert_eq!(timed_of(&app, taken, BORNE), [(0, 0.0, key, seconds)]);
+    let slows = spells::choir_slows(5, false, 1);
+    assert_eq!(timed_of(&app, taken, TIME), [(0, slows, key, seconds)]);
+    for creature in [big, dead, far, friend] {
+        assert!(timed_of(&app, creature, BORNE).is_empty(), "{creature}");
+    }
+    assert_eq!(timed_of(&app, under, BORNE).len(), 1);
+}
+
+#[test]
+fn a_kill_raises_the_calls_value_and_a_tentacle_at_the_tentacles_level_and_a_creatures_kill_neither()
+ {
+    // docs/re/arts.md, "The Daemon's spells": each of her kills raises the call of death's value
+    // by `(w − 1000·(value − 1))/3000` (62); under the tentacles each raises a tentacle at the
+    // corpse, which takes for its level the whole value of her effect 41, its seconds `v₁` at it
+    // and its sink, its damages the record's at it (65); the kill's block asks for her kill.
+    let doom = spell_record(spells::DOOM, [[24, 1], [840, 60], [56, 4]]);
+    let mut tentacles = spell_record(spells::TENTACLES, [[44, 1], [10, 0], [0, 0]]);
+    tentacles.effects[2] = [2, 1];
+    tentacles.effects[3] = [4, 3];
+    let mut world = World::new();
+    world.insert_resource(crate::arts::HeroArts {
+        tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: vec![doom.clone(), tentacles.clone()],
+            weapon_arts: Vec::new(),
+        }),
+        ..default()
+    });
+    world.init_resource::<Messages<crate::sfx::PlayAt>>();
+    world.add_observer(killed);
+    let mut effects = Effects::default();
+    for (effect, seconds) in spells::daemons(&doom, 2)
+        .into_iter()
+        .chain(spells::daemons(&tentacles, 3))
+    {
+        effects.add(effect, seconds);
+    }
+    let hero = world.spawn((Body::standing(), effects)).id();
+    let doomed = |world: &World| {
+        world
+            .get::<Effects>(hero)
+            .and_then(|effects| {
+                effects
+                    .timed()
+                    .iter()
+                    .find(|timed| timed.effect.id == spells::DOOMED)
+            })
+            .map(|timed| timed.effect.value)
+    };
+    let word = u16::try_from(spells::value(&doom, 1, 2)).unwrap();
+    let corpse = Vec3::new(300.0, 0.0, 200.0);
+    let victim = world.spawn(GlobalTransform::from_translation(corpse)).id();
+    world.entity_mut(victim).insert(Dies::default());
+    world.flush();
+    assert_eq!(doomed(&world), Some(spells::doom_kills(1.0, word)));
+    let sounds: Vec<(Option<u32>, Vec3)> = world
+        .resource::<Messages<crate::sfx::PlayAt>>()
+        .iter_current_update_messages()
+        .map(|play| match play.sound {
+            crate::sfx::Of::Id(id) => (Some(id), play.point),
+            _ => (None, play.point),
+        })
+        .collect();
+    assert_eq!(sounds, [(Some(DOOM_KILL_SOUND), corpse)]);
+    let raised: Vec<(Aura, Tentacle, Vec3)> = world
+        .query::<(&Aura, &Tentacle, &Transform)>()
+        .iter(&world)
+        .map(|(aura, tentacle, at)| (aura.clone(), *tentacle, at.translation))
+        .collect();
+    assert_eq!(raised.len(), 1);
+    let (aura, tentacle, at) = &raised[0];
+    assert_eq!(*at, corpse);
+    assert_eq!(aura.caster, hero);
+    assert_eq!(aura.reach, spells::TENTACLE_REACH);
+    assert_eq!(aura.damages, Some(bolt_damages(&tentacles, 3, [1.0; 4])));
+    assert_eq!(aura.left, spells::tentacle_seconds(&tentacles, 3));
+    assert_eq!(
+        tentacle.stands,
+        fight_seconds(spells::value(&tentacles, 1, 3))
+    );
+    // A creature's kill raises neither.
+    let by_creature = world.spawn(GlobalTransform::default()).id();
+    let mut dies = Dies::default();
+    dies.by_creature = true;
+    world.entity_mut(by_creature).insert(dies);
+    world.flush();
+    assert_eq!(doomed(&world), Some(spells::doom_kills(1.0, word)));
+    assert_eq!(world.query::<&Tentacle>().iter(&world).count(), 1);
+}

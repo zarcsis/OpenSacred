@@ -481,6 +481,13 @@ impl Body {
         self.landing = None;
     }
 
+    /// Where its order still to take sends it, and whether it was stopped as the original's stop
+    /// does ([`Body::halt`]), for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn order_and_halt(&self) -> (Option<Vec3>, bool) {
+        (self.order.map(|(target, ..)| target), self.halted)
+    }
+
     /// Where it goes, if anywhere.
     pub fn target(&self) -> Option<Vec3> {
         self.target

@@ -228,6 +228,22 @@ impl Master {
     pub(crate) fn exchanging(&self) -> bool {
         self.page == EXCHANGE_PAGE
     }
+
+    /// The window of the master `creature` showing its COMBO page with no combo dropped on it,
+    /// for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn showing(creature: Entity) -> Self {
+        Self {
+            creature,
+            kind: 317,
+            combo: None,
+            old: [None; STEPS],
+            steps: [None; STEPS],
+            opened: false,
+            page: COMBO_PAGE,
+            exchange: Exchange::default(),
+        }
+    }
 }
 
 /// A rune of the type `rune` as the page makes it (`sdk_OBJ_CREATE_NPOS`): a plain item of it.
@@ -1338,5 +1354,555 @@ mod tests {
         assert_eq!(step_under(Vec2::new(20.0, 220.0)), Some(0));
         assert_eq!(step_under(Vec2::new(280.0, 270.0)), Some(3));
         assert_eq!(step_under(Vec2::new(85.0, 220.0)), None);
+    }
+
+    /// The hero's entry of `art` at the level `level` with the bonus `bonus`.
+    fn entry(art: u16, level: u8, bonus: u8) -> opensacred_rules::arts::Entry {
+        opensacred_rules::arts::Entry {
+            table: if art < 1000 {
+                opensacred_rules::arts::Table::Spells
+            } else {
+                opensacred_rules::arts::Table::WeaponArts
+            },
+            art,
+            level,
+            bonus,
+            flags: 0,
+            time: 10.0,
+            factor: 1.0,
+            remaining: 0.0,
+        }
+    }
+
+    /// The COMBO page of `master` shown on the spells page, the Vampiress holding the arts
+    /// `held` (art, level, bonus), `gold` in her pack, a new hero's combos, the cursor holding
+    /// `on_cursor` and the button `button` pressed at the point `at` of the original's screen.
+    fn pressed(
+        master: Master,
+        held: &[(u16, u8, u8)],
+        (gold, on_cursor): (u32, Option<u16>),
+        button: MouseButton,
+        at: Vec2,
+    ) -> World {
+        let mut world = World::new();
+        let window = Window::default();
+        let offset = (window.width() - bar::SCREEN.x) / 2.0;
+        world.spawn(window);
+        world.insert_resource(Pointer(Some(at + Vec2::new(offset, 0.0))));
+        world.init_resource::<UiScale>();
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(button);
+        world.insert_resource(buttons);
+        world.insert_resource(master);
+        world.insert_resource(HeldArt(on_cursor));
+        world.insert_resource(Page(crate::spells_page::PAGE));
+        world.insert_resource(HeroArts {
+            kind: 6,
+            arts: opensacred_rules::arts::Arts {
+                entries: held
+                    .iter()
+                    .map(|&(art, level, bonus)| entry(art, level, bonus))
+                    .collect(),
+            },
+            ..default()
+        });
+        world.init_resource::<HeroCombos>();
+        let mut pack = Pack::default();
+        pack.gold = gold;
+        world.insert_resource(pack);
+        world.init_resource::<bevy::ecs::message::Messages<crate::sfx::Play>>();
+        world
+    }
+
+    /// Runs the page's presses once over `world`.
+    fn run_press(world: &mut World) {
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(press).unwrap();
+    }
+
+    /// The sounds of ids that the presses wrote.
+    fn played(world: &World) -> Vec<u32> {
+        world
+            .resource::<bevy::ecs::message::Messages<crate::sfx::Play>>()
+            .iter_current_update_messages()
+            .filter_map(|play| match play.sound {
+                crate::sfx::Of::Id(id) => Some(id),
+                crate::sfx::Of::Profile(..) => None,
+            })
+            .collect()
+    }
+
+    /// The middle of the step `k`.
+    fn step_middle(k: usize) -> Vec2 {
+        step_at(k) + Vec2::splat(SYMBOL / 2.0)
+    }
+
+    #[test]
+    fn a_combo_dropped_on_the_frame_takes_its_place_with_its_steps_and_clicks_once() {
+        // docs/re/arts.md, "The combat master", its flow and its controls' sounds.
+        let steps = [Some((1022, 2)), None, Some((1030, 1)), None];
+        let id = HeroCombos::default().0[1].id;
+        for page in [crate::combos_page::PAGE, crate::spells_page::PAGE] {
+            let mut world = pressed(
+                Master::showing(Entity::PLACEHOLDER),
+                &[],
+                (0, Some(id)),
+                MouseButton::Left,
+                SYMBOL_FRAME.center(),
+            );
+            world.resource_mut::<HeroCombos>().0[1].steps = steps;
+            world.resource_mut::<Page>().0 = page;
+            run_press(&mut world);
+            let master = world.resource::<Master>();
+            assert_eq!(
+                (master.combo, master.old, master.steps),
+                (Some(id), steps, steps)
+            );
+            assert_eq!(world.resource::<HeldArt>().0, None);
+            assert_eq!(world.resource::<Page>().0, crate::spells_page::PAGE);
+            // The spells page's show clicks where it is selected anew, so that the press itself
+            // clicks only where it shows already.
+            let clicks = if page == crate::spells_page::PAGE {
+                vec![crate::inventory::CLICK]
+            } else {
+                vec![]
+            };
+            assert_eq!(played(&world), clicks);
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_frame_gives_its_symbol_back_and_clears_the_steps() {
+        // docs/re/arts.md, "The combat master", its flow.
+        let steps = [Some((1022, 2)), None, None, None];
+        let mut world = pressed(
+            master(steps, steps),
+            &[(1022, 2, 0)],
+            (0, None),
+            MouseButton::Left,
+            SYMBOL_FRAME.center(),
+        );
+        run_press(&mut world);
+        let master = world.resource::<Master>();
+        assert_eq!(
+            (master.combo, master.old, master.steps),
+            (None, [None; STEPS], [None; STEPS])
+        );
+        assert_eq!(world.resource::<HeldArt>().0, Some(0x200));
+    }
+
+    #[test]
+    fn a_press_on_the_frame_leaves_an_art_on_the_cursor_and_the_combo_on_the_frame() {
+        // docs/decisions/arts.md, "Master's frame keeps what the cursor holds".
+        let steps = [Some((1022, 2)), None, None, None];
+        let mut world = pressed(
+            master(steps, steps),
+            &[(1022, 2, 0), (1030, 1, 0)],
+            (0, Some(1030)),
+            MouseButton::Left,
+            SYMBOL_FRAME.center(),
+        );
+        run_press(&mut world);
+        assert_eq!(*world.resource::<Master>(), master(steps, steps));
+        assert_eq!(world.resource::<HeldArt>().0, Some(1030));
+    }
+
+    #[test]
+    fn a_left_press_on_a_step_swaps_its_art_with_the_cursors_at_the_heros_level_and_bonus() {
+        // docs/re/arts.md, "The combat master", its flow.
+        let steps = [Some((1022, 1)), None, None, None];
+        let held = [(1022, 1, 0), (1030, 2, 1)];
+        let mut world = pressed(
+            master(steps, steps),
+            &held,
+            (0, Some(1030)),
+            MouseButton::Left,
+            step_middle(0),
+        );
+        run_press(&mut world);
+        assert_eq!(
+            world.resource::<Master>().steps,
+            [Some((1030, 3)), None, None, None]
+        );
+        assert_eq!(world.resource::<HeldArt>().0, Some(1022));
+        // The cursor empty, the step's art comes onto it and the step empties.
+        let mut world = pressed(
+            master(steps, steps),
+            &held,
+            (0, None),
+            MouseButton::Left,
+            step_middle(0),
+        );
+        run_press(&mut world);
+        assert_eq!(world.resource::<Master>().steps, [None; STEPS]);
+        assert_eq!(world.resource::<HeldArt>().0, Some(1022));
+        // An empty step takes the cursor's art.
+        let mut world = pressed(
+            master(steps, steps),
+            &held,
+            (0, Some(1030)),
+            MouseButton::Left,
+            step_middle(3),
+        );
+        run_press(&mut world);
+        assert_eq!(
+            world.resource::<Master>().steps,
+            [Some((1022, 1)), None, None, Some((1030, 3))]
+        );
+        assert_eq!(world.resource::<HeldArt>().0, None);
+    }
+
+    #[test]
+    fn a_right_press_on_a_step_empties_it_and_leaves_the_cursor() {
+        // docs/re/arts.md, "The combat master", its flow.
+        let steps = [Some((1022, 1)), Some((1030, 2)), None, None];
+        let mut world = pressed(
+            master(steps, steps),
+            &[(1022, 1, 0), (1030, 2, 0)],
+            (0, Some(1030)),
+            MouseButton::Right,
+            step_middle(1),
+        );
+        run_press(&mut world);
+        assert_eq!(
+            world.resource::<Master>().steps,
+            [Some((1022, 1)), None, None, None]
+        );
+        assert_eq!(world.resource::<HeldArt>().0, Some(1030));
+    }
+
+    #[test]
+    fn the_steps_take_no_combo_and_answer_nothing_with_no_combo_on_the_frame() {
+        // docs/re/arts.md, "The combat master": the steps take a spell or a weapon art, and
+        // their frames show while a symbol is set.
+        let steps = [Some((1022, 1)), None, None, None];
+        let mut world = pressed(
+            master(steps, steps),
+            &[(1022, 1, 0)],
+            (0, Some(0x201)),
+            MouseButton::Left,
+            step_middle(0),
+        );
+        run_press(&mut world);
+        assert_eq!(world.resource::<Master>().steps, steps);
+        assert_eq!(world.resource::<HeldArt>().0, Some(0x201));
+        let mut world = pressed(
+            Master::showing(Entity::PLACEHOLDER),
+            &[(1022, 1, 0)],
+            (0, Some(1022)),
+            MouseButton::Left,
+            step_middle(0),
+        );
+        run_press(&mut world);
+        assert_eq!(world.resource::<Master>().steps, [None; STEPS]);
+        assert_eq!(world.resource::<HeldArt>().0, Some(1022));
+    }
+
+    /// The gold, the first combo's steps and whether the master's page still holds its combo
+    /// after a left press on the button, the steps 1070 at 3, 18 at 2 and 1020 at 1 made anew
+    /// for 1,800 gold, `gold` in the pack and the cursor holding `on_cursor`.
+    fn made(gold: u32, on_cursor: Option<u16>, button: MouseButton) -> (u32, [Step; STEPS], bool) {
+        let steps = [Some((1070, 3)), Some((18, 2)), Some((1020, 1)), None];
+        let mut world = pressed(
+            master([None; STEPS], steps),
+            &[],
+            (gold, on_cursor),
+            button,
+            BUTTON.center(),
+        );
+        run_press(&mut world);
+        (
+            world.resource::<Pack>().gold,
+            world.resource::<HeroCombos>().0[0].steps,
+            world.resource::<Master>().combo.is_some(),
+        )
+    }
+
+    #[test]
+    fn the_buttons_press_makes_the_combo_for_its_cost_where_the_gold_is_above_it() {
+        // docs/re/arts.md, "The combat master": seen, 5,000 gold to 3,200 for a cost of 1,800,
+        // the gold equal to the cost making nothing; one above it leaves 1.
+        let steps = [Some((1070, 3)), Some((18, 2)), Some((1020, 1)), None];
+        let left = MouseButton::Left;
+        assert_eq!(made(5_000, None, left), (3_200, steps, false));
+        assert_eq!(made(1_801, None, left).0, 1);
+        assert_eq!(made(1_800, None, left), (1_800, [None; STEPS], true));
+        // Only with the cursor empty.
+        assert_eq!(made(5_000, Some(1070), left), (5_000, [None; STEPS], true));
+        let mut world = pressed(
+            master([None; STEPS], steps),
+            &[],
+            (5_000, None),
+            left,
+            BUTTON.center(),
+        );
+        run_press(&mut world);
+        let master = world.resource::<Master>();
+        assert_eq!((master.old, master.steps), ([None; STEPS], [None; STEPS]));
+        assert_eq!(world.resource::<Page>().0, crate::combos_page::PAGE);
+    }
+
+    /// The runes of the exchange's tests by the arts they name: the Vampiress's 1022 and 1023,
+    /// and the Seraphim's 1059.
+    const RUNE_ARTS: [(u32, u16); 3] = [(5375, 1022), (5376, 1059), (5377, 1023)];
+
+    /// An item that is no rune.
+    const SWORD: u32 = 2013;
+
+    /// The item `item` held on the cursor or in a slot.
+    fn held_item(item: u32) -> Held {
+        Held {
+            key: item,
+            dropped: Dropped {
+                kind: if item == SWORD {
+                    Kind::Weapon
+                } else {
+                    Kind::Rune
+                },
+                ..rune_item(item)
+            },
+            size: (1, 1),
+        }
+    }
+
+    /// What the exchange shows: the slots' runes, the result's, the cursor's item and the gold.
+    type Exchanged = (
+        [Option<u32>; exchange::SLOTS],
+        Option<u32>,
+        Option<u32>,
+        u32,
+    );
+
+    /// The EXCHANGE page with the runes `slots` and the result `result`, the Vampiress's
+    /// [`RUNE_ARTS`] and [`SWORD`] in the tables, `gold` in the pack, the cursor holding
+    /// `on_cursor`, the arrows' choice `choice` and the dice of `seed`, after a press of `button`
+    /// at the point `at` of the original's screen. The interface's images have no table, so that
+    /// each control is the point of its corner.
+    fn exchanged(
+        (slots, result): ([Option<u32>; exchange::SLOTS], Option<u32>),
+        (gold, on_cursor): (u32, Option<u32>),
+        (choice, seed): (usize, usize),
+        button: MouseButton,
+        at: Vec2,
+    ) -> (Exchanged, World) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = pressed(
+            Master::showing(Entity::PLACEHOLDER),
+            &[],
+            (gold, None),
+            button,
+            at,
+        );
+        {
+            let mut master = world.resource_mut::<Master>();
+            master.page = EXCHANGE_PAGE;
+            master.exchange = Exchange {
+                slots: slots.map(|slot| slot.map(held_item)),
+                result: result.map(rune_item),
+            };
+        }
+        world.resource_mut::<Pack>().held = on_cursor.map(held_item);
+        let weapon_art = |id, classes| opensacred_data::tables::WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.0, 0.0],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes,
+            flags: 0,
+        };
+        world.resource_mut::<HeroArts>().tables =
+            std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![
+                    weapon_art(1022, opensacred_rules::arts::class_mask(6)),
+                    weapon_art(1023, opensacred_rules::arts::class_mask(6)),
+                    weapon_art(1059, opensacred_rules::arts::class_mask(1)),
+                ],
+            });
+        let mut items: Vec<(u32, u8, u16)> = RUNE_ARTS
+            .iter()
+            .map(|&(rune, art)| (rune, RUNES, art))
+            .collect();
+        items.push((SWORD, 5, 0));
+        world.insert_resource(Tables::of_items(&items));
+        world.insert_resource(crate::fight::Rules(opensacred_rules::fight::Rules::of(
+            None,
+        )));
+        world.init_resource::<UiImages>();
+        world.insert_resource(RuneChoice(exchange::Choice(choice)));
+        world.insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+            0, 0, seed,
+        )));
+        world.run_system_once(press_exchange).unwrap();
+        let master = world.resource::<Master>();
+        let pack = world.resource::<Pack>();
+        let shown = (
+            master
+                .exchange
+                .slots
+                .each_ref()
+                .map(|slot| slot.as_ref().map(|held| held.dropped.item)),
+            master.exchange.result.as_ref().map(|dropped| dropped.item),
+            pack.held.as_ref().map(|held| held.dropped.item),
+            pack.gold,
+        );
+        (shown, world)
+    }
+
+    /// The corner of the exchange's slot `k`, its image of no size.
+    fn slot(k: usize) -> Vec2 {
+        slot_at(k, 0.0)
+    }
+
+    #[test]
+    fn a_slot_takes_the_cursors_rune_and_gives_its_own_by_either_button() {
+        // docs/re/arts.md, "The combat master's exchange": the input tests no button on the
+        // slots.
+        for button in [MouseButton::Left, MouseButton::Right] {
+            let full = [Some(5375), None, None, None];
+            let press =
+                |on_cursor, at| exchanged((full, None), (0, on_cursor), (0, 0), button, at).0;
+            assert_eq!(
+                press(Some(5376), slot(0)),
+                ([Some(5376), None, None, None], None, Some(5375), 0)
+            );
+            assert_eq!(
+                press(None, slot(0)),
+                ([None; exchange::SLOTS], None, Some(5375), 0)
+            );
+            assert_eq!(
+                press(Some(5377), slot(2)),
+                ([Some(5375), None, Some(5377), None], None, None, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_that_is_no_rune_stays_on_the_cursor_over_the_slots() {
+        // docs/decisions/arts.md, "Exchange slot keeps an item that is no rune".
+        let full = [Some(5375), None, None, None];
+        for at in [slot(0), slot(1)] {
+            let (shown, _) = exchanged(
+                (full, None),
+                (0, Some(SWORD)),
+                (0, 0),
+                MouseButton::Left,
+                at,
+            );
+            assert_eq!(shown, (full, None, Some(SWORD), 0));
+        }
+    }
+
+    #[test]
+    fn the_rune_made_goes_onto_the_cursor_by_the_left_button_and_into_the_backpack_by_the_right() {
+        // docs/re/arts.md, "The combat master's exchange": with the cursor empty.
+        let empty = [None; exchange::SLOTS];
+        let (shown, _) = exchanged(
+            (empty, Some(5377)),
+            (0, None),
+            (0, 0),
+            MouseButton::Left,
+            RESULT_AT,
+        );
+        assert_eq!(shown, (empty, None, Some(5377), 0));
+        let (shown, world) = exchanged(
+            (empty, Some(5377)),
+            (0, None),
+            (0, 0),
+            MouseButton::Right,
+            RESULT_AT,
+        );
+        assert_eq!(shown, (empty, None, None, 0));
+        let pack = world.resource::<Pack>();
+        assert_eq!(
+            pack.items.iter().map(|(_, d)| d.item).collect::<Vec<_>>(),
+            [5377]
+        );
+        // A rune on the cursor keeps the rune made in its slot.
+        let (shown, _) = exchanged(
+            (empty, Some(5377)),
+            (0, Some(5375)),
+            (0, 0),
+            MouseButton::Left,
+            RESULT_AT,
+        );
+        assert_eq!(shown, (empty, Some(5377), Some(5375), 0));
+    }
+
+    #[test]
+    fn the_arrows_turn_the_choice_round_the_classes_list_only_while_four_runes_wait() {
+        // docs/re/arts.md, "The combat master's exchange": the right arrow raises the index into
+        // the hero's class's list and the left lowers it, each round the list's ends; shown while
+        // four runes wait and no rune is made.
+        let four = [Some(5375), Some(5375), Some(5376), Some(5377)];
+        let (back, next) = arrows(&UiImages::default());
+        let choice = |slots, result, choice, at| {
+            let (_, world) = exchanged(
+                (slots, result),
+                (0, None),
+                (choice, 0),
+                MouseButton::Left,
+                at,
+            );
+            world.resource::<RuneChoice>().0.0
+        };
+        // The Vampiress's list holds her two runes.
+        assert_eq!(choice(four, None, 0, next.min), 1);
+        assert_eq!(choice(four, None, 1, next.min), 0);
+        assert_eq!(choice(four, None, 0, back.min), 1);
+        assert_eq!(choice(four, None, 1, back.min), 0);
+        let three = [Some(5375), Some(5375), Some(5376), None];
+        assert_eq!(choice(three, None, 0, next.min), 0);
+        assert_eq!(choice(four, Some(5375), 0, next.min), 0);
+    }
+
+    #[test]
+    fn the_buttons_press_takes_the_runes_price_and_makes_a_rune_of_their_counts_list() {
+        // docs/re/arts.md, "The combat master's exchange": two runes make one of every class's
+        // list, three one of the hero's class's, four the one that the arrows chose; the slots'
+        // runes destroyed, the rune made waiting in the result's slot.
+        let rules = opensacred_rules::fight::Rules::of(None);
+        let runes = |count: usize| -> [Option<u32>; exchange::SLOTS] {
+            std::array::from_fn(|k| (k < count).then_some(5375))
+        };
+        let made = |count, gold, (choice, seed)| {
+            exchanged(
+                (runes(count), None),
+                (gold, None),
+                (choice, seed),
+                MouseButton::Left,
+                BUTTON.center(),
+            )
+            .0
+        };
+        let empty = [None; exchange::SLOTS];
+        let mut drawn = std::collections::BTreeSet::new();
+        for seed in 0..32 {
+            let price = rules.exchange_price(2);
+            let (slots, result, cursor, gold) = made(2, price + 7, (0, seed));
+            assert_eq!((slots, cursor, gold), (empty, None, 7));
+            drawn.insert(result.unwrap());
+            let price = rules.exchange_price(3);
+            let (_, result, _, gold) = made(3, price, (0, seed));
+            assert!(matches!(result, Some(5375 | 5377)), "{result:?}");
+            assert_eq!(gold, 0);
+        }
+        assert_eq!(drawn, [5375, 5376, 5377].into());
+        let price = rules.exchange_price(4);
+        assert_eq!(made(4, price, (1, 0)), (empty, Some(5377), None, 0));
+        // The gold short of the price makes nothing, and one rune nothing for nothing.
+        let short = rules.exchange_price(4) - 1;
+        assert_eq!(made(4, short, (1, 0)), (runes(4), None, None, short));
+        assert_eq!(made(1, 50, (0, 0)), (runes(1), None, None, 50));
     }
 }

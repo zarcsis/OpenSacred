@@ -956,4 +956,18 @@ impl Plugin for NpcsPlugin {
 }
 
 #[cfg(test)]
+impl Npcs {
+    /// The creatures' tables of no placement, no record and no item, but the arrows of the types
+    /// `arrows` of a model each, for the other modules' tests.
+    pub(crate) fn bare(arrows: &[u32]) -> Self {
+        let mut npcs = tests::bare_npcs();
+        for &kind in arrows {
+            npcs.arrows
+                .insert(kind, (String::from("arrow.glb"), None, 10.0));
+        }
+        npcs
+    }
+}
+
+#[cfg(test)]
 mod tests;
