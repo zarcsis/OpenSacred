@@ -511,6 +511,40 @@ fn a_window_is_told_by_its_name_as_it_shows_and_hides_and_its_controls_are_not()
 }
 
 #[test]
+fn a_sound_is_told_by_its_file_as_a_channel_plays_it_and_none_before_the_kind_is_on() {
+    use bevy_kira_audio::{AudioChannel, AudioSource, MainTrack};
+    let mut app = app();
+    app.add_plugins(AssetPlugin::default())
+        .init_asset::<AudioSource>();
+    let load = |app: &App, file: &str| {
+        app.world()
+            .resource::<AssetServer>()
+            .load::<AudioSource>(file.to_owned())
+    };
+    let (step, music) = (
+        load(&app, "sound/samples/00100.opus"),
+        load(&app, "sound/music/MUSIC_WOOD01.opus"),
+    );
+    let channel = AudioChannel::<MainTrack>::default();
+    // A play before the kind turns on is taken, and not told.
+    channel.play_noted(step.clone(), app.world().resource::<Played>());
+    app.update();
+    app.world_mut()
+        .resource_mut::<Events>()
+        .turn(&[Kind::Sound], true);
+    channel.play_noted(music, app.world().resource::<Played>());
+    channel.play_noted(step, app.world().resource::<Played>());
+    app.update();
+    assert_eq!(
+        records_after(&app, 0),
+        [
+            json!({ "kind": "sound", "name": "played", "file": "sound/music/MUSIC_WOOD01.opus" }),
+            json!({ "kind": "sound", "name": "played", "file": "sound/samples/00100.opus" }),
+        ]
+    );
+}
+
+#[test]
 fn a_new_games_quests_are_told_from_none_and_a_loaded_ones_from_what_it_holds() {
     let set_up = seen(&[(12, quests::SET_UP)], &[]);
     let from = |seen: Seen<QuestsSeen>, turn, begun| {

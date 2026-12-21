@@ -46,9 +46,10 @@ use bevy::prelude::{
     Resource, Time, Update, Vec3, With, Without, World,
 };
 use bevy_kira_audio::MainTrack;
-use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioInstance, AudioTween};
+use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioInstance, AudioTween};
 use opensacred_data::tables::{IDLE_NOISES, IdleNoise, IdleNoises, IdleSound, VOICES, Voice};
 
+use crate::events::{PlayNoted, Played};
 use crate::files;
 use crate::frame::Unpaused;
 use crate::hero::{self, Body};
@@ -846,7 +847,7 @@ fn speak(
         ResMut<sfx::Placed>,
     ),
     mut instances: ResMut<Assets<AudioInstance>>,
-    (mut named_line, mut sounding): (ResMut<NamedLine>, ResMut<Sounding>),
+    (mut named_line, mut sounding, played): (ResMut<NamedLine>, ResMut<Sounding>, Res<Played>),
     time: Res<Time>,
     (names, foes): (
         Option<Res<Names>>,
@@ -1086,9 +1087,9 @@ fn speak(
         let sample = sfx.sample(line.id, line.file, &assets);
         // A line by name at the speech's volume, the others at the effects' (`volumes`).
         let mut playing = if line.named {
-            speech.play(sample.clone())
+            speech.play_noted(sample.clone(), &played)
         } else {
-            audio.play(sample.clone())
+            audio.play_noted(sample.clone(), &played)
         };
         let instance = playing
             .miles(volume, pan)
@@ -1435,12 +1436,13 @@ fn flight(
         ),
         (Without<Body>, Without<Dies>),
     >,
-    (assets, audio, mut named_line, mut sounding): (
+    (assets, audio, mut named_line, mut sounding, played): (
         Res<AssetServer>,
         // The hero's comment at the speech's volume (`volumes`).
         Res<AudioChannel<Speech>>,
         ResMut<NamedLine>,
         ResMut<Sounding>,
+        Res<Played>,
     ),
     (time, mut most_engaged): (Res<Time>, ResMut<Engaged>),
 ) {
@@ -1570,7 +1572,7 @@ fn flight(
     let rate = rate(sfx.roll(10), 0.0);
     let sample = sfx.sample(id, file, &assets);
     let instance = audio
-        .play(sample.clone())
+        .play_noted(sample.clone(), &played)
         .miles(volume, pan)
         .with_playback_rate(f64::from(rate))
         .handle();
@@ -1641,7 +1643,11 @@ fn breathe(
     >,
     (mut sfx, named_line, mut placed): (ResMut<Sfx>, Res<NamedLine>, ResMut<sfx::Placed>),
     (heard, mut sounding): (Res<sfx::Listener>, ResMut<Sounding>),
-    (assets, audio, mut instances): (Res<AssetServer>, Res<Audio>, ResMut<Assets<AudioInstance>>),
+    (assets, (audio, played), mut instances): (
+        Res<AssetServer>,
+        (Res<Audio>, Res<Played>),
+        ResMut<Assets<AudioInstance>>,
+    ),
     (time, speech, settings): (
         Res<Time>,
         Res<AudioChannel<Speech>>,
@@ -1698,7 +1704,7 @@ fn breathe(
                 sound.clone(),
                 (entity, at.translation()),
                 *heard,
-                (&assets, &audio, &mut placed),
+                (&assets, (&audio, &played), &mut placed),
                 (&mut sounding, now),
             );
             state.playing = again.map(|handle| (handle, plays - 1, sound));
@@ -1730,7 +1736,7 @@ fn breathe(
         sound.clone(),
         (entity, at.translation()),
         *heard,
-        (&assets, &audio, &mut placed),
+        (&assets, (&audio, &played), &mut placed),
         (&mut sounding, now),
     );
     state.playing = handle.map(|handle| (handle, plays, sound));
@@ -1744,7 +1750,7 @@ fn play_breath(
     (id, file): (u32, String),
     (hero, at): (Entity, Vec3),
     heard: sfx::Listener,
-    (assets, audio, placed): (&AssetServer, &Audio, &mut sfx::Placed),
+    (assets, (audio, played), placed): (&AssetServer, (&Audio, &Played), &mut sfx::Placed),
     (sounding, now): (&mut Sounding, f64),
 ) -> Option<Handle<AudioInstance>> {
     let (volume, pan) = sfx::placed_at(at, Some(at), heard);
@@ -1754,7 +1760,7 @@ fn play_breath(
     let rate = 0.4 + 0.2 * sfx.share() + 0.5;
     let sample = sfx.sample(id, file, assets);
     let handle = audio
-        .play(sample.clone())
+        .play_noted(sample.clone(), played)
         .miles(volume, pan)
         .with_playback_rate(f64::from(rate))
         .handle();
@@ -1788,7 +1794,7 @@ fn idle(
     >,
     heroes: Query<&GlobalTransform, With<Body>>,
     assets: Res<AssetServer>,
-    audio: Res<Audio>,
+    (audio, played): (Res<Audio>, Res<Played>),
     (time, heard, mut placed): (Res<Time>, Res<sfx::Listener>, ResMut<sfx::Placed>),
     (settings, mut sounding): (Option<Res<crate::settings::Settings>>, ResMut<Sounding>),
 ) {
@@ -1833,7 +1839,7 @@ fn idle(
         let rate = rate(sfx.roll(10), higher);
         let sample = sfx.sample(id, file, &assets);
         let instance = audio
-            .play(sample.clone())
+            .play_noted(sample.clone(), &played)
             .miles(near, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
@@ -1871,6 +1877,7 @@ pub struct VoicesPlugin;
 
 impl Plugin for VoicesPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_message::<Speak>()
             .add_message::<BattleCry>()
             .add_message::<NotMine>()

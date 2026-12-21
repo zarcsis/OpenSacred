@@ -60,6 +60,7 @@ use opensacred_rules::music::{CROSSFADE, Cue, Fight, Foe, Phase, Places, SILENT,
 use opensacred_rules::spawning::Rng;
 
 use crate::daynight::{self, Clock};
+use crate::events::{PlayNoted, Played};
 use crate::game::AppState;
 use crate::npcs::Dies;
 use crate::scripts::ScriptSound;
@@ -295,7 +296,7 @@ impl Music {
     fn jingle(
         &mut self,
         (profile, group): (u32, u8),
-        once: &AudioChannel<Once>,
+        once: (&AudioChannel<Once>, &Played),
         assets: &AssetServer,
     ) {
         let Some(variants) = self
@@ -371,7 +372,12 @@ impl Music {
     /// Plays the music `id` once on the once-stream, at once, stopping what plays there
     /// (`0x694FE0`): nothing in a sector of the indoor arena's music, at a silent music
     /// (`0x69520D`), nor for a music of no track.
-    fn once(&mut self, id: u32, once: &AudioChannel<Once>, assets: &AssetServer) {
+    fn once(
+        &mut self,
+        id: u32,
+        (once, played): (&AudioChannel<Once>, &Played),
+        assets: &AssetServer,
+    ) {
         let refused = self.region == Some(ARENA_INDOOR) || self.silent;
         let Some(file) = self.tracks.get(&id).filter(|_| !refused).cloned() else {
             return;
@@ -379,7 +385,8 @@ impl Music {
         debug!("music: {file} once");
         let track = assets.load(file);
         once.stop();
-        once.play(track.clone()).miles(self.factor(id), 0.0);
+        once.play_noted(track.clone(), played)
+            .miles(self.factor(id), 0.0);
         self.once = Some(track);
     }
 }
@@ -477,7 +484,7 @@ pub fn level(
 pub fn scripted(
     mut music: ResMut<Music>,
     mut sounds: MessageReader<ScriptSound>,
-    (once, assets): (Res<AudioChannel<Once>>, Res<AssetServer>),
+    (once, assets, played): (Res<AudioChannel<Once>>, Res<AssetServer>, Res<Played>),
 ) {
     for sound in sounds.read() {
         match sound {
@@ -511,7 +518,7 @@ pub fn scripted(
                     end_fight(&mut music);
                     music.stream.now();
                 }
-                music.once(id, &once, &assets);
+                music.once(id, (&once, &played), &assets);
             }
             ScriptSound::Fanfare => {
                 if music.stream.controlled() {
@@ -522,7 +529,7 @@ pub fn scripted(
                 } else {
                     FANFARES[1]
                 };
-                music.once(id, &once, &assets);
+                music.once(id, (&once, &played), &assets);
             }
         }
     }
@@ -558,6 +565,7 @@ pub fn alternate(
         Res<AssetServer>,
         Option<NonSend<crate::scripts::Live>>,
     ),
+    played: Res<Played>,
 ) {
     let Some(hero) = bodies.iter().next() else {
         return;
@@ -576,7 +584,7 @@ pub fn alternate(
     if !falling.is_empty() {
         if !music.stream.controlled() {
             debug!("music: the hero's death");
-            music.once(DEATH, &once, &assets);
+            music.once(DEATH, (&once, &played), &assets);
         }
         music.stream.now();
     }
@@ -638,7 +646,7 @@ pub fn alternate(
 /// change it.
 pub fn play(
     mut music: ResMut<Music>,
-    audio: Res<AudioChannel<Channel>>,
+    (audio, played): (Res<AudioChannel<Channel>>, Res<Played>),
     mut instances: ResMut<Assets<AudioInstance>>,
     sources: Res<Assets<AudioSource>>,
     assets: Res<AssetServer>,
@@ -688,7 +696,7 @@ pub fn play(
     // the ambient loops, the others at the music's (`volumes`, `0x694510`).
     let id = want.unwrap_or_default();
     let place = music.place(id).filter(|_| !cut);
-    let mut playing = audio.play(track.clone());
+    let mut playing = audio.play_noted(track.clone(), &played);
     playing.looped().miles(music.factor(id), 0.0);
     if let Some(place) = place {
         debug!("music: {id} opens at {place:.1} s");
@@ -757,7 +765,7 @@ pub fn fight(
         ),
         (Without<hero::Body>, Without<Dies>),
     >,
-    (once, assets): (Res<AudioChannel<Once>>, Res<AssetServer>),
+    (once, assets, played): (Res<AudioChannel<Once>>, Res<AssetServer>, Res<Played>),
     (mut hits, nearest): (
         MessageReader<crate::fight::Hit>,
         Option<Res<crate::crowd::Nearest>>,
@@ -832,7 +840,11 @@ pub fn fight(
         match cue {
             Cue::Jingle(jingle, profile) => {
                 debug!("music: the fight's jingle {jingle:?} of the profile {profile}");
-                music.jingle((u32::from(profile), jingle.group()), &once, &assets);
+                music.jingle(
+                    (u32::from(profile), jingle.group()),
+                    (&once, &played),
+                    &assets,
+                );
             }
             Cue::Fight(kind) => {
                 let region = music.region.unwrap_or(0);
@@ -862,7 +874,7 @@ pub fn fight(
                     music.stream.music_opens();
                 }
                 if !back && music.dice.below(2) == 1 {
-                    music.jingle((1, FIGHT_OVER), &once, &assets);
+                    music.jingle((1, FIGHT_OVER), (&once, &played), &assets);
                 }
             }
         }
@@ -882,6 +894,7 @@ pub struct MusicPlugin;
 
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_audio_channel::<Channel>()
             .add_audio_channel::<Once>()
             .add_systems(

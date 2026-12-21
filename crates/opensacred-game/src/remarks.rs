@@ -53,12 +53,13 @@ use bevy::prelude::{
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, MouseButton, NonSend, OnEnter,
     Plugin, Query, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, Without,
 };
-use bevy_kira_audio::prelude::{AudioChannel, AudioControl, AudioInstance};
+use bevy_kira_audio::prelude::{AudioChannel, AudioInstance};
 use opensacred_rules::quests::{self, Marker};
 use opensacred_rules::spawning::Rng;
 
 use crate::ai::Mind;
 use crate::daynight::Dungeons;
+use crate::events::{PlayNoted, Played};
 use crate::fight::Health;
 use crate::frame::{Playing, Unpaused};
 use crate::game::{AppState, Data};
@@ -591,7 +592,7 @@ fn remark(
     mut commands: Commands,
     mut posts: MessageReader<Remark>,
     (mut remarks, mut voices, time): (ResMut<Remarks>, Option<ResMut<Voices>>, Res<Time>),
-    (hero, mut sfx): (Option<Res<hero::Hero>>, ResMut<Sfx>),
+    (hero, mut sfx, played): (Option<Res<hero::Hero>>, ResMut<Sfx>, Res<Played>),
     (heroes, creatures): (
         Query<(Entity, &GlobalTransform), With<Body>>,
         Query<(&GlobalTransform, &Mind), (Without<Body>, Without<Dies>)>,
@@ -713,7 +714,10 @@ fn remark(
             name.as_deref().unwrap_or(&file)
         );
         let sample = sfx.sample(id, file, &assets);
-        let instance = audio.play(sample.clone()).miles(volume, pan).handle();
+        let instance = audio
+            .play_noted(sample.clone(), &played)
+            .miles(volume, pan)
+            .handle();
         sounding.keep::<crate::volumes::Speech>(&instance, &sample, 1.0, now);
         if waits && let Some(voices) = voices.as_mut() {
             voices.commented(id, now, 60.0);
@@ -766,6 +770,7 @@ pub struct RemarksPlugin;
 
 impl Plugin for RemarksPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_message::<Remark>()
             .init_resource::<Remarks>()
             .add_systems(OnEnter(AppState::InGame), begin)

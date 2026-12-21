@@ -18,7 +18,7 @@ use crate::game::Data;
 const EXCLUSIONS: &str = include_str!("../coverage-exclusions.ron");
 
 /// The kinds of the events' channel that the categories read.
-const READ: [Kind; 8] = [
+const READ: [Kind; 9] = [
     Kind::Fight,
     Kind::Streaming,
     Kind::Art,
@@ -27,6 +27,7 @@ const READ: [Kind; 8] = [
     Kind::Script,
     Kind::Clip,
     Kind::Quest,
+    Kind::Sound,
 ];
 
 /// The types of the items' table whose records' categories are the items' kinds (docs/02 §6.1):
@@ -56,11 +57,13 @@ pub enum Category {
     Clips,
     /// The quests' stages reached, `QUEST,STAGE` (`quest`'s records, [`crate::events::stage`]).
     Quests,
+    /// The sounds played, by their files under the assets (`sound`'s `played`).
+    Sounds,
 }
 
 impl Category {
     /// Every category, in the report's order.
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::Creatures,
         Category::Sectors,
         Category::Arts,
@@ -70,6 +73,7 @@ impl Category {
         Category::Functions,
         Category::Clips,
         Category::Quests,
+        Category::Sounds,
     ];
 
     /// Its name, as the report, the exclusions and a file of [`Kept`] give it.
@@ -84,6 +88,7 @@ impl Category {
             Category::Functions => "functions",
             Category::Clips => "clips",
             Category::Quests => "quests",
+            Category::Sounds => "sounds",
         }
     }
 
@@ -133,6 +138,9 @@ impl Category {
             }
             (Category::Functions, Kind::Script, "ran") => {
                 event.fields.get("function")?.as_str().map(str::to_owned)
+            }
+            (Category::Sounds, Kind::Sound, "played") => {
+                event.fields.get("file")?.as_str().map(str::to_owned)
             }
             _ => None,
         }
@@ -341,12 +349,13 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
 /// of `tables/arts.ron`'s two tables, the kinds the categories of the items' table's records of
 /// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]), the
 /// windows those the interface names ([`crate::ui_tree::WINDOWS`]), and the functions those of the
-/// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game, and the
-/// clips `clips` ([`Clips`]), and the quests' stages `quests` ([`quest_stages`]).
+/// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game, the clips
+/// `clips` ([`Clips`]), the quests' stages `quests` ([`quest_stages`]) and the sounds' files
+/// `sounds` ([`sounds`]).
 fn every(
     data: &Data,
     functions: BTreeSet<String>,
-    (clips, quests): (BTreeSet<String>, BTreeSet<String>),
+    (clips, quests, sounds): (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>),
 ) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
     let creatures = data
         .0
@@ -404,7 +413,22 @@ fn every(
         (Category::Functions, functions),
         (Category::Clips, clips),
         (Category::Quests, quests),
+        (Category::Sounds, sounds),
     ]))
+}
+
+/// The sounds' files that the sound index `index` names and the assets hold (`held`), under the
+/// assets: each sample's ([`crate::sound::sample_file`]) and each music's
+/// ([`crate::sound::music_file`]); `build` leaves the dead ones out of the assets (#2649).
+fn sounds(index: &opensacred_data::sound::Sound, held: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    let samples = index
+        .samples
+        .iter()
+        .map(|&id| crate::sound::sample_file(id));
+    samples
+        .chain(index.music.iter().map(crate::sound::music_file))
+        .filter(|file| held(file))
+        .collect()
 }
 
 /// The stages that the quests `held` can reach, `QUEST,STAGE`, each quest by whether it has its
@@ -582,7 +606,12 @@ pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
     let quests = live
         .map(|live| quest_stages(&live.quests_held()))
         .unwrap_or_default();
-    let every = every(data, functions, (clips.0.clone(), quests))?;
+    let held = |file: &str| crate::files::exists(data.0.assets.join(file));
+    let sounds = world
+        .get_resource::<crate::sound::Index>()
+        .map(|index| sounds(&index.0, held))
+        .unwrap_or_default();
+    let every = every(data, functions, (clips.0.clone(), quests, sounds))?;
     let coverage = world.resource::<Coverage>();
     let run = counted(coverage, world.get_resource::<Kept>());
     Ok(Report::of(coverage.on, &run, &every, &exclusions()?))

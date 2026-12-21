@@ -2278,11 +2278,12 @@ fn crackle(
     mut sfx: ResMut<crate::sfx::Sfx>,
     heard: Res<crate::sfx::Listener>,
     assets: Res<AssetServer>,
-    audio: Res<bevy_kira_audio::Audio>,
+    (audio, played): (Res<bevy_kira_audio::Audio>, Res<crate::events::Played>),
     mut instances: ResMut<Assets<bevy_kira_audio::AudioInstance>>,
     settings: Option<Res<crate::settings::Settings>>,
 ) {
-    use bevy_kira_audio::prelude::{AudioControl, AudioTween, PlaybackState};
+    use crate::events::PlayNoted;
+    use bevy_kira_audio::prelude::{AudioTween, PlaybackState};
     let Some(hero) = heroes.iter().next().map(GlobalTransform::translation) else {
         return;
     };
@@ -2319,7 +2320,7 @@ fn crackle(
     {
         let sample = sfx.sample(id, file, &assets);
         let handle = audio
-            .play(sample)
+            .play_noted(sample, &played)
             .looped()
             .with_volume(crate::sfx::decibels(0.0))
             .handle();
@@ -2362,6 +2363,7 @@ pub struct FxPlugin;
 
 impl Plugin for FxPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         bevy::asset::embedded_asset!(app, "effects.wesl");
         crate::shaders::embed_standard(app);
         app.add_plugins(MaterialPlugin::<Effect>::default())

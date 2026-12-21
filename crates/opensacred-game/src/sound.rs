@@ -35,6 +35,7 @@ use opensacred_data::sound::{EXTENSION, Music, Sound};
 use opensacred_rules::spawning::Rng;
 
 use crate::effects::Effects;
+use crate::events::{PlayNoted, Played};
 use crate::files;
 use crate::frame::Step;
 use crate::game::AppState;
@@ -247,7 +248,7 @@ pub fn step(
     (clips, moments): (Option<Res<Clips>>, Option<Res<crate::steps::Moments>>),
     players: Query<&AnimationPlayer>,
     animations: Res<Assets<AnimationClip>>,
-    (audio, heard): (Res<Audio>, Res<crate::sfx::Listener>),
+    (audio, heard, played): (Res<Audio>, Res<crate::sfx::Listener>, Res<Played>),
     time: Res<Time>,
     mut steps: MessageWriter<HeroStep>,
     settings: Option<Res<crate::settings::Settings>>,
@@ -354,7 +355,7 @@ pub fn step(
         let share = footsteps.dice.unit();
         let rate = 0.4 + 0.2 * share + 0.5;
         let step = audio
-            .play(sample)
+            .play_noted(sample, &played)
             .miles(volume, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
@@ -368,6 +369,7 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_message::<HeroStep>()
             .add_systems(OnEnter(AppState::InGame), load)
             .add_systems(

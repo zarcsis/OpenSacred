@@ -50,10 +50,11 @@ fn hum(
     mut sfx: ResMut<crate::sfx::Sfx>,
     heard: Res<crate::sfx::Listener>,
     assets: Res<AssetServer>,
-    audio: Res<bevy_kira_audio::Audio>,
+    (audio, played): (Res<bevy_kira_audio::Audio>, Res<crate::events::Played>),
     mut instances: ResMut<Assets<bevy_kira_audio::AudioInstance>>,
 ) {
-    use bevy_kira_audio::prelude::{AudioControl, AudioTween};
+    use crate::events::PlayNoted;
+    use bevy_kira_audio::prelude::AudioTween;
     hums.0.retain(|(entity, handle)| {
         let keep = humming.contains(*entity);
         if !keep && let Some(mut instance) = instances.get_mut(handle) {
@@ -71,7 +72,7 @@ fn hum(
         let rate = rate.map_or(1.0, |&Rate(rate)| sfx.rate(rate));
         let sample = sfx.sample(id, file, &assets);
         let handle = audio
-            .play(sample)
+            .play_noted(sample, &played)
             .looped()
             .with_volume(crate::sfx::decibels(0.0))
             .with_playback_rate(f64::from(rate))
@@ -106,6 +107,7 @@ pub struct HumsPlugin;
 
 impl Plugin for HumsPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.init_resource::<Hums>()
             .add_systems(OnExit(AppState::InGame), hush)
             .add_systems(

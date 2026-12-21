@@ -197,14 +197,14 @@ enum Command {
     /// ids run of all the assets' tables name, those excluded, and those not run (#5756)
     ///
     /// The counting reads the events' channel, whose kinds fight, streaming, art, item, window,
-    /// script, clip and quest it takes as it turns on; the categories are the creature types
+    /// script, clip, quest and sound it takes as it turns on; the categories are the creature types
     /// killed, the sectors spawned, the arts and the spells made, the items' kinds picked up, worn
     /// or used, the equipment's slots worn, the interface's windows shown, the scripts' functions
     /// run, those of the tree played, the clips that each creature type began, of its model's (as
-    /// `stage list TYPE` lists them), and the stages that the quests of the tree played reached,
-    /// set up, triggered and won, and lost where a quest has its `OnLose`. A content that cannot
-    /// be reached is excluded with its reason in
-    /// `coverage-exclusions.ron`. Under `--coverage FILE` the counting is on from the start and
+    /// `stage list TYPE` lists them), the stages that the quests of the tree played reached, set
+    /// up, triggered and won, and lost where a quest has its `OnLose`, and the sounds' files played,
+    /// of the sound index's samples and music that the assets hold. A content that cannot be
+    /// reached is excluded with its reason in `coverage-exclusions.ron`. Under `--coverage FILE` the counting is on from the start and
     /// the ids run are those that FILE held as the game started with the run's, which the game
     /// merges into FILE as it ends. In the remote protocol's format `json` (docs/10 §8) an object
     /// of `on` and `categories`, each of `category`, `run` (its ids), `all` (their count),
