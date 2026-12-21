@@ -2052,7 +2052,7 @@ The hell golems' and the minimummies' arts do not take their classes' slots (doc
 ## The lines over the creatures
 
 **Confirmed** by code unless marked; the start, the rise and the fade **seen**, below.
-The engine's event of the kind 6 shows a line of text over a creature: the experience that `addExperience` (`0x57E160`) gives, a reward's gold, the children's and the Daemon's onlookers' lines ("The townsfolk"), the Daemon's countdown (`0x5635BB`) and a strike's damage (docs/re/fight.md, "A strike's resolution") all send it.
+The engine's event of the kind 6 shows a line of text over a creature; "The lines' senders" below gives every sender and what each puts in the event.
 
 - **The event**: `addExperience` builds a `cEvent_engine` (its virtual table `0x890B38`) at `0x57E850`–`0x57E8AD`: the kind 6, the colour `0xFFFFFF20` (yellow, opaque), the creature's world point (its `+0x1C`, `+0x20`), the text 0x42F (the game's word for experience), the value the points gained, and its `+0x1C` 0; it goes through the kernel (`0x808E50`, `0x8092F0`) to `cEngine_receiveEvent` (`0x618090`), whose case 6 (`0x619093`, by its table at `0x619AA0`) takes the first free of its slots (`0x619093`–`0x6190B0`) and fills it (`0x6190B5`–`0x61919B`).
 - **Its slot**: the engine keeps 32 lines (its `+0xBC`), and the event takes the first free one, whose `+0x8` bit 1 is clear.
@@ -2061,19 +2061,52 @@ The engine's event of the kind 6 shows a line of text over a creature: the exper
 - **Where it starts**: the creature's world point at the height 0 (`0x6190E7`), through the view's projection at the zoom 1 (`0x622620`), moved 20 pixels right (the float at `0x890798`) and 120 up (`0x890B50`).
   The event carries no height and `0x622620` maps the plane's two coordinates alone, copying the third (`0x622620`–`0x622659`), so the line starts over the ground point, not over the head, whatever height the creature stands at.
   By the event's text (`+0x14`, `0x619104`–`0x61912B`): the gold's word (the text 0x3EC) a further 20 up; the text −1 a further 80 up (the float at `0x89078C`), made the text 0 and so no word; any other, 0 among them, nothing more.
-  A line whose event's `+0x1C` `n` is above 1 goes a further `90·n` up (`0x619150`–`0x619175`).
+  A line whose event's `+0x1C` `n` is above 1, by an unsigned test, goes a further `90·n` up (`0x619150`–`0x619175`, `n·5·9·2` in a word), and one of `n` 0 or 1 nothing more.
+  Only a pick-up sends an `n`, the picker's floor (its `+0x24`), so that its line starts 180 higher on a building's floor 2 and 270 on a floor 3, and no higher on the ground or a floor 1, a building's ground floor (docs/re/movement.md, "Which cells may be walked on").
   The slot keeps the text at its `+0x0` and the value at its `+0x4` (`0x41E800`).
   So the experience line starts with its top 120 pixels over the creature's feet at the zoom 1, about a hero's chest, its middle 20 pixels right of them, and a strike's damage, of the text 0 and the `+0x1C` 0, there too (docs/re/fight.md, "A strike's resolution").
+  Each of these offsets is in the screen's pixels at the zoom 1, as the draw divides the start's distance from the view's point by the zoom (below): at the zoom `z` the base's 120 and 20 are `120/z` and `20/z`, the gold's 20 is `20/z`, the −1's 80 `80/z` and a floor's `90·n/z`; the rise alone is not scaled.
+  **Seen**: a reward's gold line stood 20 pixels over its experience line at the zoom 1 and 40 at the zoom 0.5 (docs/re/evidence/ai.md, "A reward's gold and experience lines at three zooms").
 - **Its run** (`0x41E520`, each frame of the render thread): its clock grows by the frame's time, its alpha falls by 60 times it, and the slot is freed once the alpha is below 0: from 255, after 4.25 s at a steady 60 frames a second, but the alpha is kept whole and truncated at each frame (below), so that its time hangs on the frame rate.
   The frame's time is the render thread's real time between two frames (`0x60E611`–`0x60E62F`), 1/24 s a frame while the game captures (`0x66EAF0`, `0x60E63C`), not the world's: the lines rise and fade while the world is paused.
 - **Its draw** (`0x41E590`, called for every slot at each frame, `0x60E8FE`): across, the point less the camera's, over the zoom, plus 512, the text centred on it by its width; down, the point less the camera's, over the zoom, plus 384, less 25 times its clock (the rise in pixels of the screen, which the zoom does not scale); the text's top at that line (`0x64E9C0`, of the flags `0x40`, which centres it across alone), in the event's colour at its alpha, in the font 1, AntiquaSSK of the size 13 (an em of 17 pixels; the font table at `0xA1CDB4`, records of `0x44` bytes).
   So a line rises 25 pixels a second and fades evenly from its first frame, half gone at 2.1 s at a steady 60 frames a second and sooner at the original's usual rate (below).
   Its words: the value alone where the slot's text is 0 (`" %d "`, `0x8EB478`), the word alone where the value is 0, else the value and the word (`0x41E609`–`0x41E669`).
 - The gold's line, the children's and the onlookers' are the same event and rise and fade alike, the gold's 20 pixels higher.
+- **Several lines at once**: each starts at its own start, and nothing of the event's case moves one for another.
+  The render's layout alone does, anew at each frame, in the slots' order, which is that of the first free slots and not of the sending (docs/re/fight.md, "A strike's resolution", the layout).
+  It moves a line whose box touches one laid before it to its search's first free place, so that two lines of one place stand 14 pixels apart, the later in the slots' order up.
+  A gold line 20 over its experience line at the zoom 1, or 40 at the zoom 0.5, touches nothing and stays at its start.
+  At the zoom 2 the two start 10 apart and touch, and the search's try of 6 moves the later one, so that they stand 16 apart.
+  **Seen**: docs/re/evidence/ai.md, "A reward's gold and experience lines at three zooms".
 - **Seen**: docs/re/evidence/ai.md, "An experience line in the frames of a level-up".
 - **Seen**: docs/re/evidence/ai.md, "An experience line timed under the console's level".
   So it goes in some 3 s, not 4.25: the run keeps the alpha whole, at each frame the alpha less 60 times the frame's time truncated toward 0 (`0x41E54F`–`0x41E55C`, `_ftol`), so that a frame longer than 1/60 s takes 2 from it and a shorter one 1; with the two runs' frame times that leaves it below 0 after 173 frames (3.00 s) and 162 (2.93 s).
   Its time so hangs on the frame rate: some 255 frames where each takes 1, 4.25 s at 60 frames a second and 1.8 s at 144; some 128 where each takes 2, 2.2 s at 58 and 4.25 s at 30; between those where the frames' times fall about 1/60 s, as in the runs above (**estimate** from the code).
+
+### The lines' senders
+
+The event's senders are these, of all the references to its virtual table `0x890B38` and all the calls of its builder `0x4FC760` (kind, colour, point, text, value, `n`); each sends its creature's own point.
+So the Daemon's countdown alone sends the text −1, and the pick-ups alone an `n` above 1.
+
+| Sender | Where | Colour | Text (`+0x14`) | Value | `n` (`+0x1C`) |
+|---|---|---|---|---|---|
+| The experience gained (`addExperience`), for a receiver of the id 16 or below, a player's hero (`0x57E840`) | `0x57E850` | `0xFFFFFF20` | 0x42F | the points | 0 |
+| The network's experience event `0x10D`, over its receiver and over the creature that its `+0x14` names | `0x53182C`, `0x531921` | `0xFFFFFF20` | 0x42F | the points | 0 |
+| A strike's damage (docs/re/fight.md, "A strike's resolution") | `0x5325BD` | by the struck creature | 0 | the damage | 0 |
+| The sets' two numbers of a strike (docs/re/sets.md §5) | `0x5321F9` to `0x532520` | `0xFFFFFF00` and the bit's | 0 | the parts | 0 |
+| The Vampiress's burn under the sun (docs/re/arts.md, "The Vampiress's") | `0x560C27` | its own | 0 | the burn | 0 |
+| A script's `AddGold` (docs/re/netscript.md) | `0x48DC92` | `0xFFFFFF80` a gain, `0xFFFF4040` a loss | 0x3EC | the amount | 0 |
+| A script's `Gewinn`, its gold | `0x4ACF4B` | `0xFFFFFF80` | 0x3EC | the gold | 0 |
+| Gold picked up (`0x558080`; docs/re/items.md) | `0x55841A` | `0xFFFFFF80` | 0x3EC | the amount | the picker's floor |
+| An item picked up into a hand, a slot or onto the cursor (`0x558080`) | `0x55862B`, `0x558A09`, `0x558B27`, `0x558D18`, `0x559005` | `0xFFFFFF80`; at `0x558B27` and `0x559005` red `0xFFFF0000` where the picker may not use it (`0x54ABE0`) | the item's name (`0x44A1C0`) | 0 | the picker's floor |
+| A quest's item picked up, before it goes to the log (`0x55923C`) | `0x5591D4` | `0xFFFF80FF` | the item's name | 0 | the picker's floor |
+| `CreateObj`'s item given straight to the hero (docs/re/netscript.md) | `0x486854` | `0xFFFF80FF` | a key of its record | 0 | 0 |
+| The Daemon's onlookers ("Danger and the Daemon") | `0x4F0EC4`, `0x4F13E7`, `0x4F14BC` | `0xFFFF3030`, `0xFFFFFF30`, `0xFF30FF30` | a text by its key (`0x672740`) | 0 | 0 |
+| The children's line ("The townsfolk") | `0x4F2E3C` | `0xFF30FF30` | a text by its key | 0 | 0 |
+| The Daemon's countdown of her effect 50, in its last seconds (docs/re/arts.md, "The effects") | `0x5636AD` | yellow to red | −1 | the seconds | 0 |
+| An art's name, three times in the engine's frame input (`cEngine_scrollViewAndWarpCursor`, `0x6105B0`) | `0x610DC6`, `0x610F0A`, `0x611015` | `0xFFFFFF20` | the art's name (`0x4D2690`, `0x4D1D00`) | 0 | 0 |
+| A network packet's line (`0x7DC260`) | `0x7DDD9B` | `0xFF30FF30` | the packet's text | 0 | 0 |
 
 ## Open
 
@@ -2099,6 +2132,7 @@ Of the demon prince: whether his new point at each update, within his reach and 
 Of the specials' answers 1: which paths beyond the mark 8's, the keep-back's and the black magician 10's turn the creature (`0x44DD90`), not read one by one.
 Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s after each throw lets the far daggers miss the arts' roll ("The other marks", `0x20D`), which a run with the strike traced at 4 and at 6 cells would settle.
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
+Of the lines' senders ("The lines' senders"): which key of its record `CreateObj`'s line names; which keys reach the arts' three lines of `0x6105B0` in a game of the release, sent beside the view's moves of 200 (`0x610932`); what the network's packet line of `0x7DDD9B` carries; and the −1's 80 and a floor's `90·n`, read in the code alone.
 Of the Daemon's onlookers ("Danger and the Daemon"): none of it seen; how long a townsperson's walk up toward her lasts before a wake makes it decide again, and the yellow and green lines, which a Daemon of 25 and of 50 quests' rewards would show.
 Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
 Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.
