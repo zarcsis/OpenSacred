@@ -562,6 +562,16 @@ const WANDERS: i32 = 400;
 /// How near the Daemon puts the townsfolk in danger, while the hero has fewer than 25 quests'
 /// rewards (`0x4F0BDA`, the hero's `+0x2CF`, the count that `Gewinn` raises).
 const DAEMON_NEAR: f32 = 500.0;
+/// The townsfolk's roll of the evening's way outdoors out of danger, and of the day's way's
+/// leaving indoors: of its values those below [`EVENING_OUT`] go for a door or leave, the rest
+/// take the way indoors or roll standing (`rand() % 7`, `0x4F0F83`–`0x4F0F93`, `0x4F1AB9`).
+pub const EVENING_ROLL: u32 = 7;
+/// The values of [`EVENING_ROLL`] that go for a door or leave.
+pub const EVENING_OUT: u32 = 5;
+/// The roll of the way indoors (`0x4F1883`): of its values those below [`INDOORS_WALKS`] walk.
+pub const INDOORS_ROLL: u32 = 101;
+/// The values of [`INDOORS_ROLL`] that walk among the cells under a building.
+pub const INDOORS_WALKS: u32 = 46;
 /// How far a child runs from the Daemon (`0x539F60`).
 const FLEES_DAEMON: f32 = 700.0;
 /// The children's lines, of which one near the hero says one at random (`0x4F2AD7`).
@@ -6761,11 +6771,17 @@ pub fn daemon_fear(rng: &mut impl Dice) -> Option<String> {
     (rng.below(3) == 0).then(|| format!("DaeAh{}", 1 + rng.below(6)))
 }
 
+/// Whether a townsperson indoors on a free cell leaves on the day's way, in [`EVENING_OUT`]
+/// ticks of [`EVENING_ROLL`], or stands and rolls (`0x4F1AB9`).
+pub fn leaves_by_day(rng: &mut impl Dice) -> bool {
+    rng.below(EVENING_ROLL) < EVENING_OUT
+}
+
 /// The evening's way of a townsperson on a free cell ([`evening_way`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Evening {
-    /// Indoors, it walks among the building's cells.
-    Indoors,
+    /// The way indoors: it walks among the cells under a building where it holds, or stands.
+    Indoors(bool),
     /// It goes into the house of its door.
     GoesIn,
     /// It walks toward its door, to the point.
@@ -6775,17 +6791,22 @@ pub enum Evening {
 }
 
 /// The evening's way of a townsperson at `here`, `inside` a building or not, the nearest door
-/// at `door` (`0x4F0F5E`), which it takes at dusk and by night, or with the Daemon near:
-/// indoors it walks among the building's cells; outdoors it goes into the house of the door, by
-/// stages of 700 toward it, within 150 more, from farther than 1,000, and without a door it
-/// wanders within 400 of itself.
-pub fn evening_way(here: Spot, inside: bool, door: Option<Spot>, rng: &mut impl Dice) -> Evening {
-    // Not followed (#5551): out of danger the evening's way goes for a door in 5 ticks of 7, else
-    // puts away its left hand's item (not at night outdoors) and walks under a building in 46 of
-    // 101; indoors on a free cell it leaves in 5 of 7, by its own door or the nearest, else rolls
-    // standing.
+/// at `door`, `danger` or not (`0x4F0F5E`), which it takes at dusk and by night, in danger or with
+/// the Daemon near. Outdoors, in danger or in [`EVENING_OUT`] ticks of [`EVENING_ROLL`], it goes
+/// into the house of the door, by stages of 700 toward it, within 150 more, from farther than
+/// 1,000, and without a door it wanders within 400 of itself (`0x4F0F83`–`0x4F0F93`). Indoors, or
+/// else, it takes the way indoors (`0x4F1883`): in [`INDOORS_WALKS`] ticks of [`INDOORS_ROLL`] it
+/// walks among the cells under a building, else it stands.
+pub fn evening_way(
+    here: Spot,
+    (inside, danger): (bool, bool),
+    door: Option<Spot>,
+    rng: &mut impl Dice,
+) -> Evening {
+    if inside || (!danger && rng.below(EVENING_ROLL) >= EVENING_OUT) {
+        return Evening::Indoors(rng.below(INDOORS_ROLL) < INDOORS_WALKS);
+    }
     match door {
-        _ if inside => Evening::Indoors,
         Some(door) if (door - here).length() > DOOR_FAR => {
             let toward = (door - here).unit();
             Evening::Toward(about(here + toward * DOOR_STAGE, DOOR_STAGE_ASTRAY, rng))

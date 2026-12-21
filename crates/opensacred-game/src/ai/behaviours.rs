@@ -491,7 +491,8 @@ pub(super) fn behave(
             // measures from, and the one the evening's way and the going in take, within
             // [`DOOR_WITHIN`] (`0x4F1068`, `0x4F39BF`).
             // Not followed (#5652): these two leave out the door of `+0x124`, one within 350 of
-            // which their event `0x21` left closed.
+            // which their event `0x21` left closed; and the day's way leaves by that door where it
+            // names one.
             let nearest_door = nearest_door(here, &doors, barred);
             let door_within =
                 nearest_door.filter(|&(_, at, _)| (at - here).xz().length() <= DOOR_WITHIN);
@@ -531,9 +532,9 @@ pub(super) fn behave(
                 }
             };
             // At dusk and by night, or with the Daemon near, on a free cell, it takes the
-            // evening's way (`0x4F0F5E`): indoors it walks among the building's cells; outdoors
-            // it goes into the house of the nearest door, by stages from afar, and without a
-            // door it wanders.
+            // evening's way (`0x4F0F5E`): outdoors, in danger or by its roll, it goes into the
+            // house of the nearest door, by stages from afar, and without a door it wanders; else
+            // it takes the way indoors, walking among the cells under a building by its roll.
             let before_daemon = daemon_near(daemon.0, spot(here), spot(hero));
             // Not followed (#5550): before the Daemon a townsperson is in danger only while the
             // hero has solved fewer than 25 quests (`+0x2CF`); else its line is yellow or green by
@@ -548,19 +549,30 @@ pub(super) fn behave(
             }
             if (evening || before_daemon) && !crowded {
                 let inside = way.level.is_some();
-                // Outdoors by night it takes a torch; indoors it puts away what it holds in its
-                // left hand (`0x4F0FA8`, `0x4F1898`).
-                if let Some(torch) = mind.townsperson_torch(!inside, (!inside, night), left()) {
+                let way_taken = evening_way(
+                    spot(here),
+                    (inside, before_daemon),
+                    door.map(spot),
+                    &mut minds.rng,
+                );
+                // On its way outdoors by night it takes a torch; on the way indoors it puts away
+                // what it holds in its left hand, but outdoors by night (`0x4F0FA8`, `0x4F1898`).
+                let outdoors_way = !matches!(way_taken, Evening::Indoors(_));
+                if let Some(torch) = mind.townsperson_torch(outdoors_way, (!inside, night), left())
+                {
                     torches.push((entity, torch));
                 }
                 // Its doing: the evening's way taken, then its stage's, one more before the
                 // Daemon (`0x4F0F72`, `0x4F1037`, `0x4F1AAB`, `0x4F2FEB`).
                 let danger = u16::from(before_daemon);
                 mind.activity = activity::SLEEPS + danger;
-                let stage = match evening_way(spot(here), inside, door.map(spot), &mut minds.rng) {
-                    Evening::Indoors => {
+                let stage = match way_taken {
+                    Evening::Indoors(walks) => {
                         mind.activity = activity::NERVOUS;
-                        indoors(here, &heights, &mut minds.rng).map(|(to, _)| (to, Why::Wanders))
+                        walks
+                            .then(|| indoors(here, &heights, &mut minds.rng))
+                            .flatten()
+                            .map(|(to, _)| (to, Why::Wanders))
                     }
                     Evening::Toward(to) => {
                         mind.activity = activity::TO_DOOR + danger;
@@ -592,9 +604,10 @@ pub(super) fn behave(
             {
                 torches.push((entity, torch));
             }
-            // Indoors on a free cell, it leaves by day (`0x4F1AB9`).
+            // Indoors on a free cell, by its roll, it leaves by day (`0x4F1AB9`).
             if way.level.is_some()
                 && !crowded
+                && leaves_by_day(&mut minds.rng)
                 && let Some(target) =
                     nearest_door.and_then(|(_, door, _)| outdoors(door, &heights, &mut minds.rng))
             {
