@@ -881,6 +881,30 @@ impl Live {
         std::mem::take(&mut self.ran)
     }
 
+    /// Whether the game is a loaded save's ([`Started`]).
+    pub fn resumed(&self) -> bool {
+        self.resumed
+    }
+
+    /// The quests of the tree played, those whose files (`quests/<n>.luau`) hold their triggers
+    /// ([`quests::Section::Trigger`]), each with whether it has its `OnLose`
+    /// ([`quests::Section::OnLose`]): the coverage's quests (#5761). A file of no trigger is no
+    /// quest's: the tree's quest 0 holds a function of no name alone.
+    pub fn quests_held(&self) -> BTreeMap<u32, bool> {
+        let index = self.runtime.index();
+        let has = |section: quests::Section, quest| {
+            index.functions.contains_key(&section.function(quest))
+        };
+        index
+            .functions
+            .values()
+            .flatten()
+            .filter_map(|entry| quest_file(&entry.file))
+            .filter(|&quest| has(quests::Section::Trigger, quest))
+            .map(|quest| (quest, has(quests::Section::OnLose, quest)))
+            .collect()
+    }
+
     /// The names of the tree's functions that the runner may run: the index's, but those it
     /// refuses ([`opensacred_scripts::refused`]), the coverage's functions (#5759).
     pub fn functions(&self) -> impl Iterator<Item = &str> {
@@ -1415,10 +1439,12 @@ impl Live {
 /// the quest whose file of the tree holds it (`quests/<n>.luau`, the function's quest of
 /// `Vectoren.bin`, `+0x48` of its entry), none for another.
 fn quest_of(index: &Index, function: &str) -> Option<u32> {
-    let entry = index.functions.get(function)?.first()?;
-    entry
-        .file
-        .strip_prefix("quests/")?
+    quest_file(&index.functions.get(function)?.first()?.file)
+}
+
+/// The quest whose file `file` is, `quests/<n>.luau`, none for another.
+fn quest_file(file: &str) -> Option<u32> {
+    file.strip_prefix("quests/")?
         .strip_suffix(".luau")?
         .parse()
         .ok()

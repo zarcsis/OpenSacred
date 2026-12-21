@@ -86,6 +86,7 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             "windows: 0 / 0 run, 0 excluded",
             "functions: 0 / 0 run, 0 excluded",
             "clips: 0 / 0 run, 0 excluded",
+            "quests: 0 / 0 run, 0 excluded",
         ]
     );
     let mut json = report.json();
@@ -158,6 +159,8 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
     events.push(Kind::Script, "ran", 1.0, json!({ "function": "OMO12Gate" }));
     let begun = |creature: Value| json!({ "entity": "5v0", "type": creature, "clip": "WALK", "length": 1.0 });
     events.push(Kind::Clip, "begun", 1.0, begun(json!(76)));
+    events.push(Kind::Quest, "set-up", 1.0, json!({ "quest": 12 }));
+    events.push(Kind::Quest, "won", 1.0, json!({ "quest": 12 }));
     // The hero's and the objects' clips are no creature type's.
     events.push(Kind::Clip, "begun", 1.0, begun(Value::Null));
     coverage.read(&events);
@@ -168,6 +171,10 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
         set(&["OMO12Gate", "Sector1Init", "StartCode"])
     );
     assert_eq!(coverage.run[&Category::Clips], set(&["76,WALK"]));
+    assert_eq!(
+        coverage.run[&Category::Quests],
+        set(&["12,set-up", "12,won"])
+    );
     assert_eq!(coverage.run[&Category::Arts], set(&["1032", "12"]));
     assert_eq!(coverage.run[&Category::Kinds], set(&["3", "40"]));
     assert_eq!(coverage.run[&Category::Slots], set(&["4"]));
@@ -195,6 +202,25 @@ fn a_types_clips_are_listed_by_it_and_its_models_clips() {
         report
             .lines()
             .contains(&"clips: 1 / 3 run, 0 excluded".to_owned())
+    );
+}
+
+#[test]
+fn a_quests_stages_are_its_set_up_trigger_and_win_and_its_loss_where_it_has_one() {
+    assert_eq!(
+        quest_stages(&BTreeMap::from([(12, true), (150, false)])),
+        BTreeSet::from(
+            [
+                "12,set-up",
+                "12,triggered",
+                "12,won",
+                "12,lost",
+                "150,set-up",
+                "150,triggered",
+                "150,won",
+            ]
+            .map(String::from)
+        )
     );
 }
 
@@ -288,9 +314,9 @@ fn two_runs_merge_into_one_file_a_union_by_category_read_back() {
 #[test]
 fn a_category_this_game_does_not_know_is_kept_as_it_is() {
     let path = scratch("unknown").join("coverage.ron");
-    std::fs::write(&path, r#"{"quests": ["12:3"], "creatures": ["1"]}"#).unwrap();
+    std::fs::write(&path, r#"{"dialogues": ["12:3"], "creatures": ["1"]}"#).unwrap();
     let written = merge_into(&path, &run(&["2"], &[])).unwrap();
-    assert_eq!(written["quests"], BTreeSet::from(["12:3".to_owned()]));
+    assert_eq!(written["dialogues"], BTreeSet::from(["12:3".to_owned()]));
     assert_eq!(written["creatures"].len(), 2);
     // A file that does not read is refused.
     std::fs::write(&path, "not RON").unwrap();
@@ -305,7 +331,7 @@ fn the_report_counts_the_files_ids_with_the_runs() {
         path: PathBuf::from("coverage.ron"),
         held: Counts::from([
             ("creatures".to_owned(), BTreeSet::from(["1".to_owned()])),
-            ("quests".to_owned(), BTreeSet::from(["4".to_owned()])),
+            ("dialogues".to_owned(), BTreeSet::from(["4".to_owned()])),
         ]),
         merged: false,
     };

@@ -2383,3 +2383,50 @@ fn the_functions_begun_are_taken_in_their_order_the_loads_apart() {
     // The coverage's functions: the tree's, but those refused.
     assert_eq!(live.functions().collect::<Vec<_>>(), ["First"]);
 }
+
+#[test]
+fn the_trees_quests_are_its_quests_files_each_with_whether_it_can_be_lost() {
+    let runtime = runtime(&[
+        (
+            "quests/12.luau",
+            "local F = {}\n\
+             F[\"QIS_Trigger12\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"QIS_OnLose12\"] = function()\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "quests/150.luau",
+            "local F = {}\n\
+             F[\"QIS_Trigger150\"] = function()\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "sectors.luau",
+            "local F = {}\n\
+             F[\"Sector1Init\"] = function()\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        // A quest's file of no trigger is no quest's.
+        (
+            "quests/0.luau",
+            "local F = {}\n\
+             F[\"stray\"] = function()\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+    ]);
+    let live = live(runtime);
+    assert_eq!(
+        live.quests_held(),
+        BTreeMap::from([(12, true), (150, false)])
+    );
+}
