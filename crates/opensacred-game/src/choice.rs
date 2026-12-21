@@ -1697,7 +1697,7 @@ fn picture(
                 flex_shrink: 0.0,
                 ..default()
             },
-            UiName::new("UI_CHARACTER"),
+            UiName::new(crate::ui_tree::CHOICE),
         ))
         .with_children(|picture| {
             menu::water(picture, water);

@@ -96,10 +96,10 @@ fn the_start_runs_the_quests_sections_in_the_middle_of_their_transitions() {
     let records = records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     // Quest 15004's giver after its first set-up alone; quest 1, set up and triggered, its
     // trigger through, entered with its novice; quest 2, never set up, not.
@@ -165,10 +165,10 @@ fn the_compasses_records_point_the_quests_markers() {
     records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     // The position waited for quest 1, whose `OnEnter` then pointed it at its novice.
     assert_eq!(
@@ -224,10 +224,10 @@ fn the_quest_books_records_write_the_logs_entries() {
     records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
     let entry = &state.quests.book()[0];
@@ -266,10 +266,10 @@ fn the_variables_hold_what_the_scripts_set_and_the_tests_read_them() {
     let records = records(
         &runtime,
         ("TYPE_NPC_GLADIATOR", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     let variables = &state.variables;
     assert_eq!(variables.get("bits"), Some(8));
@@ -326,10 +326,10 @@ fn the_tests_read_the_difficulty_and_the_heros_quest_bits() {
     let records = records(
         &runtime,
         ("TYPE_NPC_GLADIATOR", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     let named: Vec<String> = records
         .iter()
@@ -1594,10 +1594,10 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
     records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     let started = Started {
         assets: PathBuf::new(),
@@ -1611,6 +1611,7 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
         infos: Vec::new(),
         mode: Mode::default(),
         resumed: false,
+        ran: Vec::new(),
     };
     let mut live = Live::new(runtime, started);
     // The cave's entrance puts the hero at its target, on the ground.
@@ -1705,6 +1706,7 @@ fn regions_live(resumed: bool) -> Live {
         infos: Vec::new(),
         mode: Mode::default(),
         resumed,
+        ran: Vec::new(),
     };
     Live::new(runtime, started)
 }
@@ -1818,10 +1820,10 @@ fn a_loaded_start_takes_the_saves_scripts_and_none_of_its_windows() {
     records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     let mut started = Started {
         assets: PathBuf::new(),
@@ -1836,6 +1838,7 @@ fn a_loaded_start_takes_the_saves_scripts_and_none_of_its_windows() {
         infos: vec![(1, "a tip".into())],
         mode: Mode::default(),
         resumed: false,
+        ran: Vec::new(),
     };
     // The save's: a variable and a quest of its play, a function done, its `rand()` on.
     let mut played = quests::Scripts::default();
@@ -1905,6 +1908,7 @@ fn a_place_that_a_function_not_run_defines_is_known_from_the_start() {
         infos: Vec::new(),
         mode: Mode::default(),
         resumed: false,
+        ran: Vec::new(),
     };
     let mut live = Live::new(runtime, started);
     assert_eq!(
@@ -1947,6 +1951,7 @@ fn a_saves_places_lie_over_those_that_the_trees_load_knows() {
         infos: Vec::new(),
         mode: Mode::default(),
         resumed: false,
+        ran: Vec::new(),
     };
     let mut played = quests::Scripts::default();
     played.positions.define("moved", &[5, 6]);
@@ -1969,10 +1974,10 @@ fn live(runtime: Runtime) -> Live {
     records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     let started = Started {
         assets: PathBuf::new(),
@@ -1986,6 +1991,7 @@ fn live(runtime: Runtime) -> Live {
         infos: Vec::new(),
         mode: Mode::default(),
         resumed: false,
+        ran: Vec::new(),
     };
     Live::new(runtime, started)
 }
@@ -2111,10 +2117,10 @@ fn the_scripts_drops_take_their_creature_by_its_category() {
     records(
         &runtime,
         ("TEST", &creatures),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     assert_eq!(state.drops.of(38).collect::<Vec<_>>(), [(6005, 75)]);
     assert_eq!(state.drops.of(99).collect::<Vec<_>>(), [(1355, 75)]);
@@ -2148,10 +2154,10 @@ fn a_region_change_keeps_its_areas_pairs_for_the_create_npcs_after_it() {
     let made = records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     // `GoodToBad`'s second record of area 5 replaced its first; the one after the call added.
     let lists = &state.area_types;
@@ -2208,10 +2214,10 @@ fn a_loop_of_the_start_runs_through_its_names_built_as_it_runs() {
     records(
         &runtime,
         ("TEST", &HashSet::new()),
-        START,
-        0,
+        (START, 0),
         &mut state,
         &mut rng,
+        &mut Vec::new(),
     );
     assert_eq!(state.variables.get("grvarNr"), Some(194));
     assert_eq!(state.variables.get("grabstein_dialog_0"), Some(7));
@@ -2350,4 +2356,30 @@ fn a_bare_games_scripts_run_nothing_as_the_hero_walks_and_the_clock_turns() {
     assert_eq!(live.clock(780), Effects::default());
     assert_eq!(live.step_on((3232, 3232), 0), Effects::default());
     assert_eq!(live.run_named("StartCode"), Effects::default());
+}
+
+#[test]
+fn the_functions_begun_are_taken_in_their_order_the_loads_apart() {
+    let runtime = runtime(&[(
+        "a.luau",
+        "local F = {}\n\
+             F[\"First\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"DQTrgRegion1\"] = function()\n\
+             return true\n\
+             end\n\
+             return F",
+    )]);
+    let mut live = live(runtime);
+    live.loaded = vec![START.to_owned()];
+    live.run_named("First");
+    // A function that the runner refuses begins not.
+    live.run_named("DQTrgRegion1");
+    assert_eq!(live.take_loaded(), [START]);
+    assert!(live.take_loaded().is_empty());
+    assert_eq!(live.take_ran(), ["First"]);
+    assert!(live.take_ran().is_empty());
+    // The coverage's functions: the tree's, but those refused.
+    assert_eq!(live.functions().collect::<Vec<_>>(), ["First"]);
 }

@@ -83,6 +83,8 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             "arts: 0 / 0 run, 0 excluded",
             "kinds: 0 / 0 run, 0 excluded",
             "slots: 0 / 0 run, 0 excluded",
+            "windows: 0 / 0 run, 0 excluded",
+            "functions: 0 / 0 run, 0 excluded",
         ]
     );
     let mut json = report.json();
@@ -106,11 +108,11 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
 }
 
 #[test]
-fn the_arts_made_and_the_items_kinds_and_slots_are_read_from_their_events() {
+fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events() {
     let mut events = Events::default();
     let mut coverage = Coverage::default();
     coverage.turn(true, &mut events);
-    assert!(events.takes(Kind::Art) && events.takes(Kind::Item));
+    assert!(READ.iter().all(|&kind| events.takes(kind)));
     let made = |art| json!({ "maker": "5v0", "type": null, "art": art, "level": 1 });
     events.push(Kind::Art, "made", 1.0, made(1032));
     events.push(Kind::Art, "made", 1.0, made(12));
@@ -133,8 +135,33 @@ fn the_arts_made_and_the_items_kinds_and_slots_are_read_from_their_events() {
         1.0,
         json!({ "item": 7, "category": 3, "slot": 4 }),
     );
+    events.push(
+        Kind::Window,
+        "shown",
+        1.0,
+        json!({ "window": "UI_WND_INVENTORY" }),
+    );
+    // A window hidden is not one shown.
+    events.push(
+        Kind::Window,
+        "hidden",
+        1.0,
+        json!({ "window": "UI_WND_TASKBAR" }),
+    );
+    events.push(
+        Kind::Script,
+        "loaded",
+        1.0,
+        json!({ "functions": ["StartCode", "Sector1Init"] }),
+    );
+    events.push(Kind::Script, "ran", 1.0, json!({ "function": "OMO12Gate" }));
     coverage.read(&events);
     let set = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<BTreeSet<_>>();
+    assert_eq!(coverage.run[&Category::Windows], set(&["UI_WND_INVENTORY"]));
+    assert_eq!(
+        coverage.run[&Category::Functions],
+        set(&["OMO12Gate", "Sector1Init", "StartCode"])
+    );
     assert_eq!(coverage.run[&Category::Arts], set(&["1032", "12"]));
     assert_eq!(coverage.run[&Category::Kinds], set(&["3", "40"]));
     assert_eq!(coverage.run[&Category::Slots], set(&["4"]));

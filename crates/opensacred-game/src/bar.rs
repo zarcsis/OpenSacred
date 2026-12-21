@@ -575,7 +575,7 @@ pub(crate) fn spawn(
     let bar = commands
         .spawn((
             BarRoot,
-            UiName::new("UI_WND_TASKBAR"),
+            UiName::new(crate::ui_tree::TASKBAR),
             crate::cinema::Interface,
             Node {
                 position_type: PositionType::Absolute,
@@ -674,7 +674,7 @@ pub(crate) fn spawn(
     let column = commands
         .spawn((
             ColumnRoot,
-            UiName::new("UI_WND_MERC"),
+            UiName::new(crate::ui_tree::PORTRAITS),
             crate::cinema::Interface,
             Node {
                 position_type: PositionType::Absolute,

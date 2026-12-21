@@ -451,3 +451,48 @@ fn the_heros_items_are_told_as_it_picks_up_uses_and_wears_them() {
         ]
     );
 }
+
+#[test]
+fn a_window_is_told_by_its_name_as_it_shows_and_hides_and_its_controls_are_not() {
+    let mut app = app();
+    app.world_mut()
+        .resource_mut::<Events>()
+        .turn(&[Kind::Window], true);
+    let sized = || ComputedNode {
+        size: Vec2::splat(10.0),
+        ..default()
+    };
+    let shown = InheritedVisibility::VISIBLE;
+    // What shows as the kind turns on is its start.
+    app.world_mut()
+        .spawn((UiName::new(crate::ui_tree::TASKBAR), shown, sized()));
+    app.update();
+    let inventory = app
+        .world_mut()
+        .spawn((UiName::new(crate::ui_tree::INVENTORY), shown, sized()))
+        .id();
+    app.world_mut().spawn((
+        UiName::new("UI_TABSHEET_INVENTORY"),
+        shown,
+        sized(),
+        ChildOf(inventory),
+    ));
+    // A window laid out to no size shows not.
+    app.world_mut().spawn((
+        UiName::new(crate::ui_tree::EQUIPMENT),
+        shown,
+        ComputedNode::default(),
+    ));
+    app.update();
+    *app.world_mut()
+        .get_mut::<InheritedVisibility>(inventory)
+        .unwrap() = InheritedVisibility::HIDDEN;
+    app.update();
+    assert_eq!(
+        records_after(&app, 0),
+        [
+            json!({ "kind": "window", "name": "shown", "window": "UI_WND_INVENTORY" }),
+            json!({ "kind": "window", "name": "hidden", "window": "UI_WND_INVENTORY" }),
+        ]
+    );
+}

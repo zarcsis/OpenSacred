@@ -500,13 +500,13 @@ fn show(
         .id();
     let window = |rect: Rect| (bar::placed(rect.min, rect.size()), Pickable::IGNORE);
     let inventory = commands
-        .spawn((window(INVENTORY), UiName::new("UI_WND_INVENTORY")))
+        .spawn((window(INVENTORY), UiName::new(crate::ui_tree::INVENTORY)))
         .id();
     let equipment = commands
         .spawn((
             window(EQUIPMENT),
             EquipmentWindow,
-            UiName::new("UI_WND_EQUIPMENT"),
+            UiName::new(crate::ui_tree::EQUIPMENT),
         ))
         .id();
     commands
