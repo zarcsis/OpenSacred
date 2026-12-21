@@ -18,7 +18,7 @@ use crate::game::Data;
 const EXCLUSIONS: &str = include_str!("../coverage-exclusions.ron");
 
 /// The kinds of the events' channel that the categories read.
-const READ: [Kind; 7] = [
+const READ: [Kind; 8] = [
     Kind::Fight,
     Kind::Streaming,
     Kind::Art,
@@ -26,6 +26,7 @@ const READ: [Kind; 7] = [
     Kind::Window,
     Kind::Script,
     Kind::Clip,
+    Kind::Quest,
 ];
 
 /// The types of the items' table whose records' categories are the items' kinds (docs/02 §6.1):
@@ -53,11 +54,13 @@ pub enum Category {
     Functions,
     /// The clips that the creatures began, `TYPE,CLIP` (`clip`'s `begun`).
     Clips,
+    /// The quests' stages reached, `QUEST,STAGE` (`quest`'s records, [`crate::events::stage`]).
+    Quests,
 }
 
 impl Category {
     /// Every category, in the report's order.
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 9] = [
         Category::Creatures,
         Category::Sectors,
         Category::Arts,
@@ -66,6 +69,7 @@ impl Category {
         Category::Windows,
         Category::Functions,
         Category::Clips,
+        Category::Quests,
     ];
 
     /// Its name, as the report, the exclusions and a file of [`Kept`] give it.
@@ -79,6 +83,7 @@ impl Category {
             Category::Windows => "windows",
             Category::Functions => "functions",
             Category::Clips => "clips",
+            Category::Quests => "quests",
         }
     }
 
@@ -117,6 +122,9 @@ impl Category {
             (Category::Slots, Kind::Item, "worn") => event.fields.get("slot").map(Value::to_string),
             (Category::Windows, Kind::Window, "shown") => {
                 event.fields.get("window")?.as_str().map(str::to_owned)
+            }
+            (Category::Quests, Kind::Quest, stage) => {
+                Some(format!("{},{stage}", event.fields.get("quest")?.as_u64()?))
             }
             (Category::Clips, Kind::Clip, "begun") => {
                 let creature = event.fields.get("type")?.as_u64()?;
@@ -334,11 +342,11 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
 /// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]), the
 /// windows those the interface names ([`crate::ui_tree::WINDOWS`]), and the functions those of the
 /// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game, and the
-/// clips `clips` ([`Clips`]).
+/// clips `clips` ([`Clips`]), and the quests' stages `quests` ([`quest_stages`]).
 fn every(
     data: &Data,
     functions: BTreeSet<String>,
-    clips: BTreeSet<String>,
+    (clips, quests): (BTreeSet<String>, BTreeSet<String>),
 ) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
     let creatures = data
         .0
@@ -395,7 +403,24 @@ fn every(
         ),
         (Category::Functions, functions),
         (Category::Clips, clips),
+        (Category::Quests, quests),
     ]))
+}
+
+/// The stages that the quests `held` can reach, `QUEST,STAGE`, each quest by whether it has its
+/// `OnLose` ([`crate::scripts::Live::quests_held`]): set up, triggered and won, and lost where it
+/// has one. A quest's `finished` (its flag 2 with no book entry that ended) is none's: every
+/// quest's entry comes as it is entered, before it can end.
+fn quest_stages(held: &BTreeMap<u32, bool>) -> BTreeSet<String> {
+    use crate::events::stage;
+    held.iter()
+        .flat_map(|(&quest, &losable)| {
+            [stage::SET_UP, stage::TRIGGERED, stage::WON]
+                .into_iter()
+                .chain(losable.then_some(stage::LOST))
+                .map(move |stage| format!("{quest},{stage}"))
+        })
+        .collect()
 }
 
 /// A category's lines of the report: what of it has run, of how many, and what has not.
@@ -550,11 +575,14 @@ pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
         .get_resource::<Data>()
         .ok_or("the assets are not read yet")?;
     let clips = world.resource::<Clips>();
-    let functions = world
-        .get_non_send::<crate::scripts::Live>()
+    let live = world.get_non_send::<crate::scripts::Live>();
+    let functions = live
         .map(|live| live.functions().map(str::to_owned).collect())
         .unwrap_or_default();
-    let every = every(data, functions, clips.0.clone())?;
+    let quests = live
+        .map(|live| quest_stages(&live.quests_held()))
+        .unwrap_or_default();
+    let every = every(data, functions, (clips.0.clone(), quests))?;
     let coverage = world.resource::<Coverage>();
     let run = counted(coverage, world.get_resource::<Kept>());
     Ok(Report::of(coverage.on, &run, &every, &exclusions()?))

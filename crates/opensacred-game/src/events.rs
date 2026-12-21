@@ -328,6 +328,20 @@ fn experience(
     }
 }
 
+/// The quests' stages, as the kind `quest` names its records ([`QuestsSeen::changes`]).
+pub mod stage {
+    /// A quest set up (its flag 1).
+    pub const SET_UP: &str = "set-up";
+    /// A quest entered in the book (its flag 4).
+    pub const TRIGGERED: &str = "triggered";
+    /// A quest whose book entry ended won.
+    pub const WON: &str = "won";
+    /// A quest whose book entry ended lost.
+    pub const LOST: &str = "lost";
+    /// A quest finished (its flag 2) with no book entry that ended.
+    pub const FINISHED: &str = "finished";
+}
+
 /// What the channel last saw of the quests: each quest's flags, and how its book entry stands.
 #[derive(Default)]
 struct QuestsSeen {
@@ -356,17 +370,17 @@ impl QuestsSeen {
             let before = self.flags.get(&quest).copied().unwrap_or(0);
             let raised = flags & !before;
             if raised & quests::SET_UP != 0 {
-                changes.push(("set-up", quest));
+                changes.push((stage::SET_UP, quest));
             }
             if raised & quests::ENTERED != 0 {
-                changes.push(("triggered", quest));
+                changes.push((stage::TRIGGERED, quest));
             }
             if raised & quests::FINISHED != 0 {
                 let ended = now.standing.get(&quest) != self.standing.get(&quest);
                 changes.push(match now.standing.get(&quest) {
-                    Some(quests::Standing::Won) if ended => ("won", quest),
-                    Some(quests::Standing::Lost) if ended => ("lost", quest),
-                    _ => ("finished", quest),
+                    Some(quests::Standing::Won) if ended => (stage::WON, quest),
+                    Some(quests::Standing::Lost) if ended => (stage::LOST, quest),
+                    _ => (stage::FINISHED, quest),
                 });
             }
         }
@@ -374,8 +388,25 @@ impl QuestsSeen {
     }
 }
 
+/// What the quests' changes of a frame are told from: what was seen at the frame before, `seen`,
+/// where the kind's turning on `turn` is the same; none seen, a new game's start from no quest,
+/// where the kind saw it begin, `begun`, and it is no loaded save's, `resumed`; else none, the
+/// frame's quests being the start.
+fn quests_before(
+    seen: Seen<QuestsSeen>,
+    turn: u64,
+    (begun, resumed): (bool, bool),
+) -> Option<QuestsSeen> {
+    match seen {
+        Some((was, before)) => (was == turn).then_some(before),
+        None => (begun && !resumed).then(QuestsSeen::default),
+    }
+}
+
 /// The quests' transitions, by their flags and book entries as they change; from a game's start
-/// or load on.
+/// or load on. A new game that the kind saw begin tells from no quest on, so that the quests that
+/// its load set up are told as it starts; a loaded save's, or a game that the kind turned on in,
+/// starts from what it holds.
 fn quest_steps(
     mut events: ResMut<Events>,
     time: Res<Time<Virtual>>,
@@ -383,16 +414,17 @@ fn quest_steps(
         Option<Res<State<AppState>>>,
         Option<NonSend<crate::scripts::Live>>,
     ),
-    mut seen: Local<Seen<QuestsSeen>>,
+    (mut seen, mut begun): (Local<Seen<QuestsSeen>>, Local<bool>),
 ) {
     let Some(live) = live.filter(|_| in_game(state.as_deref())) else {
         *seen = None;
+        *begun = true;
         return;
     };
     let (turn, now_seen) = (events.turned_on(Kind::Quest), QuestsSeen::of(live.quests()));
-    if let Some((was, before)) = seen.as_ref()
-        && *was == turn
-    {
+    let before = quests_before(seen.take(), turn, (*begun, live.resumed()));
+    *begun = false;
+    if let Some(before) = before {
         let time = now(&time);
         for (name, quest) in before.changes(&now_seen) {
             events.push(Kind::Quest, name, time, json!({ "quest": quest }));

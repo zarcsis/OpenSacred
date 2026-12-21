@@ -509,3 +509,22 @@ fn a_window_is_told_by_its_name_as_it_shows_and_hides_and_its_controls_are_not()
         ]
     );
 }
+
+#[test]
+fn a_new_games_quests_are_told_from_none_and_a_loaded_ones_from_what_it_holds() {
+    let set_up = seen(&[(12, quests::SET_UP)], &[]);
+    let from = |seen: Seen<QuestsSeen>, turn, begun| {
+        quests_before(seen, turn, begun).map(|before| before.changes(&set_up))
+    };
+    // A new game that the kind saw begin: its load's quest set up.
+    assert_eq!(from(None, 1, (true, false)), Some(vec![("set-up", 12)]));
+    // A loaded save's, or a game the kind was turned on in, starts from what it holds.
+    assert_eq!(from(None, 1, (true, true)), None);
+    assert_eq!(from(None, 1, (false, false)), None);
+    // The frame before's, of the same turning on; of another, the frame's are the start.
+    assert_eq!(
+        from(Some((1, seen(&[], &[]))), 1, (false, false)),
+        Some(vec![("set-up", 12)])
+    );
+    assert_eq!(from(Some((1, seen(&[], &[]))), 2, (false, false)), None);
+}
