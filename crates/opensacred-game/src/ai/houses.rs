@@ -40,7 +40,7 @@ pub(super) fn nearest_door(
 }
 
 /// A townsperson's walk to `target` on its level `level`, at a run where it `runs`, the gait 2 of
-/// its ways before the Daemon (`0x4F1691`, `0x4F396D`), else at a walk.
+/// its ways in danger before the Daemon (`0x4F1691`, `0x4F396D`), else at a walk.
 pub(super) fn townsfolk_walk(target: Vec3, level: Level, mind: &minds::Mind, runs: bool) -> Walk {
     if runs {
         Walk::run(target, level, mind.run)

@@ -41,9 +41,9 @@ use bevy::prelude::*;
 pub use opensacred_rules::minds::of_type;
 use opensacred_rules::minds::{
     self, AT_THE_DOOR, AT_THE_DOOR_POINT, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen,
-    Entry, Evening, Foe, Pursues, Pursuit, Senses, Settled, Spot, TakeUp, Walking, Why, activity,
-    child, daemon_fear, daemon_near, door_in_the_way, evening_way, follow, leaves_by_day, opens,
-    runs_from, steps_off, townsperson, trader_for,
+    Entry, Evening, Foe, Onlooks, Pursues, Pursuit, Senses, Settled, Shade, Spot, TakeUp, Walking,
+    Why, activity, child, daemon_danger, daemon_near, door_in_the_way, evening_way, follow,
+    leaves_by_day, onlooks, opens, runs_from, steps_off, townsperson, trader_for,
 };
 use opensacred_rules::ways::DoorPoints;
 
@@ -95,13 +95,17 @@ const OWN_SECTORS_DOOR: f32 = 300.0;
 const INDOORS: (i32, i32) = (2, 9);
 const OUTDOORS: (i32, i32) = (-4, 5);
 const DOOR_TRIES: usize = 15;
-/// The shade of the children's lines, green (**hypothesis**), and of the townsfolk's fear of the
-/// Daemon, red (`0xFFFF3030`).
+/// The shade of the children's lines, green (**hypothesis**).
 const CHILD_GREEN: Color = Color::srgb(0.19, 1.0, 0.19);
-const FEAR_RED: Color = Color::srgb(1.0, 0.19, 0.19);
+/// The shades of the townsfolk's lines before the Daemon, red, yellow and green (`0x4F0EA0`,
+/// `0x4F13C6`, `0x4F149B`).
+const ONLOOKERS_RED: Color = Color::srgb(1.0, 0.19, 0.19);
+const ONLOOKERS_YELLOW: Color = Color::srgb(1.0, 1.0, 0.19);
+const ONLOOKERS_GREEN: Color = Color::srgb(0.19, 1.0, 0.19);
 
-/// Whether the hero is the Daemon, its type 9, before whom the townsfolk are in danger and the
-/// children flee (docs/re/ai.md, "Danger and the Daemon").
+/// Whether the hero is the Daemon, its type 9, before whom the townsfolk look on, in danger while
+/// her count of quests' rewards is low, and the children flee (docs/re/ai.md, "Danger and the
+/// Daemon").
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Daemon(pub bool);
 

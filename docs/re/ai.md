@@ -457,19 +457,64 @@ Most of what they do ends in the AI's state 0, and they decide again at that fir
 
 - It is in danger when a creature of the hero's list of hostiles (`0xAD3CE0`, which the hero's look fills) is within 800 of it, the nearest such its threat, or when the nearest of that list fights, its threat then the fight's target (`0x4F0BDA`–`0x4F0C74`, the 800 at `0x4F0BFB`).
   The test runs only for a townsperson within the hero's range (`0x4F0AD6`, above; **confirmed**); **seen** at the zoom 2: two townsfolk 7 and 14 cells from a goblin warrior 30 cells from the hero ran 700 from it along the line (docs/re/evidence/ai.md, "Townsfolk in danger from a far goblin at the zoom 2").
-- With the hero within 500 and of type 9 (the Daemon), the Daemon is near (`0x4F0C2E`), whatever the count (`0x4F0C5B`); while the hero's count `+0x2CF` is below 25 (the count of its quests' rewards, `Gewinn`'s, raised at `0x4ACBB7`; docs/re/netscript.md, "The rewards: `AddExp`, `AddGold` and `Gewinn`"), it is in danger too (`0x4F0C65`–`0x4F0C6F`).
-  `+0x2CF` is raised by one at each `Gewinn` (`0x4AC940` at `0x4ACBB7`), beside `+0x2CD` (`0x4ACBBE`), cleared with it at `0x54B8B2`, and read only here and by the colour of the line below (`0x4F0C65`, `0x4F0DEE`); a scan of the image for the displacement finds no other reader or writer.
-  On a free cell, in one tick of three, it then shows a line of text over itself by key (`DaeAh1` to `6`): red below 25; yellow in two cases of three below 50; else green in two cases of three, and it walks up to the Daemon, to within 50 to 150 of it along each axis.
-  Its roll is `rand() % 3` of 0, and its colour reads the hero's `+0x2CF` only before the Daemon, 0 for another hero (`0x4F0DAC`–`0x4F0DF5`).
-- In danger a townsperson not running drops what it does but deciding, going in and arriving at a door.
+- **The Daemon near** (**confirmed** by code): the local hero (`0x603E30`) is of the type 9, the Daemon (its `+0x10`, `0x4F0C4F`), and its rounded straight distance (`0x5370B0`) is below 500 (`0x4F0C2E`), whatever the count below (`0x4F0C5B`).
+  The test comes after the hostiles' and, as they do, runs only within the hero's range, so that at the zoom 0.5, whose range is 300, the Daemon is near only within 300.
+- **The count** is the hero's word `+0x2CF`, the number of its quests' rewards (`Gewinn`'s; docs/re/netscript.md, "The rewards: `AddExp`, `AddGold` and `Gewinn`"), raised by one at each `Gewinn` (`0x4AC940` at `0x4ACBB7`), beside `+0x2CD` (`0x4ACBBE`) (**confirmed** by code).
+  It lies among the 253 bytes from `+0x1F0` that the creature's record keeps (docs/re/saves.md, "A creature's record"), so that a save and its load keep it; a record of a version below 23 clears it with `+0x2CD` (`0x54B686`, `0x54B8B2`).
+  The hero's file holds that record too (its creature `0xC7`, docs/02 §9), so that an exported hero brings its count into the game it is imported into.
+  A scan of the image for the displacement finds no other writer, and no reader but the two below (`0x4F0C65`, `0x4F0DEE`).
+- With the Daemon near and the count below 25 (`0x4F0C65`, unsigned), it is in danger too (`0x4F0C6F`), and the test of the nearest hostile's fight is passed over (`0x4F0C74`): this danger names no threat of its own, the threat staying the nearest hostile within 800, or none (**confirmed** by code).
+  With the count 25 or more the Daemon near puts it in no danger, and the test of the fight runs as without her (`0x4F0C79`).
+- In danger a townsperson not running (its gait `+0x1F8` not 2) drops what it does but deciding, going in and arriving at a door (the sub-states 0, 7 and 2): its sub-state becomes 0, so that it decides in the same tick (`0x4F0D1A`–`0x4F0D3B`, **confirmed** by code); the Daemon near alone drops nothing.
+- The danger is a flag of the tick, read by these steps of the branch, none of which reads the Daemon near (**confirmed** by code, every read of the flag in `0x4F0A6A`–`0x4F46D2`):
+
+  | Where | In danger | Out of danger |
+  |---|---|---|
+  | deciding (`0x4F0D90`) | the evening's way at any hour | without the Daemon near, the day's way by day |
+  | the evening's way (`0x4F0F72`) | the doing `+0x261` 8 | 7 |
+  | its way indoors from outdoors (`0x4F0F7F`) | never | in two ticks of seven, `rand() % 7` above 4 |
+  | outdoors, before the door's search (`0x4F1037`) | the doing 10 | 9 |
+  | every walk of the evening's way and of going in (`0x4F138D`, `0x4F1691`, `0x4F17B7`, `0x4F396D`, `0x4F3B61`, `0x4F3BD5`) | the gait 2, a run | 1, a walk |
+  | the walk without a door (`0x4F17BD`) | away from its threat where it has one, the doing 12 (`0x4F1875`) | to a point about itself, the doing 11 (`0x4F2FEB`) |
+  | the day's way's leaving (`0x4F1B23`) | refused | in five ticks of seven |
+
+  The day's way's test never finds danger: deciding hands that way a free cell only out of danger, and on a cell not free the way rolls before the test (`0x4F1B0F`).
+- The Daemon near is read by deciding alone (`0x4F0D96`, `0x4F0DA2`), which then draws the onlookers' rolls below (**confirmed** by code).
+  So before a Daemon whose count is 25 or more a townsperson takes the evening's way as out of danger: the doings 7, 9 and 11, the way indoors in two ticks of seven, every walk at the gait 1, and what it does kept until its sub-state is 0.
+
+**The onlookers' lines** (**confirmed** by code).
+Deciding with the Daemon near draws `rand() % 3` (`0x4F0DAC`): on 1 or 2 it takes the evening's way at once, with no line.
+On 0 it reads the count again (`0x4F0DC1`–`0x4F0DF5`; 0 for a hero not the Daemon, which the tick's test has ruled out) and, by it, shows a line of text over itself or none:
+
+| The count | A second roll (`rand() % 3`) | The line: its colour and its keys | Then |
+|---|---|---|---|
+| below 25 | none | always: red, `0xFFFF3030`, `DaeAh1` to `DaeAh6` (`0x4F0EA0`–`0x4F0F53`) | the evening's way, in danger |
+| 25 to 49 | `0x4F13B1`: 0 shows none | on 1 or 2: yellow, `0xFFFFFF30`, `DaeAh1a` to `DaeAh6a` (`0x4F13C6`–`0x4F1476`) | the evening's way |
+| 50 or more | `0x4F1486`: 0 shows none and takes the evening's way | on 1 or 2: green, `0xFF30FF30`, `DaeAh1b` to `DaeAh6b` (`0x4F149B`–`0x4F154B`) | the walk up, below |
+
+- The key is the `n`-th of its row's six, `n = rand() % 6 + 1`, drawn after the second roll (`0x4F0EA0`, `0x4F13C6`, `0x4F149B`; the keys' strings at `0x9557E0`–`0x95580F`, `0x9557B0`–`0x9557DF` and `0x955780`–`0x9557AF`).
+- The line is the event of the kind 6 ("The lines over the creatures"): its colour opaque, the townsperson's own place (`+0x1C`, `+0x20`), the key's text (its id with bit 31 by the text manager, `0x6725E0` and `0x672740`; 0 for a key with no text), the value 0 and `+0x1C` 0, so that it shows the text alone from the usual start.
+  The eighteen keys all name texts of `global.res` (**confirmed** on the data by `tools/analysis/formats/global_res_hash.py`).
+- So in each decision with the Daemon near: below 25 a red line in one of three and the evening's way in danger every time; 25 to 49 a yellow line in two of nine and the evening's way every time; 50 or more a green line and the walk up in two of nine, the evening's way in the other seven.
+- **The walk up** (`0x4F1556`–`0x4F1627`) follows the green line in place of the evening's way, no torch and no door: to the Daemon's place (`+0x1C`, `+0x20`) plus `s·(50 + rand() % 101)` along each axis, `s` −1 where a further `rand()` is odd and +1 where it is even, drawn as x's size, x's sign, y's size, y's sign.
+  It walks there at the gait 1 (`+0x1F8`), the action 1 in its sub-state 0, in the walk's mode 0 (`+0x164`), on the Daemon's floor (her `+0x24` into `+0x160`), its AI's state and sub-state 0 (`+0xFC`, `+0xFE`), its doing `+0x261` left as it was.
+  So its point lies in one of the four squares 50 to 150 off her along both axes, 71 to 212 from her, each square alike.
+  In the AI's state 0 it walks on dormant and decides again once woken ("Dormant and awake"), by the hero's look or its timer, by the rolls above while the Daemon is near.
+  **Hypothesis**, by the code, not seen: so the walk up lasts about until the hero's next look, at most 0.3 s on while her AI's state is 0, and then gives way to the evening's way in seven of nine decisions.
 
 ### Deciding
 
-Deciding (its sub-state `+0xFE` 0, `0x4F0D66`) takes the evening's way at dusk, by night, in danger or with the Daemon near, when its cell is free (`0x54FCB0`), and the day's way otherwise.
+Deciding (its sub-state `+0xFE` 0, `0x4F0D66`; **confirmed** by code):
+
+- on a cell that is not free (`0x54FCB0`), the day's way;
+- on a free one with the Daemon near, the onlookers' rolls ("Danger and the Daemon" above), whatever the hour and the danger (`0x4F0D96`, `0x4F0DA2`);
+- else, at dusk, by night or in danger, the evening's way, and the day's way otherwise (`0x4F0D70`–`0x4F0D9A`).
+
+So before the Daemon a townsperson takes the evening's way by day too, but in the decisions of the walk up.
 
 - The evening's way (`0x4F0F5E`: `+0x261` 8 in danger, 7 else), outdoors, in danger or in five ticks of seven (out of danger `rand() % 7` above 4 takes the way indoors, `0x4F0F83`–`0x4F0F93`; the torch's test follows, `0x4F0FA8`):
   - by night (not at dusk), in the single player's game, with its left hand empty and not of the types 71 or 512 to 600 or class 6, it takes a torch (`TORCH_SMALL_ON`, type `0x1600`, slot 12; any odd id or not);
-  - it seeks the nearest door (`0x4EE300` at `0x4F1056`, "Houses and doors" below), leaving out the one that `+0x124` names ("The door left out" below), and takes it only within 1,500 of itself, a test of the way's own on `0x5370B0`'s rounded straight distance (`0x4F1063`–`0x4F106D`);
+  - its doing becomes 10 in danger, 9 else (`0x4F1037`), and it seeks the nearest door (`0x4EE300` at `0x4F1056`, "Houses and doors" below), leaving out the one that `+0x124` names ("The door left out" below), and takes it only within 1,500 of itself, a test of the way's own on `0x5370B0`'s rounded straight distance (`0x4F1063`–`0x4F106D`);
   - every walk the way orders takes the gait 1, or 2 in danger, by the danger of the tick that orders it: the walks toward the door, to its outer and its inner point, and the walk without a door (`0x4F1691`, `0x4F138D`, `0x4F396D`, `0x4F17B7`);
   - farther than 350 from the door it clears `+0x124` (`0x4F16A5`) and walks to the door's outer point (`0x43B290` with the flag 1) on the ground (`+0x160` 0), its sub-state 1, which decides again once it stands (`0x4F333D`);
     farther than 1,000 it walks instead 700 toward the door and `rand() % 301 − 150` more along each axis (`0x4F16B1`–`0x4F173E`);
@@ -479,7 +524,9 @@ Deciding (its sub-state `+0xFE` 0, `0x4F0D66`) takes the evening's way at dusk, 
   - the sub-state 7 (`0x4F37F2`) waits for no arrival: the AI's state 2 runs the branch at every tick whatever the townsperson's action (`0x4EE030`), and at its next run the sub-state 7 sends the door the event `0x21` again if it is closed;
     it then walks to the door's inner point (`0x43B290` with the flag 0) on the building's floor, its sub-state 2 ("Going in" below), so that the walk to the outer point lasts one tick of the AI's state 2;
     with `+0x124` 0 or 1, or naming no object of a door's type, the sub-state 7 takes the AI's state 0 instead (`0x4F363D`);
-  - without a door it walks on the ground, its sub-state 1, to a point `rand() % 801 − 400` from itself along each axis, or, in danger with a threat at a distance above 0, 700 away from the threat along the line and `rand() % 201 − 100` more along each axis (`0x4F1749`–`0x4F186F`).
+  - without a door it walks on the ground, its sub-state 1, to a point `rand() % 801 − 400` from itself along each axis, or, in danger with a threat at a distance above 0, 700 away from the threat along the line and `rand() % 201 − 100` more along each axis (`0x4F1749`–`0x4F186F`);
+    its doing becomes 12 in danger (`0x4F1875`), 11 else (`0x4F2FEB`);
+    in danger with no threat, as from the Daemon alone, the threat's id 0 finds no object (`0x5FE000`, `0x4F17D9`), so that it runs to the point about itself.
 - The evening's way indoors (`0x4F1883`, where a creature on the first floor, `+0x24` 1, goes at once), or outdoors in two ticks of seven out of danger: it puts away what its left hand holds unless it is night outdoors (any item, not only a torch), and in 46 ticks of 101 walks to the farthest of 15 cells 2 to 9 cells from it under a building, on its floor.
 - The day's way (`0x4F1AB9`): outdoors by day, or indoors, it puts away what its left hand holds; indoors, out of danger, on a free cell, in five ticks of seven it leaves: through its door (`+0x124`, "The door left out" below), or the nearest, opened if closed, to the first of 15 cells within 4 or 5 of the door's cell outside the buildings; otherwise, standing, it rolls.
 
@@ -1969,6 +2016,7 @@ Of the demon prince: whether his new point at each update, within his reach and 
 Of the specials' answers 1: which paths beyond the mark 8's, the keep-back's and the black magician 10's turn the creature (`0x44DD90`), not read one by one.
 Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s after each throw lets the far daggers miss the arts' roll ("The other marks", `0x20D`), which a run with the strike traced at 4 and at 6 cells would settle.
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
+Of the Daemon's onlookers ("Danger and the Daemon"): none of it seen; how long a townsperson's walk up toward her lasts before a wake makes it decide again, and the yellow and green lines, which a Daemon of 25 and of 50 quests' rewards would show.
 Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
 Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.
 Of the partners ("Partners"): a follower standing by a partner's slot that an object of no creature took, and one walking after a dead or destroyed partner's object, neither seen; whether a meeting with a dead partner goes past its step 4, by the action's sub-state `+0x152` that a body holds (not read); and whether the partner's search (`0x4EE9C0`) takes a dead creature of the class 3, whose life it tests only for a type of the heroes' class.
