@@ -329,7 +329,7 @@ pub(super) fn pursue(
         if let Some(mut wait) = shot_ended {
             // By its hands, not by its fight at range, which the ice druid's bolts' effects give it
             // (#3571); its group's alarm that carries no target wakes it as the look does
-            // (`ai::alarm`, #4370), and a fidget loses each wake.
+            // (`ai::raise_alarms`, #4370), and a fidget loses each wake.
             let fidgets = scripted
                 .get(entity)
                 .is_ok_and(crate::npcs::ScriptClip::fidgets);

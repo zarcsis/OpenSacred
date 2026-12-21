@@ -633,3 +633,35 @@ The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/ai.md, "The pea
 - a pig alone, and the pigs once alone, stood dormant through the holds and never reached `0x5464B1`; those that the look had left in the AI's state 2 walked off by their chance 4 to 16 s into the first hold and reached `0x4F09AA` 3 to 15 s into the second, each standing in 0.0 after.
 
 The claims it bears: docs/re/ai.md, "The peaceful creatures' behaviours", "The crowded wake".
+
+## The start's thieves: their group's alarm at deaths and blows
+
+**Seen** 2026-12-21 for #5553 under the driver of #448.
+The Seraphim's new game on bronze under the god mode, its world paused by the driver's `pause` while the hero was put by `cell` at 3253,2515 beside the thief 705 (the type 313) at 3256,2515.
+Its group 10 held the 313s 695 and 703, the 308s 697, 699 and 701 and the boss 267 707, each dormant in the AI's state 0 and 26 to 78 cells from 705.
+Probed:
+- the alarm's entry (`0x46AE70`: its return, the group, the distance and the raiser);
+- the death's call (`0x5337C9`: the struck creature, its AI's state, its action, `+0x104`, `+0x158`, its health and its group);
+- the tail's group test (`0x535DA6`) and its call past the roll (`0x535DC1`);
+- the alarm's three branches (`0x46B259`, `0x46B308`, `0x46B334`) with the member and the target, and the event `0x100`'s write of the target (`0x52FB25`);
+- the preset `strike`.
+
+What was seen:
+
+- **A death standing.** The driver's `kill` struck 705 dead at once, the world paused.
+  At the death's call it stood in the AI's state 9 and the action 0, its health 0 and its group 10.
+  The alarm returned to `0x5337D3` and took the third branch at each of the six other members, whose event `0x100` gave them the hero (the id 1) for their target.
+  Read still paused, each of the six stood in the AI's state 4.0 against the hero.
+  The hero was then put at 3245,2492 beside 703, the others 25 to 57 cells off, and the world let run.
+  At the first alarm after it, 0.4 s on, 695, 697, 699 and 707, 30 to 57 cells from the hero, stood idle on their cells again, the idle action's alarm reaching them; 701, 25 cells off, came at the hero, and 703 struck him.
+  697, 699 and 707 stayed on their cells through the run; 695 came at the hero after a later alarm.
+- **Blows that it lived through.** The world running, the hero struck 703 18 times by clicks, the driver healing it after each: 14 hits of 23 to 26 and 4 misses.
+  Each of the 18 reached the tail's group test: 16 in the AI's state 0 with its own strike at the hero playing (the action 3), 2 in the AI's state 4 and the action 0.
+  5 passed the roll, a miss among them, each raising the alarm from `0x535DD8`; no alarm came from the death's call.
+  At each of the 5 the raiser was in the AI's state 0 and the action 3, its `+0x104` and `+0x158` the hero, and the alarm took the first branch, the event `0x100` giving each idle member the hero.
+- **Three deaths in a frame.** Then the driver's `kill 3` struck 695, 701 and 703, each in its strike at the hero (the action 3), within one frame.
+  695's death, its `+0x158` the hero, sent the five idle members by the first branch at the hero.
+  701, so in the AI's state 4, was missed once, its tail passing the roll and its alarm reaching no one, and died at the next strike; the deaths' alarms of 701 and 703 reached no one.
+- Through the 44 s of the 18 blows the idle actions of 707 and 695 raised 166 alarms (returning to `0x54EB1E`), each waking the idle members (`0x46B334`).
+
+The claims it bears: docs/re/ai.md, "Groups", "The strikes' alarms", "Foes among the creatures".
