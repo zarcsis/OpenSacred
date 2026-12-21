@@ -2194,9 +2194,6 @@ pub const MUSKETS_FAMILY: u8 = 31;
 /// (`0x546F80`; `0x566F19`).
 pub const STAFF_CLASS: u8 = 10;
 
-/// The kinds of a ranged weapon (`0x54A2A0`), which the skill 7 takes.
-pub const RANGED_KINDS: [u8; 4] = [7, 12, 13, 14];
-
 /// The weapons in a creature's hands as its weapon skills test them (`0x566070`'s cases;
 /// docs/re/fight.md, "The weapon skills").
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2243,7 +2240,7 @@ impl Holds {
             7 => wielded
                 .weapons
                 .iter()
-                .any(|(_, kind)| RANGED_KINDS.contains(kind)),
+                .any(|(_, kind)| crate::equipment::RANGED.contains(kind)),
             13 => self.class == STAFF_CLASS || wielded.right == Some(10),
             24 => self.class == 0,
             _ => false,
@@ -4291,8 +4288,9 @@ impl Combat {
     }
 }
 
-/// The effect whose value is an NPC's time's factor (`0x537160`, its float `+0x2C9`), which the
-/// remover sets back to 1.0 (`0x586D80`).
+/// The effect 15: a player's creature it holds still (`0x5834AD`), any other takes its value for
+/// its time's factor (`0x537160`, its float `+0x2C9`), which the remover sets back to 1.0
+/// (`0x586D80`).
 pub const TIME: u32 = 15;
 
 /// The effects that the adder holds alone (`0x582D50`; docs/re/arts.md, "The effects"), where
@@ -5220,7 +5218,7 @@ pub fn own_level(values: &ItemValues, spawn: [f32; 2]) -> u32 {
 /// #844), by the class of what it holds `class` (`0x546F80`) and its weapons `wielded`: 6 for
 /// two weapons (the class 8), 13 for the class 10 or a right hand's family 10, 24 unarmed (the
 /// class 0), 4 for a weapon of a family below 5 or 10, 5 for one of the families 5, 6 and 22, 3
-/// for one of 21, 23 and 24, 7 for a ranged one ([`RANGED_KINDS`]), else none (0). A single
+/// for one of 21, 23 and 24, 7 for a ranged one ([`crate::equipment::RANGED`]), else none (0). A single
 /// choice, where the skills' parts each take their own test ([`Holds::trains`]).
 pub fn weapon_skill(class: u8, wielded: &Wielded) -> u8 {
     match class {
@@ -5234,7 +5232,7 @@ pub fn weapon_skill(class: u8, wielded: &Wielded) -> u8 {
         _ if wielded
             .weapons
             .iter()
-            .any(|(_, kind)| RANGED_KINDS.contains(kind)) =>
+            .any(|(_, kind)| crate::equipment::RANGED.contains(kind)) =>
         {
             7
         }

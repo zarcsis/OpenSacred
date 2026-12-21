@@ -908,11 +908,11 @@ fn show(
                 ARROWS_FROM + Vec2::new(STEP_APART * f32::from(u8::try_from(k).unwrap_or(0)), 0.0);
             add(&mut commands, piece(ARROW, arrow));
         }
-        // A changed step's price under it, 100 times its level.
+        // A changed step's price under it.
         if let Some((_, level)) = step.filter(|_| step != master.old[k]) {
             let place =
                 PRICES_FROM + Vec2::new(STEP_APART * f32::from(u8::try_from(k).unwrap_or(0)), 0.0);
-            let price = (100 * u32::from(level)).to_string();
+            let price = opensacred_rules::combos::step_price(level).to_string();
             write(
                 &mut commands,
                 (&price, place, PRICE_WIDTH),

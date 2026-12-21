@@ -503,7 +503,7 @@ fn target_of(
             _ => Aim::On(own.filter(|&own| strikes(own)).unwrap_or(hero), point),
         });
     }
-    if combos::JUMPS.contains(&art) {
+    if opensacred_rules::arts::JUMPS.contains(&art) {
         return listed
             .iter()
             .find(|l| Some(l.entity) != own && l.strikes && reaches(l.at))

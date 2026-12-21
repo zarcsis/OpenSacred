@@ -912,9 +912,16 @@ fn the_other_classes_arts_play_their_executors_clips() {
     assert_eq!(slot(7, Style::Rundum, 2), Some((219, false, None)));
     assert_eq!(slot(6, Style::Rundum, 2), Some((221, false, None)));
     assert_eq!(slot(6, Style::Hardhit, 2), Some((0, false, None)));
-    // The Dwarf's at 1.0, falling back to 211, 202 and 220; with a gun 248 and 247.
+    // The Dwarf's at 1.0, falling back to 211, 202 and 220; with a gun 248, 247 and 148, with
+    // two weapons 216 and 207.
     assert_eq!(slot(8, Style::Attacke, 14), Some((248, true, Some(211))));
+    assert_eq!(slot(8, Style::Attacke, 8), Some((216, true, Some(211))));
     assert_eq!(slot(8, Style::Hardhit, 13), Some((247, true, Some(202))));
+    assert_eq!(
+        slot(8, Style::Hardhit, MUSKET),
+        Some((148, true, Some(202)))
+    );
+    assert_eq!(slot(8, Style::Hardhit, 8), Some((207, true, Some(202))));
     assert_eq!(slot(8, Style::Rundum, 3), Some((222, true, Some(220))));
     assert_eq!(slot(8, Style::Rundum, MUSKET), Some((248, true, Some(220))));
     assert_eq!(slot(8, Style::Rundum, PISTOL), Some((248, true, Some(220))));
@@ -2370,7 +2377,7 @@ fn the_soulcatcher_gives_its_effect_for_its_spells_time_and_its_souls_heal() {
             .map(|(e, s)| (e.id, e.art, *s))
             .collect::<Vec<_>>(),
         [
-            (SOULCATCHER, 1044, 40.0),
+            (crate::spells::BORNE, 1044, 40.0),
             (crate::spells::LASTS, 1044, 48.0)
         ]
     );

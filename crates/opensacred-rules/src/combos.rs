@@ -17,8 +17,12 @@ pub const STEPS: usize = 4;
 const LEAST_TIME: f32 = 0.001;
 /// What a step changed costs at a master by its level (`0x4D2770`).
 const PRICE_PER_LEVEL: u32 = 100;
-/// The jumps, which a combo's step gives another creature always (`0x4FE870`, #3433).
-pub const JUMPS: [u16; 3] = [1003, 1017, 1032];
+
+/// What a step changed to the level `level` costs at a master (`0x4D2770`): [`PRICE_PER_LEVEL`]
+/// times its level.
+pub fn step_price(level: u8) -> u32 {
+    PRICE_PER_LEVEL * u32::from(level)
+}
 /// The Daemon's arts of the kind 2 that keep their step's creature (`0x4FE870`).
 pub const KEEP_THEIR_CREATURE: [u16; 5] = [1094, 1097, 1098, 1099, 1100];
 /// The class of `Creature.pak`'s animals, and a step's score's three parts (`0x4FE870`).
@@ -218,7 +222,7 @@ pub fn cost(old: &[Step; STEPS], new: &[Step; STEPS]) -> u32 {
         .zip(new)
         .filter(|(old, new)| old != new)
         .filter_map(|(_, new)| *new)
-        .map(|(_, level)| PRICE_PER_LEVEL * u32::from(level))
+        .map(|(_, level)| step_price(level))
         .sum();
     held * changed
 }

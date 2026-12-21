@@ -809,7 +809,8 @@ pub fn at_the_hero(distance: f32) -> bool {
     distance < AT_THE_HERO_WITHIN
 }
 
-/// The summon (`SUMMONBEAR`, 3).
+/// The summon (`SUMMONBEAR`, 3), the Wood Elf's of her unicorn among them (`0x523413`), its
+/// creature's level held by the game's `followers::MOST_LEVEL`.
 pub const SUMMON: u16 = 3;
 
 /// The creature that a summon by a creature of type `creature` makes (`0x426F60`), `coin` a

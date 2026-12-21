@@ -159,7 +159,7 @@ address crates/opensacred-rules/src/script_traps.rs 15
 address crates/opensacred-rules/src/set_bonuses.rs 4
 address crates/opensacred-rules/src/smith.rs 2
 address crates/opensacred-rules/src/spawning.rs 3
-address crates/opensacred-rules/src/spells.rs 12
+address crates/opensacred-rules/src/spells.rs 11
 address crates/opensacred-rules/src/trade/stock.rs 10
 address crates/opensacred-rules/src/trade/worth.rs 6
 address crates/opensacred-rules/src/undead.rs 6

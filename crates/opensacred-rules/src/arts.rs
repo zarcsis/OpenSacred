@@ -433,11 +433,6 @@ pub fn glance(record: &WeaponArt, level: u32, factor: f64) -> Option<Boon> {
     })
 }
 
-/// The Dark Elf's effect of 1044 (`GUI_MOVE_SOULCATCHER`, `0x23`), which his object 869 gives
-/// him for its life: while it holds, each body that vanishes within [`SOUL_REACH`] of him sends
-/// him a soul that heals him ([`soul_speed`], [`soul_heals`]; docs/re/arts.md, "The Dark Elf's").
-pub const SOULCATCHER: u32 = 35;
-
 /// How near the Dark Elf a creature dies whose soul his 1044 catches: the sum of the sizes of the
 /// objects 869 and 780, 500 and 50 (`0x5FF7C0`).
 pub const SOUL_REACH: f32 = 550.0;
@@ -453,7 +448,8 @@ pub fn soul_speed(age: f32) -> f32 {
 }
 
 /// What the Dark Elf's 1044 gives him (`0x506770` at `0x507E82`, the object 869's start
-/// `0x76AA40`): at once the effect [`SOULCATCHER`] for the first table's record 47's value 0 at
+/// `0x76AA40`): at once the effect [`crate::spells::BORNE`] for the first table's record 47's
+/// value 0 at
 /// the level `level`, `39 + L` at most 90 taken whole (`spell`), keyed by 1044; and the effect
 /// `0x22` keyed by 1044 for 0.8 of his shown time of the art, `shown`, its time over his weapon
 /// arts' speed (`0x539E70` given no seconds, `0x5828E0`; docs/re/arts.md, "The first table: the spells",
@@ -466,7 +462,7 @@ pub fn soulcatcher(spell: &Spell, level: u32, shown: f32) -> Boon {
         seconds = seconds.min(u32::from(spell.caps[0]));
     }
     let effect = Effect {
-        id: SOULCATCHER,
+        id: crate::spells::BORNE,
         whole: 0,
         value: 0.0,
         art: 1044,
@@ -565,6 +561,10 @@ pub const HURL: u16 = 1083;
 pub const SWEEP: u16 = 1084;
 /// The Dwarf's `Attacke` 1080 (the family 1002), firing a gun he holds (`0x514E8F`).
 pub const DWARF_ATTACKE: u16 = 1080;
+
+/// The Dwarf's war cry 1089 (`Kriegsschrei`), whose start makes its look and its sign, and whose
+/// effects' key his followers' renewal seeks (`0x51630A`).
+pub const WAR_CRY: u16 = 1089;
 
 /// The Dwarf's guns' classes of what he holds (`0x546F80` with the flag 1; docs/re/arts.md, "The
 /// Dwarf's"): his pistols' 13 and his muskets' 14, which the order's call reads as 12 (a
@@ -913,7 +913,7 @@ pub fn style(art: u16) -> Option<Style> {
     if art == 1020 {
         return Some(Style::Whirl);
     }
-    if art == 1017 || art == 1003 || art == 1032 {
+    if JUMPS.contains(&art) {
         return Some(Style::Jump);
     }
     if art == 1014 {
@@ -1430,7 +1430,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
                 2 => 212,
                 3 => 213,
                 8 => 216,
-                13 | 14 => 248,
+                PISTOL | MUSKET => 248,
                 _ => 211,
             },
             211,
@@ -1441,8 +1441,8 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
                 2 => 203,
                 3 => 204,
                 8 => 207,
-                13 => 247,
-                14 => 148,
+                PISTOL => 247,
+                MUSKET => 148,
                 _ => 202,
             },
             202,
@@ -1999,10 +1999,11 @@ fn turned(
         .collect()
 }
 
-/// The arts that the order makes where their creature stands, whatever their record's distance,
-/// once a straight way leads to the target (`0x4FD0F0`, `0x4FCC80`): the jumps 1003 and 1017,
-/// and 1032.
-const MADE_WHERE_IT_STANDS: [u16; 3] = [1003, 1017, 1032];
+/// The jumps, the Gladiator's 1003, the Seraphim's 1017 and the Vampiress's 1032, of the style
+/// [`Style::Jump`], which the order makes where their creature stands, whatever their record's
+/// distance, once a straight way leads to the target (`0x4FD0F0`, `0x4FCC80`; [`order_distance`]),
+/// and to which a combo's step gives another creature always (`0x4FE870`, #3433).
+pub const JUMPS: [u16; 3] = [1003, 1017, 1032];
 
 /// The `Rundum` with a bow (1061; docs/re/arts.md, "The Wood Elf's"): every class's own
 /// `Rundum` (1057, 1061, 1065, 1069, 1073, 1078) made with a bow or a crossbow in hand is a shot
@@ -2092,13 +2093,9 @@ pub fn bow_attacke(art: u16) -> bool {
 }
 
 /// The distance the order makes the art `art` of the record's distance `distance` from
-/// ([`made_from`]): 0 for [`MADE_WHERE_IT_STANDS`], else the record's.
+/// ([`made_from`]): 0 for the [`JUMPS`], else the record's.
 pub fn order_distance(art: u16, distance: i32) -> i32 {
-    if MADE_WHERE_IT_STANDS.contains(&art) {
-        0
-    } else {
-        distance
-    }
+    if JUMPS.contains(&art) { 0 } else { distance }
 }
 
 /// Whether an art's first run wants a straight way to its target before it turns its maker: one
@@ -2263,7 +2260,8 @@ pub fn curse(record: &WeaponArt, level: u32) -> f32 {
 
 /// What is left of its clip, as a part of it, below which the domination takes its target
 /// (`0x50E6C0`; seen: 1.77 s into the 4.29 s of the slot 149), and the effect it gives it, which
-/// sets its `+0x1F4` bit `0x20000` (`0x582D50`): while it holds the target does not fight her.
+/// sets its `+0x1F4` bit `0x20000` (`0x582D50`): while it holds the target does not fight her,
+/// as under the irritation's (the action 7, `0x5B5BB3`).
 pub const DOMINATES: f32 = 0.6;
 pub const DOMINATED: u32 = 13;
 

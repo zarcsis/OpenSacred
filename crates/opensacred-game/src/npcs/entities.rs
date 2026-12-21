@@ -326,7 +326,7 @@ pub(super) fn spawn(
         mind.level = grade;
         mind.ranged = placement.ranged;
         mind.armed = placement.held != 0;
-        mind.big = record_flags & BIG != 0;
+        mind.big = record_flags & crowd::BIG != 0;
         mind.flies = record_flags & opensacred_rules::ways::FLIES != 0;
         let skills = fight::skills(&placement.base, grade, placement.plain);
         if let Some(name) = &placement.name {

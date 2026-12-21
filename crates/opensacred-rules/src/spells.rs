@@ -54,20 +54,6 @@ pub const FROST_RING: u16 = 35;
 /// The Mage's banishing circle (`BANNKREIS`, `0x522DE3`).
 pub const BANISHING: u16 = 16;
 
-/// The Wood Elf's summoning of her unicorn (`SUMMONBEAR`, `0x523413`), its creature's level held
-/// by the game's `followers::MOST_LEVEL`.
-pub const SUMMON: u16 = 3;
-
-/// The creature type that a summoning makes for a caster of type `kind` (`0x426F60`): the
-/// unicorn 72 for the Wood Elf (5), the wolf 588 for the Vampiress (6 and 7), else 545.
-pub fn summoned(kind: u32) -> u32 {
-    match kind {
-        5 => 72,
-        6 | 7 => 588,
-        _ => 545,
-    }
-}
-
 /// The Wood Elf's changeling (`MOUSE`, `0x525C8C`): the creatures it changes stand within a
 /// squared 32,000 of her (`0x600730`), the first 20; each turns into one of 14 animals at random
 /// (`0x795E20`): a rabbit, three pigs, three deer, a sheep and six chickens.
@@ -148,8 +134,6 @@ pub const SOULS_ANGLE: f32 = 2.6416;
 pub const SOULS_SPEED: f32 = 150.0;
 pub const SOULS_REACH: f32 = 20.0;
 
-/// The effect that holds a creature, its time's factor 0 (`0x583485`, `0x537160`).
-pub const HELD: u32 = 15;
 /// The teleport's step along its line, in world units, and when it puts the caster at its end,
 /// in seconds over the cast's rate (`0x522742`, the system `0x771410`).
 pub const TELEPORT_STEP: f32 = 10.0;
@@ -828,11 +812,9 @@ pub fn spellproof_share(damages: [f32; 4], value: f32, count: usize) -> Option<[
 /// world's time).
 pub const WALL_TIME: f32 = 1.0;
 
-/// The effects by which the irritation and the conversion hold their target (the action 7,
-/// `0x5B5BB3`): 13, under which a creature leaves the hero alone (`+0x1F4` bit `0x20000`;
-/// `crate::arts::DOMINATED`), and 14, which turns its sides over (`+0x1F4` bit `0x40000`,
-/// `crate::minds::Mind::turned`).
-pub const IRRITATED: u32 = 13;
+/// The effect by which the conversion holds its target (the action 7, `0x5B5BB3`), which turns
+/// its sides over (`+0x1F4` bit `0x40000`, `crate::minds::Mind::turned`); the irritation's is
+/// [`crate::arts::DOMINATED`].
 pub const CONVERTED: u32 = 14;
 
 /// The spells that the game makes.
@@ -848,7 +830,7 @@ pub const MADE: [u16; 48] = [
     STONE,
     FROST_RING,
     BANISHING,
-    SUMMON,
+    crate::casts::SUMMON,
     CHANGELING,
     SPEED,
     BUBBLE,
@@ -947,7 +929,8 @@ pub const STRENGTH_TIME: f32 = SHIELD_TIME;
 /// The effect that the objects of 17 and 20 give their bearer for their time, the Dwarf's
 /// armour 58 its target and the mines' sign 56 its caster for the sign's life ([`MINES_LOCK`]),
 /// keyed by the spell (`0x784C90`, `0x7850D0`, `0x5A5848`): a lock that the order's test reads
-/// (docs/re/arts.md, "The effects", 35).
+/// (docs/re/arts.md, "The effects", 35); and the Dark Elf's object 869 his, keyed by 1044, for
+/// its life (`GUI_MOVE_SOULCATCHER`, [`crate::arts::soulcatcher`]).
 pub const BORNE: u32 = 35;
 
 /// How long the mines' sign gives its caster [`BORNE`] keyed by [`MINES`], in seconds
@@ -1340,14 +1323,14 @@ pub fn holding_sight(spell: &Spell, level: u32, caster: u32, target: u32) -> f32
 
 /// What the holding spell `spell` gives its target of the level `target`, cast at the level `level`
 /// by a caster of the level `caster` (the action 7, `0x5B5BB3` and `0x5B5EE2`): the effect
-/// [`IRRITATED`] for the irritation, [`CONVERTED`] for the conversion, of the whole value the
+/// [`crate::arts::DOMINATED`] for the irritation, [`CONVERTED`] for the conversion, of the whole value the
 /// caster's level, keyed by the spell, for `trunc(v₀·f)·min(1, 5L/M)` seconds, `v₀` the value 0
 /// at its level, `M` the target's level and `f` the irritation's factor `1/(t − c)` where the
 /// caster's level `c` is below the target's `t` (`0x524196`; **hypothesis**: `t` the target's
 /// level), else 1; none for another spell.
 pub fn holding(spell: &Spell, level: u32, caster: u32, target: u32) -> Option<(Effect, f32)> {
     let id = match spell.id {
-        IRRITATION => IRRITATED,
+        IRRITATION => crate::arts::DOMINATED,
         CONVERSION => CONVERTED,
         _ => return None,
     };
@@ -1604,7 +1587,7 @@ mod tests {
         assert_eq!(slot(LIGHTNING), 158);
         assert_eq!((slot(HOLY_SHIELD), slot(BLADES_OF_LIGHT)), (157, 157));
         assert_eq!(
-            (slot(SPIRAL), slot(CONVERSION), slot(SUMMON)),
+            (slot(SPIRAL), slot(CONVERSION), slot(crate::casts::SUMMON)),
             (156, 159, 160)
         );
         assert_eq!((slot(FIRE_SKIN), slot(6)), (162, 164));

@@ -82,7 +82,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             if let Some(&(_, seconds)) = boon
                 .effects
                 .iter()
-                .find(|(effect, _)| effect.id == arts::SOULCATCHER)
+                .find(|(effect, _)| effect.id == opensacred_rules::spells::BORNE)
             {
                 commands.entity(hero).with_child((
                     crate::hums::Hum(SOULCATCHER_LOOP),
@@ -108,7 +108,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             // The Dwarf's war cry's sign 1150 on him for the boon's seconds
             // (`0x51630A`; `war_cry_signs`), and its effects of half the second value
             // each on each of his followers, the sign on those within 500 (#3431).
-            if making.art == 1089
+            if making.art == arts::WAR_CRY
                 && let Some(&(_, seconds)) = boon.effects.first()
             {
                 crate::war_cry_signs::show(commands, hero, seconds);

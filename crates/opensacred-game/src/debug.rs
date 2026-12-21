@@ -753,7 +753,10 @@ mod tests {
             combat: None,
             rank: fight::Rank::Boss,
             effects: vec![Timed {
-                effect: opensacred_rules::fight::Effect::new(13, 0.5),
+                effect: opensacred_rules::fight::Effect::new(
+                    opensacred_rules::arts::DOMINATED,
+                    0.5,
+                ),
                 left: 2.0,
                 source: None,
             }],

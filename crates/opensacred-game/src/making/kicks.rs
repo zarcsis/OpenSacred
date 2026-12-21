@@ -167,7 +167,7 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
                 stung.push(entity);
                 let effect = opensacred_rules::fight::Effect {
-                    id: 35,
+                    id: opensacred_rules::spells::BORNE,
                     whole: 0,
                     value: 0.0,
                     art: u32::from(making.art),

@@ -2665,7 +2665,7 @@ fn socket(
         item: drop.item,
         category,
         family,
-        ranged: matches!(catalogue.weapon_kind(drop.item), 7 | 12 | 13 | 14),
+        ranged: crate::equipment::RANGED.contains(&catalogue.weapon_kind(drop.item)),
         level: drop.level,
         difficulty,
         table: sockets.table(family),
