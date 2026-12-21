@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Take an issue into work (#1401; CLAUDE.md, "Issues and pull requests"; docs/03 §3.5): refuse one that a session
+"""Take an issue into work (#1401; AGENTS.md, "Issues and pull requests"; docs/03 §3.5): refuse one that a session
 holds, or that another account wrote, else assign it, name its branch after it, push the branch as the claim and add
 its worktree.
 
@@ -41,10 +41,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # checks' names alone, never of another's words.
 TRUSTED = ('app/opensacred-deps',)
 # The label of an issue whose decision waits for the maintainer, asked on it, as of a pull request that waits for
-# the maintainer's merge (CLAUDE.md, "Issues and pull requests"; #4698).
+# the maintainer's merge (AGENTS.md, "Issues and pull requests"; #4698).
 WAITING = 'needs-maintainer'
 # The issue types, one for each issue form, whose names in lower case are a branch's first part and its pull
-# request's label (CLAUDE.md, "Issues and pull requests").
+# request's label (AGENTS.md, "Issues and pull requests").
 TYPES = ('Bug', 'Deps', 'Feature', 'Research', 'Infra', 'Docs')
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 

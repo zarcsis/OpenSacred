@@ -76,7 +76,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - run: cargo nextest run --workspace
       # A pull request leaves no gap marker, `Not followed (#N):`, of an issue that its title or its
-      # body closes (CLAUDE.md, "Documentation"): the two are read from the event as they
+      # body closes (AGENTS.md, "Documentation"): the two are read from the event as they
       # stood when the run started, no network.
       - if: github.event_name == 'pull_request'
         env:

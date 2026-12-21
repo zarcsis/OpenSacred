@@ -2,7 +2,7 @@
 
 You answer the questions of OpenSacred's issue #<RESEARCH> (`gh issue view <RESEARCH>`), which the audit of <SUBSYSTEM> (#<ISSUE>) left open: claims read in the original's code alone, hypotheses, or two passages of the notes against each other, where our code follows one side.
 
-Read `CLAUDE.md` at the repository's root first ("Documentation": the claims' statuses, a note holds the original alone), and `<DIR>\triage.md` §4 for the slices' references.
+Read `AGENTS.md` at the repository's root first ("Documentation": the claims' statuses, a note holds the original alone), and `<DIR>\triage.md` §4 for the slices' references.
 
 ## Where
 

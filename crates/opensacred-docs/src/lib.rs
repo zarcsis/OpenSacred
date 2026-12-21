@@ -429,7 +429,7 @@ fn check(
         let starts = before.is_none_or(|c| !of_path(c));
         let name = ROOTS
             .iter()
-            .chain(&["PLAN.md", "CLAUDE.md", "README.md"])
+            .chain(&["PLAN.md", "AGENTS.md", "CLAUDE.md", "README.md"])
             .find(|name| starts && rest.starts_with(**name));
         let Some(name) = name else {
             at += rest.chars().next().map_or(1, char::len_utf8);

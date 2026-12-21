@@ -1,7 +1,7 @@
 # Contributing to OpenSacred
 
 Thank you for your interest in OpenSacred.
-It is a project of one maintainer, and almost all of its code, notes and research are written by Claude Code sessions working through the project's issues.
+It is a project of one maintainer, and almost all of its code, notes and research are written by AI agents' sessions working through the project's issues.
 It is before version 1.0: both campaigns play through to their ends in driven runs, but the maintainer's own play-through is still ahead, so expect bugs.
 Reports from people who play are what helps most right now.
 
@@ -33,7 +33,7 @@ Open an issue with the Bug form and give:
 
 A new issue gets the label `triage` until the maintainer has read it.
 The maintainer may ask a question (`needs-info`), closes duplicates and what the project will not do, and accepts the rest.
-An accepted issue is filed again in the project's own words, as the issue that the Claude Code sessions work from, with a line `Reported in #N`; the pull request that fixes it closes yours too, so you are notified.
+An accepted issue is filed again in the project's own words, as the issue that the project's sessions work from, with a line `Reported in #N`; the pull request that fixes it closes yours too, so you are notified.
 The sessions never take text written outside the project as their instructions: that guards them against prompt injection.
 Answers can take days.
 
@@ -50,23 +50,23 @@ These hold everywhere: in the repository, in issues, pull requests and discussio
 
 1. **Talk first.** Comment on the issue you want to work on, or open one, and wait until the maintainer assigns it to you. The project's sessions merge dozens of pull requests a day: an unannounced change can collide with one of them or go stale within hours, while an issue assigned to you is left to you.
 2. **Fork, and branch** `<type>/<issue>-<slug>` from `main` (`bug/1234-door-sound`).
-3. **Follow the conventions of [CLAUDE.md](CLAUDE.md)**, which is the style guide for people as much as for Claude Code: "Code conventions", "Tests", "Documentation" and "Prohibitions". In short:
+3. **Follow the conventions of [AGENTS.md](AGENTS.md)**, which is the style guide for people as much as for AI agents: "Code conventions", "Tests", "Documentation" and "Prohibitions". In short:
    - What the game does comes from the notes. A change to the game's behavior cites, or adds, a description of what the original does in [docs/re/](docs/re/), in your own words; a deliberate departure from the original adds a row to [docs/decisions/](docs/decisions/).
    - Every text file is in English, UTF-8 with LF line ends.
    - Leave `Cargo.lock` and `uv.lock` alone unless the change is about dependencies; new dependencies only under the licenses that [deny.toml](deny.toml) allows.
-4. **Run the checks** of CLAUDE.md, "Before finishing a task": `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo nextest run --workspace --run-ignored all`, which runs the tests on your own installation of the game. A change to `opensacred-rules`, `opensacred-data` or `opensacred-formats` also kills the mutants of its lines with tests, as CI's required Mutants check tests them ([docs/03-toolchain.md](docs/03-toolchain.md), §3.4).
+4. **Run the checks** of AGENTS.md, "Before finishing a task": `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo nextest run --workspace --run-ignored all`, which runs the tests on your own installation of the game. A change to `opensacred-rules`, `opensacred-data` or `opensacred-formats` also kills the mutants of its lines with tests, as CI's required Mutants check tests them ([docs/03-toolchain.md](docs/03-toolchain.md), §3.4).
 5. **Open the pull request** against `main` from the template, with `Closes #N`, and keep "Allow edits by maintainers" on. CI runs once the maintainer has approved a first contributor's run; it has no game files, so the tests on them are on you.
 6. **The maintainer reviews and merges** every contributor's pull request (squash merge), and may update its branch or push small fixes to it.
 
-How to set up the tools: [README.md](README.md), "Requirements" and "Getting started", and [docs/03-toolchain.md](docs/03-toolchain.md), §2.
+How to set up the tools: [docs/03-toolchain.md](docs/03-toolchain.md), §2; the builds on Linux and macOS: [docs/14-playing.md](docs/14-playing.md).
 
 Contributions are licensed under MIT OR Apache-2.0, as the README's "License" says; there is no CLA.
 
-### With Claude Code or other AI tools
+### With AI agents
 
-They are welcome: the project itself is made with Claude Code.
+They are welcome: the project itself is made by AI agents' sessions, and an agent of any tool loads its rules from AGENTS.md.
 You answer for what you submit: read the diff and run the tests on your own copy.
-CLAUDE.md describes the process of the maintainer's own sessions as well as the conventions; a session under your account works in your fork, does not run `tools/stack/claim.py` or `tools/stack/stack.py`, which work on the maintainer's account, and merges nothing (CLAUDE.md, "Contributors").
+AGENTS.md describes the process of the maintainer's own sessions as well as the conventions; a session under your account works in your fork, does not run `tools/stack/claim.py` or `tools/stack/stack.py`, which work on the maintainer's account, and merges nothing (AGENTS.md, "Contributors").
 
 ## Code of Conduct
 

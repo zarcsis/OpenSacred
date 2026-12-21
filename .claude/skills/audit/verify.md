@@ -3,7 +3,7 @@
 The audit of <SUBSYSTEM> (issue #<ISSUE> of OpenSacred) found bugs and gaps in our code: <SOURCE> beside this brief lists them (the triage's `triage.md` §1–2, or the researcher's `answers.md` with its bugs ready to file).
 The claims about the original are trusted; the reading of **our** code is what you check, as a second reader, before the session files them.
 
-Read `CLAUDE.md` at the repository's root first ("Documentation", "Code conventions").
+Read `AGENTS.md` at the repository's root first ("Documentation", "Code conventions").
 
 ## Where
 

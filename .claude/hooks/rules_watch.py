@@ -2,7 +2,7 @@
 """Claude Code hook: a running session learns that the rules changed on `main` (#1400), or that CI is red there
 (#5155; .claude/settings.json; docs/03-toolchain.md, §3.4).
 
-A session reads CLAUDE.md as it starts, and one that runs for hours does not see a rule merged meanwhile.
+A session reads AGENTS.md as it starts, and one that runs for hours does not see a rule merged meanwhile.
 SessionStart (`start`) records the text of each file of WATCHED as the session's branch took it from `main` (at the
 merge base of HEAD and `origin/main`, so that the session's own changes on its branch are not taken for main's).
 UserPromptSubmit (`prompt`) fetches `origin/main`, at most once in FETCH_EVERY seconds, and when a file there differs
@@ -20,9 +20,9 @@ Dependencies: standard library, git, gh.
 """
 import difflib, json, os, re, subprocess, sys, tempfile, time
 
-# The files that hold the rules a session follows: CLAUDE.md, loaded as it starts, the process's mechanism
+# The files that hold the rules a session follows: AGENTS.md, loaded as it starts, the process's mechanism
 # (docs/03 §3.1), its commands (the skill pr) and the decisions' rows' rules.
-WATCHED = ('CLAUDE.md', 'docs/03-toolchain.md', '.claude/skills/pr/SKILL.md', 'docs/decisions/README.md')
+WATCHED = ('AGENTS.md', 'docs/03-toolchain.md', '.claude/skills/pr/SKILL.md', 'docs/decisions/README.md')
 # What each session read, a file by its id.
 STATE = os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'OpenSacred', 'rules-read')
 # A fetch at most this often, in seconds, so that a prompt waits for the network rarely.

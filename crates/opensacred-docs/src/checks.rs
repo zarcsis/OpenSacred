@@ -1,4 +1,4 @@
-//! The documents' debt, held by ratchets: what the rules of `CLAUDE.md`, "Documentation" and
+//! The documents' debt, held by ratchets: what the rules of `AGENTS.md`, "Documentation" and
 //! "Code conventions" forbid and the tree still holds, counted by kind ([`Check`]) and by file, and
 //! compared with the counts that [`BASELINE`] allows. A count above its baseline is new debt and
 //! fails; one below it fails until the baseline is lowered, so that the debt paid stays paid; a
@@ -29,8 +29,11 @@ pub const LINE_BUDGET: usize = 400;
 /// The largest source file, in bytes.
 pub const FILE_BUDGET: usize = 200_000;
 
-/// The largest `CLAUDE.md`, in bytes: every session and subagent loads it.
-pub const CLAUDE_BUDGET: usize = 23_000;
+/// The largest `AGENTS.md`, in bytes: every session and subagent loads it.
+pub const AGENTS_BUDGET: usize = 23_000;
+
+/// The largest `README.md`, in bytes: the player reads it first, and the rest is in other documents.
+pub const README_BUDGET: usize = 3_000;
 
 /// The lowest and the highest address of the original's image that a comment's hexadecimal
 /// number of six or seven digits is taken for.
@@ -613,7 +616,7 @@ pub fn broken_ratchets(
         if count > allowed {
             let (check, path) = key;
             let mut message = format!(
-                "{} {path}: {count} where {allowed} are allowed (CLAUDE.md, \"Documentation\"):",
+                "{} {path}: {count} where {allowed} are allowed (AGENTS.md, \"Documentation\"):",
                 check.name()
             );
             for finding in findings.found[key].iter().take(SHOWN) {
@@ -831,13 +834,15 @@ mod tests {
         assert!(broken.is_empty(), "{}", broken.join("\n"));
     }
 
-    /// `CLAUDE.md` stays within its budget.
+    /// `AGENTS.md` and `README.md` stay within their budgets.
     #[test]
-    fn claude_md_keeps_its_budget() {
-        let size = fs::metadata(root().join("CLAUDE.md")).unwrap().len();
-        assert!(
-            usize::try_from(size).unwrap() <= CLAUDE_BUDGET,
-            "CLAUDE.md is {size} bytes, above its budget of {CLAUDE_BUDGET}"
-        );
+    fn the_rules_and_the_readme_keep_their_budgets() {
+        for (name, budget) in [("AGENTS.md", AGENTS_BUDGET), ("README.md", README_BUDGET)] {
+            let size = fs::metadata(root().join(name)).unwrap().len();
+            assert!(
+                usize::try_from(size).unwrap() <= budget,
+                "{name} is {size} bytes, above its budget of {budget}"
+            );
+        }
     }
 }

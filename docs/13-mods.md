@@ -117,7 +117,7 @@ A patch adds and changes; it takes no record out, which other records may name.
 - **Texts.**
   A mod's Fluent files under `patches/text/`, at the texts' paths, give messages by their ids: one whose id the game holds replaces it, another is added.
 - **The rules' own tables.**
-  What the original keeps in its code and not in its files, a count, a limit or a rule's choice, the rules hold as named constants (CLAUDE.md, "Documentation").
+  What the original keeps in its code and not in its files, a count, a limit or a rule's choice, the rules hold as named constants (AGENTS.md, "Documentation").
   Where a mod needs one, it becomes a field of a table of the rules' own, under `rules/`: a typed record whose every field defaults to the original's value, or to the game's own where a row of `docs/decisions/` departs from it.
   Such a table has no file among the converted assets, the base game reads its defaults, and a mod patches it as any table.
   Each field has its range, which the load checks; the rules' property tests run over the range, and the oracle's vectors pin the defaults (docs/03 §3.4).
@@ -208,7 +208,7 @@ What the loader refuses, so that the common way of making a mod never copies the
 What the loader cannot know, and the project's rules hold instead:
 
 - whose a picture, a model or a sound in an asset layer is: that is its author's to answer for;
-- the release's own mods hold the project's own work alone (CLAUDE.md, "Prohibitions");
+- the release's own mods hold the project's own work alone (AGENTS.md, "Prohibitions");
 - the project hosts no mods of others, and an attachment of an issue or a discussion follows the same rules as the rest (docs/08 §3).
 
 A mod is trusted no further than its sandbox: its data is checked as it is read, and its Luau has no file, no network, no clock and no random number but the game's own, and is bounded in its work.
@@ -225,7 +225,7 @@ A mod is trusted no further than its sandbox: its data is checked as it is read,
 
 ## 8. Modifiability in the audits
 
-A subsystem's audit and the architect's review of the whole architecture weigh how far a mod's data reaches the play (CLAUDE.md, "Work order").
+A subsystem's audit and the architect's review of the whole architecture weigh how far a mod's data reaches the play (AGENTS.md, "Work order").
 They ask whether a change of the data that the code already reads reaches the behaviour, not what else could be data one day.
 
 A reviewer lists places of three kinds:
@@ -246,7 +246,7 @@ The architect's review asks of the whole:
 A finding becomes an issue only on one of three grounds:
 
 - a mod of §10 needs it;
-- it is a defect by another rule of `CLAUDE.md`: one fact in two places, a text's number typed apart from the code that applies it, a rule decided in `opensacred-game`;
+- it is a defect by another rule of `AGENTS.md`: one fact in two places, a text's number typed apart from the code that applies it, a rule decided in `opensacred-game`;
 - mending it later would break what is public by then: a save's layout, the mods' API.
 
 Else it is counted in the audit's pull request and dropped.
@@ -274,7 +274,7 @@ What the engine holds so that the mod is these values alone:
 - the hero's slots as many as its type's record names skills, its two and its class's list's sixteen (`opensacred_rules::fight::SLOTS`), more than any table can open, so that `opensacred_rules::fight::Base` keeps a fixed array;
 - a save's slots (`saves::Character`) a tuple up to the last slot held, read at any count up to the most, an older save's eight still read (PLAN.md ADR-08);
 - the statistics window's list of the skills and its learning mode's list drawn to any count of rows, scrolled where the rows pass the panel (docs/re/character.md, "The window"), with no change on the screen under the defaults;
-- every text that tells a count or a level of these taken from the table (CLAUDE.md, "Code conventions").
+- every text that tells a count or a level of these taken from the table (AGENTS.md, "Code conventions").
 
 The hero file that the converter reads keeps the original's own count (`opensacred_data::heroes::HeroStats`): it mirrors the original's format.
 The classes' lists of skills are `tables/creatures.ron`'s already, and the mod patches none of them.

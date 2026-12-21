@@ -1,4 +1,4 @@
-# The issues' priority (#5064; CLAUDE.md, "Issues and pull requests"; docs/03 §3.6): an issue opened or reopened with
+# The issues' priority (#5064; AGENTS.md, "Issues and pull requests"; docs/03 §3.6): an issue opened or reopened with
 # no Priority gets Medium, as GitHub's issue fields have no default of their own; run by hand, every open issue that
 # has none gets it. A priority set before the run reads the issue stays.
 name: Priority

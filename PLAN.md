@@ -5,7 +5,7 @@ The project's goal is to **play Sacred Gold 2.28 (GOG) comfortably on modern har
 The tools work on the user's own installation, the GOG release or, for the converter alone, the Steam one (#1484); the repository holds no game files (§12).
 This document is self-contained; details are in `docs/01…10`, analysis scripts in `tools/` ([description](tools/README.md)).
 
-A claim's status is one of the words of `CLAUDE.md`, "Documentation".
+A claim's status is one of the words of `AGENTS.md`, "Documentation".
 
 ## Summary
 
@@ -102,6 +102,7 @@ Details: [docs/01-binary-analysis.md](docs/01-binary-analysis.md), [docs/02-data
 | ADR-12 Repository and legal | The repository is public and holds no game bytes: no game files, converted assets, HD packs or dumps, in the repository or in CI; users supply their own copy, GOG's or Steam's, and run the converter locally; converted output is never published (§12, docs/08) | The game belongs to the rights holder; every user needs their own copy |
 | ADR-13 Scripts | The converter translates the NetScript bytecode into Luau, a source file per quest, sector, region and start script, with its bytecode; the game runs only Luau, through mlua and its vendored Luau in a crate of its own (`opensacred-scripts`), sandboxed and bounded; what each record type does is the scripts' API, recovered from the original and implemented in `opensacred-rules` and `opensacred-game`; the quests' state, the variables and the triggers live in the engine and the saves, not in Luau; a mod's scripts, after 1.0, are Luau on the same API, taken as sources that the game compiles itself, never as bytecode (ADR-14); the translated scripts are converted assets, never published (#720) | Decided 2026-10-23: the operands of the 113 types are decoded once, in the translator, not in an interpreter and again in a translator; the reference is the running original (#448), not an interpreter of ours; Luau rather than Rhai or Lua 5.4 for its types, its sandbox and interrupts, its bytecode compiled ahead and its speed; its WebAssembly needs Emscripten, which the dropped browser version makes moot |
 | ADR-14 Mods | The base game follows the original, and a departure of taste is a mod that the player turns on: a folder, or a ZIP of it, with a manifest (its id, its version, the mods' API it was made for, what it requires and what it conflicts with) and up to three layers: assets laid over the game's by path (pictures, models, sounds, movies; an HD pack is such a mod, built on the player's machine), patches of the tables by record and key, the rules' own tables of what the original keeps in its code among them, and Luau taken as source and run in ADR-13's sandbox; the rules stay Rust (ADR-04), a value or a count that a mod needs becoming data whose default is the original's, and no rule moves into scripts; a mod that changes the play is bound to a game when the game is made, named by its save and its hero (ADR-08) and compared between a host and its clients (ADR-09), while one of the look and the sound is each player's own; the release ships mods of the project's own, off until the player turns them on, the hero's fifteen skill slots the first; a mod carries nothing of the game and patches the player's own converted assets (ADR-12); the audits and the architect's review weigh how far a mod's data reaches the play; the engine's part is M6's and the loader, the menus' Mods entry and the mods themselves M7's ([docs/13-mods.md](docs/13-mods.md)) | The maintainer's decision of 2026-12-17 (#5624), on a request for more skill slots than the original's (#5614): the game stays the original's by default (§1.1), and what is a matter of taste is the player's choice rather than a row of `docs/decisions/` that waits; patches by key let two mods touch one table, hold through every new conversion and carry none of the game's data, where a table replaced whole would carry all of it; data and sandboxed Luau keep the rules under the oracle's vectors and the mutants and a mod inside its sandbox, where rules in scripts would lose both |
+| ADR-15 Agents | The process rests on no tool of one agent's own (the maintainer's choice of 2026-12-21, #5868): the rules live in `AGENTS.md`, which an agent of any tool loads by itself, and `CLAUDE.md` only imports it for Claude Code; the skills and the subagents' briefs are plain documents that the rules list, the guardrails live in Git, CI and GitHub, the tools tell sessions apart by themselves, and no model is named; #5868's issues bring each of these about, and ADR-11's tests as guardrails stay | Any agent may work on the project, not Claude Code alone; what every agent has is that it loads `AGENTS.md`, reads files, runs commands and uses Git and `gh` |
 
 ## 4. Strategy
 
@@ -232,9 +233,10 @@ OpenSacred/
 ├─ rust-toolchain.toml        stable, updated together with the dependencies
 ├─ build.rs                   the converter's and the game's --version from git describe (Cargo.toml has no version)
 ├─ pyproject.toml  uv.lock    the repository's Python through uv: the packages of tools/ (docs/03 §2)
-├─ CLAUDE.md                  project rules for Claude Code
+├─ AGENTS.md                  the project's rules, for a session of any agent and for people
+├─ CLAUDE.md                  one line that imports AGENTS.md for Claude Code
 ├─ .claude/                   Claude Code's hooks, settings and the project skills `game` and `original`
-├─ .github/                   the issue forms, the pull request template and the workflows: CI, Mutants, Release, Dependencies, Usage, FFmpeg
+├─ .github/                   the issue forms, the pull request template and the workflows: CI, Mutants, Release, Dependencies, Priority, FFmpeg
 ├─ crates/
 │  ├─ opensacred-formats/     reading the original formats (PAK, TEX, GRN, sectors, NetScript, global.res, AMH templates)
 │  ├─ opensacred-locate/      (#1496, #1556) finding the installation: the player's GOG or Steam one for the converter, the developer's for the tools and the tests
@@ -416,7 +418,7 @@ The details are in their own documents: the formats in docs/02, the original's b
 ### 10.1 Priority queue
 
 The queue is the repository's open issues, and the milestones M2–M9 of §9.2 are GitHub milestones.
-Its order is `CLAUDE.md`'s, "Work order"; the daily update of the dependencies is docs/03 §3.3's, and the taking of an issue the skill `pr`'s.
+Its order is `AGENTS.md`'s, "Work order"; the daily update of the dependencies is docs/03 §3.3's, and the taking of an issue the skill `pr`'s.
 On 2026-11-22 the queue holds M6's issues and no `deps` issue; beside them are open the research of M7 (#1437, #2604, #2621, #2622) and M8's gamepad (#1097) and ASTC textures (#702).
 
 ## 11. Top risks
@@ -465,7 +467,7 @@ Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2),
 |---|---|
 | [docs/01-binary-analysis.md](docs/01-binary-analysis.md) | executables: compiler, functions, classes, modules, what to analyze |
 | [docs/02-data-formats.md](docs/02-data-formats.md) | data formats and conversion targets |
-| [docs/03-toolchain.md](docs/03-toolchain.md) | free tools, toolchains, the workflow with Claude Code |
+| [docs/03-toolchain.md](docs/03-toolchain.md) | free tools, toolchains, the workflow with agents |
 | [docs/04-language-and-engine.md](docs/04-language-and-engine.md) | Rust or C++, engine comparison |
 | [docs/05-renderer-vulkan-4k.md](docs/05-renderer-vulkan-4k.md) | rendering on Bevy and wgpu, 4K, HD assets |
 | [docs/06-platform-backends.md](docs/06-platform-backends.md) | platforms, sound, input, video, files, saves |
@@ -476,12 +478,13 @@ Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2),
 | [docs/11-code-map.md](docs/11-code-map.md) | the map of the code: a line per source file of `crates/`, generated from the file's own header |
 | [docs/12-game-reference.md](docs/12-game-reference.md) | the game's command line, its commands and its keys, generated from the code's registries |
 | [docs/13-mods.md](docs/13-mods.md) | the mods: what one is, its layers and what each costs, the saves and the network game with them, what one may hold, modifiability in the audits, and the order of the work |
+| [docs/14-playing.md](docs/14-playing.md) | for the player: a release, what to expect before version 1.0, the unofficial builds from source on Linux and macOS |
 | [docs/re/](docs/re/) | the original's behavior described in prose, per subsystem |
 | [docs/decisions/](docs/decisions/) | deliberate deviations from the original's behavior, a table per subsystem ([README](docs/decisions/README.md)) |
 | [docs/manifest-gog-2.28.txt](docs/manifest-gog-2.28.txt), [docs/manifest-steam-2.28.txt](docs/manifest-steam-2.28.txt) | the SHA-256 of the reference GOG installation's files, and of the Steam release's four files that differ |
 | [tools/README.md](tools/README.md) | the research analysis scripts, the Ghidra project's scripts, the game's remote control, the original's driver and the process tools |
-| [README.md](README.md) | the project's overview: status, requirements, getting started, the keys |
-| [CLAUDE.md](CLAUDE.md) | the conventions of development with Claude Code |
+| [README.md](README.md) | the project in short, for the player who sees it first |
+| [AGENTS.md](AGENTS.md) | the rules and the conventions of the work, for a session of any agent and for people; `CLAUDE.md` imports it for Claude Code |
 | [.claude/skills/game/SKILL.md](.claude/skills/game/SKILL.md), [.claude/skills/original/SKILL.md](.claude/skills/original/SKILL.md) | Claude Code's project skills: how to run and drive the game, and the original |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | the notices of the community projects whose facts the readers follow |
 | [release/README.txt](release/README.txt) | the read-me of the player's archive |

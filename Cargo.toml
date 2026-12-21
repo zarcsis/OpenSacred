@@ -149,7 +149,7 @@ winreg = "0.56.0"
 zstd = { version = "0.14.3", default-features = false }
 
 [workspace.lints.rust]
-# No unsafe in our code (CLAUDE.md): opensacred-oracle's Unicorn wrapper needs none either.
+# No unsafe in our code (AGENTS.md): opensacred-oracle's Unicorn wrapper needs none either.
 unsafe_code = "deny"
 
 [workspace.lints.rustdoc]

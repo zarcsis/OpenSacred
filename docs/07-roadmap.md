@@ -132,8 +132,8 @@ Of item 4: Bevy has not broken yet, the game being on 0.20 since its first day, 
 * **Task queue:** the issues on GitHub (PLAN.md §10.1, docs/03 §3.6); each task has a definition of done and a link to the notes.
 * **Session = task:** Claude Code gets a task, does it, runs the checks and opens a pull request, which it merges with `--auto` once the checks are green, except those that wait for the maintainer (`needs-maintainer`, docs/03 §3.6).
   Contributors' pull requests are merged by the maintainer.
-* **Definition of done:** formatting, clippy without warnings, tests, the mutants of the changed lines of the crates without Bevy (`CLAUDE.md`, "Before finishing a task"), updated `docs/re/` notes when the original's behavior was studied, an entry in `docs/decisions/` when deviating from the original.
-* **Daily:** the dependency update, made by the Dependencies workflow without a session (#1550; `CLAUDE.md`, "Work order").
+* **Definition of done:** formatting, clippy without warnings, tests, the mutants of the changed lines of the crates without Bevy (`AGENTS.md`, "Before finishing a task"), updated `docs/re/` notes when the original's behavior was studied, an entry in `docs/decisions/` when deviating from the original.
+* **Daily:** the dependency update, made by the Dependencies workflow without a session (#1550; `AGENTS.md`, "Work order").
 * **Weekly:** a usage review, the plan for the week.
 
 ## Open questions

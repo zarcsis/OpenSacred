@@ -1,5 +1,5 @@
 name: Infrastructure
-description: CI, the Claude Code hooks, the repository settings or the process.
+description: CI, the hooks, the repository settings or the process.
 type: Infra
 labels: [triage]
 body:

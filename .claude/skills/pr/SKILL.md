@@ -5,7 +5,7 @@ description: The commands of an issue's way from the queue to a merged pull requ
 
 # An issue's way to a merged pull request
 
-The rules are `CLAUDE.md`'s, "Work order" and "Issues and pull requests"; their mechanism and reasons are docs/03 §3.5 and §3.6.
+The rules are `AGENTS.md`'s, "Work order" and "Issues and pull requests"; their mechanism and reasons are docs/03 §3.5 and §3.6.
 This skill gives the commands, in order.
 
 ## File
@@ -23,7 +23,7 @@ An issue is filed unassigned: `claim.py` assigns it as it is taken.
 ## Choose
 
 ```bash
-uv run python -I tools/stack/issues.py --limit 10   # the queue in CLAUDE.md's order, the first to take on top
+uv run python -I tools/stack/issues.py --limit 10   # the queue in AGENTS.md's order, the first to take on top
 uv run python -I tools/stack/issues.py --all        # with the issues held or blocked, and what holds or blocks each
 ```
 
@@ -44,11 +44,11 @@ A worktree's game takes the main checkout's assets: `--assets ../../../assets`.
 
 ## Open
 
-After the checks of `CLAUDE.md`, "Before finishing a task":
+After the checks of `AGENTS.md`, "Before finishing a task":
 
 ```bash
 git diff --stat origin/main HEAD                  # only the task's files
-cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or follows the lines changed (CLAUDE.md's step 6)
+cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or follows the lines changed (AGENTS.md's step 6)
 cargo run -p opensacred-docs -- gaps <scratch>/pr.md        # no gap marker left of an issue the description closes (CI checks it too)
 git push -u origin <branch>
 gh pr create --assignee @me --label <issue's type in lower case> --title "Scope: what (#N)" --body-file <scratch>/pr.md
@@ -63,7 +63,7 @@ A pull request that still owes commits is a draft (`--draft`) until it can merge
 ```bash
 gh pr merge <PR> --squash --auto                  # merges once the checks are green, the branch deleted
 gh pr checks <PR> --watch                         # a red check is fixed on the branch
-gh pr edit <PR> --add-label needs-maintainer      # instead, for what CLAUDE.md says waits
+gh pr edit <PR> --add-label needs-maintainer      # instead, for what AGENTS.md says waits
 gh pr edit <PR> --add-label decision              # beside its type's label, for a decision taken
 ```
 
