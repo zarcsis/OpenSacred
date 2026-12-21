@@ -1,4 +1,4 @@
-# Tooling and the workflow with Claude Code
+# Tooling and the workflow with agents
 
 ## Summary
 
@@ -7,7 +7,7 @@
 * The product is built with **Rust 1.100.1** (edition 2024) and **Visual Studio Build Tools 2026** (MSVC 14.51 and the Windows SDK are needed for Rust on Windows).
   VC6, Wine environments and byte-matching tools are not needed.
 * For assets: **Blender**, **glTF-Validator**, **KTX-Software**, **FFmpeg**; for render debugging: **RenderDoc** and **Vulkan SDK 1.4.363**; for behavior references: **Unicorn** (emulating the original's functions) and **Frida** (driving the running original, #448); **dgVoodoo2** (the driven original drawing on a locked desktop, and its frames captured in RenderDoc).
-* The process is built around Claude Code: `CLAUDE.md` with rules, MCP to Ghidra, hooks for formatting and tests, small tasks.
+* The process is built around AI agents' sessions, Claude Code's so far: `AGENTS.md` with rules, MCP to Ghidra, hooks for formatting and tests, small tasks.
 * Quality rests on automated checks: the readers' cross-checks against the Python prototypes, the counts of docs/02, screenshot tests, the oracle's vectors of the fight's formulas, property tests and the mutants of each pull request's lines (§3.4).
   Maintainer review covers key decisions, not every line.
 * The game files are never in the repository: every developer points the tools at their own GOG installation, in `OriginalGame/` or where the registry names it (§1).
@@ -80,6 +80,9 @@ Nothing from it, and nothing converted from it, is ever committed (docs/08 §3, 
   `uv run python -I <script>` runs a script on them: the first run in a checkout or a worktree makes its `.venv/` (ignored by Git) from uv's cache, which took 0.2 s on 2026-10-28, and every run brings it to `uv.lock`; `uv sync` does the same alone.
   The hooks (§3.4) need only the standard library, so they run with `uv run --no-project python -I`, which installs no package: on 2026-10-28 `uv run python -I -c pass` took ≈55 ms against ≈110 ms of the system's `python` through the alias of the Python install manager.
   `uv python upgrade` moves uv's interpreter to the newest patch release of its minor version, and the environments follow it; another interpreter for a run is `UV_PYTHON`.
+* **The first build:** `cargo run --release -p opensacred-convert -- all` extracts everything into `assets-src/` and builds the game's `assets/` (both ignored by Git), and `cargo run --release -p opensacred-game` starts the game from its menu.
+  The converter finds the installation by the registry; a copy or link of it in `OriginalGame/`, or `--game-dir <path>`, overrides that.
+  The Cargo tools of §1 come by `cargo install cargo-nextest cargo-deny cargo-mutants`; the converter's commands are its `--help`'s, and the game's command line is docs/12's.
 * **Not every tool is needed from the start:** Ghidra and the MCP server were set up on 2026-10-18, ahead of M3; KTX-Software is optional, as `build` writes the KTX2 files itself (#700), though its `ktx info` shows one; the upscalers come with M7.
 
 ```powershell
@@ -91,11 +94,14 @@ cl                         # MSVC 19.51 from Build Tools 2026 (in Developer Powe
 cargo run -p opensacred-convert -- verify   # your installation in OriginalGame/ against the manifest
 ```
 
-## 3. Workflow with Claude Code
+## 3. Workflow with agents
 
-### 3.1 The `CLAUDE.md` file
+### 3.1 The `AGENTS.md` file
 
-`CLAUDE.md` at the root holds the rules that every session and subagent reads as it starts, as imperatives, and nothing else; each costs context in every run, so it stays short and `opensacred-docs` holds it to a budget (§3.4).
+`AGENTS.md` at the root holds the rules that every session and subagent reads as it starts, as imperatives, and nothing else; each costs context in every run, so it stays short and `opensacred-docs` holds it to a budget (§3.4).
+An agent of any tool loads that file by itself, so the rules rest on no tool of one agent's own (#5868).
+`CLAUDE.md` is one line, `@AGENTS.md`, which imports it for Claude Code: that tool loads `AGENTS.md` by itself only where no `CLAUDE.md` exists, and not in every session (code.claude.com/docs/en/memory, 2026-12-21).
+`README.md` is the player's: what the project is and how to start, held to a budget of its own, with the rest in `docs/14-playing.md` and the other documents.
 This document holds the rules' mechanism and reasons, citing them; the skill `pr` holds the commands of an issue's way to a merged pull request; `CONTRIBUTING.md` and `docs/decisions/README.md` cite them.
 The hook `rules_watch.py` tells a running session when one of these files changes on `main` (§3.4).
 
@@ -181,7 +187,7 @@ One researcher holds the original at a time, the others reading the code meanwhi
 The subagent `architect` (`.claude/agents/architect.md`), on Claude Fable 5.2 at `xhigh`, is started rarely, by the session's judgment or the maintainer's asking: for a subsystem's design, the choice between approaches, a decision of `docs/decisions/` whose harm to the play cannot be ruled out at a glance, or a reading that the researcher left a hypothesis it could not close; it answers with its recommendation and writes nothing in the tree.
 The session starts it with no model and no effort of its own: a model or an effort passed when a subagent starts outranks its definition's, and `CLAUDE_CODE_EFFORT_LEVEL` outranks both, so it is not set (code.claude.com/docs/en/sub-agents.md, 2026-11-21).
 
-The order of the queue is `CLAUDE.md`'s, "Work order" (#3389, #3408); the queue is the open issues (§3.6).
+The order of the queue is `AGENTS.md`'s, "Work order" (#3389, #3408); the queue is the open issues (§3.6).
 
 The Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs `tools/deps/daily.py` once a day, without a session, as the maintainer's GitHub App `opensacred-deps`:
 
@@ -189,7 +195,7 @@ The Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs `tools/deps
 2. If `Cargo.lock` or `uv.lock` changed, a pull request `Dependencies: cargo update` from the branch `deps/cargo-update-<date>`, labeled `deps`, with no issue and the changes in its body, merges with `--squash --auto` once CI is green.
    CI has no game files, so it merges without them (the maintainer's decision): a patch release of `png`, `miniz_oxide`, `ron` or `postcard` that changes the converter's output, or one of a Python package that changes the research scripts' output, shows in the tests on the game files of the next task that touches them.
 3. Every newer incompatible release of a direct dependency (`Unchanged … (available: …)` of `[workspace.dependencies]`), of a Python package (`uv tree --outdated --depth 1`), of Rust (the stable channel against `rust-toolchain.toml`), of Python (a minor version newer than `.python-version` in `uv python list`) and of a source of the release's FFmpeg (`tools/ffmpeg/outdated.py`, #1499; `tools/README.md`, "The release's FFmpeg") gets a `Deps` issue of its own, unless one is open.
-4. An update's pull request still open at the next run (its checks failed, or it did not merge) is closed with its branch, and the issue `Dependencies: the daily update did not merge` tells what kept it; a session fixes the cause, or holds the package back (`CLAUDE.md`, "Work order").
+4. An update's pull request still open at the next run (its checks failed, or it did not merge) is closed with its branch, and the issue `Dependencies: the daily update did not merge` tells what kept it; a session fixes the cause, or holds the package back (`AGENTS.md`, "Work order").
 
 The app's token, of an hour, comes from `actions/create-github-app-token` with the variable `DEPS_APP_CLIENT_ID` and the secret `DEPS_APP_PRIVATE_KEY`: a pull request that `GITHUB_TOKEN` opens runs no workflow, so it would never get the checks that the ruleset requires.
 `tools/stack/claim.py` takes the app's issues as the sessions' own (#1421): their text is made of the manifests' names, the registries' version numbers and the checks' names alone.
@@ -208,14 +214,14 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   It refuses too a merge that would close an issue in passing (#4016): GitHub closes an issue for a closing keyword (`close`, `fixes`, `resolved` and the like, a colon allowed after it) before its number anywhere in the title, the body or the squash's message, which here is the branch's commit messages unless the merge gives its own `--body`.
   A reference on a line that does not begin with such a keyword stops the merge, naming the issue and its line: the title's and the body's where GitHub's own closing references (`closingIssuesReferences`) hold it, the commits' where it names an open issue.
   So PR #3176's sentence about a duplicate closed #3164 unfixed on 2026-11-20, which a scan of every closed issue's closer on 2026-11-30 found the only one closed so with its work undone.
-  A decision (a row of a subsystem's table in `docs/decisions/`, added, changed or removed), `CLAUDE.md` or the rest of `.claude/` (the skills) does not stop the merge.
+  A decision (a row of a subsystem's table in `docs/decisions/`, added, changed or removed), `AGENTS.md` or the rest of `.claude/` (the skills) does not stop the merge.
   Whether the change waits for the maintainer instead (§3.6) the guard cannot judge: Claude Code labels such a pull request `needs-maintainer`, and the guard refuses it by the label.
   Tests: `uv run python -I -m unittest discover -s .claude/hooks -p "test_*.py"`.
-* **The rules' watch** (`.claude/hooks/rules_watch.py`, a `SessionStart` and a `UserPromptSubmit` hook, #1400): a session reads `CLAUDE.md` as it starts, and one that runs for hours would not see a rule merged meanwhile.
-  As a session starts, the hook records the files that hold the rules (`CLAUDE.md`, this document, the skill `pr` and `docs/decisions/README.md`) as its branch took them from `main` (at the merge base of `HEAD` and `origin/main`, so that the session's own changes are not taken for main's), in `%LOCALAPPDATA%\OpenSacred\rules-read\<session>.json`.
+* **The rules' watch** (`.claude/hooks/rules_watch.py`, a `SessionStart` and a `UserPromptSubmit` hook, #1400): a session reads `AGENTS.md` as it starts, and one that runs for hours would not see a rule merged meanwhile.
+  As a session starts, the hook records the files that hold the rules (`AGENTS.md`, this document, the skill `pr` and `docs/decisions/README.md`) as its branch took them from `main` (at the merge base of `HEAD` and `origin/main`, so that the session's own changes are not taken for main's), in `%LOCALAPPDATA%\OpenSacred\rules-read\<session>.json`.
   At each prompt it fetches `origin/main`, at most once in five minutes, and when a file there differs from the text recorded, adds the diff to the session's context, or the command that shows it when the diff is longer than 6,000 characters, and records the new text.
   A prompt takes about 0.2 s, and 2.5 s with the fetch (2026-10-28); a directory outside a repository, or a git that fails, adds nothing.
-  It also tells a session that CI is red on `main` (#5155): the ruleset does not require a branch up to date with `main`, so two pull requests green each on its own can break it together, as #5067 and #5075 broke `CLAUDE.md`'s budget (#5153).
+  It also tells a session that CI is red on `main` (#5155): the ruleset does not require a branch up to date with `main`, so two pull requests green each on its own can break it together, as #5067 and #5075 broke the rules' budget (#5153).
   At the session's first prompt, and then at most once in five minutes, it reads through `gh` the last finished run of the workflow CI on `main`, a cancelled or skipped one passed over; when that run failed, it tells the session once per failing commit, with the run's link, and a green run forgets the commit told.
   That read adds about 1 s to a prompt (2026-12-13); a `gh` that fails adds nothing.
   Its tests sit beside the merge guard's.
@@ -257,7 +263,7 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   Since #2690 it gates, the maintainer's decision of 2026-11-13 after its trial from #1432: the ruleset requires it, and it fails on a missed mutant, which the pull request kills with a test or, an equivalent one, excludes in `.cargo/mutants.toml` with its reason.
   A timed-out mutant, whose tests did not pass, fails nothing; it fails too where it cannot measure the mutants (a usage error, a baseline whose tests fail).
   A pull request that changes none of the three crates, nor `.cargo/mutants.toml`, the diff's script or the workflow, passes it at once, as a required check that never ran would leave it waiting.
-  The same run on the developer's machine finds them before the push (CLAUDE.md, "Before finishing a task").
+  The same run on the developer's machine finds them before the push (AGENTS.md, "Before finishing a task").
   A full run goes by hand on the developer's machine: `cargo mutants -p opensacred-rules --jobs 16 --output <scratch>`, then the same with `--iterate`, which tests only the mutants not caught before.
   On 2026-10-29 a mutant of `opensacred-rules` took about 5 s to build and 5 s to test, so its 7,500 mutants take about 6.5 hours at 8 jobs (**estimate** from a sample of 188).
   The copies of the tree in which it tests the mutants leave out the files that Git ignores, `OriginalGame/` among them: the tests on the game files (`-- --run-ignored all`) find there the GOG installation that the registry names (§1, #1556), and one that lies in `OriginalGame/` alone only with `--in-place`, which mutates the worktree itself with one job.
@@ -270,9 +276,9 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   Without the feature, the oracle checks the installation, the image and the directory, and stops.
 * **The documents' tests** (#2793): the crate `opensacred-docs`, with no dependency and no game files, so that CI runs it on every pull request.
   One test makes the map of the code from the header of every source file of `crates/` (its `//!` doc comment, a shader's first comment) and fails while `docs/11-code-map.md` is not that map; `UPDATE_CODE_MAP=1 cargo nextest run -p opensacred-docs` writes it again, and with it each note's line `Implemented in …`, made from the modules whose comments cite the note (#4338).
-  The ratchets (#4338) count what the rules of `CLAUDE.md`, "Documentation" and "Code conventions" forbid, by kind and by file: a code path in backticks that names no item of the index of the code's items, a decision's row that no code cites, an address in a comment that no document holds, a date or a "since #N" in a note, a row or a comment, a header over 1,200 bytes, a note's line over 400 characters, a source file over 200 KB, a note's line that marks a claim **seen** and cites no journal's entry or note after the mark (#4602), a comment's gap, `Not followed` in any case, that names no issue (#4721), a note's line that tells a gap of the game, "not followed" or "the game does not" outside its code spans (#4769).
+  The ratchets (#4338) count what the rules of `AGENTS.md`, "Documentation" and "Code conventions" forbid, by kind and by file: a code path in backticks that names no item of the index of the code's items, a decision's row that no code cites, an address in a comment that no document holds, a date or a "since #N" in a note, a row or a comment, a header over 1,200 bytes, a note's line over 400 characters, a source file over 200 KB, a note's line that marks a claim **seen** and cites no journal's entry or note after the mark (#4602), a comment's gap, `Not followed` in any case, that names no issue (#4721), a note's line that tells a gap of the game, "not followed" or "the game does not" outside its code spans (#4769).
   The test fails where a file's count rises above `crates/opensacred-docs/baseline.txt`, naming the findings, and where it falls below it, until `UPDATE_DOCS_BASELINE=1 cargo nextest run -p opensacred-docs` lowers the baseline, which it writes only while no kind's whole count grows; a kind whose baseline holds nothing is strict.
-  Another fails while `CLAUDE.md` is over its budget.
+  Another fails while `AGENTS.md` or `README.md` is over its budget.
   `cargo run -p opensacred-docs -- report` prints what an audit targets: the debt by kind and file, the comments that name a hypothesis, the notes' addresses that no comment names, the addresses named in two files or more, the functions of `opensacred-game` whose signatures name no engine type, the largest files.
   `cargo run -p opensacred-docs -- impact` prints the impact list of a diff, the work tree against its merge base with `origin/main` (`impact REF` with another base, `impact --diff FILE` for a diff written with `-U0`), both ways.
   For each item of `crates/` whose lines the diff changes (a function, a type, an `impl`, a constant, with its doc comment), the documents' and the comments' lines that name it, the notes and the rows it cites, and the notes' lines of the addresses it follows.
@@ -330,14 +336,14 @@ Every change reaches `main` through a pull request; the queue of work is the ope
   A milestone's work carries its milestone (M2–M9, PLAN.md §9.2); a large feature is an issue with sub-issues, one pull request per sub-issue.
   GitHub's default labels are removed: "duplicate" and "not planned" are close reasons.
   An issue is filed unassigned and assigned as it is taken into work (#1049, #4463), so that the open issues show which are held: `claim.py` assigns it, and refuses an assigned one.
-  The issue field `Priority` (`Urgent`, `High`, `Medium`, `Low`) orders the issues of a milestone before their types, with the levels' meanings in `CLAUDE.md`, "Issues and pull requests".
+  The issue field `Priority` (`Urgent`, `High`, `Medium`, `Low`) orders the issues of a milestone before their types, with the levels' meanings in `AGENTS.md`, "Issues and pull requests".
   `gh` cannot set an issue field, so `tools/stack/issues.py set <N> <level>` does, through GraphQL's `setIssueFieldValue`.
   Every issue has a priority (#5064): its filer sets it, and the Priority workflow (`.github/workflows/priority.yml`) gives `Medium` to an issue opened or reopened without one, by `issues.py default <N>`, as GitHub's issue fields have no default of their own.
   Run by hand, the workflow gives it to every open issue that has none; until it runs, `issues.py` counts an issue without one as `Medium`.
   An issue that cannot be done before another is blocked by it (`gh issue edit <N> --add-blocked-by <M>`), and waits until the other is closed: `issues.py` and `claim.py` leave it out.
   Only a real order blocks: an issue blocked behind a broad refactoring would wait as long as the refactoring does.
 * **The queue.**
-  `tools/stack/issues.py` lists it in `CLAUDE.md`'s order: the open milestones by the number of their `M<n>`, then the priority, then the type, then the issue's number.
+  `tools/stack/issues.py` lists it in `AGENTS.md`'s order: the open milestones by the number of their `M<n>`, then the priority, then the type, then the issue's number.
   It reads the account's own issues and the daily update's app's alone, and leaves out those held or blocked, which `--all` lists with what holds or blocks each.
 * **Branches.**
   `<type>/<issue>-<slug>` from a fresh `main` (`feature/3-roofs`); without an issue, `<type>/<slug>`.
@@ -352,11 +358,11 @@ Every change reaches `main` through a pull request; the queue of work is the ope
   A contributor's pull request waits for the maintainer; at the maintainer's asking a session reviews its diff as data, runs nothing of it and pushes nothing to it.
   Nothing of a contributor's branch is built or run on the maintainer's machine before its whole diff is read, above all `build.rs`, `Cargo.toml`, `tools/`, `pyproject.toml`, `.github/` and `.claude/`, whose hooks a session runs.
   Questions, ideas and impressions go to the repository's Discussions, where docs/08 §3 holds as everywhere; the Wiki is off.
-  A session under another account works as `CLAUDE.md`, "Contributors", tells.
+  A session under another account works as `AGENTS.md`, "Contributors", tells.
 * **Merging.**
   Squash merge only, the branch deleted on merge.
   Claude Code merges with `gh pr merge --squash --auto`, which waits for the checks.
-  What the maintainer merges, and which decisions and changes of `CLAUDE.md` or a skill a session takes itself, is `CLAUDE.md`'s, "Issues and pull requests": such a pull request is labeled `needs-maintainer`, and the merge guard (§3.4) refuses it by that label alone, as no hook can judge whether a change describes or changes a rule, or whether a decision's harm can be ruled out.
+  What the maintainer merges, and which decisions and changes of `AGENTS.md` or a skill a session takes itself, is `AGENTS.md`'s, "Issues and pull requests": such a pull request is labeled `needs-maintainer`, and the merge guard (§3.4) refuses it by that label alone, as no hook can judge whether a change describes or changes a rule, or whether a decision's harm can be ruled out.
   A decision that waits is asked on its issue, labeled `needs-maintainer` until the maintainer's answer is posted on it, so that `issues.py` and `claim.py` leave it out (#4698).
   A decision plainly harmless to the play does not wait (#77, #163, #2856): the work would stall behind it, and the maintainer finds the decisions taken by their label `decision` (`gh pr list --state merged --label decision`), reads them after the merge and opens an issue for what to change.
   The maintainer merges only a pull request based on `main`: one merged while its base was another pull request's branch lands in that branch (#41).
@@ -650,14 +656,14 @@ Scope estimate: of the ≈5,900 game functions, on the order of 2,000–3,000 ne
   The release profile, which runs the game locally, compiles our own crates incrementally (#2438): a one-line change to `opensacred-game` takes 79 s instead of the 201 s of the whole crate, at the price of a cache in `target/release/incremental` of a few gigabytes.
   The `dist` profile of the player's archive (§3.6) builds without it.
   Bevy is linked statically; `rust-lld` (`.cargo/config.toml`) keeps the links fast on Windows.
-* Every text file is UTF-8 without a BOM with LF line ends, on every platform (the maintainer's rule of 2026-10-24, #834; CLAUDE.md, "Code conventions"): the sources, the documents, the configuration, the converter's masters and the game's assets, what the game writes and the tools' outputs.
+* Every text file is UTF-8 without a BOM with LF line ends, on every platform (the maintainer's rule of 2026-10-24, #834; AGENTS.md, "Code conventions"): the sources, the documents, the configuration, the converter's masters and the game's assets, what the game writes and the tools' outputs.
   `.gitattributes` stores the repository's text files with LF whatever a tool writes (`* text=auto eol=lf`, #32), and `.editorconfig` asks the editors for UTF-8 and LF.
   The code writes LF itself where a platform's default differs: `ron`'s `PrettyConfig::default()` and Python's text mode write CRLF on Windows (#835).
 * CI on GitHub Actions (`.github/workflows/ci.yml`), on every pull request and every push to `main`: a Linux job (fmt, clippy, rustdoc, tests without the game files, the screenshot test), a Windows job (the target platform: the build with `rust-lld` and the tests; no clippy, since the workspace has no Windows-only code, and no screenshot test, since the runner has no GPU) and `cargo deny`.
   The dependencies' build is cached by `Swatinem/rust-cache` and saved only on `main`, which pull requests restore: caches of every branch would push `main`'s out of the repository's 10 GB.
   The Linux job's system packages that the runner image lacks are cached likewise, as their `.deb` files under the image's version (`ImageOS`, `ImageVersion`), and installed with `dpkg`, so the Ubuntu mirror, minutes slow in some runs, is reached once an image (#1109).
   Standard GitHub-hosted runners are free for a public repository, so CI minutes do not limit the checks; the tests on the game files run locally, because CI has none.
-* The Linux job of a pull request fails while the tree keeps a gap marker, `Not followed (#N):`, of an issue that the pull request closes (CLAUDE.md, "Documentation"): `cargo run -p opensacred-docs -- gaps [FILE]` reads the issues that a text closes, by GitHub's closing keywords (`Closes #N`, `fixes: #N`, also inside a sentence), and lists their markers in the sources of `crates/` and the documents of `docs/`.
+* The Linux job of a pull request fails while the tree keeps a gap marker, `Not followed (#N):`, of an issue that the pull request closes (AGENTS.md, "Documentation"): `cargo run -p opensacred-docs -- gaps [FILE]` reads the issues that a text closes, by GitHub's closing keywords (`Closes #N`, `fixes: #N`, also inside a sentence), and lists their markers in the sources of `crates/` and the documents of `docs/`.
   The job gives it the pull request's title and body from the event, as they stood when its run started, so that a body edited after the last push is read at the next; run on a description's file before `gh pr create`, it tells the same at once.
 * The Release workflow (`.github/workflows/release.yml`) runs every hour, versions the merged pull requests and releases at most once a day (§3.6).
 * The Mutants workflow (`.github/workflows/mutants.yml`, #1432) runs on every pull request and `cargo-mutants` on the lines that it changes in `opensacred-rules`, `opensacred-data` or `opensacred-formats`, on Linux alone and without a cache, since the three crates build without Bevy; it fails on a missed mutant or when it cannot measure them, and the ruleset requires it (§3.4, #2690).

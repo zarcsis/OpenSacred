@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Claude Code hook: Claude merges only the pull requests that do not wait for the maintainer (.claude/settings.json;
-CLAUDE.md, "Issues and pull requests"; docs/03-toolchain.md, §3.6).
+AGENTS.md, "Issues and pull requests"; docs/03-toolchain.md, §3.6).
 
 PreToolUse on Bash|PowerShell: a command that runs `gh pr merge` is refused when its pull request is labeled
 `needs-maintainer`, touches a path of MAINTAINER_PATHS (the guardrails: this hook among them), or was opened by someone
 other than the repository's owner; `--admin` is refused on any merge (`--disable-auto`, which merges nothing, passes
-first). Whether a decision, CLAUDE.md or a skill waits (a decision whose harm to the play cannot be ruled out at a
+first). Whether a decision, AGENTS.md or a skill waits (a decision whose harm to the play cannot be ruled out at a
 glance or that carries legal consequences, a change to the rules rather than a description) the hook cannot judge:
 Claude labels such a pull request `needs-maintainer`, and the label stops it. A pull request that cannot be looked up
 is refused too. Other commands pass untouched. Merges through other routes (`gh api`, the web interface) are not seen;
-they are left to the rules in CLAUDE.md.
+they are left to the rules in AGENTS.md.
 
 A merge is refused too when it would close an issue in passing (#4016): GitHub closes an issue for a closing keyword
 before its number anywhere in the pull request's title or body, or in the squash's message, which here is the branch's
@@ -136,7 +136,7 @@ def matches(path, patterns):
 
 def waiting(paths):
     """Of a pull request's paths, those that wait for the maintainer: the decisions' README and the hooks do, a
-    decision, CLAUDE.md and a skill do not."""
+    decision, AGENTS.md and a skill do not."""
     return [path for path in paths if matches(path, MAINTAINER_PATHS)]
 
 

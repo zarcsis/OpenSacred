@@ -33,7 +33,7 @@ settings.toml ◄──► settings: the display mode, the window's size, the ov
 tracing ──► the log's ring ──► F12, the console, opensacred/logs, the log file
 ```
 
-Each part is a module of `opensacred-game` with its own plugin (CLAUDE.md, "Code conventions").
+Each part is a module of `opensacred-game` with its own plugin (AGENTS.md, "Code conventions").
 The commands are the one way in: the console, the scripts and the remote protocol add no behavior of their own.
 
 ## 3. Settings (#167)
@@ -164,7 +164,7 @@ The command line's options, the commands' among them: §1 there.
   `--screenshot`, `--record`, `--benchmark` and `--target` stay as shortcuts.
 * `--assets` and `--settings` stay the command line's alone.
 * The build that the releases ship is the feature `packaged` (#1495, #1494): on Windows it opens no console window (the Windows subsystem `windows`), and its `--assets` is `assets` in the user's data directory, `%LOCALAPPDATA%\OpenSacred\assets` (`$XDG_DATA_HOME/OpenSacred/assets` elsewhere), where the converter writes the player's assets, not `assets` in the working directory.
-  A native Linux build from source takes the same feature (README.md, "Playing on Linux"; #3854).
+  A native Linux build from source takes the same feature (docs/14 §4; #3854).
   The error it ends with, the command line's too (its usage, its help, its version), goes to `logs/opensacred-error.log` beside the log, as it may have no console to print it: Windows' never has one, and a Linux one started from a desktop's launcher shows none.
 * Its first start makes those assets (`first_start`, #1498): when they have no mark `converted.ron`, or the mark of another version (the game was updated), a window of its own runs the converter beside the game, `locate --json` and then `install --json` (docs/03 §1), and shows its stages, a bar that moves on within a stage by the run's pace (the development machine's before a fifth of the run is behind) and the time left; with no installation found, or one refused, a button opens a folder dialog for the player to pick it (`rfd`: the Windows shell's, modal; the desktop portal's on Linux, on a thread of its own so that the window keeps answering, #3854, #3876); a failure says what failed, Quit or Esc ends it and stops the converter.
   The assets made, the game starts again with the same arguments, as one process makes one window's event loop alone.
@@ -299,7 +299,7 @@ The command line's options, the commands' among them: §1 there.
   The input waits in a queue that sends each message in its frame before Bevy reads the input: a key's release `hold` frames after its press (1 by default, #1409), a click's press a frame after the cursor's move and its release `hold` frames later (2 by default), so that the game's systems see the key and the button held.
   The cursor the game steers by is now the one its input saw last (`hud::Pointer`), the system's moves and the protocol's alike, so that a click sent from afar moves the hero and the system's cursor stays where it is.
   Bevy's own methods see no type of the game for reflection yet: `opensacred/state` and the commands cover what the plan named.
-* Done 2026-10-19 (#176): the project skill `game` (`.claude/skills/game/SKILL.md`), which says when to take a script and when the remote protocol, how to start the game without covering the desktop or touching the maintainer's settings, what the client does, the commands and the keys, and the rules for screenshots; CLAUDE.md's commands name it.
+* Done 2026-10-19 (#176): the project skill `game` (`.claude/skills/game/SKILL.md`), which says when to take a script and when the remote protocol, how to start the game without covering the desktop or touching the maintainer's settings, what the client does, the commands and the keys, and the rules for screenshots; AGENTS.md's commands name it.
   No MCP server: the skill and `remote.py` need nothing installed, where the MCP server `bevy_brp_mcp` (0.23 for Bevy 0.20), whose tools are discoverable but generic, has to be installed and to follow Bevy's releases; it stays the option if the skill falls short.
 * `bevy_brp_extras` 0.23 has ready methods for screenshots and keys; the game's own methods are a few small systems that do not wait for its releases after Bevy's.
 

@@ -3,7 +3,7 @@
 <N> read-only reviewers compared `docs/re/<SUBSYSTEM>.md`, `docs/decisions/<SUBSYSTEM>.md` and the code anchored to them, in slices (issue #<ISSUE> of OpenSacred).
 Their brief is `<DIR>\reviewer.md`; their reports `<DIR>\S01-report.md` …, and `<DIR>\leads.txt` holds what each noticed in another's slice.
 You give one verdict for every finding, so that the session can file the issues and hand the text and the questions on.
-Read `CLAUDE.md` of the repository first ("Documentation", "Code conventions", "Issues and pull requests" on decisions).
+Read `AGENTS.md` of the repository first ("Documentation", "Code conventions", "Issues and pull requests" on decisions).
 
 The repository: the main checkout `<ROOT>` at `origin/main` (`<COMMIT>`), read-only: edit nothing, build, test and run nothing; git's read commands are fine.
 Your output: `<DIR>\triage.md`.

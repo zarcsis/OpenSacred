@@ -4,7 +4,7 @@ Plan document 02.
 Describes all containers and data files of Sacred Gold 2.28 (GOG, English), how far each has been parsed as of 2026-11-17, and what each is converted into.
 The game does not read the original formats: the `opensacred-convert` converter translates them once into open formats, and the new engine works only with those (PLAN.md, §4 and §7).
 
-A claim's status is one of the words of `CLAUDE.md`, "Documentation"; **confirmed on file** is a format parsed by a script on a local copy, **confirmed by static analysis** one read in the client's code.
+A claim's status is one of the words of `AGENTS.md`, "Documentation"; **confirmed on file** is a format parsed by a script on a local copy, **confirmed by static analysis** one read in the client's code.
 
 ## Summary
 
@@ -502,7 +502,7 @@ The measures: holes as boundary edges of a mesh whose corners are welded by posi
   One ring alone leaves 4.3 to 6.5 times in the dying clip, with 2/3, 1/2 or all of the tail; taking the right side's mirror images of the left's positions as well gives the same peaks with more sides stretched past three times (9 against 5).
   Which weights the community's fix gave is not known (**hypothesis** that this is the defect it reports).
 
-`opensacred-convert models` repairs the named records as it writes them, each repair a `bug` of its own and recorded as a decision (CLAUDE.md, "Code conventions"), and counts them in its summary; a named record whose data is not what its repair expects is written as it is, with a warning.
+`opensacred-convert models` repairs the named records as it writes them, each repair a `bug` of its own and recorded as a decision (AGENTS.md, "Code conventions"), and counts them in its summary; a named record whose data is not what its repair expects is written as it is, with a warning.
 `models` repairs the earth amulet, the cannon's strap and the dragons' tails, and `textures` the blacksmith's apron; the others need no narrow repair.
 
 ## 5. World
@@ -1463,7 +1463,7 @@ The converter was written in the order of the vertical slice (PLAN.md, §9): tex
 ### 12.4 Tests
 
 * Synthetic containers that the tests build themselves (the test-only `testing` module of `opensacred-formats`), with no file of them in the repository, for CI.
-* Tests on the real installation are marked `#[ignore = "needs the game files in OriginalGame/"]` and run only locally (CLAUDE.md, "Tests").
+* Tests on the real installation are marked `#[ignore = "needs the game files in OriginalGame/"]` and run only locally (AGENTS.md, "Tests").
 * The run manifests (§12.2) hold the SHA-256 of every output, so a changed output of stage A shows up in them; stage B's lossy outputs may differ from run to run.
 * The Python prototypes in `tools/analysis/` are the reference of the readers in Rust: the cross-check tests on the game files run them through `uv run python -I` and compare.
 

@@ -14,7 +14,7 @@ Example (the hook input is JSON on stdin)
   echo '{}' | uv run --no-project python -I .claude/hooks/rust_checks.py check
 
 Tests on the game files (`--run-ignored all`), `cargo deny check` and the mutants of the branch's lines stay manual
-(CLAUDE.md, "Before finishing a task"). Dependencies: standard library, git, cargo, cargo-nextest.
+(AGENTS.md, "Before finishing a task"). Dependencies: standard library, git, cargo, cargo-nextest.
 """
 import hashlib, json, subprocess, sys
 from pathlib import Path

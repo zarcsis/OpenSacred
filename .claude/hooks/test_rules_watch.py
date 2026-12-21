@@ -27,7 +27,7 @@ class Repos:
         git(root, 'init', '--quiet', '--bare', '--initial-branch=main', str(self.origin))
         git(root, 'clone', '--quiet', str(self.origin), str(self.upstream))
         self.configure(self.upstream)
-        self.commit({'CLAUDE.md': '# Rules\n\n- One rule.\n', 'docs/03-toolchain.md': '### 3.5\n\n* Worktrees.\n'},
+        self.commit({'AGENTS.md': '# Rules\n\n- One rule.\n', 'docs/03-toolchain.md': '### 3.5\n\n* Worktrees.\n'},
                     'start')
         git(root, 'clone', '--quiet', str(self.origin), str(self.session))
         self.configure(self.session)
@@ -84,21 +84,21 @@ class Watch(unittest.TestCase):
 
     def test_a_rule_merged_later_is_told_once(self):
         self.start()
-        self.repos.commit({'CLAUDE.md': '# Rules\n\n- One rule.\n- A new rule.\n'}, 'a rule')
+        self.repos.commit({'AGENTS.md': '# Rules\n\n- One rule.\n- A new rule.\n'}, 'a rule')
         told = self.prompt()
         self.assertIn('+- A new rule.', told)
-        self.assertIn('CLAUDE.md (origin/main)', told)
+        self.assertIn('AGENTS.md (origin/main)', told)
         self.assertIsNone(self.prompt())
 
     def test_a_fetch_waits_its_interval(self):
         self.start()
-        self.repos.commit({'CLAUDE.md': '# Rules\n\n- Two.\n'}, 'a rule')
+        self.repos.commit({'AGENTS.md': '# Rules\n\n- Two.\n'}, 'a rule')
         self.assertIsNone(self.prompt(fetch_every=3600))
         self.assertIn('+- Two.', self.prompt())
 
     def test_the_sessions_own_branch_is_not_main(self):
         git(self.repos.session, 'switch', '--quiet', '-c', 'docs/1-rules')
-        self.repos.commit({'CLAUDE.md': '# Rules\n\n- My own rule.\n'}, 'mine', repo=self.repos.session, push=False)
+        self.repos.commit({'AGENTS.md': '# Rules\n\n- My own rule.\n'}, 'mine', repo=self.repos.session, push=False)
         self.start()
         self.assertIsNone(self.prompt())
 
@@ -112,9 +112,9 @@ class Watch(unittest.TestCase):
         self.assertNotIn('```diff', told)
 
     def test_a_session_from_before_the_hook_starts_from_main(self):
-        self.repos.commit({'CLAUDE.md': '# Rules\n\n- Three.\n'}, 'a rule')
+        self.repos.commit({'AGENTS.md': '# Rules\n\n- Three.\n'}, 'a rule')
         self.assertIsNone(self.prompt())
-        self.repos.commit({'CLAUDE.md': '# Rules\n\n- Four.\n'}, 'another')
+        self.repos.commit({'AGENTS.md': '# Rules\n\n- Four.\n'}, 'another')
         self.assertIn('+- Four.', self.prompt())
 
     def test_a_directory_outside_a_repository_adds_nothing(self):
@@ -162,7 +162,7 @@ class Watch(unittest.TestCase):
     def test_red_ci_and_a_rule_are_told_together(self):
         self.start()
         self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
-        self.repos.commit({'CLAUDE.md': '# Rules\n\n- Five.\n'}, 'a rule')
+        self.repos.commit({'AGENTS.md': '# Rules\n\n- Five.\n'}, 'a rule')
         told = self.prompt()
         self.assertIn('CI is red', told)
         self.assertIn('+- Five.', told)

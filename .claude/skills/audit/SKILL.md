@@ -5,7 +5,7 @@ description: The audit of one subsystem of OpenSacred - its note of docs/re/, it
 
 # The audit of a subsystem
 
-The rules are `CLAUDE.md`'s, "Documentation", "Code conventions" and "Issues and pull requests"; the mechanism of the commands is docs/03 §3.4.
+The rules are `AGENTS.md`'s, "Documentation", "Code conventions" and "Issues and pull requests"; the mechanism of the commands is docs/03 §3.4.
 An audit reads the notes against the code to find wrong code as much as wrong text: a stale fact an agent acts on is a future defect.
 The briefs beside this file are templates: copy each into the scratchpad with its `<…>` filled.
 
@@ -57,13 +57,13 @@ Give `D` to a reviewer of its own, or to the smallest slice's.
 | Provenance in a note (dates, "read … for #N", "since #N") | stripped wholesale |
 | A place of the mods' kinds (docs/13 §8) | an issue only on one of §8's three grounds; else counted and dropped |
 
-A row whose harm to the play cannot be ruled out at a glance waits for the maintainer (`CLAUDE.md`, "Issues and pull requests"); the others are added.
+A row whose harm to the play cannot be ruled out at a glance waits for the maintainer (`AGENTS.md`, "Issues and pull requests"); the others are added.
 
 ## File
 
 - Each bug and gap an issue of its own in the earliest open milestone, a sub-issue of the audit's issue; a gap's body asks for its `// Not followed (#N):` marker, which the text pull request puts at the code site.
 - The questions one issue of the type `Research`, a sub-issue too, numbered as the triage numbers them.
-- Each unassigned, with its priority (`CLAUDE.md`, "Issues and pull requests"), and blocked by the issue whose change it needs first (an architecture issue that reshapes its code).
+- Each unassigned, with its priority (`AGENTS.md`, "Issues and pull requests"), and blocked by the issue whose change it needs first (an architecture issue that reshapes its code).
 - Bodies as an earlier audit's (`gh issue list --search "Found by the audit"`): what happens, what the original does, the notes' citation, where, the test, the line "Found by the audit of <subsystem> (#N)", and the rules' section.
 - Write each body to a file and file them by a script in the scratchpad; never a closing keyword before a number.
 

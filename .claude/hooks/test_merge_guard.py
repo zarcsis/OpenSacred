@@ -20,7 +20,7 @@ class Waiting(unittest.TestCase):
         self.assertEqual(merge_guard.waiting(['docs/decisions/interface.md', 'crates/a.rs']), [])
 
     def test_claude_md_and_a_skill_do_not_wait(self):
-        self.assertEqual(merge_guard.waiting(['CLAUDE.md', '.claude/skills/game/SKILL.md']), [])
+        self.assertEqual(merge_guard.waiting(['AGENTS.md', '.claude/skills/game/SKILL.md']), [])
 
     def test_the_guardrails_wait(self):
         paths = ['docs/decisions/README.md', '.claude/hooks/merge_guard.py', '.claude/settings.json',
@@ -47,13 +47,13 @@ class Refusal(unittest.TestCase):
         self.assertIn('waits for the maintainer', reason)
 
     def test_claude_md_and_a_skill_merge(self):
-        self.assertIsNone(self.refusal(['infra'], ['CLAUDE.md', '.claude/skills/game/SKILL.md']))
+        self.assertIsNone(self.refusal(['infra'], ['AGENTS.md', '.claude/skills/game/SKILL.md']))
 
     def test_a_rule_of_claude_md_labeled_for_the_maintainer_waits(self):
-        self.assertIn('labeled `needs-maintainer`', self.refusal(['infra', 'needs-maintainer'], ['CLAUDE.md']))
+        self.assertIn('labeled `needs-maintainer`', self.refusal(['infra', 'needs-maintainer'], ['AGENTS.md']))
 
     def test_a_hook_waits_whatever_its_labels(self):
-        reason = self.refusal(['infra'], ['CLAUDE.md', '.claude/hooks/merge_guard.py'])
+        reason = self.refusal(['infra'], ['AGENTS.md', '.claude/hooks/merge_guard.py'])
         self.assertIn('waits for the maintainer', reason)
         self.assertIn('`.claude/hooks/merge_guard.py`', reason)
 

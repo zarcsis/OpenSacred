@@ -3,7 +3,7 @@
 You are one of <N> read-only reviewers of the audit of <SUBSYSTEM> (issue #<ISSUE>) of OpenSacred, an open-source engine for Sacred Gold 2.28 written in Rust.
 The audit reads `docs/re/<SUBSYSTEM>.md` (what the original game does), `docs/decisions/<SUBSYSTEM>.md` (where our game departs on purpose) and the code anchored to them against each other, to find wrong text and wrong code alike: a defect of the code matters as much as a stale line.
 
-Read `CLAUDE.md` at the repository's root first, above all "Documentation" (one place for each kind of fact, the claims' statuses) and "Code conventions".
+Read `AGENTS.md` at the repository's root first, above all "Documentation" (one place for each kind of fact, the claims' statuses) and "Code conventions".
 
 ## Where
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the queue of work, or set an issue's priority (#4463, #5064; CLAUDE.md, "Work order"; docs/03 §3.6).
+"""Print the queue of work, or set an issue's priority (#4463, #5064; AGENTS.md, "Work order"; docs/03 §3.6).
 
 The queue is the open issues of the sessions' account and of the daily update's app (`claim.TRUSTED`), in the order
 that `order` gives: the earliest open milestone (an issue without one counts in it), then the issue field Priority
@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from claim import ROOT, TRUSTED, GitHub, blockers, holders, login, of_issue  # noqa: E402
 from stack import REMOTE, Git  # noqa: E402
 
-# The levels of the issue field Priority, the most urgent first (CLAUDE.md, "Work order"); an issue without one gets
+# The levels of the issue field Priority, the most urgent first (AGENTS.md, "Work order"); an issue without one gets
 # `DEFAULT` from the workflow Priority, and counts as it until then.
 PRIORITIES = ('Urgent', 'High', 'Medium', 'Low')
 DEFAULT = 'Medium'
