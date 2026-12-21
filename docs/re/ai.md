@@ -1813,7 +1813,7 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
   The count reaches no stand: the art's end gives the AI's state 0 and its sub-state 0, and the melee takes its target up again in its sub-state 0, which clears the count (docs/re/fight.md, "The stand under the special mode").
   The order is the Dark Elf's executor's (`0x5500D0` 4): the trap's record asks no distance, so the creature throws where it stands; its clip the first of the slots 109, 84 and 79 that its model has (`0x50A0FA`…`0x50A1A1`, 79 tried as the hero's path does not), at the blend 0.5 and the rate 1.0, and with less than 0.7 of it left the ball 867 from its right hand to the point (`0x509987`); the venom's ground poison 792 lies there `min(24 + L, 50)` s and strikes within 80 and the target's size once a second for `4 + 5L` physical and `4 + 5L` poison, through the caster's spells' factor (`0x5ABD80`, `0x56A800(5L − 2)`) and the traps' factor `F` of the caster's skills and third attribute (`0x5AC6E9` to `0x5AC7A3`; docs/re/arts.md, "The Dark Elf's").
   **Seen**: docs/re/evidence/ai.md, "A lich's and an animated conjurer's traps at a Daemon".
-  A creature's art level is `⌊L/5⌋ + 1`, times 1.4 for a boss and 1.2 for a champion.
+  `L` is the art's level: a creature's is `⌊M/5⌋ + 1` of its level `M`, times 1.4 for a boss and 1.2 for a champion.
 - The rolls that the difficulty scales take `p` of 20, 60, 80, 100 and 130 from bronze to niobium and pass where `R(1, 100)` falls below `⌊b·p/100⌋`: `b` 40 for a plain minimummy (`0x4D2D90(40)` at `0x4D8DA1`), 30 for `0x219` (`0x4D9C2F`), 50 for `0x217` and 30 for its type 344 (`0x4DA90D`), 15 for `0x21B` (`0x4DAA03`) and for `0x21C` (`0x4DAAA1`).
 
 ### The casters' deadline
