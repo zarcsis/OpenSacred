@@ -40,8 +40,8 @@ uv run python -I tools/stack/claim.py <N> <slug> --base <B>  # stacked on the pu
 
 `claim.py` names what holds or blocks an issue it refuses, and refuses an issue that another account filed or that has no type of the forms'.
 It points Git's hooks at `tools/githooks/` (docs/03 §3.4), and prints last, as `issues.py` does, what changed in the rules on `main` since the checkout took them and a red CI there: read it before going on.
-Work in the worktree `.claude/worktrees/<N>-<slug>`: switch into it with your tool's worktree command or open it as your workspace; otherwise work through `git -C` and absolute paths (setting the working directory to the worktree for each shell command).
-A worktree's game takes the main checkout's assets: `--assets ../../../assets`.
+Work in the worktree `worktrees/<N>-<slug>`: switch into it with your tool's worktree command or open it as your workspace; otherwise work through `git -C` and absolute paths (setting the working directory to the worktree for each shell command).
+A worktree's `opensacred-game` finds the main checkout's `assets/` automatically when no local `assets/` is present (pass `--assets <dir>` only to override it).
 
 ## Open
 
@@ -75,7 +75,7 @@ The check Merge guard holds a pull request labeled `needs-maintainer`, and label
 
 ```bash
 git -C <main checkout> fetch origin && git -C <main checkout> merge --ff-only origin/main
-git worktree remove .claude/worktrees/<N>-<slug>          # never the session's launch worktree
+git worktree remove worktrees/<N>-<slug>                  # never the session's launch worktree
 uv run python -I tools/stack/stack.py after <PR>          # the pull requests stacked on it brought up to main
 ```
 

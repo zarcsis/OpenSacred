@@ -5,7 +5,7 @@ description: Run opensacred-game and drive it yourself - start it hidden with --
 
 # Running and driving the game
 
-The game is `opensacred-game` (docs/10). It reads the converted assets of `assets/`; in a worktree, point it at the main checkout's with `--assets ../../../assets` (or link `assets` there with a junction).
+The game is `opensacred-game` (docs/10). It reads the converted assets of `assets/`; in a git worktree without a local `assets/`, it falls back to the main checkout's `assets/` automatically (pass `--assets <dir>` to override it).
 
 ## Choose the way
 
@@ -51,7 +51,7 @@ Always pass `--hidden`, for a one-shot script too, `--mute`, and a `--settings` 
 | `tools/game/compare.py X,Y …` | with the original running beside it under its driver (the skill `original`, `.agents/skills/original/SKILL.md`), both heroes onto each cell and their creatures compared: the pairs of a type whose level, most health, hostility or rank differ, and the creatures of one game alone (docs/03 §3.7, #574); `compare.py stats --types T,… --levels L,…` makes each type at each level in both and compares their fight values (#587); `tools/game/conformance.py` runs the suites `experience`, `hero`, `stats`, `drops`, `places`, `regeneration`, `strikes`, `arts` and `movement` with PASS or FAIL each (#600) |
 | `shell` | the maintainer's, by hand in a terminal (#550): a line a command of the game, `:CALL` one of these (`:state`, `:screenshot FILE`, `:logs` from the last shown, `:follow on`, `:help`), `:quit`; lines piped in run as a script, each echoed as `> line` |
 
-`--port N` before the call talks to a game on another port. Without it the client calls this session's game: under a session with its port recorded, `--remote` without a port listens on a port of its own, recorded under the session and its working directory and found there by the client (#1397); outside a session, and for a game given its port, 15702.
+`--port N` before the call talks to a game on another port. Without it the client calls this worktree's game: `--remote` without a port picks a free loopback port, records it with the game's pid and worktree root under `%LOCALAPPDATA%\OpenSacred\remote\`, and `remote.py` finds it from the current directory, `--worktree DIR`, or `OPENSACRED_WORKTREE` (cleaning up records whose pid has exited; #1397, #5873); when no live record exists for that worktree, it falls back to 15702.
 
 Every command, its arguments and what it does: `docs/12-game-reference.md` §2, generated from the commands' help (`exec "help COMMAND"` prints one). Prefer a command to a click where one exists: `go` names a cell, a click a pixel. A recording of `record DIR|FILE.mkv N` comes apart with FFmpeg: `ffmpeg -i rec.mkv -fps_mode passthrough frame-%04d.png` takes its frames out, `ffmpeg -i rec.mkv -map 0:s -f srt -` prints their times, `ffmpeg -i rec.mkv -map 0:a -f f32le sound.raw` the sound's samples; a recording of a problem goes to its issue or pull request as an MP4 under 10 MB, cut and cropped to it, its width and height even: `ffmpeg -ss S -t T -i rec.mkv -map 0:v -map 0:a? -vf crop=W:H:X:Y -c:v libx264 -crf 23 -pix_fmt yuv420p -c:a aac problem.mp4`.
 
@@ -62,5 +62,5 @@ The keys and their defaults: `docs/12-game-reference.md` §3; the mouse: docs/10
 ## Rules
 
 - Screenshots, recordings and logs show the converted assets: keep them in the scratchpad, look at them, never commit them, and describe what they show in words. The way out is a frame of a problem, cropped to it, or a recording of it, as short as it needs, attached to its issue or pull request with `gh … --attach` (before and after for a pull request; AGENTS.md, "Issues and pull requests"; docs/08 §3); never a log, nor a whole screen of the assets for its own sake.
-- End the game you started (`exec quit`), or it keeps its port and its record. Two games of one session started in one directory share the record, the later's: start the second from another directory, or give it a port (`--remote 15704`, `--port 15704`); 15703 is the original's driver's. A game ended by force leaves its record, and the client then reports that no game listens on the port it names.
+- End the game you started (`exec quit`), or it keeps its port and its record. Two games started in one worktree without explicit ports overwrite each other's record: start the second from another worktree, or give it a port (`--remote 15704`, `--port 15704`); 15703 is the original's driver's. A game ended by force leaves its record until the client detects that its pid has exited and removes it.
 - A click posted to the window from outside (`PostMessage`, `SendKeys`) does not walk the hero: the system reports the cursor leaving a window it is not over. Use the client.
