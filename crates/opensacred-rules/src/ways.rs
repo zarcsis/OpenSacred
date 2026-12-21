@@ -715,6 +715,23 @@ pub const FLYING: u32 = 0x20_0000;
 /// The types that the constructor makes flying: the hornets 190, 335 and 336 (`0x52E2DC`).
 const BORN_FLYING: [u32; 3] = [190, 335, 336];
 
+/// The half width of a creature's box above which the cell's test of a crowd counts the eight
+/// cells about it too (`0x54FD71`).
+pub const CROWDED_WIDER: u16 = 60;
+
+/// The height of a creature's box above which the cell's test of a crowd counts the eight cells
+/// about it too (`0x54FD95`).
+pub const CROWDED_TALLER: u16 = 110;
+
+/// Whether the cell's test of a crowd (`0x54FCB0`; docs/re/ai.md, "The peaceful creatures'
+/// behaviours") counts the eight cells about a creature of the box `size` (its half width, height
+/// and lift, [`crate::pick::creature_size`]) beside its own: one wider than [`CROWDED_WIDER`] or
+/// taller than [`CROWDED_TALLER`]. The original asks the horses' class 4 first, every type of
+/// which is taller.
+pub fn crowded_about(size: (u16, u16, u16)) -> bool {
+    size.0 > CROWDED_WIDER || size.1 > CROWDED_TALLER
+}
+
 /// How a creature or an object stands in the others' way, as the client's test of a step has it
 /// stop another's step into its cell (`0x4F7E10`, docs/re/movement.md, "The objects in the
 /// way").
@@ -914,6 +931,22 @@ pub fn stated_word(old: u32, word: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cell's test of a crowd counts the eight cells about a type wider or taller than the
+    /// bounds: the default box, a horse's and a big type's, not the bound's own nor the small
+    /// types' (docs/re/ai.md, "The peaceful creatures' behaviours").
+    #[test]
+    fn a_wide_or_tall_type_is_crowded_by_the_eight_cells_about_it() {
+        use crate::pick::creature_size;
+        for creature in [76, 550, 52] {
+            assert!(crowded_about(creature_size(creature)), "{creature}");
+        }
+        for creature in [35, 75, 1249] {
+            assert!(!crowded_about(creature_size(creature)), "{creature}");
+        }
+        assert!(crowded_about((CROWDED_WIDER + 1, 0, 0)));
+        assert!(!crowded_about((CROWDED_WIDER, CROWDED_TALLER, u16::MAX)));
+    }
 
     #[test]
     fn the_big_types_walk_wide_by_their_radius() {

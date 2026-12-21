@@ -42,7 +42,11 @@ pub(super) fn behave(
     mut minds: ResMut<Minds>,
     nearest: Res<Nearest>,
     crowd: Res<Crowd>,
-    (heights, dungeons): (Res<Heights>, Option<Res<crate::daynight::Dungeons>>),
+    (heights, dungeons, owned): (
+        Res<Heights>,
+        Option<Res<crate::daynight::Dungeons>>,
+        Option<Res<crate::riding::Owned>>,
+    ),
     (hero, keys, hero_gait): (
         Query<(Entity, &Transform, &Body, Option<&crate::attack::Attack>)>,
         crate::controls::Keys,
@@ -82,6 +86,8 @@ pub(super) fn behave(
     let Some((the_hero, hero, body, attack)) = hero.iter().next() else {
         return;
     };
+    // The hero's own horse, linked to the hero (`+0x570`).
+    let owned = owned.and_then(|owned| owned.0);
     // The hero's count of its quests' rewards, by which the Daemon's onlookers fear her or not.
     let quests = quests.map_or(0, |counts| counts.0.quests);
     // The hero shoos the children standing with Shift held, the walk's key (`0x4F2AD7`, #1364).
@@ -431,7 +437,21 @@ pub(super) fn behave(
             }
             continue;
         }
-        let crowded = crowd.crowded(paths::cell_of(here.x, here.z), way.level, entity);
+        // Crowded in its cell, about it where its type is wide, and on the ground's cells too on
+        // a building's floor 1; the hero's own horse not by the hero (`0x54FCB0`).
+        let crowded = crowd.crowds(
+            (
+                paths::cell_of(here.x, here.z),
+                way.level,
+                heights
+                    .floor(way.level)
+                    .is_some_and(|(_, floor)| floor == 1),
+            ),
+            (entity, (owned == Some(entity)).then_some(the_hero)),
+            opensacred_rules::ways::crowded_about(opensacred_rules::pick::creature_size(
+                mind.creature,
+            )),
+        );
         let folk = mind.is_townsperson();
         // A townsperson of a dialogue keeps still before every test of its branch: it goes not
         // dormant by its distance, nor into a house at dusk (`0x4F0A6A`–`0x4F0A81`; docs/re/ai.md,
