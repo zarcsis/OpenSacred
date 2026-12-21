@@ -432,6 +432,17 @@ The claims it bears: docs/re/ai.md, "A hireling's hands".
 
 The claims it bears: docs/re/ai.md, "A hireling's hands".
 
+## A hireling's own crossbow
+
+**Seen** 2026-12-21 for #5557 in the running original (the driver of #448): a new game of the Seraphim on bronze under the god mode, beside the garrison of 52,39; a probe at `0x54B363` (the hire's walk of the items, the item and the slot), and `0x556A30`, `0x555E00` and `0x5563D0` traced with their arguments and answers, and the AI's dying state.
+- The driver's `hire 30` (an archer of the type 288) walked one item, the heavy crossbow 31 of the type 1731 (the kind 12) in the slot 12; the archer kept it in its left hand, and its damage went from 43.1–48.1 to 42.6–47.6 as the hire set its level from 4 to 3.
+- A press on its entry with the cursor empty took off the slots 13 (empty) and 12, each answering 0, and the cursor held nothing; in the same frame the archer's update ran the put-back on itself, whose `sdk_EQUIP` put the crossbow 31 back into the slot 12.
+- The sword 1711, made by the driver's `item` and taken onto the cursor, pressed on its entry went into the slot 13 (`sdk_EQUIP` answering 0), then the slot 12 came off answering 0, the cursor empty after; the archer held the sword and no longer the crossbow, and its damage became 28–41.
+- Brought to 1 health and struck dead by two goblins, the archer took its dying state; 14 frames later the hero's put-back took the sword off the slot 13 (answering it) and put nothing back on; the sword lay on the ground at the hero's cell, two cells from the body.
+- The second archer, 32, was hired (its crossbow 33 walked), the game saved and loaded; the save's log listed the crossbow 31 at the place 0,0,0 and the archer 32's record 9 bytes longer than its fellows' of 1,225; the load ran no hire's walk, and a press on the archer 32's entry took its crossbow off answering 0 and put it back in the same frame, as before the save.
+
+The claims it bears: docs/re/ai.md, "A hireling's own items", "A hireling's hands".
+
 ## A black magician 264's summon
 
 Seen 2026-11-03 in the running original (#1869): a black magician 264 of level 30 and the side 14, made by the driver beside the Seraphim, summoned a 567 of level 30, hostile, of the side 14 and the flags `0x1`, with no master, which fought her; it summoned no other in 40 s while that one lived.

@@ -1406,6 +1406,27 @@ fn a_part_thrown_off_flies_faster_and_spins_more() {
 }
 
 #[test]
+fn a_followers_given_item_is_thrown_from_its_feet_slower_than_a_drop() {
+    // docs/re/ai.md, "A hireling's own items" (`0x5563D0`).
+    let thrown = Flight::put_back(4.0, 5.0, &mut script(&[50, 0, 30, 15, 0]));
+    assert_eq!(thrown.at, [4.0, 5.0, 0.0]);
+    assert_eq!(thrown.velocity, [25.0, -25.0, PUT_BACK_RISES]);
+    assert_eq!(thrown.spin, [15.0, 0.0, -15.0]);
+    assert!(thrown.turns && !thrown.resting && thrown.arc.is_none());
+    // It rises and falls in place, as a drop does, and sooner.
+    let mut thrown = thrown;
+    let mut t = 0.0;
+    while !thrown.resting && t < 5.0 {
+        thrown.step(1.0 / 60.0, |_, _| 0.0);
+        t += 1.0 / 60.0;
+    }
+    let off = (thrown.at[0] - 4.0).hypot(thrown.at[1] - 5.0);
+    assert!(off < 2.0, "{off}");
+    let (_, dropped) = flown(|_, _| 0.0);
+    assert!(t < dropped, "{t} {dropped}");
+}
+
+#[test]
 fn a_drop_lies_on_ground_higher_than_its_first_step_at_once() {
     // Its first step at 60 frames a second takes it to about 3.2: on ground of 2 it flies and
     // lands on it, on ground of 10 it lies there at once, as the original's (#4087).

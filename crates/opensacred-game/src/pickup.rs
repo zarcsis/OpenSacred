@@ -27,6 +27,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use opensacred_data::heroes::Carried;
 use opensacred_rules::drops::{Dropped, Kind};
+use opensacred_rules::equipment::TORCHES;
 use opensacred_rules::inventory::{Grid, Placed, Put};
 
 use crate::attack::{self, Aim};
@@ -1114,10 +1115,6 @@ fn put_on(
 
 /// The weapons' category (`items.pak +0x2E`).
 const WEAPON: u8 = 5;
-
-/// The torches 5632 and 5633, which `0x54ACC0` gives the left hand whatever their kind, as the
-/// slot's test gives them the slot 12 alone (`0x43EFC0`; #3094).
-const TORCHES: [u32; 2] = [5632, 5633];
 
 /// The half of the selected weapon set `halves` (the left hand's and the right's) that a weapon
 /// that `asks` so goes into as the hero that `wearer` tells of picks it up (`0x558080`'s branch

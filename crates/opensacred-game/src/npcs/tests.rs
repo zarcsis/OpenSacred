@@ -2255,6 +2255,7 @@ fn a_saved_follower_holds_again_what_it_held() {
         listed: true,
         hands: given.to_vec(),
         given: Some(crate::mercenaries::Given::default()),
+        own: Some(crate::mercenaries::Own::default()),
         effects: None,
         rises: true,
         lain: Some(7.5),
@@ -3825,9 +3826,12 @@ fn an_archer_that_rearms_holds_its_new_weapon_in_the_other_hand() {
     assert_eq!(bow.takes, [(1732, Hand::Left, None)]);
     // A hireling's sword for its bow: the bow off the left hand, the sword into the right.
     let values = fight::ItemValues::default();
-    let handing = Rearms::handing(&[12], Some((1753, 13, values)));
+    let handing = Rearms::handing(&[12], &[(1753, 13, Some(values))]);
     assert_eq!(handing.away, [Hand::Left, Hand::Right]);
     assert_eq!(handing.takes, [(1753, Hand::Right, Some(values))]);
+    // A put-back of the own sword and shield.
+    let back = Rearms::handing(&[13], &[(1711, 13, None), (4000, 12, None)]);
+    assert_eq!(back.away, [Hand::Right, Hand::Left]);
     let sword = InHand::of([(1753, WEAPON, Some(1))]);
     assert_eq!(class_of(&sword), 1);
     assert!(!ranged_of(&sword));

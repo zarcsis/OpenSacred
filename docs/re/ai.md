@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `effects`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `making`, `making/flights`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `effects`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `making`, `making/flights`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `drops`, `equipment`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
@@ -1266,7 +1266,7 @@ A run changed by an entry of `0x0E` and `0x46` makes peaceful creatures of the w
 A follower is a creature in its master's list (`+0x39C`) with its master at `+0x251`, which `sdk_HIRE` (`0x54CF70`) makes so: hired by the scripts (`SetNPCState`'s and `CreateNPC`'s tags `0x37`, `0x4B` and `0x71`, docs/re/netscript.md), summoned (the Wood Elf's unicorn of the spell 3, the Vampiress's wolf of 1026 and 1027, both by `0x5B4680`), or raised (the Vampiress's 1034 and the raised dead's kills).
 
 - **The list.** Records of 9 bytes: the creature's id, a kind (0 hired, by `SetNPCState` too, 1 the flag 4's of `CreateNPC`'s event `0x10B`, 100 a worn item) and a byte that keeps it at the engine's start (`0x60BAFC`, **hypothesis**: a load; the records without it, the summoned and the raised, have their creatures removed); duplicates are skipped, there is no limit, and a list of 100 or more reads as empty; the mercenaries' window shows at most 4 kept records (the byte is `sdk_HIRE`'s third argument, docs/re/interface.md, "The followers' entries").
-  `sdk_HIRE` also keeps the hired creature's worn items in its own list, which its letting go puts back on (`0x54B200`, `0x5563D0`).
+  `sdk_HIRE` also lists the hired creature's worn items in its own list, which keeps them its own while it follows ("A hireling's own items" below).
 - **Hiring by a hero** (`sdk_HIRE`): its level the greater of the hero's and the middle of its sector's range, set again for a kept one to `max(1, ⌊H·(1 + P/100) + B + 0.5⌋)` of the hero's level `H` (`0x54D14C`), `P` and `B` the difficulty's `OffLevelProz` and `BaseOffLevel` (`0xAD5648`, `0xAD5660`; "The scripts' hired followers" below).
   Its master is the hero, its flags word kept to the bits `0xEFF62000` with `0x100`, its side 3 where it was 6 or hostile to the hero, woken.
   A summoned creature takes the flags' bit 0 too, by which it is first tested against the hero as a hostile one is, and then follows.
@@ -1321,6 +1321,9 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
   Its callers: the behaviour beyond 1,500, the moving action beyond 1,500 from a player, the master standing with `+0x200` bit `0x40` for every follower beyond 2,000 even fighting, `sdk_ENGINE_TP` for every follower of the hero it moves, and the horse's call (docs/re/horses.md, "The horse's button, the call and the horse left alone").
   Those of the 1,500 and the 2,000 take the distance along the world's x and y alone (`0x5370B0`, and a root of its own at `0x545F30`–`0x545FCD`), so a master straight above or below his follower on another floor is near it.
 - **A dead master.** A hero's followers stay, following its corpse's place, and its rising (`0x53E460`) fills every listed follower's health; a creature's (of an id above 16) are dismissed (`0x54D380`: its master −1, its record removed, stopped, its home moved to it beyond 600).
+  That is the first run of its AI's dying state (`0x53E7C0`, at `0x53EAD6`–`0x53EBFE`), for a list of fewer than 100 records: it dismisses the creature of its first record, or drops a record of no creature, until the list is empty, so that a dead hireling's records of its own items go too.
+  The run tests only the dead creature's id, above 16 (`0x53EAD6`), and its health, still 0 (`0x53E964`: a health above 0 by then, as where a script bound to its death has risen it at `0x53E94D`, skips the rest of the run); neither its master nor `+0x2B7` is read there.
+  So a follower that `+0x2B7` bit 8 keeps to rise loses its records as any other: the bit's own test (`0x53EA11`) makes its butterflies and its voice's line and falls through to the loop.
   The dismissal (**confirmed** by code) stops it only where it does not fight (the AI's state 4 or 8 with a target at `+0x104`, the actions 3 or 5 or the states 11 or 6 with one at `+0x158`), and moves its home to its place where that lies farther than 600 from it.
 - **The raised dead** (1034, `+0x1F4 |= 0x2000000`): its kill of a creature of an id above 16 raises the victim as the raiser's follower in one case of two (`0x52F4CD`), its level the killer's less 1, without the effect 29's timer, so that the raising chains.
   The one case of two is the game's roll between two bounds, `0x443B20(0, 1)`, a 0 leaving the victim dead, in both paths that raise: the death of the event 9 (`0x52F528`) and the death of a strike's resolution (`0x534DBE`), each after the master is found (**confirmed** by code), and **seen**: ten kills by raised creatures of a master, all in the resolution's path, rolled 0, 0, 1, 0, 1, 1, 0, 1, 0, 1, and the five of 1 rose as the hero's followers (docs/re/effects.md, "The Vampiress's domination and raising").
@@ -1351,7 +1354,7 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
     the bits it keeps hold on: the kept body's `0x2000` ("The kept body's bit" below), the confusion's `0x20000` and the effect 14's `0x40000`, the flyer's `0x200000`, a sight pending `0x400000`, the raised dead's `0x2000000`, the parting's hold `0x8000000` (the tag `0x74`) and the rest of the high bits (**confirmed** by code, `0x54D088`–`0x54D094`; **seen**: the Dark Elf's first quest's master, his word `0x2000`, took the word `0x2100` hired, docs/re/evidence/ai.md, "The Dark Elf's first quest's master hired");
   - its side becomes 3 where it was 6, or where it is alive and hostile to the hero (`0x548F30`);
   - it is woken (`sdk_WAKE` `0x59F580`: the AI's state 0 takes the sub-state 1 where it was 0, 0);
-  - the record `(id, kind 0, keep 1)` goes into the hero's list (`0x54B200`, skipped if already there), and its worn items (19 slots at `+0x1A4`, those without `+0xB0` bit `0x10`) take `+0xB0` bit 8 and go into its own list as records of kind 100.
+  - the record `(id, kind 0, keep 1)` goes into the hero's list (`0x54B200`, skipped if already there), and its worn items go into its own list as records of the kind 100 ("A hireling's own items" below).
 - **The meaning of `0x200`**: it only keeps the word's `0x100`, so `0x4B` makes the fighting follower of "Followers"; `0x37` and `0x71` then clear `0x100` and set 4 (`0x462A99`), even when no hero was found.
   `0x71`'s `0x800` marks it in the first quest of the table (`+0x31C`) whose creature list (records of `0x2C` at `+0x1C`) holds it: the quest's `+0x10` goes from bit 1 to bit 2, and the record's `+4` from `0x20` to `0x40` (`0x462AC2`).
 - **`CreateNPC`'s** differ (`0x484774`): `0x4B` calls `sdk_HIRE` the same way; `0x37` and `0x71` instead send the creature the event `0x10B` (`+0x14` 4, `+0x18` the given master's id or the local player's).
@@ -1398,8 +1401,10 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
 - **Fights**: it never fights by its own decisions, and the alert gives an event `0x100` only to followers of `0x100`.
   An idle hostile's look picks it only if it fights or holds `+0x1F4` bits `0x50000`, so it is no target of theirs, but for the looks of the type 75 and, where it is not of the sides 3, 5 and 6, of the side 5 ("Foes among the creatures"); a hostile's guard behaviour (`0x4EEE40`) may take it as the nearest creature hostile to it within 500 (**hypothesis**).
   Struck, it does not answer by its own decisions; the tail of the event 5's handler turns it on an attacker that it is hostile to as any follower of the local hero (**confirmed** by code for the followers, "Foes among the creatures"; not seen for a partner).
-- **Its death**: at the death's step (`0x53FB40`) its master dismisses it (`0x54D380`: master −1, `+0x1F4 &= 0xDFFFFEFB`, record removed, worn items put back), so a dead hired follower leaves the hero's list.
+- **Its death**: at the death's step (`0x53FB40`) its master dismisses it (`0x54D380`: master −1, `+0x1F4 &= 0xDFFFFEFB`, record removed, its given items thrown down, "A hireling's own items" below), so a dead hired follower leaves the hero's list.
   With `+0x2B7` bit 8 (`SetNPCState`'s `0x6B` above 0) and a player for its master, it stays and rises 20 s after its death (`0x53E460` at `0x53FBDC`).
+  The step dismisses a follower whose master is a creature (above 16) or a player without that bit (`0x53FB40`–`0x53FB63`, `0x54D380` at `0x53FB8F`), and one of no master not at all.
+  Kept so, it is not dismissed, so that its given items stay on it, none thrown; but the dying state's first run has emptied its own list ("A dead master" above), so that it rises with its given items and no record of its own ones ("A hireling's own items" below).
   As it falls so, the AI's dying state makes the butterflies' object 874 at it for those 20 s and asks its voice the line of one that falls unconscious (`0x53E9FA`–`0x53EAD1`; docs/re/sound.md, "The fight's sounds").
   With that bit and no player for its master, the strike's resolution skips the fall of its health (`0x56F859` to `0x56F9B0`), which stays as it was: the strikes leave it unharmed (**confirmed** by code).
   **Seen**: docs/re/evidence/ai.md, "Sharifa unharmed by the hero's strikes".
@@ -1414,7 +1419,7 @@ A follower is a creature in its master's list (`+0x39C`) with its master at `+0x
 - **Letting go** (`0x462BB9`, the bit `0x400` without `0x100`):
   1. it calls the quests' hook `0x471790(master, id, 2, +0x94)`: in a quest of the type 1 whose record of the creature has the flag 8, the quest takes `+0x10` bit `0x80`, or, its byte `+9` being 0, goes from the state 2 to 4 through `0x471000` (**hypothesis**: an escort delivered);
   2. it then sends the creature, as controlled by the local player, the event `0x10B` with no master;
-  3. the handler has the master's `sdk_PARTY_REMOVE` drop its record (the last moved into its place) and put its worn items back on (`0x5563D0`), rises it where it has `+0x2B7` bit 8, sets its master to −1 and clears `+0x1F4` bits 4 and `0x100`;
+  3. the handler has the master's `sdk_PARTY_REMOVE` drop its record (the last moved into its place), throw its given items down and put its own back on (`0x5563D0`, "A hireling's own items" below), rises it where it has `+0x2B7` bit 8, sets its master to −1 and clears `+0x1F4` bits 4 and `0x100`;
      its three copies are alike: a living creature's (`0x530309`–`0x530380`), a dead one's (the AI's state 9, `0x52E6DE`–`0x52E755`), and a dead one's that keeps its body (`+0x1F4` bit `0x2000`) or has a dialogue of the table (`0x52EA4A`–`0x52EAC1`);
   4. the rise (`0x53E460(0)` at `0x530352`, `0x52E727` and `0x52EA93`) tests the bit alone, neither the creature's life, its action, its AI's state nor its master, so a living creature of the bit rises too:
      - its AI's state and sub-state become 0 and its action 0, the action's sub-state 0 where the action was another or the sub-state above 1;
@@ -1445,7 +1450,69 @@ The flags word's `0x2000` is the tag `0x45` of `CreateNPC` and `SetNPCState` (do
 - the scripts' writers of the word keep it as they write the rest (`0x4616A4`, `0x4AC2AF`: `(F & 0x2000) | new`), and so does the hire (`0x54D094`, `0xEFF62000`, above).
 So the bit is a body kept where it lies, its talk and its script with it, until a script lets it go; the quest 2101's five bodies are such (docs/re/netscript.md, its tags `0x45` and `0x80`).
 
-Not read: what reads a record's kind (0, 1 or 100); the quests' hook beyond the branches above; the creature's `+0x5C`, which a rise sets to 0.
+Not read: what reads a record's kind 0 or 1 (the kind 100: "A hireling's own items" below); the quests' hook beyond the branches above; the creature's `+0x5C`, which a rise sets to 0.
+
+### A hireling's own items
+
+**Confirmed** by code unless marked otherwise.
+**Seen**: docs/re/evidence/ai.md, "A hireling's own crossbow".
+
+- **Listed at the hire** (`0x54B200`, which `sdk_HIRE`, `CreateNPC`'s event `0x10B` and the rebuild of the local hero's list at `0x60BAFC` call): after the master's list takes the record, or finds it there already, it walks the hired creature's 19 slots (`+0x1A4`).
+  Each item there without `+0xB0` bit `0x10` takes bit 8 and goes into the creature's own list (`+0x39C`) as `(the item's id, kind 100, keep 0)` (`0x54B30D`–`0x54B3B5`).
+  Nothing comes off and the stats are not recomputed, so the items stay on its model and in its stats.
+  A second walk over one creature lists again its items that still lack `0x10`, and nothing takes such a duplicate away.
+  **Seen**: a garrison archer's heavy crossbow (the type 1731, of the kind 12), its one item, stayed in its left hand, and its damage stayed as it was but for its level's new value (docs/re/evidence/ai.md, "A hireling's own crossbow").
+- **Bit 8 holds an item back**: the take-off of a slot (`0x556A30`) empties the slot, unfastens its item and recomputes the stats as for any item, but answers 0 for one of bit 8 (`0x556E91`).
+  So its caller gets nothing, and the item stays out of the world, held by its record alone.
+  The bit's other readers are a thrown item's flight and landing (`0x44E396`, `0x44E487`, `0x44F5CE`); its writers are the hire, `sdk_EQUIP` below and `0x4D94AF`, a dagger's (not read further).
+- **`sdk_EQUIP` on a follower** (`0x555E00`, a creature of `+0x1F4` bits `0x104`): the item put on takes `+0xB0` bit `0x10`, the mark of a given item (`0x556305`).
+  Where the slot's old item came off with an answer and lacks `0x10`, its id goes into the follower's own list as kind 100, the new item takes bit 8 (`0x55633D`–`0x556351`; **hypothesis**: a slip for the old one), and `sdk_EQUIP` answers 0.
+  An own item answers 0 as it comes off, so only an item that neither the hire nor a giving marked reaches that branch, such as a hand's default item of a hero's type (`0x426580`).
+- **Put back** (`0x5563D0`, its `this` the master or the follower itself, its argument the follower's id):
+  1. each slot whose item has `0x10` is taken off (`0x556A30(slot, 1)`), and an item that it answers is thrown from the follower's place:
+     - its model is made anew (`0x44D7B0` at `0x55649F`), which unloads it (`+0x14` bit `0x4000000` cleared) and sets its float place `+0x7C`, `+0x80`, `+0x84` to 0, and its `+0x2C` and `+0x34` are set to 0 (`0x4498F0(0, 0)`, `0x449940(0)`);
+     - it goes into the world at the follower's own place `+0x18`, its cell and floor, with no offset (`0x5FCCB0` at `0x5564C3`);
+     - the lift `0x44D520(0, 6.0)` (`0x5564D1`) returns at once, the model not being loaded, so that the 6 is never written, as a death's drop's 60 is not (docs/re/items.md, "On the ground");
+     - five rolls of the runtime's `rand()` (`0x849B40`) follow in this order: `vx = rand() % 51 − 25` (`0x5564D6`) and `vy = rand() % 51 − 25` (`0x5564F2`), each a whole number from −25 to 25, then `rand() % 31 − 15` three times (`0x556516`, `0x556532`, `0x55654E`), each a whole number from −15 to 15;
+     - the mark `+0xB0` bit `0x8000000` is set after the fifth roll (`0x556565`) and takes none;
+     - the throw `0x44DED0(vx, vy, 80, s₁, s₂, s₃)` (`0x55659C`, 80 the float `0x42A00000`) stores the velocity `(vx, vy, 80)` at `+0xB4`, `+0xB8`, `+0xBC` and the spin about the three axes `(s₁, s₂, s₃)` at `+0xC0`, `+0xC4`, `+0xC8`, in the units of a death's drop's;
+     - its fourth argument is never −1000, so that it flies by its velocities, not along an arc to a point;
+     - the flight starts at the zeroed float place (`0x44DED0` copies `+0x7C` to `+0x84` into `+0xCC` to `+0xD4`), at the height 0 of the world, not over the ground, as a death's drop's does;
+     so it is a death's drop's throw (`0x559BF0`) with other numbers: the velocity `(R(−25, 25), R(−25, 25), 80)` against the drop's `(10·R(−75, 75), 10·R(−75, 75), 190)`, and the spin `R(−15, 15)` against `R(−6, 6)`;
+     on the ground at 0 it rises to `80²/(2·290.81)`, about 11.0, at 0.275 s and is back at 0 at 0.55 s, moving at most about 1.4 along the ground; on ground higher than its first step, some 1.3 at 60 frames a second, it lies on the ground at its first frame (**estimate**, by the step of docs/re/items.md, "On the ground");
+     that its velocity along the ground turns back at every frame, as a death's drop's does from the same start, is a **hypothesis**, not seen;
+     in a network game the event `0x140` tells of it (`0x5565AD`);
+  2. an own item put back on earlier, of both bits, comes off there answering 0 and is not thrown;
+  3. each record of the kind 100 (`0x556791`, the only compare of a record's kind with 100) whose id names an item goes by `sdk_EQUIP(slot, id, 1)` into the first of the 19 slots that takes it (`0x43EFC0`), and the item that it answers is taken out of the world (`0x5FC8B0`, unless its `+0x14` bit 2) and destroyed (`0x5FBDB0`);
+     the slots are tried from 0 to 18 (`0x5567E7`–`0x556801`), and `sdk_EQUIP` puts the item into the one found (`0x556809`), whatever hand it came off and whatever the follower's skills;
+     `0x43EFC0` gives no slot below 12 an item of the categories 5 (the weapons) or 13 (the shields), so that a weapon or a shield goes into a hand:
+     - the left hand (12) takes a shield, a weapon of the kinds 7 (the bows), 12 (the crossbows), 13 (the pistols) and 14 (the muskets) (`0x427E30`: 7 or 13; `0x427E80`: 12 or 14), and the torches 5632 and 5633, which no other slot takes;
+     - the right hand (13) takes a weapon of any other kind: those of one hand (1), the daggers (5), the blades (10), the two-handed (2), the two-handed axes (3), the staves (4) and the throwing weapons (6);
+     so an own sword, mace or axe goes back into the right hand, a shield into the left, a bow or a crossbow into the left with no test of the right hand, and the skill of two weapons plays no part;
+     that hand is the one the client gives a type (`0x54ACC0`: a shield and the kinds 7 and 12 the left, any other weapon the right) but for the pistols and the muskets, which `0x54ACC0` gives the right and no creature of the campaigns holds (docs/re/fight.md, "The archers");
+  4. no record leaves the list, so the own items go back on at every put-back;
+  5. two items of one kind of slot each go into the first such slot, in the list's order, which is the hire's walk of the slots from 0 to 18: the second's `sdk_EQUIP` takes the first off (`0x556A30(slot, 0)` at `0x55605B`), which answers 0 for it (its bit 8), so that the first stays out of the world, held by its record, and nothing is destroyed (not seen);
+     so of two rings the second goes into the first's slot and the first is left out;
+     where the second still sits in a slot of its own, as a ring worn since the hire, nothing takes it out of that slot, `sdk_EQUIP` seeking the item in no other slot (**hypothesis**: it is then held in both; not seen);
+     and of two own weapons of one hand, one in each hand, the left one goes into the right hand first and the right one then takes its place, so that where both hands were empty before, as at the update's put-back, the left hand stays empty (whether a creature wears two at its hire is not read).
+- **When**:
+  - the letting go (`sdk_PARTY_REMOVE`, at `0x551389`);
+  - the dismissal of a dead follower (`0x54D380`, at `0x54D471`), after the first run of its dying state has dropped its records ("A dead master" above), so that it throws the given items and puts nothing back;
+  - the follower's update (`0x5375C0`, at `0x53954F`–`0x539597`), on itself, at every tick where its master `+0x251` is a player (1 to 16), both its hands (the slots 12 and 13, `+0x1D4` and `+0x1D8`) are empty and its own list is not.
+  **Seen**: a press on the archer's entry with the cursor empty took its crossbow off with the answer 0, the cursor holding nothing, and the update put the crossbow back in the same frame (docs/re/evidence/ai.md, "A hireling's own crossbow").
+- **So in the play**:
+  - the player never takes a hireling's own item: a press on its entry lifts it onto nothing ("A hireling's hands" below), and it is back at the hireling's next update unless a given item holds a hand;
+  - a given item of one hand that empties the other hand of an own item of both hands leaves that one off, held by its record (**seen**: the archer took a sword into its right hand, its crossbow came off with the answer 0, and its damage became the sword's; docs/re/evidence/ai.md, "A hireling's own crossbow");
+  - the letting go throws the given items to the ground and puts the own ones back on;
+  - its death throws the given items to the ground and drops its records, so that an own item it lost to a given one stays out of the world for good;
+    the own ones it wears stay on its body, but for those that a put-back put on again, of both bits, which the dismissal takes off and nothing puts back;
+    **seen**: the sword lay on the ground at the hero's feet, two cells from the body, and the crossbow, still out of the world, was saved with no owner (docs/re/evidence/ai.md, "A hireling's own crossbow");
+  - the death of one that `+0x2B7` bit 8 keeps to rise, its master a player, drops its records and throws nothing ("Its death" above), so that, risen (**confirmed** by code, not seen):
+    it keeps its given items and the own ones it wears, and an own item it lost to a given one stays out of the world for good;
+    its update never puts anything back, its own list being empty, so that a press that lifts an own item off its hand loses that item;
+    a letting go throws its given items and puts nothing back, and an own item that a put-back had put on again, of both bits, comes off there for good;
+  - a save keeps the list and the bits with the creature (docs/re/saves.md, "A creature's record"; **seen**: after a save and its load the second archer's crossbow came off and went back on as before, and that archer's saved record was 9 bytes, one record, longer than its fellows'; docs/re/evidence/ai.md, "A hireling's own crossbow").
+  **Seen**: the load of that save ran no hire's walk of the items, so not the rebuild at `0x60BAFC` (docs/re/evidence/ai.md, "A hireling's own crossbow").
 
 ### A hireling's hands
 
@@ -1458,12 +1525,13 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
 `0x6D6760`:
 
 - **The cursor empty.** The item of the right hand (the slot 13), else of the left (12), comes off (`0x556A30(slot, 1)`) onto the cursor.
+  An own item ("A hireling's own items" above) comes off onto nothing, its take-off answering 0, so that the press goes on to the left hand after a right hand of an own item, and the follower's next update puts both back where both hands are then empty.
   A creature of no hero's type has no default item in a hand (`0x426580` answers the types 1, 2, 3, 6 and 8 alone), so an emptied hand stays empty.
 - **An item held** that the follower may not use (`0x54ABE0`): the event (8, `0x11`, the follower's id), which the sound manager plays nothing for (docs/re/sound.md), and nothing else.
 - **An item held that it may use.** Its grip: `0x5CEC00` answers 1 for the kinds 3, 7 and 12, 3 for 0, 1, 5, 6 and 10, else 2 (the pistols, 13, and the muskets, 14, among them), and 2 for the types 4067 to 4072 by their record's parent, else their own (`+0x24`); a shield's is 1; the grips 2 and 3 take the right hand, 1 the left.
   `0x5CECD0` marks an item of both hands: the kinds 2, 3, 4, 7 and 12 and those six types.
   - An item of one hand goes into the hand of its grip (`sdk_EQUIP`, `0x555E00`), or, with the follower's skill of two weapons (6, `0x582450`, its level above 0), into the right where the left holds an item or the right none, else into the left.
-    The item the hand held comes off onto the cursor; where it held none, an item of both hands comes off the left, else the right.
+    The item the hand held comes off onto the cursor; where it held none, an item of both hands comes off the left, else the right; an own item comes off onto nothing.
   - An item of both hands goes into the hand of its grip where one hand is empty, the other hand's item first coming off onto the cursor; with both hands full nothing moves and the cursor keeps it.
   - The remark: the event (8, `0x10`, the follower's id, `⌊100·s⌋`), `s = (v/(v₁₂ + v₁₃) − 1)/2 + 1/2` held between 0 and 1 (`0x6D6660`, the float 100.0 `0x890998`), `v` the item's query 4 and `v₁₂`, `v₁₃` the hands' old items', each at least 1; a weapon's query 4 is the sum of its record's four most damages (`+0x24` to `+0x2A`, `cWeapon3D`'s `0x5CED50`), any other item's 0 (`0x5C70C0`).
     It is posted after any item held that it may use, also where both hands were full and nothing moved.
@@ -2159,3 +2227,4 @@ Of the trees' hostile creatures of no bit 0 ("Dormant and awake"): whether each 
 Of the group's alarm at a far hero ("The strikes' alarms"): what took four thieves sent at the hero 30 to 57 cells off by a death's alarm back to the AI's state 0 within 0.4 s of their world's running, while one 25 cells off came at him (docs/re/evidence/ai.md, "The start's thieves: their group's alarm at deaths and blows").
 Of the start's bears ("Foes among the creatures"): why the alarm that woke them found its raiser fighting no one, where a bear struck by the boss and hostile to him would take him for its target in its tail before its alarm, which then sends the others at him.
 Of the strikes' alarms, by code alone ("The strikes' alarms"): the tail's of a held member, of one in a throw's flight and of the local hero's follower, and the death's of a member killed in its cast or its art, which sends the others at the local hero.
+Of a hireling's own items ("A hireling's own items", "Its death"): the risen follower that `+0x2B7` bit 8 kept through its death keeping its given items and losing its own-item records, read in the code alone; whether the put-back's thrown item turns back along the ground at every frame; and whether a ring worn since the hire is held in two slots after a put-back; none seen.

@@ -123,7 +123,7 @@ The local player's marked item (`+0xB0` bit `0x8000000`), once it lands, is test
 - where the hero may not stand on its cell (the hero's test of a cell `0x4EBCA0`, on the item's cell position `0x6224E0` and its layer `+0x2C`), or no straight line of walkable cells leads to it from the hero (`0x4FCC80`), the item leaves the world's map (`0x5FC8B0`) and comes back into it at the hero's own place (`0x5FCCB0` with the hero's `+0x18`), its transform made again (`0x44D520`): it lies at the hero's feet;
 - in a network game (`0x182EBEC`) it stays where it lies if any of the players 1 to 16 stands within 2,000 of it (the integer root), on its level, with a straight walkable line to it.
 
-Besides the container's throw (`0x5C9E9C`), the bit is set by the jump of an item without room (`0x5592B0`, docs/re/items.md) and by a throw from a creature's place at `0x556565` (its function not read), found by a scan of the stores of `0x8000000`.
+Besides the container's throw (`0x5C9E9C`), the bit is set by the jump of an item without room (`0x5592B0`, docs/re/items.md) and by the put-back of a follower's items, which throws its given ones from its place (`0x5563D0` at `0x556565`; docs/re/ai.md, "A hireling's own items"), of all the stores of `0x8000000`.
 
 ## The triggers and the locks
 
