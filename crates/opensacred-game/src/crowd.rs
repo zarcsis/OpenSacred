@@ -99,14 +99,40 @@ impl Crowd {
         })
     }
 
-    /// Whether another creature than `entity` stands in `cell` at `level`, the hero among them
-    /// (`0x54FCB0`): its own cell alone (docs/decisions/ai.md, "Parting and stepping aside by a
-    /// creature's own cell").
+    /// Whether another creature than `entity` stands in `cell` at `level`, the hero among them: a
+    /// place free of the creatures, as the places about the hero and the fills' ask it.
     pub fn crowded(&self, cell: Cell, level: Level, entity: Entity) -> bool {
-        self.cells.get(&(cell, level)).is_some_and(|here| {
-            here.iter()
-                .any(|standing| standing.entity != entity && standing.way.creature)
-        })
+        self.crowds((cell, level, false), (entity, None), false)
+    }
+
+    /// Whether another creature crowds `entity`, standing in `cell` at `level` (`0x54FCB0`;
+    /// docs/re/ai.md, "The peaceful creatures' behaviours"): one other than it and its link `link`
+    /// (`+0x570`, the hero for its own horse) in its cell, and in the eight cells about it where it
+    /// is `wide` (`opensacred_rules::ways::crowded_about`); on a building's floor 1 (`floor_one`),
+    /// in the ground's same cell and the eight about it too, whatever its size (`0x634AF0`).
+    pub fn crowds(
+        &self,
+        (cell, level, floor_one): (Cell, Level, bool),
+        (entity, link): (Entity, Option<Entity>),
+        wide: bool,
+    ) -> bool {
+        let about = |level: Level, wide: bool| {
+            let steps: &[(i32, i32)] = if wide { &ways::STEPS } else { &[] };
+            std::iter::once((0, 0))
+                .chain(steps.iter().copied())
+                .any(|(dx, dy)| {
+                    self.cells
+                        .get(&((cell.0 + dx, cell.1 + dy), level))
+                        .is_some_and(|here| {
+                            here.iter().any(|standing| {
+                                standing.entity != entity
+                                    && Some(standing.entity) != link
+                                    && standing.way.creature
+                            })
+                        })
+                })
+        };
+        about(level, wide) || (floor_one && about(None, true))
     }
 
     #[cfg(test)]
@@ -358,6 +384,37 @@ mod tests {
         assert!(crowd.stops_but((5, 5), None, (guard, false), captain));
         assert!(!crowd.stops_but((1, 1), None, (guard, false), captain));
         assert!(crowd.stops_but((1, 1), None, (captain, false), hero));
+    }
+
+    /// A creature is crowded by another in its cell, by one in the eight cells about it where it
+    /// is wide, never by its link, and on a building's floor 1 by one on the ground's cells about
+    /// it too, whatever its size (docs/re/ai.md, "The peaceful creatures' behaviours").
+    #[test]
+    fn a_wide_creature_is_crowded_about_its_cell_and_one_on_the_floor_one_by_the_grounds() {
+        let mut world = World::new();
+        let mut crowd = Crowd::default();
+        let [goblin, other, hero, horse] = [(); 4].map(|_| world.spawn_empty().id());
+        let floor = Some((0, 0, 1));
+        crowd.add((5, 5), goblin, InTheWay::of(0, 0, None));
+        crowd.add((6, 6), other, InTheWay::of(0, 0, None));
+        // Wide, it is crowded by the corner's creature; narrow, by none.
+        assert!(crowd.crowds(((5, 5), None, false), (goblin, None), true));
+        assert!(!crowd.crowds(((5, 5), None, false), (goblin, None), false));
+        // Two cells off, nobody crowds it, nor on another level.
+        assert!(!crowd.crowds(((3, 3), None, false), (other, None), true));
+        assert!(!crowd.crowds(((6, 6), floor, false), (horse, None), true));
+        // The hero's own horse beside the hero, its link, is not crowded by it.
+        crowd.add((1, 1), hero, InTheWay::of(0, 0, None));
+        crowd.add((1, 2), horse, InTheWay::of(0, 0, None));
+        assert!(!crowd.crowds(((1, 2), None, false), (horse, Some(hero)), true));
+        assert!(crowd.crowds(((1, 2), None, false), (horse, None), true));
+        // On the floor 1, a narrow creature counts the ground's cells about it; on another floor,
+        // its own layer's alone.
+        crowd.add((6, 5), horse, InTheWay::of(0, 0, floor));
+        assert!(crowd.crowds(((6, 5), floor, true), (horse, None), false));
+        assert!(!crowd.crowds(((6, 5), floor, false), (horse, None), false));
+        // A creature's own place on the ground does not crowd it from the floor.
+        assert!(!crowd.crowds(((7, 7), floor, true), (other, None), false));
     }
 
     #[test]
