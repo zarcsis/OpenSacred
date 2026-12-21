@@ -61,7 +61,7 @@ const ROOTS: [&str; 6] = [
 ];
 
 /// The paths that the documents name and the tree lacks on purpose, each with its reason.
-const ELSEWHERE: [(&str, &str); 10] = [
+const ELSEWHERE: [(&str, &str); 12] = [
     (
         ".claude/worktrees",
         "the sessions' worktrees, which Git ignores",
@@ -69,6 +69,14 @@ const ELSEWHERE: [(&str, &str); 10] = [
     (
         ".claude/settings.local.json",
         "the developer's own settings, never committed",
+    ),
+    (
+        ".claude/settings.json",
+        "a tool's own settings, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".claude/hooks",
+        "a tool's own hooks, which the merge guard keeps for the maintainer (docs/03 §3.4)",
     ),
     (
         "crates/opensacred-rules/tests/fight_properties.proptest-regressions",

@@ -7,7 +7,8 @@ that `order` gives: the earliest open milestone (an issue without one counts in 
 Feature), then the number. An issue that a session holds (`claim.holders`: assigned, a branch `*/<N>-*`, an open pull request
 that closes it), that waits for the maintainer's decision (the label `needs-maintainer`) or that an open issue blocks (GitHub's "blocked by") is left out, and listed with why under `--all`.
 `set` writes an issue's priority, which `gh` cannot; `default` writes `DEFAULT` on the open issues given, or on every
-open issue, that have none, as the workflow Priority runs it on an issue opened.
+open issue, that have none, as the workflow Priority runs it on an issue opened. After the queue comes what `rules.py`
+tells: the rules changed on `main` since the checkout took them, its CI red.
 
 Example
   uv run python -I tools/stack/issues.py                 # the queue, the issue to take first on top
@@ -24,6 +25,7 @@ import argparse, json, re, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rules  # noqa: E402
 from claim import ROOT, TRUSTED, GitHub, blockers, holders, login, of_issue  # noqa: E402
 from stack import REMOTE, Git  # noqa: E402
 
@@ -179,6 +181,7 @@ def main():
     if args.all:
         for issue, reasons in out:
             print(f"- #{issue['number']} {issue['title']}: {'; '.join(reasons)}")
+    rules.tell(git)
 
 
 if __name__ == '__main__':

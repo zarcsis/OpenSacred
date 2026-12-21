@@ -7,7 +7,7 @@
 * The product is built with **Rust 1.100.1** (edition 2024) and **Visual Studio Build Tools 2026** (MSVC 14.51 and the Windows SDK are needed for Rust on Windows).
   VC6, Wine environments and byte-matching tools are not needed.
 * For assets: **Blender**, **glTF-Validator**, **KTX-Software**, **FFmpeg**; for render debugging: **RenderDoc** and **Vulkan SDK 1.4.363**; for behavior references: **Unicorn** (emulating the original's functions) and **Frida** (driving the running original, #448); **dgVoodoo2** (the driven original drawing on a locked desktop, and its frames captured in RenderDoc).
-* The process is built around AI agents' sessions, Claude Code's so far: `AGENTS.md` with rules, MCP to Ghidra, hooks for formatting and tests, small tasks.
+* The process is built around AI agents' sessions, Claude Code's so far: `AGENTS.md` with rules, MCP to Ghidra, Git hooks for formatting and tests, small tasks.
 * Quality rests on automated checks: the readers' cross-checks against the Python prototypes, the counts of docs/02, screenshot tests, the oracle's vectors of the fight's formulas, property tests and the mutants of each pull request's lines (§3.4).
   Maintainer review covers key decisions, not every line.
 * The game files are never in the repository: every developer points the tools at their own GOG installation, in `OriginalGame/` or where the registry names it (§1).
@@ -21,7 +21,7 @@
 | | GhidraMCP | 2.0 (2026-10-10) | Apache-2.0 | an alternative MCP server, a plugin for the Ghidra GUI |
 | | IDA Free | current | free for non-commercial use, cloud x86 decompiler | an optional "second opinion" on hard functions |
 | | Python + pefile, capstone, numpy, Pillow, lief | Python 3.15, uv's own; packages in `pyproject.toml`, their versions in `uv.lock` | open source | research scripts in `tools/analysis/` |
-| | uv | 0.13.6 | MIT or Apache-2.0 | the repository's Python: the interpreter and the packages of its own in `.venv/` for `tools/`, the hooks and the cross-check tests (§2); pyghidra-mcp (§3.2) |
+| | uv | 0.13.6 | MIT or Apache-2.0 | the repository's Python: the interpreter and the packages of its own in `.venv/` for `tools/`, the Git hooks and the cross-check tests (§2); pyghidra-mcp (§3.2) |
 | Behavior references | Unicorn | 2.x, crate `unicorn-engine` 2.1.5 (x86 alone) | GPL-2.0, development only | `opensacred-oracle` (#363), a separate development-only crate run locally on your own `Sacred.exe`, the emulator behind its feature `emulator`: the original's functions in the emulator → vectors for tests (§3.4) |
 | | Frida | 17 (the Python package `frida`, its version in `uv.lock`) | wxWindows Library Licence 3.1, development only | `tools/original/` (#448): a Python host and a JavaScript agent that drive your own running `Sacred.exe` in the background for Claude Code, its state, input, commands, traces and frames (§3.8) |
 | | dgVoodoo2 | 2.87.5 | freeware | its two DLLs and its configuration beside `Sacred.exe` in `OriginalGame/`, so that the driven original draws on a locked desktop (§3.8); the original runs on Windows 11 without it (docs/09 §2.2); RenderDoc does not capture D3D7, and through dgVoodoo2 (D3D7 → D3D11) a frame of the original can be captured when the render states recovered by `tools/analysis/render/d3d7scan.py` do not answer a question |
@@ -78,7 +78,7 @@ Nothing from it, and nothing converted from it, is ever committed (docs/08 §3, 
 * **The repository's Python is uv's, not the system's** (#1374): `uv` from winget (`winget install --id astral-sh.uv --exact`) is the one thing to install.
   `pyproject.toml` at the root names the packages of `tools/` (not a package itself), `uv.lock` their versions and `.python-version` the minor version of Python, 3.15; `python-preference = "only-managed"` makes uv take its own interpreter, which it downloads on first use, and never one installed on the system.
   `uv run python -I <script>` runs a script on them: the first run in a checkout or a worktree makes its `.venv/` (ignored by Git) from uv's cache, which took 0.2 s on 2026-10-28, and every run brings it to `uv.lock`; `uv sync` does the same alone.
-  The hooks (§3.4) need only the standard library, so they run with `uv run --no-project python -I`, which installs no package: on 2026-10-28 `uv run python -I -c pass` took ≈55 ms against ≈110 ms of the system's `python` through the alias of the Python install manager.
+  The Git hooks and the guards (§3.4) need only the standard library, so they run with `uv run --no-project python -I`, which installs no package: on 2026-10-28 `uv run python -I -c pass` took ≈55 ms against ≈110 ms of the system's `python` through the alias of the Python install manager.
   `uv python upgrade` moves uv's interpreter to the newest patch release of its minor version, and the environments follow it; another interpreter for a run is `UV_PYTHON`.
 * **The first build:** `cargo run --release -p opensacred-convert -- all` extracts everything into `assets-src/` and builds the game's `assets/` (both ignored by Git), and `cargo run --release -p opensacred-game` starts the game from its menu.
   The converter finds the installation by the registry; a copy or link of it in `OriginalGame/`, or `--game-dir <path>`, overrides that.
@@ -103,7 +103,7 @@ An agent of any tool loads that file by itself, so the rules rest on no tool of 
 `CLAUDE.md` is one line, `@AGENTS.md`, which imports it for Claude Code: that tool loads `AGENTS.md` by itself only where no `CLAUDE.md` exists, and not in every session (code.claude.com/docs/en/memory, 2026-12-21).
 `README.md` is the player's: what the project is and how to start, held to a budget of its own, with the rest in `docs/14-playing.md` and the other documents.
 This document holds the rules' mechanism and reasons, citing them; the skill `pr` holds the commands of an issue's way to a merged pull request; `CONTRIBUTING.md` and `docs/decisions/README.md` cite them.
-The hook `rules_watch.py` tells a running session when one of these files changes on `main` (§3.4).
+`tools/stack/rules.py` tells a session, as it reads the queue or takes an issue, that one of these files changed on `main` (§3.4).
 
 ### 3.2 Ghidra MCP server
 
@@ -180,7 +180,7 @@ Size rule: one task is one finished result, verifiable by a test, of 1–4 agent
 Large systems are cut into such tasks in the milestone plan.
 
 The research and the code run on Claude Opus 5.5, and the questions of design on Claude Fable 5.2 (the maintainer's choices, #3310, #3410, #3655).
-A session runs on Claude Opus 5.5 at the effort `xhigh`, which `.claude/settings.json` sets (`model`, `effortLevel`), and writes the code; the built-in subagents on its model take its effort.
+A session writes the code, on Claude Opus 5.5 at the effort `xhigh`: its tool's own setting on the maintainer's machine, which no file of the repository holds (#5871); the built-in subagents on its model take its effort.
 The reading of the original goes to the project's subagent `researcher` (`.claude/agents/researcher.md`), on Claude Opus 5.5 at `xhigh` (its `model` and `effort`): it reads the Ghidra project, the running original and the data, writes what it finds into `docs/re/`, `docs/02-data-formats.md` and draft rows of `docs/decisions/`, and answers with what it wrote and what it left open, so that the note in a file is the hand-over between the two.
 An issue of the type `Research` or `Docs` goes to it whole; the session keeps the commits, the issue and the pull request.
 One researcher holds the original at a time, the others reading the code meanwhile or waiting their turn without polling the host; a researcher reads the code first and runs the original where the code leaves the question open; related issues go to one researcher in one brief.
@@ -206,25 +206,40 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
 
 ### 3.4 Guardrails
 
-* **Claude Code hooks** (`.claude/settings.json`, script `.claude/hooks/rust_checks.py`): after an edit of a `.rs` file, `cargo fmt --all`; when Claude stops, `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` for the crates with uncommitted changes and the crates that depend on them.
-  On failure Claude is sent back to fix it; if the checks still fail after that retry, Claude stops and the developer gets a warning.
-  A passing state is remembered in `target/`, so a turn without new changes does not rebuild anything.
+* **Git hooks** (`tools/githooks/`, #5871): Git runs them for every agent and person, where a tool's own hooks bind that tool's sessions alone.
+  `core.hooksPath` names the directory, relative, so that each worktree runs its own branch's hooks; `tools/stack/claim.py` sets it as it takes an issue, and a contributor sets it by hand (`git config core.hooksPath tools/githooks`).
+  `pre-commit` (`tools/guards/rust_checks.py fmt`) refuses a commit that holds a `.rs` file while `cargo fmt --all -- --check` names a file; `cargo fmt --all` mends it.
+  `commit-msg` (`tools/guards/merge_guard.py message`) refuses a message that would close an issue in passing (the merge guard, below).
+  `pre-push` (`rust_checks.py push`) makes a push that carries the commit checked out wait for `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` of the crates that the branch changed since it left `origin/main`, or that hold uncommitted changes, and of the crates that depend on them; it refuses the push when either fails.
+  A branch that changes only `docs/`, the root rules, `.agents/`, `.claude/skills/`, `.github/` or `tools/` runs `opensacred-docs` alone, catching broken citations and rule budgets without rebuilding the rest of the workspace.
+  A push of another commit, of a deletion alone, or of a commit that a remote's branch already holds (an issue's new branch, as `claim.py` pushes it) passes unchecked.
+  A passing state is remembered in `target/guards/`, by the blobs of the committed files that the checks read and the bytes of the uncommitted ones, so a push with no new change to them rebuilds nothing.
+  The checks can outlast a tool's time limit for one command: `uv run --no-project python -I tools/guards/rust_checks.py check`, run first as a command of its own, records the passing state, and the push that follows passes at once.
+  They read the working tree, so what is uncommitted counts; cargo runs without the variables by which Git tells a hook its repository (`git rev-parse --local-env-vars`), which would turn a test's own `git` in another directory onto this repository.
+  `--no-verify` skips the hooks at a commit and at a push, which `AGENTS.md` forbids; CI runs the same checks on the pull request.
   Tests on the game files, `cargo deny check` and the mutants (below) stay manual.
-* **Merge guard** (`.claude/hooks/merge_guard.py`, a `PreToolUse` hook on shell commands): `gh pr merge` is refused when the pull request is labeled `needs-maintainer`, touches the guardrails (`.claude/hooks/`, `.claude/settings.json`, `.claude/settings.local.json`), `.github/`, `deny.toml`, the README of `docs/decisions/` or a screenshot reference, or was opened by someone other than the repository's owner; `--admin` is refused always (§3.6).
-  It refuses too a merge that would close an issue in passing (#4016): GitHub closes an issue for a closing keyword (`close`, `fixes`, `resolved` and the like, a colon allowed after it) before its number anywhere in the title, the body or the squash's message, which here is the branch's commit messages unless the merge gives its own `--body`.
-  A reference on a line that does not begin with such a keyword stops the merge, naming the issue and its line: the title's and the body's where GitHub's own closing references (`closingIssuesReferences`) hold it, the commits' where it names an open issue.
+  In a scratch repository on 2026-12-21 the hooks refused a commit of unformatted Rust, a message with a closing keyword in a sentence, and a push with a failing test or a clippy warning; a push after a document's commit took 0.5 s.
+* **Merge guard** (`tools/guards/merge_guard.py`, run by the workflow `.github/workflows/guard.yml`, #5871): a check that the ruleset on `main` requires (§3.6), so it holds on every route of merging (`gh`, the API, the web interface), whatever agent or person merges.
+  It fails while the pull request carries the label `needs-maintainer`.
+  The guard puts that label on a pull request that touches the guardrails (`tools/githooks/`, `tools/guards/`, `.claude/hooks/`, `.claude/settings.json`, `.claude/settings.local.json`, `CLAUDE.md`, `.agents/hooks.json`, `.agents/mcp_config.json`, `.agents/plugins/`, `.agents/plugins.json`, `.agents/skills.json`, `.agents/rules/`, `.agents/rules.json`, `.agents/agents/`, `.agent/`, `_agents/`, `_agent/`, `.cursor/`, `.codex/`, `.gemini/`, `.mcp.json`, `GEMINI.md`), `.github/`, `deny.toml`, the README of `docs/decisions/` or a screenshot reference, or that an account other than the repository's owner or the daily update's app opened.
+  The maintainer merges what it holds by taking the label off (the maintainer's decision of 2026-12-21, the ruleset kept without a bypass): the run that the removal starts passes.
+  The label comes back with the pull request's next commit or other event, so a commit pushed after the removal waits again, and the label is taken off last, after the pull request's other edits.
+  The sessions work under the maintainer's account (no agent gets one of its own, the same decision), so GitHub cannot tell who takes the label off: that a session never does is `AGENTS.md`'s rule, held by its text alone.
+  The workflow runs on `pull_request_target`, for the pull requests into `main`: `main`'s own copy of the workflow and of the script, with a token that may label, and nothing of the pull request's branch checked out or run.
+  A pull request's runs go one at a time, in its events' order, so that the last event's run judges last.
+  The check fails too while the merge would close an issue in passing (#4016): GitHub closes an issue for a closing keyword (`close`, `fixes`, `resolved` and the like, a colon allowed after it) before its number anywhere in the title, the body or the squash's message, which here is the branch's commit messages.
+  A reference on a line that does not begin with such a keyword fails the check, naming the issue and its line: the title's and the body's where GitHub's own closing references (`closingIssuesReferences`) hold it, the commits' where it names an open issue.
+  The hook `commit-msg` refuses such a line as a commit's message is written, whatever its number names: a message already pushed is mended only by writing the branch again.
   So PR #3176's sentence about a duplicate closed #3164 unfixed on 2026-11-20, which a scan of every closed issue's closer on 2026-11-30 found the only one closed so with its work undone.
-  A decision (a row of a subsystem's table in `docs/decisions/`, added, changed or removed), `AGENTS.md` or the rest of `.claude/` (the skills) does not stop the merge.
-  Whether the change waits for the maintainer instead (§3.6) the guard cannot judge: Claude Code labels such a pull request `needs-maintainer`, and the guard refuses it by the label.
-  Tests: `uv run python -I -m unittest discover -s .claude/hooks -p "test_*.py"`.
-* **The rules' watch** (`.claude/hooks/rules_watch.py`, a `SessionStart` and a `UserPromptSubmit` hook, #1400): a session reads `AGENTS.md` as it starts, and one that runs for hours would not see a rule merged meanwhile.
-  As a session starts, the hook records the files that hold the rules (`AGENTS.md`, this document, the skill `pr` and `docs/decisions/README.md`) as its branch took them from `main` (at the merge base of `HEAD` and `origin/main`, so that the session's own changes are not taken for main's), in `%LOCALAPPDATA%\OpenSacred\rules-read\<session>.json`.
-  At each prompt it fetches `origin/main`, at most once in five minutes, and when a file there differs from the text recorded, adds the diff to the session's context, or the command that shows it when the diff is longer than 6,000 characters, and records the new text.
-  A prompt takes about 0.2 s, and 2.5 s with the fetch (2026-10-28); a directory outside a repository, or a git that fails, adds nothing.
+  A decision (a row of a subsystem's table in `docs/decisions/`, added, changed or removed), `AGENTS.md` or a skill does not make a pull request wait.
+  Whether such a change waits for the maintainer instead (§3.6) the guard cannot judge: the session labels the pull request `needs-maintainer`, and the guard holds it by the label.
+  Tests: `uv run --no-project python -I -m unittest discover -s tools/guards -p "test_*.py"`.
+* **The rules' watch** (`tools/stack/rules.py`, #1400): a session reads `AGENTS.md` as it starts, and one that runs for hours would not see a rule merged meanwhile.
+  `claim.py` and `issues.py` print, after their fetch, the diff of each file that holds the rules (`AGENTS.md`, this document, the skill `pr` and `docs/decisions/README.md`) between the commit where the checkout's branch left `origin/main` (so that the branch's own changes are not taken for main's) and `origin/main` now, or the command that shows it when the diff is longer than 6,000 characters.
+  Nothing is remembered, so a checkout behind `main` is told at each run until the session works in one that holds the new text; a session learns of a rule as it reads the queue or takes its next issue, not in the middle of a task.
   It also tells a session that CI is red on `main` (#5155): the ruleset does not require a branch up to date with `main`, so two pull requests green each on its own can break it together, as #5067 and #5075 broke the rules' budget (#5153).
-  At the session's first prompt, and then at most once in five minutes, it reads through `gh` the last finished run of the workflow CI on `main`, a cancelled or skipped one passed over; when that run failed, it tells the session once per failing commit, with the run's link, and a green run forgets the commit told.
-  That read adds about 1 s to a prompt (2026-12-13); a `gh` that fails adds nothing.
-  Its tests sit beside the merge guard's.
+  It reads through `gh` the last finished run of the workflow CI on `main`, a cancelled or skipped one passed over, and tells of it, with the run's link, while that run is a failed one; a `gh` that fails tells nothing.
+  Its tests sit beside `claim.py`'s.
 * **Round trips of the open formats** (#1434, part of #1435): `crates/opensacred-data/src/round_trips.rs` writes random values of each type of a file and reads them back, with `proptest` (256 cases each) in CI.
   The binary files are postcard, which is not self-describing, so a field that serde leaves out of the output or writes by another shape breaks such a file silently: each of `heroes::Hero`, `netscript::Tree`, `world::Sector` and `world::Sprites` reads back as the value written, and its file of another version answers `DecodeError::Version`.
   Each type of a RON file (the world, the heroes, the trees' and their indexes, the sound, each table's record) reads back from the converter's layout (`utf8::pretty`) to a value that writes the same text again, with LF line ends only (#834); the text is compared rather than the value, since a value with a NaN is not equal to itself.
@@ -356,13 +371,13 @@ Every change reaches `main` through a pull request; the queue of work is the ope
   The sessions' queue holds the account's own issues and the daily update's app's alone, and they read no text of another account (§3.5) but at the maintainer's asking, as data: an accepted issue is retold by the maintainer in a session, which files it again in its own words with `Reported in #N`, reproduces it and closes both from its pull request.
   A contributor discusses a change on its issue first and is assigned to it, so that `claim.py` refuses it to the sessions (`CONTRIBUTING.md`).
   A contributor's pull request waits for the maintainer; at the maintainer's asking a session reviews its diff as data, runs nothing of it and pushes nothing to it.
-  Nothing of a contributor's branch is built or run on the maintainer's machine before its whole diff is read, above all `build.rs`, `Cargo.toml`, `tools/`, `pyproject.toml`, `.github/` and `.claude/`, whose hooks a session runs.
+  Nothing of a contributor's branch is built or run on the maintainer's machine before its whole diff is read, above all `build.rs`, `Cargo.toml`, `tools/` (its Git hooks run at a commit and a push in a checkout of the branch, §3.4), `pyproject.toml`, `.github/`, `.claude/`, `.agents/` and other agent configuration paths (`.agent/`, `_agents/`, `_agent/`, `.cursor/`, `.codex/`, `.gemini/`, `.mcp.json`, `GEMINI.md`), whose hooks, plugins or MCP servers a session would run.
   Questions, ideas and impressions go to the repository's Discussions, where docs/08 §3 holds as everywhere; the Wiki is off.
   A session under another account works as `AGENTS.md`, "Contributors", tells.
 * **Merging.**
   Squash merge only, the branch deleted on merge.
   Claude Code merges with `gh pr merge --squash --auto`, which waits for the checks.
-  What the maintainer merges, and which decisions and changes of `AGENTS.md` or a skill a session takes itself, is `AGENTS.md`'s, "Issues and pull requests": such a pull request is labeled `needs-maintainer`, and the merge guard (§3.4) refuses it by that label alone, as no hook can judge whether a change describes or changes a rule, or whether a decision's harm can be ruled out.
+  What the maintainer merges, and which decisions and changes of `AGENTS.md` or a skill a session takes itself, is `AGENTS.md`'s, "Issues and pull requests": such a pull request is labeled `needs-maintainer`, and the merge guard (§3.4) holds it by that label alone, as no check can judge whether a change describes or changes a rule, or whether a decision's harm can be ruled out; the maintainer merges it by taking the label off.
   A decision that waits is asked on its issue, labeled `needs-maintainer` until the maintainer's answer is posted on it, so that `issues.py` and `claim.py` leave it out (#4698).
   A decision plainly harmless to the play does not wait (#77, #163, #2856): the work would stall behind it, and the maintainer finds the decisions taken by their label `decision` (`gh pr list --state merged --label decision`), reads them after the merge and opens an issue for what to change.
   The maintainer merges only a pull request based on `main`: one merged while its base was another pull request's branch lands in that branch (#41).
@@ -390,8 +405,8 @@ Every change reaches `main` through a pull request; the queue of work is the ope
   So the tags are the only record: `Cargo.toml` has no version (Cargo takes `0.0.0`, and the crates are not published), and the build script `build.rs` of the converter and the game gives their `--version` from `git describe`: `0.4.2` on a tag, `0.4.2-3-gabc1234` three commits after it.
 * **Without an issue:** the daily `Dependencies: cargo update` pull request (`Cargo.lock` and `uv.lock` alone, label `deps`), which the Dependencies workflow opens as its app and auto-merges (§3.3).
 * **Protection.**
-  A ruleset on `main` for everyone, the repository's administrators included: changes only through a pull request, with the Linux, Windows, cargo deny and Mutants checks green (Mutants since #2690); no force pushes, no deletion.
-  There is no bypass, so the `cargo update` pull request goes the same way.
+  A ruleset on `main` for everyone, the repository's administrators included: changes only through a pull request, with the Linux, Windows, cargo deny, Mutants and Merge guard checks green (Mutants since #2690, Merge guard since #5871); no force pushes, no deletion.
+  There is no bypass, so the `cargo update` pull request goes the same way, and the maintainer too merges what the merge guard holds only by taking its label off (§3.4).
   A second ruleset keeps the version tags `v*` from being deleted or moved; creating one stays open, for the Release workflow.
 
 ### 3.7 Driving the game
@@ -667,6 +682,7 @@ Scope estimate: of the ≈5,900 game functions, on the order of 2,000–3,000 ne
   The job gives it the pull request's title and body from the event, as they stood when its run started, so that a body edited after the last push is read at the next; run on a description's file before `gh pr create`, it tells the same at once.
 * The Release workflow (`.github/workflows/release.yml`) runs every hour, versions the merged pull requests and releases at most once a day (§3.6).
 * The Mutants workflow (`.github/workflows/mutants.yml`, #1432) runs on every pull request and `cargo-mutants` on the lines that it changes in `opensacred-rules`, `opensacred-data` or `opensacred-formats`, on Linux alone and without a cache, since the three crates build without Bevy; it fails on a missed mutant or when it cannot measure them, and the ruleset requires it (§3.4, #2690).
+* The Merge guard workflow (`.github/workflows/guard.yml`, #5871) runs on each event of a pull request into `main` that can change its verdict (opened, a commit, an edit, a label put on or taken off) and fails while the pull request waits for the maintainer or would close an issue in passing; the ruleset requires it (§3.4).
 * The screenshot test runs in the Linux job on Mesa's software Vulkan (lavapipe), which is enough for it; the Windows job skips it, as its runner has no GPU.
 * The Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs every day: the dependency update's pull request and the `Deps` issues of newer incompatible releases (§3.3).
 * The FFmpeg workflow (`.github/workflows/ffmpeg.yml`, #1499) builds the release's `ffmpeg.exe` on Linux and tests it on Windows, on a pull request that changes `tools/ffmpeg/` or the workflow and when the Release workflow calls it (tools/README.md, "The release's FFmpeg").

@@ -1,0 +1,45 @@
+# The merge guard (#5871; AGENTS.md, "Issues and pull requests"; docs/03 §3.4), a check that the ruleset on main
+# requires: tools/guards/merge_guard.py fails it while a pull request carries the label needs-maintainer, puts that
+# label on one that touches the guardrails or that an account other than the maintainer's opened, and fails it too
+# while the merge would close an issue in passing (#4016). The maintainer merges what it holds by taking the label
+# off, which starts the run that passes.
+#
+# pull_request_target runs main's own copy of this workflow and of the script, with a token that may label, whatever
+# the pull request holds and wherever it comes from: nothing of the pull request's branch is checked out or run, and
+# its title, body and commit messages are read as data, through the event's file and the API.
+name: Merge guard
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read # the checkout of main
+  pull-requests: write # the label
+  issues: read # whether a number that a commit's message names is an open issue
+
+concurrency:
+  # A pull request's runs one at a time, in its events' order, so that the last event's run judges last. A run that
+  # waits gives way to a newer one, which reads the same labels and paths; only the run of the label's removal passes
+  # what has grounds to wait, so a removal overtaken so is made again.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Merge guard
+    # Not in forks.
+    if: github.repository == 'zarcsis/OpenSacred'
+    runs-on: ubuntu-latest
+    steps:
+      # The base's commit, main's, which is this event's default: never the pull request's head.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The repository's Python is uv's (docs/03 §2); the script needs only the standard library.
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Judge the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-project python -I tools/guards/merge_guard.py

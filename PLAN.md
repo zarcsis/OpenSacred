@@ -235,8 +235,8 @@ OpenSacred/
 ├─ pyproject.toml  uv.lock    the repository's Python through uv: the packages of tools/ (docs/03 §2)
 ├─ AGENTS.md                  the project's rules, for a session of any agent and for people
 ├─ CLAUDE.md                  one line that imports AGENTS.md for Claude Code
-├─ .claude/                   Claude Code's hooks, settings and the project skills `game` and `original`
-├─ .github/                   the issue forms, the pull request template and the workflows: CI, Mutants, Release, Dependencies, Priority, FFmpeg
+├─ .claude/                   the project's skills and subagents, as Claude Code reads them
+├─ .github/                   the issue forms, the pull request template and the workflows: CI, Mutants, Merge guard, Release, Dependencies, Priority, FFmpeg
 ├─ crates/
 │  ├─ opensacred-formats/     reading the original formats (PAK, TEX, GRN, sectors, NetScript, global.res, AMH templates)
 │  ├─ opensacred-locate/      (#1496, #1556) finding the installation: the player's GOG or Steam one for the converter, the developer's for the tools and the tests
@@ -253,6 +253,7 @@ OpenSacred/
 ├─ tools/game/                the game's remote-control client and the conformance tools
 ├─ tools/original/            the original's driver under Frida (#448)
 ├─ tools/stack/  tools/deps/   the process: the issues' claims and stacked pull requests, the daily dependency update
+├─ tools/guards/  tools/githooks/   the guardrails: the Rust checks at a commit and a push, the merge guard, and the Git hooks that run them (docs/03 §3.4)
 ├─ tools/ffmpeg/              the release's own FFmpeg build under the LGPL and its pinned sources (#1499)
 ├─ release/                   the player's archive's own files: its read-me, the licenses' template, the Fira Mono license (#1500)
 ├─ docs/                      the plan's details (§14): format specifications, prose notes on the original's behavior (docs/re/), decision log (docs/decisions/), the manifests of the GOG and Steam installations

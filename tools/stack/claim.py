@@ -19,7 +19,9 @@ lower case) made from origin/main (or --base) in the worktree
 `.claude/worktrees/<N>-<SLUG>` of the main checkout, and pushed at once, so that a session that looks next sees it; a
 branch that another session pushed meanwhile for the same issue is reported. Where the worktree or the push fails,
 the worktree and the branch go and the issue is unassigned again, so that it is free for the next try (#5290). CI
-runs on pull requests and on `main` alone, so the pushed branch costs no run.
+runs on pull requests and on `main` alone, so the pushed branch costs no run. The repository's Git hooks are pointed
+at `tools/githooks/` where they are not (#5871), and what `rules.py` tells is printed last: the rules changed on
+`main`, its CI red.
 
 Example
   uv run python -I tools/stack/claim.py 1401 claim              # then EnterWorktree with the path it prints
@@ -33,9 +35,13 @@ import argparse, json, re, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rules  # noqa: E402
 from stack import MAIN, REMOTE, Git  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+# The directory of the Git hooks (docs/03 §3.4), which `core.hooksPath` names: relative, so that each worktree runs
+# its own branch's hooks.
+HOOKS = 'tools/githooks'
 # The accounts whose issues are taken as the sessions' own: the maintainer's GitHub App of the daily dependency update
 # (#1550, tools/deps/daily.py), whose issues are made of the manifests' names, the registries' version numbers and the
 # checks' names alone, never of another's words.
@@ -156,6 +162,14 @@ def kind(issue):
     return name.lower()
 
 
+def hooks(git):
+    """Points the repository's Git hooks, every worktree's, at HOOKS where they are not: the checks at a commit and at
+    a push, which no agent's own hooks run."""
+    if git.run('config', '--get', 'core.hooksPath', check=False).stdout.strip() != HOOKS:
+        git.run('config', 'core.hooksPath', HOOKS)
+        print(f'core.hooksPath is {HOOKS} now: the Git hooks check each commit and push (docs/03 §3.4)')
+
+
 def take(number, slug, base, root=ROOT, github=None, dry_run=False):
     """Take the issue `number` into work as `<type>/<number>-<slug>` from `base`: the worktree's path."""
     if not SLUG.fullmatch(slug):
@@ -195,6 +209,7 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
     if dry_run:
         print(f"#{number} ({issue['title']}) is free: it would be {branch} from {base} in {tree}")
         return tree
+    hooks(git)
     github.assign(number)
     try:
         add(git, tree, branch, base)
@@ -229,6 +244,7 @@ def main():
     parser.add_argument('--dry-run', action='store_true', help='only the checks')
     args = parser.parse_args()
     take(args.number, args.slug, args.base, dry_run=args.dry_run)
+    rules.tell(Git(ROOT))
 
 
 if __name__ == '__main__':
