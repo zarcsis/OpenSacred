@@ -40,9 +40,7 @@ const PRIZE: u16 = 125;
 const NAME: u8 = 0x01;
 const NUMBER: u8 = 0x0B;
 const NUMBER_TOO: u8 = 0x9F;
-/// The game's word for gold (the text 1004), and the line's colours for a gain and a loss
-/// (`0xFFFFFF80`, `0xFFFF4040`).
-const GOLD_WORD: &str = "1004";
+/// The colours of a line of gold for a gain and a loss (`0xFFFFFF80`, `0xFFFF4040`).
 const GAIN: Color = Color::srgb(1.0, 1.0, 0.5);
 const LOSS: Color = Color::srgb(1.0, 0.25, 0.25);
 /// The game's word for experience (the text 1071) and its line's colour (`0xFFFFFF20`,
@@ -244,17 +242,8 @@ fn reward(
     let records = std::mem::take(&mut owed.0);
     let gold = |commands: &mut Commands, pack: &mut Pack, amount: i64| {
         pack.add_gold(amount);
-        let word = texts
-            .as_deref()
-            .and_then(|texts| texts.named(GOLD_WORD))
-            .unwrap_or_default();
         let colour = if amount < 1 { LOSS } else { GAIN };
-        Says::add(
-            commands,
-            hero,
-            Says::own(format!("{amount} {word}").trim_end().to_owned(), colour)
-                .higher(crate::lines::GOLD_HIGHER),
-        );
+        Says::add(commands, hero, Says::gold(amount, texts.as_deref(), colour));
     };
     for record in &records {
         if !for_hero(record) {

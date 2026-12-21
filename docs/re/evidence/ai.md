@@ -720,3 +720,22 @@ What was seen:
 - In the runs, goblins parted from a cell next to another goblin's, none sharing their own, five times: each of the pair on 3345,2664 and 3346,2665; one on 3358,2664 beside 3357,2665; and one on 3346,2665 and one on 3346,2666, each beside the other.
 
 The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/ai.md, "The peaceful creatures' behaviours".
+
+## The pick-ups' lines
+
+**Seen** 2026-12-21 for #5837 in the running original (the driver of #448): a new game of the Seraphim on bronze under the god mode; the engine's fill of a line probed at `0x6190B5` for the event's colour `+0x8`, text `+0x14`, value `+0x18`, `n` `+0x1C` and point, `0x558080`'s calls traced, and reaches logged at its sites `0x55841A`, `0x55862B`, `0x558A09`, `0x558B27`, `0x558D18`, `0x559005`, `0x5591D4` and at `0x5592B0`; items made at her feet by the driver's `item` and clicked, or taken by the key A; the frames' text rows counted by colour at the zoom 1.
+
+- **In the start's chapel**, its floor 1, each pick-up sent its line from its branch's site within the call, in the frame of its take, `n` 1 each:
+  - a gold pile of 19: `0x55841A`, `0xFFFFFF80`, the text `0x3EC`, the value 19; the amount and the gold's word over her head;
+  - a ring 4864, her ring slots empty: `0x558A09`, `0xFFFFFF80`, a key of a composed name, the value 0;
+  - the weapon 1711 into the backpack: `0x559005`, `0xFFFFFF80`, its composed name's key; its made name alone in pale yellow;
+  - the armour 3080, which her class's variant refuses her, into the backpack: `0x559005`, `0xFFFF0000`, the text 3080, its type's own key; its type's name in red;
+  - the armour 3080 again with the inventory's items' page shown and the cursor empty: `0x558B27`, `0xFFFF0000`, onto the cursor;
+  - the key A beside two gold piles of 19 and 21 and the weapon 1711: three calls of `0x558080` and their three lines in one frame, in the order of the take (the 19, the weapon, the 21), each from her point; 0.85 s on the weapon's line stood lowest, the 19's top 20 pixels over its and the 21's 14 over the 19's.
+- **In the house of 52,39** (its floors' layers at 3328,2519), the hero put on its floor 1 at 3334,2533 by the driver's `cell` and walked onto its stairs at 3334,2530, which took her to its floor 2 at 3334,2528:
+  - on the floor 1, a gold pile of 18 sent `n` 1, and the driver's `experience +5` its experience line, `n` 0, 67 ms before it: the gold line's top 18 to 19 pixels over the experience line's, both over the hero's legs;
+  - on the floor 2, a gold pile of 20 sent `n` 2, the experience line 67 ms after it: the gold line's top 201 pixels over the experience line's, the gold's at her chest and the experience's over the floor far below her;
+  - the element stones 6008 and 6009: `0x5591D4`, `0xFFFF80FF`, the texts 6008 and 6009, their types' own keys, `n` 2; the stone's name in pink at her waist.
+- Neither `0x55862B`, `0x558D18` nor `0x5592B0` was reached.
+
+The claims it bears: docs/re/ai.md, "The lines over the creatures", "The lines' senders".

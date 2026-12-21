@@ -3490,8 +3490,10 @@ fn deaths(
 /// `0x4AAAE0`; #1021): one that a count counts goes from its pack among the main quest's items
 /// (docs/re/items.md, "What becomes of the item"), and a count done runs its function. The
 /// quest's item sounds `UI_QUESTBOOK_WRITING`, any other `PICKUP01`, in the middle (the events
-/// `(9, 0x81)` and `(9, 0x80)`; #1167).
+/// `(9, 0x81)` and `(9, 0x80)`; #1167), and shows its line over its picker, which the quest's
+/// item does not (docs/re/ai.md, "The lines' senders").
 fn collect(
+    mut commands: Commands,
     mut live: Option<NonSendMut<Live>>,
     (mut taken, mut sounds): (
         MessageReader<crate::pickup::Taken>,
@@ -3502,11 +3504,18 @@ fn collect(
     mut queues: Queues,
     (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
 ) {
-    for &crate::pickup::Taken(item) in taken.read() {
+    for crate::pickup::Taken(item, line) in taken.read() {
+        let item = *item;
         let collected = live.as_mut().and_then(|live| {
             live.living = living_groups(npcs.as_deref(), minds.iter());
             live.collect(item)
         });
+        // The original takes a counted item before its other branches, with no line.
+        if collected.is_none()
+            && let Some((picker, says)) = line
+        {
+            crate::lines::Says::add(&mut commands, *picker, says.clone());
+        }
         let sound = if collected.is_some() {
             crate::pickup::QUESTS_ITEM
         } else {
