@@ -868,7 +868,7 @@ mod tests {
         let mut stone = Effects::default();
         stone.add(
             opensacred_rules::fight::Effect {
-                id: opensacred_rules::spells::HELD,
+                id: opensacred_rules::fight::TIME,
                 whole: 0,
                 value: 0.0,
                 art: u32::from(opensacred_rules::spells::STONE),

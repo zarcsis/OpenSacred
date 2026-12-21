@@ -532,9 +532,6 @@ pub fn types(fill: &Fill) -> impl Iterator<Item = u32> + '_ {
 /// The weapon kinds (`Weapon.pak +0x1E`) of the crossbows and the muskets (`0x427E80`), which a
 /// model shoots with the motion slot `0x8B`.
 const CROSSBOWS: [u8; 2] = [12, 14];
-/// The weapon kinds of the ranged weapons (`0x427ED0`): the bows, the crossbows, the pistols and
-/// the muskets.
-const RANGED: [u8; 4] = [7, 12, 13, 14];
 /// The weapon kinds that a creature's weapon that its model cannot shoot becomes: a bow, or a
 /// weapon of kind 1 (the swords and the axes).
 pub const BOW: u8 = 7;
@@ -754,7 +751,7 @@ pub fn created_weapon(step: Step, kind: Option<u8>, shots: Shots) -> Option<u8> 
     let of = |kinds: &[u8]| kind.is_some_and(|kind| kinds.contains(&kind));
     match step {
         Step::Crossbow => (of(&CROSSBOWS) && !shots.crossbow).then_some(BOW),
-        Step::Ranged => (of(&RANGED) && !shots.bow).then_some(BLADE),
+        Step::Ranged => (of(&crate::equipment::RANGED) && !shots.bow).then_some(BLADE),
     }
 }
 

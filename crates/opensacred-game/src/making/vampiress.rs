@@ -389,7 +389,7 @@ pub(super) fn summon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         Some([x, z]) => crate::followers::summon(
             commands,
             hero,
-            opensacred_rules::spells::summoned(arts.kind),
+            opensacred_rules::casts::summoned(arts.kind, 0),
             arts::wolf_level(experience.level, playing.level, !by_day),
             Vec3::new(x, here.y, z),
         ),
@@ -466,7 +466,7 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         crate::bite_sights::bite(commands, playing.target);
         let effect = opensacred_rules::fight::Effect {
             art: u32::from(making.art),
-            ..opensacred_rules::fight::Effect::new(15, 0.0)
+            ..opensacred_rules::fight::Effect::new(opensacred_rules::fight::TIME, 0.0)
         };
         // Its effect 15 freezes it in what it does (`npc_time`).
         commands

@@ -679,7 +679,7 @@ fn saddle(
 }
 
 /// Whether the hero rides, and holds a ranged weapon where it does (a bow, a crossbow or a gun:
-/// `fight::RANGED_KINDS`, `0x54A2A0`), for the arts' test of horseback (`0x54FC20`, `0x52FEEB`);
+/// `equipment::RANGED`, `0x54A2A0`), for the arts' test of horseback (`0x54FC20`, `0x52FEEB`);
 /// none on foot.
 pub fn riding_with(seat: Option<&Seat>, holding: Option<&crate::fight::Holding>) -> Option<bool> {
     seat.and_then(Seat::ridden)

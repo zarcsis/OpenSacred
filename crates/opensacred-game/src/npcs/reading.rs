@@ -47,7 +47,7 @@ impl Npcs {
     /// Whether the type `creature` is a big one, its `Creature.pak` flags' bit `0x02`
     /// (`0x426CB0`), which a kick knocks back less often (`opensacred_rules::arts::knockback_chance`).
     pub(crate) fn big(&self, creature: u32) -> bool {
-        self.table_flags(creature) & BIG != 0
+        self.table_flags(creature) & crowd::BIG != 0
     }
 
     /// The `Creature.pak` walk and run speeds of the type `creature` (`+0x26`, `+0x28`).

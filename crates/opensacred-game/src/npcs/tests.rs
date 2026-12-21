@@ -105,7 +105,7 @@ fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
     effects.add(
         opensacred_rules::fight::Effect {
             art: 1044,
-            ..opensacred_rules::fight::Effect::new(opensacred_rules::arts::SOULCATCHER, 1.0)
+            ..opensacred_rules::fight::Effect::new(opensacred_rules::spells::BORNE, 1.0)
         },
         40.0,
     );

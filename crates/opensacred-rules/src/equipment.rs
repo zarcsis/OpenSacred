@@ -541,12 +541,22 @@ pub const RIGHT_HAND: u8 = 13;
 /// The categories of the weapons and of the shields (`items.pak +0x2E`).
 const WEAPON: u8 = 5;
 const SHIELD: u8 = 13;
+/// The weapon kinds of `Weapon.pak +0x1E` that the rules ask by name: the bows and the
+/// crossbows.
+pub const BOW: u8 = 7;
+pub const CROSSBOW: u8 = 12;
+/// The guns' kinds (`0x54A340`): the pistols' 13 and the muskets' 14.
+pub const GUNS: [u8; 2] = [13, 14];
+/// The ranged weapons' kinds, the bows, the crossbows and the guns, with which a creature fights
+/// at range (`0x427ED0`, `0x54A2A0`; docs/re/fight.md, "Who fights") and which the skill 7 takes.
+pub const RANGED: [u8; 4] = [BOW, CROSSBOW, GUNS[0], GUNS[1]];
+
 /// The torches, which the left hand's slot takes whatever their kind (`0x43EFC0`), and so the
 /// left hand as a hero picks one up (`0x54ACC0`).
 pub const TORCHES: [u32; 2] = [5632, 5633];
 /// The weapon kinds that the left hand's slot takes (`0x43EFC0` by `0x427E30` and `0x427E80`):
 /// the bows, the crossbows, the pistols and the muskets.
-const LEFT_KINDS: [u8; 4] = [7, 12, 13, 14];
+const LEFT_KINDS: [u8; 4] = [BOW, CROSSBOW, GUNS[0], GUNS[1]];
 
 /// The hand whose slot is the first of the 19 to take the item of the type `item`, of the
 /// category `category` and the weapon kind `kind` (`Weapon.pak +0x1E`), as `sdk_EQUIP` puts a

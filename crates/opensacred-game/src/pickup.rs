@@ -27,7 +27,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use opensacred_data::heroes::Carried;
 use opensacred_rules::drops::{Dropped, Kind};
-use opensacred_rules::equipment::TORCHES;
+use opensacred_rules::equipment::{BOW, CROSSBOW, TORCHES};
 use opensacred_rules::inventory::{Grid, Placed, Put};
 
 use crate::attack::{self, Aim};
@@ -144,10 +144,9 @@ pub struct Picking {
 /// The pick-up's clip's rate over the attack speed's, which the other motions of the standing
 /// action's order play at alone (`0x544BD2`, #1255).
 const RATE: f32 = 1.8;
-/// The blend into the pick-up's clip, over its rate, and the longest blend (`0x593320`'s 0.25,
-/// seen in the original, #1255; **hypothesis**: seconds, as for the arts).
+/// The blend into the pick-up's clip, over its rate (`0x593320`'s 0.25, seen in the original,
+/// #1255; **hypothesis**: seconds, as for the arts).
 const BLEND: f32 = 0.25;
-const LONGEST_BLEND: f32 = 0.2;
 /// The longest clip that the pick-up waits for: a clip of times longer, or negative, takes the
 /// item at once (`0x558080`).
 const SANE: f32 = 10.0;
@@ -1214,7 +1213,7 @@ fn into_hands(
     if halves.iter().any(Option::is_some) || !opensacred_rules::equipment::may_use(wearer, asks) {
         return None;
     }
-    let left = TORCHES.contains(&asks.item) || matches!(asks.kind, 7 | 12);
+    let left = TORCHES.contains(&asks.item) || matches!(asks.kind, BOW | CROSSBOW);
     Some(if left { 0 } else { 1 })
 }
 
@@ -1226,10 +1225,10 @@ fn rate(attack_speed: f32) -> f32 {
     attack_speed / 100.0 * RATE
 }
 
-/// The blend into the pick-up's clip at the rate `rate`: [`BLEND`] over it, at most
-/// [`LONGEST_BLEND`].
+/// The blend into the pick-up's clip at the rate `rate`: [`BLEND`] over it, at most the clips'
+/// longest (`opensacred_rules::arts::clip_blend`).
 fn blend(rate: f32) -> Duration {
-    Duration::from_secs_f32((BLEND / rate.max(f32::EPSILON)).min(LONGEST_BLEND))
+    Duration::from_secs_f32(opensacred_rules::arts::clip_blend(BLEND, rate))
 }
 
 /// The hero that stands, once its way to an item it was sent to ends: within its reach of the

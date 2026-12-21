@@ -948,7 +948,7 @@ fn act(
                     f32::from(u16::try_from(spells::holds(record, level, false)).unwrap_or(3));
                 if cast.spell == spells::STONE {
                     let effect = opensacred_rules::fight::Effect {
-                        id: spells::HELD,
+                        id: opensacred_rules::fight::TIME,
                         whole: 0,
                         value: 0.0,
                         art: u32::from(cast.spell),

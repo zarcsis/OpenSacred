@@ -26,16 +26,7 @@ pub(super) const GUARDS_BY_HAND: u32 = 207;
 pub(super) const ATTACHED: [u8; 5] = [WEAPON, SHIELD, 8, 20, 25];
 /// The flag of a creature that casts no shadow (`Creature.pak +0x06`, `0x426D30`).
 pub(super) const NO_SHADOW: u8 = 0x10;
-/// A `Creature.pak` record's flag of a big type (`0x426CB0`).
-pub(super) const BIG: u8 = 0x02;
-/// The weapon kinds of `Weapon.pak +0x1E` held in the left hand: bows and crossbows.
-pub(super) const BOW: u8 = 7;
-pub(super) const CROSSBOW: u8 = 12;
-/// The weapon kinds of the guns (`0x54A340`): 13, the pistols, and 14, the muskets.
-pub(super) const GUNS: [u8; 2] = [13, 14];
-/// The weapon kinds of the ranged weapons, with which a creature fights at range (`0x427ED0`;
-/// docs/re/fight.md, "Who fights"): the bows, the crossbows and the guns.
-pub(super) const RANGED: [u8; 4] = [BOW, CROSSBOW, GUNS[0], GUNS[1]];
+pub(super) use opensacred_rules::equipment::{BOW, CROSSBOW, GUNS, RANGED};
 /// The arrows' types: the archers' shots' `ARROW_LONG.GRN` (`0x4EB700`) and the Wood Elf's
 /// special arrows' and the bow arts' (`opensacred_rules::arrows::projectile`).
 pub(super) const ARROWS: [u32; 8] = [
