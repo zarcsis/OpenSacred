@@ -27,6 +27,7 @@
 //! A follower's points of the levels it reaches are not shown (docs/decisions/interface.md, "A
 //! follower's points not shown").
 
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use opensacred_rules::fight::EffectLine;
 
@@ -514,6 +515,73 @@ const UPPER_FILL: Rect = Rect {
     max: Vec2::new(254.0, 221.0),
 };
 
+/// The rows of a list that the upper panel shows, as many as the original's eight skill slots
+/// fill: the skills' list's (`69 + 19i`) and the learning list's below its header (`67 + 19i`).
+const SHOWN_ROWS: usize = 8;
+
+/// The first row that the skills' list and the learning list show, where they hold more rows than
+/// [`SHOWN_ROWS`]: the mouse's wheel over the upper panel moves the list shown a row in each
+/// frame that it turns in, whatever its delta, as the saves' list scrolls
+/// (`saves_window::wheel`), and both go back to their first rows as the window shows.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Scroll {
+    /// The skills' list's first row shown.
+    skills: u8,
+    /// The learning list's first row shown.
+    learning: u8,
+}
+
+/// The rows of `sheet`'s skills' list, a slot's each and the line of the skills to learn below
+/// them while any wait, and of its learning list, the skills to learn while any wait.
+fn list_rows(sheet: &Sheet) -> (usize, usize) {
+    let waits = sheet.to_learn > 0;
+    let learning = if waits { sheet.candidates.len() } else { 0 };
+    (sheet.skills.len() + usize::from(waits), learning)
+}
+
+/// The first rows that `sheet`'s lists show from `scroll`, each kept to where its last row shows,
+/// the list shown moved a row by the wheel's turn `notch` of this frame, whatever its size (up
+/// toward its first row where it is above 0), while the mouse is over the upper panel.
+fn scrolled(sheet: &Sheet, scroll: Scroll, notch: Option<f32>) -> Scroll {
+    let (skills, learning) = list_rows(sheet);
+    let last = |rows: usize| u8::try_from(rows.saturating_sub(SHOWN_ROWS)).unwrap_or(u8::MAX);
+    let mut first = Scroll {
+        skills: scroll.skills.min(last(skills)),
+        learning: scroll.learning.min(last(learning)),
+    };
+    if let Some(notch) = notch.filter(|&notch| notch != 0.0 && !sheet.attributes) {
+        let (row, rows) = if sheet.learning {
+            (&mut first.learning, learning)
+        } else {
+            (&mut first.skills, skills)
+        };
+        *row = if notch > 0.0 {
+            row.saturating_sub(1)
+        } else {
+            row.saturating_add(1).min(last(rows))
+        };
+    }
+    first
+}
+
+/// The rows of a list of `count` rows that the upper panel shows from the row `first`: each one's
+/// index in the list and its place among those shown.
+fn shown_rows(first: u8, count: usize) -> impl Iterator<Item = (u8, f32)> {
+    (0_u8..)
+        .zip(usize::from(first)..count)
+        .take(SHOWN_ROWS)
+        .filter_map(|(place, row)| Some((u8::try_from(row).ok()?, f32::from(place))))
+}
+
+/// The places among the rows shown from the row `first` of the list's rows `pluses` that show.
+fn shown_pluses(pluses: &[u8], first: u8) -> Vec<u8> {
+    pluses
+        .iter()
+        .filter_map(|&row| row.checked_sub(first))
+        .filter(|&place| usize::from(place) < SHOWN_ROWS)
+        .collect()
+}
+
 /// What the mouse at `at`, in the window's pixels, is over of `sheet`'s window.
 fn hover_at(at: Vec2, sheet: &Sheet) -> Hover {
     let within =
@@ -536,12 +604,12 @@ fn hover_at(at: Vec2, sheet: &Sheet) -> Hover {
         } else {
             0
         };
-        return rows(shown)
-            .find(|&i| {
-                let y = 67.0 + ROW * f32::from(i);
+        return shown_rows(sheet.first.learning, shown)
+            .find(|&(_, place)| {
+                let y = 67.0 + ROW * place;
                 within(8.0, 252.0, y, y + 18.0)
             })
-            .map_or(Hover::None, Hover::Learn);
+            .map_or(Hover::None, |(i, _)| Hover::Learn(i));
     }
     if sheet.attributes {
         let width = if sheet.attribute_points > 0 {
@@ -556,8 +624,8 @@ fn hover_at(at: Vec2, sheet: &Sheet) -> Hover {
             })
             .map_or(Hover::None, Hover::Attribute);
     }
-    for i in rows(sheet.skills.len()) {
-        let y = 69.0 + ROW * f32::from(i);
+    for (i, place) in shown_rows(sheet.first.skills, sheet.skills.len()) {
+        let y = 69.0 + ROW * place;
         if within(8.0, 188.0, y, y + 18.0) {
             return Hover::SkillName(i);
         }
@@ -571,6 +639,7 @@ fn hover_at(at: Vec2, sheet: &Sheet) -> Hover {
 /// The fills that the hover `hover` of `sheet` draws, in the window's pixels.
 fn fills(hover: Hover, sheet: &Sheet) -> Vec<Rect> {
     let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::new(x0, y0, x1, y1);
+    let place = |i: u8, first: u8| f32::from(i.saturating_sub(first));
     match hover {
         Hover::None => Vec::new(),
         Hover::Block(block) => {
@@ -593,15 +662,15 @@ fn fills(hover: Hover, sheet: &Sheet) -> Vec<Rect> {
             vec![rect(6.0, y + 4.0, 12.0 + width, y + 21.0)]
         }
         Hover::SkillName(i) => {
-            let y = 69.0 + ROW * f32::from(i);
+            let y = 69.0 + ROW * place(i, sheet.first.skills);
             vec![rect(6.0, y + 2.0, 188.0, y + 19.0)]
         }
         Hover::SkillLevel(i) => {
-            let y = 69.0 + ROW * f32::from(i);
+            let y = 69.0 + ROW * place(i, sheet.first.skills);
             vec![rect(189.0, y + 2.0, 230.0, y + 19.0)]
         }
         Hover::Learn(i) => {
-            let y = 67.0 + ROW * f32::from(i);
+            let y = 67.0 + ROW * place(i, sheet.first.learning);
             vec![rect(6.0, y, 228.0, y + 24.0)]
         }
     }
@@ -959,6 +1028,8 @@ struct Sheet {
     /// While a portrait of the column is under the mouse (`0x75B340`, #1546): whether it is the
     /// hero's own.
     portrait: Option<bool>,
+    /// The first rows that the skills' list and the learning list show.
+    first: Scroll,
 }
 
 /// The attributes' descriptions (`0x6AC14E`).
@@ -1320,6 +1391,7 @@ fn sheet(
         effects: None,
         art: ArtValues::default(),
         portrait: None,
+        first: Scroll::default(),
     }
 }
 
@@ -1364,8 +1436,8 @@ fn pluses_of(
     } else {
         0
     };
-    let mut pluses: Vec<u8> = (0..8).take(rows).collect();
-    if !(attributes || learning) && to_learn > 0 && held < 8 {
+    let mut pluses: Vec<u8> = (0..rows).filter_map(|row| u8::try_from(row).ok()).collect();
+    if !(attributes || learning) && to_learn > 0 && held < opensacred_rules::fight::SLOTS {
         pluses.push(u8::try_from(held).unwrap_or(u8::MAX));
     }
     pluses
@@ -1433,6 +1505,7 @@ fn show(
         Option<Res<crate::game::Request>>,
     ),
     (pointer, ui_scale, screens): (Res<Pointer>, Res<UiScale>, Query<&Window>),
+    (wheel, mut scroll): (Res<AccumulatedMouseScroll>, ResMut<Scroll>),
     windows: Query<Entity, With<StatsWindow>>,
     mut last: Local<Option<Sheet>>,
 ) {
@@ -1516,18 +1589,35 @@ fn show(
                 })
         })
         .map(|mut sheet| {
-            if let Some(at) = screen_point(&pointer, &ui_scale, &screens) {
-                sheet.hover = hover_at(at - WINDOW.min, &sheet);
+            let at = screen_point(&pointer, &ui_scale, &screens).map(|at| at - WINDOW.min);
+            let over = at.is_some_and(|at| UPPER_FILL.contains(at));
+            sheet.first = scrolled(&sheet, *scroll, over.then_some(wheel.delta.y));
+            // The hero's lists keep their rows, which a click on a "+" takes; a follower's
+            // shows from the hero's rows kept to its own.
+            if sheet.portrait != Some(false) && *scroll != sheet.first {
+                *scroll = sheet.first;
+            }
+            if let Some(at) = at {
+                sheet.hover = hover_at(at, &sheet);
             }
             // The other list under C or a portrait, out of the learning mode, its "+" by the
             // shown creature's points (`0x6AAA1C`, `0x6AC310`, #1546).
-            if sheet.hover == Hover::Block(Block::C) || sheet.portrait.is_some() {
+            let other = sheet.hover == Hover::Block(Block::C) || sheet.portrait.is_some();
+            if other {
                 sheet.pluses = pluses_of(
                     (sheet.attribute_points, sheet.skill_points, sheet.to_learn),
                     (sheet.skills.len(), sheet.candidates.len()),
                     (!sheet.attributes, false),
                 );
             }
+            let first = if sheet.attributes != other {
+                0
+            } else if sheet.learning && !other {
+                sheet.first.learning
+            } else {
+                sheet.first.skills
+            };
+            sheet.pluses = shown_pluses(&sheet.pluses, first);
             sheet.description = texts
                 .as_deref()
                 .and_then(|texts| description(texts, &sheet));
@@ -1752,7 +1842,12 @@ fn show(
                 220.0,
                 (TO_LEARN, left),
             );
-            for (row, name) in (1_u8..).zip(&sheet.candidates) {
+            let shown = sheet
+                .candidates
+                .iter()
+                .skip(usize::from(sheet.first.learning))
+                .take(SHOWN_ROWS);
+            for (row, name) in (1_u8..).zip(shown) {
                 let y = 48.0 + ROW * f32::from(row);
                 write(name, Vec2::new(8.0, y), 220.0, (WHITE, left));
             }
@@ -1778,8 +1873,9 @@ fn show(
             write(&value.to_string(), Vec2::new(8.0, y), 220.0, (WHITE, right));
         }
     } else {
-        let mut row = 0_u8;
-        for (name, total, base) in &sheet.skills {
+        let first = usize::from(sheet.first.skills);
+        let shown = sheet.skills.iter().skip(first).take(SHOWN_ROWS);
+        for ((name, total, base), row) in shown.zip(0_u8..) {
             let y = 69.0 + ROW * f32::from(row);
             write(name, Vec2::new(8.0, y), 180.0, (WHITE, left));
             let colour = if *base >= sheet.level {
@@ -1795,10 +1891,16 @@ fn show(
                 39.0,
                 (colour, right),
             );
-            row += 1;
         }
-        if sheet.to_learn > 0 {
-            let y = 48.0 + ROW * f32::from(row + 1);
+        // The line of the skills to learn, the row below the last slot's, while it shows.
+        let line = sheet
+            .skills
+            .len()
+            .checked_sub(first)
+            .filter(|&place| place < SHOWN_ROWS)
+            .and_then(|place| u8::try_from(place).ok());
+        if let Some(place) = line.filter(|_| sheet.to_learn > 0) {
+            let y = 48.0 + ROW * f32::from(place + 1);
             write(
                 said(&sheet, "1099"),
                 Vec2::new(8.0, y),
@@ -2115,11 +2217,12 @@ fn spend(
     buttons: Res<ButtonInput<MouseButton>>,
     shown: Option<Res<Shown>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
-    (mut experience, mut learning, attributes, rules): (
+    (mut experience, mut learning, attributes, rules, scroll): (
         ResMut<Experience>,
         ResMut<Learning>,
         Res<Attributes>,
         Res<Rules>,
+        Res<Scroll>,
     ),
     (mut plus, mut arts, mut hero): (
         ResMut<crate::points::Plus>,
@@ -2149,7 +2252,7 @@ fn spend(
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
         return;
     };
-    let Some(i) = (0_u8..8).find(|&i| {
+    let Some(i) = (0_u8..).take(SHOWN_ROWS).find(|&i| {
         let corner = WINDOW.min + plus_at(i);
         Rect::from_corners(corner, corner + Vec2::splat(16.0)).contains(at)
     }) else {
@@ -2160,7 +2263,15 @@ fn spend(
     else {
         return;
     };
-    let slot = usize::from(i);
+    // The row of the list that the "+" stands at, from the first that the list shows.
+    let first = if attributes.0 {
+        0
+    } else if learning.0 {
+        scroll.learning
+    } else {
+        scroll.skills
+    };
+    let slot = usize::from(first) + usize::from(i);
     let first_empty = base.skills.iter().position(|&skill| skill == 0);
     if !takes_click(
         (points, learning.0, attributes.0),
@@ -2176,7 +2287,9 @@ fn spend(
     } else if !learning.0 {
         if attributes.0 {
             false
-        } else if base.skills[slot] != 0 && experience.skill_points > 0 {
+        } else if base.skills.get(slot).is_some_and(|&skill| skill != 0)
+            && experience.skill_points > 0
+        {
             base.0.raise_skill(slot, level, &mut experience.0)
         } else {
             if experience.to_learn() > 0 {
@@ -2349,10 +2462,16 @@ pub(crate) fn skills_command(
     })
 }
 
-/// The learning mode left as the window shows (`0x6A5FA0`).
-fn leave_learning(shown: Option<Res<Shown>>, mut learning: ResMut<Learning>) {
+/// The learning mode left as the window shows (`0x6A5FA0`), and the lists back at their first
+/// rows ([`Scroll`]).
+fn leave_learning(
+    shown: Option<Res<Shown>>,
+    mut learning: ResMut<Learning>,
+    mut scroll: ResMut<Scroll>,
+) {
     if shown.is_some_and(|shown| shown.is_changed() && shown.0) {
         learning.0 = false;
+        *scroll = Scroll::default();
     }
 }
 
@@ -2478,6 +2597,7 @@ impl Plugin for StatisticsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Attributes>()
             .init_resource::<Learning>()
+            .init_resource::<Scroll>()
             .init_resource::<LastFoe>()
             .init_resource::<Tally>()
             .init_resource::<Kills>()
@@ -2621,6 +2741,99 @@ mod tests {
             Hover::Attribute(1)
         );
         assert_eq!(hover_at(Vec2::new(240.0, 86.0), &attributes), Hover::None);
+    }
+
+    #[test]
+    fn a_list_longer_than_the_panel_scrolls_a_row_a_notch_its_rows_and_pluses_with_it() {
+        // Fifteen slots held and a skill to learn: sixteen rows, eight shown.
+        let mut sheet = Sheet {
+            skills: vec![("a".into(), 1, 1); 15],
+            to_learn: 1,
+            candidates: vec!["c".into(); 10],
+            ..Sheet::default()
+        };
+        assert_eq!(list_rows(&sheet), (16, 10));
+        let skills = |skills| Scroll {
+            skills,
+            learning: 0,
+        };
+        let down = |sheet: &Sheet, notches: usize| {
+            (0..notches).fold(Scroll::default(), |scroll, _| {
+                scrolled(sheet, scroll, Some(-1.0))
+            })
+        };
+        assert_eq!(down(&sheet, 3), skills(3));
+        assert_eq!(down(&sheet, 20), skills(8));
+        assert_eq!(scrolled(&sheet, skills(8), Some(1.0)), skills(7));
+        assert_eq!(
+            scrolled(&sheet, Scroll::default(), Some(1.0)),
+            Scroll::default()
+        );
+        // Off the panel, or with no notch, the rows stay, each kept to where its list's last
+        // row shows.
+        assert_eq!(scrolled(&sheet, skills(5), None), skills(5));
+        let beyond = Scroll {
+            skills: 12,
+            learning: 9,
+        };
+        let kept = Scroll {
+            skills: 8,
+            learning: 2,
+        };
+        assert_eq!(scrolled(&sheet, beyond, Some(0.0)), kept);
+        // The attributes' list does not scroll; the learning mode scrolls its own list.
+        sheet.attributes = true;
+        assert_eq!(scrolled(&sheet, skills(5), Some(-1.0)), skills(5));
+        sheet.attributes = false;
+        sheet.learning = true;
+        let learning = Scroll {
+            skills: 5,
+            learning: 1,
+        };
+        assert_eq!(scrolled(&sheet, skills(5), Some(-1.0)), learning);
+        // The base's eight slots, all held, do not scroll.
+        let eight = Sheet {
+            skills: vec![("a".into(), 1, 1); 8],
+            ..Sheet::default()
+        };
+        assert_eq!(
+            scrolled(&eight, Scroll::default(), Some(-1.0)),
+            Scroll::default()
+        );
+        // Scrolled by three, the first row shown is the fourth slot's, its fill at the first
+        // row's place, and the last shown the eleventh's.
+        sheet.learning = false;
+        sheet.first = skills(3);
+        assert_eq!(hover_at(Vec2::new(20.0, 70.0), &sheet), Hover::SkillName(3));
+        assert_eq!(
+            hover_at(Vec2::new(200.0, 90.0), &sheet),
+            Hover::SkillLevel(4)
+        );
+        assert_eq!(
+            fills(Hover::SkillLevel(4), &sheet),
+            [Rect::new(189.0, 90.0, 230.0, 107.0)]
+        );
+        assert_eq!(
+            hover_at(Vec2::new(20.0, 202.0), &sheet),
+            Hover::SkillName(10)
+        );
+        sheet.learning = true;
+        sheet.first = Scroll {
+            skills: 0,
+            learning: 2,
+        };
+        assert_eq!(hover_at(Vec2::new(20.0, 68.0), &sheet), Hover::Learn(2));
+        assert_eq!(
+            fills(Hover::Learn(2), &sheet),
+            [Rect::new(6.0, 67.0, 228.0, 91.0)]
+        );
+        // Every row's "+", the first empty slot's beyond the eighth too, each shown at its
+        // place among the rows shown.
+        let pluses: Vec<u8> = (0..15).collect();
+        assert_eq!(pluses_of((0, 1, 0), (15, 3), (false, false)), pluses);
+        assert_eq!(pluses_of((0, 0, 1), (15, 3), (false, false)), [15]);
+        assert_eq!(shown_pluses(&[15], 8), [7]);
+        assert_eq!(shown_pluses(&[0, 1, 2, 3, 10, 11, 15], 3), [0, 7]);
     }
 
     #[test]
