@@ -355,15 +355,12 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         by: hero,
         on: chosen,
     });
-    // The Gladiator's bare-handed one holds its creature 3 s at least, as a knock does,
-    // without ending what it does (the slot 210, `0x502711`, #3429).
-    if making.art == opensacred_rules::casts::GLADIATORS_ATTACKE
-        && holding.is_none_or(|holding| holding.0.class == 0)
-    {
+    // The Gladiator's bare-handed one holds its creature, without ending what it does (#3429).
+    if let Some(seconds) = arts::attacke_holds(making.art, holding.map(|holding| holding.0.class)) {
         commands
             .entity(chosen)
             .entry::<Mind>()
-            .and_modify(|mut mind| mind.held_at_least(BARE_ATTACKE_HOLD));
+            .and_modify(move |mut mind| mind.held_at_least(seconds));
     }
     playing.target = chosen;
     playing.struck += 1;
@@ -615,7 +612,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .and_then(|(model, ..)| bone(model, &WEAPON_BONES, children, (bones, worn)))
     };
     let hand = || bone(hero, &[HAND_BONE], children, (bones, worn));
-    for (point, truncated) in rundum_points((held_bone(1), hand), held_bone(0), here) {
+    for (point, truncated) in arts::rundum_points((held_bone(1), hand), held_bone(0), here) {
         let radius = |reach| {
             let radius = rundum_radius(record, playing.level, reach);
             if truncated { radius.trunc() } else { radius }

@@ -17,8 +17,7 @@ pub(crate) fn may_knock(level: u32, mind: &minds::Mind, boss: bool) -> bool {
 /// creature of `mind`, a boss where `boss` (its rank, [`is_boss`]) (`0x4FC9D0`,
 /// `arts::knockback_chance`).
 pub(crate) fn knocks_back(dice: &mut Rng, level: u32, mind: &Mind, boss: bool) -> bool {
-    let chance = arts::knockback_chance(level, (mind.creature, mind.level), boss, mind.big);
-    to_f32(dice.below(100)) < chance
+    arts::knocks_back(level, (mind.creature, mind.level), (boss, mind.big), dice)
 }
 
 /// Whether the creature `entity` is a boss (`+0x1F4` bit `0x80000`), by its rank.
@@ -236,11 +235,17 @@ pub(super) fn knock(
             let here = transform.translation.xz();
             if let Some((other, at)) = others
                 .iter()
-                .filter(|&(e, _, mind, health)| {
-                    e != entity && e != knock.by && !mind.big && health.current > 0
+                .filter(|&(e, at, mind, health)| {
+                    e != entity
+                        && e != knock.by
+                        && arts::thrown_meets(
+                            (opensacred_rules::minds::Spot::new(here.x, here.y), own),
+                            crate::followers::spot(at.translation),
+                            (mind.big, health.current > 0),
+                        )
                 })
                 .map(|(e, at, ..)| (e, at.translation))
-                .find(|(_, at)| (at.xz() - here).length() < own + crate::arrows::size(0))
+                .next()
             {
                 let to_it = (at.xz() - here).into();
                 debug!("making: {entity} thrown knocks {other} over");

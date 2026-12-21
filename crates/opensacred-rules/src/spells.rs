@@ -16,6 +16,7 @@
 use opensacred_data::tables::Spell;
 
 use crate::fight::{Effect, Rank, to_f32};
+use crate::spawning::Dice;
 
 /// The Mage's spells: the stone skin, `STEINHAUT`; the fireball, `FEUERBALL`, his first; the
 /// healing, `HEILKRAFT`; and the regeneration, `REIKI`.
@@ -77,6 +78,49 @@ pub fn changes(class: u8, big: bool, creature: u32, rank: Rank, hero: u32, level
         to_f32(creature)
     };
     class != 10 && !big && creature < 0.4 * to_f32(hero) + 5.0 * to_f32(level)
+}
+
+/// A hostile creature that the changeling may change, as [`changed`] weighs it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Changeable<T> {
+    /// The creature.
+    pub id: T,
+    /// Its distance from the Wood Elf.
+    pub distance: f32,
+    /// Its `Creature.pak` class.
+    pub class: u8,
+    /// Whether its type is big.
+    pub big: bool,
+    /// Its level.
+    pub level: u32,
+    /// Its rank.
+    pub rank: Rank,
+}
+
+/// The creatures of `hostiles` that the changeling at the level `level` of the Wood Elf of level
+/// `hero` changes, nearest first, each with the animal it becomes by a roll (`0x525C8C`,
+/// `0x795E20`): those within [`CHANGES_WITHIN`] that it [`changes`], the nearest [`CHANGES_MOST`]
+/// of them (docs/decisions/arts.md, "The changeling takes the nearest 20").
+pub fn changed<T>(
+    hostiles: impl IntoIterator<Item = Changeable<T>>,
+    (hero, level): (u32, u32),
+    dice: &mut impl Dice,
+) -> Vec<(Changeable<T>, u32)> {
+    let mut changed: Vec<Changeable<T>> = hostiles
+        .into_iter()
+        .filter(|c| {
+            c.distance < CHANGES_WITHIN && changes(c.class, c.big, c.level, c.rank, hero, level)
+        })
+        .collect();
+    changed.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    changed.truncate(CHANGES_MOST);
+    changed
+        .into_iter()
+        .map(|c| {
+            let roll = dice.below(u32::try_from(ANIMALS.len()).unwrap_or(1));
+            (c, ANIMALS[usize::try_from(roll).unwrap_or(0)])
+        })
+        .collect()
 }
 
 /// How long the changeling of `spell` at the level `level` keeps a creature of the rank `rank`
@@ -1321,6 +1365,16 @@ pub fn holding_sight(spell: &Spell, level: u32, caster: u32, target: u32) -> f32
     to_f32(value(spell, 0, level)) * factor
 }
 
+/// Whether the irritation or the conversion `spell` holds its target, hostile (`hostile`) and
+/// alive (`alive`), of the rank `rank` and of a big type or not (`big`) (`0x524196`, `0x5242D3`):
+/// neither a boss nor a champion (`+0x2B8` bit `0x40`), nor of a big type for the conversion.
+pub fn holds_target(spell: u16, (hostile, alive): (bool, bool), rank: Rank, big: bool) -> bool {
+    hostile
+        && alive
+        && !matches!(rank, Rank::Boss | Rank::Champion)
+        && !(spell == CONVERSION && big)
+}
+
 /// What the holding spell `spell` gives its target of the level `target`, cast at the level `level`
 /// by a caster of the level `caster` (the action 7, `0x5B5BB3` and `0x5B5EE2`): the effect
 /// [`crate::arts::DOMINATED`] for the irritation, [`CONVERTED`] for the conversion, of the whole value the
@@ -1507,6 +1561,51 @@ pub fn healing(spell: &Spell, level: u32, lore: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_changeling_changes_the_nearest_that_it_may_each_into_an_animal_by_a_roll() {
+        let near = |id, distance, big| Changeable {
+            id,
+            distance,
+            class: 1,
+            big,
+            level: 1,
+            rank: Rank::Common,
+        };
+        let mut hostiles: Vec<_> = (0..25)
+            .map(|i| near(i, 100.0 - f32::from(i), false))
+            .collect();
+        hostiles.push(near(30, 1.0, true));
+        hostiles.push(near(31, CHANGES_WITHIN, false));
+        let mut dice = crate::spawning::Rng::of(0, 0, 1);
+        let changed = changed(hostiles, (10, 1), &mut dice);
+        let ids: Vec<u8> = changed.iter().map(|(c, _)| c.id).collect();
+        // The nearest 20 of those it may change, the big one and the one at the bound left out.
+        assert_eq!(ids, (5..25).rev().collect::<Vec<u8>>());
+        assert!(changed.iter().all(|(_, animal)| ANIMALS.contains(animal)));
+    }
+
+    #[test]
+    fn the_irritation_holds_a_hostile_living_common_creature_and_the_conversion_no_big_one() {
+        let common = Rank::Common;
+        assert!(holds_target(IRRITATION, (true, true), common, true));
+        assert!(holds_target(
+            CONVERSION,
+            (true, true),
+            Rank::Levelled,
+            false
+        ));
+        assert!(!holds_target(CONVERSION, (true, true), common, true));
+        assert!(!holds_target(IRRITATION, (false, true), common, false));
+        assert!(!holds_target(IRRITATION, (true, false), common, false));
+        assert!(!holds_target(IRRITATION, (true, true), Rank::Boss, false));
+        assert!(!holds_target(
+            IRRITATION,
+            (true, true),
+            Rank::Champion,
+            false
+        ));
+    }
 
     #[test]
     fn a_cast_turns_its_caster_by_its_spell() {
@@ -2281,5 +2380,20 @@ mod tests {
         // A cry of one effect: no second value to halve.
         assert_eq!(war_cry_shared(&cry[..1])[0].0.value, 0.0);
         assert!(war_cry_signed(499.9) && !war_cry_signed(WAR_CRY_SIGN_WITHIN));
+    }
+
+    #[test]
+    fn the_changeling_leaves_one_at_its_bound() {
+        let near = |id, distance| Changeable {
+            id,
+            distance,
+            class: 1,
+            big: false,
+            level: 1,
+            rank: Rank::Common,
+        };
+        let mut dice = crate::spawning::Rng::of(0, 0, 1);
+        let changed = changed([near(0, CHANGES_WITHIN), near(1, 10.0)], (10, 1), &mut dice);
+        assert_eq!(changed.iter().map(|(c, _)| c.id).collect::<Vec<u8>>(), [1]);
     }
 }

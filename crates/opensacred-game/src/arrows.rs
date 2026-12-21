@@ -1130,22 +1130,17 @@ fn fly(
                                 )
                         })
                     })
-                    .map(|(e, at, ..)| (e, at.translation))
+                    .map(|(e, at, ..)| (e, crate::followers::spot(at.translation)))
                     .chain(
                         hero.filter(|&(_, _, body, health)| {
                             body.level() == level
                                 && health.current > 0
                                 && shooter.is_some_and(minds::Mind::hostile)
                         })
-                        .map(|(e, at, ..)| (e, at.translation)),
+                        .map(|(e, at, ..)| (e, crate::followers::spot(at.translation))),
                     );
-                let next = foes
-                    .filter(|&(e, _)| e != current)
-                    .map(|(e, at)| (e, (at - struck).xz().length()))
-                    .filter(|&(_, distance)| distance < arrows::BLADE_NEXT_WITHIN)
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .map(|(e, _)| e);
-                arrow.target = next.unwrap_or(current);
+                let struck = crate::followers::spot(struck);
+                arrow.target = arrows::blade_next(current, struck, foes);
             }
             continue;
         }

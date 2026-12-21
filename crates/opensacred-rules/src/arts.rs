@@ -22,6 +22,11 @@ pub use attacke::{
 pub use bolts::{
     BFG_BEYOND, Bolt, SECOND_BOLT_LEFT, bolt_damages, bolt_damages_by, second_bolt_due,
 };
+pub use choices::{
+    Aim, BARE_ATTACKE_HOLD, Sting, Under, aim, attacke_holds, backbreaker_flight, cannon_reach,
+    glance_damages, glance_target, knocks_back, line_strikes, rundum_points, rune_teaches,
+    shell_strikes, thrown_meets, told_times, viper_stung,
+};
 
 /// The bit of an entry's flags that marks an art new to the spells page: the adder sets it on
 /// every art it adds (`0x580750`), a rune's and a new game's first alike, and a rune on every art
@@ -4415,5 +4420,6 @@ impl Arts {
 
 mod attacke;
 mod bolts;
+mod choices;
 #[cfg(test)]
 pub(crate) mod tests;

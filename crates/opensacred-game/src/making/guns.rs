@@ -34,27 +34,6 @@ impl Flames {
     }
 }
 
-/// How far the cannon's shot from `from` along the unit `direction` on `level` reaches: by steps
-/// of [`arts::CANNON_STEP`], at most [`arts::CANNON_STEPS`], to the last before the first whose
-/// cell it may not pass, one that may be neither walked on nor flown over by an arrow
-/// ([`crate::terrain::Heights::passes`], `0x636A60`).
-pub(super) fn cannon_reach(
-    heights: &crate::terrain::Heights,
-    from: Vec2,
-    direction: Vec2,
-    level: crate::terrain::Level,
-) -> f32 {
-    let mut reach = 0.0;
-    for step in 1..=arts::CANNON_STEPS {
-        let at = from + direction * arts::CANNON_STEP * to_f32(step);
-        if !heights.passes(crate::paths::cell_of(at.x, at.y), level) {
-            break;
-        }
-        reach = arts::CANNON_STEP * to_f32(step);
-    }
-    reach
-}
-
 /// The Dwarf's flamethrower, mortar and cannon, their damages by his multipliers and his gun's
 /// (`0x514790`, `0x4D21C0`).
 pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
@@ -121,15 +100,17 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         .filter(|(.., health)| health.current > 0)
         .map(|(_, at, ..)| at.translation());
     let first = playing.points.first().copied().unwrap_or(0.5);
+    let flat = |v: Vec2| opensacred_rules::minds::Spot::new(v.x, v.y);
     let hostile_near = |from: Vec2, to: Vec2| -> Vec<(Entity, &Mind)> {
         creatures
             .iter()
             .filter(|&(entity, at, mind, health)| {
                 let size = sizes.get(entity).map_or(crate::arrows::size(0), |s| s.0);
-                mind.hostile()
-                    && health.current > 0
-                    && segment_distance(at.translation().xz(), from, to)
-                        < crate::arrows::size(0) + size
+                arts::line_strikes(
+                    (flat(at.translation().xz()), size),
+                    mind.hostile() && health.current > 0,
+                    (flat(from), flat(to)),
+                )
             })
             .map(|(entity, _, mind, _)| (entity, mind))
             .collect()
@@ -278,7 +259,11 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             }
             let direction = line.try_normalize().unwrap_or(facing);
             let from = here.xz();
-            let far = from + direction * cannon_reach(heights, from, direction, body.level());
+            let level = body.level();
+            let reach = arts::cannon_reach(flat(from), flat(direction), |at| {
+                heights.passes(crate::paths::cell_of(at.x, at.y), level)
+            });
+            let far = from + direction * reach;
             // Each creature near the line once
             // (docs/decisions/arts.md, "Cannon strikes each creature near its line once").
             let struck = hostile_near(from, far);

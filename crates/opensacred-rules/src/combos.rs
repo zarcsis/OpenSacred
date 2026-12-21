@@ -1,11 +1,13 @@
 //! A hero's combos (docs/re/arts.md, "A hero's combos"): the four that every hero has, their
-//! steps (an art and its level each), their time, speed and regeneration, and what a combat master
-//! asks for making one. `opensacred-game` keeps them and runs them in play (`combos`, #1531) and
+//! steps (an art and its level each), their time, speed and regeneration, what each step of one
+//! that runs is made on ([`step_target`]), and what a combat master asks for making one.
+//! `opensacred-game` keeps them and runs them in play (`combos`, #1531) and
 //! shows them (`combos_page`, `art_slots`).
 
 use opensacred_data::tables::Arts as Tables;
 
 use crate::arts;
+use crate::minds::Spot;
 
 /// The combos a hero has, made empty by its stats' constructor (`0x55E1B0`), and the first's id
 /// (`0x200` and the index).
@@ -55,6 +57,153 @@ pub fn step_score(class: u8, nearer: bool, (level, hero_level): (u32, u32)) -> u
         score += SCORE;
     }
     score
+}
+
+/// A creature of the hero's list of hostiles for a combo's step (`0xAD3CE0`, nearest first, 55 at
+/// most, as his look's last pass left it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Listed<T> {
+    /// The creature.
+    pub id: T,
+    /// Its place on the ground's plane.
+    pub at: Spot,
+    /// Whether it is alive (`0x549080`): one that died since the look's last pass is not.
+    pub alive: bool,
+    /// Whether the hero may strike it, alive and hostile to him (`0x549000`).
+    pub strikes: bool,
+    /// Its `Creature.pak` class.
+    pub class: u8,
+    /// Its level.
+    pub level: u32,
+}
+
+/// What a combo's step is made on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aim<T> {
+    /// Its art on the creature, or on the hero himself, at the order's point where `true`.
+    On(T, bool),
+    /// Its order refused by the launch test, so that the next step is given at the next update
+    /// (`0x4FD488`–`0x4FD4AB`).
+    Refused,
+}
+
+/// The order of the step's art `art` of the kind of target `launch`, the hero `hero` at `here` of
+/// the level `level`, the run's creature `target` and whether its first step was `given`, of his
+/// list `listed` and the bodies `dead` about him, nearest first, `reaches` a straight way from him
+/// (docs/re/arts.md, "A hero's combos"). Each step on a creature takes the order's point.
+///
+/// The first step is the order's (`0x542B5B`), on its creature as the launch test takes it
+/// (`0x51D840`): the kind 1 and the jumps on one he may strike, the kind 4 on a body, else
+/// refused; the kind 0 on one he may strike, else at the point; the kind 3 at the point; a boon
+/// and the kinds 2 and 5 on the hero, as the next ones (docs/decisions/arts.md, "Combo's self-boon
+/// after a kill").
+///
+/// The next ones take their creature anew by the art's kind (`0x4FE870`, from `0x4FEA68`):
+///
+/// - a boon, and the kinds 2 and 5, the hero himself, but the Daemon's arts that keep their
+///   creature ([`KEEP_THEIR_CREATURE`]); the kind 3 the order's point (docs/decisions/arts.md,
+///   "Combo's self-boon after a kill");
+/// - a jump ([`arts::JUMPS`]), another always: the first of the list other than the step's
+///   creature that he may strike and reaches;
+/// - the kind 1 keeps a creature he may strike; else, of the list, the first of the highest score
+///   among those he may strike ([`step_score`]), its nearness against the best so far, the step's
+///   creature first (`0x4FEB85`–`0x4FEC8B`);
+/// - the kind 4 keeps a body, else takes the first of the list not alive (`0x4FEABA`);
+/// - the kind 0 keeps a creature he may strike, else the order's point.
+///
+/// None where a jump, the kind 1 or the kind 4 finds none: the combo ends.
+pub fn step_target<T: Copy + PartialEq>(
+    (art, launch): (u16, Option<u8>),
+    (hero, here, level): (T, Spot, u32),
+    (target, given): (Option<T>, bool),
+    (listed, dead): (&[Listed<T>], &[(T, Spot)]),
+    reaches: impl Fn(Spot) -> bool,
+) -> Option<Aim<T>> {
+    use arts::Style;
+    let style = arts::style(art);
+    let own = target.filter(|&target| target != hero);
+    let strikes = |id: T| listed.iter().any(|l| l.id == id && l.strikes);
+    let body =
+        |id: T| dead.iter().any(|&(e, _)| e == id) || listed.iter().any(|l| l.id == id && !l.alive);
+    let known = |id: T| {
+        listed
+            .iter()
+            .map(|l| (l.id, l.at))
+            .chain(dead.iter().copied())
+            .find(|&(e, _)| e == id)
+            .map(|(_, at)| at)
+    };
+    if matches!(
+        style,
+        Some(
+            Style::Boon
+                | Style::Frenzy
+                | Style::Bolts
+                | Style::Glance
+                | Style::Changeling
+                | Style::Dash
+        )
+    ) || matches!(launch, Some(2 | 5))
+    {
+        if launch == Some(2)
+            && KEEP_THEIR_CREATURE.contains(&art)
+            && let Some(own) = own
+        {
+            return Some(Aim::On(own, true));
+        }
+        return Some(Aim::On(hero, style == Some(Style::Dash)));
+    }
+    if !given {
+        return Some(match launch {
+            Some(3) => Aim::On(hero, true),
+            Some(4) => own
+                .filter(|&own| body(own))
+                .map_or(Aim::Refused, |own| Aim::On(own, true)),
+            Some(1) => own
+                .filter(|&own| strikes(own))
+                .map_or(Aim::Refused, |own| Aim::On(own, true)),
+            _ => Aim::On(own.filter(|&own| strikes(own)).unwrap_or(hero), true),
+        });
+    }
+    if arts::JUMPS.contains(&art) {
+        return listed
+            .iter()
+            .find(|l| Some(l.id) != own && l.strikes && reaches(l.at))
+            .map(|l| Aim::On(l.id, true));
+    }
+    match launch {
+        Some(3) => Some(Aim::On(hero, true)),
+        Some(4) => match own.filter(|&own| body(own)) {
+            Some(own) => Some(Aim::On(own, true)),
+            None => listed
+                .iter()
+                .find(|l| Some(l.id) != own && !l.alive)
+                .map(|l| Aim::On(l.id, true)),
+        },
+        Some(1) => match own.filter(|&own| strikes(own)) {
+            Some(own) => Some(Aim::On(own, true)),
+            None => {
+                let from = |at: Spot| (at - here).length();
+                // The best so far, its score from −1, the step's creature's place first: each
+                // later one earns the nearness against it alone.
+                let mut best: Option<(T, u32)> = None;
+                let mut best_d = own.and_then(known).map_or(f32::INFINITY, from);
+                for l in listed.iter().filter(|l| l.strikes) {
+                    let d = from(l.at);
+                    let score = step_score(l.class, d < best_d, (l.level, level));
+                    if best.is_none_or(|(_, best)| score > best) {
+                        best = Some((l.id, score));
+                        best_d = d;
+                    }
+                }
+                best.map(|(id, _)| Aim::On(id, true))
+            }
+        },
+        _ => Some(Aim::On(
+            own.filter(|&own| strikes(own)).unwrap_or(hero),
+            true,
+        )),
+    }
 }
 
 /// Whether the combo's runner (`0x4FE870`) gives the next step at this run of a step's art `art`
@@ -254,6 +403,109 @@ fn narrow(value: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_first_step_takes_the_orders_creature_and_the_next_their_own_by_their_kind() {
+        let (hero, foe, boar, far, body) = (1, 2, 3, 4, 5);
+        let mut target = Some(foe);
+        let mut given = false;
+        let on = |id| Some(Aim::On(id, true));
+        let listed = |id, x, alive: bool, class, level| Listed {
+            id,
+            at: Spot::new(x, 0.0),
+            alive,
+            strikes: alive,
+            class,
+            level,
+        };
+        // The hero of level 1: the goblin of the order, a boar nearer, a goblin farther.
+        let list = [
+            listed(boar, 20.0, true, 6, 2),
+            listed(foe, 30.0, true, 2, 1),
+            listed(far, 90.0, true, 2, 1),
+        ];
+        let dead = [(body, Spot::new(10.0, 0.0))];
+        let here = (hero, Spot::new(0.0, 0.0), 1);
+        let all = |_: Spot| true;
+        let aim = |art, run: (Option<u32>, bool), list: &[Listed<u32>], dead: &[(u32, Spot)]| {
+            step_target(art, here, run, (list, dead), all)
+        };
+
+        // The first step: the order's creature and point, as the launch test takes them; a jump
+        // at the clicked goblin, the boar nearer.
+        let run = (target, given);
+        assert_eq!(aim((1003, Some(1)), run, &list, &dead), on(foe));
+        assert_eq!(aim((1071, Some(1)), run, &list, &dead), on(foe));
+        assert_eq!(aim((1034, Some(4)), run, &list, &dead), Some(Aim::Refused));
+        assert_eq!(aim((1071, Some(0)), run, &list, &dead), on(foe));
+        assert_eq!(
+            aim((1082, Some(5)), run, &list, &dead),
+            Some(Aim::On(hero, false))
+        );
+        target = Some(body);
+        let run = (target, given);
+        assert_eq!(aim((1071, Some(1)), run, &list, &dead), Some(Aim::Refused));
+        assert_eq!(aim((1034, Some(4)), run, &list, &dead), on(body));
+        assert_eq!(aim((1071, Some(0)), run, &list, &dead), on(hero));
+        assert_eq!(
+            aim((1003, Some(1)), (None, given), &list, &dead),
+            Some(Aim::Refused)
+        );
+
+        // The next steps take theirs anew: the kind 1 keeps a creature it may strike, a boon
+        // the hero.
+        given = true;
+        target = Some(foe);
+        let run = (target, given);
+        assert_eq!(aim((1071, Some(1)), run, &list, &dead), on(foe));
+        assert_eq!(
+            aim((1082, Some(5)), run, &list, &dead),
+            Some(Aim::On(hero, false))
+        );
+        // The jumps take another always, the first reached of the list.
+        assert_eq!(aim((1003, Some(1)), run, &list, &dead), on(boar));
+        assert_eq!(
+            step_target((1003, Some(1)), here, run, (&list, &dead), |at| at.x > 50.0),
+            on(far)
+        );
+        assert_eq!(aim((1003, Some(1)), run, &list[1..2], &dead), None);
+        // Its creature dead, 10 away: none nearer than it; the boar first, 5 (the level), then
+        // the goblin 5 + 5 above it, and the farther goblin's tie keeps it.
+        let run = (Some(body), given);
+        assert_eq!(aim((1071, Some(1)), run, &list, &dead), on(foe));
+        // The nearer goblin of level 20: the farther one's level wins it.
+        let far_level = [list[0], listed(foe, 30.0, true, 2, 20), list[2]];
+        assert_eq!(aim((1071, Some(1)), run, &far_level, &dead), on(far));
+        // Its creature dead 95 away: the boar first, nearer than it, 5 + 5; the goblins after it
+        // earn no nearness against the boar, 5 and 5 + 5, neither above.
+        let dead_far = [(body, Spot::new(95.0, 0.0))];
+        assert_eq!(aim((1071, Some(1)), run, &far_level, &dead_far), on(boar));
+        // None to strike: the combo ends.
+        assert_eq!(aim((1071, Some(1)), run, &[], &dead), None);
+        // Its creature gone: a search, the boar first.
+        assert_eq!(
+            aim((1071, Some(1)), (Some(9), given), &list, &dead),
+            on(boar)
+        );
+        // The kind 4 keeps a body, else takes the first of the list dead since its look.
+        assert_eq!(aim((1034, Some(4)), run, &list, &dead), on(body));
+        let run = (Some(foe), given);
+        assert_eq!(aim((1034, Some(4)), run, &list, &dead), None);
+        let died = [list[0], list[1], listed(far, 90.0, false, 2, 1)];
+        assert_eq!(aim((1034, Some(4)), run, &died, &dead), on(far));
+        // The kind 2 the hero, but the Daemon's 1094 keeps its creature.
+        assert_eq!(
+            aim((1071, Some(2)), run, &list, &dead),
+            Some(Aim::On(hero, false))
+        );
+        assert_eq!(aim((1094, Some(2)), run, &list, &dead), on(foe));
+        // The kind 0 keeps a creature it may strike, else the order's point.
+        assert_eq!(aim((1071, Some(0)), run, &list, &dead), on(foe));
+        assert_eq!(
+            aim((1071, Some(0)), (Some(body), given), &list, &dead),
+            on(hero)
+        );
+    }
+
+    #[test]
     fn the_next_step_comes_after_the_act_with_less_than_0_3_left() {
         use super::next_step_due;
         assert!(!next_step_due(false, 0.2, 1059, false, None));
@@ -407,5 +659,47 @@ mod tests {
         assert!(!affordable(&new, 1_800, 1_800));
         assert!(affordable(&new, 1_800, 1_801));
         assert!(!affordable(&old, 0, 100));
+    }
+
+    #[test]
+    fn a_steps_point_and_its_search_by_nearness_from_the_hero() {
+        let (hero, foe, other) = (1, 2, 3);
+        let listed = |id, x, class| Listed {
+            id,
+            at: Spot::new(x, 0.0),
+            alive: true,
+            strikes: true,
+            class,
+            level: 1,
+        };
+        let all = |_: Spot| true;
+        let origin = (hero, Spot::new(0.0, 0.0), 1);
+        let list = [listed(foe, 30.0, 2)];
+        // The kind 3 at the order's point, its creature one he may strike, first or next.
+        for given in [false, true] {
+            assert_eq!(
+                step_target(
+                    (1071, Some(3)),
+                    origin,
+                    (Some(foe), given),
+                    (&list, &[]),
+                    all
+                ),
+                Some(Aim::On(hero, true))
+            );
+        }
+        // The animal first, 100 from the hero, then one nearer, 50: it earns its nearness.
+        let here = (hero, Spot::new(100.0, 0.0), 1);
+        let list = [listed(foe, 0.0, 6), listed(other, 150.0, 2)];
+        assert_eq!(
+            step_target((1071, Some(1)), here, (None, true), (&list, &[]), all),
+            Some(Aim::On(other, true))
+        );
+        // One as far as the best so far earns none.
+        let list = [listed(foe, 100.0, 6), listed(other, -100.0, 2)];
+        assert_eq!(
+            step_target((1071, Some(1)), origin, (None, true), (&list, &[]), all),
+            Some(Aim::On(foe, true))
+        );
     }
 }

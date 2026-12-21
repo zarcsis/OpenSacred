@@ -1865,8 +1865,91 @@ fn whole(value: f64) -> u32 {
     value.max(0.0) as u32
 }
 
+/// The rows of the demon prince's fan of flames, out from him (the count tested at `0x52929F`, in
+/// the act's case `0x528FD9`).
+const FAN_ROWS: u8 = 10;
+/// The rows over which the fan widens by a flame on each side (the two divisions at
+/// `0x52907B`–`0x52908B` and `0x52908D`–`0x5290A3`).
+const FAN_WIDENS: u8 = 3;
+/// The step between the fan's rows, in the world's units (the float `0x890998`, at `0x5290B3`).
+const FAN_STEP: f32 = 100.0;
+/// The turn between neighbouring flames of a row of the fan, in radians (the float `0x8907C4`, at
+/// `0x529102`).
+const FAN_TURN: f32 = 0.25;
+/// The demon prince's fan's wave, its flames' life (rise, burn, fade) and their size
+/// (`0x7C0CC0`).
+const FAN_WAVE: f32 = 550.0;
+pub const FAN_LIFE: f32 = 1.5;
+pub const FAN_SIZE: f32 = 70.0;
+/// The prince's types and the one kind of damage of each one's fan (the byte table `0x5B25BC`):
+/// 185 poison, 250 fire, 251 magic, 252 physical.
+const FAN_KINDS: [(u32, usize); 4] = [(185, 3), (250, 1), (251, 2), (252, 0)];
+
+/// A flame of the demon prince's fan of flames (`0x528FD9`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FanFlame {
+    /// Its turn from the line to the target, in radians.
+    pub turn: f32,
+    /// Its distance out from the prince along the turned line, in world units.
+    pub along: f32,
+    /// The seconds it waits for the wave from the prince to come to it.
+    pub wait: f32,
+}
+
+/// The flames of the demon prince's fan, row by row out from him (`0x528FD9`; docs/re/arts.md,
+/// "The creatures' own spells"): [`FAN_ROWS`] rows [`FAN_STEP`] apart, each widening by a flame on
+/// either side every [`FAN_WIDENS`] rows, its flames [`FAN_TURN`] apart; each waits its distance
+/// over [`FAN_WAVE`]. The caller lays one where it may be walked on.
+pub fn fan_flames() -> impl Iterator<Item = FanFlame> {
+    (0..FAN_ROWS).flat_map(|k| {
+        let side = i8::try_from(k / FAN_WIDENS).unwrap_or(0);
+        let along = f32::from(k) * FAN_STEP;
+        (-side..=side).map(move |j| FanFlame {
+            turn: FAN_TURN * f32::from(j),
+            along,
+            wait: along / FAN_WAVE,
+        })
+    })
+}
+
+/// The damages that the fan's flames of a prince of the type `creature` strike with, of its
+/// `damages` (`0x5B1AF0`): those of the one kind of its type ([`FAN_KINDS`]), all four for any
+/// other type.
+pub fn fan_damages(creature: u32, damages: [f32; 4]) -> [f32; 4] {
+    match FAN_KINDS.iter().find(|&&(of, _)| of == creature) {
+        Some(&(_, kind)) => {
+            let mut one = [0.0; 4];
+            one[kind] = damages[kind];
+            one
+        }
+        None => damages,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_princes_fan_lays_its_rows_widening_every_three_and_strikes_its_types_one_kind() {
+        let flames: Vec<FanFlame> = super::fan_flames().collect();
+        // 1, 1, 1, 3, 3, 3, 5, 5, 5 and 7 flames, out to 900.
+        assert_eq!(flames.len(), 34);
+        let row = |along: f32| flames.iter().filter(|f| f.along == along).count();
+        assert_eq!(
+            [0.0, 200.0, 300.0, 500.0, 600.0, 900.0].map(row),
+            [1, 1, 3, 3, 5, 7]
+        );
+        let last = flames.last().copied().expect("a flame");
+        assert!((last.turn - 0.75).abs() < 1e-6 && (last.along - 900.0).abs() < 1e-3);
+        assert!((last.wait - 900.0 / super::FAN_WAVE).abs() < 1e-6);
+        assert!(flames.iter().any(|f| (f.turn + 0.75).abs() < 1e-6));
+        let damages = [1.0, 2.0, 3.0, 4.0];
+        assert_eq!(super::fan_damages(185, damages), [0.0, 0.0, 0.0, 4.0]);
+        assert_eq!(super::fan_damages(250, damages), [0.0, 2.0, 0.0, 0.0]);
+        assert_eq!(super::fan_damages(251, damages), [0.0, 0.0, 3.0, 0.0]);
+        assert_eq!(super::fan_damages(252, damages), [1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(super::fan_damages(76, damages), damages);
+    }
+
     #[test]
     fn the_marks_by_type() {
         assert!(super::mark(76) != 0 && super::mark(118) != 0);

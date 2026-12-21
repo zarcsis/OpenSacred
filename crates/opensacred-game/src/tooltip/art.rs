@@ -446,34 +446,21 @@ pub(crate) fn lines(
         let level = format!("{} {}: {held}", words.n(1109), words.n(1070));
         lines.extend(wrapped(&level, CODE, LEVEL));
     }
-    // The regeneration time over its kind's speed: the entry's, else its record's at 0, or with
-    // `next` at 1, the level its block shows (`0x582A20`). A class's own `Rundum` with a bow tells
-    // 1061's, its entry's else its record's at 0, which its shot starts whatever the class's own
-    // art's level, and the `Hardhit` with a bow its class's own (docs/decisions/arts.md, "Bow
-    // arts' tooltips tell the times they start").
-    let speed = if id < 999 || id == 1019 {
-        hero.speeds.spells
-    } else {
-        hero.speeds.weapon_arts
-    };
-    let bow_shot = id == arts::BOW_RUNDUM && art != arts::BOW_RUNDUM;
-    let (timed, at) = if bow_shot {
-        (arts::BOW_RUNDUM, 0)
-    } else {
-        (art, u32::from(next))
-    };
-    // A weapon art that casts a spell tells its own record's time where the hero does not hold
-    // it, as its entry's is made (docs/decisions/arts.md, "A casting art's tooltip tells its own
-    // time").
-    let time = hero
-        .arts
-        .entries
-        .iter()
-        .find(|entry| entry.art == timed)
-        .map(|entry| f64::from(entry.time))
-        .or_else(|| opensacred_rules::arts::time(tables, timed, at))
-        .unwrap_or(0.0)
-        / f64::from(speed).max(f64::EPSILON);
+    // The regeneration time of the level its block shows, and of the next where the spells page
+    // shows it.
+    let (time, next_time) = arts::told_times(
+        tables,
+        (art, id),
+        (held, next),
+        |timed| {
+            hero.arts
+                .entries
+                .iter()
+                .find(|entry| entry.art == timed)
+                .map(|entry| entry.time)
+        },
+        hero.speeds,
+    );
     // The block of the level `level`, its time `time`.
     let block = |level: u32, time: f64| {
         let values = Values {
@@ -498,26 +485,14 @@ pub(crate) fn lines(
             .collect::<Vec<_>>()
     };
     lines.extend(block(held.max(1), time));
-    // The spells page's next level of a held art (the flags 1): its line, then its block, its time
-    // the entry's scaled by the record's growth.
-    if next && held != 0 {
-        // The bow's `Rundum` starts 1061's time at any level of the class's own; a casting art
-        // grows by its own record (docs/decisions/arts.md, "A casting art's tooltip tells its
-        // own time").
-        let growth = match (
-            opensacred_rules::arts::time(tables, timed, held),
-            opensacred_rules::arts::time(tables, timed, held + 1),
-        ) {
-            _ if bow_shot => 1.0,
-            (Some(now), Some(then)) if now > f64::from(f32::EPSILON) => then / now,
-            _ => 1.0,
-        };
+    // The spells page's next level of a held art (the flags 1): its line, then its block.
+    if let Some(next_time) = next_time {
         lines.push(Line::default());
         lines.push(Line::of(
             format!("{}:", words.of("UI_TT_NEXTLEARNEDLEVEL")),
             LEVEL,
         ));
-        lines.extend(block(held + 1, time * growth));
+        lines.extend(block(held + 1, next_time));
     }
     lines
 }

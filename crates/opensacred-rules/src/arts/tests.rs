@@ -3317,3 +3317,70 @@ fn the_seraphims_hurls_and_whirl_are_refused_with_a_bow_or_a_crossbow_alone() {
     }
     assert!(!refused_with_bow(1, 1069, 7) && !refused_with_bow(1, 1017, 12));
 }
+
+#[test]
+fn a_rune_teaches_a_weapon_art_always_and_a_spell_of_the_heroes_class() {
+    let hero = 1;
+    let ours = spell(12, [0, 0], crate::equipment::class_bit(hero));
+    assert!(rune_teaches(1071, None, hero));
+    assert!(rune_teaches(1000, None, hero));
+    assert!(rune_teaches(12, Some(&ours), hero));
+    assert!(!rune_teaches(12, Some(&spell(12, [0, 0], 1 << 22)), hero));
+    assert!(!rune_teaches(999, None, hero));
+}
+
+#[test]
+fn an_arts_tooltip_tells_its_time_over_its_kinds_speed_and_its_next_levels_by_its_growth() {
+    let tables = tables();
+    let speeds = Speeds {
+        spells: 2.0,
+        weapon_arts: 0.5,
+    };
+    let none = |_: u16| None;
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    // Not held: its record's at 0, or at 1 where the next level shows; no next block.
+    let (time, next) = told_times(&tables, (18, 18), (0, false), none, speeds);
+    assert!(close(time, 7.5) && next.is_none());
+    let (time, next) = told_times(&tables, (1059, 1059), (0, true), none, speeds);
+    assert!(close(time, 30.0) && next.is_none());
+    // Held: its entry's, the next level's grown by its record from 3 to 4.
+    let (time, next) = told_times(&tables, (18, 18), (3, true), |_| Some(40.0), speeds);
+    assert!(close(time, 20.0) && next.is_some_and(|next| close(next, 20.0 * 51.0 / 42.0)));
+    // A class's own `Rundum` with a bow: 1061's time, its entry's where held, and no growth.
+    let (time, next) = told_times(&tables, (1059, BOW_RUNDUM), (5, true), none, speeds);
+    assert!(close(time, 10.0) && next.is_some_and(|next| close(next, 10.0)));
+    let bow = |art: u16| (art == BOW_RUNDUM).then_some(7.0);
+    let (time, _) = told_times(&tables, (1059, BOW_RUNDUM), (5, false), bow, speeds);
+    assert!(close(time, 14.0));
+    // A record's time of 0 at its level grows nothing; no speed tells a time all the same.
+    let (time, next) = told_times(&tables, (2000, 2000), (20, true), |_| Some(4.0), speeds);
+    assert!(close(time, 8.0) && next.is_some_and(|next| close(next, 8.0)));
+    let still = Speeds {
+        spells: 0.0,
+        weapon_arts: 0.0,
+    };
+    assert!(
+        told_times(&tables, (18, 18), (0, false), none, still)
+            .0
+            .is_finite()
+    );
+    // The spells' speed for a spell and 1019 alone.
+    assert!(close(f64::from(speeds.of_art(999)), 2.0));
+    assert!(close(f64::from(speeds.of_art(1019)), 2.0));
+    assert!(close(f64::from(speeds.of_art(1000)), 0.5));
+    assert!(close(f64::from(speeds.of_art(1018)), 0.5));
+}
+
+#[test]
+fn an_arts_tooltip_grows_no_time_from_one_of_the_least() {
+    let mut tables = tables();
+    let half = f32::EPSILON / 2.0;
+    tables.weapon_arts.push(weapon_art(3000, [half, half], 0));
+    let speeds = Speeds {
+        spells: 1.0,
+        weapon_arts: 0.5,
+    };
+    // Its time at 1 is the least the growth asks above: the next level's is its own.
+    let (time, next) = told_times(&tables, (3000, 3000), (1, true), |_| Some(4.0), speeds);
+    assert!((time - 8.0).abs() < 1e-9 && next.is_some_and(|next| (next - 8.0).abs() < 1e-9));
+}

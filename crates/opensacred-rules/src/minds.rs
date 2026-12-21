@@ -52,7 +52,7 @@ impl Spot {
     }
 
     /// Its direction, of length 1, or the origin for a point too near it.
-    fn unit(self) -> Self {
+    pub(crate) fn unit(self) -> Self {
         let recip = self.length().recip();
         if recip.is_finite() && recip > 0.0 {
             self * recip
