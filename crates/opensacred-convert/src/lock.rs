@@ -97,7 +97,19 @@ fn normalize(path: &Path) -> String {
 fn lock_root(output_dir: &Path) -> Result<PathBuf> {
     let abs = std::path::absolute(output_dir)
         .with_context(|| format!("resolving {}", output_dir.display()))?;
-    Ok(abs.parent().map_or_else(|| abs.clone(), Path::to_path_buf))
+    let mut normalized = PathBuf::new();
+    for component in abs.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    Ok(normalized
+        .parent()
+        .map_or_else(|| normalized.clone(), Path::to_path_buf))
 }
 
 /// Current Unix timestamp in seconds.

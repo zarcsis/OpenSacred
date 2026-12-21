@@ -35,11 +35,29 @@ fn checkout_of(run: Option<std::ffi::OsString>) -> PathBuf {
         .map_or_else(|| manifest.clone(), Path::to_path_buf)
 }
 
+/// Makes `path` absolute and collapses `.` and `..` components without adding Windows verbatim
+/// (`\\?\`) prefixes, so Unix and Windows resolve relative Git metadata (`gitdir:`, `commondir`)
+/// identically.
+fn normalize_path(path: &Path) -> Option<PathBuf> {
+    let abs = std::path::absolute(path).ok()?;
+    let mut normalized = PathBuf::new();
+    for component in abs.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    Some(normalized)
+}
+
 /// The root of the Git checkout or linked worktree containing `dir`, found by walking ancestors
 /// for a `.git` directory or file.
 #[must_use]
 pub fn worktree_root(dir: &Path) -> Option<PathBuf> {
-    let abs = std::path::absolute(dir).ok()?;
+    let abs = normalize_path(dir)?;
     abs.ancestors()
         .find(|ancestor| ancestor.join(".git").exists())
         .map(Path::to_path_buf)
@@ -50,7 +68,7 @@ pub fn worktree_root(dir: &Path) -> Option<PathBuf> {
 fn git_dir(worktree: &Path) -> Option<PathBuf> {
     let dot_git = worktree.join(".git");
     if dot_git.is_dir() {
-        return Some(dot_git);
+        return normalize_path(&dot_git);
     }
     if !dot_git.is_file() {
         return None;
@@ -69,7 +87,7 @@ fn git_dir(worktree: &Path) -> Option<PathBuf> {
     } else {
         worktree.join(path)
     };
-    std::path::absolute(resolved).ok()
+    normalize_path(&resolved)
 }
 
 /// The main repository checkout for `worktree`: `worktree` itself for a main checkout, or the
@@ -78,7 +96,7 @@ fn git_dir(worktree: &Path) -> Option<PathBuf> {
 pub fn main_checkout(worktree: &Path) -> Option<PathBuf> {
     let dot_git = worktree.join(".git");
     if dot_git.is_dir() {
-        return std::path::absolute(worktree).ok();
+        return normalize_path(worktree);
     }
     let dir = git_dir(worktree)?;
     let common = std::fs::read_to_string(dir.join("commondir"))
@@ -93,7 +111,7 @@ pub fn main_checkout(worktree: &Path) -> Option<PathBuf> {
                 dir.join(path)
             }
         })
-        .and_then(|path| std::path::absolute(path).ok())
+        .and_then(|path| normalize_path(&path))
         .or_else(|| {
             // Fallback for `<main>/.git/worktrees/<name>` if `commondir` is absent.
             dir.ancestors().nth(2).map(Path::to_path_buf)
@@ -706,6 +724,14 @@ mod tests {
         assert_eq!(
             main_assets(&nested).as_deref(),
             Some(main.join("assets").as_path())
+        );
+
+        // Relative `gitdir:` with `..` components must resolve identically on Unix and Windows.
+        std::fs::write(wt.join(".git"), "gitdir: ../../.git/worktrees/5873\n").unwrap();
+        assert_eq!(main_checkout(&wt).as_deref(), Some(main.as_path()));
+        assert_eq!(
+            git_branch(&wt).as_deref(),
+            Some("infra/5873-session-isolation")
         );
 
         std::fs::write(
