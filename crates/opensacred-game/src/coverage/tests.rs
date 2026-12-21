@@ -85,6 +85,7 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             "slots: 0 / 0 run, 0 excluded",
             "windows: 0 / 0 run, 0 excluded",
             "functions: 0 / 0 run, 0 excluded",
+            "clips: 0 / 0 run, 0 excluded",
         ]
     );
     let mut json = report.json();
@@ -155,6 +156,10 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
         json!({ "functions": ["StartCode", "Sector1Init"] }),
     );
     events.push(Kind::Script, "ran", 1.0, json!({ "function": "OMO12Gate" }));
+    let begun = |creature: Value| json!({ "entity": "5v0", "type": creature, "clip": "WALK", "length": 1.0 });
+    events.push(Kind::Clip, "begun", 1.0, begun(json!(76)));
+    // The hero's and the objects' clips are no creature type's.
+    events.push(Kind::Clip, "begun", 1.0, begun(Value::Null));
     coverage.read(&events);
     let set = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<BTreeSet<_>>();
     assert_eq!(coverage.run[&Category::Windows], set(&["UI_WND_INVENTORY"]));
@@ -162,9 +167,35 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
         coverage.run[&Category::Functions],
         set(&["OMO12Gate", "Sector1Init", "StartCode"])
     );
+    assert_eq!(coverage.run[&Category::Clips], set(&["76,WALK"]));
     assert_eq!(coverage.run[&Category::Arts], set(&["1032", "12"]));
     assert_eq!(coverage.run[&Category::Kinds], set(&["3", "40"]));
     assert_eq!(coverage.run[&Category::Slots], set(&["4"]));
+}
+
+#[test]
+fn a_types_clips_are_listed_by_it_and_its_models_clips() {
+    let clip = |name: &str| crate::motions::Clip {
+        name: name.to_owned(),
+        slots: vec![2],
+        length: 1.0,
+    };
+    let mut clips = Clips::default();
+    clips.add(76, &[clip("WALK"), clip("DYING_A")]);
+    // Two types of one model each have its clips.
+    clips.add(77, &[clip("WALK")]);
+    assert_eq!(
+        clips.0,
+        BTreeSet::from(["76,DYING_A", "76,WALK", "77,WALK"].map(String::from))
+    );
+    let every = BTreeMap::from([(Category::Clips, clips.0.clone())]);
+    let run = BTreeMap::from([(Category::Clips, BTreeSet::from(["77,WALK".to_owned()]))]);
+    let report = Report::of(true, &run, &every, &[]);
+    assert!(
+        report
+            .lines()
+            .contains(&"clips: 1 / 3 run, 0 excluded".to_owned())
+    );
 }
 
 #[test]

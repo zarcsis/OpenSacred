@@ -196,11 +196,12 @@ enum Command {
     /// The coverage of the content run: turn its counting on or off, then report each category's
     /// ids run of all the assets' tables name, those excluded, and those not run (#5756)
     ///
-    /// The counting reads the events' channel, whose kinds fight, streaming, art, item, window and
-    /// script it takes as it turns on; the categories are the creature types killed, the sectors
-    /// spawned, the arts and the spells made, the items' kinds picked up, worn or used, the
-    /// equipment's slots worn, the interface's windows shown and the scripts' functions run, those
-    /// of the tree played. A content that cannot be reached is excluded with its reason in `coverage-exclusions.ron`. Under
+    /// The counting reads the events' channel, whose kinds fight, streaming, art, item, window,
+    /// script and clip it takes as it turns on; the categories are the creature types killed, the
+    /// sectors spawned, the arts and the spells made, the items' kinds picked up, worn or used, the
+    /// equipment's slots worn, the interface's windows shown, the scripts' functions run, those of
+    /// the tree played, and the clips that each creature type began, of its model's (as `stage
+    /// list TYPE` lists them). A content that cannot be reached is excluded with its reason in `coverage-exclusions.ron`. Under
     /// `--coverage FILE` the counting is on from the start and the ids run are those that FILE
     /// held as the game started with the run's, which the game merges into FILE as it ends. In the
     /// remote protocol's format `json` (docs/10 §8) an object of `on` and `categories`, each of

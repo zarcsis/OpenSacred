@@ -241,7 +241,8 @@ fn a_players_clips_are_told_as_they_begin_end_and_go_off_it() {
         .world_mut()
         .resource_mut::<Assets<AnimationGraph>>()
         .add(graph);
-    let root = app.world_mut().spawn_empty().id();
+    // A creature's player, its type told.
+    let root = app.world_mut().spawn(mind(567)).id();
     let player = app
         .world_mut()
         .spawn((
@@ -272,7 +273,7 @@ fn a_players_clips_are_told_as_they_begin_end_and_go_off_it() {
         step(&mut app, &|player| {
             player.play(node);
         }),
-        [json!({ "name": "begun", "length": 1.25 })]
+        [json!({ "name": "begun", "type": 567, "length": 1.25 })]
     );
     assert!(step(&mut app, &|_| {}).is_empty());
     assert_eq!(
@@ -292,11 +293,23 @@ fn a_players_clips_are_told_as_they_begin_end_and_go_off_it() {
         .is_empty(),
         "taken off after its end"
     );
+    // A creature that dies, its mind taken off and its corpse laid, tells its corpse's type.
+    app.world_mut()
+        .entity_mut(root)
+        .remove::<crate::ai::Mind>()
+        .insert(crate::npcs::Corpse {
+            creature: 76,
+            class: 2,
+            dialogue: false,
+            level: None,
+            hostile: true,
+            flags: 1,
+        });
     assert_eq!(
         step(&mut app, &|player| {
             player.play(node);
         }),
-        [json!({ "name": "begun", "length": 1.25 })]
+        [json!({ "name": "begun", "type": 76, "length": 1.25 })]
     );
     assert_eq!(
         step(&mut app, &|player| {
