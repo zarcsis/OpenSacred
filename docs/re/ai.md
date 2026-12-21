@@ -350,10 +350,47 @@ That firing wakes only a creature of the flags' bits `0x3` or `0x408` (`0x539491
 A creature's dialogue is `+0x245`, a number that `sdk_STAMP_IDX` (`0x5498F0`) writes, from `CreateNPC` and the scripts, and that `0x549920` gives as its talk (or, without one, its type's dialogue of `SetRgnDialog` for a creature of the townsfolk's classes, and in the regions 50 to 69 a generic line; docs/re/netscript.md, "Dialogues"); a creature with one is held by its talk: a guard does not stroll, a townsperson keeps still, a crowded creature does not part.
 
 A creature that stands idle (AI 0, the standing action `0x544890`) and shares its cell with another, in one tick of six, parts: it walks to a point within 100 of its home or of itself.
-The cell's test (`0x54FCB0`) counts every other creature in it, the types of the categories 2, 3 and `0x20` (`0x426610`), the hero among them, and, for a horse (`0x4266F0`) or a model wider than 60 or deeper than 110 (`0x428850`), in the eight cells about it too (a horse's, not a flyer's).
+The cell's test (`0x54FCB0`, its creature in `ECX`) answers 0 where the cell is crowded and 1 where it is free; the parting, the crowded wake below and the behaviours (`0x4F0570`, `0x4F099D`, `0x4F0D44`) call it alike.
+It counts every other creature in the cell, the types of the categories 2, 3 and `0x20` (`0x426610`), the hero among them, but not the one that its link `+0x570` names (docs/re/horses.md, "The types and the links"), and, for a horse (`0x4266F0`) or a model wider than 60 or deeper than 110 (`0x428850`), in the eight cells about it too (a horse's, not a flyer's).
+On the first floor (`+0x24` 1) it counts the creatures of the ground's same cells too (`0x634AF0`).
 The choice between home and itself measures, of each point, its y from its x, and takes the distance of the two differences (`0x545B30`), not the distance of the creature from home: between 30 and 400 it parts about home, else about itself, and past ±32,000 for either difference it does not measure and parts about itself, which the whole world but a band along its diagonal is.
-A creature of `+0x1F4` bit `0x8000000` (`CreateNPC`'s tag `0x74`), of `+0x200` bit `0x10` or of the bits `0x4007000` (the traders, below), one with a dialogue (`+0x245`) or one that a script holds (`0x4A71F0`) does not part.
-A creature of a behaviour that stands crowded wakes (`0x544890`, at `0x54647A`); an animal awake strolls at once where another shares its cell, as by its chance (`0x4EF150`), and the townsfolk's machine reads the cell too (at `0x4F0D44`).
+Its draw (`rand() % 6` of 4, only for an id above 16 in the AI's state 0) comes first; then it does not part (`0x5454E5`–`0x545B2A`, **confirmed** by code):
+
+- where it is of `+0x1F4` bit `0x8000000` (`CreateNPC`'s tag `0x74`), of `+0x200` bit `0x10` or of the bits `0x4007000` (the traders, below);
+- where it is ridden (`+0x1EC` not 0), of the type 261 (the black horse) or of the mark `0x218` (`+0x25F`, the prince's guards);
+- where it has a dialogue (`+0x245` above 0) or a script holds it (`0x4A71F0`);
+- while the local hero (`0x603E30`) is in the AI's state 1 or 10, going to a target or talking;
+- where a script's order is queued (`+0x588`): its run then ends there (`0x545B1B`), with neither the crowded wake nor the turn below.
+
+Its walk is the moving action (`+0x150` 1, its sub-state 0 where the action was another) to the point (`+0x158`, `+0x15C`, the floor `+0x160`) at the gait 1 (`+0x1F8`), and it writes the AI's sub-state 1 (`0x545CD2`–`0x545D0D`), so that the parting wakes the creature too.
+**Seen**: a pig that parted stood in the AI's state 0.1 and the action 1 just after (docs/re/evidence/ai.md, "Two pigs in one cell, the hero held").
+
+**The crowded wake** (`0x54646C`–`0x5464BF`; **confirmed** by code, **seen** where marked).
+A crowded creature that does not part is woken by its standing action in the same run, where:
+
+- the run reaches the block: the creature neither held (`+0x200` bit `0x40000`, `0x5448CA`) nor in a throw's flight (`+0x14` bit `0x100000`, `0x5448BE`), the action in a sub-state other than 0 and the fidgets' `0x65` and `0x67` (`0x544B6A`, the end of `0x66` falling through), and its model loaded (`+0x14` bit `0x4000000`, `0x44C320` at `0x545435`);
+- it is alive (its health `+0x4D8` not 0, `0x546060`) and not the local hero in the AI's state 0, whose own block runs instead (`0x5460EB`–`0x546115`); a horse of the class 4 reaches it where its own block (`0x5455A1`–`0x545E09`) does not end the run first;
+- its flags word holds a behaviour's bit (`+0x1F4` and `0x1006DCF8`: 8, `0x10` to `0x80`, `0x400`, `0x800`, `0x1000`, `0x4000`, `0x8000`, `0x20000`, `0x40000`, `0x10000000`);
+- its cell is crowded (`0x54FCB0` answering 0, at `0x54647A`);
+- its AI's state (`+0xFC`) is 0, whatever its sub-state;
+- no script's order is queued (`+0x588`): with one the run ends there (`0x5464AB`), with neither the wake nor the turn.
+
+It reads nothing else: not the dialogue, the tag `0x74`'s bit, `+0x200` bit `0x10`, the traders' bits, a script's hold, a rider, the local hero's AI's state nor the hero's distance, so that one that the parting's tests refuse is woken at each run that finds it crowded in the AI's state 0.
+It writes the AI's state 0 and the sub-state 1 (`+0xFC`, `+0xFE`; `0x5464B1`, `0x5464B8`) and nothing else: neither the timer's count (`+0x208`), the action nor the doing, and it runs no sight.
+So it is not `sdk_WAKE` (`0x59F580`, "Dormant and awake"), which wakes the sub-state 0 alone, sets the count to the period and runs the sight: one of the bits `0x3` or `0x408` woken so keeps its count, and its timer's next firing wakes it only where it is dormant again by then.
+The run then skips the dialogue's turn (to `0x54656A`), which comes at its next run where its AI's state is no longer 0 ("Range, dialogue and the far ones" below).
+In one update the AI's switch runs before the action's (`0x5375C0`), and in the standing action the parting before the wake: in one run a crowded creature parts or is woken, never both, and turns at neither.
+Woken, it takes its behaviour at its next update by the idle handler's awake part, as at any wake: the AI's state 2 where the hero is within 1,500 along x and 1,000 along y, else dormant again, its count −3 s; a hostile one of bit 0 goes the hostile creatures' way ("Dormant and awake", "The awake part's gate").
+Its behaviour (the AI's state 2, `0x4EE030`, `0x4EF150`) then runs at the update after that, two ticks after the wake:
+
+- an animal standing (the action 0), crowded still, strolls at once as by its chance where its branch's earlier tests take it nowhere (its far dormancy, its fear, a wild one's way home), to a point within 100 of home for a wild one and 150 for a farm one (`0x4F0570`, `0x4F099D`), which leaves it in the AI's state 0.0, walking;
+  one no longer crowded decides as at any wake and keeps the state 2 while it does nothing;
+- a guard decides as at any wake, its branch reading no cell, its stroll and its walk back to its post leaving it in 0.0 (the guards above);
+- a townsperson decides with its cell crowded: the day's way, not the evening's, and indoors it does not leave (`0x4F0D44`, "Deciding" below); a stop of its roll leaves it in 0.0 ("The roll" below), and the standing action of the same update parts or wakes it again while it stands crowded, so that it rolls at every second tick until it walks off.
+
+It goes dormant again as any awake creature does: farther than 1,500 along x or 1,000 along y at its next update, by its behaviour's far dormancy, or at the end of what its behaviour does; standing crowded in the AI's state 0 again, it is woken again at its next run.
+So a crowded creature farther than 1,500 along x or 1,000 along y, its model loaded, is woken or parted by its action and put dormant by its idle handler at every tick, its count held at −3 s, so that its own timer does not fire while that lasts.
+**Seen** with pigs (the flags `0x10`) beside a held hero, whose look woke nothing (docs/re/evidence/ai.md, "Two pigs in one cell, the hero held"): two made on one cell were woken there from the AI's state 0.0 one tick apart, each took its stroll two ticks after its wake, both to the next cells, and stood dormant there alone; a pig alone on its cell was never woken so.
 
 The flags come from `CreateNPC`'s tags (`0x2B` 8, `0x2E` `0x10`, `0x30` `0x20`, `0x2F` and `0x31` `0x40`, `0x32` `0x80`, `0x42` `0x400`, `0x43` `0x800`, `0x44` `0x1000`, `0x46` `0x4000`, `0x4C` `0x8000`, handled as 8; docs/02 §7.3), from the creature maker's lists of types for a peaceful creature made without flags, as `FillSector` makes them (a hostile one bit 0 alone), from the word of the `ReplaceSpawn` entry that changed a fill's run, `0x4000` of its `0x46` (docs/re/spawning.md, "`FillSector`"), and, for a creature that an `Enter` function made, from the rule of the word 0.
 
@@ -446,7 +483,8 @@ Most of what they do ends in the AI's state 0, and they decide again at that fir
 
 - One with a dialogue keeps still: its talk (`0x549920`) and its own dialogue (`+0x245`) both above 0, the branch returns at once, its AI's sub-state 0 (`0x4F0A6A`–`0x4F0A81`, `0x4F00BB`), before every other test of the branch.
   So it never goes dormant by its distance nor is put into a house at dusk; it stands in the AI's state 2 and runs the branch again at each tick.
-  Its standing action (`0x544890`, at `0x5464C4`–`0x546565`; **confirmed** by code) turns it at once to the local hero's place at each of its runs (`0x603E30`, `0x44DD90` with the vector to the hero), with no range, where its id is above 16, its dialogue `+0x245` is from 1 to 99,999 (not the stables' and the trader's stamps), its type is no horse (`0x4266F0`, the class 4) and it is in the world's cells (`+0x14` bit 2 clear); one of the behaviours' flags `0x1006DCF8` at the AI's state 0, not crowded, is woken first and turns at the next run.
+  Its standing action (`0x544890`, at `0x5464C4`–`0x546565`; **confirmed** by code) turns it at once to the local hero's place at each of its runs (`0x603E30`, `0x44DD90` with the vector to the hero), with no range, where its id is above 16, its dialogue `+0x245` is from 1 to 99,999 (not the stables' and the trader's stamps), its type is no horse (`0x4266F0`, the class 4) and it is in the world's cells (`+0x14` bit 2 clear).
+  One of the behaviours' flags `0x1006DCF8` in the AI's state 0 whose cell is crowded is woken instead and turns at its next run ("The crowded wake" above).
   **Seen**: docs/re/evidence/ai.md, "The chapel's novice facing the hero".
 - Farther from the hero than 600 times the camera's zoom (`0x611400` at `0x4F0AA4`, the world view's `+0xB60`, 0.5 to 2; the float 600 at `0x891028`, the product at `0x4F0AC9`: 300 at the zoom 0.5, 1,200 at 2), in a straight line, it goes dormant (`0x4F0A87`–`0x4F0AD6`), its timer by the distance over 250 ("The peaceful creatures' behaviours", "A behaviour's far dormancy").
   The distance is `0x5370B0`'s rounded root to the local hero (`0x4F0AB8`); within the range the branch goes on to its danger (`0x4F0BDA`), beyond it to the dusk's put (`0x4F0ADC`).
@@ -1999,6 +2037,7 @@ The AI's states 13 and 14, 13 beyond its handing of its target on to 12 (docs/re
 Of the guards' mode on a hostile creature, none of them seen: the attack on a creature of another side made within 500, the waking in mid-strike, the loss of bit 0 before a dead hero and the icon under Alt (docs/re/evidence/ai.md, "Quest 58's undead of the guards' mode about the Seraphim").
 Of the run off of a struck creature: what leaves a guard standing where its run ended with its foe gone beyond its reach (docs/re/evidence/ai.md, "A garrison's guards and the start's boss running off at their blows", the guard 34), and what takes a run's walk into a closed cell (docs/re/movement.md, "The walk's step into a closed cell").
 Of a behaviour's far dormancy ("The peaceful creatures' behaviours"): which clip a creature that walks on through it shows until its moving action's next leg plays its gait's slot again (`0x4F695B`–`0x4F69A2`), the walk's own plays (`0x5941A0`) not read.
+Of the crowded wake ("The crowded wake"): whether a creature farther than 1,500 or 1,000 from the hero keeps its model loaded (`+0x14` bit `0x4000000`), on which its alternation of wakes and dormancy at every tick rests; and a guard's and a townsperson's crowded wakes and the townsperson's roll at every second tick, read in the code alone.
 Which creatures carry a horse's link (`+0x570`) on foot, beside the heroes and the stables' trader, which keeps a struck one from its run off ("Foes among the creatures").
 Of the swoop: what the fall's hop is in units and in time, why a flyer standing 2 or 9 from its target's point ends each flight beyond it at once, and a Fetzer's phase taken by a blow, which no run has shown.
 Of the spider's leap ("The other marks", `0x40`): whether a spider over a ground or floor higher than 15 stands in its sub-state 14 without striking, and the unit of its spin.

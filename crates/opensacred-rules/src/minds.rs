@@ -2211,6 +2211,16 @@ impl Mind {
         }
     }
 
+    /// Woken by its standing action where it stands crowded and does not part, one of the
+    /// behaviours' bits ([`BEHAVIOURS_BITS`]) idle in the AI's state 0 (`0x54646C`–`0x5464BF`):
+    /// it takes its behaviour at its next tick as at any wake, its timer's count kept, which
+    /// `sdk_WAKE` sets ([`Self::called`]).
+    pub fn wakes_crowded(&mut self) {
+        if self.flags & BEHAVIOURS_BITS != 0 && self.idle() {
+            self.awake = true;
+        }
+    }
+
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
     /// (`0x5375C0`, `0x542B20`): the hero's look first wakes a dormant creature not hostile within
     /// its [`RANGE`] while the hero's AI's state is 0 (`Senses::hero_idle`), and a hostile one of
@@ -4891,6 +4901,9 @@ impl Mind {
         (crowded, on_ground): (bool, bool),
         rng: &mut impl Dice,
     ) -> Option<Spot> {
+        // Not followed (#5830): the original refuses a ridden creature, the type 261, the mark
+        // `0x218`, and every creature while the local hero is in the AI's state 1 or 10
+        // (`0x5454E5`–`0x545B2A`).
         let to = (crowded
             && self.flags & STAYS == 0
             && !self.dialogue
@@ -6187,16 +6200,17 @@ const ACTIVITY_ICONS: [u8; 38] = [
     0x43, 0x44, 0x45, 0x46, 0x47, 0x21,
 ];
 
-/// The flags of the creatures that show their doings' icons (`0x1006DCF8` of `+0x1F4`): the
-/// townsfolk, the jugglers, the guards and those that stand.
-const SHOWS_DOINGS: u32 = 0x1006_DCF8;
+/// The behaviours' bits of `+0x1F4` (`0x1006DCF8`): the animals, the townsfolk, the jugglers,
+/// the guards and those that stand, by which a creature shows its doings' icons (`0x599F5A`) and
+/// is woken standing crowded (`0x54646C`, [`Mind::wakes_crowded`]).
+const BEHAVIOURS_BITS: u32 = 0x1006_DCF8;
 /// The flags of the creatures that stand (`CreateNPC`'s tags `0x43` and `0x44`).
 const STANDING: u32 = 0x800 | 0x1000;
 /// The icon over a creature of `mind` while Alt is held (`cCreature_render`, `0x599F4D`): its
-/// doing's of [`ACTIVITY_ICONS`], where its flags are of [`SHOWS_DOINGS`], it is no animal and
+/// doing's of [`ACTIVITY_ICONS`], where its flags are of [`BEHAVIOURS_BITS`], it is no animal and
 /// the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or a trade's.
 pub fn activity_icon(mind: &Mind) -> Option<i32> {
-    if mind.flags & SHOWS_DOINGS == 0 || mind.class == ANIMAL_CLASS {
+    if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS {
         return None;
     }
     let icon = *ACTIVITY_ICONS.get(usize::from(mind.activity))?;

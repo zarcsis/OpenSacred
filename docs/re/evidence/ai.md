@@ -621,3 +621,15 @@ The claims it bears: docs/re/ai.md, "The idle action"; docs/re/spawning.md, "The
 - after a teleport, `0x5445D9` wrote the flags `0x20` to 16 creatures of the sectors about the hero in one tick.
 
 The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/ai.md, "The peaceful creatures' behaviours"; docs/re/ai.md, "Foes among the creatures".
+
+## Two pigs in one cell, the hero held
+
+**Seen** 2026-12-21 for #5552 under the driver of #448 (the Seraphim of a new game on bronze under the god mode, put by `cell` at 3245,2565 in 50,40; pigs 520 made peaceful by `spawn` 7 to 17 cells off her, two on one cell by two `spawn`s at the same cell, one alone; the hero held by `hold 1 on` for 40 s and later 60 s, so that her look woke nothing; probes at the crowded wake's store `0x5464B1` reading the creature's id, its type, its AI's sub-state, its action's sub-state and its flags word, at the parting's writes `0x545CD2` reading its id and its AI's state and sub-state, and at the farm animals' stroll `0x4F09AA` reading its id, its AI's state and sub-state and its action; `creatures` read every second):
+- before the holds the look woke the pigs every few ticks, and they stood and walked in the AI's state 2 between its wakes;
+- under the first hold the two of 3255,2560, dormant (the AI's state 0.0, the standing action's sub-state 1), reached `0x5464B1` in one tick; 32 frames later one of them reached `0x545CD2` from the AI's state 0.0, and the other reached `0x5464B1` again from 0.0 in the same tick;
+- the next reading found the one that parted in the AI's state 0.1 and the action 1.0, the other in 0.1; at the reading after, the first stood a cell off in 2.0 and the second on its cell in 0.0, and neither reached `0x5464B1` again in the 18 s read, each alone on its cell;
+- under the second hold the two made on 3262,2566 reached `0x5464B1` from 0.0 at the frames 11012 and 11018, one tick apart as their making was, and `0x4F09AA` in the AI's state 2.0 and the action 0 at the frames 11025 and 11031, each two ticks after its own wake;
+- the next reading found them on 3261,2566 and 3262,2566 in 0.0 and the action 1.1; they stood on 3260,2565 and 3263,2565 in 0.0 for the 10 s read after, reaching none of the probes;
+- a pig alone, and the pigs once alone, stood dormant through the holds and never reached `0x5464B1`; those that the look had left in the AI's state 2 walked off by their chance 4 to 16 s into the first hold and reached `0x4F09AA` 3 to 15 s into the second, each standing in 0.0 after.
+
+The claims it bears: docs/re/ai.md, "The peaceful creatures' behaviours", "The crowded wake".
