@@ -57,26 +57,42 @@ const TEXTS: [&str; 9] = ["java", "js", "md", "py", "rs", "toml", "txt", "wesl",
 
 /// The directories whose files are cited by their path from the root.
 const ROOTS: [&str; 6] = [
-    "crates/", "docs/", "tools/", ".claude/", ".github/", "release/",
+    "crates/", "docs/", "tools/", ".agents/", ".github/", "release/",
 ];
 
 /// The paths that the documents name and the tree lacks on purpose, each with its reason.
-const ELSEWHERE: [(&str, &str); 12] = [
+const ELSEWHERE: [(&str, &str); 15] = [
     (
-        ".claude/worktrees",
-        "the sessions' worktrees, which Git ignores",
-    ),
-    (
-        ".claude/settings.local.json",
-        "the developer's own settings, never committed",
-    ),
-    (
-        ".claude/settings.json",
-        "a tool's own settings, which the merge guard keeps for the maintainer (docs/03 §3.4)",
-    ),
-    (
-        ".claude/hooks",
+        ".agents/hooks.json",
         "a tool's own hooks, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/mcp_config.json",
+        "a tool's own MCP config, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/plugins",
+        "a tool's own plugins, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/plugins.json",
+        "a tool's own plugin config, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/skills.json",
+        "a tool's own skill config, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/rules",
+        "a tool's own rules, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/rules.json",
+        "a tool's own rules config, which the merge guard keeps for the maintainer (docs/03 §3.4)",
+    ),
+    (
+        ".agents/agents",
+        "a tool's own subagent definitions, which the merge guard keeps for the maintainer (docs/03 §3.4)",
     ),
     (
         "crates/opensacred-rules/tests/fight_properties.proptest-regressions",
@@ -93,10 +109,6 @@ const ELSEWHERE: [(&str, &str); 12] = [
     (
         "docs/tr2/CHANGELOG.md",
         "a file of another project (docs/09)",
-    ),
-    (
-        ".claude/knowledge",
-        "a directory of another project (docs/09)",
     ),
 ];
 

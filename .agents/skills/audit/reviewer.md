@@ -11,17 +11,18 @@ Read `AGENTS.md` at the repository's root first, above all "Documentation" (one 
 - Your slice: `<DIR>\<SLICE>.md` names the lines of the note that are yours and anything special to your slice.
 - The anchored code: `<DIR>\<SLICE>-anchored.md`, the impact list of your lines: under "The notes and rows changed", each address (`0x…`) and each cited section of your lines, with the code items that name or cite it (`path:line` and the item).
   Skip its hits in `crates/opensacred-docs/` and those of an address named everywhere (a global such as the difficulty's) unless your lines say something specific of that code.
-  It finds code by names alone: Grep `crates/` for a claim's words, values and names too where the claim carries the play.
+  It finds code by names alone: grep `crates/` for a claim's words, values and names too where the claim carries the play.
 - Your report: `<DIR>\<SLICE>-report.md`. Leads for other slices: append a line to `<DIR>\leads.txt`, `<SLICE> → <place>: <what>`.
+  If your read-only environment cannot write files in `<DIR>`, return the full report and any leads directly in your answer so the coordinating session writes them.
 
 ## What you do
 
-1. Read your lines of the note whole (Read with offset and limit).
+1. Read your lines of the note whole (by line range).
    A note's default status is at its head; a claim of another status says it.
 2. For each claim that code follows (it names the claim's address, cites its section, holds its value as a constant, or plainly implements it): read the code item and the tests that pin it, and compare.
    Values, conditions, orders, units, rounding, bounds, which side of a comparison, which creature or class it applies to.
 3. Read those items' comments (the file's header, the item's doc, the inline comments) against the code beside them and against the note.
-4. Compare your claims with the other passages that name the same address or thing (`Grep` the address in `docs/`).
+4. Compare your claims with the other passages that name the same address or thing (grep the address in `docs/`).
 5. For the rows of `docs/decisions/` that your items or lines touch: does the code depart as the row says, and does its code site cite the row (`docs/decisions/<SUBSYSTEM>.md, "<first cell>"`)?
    A departure from a claim with no row and no `Not followed` comment is a finding.
 6. Mark, without listing each, the text that is not about the original: passages about our game, provenance (dates, "read … for #N", "since #N"), experiments told as diaries.
@@ -74,7 +75,7 @@ One line each, numbers alone: claims read; claims followed by code; checked agai
 
 ## The rules
 
-- Read-only: write your report and your leads alone. Edit no file of the repository, commit nothing, run neither the game, the original, Ghidra nor the oracle, build and test nothing; git's read commands are fine.
+- Read-only: write your report and your leads alone (or return them in your answer if your sandbox has no write access). Edit no file of the repository, commit nothing, run neither the game, the original, Ghidra nor the oracle, build and test nothing; git's read commands are fine.
 - Quote none of the game's texts; the names of things are fine.
-- Read a source file over 200 KB around its items alone, by Grep and Read with offset and limit.
-- Your answer, when done: the report's path, the counts, and your three most important findings in a line each.
+- Read a source file over 200 KB around its items alone, by grep and line-range reads.
+- Your answer, when done: the report's path (or the report itself if returned inline), the counts, and your three most important findings in a line each.

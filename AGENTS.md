@@ -8,8 +8,15 @@ These rules hold for a session of any agent and for people. `CLAUDE.md` is one l
 
 - The code: `docs/11-code-map.md`.
 - What the original does: `docs/re/<subsystem>.md`, whose line `Implemented in …` names the modules that follow it; where the game departs on purpose: `docs/decisions/<subsystem>.md`; the original's files and the converter's outputs: `docs/02-data-formats.md`.
-- The game's command line, commands and keys: `docs/12-game-reference.md`, generated; how they fit, and remote control: `docs/10-game-tools.md`; the skills `game` and `original` run and drive the two games.
-- The process: the skill `pr` holds its procedures, `docs/03-toolchain.md` its mechanism and tools. The plan and the milestones: `PLAN.md` (§3, §10). The legal policy: `docs/08-risks-legal.md`.
+- The game's command line, commands and keys: `docs/12-game-reference.md`, generated; how they fit, and remote control: `docs/10-game-tools.md`.
+- The process: `.agents/skills/pr/SKILL.md` holds its procedures, `docs/03-toolchain.md` its mechanism and tools. The plan and the milestones: `PLAN.md` (§3, §10). The legal policy: `docs/08-risks-legal.md`.
+- Skills (`.agents/skills/`) and role briefs (`.agents/roles/`), read on demand by any agent:
+  - `.agents/skills/pr/SKILL.md`: taking an issue, worktrees, pull requests, merges, stacks and attachments.
+  - `.agents/skills/audit/SKILL.md`: subsystem audits against `docs/re/` and `docs/decisions/` (with briefs beside it).
+  - `.agents/skills/game/SKILL.md`: running and driving `opensacred-game` hidden via `--remote` or `--exec`.
+  - `.agents/skills/original/SKILL.md`: running and driving `Sacred.exe` under Frida (`references/commands.md` holds the full command reference).
+  - `.agents/roles/researcher.md`: reading the original (Ghidra, running original, data) and writing `docs/re/`, `docs/02-data-formats.md` and draft rows of `docs/decisions/`.
+  - `.agents/roles/architect.md`: weighing subsystem design, approaches, waiting decisions or unresolved hypotheses.
 - A citation names a numbered section (`docs/03 §3.4`), a heading or a paragraph's bold words (`docs/re/fight.md, "Health"`) or a table's row (`docs/decisions/fight.md, "Bosses and champions levelled when made"`).
 
 ## Contributors
@@ -29,6 +36,7 @@ The work order, the issues' and pull requests' process and the tools of `tools/s
 | `crates/opensacred-locate` | the player's GOG or Steam installation found, and the developer's |
 | `crates/opensacred-oracle` | development only: the developer's `Sacred.exe` in Unicorn, the vectors the rules' tests compare with (docs/04 §2.3) |
 | `crates/opensacred-docs` | development only: the code map, the citations and the ratchets on the documents' debt |
+| `.agents/` | the project's skills (`.agents/skills/`) and role briefs (`.agents/roles/`), plain documents for every agent |
 | `OriginalGame/` | the developer's own GOG installation, ignored by Git, read-only; where it is missing, the registry's (`opensacred-locate`) |
 | `tools/` | research Python (`tools/README.md`), the game's client `tools/game/`, the original's driver `tools/original/`, Ghidra's bridge `tools/ghidra/`, the process `tools/stack/`, `tools/deps/`, the guards `tools/guards/` and the Git hooks `tools/githooks/`, the release's FFmpeg `tools/ffmpeg/` |
 
@@ -53,9 +61,9 @@ cargo run -p opensacred-docs -- audit   # the subsystems by their churn since th
 ## Work order
 
 - The queue is the open issues that the sessions' account or the daily update's app filed; another's are the maintainer's to triage. Take the first that `tools/stack/issues.py` lists: the earliest milestone first, M6 always before M7 (an issue without one counts in the earliest open one), then the priority, then the type: `Deps`, `Infra`, `Docs`, `Research`, `Bug`, `Feature`, then the number. A problem found along the way becomes an issue of its own.
-- When the earliest milestone's queue is empty, audit the top subsystem of `opensacred-docs audit` by the skill `audit`; once each has had one, the `architect` reviews the whole architecture, its openness to mods among it (docs/13 §8), its findings in M6. Version 1.0 waits for both.
-- Hand every reading of the original (the Ghidra project, the running original, the data) and the writing of `docs/re/`, `docs/02-data-formats.md` and `docs/decisions/` to the subagent `researcher`, and an issue of the type `Research` or `Docs` whole; write the code from its notes, commit, and keep the issue and its pull request (docs/03 §3.3). One researcher holds the original at a time; related issues go to one researcher in one brief.
-- A question of design, a choice between approaches, a decision whose harm to the play cannot be ruled out at a glance, or a reading the researcher could not close goes to the subagent `architect`, started rarely. Start either with no model and no effort of your own.
+- When the earliest milestone's queue is empty, audit the top subsystem of `opensacred-docs audit` by `.agents/skills/audit/SKILL.md`; once each has had one, review the whole architecture by `.agents/roles/architect.md`, its openness to mods among it (docs/13 §8), its findings in M6. Version 1.0 waits for both.
+- Hand every reading of the original (the Ghidra project, the running original, the data) and the writing of `docs/re/`, `docs/02-data-formats.md` and `docs/decisions/` to a subagent given `.agents/roles/researcher.md` where your tool has subagents, else follow that brief yourself before writing code; an issue of the type `Research` or `Docs` goes by it whole, while the session keeps commits, the issue and the pull request (docs/03 §3.3). One researcher holds the original at a time; related issues go in one brief.
+- A question of design, a choice between approaches, a decision whose harm to the play cannot be ruled out at a glance, or a reading the researcher could not close goes to a subagent given `.agents/roles/architect.md` where your tool has subagents, else follow that brief yourself, rarely.
 - The dependencies are updated daily by a workflow, without a session (docs/03 §3.3). When its update did not merge, fix the cause in a pull request of your own, or hold the package in `tools/deps/holds.toml` with the `Deps` issue that tells why; the hold goes with that issue's fix. Leave `Cargo.lock` and `uv.lock` alone unless the task is about dependencies.
 
 ## Issues and pull requests

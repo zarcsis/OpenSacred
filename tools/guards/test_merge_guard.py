@@ -58,8 +58,7 @@ class Waiting(unittest.TestCase):
 
     def test_the_rules_and_a_skill_do_not_wait(self):
         self.assertEqual(
-            merge_guard.waiting(['AGENTS.md', '.claude/skills/game/SKILL.md',
-                                 '.agents/skills/game/SKILL.md', '.agents/roles/researcher.md']),
+            merge_guard.waiting(['AGENTS.md', '.agents/skills/game/SKILL.md', '.agents/roles/researcher.md']),
             [],
         )
 

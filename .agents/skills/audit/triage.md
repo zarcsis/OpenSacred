@@ -6,7 +6,7 @@ You give one verdict for every finding, so that the session can file the issues 
 Read `AGENTS.md` of the repository first ("Documentation", "Code conventions", "Issues and pull requests" on decisions).
 
 The repository: the main checkout `<ROOT>` at `origin/main` (`<COMMIT>`), read-only: edit nothing, build, test and run nothing; git's read commands are fine.
-Your output: `<DIR>\triage.md`.
+Your output: `<DIR>\triage.md` (or returned directly in your answer if your read-only sandbox cannot write files in `<DIR>`).
 
 ## The verdicts
 
@@ -17,7 +17,7 @@ Your output: `<DIR>\triage.md`.
 - The code departs from the note with no row and no `Not followed` comment: a **decision** on purpose (its row to add), a **gap** where it does not follow yet (an issue and a `Not followed (#N):` marker at the code site), a **bug** where it was meant to follow.
   A decision that changes a chance, a value of the balance, what the player can do or the difficulty is marked **waits**; one plainly harmless **harmless**.
 - A row that is stale or that no code site cites: a **text** fix (its text, or the code site that must cite it).
-- A passage about our own game: deleted; a true claim of the original in it stays at its place, a false one is recorded as such.
+- A passage about our own game: deleted; a true claim of the original in it stays at their place, a false one is recorded as such.
 - Provenance is stripped from the note wholesale: count it, list nothing.
 
 ## Your checks
@@ -40,4 +40,4 @@ Your output: `<DIR>\triage.md`.
 8. **Mods**: the reviewers' places merged, `M<n>`, each with its verdict by docs/13 §8: an issue on one of its three grounds, named, or dropped.
 9. **Counts**: findings in, merged, dropped as wrong (with the slice), out by verdict; the mods' places found, filed and dropped; the reviewers' counts summed.
 
-Your answer, when done: the path, the counts by verdict, and the five most important bugs in a line each.
+Your answer, when done: the path (or the output inline if returned), the counts by verdict, and the five most important bugs in a line each.

@@ -235,7 +235,7 @@ OpenSacred/
 ├─ pyproject.toml  uv.lock    the repository's Python through uv: the packages of tools/ (docs/03 §2)
 ├─ AGENTS.md                  the project's rules, for a session of any agent and for people
 ├─ CLAUDE.md                  one line that imports AGENTS.md for Claude Code
-├─ .claude/                   the project's skills and subagents, as Claude Code reads them
+├─ .agents/                   the project's skills (`.agents/skills/`) and role briefs (`.agents/roles/`), plain documents for every agent
 ├─ .github/                   the issue forms, the pull request template and the workflows: CI, Mutants, Merge guard, Release, Dependencies, Priority, FFmpeg
 ├─ crates/
 │  ├─ opensacred-formats/     reading the original formats (PAK, TEX, GRN, sectors, NetScript, global.res, AMH templates)
@@ -486,7 +486,7 @@ Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2),
 | [tools/README.md](tools/README.md) | the research analysis scripts, the Ghidra project's scripts, the game's remote control, the original's driver and the process tools |
 | [README.md](README.md) | the project in short, for the player who sees it first |
 | [AGENTS.md](AGENTS.md) | the rules and the conventions of the work, for a session of any agent and for people; `CLAUDE.md` imports it for Claude Code |
-| [.claude/skills/game/SKILL.md](.claude/skills/game/SKILL.md), [.claude/skills/original/SKILL.md](.claude/skills/original/SKILL.md) | Claude Code's project skills: how to run and drive the game, and the original |
+| [.agents/skills/game/SKILL.md](.agents/skills/game/SKILL.md), [.agents/skills/original/SKILL.md](.agents/skills/original/SKILL.md) | the project's skills: how to run and drive the game, and the original |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | the notices of the community projects whose facts the readers follow |
 | [release/README.txt](release/README.txt) | the read-me of the player's archive |
 

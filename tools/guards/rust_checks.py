@@ -30,7 +30,7 @@ WORKSPACE_FILES = {'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rust-toolchain.to
 # ratchets) without rebuilding the rest of the workspace.
 DOCS_CRATE = 'opensacred-docs'
 DOCS_FILES = {'AGENTS.md', 'README.md', 'PLAN.md', 'CONTRIBUTING.md', 'CLAUDE.md'}
-DOCS_DIRS = ('docs/', '.agents/', '.claude/skills/', '.claude/agents/', '.github/', 'tools/')
+DOCS_DIRS = ('docs/', '.agents/', '.github/', 'tools/')
 STAMP = ROOT / 'target' / 'guards' / 'check.ok'
 # What the branch is compared with: where it left this, its changes begin.
 MAIN = 'origin/main'

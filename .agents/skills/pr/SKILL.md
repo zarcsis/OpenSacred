@@ -40,7 +40,7 @@ uv run python -I tools/stack/claim.py <N> <slug> --base <B>  # stacked on the pu
 
 `claim.py` names what holds or blocks an issue it refuses, and refuses an issue that another account filed or that has no type of the forms'.
 It points Git's hooks at `tools/githooks/` (docs/03 §3.4), and prints last, as `issues.py` does, what changed in the rules on `main` since the checkout took them and a red CI there: read it before going on.
-Enter the worktree `.claude/worktrees/<N>-<slug>` with `EnterWorktree` and its path; while subagents write in worktrees of their own, work through `git -C` and absolute paths instead.
+Work in the worktree `.claude/worktrees/<N>-<slug>`: switch into it with your tool's worktree command or open it as your workspace; otherwise work through `git -C` and absolute paths (setting the working directory to the worktree for each shell command).
 A worktree's game takes the main checkout's assets: `--assets ../../../assets`.
 
 ## Open
@@ -90,7 +90,7 @@ Write the order of merging and the conflicts into the pull requests, and resolve
 
 ## Frames and recordings
 
-A frame: `screenshot` of the skill `game` or `original`, cropped to the problem in the scratchpad.
+A frame: `screenshot` of the skill `game` (`.agents/skills/game/SKILL.md`) or `original` (`.agents/skills/original/SKILL.md`), cropped to the problem in the scratchpad.
 A recording: `--record` or `record` of the skill `game`, cut, cropped and made an MP4 under 10 MB (the skill `game` gives the FFmpeg line).
 Attach each, never commit it:
 

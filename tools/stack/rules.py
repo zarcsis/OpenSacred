@@ -24,7 +24,7 @@ from stack import MAIN, REMOTE, ROOT, Git  # noqa: E402
 
 # The files that hold the rules a session follows: AGENTS.md, read as it starts, the process's mechanism
 # (docs/03 §3.1), its commands (the skill pr) and the decisions' rows' rules.
-WATCHED = ('AGENTS.md', 'docs/03-toolchain.md', '.claude/skills/pr/SKILL.md', 'docs/decisions/README.md')
+WATCHED = ('AGENTS.md', 'docs/03-toolchain.md', '.agents/skills/pr/SKILL.md', 'docs/decisions/README.md')
 # A diff longer than this, in characters, is named by the command that shows it instead.
 LONGEST = 6000
 # The workflow whose last finished run on main tells whether main is red.

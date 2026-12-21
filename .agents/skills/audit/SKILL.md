@@ -17,7 +17,7 @@ cargo run -p opensacred-docs -- audit        # the subsystems by the lines chang
 
 Take the top row.
 A subsystem's churn counts its note, its decisions' table and the sources that cite the note, since the last commit of `main` whose subject begins `Audit: <subsystem>`.
-File its issue (the type `Docs`, the earliest open milestone) and take it as the skill `pr` says.
+File its issue (the type `Docs`, the earliest open milestone) and take it as the skill `pr` (`.agents/skills/pr/SKILL.md`) says.
 
 ## Slice
 
@@ -36,10 +36,11 @@ Give `D` to a reviewer of its own, or to the smallest slice's.
 | Review, a slice each | a subagent, read-only | `reviewer.md` | `Snn-report.md`, `leads.txt` |
 | Triage | a subagent, read-only | `triage.md` | `triage.md` |
 | Second reader of the bugs and gaps | a subagent, read-only | `verify.md` | `verify.md` |
-| The notes' text | `researcher` | `text.md` | the documents of the branch |
+| The notes' text | `researcher` (`.agents/roles/researcher.md`) | `text.md` | the documents of the branch |
 | The questions | `researcher`, holding the original | `questions.md` | `answers.md`, then the notes |
 
-- Start the reviewers ten at a time at most; resume one stopped by a usage limit by `SendMessage`.
+- Start the reviewers ten at a time at most; if a reviewer stops on a limit, resume it where your tool supports messaging subagents, else run its slice again.
+- Where a strictly read-only subagent cannot write files in the scratchpad, have it return its full report (and any leads) in its answer so the coordinating session writes `Snn-report.md`, `leads.txt`, `triage.md` or `verify.md`.
 - Read the triage's bugs and gaps against the second reader's verdicts before filing: a false bug costs a fix that breaks the game.
 - The session writes the code's part of the text pull request itself, in the same worktree as the researcher: the comments the triage corrects, the gap markers, the rows' citations from their code sites.
 - The second reader reads the bugs that the answers make too, before they are filed.

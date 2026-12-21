@@ -8,7 +8,7 @@ Read `AGENTS.md` at the repository's root first ("Documentation": the claims' st
 
 - The repository: the main checkout `<ROOT>` at `origin/main`; the line numbers of #<RESEARCH> are those of `<COMMIT>` (`git show <COMMIT>:docs/re/<SUBSYSTEM>.md`).
 - While the text pull request is open, edit no file of the repository: write your answers into `<DIR>\answers.md`; once it merges, the session asks you to write them into the notes on a fresh `main`.
-- The Ghidra project through its MCP bridge, and the running original through the skill `original` where only play shows it (`--holder` your own name); you are the only researcher holding the original.
+- The Ghidra project through its MCP bridge, and the running original through the skill `original` (`.agents/skills/original/SKILL.md`) where only play shows it (`--holder` your own name); you are the only researcher holding the original.
 
 ## What you do
 
