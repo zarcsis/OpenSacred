@@ -4453,7 +4453,8 @@ pub mod rare;
 pub mod split;
 
 /// The effects' ids that the recomputation follows (`0x5796A0`, its loop over the list after the
-/// items and the record's bonuses, before the skills).
+/// items and the record's bonuses, before the skills), and those that the content gives
+/// ([`effects::GIVEN`]).
 pub mod effects {
     /// `A`'s multiplier (`+0xE6`) and `D`'s (`+0xEA`), plus the value.
     pub const ATTACK: u32 = 1;
@@ -4502,6 +4503,16 @@ pub mod effects {
     /// How long the effect [`KNOCKOUT`] holds as a `SetNPCState`'s `0x8C` and the potions give it,
     /// before the stats' update's passes cut it ([`super::knockout_pass`]).
     pub const KNOCKOUT_SECONDS: f32 = 10.0;
+
+    /// The ids that the original's content gives a creature, through the adder `0x582D50`'s
+    /// calls: the arts, the forms, the sets, the objects' hits and actions, the potions, the
+    /// statues and the scripts (docs/re/arts.md, "Who gives each effect"). 37 comes in a network
+    /// game alone.
+    pub const GIVEN: [u32; 53] = [
+        1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+        28, 29, 30, 31, 32, 33, 34, 35, 37, 38, 40, 41, 42, 46, 47, 48, 50, 52, 53, 54, 55, 56, 57,
+        58, 59, 60, 62, 63,
+    ];
 }
 
 /// The seconds that each pass of the stats' update leaves an effect [`effects::KNOCKOUT`]

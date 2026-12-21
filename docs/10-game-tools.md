@@ -231,11 +231,12 @@ The command line's options, the commands' among them: §1 there.
   - `sound`: `played`, a sample by its file under the assets (`sound/samples/…`, `sound/music/…`), whichever channel plays it, each play noted as it is made (`events::Played`, #5820).
   A `command` event is a line that a script or remote control's `exec` ran (`command::record`): `ran` with its `line` and its `output`, the command's JSON where it makes one, else its lines; or `failed` with its `line` and its `error`.
   Remote control takes `fight`, `quest` and `streaming` as it starts, the others on the command `events on` alone; a kind tells of what changes after it is turned on, and nothing of it runs while it is off.
-* The command `coverage` (`coverage`, #5756) counts the content run: `coverage on` takes the channel's kinds `fight`, `streaming`, `art`, `item`, `window`, `script`, `clip`, `quest` and `sound` and from then on reads its events, and `coverage` reports each category's ids run of all that the assets' tables name and the ids not run.
+* The command `coverage` (`coverage`, #5756) counts the content run: `coverage on` takes the channel's kinds `fight`, `streaming`, `art`, `effect`, `item`, `window`, `script`, `clip`, `quest` and `sound` and from then on reads its events, and `coverage` reports each category's ids run of all that the assets' tables name and the ids not run.
   Its categories, and what each counts of what:
   - `creatures`: the creature types killed, of `tables/creatures.ron`;
   - `sectors`: the sectors spawned, of the world's index;
   - `arts`: the arts and the spells made, of `tables/arts.ron`;
+  - `effects`: the effects given to the creatures, of the ids that the original's content gives (`opensacred_rules::fight::effects::GIVEN`, docs/re/arts.md, "Who gives each effect"; #5818);
   - `kinds`: the items' kinds that the hero picked up, wore or used, of the categories of the items' table's equipment and upgrades (`coverage::ITEM_TYPES`, #5758);
   - `slots`: the equipment's slots worn (#5758);
   - `windows`: the windows shown, of `ui_tree::WINDOWS`, the windows that the interface names (#5759);
@@ -244,7 +245,6 @@ The command line's options, the commands' among them: §1 there.
   - `quests`: the quests' stages reached, `QUEST,STAGE`, of the tree played: each quest whose file `quests/<n>.luau` holds its trigger set up, triggered and won, and lost where it has its `OnLose` (#5761);
   - `sounds`: the sounds' files played, of the sound index's samples and music (`sound/sound.ron`) that the assets hold, the dead ones left out by `build` (#2649, #5820).
 
-  The effects given follow (#5818).
   A content that cannot be reached is excluded with its reason in `crates/opensacred-game/coverage-exclusions.ron`, which the report counts apart, as `.cargo/mutants.toml` excludes a mutant.
   `--coverage FILE` (`coverage::Kept`, #5757) keeps the counts across runs: the counting is on from the start, `coverage` reports the ids that FILE held with the run's, and the run's are merged into FILE as the game ends, a union by category, the categories this game does not know kept as they are.
 * The command `ui` (`ui_tree`, #5322) lists the interface's windows and controls shown, as the original's driver's `ui` lists the original's (docs/03 §3.8): each under the one it stands within, with what it draws and its rectangle in the original's screen's pixels, named as the original's control is where it has a name, so that the two lists compare line by line.

@@ -81,6 +81,7 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             "  not run: 1,1 1,2",
             // A category of no ids in the tables is told, with none.
             "arts: 0 / 0 run, 0 excluded",
+            "effects: 0 / 0 run, 0 excluded",
             "kinds: 0 / 0 run, 0 excluded",
             "slots: 0 / 0 run, 0 excluded",
             "windows: 0 / 0 run, 0 excluded",
@@ -119,6 +120,9 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
     let made = |art| json!({ "maker": "5v0", "type": null, "art": art, "level": 1 });
     events.push(Kind::Art, "made", 1.0, made(1032));
     events.push(Kind::Art, "made", 1.0, made(12));
+    let given = |effect| json!({ "creature": "5v0", "type": 76, "effect": effect });
+    events.push(Kind::Effect, "given", 1.0, given(13));
+    events.push(Kind::Effect, "given", 1.0, given(31));
     events.push(
         Kind::Item,
         "picked",
@@ -186,6 +190,7 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
         set(&["12,set-up", "12,won"])
     );
     assert_eq!(coverage.run[&Category::Arts], set(&["1032", "12"]));
+    assert_eq!(coverage.run[&Category::Effects], set(&["13", "31"]));
     assert_eq!(coverage.run[&Category::Kinds], set(&["3", "40"]));
     assert_eq!(coverage.run[&Category::Slots], set(&["4"]));
     assert_eq!(

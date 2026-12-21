@@ -18,10 +18,11 @@ use crate::game::Data;
 const EXCLUSIONS: &str = include_str!("../coverage-exclusions.ron");
 
 /// The kinds of the events' channel that the categories read.
-const READ: [Kind; 9] = [
+const READ: [Kind; 10] = [
     Kind::Fight,
     Kind::Streaming,
     Kind::Art,
+    Kind::Effect,
     Kind::Item,
     Kind::Window,
     Kind::Script,
@@ -44,6 +45,8 @@ pub enum Category {
     Sectors,
     /// The arts and the spells made, by their ids (`art`'s `made`).
     Arts,
+    /// The effects given to the creatures, by their ids (`effect`'s `given`).
+    Effects,
     /// The items' kinds that the hero picked up, wore or used, by their categories (`item`'s
     /// `category`).
     Kinds,
@@ -63,10 +66,11 @@ pub enum Category {
 
 impl Category {
     /// Every category, in the report's order.
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 11] = [
         Category::Creatures,
         Category::Sectors,
         Category::Arts,
+        Category::Effects,
         Category::Kinds,
         Category::Slots,
         Category::Windows,
@@ -82,6 +86,7 @@ impl Category {
             Category::Creatures => "creatures",
             Category::Sectors => "sectors",
             Category::Arts => "arts",
+            Category::Effects => "effects",
             Category::Kinds => "kinds",
             Category::Slots => "slots",
             Category::Windows => "windows",
@@ -119,6 +124,9 @@ impl Category {
                 Some(format!("{},{}", sector.first()?, sector.get(1)?))
             }
             (Category::Arts, Kind::Art, "made") => event.fields.get("art").map(Value::to_string),
+            (Category::Effects, Kind::Effect, "given") => {
+                event.fields.get("effect").map(Value::to_string)
+            }
             (Category::Kinds, Kind::Item, "picked" | "worn" | "used") => event
                 .fields
                 .get("category")
@@ -346,7 +354,8 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
 }
 
 /// Every id of each category that the assets' tables name: the denominators. The arts are those
-/// of `tables/arts.ron`'s two tables, the kinds the categories of the items' table's records of
+/// of `tables/arts.ron`'s two tables, the effects those that the content gives
+/// ([`opensacred_rules::fight::effects::GIVEN`]), the kinds the categories of the items' table's records of
 /// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]), the
 /// windows those the interface names ([`crate::ui_tree::WINDOWS`]), and the functions those of the
 /// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game, the clips
@@ -404,6 +413,13 @@ fn every(
         (Category::Creatures, creatures),
         (Category::Sectors, sectors),
         (Category::Arts, arts),
+        (
+            Category::Effects,
+            opensacred_rules::fight::effects::GIVEN
+                .iter()
+                .map(u32::to_string)
+                .collect(),
+        ),
         (Category::Kinds, kinds),
         (Category::Slots, slots),
         (
