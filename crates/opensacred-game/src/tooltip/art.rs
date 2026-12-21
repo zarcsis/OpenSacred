@@ -24,6 +24,14 @@ use opensacred_rules::fight::{self, KINDS};
 
 use super::{Line, Piece, WHITE};
 
+/// The metres a unit of the world's distance tells, as the float `0x890E10` (docs/re/arts.md, "The
+/// art's tooltip").
+const UNIT_METRES: f32 = 0.02;
+/// The block's chance's own value a level of the art, and its base, which the hero's level is
+/// added to as well (`0x890754`, `0x890CB4`).
+const BLOCK_PER_LEVEL: f64 = 5.0;
+const BLOCK_BASE: f64 = 9.0;
+
 /// The colours: the restriction's red, the level line's, the grey of an art not held, and the
 /// damage's kinds' (fire, magic, poison; the physical in the line's own).
 const RED: u32 = 0xFFFF_0000;
@@ -278,8 +286,8 @@ impl Values<'_> {
 
     /// The chance to block of the level `⌊100·min(1, n(5L + 9)/(H + 9 + n(5L + 9)))⌋`.
     fn block(&self, n: f64) -> i64 {
-        let own = n * (5.0 * self.l() + 9.0);
-        let chance = (own / (f64::from(self.hero.level) + 9.0 + own)).min(1.0);
+        let own = n * BLOCK_PER_LEVEL.mul_add(self.l(), BLOCK_BASE);
+        let chance = (own / (f64::from(self.hero.level) + BLOCK_BASE + own)).min(1.0);
         ftol(100.0 * chance)
     }
 
@@ -736,7 +744,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         // from their code").
         1 => vec![metres(
             n(1083),
-            f64::from(0.02_f32)
+            f64::from(UNIT_METRES)
                 * f64::from(opensacred_rules::spells::TELEPORT_STEP)
                 * float((v.v(0) - 1).max(0)),
         )],
@@ -936,7 +944,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         ],
         1009 | 1060 | 1064 | 1068 | 1072 | 1076 | 1093 | 1041 => {
             let base_60 = v.weapon.map_or(0.0, |w| f64::from(w.value_60[0]));
-            let reach = metres(n(1083), f64::from(0.02_f32) * base_60 * v.kick());
+            let reach = metres(n(1083), f64::from(UNIT_METRES) * base_60 * v.kick());
             let strike = if id == 1041 {
                 pc(
                     n(1116),
@@ -971,7 +979,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         1021 | 1034 => vec![],
         1014 => {
             let mage = v.weapon.map_or(0.0, |w| {
-                f64::from(0.02_f32)
+                f64::from(UNIT_METRES)
                     * ((f64::from(w.value_60[1]) + 1.0) * v.l() - f64::from(w.value_68[1])
                         + f64::from(w.value_68[0])
                         + f64::from(w.value_60[0]))
@@ -1011,7 +1019,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             plain(format!(
                 "{}: {:2.2}",
                 k("TOOLTIP_RUECKWURF_HELF"),
-                f64::from(0.02_f32) * v.w58()
+                f64::from(UNIT_METRES) * v.w58()
             )),
             plain(format!("{}: +{}%", n(1104), v.w60() - 100)),
         ],
@@ -1035,14 +1043,18 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             ftol(if id == 1031 { v.w58() } else { v.w50() }),
         )],
         1026 | 1027 => {
-            let level = float(ftol(f64::from(0.4_f32) * f64::from(v.hero.level)));
-            let per = if v.hero.day { 2.5 } else { 3.0 };
+            let level = float(ftol(arts::WOLF_BY_HERO * f64::from(v.hero.level)));
+            let per = if v.hero.day {
+                arts::WOLF_BY_DAY
+            } else {
+                arts::WOLF_BY_NIGHT
+            };
             vec![whole(n(1070), ftol(per * v.l() + level))]
         }
-        1028 | 1029 => vec![metres(n(1083), f64::from(0.02_f32) * float(v.w60()))],
+        1028 | 1029 => vec![metres(n(1083), f64::from(UNIT_METRES) * float(v.w60()))],
         1030 => vec![whole(k("TOOLTIP_LEBEN_ABSAUGUNG2"), ftol(v.w50()))],
         1032 => vec![
-            metres(n(1104), f64::from(0.02_f32) * v.w50()),
+            metres(n(1104), f64::from(UNIT_METRES) * v.w50()),
             whole(n(1085), ftol(v.w58())),
         ],
         // The death's kiss: its bleeding a second, the curse of its target's attack and defence,
@@ -1067,10 +1079,13 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             i64::from(opensacred_rules::arts::bats_most(v.level)),
         )],
         1042 => vec![
-            metres(n(1104), f64::from(0.02_f32) * v.w50()),
+            metres(n(1104), f64::from(UNIT_METRES) * v.w50()),
             seconds(n(1097), ftol(v.w58())),
         ],
-        1043 => vec![metres(n(1083), f64::from(0.02_f32) * float(ftol(v.w50())))],
+        1043 => vec![metres(
+            n(1083),
+            f64::from(UNIT_METRES) * float(ftol(v.w50())),
+        )],
         1044 => vec![plain(format!("{}: +{}", n(1073), v.v(1))), duration()],
         1045 | 1046 => vec![
             pc(k("CHANCE4BLOCK"), v.block(1.0)),
@@ -1178,7 +1193,10 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             // tooltip tells set 59's factor", #3136).
             seconds(
                 n(1097),
-                ftol(v.w50().min(180.0) * f64::from(v.hero.flight_times)),
+                ftol(
+                    v.w50().min(f64::from(arts::FORM_SECONDS_MOST))
+                        * f64::from(v.hero.flight_times),
+                ),
             ),
         ],
         // The effects 1 and 3 of `W68/100` and `W60/100`, in per cent their whole `W68` and `W60`,
@@ -1192,7 +1210,10 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 k("INVENTAR_RES_PHYSICAL"),
                 ftol(v.w58())
             )),
-            whole(n(1097), ftol(v.w50().min(180.0))),
+            whole(
+                n(1097),
+                ftol(v.w50().min(f64::from(arts::FORM_SECONDS_MOST))),
+            ),
         ],
         1098..=1100 if weapon => {
             let (redirect, resistance) = match id {
@@ -1230,7 +1251,10 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             }
             lines.extend([
                 plain(format!("{} {:+}", k(resistance), ftol(v.w58()))),
-                seconds(n(1097), ftol(v.w50().min(180.0))),
+                seconds(
+                    n(1097),
+                    ftol(v.w50().min(f64::from(arts::FORM_SECONDS_MOST))),
+                ),
             ]);
             lines
         }

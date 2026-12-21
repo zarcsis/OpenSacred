@@ -1379,7 +1379,7 @@ fn sheet(
         resistances: combat.resistance.map(|r| i64::from(whole(r + 0.5))),
         bonuses: (damage_bonus(combat), resistance_bonus(combat)),
         pace: whole(combat.pace),
-        speed: whole(combat.speed.min(220.0)),
+        speed: whole(combat.speed.min(opensacred_rules::fight::SPEED_MOST)),
         // The share of the damage that the bonus raises, as the fight takes it, where the
         // original's line prints the whole curve (#1759; docs/decisions/interface.md, "Survival
         // bonus at its share of the damage").

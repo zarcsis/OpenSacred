@@ -202,7 +202,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             .find(|a| a.style == Style::Cast(slot) && a.node.is_some())
             .or_else(|| {
                 let mut arts = clips.arts.iter();
-                arts.find(|a| a.style == Style::Cast(154) && a.node.is_some())
+                arts.find(|a| {
+                    a.style == Style::Cast(opensacred_rules::casts::CAST_SLOT) && a.node.is_some()
+                })
             });
         let (Some(level), Some(share), Some(action)) = (level, spells::share(making.art), action)
         else {

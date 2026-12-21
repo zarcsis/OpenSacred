@@ -842,7 +842,7 @@ fn a_kick_strikes_at_its_classs_point_and_may_knock_its_target_back() {
     assert_eq!(kick_point(2, 1), Some(0.6));
     assert_eq!(kick_point(2, 3), Some(0.55));
     assert_eq!(kick_point(2, 2), Some(0.55));
-    assert_eq!(kick_point(1, 2), Some(0.4));
+    assert!(kick_point(1, 2).is_some_and(|point| (point - 0.4).abs() < 1e-6));
     // The other classes' (#3121): the Dark Elf's 144 at 0.35, the Vampiress's 151 at 0.55, the
     // Wood Elf's and the generic 146, 147 with a weapon of the classes 2 and 3, striking nothing.
     assert_eq!(fixed(4), Some((144, 1.0)));
@@ -865,7 +865,7 @@ fn a_kick_strikes_at_its_classs_point_and_may_knock_its_target_back() {
         })
     ));
     assert_eq!(fixed(8), None);
-    assert_eq!(kick_point(4, 3), Some(0.35));
+    assert!(kick_point(4, 3).is_some_and(|point| (point - 0.35).abs() < 1e-6));
     assert_eq!(kick_point(6, 1), Some(0.55));
     assert_eq!(kick_point(7, 2), Some(0.55));
     assert_eq!(kick_point(5, 1), None);

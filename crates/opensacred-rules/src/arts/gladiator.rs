@@ -181,15 +181,20 @@ pub fn backbreaker_factor(level: u32) -> f32 {
 
 /// Whether the backbreaker's target of the level `target` stays held once let go, by a roll
 /// `roll` of 0 to 99 (`0x4FF0B0`): at most `100·L/M`, its level in play `L` and `M` the target's,
-/// times 0.769 for a boss, only a roll above it letting it go (`0x50182A`); else its timer
-/// comes back within [`LET_GO`].
+/// times [`BACKBREAKER_BOSS`] for a boss, only a roll above it letting it go (`0x50182A`); else
+/// its timer comes back within [`LET_GO`].
 pub fn backbreaker_holds(level: u32, target: u32, boss: bool, roll: u32) -> bool {
     let mut chance = 100.0 * f64::from(level) / f64::from(target.max(1));
     if boss {
-        chance *= 0.769;
+        chance *= BACKBREAKER_BOSS;
     }
     f64::from(roll) <= chance
 }
+
+/// The backbreaker's chance's factor for a boss (the float at `0x891050`).
+const BACKBREAKER_BOSS: f64 = 0.769;
+/// How much less than its period the backbreaker's let-go sets its held target's timer, its
+/// `+0x208` to its `+0x204` less this, in seconds (`0x50182A`, the float `0x890670`).
 pub const LET_GO: f32 = 0.5;
 
 /// The radius of a [`Style::Roar`] of `record` at the level in play `level` (`0x4FF0B0` at
@@ -242,17 +247,27 @@ pub fn throw_end(from: [f32; 2], to: [f32; 2], player: bool) -> ([f32; 2], f32) 
     (end, d)
 }
 
-/// The height of a hurled item's arc: 80 for a player's (an id up to 16), 55 for another's
-/// (`0x501F7F`).
+/// The height of a hurled item's arc: [`PLAYERS_THROW_HEIGHT`] for a player's (an id up to 16),
+/// [`THROW_HEIGHT`] for another's.
 pub fn throw_height(player: bool) -> f32 {
-    if player { 80.0 } else { 55.0 }
+    if player {
+        PLAYERS_THROW_HEIGHT
+    } else {
+        THROW_HEIGHT
+    }
 }
 
-/// The seconds a hurled item flies, the ground distance `d` to its target over 1,000
-/// (`0x501D39`).
+/// The heights of a hurled item's arc, a player's and another's (`0x501F7F`).
+const PLAYERS_THROW_HEIGHT: f32 = 80.0;
+const THROW_HEIGHT: f32 = 55.0;
+
+/// The seconds a hurled item flies, the ground distance `d` to its target over [`THROW_SPEED`].
 pub fn throw_time(d: f32) -> f32 {
-    d / 1000.0
+    d / THROW_SPEED
 }
+
+/// The ground units a second that a hurled item flies (`0x501D39`).
+const THROW_SPEED: f32 = 1000.0;
 
 /// The point of a hurled item's arc from `from` to `to` at the share `s` of its flight
 /// (`0x44DFE0`'s arc branch): along the line, and its height above the ground,

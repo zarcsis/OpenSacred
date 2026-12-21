@@ -291,7 +291,7 @@ pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
     };
     Some((
         kind,
-        f64::from(rules.daemon_damage) * f64::from(0.01_f32) * f64::from(effect.whole),
+        f64::from(rules.daemon_damage) * HUNDREDTH * f64::from(effect.whole),
     ))
 }
 

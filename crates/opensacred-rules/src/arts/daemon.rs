@@ -9,6 +9,12 @@ use super::*;
 /// "The effects", 50).
 pub const FORM: u16 = 1094;
 pub const FORMED: u32 = 50;
+/// The most seconds that the Daemon's form and her forms of fire, poison and energy last (the
+/// float `0x8910E0`).
+pub const FORM_SECONDS_MOST: f32 = 180.0;
+/// The effect that each of her forms of fire, poison and energy gives, keyed by her form, its
+/// values not taken (docs/re/arts.md, "The Daemon's").
+const FORM_MARK: u32 = 60;
 
 /// The Daemon's clips while an effect [`FORMED`] lies in her list, whatever its key and its
 /// seconds, and she does not ride (`0x5467A0` at `0x5469F2`–`0x546A69`, docs/re/motions.md, "The
@@ -169,14 +175,15 @@ pub fn form(record: &WeaponArt, level: u32) -> Option<Boon> {
         art,
         level: 0,
     };
-    let seconds = by_level(record.factor).min(180.0);
+    let seconds = by_level(record.factor).min(FORM_SECONDS_MOST);
     let resistance = by_level(record.value_58);
     let aura = narrow(f64::from(record.value_68[1]) / 1000.0);
-    // The effect 53 of the whole value `L` and the kinds from the physical to the form's.
+    // The damage's turning of the whole value `L` and the kinds from the physical to the
+    // form's.
     let turns = |kinds| Effect {
         level: kinds,
         ..keyed(
-            53,
+            crate::fight::effects::TURNS,
             i32::try_from(level).unwrap_or(i32::MAX),
             aura,
             DAEMON_FORM,
@@ -193,16 +200,26 @@ pub fn form(record: &WeaponArt, level: u32) -> Option<Boon> {
     };
     let mut effects = match record.id {
         1097 => vec![
-            keyed(3, 0, narrow(whole(record.value_60) * 0.01), DAEMON_FORM),
-            keyed(1, 0, narrow(whole(record.value_68) * 0.01), DAEMON_FORM),
-            keyed(7, 0, resistance, art),
+            keyed(
+                crate::fight::effects::DAMAGE,
+                0,
+                narrow(whole(record.value_60) * 0.01),
+                DAEMON_FORM,
+            ),
+            keyed(
+                crate::fight::effects::ATTACK,
+                0,
+                narrow(whole(record.value_68) * 0.01),
+                DAEMON_FORM,
+            ),
+            keyed(crate::fight::effects::RESISTANCE, 0, resistance, art),
         ],
         1098 => vec![turns(0x100), resists(8)],
         1099 => vec![turns(0x300), resists(10)],
         1100 => vec![turns(0x200), resists(9)],
         _ => return None,
     };
-    effects.push(keyed(60, 0, 0.0, DAEMON_FORM));
+    effects.push(keyed(FORM_MARK, 0, 0.0, DAEMON_FORM));
     let off = vec![1094, 1097, 1098, 1099, 1100, DAEMON_FORM];
     Some(Boon {
         point: 0.7,
@@ -226,11 +243,16 @@ pub fn flight_stops(creature: u32) -> bool {
 }
 
 /// The flight of the Daemon's charge to a target `distance` away (`0x5192E0` at `0x519CA6`): its
-/// time in seconds, the distance times the float 1/1400 (`0x8910DC`), and how high its middle
-/// flies ([`arc`]), a tenth of it (`0x890D9C`; seen: 0.096 s and 13.4 for 134).
+/// time in seconds, the distance times [`CHARGE_TIME`], and how high its middle flies ([`arc`]),
+/// the distance times [`CHARGE_PEAK`] (seen: 0.096 s and 13.4 for 134).
 pub fn charge_flight(distance: f32) -> (f32, f32) {
-    (distance * f32::from_bits(0x3A3B_3EE7), distance * 0.1)
+    (distance * CHARGE_TIME, distance * CHARGE_PEAK)
 }
+
+/// The seconds of the Daemon's charge's flight a unit of its distance (the float 1/1400 at
+/// `0x8910DC`), and the part of its distance that its middle flies high (`0x890D9C`).
+const CHARGE_TIME: f32 = f32::from_bits(0x3A3B_3EE7);
+const CHARGE_PEAK: f32 = 0.1;
 
 /// A burn of the effect 62, which the caster keeps keyed by its target (the adder `0x584DDB`;
 /// docs/re/arts.md, "The Daemon's"): its damage in its kind for its seconds, a blow whenever its
