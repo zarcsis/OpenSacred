@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `effects`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `making`, `making/flights`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `riding`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `drops`, `equipment`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `ai/behaviours`, `ai/houses`, `ai/partners`, `ai/pursuit`, `ai/struck`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `crowd`, `debug`, `effects`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `making`, `making/flights`, `mercenaries`, `npcs/records`, `npcs/running`, `npcs/tests/standing`, `npcs/walking`, `pickup`, `riding`, `scripts`, `spells`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `drops`, `equipment`, `fight`, `horses`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
@@ -2146,7 +2146,11 @@ The engine's event of the kind 6 shows a line of text over a creature; "The line
   The event carries no height and `0x622620` maps the plane's two coordinates alone, copying the third (`0x622620`–`0x622659`), so the line starts over the ground point, not over the head, whatever height the creature stands at.
   By the event's text (`+0x14`, `0x619104`–`0x61912B`): the gold's word (the text 0x3EC) a further 20 up; the text −1 a further 80 up (the float at `0x89078C`), made the text 0 and so no word; any other, 0 among them, nothing more.
   A line whose event's `+0x1C` `n` is above 1, by an unsigned test, goes a further `90·n` up (`0x619150`–`0x619175`, `n·5·9·2` in a word), and one of `n` 0 or 1 nothing more.
-  Only a pick-up sends an `n`, the picker's floor (its `+0x24`), so that its line starts 180 higher on a building's floor 2 and 270 on a floor 3, and no higher on the ground or a floor 1, a building's ground floor (docs/re/movement.md, "Which cells may be walked on").
+  Only a pick-up sends an `n`, the picker's floor, the byte `+0x24` of its position (`+0x18`): 0 on the ground, 1 on a building's ground floor, `k` on its floor `k` (docs/re/movement.md, "Positions and layers").
+  So a pick-up's line starts 180 higher on a building's floor 2 and 270 on a floor 3, and no higher on the ground or a floor 1.
+  **Seen**: the hero's pick-ups sent `n` 1 in the start's chapel and on a house's floor 1, and 2 on its floor 2 (docs/re/evidence/ai.md, "The pick-ups' lines").
+  **Seen**: at the zoom 1 a gold pile's line started 200 pixels over an experience line sent with it on the floor 2, the gold's 20 and the floor's 180, and 20 over it on the floor 1 (docs/re/evidence/ai.md, "The pick-ups' lines").
+  **Seen**: on the house's floor 1 both lines stood over the hero's legs, and on its floor 2 the experience line over the floor far below her, the gold's at her chest (docs/re/evidence/ai.md, "The pick-ups' lines").
   The slot keeps the text at its `+0x0` and the value at its `+0x4` (`0x41E800`).
   So the experience line starts with its top 120 pixels over the creature's feet at the zoom 1, about a hero's chest, its middle 20 pixels right of them, and a strike's damage, of the text 0 and the `+0x1C` 0, there too (docs/re/fight.md, "A strike's resolution").
   Each of these offsets is in the screen's pixels at the zoom 1, as the draw divides the start's distance from the view's point by the zoom (below): at the zoom `z` the base's 120 and 20 are `120/z` and `20/z`, the gold's 20 is `20/z`, the −1's 80 `80/z` and a floor's `90·n/z`; the rise alone is not scaled.
@@ -2182,15 +2186,37 @@ So the Daemon's countdown alone sends the text −1, and the pick-ups alone an `
 | The Vampiress's burn under the sun (docs/re/arts.md, "The Vampiress's") | `0x560C27` | its own | 0 | the burn | 0 |
 | A script's `AddGold` (docs/re/netscript.md) | `0x48DC92` | `0xFFFFFF80` a gain, `0xFFFF4040` a loss | 0x3EC | the amount | 0 |
 | A script's `Gewinn`, its gold | `0x4ACF4B` | `0xFFFFFF80` | 0x3EC | the gold | 0 |
-| Gold picked up (`0x558080`; docs/re/items.md) | `0x55841A` | `0xFFFFFF80` | 0x3EC | the amount | the picker's floor |
-| An item picked up into a hand, a slot or onto the cursor (`0x558080`) | `0x55862B`, `0x558A09`, `0x558B27`, `0x558D18`, `0x559005` | `0xFFFFFF80`; at `0x558B27` and `0x559005` red `0xFFFF0000` where the picker may not use it (`0x54ABE0`) | the item's name (`0x44A1C0`) | 0 | the picker's floor |
-| A quest's item picked up, before it goes to the log (`0x55923C`) | `0x5591D4` | `0xFFFF80FF` | the item's name | 0 | the picker's floor |
+| Gold picked up (`0x558080`'s branch 4; docs/re/items.md, "What becomes of the item (`0x558080`)") | `0x55841A` | `0xFFFFFF80` | 0x3EC | the pile's amount | the picker's floor |
+| An item picked up into a hand, the selected weapon set's half (branch 5) | `0x55862B` | `0xFFFFFF80` | the item's name (below) | 0 | the picker's floor |
+| An item picked up into a slot of the equipment (branch 5) | `0x558A09` | `0xFFFFFF80` | the item's name | 0 | the picker's floor |
+| An item picked up onto the cursor (branch 6) | `0x558B27` | `0xFFFFFF80`, red `0xFFFF0000` where the picker may not use it (below) | the item's name | 0 | the picker's floor |
+| An item of the category 14 picked up into its list (branch 8) | `0x558D18` | `0xFFFFFF80` | the item's name | 0 | the picker's floor |
+| An item picked up into the backpack (branch 9) | `0x559005` | `0xFFFFFF80`, red `0xFFFF0000` where the picker may not use it | the item's name | 0 | the picker's floor |
+| An element stone or an item of `+0x14` bit `0x800` picked up into the list of the main quest's items, the line before it (branch 2, `0x5590D3`) | `0x5591D4` | `0xFFFF80FF` | the item's name | 0 | the picker's floor |
 | `CreateObj`'s item given straight to the hero (docs/re/netscript.md) | `0x486854` | `0xFFFF80FF` | a key of its record | 0 | 0 |
 | The Daemon's onlookers ("Danger and the Daemon") | `0x4F0EC4`, `0x4F13E7`, `0x4F14BC` | `0xFFFF3030`, `0xFFFFFF30`, `0xFF30FF30` | a text by its key (`0x672740`) | 0 | 0 |
 | The children's line ("The townsfolk") | `0x4F2E3C` | `0xFF30FF30` | a text by its key | 0 | 0 |
 | The Daemon's countdown of her effect 50, in its last seconds (docs/re/arts.md, "The effects") | `0x5636AD` | yellow to red | −1 | the seconds | 0 |
 | An art's name, three times in the engine's frame input (`cEngine_scrollViewAndWarpCursor`, `0x6105B0`) | `0x610DC6`, `0x610F0A`, `0x611015` | `0xFFFFFF20` | the art's name (`0x4D2690`, `0x4D1D00`) | 0 | 0 |
 | A network packet's line (`0x7DC260`) | `0x7DDD9B` | `0xFF30FF30` | the packet's text | 0 | 0 |
+
+The pick-ups' lines (`0x558080`; **confirmed** by code, and **seen** where marked; docs/re/evidence/ai.md, "The pick-ups' lines"):
+
+- **The item's name** is `sdk_REFKEY` of the item (`0x44A1C0`): its key `+0x3C`, which its making sets to its type's name key and the namer may replace with a composed one (docs/re/items.md, "The made item's name"), else its type's name key.
+  With the value 0 the line shows that text alone (`0x41E609`–`0x41E633`), the name that its label on Alt and the hand's name show, without the difficulty's icon, the sockets or the set's name of its tooltip (docs/re/inventory.md §9).
+  **Seen**: the weapon 1711's line showed its made name, the armour 3080's and an element stone's their types' names (docs/re/evidence/ai.md, "The pick-ups' lines").
+- **The red** is the whole test of `0x54ABE0` (its second argument 0): the classes, the weapons' kinds and the requirements, the level asked, the four attributes and the skill (docs/re/inventory.md, "Who may use an item (`0x54ABE0`, `0x5BF810`)"), the test that tints the grid.
+  Red where it refuses the picker, else `0xFFFFFF80`; asked at the cursor's and the backpack's sites alone, as the hands' and the slots' branches take only an item that it allows.
+  **Seen**: the armour 3080, which the Seraphim's class's variant refuses her, red into the backpack and onto the cursor; the weapon 1711 pale yellow (docs/re/evidence/ai.md, "The pick-ups' lines").
+- **The gold's line** follows the gold's add (`0x57FD80`) with the pile's whole amount, whatever the purse held: a purse held at `0x7FFFFFFE` shows the amount all the same.
+- **No line**: a quest's item of `0x4AAAE0` (branch 1), an item that finds no room (branch 10, `0x5592B0`), and an item that `0x558080` refuses or does not take.
+- **The pickers**: `0x558080` asks nothing of its picker before the gold's line, so any creature that runs it shows its gold.
+  The items' lines need their branches' pickers: the hands and the slots a creature of the heroes' class (`0x426650`), the cursor the local player of that class, the backpack, the category 14 and the list an inventory entry (an id below 32).
+  Its callers are the state 1's take for a creature of `+0x200` bit 6, the state 12's for one of the heroes' class, in a network game, riding or without `PICKUPANIM`, and the network's creature event `0x20C`.
+  Another creature of the state 1 or 12 takes its target into the slot its type gives without it, and so without a line (docs/re/items.md, "The take", "The automatic pick-up (the AI's state 12)").
+  So in a game of one player the pick-ups' lines are the hero's.
+- **Several at once**: each call sends its line at once, as the kernel hands an event of the kind 6 of no delay straight to the engine (`0x8092F0`), so the collecting's pass over its 3 × 3 cells sends one line an item in one frame, in the order of its take, each at the picker's point, the layout stacking them ("Several lines at once" above).
+  **Seen**: two gold piles and the weapon 1711 taken by one collecting sent their three lines in one frame; 0.85 s on the weapon's line stood at its start, the first gold's 20 over it and the second gold's 14 over the first's (docs/re/evidence/ai.md, "The pick-ups' lines").
 
 ## Open
 
@@ -2217,7 +2243,7 @@ Of the demon prince: whether his new point at each update, within his reach and 
 Of the specials' answers 1: which paths beyond the mark 8's, the keep-back's and the black magician 10's turn the creature (`0x44DD90`), not read one by one.
 Of the minimummies' daggers: whether the thrower's action 0 of some 0.1 to 0.2 s after each throw lets the far daggers miss the arts' roll ("The other marks", `0x20D`), which a run with the strike traced at 4 and at 6 cells would settle.
 Of the lines over the creatures: what a slot's first word (`+0x0`) holds, by which a 33rd experience line takes a slot.
-Of the lines' senders ("The lines' senders"): which key of its record `CreateObj`'s line names; which keys reach the arts' three lines of `0x6105B0` in a game of the release, sent beside the view's moves of 200 (`0x610932`); what the network's packet line of `0x7DDD9B` carries; and the −1's 80 and a floor's `90·n`, read in the code alone.
+Of the lines' senders ("The lines' senders"): which key of its record `CreateObj`'s line names; which keys reach the arts' three lines of `0x6105B0` in a game of the release, sent beside the view's moves of 200 (`0x610932`); what the network's packet line of `0x7DDD9B` carries; and the −1's 80, read in the code alone.
 Of the Daemon's onlookers ("Danger and the Daemon"): none of it seen; how long a townsperson's walk up toward her lasts before a wake makes it decide again, and the yellow and green lines, which a Daemon of 25 and of 50 quests' rewards would show.
 Of the townsfolk's doors ("Houses and doors"): which of the two points of a gate, a fence or a dungeon's door a townsperson walks to, the point's call handed words that its way leaves unwritten; and what the day's way's leaving does with a `+0x124` that names the animal of a roll's 1, whose `+0x34` it reads for a trigger's index (`0x4F1E50`).
 Of the named members' walks ("The idle action"): why the two 267s of the key 17557 of a group stood on their cells for some minutes while its two 308s of no name passed the idle action's gates some 25 times each (docs/re/evidence/ai.md, "Named and unnamed fill creatures at the idle action about 48,38"); the group's steps and their sends were not traced.

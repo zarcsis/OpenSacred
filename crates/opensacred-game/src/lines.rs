@@ -32,8 +32,24 @@ const RISES: f32 = 25.0;
 /// pixels at the zoom 1, which the zoom scales as it does [`ABOVE`] (`0x619104`–`0x61912B`).
 pub(crate) const GOLD_HIGHER: f32 = 20.0;
 pub(crate) const UNWORDED_HIGHER: f32 = 80.0;
-// Not followed (#5837): a pick-up's line, of gold or of an item, which starts a further `90·n`
-// higher where its picker's floor `n` is above 1 (`0x619150`–`0x619175`); no pick-up shows one.
+/// How much higher a pick-up's line starts for each floor of its picker's where the floor is
+/// above 1 ([`floor_higher`]), in the original's pixels at the zoom 1, which the zoom scales as
+/// it does [`ABOVE`] (`0x619150`–`0x619175`).
+const FLOOR_HIGHER: f32 = 90.0;
+/// The game's word for gold (the text 1004, `0x3EC`), which a line of gold shows after its
+/// amount ([`Says::gold`]).
+const GOLD_WORD: &str = "1004";
+
+/// How much higher a pick-up's line starts over a picker on the floor `floor` (0 the ground, 1 a
+/// building's ground floor, `k` its floor `k`; docs/re/ai.md, "The lines over the creatures"):
+/// [`FLOOR_HIGHER`] for each floor where it is above 1, nothing on the ground or the floor 1.
+pub(crate) fn floor_higher(floor: u8) -> f32 {
+    if floor > 1 {
+        FLOOR_HIGHER * f32::from(floor)
+    } else {
+        0.0
+    }
+}
 /// The font 1's size, as the game's other texts of it take it (`foe_panel`).
 const FONT_SIZE: f32 = 19.5;
 /// The height of the font's capitals at [`FONT_SIZE`], in the interface's pixels, the share of
@@ -122,12 +138,13 @@ fn unquote(value: &str) -> String {
 /// The lines a creature shows over itself, in the order they came: each its text, its colour,
 /// how much higher it starts, how long it still shows, and its label once it has one. Lines in
 /// their place take their labels away ([`replaced`]); [`Says::push`] adds one after them.
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub struct Says {
     lines: Vec<Said>,
 }
 
 /// One of a creature's lines.
+#[derive(Clone, Debug)]
 struct Said {
     line: Line,
     color: Color,
@@ -138,6 +155,7 @@ struct Said {
 }
 
 /// A line's text: one of the game's texts by its name, or a text of its own (a number).
+#[derive(Clone, Debug)]
 enum Line {
     Named(String),
     Own(String),
@@ -149,9 +167,19 @@ impl Says {
         Self::of(Line::Named(name.into()), color)
     }
 
-    /// The line of `text` itself, in `color`: the Daemon's form's countdown (`0x5635BB`).
+    /// The line of `text` itself, in `color`: the Daemon's form's countdown (`0x5635BB`), an
+    /// item's name.
     pub fn own(text: impl Into<String>, color: Color) -> Self {
         Self::of(Line::Own(text.into()), color)
+    }
+
+    /// The line of `amount` and the game's word for gold that `texts` holds, in `color`,
+    /// [`GOLD_HIGHER`] higher: a reward's gold (`0x48DA40`) or a pile picked up (`0x558080`).
+    pub fn gold(amount: i64, texts: Option<&Texts>, color: Color) -> Self {
+        let word = texts
+            .and_then(|texts| texts.named(GOLD_WORD))
+            .unwrap_or_default();
+        Self::own(format!("{amount} {word}").trim_end().to_owned(), color).higher(GOLD_HIGHER)
     }
 
     fn of(line: Line, color: Color) -> Self {
@@ -166,13 +194,23 @@ impl Says {
         }
     }
 
-    /// Its lines starting `by` higher, in the original's pixels at the zoom 1: [`GOLD_HIGHER`] or
-    /// [`UNWORDED_HIGHER`].
+    /// Its lines starting `by` higher still, in the original's pixels at the zoom 1:
+    /// [`GOLD_HIGHER`], [`UNWORDED_HIGHER`] or a floor's ([`floor_higher`]).
     pub fn higher(mut self, by: f32) -> Self {
         for said in &mut self.lines {
-            said.higher = by;
+            said.higher += by;
         }
         self
+    }
+
+    /// Its lines, in order: each its text or its text's name, how much higher it starts and its
+    /// colour.
+    #[cfg(test)]
+    pub(crate) fn shown(&self) -> Vec<(String, f32, Color)> {
+        self.lines
+            .iter()
+            .map(|said| (said.line.name().to_owned(), said.higher, said.color))
+            .collect()
     }
 
     /// Adds the lines of `after` after those it shows.
@@ -417,6 +455,16 @@ mod tests {
         assert_eq!(laid[1].map(|rect| rect.min.y - gold.y), Some(16.0));
         // A line's middle stands under its start, its top risen from it.
         assert_eq!(line_corner(start, size, 25.0), Vec2::new(469.0, 275.0));
+    }
+
+    /// A pick-up's line starts `90·n` higher on a floor `n` above 1, and no higher on the ground
+    /// or the floor 1 (docs/re/ai.md, "The lines over the creatures", "Where it starts").
+    #[test]
+    fn a_pick_ups_line_starts_90_higher_for_each_floor_above_the_first() {
+        let raised: Vec<f32> = (0..4).map(floor_higher).collect();
+        assert_eq!(raised, [0.0, 0.0, 180.0, 270.0]);
+        let gold = Says::gold(250, None, Color::WHITE).higher(floor_higher(2));
+        assert_eq!(gold.shown(), [("250".to_owned(), 200.0, Color::WHITE)]);
     }
 
     #[test]

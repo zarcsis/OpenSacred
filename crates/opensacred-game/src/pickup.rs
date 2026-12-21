@@ -400,10 +400,15 @@ pub struct Held {
     pub size: (u8, u8),
 }
 
-/// An item that the hero took into its pack, its type, which the scripts' collecting counts
+/// An item that the hero took into its pack or its hands, which the scripts' collecting counts
 /// (`cCreature::pickupItem` at `0x558175`, `scripts`).
-#[derive(Message, Clone, Copy, Debug)]
-pub struct Taken(pub u32);
+#[derive(Message, Clone, Debug)]
+pub struct Taken(
+    /// The item's type.
+    pub u32,
+    /// Its line over its picker, which shows unless the collecting counts the item.
+    pub Option<(Entity, crate::lines::Says)>,
+);
 
 /// An item that the hero used, its type: a potion drunk from the pack or given to a follower, a
 /// book or a rune read, an item whose `Use:` function the scripts run (`belt`, `mercenaries`,
@@ -880,7 +885,20 @@ type LyingItem<'a> = (
     Option<&'a QuestItem>,
     Option<&'a crate::npcs::ScriptItem>,
     Option<&'a KeptUse>,
+    Option<&'a crate::npcs::TextName>,
 );
+
+/// The colours of a pick-up's line over its picker (docs/re/ai.md, "The lines' senders"): a
+/// pile's gold and an item that it may use (`0xFFFFFF80`), an item onto the cursor or into the
+/// backpack that it may not use (`0xFFFF0000`, `0x558B27`, `0x559005`), and a quest's item into
+/// the main quest's list (`0xFFFF80FF`, `0x5591D4`).
+const TAKEN_LINE: u32 = 0xFFFF_FF80;
+const REFUSED_LINE: u32 = 0xFFFF_0000;
+const LISTED_LINE: u32 = 0xFFFF_80FF;
+
+/// Who takes an item: the hero's entity, over which its line shows, and the level it stands on,
+/// whose floor raises the line ([`crate::lines::floor_higher`]).
+pub(crate) type Picker = (Entity, Level);
 
 /// What takes an item off the ground into the hero's purse, pack or hand.
 #[derive(SystemParam)]
@@ -901,6 +919,10 @@ pub(crate) struct Taking<'w, 's> {
     sets: Option<ResMut<'w, crate::sets::WeaponSets>>,
     settings: Option<Res<'w, crate::settings::Settings>>,
     experience: Option<Res<'w, crate::fight::Experience>>,
+    /// The game's texts, the items' names and the gold's word of the pick-ups' lines.
+    texts: Option<Res<'w, crate::lines::Texts>>,
+    /// The levels' floors, by which a pick-up's line starts higher.
+    heights: Option<Res<'w, Heights>>,
     /// The hero's effects, of which the Seraphim's 16 and 17 keep a picked item out of her hands
     /// and slots (#3094).
     hero_effects: Query<'w, 's, &'static crate::effects::Effects, With<crate::hero::Body>>,
@@ -967,21 +989,36 @@ impl Taking<'_, '_> {
             || self.pack.grid.first_fit(size).is_some()
     }
 
-    /// Takes `item` (`cCreature::pickupItem`, `0x558080`), if it still lies there: gold sounds
-    /// `GOLD01` and an item put on in a hand or a slot its category's put sound (the events
-    /// `(9, 0x83)` and `(9, 5)`; #1167), and the scripts' collecting sounds any other item
+    /// Takes `item` (`cCreature::pickupItem`, `0x558080`), if it still lies there, for `picker`:
+    /// gold sounds `GOLD01` and an item put on in a hand or a slot its category's put sound (the
+    /// events `(9, 0x83)` and `(9, 5)`; #1167), and the scripts' collecting sounds any other item
     /// (`scripts`). A quest's item that the scripts laid goes among the main quest's items with
     /// `UI_QUESTBOOK_WRITING` (the event `(9, 0x81)`), and the scripts run its taking's function
-    /// (`Take:`, `0x4A71F0`; #1256).
-    fn take(&mut self, item: Entity) {
-        let Ok((lying, quest, script_item, kept)) = self.items.get(item) else {
+    /// (`Take:`, `0x4A71F0`; #1256). Each take but one that finds no room shows its line over the
+    /// picker: the pile's amount and the gold's word, else the item's name, as its label names it
+    /// ([`Taking::line`]).
+    fn take(&mut self, item: Entity, picker: Picker) {
+        let Ok((lying, quest, script_item, kept, text)) = self.items.get(item) else {
             return;
         };
+        let name = self.texts.as_deref().and_then(|texts| {
+            crate::cursors::item_name(
+                texts,
+                self.tables.as_deref(),
+                &lying.dropped,
+                text.map(|text| text.0.as_str()),
+            )
+            .map(str::to_owned)
+        });
         info!(
             "pickup: the hero takes {:?} {} x{}",
             lying.dropped.kind, lying.dropped.item, lying.dropped.amount
         );
         if let Some(quest) = quest {
+            // Its line before it goes into the list (`0x5591D4`).
+            if let Some((picker, says)) = self.line(picker, name.as_deref(), LISTED_LINE) {
+                crate::lines::Says::add(&mut self.commands, picker, says);
+            }
             self.for_quest.write(TakenForQuest {
                 item: lying.dropped.item,
                 take: quest.take.clone(),
@@ -1002,7 +1039,8 @@ impl Taking<'_, '_> {
                 &lying.dropped,
             )
         {
-            self.taken.write(Taken(lying.dropped.item));
+            let line = self.line(picker, name.as_deref(), TAKEN_LINE);
+            self.taken.write(Taken(lying.dropped.item, line));
         } else {
             let size = self
                 .tables
@@ -1024,8 +1062,23 @@ impl Taking<'_, '_> {
                 return;
             }
             // Gold sounds through the gold's handler (`Pack::add_gold`).
-            if lying.dropped.kind != Kind::Gold {
-                self.taken.write(Taken(lying.dropped.item));
+            if lying.dropped.kind == Kind::Gold {
+                let says = crate::lines::Says::gold(
+                    i64::from(lying.dropped.amount),
+                    self.texts.as_deref(),
+                    crate::tooltip::argb(TAKEN_LINE),
+                )
+                .higher(self.floor_higher(picker));
+                crate::lines::Says::add(&mut self.commands, picker.0, says);
+            } else {
+                // Red where the hero may not use it (`0x54ABE0` at `0x558B27` and `0x559005`).
+                let colour = if self.may_use(&lying.dropped) {
+                    TAKEN_LINE
+                } else {
+                    REFUSED_LINE
+                };
+                let line = self.line(picker, name.as_deref(), colour);
+                self.taken.write(Taken(lying.dropped.item, line));
                 // A `CreateObj`'s item keeps its use's function in the backpack (#1272), and
                 // one dropped and taken again its own (#3099).
                 let function = script_item
@@ -1045,6 +1098,39 @@ impl Taking<'_, '_> {
             }
         }
         self.commands.entity(item).despawn();
+    }
+
+    /// The line of the item's name `name` over `picker` in `colour` (the engine's event of the
+    /// kind 6 of `0x558080`, `0x4FC760`), higher by the picker's floor, with the picker it shows
+    /// over; none for an item of no name.
+    fn line(
+        &self,
+        picker: Picker,
+        name: Option<&str>,
+        colour: u32,
+    ) -> Option<(Entity, crate::lines::Says)> {
+        let says = crate::lines::Says::own(name?, crate::tooltip::argb(colour))
+            .higher(self.floor_higher(picker));
+        Some((picker.0, says))
+    }
+
+    /// How much higher a line over `picker` starts by its floor (its position's byte `+0x24`).
+    fn floor_higher(&self, picker: Picker) -> f32 {
+        let floor = self
+            .heights
+            .as_deref()
+            .and_then(|heights| heights.floor(picker.1))
+            .map_or(0, |(_, floor)| floor);
+        crate::lines::floor_higher(floor)
+    }
+
+    /// Whether the hero may use `dropped` (`0x54ABE0` with its second argument 0), as a line's
+    /// colour asks; where the tables or the hero are not there yet, it may.
+    fn may_use(&self, dropped: &Dropped) -> bool {
+        let (Some(tables), Some(wearer)) = (self.tables.as_deref(), self.wearer.0.wearer()) else {
+            return true;
+        };
+        opensacred_rules::equipment::may_use(&wearer, &tables.asks(dropped, &self.wearer.1))
     }
 }
 
@@ -1216,7 +1302,7 @@ pub(crate) fn take(
             });
             continue;
         }
-        taking.take(picks.0);
+        taking.take(picks.0, (hero, level));
     }
 }
 
@@ -1324,9 +1410,9 @@ pub(crate) fn picking(
     mut taking: Taking,
     clips: Option<Res<hero::Clips>>,
     players: Query<(&AnimationPlayer, &AnimationTransitions)>,
-    mut heroes: Query<(Entity, &mut Picking)>,
+    mut heroes: Query<(Entity, &mut Picking, Option<&Body>)>,
 ) {
-    for (hero, mut picking) in &mut heroes {
+    for (hero, mut picking, body) in &mut heroes {
         let active = clips
             .as_deref()
             .and_then(|clips| clips.player)
@@ -1338,7 +1424,7 @@ pub(crate) fn picking(
         };
         if !picking.taken && time >= picking.length / 2.0 {
             picking.taken = true;
-            taking.take(picking.item);
+            taking.take(picking.item, (hero, body.and_then(Body::level)));
         }
         if finished {
             taking.commands.entity(hero).remove::<Picking>();
@@ -1519,7 +1605,12 @@ pub(crate) fn collect(
                             taken: false,
                         };
                     }
-                    None if take_about(&mut taking, here, on_layer_items()) => {
+                    None if take_about(
+                        &mut taking,
+                        (here, (hero, body.level())),
+                        on_layer_items(),
+                    ) =>
+                    {
                         collects.0 = Collecting::Seeking;
                     }
                     None => {
@@ -1550,7 +1641,7 @@ pub(crate) fn collect(
                         rate,
                         taken: true,
                     };
-                    if !take_about(&mut taking, here, on_layer_items()) {
+                    if !take_about(&mut taking, (here, (hero, body.level())), on_layer_items()) {
                         info!("pickup: the hero finds nothing about it to collect");
                         body.halt();
                         taking.commands.entity(hero).remove::<Collects>();
@@ -1619,7 +1710,11 @@ fn on_layer(heights: &Heights, level: Level, at: Vec3, flies_on: Option<Level>) 
 
 /// Takes every item of `items` that lies on the 3 × 3 cells about the hero at `here` and passes
 /// the options' collect mode (`0x4EC560`'s sub-state 3): whether any lay there.
-fn take_about(taking: &mut Taking, here: Vec3, items: Vec<(Entity, Vec3)>) -> bool {
+fn take_about(
+    taking: &mut Taking,
+    (here, picker): (Vec3, Picker),
+    items: Vec<(Entity, Vec3)>,
+) -> bool {
     let centre = paths::cell_of(here.x, here.z);
     let about: Vec<Entity> = items
         .into_iter()
@@ -1630,7 +1725,7 @@ fn take_about(taking: &mut Taking, here: Vec3, items: Vec<(Entity, Vec3)>) -> bo
         .map(|(item, _)| item)
         .collect();
     for &item in &about {
-        taking.take(item);
+        taking.take(item, picker);
     }
     !about.is_empty()
 }
@@ -2259,6 +2354,93 @@ mod tests {
         let places: Vec<(u8, u8)> = pack.grid.items.iter().map(|item| item.at).collect();
         assert_eq!(places, [(0, 0), (0, 1), (0, 2), (0, 3), (0, 5)]);
         assert_eq!(pack.items.len(), 5);
+    }
+
+    /// A pick-up shows its line over the picker (docs/re/ai.md, "The lines' senders"): a pile's
+    /// amount and the gold's word, [`crate::lines::GOLD_HIGHER`] higher, and an item's name, which
+    /// goes with its [`Taken`] for the collecting to show, both pale yellow; an item that finds no
+    /// room shows none.
+    #[test]
+    fn a_pick_up_shows_its_gold_or_its_items_name_over_the_picker() {
+        fn take_all(
+            mut taking: Taking,
+            items: Query<Entity, With<Lying>>,
+            heroes: Query<Entity, With<Body>>,
+        ) {
+            let Some(hero) = heroes.iter().next() else {
+                return;
+            };
+            let mut items: Vec<Entity> = items.iter().collect();
+            items.sort();
+            for item in items {
+                taking.take(item, (hero, None));
+            }
+        }
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!(
+            "id-{} = Gold\nid-{} = Short Sword\n",
+            hash("1004"),
+            hash("1711")
+        );
+        let mut app = App::new();
+        app.init_resource::<Pack>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .insert_resource(crate::lines::Texts::of(&ftl))
+            .add_message::<Taken>()
+            .add_message::<sfx::Play>()
+            .add_message::<TakenPlaced>()
+            .add_message::<TakenToRun>()
+            .add_message::<TakenForQuest>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::Jump>()
+            .add_systems(Update, take_all);
+        let lies = |dropped: Dropped| Lying {
+            dropped,
+            resting: true,
+        };
+        let hero = app.world_mut().spawn(Body::standing()).id();
+        app.world_mut().spawn(lies(dropped(Kind::Gold, 5132, 250)));
+        app.world_mut().spawn(lies(dropped(Kind::Other, 1711, 1)));
+        app.update();
+        let shown = |app: &App| {
+            app.world()
+                .get::<crate::lines::Says>(hero)
+                .map(crate::lines::Says::shown)
+                .map(|mut shown| {
+                    shown.sort_by(|a, b| a.0.cmp(&b.0));
+                    shown
+                })
+                .unwrap_or_default()
+        };
+        let taken = |app: &mut App| {
+            let mut taken = app.world_mut().resource_mut::<Messages<Taken>>();
+            let lines: Vec<_> = taken
+                .drain()
+                .map(|Taken(item, line)| (item, line.map(|(over, says)| (over, says.shown()))))
+                .collect();
+            lines
+        };
+        let yellow = crate::tooltip::argb(TAKEN_LINE);
+        assert_eq!(
+            shown(&app),
+            [("250 Gold".to_owned(), crate::lines::GOLD_HIGHER, yellow)]
+        );
+        assert_eq!(
+            taken(&mut app),
+            [(
+                1711,
+                Some((hero, vec![("Short Sword".to_owned(), 0.0, yellow)]))
+            )]
+        );
+        assert_eq!(app.world().resource::<Pack>().gold, 250);
+        // With the backpack full, the item stays, and no line comes.
+        let mut pack = app.world_mut().resource_mut::<Pack>();
+        while pack.take(dropped(Kind::Other, 1, 1), (1, 1)) {}
+        app.world_mut().spawn(lies(dropped(Kind::Other, 1711, 1)));
+        app.update();
+        assert_eq!(shown(&app).len(), 1);
+        assert!(taken(&mut app).is_empty());
     }
 
     /// The gold's sounds leave the pack unchanged where none are owed: changed at every frame, it

@@ -699,6 +699,70 @@ fn the_kills_and_the_items_collected_run_their_functions_once_counted() {
     assert!(live.collect(6005).is_none());
 }
 
+/// A picked item's line shows over its picker unless the collecting counts the item, which the
+/// original takes before its other branches with no line (docs/re/ai.md, "The lines' senders").
+#[test]
+fn a_picked_items_line_shows_unless_the_collecting_counts_it() {
+    let runtime = runtime(&[(
+        "start.luau",
+        "local F = {}\n\
+             F[\"StartCode\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"gather\"] = function()\n\
+             set_on_collect { _02 = 6005, _0B = 2, _41 = \"oc_1\" }\n\
+             return true\n\
+             end\n\
+             return F",
+    )]);
+    let mut live = live(runtime);
+    live.run_named("gather");
+    let mut app = bevy::app::App::new();
+    app.world_mut().insert_non_send(live);
+    app.init_resource::<ObjStates>()
+        .init_resource::<BuildingStates>()
+        .init_resource::<Healths>()
+        .init_resource::<WorldRecords>()
+        .init_resource::<HeroHome>()
+        .init_resource::<Infos>()
+        .init_resource::<Popups>()
+        .init_resource::<crate::pickup::Pack>()
+        .add_message::<ScriptSound>()
+        .add_message::<ScriptLine>()
+        .add_message::<Partikel>()
+        .add_message::<crate::knockouts::KnockOut>()
+        .add_message::<crate::effects::ScriptBleeding>()
+        .add_message::<crate::compass::GroupAsked>()
+        .add_message::<Remark>()
+        .add_message::<crate::pickup::Given>()
+        .add_message::<crate::stashes::RandomItem>()
+        .add_message::<crate::rewards::QuestWon>()
+        .add_message::<crate::pickup::Taken>()
+        .add_message::<crate::sfx::Play>()
+        .add_systems(Update, collect);
+    let hero = app.world_mut().spawn_empty().id();
+    let line = |text: &str| {
+        Some((
+            hero,
+            crate::lines::Says::own(text, bevy::color::Color::WHITE),
+        ))
+    };
+    app.world_mut()
+        .write_message(crate::pickup::Taken(6005, line("counted")));
+    app.world_mut()
+        .write_message(crate::pickup::Taken(1711, line("kept")));
+    app.update();
+    let shown: Vec<String> = app
+        .world()
+        .get::<crate::lines::Says>(hero)
+        .map(crate::lines::Says::shown)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(text, _, _)| text)
+        .collect();
+    assert_eq!(shown, ["kept"]);
+}
+
 #[test]
 fn a_counts_line_is_the_types_name_the_count_done_the_middle_and_the_count_asked() {
     use opensacred_data::text::message;
