@@ -39,7 +39,7 @@ A dormant creature's own timer that wakes it then takes the jitter off what it k
 ## Dormant and awake
 
 An idle creature (AI 0) is dormant in its sub-state 0 and looks about in 1; there is no other sleep.
-Three things wake it:
+Four things wake it:
 
 - its own timer: an accumulator (`+0x208`) against its period (`+0x204`), for a creature whose flags word (`+0x1F4`) has the bits `0x3` or `0x408` (`0x53949A`, `0x5394EE`);
   the period is 5 s as a creature is made (`0x52E0A8`), 0.3 s for a player's hero (`0x52E049`), and 2.5 s for a creature of `CreateNPC` whose word has bit 0 (`0x483A28`), so not for one of its mode 2 alone, nor for a fill's creature;
@@ -89,6 +89,7 @@ Three things wake it:
   That a step aside was meant is a **hypothesis**: the search for a reachable point, which the handler reads only as not 0, suggests it, and so do three other senders of the event 4 of the mode 0 that compute a point too, the standing action's two (`0x545750`, which sets the gait 2 first, and `0x545C19`, an owned horse's, at the first of 24 points 15° apart that the way-maker `0x4F7710` reaches) and the quests' goal check (`0x4723C7` in `0x471790`, which takes a follower out of its master's party and sends it so to an object's place).
   The walks ordered by the event 4 elsewhere carry the mode 1 or 2, which the handler copies into the order (`+0x100`, the moving action's `+0x154` after it, "The guards' mode on a hostile creature" below), and one of the point 0 leaves the AI's state 2 for 0 and puts a moving creature's action in its sub-state 100 (`0x52F19F`–`0x52F1C1`; the event's vtable `0x89095C`, the kind 4; the whole case: "An order to walk: the event 4" below).
   **Seen**: docs/re/evidence/ai.md, "Quest 1's novice and the townsfolk walking into the standing hero".
+- its standing action (`0x544890`) where it shares its cell with another: its parting and the crowded wake, which write the sub-state 1 and keep its timer's count ("The peaceful creatures' behaviours" below).
 
 Awake (`0x542B20`), a creature farther from the hero than 1,500 along the grid's x or 1,000 along its y goes dormant again.
 Its count (`+0x208`) is put to −3 s (`0x544426`) and its AI's sub-state to 0 (`0x544430`), so that its timer next fires 3 s and a period later, 8 s for the period 5 s and 5.5 s for 2.5 s.
@@ -352,6 +353,8 @@ A creature's dialogue is `+0x245`, a number that `sdk_STAMP_IDX` (`0x5498F0`) wr
 A creature that stands idle (AI 0, the standing action `0x544890`) and shares its cell with another, in one tick of six, parts: it walks to a point within 100 of its home or of itself.
 The cell's test (`0x54FCB0`, its creature in `ECX`) answers 0 where the cell is crowded and 1 where it is free; the parting, the crowded wake below and the behaviours (`0x4F0570`, `0x4F099D`, `0x4F0D44`) call it alike.
 It counts every other creature in the cell, the types of the categories 2, 3 and `0x20` (`0x426610`), the hero among them, but not the one that its link `+0x570` names (docs/re/horses.md, "The types and the links"), and, for a horse (`0x4266F0`) or a model wider than 60 or deeper than 110 (`0x428850`), in the eight cells about it too (a horse's, not a flyer's).
+`0x428850` gives a type its two sizes by cases of its own, and every type that none of them names the default 20 and 170 (`0x428AC7`), whose 170 is above 110: such a type counts the eight cells about it, the goblin warrior 76 among them (`0x428B55`).
+**Seen**: goblin warriors 76 on neighbouring cells, none sharing its own, parted five times in three runs (docs/re/evidence/ai.md, "Goblins parting beside a held, a standing and a walking hero").
 On the first floor (`+0x24` 1) it counts the creatures of the ground's same cells too (`0x634AF0`).
 The choice between home and itself measures, of each point, its y from its x, and takes the distance of the two differences (`0x545B30`), not the distance of the creature from home: between 30 and 400 it parts about home, else about itself, and past ±32,000 for either difference it does not measure and parts about itself, which the whole world but a band along its diagonal is.
 Its draw (`rand() % 6` of 4, only for an id above 16 in the AI's state 0) comes first; then it does not part (`0x5454E5`–`0x545B2A`, **confirmed** by code):
@@ -364,6 +367,19 @@ Its draw (`rand() % 6` of 4, only for an id above 16 in the AI's state 0) comes 
 
 Its walk is the moving action (`+0x150` 1, its sub-state 0 where the action was another) to the point (`+0x158`, `+0x15C`, the floor `+0x160`) at the gait 1 (`+0x1F8`), and it writes the AI's sub-state 1 (`0x545CD2`–`0x545D0D`), so that the parting wakes the creature too.
 **Seen**: a pig that parted stood in the AI's state 0.1 and the action 1 just after (docs/re/evidence/ai.md, "Two pigs in one cell, the hero held").
+It writes nothing more, outside a flyer's take-off: neither the timer's count (`+0x208`) nor a target, and it runs no sight (`0x545C99`–`0x545D1A`, the return at `0x54525D`).
+At the creature's next update its idle handler's awake part runs as at any wake, the parting's walk going on under it ("Dormant and awake", "The awake part's gate"):
+- a creature of a behaviour takes its behaviour;
+- a hostile one of bit 0 goes the hostile creatures' way, the hero its target, its walk's action 1 none of the 3 and 5 that turn it aside (`0x543076`–`0x54308B`): the walk home, the test of the levels, the held target, the 800 and the straight line;
+- one of neither goes dormant again at that update, having done nothing.
+
+**Seen** for goblin warriors 76 of bit 0 (docs/re/evidence/ai.md, "Goblins parting beside a held, a standing and a walking hero"): each that parted reached the awake part at the next tick, the hero its target, no wake of the look or of its timer between.
+- The hero held 273 and 322 off: the held target (`0x543E93`) left it dormant, and it walked on to its point.
+- The hero standing 912 and 979 off: the test of 800 (`0x543F43`) left it dormant, walking on.
+- The hero walking 677, 711 and 776 off, so that the look gave it the idle action and no wake: it took the AI's state 4 against the hero at that tick (`0x54427A`), came on and struck.
+
+**Seen**: a goblin hostile with the flags 0, its bit 0 lost under the effect 14, parted twice beside the held hero; at each next tick it reached the gate's test of the flags (`0x542CCA`) and nothing past it, dormant again and walking on (docs/re/evidence/ai.md, "Goblins parting beside a held, a standing and a walking hero").
+So a hostile creature of bit 0 crowded within 800 of a hero who walks 400 to 800 off, which the look leaves idle, comes at the hero once it parts.
 
 **The crowded wake** (`0x54646C`–`0x5464BF`; **confirmed** by code, **seen** where marked).
 A crowded creature that does not part is woken by its standing action in the same run, where:
@@ -2114,6 +2130,7 @@ The AI's states 13 and 14, 13 beyond its handing of its target on to 12 (docs/re
 Of the guards' mode on a hostile creature, none of them seen: the attack on a creature of another side made within 500, the waking in mid-strike, the loss of bit 0 before a dead hero and the icon under Alt (docs/re/evidence/ai.md, "Quest 58's undead of the guards' mode about the Seraphim").
 Of the run off of a struck creature: what leaves a guard standing where its run ended with its foe gone beyond its reach (docs/re/evidence/ai.md, "A garrison's guards and the start's boss running off at their blows", the guard 34), and what takes a run's walk into a closed cell (docs/re/movement.md, "The walk's step into a closed cell").
 Of a behaviour's far dormancy ("The peaceful creatures' behaviours"): which clip a creature that walks on through it shows until its moving action's next leg plays its gait's slot again (`0x4F695B`–`0x4F69A2`), the walk's own plays (`0x5941A0`) not read.
+Of the cell's test ("The peaceful creatures' behaviours"): which types `0x428850`'s own cases name, and so which of them count their own cell alone, not read one by one.
 Of the crowded wake ("The crowded wake"): whether a creature farther than 1,500 or 1,000 from the hero keeps its model loaded (`+0x14` bit `0x4000000`), on which its alternation of wakes and dormancy at every tick rests; and a guard's and a townsperson's crowded wakes and the townsperson's roll at every second tick, read in the code alone.
 Which creatures carry a horse's link (`+0x570`) on foot, beside the heroes and the stables' trader, which keeps a struck one from its run off ("Foes among the creatures").
 Of the swoop: what the fall's hop is in units and in time, why a flyer standing 2 or 9 from its target's point ends each flight beyond it at once, and a Fetzer's phase taken by a blow, which no run has shown.
