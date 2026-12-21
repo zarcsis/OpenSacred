@@ -20,7 +20,8 @@ start and end by default) and `until = { event, where }`. A check is one of `cou
 (the fields of the first row, `first_by` its seconds after the window's start), `each`, `order` (a list of
 `{ event, where }` met in turn), `measure` (`"count"`, `"gap"`, `{ mean = PATH }`, `{ share = { … } }`, at least
 `least` rows a side), `json = "LABEL.PATH"` and `frame = NAME` (`same_as` or `differs_from` another frame of the
-run, `share` the blocks of `sizes.py`'s that may differ, or must); a measure or a value compares by `equals`, `near`
+run, or `matches = "reference"` its reference in the store, `share` the blocks of `sizes.py`'s that may differ, or
+must); a measure or a value compares by `equals`, `near`
 with `within`, `min`, `max`, `one_of`, `length`, or `against = "NAME"` with `within`, the same measured on another
 run. A matcher is a literal, `"$LABEL.PATH"` or `{ near, within, min, max, one_of }`; a tolerance is a number or the widest of `abs`,
 `percent` (of the value expected) and `sigmas` (of the two sides' spread). A path's segments part at dots, digits
@@ -42,13 +43,21 @@ free port) until the script's last line, ends the game and checks the run. A run
 and its events, but for the commands' own, to the field. A failed case prints the line that runs it again. `check`
 reads a run's directory again and writes its `findings.json`.
 
+A frame that `matches = "reference"` is compared with the reference of its case, size and name under the run's
+assets' mark (`references.py`; `<store>/<mark>/<case>/<WxH>/<frame>.png`, the store `references/scenarios` in the
+game's data directory or `--store`): PASS where at most its `share` of the blocks differ (`sizes.SHARE` by default),
+FAIL where more do, its blocks that differ marked in `frames/<frame>-diff.png`, NONE where the store holds no such
+reference. `--approve` makes the run's frames of those expectations its case's references, in place of all its
+earlier ones, before it is checked; the run's `report.html` shows each such frame beside its reference. The store,
+like the frames, stays local and is never committed (docs/08 §3).
+
 `replay` plays a case's script live on a game that its remote control drives with no script of its own (the
 original's driver), into a run's directory that `check` reads as it reads a run: its waits slept, its outputs and
 events made the game's by an adapter, so that a run of the game compares `against` it (conformance.py, `strikes`).
 
 Usage:
-  uv run python -I tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice]
-  uv run python -I tools/game/scenario.py check RUN [--against original=DIR] [--require original]
+  uv run python -I tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice] [--approve]
+  uv run python -I tools/game/scenario.py check RUN [--against original=DIR] [--require original] [--approve]
   uv run python -I tools/game/scenario.py lint <scratch>/small.toml
 
 Expected output: `check` prints a line per check, `PASS strikes: 3 rows` or `FAIL landed: 0.62 / 0.81 within 0.12`
@@ -74,6 +83,10 @@ END_WAIT = 'wait seconds 3600'
 RUN_DEFAULTS = {'game': '', 'step': 16, 'size': [1920, 1080], 'events': [], 'timeout': 300}
 SELECTION = {'event', 'rows', 'where', 'after', 'before', 'until'}
 CHECKS = ('count', 'first', 'each', 'order', 'measure', 'json', 'frame')
+# A frame's comparisons: with another frame of the run, or with its reference in the store.
+FRAMED = ('same_as', 'differs_from', 'matches')
+# The value of `matches`, a frame's reference in the store.
+REFERENCE = 'reference'
 COMPARATORS = {'equals', 'near', 'within', 'min', 'max', 'one_of', 'length', 'against'}
 MATCHER = {'near', 'within', 'min', 'max', 'one_of'}
 TOLERANCE = {'abs', 'percent', 'sigmas'}
@@ -307,7 +320,7 @@ def selection_of(selection, where, labels, own=False):
 
 
 def expect_of(expect, where, labels, select, frames):
-    keys_of(expect, {'name', 'of', 'first_by', 'least', 'same_as', 'differs_from', 'share'} | SELECTION | set(CHECKS)
+    keys_of(expect, {'name', 'of', 'first_by', 'least', 'share'} | set(FRAMED) | SELECTION | set(CHECKS)
             | COMPARATORS, where)
     if not isinstance(expect.get('name'), str) or not expect['name'].strip():
         fail(f'{where} name', 'none')
@@ -327,16 +340,19 @@ def expect_of(expect, where, labels, select, frames):
         selection = {key: expect[key] for key in SELECTION if key in expect}
     selection_of({key: expect[key] for key in SELECTION if key in expect}, where, labels, own=True)
     chosen = 'event' in selection or 'rows' in selection
-    framed = {'same_as', 'differs_from', 'share'} & set(expect)
+    framed = ({'share'} | set(FRAMED)) & set(expect)
     if framed and check != 'frame':
         fail(where, f'{", ".join(sorted(framed))} for frame alone')
     if check == 'frame':
         if chosen or 'where' in expect:
             fail(where, 'frame takes no selection')
-        compared_with = [key for key in ('same_as', 'differs_from') if key in expect]
+        compared_with = [key for key in FRAMED if key in expect]
         if len(compared_with) != 1:
-            fail(where, 'not one of same_as and differs_from')
-        for name in (expect['frame'], expect[compared_with[0]]):
+            fail(where, 'not one of same_as, differs_from and matches')
+        if compared_with == ['matches'] and expect['matches'] != REFERENCE:
+            fail(f'{where} matches', f'not "{REFERENCE}"')
+        names = [expect['frame']] + ([] if compared_with == ['matches'] else [expect[compared_with[0]]])
+        for name in names:
             if name not in frames:
                 fail(where, f'no step takes the frame {name}')
         share = expect.get('share', 0)
@@ -425,6 +441,86 @@ def frame_finding(expect, run_dir):
     holds = share <= bound if same else share > bound
     return finding(expect, 'PASS' if holds else 'FAIL', share, bound, rows=blocks,
                    detail='' if holds else ('the blocks that differ' if same else 'too few blocks differ'))
+
+
+def run_mark(run_dir):
+    """The mark of the converted assets that the run in `run_dir` showed, from its manifest, or None."""
+    path = os.path.join(run_dir, 'manifest.json')
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding='utf-8', newline='') as f:
+        return (json.load(f).get('assets') or {}).get('mark')
+
+
+def approve_line(run_dir, store):
+    """The line that makes the run's frames its case's references in `store`."""
+    words = ['check', run_dir, '--approve'] + ([] if store == DEFAULTS['store'] else ['--store', store])
+    return ' '.join(['uv run python -I tools/game/scenario.py'] + [script_word(word) for word in words])
+
+
+def reference_finding(expect, case, run_dir, store, rows):
+    """The finding of a frame that matches its reference: the share of `sizes.py`'s blocks in which it differs from
+    the reference of the case, its size and its name under the run's mark, at most `share` (`sizes.SHARE` by
+    default); NONE where the store holds none. Its row of the report goes into `rows`."""
+    path = frame_path(run_dir, expect['frame'])
+    if not os.path.exists(path):
+        return finding(expect, 'FAIL', detail=f'no frame {os.path.basename(path)}')
+    mark = run_mark(run_dir)
+    if not store or not mark:
+        return finding(expect, 'NONE', detail='no store of references' if not store else
+                       "no assets' mark in the run's manifest")
+    frame = sizes.read_ppm(path)
+    size = frame[:2]
+    png = os.path.splitext(path)[0] + '.png'
+    references.write_png(png, frame)
+    ref = references.reference(store, mark, case['case'], size, expect['frame'])
+    row = [case['case'], size, expect['frame'], None, png, ref, None]
+    if not os.path.exists(ref):
+        rows.append(tuple(row[:3] + ['no reference', png, None, None]))
+        return finding(expect, 'NONE', detail=f"no reference under the assets' mark {mark}: approve with "
+                                              f'{approve_line(run_dir, store)}')
+    theirs = references.read_png(ref)
+    if theirs[:2] != size:
+        row[3] = f'changed: the reference is {theirs[0]}x{theirs[1]}'
+        rows.append(tuple(row))
+        return finding(expect, 'FAIL', detail=row[3])
+    blocks = sizes.differing_blocks(frame, theirs)
+    count = (size[0] // sizes.BLOCK) * (size[1] // sizes.BLOCK)
+    share = len(blocks) / count if count else 0.0
+    bound = expect.get('share', sizes.SHARE)
+    if share <= bound:
+        row[3] = 'same'
+        rows.append(tuple(row))
+        return finding(expect, 'PASS', share, bound, rows=count)
+    diff = os.path.splitext(path)[0] + '-diff.png'
+    references.write_png(diff, references.marked(frame, blocks, sizes.BLOCK))
+    row[3], row[6] = f'changed: {share:.2%} of the blocks differ', diff
+    rows.append(tuple(row))
+    return finding(expect, 'FAIL', share, bound, rows=count, detail='the blocks that differ')
+
+
+def approve(run_dir, case, store):
+    """Makes the frames of the run in `run_dir` that its expectations match with references its case's references
+    under the run's mark, in place of all its earlier ones; returns their paths."""
+    names = [expect['frame'] for expect in case['expect'] if expect.get('matches') == REFERENCE]
+    if not names:
+        return []
+    if not store:
+        raise ScenarioError('no store of references: give --store')
+    mark = run_mark(run_dir)
+    if not mark:
+        raise ScenarioError(f"{run_dir}: no assets' mark in its manifest: run it first")
+    frames = []
+    for name in names:
+        path = frame_path(run_dir, name)
+        if not os.path.exists(path):
+            raise ScenarioError(f'{run_dir}: no frame {name}: run it first')
+        frame = sizes.read_ppm(path)
+        frames.append((frame[:2], name, frame))
+    paths = references.approve(store, mark, case['case'], frames)
+    print(f'APPROVED {case["case"]}: {len(paths)} frame{"" if len(paths) == 1 else "s"} under the mark {mark} in '
+          f'{os.path.abspath(os.path.join(store, mark, case["case"]))}', flush=True)
+    return paths
 
 
 def substitute(value, values):
@@ -741,9 +837,12 @@ def compare(expect, case, side, against, require):
     return finding(expect, 'FAIL' if failures else 'PASS', value, expected, within, count, '; '.join(failures))
 
 
-def evaluate(expect, case, side, against, require):
-    """The finding of one expectation on the run `side`, `against` the runs by their names."""
+def evaluate(expect, case, side, against, require, store=None, rows=None):
+    """The finding of one expectation on the run `side`, `against` the runs by their names, a frame's reference read
+    from `store` and its row of the report put into `rows`."""
     try:
+        if 'frame' in expect and 'matches' in expect:
+            return reference_finding(expect, case, side.dir, store, [] if rows is None else rows)
         if 'frame' in expect:
             return frame_finding(expect, side.dir)
         if 'measure' in expect or 'json' in expect:
@@ -832,15 +931,22 @@ def script_lines(run_dir, compiled):
         return [line.strip() for line in f if line.strip()]
 
 
-def check(run_dir, case, against=None, require=(), again='', extra=()):
+def check(run_dir, case, against=None, require=(), again='', extra=(), store=None):
     """The findings of the run in `run_dir` of `case`, compared `against` the runs' directories by name, written to
     its `findings.json`, the findings `extra` of the runner after its own; a run named in `require` and not given
-    fails what compares with it."""
+    fails what compares with it. Its frames that match references are compared with `store`'s, and shown beside
+    them in its `report.html`."""
     compiled = compile_case(case, run_dir)
     side = Side(run_dir, compiled)
     others = {name: Side(path, compile_case(case, path)) for name, path in (against or {}).items()}
     checks = commands_findings(case, side, script_lines(run_dir, compiled))
-    checks += [evaluate(expect, case, side, others, set(require)) for expect in case['expect']]
+    rows = []
+    checks += [evaluate(expect, case, side, others, set(require), store, rows) for expect in case['expect']]
+    page = os.path.join(run_dir, references.REPORT)
+    if os.path.exists(page):
+        os.remove(page)
+    if rows:
+        references.report(run_dir, rows, None, 'scenario.py')
     checks += list(extra)
     why = unrepeated(side)
     if why:
@@ -1074,8 +1180,8 @@ def twice_findings(first_dir, second_dir, case):
 def again_line(path, case, out, args):
     """The line that runs one case again, as it ran."""
     words = ['run', path, '--case', case['case'], '--out', out]
-    for flag in ('seed', 'game', 'assets'):
-        value = getattr(args, flag)
+    for flag in ('seed', 'game', 'assets', 'store'):
+        value = getattr(args, flag, None)
         if value is not None and value != DEFAULTS.get(flag):
             words += [f'--{flag}', str(value)]
     if args.twice:
@@ -1119,14 +1225,20 @@ def run_scenario(args):
             second = f'{run_dir}-twice'
             short = run_case(case, second, args.game, assets, given)
             extra += [finding('run twice', 'FAIL', detail=short)] if short else twice_findings(run_dir, second, case)
+        if args.approve and not short:
+            approve(run_dir, case, args.store)
         against = {}
         for item in args.against:
             name, _, path = item.partition('=')
             against[name] = os.path.join(path, case['case']) if os.path.isdir(os.path.join(path, case['case'])) \
                 else path
-        findings = check(run_dir, case, against, args.require, again_line(args.file, case, args.out, args), extra)
+        findings = check(run_dir, case, against, args.require, again_line(args.file, case, args.out, args), extra,
+                         args.store)
         print(case['case'])
         print('\n'.join(f'  {line}' for line in report(findings)))
+        page = os.path.join(run_dir, references.REPORT)
+        if os.path.exists(page):
+            print(f'  the frames beside their references: {page}')
         passed = passed and findings['passed']
     return passed
 
@@ -1167,7 +1279,17 @@ DEFAULTS = {
     'game': os.path.join(CHECKOUT, 'target', 'release', EXE),
     'assets': os.path.join(CHECKOUT, 'assets') if os.path.isdir(os.path.join(CHECKOUT, 'assets'))
     else os.path.join(CHECKOUT, '..', '..', '..', 'assets'),
+    'store': references.default_store('scenarios'),
 }
+
+
+def references_options(p):
+    """The options of the reference frames' store: `--store` and `--approve`."""
+    p.add_argument('--store', default=DEFAULTS['store'],
+                   help="the store of the reference frames: references/scenarios in the game's data directory by "
+                        "default")
+    p.add_argument('--approve', action='store_true',
+                   help="make the run's frames that match references its case's references, then check it")
 
 
 def main():
@@ -1187,12 +1309,14 @@ def main():
                         "or DIR itself")
     p.add_argument('--require', action='append', default=[], metavar='NAME',
                    help='fail, not NONE, what compares with a run of that name not given')
+    references_options(p)
     p = sub.add_parser('check', help="check again a run's directory, its scenario.json and events.jsonl")
     p.add_argument('run')
     p.add_argument('--against', action='append', default=[], metavar='NAME=DIR',
                    help='a run to compare with, by the name that the expectations\' against give')
     p.add_argument('--require', action='append', default=[], metavar='NAME',
                    help='fail, not NONE, what compares with a run of that name not given')
+    references_options(p)
     p = sub.add_parser('lint', help="read scenarios and print their cases' scripts")
     p.add_argument('files', nargs='+')
     args = parser.parse_args()
@@ -1216,8 +1340,17 @@ def main():
     with open(os.path.join(args.run, 'scenario.json'), encoding='utf-8', newline='') as f:
         case = json.load(f)
     against = dict(item.split('=', 1) for item in args.against)
-    findings = check(args.run, case, against, args.require)
+    try:
+        if args.approve:
+            approve(args.run, case, args.store)
+    except ScenarioError as e:
+        print(e, file=sys.stderr)
+        return 1
+    findings = check(args.run, case, against, args.require, store=args.store)
     print('\n'.join(report(findings)))
+    page = os.path.join(args.run, references.REPORT)
+    if os.path.exists(page):
+        print(f'the frames beside their references: {page}')
     return 0 if findings['passed'] else 1
 
 

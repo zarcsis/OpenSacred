@@ -83,8 +83,9 @@ uv run python -I tools/game/remote.py wait-log "sectors" --after 0
 Its relation 7 compares each size's first frame with its local reference (`tools/game/references.py`, #5477), which `--approve` makes of the runs under `--out`; `report.html` under `--out` shows each frame beside its reference.
 Its frames, dumps, logs and references stay on the machine (docs/08 §3).
 
-`tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice]` runs each case of a scenario in the game, hidden, and checks it (docs/10 §8, #5474): its run's directory holds the manifest, the events, the log and the frames, and a failed case prints the line that runs it again.
-`scenario.py check RUN [--against NAME=DIR]` checks a run of a scenario against its expectations again: PASS, FAIL or NONE each, written into the run's `findings.json`.
+`tools/game/scenario.py run FILE --out <scratch>/scenarios [--case CASE] [--twice] [--approve]` runs each case of a scenario in the game, hidden, and checks it (docs/10 §8, #5474): its run's directory holds the manifest, the events, the log and the frames, and a failed case prints the line that runs it again.
+`scenario.py check RUN [--against NAME=DIR] [--approve]` checks a run of a scenario against its expectations again: PASS, FAIL or NONE each, written into the run's `findings.json`.
+A frame that `matches = "reference"` is compared with its case's local reference (`--store`, #5770), which `--approve` makes of the run's frames; the run's `report.html` shows each beside its reference, and both stay on the machine (docs/08 §3).
 A scenario is a TOML file of the game's script lines and of expectations on the events' channel and the commands' JSON; `scenario.py lint FILE…` reads scenarios and prints their cases' scripts.
 
 `tools/game/clips.py --out <scratch>/clips [--types …] [--frames N]` shows every clip of every creature type on the stand and checks it by its bones' poses (docs/10 §8, #5750): that it plays, that its length is its listing's, that a looping clip closes and that an item held stays in its hand; a failure prints the line that checks its type again.

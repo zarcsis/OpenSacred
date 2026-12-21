@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conformance  # noqa: E402
+import references  # noqa: E402
 import scenario  # noqa: E402
 
 SCENARIOS = Path(__file__).resolve().parent / 'scenarios'
@@ -539,7 +540,12 @@ class Frames(Dirs):
     def test_the_frames_checks_refusals(self):
         refused = [
             ({'name': 'x', 'frame': 'z', 'same_as': 'a'}, 'no step takes the frame z'),
-            ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'differs_from': 'c'}, 'not one of same_as and differs_from'),
+            ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'differs_from': 'c'},
+             'not one of same_as, differs_from and matches'),
+            ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'matches': 'reference'},
+             'not one of same_as, differs_from and matches'),
+            ({'name': 'x', 'frame': 'b', 'matches': 'a'}, 'not "reference"'),
+            ({'name': 'x', 'frame': 'z', 'matches': 'reference'}, 'no step takes the frame z'),
             ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'share': 2}, 'not a share of 0 to 1'),
             ({'name': 'x', 'event': 'fight death', 'count': 0, 'share': 0.5}, 'share for frame alone'),
             ({'name': 'x', 'frame': 'b', 'same_as': 'a', 'event': 'fight death'}, 'frame takes no selection'),
@@ -549,6 +555,83 @@ class Frames(Dirs):
                 with self.assertRaises(scenario.ScenarioError) as raised:
                     scenario.read(framed(expect), 'f.toml')
                 self.assertIn(message, str(raised.exception))
+
+
+class References(Dirs):
+    """A frame that matches its reference in a store of the test's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = tempfile.mkdtemp(prefix='scenario-store-')
+
+    def tearDown(self):
+        super().tearDown()
+        shutil.rmtree(self.store, ignore_errors=True)
+
+    def run_with(self, case, mark='m1'):
+        """A run's directory of `case` whose manifest names the assets' `mark`, its frames a and b grey."""
+        run_dir = self.run_of(case).to().write()
+        with open(os.path.join(run_dir, 'manifest.json'), 'w', encoding='utf-8', newline='') as f:
+            json.dump({'assets': {'mark': mark}}, f)
+        for name in ('a', 'b'):
+            write_frame(scenario.frame_path(run_dir, name), 16, 16, lambda x, y: (100, 100, 100))
+        return run_dir
+
+    def approve(self, run_dir, case):
+        with redirect_stdout(io.StringIO()):
+            return scenario.approve(run_dir, case, self.store)
+
+    def test_a_frame_matches_its_reference_differs_from_it_or_has_none(self):
+        case = case_of(framed({'name': 'a kept', 'frame': 'a', 'matches': 'reference'},
+                              {'name': 'b kept', 'frame': 'b', 'matches': 'reference'}))
+        run_dir = self.run_with(case)
+        none = self.checks(run_dir, case, store=self.store)
+        self.assertEqual({name: none[name]['status'] for name in ('a kept', 'b kept')},
+                         {'a kept': 'NONE', 'b kept': 'NONE'})
+        self.assertIn(f'--approve --store {self.store}', none['a kept']['detail'])
+        paths = self.approve(run_dir, case)
+        self.assertEqual(paths, [references.reference(self.store, 'm1', 'small', (16, 16), name)
+                                 for name in ('a', 'b')])
+        self.assertTrue(all(os.path.exists(path) for path in paths))
+        # A quarter of b, its top left 8 x 8 pixels, quite another colour.
+        write_frame(scenario.frame_path(run_dir, 'b'), 16, 16,
+                    lambda x, y: (250, 0, 0) if x < 8 and y < 8 else (100, 100, 100))
+        checks = self.checks(run_dir, case, store=self.store)
+        self.assertEqual({name: checks[name]['status'] for name in ('a kept', 'b kept')},
+                         {'a kept': 'PASS', 'b kept': 'FAIL'})
+        self.assertEqual(checks['b kept']['measured'], 0.25)
+        self.assertTrue(os.path.exists(os.path.join(run_dir, 'frames', 'b-diff.png')))
+        with open(os.path.join(run_dir, references.REPORT), encoding='utf-8', newline='') as f:
+            page = f.read()
+        self.assertIn('changed: 25.00% of the blocks differ', page)
+        # Another build's assets: the references of the mark m1 are not its own.
+        other = self.run_with(case, mark='m2')
+        self.assertEqual(self.checks(other, case, store=self.store)['a kept']['status'], 'NONE')
+
+    def test_a_share_allows_the_blocks_that_differ_and_no_store_leaves_it_unchecked(self):
+        case = case_of(framed({'name': 'b kept', 'frame': 'b', 'matches': 'reference', 'share': 0.25}))
+        run_dir = self.run_with(case)
+        self.approve(run_dir, case)
+        write_frame(scenario.frame_path(run_dir, 'b'), 16, 16,
+                    lambda x, y: (250, 0, 0) if x < 8 and y < 8 else (100, 100, 100))
+        self.assertEqual(self.checks(run_dir, case, store=self.store)['b kept']['status'], 'PASS')
+        self.assertEqual(self.checks(run_dir, case)['b kept']['status'], 'NONE')
+        self.assertFalse(os.path.exists(os.path.join(run_dir, references.REPORT)))
+
+    def test_an_approval_replaces_the_cases_earlier_references_and_wants_a_run(self):
+        case = case_of(framed({'name': 'a kept', 'frame': 'a', 'matches': 'reference'},
+                              {'name': 'b kept', 'frame': 'b', 'matches': 'reference'}))
+        run_dir = self.run_with(case)
+        self.approve(run_dir, case)
+        only_a = case_of(framed({'name': 'a kept', 'frame': 'a', 'matches': 'reference'}))
+        self.assertEqual(len(self.approve(run_dir, only_a)), 1)
+        self.assertFalse(os.path.exists(references.reference(self.store, 'm1', 'small', (16, 16), 'b')))
+        os.remove(os.path.join(run_dir, 'manifest.json'))
+        with self.assertRaises(scenario.ScenarioError) as raised:
+            self.approve(run_dir, case)
+        self.assertIn('run it first', str(raised.exception))
+        self.assertEqual(self.approve(run_dir, case_of(framed({'name': 'b like a', 'frame': 'b',
+                                                                'same_as': 'a'}))), [])
 
 
 class Running(Dirs):
