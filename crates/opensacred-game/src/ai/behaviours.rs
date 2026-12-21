@@ -816,8 +816,6 @@ pub(super) fn behave(
             continue;
         }
         if !mind.active || folk {
-            // Not followed (#5552): a creature of a behaviour that stands crowded wakes
-            // (`0x54647A`), and so an animal strolls at once.
             let on_ground = way.level.is_none();
             if let Some(target) = mind.parts(spot(here), (crowded, on_ground), &mut minds.rng) {
                 let target = point(target, here.y);
@@ -831,7 +829,13 @@ pub(super) fn behave(
                 );
                 // The standing action's (`0x544890`), with the AI's state 0; a flyer's flown
                 // (`flight::take_wing`).
+                // Not followed (#5829): the parting writes the AI's sub-state 1, so that it wakes
+                // the creature too (`0x545CD2`–`0x545D0D`).
                 walks.push((entity, Walk::to(target, way.level, mind.speed).idle()));
+            } else if crowded && walk.is_none() {
+                // Standing crowded, a creature of a behaviour that does not part is woken, and
+                // takes its behaviour at its next tick: an animal strolls at once (`0x54646C`).
+                mind.wakes_crowded();
             }
             continue;
         }

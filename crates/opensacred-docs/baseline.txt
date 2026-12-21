@@ -20,7 +20,6 @@ address crates/opensacred-data/src/tables.rs 1
 address crates/opensacred-formats/src/bin_tables.rs 1
 address crates/opensacred-formats/src/netscript/vectoren.rs 2
 address crates/opensacred-game/src/ai.rs 2
-address crates/opensacred-game/src/ai/behaviours.rs 1
 address crates/opensacred-game/src/ai/pursuit.rs 5
 address crates/opensacred-game/src/ambience.rs 1
 address crates/opensacred-game/src/arrows.rs 1

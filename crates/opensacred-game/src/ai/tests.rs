@@ -2464,6 +2464,53 @@ fn a_held_creature_parts_not_from_its_crowded_cell() {
 }
 
 #[test]
+fn a_dormant_creature_of_a_behaviour_standing_crowded_is_woken() {
+    // docs/re/ai.md, "The crowded wake" (`0x54646C`): a pig crowded by another is woken where it
+    // does not part, a goblin of no behaviour's bit not.
+    let woken = |flags: u32| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(1),
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(20.5, 10.5)),
+            Body::standing(),
+        ));
+        let here = at_cell(10.5, 10.5);
+        let mut spawn = || {
+            let mind = Mind::new(here, flags, (false, false), None, [70.0, 180.0], (76, 2));
+            let way = InTheWay::of(0, 0, None);
+            let entity = app
+                .world_mut()
+                .spawn((mind, Transform::from_translation(here), way))
+                .id();
+            app.world_mut().resource_mut::<Crowd>().add(
+                paths::cell_of(here.x, here.z),
+                entity,
+                way,
+            );
+            entity
+        };
+        let one = spawn();
+        spawn();
+        (0..20).any(|_| {
+            app.update();
+            app.world().get::<Mind>(one).unwrap().awake()
+        })
+    };
+    assert!(woken(0x10));
+    assert!(!woken(0x1));
+}
+
+#[test]
 fn a_magicians_own_heal_or_shield_and_its_aid_each_take_their_friend() {
     // docs/re/ai.md, "The creatures' spells" (`0x4D3580`…`0x4D37F7`): the hero's hostiles in his
     // list's order but the caster, those it is not hostile to, nearer than 700; its type's heal on

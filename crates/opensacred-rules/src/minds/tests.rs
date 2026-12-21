@@ -8551,6 +8551,34 @@ fn a_guard_strolls_about_its_post_and_goes_back_to_it() {
 }
 
 #[test]
+fn a_crowded_creature_of_a_behaviour_is_woken_idle_its_timers_count_kept() {
+    // docs/re/ai.md, "The crowded wake" (`0x54646C`–`0x5464BF`).
+    let woken = |flags: u32, set: fn(&mut Mind)| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            flags,
+            (false, false),
+            None,
+            SPEEDS,
+            (76, 2),
+        );
+        set(&mut mind);
+        let clock = mind.clock;
+        mind.wakes_crowded();
+        assert_eq!(mind.clock, clock);
+        mind.awake()
+    };
+    // A farm animal, a guard, one that stands and a juggler, idle.
+    for flags in [0x10, 0x4000, 0x800, 0x1000_0000] {
+        assert!(woken(flags, |_| {}), "{flags:#x}");
+    }
+    // One of no behaviour's bit, or not idle.
+    assert!(!woken(0x1, |_| {}));
+    assert!(!woken(0x10, |mind| mind.active = true));
+    assert!(!woken(0x4000, |mind| mind.fighting = true));
+}
+
+#[test]
 fn a_crowded_creature_parts_about_itself_but_near_the_worlds_diagonal() {
     let mut rng = Rng::of(50, 39, 5);
     let near = |to: Spot, at: Spot| (to - at).x.abs() <= 100.0 && (to - at).y.abs() <= 100.0;
