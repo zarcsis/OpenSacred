@@ -26,10 +26,11 @@ use bevy::prelude::{
     Resource, Time, Update, Vec3, With,
 };
 use bevy_kira_audio::prelude::{
-    Audio, AudioControl, AudioInstance, AudioSource, AudioTween, Decibels, PlaybackState,
+    Audio, AudioInstance, AudioSource, AudioTween, Decibels, PlaybackState,
 };
 use opensacred_data::sound::Sound;
 
+use crate::events::{PlayNoted, Played};
 use crate::frame::Unpaused;
 use crate::hero::{self, Body};
 use crate::iso;
@@ -804,7 +805,11 @@ fn blows(
         Res<Listener>,
         Option<Res<crate::volumes::Levels>>,
     ),
-    (assets, audio, mut placing): (Res<AssetServer>, Res<Audio>, ResMut<Placed>),
+    (assets, (audio, played), mut placing): (
+        Res<AssetServer>,
+        (Res<Audio>, Res<Played>),
+        ResMut<Placed>,
+    ),
 ) {
     let listener = listeners.iter().next().map(GlobalTransform::translation);
     let armed = |entity| armed_of(entity, hero.as_deref(), &heroes, &arms, npcs.as_deref());
@@ -880,7 +885,7 @@ fn blows(
         for (id, file) in picked.into_iter().chain(extra) {
             let sample = sfx.sample(id, file, &assets);
             let handle = audio
-                .play(sample)
+                .play_noted(sample, &played)
                 .miles(volume, pan)
                 .with_playback_rate(f64::from(rate))
                 .handle();
@@ -909,7 +914,11 @@ fn plays(
         Res<Listener>,
         Option<Res<crate::volumes::Levels>>,
     ),
-    (assets, audio, mut placing): (Res<AssetServer>, Res<Audio>, ResMut<Placed>),
+    (assets, (audio, played), mut placing): (
+        Res<AssetServer>,
+        (Res<Audio>, Res<Played>),
+        ResMut<Placed>,
+    ),
 ) {
     let listener = listeners.iter().next().map(GlobalTransform::translation);
     // Each sound at its place, an entity's or a point, at its factor, an entity's that is gone
@@ -955,7 +964,7 @@ fn plays(
         let rate = sfx.rate(rate);
         let sample = sfx.sample(id, file, &assets);
         let handle = audio
-            .play(sample)
+            .play_noted(sample, &played)
             .miles(volume, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
@@ -987,6 +996,7 @@ pub struct SfxPlugin;
 
 impl Plugin for SfxPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_message::<Blow>()
             .add_message::<Gunfire>()
             .add_message::<Play>()

@@ -33,6 +33,7 @@ use opensacred_rules::spawning::Rng;
 use opensacred_rules::weather::QUAKE;
 
 use crate::daynight::{self, Clock, Dungeons};
+use crate::events::{PlayNoted, Played};
 use crate::frame::{Step, Unpaused};
 use crate::game::{AppState, Data};
 use crate::sfx::{self, Sfx};
@@ -341,7 +342,7 @@ fn draw(
     (mut layers, mut flakes): (Query<&mut Layer>, Option<ResMut<Flakes>>),
     (mut materials, mut buffers): (ResMut<Assets<Skies>>, ResMut<Assets<ShaderBuffer>>),
     (mut sfx, audio, assets): (ResMut<Sfx>, Res<bevy_kira_audio::Audio>, Res<AssetServer>),
-    settings: Option<Res<crate::settings::Settings>>,
+    (settings, played): (Option<Res<crate::settings::Settings>>, Res<Played>),
 ) {
     let (Some(mut weather), Ok(mut layer)) = (weather, layers.single_mut()) else {
         return;
@@ -364,7 +365,7 @@ fn draw(
     let play = |id: u32, sfx: &mut Sfx| {
         if let Some((id, file)) = sfx.with_id(id) {
             let sample = sfx.sample(id, file, &assets);
-            audio.play(sample).miles(1.0, 0.0);
+            audio.play_noted(sample, &played).miles(1.0, 0.0);
         }
     };
     // A lightning: a flash and one of the thunders, but in a dungeon.
@@ -524,7 +525,7 @@ fn rain_loop(
     weather: Option<Res<Weather>>,
     channel: Res<AudioChannel<RainLoop>>,
     mut raining: ResMut<Raining>,
-    (mut sfx, assets): (ResMut<Sfx>, Res<AssetServer>),
+    (mut sfx, assets, played): (ResMut<Sfx>, Res<AssetServer>, Res<Played>),
 ) {
     let drops = weather.map_or(0, |weather| weather.state.rain.now);
     if drops == 0 {
@@ -539,7 +540,7 @@ fn rain_loop(
         && let Some((id, file)) = sfx.with_id(RAIN_SOUND)
     {
         let sample = sfx.sample(id, file, &assets);
-        channel.play(sample).looped();
+        channel.play_noted(sample, &played).looped();
         raining.0 = true;
     }
 }
@@ -584,6 +585,7 @@ pub struct SkiesPlugin;
 
 impl Plugin for SkiesPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         embedded_asset!(app, "skies.wesl");
         app.add_plugins(crate::ui_layers::NativeMaterialPlugin::<Skies>::default())
             .add_audio_channel::<RainLoop>()

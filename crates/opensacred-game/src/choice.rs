@@ -59,6 +59,7 @@ use bevy_kira_audio::prelude::{AudioChannel, AudioControl};
 use opensacred_rules::drops::Difficulty;
 
 use crate::bar::{self, UiImages};
+use crate::events::{PlayNoted, Played};
 use crate::frame::HoldsControl;
 use crate::game::{AppState, Class, Data, FONT, Launch, Request};
 use crate::menu::{self, MENU_FONT, Screen, Words};
@@ -2810,10 +2811,11 @@ fn introduce(
     time: Res<Time<Real>>,
     choice: Res<Choice>,
     mut introduction: ResMut<Introduction>,
-    (mut sfx, channel, assets): (
+    (mut sfx, channel, assets, played): (
         ResMut<Sfx>,
         Res<AudioChannel<Introductions>>,
         Res<AssetServer>,
+        Res<Played>,
     ),
 ) {
     let hovered = choice.class_at(choice.hovered);
@@ -2842,7 +2844,7 @@ fn introduce(
     let sample = sfx.sample(id, file, &assets);
     debug!("choice: {} introduces itself, {id}", class.name());
     channel.stop();
-    channel.play(sample).miles(1.0, 0.0);
+    channel.play_noted(sample, &played).miles(1.0, 0.0);
     introduction.spoken = true;
 }
 
@@ -3003,6 +3005,7 @@ pub struct ChoicePlugin;
 
 impl Plugin for ChoicePlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         embedded_asset!(app, "figures.wesl");
         app.add_plugins((
             crate::ui_layers::NativeMaterialPlugin::<Layer>::default(),

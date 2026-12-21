@@ -87,6 +87,7 @@ fn the_report_counts_the_run_of_all_less_the_excluded() {
             "functions: 0 / 0 run, 0 excluded",
             "clips: 0 / 0 run, 0 excluded",
             "quests: 0 / 0 run, 0 excluded",
+            "sounds: 0 / 0 run, 0 excluded",
         ]
     );
     let mut json = report.json();
@@ -163,6 +164,15 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
     events.push(Kind::Quest, "won", 1.0, json!({ "quest": 12 }));
     // The hero's and the objects' clips are no creature type's.
     events.push(Kind::Clip, "begun", 1.0, begun(Value::Null));
+    let played = |file: Value| json!({ "file": file });
+    events.push(
+        Kind::Sound,
+        "played",
+        1.0,
+        played(json!("sound/samples/00100.opus")),
+    );
+    // A sample of no file, made by the game, is no file's.
+    events.push(Kind::Sound, "played", 1.0, played(Value::Null));
     coverage.read(&events);
     let set = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<BTreeSet<_>>();
     assert_eq!(coverage.run[&Category::Windows], set(&["UI_WND_INVENTORY"]));
@@ -178,6 +188,35 @@ fn the_arts_the_items_the_windows_and_the_functions_are_read_from_their_events()
     assert_eq!(coverage.run[&Category::Arts], set(&["1032", "12"]));
     assert_eq!(coverage.run[&Category::Kinds], set(&["3", "40"]));
     assert_eq!(coverage.run[&Category::Slots], set(&["4"]));
+    assert_eq!(
+        coverage.run[&Category::Sounds],
+        set(&["sound/samples/00100.opus"])
+    );
+}
+
+#[test]
+fn the_sounds_are_the_files_of_the_indexs_samples_and_music_that_the_assets_hold() {
+    let index = opensacred_data::sound::Sound {
+        samples: vec![100, 1020, 1021],
+        profiles: Vec::new(),
+        music: vec![opensacred_data::sound::Music {
+            id: Some(3),
+            name: "MUSIC_WOOD01".to_owned(),
+        }],
+        names: Vec::new(),
+    };
+    assert_eq!(
+        // A dead sample, which `build` leaves out, is none.
+        sounds(&index, |file| file != "sound/samples/01021.opus"),
+        BTreeSet::from(
+            [
+                "sound/music/MUSIC_WOOD01.opus",
+                "sound/samples/00100.opus",
+                "sound/samples/01020.opus",
+            ]
+            .map(String::from)
+        )
+    );
 }
 
 #[test]

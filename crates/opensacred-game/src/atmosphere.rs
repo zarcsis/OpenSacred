@@ -24,6 +24,7 @@ use bevy_kira_audio::prelude::{
 };
 
 use crate::daynight::{Clock, Phase};
+use crate::events::{PlayNoted, Played};
 use crate::frame::{Playing, Unpaused};
 use crate::game::AppState;
 use bevy_kira_audio::AudioApp;
@@ -65,7 +66,7 @@ fn leave_loop(
 pub fn choose(
     mut atmosphere: ResMut<Atmosphere>,
     mut music: Option<ResMut<crate::music::Music>>,
-    channel: Res<AudioChannel<Channel>>,
+    (channel, played): (Res<AudioChannel<Channel>>, Res<Played>),
     (assets, instances, sources): (
         Res<AssetServer>,
         Res<Assets<AudioInstance>>,
@@ -110,7 +111,7 @@ pub fn choose(
     leave_loop(&mut atmosphere, Some(music), (&instances, &sources));
     let place = music.place(id);
     channel.stop().fade_out(AudioTween::linear(FADE));
-    let mut playing = channel.play(track.clone());
+    let mut playing = channel.play_noted(track.clone(), &played);
     playing
         .looped()
         .miles(volume, 0.0)
@@ -141,6 +142,7 @@ pub struct AtmospherePlugin;
 
 impl Plugin for AtmospherePlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_audio_channel::<Channel>()
             .add_systems(
                 Update,

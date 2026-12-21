@@ -25,13 +25,14 @@ use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::text::{FontSize, LineHeight};
-use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl};
+use bevy_kira_audio::prelude::{Audio, AudioChannel};
 use opensacred_data::tables::PORTRAITS;
 use opensacred_rules::minds;
 
 use crate::ai::Mind;
 use crate::attack::{self, Aim};
 use crate::bar::UiImages;
+use crate::events::{PlayNoted, Played};
 use crate::fight::Health;
 use crate::files;
 use crate::frame::{Control, HoldsControl, Playing, Step, Unpaused};
@@ -934,11 +935,17 @@ fn voice(world: &mut World, sounds: &[String], speaker: Entity) {
         let Some(sample) = line_sample(&mut sfx, sound, &assets) else {
             continue;
         };
-        let Some(speech) = world.get_resource::<AudioChannel<crate::volumes::Speech>>() else {
+        let (Some(speech), Some(played)) = (
+            world.get_resource::<AudioChannel<crate::volumes::Speech>>(),
+            world.get_resource::<Played>(),
+        ) else {
             return;
         };
         let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
-        let instance = speech.play(sample.clone()).miles(volume, pan).handle();
+        let instance = speech
+            .play_noted(sample.clone(), played)
+            .miles(volume, pan)
+            .handle();
         let now = world
             .get_resource::<Time>()
             .map_or(0.0, Time::elapsed_secs_f64);
@@ -1006,7 +1013,7 @@ fn line_sample(
 /// that stops the one before (`0x693FE0`; #1826), as a window's voice-over plays.
 fn lines(
     mut lines: MessageReader<scripts::ScriptLine>,
-    (assets, audio): (Res<AssetServer>, Option<Res<Audio>>),
+    (assets, audio, played): (Res<AssetServer>, Option<Res<Audio>>, Res<Played>),
     speech: Option<Res<AudioChannel<crate::volumes::Speech>>>,
     mut sfx: Option<ResMut<Sfx>>,
     (mut named, mut sounding): (
@@ -1039,10 +1046,13 @@ fn lines(
         // volume and is not the line by name (`0x694446`).
         let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
         if effect_line(sound) {
-            audio.play(sample).miles(volume, pan);
+            audio.play_noted(sample, &played).miles(volume, pan);
             continue;
         }
-        let instance = speech.play(sample.clone()).miles(volume, pan).handle();
+        let instance = speech
+            .play_noted(sample.clone(), &played)
+            .miles(volume, pan)
+            .handle();
         sounding.keep::<crate::volumes::Speech>(&instance, &sample, 1.0, now);
         named.name((instances, sounding), Some(instance), false);
     }
@@ -1757,6 +1767,7 @@ pub struct TalkPlugin;
 
 impl Plugin for TalkPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.hold_clicks(no_window)
             .init_resource::<Atmospheres>()
             .add_systems(OnExit(AppState::InGame), forget)

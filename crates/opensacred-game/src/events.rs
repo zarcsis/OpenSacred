@@ -5,10 +5,12 @@
 //! on: the fight's messages and deaths, named as the original's driver's traces of its group
 //! `fight` name theirs (docs/03 §3.8); the quests' flags and the quest book; the animation
 //! players' clips; the sectors spawned; the arts made ([`Made`]), the effects' lists and the
-//! hero's items (#5758); the interface's windows and the scripts' functions run (#5759). The
-//! commands run are pushed where they run (`command::record`).
+//! hero's items (#5758); the interface's windows and the scripts' functions run (#5759); the sounds
+//! played, which each play notes in [`Played`] (#5820). The commands run are pushed where they run
+//! (`command::record`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Mutex;
 
 use bevy::animation::ActiveAnimation;
 use bevy::animation::graph::{
@@ -17,6 +19,7 @@ use bevy::animation::graph::{
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::Gltf;
 use bevy::prelude::*;
+use bevy_kira_audio::{AudioControl, PlayAudioCommand};
 use clap::ValueEnum;
 use opensacred_rules::quests;
 use serde::Deserialize;
@@ -63,11 +66,13 @@ pub enum Kind {
     Window,
     /// A function of the scripts run.
     Script,
+    /// A sound played.
+    Sound,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Fight,
         Kind::Quest,
         Kind::Clip,
@@ -78,6 +83,7 @@ impl Kind {
         Kind::Item,
         Kind::Window,
         Kind::Script,
+        Kind::Sound,
     ];
 
     /// Those that remote control turns on as it starts: the clips' many records and the commands
@@ -97,6 +103,7 @@ impl Kind {
             Kind::Item => "item",
             Kind::Window => "window",
             Kind::Script => "script",
+            Kind::Sound => "sound",
         }
     }
 }
@@ -849,6 +856,67 @@ fn scripts_ran(
     }
 }
 
+/// The sounds' samples that the channels played since the channel of events last took them, in
+/// their order. Every play of the game's notes its sample here ([`PlayNoted::play_noted`]), as
+/// `bevy_kira_audio` keeps a play's sample to itself; behind a lock, so that the systems that play
+/// share it.
+#[derive(Resource, Default, Debug)]
+pub struct Played(Mutex<Vec<AssetId<bevy_kira_audio::AudioSource>>>);
+
+impl Played {
+    /// Notes a play of `sample`.
+    fn note(&self, sample: &Handle<bevy_kira_audio::AudioSource>) {
+        if let Ok(mut played) = self.0.lock() {
+            played.push(sample.id());
+        }
+    }
+
+    /// The samples noted since the last take, in their order.
+    fn take(&self) -> Vec<AssetId<bevy_kira_audio::AudioSource>> {
+        self.0
+            .lock()
+            .map(|mut played| std::mem::take(&mut *played))
+            .unwrap_or_default()
+    }
+}
+
+/// A channel's play that [`Played`] notes.
+pub trait PlayNoted: AudioControl {
+    /// Plays `sample` as the channel's `play` does, noting it in `played`.
+    fn play_noted(
+        &self,
+        sample: Handle<bevy_kira_audio::AudioSource>,
+        played: &Played,
+    ) -> PlayAudioCommand<'_> {
+        played.note(&sample);
+        self.play(sample)
+    }
+}
+
+impl<T: AudioControl> PlayNoted for T {}
+
+/// The sounds played (`played`): each sample that a channel played, by its file under the assets
+/// (`sound/samples/…`, `sound/music/…`). The plays noted are taken every frame, and told while the
+/// kind is on.
+fn sounds_played(
+    mut events: ResMut<Events>,
+    time: Res<Time<Virtual>>,
+    (played, assets): (Res<Played>, Option<Res<AssetServer>>),
+) {
+    let samples = played.take();
+    if !events.takes(Kind::Sound) {
+        return;
+    }
+    let time = now(&time);
+    for sample in samples {
+        let file = assets
+            .as_deref()
+            .and_then(|assets| assets.get_path(sample))
+            .map(|path| path.path().to_string_lossy().replace('\\', "/"));
+        events.push(Kind::Sound, "played", time, json!({ "file": file }));
+    }
+}
+
 /// The systems that record the channel's events in `Last`, after which a reader sees the
 /// frame's (`coverage`).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -860,6 +928,7 @@ pub struct EventsPlugin;
 impl Plugin for EventsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Events>()
+            .init_resource::<Played>()
             .add_message::<Made>()
             .add_message::<Taken>()
             .add_message::<Spent>()
@@ -875,6 +944,7 @@ impl Plugin for EventsPlugin {
                     effects_given.run_if(takes(Kind::Effect)),
                     items.run_if(takes(Kind::Item)),
                     scripts_ran,
+                    sounds_played,
                 )
                     .in_set(Recorded),
             )

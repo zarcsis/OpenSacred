@@ -21,6 +21,7 @@ use bevy_kira_audio::prelude::{AudioApp, AudioChannel, AudioControl};
 use opensacred_rules::spawning::Rng;
 
 use crate::daynight::{Clock, Phase};
+use crate::events::{PlayNoted, Played};
 use crate::frame::{Playing, Unpaused};
 use crate::game::AppState;
 use crate::game::Data;
@@ -154,7 +155,7 @@ fn idle(
     clock: Option<Res<Clock>>,
     heroes: Query<&Transform, With<Body>>,
     assets: Res<AssetServer>,
-    audio: Res<bevy_kira_audio::Audio>,
+    (audio, played): (Res<bevy_kira_audio::Audio>, Res<Played>),
 ) {
     let ambience = &mut *ambience;
     ambience.since += time.delta_secs();
@@ -186,7 +187,7 @@ fn idle(
         };
         let sample = sfx.sample(id, file, &assets);
         audio
-            .play(sample)
+            .play_noted(sample, &played)
             .miles(volume, pan * 2.0 - 1.0)
             .with_playback_rate(f64::from(rate));
         ambience.waits.insert(id, now + wait);
@@ -266,7 +267,7 @@ fn water(
         Query<&Projection, crate::iso::Eye<With<Camera>>>,
         Res<sfx::Listener>,
     ),
-    channels: WaterChannels,
+    (channels, played): (WaterChannels, Res<Played>),
     (assets, settings): (Res<AssetServer>, Option<Res<crate::settings::Settings>>),
 ) {
     let Some(at) = heroes.iter().next().map(|t| t.translation) else {
@@ -301,7 +302,7 @@ fn water(
                         continue;
                     };
                     let rate = 0.4 + 0.2 * ambience.share() + 0.5;
-                    channel.start(sfx.sample(id, file, &assets), rate);
+                    channel.start(sfx.sample(id, file, &assets), rate, &played);
                     ambience.waters[k] = true;
                     debug!(
                         "ambience: the water's loop {id} starts, d {:.0}",
@@ -322,14 +323,14 @@ fn water(
 
 /// One of the water's loops' channels.
 trait WaterChannel {
-    fn start(&self, sample: Handle<bevy_kira_audio::AudioSource>, rate: f32);
+    fn start(&self, sample: Handle<bevy_kira_audio::AudioSource>, rate: f32, played: &Played);
     fn set(&self, volume: f32, pan: f32);
     fn silence(&self);
 }
 
 impl<T: Resource> WaterChannel for AudioChannel<T> {
-    fn start(&self, sample: Handle<bevy_kira_audio::AudioSource>, rate: f32) {
-        self.play(sample)
+    fn start(&self, sample: Handle<bevy_kira_audio::AudioSource>, rate: f32, played: &Played) {
+        self.play_noted(sample, played)
             .looped()
             .with_volume(sfx::decibels(0.0))
             .with_playback_rate(f64::from(rate));
@@ -369,6 +370,7 @@ pub struct AmbiencePlugin;
 
 impl Plugin for AmbiencePlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::events::Played>();
         app.add_audio_channel::<Tiny>()
             .add_audio_channel::<Normal>()
             .add_audio_channel::<Big>()
