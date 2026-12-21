@@ -1,7 +1,5 @@
 # OpenSacred
 
-[![Claude Code usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fzarcsis%2FOpenSacred%2Fbadges%2Fusage.json)](docs/usage.md)
-
 An open-source engine for **Sacred Gold** (Sacred and its expansion Underworld, the GOG or Steam release 2.28), written in Rust on [Bevy](https://bevyengine.org/). The goal is to play Sacred and Underworld comfortably on modern hardware: Windows 11 x64 at 4K first, later Linux, macOS on Apple silicon and Android. Native builds from source already run, unofficially, on Linux x86-64 ([Playing on Linux](#playing-on-linux)) and on a Mac with Apple silicon ([Playing on macOS](#playing-on-macos)).
 
 OpenSacred contains none of the game's files. You need your own copy of Sacred Gold from GOG or Steam:
@@ -147,7 +145,6 @@ Tests that need the game files are marked `#[ignore]`: CI does not have them. Cr
 | [docs/10-game-tools.md](docs/10-game-tools.md) | the game's commands, scripts and remote control |
 | [docs/11-code-map.md](docs/11-code-map.md) | the map of the code: a line per source file of `crates/`, generated from the file's own header |
 | [docs/12-game-reference.md](docs/12-game-reference.md) | the game's command line, commands and keys, generated from the code |
-| [docs/usage.md](docs/usage.md) | how the Claude Code usage of each pull request is counted |
 | [tools/README.md](tools/README.md) | the research scripts and how to run them |
 | [CLAUDE.md](CLAUDE.md) | conventions for development with Claude Code |
 

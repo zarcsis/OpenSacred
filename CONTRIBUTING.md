@@ -1,7 +1,7 @@
 # Contributing to OpenSacred
 
 Thank you for your interest in OpenSacred.
-It is a project of one maintainer, and almost all of its code, notes and research are written by Claude Code sessions working through the project's issues (the badge in the [README](README.md) counts it).
+It is a project of one maintainer, and almost all of its code, notes and research are written by Claude Code sessions working through the project's issues.
 It is before version 1.0: both campaigns play through to their ends in driven runs, but the maintainer's own play-through is still ahead, so expect bugs.
 Reports from people who play are what helps most right now.
 
@@ -66,7 +66,7 @@ Contributions are licensed under MIT OR Apache-2.0, as the README's "License" sa
 
 They are welcome: the project itself is made with Claude Code.
 You answer for what you submit: read the diff and run the tests on your own copy.
-CLAUDE.md describes the process of the maintainer's own sessions as well as the conventions; a session under your account works in your fork, does not run `tools/stack/claim.py`, `tools/stack/stack.py` or `tools/usage/pr_usage.py`, which work on the maintainer's account, and merges nothing (CLAUDE.md, "Contributors").
+CLAUDE.md describes the process of the maintainer's own sessions as well as the conventions; a session under your account works in your fork, does not run `tools/stack/claim.py` or `tools/stack/stack.py`, which work on the maintainer's account, and merges nothing (CLAUDE.md, "Contributors").
 
 ## Code of Conduct
 
