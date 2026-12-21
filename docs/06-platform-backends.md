@@ -9,7 +9,7 @@
 * **Input:** keyboard and mouse as in the original; a gamepad after version 1.0 (M8, #1097); key remapping through `controls.toml` beside the settings (#1553); touch controls only for Android.
 * **Video:** the 10 WMV movies are converted to AV1 + Opus; playback through rav1d; movies can be skipped.
   The conversion (`opensacred-convert video`, then `build`) and the playback where the original plays them (#1945, #1946) are done.
-* **Saves and settings:** settings are TOML through serde and `toml_edit`; the saves are our own versioned format, postcard through serde (#1095); both are done; the original saves are not supported.
+* **Saves and settings:** settings are TOML through serde and `toml_edit`; the saves are our own versioned format, a ZIP of RON parts through serde, read by their fields' names (PLAN.md ADR-08, #1095, #4095; §6); both are done; the original saves are not supported.
 * **Scripts:** the converter translates the NetScript bytecode into Luau, which the game runs through mlua (PLAN.md ADR-13, #720).
 * **Multiplayer after version 1.0** (PLAN.md ADR-09): until then no networking, no server, no lobby; no Steam or GOG Galaxy integration is needed.
 
