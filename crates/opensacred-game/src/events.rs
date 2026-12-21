@@ -412,8 +412,8 @@ fn played(active: &ActiveAnimation) -> (bool, f32) {
 
 /// The clips that the animation players begin (`begun`: the entity, the top of the player's
 /// hierarchy, the type of the creature above the player, its mind's or, dying, its corpse's, none
-/// for the hero and the objects, the clip's name in its model, its length in seconds), a replay again, and end (`ended`: finished,
-/// at the time it had played, or taken off its player).
+/// for the hero and the objects, the clip's name in its model, its length in seconds), a replay
+/// again, and end (`ended`: finished, at the time it had played, or taken off its player).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries and resources one by one"
