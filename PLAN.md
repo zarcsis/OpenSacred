@@ -475,6 +475,7 @@ Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2),
 | [docs/09-ecosystem.md](docs/09-ecosystem.md) | game versions, community work, comparable projects |
 | [docs/10-game-tools.md](docs/10-game-tools.md) | tools to test and drive the game: settings, menu, overlays, log, console, remote control |
 | [docs/11-code-map.md](docs/11-code-map.md) | the map of the code: a line per source file of `crates/`, generated from the file's own header |
+| [docs/12-game-reference.md](docs/12-game-reference.md) | the game's command line, its commands and its keys, generated from the code's registries |
 | [docs/13-mods.md](docs/13-mods.md) | the mods: what one is, its layers and what each costs, the saves and the network game with them, what one may hold, modifiability in the audits, and the order of the work |
 | [docs/re/](docs/re/) | the original's behavior described in prose, per subsystem |
 | [docs/decisions/](docs/decisions/) | deliberate deviations from the original's behavior, a table per subsystem ([README](docs/decisions/README.md)) |
