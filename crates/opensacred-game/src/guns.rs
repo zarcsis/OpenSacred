@@ -146,3 +146,79 @@ impl Plugin for GunsPlugin {
         app.add_systems(Update, explode.after(Step::Npcs).in_set(Playing));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use opensacred_rules::arts::MORTAR_REACH;
+
+    use super::*;
+
+    #[test]
+    fn a_shell_strikes_the_hostiles_alive_within_its_reach_and_size_once_its_delay_has_run() {
+        // docs/re/arts.md, "The Dwarf's", 1086: the impact, its delay after the throw whatever
+        // the distance, sends the Dwarf's strike of the shell's damages to each creature within
+        // its reach and its size, alive and hostile.
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::PlayAt>>();
+        world.insert_resource(crate::terrain::Heights::default());
+        let dwarf = world.spawn_empty().id();
+        let at = Vec2::new(1_000.0, 500.0);
+        let damages = [31.0, 0.0, 31.0, 0.0];
+        world.spawn(Shell::thrown(dwarf, at, None, damages));
+        let reach = MORTAR_REACH + crate::arrows::size(0);
+        let mut creature = |off: f32, hostile: bool, health: u32| {
+            let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+            mind.turned = !hostile;
+            let health = Health {
+                current: health,
+                most: 100,
+                level: 1,
+            };
+            let place = Vec3::new(at.x + off, 0.0, at.y);
+            world
+                .spawn((
+                    Transform::from_translation(place),
+                    InTheWay::of(0, 0, None),
+                    mind,
+                    health,
+                ))
+                .id()
+        };
+        let near = creature(reach - 1.0, true, 40);
+        // Beyond its reach, peaceful, dead: none is struck.
+        creature(reach + 1.0, true, 40);
+        creature(10.0, false, 40);
+        creature(-10.0, true, 0);
+        let mut run = |seconds: f32| {
+            world
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_secs_f32(seconds));
+            world.run_system_once(explode).expect("explode runs");
+            world
+                .resource_mut::<Messages<fight::Hit>>()
+                .drain()
+                .collect::<Vec<_>>()
+        };
+        assert!(run(MORTAR_DELAY - 0.05).is_empty());
+        assert_eq!(
+            run(0.1),
+            [fight::Hit {
+                attacker: dwarf,
+                target: near,
+                share: 1.0,
+                ranged: false,
+                art: None,
+                fixed: Some(damages),
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
+                ward: true,
+                object: false,
+            }]
+        );
+    }
+}

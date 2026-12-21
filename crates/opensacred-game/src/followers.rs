@@ -210,6 +210,14 @@ pub struct Summoning {
     left: f32,
 }
 
+#[cfg(test)]
+impl Summoning {
+    /// Its master, the creature it makes and that creature's level, for the other modules' tests.
+    pub(crate) fn makes(&self) -> (Entity, u32, u32) {
+        (self.master, self.creature, self.level)
+    }
+}
+
 impl bevy::ecs::entity::MapEntities for Summoning {
     fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
         self.master = mapper.get_mapped(self.master);
@@ -2705,5 +2713,60 @@ mod tests {
             rose[usize::from(rises)] = true;
         }
         assert_eq!(rose, [true, true]);
+    }
+
+    /// A world of three bats of the type 596 of `her`, one of 595 of hers and one of 596 of
+    /// another, spawned in that order, after a call of a bat of 596 of the number `most`: whether
+    /// each died, its health 0.
+    fn bats_after_a_call(most: u32) -> Vec<bool> {
+        let mut world = World::new();
+        let her = world.spawn_empty().id();
+        let another = world.spawn_empty().id();
+        let mut bat = |kind: u32, master: Entity| {
+            let mind = Mind::new(
+                Vec3::ZERO,
+                minds::FOLLOWS,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (kind, 0),
+            );
+            let health = Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            };
+            world.spawn((mind, Follower::of(master), health)).id()
+        };
+        let bats = [
+            bat(596, her),
+            bat(596, her),
+            bat(596, her),
+            bat(595, her),
+            bat(596, another),
+        ];
+        call_bat(&mut world, her, (596, most));
+        bats.iter()
+            .map(|&bat| {
+                world.get::<Dies>(bat).is_some()
+                    && world
+                        .get::<Health>(bat)
+                        .is_some_and(|health| health.current == 0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_called_bat_kills_as_many_of_hers_of_its_type_as_pass_its_number_and_no_other() {
+        // docs/re/arts.md, "The Vampiress's", the bats: the case counts the bats of its type in
+        // her list and adds 1 for the new one, and while that passes the number it sets the
+        // health of the list's ones to 0: they die.
+        let killed = |most| {
+            let died = bats_after_a_call(most);
+            assert_eq!(died[3..], [false, false]);
+            died.iter().filter(|&&died| died).count()
+        };
+        assert_eq!(killed(2), 2);
+        assert_eq!(killed(4), 0);
     }
 }

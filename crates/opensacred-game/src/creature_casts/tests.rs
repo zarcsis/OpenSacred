@@ -377,6 +377,75 @@ fn the_rings_and_the_fans_flames_strike_their_casters_foes_the_rings_only_those_
 }
 
 #[test]
+fn a_rings_flame_waits_for_its_wave_then_strikes_once_a_second_until_its_life_ends() {
+    // docs/re/arts.md, "The creatures' own spells", 69: each object waits for the wave from the
+    // target's place (`casts::FLAMES_WAVE`), then rises, stands and sinks for its life
+    // (`casts::FLAMES_LIFE`), its hit once a second striking each creature hostile to the caster
+    // within its size and theirs that walks.
+    use std::time::Duration;
+    let frame = 0.05;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(50),
+        ))
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, burn);
+    let world = app.world_mut();
+    let caster = creature_at(world, 2, Vec3::new(500.0, 0.0, 0.0), false);
+    creature_at(world, 3, Vec3::new(50.0, 0.0, 0.0), true);
+    let (radius, _) = casts::RINGS_OF_FLAMES[1];
+    let wait = radius / casts::FLAMES_WAVE;
+    let flame = world
+        .spawn((
+            Flame {
+                caster,
+                wait,
+                left: casts::FLAMES_LIFE,
+                cooldown: 0.0,
+                damages: [1.0; 4],
+                level: None,
+                size: casts::FLAMES_SIZE,
+                moving_only: true,
+            },
+            Transform::default(),
+            Visibility::Hidden,
+        ))
+        .id();
+    let (mut strikes, mut alive_until) = (Vec::new(), 0.0);
+    for _ in 0..60 {
+        app.update();
+        let world = app.world();
+        let elapsed = world.resource::<Time>().elapsed_secs();
+        if world
+            .resource::<Messages<crate::fight::Hit>>()
+            .iter_current_update_messages()
+            .next()
+            .is_some()
+        {
+            strikes.push(elapsed);
+        }
+        if let Some(visibility) = world.get::<Visibility>(flame) {
+            alive_until = elapsed;
+            // Unseen while it waits for its wave.
+            assert_eq!(
+                *visibility == Visibility::Hidden,
+                elapsed < wait + frame,
+                "{elapsed}"
+            );
+        }
+    }
+    assert_eq!(strikes.len(), 2, "{strikes:?}");
+    assert!(strikes[0] > wait && strikes[0] <= wait + 2.0 * frame + 1e-4);
+    assert!(
+        (strikes[1] - strikes[0] - 1.0).abs() <= frame + 1e-4,
+        "{strikes:?}"
+    );
+    let ends = wait + casts::FLAMES_LIFE;
+    assert!((alive_until - ends).abs() <= frame + 1e-4, "{alive_until}");
+}
+
+#[test]
 fn a_homing_fire_whose_target_died_turns_to_its_casters_nearest_foe_else_to_its_caster() {
     // docs/re/arts.md, "The creatures' own spells", the homing flight: toward its target while
     // that lives, else the nearest creature the caster may fight within a squared 100,000

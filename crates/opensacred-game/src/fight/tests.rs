@@ -198,6 +198,128 @@ fn an_immortal_takes_the_hits_but_keeps_its_health() {
     assert!(app.world().get::<crate::npcs::RisesAgain>(marked).is_some());
 }
 
+/// One strike of fixed damage at a creature of 100 health, her bats by their types, their
+/// healths and whether they are hers, spawned in that order: her health after it, her bats', and
+/// the bursts at the bats that the guard passed.
+fn struck_with_bats(bats: &[(u32, u32, bool)]) -> (Option<u32>, Vec<Option<u32>>, usize) {
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 200.0,
+        defence: 10.0,
+        damage: [[20.0, 30.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let health = |current| Health {
+        current,
+        most: 1000,
+        level: 1,
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Hit>()
+        .add_message::<Kill>()
+        .add_message::<Struck>()
+        .add_message::<SetBlow>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::drops::PileFromHit>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::hit_sparks::Guarded>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .add_systems(Update, resolve);
+    let world = app.world_mut();
+    let foe = world.spawn((combat, GlobalTransform::default())).id();
+    let her = world
+        .spawn((combat, health(100), GlobalTransform::default()))
+        .id();
+    let another = world
+        .spawn((combat, health(100), GlobalTransform::default()))
+        .id();
+    let bats: Vec<Entity> = bats
+        .iter()
+        .map(|&(kind, current, hers)| {
+            let mut mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                opensacred_rules::minds::FOLLOWS,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (kind, 0),
+            );
+            mind.bat_marked(opensacred_rules::arts::bat_mark(kind));
+            let master = if hers { her } else { another };
+            world
+                .spawn((
+                    combat,
+                    health(current),
+                    GlobalTransform::default(),
+                    mind,
+                    crate::followers::Follower::of(master),
+                ))
+                .id()
+        })
+        .collect();
+    world.write_message(Hit {
+        attacker: foe,
+        target: her,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some([30.0, 0.0, 0.0, 0.0]),
+        kind: Kind::Plain,
+        word: Word::None,
+        ward: false,
+        object: false,
+    });
+    app.update();
+    let world = app.world();
+    let current = |entity| world.get::<Health>(entity).map(|health| health.current);
+    let bursts = world
+        .resource::<Messages<crate::hit_sparks::Guarded>>()
+        .iter_current_update_messages()
+        .count();
+    let held: Vec<Option<u32>> = bats.iter().map(|&bat| current(bat)).collect();
+    (current(her), held, bursts)
+}
+
+#[test]
+fn her_guarding_bat_takes_a_strike_at_her_on_itself_and_her_others_and_anothers_guard_nothing() {
+    // docs/re/arts.md, "The Vampiress's", the guard: each of her followers of the flags' bit
+    // `minds::FOLLOWS` and the mark's bit `arts::BAT_GUARDS`, with its burst: a damage below its
+    // health falls on that health; else its health is lifted from the damage, the bat losing
+    // nothing; her health rises by what was taken.
+    let (Some(alone), ..) = struck_with_bats(&[]) else {
+        panic!("she has a health");
+    };
+    let damage = 100 - alone;
+    assert!(damage > 10, "{damage}");
+    assert_eq!(
+        struck_with_bats(&[(596, 1000, true)]),
+        (Some(100), vec![Some(1000 - damage)], 1)
+    );
+    assert_eq!(
+        struck_with_bats(&[(596, 10, true)]),
+        (Some(alone + 10), vec![Some(10)], 1)
+    );
+    // Her blood bat and another's guarding bat guard nothing.
+    assert_eq!(
+        struck_with_bats(&[(594, 1000, true), (596, 1000, false)]),
+        (Some(alone), vec![Some(1000), Some(1000)], 0)
+    );
+}
+
 #[test]
 fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is_0() {
     let combat = Combat(opensacred_rules::fight::Combat {

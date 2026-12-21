@@ -1286,4 +1286,164 @@ mod tests {
         assert!(parse_steps(&words("1070")).is_err());
         assert!(parse_steps(&words("1:1 2:1 3:1 4:1 5:1")).is_err());
     }
+
+    #[test]
+    fn an_empty_first_step_passes_each_step_takes_its_level_and_a_fourth_ends_the_combo() {
+        // docs/decisions/arts.md, "Combo's empty first step passes"; docs/re/arts.md, "A hero's
+        // combos": the fourth step's give ends the run.
+        let mut app = App::new();
+        let mut combos = HeroCombos::default();
+        let combo = &mut combos.0[0];
+        combo.steps = [None, Some((1059, 1)), Some((1058, 2)), Some((1059, 3))];
+        combo.time = 10.0;
+        combo.regenerated = 10.0;
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(HeroArts::default())
+            .add_systems(Update, (uses, steps).chain());
+        let foe = app.world_mut().spawn(GlobalTransform::default()).id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        });
+        let made = |app: &App| {
+            app.world()
+                .get::<Making>(hero)
+                .map(|making| (making.art, making.level))
+        };
+        let step = |app: &App| {
+            app.world()
+                .resource::<ComboRun>()
+                .running
+                .map(|run| run.step)
+        };
+        // The run's first update: the empty first step passes and the second is given at once.
+        app.update();
+        assert_eq!(made(&app), Some((1059, Some(1))));
+        assert_eq!(step(&app), Some(2));
+        // Each next as its step's art ends by itself, at the step's own level.
+        let ends = |app: &mut App| {
+            app.world_mut()
+                .entity_mut(hero)
+                .insert(Playing::stand_in(foe));
+            app.update();
+            app.world_mut()
+                .entity_mut(hero)
+                .remove::<(Making, Playing)>();
+            app.update();
+        };
+        ends(&mut app);
+        assert_eq!(made(&app), Some((1058, Some(2))));
+        assert_eq!(step(&app), Some(3));
+        // The fourth is given and the combo ends with its give.
+        ends(&mut app);
+        assert_eq!(made(&app), Some((1059, Some(3))));
+        assert_eq!(step(&app), None);
+    }
+
+    /// The arts' tables of a spell 5 and the weapon arts 5 and 1059, named by the texts 501, 599
+    /// and 1590.
+    fn named_tables() -> opensacred_data::tables::Arts {
+        let spell = opensacred_data::tables::Spell {
+            id: 5,
+            name: 501,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            launch: 1,
+            regeneration: [10, 1],
+            effects: [[0, 0]; 13],
+            values: [[0, 0]; 3],
+            caps: [0; 3],
+            element: 0,
+            classes: 1,
+            flags: 0,
+        };
+        let weapon_art = |id, name| opensacred_data::tables::WeaponArt {
+            id,
+            name,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.0, 0.0],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 1,
+            flags: 0,
+        };
+        opensacred_data::tables::Arts {
+            spells: vec![spell],
+            weapon_arts: vec![weapon_art(5, 599), weapon_art(1059, 1590)],
+        }
+    }
+
+    #[test]
+    fn a_combos_description_names_each_steps_art_and_level_in_their_order() {
+        // docs/re/arts.md, "A combo's description", the mode 2.
+        let arts = HeroArts {
+            tables: std::sync::Arc::new(named_tables()),
+            ..default()
+        };
+        let texts = Texts::of("id-501 = Spell\nid-599 = Other\nid-1590 = Art\n");
+        // A step of no art, and one of an art that neither table holds, write nothing; the spells'
+        // table is asked before the weapon arts'.
+        let mut combo = Combo::empty(0);
+        combo.steps = [Some((1059, 3)), None, Some((1234, 1)), Some((5, 12))];
+        assert_eq!(step_lines(&combo, &arts, &texts), ["Art: 3", "Spell: 12"]);
+        // An empty combo's is empty.
+        assert!(step_lines(&Combo::empty(1), &arts, &texts).is_empty());
+    }
+
+    #[test]
+    fn every_combos_speed_is_made_at_each_tick_a_ready_ones_too() {
+        // docs/decisions/arts.md, "Combo's time by the hero's regeneration of the moment".
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let mut tick = crate::frame::WorldTick::default();
+        tick.seconds = Some(0.5);
+        world.insert_resource(tick);
+        world.init_resource::<Experience>();
+        let mut base = opensacred_rules::fight::Base::default();
+        base.extras[3] = 30;
+        base.extras[4] = 60;
+        let level = world.resource::<Experience>().level;
+        let (magic, physical) =
+            opensacred_rules::fight::regenerations(&base, level, &Default::default());
+        world.spawn((Base(base), Body::standing()));
+        // A ready combo of a weapon art and a regenerating one of a spell, each at the speed of
+        // an earlier tick.
+        let mut combos = HeroCombos::default();
+        for (index, (art, regenerated)) in [(1059, 10.0), (5, 2.0)].into_iter().enumerate() {
+            let combo = &mut combos.0[index];
+            combo.steps[0] = Some((art, 1));
+            combo.time = 10.0;
+            combo.regenerated = regenerated;
+            combo.speed = 1.0;
+        }
+        world.insert_resource(combos);
+        world.run_system_once(regenerate).unwrap();
+        let [ready, regenerating, ..] = world.resource::<HeroCombos>().0;
+        assert_eq!(ready.speed, ready.speed_of(magic, physical));
+        assert!(ready.speed > 1.0);
+        assert_eq!(ready.regenerated, 10.0);
+        assert_eq!(regenerating.speed, regenerating.speed_of(magic, physical));
+        assert!(regenerating.speed > 1.0);
+        assert_eq!(regenerating.regenerated, 2.0 + 0.5 * regenerating.speed);
+    }
 }

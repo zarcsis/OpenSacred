@@ -156,6 +156,44 @@ fn table<T: serde::de::DeserializeOwned>(assets: &Path, file: &str) -> Result<T>
 }
 
 impl Tables {
+    /// Tables of no files but the types `items`, each of its category and the art that it names
+    /// as a rune (none for 0), for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn of_items(items: &[(u32, u8, u16)]) -> Self {
+        let templates = fight::Templates::new(&[], &[]);
+        Self {
+            rules: Rules::of(None),
+            catalogue: Catalogue::new(&[], &[], &[], &templates),
+            templates,
+            looks: HashMap::new(),
+            sizes: HashMap::new(),
+            poses: HashMap::new(),
+            in_slot: HashMap::new(),
+            categories: items
+                .iter()
+                .map(|&(item, category, _)| (item, category))
+                .collect(),
+            rune_arts: items
+                .iter()
+                .filter(|&&(.., art)| art != 0)
+                .map(|&(item, _, art)| (item, art))
+                .collect(),
+            records: HashMap::new(),
+            prices: HashMap::new(),
+            glittering: std::collections::HashSet::new(),
+            parents: HashMap::new(),
+            effects: HashMap::new(),
+            requirements: HashMap::new(),
+            worths: opensacred_rules::trade::worth::Prices::of(None),
+            weapon_lists: Vec::new(),
+            set_names: HashMap::new(),
+            set_numbers: HashMap::new(),
+            switches: Vec::new(),
+            switch_of: HashMap::new(),
+            set_pieces: HashMap::new(),
+        }
+    }
+
     /// The tables of `tables/` (the balance's values the original's where `balance.ron` lacks
     /// them) and the models and textures of the converted items.
     fn read(shared: &sectors::Shared) -> Result<Self> {

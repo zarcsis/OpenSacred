@@ -307,6 +307,226 @@ impl Plugin for DaemonPlugin {
 mod tests {
     use super::*;
 
+    /// An effect `id` keyed by `art`.
+    fn keyed(id: u32, art: u32) -> Effect {
+        Effect {
+            art,
+            ..Effect::new(id, 1.0)
+        }
+    }
+
+    /// The Daemon of the health 250 on the ground at the middle of the cell `cell` of `heights`,
+    /// holding `given` (an effect and its seconds each), at a world's tick of 0.1 s.
+    fn daemon_on(heights: Heights, cell: (i32, i32), given: &[(Effect, f32)]) -> (World, Entity) {
+        let mut world = World::new();
+        world.insert_resource(heights);
+        world.insert_resource(Dice(Rng::of(0, 0, 11)));
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(0.1);
+        world.insert_resource(tick);
+        let mut effects = Effects::default();
+        for &(effect, seconds) in given {
+            effects.add(effect, seconds);
+        }
+        let centre = paths::centre(cell);
+        let health = Health {
+            current: 250,
+            most: 250,
+            level: 1,
+        };
+        let hero = world
+            .spawn((
+                Transform::from_xyz(centre.x, 0.0, centre.y),
+                Body::standing(),
+                effects,
+                health,
+            ))
+            .id();
+        (world, hero)
+    }
+
+    /// The ids, keys and seconds of the effects the hero holds.
+    fn timed(world: &World, hero: Entity) -> Vec<(u32, u32, f32)> {
+        world.get::<Effects>(hero).map_or_else(Vec::new, |effects| {
+            effects
+                .timed()
+                .iter()
+                .map(|timed| (timed.effect.id, timed.effect.art, timed.left))
+                .collect()
+        })
+    }
+
+    /// The cell the hero stands on.
+    fn cell(world: &World, hero: Entity) -> (i32, i32) {
+        let at = world.get::<Transform>(hero).unwrap().translation;
+        paths::cell_of(at.x, at.z)
+    }
+
+    /// The cells within `rings` of `centre` closed to her, but `open`, on the tests' grass.
+    fn closed_about(centre: (i32, i32), rings: i32, open: &[(i32, i32)]) -> Heights {
+        let mut heights = Heights::row(&[]);
+        for y in centre.1 - rings..=centre.1 + rings {
+            for x in centre.0 - rings..=centre.0 + rings {
+                if !open.contains(&(x, y)) {
+                    heights.occupy((x, y), None);
+                }
+            }
+        }
+        heights
+    }
+
+    /// The rage 1094: its effect 50 keyed by it, and its 2 and 52 keyed by [`DAEMON_FORM`].
+    fn rage() -> [(Effect, f32); 3] {
+        [
+            (keyed(FORMED, u32::from(FORM)), 30.0),
+            (keyed(2, DAEMON_FORM), 30.0),
+            (keyed(52, DAEMON_FORM), 30.0),
+        ]
+    }
+
+    #[test]
+    fn a_buildings_footprint_ends_every_effect_of_her_rage_but_no_other() {
+        use bevy::ecs::system::RunSystemOnce;
+        // The tests' house's exits before its door are cells of a building's footprint.
+        let footprint = (5, 7);
+        let mut given = rage().to_vec();
+        given.push((keyed(1, 1057), 30.0));
+        let (mut world, hero) = daemon_on(Heights::house(), footprint, &given);
+        world.run_system_once(towns).unwrap();
+        // Their seconds set to 0, so that her form's end follows at the effects' wear.
+        assert_eq!(
+            timed(&world, hero),
+            [
+                (FORMED, u32::from(FORM), 0.0),
+                (2, DAEMON_FORM, 0.0),
+                (52, DAEMON_FORM, 0.0),
+                (1, 1057, 30.0),
+            ]
+        );
+        // Off the footprint nothing ends.
+        let (mut world, hero) = daemon_on(Heights::house(), (2, 2), &rage());
+        world.run_system_once(towns).unwrap();
+        assert!(timed(&world, hero).iter().all(|&(_, _, left)| left == 30.0));
+    }
+
+    #[test]
+    fn a_form_of_1097_to_1100_outlasts_a_town_and_so_does_the_rage_while_she_makes_an_art() {
+        use bevy::ecs::system::RunSystemOnce;
+        // A form gives no effect 50, so that the footprint's take-off does not run.
+        let form = [
+            (keyed(53, DAEMON_FORM), 45.0),
+            (keyed(8, 1098), 45.0),
+            (keyed(60, DAEMON_FORM), 45.0),
+        ];
+        let (mut world, hero) = daemon_on(Heights::house(), (5, 7), &form);
+        world.run_system_once(towns).unwrap();
+        assert!(timed(&world, hero).iter().all(|&(_, _, left)| left == 45.0));
+        // Her arts' action, the original's 15, passes the take-off over.
+        let (mut world, hero) = daemon_on(Heights::house(), (5, 7), &rage());
+        world
+            .entity_mut(hero)
+            .insert(crate::making::Playing::stand_in(hero));
+        world.run_system_once(towns).unwrap();
+        assert!(timed(&world, hero).iter().all(|&(_, _, left)| left == 30.0));
+    }
+
+    #[test]
+    fn her_forms_last_seconds_count_down_over_her() {
+        use bevy::ecs::system::RunSystemOnce;
+        // 3.02 s left, the tick of 0.1 s crosses the third second: a 3 over her, yellow on
+        // ground she may walk on.
+        let (mut world, hero) = daemon_on(
+            Heights::row(&[]),
+            (5, 5),
+            &[(keyed(FORMED, u32::from(FORM)), 3.02)],
+        );
+        world.run_system_once(ends).unwrap();
+        let says = world.get::<Says>(hero).expect("a number over her");
+        let (number, colour) = rules::countdown(3.02, 2.92, true).unwrap();
+        assert_eq!(
+            says.shown(),
+            [(number.to_string(), UNWORDED_HIGHER, argb(colour))]
+        );
+        assert_eq!(number, 3);
+        // None between the whole seconds.
+        let (mut world, hero) = daemon_on(
+            Heights::row(&[]),
+            (5, 5),
+            &[(keyed(FORMED, u32::from(FORM)), 2.9)],
+        );
+        world.run_system_once(ends).unwrap();
+        assert!(world.get::<Says>(hero).is_none());
+    }
+
+    #[test]
+    fn her_form_ending_where_she_may_walk_leaves_her_there_and_takes_her_drowning() {
+        use bevy::ecs::system::RunSystemOnce;
+        let given = [
+            (keyed(FORMED, u32::from(FORM)), 0.05),
+            (keyed(DROWNS, DAEMON_FORM), 3.0),
+        ];
+        let (mut world, hero) = daemon_on(Heights::row(&[]), (5, 5), &given);
+        world.run_system_once(ends).unwrap();
+        assert_eq!(cell(&world, hero), (5, 5));
+        assert_eq!(timed(&world, hero), [(FORMED, u32::from(FORM), 0.05)]);
+    }
+
+    #[test]
+    fn her_form_ending_where_she_may_not_stand_puts_her_on_the_first_ring_that_holds_ground() {
+        use bevy::ecs::system::RunSystemOnce;
+        // Her cell and the first ring closed, the second open at one cell alone.
+        let heights = closed_about((5, 5), 2, &[(7, 4)]);
+        let given = [
+            (keyed(FORMED, u32::from(FORM)), 0.05),
+            (keyed(DROWNS, DAEMON_FORM), 3.0),
+        ];
+        let (mut world, hero) = daemon_on(heights, (5, 5), &given);
+        world.run_system_once(ends).unwrap();
+        assert_eq!(cell(&world, hero), (7, 4));
+        assert_eq!(timed(&world, hero), [(FORMED, u32::from(FORM), 0.05)]);
+    }
+
+    #[test]
+    fn with_no_ground_about_her_the_form_holds_a_second_more_and_she_drowns_till_it_ends() {
+        use bevy::ecs::system::RunSystemOnce;
+        let heights = closed_about((10, 10), rules::LANDS_WITHIN, &[]);
+        let left = 0.05;
+        let (mut world, hero) =
+            daemon_on(heights, (10, 10), &[(keyed(FORMED, u32::from(FORM)), left)]);
+        world.run_system_once(ends).unwrap();
+        assert_eq!(cell(&world, hero), (10, 10));
+        let drowning = (DROWNS, DAEMON_FORM, rules::DROWNING_SECONDS);
+        assert_eq!(
+            timed(&world, hero),
+            [(FORMED, u32::from(FORM), left + 1.0), drowning]
+        );
+        let effects = world.get::<Effects>(hero).unwrap();
+        let whole = effects.timed()[1].effect.whole;
+        assert_eq!(whole, i32::try_from(rules::drowning(250)).unwrap());
+        // At the form's next end the drowning that holds is given no second time.
+        world
+            .get_mut::<Effects>(hero)
+            .unwrap()
+            .keep_last(FORMED, u32::from(FORM), 1.0, 0.05);
+        world.run_system_once(ends).unwrap();
+        assert_eq!(timed(&world, hero).len(), 2);
+        // While the form holds, a drowning at its end is given its seconds more.
+        let given = [
+            (keyed(FORMED, u32::from(FORM)), 10.0),
+            (keyed(DROWNS, DAEMON_FORM), 0.05),
+        ];
+        let (mut world, hero) = daemon_on(Heights::row(&[]), (5, 5), &given);
+        world.run_system_once(ends).unwrap();
+        assert_eq!(
+            timed(&world, hero)[1],
+            (DROWNS, DAEMON_FORM, 0.05 + rules::DROWNING_SECONDS)
+        );
+        // At her death both go.
+        world.entity_mut(hero).insert(crate::npcs::Dies::default());
+        world.run_system_once(ends).unwrap();
+        assert_eq!(timed(&world, hero), []);
+    }
+
     #[test]
     fn a_drowning_strikes_as_an_effects_tick_of_its_whole_value() {
         let hero = Entity::from_raw_u32(3).unwrap();

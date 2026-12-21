@@ -2783,6 +2783,80 @@ fn the_form_ends_on_the_first_ring_that_holds_dry_ground() {
 }
 
 #[test]
+fn the_forms_end_walks_each_ring_by_its_rows_and_rolls_among_the_dry_cells_it_gathers() {
+    /// A dice that answers `roll` and keeps each bound it is asked for.
+    struct Roll {
+        roll: u32,
+        asked: Vec<u32>,
+    }
+    impl crate::spawning::Dice for Roll {
+        fn below(&mut self, n: u32) -> u32 {
+            self.asked.push(n);
+            self.roll
+        }
+    }
+    let lands = |dry: &dyn Fn((i32, i32)) -> bool, roll| {
+        let mut dice = Roll {
+            roll,
+            asked: Vec::new(),
+        };
+        let cell = landing((10, 10), dry, &mut dice);
+        (cell, dice.asked)
+    };
+    // All dry, her own cell too: the first ring's 8 cells, rolled among, row by row; her own
+    // cell is no ring's.
+    let first: Vec<_> = (0..8).map(|roll| lands(&|_| true, roll)).collect();
+    assert_eq!(
+        first,
+        [
+            (9, 9),
+            (10, 9),
+            (11, 9),
+            (9, 10),
+            (11, 10),
+            (9, 11),
+            (10, 11),
+            (11, 11)
+        ]
+        .map(|cell| (Some(cell), vec![8]))
+    );
+    // The second ring alone dry: the border of the 5 by 5 square, its first and last rows whole
+    // and the rows between at their two ends alone.
+    let second = |(x, y): (i32, i32)| (x - 10).abs().max((y - 10).abs()) == 2;
+    let cells: Vec<_> = (0..16).map(|roll| lands(&second, roll)).collect();
+    assert!(cells.iter().all(|(_, asked)| asked == &[16]));
+    assert_eq!(
+        cells.into_iter().map(|(cell, _)| cell).collect::<Vec<_>>(),
+        [
+            (8, 8),
+            (9, 8),
+            (10, 8),
+            (11, 8),
+            (12, 8),
+            (8, 9),
+            (12, 9),
+            (8, 10),
+            (12, 10),
+            (8, 11),
+            (12, 11),
+            (8, 12),
+            (9, 12),
+            (10, 12),
+            (11, 12),
+            (12, 12),
+        ]
+        .map(Some)
+    );
+    // The last ring she looks at, and none beyond it; a ring that gathers none rolls nothing.
+    let edge = 10 + LANDS_WITHIN;
+    assert_eq!(
+        lands(&|cell| cell == (10, edge), 0),
+        (Some((10, edge)), vec![1])
+    );
+    assert_eq!(lands(&|cell| cell == (10, edge + 1), 0), (None, vec![]));
+}
+
+#[test]
 fn the_gladiators_hurled_weapon_flies_beyond_its_target_on_an_arc() {
     assert_eq!(style(1013), Some(Style::Throw));
     // The slot 147 with a weapon in hand, none without (#755).

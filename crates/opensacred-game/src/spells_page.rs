@@ -932,6 +932,197 @@ mod tests {
         assert!(list.keys.is_empty());
     }
 
+    /// The hero's entry of `art` at the level 1.
+    fn entry(art: u16) -> opensacred_rules::arts::Entry {
+        opensacred_rules::arts::Entry {
+            table: if art < 1000 {
+                opensacred_rules::arts::Table::Spells
+            } else {
+                opensacred_rules::arts::Table::WeaponArts
+            },
+            art,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 10.0,
+            factor: 1.0,
+            remaining: 0.0,
+        }
+    }
+
+    /// The middle of the icon of `art` on the page of a hero of the type `kind` by day, on the
+    /// original's screen.
+    fn icon(kind: u32, art: u16) -> Vec2 {
+        let (_, places) = arts_of(kind, false).unwrap();
+        let (_, at) = places.into_iter().find(|&(a, _)| a == art).unwrap();
+        CORNER + at + Vec2::splat(ICON / 2.0)
+    }
+
+    /// The Vampiress by day holding `held`, her spells page shown, the cursor holding the art
+    /// `on_cursor`, and the button `button` pressed at the point `at` of the original's screen.
+    fn pressed(held: &[u16], on_cursor: Option<u16>, button: MouseButton, at: Vec2) -> World {
+        let mut world = World::new();
+        let window = Window::default();
+        let offset = (window.width() - bar::SCREEN.x) / 2.0;
+        world.spawn(window);
+        world.insert_resource(crate::hud::Pointer(Some(at + Vec2::new(offset, 0.0))));
+        world.init_resource::<UiScale>();
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(button);
+        world.insert_resource(buttons);
+        world.insert_resource(Shown(true));
+        world.insert_resource(Page(PAGE));
+        world.insert_resource(HeroArts {
+            kind: 6,
+            arts: opensacred_rules::arts::Arts {
+                entries: held.iter().map(|&art| entry(art)).collect(),
+            },
+            ..default()
+        });
+        world.init_resource::<crate::pickup::Pack>();
+        world.insert_resource(HeldArt(on_cursor));
+        world.init_resource::<ArtSlots>();
+        world
+    }
+
+    /// What the cursor and the bar's selected slot, the third, hold after a press of `button` on
+    /// `art`'s icon of the Vampiress holding 1022, 1030 and 1073 by day, the cursor holding
+    /// `on_cursor`, the combat master's window shown where `master`.
+    fn picked(
+        art: u16,
+        button: MouseButton,
+        on_cursor: Option<u16>,
+        master: bool,
+    ) -> (Option<u16>, Option<u16>) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = pressed(&[1022, 1030, 1073], on_cursor, button, icon(6, art));
+        world.resource_mut::<ArtSlots>().selected = 2;
+        if master {
+            world.insert_resource(crate::master::Master::showing(Entity::PLACEHOLDER));
+        }
+        world.run_system_once(pick).unwrap();
+        (
+            world.resource::<HeldArt>().0,
+            world.resource::<ArtSlots>().arts[2],
+        )
+    }
+
+    #[test]
+    fn a_left_press_takes_a_held_art_onto_the_empty_cursor_and_lets_one_on_it_go() {
+        // docs/re/arts.md, "The spells page", its input.
+        use bevy::ecs::system::RunSystemOnce;
+        let left = MouseButton::Left;
+        assert_eq!(picked(1022, left, None, false), (Some(1022), None));
+        // An art of the page that the hero does not hold goes nowhere.
+        assert_eq!(picked(1024, left, None, false), (None, None));
+        // A spell or a weapon art on the cursor is let go, the press taken.
+        assert_eq!(picked(1073, left, Some(1022), false), (None, None));
+        assert_eq!(picked(1073, left, Some(5), false), (None, None));
+        // An item on the cursor: nothing taken.
+        let mut world = pressed(&[1022], None, left, icon(6, 1022));
+        world.resource_mut::<crate::pickup::Pack>().held = Some(crate::pickup::Held {
+            key: 1,
+            dropped: opensacred_rules::drops::Dropped {
+                kind: opensacred_rules::drops::Kind::Other,
+                item: 100,
+                level: 0,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            size: (1, 1),
+        });
+        world.run_system_once(pick).unwrap();
+        assert_eq!(world.resource::<HeldArt>().0, None);
+        // A press off the page leaves the cursor's art.
+        let mut world = pressed(&[1022], Some(1022), left, Vec2::new(700.0, 100.0));
+        world.run_system_once(pick).unwrap();
+        assert_eq!(world.resource::<HeldArt>().0, Some(1022));
+    }
+
+    #[test]
+    fn a_left_press_takes_a_night_art_by_day_only_while_the_masters_window_shows() {
+        // docs/re/arts.md, "The spells page", its input: 1030 by day left the cursor empty with
+        // the window shut and went onto it with the window shown (seen).
+        let left = MouseButton::Left;
+        assert_eq!(picked(1030, left, None, false), (None, None));
+        assert_eq!(picked(1030, left, None, true), (Some(1030), None));
+    }
+
+    #[test]
+    fn a_right_press_puts_a_held_art_into_the_bars_selected_slot_but_a_night_art_by_day() {
+        // docs/re/arts.md, "The spells page", its input.
+        let right = MouseButton::Right;
+        assert_eq!(picked(1022, right, None, false), (None, Some(1022)));
+        assert_eq!(picked(1073, right, None, true), (None, Some(1073)));
+        assert_eq!(picked(1030, right, None, false), (None, None));
+    }
+
+    /// An app that runs the page's `show` as the inventory shows it, the hero holding `held` of
+    /// the type `kind`.
+    fn shown_page(kind: u32, held: &[u16]) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_asset::<Flash>()
+            .init_resource::<UiImages>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ArtKeys>()
+            .insert_resource(Shown(true))
+            .insert_resource(Page(PAGE))
+            .insert_resource(HeroArts {
+                kind,
+                arts: opensacred_rules::arts::Arts {
+                    entries: held.iter().map(|&art| entry(art)).collect(),
+                },
+                ..default()
+            })
+            .add_systems(Update, show);
+        app
+    }
+
+    #[test]
+    fn the_page_reads_its_keys_as_it_shows_and_makes_its_list_anew_for_another_layout() {
+        // docs/re/arts.md, "The spells page": its show makes its list and reads the keys; its
+        // draw makes the list again, every key 0, where the hero's type differs.
+        let mut app = shown_page(6, &[1022, 1030]);
+        app.world_mut()
+            .resource_mut::<HeroArts>()
+            .arts
+            .bind(1022, 2);
+        let keyed = |app: &App| app.world().resource::<ArtKeys>().0.clone();
+        app.update();
+        let by_day = Keyed {
+            kind: 6,
+            night: false,
+            keys: vec![(1022, 2)],
+        };
+        assert_eq!(keyed(&app), Some(by_day.clone()));
+        // Her type of the night while it shows: the list made for it, every key 0.
+        app.world_mut().resource_mut::<HeroArts>().kind = 7;
+        app.update();
+        let by_night = Keyed {
+            kind: 7,
+            night: false,
+            keys: Vec::new(),
+        };
+        assert_eq!(keyed(&app), Some(by_night.clone()));
+        // Hidden, the list stays; its next show reads the keys from her entries again.
+        app.world_mut().resource_mut::<HeroArts>().kind = 6;
+        app.world_mut().insert_resource(Shown(false));
+        app.update();
+        assert_eq!(keyed(&app), Some(by_night));
+        app.world_mut().insert_resource(Shown(true));
+        app.update();
+        assert_eq!(keyed(&app), Some(by_day));
+    }
+
     #[test]
     fn the_flash_steps_13_frames_a_second_round_its_16() {
         assert_eq!(flash_frame(0.0), (0, 0));

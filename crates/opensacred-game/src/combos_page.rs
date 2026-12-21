@@ -329,4 +329,108 @@ mod tests {
         assert_eq!(control_at(Vec2::new(40.0, 530.0)), Some(2));
         assert_eq!(control_at(Vec2::new(100.0, 420.0)), None);
     }
+
+    /// A window of the default size, the pointer at the point `at` of the original's screen.
+    fn pointed(world: &mut World, at: Vec2) {
+        let window = Window::default();
+        let offset = (window.width() - bar::SCREEN.x) / 2.0;
+        world.spawn(window);
+        world.insert_resource(Pointer(Some(at + Vec2::new(offset, 0.0))));
+        world.init_resource::<UiScale>();
+    }
+
+    /// The middle of the control `control`'s symbol on the original's screen.
+    fn symbol(control: usize) -> Vec2 {
+        CORNER + CONTROLS[control] + Vec2::splat(SYMBOL / 2.0)
+    }
+
+    /// What the cursor and the bar's selected slot, the second, hold after a press of `button` at
+    /// the point `at` of the page, a new hero's four combos on it and the cursor holding
+    /// `on_cursor`.
+    fn picked(button: MouseButton, at: Vec2, on_cursor: Option<u16>) -> (Option<u16>, Option<u16>) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        pointed(&mut world, at);
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(button);
+        world.insert_resource(buttons);
+        world.insert_resource(Shown(true));
+        world.insert_resource(Page(PAGE));
+        world.init_resource::<HeroCombos>();
+        world.init_resource::<crate::pickup::Pack>();
+        world.insert_resource(HeldArt(on_cursor));
+        let mut slots = ArtSlots::default();
+        slots.selected = 1;
+        world.insert_resource(slots);
+        world.run_system_once(pick).unwrap();
+        (
+            world.resource::<HeldArt>().0,
+            world.resource::<ArtSlots>().arts[1],
+        )
+    }
+
+    #[test]
+    fn a_left_press_takes_a_slots_combo_onto_the_cursor_and_a_right_one_puts_it_into_the_bar() {
+        // docs/re/arts.md, "The combos page", its input.
+        let ids = HeroCombos::default().0.map(|combo| combo.id);
+        let (left, right) = (MouseButton::Left, MouseButton::Right);
+        // The cursor empty, an empty combo too.
+        assert_eq!(picked(left, symbol(2), None), (Some(ids[2]), None));
+        assert_eq!(picked(right, symbol(3), None), (None, Some(ids[3])));
+        // A second left press lets go what the first took, on a slot or off one.
+        assert_eq!(picked(left, symbol(2), Some(ids[2])), (None, None));
+        let off = CORNER + Vec2::new(200.0, 200.0);
+        assert_eq!(picked(left, off, Some(ids[2])), (None, None));
+    }
+
+    #[test]
+    fn a_symbol_rested_on_a_third_of_a_second_shows_its_tooltip_below_it() {
+        // docs/re/arts.md, "The combos page": `UI_TOOLTIP_COMBOSYMBOL`, centred 48 along and 80
+        // below the control's corner, the master's window shut.
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(Shown(true))
+            .insert_resource(Page(PAGE))
+            .insert_resource(Texts::of(&format!(
+                "{} = Its symbol\n",
+                opensacred_data::text::message(TOOLTIP)
+            )))
+            .add_systems(Update, tooltip);
+        pointed(app.world_mut(), symbol(1));
+        let rest = |app: &mut App, ms| {
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .update_with_duration(Duration::from_millis(ms));
+            app.update();
+        };
+        let tips = |app: &mut App| {
+            let world = app.world_mut();
+            let spans: String = world
+                .query::<&TextSpan>()
+                .iter(world)
+                .map(|span| span.0.clone())
+                .collect();
+            let places: Vec<(Val, Val)> = world
+                .query_filtered::<&Node, With<crate::tooltip::Tip>>()
+                .iter(world)
+                .map(|node| (node.left, node.top))
+                .collect();
+            (spans, places)
+        };
+        rest(&mut app, 0);
+        rest(&mut app, 200);
+        assert_eq!(tips(&mut app), (String::new(), vec![]));
+        rest(&mut app, 200);
+        let centre = CORNER + CONTROLS[1] + TOOLTIP_FROM;
+        assert_eq!(
+            tips(&mut app),
+            (
+                "Its symbol".to_owned(),
+                vec![(Val::Px(centre.x), Val::Px(centre.y))]
+            )
+        );
+    }
 }

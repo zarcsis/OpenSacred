@@ -623,6 +623,93 @@ fn a_zone_holds_the_cells_within_4_along_each_axis() {
 }
 
 #[test]
+fn every_zone_holds_the_9_by_9_cells_about_its_cell_and_no_other() {
+    let square = |(x, y): (i32, i32), reach: i32| -> Vec<(i32, i32)> {
+        (y - reach..=y + reach)
+            .flat_map(|cy| (x - reach..=x + reach).map(move |cx| (cx, cy)))
+            .collect()
+    };
+    for zone in [(4, 4), (10, 10), (511, 300)] {
+        let held: Vec<_> = square(zone, 8)
+            .into_iter()
+            .filter(|&cell| in_zone(cell, zone))
+            .collect();
+        assert_eq!(held.len(), 81);
+        assert_eq!(held, square(zone, 4));
+    }
+}
+
+#[test]
+fn each_spell_acts_below_the_share_of_its_clip_that_the_originals_table_gives_it() {
+    // docs/re/arts.md, "When it acts": the shares by the spell, none for 9 and 10, which compare
+    // none, nor for those the cast's switch does not know.
+    let shares: [(f32, &[u16]); 17] = [
+        (1.0, &[1]),
+        (0.9, &[3, 42, 43, 57]),
+        (0.8, &[14, 35, 37, 39, 40]),
+        (0.78, &[50]),
+        (0.73, &[34]),
+        (0.7, &[11, 24, 38]),
+        (0.66, &[5, 29, 52, 53]),
+        (0.65, &[15, 33]),
+        (0.64, &[49]),
+        (0.6, &[6, 23]),
+        (0.56, &[2, 4, 16, 18, 19, 27]),
+        (
+            0.5,
+            &[
+                7, 8, 12, 13, 26, 28, 41, 55, 56, 58, 61, 63, 64, 65, 66, 67, 72,
+            ],
+        ),
+        (0.44, &[69]),
+        (0.35, &[17, 20, 21, 22, 25, 30, 31, 32, 36]),
+        (0.2, &[59, 60, 71]),
+        (0.1, &[62]),
+        (0.95, &[70]),
+    ];
+    let none = [9, 10, 44, 45, 46, 47, 48, 51, 54, 68];
+    for spell in 1..=72 {
+        let given = shares
+            .iter()
+            .find(|(_, spells)| spells.contains(&spell))
+            .map(|&(share, _)| share);
+        assert_eq!(given.is_none(), none.contains(&spell), "the spell {spell}");
+        assert_eq!(share(spell), given, "the spell {spell}");
+    }
+}
+
+#[test]
+fn a_spellproof_shares_a_spell_out_truncated_in_the_kind_of_its_largest_damage() {
+    // 1 + 9 times 1.0 among 4, 2.5, truncated, all of the poison's kind, the largest.
+    assert_eq!(
+        spellproof_share([1.0, 0.0, 0.0, 9.0], 1.0, 4),
+        Some([0.0, 0.0, 0.0, 2.0])
+    );
+    // 3 + 4 times 1.5 among 1, 10.5, truncated, of the fire's.
+    assert_eq!(
+        spellproof_share([0.0, 4.0, 3.0, 0.0], 1.5, 1),
+        Some([0.0, 10.0, 0.0, 0.0])
+    );
+}
+
+#[test]
+fn the_times_factor_is_the_value_of_the_last_hold_and_of_no_other_effect() {
+    use crate::fight::{TIME, time_factor};
+    let held = |value| Effect::new(TIME, value);
+    assert_eq!(time_factor(&[held(0.25)]), 0.25);
+    // An effect of another id, before or after the hold, is not the time's.
+    assert_eq!(time_factor(&[Effect::new(TIME + 1, 0.5)]), 1.0);
+    assert_eq!(
+        time_factor(&[
+            Effect::new(TIME - 1, 0.7),
+            held(0.4),
+            Effect::new(TIME + 1, 0.6)
+        ]),
+        0.4
+    );
+}
+
+#[test]
 fn the_whirlwind_knocks_back_a_creature_below_its_level() {
     // GOG 2.28's 29: v₁ 60 + 10·L at most 200.
     let mut whirlwind = record(WHIRLWIND, &[], [6, 1], 20);

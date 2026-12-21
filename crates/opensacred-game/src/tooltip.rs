@@ -1239,7 +1239,7 @@ fn kept(at: Vec2, size: Vec2) -> Vec2 {
 /// A control's tooltip of the style `0x209` (the combos page's symbols, the master's controls):
 /// its window, and its centre on the original's screen.
 #[derive(Component)]
-struct Tip(Vec2);
+pub(crate) struct Tip(Vec2);
 
 /// A control's tooltip of the style `0x20B` (the horse's button's own text, `0x6D7AB4`): the
 /// top right corner of its window on the original's screen, kept 16 pixels within it (#2301).
@@ -1802,5 +1802,69 @@ mod tests {
             argb(0xFFAF_AFAF),
             Color::linear_rgba(175.0 / 255.0, 175.0 / 255.0, 175.0 / 255.0, 1.0)
         );
+    }
+
+    #[test]
+    fn a_combos_slot_tells_its_steps_then_its_time_over_its_speed_all_white() {
+        // docs/re/arts.md, "A combo's description", the mode 3.
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::text::message;
+        let weapon_art = opensacred_data::tables::WeaponArt {
+            id: 1059,
+            name: 1590,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.0, 0.0],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 1,
+            flags: 0,
+        };
+        let mut world = World::new();
+        world.init_resource::<Rules>();
+        world.init_resource::<Experience>();
+        world.insert_resource(HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![weapon_art],
+            }),
+            ..default()
+        });
+        world.insert_resource(Texts::of(&format!(
+            "id-1590 = Art\n{} = Time\n{} = s\n",
+            message("1107"),
+            message("1146")
+        )));
+        let mut combos = crate::combos::HeroCombos::default();
+        combos.0[0].steps[0] = Some((1059, 2));
+        combos.0[0].time = 30.0;
+        combos.0[0].speed = 2.0;
+        // The third empty, its time 1.0 at the speed 1.0; the fourth's speed 0, its time alone.
+        combos.0[3].time = 7.0;
+        combos.0[3].speed = 0.0;
+        let ids = combos.0.map(|combo| combo.id);
+        world.insert_resource(combos);
+        let mut lines = |art: u16| {
+            world
+                .run_system_once(move |weighing: Weighing, texts: Res<Texts>| {
+                    weighing.combo_lines(art, Some(&texts))
+                })
+                .unwrap()
+        };
+        let white = |texts: &[&str]| -> Vec<Line> {
+            texts.iter().map(|text| Line::of(*text, WHITE)).collect()
+        };
+        assert_eq!(lines(ids[0]), white(&["Art: 2", "Time: 15.0s"]));
+        assert_eq!(lines(ids[2]), white(&["Time: 1.0s"]));
+        assert_eq!(lines(ids[3]), white(&["Time: 7.0s"]));
+        // None for an art that is no combo.
+        assert_eq!(lines(1059), []);
     }
 }
