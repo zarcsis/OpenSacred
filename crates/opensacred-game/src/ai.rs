@@ -27,7 +27,7 @@
 //! A caster decides its cast before its pursuit (`minds::Mind::cast`, #1852): `creature_casts`
 //! casts its spell, `creature_arts` makes its art, its leap, its daggers and its stare, and its
 //! blink moves it here.
-//! A struck creature raises its group's alarm ([`alarm`], #669), a creature that first sees the
+//! A struck creature raises its group's alarm ([`raise_alarms`], #669), a creature that first sees the
 //! hero runs its sight function ([`sight`], #2475), and one of a dialogue that stands turns to
 //! the hero ([`face`], #2543).
 //! The decisions are the rules' (`opensacred_rules::minds`); this module keeps the minds as
@@ -1733,61 +1733,111 @@ fn woken_by_alarm(
     }
 }
 
-/// Raises the group's alarm of each creature in a group that a strike reaches, as the strike's
-/// event comes (`0x5337CE`, `0x46AE70`), whatever the strike resolves to: the group's other
-/// members that it reaches (`minds::Mind::joins`), a striker's among them, take its foe for
-/// theirs where it fights a creature, come at the hero where it fights the hero, and else wake,
-/// to decide at their next tick (#669); so the
-/// start's bears by the boss 689, hostile guards without the flags' bit 0 that the hero's look
-/// does not wake, wake as the boss strikes one of them and take their guards' behaviour. A
-/// member in mid-shot that the alarm of a member that fights reaches takes it in its shots' chain
-/// and aims its playing shot at that member's foe (docs/re/fight.md, "The shots' chain", #3313);
-/// one dormant after its shot ([`crate::npcs::ShotEnded`]) is sent as an idle one is, or woken
-/// as the hero's look wakes it (#4370). A member sent at a foe stands the ticks of the hit's
-/// entry ([`hit_entry`], `minds::Mind::enters`, #4300).
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system's queries carry their components"
-)]
-fn alarm(
-    mut commands: Commands,
-    mut hits: MessageReader<crate::fight::Hit>,
-    mut creatures: Query<(Entity, &mut Mind)>,
-    ridden: Query<&crate::riding::Ridden>,
-    (mut shots, heroes, mut waits): (
-        Query<&mut Strikes>,
-        Query<(Entity, Option<&crate::fight::Holding>), With<Body>>,
-        Query<&mut crate::npcs::ShotEnded>,
-    ),
-) {
-    let the_hero = heroes.iter().next().map(|(hero, _)| hero);
-    // The struck members, their groups, whom they fight (a creature, the hero, or no one) and
-    // where in the tick the hit sends the alarm's members.
-    let mut alarms: Vec<(Entity, u32, Option<Option<Entity>>, Entry)> = Vec::new();
-    // Not followed (#5553): in a group the event 5's tail raises the alarm again in one case of
-    // three after the turn, and a dead raiser sends the idle members at the local hero.
-    for hit in hits.read() {
-        if let Ok((_, mind)) = creatures.get(hit.target)
-            && let Some(group) = mind.group
-            && !alarms.iter().any(|&(struck, ..)| struck == hit.target)
-        {
-            let fights = mind.fighting().then(|| mind.foe());
-            let gun = heroes
-                .get(hit.attacker)
-                .is_ok_and(|(_, holding)| holding.is_some_and(|holding| holding.0.gun));
-            alarms.push((hit.target, group, fights, hit_entry(hit, gun)));
-        }
+/// A strike at a creature of a group, noted as its event comes ([`note_hits`]) and waiting for
+/// its resolution ([`raise_alarms`]).
+#[derive(Clone, Copy, Debug)]
+struct Alarming {
+    /// The struck creature.
+    struck: Entity,
+    /// Its group.
+    group: u32,
+    /// The strike's attacker.
+    attacker: Entity,
+    /// Where in the tick the hit sends the alarm's members ([`hit_entry`]).
+    entry: Entry,
+    /// Whom its death's alarm sends its members at ([`death_alarm_foe`]): a creature, or the hero
+    /// (none).
+    dying: Option<Entity>,
+    /// The frames it has waited.
+    frames: u8,
+}
+
+/// The strikes at creatures of groups that wait for their resolution ([`Alarming`]).
+#[derive(Resource, Default)]
+struct Alarmings(Vec<Alarming>);
+
+/// The frames that a strike at a creature of a group waits for its resolution, past which one
+/// that its target ignored raises no alarm.
+const ALARM_WAITS: u8 = 4;
+
+/// The roll of the event 5's tail by which a struck creature of a group that lives raises its
+/// group's alarm after its turn, and the draw that raises it: 2 of `rand() % 3` (`0x443B20(0, 2)`
+/// in `0x535DA6`–`0x535DD3`).
+const TAIL_ALARM: (u32, u32) = (3, 2);
+
+/// Whom the death of `mind`, its strike or shot playing where `striking`, sends its group's
+/// members at (`0x5337CE`, its raiser dead in the AI's state 9; docs/re/ai.md, "Groups"): the
+/// target of the strike or shot it was killed in, a creature or the hero (none), else the hero
+/// (`0x549080` finding its fight lost).
+fn death_alarm_foe(mind: &Mind, striking: bool) -> Option<Entity> {
+    if striking && mind.fighting() {
+        mind.foe()
+    } else {
+        None
     }
-    for (struck, group, fights, entry) in alarms {
+}
+
+/// A group's alarm: its raiser, the group, whom the raiser fights (a creature, the hero, or no
+/// one) and where in the tick the hit sends its members.
+#[derive(Clone, Copy, Debug)]
+struct Alarm {
+    /// The raiser.
+    struck: Entity,
+    /// Its group.
+    group: u32,
+    /// Whom it fights: a creature, the hero (none), or no one (none).
+    fights: Option<Option<Entity>>,
+    /// Where in the tick the hit sends the members.
+    entry: Entry,
+}
+
+/// What a group's alarm reaches (`0x46AE70`): the creatures, the ridden horses, the strikes that
+/// play, the heroes and the archers that stand after their shots.
+#[derive(SystemParam)]
+struct Members<'w, 's> {
+    /// The commands, for the members woken.
+    commands: Commands<'w, 's>,
+    /// The creatures and their minds.
+    creatures: Query<'w, 's, (Entity, &'static mut Mind)>,
+    /// The ridden horses' riders.
+    ridden: Query<'w, 's, &'static crate::riding::Ridden>,
+    /// The strikes and shots that play.
+    shots: Query<'w, 's, &'static mut Strikes>,
+    /// The heroes.
+    heroes: Query<'w, 's, Entity, With<Body>>,
+    /// The archers that stand after their shots.
+    waits: Query<'w, 's, &'static mut crate::npcs::ShotEnded>,
+}
+
+impl Members<'_, '_> {
+    /// Raises the group's alarm `alarm` (`0x46AE70`): the group's other members that it reaches
+    /// (`minds::Mind::joins`), a striker's among them, take the raiser's foe for theirs where it
+    /// fights a creature, come at the hero where it fights the hero, and else wake, to decide at
+    /// their next tick (#669); so the start's bears by the boss 689, hostile guards without the
+    /// flags' bit 0 that the hero's look does not wake, wake as the boss strikes one of them and
+    /// take their guards' behaviour. A member in mid-shot that the alarm of a member that fights
+    /// reaches takes it in its shots' chain and aims its playing shot at that member's foe
+    /// (docs/re/fight.md, "The shots' chain", #3313); one dormant after its shot
+    /// ([`crate::npcs::ShotEnded`]) is sent as an idle one is, or woken as the hero's look wakes
+    /// it (#4370). A member sent at a foe stands the ticks of the hit's entry ([`hit_entry`],
+    /// `minds::Mind::enters`, #4300). The members that answer.
+    fn raise(&mut self, alarm: Alarm) -> usize {
+        let Alarm {
+            struck,
+            group,
+            fights,
+            entry,
+        } = alarm;
+        let the_hero = self.heroes.iter().next();
         let mut woken = 0;
         // The riders that their horses send the event `0x100` on to, and whom at.
         let mut forwarded: Vec<(Entity, Option<Entity>)> = Vec::new();
-        for (entity, mut mind) in &mut creatures {
+        for (entity, mut mind) in &mut self.creatures {
             if entity == struck {
                 continue;
             }
-            let striking = shots.contains(entity);
-            if let (Some(foe), Ok(mut strikes)) = (fights, shots.get_mut(entity))
+            let striking = self.shots.contains(entity);
+            if let (Some(foe), Ok(mut strikes)) = (fights, self.shots.get_mut(entity))
                 && strikes.is_shot()
             {
                 if let Some(target) = foe.or(the_hero).filter(|&target| target != entity)
@@ -1806,7 +1856,7 @@ fn alarm(
             // player's hero (docs/decisions/ai.md, "A ridden horse's alarm passes the player's
             // hero by"), the raiser and the alarm's foe (docs/decisions/ai.md, "No alarm sends a
             // member, nor a ridden horse its rider, at itself").
-            if let (Some(foe), Ok(ridden)) = (fights, ridden.get(entity))
+            if let (Some(foe), Ok(ridden)) = (fights, self.ridden.get(entity))
                 && mind.group == Some(group)
                 && mind.idle()
             {
@@ -1818,7 +1868,7 @@ fn alarm(
             }
             // One that its timer or the hero's look woke after its shot has taken its target up
             // again, in the AI's state 8, which the alarm passes by (`0x46B17F`).
-            let wait = waits.get_mut(entity).ok();
+            let wait = self.waits.get_mut(entity).ok();
             if wait.as_ref().is_some_and(|wait| !wait.dormant()) {
                 continue;
             }
@@ -1827,18 +1877,24 @@ fn alarm(
                     let sent =
                         sent_by_alarm(&mut mind, entity, (group, foe, striking), (entry, false));
                     if sent && wait.is_some() {
-                        commands.entity(entity).remove::<crate::npcs::ShotEnded>();
+                        self.commands
+                            .entity(entity)
+                            .remove::<crate::npcs::ShotEnded>();
                     }
                     sent
                 }
-                (None, wait) => {
-                    woken_by_alarm(&mut commands, entity, &mut mind, wait, (group, striking))
-                }
+                (None, wait) => woken_by_alarm(
+                    &mut self.commands,
+                    entity,
+                    &mut mind,
+                    wait,
+                    (group, striking),
+                ),
             };
             woken += usize::from(heard);
         }
         for (rider, foe) in forwarded {
-            if let Ok((_, mut mind)) = creatures.get_mut(rider) {
+            if let Ok((_, mut mind)) = self.creatures.get_mut(rider) {
                 let goes = match foe {
                     Some(foe) => mind.send_at(foe),
                     None => mind.send_at_hero(),
@@ -1852,8 +1908,113 @@ fn alarm(
                 woken += usize::from(goes);
             }
         }
+        woken
+    }
+}
+
+/// Notes each strike at a creature of a group as its event comes, before the tail's turn, to
+/// wait for its resolution ([`raise_alarms`]): its attacker, its hit's entry and whom its death
+/// would send the members at, read from the struck one as the strike finds it.
+fn note_hits(
+    mut hits: MessageReader<crate::fight::Hit>,
+    creatures: Query<(&Mind, Has<Strikes>)>,
+    heroes: Query<Option<&crate::fight::Holding>, With<Body>>,
+    mut waiting: ResMut<Alarmings>,
+) {
+    for hit in hits.read() {
+        let Ok((mind, striking)) = creatures.get(hit.target) else {
+            continue;
+        };
+        let Some(group) = mind.group else {
+            continue;
+        };
+        let gun = heroes
+            .get(hit.attacker)
+            .is_ok_and(|holding| holding.is_some_and(|holding| holding.0.gun));
+        waiting.0.push(Alarming {
+            struck: hit.target,
+            group,
+            attacker: hit.attacker,
+            entry: hit_entry(hit, gun),
+            dying: death_alarm_foe(mind, striking),
+            frames: 0,
+        });
+    }
+}
+
+/// Raises the alarm of each noted strike at a creature of a group as its resolution comes, one
+/// a strike (docs/re/ai.md, "Groups", "The strikes' alarms"): where it killed, the death's alarm
+/// (`0x5337CE`), at whom its death sends the members ([`death_alarm_foe`]); where the struck one
+/// lives, a hit or a miss, the tail's in one roll of three ([`TAIL_ALARM`], `0x535DA6`–
+/// `0x535DD3`), after its turn ([`turn_on_attackers`]) and by whom it fights then, raised by one
+/// hostile to the hero or the hero's follower, no horse, deaf to none (`0x535A83`–`0x535AAD`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+fn raise_alarms(
+    mut struck: MessageReader<crate::fight::Struck>,
+    (mut waiting, mut rolls): (ResMut<Alarmings>, ResMut<Minds>),
+    tails: Query<
+        (
+            Option<&crate::followers::Follower>,
+            Has<crate::riding::Horse>,
+            Has<crate::creature_casts::Casting>,
+        ),
+        Without<crate::npcs::Dies>,
+    >,
+    mut members: Members,
+) {
+    let mut alarms: Vec<Alarm> = Vec::new();
+    for resolved in struck.read() {
+        let Some(attacker) = resolved.attacker else {
+            continue;
+        };
+        let Some(at) = waiting
+            .0
+            .iter()
+            .position(|noted| noted.struck == resolved.target && noted.attacker == attacker)
+        else {
+            continue;
+        };
+        let noted = waiting.0.remove(at);
+        let fights = if resolved.health == 0 {
+            Some(noted.dying)
+        } else {
+            let Ok((_, mind)) = members.creatures.get(noted.struck) else {
+                continue;
+            };
+            let Ok((follower, horse, casting)) = tails.get(noted.struck) else {
+                continue;
+            };
+            let follows_hero =
+                follower.is_some_and(|follower| members.heroes.contains(follower.master));
+            if horse || casting || mind.thinks.deaf() || !(mind.hostile() || follows_hero) {
+                continue;
+            }
+            if rolls.rng.below(TAIL_ALARM.0) != TAIL_ALARM.1 {
+                continue;
+            }
+            mind.fighting().then(|| mind.foe())
+        };
+        alarms.push(Alarm {
+            struck: noted.struck,
+            group: noted.group,
+            fights,
+            entry: noted.entry,
+        });
+    }
+    waiting.0.retain_mut(|noted| {
+        noted.frames += 1;
+        noted.frames <= ALARM_WAITS
+    });
+    for alarm in alarms {
+        let woken = members.raise(alarm);
         if woken > 0 {
-            debug!("ai: {struck} is struck and raises its group {group}'s alarm, {woken} answer");
+            debug!(
+                "ai: {} is struck and raises its group {}'s alarm, {woken} answer",
+                alarm.struck, alarm.group
+            );
         }
     }
 }
@@ -2099,17 +2260,26 @@ fn names(
 }
 
 /// The struck creatures' answers to the tick's hits, in the order of the original's handler of a
-/// strike's event: the group's alarm first (`0x5337CE`), which reads the struck one as it stood
-/// before the hit ([`alarm`]), then the tail's turn on the attacker
-/// ([`turn_on_attackers`], `0x535A72`–`0x535C45`), a swooping flyer's fall that the turn makes
-/// ([`swoop_falls`], `0x535C89`–`0x535D89`) and the run off ([`run_off`]).
+/// strike's event: the strikes at a group's members noted as they come ([`note_hits`]), the
+/// tail's turn on the attacker ([`turn_on_attackers`], `0x535A72`–`0x535C45`), a swooping flyer's
+/// fall that the turn makes ([`swoop_falls`], `0x535C89`–`0x535D89`), the groups' alarms of the
+/// strikes resolved, the death's or the tail's ([`raise_alarms`]), and the run off
+/// ([`run_off`]).
 fn struck_answers() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
-    (alarm, turn_on_attackers, swoop_falls, run_off).chain()
+    (
+        note_hits,
+        turn_on_attackers,
+        swoop_falls,
+        raise_alarms,
+        run_off,
+    )
+        .chain()
 }
 
 impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Minds>()
+            .init_resource::<Alarmings>()
             .init_resource::<Daemon>()
             .init_resource::<FightRules>()
             .add_systems(

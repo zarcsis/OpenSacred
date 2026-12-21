@@ -207,6 +207,7 @@ fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never
         .add_message::<crate::fight::Hit>()
         .add_message::<crate::fight::Struck>()
         .init_resource::<Minds>()
+        .init_resource::<Alarmings>()
         .add_systems(Update, struck_answers());
     let hero = app.world_mut().spawn(Body::standing()).id();
     // A gargoyle swooping at the hero.
@@ -737,10 +738,11 @@ fn a_guard_takes_the_nearest_creature_hostile_to_it_of_the_sectors_about_it() {
 }
 
 #[test]
-fn a_struck_idle_member_raises_its_alarm_before_it_turns_on_its_attacker() {
-    // docs/re/ai.md, "Groups": the alarm of the hit (`0x5337CE`) before the tail's turn
-    // (`0x535A72`–`0x535C45`), so that an idle member struck by the hero fights no one as it
-    // raises it, and its fellows wake alone.
+fn a_struck_member_raises_its_alarm_after_its_turn_in_one_strike_of_three_and_at_its_death() {
+    // docs/re/ai.md, "Groups", "The strikes' alarms": the tail's alarm of a member that lives,
+    // after its turn (`0x535A72`–`0x535C45`) and by a roll of three (`0x535DA6`–`0x535DD3`), so
+    // that an idle member struck by the hero sends its fellows at the hero; and the death's
+    // (`0x5337CE`), a dead raiser that struck nothing sending them at the hero.
     let mut app = App::new();
     app.edit_schedule(Update, |schedule| {
         schedule.set_build_settings(bevy::ecs::schedule::ScheduleBuildSettings {
@@ -751,25 +753,26 @@ fn a_struck_idle_member_raises_its_alarm_before_it_turns_on_its_attacker() {
     app.add_message::<crate::fight::Hit>()
         .add_message::<crate::fight::Struck>()
         .init_resource::<Minds>()
+        .init_resource::<Alarmings>()
         .add_systems(Update, struck_answers());
-    let hostile = || {
+    let hostile = |group| {
         let mut mind = Mind::new(
             Vec3::ZERO,
             0x1,
             (false, true),
-            Some(10),
+            Some(group),
             [70.0, 180.0],
             (567, 2),
         );
         mind.side = 2;
         mind
     };
-    let wolf = app.world_mut().spawn(hostile()).id();
-    let fellow = app.world_mut().spawn(hostile()).id();
+    let wolf = app.world_mut().spawn(hostile(10)).id();
+    let fellow = app.world_mut().spawn(hostile(10)).id();
     let hero = app.world_mut().spawn(Body::standing()).id();
-    app.world_mut().write_message(crate::fight::Hit {
+    let hit = move |target| crate::fight::Hit {
         attacker: hero,
-        target: wolf,
+        target,
         share: 1.0,
         ranged: false,
         art: None,
@@ -778,19 +781,93 @@ fn a_struck_idle_member_raises_its_alarm_before_it_turns_on_its_attacker() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
-    });
-    app.update();
-    // The struck wolf turns on the hero; its fellow wakes, and fights no one.
+    };
+    // The strike's event, then its resolution, which comes after it (`fight::resolve`).
+    let strike = |app: &mut App, target, health| {
+        app.world_mut().write_message(hit(target));
+        app.update();
+        app.world_mut().write_message(crate::fight::Struck {
+            target,
+            attacker: Some(hero),
+            damage: 1,
+            health,
+            most: 100,
+            shooter: None,
+            through: None,
+        });
+        app.update();
+    };
+    let mut alarms = 0;
+    for _ in 0..60 {
+        strike(&mut app, wolf, 50);
+        let sent = app.world().get::<Mind>(fellow).unwrap();
+        if sent.fighting() {
+            assert!(sent.foe().is_none());
+            alarms += 1;
+            app.world_mut().entity_mut(fellow).insert(hostile(10));
+        }
+    }
+    // The struck wolf turned on the hero; its fellow came at the hero at about a strike in three.
     let struck = app.world().get::<Mind>(wolf).unwrap();
     assert!(struck.fighting() && struck.foe().is_none());
-    assert!(!app.world().get::<Mind>(fellow).unwrap().fighting());
+    assert!((10..=30).contains(&alarms), "{alarms}");
+    // An idle member that dies sends its fellows at the hero, its fight lost.
+    let dying = app.world_mut().spawn(hostile(11)).id();
+    let other = app.world_mut().spawn(hostile(11)).id();
+    strike(&mut app, dying, 0);
+    let sent = app.world().get::<Mind>(other).unwrap();
+    assert!(sent.fighting() && sent.foe().is_none());
+    // A strike that its target ignores, its resolution never coming, is forgotten.
+    app.world_mut().write_message(hit(wolf));
+    for _ in 0..=ALARM_WAITS {
+        app.update();
+    }
+    assert!(app.world().resource::<Alarmings>().0.is_empty());
+}
+
+#[test]
+fn a_member_killed_in_its_strike_sends_its_fellows_at_its_target_else_at_the_hero() {
+    // docs/re/ai.md, "Groups", "The strikes' alarms" (`0x5337CE`).
+    let mut mind = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, true),
+        Some(10),
+        [70.0, 180.0],
+        (567, 2),
+    );
+    let foe = Entity::from_raw_u32(7).unwrap();
+    assert_eq!(death_alarm_foe(&mind, true), None);
+    assert!(mind.send_at(foe));
+    assert_eq!(death_alarm_foe(&mind, true), Some(foe));
+    assert_eq!(death_alarm_foe(&mind, false), None);
+}
+
+/// The group's alarm of each struck creature of a group, raised at once by whom it fights, as
+/// the death's and the tail's alarms raise it ([`raise_alarms`]).
+fn alarm_at_once(mut hits: MessageReader<crate::fight::Hit>, mut members: Members) {
+    let raised: Vec<Alarm> = hits
+        .read()
+        .filter_map(|hit| {
+            let (_, mind) = members.creatures.get(hit.target).ok()?;
+            Some(Alarm {
+                struck: hit.target,
+                group: mind.group?,
+                fights: mind.fighting().then(|| mind.foe()),
+                entry: hit_entry(hit, false),
+            })
+        })
+        .collect();
+    for alarm in raised {
+        members.raise(alarm);
+    }
 }
 
 #[test]
 fn a_groups_alarm_leaves_a_follower_its_foe() {
     let mut app = App::new();
     app.add_message::<crate::fight::Hit>()
-        .add_systems(Update, alarm);
+        .add_systems(Update, alarm_at_once);
     let hostile = |group| {
         let mut mind = Mind::new(
             Vec3::ZERO,
@@ -847,7 +924,7 @@ fn a_groups_alarm_leaves_a_follower_its_foe() {
 fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
     let mut app = App::new();
     app.add_message::<crate::fight::Hit>()
-        .add_systems(Update, alarm);
+        .add_systems(Update, alarm_at_once);
     let mind = |group, (creature, class)| {
         let mut mind = Mind::new(
             Vec3::ZERO,
@@ -965,7 +1042,7 @@ fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
     // has taken its target up already, in the state 8.
     let mut app = App::new();
     app.add_message::<crate::fight::Hit>()
-        .add_systems(Update, alarm);
+        .add_systems(Update, alarm_at_once);
     let mut rng = Rng::of(50, 39, 10);
     let mind = |group| {
         let mut mind = Mind::new(
