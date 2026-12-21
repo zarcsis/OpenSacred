@@ -559,9 +559,23 @@ const DOOR_FAR: f32 = 1_000.0;
 const DOOR_STAGE: f32 = 700.0;
 const DOOR_STAGE_ASTRAY: i32 = 150;
 const WANDERS: i32 = 400;
-/// How near the Daemon puts the townsfolk in danger, while the hero has fewer than 25 quests'
-/// rewards (`0x4F0BDA`, the hero's `+0x2CF`, the count that `Gewinn` raises).
+/// How near the Daemon is near a townsperson (`0x4F0C2E`).
 const DAEMON_NEAR: f32 = 500.0;
+/// The hero's count of its quests' rewards (`+0x2CF`, the count that `Gewinn` raises) below which
+/// the Daemon near puts the townsfolk in danger and their line is red (`0x4F0C65`).
+pub const FEARED_BELOW: u16 = 25;
+/// The count from which the onlookers' line is green, and they walk up to her (`0x4F0DEE`).
+const CHEERED_FROM: u16 = 50;
+/// The roll of the onlookers' line before the Daemon, and of its colour from [`FEARED_BELOW`]
+/// on: of its values 0 shows a line, or the colour's 0 none (`rand() % 3`, `0x4F0DAC`,
+/// `0x4F13B1`, `0x4F1486`).
+const ONLOOKS_ROLL: u32 = 3;
+/// The roll of the line's key among its colour's six (`0x4F0EA0`, `0x4F13C6`, `0x4F149B`).
+const ONLOOKS_KEYS: u32 = 6;
+/// How far off the Daemon along each axis a townsperson walks up to: the nearest, and the roll
+/// added to it (`50 + rand() % 101`, `0x4F1556`–`0x4F1627`).
+const WALKS_UP_NEAREST: u16 = 50;
+const WALKS_UP_ROLL: u32 = 101;
 /// The townsfolk's roll of the evening's way outdoors out of danger, and of the day's way's
 /// leaving indoors: of its values those below [`EVENING_OUT`] go for a door or leave, the rest
 /// take the way indoors or roll standing (`rand() % 7`, `0x4F0F83`–`0x4F0F93`, `0x4F1AB9`).
@@ -6045,8 +6059,8 @@ fn about(at: Spot, within: i32, rng: &mut impl Dice) -> Spot {
 /// strolls, parts from another in its cell, or steps out of the hero's way; a townsperson visits
 /// an animal, goes home, takes a partner, follows it, steps off from it, meets it, stands by it in
 /// danger or forgets it, trades,
-/// plays, gathers about another at play, goes in or out by a door, wanders, is put into a house
-/// or juggles; a hostile creature attacks the hero or gives up.
+/// plays, gathers about another at play, goes in or out by a door, wanders, is put into a house,
+/// juggles or walks up to the Daemon; a hostile creature attacks the hero or gives up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     Flees,
@@ -6071,6 +6085,7 @@ pub enum Why {
     Wanders,
     PutIn,
     Juggles,
+    WalksUp,
     Attacks,
     GivesUp,
 }
@@ -6130,11 +6145,11 @@ pub mod activity {
     pub const GUARDS: u16 = 5;
     /// A creature that stands (the flags `0x800` and `0x1000`, `0x4F46C9`).
     pub const STANDS: u16 = 6;
-    /// The evening's way taken, 1 more before the Daemon (`0x4F0F72`).
+    /// The evening's way taken, 1 more in danger (`0x4F0F72`).
     pub const SLEEPS: u16 = 7;
-    /// Outdoors, on its way to a door, 1 more before the Daemon (`0x4F1037`).
+    /// Outdoors, on its way to a door, 1 more in danger (`0x4F1037`).
     pub const TO_DOOR: u16 = 9;
-    /// A walk about: within 400 of itself, and 1 more away from a danger (`0x4F2FEB`,
+    /// A walk without a door: within 400 of itself, and 1 more in danger (`0x4F2FEB`,
     /// `0x4F1875`).
     pub const WALKS: u16 = 11;
     /// Indoors by the evening's way (`0x4F1AAB`).
@@ -6759,16 +6774,78 @@ pub fn runs_from(here: Spot, threat: Spot, rng: &mut impl Dice) -> Spot {
     about(here + away * RUNS_FROM, RUNS_ASTRAY, rng)
 }
 
-/// Whether the hero at `hero`, the Daemon or not, puts a townsperson at `here` in danger: within
-/// 500 of it (`0x4F0BDA`).
+/// Whether the hero at `hero`, the Daemon or not, is the Daemon near a townsperson at `here`:
+/// within [`DAEMON_NEAR`] of it (`0x4F0C2E`), whatever its count ([`daemon_danger`]).
 pub fn daemon_near(daemon: bool, here: Spot, hero: Spot) -> bool {
     daemon && (hero - here).length() < DAEMON_NEAR
 }
 
-/// The line of a townsperson's fear before the Daemon, in one case of three of its looks: one of
-/// `DaeAh1` to `6` (`0x4F0DAC`).
-pub fn daemon_fear(rng: &mut impl Dice) -> Option<String> {
-    (rng.below(3) == 0).then(|| format!("DaeAh{}", 1 + rng.below(6)))
+/// Whether the Daemon near puts a townsperson in danger: while the hero's count of its quests'
+/// rewards is below [`FEARED_BELOW`] (`0x4F0C65`).
+pub fn daemon_danger(near: bool, quests: u16) -> bool {
+    near && quests < FEARED_BELOW
+}
+
+/// The colour of an onlooker's line before the Daemon, by the hero's count of its quests' rewards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shade {
+    /// Its fear, below [`FEARED_BELOW`].
+    Red,
+    /// From [`FEARED_BELOW`] to below [`CHEERED_FROM`].
+    Yellow,
+    /// From [`CHEERED_FROM`] on.
+    Green,
+}
+
+/// What a townsperson deciding before the Daemon does besides its evening's way.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Onlooks {
+    /// The line it shows over itself, the key of one of the game's texts, and its colour.
+    pub line: Option<(String, Shade)>,
+    /// Where it walks up to the Daemon in place of its evening's way.
+    pub walks_up: Option<Spot>,
+}
+
+/// What a townsperson on a free cell before the Daemon at `daemon` does as it decides, by the
+/// hero's count of its quests' rewards (`0x4F0DAC`–`0x4F1627`): in one case of
+/// [`ONLOOKS_ROLL`] it shows a line, `DaeAh1` to `DaeAh6` red below [`FEARED_BELOW`]; above, in
+/// two cases of three, `DaeAh1a` to `DaeAh6a` yellow, or from [`CHEERED_FROM`] `DaeAh1b` to
+/// `DaeAh6b` green, and then it walks up to within 50 to 150 of her along each axis, a sign drawn
+/// after each axis's distance.
+pub fn onlooks(quests: u16, daemon: Spot, rng: &mut impl Dice) -> Onlooks {
+    if rng.below(ONLOOKS_ROLL) != 0 {
+        return Onlooks::default();
+    }
+    let shade = if quests < FEARED_BELOW {
+        Shade::Red
+    } else if rng.below(ONLOOKS_ROLL) == 0 {
+        return Onlooks::default();
+    } else if quests < CHEERED_FROM {
+        Shade::Yellow
+    } else {
+        Shade::Green
+    };
+    let suffix = match shade {
+        Shade::Red => "",
+        Shade::Yellow => "a",
+        Shade::Green => "b",
+    };
+    let line = format!("DaeAh{}{suffix}", 1 + rng.below(ONLOOKS_KEYS));
+    let mut off = || {
+        let size = u16::try_from(rng.below(WALKS_UP_ROLL))
+            .map_or(WALKS_UP_NEAREST, |roll| WALKS_UP_NEAREST + roll);
+        // An odd roll turns it toward the axis's lower side.
+        let sign = if rng.below(2) == 1 { -1.0 } else { 1.0 };
+        sign * f32::from(size)
+    };
+    let walks_up = (shade == Shade::Green).then(|| {
+        let x = off();
+        daemon + Spot::new(x, off())
+    });
+    Onlooks {
+        line: Some((line, shade)),
+        walks_up,
+    }
 }
 
 /// Whether a townsperson indoors on a free cell leaves on the day's way, in [`EVENING_OUT`]

@@ -1413,7 +1413,7 @@ fn a_townsperson_takes_its_own_sectors_door_within_300_else_the_nearest_unbarred
 }
 
 #[test]
-fn a_townsperson_runs_its_ways_before_the_daemon() {
+fn a_townsperson_runs_its_ways_in_danger_before_the_daemon() {
     let mind = minds::Mind::new(
         Spot::default(),
         0x8,

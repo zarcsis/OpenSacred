@@ -8666,6 +8666,56 @@ fn a_townsperson_rolls_home_an_animal_or_a_stop() {
 }
 
 #[test]
+fn a_townsperson_before_the_daemon_fears_her_below_25_quests_and_walks_up_from_50() {
+    struct Rolls(Vec<(u32, u32)>);
+    impl crate::spawning::Dice for Rolls {
+        fn below(&mut self, n: u32) -> u32 {
+            let (wanted, roll) = self.0.remove(0);
+            assert_eq!(n, wanted);
+            roll
+        }
+    }
+    let daemon = at(1000.0, 2000.0);
+    let looks = |quests, rolls: &[(u32, u32)]| {
+        let mut rolls = Rolls(rolls.to_vec());
+        let looks = onlooks(quests, daemon, &mut rolls);
+        assert!(rolls.0.is_empty(), "rolls left: {:?}", rolls.0);
+        looks
+    };
+    let line = |key: &str, shade| Onlooks {
+        line: Some((key.to_owned(), shade)),
+        walks_up: None,
+    };
+    // In two cases of three it shows nothing, whatever the count.
+    assert_eq!(looks(0, &[(3, 1)]), Onlooks::default());
+    assert_eq!(looks(60, &[(3, 2)]), Onlooks::default());
+    // Below 25 its line is red, of the six keys, with no second roll.
+    assert_eq!(looks(24, &[(3, 0), (6, 5)]), line("DaeAh6", Shade::Red));
+    // From 25 to 49 it is yellow in two cases of three.
+    assert_eq!(looks(25, &[(3, 0), (3, 0)]), Onlooks::default());
+    assert_eq!(
+        looks(49, &[(3, 0), (3, 1), (6, 0)]),
+        line("DaeAh1a", Shade::Yellow)
+    );
+    // From 50 green, and it walks up to her: x's distance, x's sign, y's, y's sign.
+    assert_eq!(
+        looks(
+            50,
+            &[(3, 0), (3, 2), (6, 2), (101, 0), (2, 1), (101, 100), (2, 0)]
+        ),
+        Onlooks {
+            line: Some(("DaeAh3b".to_owned(), Shade::Green)),
+            walks_up: Some(at(950.0, 2150.0)),
+        }
+    );
+    assert_eq!(looks(50, &[(3, 0), (3, 0)]), Onlooks::default());
+    // The Daemon near puts it in danger below 25 alone.
+    assert!(daemon_danger(true, 24));
+    assert!(!daemon_danger(true, 25));
+    assert!(!daemon_danger(false, 0));
+}
+
+#[test]
 fn a_townspersons_evening_way_goes_for_a_door_in_five_ticks_of_seven_out_of_danger() {
     let (here, door) = (at(1000.0, 1000.0), Some(at(1200.0, 1000.0)));
     let way = |(inside, danger), rolls: &[u32]| {

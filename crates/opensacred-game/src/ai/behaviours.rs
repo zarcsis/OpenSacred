@@ -52,7 +52,7 @@ pub(super) fn behave(
     doors: Query<(Entity, &Object, &Door), Without<Mind>>,
     npcs: Option<Res<Npcs>>,
     clock: Res<Clock>,
-    daemon: Res<Daemon>,
+    (daemon, quests): (Res<Daemon>, Option<Res<crate::rewards::QuestCounts>>),
     mut creatures: Query<
         (Entity, &mut Transform, &InTheWay, &mut Mind, Option<&Walk>),
         (
@@ -82,6 +82,8 @@ pub(super) fn behave(
     let Some((the_hero, hero, body, attack)) = hero.iter().next() else {
         return;
     };
+    // The hero's count of its quests' rewards, by which the Daemon's onlookers fear her or not.
+    let quests = quests.map_or(0, |counts| counts.0.quests);
     // The hero shoos the children standing with Shift held, the walk's key (`0x4F2AD7`, #1364).
     let shoos = body.moving().is_none() && keys.pressed(crate::controls::Action::Walk);
     // The hero attacks while its attack has a target (`0x4EB890`).
@@ -319,8 +321,8 @@ pub(super) fn behave(
             );
             mind.door = Some(door);
             swings.push((door, true));
-            // Before the Daemon it runs through.
-            let runs = daemon_near(daemon.0, spot(here), spot(hero));
+            // In danger before the Daemon it runs through.
+            let runs = daemon_danger(daemon_near(daemon.0, spot(here), spot(hero)), quests);
             walks.push((entity, townsfolk_walk(inner, way.level, &mind, runs)));
             continue;
         }
@@ -531,27 +533,45 @@ pub(super) fn behave(
                     }
                 }
             };
+            // Before the Daemon, on a free cell, it may show a line over itself, and walk up to
+            // her on the Daemon's floor, at a walk, in place of its evening's way (`0x4F0DAC`).
+            let before_daemon = daemon_near(daemon.0, spot(here), spot(hero));
+            let in_danger = daemon_danger(before_daemon, quests);
+            let Onlooks { line, walks_up } = if before_daemon && !crowded {
+                onlooks(quests, spot(hero), &mut minds.rng)
+            } else {
+                Onlooks::default()
+            };
+            if let Some((line, shade)) = line {
+                let shade = match shade {
+                    Shade::Red => ONLOOKERS_RED,
+                    Shade::Yellow => ONLOOKERS_YELLOW,
+                    Shade::Green => ONLOOKERS_GREEN,
+                };
+                commands.entity(entity).insert(Says::new(line, shade));
+            }
+            if let Some(to) = walks_up {
+                let target = point(to, hero.y);
+                debug!(
+                    "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
+                    Why::WalksUp,
+                    here.x,
+                    here.z,
+                    target.x,
+                    target.z
+                );
+                walks.push((entity, townsfolk_walk(target, body.level(), &mind, false)));
+                continue;
+            }
             // At dusk and by night, or with the Daemon near, on a free cell, it takes the
             // evening's way (`0x4F0F5E`): outdoors, in danger or by its roll, it goes into the
             // house of the nearest door, by stages from afar, and without a door it wanders; else
             // it takes the way indoors, walking among the cells under a building by its roll.
-            let before_daemon = daemon_near(daemon.0, spot(here), spot(hero));
-            // Not followed (#5550): before the Daemon a townsperson is in danger only while the
-            // hero has solved fewer than 25 quests (`+0x2CF`); else its line is yellow or green by
-            // its rolls and it walks to within 50 to 150 of her.
-            // Before the Daemon, in one case of three, it shows its fear over itself
-            // (`0x4F0DAC`, red while the hero has solved fewer than 25 quests).
-            if before_daemon
-                && !crowded
-                && let Some(line) = daemon_fear(&mut minds.rng)
-            {
-                commands.entity(entity).insert(Says::new(line, FEAR_RED));
-            }
             if (evening || before_daemon) && !crowded {
                 let inside = way.level.is_some();
                 let way_taken = evening_way(
                     spot(here),
-                    (inside, before_daemon),
+                    (inside, in_danger),
                     door.map(spot),
                     &mut minds.rng,
                 );
@@ -562,9 +582,9 @@ pub(super) fn behave(
                 {
                     torches.push((entity, torch));
                 }
-                // Its doing: the evening's way taken, then its stage's, one more before the
-                // Daemon (`0x4F0F72`, `0x4F1037`, `0x4F1AAB`, `0x4F2FEB`).
-                let danger = u16::from(before_daemon);
+                // Its doing: the evening's way taken, then its stage's, one more in danger
+                // (`0x4F0F72`, `0x4F1037`, `0x4F1AAB`, `0x4F2FEB`).
+                let danger = u16::from(in_danger);
                 mind.activity = activity::SLEEPS + danger;
                 let stage = match way_taken {
                     Evening::Indoors(walks) => {
@@ -592,8 +612,8 @@ pub(super) fn behave(
                         "ai: {entity} {why:?} from {:.0},{:.0} to {:.0},{:.0}",
                         here.x, here.z, target.x, target.z
                     );
-                    // Outdoors, before the Daemon, it runs (`0x4F138D`, `0x4F17B7`).
-                    let runs = before_daemon && !inside;
+                    // On its way outdoors, in danger, it runs (`0x4F138D`, `0x4F17B7`).
+                    let runs = in_danger && outdoors_way;
                     walks.push((entity, townsfolk_walk(target, way.level, &mind, runs)));
                 }
                 continue;
