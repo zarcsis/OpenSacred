@@ -77,13 +77,14 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
         .unwrap_or(here);
         let level = ways.get(playing.target).ok().and_then(|way| way.level);
         let ground = heights.standing(hand.x, hand.z, level).unwrap_or(here.y);
-        // Along the line from him to where the target stood as the art began
-        // (docs/decisions/arts.md, "Backbreaker's throw away from him").
-        let along = (playing.point - here).xz().normalize_or_zero() * speed;
-        let flight = arts::Flight {
-            height: crate::backbreaker::model_height(hand.y, ground),
-            ..arts::Flight::new(along.into(), arts::BACKBREAKER_RISE)
-        };
+        let flight = arts::backbreaker_flight(
+            (
+                crate::followers::spot(here),
+                crate::followers::spot(playing.point),
+            ),
+            speed,
+            crate::backbreaker::model_height(hand.y, ground),
+        );
         info!(
             "making: {} throws {} at {speed:.0}",
             making.art, playing.target
@@ -153,43 +154,46 @@ pub(super) fn viper(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if let (Some(record), Ok((_, centre, ..))) = (record, creatures.get(playing.target)) {
         let (radius, seconds) = arts::viper(record, playing.level);
         let centre = centre.translation();
-        let mut stung = Vec::new();
         let others = nearest.hostiles.iter().filter(|&&e| e != playing.target);
-        for &entity in std::iter::once(&playing.target).chain(others) {
-            let Ok((_, at, mind, health)) = creatures.get(entity) else {
-                continue;
+        let near: Vec<arts::Sting<Entity>> = std::iter::once(&playing.target)
+            .chain(others)
+            .filter_map(|&entity| {
+                let (_, at, mind, health) = creatures.get(entity).ok()?;
+                Some(arts::Sting {
+                    id: entity,
+                    distance: to_f32(whole_distance(at.translation(), centre)),
+                    hostile: mind.hostile(),
+                    alive: health.current > 0,
+                    kind: (mind.creature, mind.level),
+                    rank: (is_boss(ranks, entity), mind.big),
+                })
+            })
+            .collect();
+        let stung = arts::viper_stung(playing.target, &near, (radius, playing.level), &mut dice.0);
+        for &entity in &stung {
+            let effect = opensacred_rules::fight::Effect {
+                id: opensacred_rules::spells::BORNE,
+                whole: 0,
+                value: 0.0,
+                art: u32::from(making.art),
+                level: 0,
             };
-            let near = entity == playing.target
-                || to_f32(whole_distance(at.translation(), centre)) < radius;
-            if !near || !mind.hostile() || health.current == 0 {
-                continue;
-            }
-            if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
-                stung.push(entity);
-                let effect = opensacred_rules::fight::Effect {
-                    id: opensacred_rules::spells::BORNE,
-                    whole: 0,
-                    value: 0.0,
-                    art: u32::from(making.art),
-                    level: 0,
-                };
-                // Stopped first (`0x54E6D0`), each by its own period (docs/decisions/arts.md,
-                // "Viper holds each by its own period").
-                let mut stunned = crate::making::stun(commands, entity, seconds);
-                stunned
-                    .entry::<crate::effects::Effects>()
-                    .or_default()
-                    .and_modify(move |mut effects| effects.add(effect, seconds));
-                // Its object 864 at it, the magic circle for its time
-                // (`dark_sights`).
-                commands.spawn(crate::dark_sights::sight(crate::dark_sights::Sight {
-                    bearer: entity,
-                    kind: DarkSightKind::Circle,
-                    seconds,
-                    bone: None,
-                    follows: true,
-                }));
-            }
+            // Stopped first (`0x54E6D0`), each by its own period (docs/decisions/arts.md,
+            // "Viper holds each by its own period").
+            let mut stunned = crate::making::stun(commands, entity, seconds);
+            stunned
+                .entry::<crate::effects::Effects>()
+                .or_default()
+                .and_modify(move |mut effects| effects.add(effect, seconds));
+            // Its object 864 at it, the magic circle for its time
+            // (`dark_sights`).
+            commands.spawn(crate::dark_sights::sight(crate::dark_sights::Sight {
+                bearer: entity,
+                kind: DarkSightKind::Circle,
+                seconds,
+                bone: None,
+                follows: true,
+            }));
         }
         info!(
             "making: {} stuns {} creatures for {seconds} s",

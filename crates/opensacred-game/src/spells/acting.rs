@@ -287,10 +287,10 @@ pub(super) fn act(
                 if sends
                     && act.target != act.caster
                     && let Ok((_, Some(mind), ranked)) = targets.get(act.target)
-                    && !mind.big
-                    && !ranked.is_some_and(|ranked| {
-                        matches!(ranked.0, fight::Rank::Boss | fight::Rank::Champion)
-                    })
+                    && opensacred_rules::set_bonuses::sends_away(
+                        mind.big,
+                        ranked.map_or(fight::Rank::Common, |ranked| ranked.0),
+                    )
                     && let Ok((place, way, its)) = sent.get(act.target)
                 {
                     let points = spells::value(
@@ -397,35 +397,25 @@ pub(super) fn act(
                 // docs/decisions/arts.md, "The changeling takes the nearest 20"), each into an
                 // animal at random (`0x795E20`); not an animal that stands in for one changed,
                 // which holds the effect.
-                let mut changed: Vec<(Entity, f32, fight::Rank)> = hearers
+                let hostiles: Vec<spells::Changeable<Entity>> = hearers
                     .iter()
                     .filter(|(entity, _, mind, ..)| mind.hostile() && !animals.contains(*entity))
-                    .filter_map(|(entity, at, mind, ..)| {
-                        let d = (at.translation() - here).xz().length();
-                        let rank = targets
+                    .map(|(entity, at, mind, ..)| spells::Changeable {
+                        id: entity,
+                        distance: (at.translation() - here).xz().length(),
+                        class: mind.class,
+                        big: mind.big,
+                        level: mind.level,
+                        rank: targets
                             .get(entity)
                             .ok()
                             .and_then(|(.., rank)| rank)
-                            .map_or(fight::Rank::Common, |rank| rank.0);
-                        (d < spells::CHANGES_WITHIN
-                            && spells::changes(
-                                mind.class,
-                                mind.big,
-                                mind.level,
-                                rank,
-                                experience.level,
-                                act.level,
-                            ))
-                        .then_some((entity, d, rank))
+                            .map_or(fight::Rank::Common, |rank| rank.0),
                     })
                     .collect();
-                changed.sort_by(|a, b| a.1.total_cmp(&b.1));
-                changed.truncate(spells::CHANGES_MOST);
-                for (entity, _, rank) in changed {
-                    let roll = dice
-                        .0
-                        .below(u32::try_from(spells::ANIMALS.len()).unwrap_or(1));
-                    let animal = spells::ANIMALS[usize::try_from(roll).unwrap_or(0)];
+                let levels = (experience.level, act.level);
+                for (changed, animal) in spells::changed(hostiles, levels, &mut dice.0) {
+                    let (entity, rank) = (changed.id, changed.rank);
                     let seconds = spells::changed_seconds(record, act.level, rank);
                     commands.queue(move |world: &mut World| change(world, entity, animal, seconds));
                 }
@@ -825,19 +815,9 @@ pub(super) fn act(
                 let Ok((health, Some(mind), rank)) = targets.get(act.target) else {
                     continue;
                 };
-                let ranked = rank.map(|rank| rank.0);
-                let held = !matches!(
-                    ranked,
-                    Some(
-                        opensacred_rules::fight::Rank::Boss
-                            | opensacred_rules::fight::Rank::Champion
-                    )
-                );
-                if !mind.hostile()
-                    || health.current == 0
-                    || !held
-                    || (act.spell == CONVERSION && mind.big)
-                {
+                let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
+                let alive = health.current > 0;
+                if !spells::holds_target(act.spell, (mind.hostile(), alive), rank, mind.big) {
                     info!("spells: {} does not hold {}", act.spell, act.target);
                     continue;
                 }

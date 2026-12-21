@@ -18,7 +18,8 @@
 //! book new to the list sparkles the bar's book button (`UI_TB_BOOK`; `sparkles::Told`, #3095).
 
 use bevy::prelude::*;
-use opensacred_rules::equipment::{class_bit, may_use};
+use opensacred_rules::arts::rune_teaches;
+use opensacred_rules::equipment::may_use;
 
 use crate::arts::HeroArts;
 use crate::backpack::{cell_under, on_grid};
@@ -153,17 +154,10 @@ fn read(
         debug!("runes: the hero may not read {}", dropped.item);
         return;
     }
-    // A spell of no record, or of one whose classes (`+0x8C`, `0x4D24C0`) lack the hero's, is
-    // refused with `UPGRADE_MOVE01` and the rune kept (the event (7, 2) at `0x5CD46C`, #1672).
-    let learns = |classes: u32| classes & class_bit(hero.creature) != 0;
-    if art < 1000
-        && !arts
-            .tables
-            .spells
-            .iter()
-            .find(|spell| spell.id == art)
-            .is_some_and(|spell| learns(spell.classes))
-    {
+    // A spell not the hero's class's to learn is refused with `UPGRADE_MOVE01` and the rune kept
+    // (the event (7, 2) at `0x5CD46C`).
+    let spell = arts.tables.spells.iter().find(|spell| spell.id == art);
+    if !rune_teaches(art, spell, hero.creature) {
         sounds.write(sfx::Play {
             sound: sfx::Of::Id(REFUSED),
             at: None,

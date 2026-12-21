@@ -6,7 +6,7 @@
 //! (`0x7B7622`). Its burst at the muzzle is `dwarf_fires`', its impact's look `grenade_impacts`'.
 
 use bevy::prelude::*;
-use opensacred_rules::arts::{MORTAR_DELAY, MORTAR_REACH};
+use opensacred_rules::arts::MORTAR_DELAY;
 
 use crate::ai::Mind;
 use crate::crowd::InTheWay;
@@ -113,12 +113,12 @@ fn explode(
         crate::grenade_impacts::land(&mut commands, point);
         for (target, at, way, mind, health, size) in &creatures {
             let size = size.map_or(crate::arrows::size(0), |size| size.0);
-            if way.creature
-                && way.level == shell.level
-                && mind.hostile()
-                && health.current > 0
-                && (at.translation.xz() - shell.at).length() < MORTAR_REACH + size
-            {
+            let flat = |v: Vec2| opensacred_rules::minds::Spot::new(v.x, v.y);
+            if opensacred_rules::arts::shell_strikes(
+                (flat(at.translation.xz()), size),
+                way.creature && way.level == shell.level && mind.hostile() && health.current > 0,
+                flat(shell.at),
+            ) {
                 debug!("guns: {entity} of {} strikes {target}", shell.by);
                 hits.write(fight::Hit {
                     attacker: shell.by,

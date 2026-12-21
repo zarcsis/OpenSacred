@@ -2,8 +2,8 @@
 //! strike", "The special weapon arts"): what they read and change ([`Around`], [`Parts`]), the art
 //! in play brought to each frame ([`advance`], [`Act`]) and carried out by its style's function in
 //! the module of its kind; with a bow's or a gun's shot of an art ([`bow_shot`]), the Dwarf's sight
-//! and his `Rundum`'s gathering ([`in_sight`], [`gathers`]), a `Rundum`'s points
-//! ([`rundum_points`]), the guns' sounds ([`gun_sound`]) and the whirling blow's spin ([`spin`]).
+//! and his `Rundum`'s gathering ([`in_sight`], [`gathers`]), the guns' sounds ([`gun_sound`])
+//! and the whirling blow's spin ([`spin`]).
 //!
 //! The strikes are the rules' (`arts::attacke_target`, `fight::art_strike`), the first starting
 //! the regeneration of every art of its kind. A spell acts once the share of its clip still to
@@ -14,17 +14,6 @@ use bevy::animation::RepeatAnimation;
 use bevy::ecs::system::SystemParam;
 
 use super::*;
-
-/// The distance of `point` from the segment from `from` to `to` (`0x6226B0`).
-pub(super) fn segment_distance(point: Vec2, from: Vec2, to: Vec2) -> f32 {
-    let line = to - from;
-    let along = if line.length_squared() > f32::EPSILON {
-        ((point - from).dot(line) / line.length_squared()).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (from + line * along - point).length()
-}
 
 /// The rate the hero's art of `action` plays its clip at, before its motion's own factor: from the
 /// saddle by its `saddle` rate, the attack's clip speed (`0x593320`'s rate; seen 1.54 at the speed
@@ -778,19 +767,6 @@ pub(super) fn in_play(
     })
 }
 
-/// The points about which a `Rundum` looks for a creature in turn, and whether the radius of each
-/// is truncated (docs/re/arts.md, "A `Rundum`'s run", #3120): the effects' bone of the item in the
-/// right hand (`right`), else the hand's own (`hand`), else its place `here`, truncated; then the
-/// bone of the item in the left hand (`left`), whole, where it has one.
-pub(super) fn rundum_points(
-    (right, hand): (Option<Vec3>, impl FnOnce() -> Option<Vec3>),
-    left: Option<Vec3>,
-    here: Vec3,
-) -> impl Iterator<Item = (Vec3, bool)> {
-    let right = right.or_else(hand).unwrap_or(here);
-    std::iter::once((right, true)).chain(left.map(|left| (left, false)))
-}
-
 /// The sounds of the Dwarf's guns' objects at him, each once as it starts: the flames' 1016
 /// `DWARF_FLAMMENWERFER` (`0x516C36`, `0x7B3EFB`), the mortar's grenade's 1018
 /// `DWARF_MOERSER_ABSCHUSS` (`0x516A4A`, `0x7B577E`) and the cannon's flash's 1017
@@ -798,9 +774,6 @@ pub(super) fn rundum_points(
 pub(super) const FLAMER_SOUND: u32 = 2113;
 pub(super) const MORTAR_SOUND: u32 = 2114;
 pub(super) const CANNON_SOUND: u32 = 2116;
-/// How long the Gladiator's bare-handed `Attacke` holds its creature at least, in seconds (the
-/// float 3.0 at `0x890768`, `0x502711`).
-pub(super) const BARE_ATTACKE_HOLD: f32 = 3.0;
 
 /// A gun's object's sound at `at`.
 pub(super) fn gun_sound(points: &mut MessageWriter<crate::sfx::PlayAt>, sound: u32, at: Vec3) {

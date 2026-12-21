@@ -546,6 +546,15 @@ pub const WHOLE_DAMAGE: u32 = 0x7C2;
 /// The stats' flag `+0x148` bit `0x1` (set 46): the bearer's teleport at a creature sends that
 /// creature along the line from him instead (`0x52278F`; docs/re/sets.md, "Set 46's teleport").
 pub const SENDS_AWAY: u32 = 0x1;
+
+/// Whether the teleport of a bearer of [`SENDS_AWAY`] sends a creature of a big type or not
+/// (`big`), of the rank `rank`, away (`0x52278F`): neither big, nor a boss, nor a champion.
+pub fn sends_away(big: bool, rank: crate::fight::Rank) -> bool {
+    !big && !matches!(
+        rank,
+        crate::fight::Rank::Boss | crate::fight::Rank::Champion
+    )
+}
 /// The bits of [`WHOLE_DAMAGE`] in the order in which the handler of a blow's number seeks the
 /// one that colours its second number (`0x5321AD`–`0x532571`; docs/re/sets.md, "The damage's two
 /// numbers").

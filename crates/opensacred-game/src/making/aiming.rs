@@ -2,6 +2,8 @@
 //! whether an art reaches its enemy or its point from where the hero stands ([`enemy_reached`],
 //! [`point_reached`], [`mortar_reaches`]).
 
+use opensacred_rules::arts::Aim;
+
 use super::*;
 
 /// Whether the mortar 1086 may be made at `point` on the level `on`, made from `here` on the level
@@ -186,82 +188,47 @@ pub(crate) fn aim(
             .map_or(ray.origin + ray.direction.as_vec3() * along, |picked| {
                 picked.point
             });
-        // Whether a creature alive is under the cursor, which an art of the launch type 2 that
-        // is no friend's refuses.
-        let over_creature =
-            under.is_some_and(|entity| entity != hero && creatures.contains(entity));
-        // The order's target, the place the hero walks to where the art is not ready, and its
-        // point; none where the launch test makes him his own target, so that he keeps his
-        // facing (`0x51D840`; docs/decisions/arts.md, "Self-made arts keep the maker's facing").
-        let (target, place, point) = match (launch, on_hero, picked) {
-            (Some(3), ..) => (hero, ground, Some(ground)),
-            (Some(4), ..) => match dead {
-                Some((corpse, place)) => (corpse, place, Some(ground)),
-                None => {
-                    info!("making: {art} wants a dead creature under the cursor");
-                    continue;
-                }
+        // What lies under the cursor, for the launch test: a creature alive or dead other than
+        // the hero, and a follower of his alive on his floor, his friend (#3124).
+        let other = under.filter(|&entity| entity != hero);
+        let alive = other.and_then(|entity| {
+            let (_, place, _, health) = creatures.get(entity).ok()?;
+            (health.current > 0).then(|| (entity, place.translation()))
+        });
+        let friend = alive.filter(|&(entity, _)| {
+            followers.get(entity).is_ok_and(|(follower, way)| {
+                follower.master == hero && way.is_none_or(|way| way.level == body.level())
+            })
+        });
+        let aimed = arts::aim(
+            art,
+            launch,
+            skips,
+            arts::Under {
+                maker: on_hero,
+                hostile: picked,
+                dead,
+                alive,
+                friend,
+                creature: other.is_some_and(|entity| creatures.contains(entity)),
             },
-            // A spell of the launch type 5 takes its caster for its target, whatever the cursor
-            // is on (`0x51D840`).
-            (Some(5), ..) if spell => (hero, at.translation(), Some(ground)),
-            (Some(2), true, _) => (hero, at.translation(), None),
-            // The Daemon's forms pass over any creature alive, made on her with it for the
-            // order's target, which she and her mount turn to (`0x51D840`, its type 2 case;
-            // `arts::mount_turn`, `boons`).
-            (Some(2), false, _)
-                if arts::forms(art)
-                    && let Some(creature) =
-                        under.filter(|&entity| entity != hero).and_then(|entity| {
-                            let (_, place, _, health) = creatures.get(entity).ok()?;
-                            (health.current > 0).then(|| (entity, place.translation()))
-                        }) =>
-            {
-                (creature.0, creature.1, Some(ground))
+        );
+        // The order's target, the place the hero walks to where the art is not ready, and its
+        // point; none where he is his own target, so that he keeps his facing.
+        let (target, place, point) = match aimed {
+            Aim::Ground => (hero, ground, Some(ground)),
+            Aim::Toward => (hero, at.translation(), Some(ground)),
+            Aim::Itself => (hero, at.translation(), None),
+            Aim::At((entity, place)) => (entity, place, Some(ground)),
+            Aim::WantsDead => {
+                info!("making: {art} wants a dead creature under the cursor");
+                continue;
             }
-            // A follower of his alive on his floor, his friend (`0x5490B0`, #3124).
-            (Some(2), false, _)
-                if let Some(friend) = under.and_then(|entity| {
-                    let (_, place, _, health) = creatures.get(entity).ok()?;
-                    let (follower, way) = followers.get(entity).ok()?;
-                    let on_floor = way.is_none_or(|way| way.level == body.level());
-                    (follower.master == hero && health.current > 0 && on_floor)
-                        .then(|| (entity, place.translation()))
-                }) =>
-            {
-                (friend.0, friend.1, Some(ground))
-            }
-            (Some(2), false, _) if over_creature => {
+            Aim::WantsFriend => {
                 info!("making: {art} wants a friend, or the hero himself, under the cursor");
                 continue;
             }
-            // On the ground the launch test makes him its target (`0x51D840`; seen, #4046).
-            (Some(2), false, _) => (hero, at.translation(), None),
-            (_, true, _)
-                if matches!(
-                    arts::style(art),
-                    Some(Style::Boon | Style::Frenzy | Style::Bolts | Style::Glance)
-                ) =>
-            {
-                (hero, at.translation(), None)
-            }
-            // The dash is made at the ground under the cursor; the changeling, of the launch
-            // type 0, keeps a creature under it for its target and is made where the hero
-            // stands (`0x51D840`; seen, #4124).
-            _ if arts::style(art) == Some(Style::Dash) => (hero, ground, Some(ground)),
-            // An art of the launch type 5 over a creature is made on himself (`0x51D840`; seen,
-            // #4046), and on the ground on himself toward its point.
-            (Some(5), _, Some(_)) => (hero, at.translation(), None),
-            (Some(5), _, None) => (hero, at.translation(), Some(ground)),
-            (_, _, Some((entity, place))) => (entity, place, Some(ground)),
-            // An art of the launch type 0 admits the ground under the cursor, of no target, the
-            // pick of himself dropped (`0x51D840`, `0x61762A`; seen for the traps, the guns and
-            // the spells, #4046).
-            (Some(0), _, None) => (hero, ground, Some(ground)),
-            // Its launch test skipped, it is made at the ground's point (seen for the Wood Elf's
-            // 1061 with her bow, docs/re/arts.md, "An art in a strike").
-            _ if skips => (hero, ground, Some(ground)),
-            _ => continue,
+            Aim::Nothing => continue,
         };
         let riding = crate::riding::riding_with(seat, holding);
         // The class of what the hero holds, which the launch test asks (`0x546F80(0)`).

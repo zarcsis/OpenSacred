@@ -1135,58 +1135,42 @@ fn act(
                 });
             }
             casts::FAN_OF_FLAMES => {
-                // `FAN_ROWS` rows along the line to the target, widening every `FAN_WIDENS` rows,
-                // each flame where it may be walked on, bursting as the wave from the prince comes
-                // to it; its strikes of the one kind of the prince's type.
+                // Its rows along the line to the target, each flame where it may be walked on,
+                // bursting as the wave from the prince comes to it.
                 // Not followed (#5420): the fan's act plays 2095 and 2064.
-                let kind = match mind.creature {
-                    185 => Some(3),
-                    250 => Some(1),
-                    251 => Some(2),
-                    252 => Some(0),
-                    _ => None,
-                };
-                let damages = kind.map_or(damages, |kind| {
-                    let mut one = [0.0; 4];
-                    one[kind] = damages[kind];
-                    one
-                });
-                for k in 0..FAN_ROWS {
-                    let side = i8::try_from(k / FAN_WIDENS).unwrap_or(0);
-                    for j in -side..=side {
-                        let turned = Vec2::from_angle(FAN_TURN * f32::from(j)).rotate(direction);
-                        let along = f32::from(k) * FAN_STEP;
-                        let at = here + Vec3::new(turned.x, 0.0, turned.y) * along;
-                        if !heights.walkable_on(crate::paths::cell_of(at.x, at.z), way.level) {
-                            continue;
-                        }
-                        let mut flame = commands.spawn((
-                            Flame {
-                                caster: entity,
-                                wait: along / FAN_WAVE,
-                                left: FAN_LIFE,
-                                cooldown: 0.0,
-                                damages,
-                                level: way.level,
-                                size: FAN_SIZE,
-                                moving_only: false,
-                            },
-                            Transform::from_translation(at + Vec3::Y * crate::bolts::HEIGHT),
-                            Visibility::Hidden,
-                            DespawnOnExit(AppState::InGame),
-                        ));
-                        // Its spikes, the wave from the prince, in his type's glow (`spikes`).
-                        flame.insert(crate::spikes::Raise {
-                            kind: SpikesKind::Prince,
-                            ground: Vec3::new(
-                                at.x,
-                                heights.standing(at.x, at.z, way.level).unwrap_or(at.y),
-                                at.z,
-                            ),
-                            origin: here,
-                            glow: SpikesKind::prince_glow(mind.creature),
-                        });
+                let damages = casts::fan_damages(mind.creature, damages);
+                for fanned in casts::fan_flames() {
+                    let turned = Vec2::from_angle(fanned.turn).rotate(direction);
+                    let at = here + Vec3::new(turned.x, 0.0, turned.y) * fanned.along;
+                    if !heights.walkable_on(crate::paths::cell_of(at.x, at.z), way.level) {
+                        continue;
                     }
+                    let mut flame = commands.spawn((
+                        Flame {
+                            caster: entity,
+                            wait: fanned.wait,
+                            left: casts::FAN_LIFE,
+                            cooldown: 0.0,
+                            damages,
+                            level: way.level,
+                            size: casts::FAN_SIZE,
+                            moving_only: false,
+                        },
+                        Transform::from_translation(at + Vec3::Y * crate::bolts::HEIGHT),
+                        Visibility::Hidden,
+                        DespawnOnExit(AppState::InGame),
+                    ));
+                    // Its spikes, the wave from the prince, in his type's glow (`spikes`).
+                    flame.insert(crate::spikes::Raise {
+                        kind: SpikesKind::Prince,
+                        ground: Vec3::new(
+                            at.x,
+                            heights.standing(at.x, at.z, way.level).unwrap_or(at.y),
+                            at.z,
+                        ),
+                        origin: here,
+                        glow: SpikesKind::prince_glow(mind.creature),
+                    });
                 }
             }
             casts::SUMMON => {
@@ -1726,23 +1710,7 @@ pub struct Flame {
     moving_only: bool,
 }
 
-/// The rows of the demon prince's fan of flames, out from him (the count tested at `0x52929F`, in
-/// the act's case `0x528FD9`).
-const FAN_ROWS: u8 = 10;
-/// The rows over which the fan widens by a flame on each side (the two divisions at
-/// `0x52907B`–`0x52908B` and `0x52908D`–`0x5290A3`).
-const FAN_WIDENS: u8 = 3;
-/// The step between the fan's rows, in the world's units (the float `0x890998`, at `0x5290B3`).
-const FAN_STEP: f32 = 100.0;
-/// The turn between neighbouring flames of a row of the fan, in radians (the float `0x8907C4`, at
-/// `0x529102`).
-const FAN_TURN: f32 = 0.25;
-
-/// The demon prince's fan's wave, its flames' life (rise, burn, fade) and their size
-/// (`0x7C0CC0`); Anducar's guard's fire's charge, size and sound as it starts (`0x7BFA90`).
-const FAN_WAVE: f32 = 550.0;
-const FAN_LIFE: f32 = 1.5;
-const FAN_SIZE: f32 = 70.0;
+/// Anducar's guard's fire's charge, size and sound as it starts (`0x7BFA90`).
 const GUARDS_FIRE_CHARGE: f32 = 0.9;
 const GUARDS_FIRE_SIZE: f32 = 50.0;
 const GUARDS_FIRE_SOUND: u32 = 708;

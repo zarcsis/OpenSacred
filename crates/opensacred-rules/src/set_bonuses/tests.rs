@@ -861,3 +861,13 @@ fn set_55_keeps_the_daemons_1097_but_its_effect_60_keyed_and_marked_as_its_own()
     assert!(!kept_form_mark(&marked(1097, 0)));
     assert!(!kept_form_mark(&marked(1098, KEPT_FORM_MARK)));
 }
+
+#[test]
+fn set_46_sends_away_a_common_creature_of_no_big_type() {
+    use crate::fight::Rank;
+    assert!(sends_away(false, Rank::Common));
+    assert!(sends_away(false, Rank::Levelled));
+    assert!(!sends_away(true, Rank::Common));
+    assert!(!sends_away(false, Rank::Boss));
+    assert!(!sends_away(false, Rank::Champion));
+}

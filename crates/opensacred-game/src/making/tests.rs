@@ -244,22 +244,6 @@ fn the_dominations_target_is_stopped_unheld_under_the_effect_13_of_her_level() {
     assert_eq!(world.get::<crate::effects::Effects>(goblin), Some(&effects));
 }
 
-#[test]
-fn a_rundum_looks_about_the_right_blade_then_the_left_one() {
-    let (right, hand, left, here) = (Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE);
-    let points = |r, h: Option<Vec3>, l| rundum_points((r, || h), l, here).collect::<Vec<_>>();
-    assert_eq!(
-        points(Some(right), Some(hand), Some(left)),
-        [(right, true), (left, false)]
-    );
-    // No weapon's bone in the right hand: the hand's own; the left's alone without its hand.
-    assert_eq!(points(None, Some(hand), None), [(hand, true)]);
-    assert_eq!(
-        points(None, None, Some(left)),
-        [(here, true), (left, false)]
-    );
-}
-
 /// Sector (0, 0) walked on, but for the column of cells 3, open at the row `gap` if any.
 fn column_walled(gap: Option<usize>) -> crate::terrain::Heights {
     use opensacred_data::world::{Cell, SIDE, Sector};
@@ -1203,14 +1187,18 @@ fn the_cannons_shot_passes_a_cell_that_arrows_fly_over_and_stops_at_a_wall() {
     grounds[5] = 0x42;
     let open = crate::terrain::Heights::row(&grounds);
     let all = CANNON_STEP * f32::from(u8::try_from(CANNON_STEPS).unwrap());
-    assert_eq!(super::guns::cannon_reach(&open, from, Vec2::X, None), all);
+    let reach = |heights: &crate::terrain::Heights| {
+        opensacred_rules::arts::cannon_reach(
+            opensacred_rules::minds::Spot::new(from.x, from.y),
+            opensacred_rules::minds::Spot::new(1.0, 0.0),
+            |at| heights.passes(crate::paths::cell_of(at.x, at.y), None),
+        )
+    };
+    assert_eq!(reach(&open), all);
     // Its 13th step of 40 from the cell's middle is the first on the wall's cell 10.
     grounds[10] = 0x41;
     let walled = crate::terrain::Heights::row(&grounds);
-    assert_eq!(
-        super::guns::cannon_reach(&walled, from, Vec2::X, None),
-        12.0 * CANNON_STEP
-    );
+    assert_eq!(reach(&walled), 12.0 * CANNON_STEP);
 }
 
 #[test]
