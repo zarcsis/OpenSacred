@@ -8666,6 +8666,45 @@ fn a_townsperson_rolls_home_an_animal_or_a_stop() {
 }
 
 #[test]
+fn a_townspersons_evening_way_goes_for_a_door_in_five_ticks_of_seven_out_of_danger() {
+    let (here, door) = (at(1000.0, 1000.0), Some(at(1200.0, 1000.0)));
+    let way = |(inside, danger), rolls: &[u32]| {
+        let mut rolls = Rolls(rolls.to_vec());
+        let way = evening_way(here, (inside, danger), door, &mut rolls);
+        assert!(rolls.0.is_empty(), "rolls left: {:?}", rolls.0);
+        way
+    };
+    // Outdoors out of danger, the roll of 7 below 5 goes for the door, else the way indoors, which
+    // walks on its roll of 101 below 46.
+    assert_eq!(way((false, false), &[4]), Evening::GoesIn);
+    assert_eq!(way((false, false), &[5, 45]), Evening::Indoors(true));
+    assert_eq!(way((false, false), &[6, 46]), Evening::Indoors(false));
+    // In danger outdoors it rolls not, and goes for the door; indoors it takes the way indoors.
+    assert_eq!(way((false, true), &[]), Evening::GoesIn);
+    assert_eq!(way((true, true), &[0]), Evening::Indoors(true));
+    assert_eq!(way((true, false), &[100]), Evening::Indoors(false));
+    // It goes by stages of 700 toward a door farther than 1,000, into the house of a nearer one.
+    let far =
+        |door, rolls: Vec<u32>| evening_way(here, (false, true), Some(door), &mut Rolls(rolls));
+    assert_eq!(
+        far(at(2500.0, 1000.0), vec![150, 150]),
+        Evening::Toward(at(1700.0, 1000.0))
+    );
+    assert_eq!(far(at(2000.0, 1000.0), vec![]), Evening::GoesIn);
+    // Indoors on the day's way it leaves on the roll of 7 below 5.
+    assert!(leaves_by_day(&mut Rolls(vec![4])));
+    assert!(!leaves_by_day(&mut Rolls(vec![5])));
+    // So, at random, five ticks of seven for each.
+    let mut rng = Rng::of(50, 39, 6);
+    let goes = (0..7_000)
+        .filter(|_| evening_way(here, (false, false), door, &mut rng) == Evening::GoesIn)
+        .count();
+    assert!((4_800..5_200).contains(&goes), "{goes}");
+    let leaves = (0..7_000).filter(|_| leaves_by_day(&mut rng)).count();
+    assert!((4_800..5_200).contains(&leaves), "{leaves}");
+}
+
+#[test]
 fn a_townsperson_visits_the_second_nearest_trader_within_800() {
     let home = Spot::default();
     let smith = ("smith", at(300.0, 0.0));

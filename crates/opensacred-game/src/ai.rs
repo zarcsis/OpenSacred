@@ -42,8 +42,8 @@ pub use opensacred_rules::minds::of_type;
 use opensacred_rules::minds::{
     self, AT_THE_DOOR, AT_THE_DOOR_POINT, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen,
     Entry, Evening, Foe, Pursues, Pursuit, Senses, Settled, Spot, TakeUp, Walking, Why, activity,
-    child, daemon_fear, daemon_near, door_in_the_way, evening_way, follow, opens, runs_from,
-    steps_off, townsperson, trader_for,
+    child, daemon_fear, daemon_near, door_in_the_way, evening_way, follow, leaves_by_day, opens,
+    runs_from, steps_off, townsperson, trader_for,
 };
 use opensacred_rules::ways::DoorPoints;
 
