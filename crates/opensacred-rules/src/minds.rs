@@ -4891,10 +4891,12 @@ impl Mind {
 
     /// Where it parts to at this tick of the world, standing at `here`, `crowded` by another in its
     /// cell (`0x544890`): unless it stays (`CreateNPC`'s tag `0x74`), has a dialogue, is a trader
-    /// or fights, in one tick of 6, to a point by [`parting`]. A type that flies takes its flight
-    /// to part where it stands `on_ground`, on no building's floor (`0x545D36`, #2569). A script's
-    /// hold keeps none from parting (docs/decisions/ai.md, "Parting and stepping aside by a
-    /// creature's own cell").
+    /// or fights, in one tick of 6, to a point by [`parting`]. The parting wakes it: the AI's
+    /// sub-state 1 written with its walk (`0x545CD2`–`0x545D0D`), it takes its awake part at its
+    /// next tick as at any wake, its timer's count kept. A type that flies takes its flight to part
+    /// where it stands `on_ground`, on no building's floor (`0x545D36`, #2569). A script's hold
+    /// keeps none from parting (docs/decisions/ai.md, "Parting and stepping aside by a creature's
+    /// own cell").
     pub fn parts(
         &mut self,
         here: Spot,
@@ -4912,8 +4914,11 @@ impl Mind {
             && !self.deaf
             && rng.below(PARTS) == 0)
             .then(|| parting(self.home, here, rng));
-        if to.is_some() && self.flies && on_ground {
-            self.flying = true;
+        if to.is_some() {
+            self.awake = true;
+            if self.flies && on_ground {
+                self.flying = true;
+            }
         }
         to
     }

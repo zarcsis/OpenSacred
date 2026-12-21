@@ -827,10 +827,8 @@ pub(super) fn behave(
                     target.x,
                     target.z
                 );
-                // The standing action's (`0x544890`), with the AI's state 0; a flyer's flown
-                // (`flight::take_wing`).
-                // Not followed (#5829): the parting writes the AI's sub-state 1, so that it wakes
-                // the creature too (`0x545CD2`–`0x545D0D`).
+                // The standing action's (`0x544890`), with the AI's state 0, which wakes it
+                // (`Mind::parts`); a flyer's flown (`flight::take_wing`).
                 walks.push((entity, Walk::to(target, way.level, mind.speed).idle()));
             } else if crowded && walk.is_none() {
                 // Standing crowded, a creature of a behaviour that does not part is woken, and

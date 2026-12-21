@@ -674,3 +674,38 @@ What was seen:
 - Through the 44 s of the 18 blows the idle actions of 707 and 695 raised 166 alarms (returning to `0x54EB1E`), each waking the idle members (`0x46B334`).
 
 The claims it bears: docs/re/ai.md, "Groups", "The strikes' alarms", "Foes among the creatures".
+
+## Goblins parting beside a held, a standing and a walking hero
+
+**Seen** 2026-12-21 for #5829 under the driver of #448.
+The Seraphim of a new game on bronze under the god mode, raised to the level 30 by the driver's `level`, in the meadow of 52,41 about 3340,2665; the fills' goblins about killed by `kill`, those left failing the test of the levels against her.
+Goblin warriors 76 of the level 30 made hostile by `spawn`, the flags 1.
+Probed:
+- the parting's write `0x545CD2` (the creature, its AI's and action's states, its flags);
+- the awake gate's test of the flags `0x542CCA`, and past the far test `0x54302F` (the distance to the hero);
+- the held target `0x543E93` (the weighed one's `+0x200`), the test of 800 `0x543F43` (the distance), the dormant end `0x544418` and the attack `0x54427A` (the target);
+- the timer's wake `0x53949A` and the presets `wake`, `look` and `idle`, the last two in the standing and walking runs;
+- `creatures` read every 0.3 to 0.5 s.
+
+What was seen:
+
+- **The hero held** by the driver's `hold` for 60 s, so that she made no look: two goblins made 6 cells east, on 3346,2665 and 3345,2664.
+  Each parted in a tick of its own from the AI's state 0.0, and at the next tick, 6 and 7 frames on, reached `0x542CCA` in the sub-state 1 with the action 1.0, `0x54302F` at 273 and 322, `0x543E93` with the hero's `+0x200` `0xC8040`, and `0x544418`, its action 1 still.
+  The one of 3346,2665 walked on to 3348,2663 in 2 s in the AI's state 0.0 and the action 1.1, then stood; neither took a target.
+  Their timers' wakes, every 3.5 to 6 s, ended alike; after the hold's end the next wake of each took the hero, 442 and 273 off.
+- **The hero standing**, not held: two goblins made one after the other on 3357,2665, 17 cells east.
+  One of them parted twice, from 3357,2665 and from 3358,2664, the other beside it, and at each next tick reached `0x54302F` at 912 and 979, `0x543E93` with `0x80040`, `0x543F43` at 912 and 979, and `0x544418`, walking on.
+  The look gave both the idle action at each of its calls.
+- **The hero walking**, her action 1 at every look, by clicks from 3366,2650 to 3366,2663 and in the second run on to 3366,2676; two goblins made on 3356,2664 0.3 s into each walk.
+  Three partings came at 677, 776 and 711 off, each at its next tick reaching `0x54302F`, `0x543E93` with `0x80040`, `0x543F43` below 800 and `0x54427A`, the hero its target.
+  None of the three had a `wake` or a `0x53949A` since its making, and the looks of those ticks gave each the idle action.
+  The next readings found each in the AI's state 4.2, walking at the hero, and each struck her within about 2 s.
+  In the first run the other goblin, which did not part, was woken by the look as the hero stood at 3366,2663, 541 off, and came at her too.
+- In an earlier walk past 3350,2679 a goblin parted 635 off with the meadow's obstacles between them, reached `0x543F43` and took no target in that tick, reaching neither `0x544418` nor the attack; the end past them was not probed.
+- **A goblin of neither**: the hero held, a goblin made 6 cells east was turned by `effect 14 1 --whole 1 --seconds 10`, its timer's wake took its bit 0 (the flags `0x40000`, the AI's state 2.0), and it stood hostile with the flags 0 after the effect's end.
+  A second goblin was made on its cell, 3346,2665.
+  The first parted twice from 0.0, the flags 0, and at each next tick reached `0x542CCA` with the flags 0, the sub-state 1 and the action 1.0, and no probe past it; the readings found it in 0.0 walking, then standing at 3344,2666.
+  The second, of the flags 1, parted once and went as in the held hero's run above.
+- In the runs, goblins parted from a cell next to another goblin's, none sharing their own, five times: each of the pair on 3345,2664 and 3346,2665; one on 3358,2664 beside 3357,2665; and one on 3346,2665 and one on 3346,2666, each beside the other.
+
+The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/ai.md, "The peaceful creatures' behaviours".

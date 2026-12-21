@@ -2543,7 +2543,8 @@ fn a_held_creature_parts_not_from_its_crowded_cell() {
 #[test]
 fn a_dormant_creature_of_a_behaviour_standing_crowded_is_woken() {
     // docs/re/ai.md, "The crowded wake" (`0x54646C`): a pig crowded by another is woken where it
-    // does not part, a goblin of no behaviour's bit not.
+    // does not part, a goblin of no behaviour's bit not; either is woken where it parts
+    // (`0x545CD2`–`0x545D0D`), in the update that gives it its walk.
     let woken = |flags: u32| {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
@@ -2578,13 +2579,22 @@ fn a_dormant_creature_of_a_behaviour_standing_crowded_is_woken() {
         };
         let one = spawn();
         spawn();
-        (0..20).any(|_| {
+        let mut parted = false;
+        let standing = (0..60).any(|_| {
             app.update();
-            app.world().get::<Mind>(one).unwrap().awake()
-        })
+            let world = app.world();
+            let awake = world.get::<Mind>(one).unwrap().awake();
+            let walks = world.get::<Walk>(one).is_some();
+            if walks && !parted {
+                assert!(awake, "{flags:#x}");
+            }
+            parted |= walks;
+            awake && !walks
+        });
+        (standing, parted)
     };
-    assert!(woken(0x10));
-    assert!(!woken(0x1));
+    assert_eq!(woken(0x10), (true, false));
+    assert_eq!(woken(0x1), (false, true));
 }
 
 #[test]

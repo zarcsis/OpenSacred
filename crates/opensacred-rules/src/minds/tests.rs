@@ -8579,6 +8579,26 @@ fn a_crowded_creature_of_a_behaviour_is_woken_idle_its_timers_count_kept() {
 }
 
 #[test]
+fn a_creature_that_parts_is_woken_its_timers_count_kept() {
+    // docs/re/ai.md, "The peaceful creatures' behaviours" (`0x545CD2`–`0x545D0D`): whatever its
+    // behaviour, hostile, a townsperson or a farm animal; one that does not part stays dormant.
+    let mut rng = Rng::of(0, 0, 3);
+    let home = at(1000.0, 1000.0);
+    for flags in [0x1, TOWNSFOLK, 0x10] {
+        let mut mind = Mind::new(home, flags, (false, false), None, SPEEDS, (76, 2));
+        let clock = mind.clock;
+        while mind.parts(home, (true, true), &mut rng).is_none() {
+            assert!(!mind.awake(), "{flags:#x}");
+        }
+        assert!(mind.awake(), "{flags:#x}");
+        assert_eq!(mind.clock, clock);
+        let mut alone = Mind::new(home, flags, (false, false), None, SPEEDS, (76, 2));
+        assert!((0..100).all(|_| alone.parts(home, (false, true), &mut rng).is_none()));
+        assert!(!alone.awake());
+    }
+}
+
+#[test]
 fn a_crowded_creature_parts_about_itself_but_near_the_worlds_diagonal() {
     let mut rng = Rng::of(50, 39, 5);
     let near = |to: Spot, at: Spot| (to - at).x.abs() <= 100.0 && (to - at).y.abs() <= 100.0;
