@@ -118,6 +118,9 @@ pub struct Started {
     /// Whether the game is a loaded save's, whose first sight of the hero's sector runs no
     /// region's `Enter` ([`Live::walk`]).
     resumed: bool,
+    /// The functions that the load ran, by their names in the order they began, which the
+    /// events tell ([`Live::take_loaded`]).
+    ran: Vec<String>,
 }
 
 impl Started {
@@ -576,12 +579,17 @@ pub fn run(
     let runtime = runtime(assets, tree, index)?;
     let mut state = new_state(difficulty, runtime.index());
     let mut rng = seed.dice(SEED);
-    let (start, begins, infos) = {
+    let (start, begins, infos, mut ran) = {
         let mut recorder = Recorder::new((tree, &creatures), runtime.index(), &mut state, &mut rng);
         if let Err(e) = runtime.call_entry(START, 0, &mut recorder) {
             bevy::log::warn!("scripts: {e}");
         }
-        (recorder.records, recorder.popups, recorder.infos)
+        (
+            recorder.records,
+            recorder.popups,
+            recorder.infos,
+            recorder.ran,
+        )
     };
     let mut functions = Vec::new();
     let mut regions = 0;
@@ -596,10 +604,10 @@ pub fn run(
                 made.extend(records(
                     &runtime,
                     (tree, &creatures),
-                    &init,
-                    entry,
+                    (&init, entry),
                     &mut state,
                     &mut rng,
+                    &mut ran,
                 ));
             }
             functions.push(Function {
@@ -611,7 +619,14 @@ pub fn run(
             regions += 1;
         }
         functions.push(Function {
-            records: records(&runtime, (tree, &creatures), &name, 0, &mut state, &mut rng),
+            records: records(
+                &runtime,
+                (tree, &creatures),
+                (&name, 0),
+                &mut state,
+                &mut rng,
+                &mut ran,
+            ),
             name,
             quest: -1,
             region: 0,
@@ -645,6 +660,7 @@ pub fn run(
             infos,
             mode: Mode::default(),
             resumed: false,
+            ran,
         },
     })
 }
@@ -680,6 +696,7 @@ pub fn bare(
             infos: Vec::new(),
             mode: Mode::default(),
             resumed: false,
+            ran: Vec::new(),
         },
     }
 }
@@ -799,6 +816,11 @@ pub struct Live {
     /// The ways across the dungeons' mouths that the markers keep by their sectors for the run
     /// ([`Self::toward`], #3419), which the systems that read the scripts take turns at.
     ways: std::cell::RefCell<opensacred_rules::mouths::Ways>,
+    /// The functions that the load ran, until the events take them ([`Self::take_loaded`]).
+    loaded: Vec<String>,
+    /// The functions that began since the events last took them, by their names in the order they
+    /// began ([`Self::take_ran`]).
+    ran: Vec<String>,
 }
 
 /// A `Teleport` of the hero (`0x491D40`): the global cell and the layer it is put on, and the
@@ -842,7 +864,32 @@ impl Live {
             mode: started.mode,
             flags: Vec::new(),
             ways: std::cell::RefCell::default(),
+            loaded: started.ran,
+            ran: Vec::new(),
         }
+    }
+
+    /// The functions that the load ran, by their names in the order they began, at the first take
+    /// and none after (`events`' kind `script`, #5759).
+    pub fn take_loaded(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.loaded)
+    }
+
+    /// The functions that began in the play since the last take, by their names in the order they
+    /// began (`events`' kind `script`, #5759).
+    pub fn take_ran(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ran)
+    }
+
+    /// The names of the tree's functions that the runner may run: the index's, but those it
+    /// refuses ([`opensacred_scripts::refused`]), the coverage's functions (#5759).
+    pub fn functions(&self) -> impl Iterator<Item = &str> {
+        self.runtime
+            .index()
+            .functions
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !opensacred_scripts::refused(name))
     }
 
     /// Where the base trigger `trigger` leads, where its function begins with a `Teleport`
@@ -1177,6 +1224,7 @@ impl Live {
                 Some(Outcome::Stopped)
             }
         };
+        self.ran.append(&mut recorder.ran);
         // A run that begins under the anim mode another left on queues its records as the
         // mode's own (#1892): `npcs` reads the mode from the records it is handed.
         let mut records = recorder.records;
@@ -1394,15 +1442,16 @@ fn region_entries(entries: usize) -> Vec<usize> {
 fn records(
     runtime: &Runtime,
     of: (&str, &HashSet<u32>),
-    function: &str,
-    entry: usize,
+    (function, entry): (&str, usize),
     state: &mut quests::Scripts,
     rng: &mut Rng,
+    ran: &mut Vec<String>,
 ) -> Vec<Record> {
     let mut recorder = Recorder::new(of, runtime.index(), state, rng);
     if let Err(e) = runtime.call_entry(function, entry, &mut recorder) {
         bevy::log::warn!("scripts: {e}");
     }
+    ran.append(&mut recorder.ran);
     recorder.records
 }
 
@@ -1444,6 +1493,8 @@ struct Recorder<'a> {
     /// its function's (`+0x48`, `0x46BA90`), and their names.
     running: Vec<Option<u32>>,
     names: Vec<String>,
+    /// The functions that began, by their names in the order they began ([`Host::begins`]).
+    ran: Vec<String>,
     /// The items that its `CreateObj`s gave the hero straight among the main quest's items
     /// ([`Recorder::given`], #1256).
     given: Vec<u32>,
@@ -1514,6 +1565,7 @@ impl<'a> Recorder<'a> {
             quest: None,
             running: Vec::new(),
             names: Vec::new(),
+            ran: Vec::new(),
             given: Vec::new(),
             random_items: 0,
             particles: Vec::new(),
@@ -2523,6 +2575,7 @@ impl Host for Recorder<'_> {
         self.between = false;
         self.running.push(quest_of(self.index, function));
         self.names.push(function.to_owned());
+        self.ran.push(function.to_owned());
     }
 
     fn ends(&mut self) {

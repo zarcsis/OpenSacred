@@ -18,7 +18,14 @@ use crate::game::Data;
 const EXCLUSIONS: &str = include_str!("../coverage-exclusions.ron");
 
 /// The kinds of the events' channel that the categories read.
-const READ: [Kind; 4] = [Kind::Fight, Kind::Streaming, Kind::Art, Kind::Item];
+const READ: [Kind; 6] = [
+    Kind::Fight,
+    Kind::Streaming,
+    Kind::Art,
+    Kind::Item,
+    Kind::Window,
+    Kind::Script,
+];
 
 /// The types of the items' table whose records' categories are the items' kinds (docs/02 §6.1):
 /// the equipment's and the creatures' `.GRN`, and the `.grn` upgrades'.
@@ -39,16 +46,22 @@ pub enum Category {
     Kinds,
     /// The equipment's slots that the hero wore an item in (`item`'s `worn`).
     Slots,
+    /// The interface's windows shown, by their names (`window`'s `shown`).
+    Windows,
+    /// The scripts' functions run, by their names (`script`'s `ran`).
+    Functions,
 }
 
 impl Category {
     /// Every category, in the report's order.
-    pub const ALL: [Category; 5] = [
+    pub const ALL: [Category; 7] = [
         Category::Creatures,
         Category::Sectors,
         Category::Arts,
         Category::Kinds,
         Category::Slots,
+        Category::Windows,
+        Category::Functions,
     ];
 
     /// Its name, as the report, the exclusions and a file of [`Kept`] give it.
@@ -59,11 +72,29 @@ impl Category {
             Category::Arts => "arts",
             Category::Kinds => "kinds",
             Category::Slots => "slots",
+            Category::Windows => "windows",
+            Category::Functions => "functions",
         }
     }
 
-    /// The id that `event` tells has run, if it is of this category.
-    fn of(self, event: &crate::events::Event) -> Option<String> {
+    /// The ids that `event` tells have run, of this category: the load's functions all, else
+    /// one or none ([`Self::one`]).
+    fn of(self, event: &crate::events::Event) -> Vec<String> {
+        match (self, event.kind, event.name) {
+            (Category::Functions, Kind::Script, "loaded") => event
+                .fields
+                .get("functions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|function| function.as_str().map(str::to_owned))
+                .collect(),
+            _ => self.one(event).into_iter().collect(),
+        }
+    }
+
+    /// The id that `event` tells has run, if it is of this category and tells one.
+    fn one(self, event: &crate::events::Event) -> Option<String> {
         match (self, event.kind, event.name) {
             (Category::Creatures, Kind::Fight, "death") => {
                 event.fields.get("type").map(Value::to_string)
@@ -79,6 +110,12 @@ impl Category {
                 .filter(|category| !category.is_null())
                 .map(Value::to_string),
             (Category::Slots, Kind::Item, "worn") => event.fields.get("slot").map(Value::to_string),
+            (Category::Windows, Kind::Window, "shown") => {
+                event.fields.get("window")?.as_str().map(str::to_owned)
+            }
+            (Category::Functions, Kind::Script, "ran") => {
+                event.fields.get("function")?.as_str().map(str::to_owned)
+            }
             _ => None,
         }
     }
@@ -127,8 +164,9 @@ impl Coverage {
     pub fn read(&mut self, events: &Events) {
         for event in events.since(self.next, &READ) {
             for category in Category::ALL {
-                if let Some(id) = category.of(event) {
-                    self.run.entry(category).or_default().insert(id);
+                let ids = category.of(event);
+                if !ids.is_empty() {
+                    self.run.entry(category).or_default().extend(ids);
                 }
             }
         }
@@ -249,8 +287,13 @@ fn counted(coverage: &Coverage, kept: Option<&Kept>) -> BTreeMap<Category, BTree
 
 /// Every id of each category that the assets' tables name: the denominators. The arts are those
 /// of `tables/arts.ron`'s two tables, the kinds the categories of the items' table's records of
-/// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]).
-fn every(data: &Data) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
+/// [`ITEM_TYPES`], the slots the equipment's ([`opensacred_rules::equipment::SLOTS`]), the
+/// windows those the interface names ([`crate::ui_tree::WINDOWS`]), and the functions those of the
+/// tree played, `functions` ([`crate::scripts::Live::functions`]), none out of a game.
+fn every(
+    data: &Data,
+    functions: BTreeSet<String>,
+) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
     let creatures = data
         .0
         .tables
@@ -300,6 +343,11 @@ fn every(data: &Data) -> Result<BTreeMap<Category, BTreeSet<String>>, String> {
         (Category::Arts, arts),
         (Category::Kinds, kinds),
         (Category::Slots, slots),
+        (
+            Category::Windows,
+            crate::ui_tree::WINDOWS.map(str::to_owned).into(),
+        ),
+        (Category::Functions, functions),
     ]))
 }
 
@@ -447,7 +495,11 @@ pub fn command(world: &mut World, on: Option<bool>) -> Result<Report, String> {
     let data = world
         .get_resource::<Data>()
         .ok_or("the assets are not read yet")?;
-    let every = every(data)?;
+    let functions = world
+        .get_non_send::<crate::scripts::Live>()
+        .map(|live| live.functions().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let every = every(data, functions)?;
     let coverage = world.resource::<Coverage>();
     let run = counted(coverage, world.get_resource::<Kept>());
     Ok(Report::of(coverage.on, &run, &every, &exclusions()?))

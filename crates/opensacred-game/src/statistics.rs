@@ -1550,7 +1550,7 @@ fn show(
     let window = commands
         .spawn((
             StatsWindow,
-            UiName::new("UI_WND_STATS_CHAR"),
+            UiName::new(crate::ui_tree::STATISTICS),
             crate::cinema::Interface,
             Node {
                 position_type: PositionType::Absolute,

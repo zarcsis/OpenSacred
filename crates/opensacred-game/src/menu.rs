@@ -386,7 +386,7 @@ fn main_screen(
                     flex_shrink: 0.0,
                     ..default()
                 },
-                UiName::new("UI_MAINMENU"),
+                UiName::new(crate::ui_tree::MAIN_MENU),
             ))
             .with_children(|picture| {
                 self::water(picture, water);

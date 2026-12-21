@@ -5,7 +5,8 @@
 //! on: the fight's messages and deaths, named as the original's driver's traces of its group
 //! `fight` name theirs (docs/03 §3.8); the quests' flags and the quest book; the animation
 //! players' clips; the sectors spawned; the arts made ([`Made`]), the effects' lists and the
-//! hero's items (#5758). The commands run are pushed where they run (`command::record`).
+//! hero's items (#5758); the interface's windows and the scripts' functions run (#5759). The
+//! commands run are pushed where they run (`command::record`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -30,6 +31,7 @@ use crate::hero::Body;
 use crate::npcs::Dies;
 use crate::pickup::{Pack, Spent, Taken};
 use crate::sectors::Streamer;
+use crate::ui_tree::UiName;
 
 /// The records the ring keeps.
 const CAPACITY: usize = 10_000;
@@ -57,11 +59,15 @@ pub enum Kind {
     Effect,
     /// An item that the hero picked up, wore or used.
     Item,
+    /// A window of the interface shown or hidden.
+    Window,
+    /// A function of the scripts run.
+    Script,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Fight,
         Kind::Quest,
         Kind::Clip,
@@ -70,6 +76,8 @@ impl Kind {
         Kind::Art,
         Kind::Effect,
         Kind::Item,
+        Kind::Window,
+        Kind::Script,
     ];
 
     /// Those that remote control turns on as it starts: the clips' many records and the commands
@@ -87,6 +95,8 @@ impl Kind {
             Kind::Art => "art",
             Kind::Effect => "effect",
             Kind::Item => "item",
+            Kind::Window => "window",
+            Kind::Script => "script",
         }
     }
 }
@@ -728,6 +738,75 @@ fn items(
     *seen = Some((turn, worn));
 }
 
+/// The windows shown (`shown`) and hidden (`hidden`), each by its name ([`UiName`]): a named
+/// node shown, its size not empty, with no named node above it, as `ui` lists a window (`ui_tree`);
+/// from the kind's turning on. It looks at each frame's start (`First`), at the interface as the
+/// frame before laid it out, so that a kind turned on as the game starts takes the first frame's
+/// windows (the main menu) as shown.
+fn windows(
+    mut events: ResMut<Events>,
+    time: Res<Time<Virtual>>,
+    named: Query<(Entity, &UiName, &InheritedVisibility, &ComputedNode)>,
+    parents: Query<&ChildOf>,
+    names: Query<(), With<UiName>>,
+    mut seen: Local<Seen<BTreeSet<&'static str>>>,
+) {
+    let shown: BTreeSet<&'static str> = named
+        .iter()
+        .filter(|&(entity, _, visible, computed)| {
+            visible.get()
+                && computed.size.x > 0.0
+                && computed.size.y > 0.0
+                && !parents
+                    .iter_ancestors(entity)
+                    .any(|above| names.contains(above))
+        })
+        .map(|(_, name, ..)| name.name)
+        .collect();
+    let turn = events.turned_on(Kind::Window);
+    if let Some((was, before)) = seen.as_ref()
+        && *was == turn
+    {
+        let time = now(&time);
+        for &window in shown.difference(before) {
+            if !crate::ui_tree::WINDOWS.contains(&window) {
+                warn_once!("events: the window {window} is not among ui_tree::WINDOWS");
+            }
+            events.push(Kind::Window, "shown", time, json!({ "window": window }));
+        }
+        for &window in before.difference(&shown) {
+            events.push(Kind::Window, "hidden", time, json!({ "window": window }));
+        }
+    }
+    *seen = Some((turn, shown));
+}
+
+/// The scripts' functions run: those of the load in one record as the play starts (`loaded`,
+/// `functions` their names, [`crate::scripts::Live::take_loaded`]), as its sectors' thousands
+/// would push all else out of the ring, then each of the play's by its name as it begins (`ran`,
+/// `function`, [`crate::scripts::Live::take_ran`]); taken from the scripts at every frame, so that
+/// none waits, and told while the kind is on.
+fn scripts_ran(
+    mut events: ResMut<Events>,
+    time: Res<Time<Virtual>>,
+    live: Option<NonSendMut<crate::scripts::Live>>,
+) {
+    let Some(mut live) = live else {
+        return;
+    };
+    let (loaded, ran) = (live.take_loaded(), live.take_ran());
+    if !events.takes(Kind::Script) {
+        return;
+    }
+    let time = now(&time);
+    if !loaded.is_empty() {
+        events.push(Kind::Script, "loaded", time, json!({ "functions": loaded }));
+    }
+    for function in ran {
+        events.push(Kind::Script, "ran", time, json!({ "function": function }));
+    }
+}
+
 /// The systems that record the channel's events in `Last`, after which a reader sees the
 /// frame's (`coverage`).
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -753,9 +832,11 @@ impl Plugin for EventsPlugin {
                     arts_made.run_if(takes(Kind::Art)),
                     effects_given.run_if(takes(Kind::Effect)),
                     items.run_if(takes(Kind::Item)),
+                    scripts_ran,
                 )
                     .in_set(Recorded),
-            );
+            )
+            .add_systems(First, windows.run_if(takes(Kind::Window)));
     }
 }
 
