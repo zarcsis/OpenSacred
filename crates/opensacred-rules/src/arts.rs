@@ -801,6 +801,11 @@ pub struct Boon {
     pub ends: bool,
 }
 
+/// What is left of the Seraphim's 1018's and 1019's clips, as a part of them, below which their
+/// effects come (`0x5038F0`; docs/re/arts.md, "The Seraphim's").
+const BFG_LEFT: f32 = 0.5;
+const RAILGUN_LEFT: f32 = 0.35;
+
 /// The boon of the art `record` at its level in play `level` (docs/re/arts.md, "The special
 /// weapon arts"), each effect keyed by the art, the values `L·[+0x54] + [+0x50]` (`a`) and
 /// `L·[+0x5C] + [+0x58]` (`b`):
@@ -840,17 +845,23 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
     };
     if record.id == 1094 {
         let art = u32::from(record.id);
-        let seconds = a.min(180.0) * flight;
+        let seconds = a.min(FORM_SECONDS_MOST) * flight;
         let quickens = narrow(whole(record.value_60) * 0.01);
         return Some(Boon {
             point: 0.7,
             effects: vec![
-                (keyed(50, 0.0, art), seconds),
-                (keyed(2, b, DAEMON_FORM), seconds),
-                (keyed(52, quickens, DAEMON_FORM), seconds),
+                (keyed(FORMED, 0.0, art), seconds),
+                (
+                    keyed(crate::fight::effects::DEFENCE, b, DAEMON_FORM),
+                    seconds,
+                ),
+                (
+                    keyed(crate::fight::effects::QUICKENS, quickens, DAEMON_FORM),
+                    seconds,
+                ),
             ],
             clears: vec![1094, 1097, 1098, 1099, 1100, DAEMON_FORM],
-            starts: vec![(keyed(50, 0.0, art), 10.0)],
+            starts: vec![(keyed(FORMED, 0.0, art), 10.0)],
             replaces: Vec::new(),
             // Its second run plays her standing slot, her form's, over the clip 150 before its
             // end (`0x593320`; seen).
@@ -860,8 +871,8 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
     // The Seraphim's 1018 and 1019 their effects of the whole value `L`, their clips playing on
     // to their ends, which lift her and raise the staff (`0x5038F0`, `0x503B52`).
     if let Some((id, point)) = match record.id {
-        1018 => Some((BFG, 0.5)),
-        1019 => Some((RAILGUN, 0.65)),
+        1018 => Some((BFG, 1.0 - BFG_LEFT)),
+        1019 => Some((RAILGUN, 1.0 - RAILGUN_LEFT)),
         _ => None,
     } {
         let given = Effect {
@@ -919,30 +930,44 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
 }
 
 /// The attack speed of a creature whose stats give `speed`, its frenzy `frenzy` (`0x584FE0`): their
-/// sum truncated, at most 220.
+/// sum truncated, at most [`crate::fight::SPEED_MOST`].
 pub fn quickened(speed: f32, frenzy: f32) -> f32 {
     // Not followed (#5413): the Daemon's attack speed times Kampfdaemonbremse (`Balance.bin`
     // `+0x1270`) while an effect keyed by `0x449` holds.
-    (speed + frenzy).trunc().min(220.0)
+    (speed + frenzy).trunc().min(crate::fight::SPEED_MOST)
 }
 
+/// What is left of a kick's clip, as a part of it, below which it strikes (docs/re/arts.md, "The
+/// kicks"): the Gladiator's (`0x4FF0B0` at `0x5019D6`) and his with a weapon of class 2 or 3, the
+/// Seraphim's (`0x5038F0` at `0x50408E`), the Dark Elf's 1068 (`0x506770` at `0x507A6A`) and the
+/// Vampiress's 1076 and 1041 (`0x50E6C0` at `0x5125AE`).
+const GLADIATOR_KICK_LEFT: f32 = 0.4;
+const GLADIATOR_HEAVY_KICK_LEFT: f32 = 0.45;
+const SERAPHIM_KICK_LEFT: f32 = 0.6;
+const DARK_ELF_KICK_LEFT: f32 = 0.65;
+const VAMPIRESS_KICK_LEFT: f32 = 0.45;
+
 /// The share of its clip played at which a kick strikes, of a creature of type `kind` holding
-/// what is of `class` (docs/re/arts.md, "The kicks"): the Gladiator's (`0x4FF0B0`
-/// at `0x5019D6`) once what is left of the clip is less than 0.4 of it, 0.45 with a weapon of
-/// class 2 or 3; the Seraphim's (`0x5038F0` at `0x50408E`) less than 0.6; the Dark Elf's 1068
-/// (`0x506770` at `0x507A6A`) less than 0.65; the Vampiress's 1076 and 1041 (`0x50E6C0` at
-/// `0x5125AE`) less than 0.45; none for the Wood Elf's 1064 and the generic 1009, whose executors
-/// hold no case for them after their first run, so that they strike nothing.
+/// what is of `class` (docs/re/arts.md, "The kicks"): once what is left of the clip is less than
+/// its class's part ([`GLADIATOR_KICK_LEFT`], [`GLADIATOR_HEAVY_KICK_LEFT`],
+/// [`SERAPHIM_KICK_LEFT`], [`DARK_ELF_KICK_LEFT`], [`VAMPIRESS_KICK_LEFT`]); none for the Wood
+/// Elf's 1064 and the generic 1009, whose executors hold no case for them after their first run,
+/// so that they strike nothing.
 pub fn kick_point(kind: u32, class: u8) -> Option<f32> {
-    match (kind, class) {
-        (1, _) => Some(0.4),
-        (2, 2 | 3) => Some(0.55),
-        (2, _) => Some(0.6),
-        (4, _) => Some(0.35),
-        (6 | 7, _) => Some(0.55),
-        _ => None,
-    }
+    let left = match (kind, class) {
+        (1, _) => SERAPHIM_KICK_LEFT,
+        (2, 2 | 3) => GLADIATOR_HEAVY_KICK_LEFT,
+        (2, _) => GLADIATOR_KICK_LEFT,
+        (4, _) => DARK_ELF_KICK_LEFT,
+        (6 | 7, _) => VAMPIRESS_KICK_LEFT,
+        _ => return None,
+    };
+    Some(1.0 - left)
 }
+
+/// A kick's knockback chance's factors for a boss and for a big type (`0x4FC9D0`).
+const KNOCKBACK_BOSS: f32 = 0.769_230_8;
+const KNOCKBACK_BIG: f32 = 0.833_333_3;
 
 /// The chance in per cent that a kick of the level in play `level` knocks back its target of
 /// type `creature` and level `target` (`0x4FC9D0`): `100 · 5L/M`, 0 for a target of level 0 and
@@ -960,10 +985,10 @@ pub fn knockback_chance(level: u32, (creature, target): (u32, u32), boss: bool, 
     }
     let mut chance = narrow(f64::from(5 * level) / f64::from(target));
     if boss {
-        chance *= 0.769_230_8;
+        chance *= KNOCKBACK_BOSS;
     }
     if big {
-        chance *= 0.833_333_3;
+        chance *= KNOCKBACK_BIG;
     }
     chance * 100.0
 }
@@ -1255,10 +1280,14 @@ pub fn holds_bit(art: u16, acts: usize) -> bool {
 }
 
 /// How high a jump of the length `distance` flies at the part `t` of its flight, in units of the
-/// models' height (`0x44DED0`, `0x44DFE0`): `distance / 12` at its middle ([`arc`]).
+/// models' height (`0x44DED0`, `0x44DFE0`): the distance over [`JUMP_PARTS`] at its middle
+/// ([`arc`]).
 pub fn jump_height(distance: f32, t: f32) -> f32 {
-    arc(distance / 12.0, t)
+    arc(distance / JUMP_PARTS, t)
 }
+
+/// The parts of a jump's length that its middle flies high (the float 1/12 at `0x891070`).
+const JUMP_PARTS: f32 = 12.0;
 
 /// How high a flight whose middle is `peak` high flies at the part `t` of it, in units of the
 /// models' height (`0x44DFE0`): on a parabola from the ground to the ground.

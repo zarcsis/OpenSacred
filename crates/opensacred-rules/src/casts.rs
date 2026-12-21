@@ -372,6 +372,9 @@ pub const HOMING_TURN: f32 = 3.0;
 pub const DEMON_FIRE_CHARGE: f32 = 2.5;
 pub const DEMON_FIRE_SIZE: f32 = 70.0;
 
+/// The slot of a spell's cast that no list names, Anducar's and his demon's always (`0x522030`).
+pub const CAST_SLOT: u16 = 154;
+
 /// The clip's slot that a creature of type `creature` casts the spell `spell` with, on foot
 /// (`0x522030`): by the spell, a few types their own, the dragons (`dragon`, `Creature.pak`'s
 /// class 10) always 81, Anducar (182) and his demon (183) always 154. A trap's is its model's
@@ -393,7 +396,7 @@ pub fn clip(spell: u16, creature: u32, dragon: bool) -> u16 {
         return 81;
     }
     if matches!(creature, 182 | 183) {
-        return 154;
+        return CAST_SLOT;
     }
     let ice = matches!(creature, 140 | 146);
     match spell {
@@ -413,7 +416,7 @@ pub fn clip(spell: u16, creature: u32, dragon: bool) -> u16 {
         49 => 144,
         50 => 145,
         53 => 84,
-        _ => 154,
+        _ => CAST_SLOT,
     }
 }
 

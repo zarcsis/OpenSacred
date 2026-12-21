@@ -107,13 +107,18 @@ pub fn berserk(record: &WeaponArt, level: u32) -> u16 {
     u16::try_from(word.max(0)).unwrap_or(u16::MAX)
 }
 
+/// The part of the way to its whole value that the Dwarf's frenzy rises by at a strike (the float
+/// 1/3 at `0x890910`), and the frenzy at or below which it falls to 0 (`0x890C9C`).
+const FRENZY_RISES: f32 = 0.333_333_34;
+const FRENZY_LEAST: f32 = 1.192_092_9e-7;
+
 /// The Dwarf's frenzy `frenzy` after a strike of his lands, his effect [`FRENZY`] of the whole
 /// value `whole` holding (`0x56B130` at `0x56DC09`): a third of the way to the whole value, held
 /// at it.
 pub fn frenzy_rises(frenzy: f32, whole: i32) -> f32 {
     let whole = narrow(f64::from(whole));
     if frenzy < whole {
-        frenzy + (whole - frenzy) * 0.333_333_34
+        frenzy + (whole - frenzy) * FRENZY_RISES
     } else {
         whole
     }
@@ -122,15 +127,11 @@ pub fn frenzy_rises(frenzy: f32, whole: i32) -> f32 {
 /// The Dwarf's frenzy `frenzy` after a frame of `dt` seconds, his effect [`FRENZY`] of the value
 /// `value` holding (`0x537E57`): less the value a second, a fifth of it while he fights a foe
 /// (his query `0x11`, seen: 1 a second while he struck a goblin, 5 once it was dead), and 0 once
-/// it comes to about 0 (`0x890C9C`).
+/// it comes to [`FRENZY_LEAST`].
 pub fn frenzy_falls(frenzy: f32, value: f32, dt: f32, fighting: bool) -> f32 {
     let value = if fighting { value * 0.2 } else { value };
     let frenzy = frenzy - value * dt;
-    if frenzy <= 1.192_092_9e-7 {
-        0.0
-    } else {
-        frenzy
-    }
+    if frenzy <= FRENZY_LEAST { 0.0 } else { frenzy }
 }
 
 /// The equipment's slot of the Dwarf's cannon (`+0x1DC`, the category 33's).

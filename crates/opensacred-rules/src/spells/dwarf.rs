@@ -7,11 +7,16 @@ use super::*;
 /// How far from the Dwarf a follower takes his war cry's sign too (`0x5165E4`).
 pub const WAR_CRY_SIGN_WITHIN: f32 = 500.0;
 
+/// The part of the war cry's second value that a follower takes (the float `0x890670`).
+const WAR_CRY_SHARED: f32 = 0.5;
+
 /// The Dwarf's war cry's `effects` as a follower takes them anew: each at half the second's
 /// value, for as long and keyed alike (`0x5163BC` to `0x5165E4`, the values `0x516582`–
 /// `0x5165C7`; docs/re/arts.md, "The Dwarf's", #3431).
 pub fn war_cry_shared(effects: &[(Effect, f32)]) -> Vec<(Effect, f32)> {
-    let half = effects.get(1).map_or(0.0, |(second, _)| second.value * 0.5);
+    let half = effects
+        .get(1)
+        .map_or(0.0, |(second, _)| second.value * WAR_CRY_SHARED);
     effects
         .iter()
         .map(|&(effect, seconds)| {

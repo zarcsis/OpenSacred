@@ -218,7 +218,8 @@ pub fn guard(damage: u32, bats: &mut [u32]) -> (usize, u32) {
 }
 
 /// What is left of its clip, as a part of it, below which the master's bite takes its target
-/// (`0x50E6C0`; seen: 0.85 s into the slot 154), and a boss's level's factor in its test.
+/// (`0x50E6C0`; seen: 0.85 s into the slot 154), and a boss's level's factor in its test (the
+/// float `0x8910C8`).
 pub const MASTER_BITES: f32 = 0.6;
 pub(super) const MASTER_BITE_BOSS: f64 = 1.3;
 
@@ -275,8 +276,10 @@ pub fn raised_seconds(record: &WeaponArt, level: u32) -> f32 {
 pub const SUMMONS: f32 = 0.6;
 /// The wolf's level's factors of the call's level in play, by day and by night (`0x8910A8`,
 /// `0x890768`).
-pub(super) const WOLF_BY_DAY: f64 = 2.5;
-pub(super) const WOLF_BY_NIGHT: f64 = 3.0;
+pub const WOLF_BY_DAY: f64 = 2.5;
+pub const WOLF_BY_NIGHT: f64 = 3.0;
+/// The wolf's level's factor of the Vampiress's own level (`0x512A13`).
+pub const WOLF_BY_HERO: f64 = 0.4;
 /// The steps of the radius about the call's point that its summoning is tried at (`0x512A13`).
 pub(super) const SUMMONING_STEP: u32 = 20;
 pub(super) const SUMMONING_MOST: u32 = 200;
@@ -287,7 +290,7 @@ pub(super) const SUMMONING_MOST: u32 = 200;
 pub fn wolf_level(hero: u32, level: u32, night: bool) -> u32 {
     let k = if night { WOLF_BY_NIGHT } else { WOLF_BY_DAY };
     let level = (k * f64::from(level)).floor();
-    u32::try_from(whole_units(0.4f64.mul_add(f64::from(hero), level))).unwrap_or(0)
+    u32::try_from(whole_units(WOLF_BY_HERO.mul_add(f64::from(hero), level))).unwrap_or(0)
 }
 
 /// Where the call of the wolf at `point` makes its summoning (`0x512A13`): for `r` 20, 40, … 200
