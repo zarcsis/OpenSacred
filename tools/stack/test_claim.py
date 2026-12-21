@@ -2,7 +2,8 @@
 """Tests of tools/stack/claim.py on temporary repositories, with `gh` stood in for: an issue that no session holds is
 taken (assigned, its branch pushed, its worktree added), and one that a session holds, that waits for the
 maintainer's decision or that an open issue blocks is refused, naming what holds or blocks it; a base that names no
-commit is refused before the assignment, and a failed push takes the claim back.
+commit is refused before the assignment, a failed push takes the claim back, and taking an issue points the Git hooks
+at their directory.
 
 Example
   uv run python -I -m unittest discover -s tools/stack -p "test_*.py"
@@ -97,6 +98,13 @@ class Take(unittest.TestCase):
         self.assertIn('refs/heads/infra/7-claim', git(self.checkout, 'ls-remote', '--heads', 'origin'))
         self.assertEqual(github.assigned, [7])
 
+    def test_taking_an_issue_points_the_git_hooks_at_their_directory(self):
+        self.take(FakeGitHub(issue()))
+        self.assertEqual(git(self.checkout, 'config', '--get', 'core.hooksPath').strip(), claim.HOOKS)
+        # A worktree's Git reads the repository's configuration.
+        tree = self.checkout / '.claude' / 'worktrees' / '7-claim'
+        self.assertEqual(git(tree, 'config', '--get', 'core.hooksPath').strip(), 'tools/githooks')
+
     def test_an_issue_taken_by_another_session_is_refused_by_its_branch(self):
         self.take(FakeGitHub(issue()))
         reason = self.refused(FakeGitHub(issue()), slug='other')
@@ -158,6 +166,9 @@ class Take(unittest.TestCase):
         self.assertFalse(tree.exists())
         self.assertEqual(github.assigned, [])
         self.assertNotIn('infra/7-claim', git(self.checkout, 'ls-remote', '--heads', 'origin'))
+        unset = subprocess.run(['git', '-C', str(self.checkout), 'config', '--get', 'core.hooksPath'],
+                               capture_output=True)
+        self.assertEqual(unset.returncode, 1)
 
     def test_a_base_that_names_no_commit_is_refused_before_the_assignment(self):
         github = FakeGitHub(issue())

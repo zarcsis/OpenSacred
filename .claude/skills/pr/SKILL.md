@@ -39,6 +39,7 @@ uv run python -I tools/stack/claim.py <N> <slug> --base <B>  # stacked on the pu
 ```
 
 `claim.py` names what holds or blocks an issue it refuses, and refuses an issue that another account filed or that has no type of the forms'.
+It points Git's hooks at `tools/githooks/` (docs/03 §3.4), and prints last, as `issues.py` does, what changed in the rules on `main` since the checkout took them and a red CI there: read it before going on.
 Enter the worktree `.claude/worktrees/<N>-<slug>` with `EnterWorktree` and its path; while subagents write in worktrees of their own, work through `git -C` and absolute paths instead.
 A worktree's game takes the main checkout's assets: `--assets ../../../assets`.
 
@@ -50,12 +51,12 @@ After the checks of `AGENTS.md`, "Before finishing a task":
 git diff --stat origin/main HEAD                  # only the task's files
 cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or follows the lines changed (AGENTS.md's step 6)
 cargo run -p opensacred-docs -- gaps <scratch>/pr.md        # no gap marker left of an issue the description closes (CI checks it too)
+uv run --no-project python -I tools/guards/rust_checks.py check   # clippy and nextest of the changed crates, which the push waits for otherwise
 git push -u origin <branch>
 gh pr create --assignee @me --label <issue's type in lower case> --title "Scope: what (#N)" --body-file <scratch>/pr.md
 ```
 
 The body follows `.github/pull_request_template.md`: `Closes #N` on its first line, then what and why, the checks run locally, the documents updated and what the impact list named (read, and brought in line where the change left it stale), the rules.
-Run `gh pr create` as a command of its own: the merge guard looks its number up before a chain runs.
 A pull request that still owes commits is a draft (`--draft`) until it can merge.
 
 ## Merge, or leave it to the maintainer
@@ -68,6 +69,7 @@ gh pr edit <PR> --add-label decision              # beside its type's label, for
 ```
 
 A commit pushed after `--auto` was set can miss the squash: after the merge, check that `main` holds it.
+The check Merge guard holds a pull request labeled `needs-maintainer`, and labels by itself one that touches the guardrails: the maintainer merges it by taking the label off, and a session never takes it off a pull request.
 
 ## After the merge
 

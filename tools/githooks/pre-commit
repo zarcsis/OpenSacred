@@ -1,0 +1,4 @@
+#!/bin/sh
+# Git's pre-commit hook (core.hooksPath is tools/githooks, which tools/stack/claim.py sets; docs/03-toolchain.md,
+# §3.4): a commit of Rust code that `cargo fmt` would write otherwise is refused.
+exec uv run --no-project python -I tools/guards/rust_checks.py fmt
