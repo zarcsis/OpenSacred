@@ -29,8 +29,10 @@ pub const LINE_BUDGET: usize = 400;
 /// The largest source file, in bytes.
 pub const FILE_BUDGET: usize = 200_000;
 
-/// The largest `AGENTS.md`, in bytes: every session and subagent loads it.
-pub const AGENTS_BUDGET: usize = 23_000;
+/// The largest `AGENTS.md` or agent skill/role file, in bytes: every session and subagent loads
+/// `AGENTS.md`, and the same per-file cap holds uniformly across all agents (Antigravity's cap,
+/// with no exception for Codex or other tools; docs/03 §3.1).
+pub const AGENTS_BUDGET: usize = 24_000;
 
 /// The largest `README.md`, in bytes: the player reads it first, and the rest is in other documents.
 pub const README_BUDGET: usize = 3_000;
@@ -640,6 +642,116 @@ pub fn broken_ratchets(
     broken
 }
 
+/// Why a skill's `SKILL.md` frontmatter fails the Agent Skills requirements, or `None` when valid:
+/// leading `---` YAML frontmatter with `name` matching `folder` (lowercase ASCII alphanumeric and
+/// hyphens) and a non-empty `description`.
+#[must_use]
+pub fn skill_frontmatter_error(folder: &str, text: &str) -> Option<String> {
+    let Some(rest) = text.strip_prefix("---\n") else {
+        return Some("missing YAML frontmatter (`---`)".to_owned());
+    };
+    let Some(end) = rest.find("\n---").filter(|&at| {
+        let after = &rest[at + "\n---".len()..];
+        after.is_empty() || after.starts_with('\n')
+    }) else {
+        return Some("unterminated YAML frontmatter (`---`)".to_owned());
+    };
+    let block = &rest[..end];
+    let mut name: Option<String> = None;
+    let mut has_description = false;
+    let lines: Vec<&str> = block.lines().collect();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        if let Some(raw) = line.strip_prefix("name:") {
+            let value = raw.trim().trim_matches(['"', '\'']).to_owned();
+            name = Some(value);
+            index += 1;
+        } else if let Some(raw) = line.strip_prefix("description:") {
+            let value = raw.trim();
+            if matches!(value, ">" | ">-" | "|" | "|-") {
+                index += 1;
+                while index < lines.len()
+                    && (lines[index].starts_with(' ')
+                        || lines[index].starts_with('\t')
+                        || lines[index].is_empty())
+                {
+                    if !lines[index].trim().is_empty() {
+                        has_description = true;
+                    }
+                    index += 1;
+                }
+            } else {
+                has_description = !value.trim_matches(['"', '\'']).is_empty();
+                index += 1;
+            }
+        } else {
+            index += 1;
+        }
+    }
+    let Some(declared) = name else {
+        return Some("frontmatter lacks `name`".to_owned());
+    };
+    let valid_name = !declared.is_empty()
+        && declared
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !valid_name {
+        return Some(format!(
+            "frontmatter `name` ({declared:?}) must be lowercase ASCII letters, digits or hyphens"
+        ));
+    }
+    if declared != folder {
+        return Some(format!(
+            "frontmatter `name` ({declared:?}) does not match folder `{folder}`"
+        ));
+    }
+    if !has_description {
+        return Some("frontmatter lacks a non-empty `description`".to_owned());
+    }
+    None
+}
+
+/// Checks every file under `.agents/skills/` and `.agents/roles/` against the uniform
+/// [`AGENTS_BUDGET`] per-file cap and validates each skill's `SKILL.md` frontmatter.
+///
+/// # Errors
+///
+/// A file or directory that cannot be read.
+pub fn agent_file_errors(root: &Path) -> io::Result<Vec<String>> {
+    let mut errors = Vec::new();
+    let mut skill_dirs = BTreeSet::new();
+    let mut skill_entries = BTreeSet::new();
+    for path in files(root)? {
+        if !(path.starts_with(".agents/skills/") || path.starts_with(".agents/roles/")) {
+            continue;
+        }
+        let full = root.join(&path);
+        let size = fs::metadata(&full)?.len();
+        if !usize::try_from(size).is_ok_and(|bytes| bytes <= AGENTS_BUDGET) {
+            errors.push(format!(
+                "{path} is {size} bytes, above the uniform agent file budget of {AGENTS_BUDGET}"
+            ));
+        }
+        if let Some(rest) = path.strip_prefix(".agents/skills/")
+            && let Some((folder, tail)) = rest.split_once('/')
+        {
+            skill_dirs.insert(folder.to_owned());
+            if tail == "SKILL.md" {
+                skill_entries.insert(folder.to_owned());
+                let text = fs::read_to_string(&full)?;
+                if let Some(problem) = skill_frontmatter_error(folder, &text) {
+                    errors.push(format!("{path}: {problem}"));
+                }
+            }
+        }
+    }
+    for folder in skill_dirs.difference(&skill_entries) {
+        errors.push(format!(".agents/skills/{folder}/ lacks `SKILL.md`"));
+    }
+    Ok(errors)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -844,5 +956,42 @@ mod tests {
                 "{name} is {size} bytes, above its budget of {budget}"
             );
         }
+    }
+
+    #[test]
+    fn a_skill_frontmatter_requires_matching_name_and_description() {
+        assert_eq!(
+            skill_frontmatter_error("pr", "---\nname: pr\ndescription: Steps.\n---\n# PR\n"),
+            None
+        );
+        assert_eq!(
+            skill_frontmatter_error(
+                "my-skill",
+                "---\nname: my-skill\ndescription: >-\n  Multi-line.\n---\n# Body\n"
+            ),
+            None
+        );
+        assert!(
+            skill_frontmatter_error("pr", "---\nname: other\ndescription: Steps.\n---\n").is_some()
+        );
+        assert!(skill_frontmatter_error("pr", "---\nname: pr\ndescription: \n---\n").is_some());
+        assert!(
+            skill_frontmatter_error("pr", "---\nname: PR\ndescription: Steps.\n---\n").is_some()
+        );
+        assert!(skill_frontmatter_error("pr", "# No frontmatter\n").is_some());
+        assert!(skill_frontmatter_error("pr", "---\nname: pr\ndescription: Steps.\n").is_some());
+        assert!(skill_frontmatter_error("pr", "---\ndescription: Steps.\n---\n").is_some());
+    }
+
+    /// Every file under `.agents/skills/` and `.agents/roles/` keeps the uniform
+    /// [`AGENTS_BUDGET`] per-file cap, and every skill has valid `SKILL.md` frontmatter.
+    #[test]
+    fn the_agent_skills_and_roles_keep_their_format_and_budget() {
+        let errors = agent_file_errors(&root()).unwrap();
+        assert!(
+            errors.is_empty(),
+            "agent skill/role errors:\n{}",
+            errors.join("\n")
+        );
     }
 }

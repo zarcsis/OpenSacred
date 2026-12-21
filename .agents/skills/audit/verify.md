@@ -9,13 +9,13 @@ Read `AGENTS.md` at the repository's root first ("Documentation", "Code conventi
 
 - The repository: the main checkout `<ROOT>` at `origin/main`, read-only: edit nothing, build, test and run nothing; git's read commands are fine.
 - The bugs and gaps filed before: `gh issue list --search "Found by the audit" --state all --limit 300`.
-- Your output: `<DIR>\verify.md`.
+- Your output: `<DIR>\verify.md` (or returned directly in your answer if your read-only sandbox cannot write files in `<DIR>`).
 
 ## What you do
 
 For each bug and gap:
 
-1. Read the code path it names through to its end (Grep, Read with offset and limit; a file over 200 KB around its items alone).
+1. Read the code path it names through to its end (by grep and line-range reads; a file over 200 KB around its items alone).
    Does our code do what it says? Name the places.
 2. Is it filed already: a duplicate, a part of one (say which and what that body lacks), or new?
 3. Does its test reach the path, and does its outcome tell the two behaviours apart?
@@ -31,4 +31,4 @@ For each bug and gap:
 Verdicts: **verified**, **verified with a correction** (say it), **duplicate** (of which), **part of** (which, and the text to add to it), **wrong** (what the code does instead).
 Then "In short": those to file as they stand, those to file corrected, those to fold into filed issues, those to drop.
 
-Your answer, when done: the path and the counts by verdict.
+Your answer, when done: the path (or the output inline if returned) and the counts by verdict.

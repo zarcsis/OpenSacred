@@ -22,7 +22,7 @@ Read `AGENTS.md` at the repository's root first, above all "Documentation" (a no
 2. **The note's lines** of §5: correct each as it says; a correction the notes and the Ghidra project cannot confirm goes into the report, not the note.
 3. **The passages about our code** of §5: delete them, their true claims of the original kept at their place.
    What a passage says of our game is owned elsewhere and not restated: a bug or a gap by its issue, a question by #<RESEARCH>, a departure by its row.
-   A deleted heading may be cited: Grep `docs/`, `PLAN.md`, `AGENTS.md` and `crates/` for `<SUBSYSTEM>.md, "<heading>"`; repair the citations in `docs/`, list those in `crates/` for the session.
+   A deleted heading may be cited: grep `docs/`, `PLAN.md`, `AGENTS.md` and `crates/` for `<SUBSYSTEM>.md, "<heading>"`; repair the citations in `docs/`, list those in `crates/` for the session.
 4. **Provenance**: strip it from the note wholesale (dates, "read … for #N", "read again", "since #N", an account of how a fact was found); each claim keeps its status and its addresses.
 5. **The rows** of §3 marked harmless: add each with its kind and ground as the README asks, its first cell verbatim, so that the session's citation finds it; read its code site to state its "Ours" exactly.
    Correct the stale rows of §5.
