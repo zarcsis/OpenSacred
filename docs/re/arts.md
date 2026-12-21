@@ -2215,6 +2215,126 @@ The attack speed's getter (`0x584FE0`, which the fight and the clips read) has t
 
 The other ids up to 59 do nothing there; among them the effect `0x22` (34), which `0x539E70` gives keyed by an art ("The first table: the spells" above), and which no code reads by its id (**confirmed** by code: this switch's case 34 does nothing, and the code holds no comparison of an effect's id with 34 and no other giver than `0x539E70` and one add of the spells' executor at `0x526CA0`), so that it acts by its key alone, as every effect keyed by the art does where `0x582B00` asks for one: the order's refusals of 1005, 1015, 1016, 1031, 1042, 1044 to 1048, 1082, 1089, 1018 and 1019 ("The special weapon arts" below) and the spells' lock ("The spells' lock and their objects' tables" below), which it so prolongs only where it outlasts the art's own effects, 1044's alone of the arts, and then only for a combo's step, which waits for no regeneration (`0x52FE70`), the art's own wait outlasting 0.8 of it (not seen), and the effects `0x15` and `0x19` of the shots (docs/re/fight.md).
 
+### Who gives each effect
+
+**Confirmed** by code unless marked otherwise: every call of the adder and every other write of the effects' list.
+The adder `0x582D50` has 124 calls, and nothing else in the code names it: no address of it is stored and no jump goes to it.
+Its append (`0x591050`) has one caller, the adder itself (`0x584F71`).
+The list's other writers give no id of their own:
+- The stats' load (`0x585260`, at `0x585601`) fills the list of a creature read from a save, after its records of `0x26` bytes (docs/02-data-formats.md §9), so that it gives back only what an adder gave before the save.
+- The 8 heroes' templates and the 2 heroes' saves of the installation hold no effect (**confirmed** on the data).
+- The network's handler (`0x7DE14F`) adds, with the network's flag 0, each effect that the event `0x125` of another machine brings ("The effects" above): in a network game alone, and only what an adder gave on that machine.
+- Eight writes of the list's end take entries out (`0x519E4B`, `0x51CE0D`, `0x53087C`, `0x55D705`, `0x55D8A4`, `0x55E23F`, `0x562E5F`, `0x582CB8`).
+
+The id at each call is a constant pushed before it, but at the forms' resistance (`0x51A7A2`, the id that the forms' switch stores) and at the network's handler.
+Five sites serve two pushes each, the second pushed on a branch that jumps to the call: `0x51A779` (1 or 53), `0x597C7F` and `0x59FE25` (13 or 15), `0x52ECE6` (30 of the art 100 or `v`) and `0x57B085` (40 of 1.5 s or 0 s).
+Whether a call of the objects' actions runs is the object's data (below, "The actions by their data").
+
+| Effect | Its givers |
+|---|---|
+| 1 | the Gladiator's 1015 (`0x4FFFC3`); the Dark Elf's 1047 (`0x508063`); the Dwarf's 1089 (`0x5162D4`, `0x5165AB`, `0x516701`); the form 1097 (`0x51A779`); set 55's form (`0x563E5E`); the hits of 905 and 1012 (`0x5AF266`, `0x5AFE15`); the dwarven steel's 1022 (`0x7BA34D`); the action 6 (`0x5B5887`) |
+| 2 | 1015 (`0x500006`); 1048 (`0x508309`); 1089 (`0x5162F0`, `0x5165C7`, `0x516726`); the Daemon's 1094, keyed by `0x4321` (`0x519B21`); the hits of 905 and 1012 (`0x5AF225`, `0x5AFE7D`); the dwarven steel's 1022, of the value 0 (`0x7BA393`); the action 6 (`0x5B58ED`) |
+| 3 | the form 1097 (`0x51A734`); set 55's form (`0x563E1B`); a terror sprinter's 1167 (`0x7C145C`) |
+| 4 | the force of hell's 1173 (`0x7C4191`) |
+| 5 | none |
+| 6 | 1047 (`0x5080A2`) |
+| 7 to 10 | the forms 1097 to 1100: 7, 8, 10 and 9 by the form (`0x51A7A2`); set 55's form: 7 (`0x563E95`); the action 6 (`0x5B594D`, `0x5B59AD`, `0x5B5A0D`, `0x5B5A6D`) |
+| 11 | the action 6 (`0x5B5B3F`) |
+| 12 | 1048 (`0x508348`); the action 6 (`0x5B5BA9`) |
+| 13 | the Vampiress's 1024 (`0x5124BC`); the hits of 871, the Dark Elf's 1051's confusion (`0x5ADA26`); his fog 1053's zone of the kind 4 at its cast and at each step (`0x59FE25`, `0x597C7F`); the action 7 (`0x5B5F92`) |
+| 14 | the Vampiress's 1031 (`0x50FF48`); the hits of 871 (`0x5AD9EA`); the action 7 (`0x5B5F35`) |
+| 15 | the Vampiress's 1030 (`0x51021B`); the ring of frost's zone of the kind 3, pushed at `0x59FC0D` and `0x597C0F` for the calls at `0x59FE25` and `0x597C7F`; the action 7 (`0x5B5D4C`, `0x5B5E2C`); the action 9 (`0x5B61F9`, `0x5B62E0`) |
+| 16 | the Seraphim's 1018 (`0x504A7D`) |
+| 17 | the Seraphim's 1019 (`0x504ADE`) |
+| 18 | the Gladiator's 1016 (`0x50028B`) |
+| 19 | a stolen horse's thief, for 25 s (`0x6BE658`; docs/re/horses.md, "The horse window") |
+| 20 | the changeling 36's object 845 (`0x7960E4`) |
+| 21 | the Wood Elf's 1005 (`0x50C5D4`) |
+| 22 | the Vampiress's 1022 (`0x512915`) |
+| 23 | the scripts' tag `0x84` (`0x461D1F`; docs/re/netscript.md, "`SetNPCState`"); a struck creature's own items' 857 (`0x53514A`; docs/re/items.md, "Defects the community reports"); M15's two blocks (`0x53525C`, `0x535338`; docs/re/sets.md §4); the hits of 905 (`0x5AF2A7`) |
+| 24 | a black rider's charge, on the rider and on its horse, for 10 s (`0x4E33EE`, `0x4E343D`; docs/re/horses.md, "How they fight"); a player's horse's trample (`0x53012A`; docs/re/horses.md, "Fighting from horseback") |
+| 25 | the Dark Elf's 1045 (`0x508708`, `0x508886`); the starts of 819, 821, 826 and 834, the spells 22, 24, 28 and 30 (`0x785EB8`, `0x78BEE7`, `0x788E52`, `0x78B0E0`) |
+| 26 | the Dark Elf's 1046 (`0x508A75`, `0x508BF3`); the shield wall's 834 (`0x78B108`) |
+| 27 | none |
+| 28 | the action 6 (`0x5B5AD9`) |
+| 29 | the Vampiress's 1034 (`0x51136A`); the spiders of the Wood Elf's 1006 (`0x5BC2FC`) |
+| 30 | a strike's poison (`0x56E082`; docs/re/fight.md, "The poison"); cures, which add no entry: the combat master's talk (`0x52A854`, `0x52B6D0`), the creature event 6 of the kinds 3 and 8 (`0x52ECE6`, the kind 8 by `0x52EDD2`), a statue's power-up (`0x584225`) |
+| 31 | the scripts' tag `0x8C` (`0x46217B`); the beers 6081 and 6094 (`0x5CB8A4`; docs/re/inventory.md §7) |
+| 32 | the hits of 921, Shaddar's slaves (`0x5AF4EA`; docs/re/effects.md, "Shaddar's slaves") |
+| 33 | the statues' `Partikel`, its whole value the script's (`0x4A954A`); the creature event 6 of the kinds 6 and 7, the whole values 4 and 5 (`0x52ED84`, `0x52EDB9`; docs/re/inventory.md §7) |
+| 34 | `0x539E70` (`0x539F53`; "The first table: the spells"); the spells' executor, keyed by 41 (`0x526CA0`) |
+| 35 | the nine of "The effects" above (`0x508D3D`, `0x508F9E`, `0x527EF6`, `0x5A5848`, `0x76AAC4`, `0x784D82`, `0x785184`, `0x7B7BDD`, `0x7C14E1`) |
+| 36 | none |
+| 37 | the stats' recomputation, in a network game alone (`0x579DF1`; docs/re/effects.md, "The effect 33's auras") |
+| 38 | a strike's resolution, for sets 27 and 31 (`0x56E158`; docs/re/sets.md §5) |
+| 39 | none |
+| 40 | set 32's spring (`0x57AF53`; `0x57AFCC` of 0 s, an end); set 43's 1015 (`0x57B085`, of 1.5 s, or of 0 s from `0x57B058`, an end; docs/re/sets.md §5) |
+| 41 | the tentacles' 1013 (`0x7B1AAA`) |
+| 42 | the greed's 1155 (`0x7BB99B`) |
+| 43 to 45 | none |
+| 46 | the call of death 62 (`0x527D9F`) |
+| 47 | the Dwarf's 1082 (`0x516095`) |
+| 48 | the Dwarf's 1083, on the creature thrown (`0x518327`) and on those that it strikes in its flight (`0x44F1BB`) |
+| 49 | none |
+| 50 | the Daemon's 1094, its act and its first run (`0x519AEA`, `0x51BC2E`) |
+| 51 | none |
+| 52 | the Daemon's 1094 (`0x519B66`) |
+| 53 | the forms 1098 to 1100 (`0x51A779`, from `0x51A636`, `0x51A682` and `0x51A6C4`) |
+| 54 | the scripts' `CreateNPC` tag `0x9D` (`0x485A1A`; docs/re/fight.md, "A strike's resolution") |
+| 55 | the effect 50's taker (`0x5882B0`) |
+| 56 | the dwarven steel's 1022 (`0x7BA307`) |
+| 57 | the brain-footers' beam (`0x4DA24D`, three branches to one call; docs/re/ai.md, "The other marks") |
+| 58 | the burrowing's 1152 (`0x7B9D1D`) |
+| 59 | the force of hell's 1173 (`0x7C41C2`) |
+| 60 | the forms 1097 to 1100 (`0x51A7BC`) |
+| 61 | none |
+| 62 | the Dwarf's 1085 (`0x517136`); the hits of 1006 to 1008, the Daemon's 1101 and 1102 (`0x5AFB45`, `0x5AFC2A`, `0x5AFD0B`) |
+| 63 | M9, a Dark Elf in set 26 (`0x539767`; docs/re/sets.md §4) |
+
+The givers are named by the art, or by the object whose start or hits call the adder (the object's number, "The objects' hits" above); the classes' arts are in "The special weapon arts" above.
+
+#### The actions by their data
+
+The action 6 gives an effect for each pair 4 to 12 of the object's record that is not 0 ("The objects' actions" above), and these systems set it, the store's address beside (**confirmed** by code and on the data, `arts.ron`'s spells):
+
+| Record | Its object | The store | The effects |
+|---|---|---|---|
+| 2 `STEINHAUT` | 769 | `0x770ED7` | 2, 7, 10 |
+| 21 `GLAUBENSSTAERKE` | 818 | `0x785428` | 1 |
+| 24 `FLAMMENHAUT` | 821 | `0x78BFA9` | 2, 8 |
+| 27 `KATARAKT` | 825 | `0x7883FC` | 1, 28 |
+| 30 `SCHILDWALL` | 834 | `0x78ABD5` | 7 to 10 |
+| 31 `AUE` | 835, the spring's and set 32's | `0x78B546` | 11 |
+| 32 `REIKI` | 836 | `0x78B9A7` | 12 |
+| 37 `SPEED` | 846 (**hypothesis**: the store in 846's start, `0x79AB70`) | `0x79AF46` | 1, 28 |
+| 57, the burrowing | 1152 | `0x7B9D28` | 2, 7 to 10 |
+| 58, the dwarven armour | 1021 | `0x7B7BF5` | 8, 10 |
+| 63, the force of hell | 1173 | `0x7C428C` | 1 |
+| 72, the terror sprinters' aura | 1167, a sprinter's | `0x7C1435` | 1, 2, 7 to 10 |
+
+`WASSERFORM` (4)'s 783 sets the action 6 too (`0x773AE0`), but its record's pairs 4 to 12 are 0, so that it gives nothing.
+The records 28, 55, 59, 61 and 67 hold such pairs, but no system of theirs sets the action 6, so that those pairs give no effect by it.
+The action 6 has no call of the ids 3 to 6.
+The action 7 gives the id that its data names, which these systems set: 13 by 816 (`IRRITATION`, `0x77FAD7`), 14 by 806 (`BEKEHRUNG`, `0x782F4D`), 15 by 822 (`FLEISCHSTEIN`, `0x7861B7`) and by 849 (`PLANTCAGE`, `0x799DFD`).
+The action 9 gives the effect 15 alone (`0x5B617C`), set by 1011, the choir 66's (`0x7B0336`), and by 1004 `FX_TRANSDIM`, the spell 61's (`0x7AD881`, in its start `0x7AD810`).
+**Hypothesis**: no other system runs the action 6, 7 or 9; the stores counted are those of a constant at the system's `+0x80`, not of a register.
+
+#### The ids that none gives
+
+- The effects 5, 27, 39 and 61 have cases, 5 in the recomputation and 27, 39 and 61 in the adder (27, 39 also in the taker), but no giver: in play none of them is ever held.
+- The effects 36, 43, 44, 45, 49 and 51 have neither a case in the adder, the taker or the recomputation nor a giver; no id above 63 has a giver.
+- So the ids given are 1 to 4, 6 to 26, 28 to 35, 37, 38, 40 to 42, 46 to 48, 50, 52 to 60, 62 and 63: 53 ids.
+- The check: the id pushed at each of the 124 calls; the branches that jump in among the pushes before a call; the ids that data chooses (the forms' 7 to 10, the action 6's pairs, the action 7's 13 to 15); and the network's handler, which only repeats another machine's adders.
+
+#### The givers off a game of one player
+
+- The effect 37 and the network's handler come only in a network game (`0x182EBEC`); in a game of one player 52 ids are given.
+- The effect 15 of 1004 comes from a spell that no class holds and no creature casts: the spell 61's record names no class (**confirmed** on the data), and no creature casts 61 (docs/re/ai.md, "The creatures' spells"; **hypothesis**: nothing else makes an object 1004).
+  The effect 15 itself has other givers.
+- The effect 23 of the items' 857 (`0x53514A`) comes only to a struck creature that wears items of the effect 857 and is struck by the local player's hero (docs/re/items.md, "Defects the community reports"; **hypothesis**: in a game of one player no such creature is struck).
+- The effect 33 of the whole value 0, the physical damage's, comes from `statue_ok` alone with `statue_powerup` at 0, which `Powerup0` alone sets, and no statue calls `Powerup0` or `PowerupUW0` (**confirmed** on the data; docs/re/netscript.md, "The other kinds, the waits and the cinema").
+  The whole values 1 to 5 of 33 come from the statues and 4 and 5 from the potions too.
+
 ## The spells' executor
 
 The spells' executor (`0x522480`) switches on the spell and makes the spell's object with `sdk_CREATE` (`0x5FBA40`), an object of the client's types whose names its table keeps (`TYPE_FX_…`, records of 68 bytes with the number before the name); the effects then come from those objects ("The spells' objects" below).
@@ -2917,3 +3037,5 @@ The hero's loader `0x585C60` reads every entry of a hero's file, a network hero'
 - What the caster's twenty slots `+0x263` do at a recast of the choir 66: whether a live choir's object 1011 (`0x527EFB` to `0x527F48`) moves onto the new creature ("The Daemon's spells", 66).
 - Whether a mounted Seraphim's bolts of 1019 at a point with no target fly along her mount's facing, some 85° off the point that she turns to (**hypothesis**; "The Seraphim's", "Her shots with 1018's and 1019's effects").
 - Whether anything reads the effect 13's whole value, which the domination makes the Vampiress's level (`0x5124A6`; "The Vampiress's", 1024).
+- Whether any path makes an object 1004 (`FX_TRANSDIM`), the spell 61's, whose action 9 gives the effect 15, or casts 61 ("Who gives each effect").
+- Whether a system stores the action 6, 7 or 9 at its `+0x80` from a register, which would add givers to "The actions by their data".

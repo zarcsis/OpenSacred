@@ -96,7 +96,7 @@ address crates/opensacred-game/src/riding.rs 3
 address crates/opensacred-game/src/ripples.rs 3
 address crates/opensacred-game/src/runes.rs 1
 address crates/opensacred-game/src/saves_window.rs 1
-address crates/opensacred-game/src/script_particles.rs 3
+address crates/opensacred-game/src/script_particles.rs 2
 address crates/opensacred-game/src/scripts.rs 9
 address crates/opensacred-game/src/scripts/tests.rs 1
 address crates/opensacred-game/src/souls.rs 1
@@ -114,7 +114,7 @@ address crates/opensacred-game/src/talk.rs 3
 address crates/opensacred-game/src/tooltip/lines.rs 1
 address crates/opensacred-game/src/town_stash.rs 1
 address crates/opensacred-game/src/trade_frame.rs 1
-address crates/opensacred-game/src/trample.rs 3
+address crates/opensacred-game/src/trample.rs 2
 address crates/opensacred-game/src/twisters.rs 1
 address crates/opensacred-game/src/undead.rs 2
 address crates/opensacred-game/src/under_cursor.rs 1

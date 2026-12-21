@@ -196,9 +196,10 @@ enum Command {
     /// The coverage of the content run: turn its counting on or off, then report each category's
     /// ids run of all the assets' tables name, those excluded, and those not run (#5756)
     ///
-    /// The counting reads the events' channel, whose kinds fight, streaming, art, item, window,
-    /// script, clip, quest and sound it takes as it turns on; the categories are the creature types
-    /// killed, the sectors spawned, the arts and the spells made, the items' kinds picked up, worn
+    /// The counting reads the events' channel, whose kinds fight, streaming, art, effect, item,
+    /// window, script, clip, quest and sound it takes as it turns on; the categories are the
+    /// creature types killed, the sectors spawned, the arts and the spells made, the effects given,
+    /// of the ids that the original's content gives, the items' kinds picked up, worn
     /// or used, the equipment's slots worn, the interface's windows shown, the scripts' functions
     /// run, those of the tree played, the clips that each creature type began, of its model's (as
     /// `stage list TYPE` lists them), the stages that the quests of the tree played reached, set
