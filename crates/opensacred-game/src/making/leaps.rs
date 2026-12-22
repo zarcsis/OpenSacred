@@ -254,9 +254,17 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             peak,
             stops: arts::flight_stops(arts.kind),
         });
-        arts.start(making.art);
+        // The Seraphim's 1017 and Vampiress's 1032 start regeneration at takeoff; the Gladiator's
+        // 1003 starts its regeneration as it lands below 0.6 left (`0x4FF0B0`; docs/re/arts.md,
+        // "The Gladiator's").
+        if arts.kind != 2 {
+            arts.start(making.art);
+        }
     } else if playing.struck == 1 && due(1.0 - lands, done) {
         playing.struck = 2;
+        if arts.kind == 2 {
+            arts.start(making.art);
+        }
         let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
         match (arts.kind, record) {
             (2, Some(record)) => {

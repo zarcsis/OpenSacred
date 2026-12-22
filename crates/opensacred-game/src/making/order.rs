@@ -982,10 +982,10 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 });
         }
     }
-    // A `Rundum` and the whirling blow start their regeneration as they start, by their
-    // classes' groups (`arts::rundum_starts`, #2995), but the Gladiator's and the
-    // Dwarf's, later; the hurled blades likewise, its own group. The backbreaker starts
-    // its at its let-go and the domination at its point (#4073).
+    // A `Rundum` starts its regeneration as it starts, by its class's group
+    // (`arts::rundum_starts`, #2995), but the Gladiator's, the Dwarf's, and the Seraphim's 1020
+    // and 1069, later; the hurled blades likewise, its own group. The backbreaker starts its at
+    // its let-go and the domination at its point (#4073).
     if matches!(style, Style::Rundum | Style::Whirl) {
         if let Some(group) = arts::rundum_starts(making.art) {
             arts.start_with(making.art, 1.0, group);

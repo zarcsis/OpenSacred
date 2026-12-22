@@ -418,13 +418,15 @@ pub fn rundum_knockback(art: u16) -> Option<f32> {
     (art == 1065).then_some(RUNDUM_KNOCKBACK)
 }
 
-/// How a `Rundum`'s first frame starts its regeneration: the Gladiator's and the Dwarf's none
-/// ([`rundum_starts_late`]), the Dark Elf's 1065 its own id the group (`0x5070E8`), every other
-/// with the group 0 (`None`: the Vampiress's 1038 and 1073 so its time to her bites and bats 1030
-/// to 1037 too, `0x50EF94`); `Some(None)` a start of no group, `None` no start.
+/// How a `Rundum`'s first frame starts its regeneration: the Gladiator's, the Dwarf's, and the
+/// Seraphim's 1020 and 1069 none (the Gladiator's and the Dwarf's at [`rundum_starts_late`], the
+/// Seraphim's 1020 and 1069 at the first sub-state-1 tick, `0x504F37`–`0x504F61`), the Dark Elf's
+/// 1065 its own id the group (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's
+/// 1038 and 1073 so its time to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a
+/// start of no group, `None` no start.
 pub fn rundum_starts(art: u16) -> Option<Option<u16>> {
     match art {
-        GLADIATOR_RUNDUM | DWARF_RUNDUM => None,
+        GLADIATOR_RUNDUM | DWARF_RUNDUM | 1020 | 1069 => None,
         1065 => Some(Some(art)),
         _ => Some(None),
     }
