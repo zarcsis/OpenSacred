@@ -3,9 +3,6 @@
 
 use super::*;
 
-/// How far ahead of the cannon's clip's first hit point its flash comes, a share of the clip for
-/// each unit of the clips' rate (the double `0x890F08`, tested at `0x5172BB`–`0x5172CF`).
-const CANNON_FLASH_LEAD: f32 = 0.05;
 /// The Dwarf's back cannon's muzzle bone (46), whose `x` axis on the ground directs the
 /// flamethrower's flames (`0x44CDF0`, `0x516D45`).
 const FLAMER_BONE: [&str; 1] = ["canon_fx01"];
@@ -269,34 +266,59 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             playing.act();
         }
         _ => {
-            // While what is left of its clip lies above `0.5 − 0.0002·d` he turns to
-            // his target; then the shot along the line to it, to the first cell
-            // that stops it, strikes every hostile creature on it and may knock it
-            // back; its regeneration starts and it plays on to its end after the
-            // stance (`0x5174E7`, `0x517AF4`, #4264).
-            // Its flash 1017 once what is left of its clip falls below
-            // `1 − h₀ + CANNON_FLASH_LEAD·r` (`0x5172F0`).
-            if playing.struck == 0 && due(first - CANNON_FLASH_LEAD * rate, done) {
-                playing.struck = 1;
-                gun_sound(points, CANNON_SOUND, here);
-                // Its flash at his cannon's muzzle (1017, `dwarf_fires`).
-                crate::dwarf_fires::fire(
-                    commands,
-                    opensacred_rules::particles::DwarfFire::Shoot,
-                    hero,
-                    rate,
-                );
-            }
+            // Before the flash it only waits or flashes and returns (`0x518E44`, `0x5173AA`);
+            // from the next run it turns to its target while `left` is at least `0.5 − 0.0002·d`
+            // (`0x517B64`) and shoots below it (`0x5174E7`, `0x517AF4`, #4264).
             let aim = target.unwrap_or(playing.point);
             let line = (aim - here).xz();
-            if playing.struck > 1 || !due(1.0 - arts::cannon_left(line.length()), done) {
-                if runs && playing.struck < 2 && target.is_some() && line.length() > f32::EPSILON {
-                    transform.rotation = hero::facing(line.extend(0.0).xzy());
-                }
+            if !runs || playing.struck > 1 {
                 if finished {
                     end(commands);
                 }
                 return;
+            }
+            let first_point = playing.points.first().copied().unwrap_or(0.0);
+            match arts::cannon_run(
+                1.0 - done,
+                first_point,
+                rate,
+                line.length(),
+                playing.struck > 0,
+            ) {
+                arts::CannonRun::Wait => {
+                    if finished {
+                        end(commands);
+                    }
+                    return;
+                }
+                arts::CannonRun::Flash => {
+                    playing.struck = 1;
+                    gun_sound(points, CANNON_SOUND, here);
+                    // Its flash at his cannon's muzzle (1017, `dwarf_fires`).
+                    crate::dwarf_fires::fire(
+                        commands,
+                        opensacred_rules::particles::DwarfFire::Shoot,
+                        hero,
+                        rate,
+                    );
+                    if finished {
+                        end(commands);
+                    }
+                    return;
+                }
+                arts::CannonRun::Turn => {
+                    if let Some(at) = target {
+                        playing.point = at;
+                        if line.length() > f32::EPSILON {
+                            transform.rotation = hero::facing(line.extend(0.0).xzy());
+                        }
+                    }
+                    if finished {
+                        end(commands);
+                    }
+                    return;
+                }
+                arts::CannonRun::Shoot => {}
             }
             let direction = line.try_normalize().unwrap_or(facing);
             let from = here.xz();

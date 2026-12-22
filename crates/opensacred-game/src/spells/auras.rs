@@ -275,8 +275,8 @@ pub(super) fn strike(
         let hero = heroes.iter().next().map(|at| at.translation().xz());
         if aura.strikes == Strikes::OneAtRandom {
             // The hellfire: one creature at random among those near the hero and it, weighed
-            // by a ranged weapon and a caster's mark (#3432), else among those within its reach
-            // (`0x5AFF86`).
+            // by a ranged weapon and a caster's mark (`0x5AFF86`, `0x5A870F`, #3432); with none
+            // near the hero, the update hands it an empty list and it strikes none.
             let alive = |(_, at, way, mind, health, ..): &(
                 Entity,
                 &GlobalTransform,
@@ -292,7 +292,7 @@ pub(super) fn strike(
                     && health.current > 0
                     && at.translation().y.is_finite()
             };
-            let mut weighed: Vec<(Entity, u32)> = creatures
+            let weighed: Vec<(Entity, u32)> = creatures
                 .iter()
                 .filter(|c| alive(c))
                 .filter(|(_, at, ..)| {
@@ -309,17 +309,6 @@ pub(super) fn strike(
                     )
                 })
                 .collect();
-            if weighed.is_empty() {
-                weighed = creatures
-                    .iter()
-                    .filter(|c| alive(c))
-                    .filter(|(_, at, .., size, _)| {
-                        (at.translation().xz() - centre).length()
-                            < aura.reach + size.map_or(arrows::size(0), |size| size.0)
-                    })
-                    .map(|(target, ..)| (target, 1))
-                    .collect();
-            }
             let total: u32 = weighed.iter().map(|&(_, w)| w).sum();
             if total == 0 {
                 continue;

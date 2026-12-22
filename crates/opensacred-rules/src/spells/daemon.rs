@@ -39,11 +39,10 @@ pub fn disk_slows(distance: f32) -> f32 {
         1.0
     }
 }
-/// The hellfire's choice of a target (`0x5AFF86`): within 800 of the hero and 1,300 of it along
-/// each axis, of its weight ([`hellfire_weight`]); else within 300 and the creature's size of it.
+/// The hellfire's choice of a target (`0x5AFF86`, `0x5A870F`): within 800 of the hero and 1,300
+/// of it along each axis, of its weight ([`hellfire_weight`]).
 pub const HELLFIRE_HERO: f32 = 800.0;
 pub const HELLFIRE_BOX: f32 = 1300.0;
-pub const HELLFIRE_NEAR: f32 = 300.0;
 /// The marks' bits that `0x5B7BC0` admits, a caster's (the low byte of `+0x25F`).
 pub(super) const HELLFIRE_MARKS: u16 = 0x25;
 

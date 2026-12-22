@@ -4,11 +4,10 @@
 //! backbreaker's throw ([`backbreaker_flight`]); the times an art's tooltip tells
 //! ([`told_times`]); whom the Gladiator's glance strikes and how ([`glance_target`],
 //! [`glance_damages`]); whom the Dark Elf's viper stings ([`viper_stung`]); a kick's roll
-//! ([`knocks_back`]); the points of a `Rundum`'s look ([`rundum_points`]); the hold of the
-//! Gladiator's bare-handed `Attacke` ([`attacke_holds`]); and whether a rune's spell is the hero's
-//! class's to learn ([`rune_teaches`]).
+//! ([`knocks_back`]); the points of a `Rundum`'s look ([`rundum_points`]); and the hold of the
+//! Gladiator's bare-handed `Attacke` ([`attacke_holds`]).
 
-use opensacred_data::tables::{Arts as Tables, Spell};
+use opensacred_data::tables::Arts as Tables;
 
 use super::knockback_chance;
 use crate::arrows;
@@ -133,14 +132,6 @@ pub const BARE_ATTACKE_HOLD: f32 = 3.0;
 pub fn attacke_holds(art: u16, class: Option<u8>) -> Option<f32> {
     (art == crate::casts::GLADIATORS_ATTACKE && class.is_none_or(|class| class == 0))
         .then_some(BARE_ATTACKE_HOLD)
-}
-
-/// Whether a rune of the art `art` teaches the hero of the type `creature` (`0x5CD46C`, #1672): a
-/// weapon art always; a spell (below 1000) where its record `spell` has the hero's class among its
-/// classes (`+0x8C`, `0x4D24C0`), none where it has no record.
-pub fn rune_teaches(art: u16, spell: Option<&Spell>, creature: u32) -> bool {
-    art >= 1000
-        || spell.is_some_and(|spell| spell.classes & crate::equipment::class_bit(creature) != 0)
 }
 
 /// What an order of an art aims at, as the launch test chooses its target (`0x51D840`).

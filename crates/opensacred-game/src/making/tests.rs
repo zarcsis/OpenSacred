@@ -2819,6 +2819,85 @@ fn the_dwarfs_cannon_strikes_each_hostile_near_its_line_and_knocks_it_back_unhel
 }
 
 #[test]
+fn the_dwarfs_cannon_turns_and_shoots_only_after_its_flash() {
+    // docs/re/arts.md, "The Dwarf's", 1087 (`0x518E44`, `0x5173AA`, `0x517B64`, `0x5174E7`):
+    // before the flash he does not turn to his target; the flash's run never shoots even past the
+    // shot's point; only from the next run does he turn and then shoot.
+    let record = weapon_art(1087, [9.0, 13.5], [9.0, 13.5], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, record);
+    stage.app.insert_resource(crate::terrain::Heights::row(&[]));
+    let target = stage.creature(Vec3::Z * 300.0, true, 40);
+    stage.play(Playing {
+        style: Style::Cannon,
+        points: vec![0.43],
+        level: 1,
+        ..Playing::stand_in(target)
+    });
+    let start_rotation = stage
+        .app
+        .world()
+        .get::<Transform>(stage.hero)
+        .unwrap()
+        .rotation;
+    // Before the flash (left = 0.9): neither turns nor flashes.
+    stage.run(0.1, true);
+    assert_eq!(
+        stage
+            .app
+            .world()
+            .get::<Transform>(stage.hero)
+            .unwrap()
+            .rotation,
+        start_rotation
+    );
+    assert_eq!(stage.playing().map(|p| p.struck), Some(0));
+    // First run past the flash threshold (left = 0.55): flashes, does not turn or shoot.
+    stage.run(0.45, true);
+    assert_eq!(
+        stage
+            .app
+            .world()
+            .get::<Transform>(stage.hero)
+            .unwrap()
+            .rotation,
+        start_rotation
+    );
+    assert_eq!(stage.playing().map(|p| p.struck), Some(1));
+    assert!(stage.struck().is_empty());
+    // Next run after the flash while left >= cannon_left(300) (= 0.44): turns to the target.
+    stage.run(0.5, true);
+    assert_ne!(
+        stage
+            .app
+            .world()
+            .get::<Transform>(stage.hero)
+            .unwrap()
+            .rotation,
+        start_rotation
+    );
+    assert!(stage.struck().is_empty());
+    // Below cannon_left(300): shoots.
+    stage.run(0.6, true);
+    assert_eq!(stage.struck(), [target]);
+    // Unflashed even past the shot's point: flashes first and never shoots in the same tick.
+    let record = weapon_art(1087, [9.0, 13.5], [9.0, 13.5], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, record);
+    stage.app.insert_resource(crate::terrain::Heights::row(&[]));
+    let target = stage.creature(Vec3::X * 100.0, true, 40);
+    stage.play(Playing {
+        style: Style::Cannon,
+        points: vec![0.43],
+        level: 1,
+        ..Playing::stand_in(target)
+    });
+    stage.run(0.8, true);
+    assert_eq!(stage.playing().map(|p| p.struck), Some(1));
+    assert!(stage.struck().is_empty());
+    stage.run(0.85, true);
+    assert_eq!(stage.struck(), [target]);
+}
+
+#[test]
 fn the_flamers_flames_burn_the_hostiles_before_him_on_his_layer_at_its_runs_in_its_window() {
     // docs/re/arts.md, "The Dwarf's", 1085: from its clip's first hit point, at every run while
     // `left` lies within its flames' part ([`arts::FLAMES`]), each creature near the flames'
@@ -2889,6 +2968,37 @@ fn the_flamers_flames_burn_the_hostiles_before_him_on_his_layer_at_its_runs_in_i
         stage.playing().map(|p| (p.struck, p.acted)),
         Some((2, Some(0)))
     );
+}
+
+#[test]
+fn the_dwarfs_hardhit_plays_its_clip_on_at_its_strike_and_ends_at_the_next_tick() {
+    // docs/re/arts.md, "Which arts end at their act" (`0x515500`, `0x515507`): 1079 strikes at its
+    // hit point without replacing its clip with the standing clip, then ends at the next tick.
+    let record = weapon_art(arts::DWARF_HARDHIT, [1.5, 0.1], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(8, record);
+    let target = stage.creature(Vec3::X * 40.0, true, 40);
+    stage.play(Playing {
+        style: Style::Hardhit,
+        points: vec![0.4],
+        level: 1,
+        ..Playing::stand_in(target)
+    });
+    // At the strike: hits the target, keeps its own clip playing (not cut to standing), sets
+    // stance count to end at the next tick.
+    stage.run(0.5, true);
+    assert_eq!(stage.struck().len(), 1);
+    assert_eq!(
+        stage
+            .app
+            .world()
+            .get::<AnimationTransitions>(stage.player)
+            .and_then(AnimationTransitions::get_main_animation),
+        Some(AnimationNodeIndex::new(STAGE_NODE))
+    );
+    assert_eq!(stage.playing().and_then(|p| p.stance), Some(1));
+    // At the next tick: the art ends.
+    stage.run(0.6, true);
+    assert!(stage.playing().is_none());
 }
 
 #[test]

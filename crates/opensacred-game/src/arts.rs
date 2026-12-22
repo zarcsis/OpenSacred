@@ -131,6 +131,16 @@ impl HeroArts {
         }
     }
 
+    /// Reads a rune of `art` for the hero's class (`cItemUpgrade`, `0x5CD100`,
+    /// [`Arts::read_rune`]): refused with [`opensacred_rules::arts::Refusal::NotForClass`] where
+    /// neither table holds `art` for the hero's class.
+    pub fn read_rune(&mut self, art: u16) -> Result<(), opensacred_rules::arts::Refusal> {
+        let mut arts = std::mem::take(&mut self.arts);
+        let result = arts.read_rune(art, &self.context());
+        self.arts = arts;
+        result
+    }
+
     /// Every art ready at once.
     pub fn ready(&mut self) {
         // Not followed (#5739): while a combo runs or its mark holds, the original's −1000 s
@@ -413,5 +423,45 @@ mod tests {
         );
         arts.arts.entries.clear();
         assert_eq!(arts.json(), serde_json::json!([]));
+    }
+
+    #[test]
+    fn reading_a_rune_refuses_another_classs_weapon_art_and_a_missing_art() {
+        // docs/re/arts.md, "The runes" (`0x5CD100`): both tables are checked against the hero's
+        // class, and an art neither table holds (such as the rune stone 5620's 1011) is refused.
+        let weapon_art = |id, classes| opensacred_data::tables::WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 5.0],
+            distance: 130,
+            launch: 1,
+            factor: [0.75, 0.05],
+            value_58: [0.0; 2],
+            value_60: [0; 2],
+            value_68: [0; 2],
+            classes,
+            flags: 0,
+        };
+        let mut seraphim = HeroArts::new_game(Path::new("no assets"), 1, &[], Vec::new(), None);
+        seraphim.tables = Arc::new(Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![weapon_art(1071, 1), weapon_art(1057, 2)],
+        });
+        assert_eq!(
+            seraphim.read_rune(1011),
+            Err(opensacred_rules::arts::Refusal::NotForClass)
+        );
+        assert_eq!(
+            seraphim.read_rune(1057),
+            Err(opensacred_rules::arts::Refusal::NotForClass)
+        );
+        assert!(seraphim.arts.entries.is_empty());
+        assert_eq!(seraphim.read_rune(1071), Ok(()));
+        assert_eq!(seraphim.arts.get(1071).map(|entry| entry.level), Some(1));
     }
 }

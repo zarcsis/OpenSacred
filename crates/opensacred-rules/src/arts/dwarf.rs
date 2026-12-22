@@ -2,7 +2,7 @@
 //! holds ([`executors_class`], [`gun_rundum_gathers`]), his frenzy ([`berserk`], [`frenzy_rises`]),
 //! the cannon worn ([`wants_cannon`]), the sweep ([`sweep_reaches`]), the guns' damages and the
 //! flamethrower's, the mortar's and the cannon's ways ([`gun_damage`], [`mortar_point`],
-//! [`cannon_damages`]) and the hurl ([`hurl_speed`]).
+//! [`cannon_run`], [`cannon_damages`]) and the hurl ([`hurl_speed`]).
 
 use super::*;
 
@@ -231,10 +231,48 @@ pub fn mortar_point(here: [f32; 2], aim: [f32; 2], facing: [f32; 2]) -> [f32; 2]
     ]
 }
 
+/// How far ahead of the cannon's clip's first hit point its flash comes, a share of the clip for
+/// each unit of the clips' rate (docs/re/arts.md, "The Dwarf's", 1087).
+pub const CANNON_FLASH_LEAD: f32 = 0.05;
+
+/// What a run of the Dwarf's cannon 1087 does (`0x518E44`, `0x5173AA`, `0x517B64`, `0x5174E7`;
+/// docs/re/arts.md, "The Dwarf's", 1087).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CannonRun {
+    /// Before the flash, while what is left of the clip has not reached it.
+    Wait,
+    /// Make the flash (`+0x18C` 0 to 1) and return; turning and shooting wait for a later run.
+    Flash,
+    /// After the flash, turn to the target while what is left of the clip is at least
+    /// [`cannon_left`].
+    Turn,
+    /// After the flash, shoot once what is left of the clip falls below [`cannon_left`].
+    Shoot,
+}
+
 /// What is left of the cannon's clip below which it shoots, its target `distance` off
 /// (`0x5174E7`): `0.5 − 0.0002·d`, `d` held to 100 to 1,000, later the farther.
 pub fn cannon_left(distance: f32) -> f32 {
     0.5 - 0.0002 * distance.clamp(100.0, 1000.0)
+}
+
+/// What a run of the Dwarf's cannon 1087 does at `left` of its clip still to play, its clip's
+/// first hit point `first`, its rate `rate`, its target `distance` off, and whether it has already
+/// `flashed` (`0x518E44`, `0x5173AA`, `0x517B64`, `0x5174E7`): before the flash, where `first` is
+/// above 0, it only flashes once `left < 1 − first + CANNON_FLASH_LEAD·rate` and returns; from the
+/// next run, it turns while `left >= cannon_left(distance)` and shoots below it.
+pub fn cannon_run(left: f32, first: f32, rate: f32, distance: f32, flashed: bool) -> CannonRun {
+    if !flashed && first > 0.0 {
+        if left < 1.0 - first + CANNON_FLASH_LEAD * rate {
+            CannonRun::Flash
+        } else {
+            CannonRun::Wait
+        }
+    } else if left < cannon_left(distance) {
+        CannonRun::Shoot
+    } else {
+        CannonRun::Turn
+    }
 }
 
 /// The cannon's line: steps of 40 to the first cell that stops it, at most 25.
