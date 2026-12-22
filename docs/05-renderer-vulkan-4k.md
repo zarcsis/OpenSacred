@@ -2,7 +2,7 @@
 
 ## Summary
 
-* The renderer is written from scratch on **Bevy 0.20 / wgpu 30**: Vulkan by default on Windows and Linux, DX12 as the fallback on Windows, Metal on macOS, Vulkan or GLES on Android.
+* The renderer is written from scratch on **Bevy 0.20 / wgpu 30**: Vulkan by default on Windows and Linux, DX12 as the fallback on Windows, Metal on macOS, Vulkan or GLES on Android, WebGPU in the browser (M8, #5893).
   The code of the original renderer (D3D7) is not ported; only facts are taken from it: the projection, the diamond geometry, the order of passes.
 * The scene stays isometric under an orthographic camera with the original's angle, but becomes a real 3D scene: **the ground is a mesh from the heightmap**, objects are sprites in world space with depth, characters are skeletal glTF models with lighting and shadows.
 * **4K:** rendering at native resolution; by default the same area of the world is visible as in the original at zoom 1.0 (§3.4).
@@ -213,6 +213,7 @@ An HD pack is a mod of the asset layer alone, built into a folder among the play
 | Linux | Vulkan | the same functionality |
 | macOS on Apple silicon | Metal | the same functionality (M8, #3956); a player's build from source drew the game on a Retina screen at the scale of 2 (#3937) |
 | Android | Vulkan; GLES as fallback | a smaller streaming radius; ASTC; touch controls |
+| Browser (WebAssembly) | WebGPU | M8 (#5893), architecture researched first (#5894); local converted assets only |
 
 ## 7. Testing
 
