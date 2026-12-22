@@ -132,6 +132,7 @@ pub struct Doing {
     seat: Option<crate::riding::SavedSeat>,
     held: Option<crate::hero_held::HeroHeld>,
     downed: Option<crate::fight::Downed>,
+    #[entities]
     pushed: Option<crate::fight::Pushed>,
     /// The hero's arts (#3764): its order to make one, the one playing, a leap in its flight, a
     /// creature knocked back by one, and the combo that runs.

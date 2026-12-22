@@ -363,7 +363,7 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
     let hero = || (combat, health, GlobalTransform::default(), Body::standing());
     let (held, free) = (world.spawn(hero()).id(), world.spawn(hero()).id());
     // The bolt's knock, in the frame of its strike, before the strike is resolved.
-    crate::knock_down::hold(&mut world.commands(), held, Vec3::ZERO, 80.0);
+    crate::knock_down::hold(&mut world.commands(), held, mummy, 80.0);
     world.flush();
     assert!(world.get::<crate::knock_down::KnockHeld>(held).is_some());
     for target in [held, free] {

@@ -1008,11 +1008,6 @@ fn fly(
             // frame's (`fight::resolve` before `Step::Npcs`), the hold in place. Its sender is the
             // bolt's caster (`+0x54`, `0x5AD27A`), so that the struck slide away from the caster's
             // place, dying or not, along the bolts' way (`0x594D12`; #3305).
-            let kicker = shooters
-                .get(bolt.shooter)
-                .map(|at| at.translation)
-                .or_else(|_| minds.get(bolt.shooter).map(|(_, at)| at.translation))
-                .unwrap_or(transform.translation);
             if let Some((left, below)) = course.knocks {
                 for &target in &struck {
                     if heroes.contains(target) {
@@ -1045,7 +1040,7 @@ fn fly(
                             debug!("bolts: the hero's set refuses {entity}'s knock-back");
                         } else {
                             debug!("bolts: {entity} knocks the hero back {left:.0}");
-                            crate::knock_down::hold(&mut commands, target, kicker, left);
+                            crate::knock_down::hold(&mut commands, target, bolt.shooter, left);
                         }
                         continue;
                     }
