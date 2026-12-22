@@ -95,6 +95,18 @@ jobs:
     name: Windows
     runs-on: windows-latest
     steps:
+      # Disable Windows Defender real-time scanning on the ephemeral runner before checkout, cache
+      # extraction and Rust compilation so NTFS file churn is not throttled by on-access scans (#5881).
+      - name: Disable Windows Defender real-time scanning
+        shell: powershell
+        run: |
+          $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:CARGO_HOME, $env:RUSTUP_HOME, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup") | Where-Object { $_ } | Select-Object -Unique
+          Add-MpPreference -ExclusionPath $paths -ErrorAction SilentlyContinue
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+          if ($status) {
+            Write-Host "RealTimeProtectionEnabled: $($status.RealTimeProtectionEnabled)"
+          }
       - uses: actions/checkout@v7
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install

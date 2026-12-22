@@ -155,6 +155,18 @@ jobs:
       TAG: ${{ needs.release.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # Disable Windows Defender real-time scanning on the ephemeral runner before checkout and
+      # building the release archive (#5881).
+      - name: Disable Windows Defender real-time scanning
+        shell: powershell
+        run: |
+          $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:CARGO_HOME, $env:RUSTUP_HOME, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup") | Where-Object { $_ } | Select-Object -Unique
+          Add-MpPreference -ExclusionPath $paths -ErrorAction SilentlyContinue
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+          if ($status) {
+            Write-Host "RealTimeProtectionEnabled: $($status.RealTimeProtectionEnabled)"
+          }
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release.outputs.tag }}
