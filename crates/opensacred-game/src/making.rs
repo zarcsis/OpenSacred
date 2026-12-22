@@ -147,8 +147,8 @@ pub struct Playing {
     /// as a walk or an attack would ([`Cut`]), so that the combo ends.
     lost: bool,
     /// How long its first clip blends in, in seconds, until which it does not act
-    /// ([`Playing::blended`]); none once that has run, for a cast, which does not wait, and for
-    /// a loaded save's art, whose clip plays again with no blend.
+    /// ([`Playing::blended`]); none once that has run and for a loaded save's art, whose clip
+    /// plays again with no blend.
     blend: f32,
 }
 
@@ -322,6 +322,17 @@ impl Playing {
     /// Its target.
     pub fn target(&self) -> Entity {
         self.target
+    }
+
+    /// Whether this action is a spell's cast (action 4) rather than a weapon art.
+    pub(crate) fn is_cast(&self) -> bool {
+        matches!(self.style, Style::Cast(_))
+    }
+
+    /// Sets the art's style, for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn set_style(&mut self, style: Style) {
+        self.style = style;
     }
 
     /// Whether an attack ordered while it plays is taken at this tick: at the second tick after

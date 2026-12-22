@@ -796,9 +796,9 @@ pub(super) const WHIRLING_BLOW: u16 = 1020;
 /// How fast it spins her heading, in degrees a second (`0x890B54`).
 pub(super) const WHIRL_SPIN: f32 = 1_000.0;
 
-/// Spins the heading of a hero who makes the whirling blow 1020 by [`WHIRL_SPIN`] a second of the
-/// frame's time while it runs, as its bit `0x800000` turns her at each frame of her animation's
-/// step (`0x594C8F`; docs/re/arts.md, "The Seraphim's", #3435).
+/// Spins the heading of a hero who makes the whirling blow 1020 by [`WHIRL_SPIN`] degrees a second
+/// of the frame's time clockwise on the screen (from the grid's x toward its y, `0x594C8F`,
+/// `0x450650`, `0x44DDC0`; docs/re/arts.md, "The Seraphim's", #3435).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries its filters"
@@ -809,7 +809,9 @@ pub(super) fn spin(
 ) {
     for (mut transform, making) in &mut heroes {
         if making.art == WHIRLING_BLOW {
-            transform.rotate_y(WHIRL_SPIN.to_radians() * time.delta_secs());
+            let degrees =
+                crate::npcs::degrees(transform.rotation * Vec3::X) + WHIRL_SPIN * time.delta_secs();
+            transform.rotation = hero::facing(crate::npcs::heading(degrees));
         }
     }
 }

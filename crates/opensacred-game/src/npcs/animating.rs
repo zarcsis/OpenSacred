@@ -544,7 +544,7 @@ pub(super) fn first_clip(
 /// hundredth (`0x584FE0`; 1.0 for a creature of none), looped its count of times; it ends at the
 /// clip's end, or 0.2 s before it for the slots 53 to 65 (`0x545204`), and the creature stands
 /// again (`stance`); one of the standing action, a script's, a parry, a fidget or an emerging
-/// creature's, starts and ends at the world's ticks alone ([`ScriptClip::turns`]). As the clip passes their shares, a cast's act is marked
+/// creature's, starts and ends at the world's ticks alone ([`ScriptClip::turns`]). As the clip passes their shares once its blend in has run (`0x51D472`), a cast's act is marked
 /// ([`ClipActs`]) and an art's hits are sent ([`ArtHit`]). A slot its model lacks plays nothing, a cast of one
 /// acting at once. Shaddar's clip of the slot 163 never ends: at each world's tick past its blend
 /// in where the share of its span left is below 0.35 or above 0.85 it leaps back to its half,
@@ -611,12 +611,13 @@ pub(super) fn script_clips(
                 }
                 continue;
             }
-            // A cast's act at its share of the clip, or as it ends.
-            // Not followed (#5455): the original's creature's cast acts only after its clip's
-            // blend (`0x51D472`), as the hero's does.
+            // A cast's act at its share of the clip once its blend in has run (`0x51D472`), or
+            // as it ends.
             let acts = clip.acts_at.is_some_and(|share| {
                 player.animation(node).is_none_or(|active| {
-                    active.is_finished() || active.seek_time() >= length * share
+                    active.is_finished()
+                        || (active.elapsed() >= CLIP_IN.as_secs_f32()
+                            && active.seek_time() >= length * share)
                 })
             });
             let ended = player.animation(node).is_none_or(|active| {
