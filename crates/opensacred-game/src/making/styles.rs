@@ -355,8 +355,8 @@ pub(super) fn make(
     };
     let by_day = around
         .clock
-        .as_ref()
-        .is_none_or(|clock| clock.phase() == crate::daynight::Phase::Day);
+        .as_deref()
+        .is_none_or(crate::daynight::Clock::is_day);
     for (
         hero,
         transform,

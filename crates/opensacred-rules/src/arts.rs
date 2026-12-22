@@ -985,16 +985,34 @@ pub fn knockback_chance(level: u32, (creature, target): (u32, u32), boss: bool, 
     chance * 100.0
 }
 
+/// The spell of the first table that the weapon art `art` casts (`0x4D1E10`): 1018 (8), 1019
+/// (51), 1044 (47) and the Dark Elf's traps 1049 to 1053 ([`trap_spell`]); none for another.
+pub fn cast_spell(art: u16) -> Option<u16> {
+    match art {
+        1018 => Some(8),
+        1019 => Some(51),
+        1044 => Some(47),
+        1049..=1053 => Some(trap_spell(art)),
+        _ => None,
+    }
+}
+
+/// The ratio `min(1, 5·L/M)` of a kick's reach and knockback (`0x4FF0B0`, `0x5893B0`), 1 for a
+/// target level of 0.
+pub fn kick_ratio(level: u32, target: u32) -> f64 {
+    if target == 0 {
+        1.0
+    } else {
+        (f64::from(5 * level) / f64::from(target)).min(1.0)
+    }
+}
+
 /// How far a kick of `record` at the level in play `level` knocks back its target of level
 /// `target` (`0x4FF0B0`): `[+0x60] · min(1, 5L/M)` in whole units, none at 10 or less; the
 /// target slides away from the kicker at [`KNOCKBACK_SPEED`] until it has gone that far
 /// (`0x594D12`).
 pub fn knockback(record: &WeaponArt, level: u32, target: u32) -> Option<u32> {
-    let ratio = if target == 0 {
-        1.0
-    } else {
-        (f64::from(5 * level) / f64::from(target)).min(1.0)
-    };
+    let ratio = kick_ratio(level, target);
     let distance = whole_units(f64::from(record.value_60[0]) * ratio);
     u32::try_from(distance)
         .ok()
@@ -1460,14 +1478,9 @@ impl Entry {
         u32::from(self.level) + u32::from(self.bonus)
     }
 
-    /// The kind whose uses start its regeneration (`0x562470`): its table's, the spells' for
-    /// 1019 and 1085 to 1087.
+    /// The kind whose uses start its regeneration ([`kind_of`]).
     pub fn kind(&self) -> Table {
-        if matches!(self.art, 1019 | 1085..=1087) {
-            Table::Spells
-        } else {
-            self.table
-        }
+        kind_of(self.art, self.table)
     }
 
     /// Whether it regenerates at the spells' speed (`0x562730`): an art of the first table, and
@@ -1475,6 +1488,30 @@ impl Entry {
     fn at_spells_speed(&self) -> bool {
         self.table == Table::Spells || self.art == 1019
     }
+}
+
+/// The table an art of id `art` belongs to by id: spells below 1000, weapon arts from 1000 up.
+pub fn table_of(art: u16) -> Table {
+    if art < 1000 {
+        Table::Spells
+    } else {
+        Table::WeaponArts
+    }
+}
+
+/// The kind whose uses start the regeneration of `art` of `table` (`0x562470`): its table's, the
+/// spells' for 1019 and 1085 to 1087.
+pub fn kind_of(art: u16, table: Table) -> Table {
+    if matches!(art, 1019 | 1085..=1087) {
+        Table::Spells
+    } else {
+        table
+    }
+}
+
+/// The kind whose uses start the regeneration of `art` by its id alone ([`table_of`], [`kind_of`]).
+pub fn art_kind(art: u16) -> Table {
+    kind_of(art, table_of(art))
 }
 
 /// A creature as its arts take it.
@@ -1939,7 +1976,7 @@ impl Arts {
     pub fn level_in_play(&self, art: u16, creature: Creature) -> Option<u32> {
         match self.get(own(art, creature.kind)) {
             Some(entry) => Some(entry.in_play()),
-            None if !creature.player => Some(creature.level / 5 + 1),
+            None if !creature.player => Some(crate::fight::creature_spell_base(creature.level)),
             None => None,
         }
     }

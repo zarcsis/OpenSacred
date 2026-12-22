@@ -37,6 +37,26 @@ pub struct Picked {
     pub level: Level,
 }
 
+/// Where `ray` crosses the horizontal plane at `height`.
+pub fn at_height(ray: Ray3d, height: f32) -> Vec3 {
+    let along = (height - ray.origin.y) / ray.direction.y;
+    ray.origin + ray.direction.as_vec3() * along
+}
+
+/// The order's point on the ground or a floor under `ray` for a hero at `(y, level)` ([`pick`]),
+/// falling back to [`at_height`] where no walkable cell is picked or the world is absent.
+pub fn order_point(
+    ray: Ray3d,
+    heights: Option<&Heights>,
+    buildings: Option<&Buildings>,
+    (y, level): (f32, Level),
+) -> Vec3 {
+    heights
+        .zip(buildings)
+        .and_then(|(heights, buildings)| pick(ray, heights, buildings, (y, level)))
+        .map_or_else(|| at_height(ray, y), |picked| picked.point)
+}
+
 /// The cell under `ray`, the line of sight of a point of the screen, for a hero standing at
 /// height `y` on `level`: of the cells the walk passes, on the ground and on each floor of a
 /// building there that counts, the walkable one whose point at its height lies near the

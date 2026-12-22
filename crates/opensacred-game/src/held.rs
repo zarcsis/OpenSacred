@@ -292,15 +292,7 @@ fn drop_held(
     let toward = pointer
         .0
         .and_then(|cursor| camera.viewport_to_world(view, cursor).ok())
-        .map(
-            |ray| match pick::pick(ray, &heights, &buildings, (here.y, level)) {
-                Some(picked) => picked.point,
-                None => {
-                    let along = (here.y - ray.origin.y) / ray.direction.y;
-                    ray.origin + ray.direction.as_vec3() * along
-                }
-            },
-        )
+        .map(|ray| pick::order_point(ray, Some(&heights), Some(&buildings), (here.y, level)))
         .map_or(hero_cell, |point| paths::cell_of(point.x, point.z));
     let cell = drop_cell(hero_cell, toward, |cell| heights.walkable_at(cell, level));
     let Some(held) = pack.held.take() else {

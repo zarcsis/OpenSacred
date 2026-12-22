@@ -3449,3 +3449,53 @@ fn an_arts_tooltip_grows_no_time_from_one_of_the_least() {
     let (time, next) = told_times(&tables, (3000, 3000), (1, true), |_| Some(4.0), speeds);
     assert!((time - 8.0).abs() < 1e-9 && next.is_some_and(|next| (next - 8.0).abs() < 1e-9));
 }
+
+#[test]
+fn shared_art_helpers_match_their_tables_and_bounds() {
+    for (art, expected) in [
+        (1018, Some(8)),
+        (1019, Some(51)),
+        (1044, Some(47)),
+        (1049, Some(45)),
+        (1050, Some(6)),
+        (1051, Some(48)),
+        (1052, Some(12)),
+        (1053, Some(46)),
+        (1048, None),
+        (1054, None),
+        (0, None),
+    ] {
+        assert_eq!(cast_spell(art), expected, "{art}");
+    }
+    assert_eq!(kick_ratio(1, 0), 1.0);
+    assert!((kick_ratio(1, 10) - 0.5).abs() < 1e-12);
+    assert!((kick_ratio(2, 10) - 1.0).abs() < 1e-12);
+    assert!((kick_ratio(3, 10) - 1.0).abs() < 1e-12);
+    assert_eq!(table_of(999), Table::Spells);
+    assert_eq!(table_of(1000), Table::WeaponArts);
+    for (art, expected) in [
+        (18, Table::Spells),
+        (999, Table::Spells),
+        (1000, Table::WeaponArts),
+        (1018, Table::WeaponArts),
+        (1019, Table::Spells),
+        (1084, Table::WeaponArts),
+        (1085, Table::Spells),
+        (1086, Table::Spells),
+        (1087, Table::Spells),
+        (1088, Table::WeaponArts),
+    ] {
+        assert_eq!(art_kind(art), expected, "{art}");
+    }
+    assert!(Aim::<()>::Ground.admitted());
+    assert!(Aim::<()>::Toward.admitted());
+    assert!(Aim::<()>::Itself.admitted());
+    assert!(Aim::At(()).admitted());
+    assert!(!Aim::<()>::WantsDead.admitted());
+    assert!(!Aim::<()>::WantsFriend.admitted());
+    assert!(!Aim::<()>::Nothing.admitted());
+    assert_eq!(crate::fight::creature_spell_base(0), 1);
+    assert_eq!(crate::fight::creature_spell_base(4), 1);
+    assert_eq!(crate::fight::creature_spell_base(5), 2);
+    assert_eq!(crate::fight::creature_spell_base(25), 6);
+}

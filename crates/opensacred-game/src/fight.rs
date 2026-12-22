@@ -1920,8 +1920,8 @@ fn damage_of(
         let was = lusts.get(hit.attacker).map_or(0.0, |lust| lust.0);
         let by_day = around
             .clock
-            .as_ref()
-            .is_some_and(|clock| clock.phase() == crate::daynight::Phase::Day);
+            .as_deref()
+            .is_some_and(crate::daynight::Clock::is_day);
         let place = strike.striker.from;
         let dungeon = around
             .dungeons

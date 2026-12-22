@@ -54,8 +54,8 @@ const ARMOUR: [u8; 10] = [6, 17, 18, 19, 21, 22, 23, 24, 25, 33];
 /// The skills of the lores' names (`9399 +` the skill) and of the armour's pace.
 pub(super) const SKILL_NAMES: u32 = 9399;
 const ARMOUR_LORE: u8 = 11;
-/// The classes' bits of a record's word `+0x04` and their indices (`0x43C250`), the index the
-/// name's text, and each index's colour.
+/// The classes' bits of a record's word `+0x04` and their indices, the index the name's text
+/// (`crate::game::class_colour`).
 const CLASS_BITS: [(u32, u32); 8] = [
     (0, 1),
     (1, 2),
@@ -65,18 +65,6 @@ const CLASS_BITS: [(u32, u32); 8] = [
     (5, 6),
     (22, 8),
     (23, 9),
-];
-const CLASS_COLOURS: [u32; 10] = [
-    0xFFEF_EFEF,
-    0xFF87_CEFA,
-    0xFFE3_8217,
-    0xFF6C_4CE5,
-    0xFFA0_20F0,
-    0xFF22_8B22,
-    0xFFB7_5555,
-    0xFFB7_5555,
-    0xFF00_FFFF,
-    0xFFFF_6C00,
 ];
 /// The plain colour of a name and of every class.
 const PLAIN: u32 = 0xFFEF_EFEF;
@@ -405,7 +393,7 @@ fn name_lines(item: &Item, words: &Words) -> Vec<Line> {
     if let Some(index) = single_class(word) {
         lines.push(Line::of(
             words.of(&index.to_string()),
-            CLASS_COLOURS[usize::try_from(index).unwrap_or(0)],
+            crate::game::class_colour(index),
         ));
     }
     if item.category == WEAPON {
@@ -470,9 +458,7 @@ fn class_colour(word: u32) -> u32 {
         .iter()
         .rev()
         .find(|&&(bit, _)| word & (1 << bit) != 0)
-        .map_or(PLAIN, |&(_, index)| {
-            CLASS_COLOURS[usize::try_from(index).unwrap_or(0)]
-        })
+        .map_or(PLAIN, |&(_, index)| crate::game::class_colour(index))
 }
 
 /// The index of a record's one class, none for a record of several or none (`0x5C14C0`).
@@ -781,7 +767,7 @@ fn bonus_line(bonus: &Bonus, leech: f32, words: &Words) -> Option<Line> {
         15 => pieces.push(Piece::Text(format!("{} ", words.of("1183")), WHITE)),
         class => pieces.push(Piece::Text(
             format!("{} ", words.of(&class.to_string())),
-            CLASS_COLOURS[usize::try_from(class).unwrap_or(0).min(9)],
+            crate::game::class_colour(class),
         )),
     }
     // The opponent by the condition's low byte: a class of creatures of the table at `0x8EB79C`

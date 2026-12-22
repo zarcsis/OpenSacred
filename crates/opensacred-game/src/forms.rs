@@ -415,9 +415,7 @@ fn sunburn(
             .bypass_change_detection()
             .sun_marks(seconds.min(crate::effects::STEP_AT_MOST));
         let at = place.translation();
-        let by_day = clock
-            .as_ref()
-            .is_some_and(|clock| clock.phase() == crate::daynight::Phase::Day);
+        let by_day = clock.as_deref().is_some_and(crate::daynight::Clock::is_day);
         let dungeon = dungeons
             .as_ref()
             .is_some_and(|dungeons| dungeons.holds(at.x, at.z));

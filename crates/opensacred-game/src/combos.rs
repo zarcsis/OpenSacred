@@ -364,21 +364,12 @@ fn order(
     // The order's creature whatever the pick gives, each step's kind then deciding by it
     // ([`combos::step_target`]).
     let target = under.0.filter(|&entity| creatures.contains(entity));
-    let along = (hero.translation().y - ray.origin.y) / ray.direction.y;
-    let ground = heights
-        .as_deref()
-        .zip(buildings.as_deref())
-        .and_then(|(heights, buildings)| {
-            crate::pick::pick(
-                ray,
-                heights,
-                buildings,
-                (hero.translation().y, body.level()),
-            )
-        })
-        .map_or(ray.origin + ray.direction.as_vec3() * along, |picked| {
-            picked.point
-        });
+    let ground = crate::pick::order_point(
+        ray,
+        heights.as_deref(),
+        buildings.as_deref(),
+        (hero.translation().y, body.level()),
+    );
     info!("combos: {id:#x} runs on {target:?}");
     run.start(Run {
         index,

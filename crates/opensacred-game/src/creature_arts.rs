@@ -467,48 +467,34 @@ fn strike(
         let here = at.translation();
         let strikes = match makes.style {
             Style::Attacke => {
-                // A creature by its id: its place, its whole distance, the two's reach, whether
-                // it lives, and whether it lives and the maker may strike it by their sides.
-                let candidate = |id: usize, entity: Entity| {
+                // A creature by its id: its whole distance, the two's reach, whether it lives,
+                // and whether it lives and the maker may strike it by their sides.
+                let candidate = |entity: Entity| {
                     let (_, there, health, other, hero) = targets.get(entity).ok()?;
                     let size = other
                         .map(|other| other.size())
                         .or(hero.map(|size| size.0))
                         .unwrap_or(minds::SIZE);
                     let alive = health.current > 0;
-                    let candidate = arts::Candidate {
-                        id: u32::try_from(id).unwrap_or(u32::MAX),
+                    Some(arts::Candidate {
+                        id: 0,
                         distance: crate::making::whole_distance(there.translation(), here),
                         reach: minds::reach(mind.size(), size),
                         hostile: alive && other.is_some_and(|other| mind.hostile_to(other)),
                         alive,
-                    };
-                    Some((entity, there.translation(), candidate))
+                    })
                 };
-                let mut listed: Vec<(Entity, Vec3, arts::Candidate)> = Vec::new();
-                for &entity in nearest.hostiles.iter().filter(|&&e| e != point.creature) {
-                    if let Some(found) = candidate(listed.len(), entity) {
-                        listed.push(found);
-                    }
-                }
-                let target = listed
+                let listed: Vec<(Entity, arts::Candidate)> = nearest
+                    .hostiles
                     .iter()
-                    .find(|(entity, ..)| *entity == makes.target)
-                    .copied()
-                    .or_else(|| candidate(listed.len(), makes.target));
-                let others: Vec<arts::Candidate> = listed.iter().map(|&(.., c)| c).collect();
-                let chosen = target.and_then(|target| {
-                    let id = arts::attacke_target(Some(target.2), &others)?;
-                    if id == target.2.id {
-                        return Some(target);
-                    }
-                    usize::try_from(id)
-                        .ok()
-                        .and_then(|index| listed.get(index))
-                        .copied()
-                });
+                    .filter(|&&e| e != point.creature)
+                    .filter_map(|&entity| Some((entity, candidate(entity)?)))
+                    .collect();
+                let found = candidate(makes.target);
+                let chosen =
+                    found.and_then(|_| crate::making::attacke_next(makes.target, found, &listed));
                 match chosen {
-                    Some((entity, there, _)) => {
+                    Some(entity) => {
                         if entity != makes.target {
                             debug!(
                                 "creature_arts: {} takes {entity} for its art's target",
@@ -516,7 +502,8 @@ fn strike(
                             );
                             makes.target = entity;
                             if let Some(mut transform) = transform
-                                && let Some(rotation) = turned(here, there, 0.0)
+                                && let Ok((_, there, ..)) = targets.get(entity)
+                                && let Some(rotation) = turned(here, there.translation(), 0.0)
                             {
                                 transform.rotation = rotation;
                             }

@@ -53,6 +53,22 @@ pub enum Class {
     Vampiress,
 }
 
+/// The colour of the creature type `kind` (`0x43C250`), as ARGB: the hero classes 1 to 9 (the
+/// Vampiress by day 6 and by night 7 sharing hers), opaque black for 0 and any other.
+pub(crate) fn class_colour(kind: u32) -> u32 {
+    match kind {
+        1 => 0xFF87_CEFA,
+        2 => 0xFFE3_8217,
+        3 => 0xFF6C_4CE5,
+        4 => 0xFFA0_20F0,
+        5 => 0xFF22_8B22,
+        6 | 7 => 0xFFB7_5555,
+        8 => 0xFF00_FFFF,
+        9 => 0xFFFF_6C00,
+        _ => 0xFF00_0000,
+    }
+}
+
 impl Class {
     /// The class's name in the menus.
     pub fn name(self) -> &'static str {
@@ -116,18 +132,9 @@ impl Class {
             .find(|class| class.creature() == creature)
     }
 
-    /// The class's colour (`0x43C250`), as ARGB: a saved hero's label's on its pedestal.
+    /// The class's colour ([`class_colour`]), as ARGB: a saved hero's label's on its pedestal.
     pub fn colour(self) -> u32 {
-        match self {
-            Class::Seraphim => 0xFF87_CEFA,
-            Class::Gladiator => 0xFFE3_8217,
-            Class::Mage => 0xFF6C_4CE5,
-            Class::DarkElf => 0xFFA0_20F0,
-            Class::WoodElf => 0xFF22_8B22,
-            Class::Vampiress => 0xFFB7_5555,
-            Class::Dwarf => 0xFF00_FFFF,
-            Class::Daemon => 0xFFFF_6C00,
-        }
+        class_colour(self.creature())
     }
 
     /// The item that the class has in a slot of its own whenever that slot is empty, and the slot

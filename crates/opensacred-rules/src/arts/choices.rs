@@ -150,6 +150,17 @@ pub enum Aim<T> {
     Nothing,
 }
 
+impl<T> Aim<T> {
+    /// Whether the launch test admits the order: every outcome that aims at a point, the maker or
+    /// a creature, not a refusal or nothing.
+    pub fn admitted(&self) -> bool {
+        matches!(
+            self,
+            Self::Ground | Self::Toward | Self::Itself | Self::At(_)
+        )
+    }
+}
+
 /// What lies under the cursor as an order of an art is given, for its launch test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Under<T> {
