@@ -759,7 +759,7 @@ pub(crate) fn stare(
             (kind.weapon_arts, Table::WeaponArts),
         ] {
             if drains {
-                arts.arts.start(seconds, table, None, 0);
+                arts.arts.start(seconds, table, None);
             }
         }
     }

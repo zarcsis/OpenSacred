@@ -610,18 +610,11 @@ fn a_use_starts_every_art_of_its_kind_each_held_to_its_time() {
     ]);
     assert!(arts.ready(1071));
     let time = arts.time_of(1071, &tables());
-    arts.start(time, Table::WeaponArts, None, 0);
+    arts.start(time, Table::WeaponArts, None);
     let remaining: Vec<f32> = arts.entries.iter().map(|e| e.remaining).collect();
     // 1071's 15 s, 1057's own 8 s; the spell of the other kind stays ready.
     assert_eq!(remaining, [15.0, 8.0, 0.0]);
     assert!(!arts.ready(1071) && arts.ready(18) && arts.ready(1002));
-    // The weapon arts' flag, which nothing of the original sets, would take the time to 0.8 of it.
-    let mut quicker = arts.clone();
-    quicker.entries.iter_mut().for_each(|e| e.remaining = 0.0);
-    quicker.start(15.0, Table::WeaponArts, None, QUICKER_WEAPON_ARTS);
-    assert_eq!(quicker.entries[0].remaining, 12.0);
-    quicker.start(15.0, Table::Spells, None, QUICKER_WEAPON_ARTS);
-    assert_eq!(quicker.entries[2].remaining, 15.0);
     // An art the creature lacks adds its record's time at level 0.
     assert_eq!(arts.time_of(1059, &tables()), 10.0);
 }
@@ -637,14 +630,14 @@ fn the_traps_and_the_bites_start_their_own() {
             .to_vec(),
     };
     // A trap's use starts the traps, and an art of the other group, not the Attacke.
-    arts.start(10.0, Table::WeaponArts, Some(1047), 0);
+    arts.start(10.0, Table::WeaponArts, Some(1047));
     let remaining = |arts: &Arts| arts.entries.iter().map(|e| e.remaining).collect::<Vec<_>>();
     assert_eq!(remaining(&arts), [10.0, 0.0, 10.0]);
     // The Attacke's use starts the arts of no group alone.
-    arts.start(5.0, Table::WeaponArts, Some(1067), 0);
+    arts.start(5.0, Table::WeaponArts, Some(1067));
     assert_eq!(remaining(&arts), [10.0, 5.0, 10.0]);
     // Without a group, every art of the kind.
-    arts.start(5.0, Table::WeaponArts, None, 0);
+    arts.start(5.0, Table::WeaponArts, None);
     assert_eq!(remaining(&arts), [15.0, 10.0, 15.0]);
 }
 
@@ -2905,28 +2898,26 @@ fn a_hurled_weapons_damages_are_raised_and_rolled_at_the_hundredth() {
 }
 
 #[test]
-fn the_dark_elfs_and_the_generic_rundum_knock_back_200() {
-    assert_eq!(rundum_knockback(1065), Some(200.0));
-    assert_eq!(rundum_knockback(1000), Some(200.0));
-    for art in [1020, 1057, 1061, 1069, 1073, DWARF_RUNDUM] {
+fn the_dark_elfs_rundum_knocks_back_200() {
+    assert_eq!(rundum_knockback(1065), Some(RUNDUM_KNOCKBACK));
+    for art in [1000, 1020, 1057, 1061, 1069, 1073, DWARF_RUNDUM] {
         assert_eq!(rundum_knockback(art), None, "{art}");
     }
 }
 
 #[test]
 fn a_rundums_regeneration_starts_by_its_class() {
-    // A fifth again per creature for the Seraphim's, the Wood Elf's, the Dark Elf's, the
-    // Vampiress's and the generic 1000; not the Gladiator's nor the Dwarf's.
+    // A fifth again per creature for the Seraphim's, the Wood Elf's, the Dark Elf's and the
+    // Vampiress's; not the Gladiator's, the Dwarf's nor the unused 1000.
     assert!(
-        [1000, 1020, 1038, 1061, 1065, 1069, 1073]
+        [1020, 1038, 1061, 1065, 1069, 1073]
             .into_iter()
             .all(rundum_hops)
     );
-    assert!(!rundum_hops(1057) && !rundum_hops(DWARF_RUNDUM));
+    assert!(!rundum_hops(1000) && !rundum_hops(1057) && !rundum_hops(DWARF_RUNDUM));
     assert_eq!(RUNDUM_HOP, 0.2);
-    // The first frame: none for 1000, the Gladiator's and the Dwarf's, the Dark Elf's own
-    // group, the others none.
-    assert_eq!(rundum_starts(1000), None);
+    // The first frame: none for the Gladiator's and the Dwarf's, the Dark Elf's own group, the
+    // others none.
     assert_eq!(rundum_starts(GLADIATOR_RUNDUM), None);
     assert_eq!(rundum_starts(DWARF_RUNDUM), None);
     // The Gladiator's below 0.7 of its clip left, as his bones first strike, the Dwarf's below
