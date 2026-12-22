@@ -2729,6 +2729,104 @@ fn a_ready_art_on_the_hostile_under_the_cursor_is_made_on_it_at_the_grounds_poin
 }
 
 #[test]
+fn a_launch_type_3_art_keeps_the_creature_under_the_cursor_and_does_not_refuse_a_peaceful_one() {
+    // docs/re/arts.md, "The special weapon arts" (#5366): launch type 3 preserves the creature
+    // under the cursor in `Making.target` alongside the cursor cell's point, without routing it
+    // through `order`'s hostile/friend creature arm.
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let (here, there, over) = (at(5.0, 5.0), at(8.0, 5.0), at(8.0, 7.0));
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[]));
+    let mut panther = weapon_art(1043, [1.0, 0.0], [0.0; 2], ([200, 0], [0; 2]));
+    panther.launch = 3;
+    let thorns = opensacred_data::tables::Spell {
+        id: 39,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 3,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[0; 2]; 3],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    let entry = |table: u32, id: u16| opensacred_data::heroes::HeroArt {
+        table,
+        id,
+        level: 1,
+        bonus: 0,
+        flags: 0,
+        time: 10.0,
+        factor: 1.0,
+        remaining: 0.0,
+    };
+    let mut arts = HeroArts::new_game(
+        std::path::Path::new("no assets"),
+        4,
+        &[entry(2, 1043), entry(1, 39)],
+        Vec::new(),
+        None,
+    );
+    arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: vec![thorns],
+        weapon_arts: vec![panther],
+    });
+    app.insert_resource(arts);
+    app.insert_resource(Selected(Some(1043)));
+    let goblin = goblin_under_cursor(&mut app, there, None);
+    let (making, ..) = press_right(&mut app, hero, (true, false), None);
+    let making = making.expect("1043 is made on the goblin");
+    assert_eq!((making.art, making.target), (1043, goblin));
+    assert!(making.point.is_some_and(|point| point.distance(over) < 1.0));
+
+    // Spell 39 (launch type 3) on the goblin keeps the goblin as its target for thorns to centre
+    // on its place rather than `over`.
+    app.insert_resource(Selected(Some(39)));
+    let (making, ..) = press_right(&mut app, hero, (true, false), None);
+    let making = making.expect("39 is made on the goblin");
+    assert_eq!((making.art, making.target), (39, goblin));
+    assert!(making.point.is_some_and(|point| point.distance(over) < 1.0));
+
+    // 1043 aimed at a peaceful creature keeps it as `Making.target`, does not refuse it as a
+    // non-hostile creature (no `Cut`), and turns the Dark Elf toward the creature rather than
+    // the cursor cell's point.
+    let mut stage = Stage::new(4, {
+        let mut r = weapon_art(1043, [1.0, 0.0], [0.0; 2], ([200, 0], [0; 2]));
+        r.launch = 3;
+        r
+    });
+    let start = at(0.0, 0.0);
+    let villager_at = at(0.0, 2.0);
+    let point = at(2.0, 0.0);
+    let villager = stage.creature(villager_at, false, 40);
+    let world = stage.app.world_mut();
+    world.insert_resource(crate::terrain::Heights::row(&[0x40, 0x40, 0x40]));
+    world.entity_mut(stage.hero).insert((
+        Transform::from_translation(start),
+        Making {
+            art: 1043,
+            target: villager,
+            point: Some(point),
+            level: None,
+        },
+    ));
+    stage.run(0.0, true);
+    let world = stage.app.world();
+    assert!(world.get::<Cut>(stage.hero).is_none());
+    assert!(world.get::<Refused>(stage.hero).is_none());
+    let facing = world.get::<Transform>(stage.hero).unwrap().rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(villager_at - start) * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {:?}",
+        hero::facing(villager_at - start)
+    );
+}
+
+#[test]
 fn an_art_not_ready_walks_the_hero_to_its_targets_place_and_under_ctrl_does_nothing() {
     // docs/re/arts.md, "The right button": the hero's handler takes an art not ready as an order
     // to walk to the target's place; with Ctrl held the hero neither moves, nor strikes, nor

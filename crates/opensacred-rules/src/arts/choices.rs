@@ -193,8 +193,9 @@ pub struct Under<T> {
 
 /// What the order of `art`, of the launch type `launch`, aims at with `under` under the cursor
 /// (`0x51D840`), its launch test skipped by Ctrl (`skipped`, [`super::launch_skipped`]): the type 3
-/// at the ground; the type 4 at a corpse; a spell of the type 5 on its caster toward the point; the
-/// type 2 on the maker picked, on a creature alive for the Daemon's forms ([`super::forms`],
+/// at a creature under the cursor (living or dead) else at the ground (`0x51D850`–`0x51D8B3`); the
+/// type 4 at a corpse; a spell of the type 5 on its caster toward the point; the type 2 on the
+/// maker picked, on a creature alive for the Daemon's forms ([`super::forms`],
 /// [`super::mount_turn`]), on a friend, refused on another creature, and on the maker over the
 /// ground (seen, #4046); the boons, frenzies, bolts and glance on the maker picked; the dash at the
 /// ground (seen, #4124); an art of the type 5 on the maker, toward the point over the ground; any
@@ -204,7 +205,7 @@ pub fn aim<T>(art: u16, launch: Option<u8>, skipped: bool, under: Under<T>) -> A
     use super::Style;
     let spell = art < 1000;
     match (launch, under.maker, under.hostile) {
-        (Some(3), ..) => Aim::Ground,
+        (Some(3), ..) => under.alive.or(under.dead).map_or(Aim::Ground, Aim::At),
         (Some(4), ..) => under.dead.map_or(Aim::WantsDead, Aim::At),
         (Some(5), ..) if spell => Aim::Toward,
         (Some(2), true, _) => Aim::Itself,
@@ -431,7 +432,7 @@ mod tests {
 
     #[test]
     fn an_order_aims_by_its_launch_type_its_style_and_what_lies_under_the_cursor() {
-        let ground = Under {
+        let ground = Under::<u32> {
             maker: false,
             hostile: None,
             dead: None,
@@ -460,8 +461,10 @@ mod tests {
             creature: true,
             ..ground
         };
-        // The point's type at the ground, the dead's at a corpse or refused.
-        assert_eq!(aim(1031, Some(3), false, hostile), Aim::Ground);
+        // The point's type keeps a creature under the cursor (living or dead) else aims at the
+        // ground; the dead's at a corpse or refused.
+        assert_eq!(aim(1031, Some(3), false, hostile), Aim::At(7));
+        assert_eq!(aim(1031, Some(3), false, ground), Aim::Ground);
         let corpse = Under {
             dead: Some(6),
             creature: true,
@@ -657,5 +660,31 @@ mod tests {
             ..hostile
         };
         assert_eq!(aim(1031, Some(2), false, maker), Aim::Itself);
+        // Launch type 3 keeps any creature (hostile, peaceful, or corpse) under the cursor, else
+        // aims at the ground (#5366).
+        let peaceful = Under {
+            hostile: None,
+            alive: Some(8),
+            ..hostile
+        };
+        let corpse = Under {
+            hostile: None,
+            alive: None,
+            dead: Some(9),
+            ..hostile
+        };
+        let ground = Under::<u32> {
+            maker: false,
+            hostile: None,
+            dead: None,
+            alive: None,
+            friend: None,
+            creature: false,
+        };
+        assert_eq!(aim(1043, Some(3), false, hostile), Aim::At(7));
+        assert_eq!(aim(1043, Some(3), false, peaceful), Aim::At(8));
+        assert_eq!(aim(39, Some(3), false, corpse), Aim::At(9));
+        assert_eq!(aim(1043, Some(3), false, maker), Aim::Ground);
+        assert_eq!(aim(39, Some(3), false, ground), Aim::Ground);
     }
 }

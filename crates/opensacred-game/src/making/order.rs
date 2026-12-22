@@ -328,17 +328,31 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             return;
         }
     }
-    // A boon is made where the hero stands, on itself, and the changeling there whatever
-    // its target (`0x50E6C0`, #4124); any other art on its target alive, within its
-    // distance.
+    // A boon is made where the hero stands, on itself, and the changeling and launch-type-3 point
+    // arts there whatever their target (`0x50E6C0`, #4124; docs/re/arts.md, "The Dark Elf's"); any
+    // other art on its target alive, within its distance.
     let changeling = arts::style(making.art) == Some(Style::Changeling);
-    // The changeling's creature, at its place of this tick.
-    let changelings_target = creatures
-        .get(making.target)
-        .ok()
-        .filter(|_| changeling && making.target != hero)
-        .map(|(_, at, ..)| at.translation());
-    if making.target != hero && !raises && !changeling {
+    let point_art = launch(arts, making.art) == Some(3);
+    // The creature targeted by a changeling or a launch-type-3 art, at its place of this tick.
+    let direct_target = ((changeling || point_art) && making.target != hero)
+        .then(|| {
+            creatures
+                .get(making.target)
+                .ok()
+                .map(|(_, at, ..)| at.translation())
+                .or_else(|| {
+                    point_art
+                        .then(|| {
+                            corpses
+                                .get(making.target)
+                                .ok()
+                                .map(|(at, _)| at.translation())
+                        })
+                        .flatten()
+                })
+        })
+        .flatten();
+    if making.target != hero && !raises && !changeling && !point_art {
         // On an enemy hostile; one of the launch type 2 on a friend, which the aim
         // admitted (#3124); else its launch test refuses it (`0x51D840`, its cases 1 and 2).
         let friendly = launch(arts, making.art) == Some(2);
@@ -501,8 +515,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
-        } else if changeling {
-            changelings_target.or(making.point)
+        } else if changeling || point_art {
+            direct_target.or(making.point)
         } else {
             making.point
         };
@@ -525,8 +539,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
-        } else if changeling {
-            changelings_target.or(making.point)
+        } else if changeling || point_art {
+            direct_target.or(making.point)
         } else {
             making.point
         };
