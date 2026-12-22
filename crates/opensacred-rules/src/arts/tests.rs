@@ -3404,28 +3404,34 @@ fn an_arts_tooltip_tells_its_time_over_its_kinds_speed_and_its_next_levels_by_it
     let none = |_: u16| None;
     let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
     // Not held: its record's at 0, or at 1 where the next level shows; no next block.
-    let (time, next) = told_times(&tables, (18, 18), (0, false), none, speeds);
+    let (time, next) = told_times(&tables, (18, 18), ((0, 0), false), none, speeds);
     assert!(close(time, 7.5) && next.is_none());
-    let (time, next) = told_times(&tables, (1059, 1059), (0, true), none, speeds);
+    let (time, next) = told_times(&tables, (1059, 1059), ((0, 0), true), none, speeds);
     assert!(close(time, 30.0) && next.is_none());
     // Held: its entry's, the next level's grown by its record from 3 to 4.
-    let (time, next) = told_times(&tables, (18, 18), (3, true), |_| Some(40.0), speeds);
+    let (time, next) = told_times(&tables, (18, 18), ((3, 0), true), |_| Some(40.0), speeds);
     assert!(close(time, 20.0) && next.is_some_and(|next| close(next, 20.0 * 51.0 / 42.0)));
     // A class's own `Rundum` with a bow: 1061's time, its entry's where held, and no growth.
-    let (time, next) = told_times(&tables, (1059, BOW_RUNDUM), (5, true), none, speeds);
+    let (time, next) = told_times(&tables, (1059, BOW_RUNDUM), ((5, 0), true), none, speeds);
     assert!(close(time, 10.0) && next.is_some_and(|next| close(next, 10.0)));
     let bow = |art: u16| (art == BOW_RUNDUM).then_some(7.0);
-    let (time, _) = told_times(&tables, (1059, BOW_RUNDUM), (5, false), bow, speeds);
+    let (time, _) = told_times(&tables, (1059, BOW_RUNDUM), ((5, 0), false), bow, speeds);
     assert!(close(time, 14.0));
     // A record's time of 0 at its level grows nothing; no speed tells a time all the same.
-    let (time, next) = told_times(&tables, (2000, 2000), (20, true), |_| Some(4.0), speeds);
+    let (time, next) = told_times(
+        &tables,
+        (2000, 2000),
+        ((20, 0), true),
+        |_| Some(4.0),
+        speeds,
+    );
     assert!(close(time, 8.0) && next.is_some_and(|next| close(next, 8.0)));
     let still = Speeds {
         spells: 0.0,
         weapon_arts: 0.0,
     };
     assert!(
-        told_times(&tables, (18, 18), (0, false), none, still)
+        told_times(&tables, (18, 18), ((0, 0), false), none, still)
             .0
             .is_finite()
     );
@@ -3434,6 +3440,41 @@ fn an_arts_tooltip_tells_its_time_over_its_kinds_speed_and_its_next_levels_by_it
     assert!(close(f64::from(speeds.of_art(1019)), 2.0));
     assert!(close(f64::from(speeds.of_art(1000)), 0.5));
     assert!(close(f64::from(speeds.of_art(1018)), 0.5));
+}
+
+#[test]
+fn an_arts_tooltip_grows_by_half_the_bonus_and_keeps_decreasing_records() {
+    let mut tables = tables();
+    tables.weapon_arts.push(weapon_art(3001, [10.0, 5.0], 0));
+    tables.weapon_arts.push(weapon_art(3002, [10.0, -2.0], 0));
+    let speeds = Speeds {
+        spells: 1.0,
+        weapon_arts: 1.0,
+    };
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    // 10 + 5L at base 1 with bonus 2: t(1,2) = 20, t(2,2) = 25, growth 1.25 (not 30/25 = 1.2).
+    assert!(close(time_with_bonus(&tables, 3001, 1, 2).unwrap(), 20.0));
+    assert!(close(time_with_bonus(&tables, 3001, 2, 2).unwrap(), 25.0));
+    let (time, next) = told_times(
+        &tables,
+        (3001, 3001),
+        ((1, 2), true),
+        |_| Some(20.0),
+        speeds,
+    );
+    assert!(close(time, 20.0) && next.is_some_and(|next| close(next, 25.0)));
+    // Held through bonus alone (base 0, bonus 2): t(0,2) = 15, t(1,2) = 20.
+    let (time, next) = told_times(
+        &tables,
+        (3001, 3001),
+        ((0, 2), true),
+        |_| Some(15.0),
+        speeds,
+    );
+    assert!(close(time, 15.0) && next.is_some_and(|next| close(next, 20.0)));
+    // Where a bonus does not add time (decreasing step), time_with_bonus keeps t(l) alone.
+    assert!(close(time_with_bonus(&tables, 3002, 1, 2).unwrap(), 8.0));
+    assert!(time_with_bonus(&tables, 9999, 1, 2).is_none());
 }
 
 #[test]
@@ -3446,7 +3487,7 @@ fn an_arts_tooltip_grows_no_time_from_one_of_the_least() {
         weapon_arts: 0.5,
     };
     // Its time at 1 is the least the growth asks above: the next level's is its own.
-    let (time, next) = told_times(&tables, (3000, 3000), (1, true), |_| Some(4.0), speeds);
+    let (time, next) = told_times(&tables, (3000, 3000), ((1, 0), true), |_| Some(4.0), speeds);
     assert!((time - 8.0).abs() < 1e-9 && next.is_some_and(|next| (next - 8.0).abs() < 1e-9));
 }
 
