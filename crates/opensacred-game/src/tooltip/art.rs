@@ -498,8 +498,9 @@ pub(crate) fn lines(
 /// The statistics window's damage of the art `art` (`0x6A6550`, docs/re/character.md, "The
 /// hovered lines and their panels"): each kind's least and most at the hero's level of it, a
 /// spell's of its record's effects times its multipliers (the traps' times their factor), a
-/// weapon art's of the weapon's damages `weapon` (or of its own values) times its factor by the
-/// art, each end `f·d + 0.5`; none where the hero holds no such art or neither record is found.
+/// weapon art's of the weapon's damages `weapon` (1013's and 1054's of `hero.thrown`, or of its
+/// own values) times its factor by the art, each end `f·d + 0.5`; none where the hero holds no
+/// such art or neither record is found.
 pub(crate) fn window_damage(
     art: u16,
     hero: &Hero,
@@ -551,9 +552,24 @@ pub(crate) fn window_damage(
     let weapons = weapon.map(|ends| ends.map(f64::from));
     let mut d = [[0.0; 2]; KINDS];
     let f = match id {
-        1004 | 1009 | 1060 | 1064 | 1068 | 1072 | 1076 | 1013 | 1054 => {
+        1004 | 1009 | 1060 | 1064 | 1068 | 1072 | 1076 => {
             d = weapons;
             w50
+        }
+        // 1013 takes the hurled weapon's own damages by its glance factor and its strike factor;
+        // 1054 takes the strike's damages by its strike factor, halved with two weapons as the
+        // strike carries it (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
+        1013 | 1054 => {
+            let (source, times) = if id == 1013 {
+                (hero.thrown.hurled, values.glance())
+            } else {
+                (hero.thrown.strike, 1.0)
+            };
+            let Some(source) = source else {
+                return Some([[0.0; 2]; KINDS]);
+            };
+            d = source.map(|ends| ends.map(f64::from));
+            times * values.strike()
         }
         1008 => {
             d = weapons;
@@ -1952,6 +1968,92 @@ mod tests {
         assert!(
             shown.contains(&"<1085>: 5 = 5+0+0+0".to_owned()),
             "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn the_statistics_window_damage_of_1013_and_1054_takes_their_thrown_damages() {
+        // docs/decisions/arts.md, "Arts' tooltips' numbers from their code": 1013 takes
+        // `thrown.hurled` by its glance and strike factors, and 1054 takes `thrown.strike` by its
+        // strike factor (halved with two weapons), ignoring the passed weapon damages.
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![weapon_art(1013), weapon_art(1054)],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1013, 1, 5.0),
+                entry(Table::WeaponArts, 1054, 1, 5.0),
+            ],
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let strike = [[10.0, 20.0], [0.0, 0.0], [5.0, 5.0], [0.0, 0.0]];
+        let hurled = [[8.0, 12.0], [0.0, 0.0], [0.0, 0.0], [2.0, 4.0]];
+        let other_weapon = [[99.0, 99.0]; KINDS];
+        let hero = |kind, halved, thrown| Hero {
+            kind,
+            level: 4,
+            arts: &arts,
+            speeds: Speeds {
+                spells: 1.0,
+                weapon_arts: 1.0,
+            },
+            multipliers: [1.0; KINDS],
+            spells: [1.0; KINDS],
+            attributes: [10.0; 6],
+            spent: [0; 6],
+            skills: &[],
+            ranged: false,
+            day: true,
+            rules: &rules,
+            halved,
+            thrown,
+            night_times: 1.0,
+            flight_times: 1.0,
+        };
+        let thrown = Thrown {
+            strike: Some(strike),
+            hurled: Some(hurled),
+        };
+        // 1013: glance = 1 + 10/200 = 1.05, strike factor = 1.3 (unhalved even with two weapons).
+        let glance = rules.glance_factor(&[], 10.0);
+        let factor_1013 = glance * f64::from(1.2_f32 + 0.1_f32);
+        let expected_1013 = hurled.map(|ends| ends.map(|e| factor_1013 * f64::from(e) + 0.5));
+        assert_eq!(
+            window_damage(1013, &hero(2, true, thrown), &tables, other_weapon),
+            Some(expected_1013)
+        );
+        // 1054: strike factor = 1.3 whole, 0.65 halved with two weapons.
+        let factor_1054 = f64::from(1.2_f32 + 0.1_f32);
+        let expected_1054 = strike.map(|ends| ends.map(|e| factor_1054 * f64::from(e) + 0.5));
+        assert_eq!(
+            window_damage(1054, &hero(1, false, thrown), &tables, other_weapon),
+            Some(expected_1054)
+        );
+        let expected_halved =
+            strike.map(|ends| ends.map(|e| 0.5 * factor_1054 * f64::from(e) + 0.5));
+        assert_eq!(
+            window_damage(1054, &hero(1, true, thrown), &tables, other_weapon),
+            Some(expected_halved)
+        );
+        // Without a weapon in hand, both return zeros.
+        assert_eq!(
+            window_damage(
+                1013,
+                &hero(2, false, Thrown::default()),
+                &tables,
+                other_weapon
+            ),
+            Some([[0.0; 2]; KINDS])
+        );
+        assert_eq!(
+            window_damage(
+                1054,
+                &hero(1, false, Thrown::default()),
+                &tables,
+                other_weapon
+            ),
+            Some([[0.0; 2]; KINDS])
         );
     }
 }

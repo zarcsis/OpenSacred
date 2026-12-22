@@ -106,6 +106,29 @@ pub(crate) fn argb(colour: u32) -> Color {
     Color::linear_rgba(r, g, b, a)
 }
 
+/// The strike and hurled damages of the hero's weapons for 1013 and 1054 (`art::Thrown`), shared
+/// by the art's tooltip and the statistics window (`0x56ACD0`).
+pub(crate) fn thrown(
+    holding: Option<&crate::fight::Holding>,
+    combat: &crate::fight::Combat,
+    tables: Option<&Tables>,
+    sets: Option<&crate::sets::WeaponSets>,
+) -> art::Thrown {
+    art::Thrown {
+        strike: holding
+            .is_some_and(|holding| holding.0.weapon)
+            .then_some(combat.damage),
+        hurled: tables.zip(sets).and_then(|(tables, sets)| {
+            let item = sets.hurled()?;
+            Some(
+                tables
+                    .own_values(item)
+                    .hurled_damage(combat.attributes, None),
+            )
+        }),
+    }
+}
+
 /// A piece of a tooltip's line: a text in its colour (`\c`, `\w`), or an image of the
 /// interface tinted by a colour with its alpha (`\g`, the line advancing by its width).
 #[derive(Clone, Debug, PartialEq)]
@@ -277,24 +300,12 @@ impl Weighing<'_, '_> {
                 .clips
                 .as_deref()
                 .is_some_and(|clips| clips.arts.iter().any(|art| art.halved)),
-            thrown: art::Thrown {
-                strike: self
-                    .holding
-                    .iter()
-                    .next()
-                    .is_some_and(|holding| holding.0.weapon)
-                    .then_some(combat.damage),
-                hurled: self.tables.as_deref().zip(self.sets.as_deref()).and_then(
-                    |(tables, sets)| {
-                        let item = sets.hurled()?;
-                        Some(
-                            tables
-                                .own_values(item)
-                                .hurled_damage(combat.attributes, None),
-                        )
-                    },
-                ),
-            },
+            thrown: thrown(
+                self.holding.iter().next(),
+                combat,
+                self.tables.as_deref(),
+                self.sets.as_deref(),
+            ),
             night_times: self
                 .holding
                 .iter()
