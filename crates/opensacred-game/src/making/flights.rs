@@ -320,7 +320,7 @@ pub(super) fn knock(
 }
 
 /// The least health of a creature that the stop ends what it does at (`0x54E788`).
-const STOPPED_FROM: u32 = 2;
+pub(crate) const STOPPED_FROM: u32 = 2;
 
 /// Stops the creature `creature` as a knock does, before its [`Knocked`] (the event 3's stop
 /// `0x54E6D0(0, 1)`; docs/re/arts.md, "The kicks"): its walk, its strikes, its art ordered or in

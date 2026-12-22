@@ -47,10 +47,17 @@ pub(super) fn behave(
         Option<Res<crate::daynight::Dungeons>>,
         Option<Res<crate::riding::Owned>>,
     ),
-    (hero, keys, hero_gait): (
-        Query<(Entity, &Transform, &Body, Option<&crate::attack::Attack>)>,
+    (hero, keys): (
+        Query<(
+            Entity,
+            &Transform,
+            &Body,
+            Option<&crate::attack::Attack>,
+            Has<crate::attack::Striking>,
+            Option<&crate::making::Making>,
+            Option<&crate::making::Playing>,
+        )>,
         crate::controls::Keys,
-        Option<Res<crate::hero::Hero>>,
     ),
     cameras: Query<&Projection, crate::iso::Eye>,
     doors: Query<(Entity, &Object, &Door), Without<Mind>>,
@@ -66,24 +73,22 @@ pub(super) fn behave(
         ),
     >,
     forms: Option<Res<crate::forms::Forms>>,
-    (followers, queued, arms, clips, (ran, once)): (
+    (followers, queued, script_clips, arms, clips, (ran, once), partner_info): (
         Query<(), With<crate::followers::Follower>>,
-        Query<
-            (),
-            Or<(
-                With<crate::npcs::ScriptQueue>,
-                With<crate::npcs::ScriptClip>,
-            )>,
-        >,
+        Query<(), With<crate::npcs::ScriptQueue>>,
+        Query<&crate::npcs::ScriptClip>,
         Query<&crate::npcs::Arms>,
         Query<&crate::npcs::Npc>,
         (
             Query<(), With<Ran>>,
             Query<(), Or<(With<crate::npcs::ScriptClip>, With<Talks>)>>,
         ),
+        PartnerInfo,
     ),
 ) {
-    let Some((the_hero, hero, body, attack)) = hero.iter().next() else {
+    let Some((the_hero, hero, body, attack, hero_striking, hero_making, hero_playing)) =
+        hero.iter().next()
+    else {
         return;
     };
     // The hero's own horse, linked to the hero (`+0x570`).
@@ -92,10 +97,16 @@ pub(super) fn behave(
     let quests = quests.map_or(0, |counts| counts.0.quests);
     // The hero shoos the children standing with Shift held, the walk's key (`0x4F2AD7`, #1364).
     let shoos = body.moving().is_none() && keys.pressed(crate::controls::Action::Walk);
-    // The hero attacks while its attack has a target (`0x4EB890`).
-    let hero_attacks = attack.is_some_and(|attack| attack.target().is_some());
-    // The hero's gait, which a child that follows her takes (docs/re/ai.md, "Partners").
-    let hero_runs = hero_gait.is_none_or(|hero| hero.gait == crate::hero::Gait::Run);
+    // The hero attacks in the AI's states 4 or 8 (`Attack::target`), action 3 or 5 (`Striking`),
+    // or AI states 6 or 11 (`Making`, `Playing`; `0x4EF373`–`0x4EF455`, `0x4EB890`).
+    let hero_attacks = attack.is_some_and(|attack| attack.target().is_some())
+        || hero_striking
+        || hero_making.is_some()
+        || hero_playing.is_some();
+    // The hero's gait kept standing (`+0x1F8`, `Body::gait`), 0 before its first step, which walks
+    // (`0x4EF687`–`0x4EF697`, `0x4EF6FD`–`0x4EF715`; docs/re/ai.md, "Partners", "The gait").
+    let hero_runs = body.gait() == Some(crate::hero::Gait::Run);
+    let hero_level = body.level();
     let hero = hero.translation;
     // Every creature as a guard sees it, for the nearest hostile to it, the hero among them
     // (`0x4EEE40`): the hero of its side 1 and a type of no exception's.
@@ -173,11 +184,17 @@ pub(super) fn behave(
         .iter()
         .filter_map(|(_, _, _, mind, _)| mind.partner)
         .filter_map(|partner| {
-            let (_, transform, _, mind, walk) = creatures.get(partner).ok()?;
+            let (_, transform, way, mind, walk) = creatures.get(partner).ok()?;
             let kept = (ran.contains(partner), once.contains(partner));
             Some((
                 partner,
-                Partner::creature(transform.translation, mind, walk, kept),
+                partner_info.creature(
+                    partner,
+                    (transform.translation, way.level),
+                    (mind, walk),
+                    kept,
+                    npcs.as_deref(),
+                ),
             ))
         })
         .collect();
@@ -230,9 +247,15 @@ pub(super) fn behave(
     let mut doings: Vec<(Entity, u16)> = Vec::new();
     let mut torches: Vec<(Entity, minds::Torch)> = Vec::new();
     for (entity, transform, way, mut mind, walk) in &mut creatures {
-        // A follower keeps by its master instead (`followers`), and one whose script's queue runs
-        // by its queue (`0x544890` at `0x545B1B`, #1220).
-        if followers.contains(entity) || queued.contains(entity) {
+        // A follower keeps by its master instead (`followers`), one whose script's queue runs by
+        // its queue (`0x544890` at `0x545B1B`, #1220), and one playing a non-standing clip
+        // (`!is_standing`) stands out of the standing action 0.
+        if followers.contains(entity)
+            || queued.contains(entity)
+            || script_clips
+                .get(entity)
+                .is_ok_and(|clip| !clip.is_standing())
+        {
             continue;
         }
         let here = transform.translation;
@@ -368,24 +391,25 @@ pub(super) fn behave(
                 mind.active = false;
                 continue;
             }
-            // Not followed (#5664): a partner in the action 3 or 5 or the AI's state 11 or 6 with
-            // `+0x158` set fights too (`0x4EF373`–`0x4EF455`).
             let found = if partner == the_hero {
-                Some(Partner::hero(hero, hero_runs, hero_attacks))
+                Some(Partner::hero(hero, hero_level, hero_runs, hero_attacks))
             } else {
                 followed.get(&partner).copied()
             };
-            // Not followed (#5665): the original finds its partner by its id's slot alone
-            // (`0x5FE000`), a dead one as its body, and stands where the slot holds no creature.
+            // Gone, dead or off-timer creature partners are forgotten at once (docs/decisions/ai.md,
+            // "A townsperson forgets a gone, dead or off-timer partner").
             let Some(found) = found else {
                 mind.partner = None;
                 continue;
             };
             let at = found.at;
-            // Not followed (#5659): it follows while it plays a clip once (`0x4EF4BD`).
             let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
             let danger = minds::in_danger(nearest_hostile, found.fights);
-            let why = follow(spot(here), spot(at), (found.player, danger));
+            let why = if once.contains(entity) {
+                follow_clip(spot(here), spot(at), (found.player, danger))
+            } else {
+                follow(spot(here), spot(at), (found.player, danger))
+            };
             debug!(
                 "ai: {entity} {why:?} from {:.0},{:.0} about {partner} at {:.0},{:.0}",
                 here.x, here.z, at.x, at.z
@@ -397,53 +421,77 @@ pub(super) fn behave(
                     Walk::to(to, way.level, mind.speed)
                 }
             };
-            // Not followed (#5661): its walk takes its partner's floor (`0x4EF6E4`–`0x4EF724`),
-            // and its step-off the ground or a floor up to its own at random
-            // (`0x4EF63C`–`0x4EF681`).
+            let mut meet = |mind: &mut Mind, rng: &mut Rng| {
+                let npc = clips.get(entity).ok();
+                let meeting = (&mut turns, &mut doings, &mut stops);
+                let met = (partner, &found);
+                match meets((entity, here), met, (mind, npc.is_some()), rng, meeting) {
+                    Talk::Slaps => {
+                        if let Some(npc) = npc {
+                            debug!("ai: {entity} slaps {partner}");
+                            let slot = npc.fidget_slot(minds::Fidget::Attack);
+                            commands
+                                .entity(entity)
+                                .insert(crate::npcs::ScriptClip::fidget(slot));
+                        }
+                    }
+                    Talk::Talks => {
+                        commands.entity(entity).insert(Talks);
+                    }
+                    Talk::Silent => {}
+                }
+            };
+            let order_off = |rng: &mut Rng| {
+                let to = point(runs_off(spot(here), spot(at), rng), at.y);
+                Walk::run(to, way.level, mind.run).onto(found.level)
+            };
             match why {
-                // In danger, its partner farther than 500, it stands (`0x4F363D`).
-                // Not followed (#5657): within 500 it is ordered off first (`0x539F60`).
+                // In danger beyond 500, or a creature partner in danger within 500 outside meeting
+                // distance (`0x4F363D`; docs/decisions/ai.md, "A follower of a creature partner in
+                // danger stands").
                 Why::Stands => {}
+                // A player partner in danger within 500 ordered off (`0x539F60(0)` at `0x4EF479`),
+                // partner kept.
+                Why::Flees => {
+                    walks.push((entity, order_off(&mut minds.rng)));
+                }
                 Why::Follows => {
-                    // Not followed (#5659): its walk's each search takes its partner's gait again
-                    // (`0x4F6073`–`0x4F61D9`).
-                    walks.push((entity, gait(at, found.run_after())));
+                    walks.push((entity, gait(at, found.run_after()).onto(found.level)));
                     if minds::forgets_on_its_way((at - here).xz().length()) {
                         mind.last = Some(partner);
                         mind.partner = None;
                     }
                 }
-                // To no point that it reaches it stands, its partner kept (`0x4F00B4`).
-                Why::StepsOff => {
+                // Within 150 it tries its step-off points first (`0x4EF565`–`0x4EF6AD`): with a
+                // point found, it rolls a floor `0..=f` of its own (`0x4EF63C`–`0x4EF681`) and
+                // either steps off (`<= 80`) or meets (`80 < d < 150`); with none reached it ends
+                // its tick (`0x4F00B4`), standing with its partner kept (or fleeing a player
+                // partner in danger).
+                Why::StepsOff | Why::StepsOffThenMeets => {
                     let reached = |to: Spot| reaches(here, way.level, to, &heights);
                     if let Some(target) = steps_off(spot(at), &mut minds.rng, reached) {
-                        let walk = gait(point(target, at.y), found.runs).stepping_off();
-                        walks.push((entity, walk));
-                    }
-                }
-                // Not followed (#5662): within 150 it steps off first, and stands with no point
-                // reached (`0x4F00B4`).
-                Why::Meets => {
-                    let npc = clips.get(entity).ok();
-                    let meeting = (&mut turns, &mut doings, &mut stops);
-                    let mind = (&mut *mind, npc.is_some());
-                    let met = (partner, &found);
-                    match meets((entity, here), met, mind, &mut minds.rng, meeting) {
-                        Talk::Slaps => {
-                            if let Some(npc) = npc {
-                                debug!("ai: {entity} slaps {partner}");
-                                let slot = npc.fidget_slot(minds::Fidget::Attack);
-                                commands
-                                    .entity(entity)
-                                    .insert(crate::npcs::ScriptClip::fidget(slot));
+                        let floor = heights.floor(way.level);
+                        let on = step_off_floor(floor.map_or(0, |(_, f)| f), &mut minds.rng);
+                        let onto = match floor {
+                            None => way.level,
+                            Some(_) if on == 0 => None,
+                            Some((building, _)) => {
+                                heights.floor_level(building, usize::from(on)).or(way.level)
                             }
+                        };
+                        if why == Why::StepsOff {
+                            let walk = gait(point(target, at.y), found.runs)
+                                .onto(onto)
+                                .stepping_off();
+                            walks.push((entity, walk));
+                        } else {
+                            meet(&mut mind, &mut minds.rng);
                         }
-                        Talk::Talks => {
-                            commands.entity(entity).insert(Talks);
-                        }
-                        Talk::Silent => {}
+                    } else if danger && found.player {
+                        walks.push((entity, order_off(&mut minds.rng)));
                     }
                 }
+                Why::Meets => meet(&mut mind, &mut minds.rng),
                 // Beyond 900 it forgets its partner, its last kept (`0x4EF6AF`–`0x4EF6DF`).
                 Why::GoesBack => mind.partner = None,
                 _ => {
@@ -451,6 +499,11 @@ pub(super) fn behave(
                     mind.partner = None;
                 }
             }
+            continue;
+        }
+        // Standing clips (`ScriptClip::fidget`, `PlayAnim`, parry) still skip the non-partner
+        // behaviours below.
+        if script_clips.contains(entity) {
             continue;
         }
         // Crowded in its cell, about it where its type is wide, and on the ground's cells too on
@@ -946,13 +999,24 @@ pub(super) fn behave(
     for (entity, walk) in walks {
         commands.entity(entity).insert(walk);
     }
-    // A partner stopped at a meeting stands in the AI's state 0, its behaviour ended
-    // (`0x54E6D0`).
+    // A partner stopped at a meeting stands in the AI's state 0, its behaviour and fight ended
+    // where its health is 2 or more (`0x54E6D0`).
     for entity in stops {
-        commands.entity(entity).remove::<Walk>();
-        if let Ok((.., mut mind, _)) = creatures.get_mut(entity) {
-            mind.active = false;
-        }
+        commands
+            .entity(entity)
+            .queue(|mut creature: EntityWorldMut| {
+                if creature
+                    .get::<crate::fight::Health>()
+                    .is_some_and(|health| health.current < crate::making::STOPPED_FROM)
+                {
+                    return;
+                }
+                if let Some(mut mind) = creature.get_mut::<Mind>() {
+                    mind.called_off();
+                    mind.active = false;
+                }
+                crate::making::stop(creature);
+            });
     }
     for (door, open) in swings {
         commands.entity(door).insert(Swing::to(open));

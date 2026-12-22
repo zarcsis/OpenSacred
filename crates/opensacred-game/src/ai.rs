@@ -43,7 +43,8 @@ use opensacred_rules::minds::{
     self, AT_THE_DOOR, AT_THE_DOOR_POINT, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen,
     Entry, Evening, Foe, Onlooks, Pursues, Pursuit, Senses, Settled, Shade, Spot, TakeUp, Walking,
     Why, activity, child, daemon_danger, daemon_near, door_in_the_way, evening_way, follow,
-    leaves_by_day, onlooks, opens, runs_from, steps_off, townsperson, trader_for,
+    follow_clip, leaves_by_day, onlooks, opens, runs_from, runs_off, step_off_floor, steps_off,
+    townsperson, trader_for,
 };
 use opensacred_rules::ways::DoorPoints;
 
