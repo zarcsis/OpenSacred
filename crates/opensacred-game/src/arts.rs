@@ -172,7 +172,7 @@ impl HeroArts {
             uses.push(time);
             return;
         }
-        self.arts.start(time, kind, group, 0);
+        self.arts.start(time, kind, group);
     }
 
     /// The waits of the held arts of `arts` set whole, each to its time, as the Vampiress's change

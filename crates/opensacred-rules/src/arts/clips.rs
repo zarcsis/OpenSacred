@@ -46,7 +46,9 @@ pub(super) const SERAPHIMS_ATTACKE: f32 = 0.73;
 /// `0x50E6C0`, the Dwarf's `0x514790`, the Daemon's `0x5192E0`; docs/re/arts.md, "The arts'
 /// clips" and "The other classes' clips"), and the generic `Attacke` 1002 and `Hardhit`
 /// 1001 of the type 3's `0x50CD10`: none with a bow or a crossbow (the classes 7 and 12, whose
-/// arts are shots, not here), nor for the Daemon's `Rundum` and the generic `Rundum` 1000. The Vampiress by night (7) plays her claws' column
+/// arts are shots, not here), nor for the Daemon's `Rundum` (she has none; the second table holds
+/// no 1090) or the generic `Rundum` 1000 (no hero class and no creature special orders it;
+/// [`style`] gives `None` for 1000). The Vampiress by night (7) plays her claws' column
 /// (**hypothesis**: her night form is the one of the flag `+0x14` bit `0x2000`).
 pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
     // A spell's clip is its slot's whatever the class and the hand, at the rate of the casts'

@@ -652,13 +652,12 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             });
             playing.last = Some(chosen);
             // A fifth of its time again for each new creature struck, by its class
-            // (`0x50F318`, `0x50758A`, `0x505434`, `0x50BAC7`, `0x50DA5D`; #2995).
+            // (`arts::rundum_hops`).
             if arts::rundum_hops(making.art) {
                 arts.start_with(making.art, arts::RUNDUM_HOP, Some(making.art));
             }
             // The whirling blow knocks back each creature it strikes by a kick's roll
-            // (`0x5038F0` at `0x50522A`), and so do the Dark Elf's 1065 and the
-            // generic 1000, 200 whatever its level (`0x5073CF`, #4066).
+            // (`0x5038F0` at `0x50522A`), and so does the Dark Elf's 1065 (`arts::rundum_knockback`).
             let knockback = if playing.style == Style::Whirl {
                 Some(to_f32(arts::whirl_knockback(record, playing.level)))
             } else {

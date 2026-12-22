@@ -145,11 +145,6 @@ const GROUPS: [&[u16]; 2] = [
     &[1051, 1052, 1053, 1048, 1049, 1047, 1050],
     &[1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037],
 ];
-/// The bits of the stats' `+0x148` that would take the time a use adds to 0.8 of it (`0x562470`):
-/// for the spells and for the weapon arts; nothing of the original sets either (docs/re/arts.md,
-/// "The regeneration").
-pub const QUICKER_SPELLS: u32 = 8;
-pub const QUICKER_WEAPON_ARTS: u32 = 4;
 /// What is still to run of an art that is ready, at most (`0x580DF0`).
 const READY: f32 = 0.01;
 /// The arts that `0x581D40` finds for the generic `Rundum`, `Hardhit`, `Attacke` and `Kick`
@@ -405,11 +400,10 @@ pub const RUNDUM_HOP: f32 = 0.2;
 
 /// Whether the `Rundum` `art` adds [`RUNDUM_HOP`] of its time for each new creature it strikes:
 /// the Seraphim's (1069, and the whirling blow 1020 of her case), the Wood Elf's (1061), the
-/// Dark Elf's (1065), the Vampiress's (1038, 1073) and the generic executor's 1000; not the
-/// Gladiator's, the Dwarf's nor the Daemon's (`0x5038F0`, `0x50AC00`, `0x506770`, `0x50E6C0`,
-/// `0x50CD10`).
+/// Dark Elf's (1065) and the Vampiress's (1038, 1073); not the Gladiator's, the Dwarf's nor the
+/// Daemon's (`0x5038F0`, `0x50AC00`, `0x506770`, `0x50E6C0`).
 pub fn rundum_hops(art: u16) -> bool {
-    matches!(art, 1000 | 1020 | 1038 | 1061 | 1065 | 1069 | 1073)
+    matches!(art, 1020 | 1038 | 1061 | 1065 | 1069 | 1073)
 }
 
 /// How far a creature slides that a `Rundum` knocks back by a kick's roll after each strike: the
@@ -418,21 +412,19 @@ pub fn rundum_hops(art: u16) -> bool {
 pub const RUNDUM_KNOCKBACK: f32 = 200.0;
 
 /// How far the `Rundum` `art` knocks back a creature it strikes, where a kick's roll lets it: the
-/// Dark Elf's 1065 (`0x506770` at `0x5073CF` and `0x507882`) and the generic executor's 1000
-/// (`0x50CD10` at `0x50D8CE` and `0x50DD5A`) [`RUNDUM_KNOCKBACK`]; none for the others, the
-/// Seraphim's whirling blow knocking by its own value ([`whirl_knockback`]).
+/// Dark Elf's 1065 (`0x506770` at `0x5073CF` and `0x507882`) [`RUNDUM_KNOCKBACK`]; none for the
+/// others, the Seraphim's whirling blow knocking by its own value ([`whirl_knockback`]).
 pub fn rundum_knockback(art: u16) -> Option<f32> {
-    matches!(art, 1000 | 1065).then_some(RUNDUM_KNOCKBACK)
+    (art == 1065).then_some(RUNDUM_KNOCKBACK)
 }
 
-/// How a `Rundum`'s first frame starts its regeneration: the generic executor's 1000
-/// none, the Gladiator's and the Dwarf's none ([`rundum_starts_late`]), the Dark Elf's 1065 its
-/// own id the group (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's 1038 and
-/// 1073 so its time to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a start of
-/// no group, `None` no start.
+/// How a `Rundum`'s first frame starts its regeneration: the Gladiator's and the Dwarf's none
+/// ([`rundum_starts_late`]), the Dark Elf's 1065 its own id the group (`0x5070E8`), every other
+/// with the group 0 (`None`: the Vampiress's 1038 and 1073 so its time to her bites and bats 1030
+/// to 1037 too, `0x50EF94`); `Some(None)` a start of no group, `None` no start.
 pub fn rundum_starts(art: u16) -> Option<Option<u16>> {
     match art {
-        1000 | GLADIATOR_RUNDUM | DWARF_RUNDUM => None,
+        GLADIATOR_RUNDUM | DWARF_RUNDUM => None,
         1065 => Some(Some(art)),
         _ => Some(None),
     }
@@ -2124,25 +2116,15 @@ impl Arts {
 
     /// A use of an art of `kind` (`0x562470`, which its executor calls once, at its first strike
     /// or its cast): `time` is added to what is still to run of every art of the kind
-    /// ([`Entry::kind`]), 0.8 of it where `flags` (the stats' `+0x148`) has the kind's
-    /// [`QUICKER_SPELLS`] or [`QUICKER_WEAPON_ARTS`], each held within 0 and its time; with
-    /// `group`, an art its executor names, only the arts that share its start ([`shares`]).
-    /// While a combo runs the original runs the combos' instead, which are not here.
-    pub fn start(&mut self, time: f32, kind: Table, group: Option<u16>, flags: u32) {
-        let quicker = match kind {
-            Table::Spells => QUICKER_SPELLS,
-            Table::WeaponArts => QUICKER_WEAPON_ARTS,
-        };
-        let added = if flags & quicker != 0 {
-            time * 0.8
-        } else {
-            time
-        };
+    /// ([`Entry::kind`]), each held within 0 and its time; with `group`, an art its executor
+    /// names, only the arts that share its start ([`shares`]). While a combo runs the original
+    /// runs the combos' instead, which are not here.
+    pub fn start(&mut self, time: f32, kind: Table, group: Option<u16>) {
         for entry in &mut self.entries {
             if entry.kind() != kind || group.is_some_and(|group| !shares(entry.art, group)) {
                 continue;
             }
-            entry.remaining = (entry.remaining + added).min(entry.time).max(0.0);
+            entry.remaining = (entry.remaining + time).min(entry.time).max(0.0);
         }
     }
 
