@@ -1420,6 +1420,14 @@ fn the_bats_come_of_their_type_by_her_level_and_the_sectors() {
     assert_eq!(bat_level(1, 2), 2);
     assert_eq!(bat_level(12, 3), 12);
     assert_eq!(bat_level(0, 0), 1);
+    assert_eq!(hire_middle(0, 0), 1);
+    assert_eq!(hire_middle(0, 1), 1);
+    assert_eq!(hire_middle(2, 2), 1);
+    assert_eq!(hire_middle(0, 2), 1);
+    assert_eq!(hire_middle(1, 3), 2);
+    assert_eq!(hire_middle(3, 5), 4);
+    assert_eq!(hire_middle(10, 20), 15);
+    assert_eq!(bat_level(1, hire_middle(2, 2)), 1);
     assert_eq!([594, 595, 596].map(bat_mark), [0x100, 0x80, 0x200]);
 }
 
