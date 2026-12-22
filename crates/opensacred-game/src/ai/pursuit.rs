@@ -29,11 +29,12 @@ pub(super) fn pursue(
     mut commands: Commands,
     mut lines: MessageWriter<crate::voices::Speak>,
     mut minds: ResMut<Minds>,
-    (heights, dungeons, crowd, groups): (
+    (heights, dungeons, crowd, groups, lists): (
         Res<Heights>,
         Option<Res<crate::daynight::Dungeons>>,
         Res<Crowd>,
         Option<Res<crate::groups::Sights>>,
+        Option<Res<crate::groups::Lists>>,
     ),
     nearest: Res<Nearest>,
     hero: Query<
@@ -249,17 +250,20 @@ pub(super) fn pursue(
         })
         .collect();
     // The creatures of a group that strike or make an art, each its group, its size, its place
-    // and whether it strikes (#2565, #4666).
-    let strikers: Vec<(Entity, u32, u32, Spot, bool)> = creatures
+    // and whether it strikes (#2565, #4666), keyed by entity so `second_striker` walks
+    // `groups::Lists` in joining order (`0x4EB8E0`).
+    let strikers: std::collections::HashMap<Entity, (u32, u32, Spot, bool)> = creatures
         .iter()
         .filter(|(other, _, _, _, _, strikes, ..)| *strikes || makers.contains(*other))
         .filter_map(|(other, transform, _, mind, _, strikes, ..)| {
             Some((
                 other,
-                mind.group?,
-                mind.size(),
-                spot(transform.translation),
-                strikes,
+                (
+                    mind.group?,
+                    mind.size(),
+                    spot(transform.translation),
+                    strikes,
+                ),
             ))
         })
         .collect();
@@ -583,20 +587,11 @@ pub(super) fn pursue(
                     &mut minds.rng,
                 ),
                 group_strike: mind.group.and_then(|group| {
-                    strikers
-                        .iter()
-                        .filter(|&&(other, of, ..)| other != entity && of == group)
-                        .nth(1)
-                        .map(|&(_, _, size, ..)| size)
+                    second_striker(entity, group, lists.as_deref(), &strikers, false)
+                        .map(|(_, size)| size)
                 }),
                 striker: mind.group.and_then(|group| {
-                    strikers
-                        .iter()
-                        .filter(|&&(other, of, .., strikes)| {
-                            other != entity && of == group && strikes
-                        })
-                        .nth(1)
-                        .map(|&(_, _, size, at, _)| (at, size))
+                    second_striker(entity, group, lists.as_deref(), &strikers, true)
                 }),
                 // A brain-footer's strength by its level on bronze's scale against the
                 // hero's (#2567).
@@ -643,12 +638,8 @@ pub(super) fn pursue(
                     heights.standing(at.x, at.z, way.level).is_some()
                 }
                 Pursues::Hides { from } => {
-                    hidden = hiding_place(
-                        (entity, here, way.level),
-                        (aimed, hero),
-                        from,
-                        (&heights, &crowd),
-                    );
+                    hidden =
+                        hiding_place((here, way.level), (aimed, hero), from, (&heights, &crowd));
                     hidden.is_some()
                 }
                 _ => true,
@@ -1338,11 +1329,25 @@ pub(super) fn pursue(
                     });
             }
             Pursues::Strolls(to, runs) => {
+                // Hornet 190's flank runs on the target's floor (`0x4D89F2`), and a prince's
+                // guard walks to its place on its group's first member's floor (`0x4DA8AB`).
+                let level = if mind.creature == opensacred_rules::casts::HORNET {
+                    target_level
+                } else if opensacred_rules::casts::own_mark(mind.creature)
+                    == Some(opensacred_rules::casts::OwnMark::PrincesGuard)
+                {
+                    groups
+                        .as_deref()
+                        .and_then(|groups| groups.first_level(entity))
+                        .unwrap_or(way.level)
+                } else {
+                    way.level
+                };
                 let to = point(to, here.y);
                 let walk = if runs {
-                    Walk::run(to, way.level, mind.run)
+                    Walk::run(to, level, mind.run)
                 } else {
-                    Walk::to(to, way.level, mind.speed)
+                    Walk::to(to, level, mind.speed)
                 };
                 commands.entity(entity).insert(walk.within(STROLL_WITHIN));
             }
@@ -1633,12 +1638,43 @@ pub(super) fn friend_by_share(
     opensacred_rules::casts::by_share(spell, &candidates)
 }
 
-/// Where a creature `entity` at `here` on its level hides from its target `aimed` at `hero`
+/// The second other member of `group` (index 1) along its list (`groups::Lists`, `0x4EB8E0`)
+/// that strikes or makes an art, or strikes alone when `strikes_only`: its place and its size.
+/// Falls back to `strikers`' iteration order when no `Lists` resource is present.
+pub(super) fn second_striker(
+    entity: Entity,
+    group: u32,
+    lists: Option<&crate::groups::Lists>,
+    strikers: &std::collections::HashMap<Entity, (u32, u32, Spot, bool)>,
+    strikes_only: bool,
+) -> Option<(Spot, u32)> {
+    let matches =
+        |&(of, _, _, strikes): &(u32, u32, Spot, bool)| of == group && (!strikes_only || strikes);
+    if let Some(lists) = lists {
+        lists
+            .members(group)
+            .iter()
+            .filter(|&&other| other != entity)
+            .filter_map(|other| strikers.get(other))
+            .filter(|info| matches(info))
+            .nth(1)
+            .map(|&(_, size, at, _)| (at, size))
+    } else {
+        strikers
+            .iter()
+            .filter(|&(&other, info)| other != entity && matches(info))
+            .nth(1)
+            .map(|(_, &(_, size, at, _))| (at, size))
+    }
+}
+
+/// Where a creature at `here` on its level hides from its target `aimed` at `hero`
 /// ([`Pursues::Hides`] from the angle `from`): the first of its points on the ground that it may
-/// stand on, out of its target's straight line, with a path to it (`0x4D98A4`); none where it
-/// finds nowhere.
-fn hiding_place(
-    (entity, here, level): (Entity, Vec3, Level),
+/// stand on, with no straight line from that point to `hero`, with a path to it (`0x4D98A4`); none
+/// where it finds nowhere. Every creature on the line stops it, the larva itself included, sparing
+/// only `aimed` (`0x4D9950`, `0x4D9995`).
+pub(super) fn hiding_place(
+    (here, level): (Vec3, Level),
     (aimed, hero): (Entity, Vec3),
     from: u32,
     (heights, crowd): (&Heights, &Crowd),
@@ -1646,9 +1682,10 @@ fn hiding_place(
     opensacred_rules::minds::hiding_points(spot(here), from).find_map(|to| {
         let at = point(to, here.y);
         let height = heights.standing(at.x, at.z, None)?;
-        // The creatures on the line stop it but its target (`0x4D9995`, #3360).
-        let seen = paths::straight(hero.xz(), at.xz(), |cell| {
-            heights.walkable_on(cell, None) && !crowd.stops_but(cell, None, (entity, false), aimed)
+        // From the hiding point to the target, every creature but the target stopping it
+        // (`0x4D9950`, `0x4D9995`).
+        let seen = paths::straight(at.xz(), hero.xz(), |cell| {
+            heights.walkable_on(cell, None) && !crowd.stops_except(cell, None, aimed)
         });
         (!seen && way_to(here, level, to, heights)).then_some(Vec3::new(at.x, height, at.z))
     })

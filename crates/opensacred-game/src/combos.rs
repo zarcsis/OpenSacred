@@ -503,23 +503,33 @@ fn steps(
     // The hero's list of hostiles, nearest first, as his look's last pass left it
     // (`crowd::Nearest`), those dead since among them, and the bodies about him, nearest first.
     let here = at.translation();
-    let listed: Vec<Listed<Entity>> = nearest
+    let entry = |entity| {
+        let (place, mind, health, dies) = creatures.get(entity).ok()?;
+        let alive = health.current > 0 && !dies;
+        Some(Listed {
+            id: entity,
+            at: spot(place.translation()),
+            alive,
+            strikes: alive && mind.hostile(),
+            class: mind.class,
+            level: mind.level,
+        })
+    };
+    let mut listed: Vec<Listed<Entity>> = nearest
         .hostiles
         .iter()
-        .filter_map(|&entity| {
-            let (place, mind, health, dies) = creatures.get(entity).ok()?;
-            let alive = health.current > 0 && !dies;
-            Some(Listed {
-                id: entity,
-                at: spot(place.translation()),
-                alive,
-                strikes: alive && mind.hostile(),
-                class: mind.class,
-                level: mind.level,
-            })
-        })
+        .filter_map(|&entity| entry(entity))
         .take(LISTED)
         .collect();
+    // Include the run's own target when it is not in the hostiles list (such as a living friend
+    // for a launch type 2 step, `0x51D840`, `0x4FEF12`–`0x4FEF6D`).
+    if let Some(target) = current.target
+        && target != hero
+        && !listed.iter().any(|l| l.id == target)
+        && let Some(target) = entry(target)
+    {
+        listed.push(target);
+    }
     let mut dead: Vec<(Entity, Vec3)> = bodies
         .iter()
         .map(|(entity, place)| (entity, place.translation()))
@@ -1547,6 +1557,70 @@ mod tests {
                 .running
                 .map(|run| run.index),
             Some(0)
+        );
+    }
+
+    #[test]
+    fn a_launch_type_2_combo_step_targets_a_living_friend() {
+        // docs/re/arts.md, "A hero's combos" (#5493): a launch type 2 step keeps a living friend
+        // (not in `Nearest::hostiles`) rather than falling back to the hero.
+        let mut app = App::new();
+        let mut tables = named_tables();
+        tables.weapon_arts[1].launch = 2;
+        let arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        let mut combos = HeroCombos::default();
+        combos.0[0].steps = [Some((1059, 1)), Some((1059, 1)), None, None];
+        combos.0[0].time = 10.0;
+        combos.0[0].regenerated = 10.0;
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(arts)
+            .add_systems(Update, steps);
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 3));
+        mind.side = opensacred_rules::minds::HEROES;
+        assert!(!mind.hostile());
+        let friend = app
+            .world_mut()
+            .spawn((
+                mind,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                GlobalTransform::default(),
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: Some(friend),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<Making>(hero).map(|m| m.target),
+            Some(friend)
+        );
+        // On a later step too, the living friend is kept.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::acted_at(friend));
+        app.update();
+        assert_eq!(
+            app.world().get::<Making>(hero).map(|m| m.target),
+            Some(friend)
         );
     }
 }

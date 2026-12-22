@@ -207,8 +207,9 @@ use crate::{arts, drops, making};
 /// 138 the experience without its count of the skills learnt, which a load counts from the base
 /// (#5634); the version 139 whether a creature's walk steps off from its partner (#5660); the
 /// version 140 a follower's own items that came off it (#5557); the version 141 a follower's
-/// current dialogue (#5903); the version 142 a knocked hero's sender (#5369).
-pub const VERSION: u32 = 142;
+/// current dialogue (#5903); the version 142 a knocked hero's sender (#5369); the version 143 the
+/// scripts' unused dialogues' table (#5486) and a shoo's timer (#5514) left out.
+pub const VERSION: u32 = 143;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

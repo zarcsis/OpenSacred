@@ -1,7 +1,7 @@
 //! The scripts' state (#724, part of #720; docs/re/netscript.md, "Quests" and "`SetNPCState`"),
 //! apart from Luau and from the engine: the quests' flags and the transitions of `SetUpQuest`,
 //! `TriggerQuest`, `ExitQuest`, `LoseQuest` and `UnTriggerQuest`, the variables by name, the
-//! dialogues' table that the tree's records of type 40 fill at its load, the regions that have run
+//! regions that have run
 //! their `Region<n>Init` and those entered ([`Entered`]), each of a sector's area ([`region`]), the places that `DefPos` names,
 //! the icons over the creatures of a dialogue or a trade ([`icon`]), the base triggers' boxes,
 //! which run their functions as the hero steps on them (#1002), the timers, which run theirs as
@@ -457,78 +457,6 @@ impl Variables {
     /// `SetVar`: the variable `name` set to `value`, made where it is new.
     pub fn set(&mut self, name: &str, value: i32) {
         self.0.insert(Self::key(name), value);
-    }
-}
-
-/// An entry of the dialogues' table (`this+0x755C`): its name, its number (`+0`, −1 in every
-/// entry of the scripts), and the creature it is stamped on (`+0x4C`), if any.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Dialogue {
-    pub name: String,
-    pub number: i32,
-    pub creature: Option<u32>,
-}
-
-/// The dialogues' table that the tree's records of type 40 fill, in their order, its first entry
-/// added twice with the first copy's name cleared (`0x476A05`; docs/re/netscript.md, "The tree's
-/// load and its tables"), so that the `n`-th dialogue from 1 stands at the index `n` (seen: the
-/// captain's `auftrag22` at 958) and no name finds the index 0.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Dialogues(Vec<Dialogue>);
-
-impl Dialogues {
-    /// Adds the dialogue `name` of the number `number` at the table's end, the first one twice,
-    /// its first copy's name cleared.
-    pub fn add(&mut self, name: &str, number: i32) {
-        let entry = Dialogue {
-            name: name.to_owned(),
-            number,
-            creature: None,
-        };
-        if self.0.is_empty() {
-            self.0.push(Dialogue {
-                name: String::new(),
-                ..entry.clone()
-            });
-        }
-        self.0.push(entry);
-    }
-
-    /// The index of the first entry named `name`, case aside (`0x859690`).
-    pub fn by_name(&self, name: &str) -> Option<usize> {
-        self.0
-            .iter()
-            .position(|entry| entry.name.eq_ignore_ascii_case(name))
-    }
-
-    /// The index of the first entry of the number `number`.
-    pub fn by_number(&self, number: i32) -> Option<usize> {
-        self.0.iter().position(|entry| entry.number == number)
-    }
-
-    /// The dialogue a creature takes for an entry found at `index` (`SetNPCState`'s `0x09` and
-    /// `0x0A`): an index above 0, which takes the creature, `creature`; the index 0, as only the
-    /// cleared name finds, or none found takes its dialogue away.
-    pub fn stamp(&mut self, index: Option<usize>, creature: u32) -> Option<usize> {
-        let index = index.filter(|&index| index > 0)?;
-        let entry = self.0.get_mut(index)?;
-        entry.creature = Some(creature);
-        Some(index)
-    }
-
-    /// The entry at `index`.
-    pub fn get(&self, index: usize) -> Option<&Dialogue> {
-        self.0.get(index)
-    }
-
-    /// How many entries the table holds, the first counted twice.
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Whether the table holds none.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 }
 
@@ -1691,7 +1619,6 @@ impl AreaChange {
 pub struct Scripts {
     pub quests: Quests,
     pub variables: Variables,
-    pub dialogues: Dialogues,
     pub regions: Regions,
     /// The regions entered (#5146).
     #[serde(default)]

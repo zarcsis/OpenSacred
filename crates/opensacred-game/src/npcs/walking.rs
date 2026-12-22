@@ -207,6 +207,12 @@ impl Walk {
         self.target
     }
 
+    /// Its level (test helper).
+    #[cfg(test)]
+    pub(crate) fn level(&self) -> Level {
+        self.level
+    }
+
     /// Whether it runs.
     pub fn runs(&self) -> bool {
         self.runs

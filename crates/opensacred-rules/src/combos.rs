@@ -95,14 +95,15 @@ pub enum Aim<T> {
 /// The first step is the order's (`0x542B5B`), on its creature as the launch test takes it
 /// (`0x51D840`): the kind 1 and the jumps on one he may strike, the kind 4 on a body, else
 /// refused; the kind 0 on one he may strike, else at the point; the kind 3 at the point; a boon
-/// and the kinds 2 and 5 on the hero, as the next ones (docs/decisions/arts.md, "Combo's self-boon
-/// after a kill").
+/// and the kinds 2 and 5 on the hero, save the kind 2 on a friend alive (`0x5490B0`), as the next
+/// ones (docs/decisions/arts.md, "Combo's self-boon after a kill").
 ///
 /// The next ones take their creature anew by the art's kind (`0x4FE870`, from `0x4FEA68`):
 ///
-/// - a boon, and the kinds 2 and 5, the hero himself, but the Daemon's arts that keep their
-///   creature ([`KEEP_THEIR_CREATURE`]); the kind 3 the order's point (docs/decisions/arts.md,
-///   "Combo's self-boon after a kill");
+/// - a boon, and the kinds 2 and 5, the hero himself, but the kind 2 on a friend alive
+///   (`0x4FEF12`–`0x4FEF6D`) and the Daemon's arts that keep their creature
+///   ([`KEEP_THEIR_CREATURE`]); the kind 3 the order's point (docs/decisions/arts.md, "Combo's
+///   self-boon after a kill");
 /// - a jump ([`arts::JUMPS`]), another always: the first of the list other than the step's
 ///   creature that he may strike and reaches;
 /// - the kind 1 keeps a creature he may strike; else, of the list, the first of the highest score
@@ -123,6 +124,7 @@ pub fn step_target<T: Copy + PartialEq>(
     let style = arts::style(art);
     let own = target.filter(|&target| target != hero);
     let strikes = |id: T| listed.iter().any(|l| l.id == id && l.strikes);
+    let friend = |id: T| listed.iter().any(|l| l.id == id && l.alive && !l.strikes);
     let body =
         |id: T| dead.iter().any(|&(e, _)| e == id) || listed.iter().any(|l| l.id == id && !l.alive);
     let known = |id: T| {
@@ -146,8 +148,8 @@ pub fn step_target<T: Copy + PartialEq>(
     ) || matches!(launch, Some(2 | 5))
     {
         if launch == Some(2)
-            && KEEP_THEIR_CREATURE.contains(&art)
             && let Some(own) = own
+            && (KEEP_THEIR_CREATURE.contains(&art) || friend(own))
         {
             return Some(Aim::On(own, true));
         }
@@ -699,6 +701,63 @@ mod tests {
         let list = [listed(foe, 100.0, 6), listed(other, -100.0, 2)];
         assert_eq!(
             step_target((1071, Some(1)), origin, (None, true), (&list, &[]), all),
+            Some(Aim::On(foe, true))
+        );
+    }
+
+    #[test]
+    fn a_launch_type_2_step_on_a_living_friend_is_made_on_the_friend() {
+        let (hero, friend, corpse, foe) = (1, 2, 3, 4);
+        let origin = (hero, Spot::new(0.0, 0.0), 1);
+        let entry = |id, alive, strikes| Listed {
+            id,
+            at: Spot::new(30.0, 0.0),
+            alive,
+            strikes,
+            class: 2,
+            level: 1,
+        };
+        let list = [
+            entry(friend, true, false),
+            entry(corpse, false, false),
+            entry(foe, true, true),
+        ];
+        let all = |_: Spot| true;
+        // Launch 2 on a living friend keeps the friend, at the first step and later, even for a
+        // boon art.
+        for (art, given) in [(1071, false), (1071, true), (20, false), (20, true)] {
+            assert_eq!(
+                step_target(
+                    (art, Some(2)),
+                    origin,
+                    (Some(friend), given),
+                    (&list, &[]),
+                    all
+                ),
+                Some(Aim::On(friend, true))
+            );
+        }
+        // Launch 2 on a dead friend or a living foe falls back to the hero; launch 5 on a living
+        // friend also targets the hero.
+        for (launch, target) in [
+            (Some(2), Some(corpse)),
+            (Some(2), Some(foe)),
+            (Some(5), Some(friend)),
+        ] {
+            assert_eq!(
+                step_target((1071, launch), origin, (target, true), (&list, &[]), all),
+                Some(Aim::On(hero, false))
+            );
+        }
+        // The Daemon's forms still keep their creature even when it is hostile.
+        assert_eq!(
+            step_target(
+                (1094, Some(2)),
+                origin,
+                (Some(foe), true),
+                (&list, &[]),
+                all
+            ),
             Some(Aim::On(foe, true))
         );
     }

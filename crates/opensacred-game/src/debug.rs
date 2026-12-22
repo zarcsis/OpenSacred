@@ -475,9 +475,9 @@ pub fn heal(world: &mut World, id: Option<Entity>, to: Option<u32>) -> Result<St
 
 /// Holds the creature `id` still for `seconds` (`hold`, #4116), as the original's driver holds
 /// one from outside (docs/re/ai.md, "A hold set from outside"): its walk and its strikes taken
-/// off as the plant cage takes them, then held as a stun holds it ([`ai::Mind`]'s `stunned`),
-/// out of its fight, its timer's count set back by the seconds; or, with `on` false, let go at
-/// its next frame, its count put to its period (`let_go`).
+/// off as the plant cage takes them, then held for `seconds` without clamping to the stun minimum
+/// ([`ai::Mind`]'s `held_for`), out of its fight, its timer's count set back by the seconds; or,
+/// with `on` false, let go at its next frame, its count put to its period (`let_go`).
 pub fn hold(world: &mut World, id: Entity, on: bool, seconds: f32) -> Result<String, String> {
     if on && (seconds.is_nan() || seconds <= 0.0) {
         return Err("--seconds takes more than 0".into());
@@ -495,7 +495,7 @@ pub fn hold(world: &mut World, id: Entity, on: bool, seconds: f32) -> Result<Str
         .get_mut::<ai::Mind>()
         .ok_or_else(|| format!("{id} is no creature"))?;
     if on {
-        mind.stunned(seconds);
+        mind.held_for(seconds);
         Ok(format!("{id} held for {seconds} s"))
     } else {
         mind.let_go(0.0);
@@ -841,5 +841,53 @@ mod tests {
         let index = index.split_once('v').unwrap().0;
         assert_eq!(creature(&mut world, index), Ok(goblin));
         assert!(creature(&mut world, "999").is_err());
+    }
+
+    #[test]
+    fn hold_holds_for_the_exact_seconds_without_clamping_to_two() {
+        use opensacred_rules::minds::{Senses, Settled, Spot};
+        let mut world = World::new();
+        let mut mind = ai::Mind::new(Vec3::ZERO, 1, (false, true), None, [70.0, 180.0], (76, 8));
+        mind.send_at_hero();
+        let id = world.spawn(mind).id();
+        assert_eq!(
+            hold(&mut world, id, true, 1.0),
+            Ok(format!("{id} held for 1 s"))
+        );
+        let mut rng = crate::spawning::Rng::of(1, 2, 3);
+        let senses = |dt| Senses {
+            dt,
+            seen: false,
+            here: Spot::default(),
+            hero: Spot::new(50.0, 0.0),
+            hero_moves: false,
+            hero_held: false,
+            looked_held: false,
+            hero_idle: true,
+            takes_on: true,
+            walking: false,
+            striking: false,
+            hero_down: false,
+            sliding: false,
+            flight: false,
+            hero_size: 20,
+            foes: &[],
+            listed: &[],
+            own: 1.0,
+            ranked: false,
+            fellow_fights: false,
+            followed: false,
+            settled: Settled::default(),
+        };
+        let mut mind = world.get_mut::<ai::Mind>(id).unwrap();
+        assert!(mind.held() && !mind.fighting());
+        for _ in 0..9 {
+            mind.thinks
+                .think(&senses(0.1), |_| true, || false, |_| true, &mut rng);
+        }
+        assert!(mind.held());
+        mind.thinks
+            .think(&senses(0.11), |_| true, || false, |_| true, &mut rng);
+        assert!(!mind.held());
     }
 }

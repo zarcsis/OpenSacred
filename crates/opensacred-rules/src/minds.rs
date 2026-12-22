@@ -3003,8 +3003,9 @@ impl Mind {
         self.held_for(SHOCKED);
     }
 
-    /// It leaves its fight and is held, its timer set to fire in `seconds`.
-    fn held_for(&mut self, seconds: f32) {
+    /// It leaves its fight and is held, its timer set to fire in `seconds` without clamping to
+    /// [`STUNNED`] (`debug::hold`).
+    pub fn held_for(&mut self, seconds: f32) {
         self.stops();
         self.to_door = false;
         self.held = true;
@@ -6141,6 +6142,9 @@ pub enum Decision<T> {
     House,
     /// A juggler plays its instrument.
     Juggle,
+    /// A field's roll that found no field (`0x4F22F0`): it returns without stopping, so it walks
+    /// off no door's point.
+    Again,
     Stop,
 }
 
@@ -6231,9 +6235,9 @@ pub fn walks_off(here: Spot, rng: &mut impl Dice) -> Spot {
 /// What a townsperson standing does when it decides by day, by its roll (`0x4F22F0`): 0 takes
 /// the nearest human, `human`, for its partner, 2 too and walks home, 1 walks to the nearest
 /// animal, `animal`, 3 walks home, 5 and 8 visit the trader `trader`, one of the flag 8 in one
-/// case of three only (in the other two its field's branch finds no field, `0x4F2643`); 4, 6 and
-/// 7 go into a house (#248), 9 plays an instrument (#253) and a child's 20 its play (#252); the
-/// rest stop.
+/// case of three only (in the other two its field's branch finds no field and returns without
+/// stopping, [`Decision::Again`], `0x4F2643`); 4, 6 and 7 go into a house (#248), 9 plays an
+/// instrument (#253) and a child's 20 its play (#252); the rest stop.
 pub fn townsperson<T>(
     mind: &Mind,
     human: Option<T>,
@@ -6251,10 +6255,11 @@ pub fn townsperson<T>(
         // An adult's 20 stops (`0x4F231D`).
         (20, ..) if mind.is_child() => Decision::Child,
         (5 | 8, ..) => {
-            let eight = mind.flags & (TOWNSFOLK | TOWNSFOLK_TOO) != 0;
-            match trader {
-                Some(trader) if !eight || rng.below(3) == 0 => Decision::Trade(trader),
-                _ => Decision::Stop,
+            if (mind.flags & TOWNSFOLK != 0 || mind.flags & TOWNSFOLK_TOO != 0) && rng.below(3) != 0
+            {
+                Decision::Again
+            } else {
+                trader.map_or(Decision::Stop, Decision::Trade)
             }
         }
         _ => Decision::Stop,
