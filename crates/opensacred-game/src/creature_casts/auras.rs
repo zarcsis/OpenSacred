@@ -158,8 +158,8 @@ pub(super) fn spread(
                             effects.add(effect, seconds);
                         }
                     });
-                aura.cooldown = 1.0;
             }
         }
+        aura.cooldown = 1.0;
     }
 }
