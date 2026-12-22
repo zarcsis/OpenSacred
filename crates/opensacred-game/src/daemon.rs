@@ -26,14 +26,23 @@ struct Dice(Rng);
 
 /// A building's footprint's cell takes her form off the Daemon: on a cell of the ground's
 /// flag bit 0 (`0x635240`) every effect keyed by 1094 and [`DAEMON_FORM`] ends, its seconds set to
-/// 0 (`0x5888F0`), so that [`ends`] puts her where she may stand, but while she makes an art
-/// (`0x594C42` in `0x5941A0`, her action not 15); the inside layers' cells have no such flag.
+/// 0 (`0x5888F0`), so that [`ends`] puts her where she may stand, but while she makes a weapon art
+/// (`0x594C42`, `0x594C48` in `0x5941A0`, her action not 15; a spell's cast is action 4, so it
+/// does not hold the take-off back); the inside layers' cells have no such flag.
 fn towns(
     heights: Res<Heights>,
-    mut heroes: Query<(&Transform, &Body, &mut Effects), Without<crate::making::Playing>>,
+    mut heroes: Query<(
+        &Transform,
+        &Body,
+        &mut Effects,
+        Option<&crate::making::Playing>,
+    )>,
 ) {
-    for (transform, body, mut effects) in &mut heroes {
-        if body.level().is_some() || !effects.holds_any(&[FORM]) {
+    for (transform, body, mut effects, playing) in &mut heroes {
+        if body.level().is_some()
+            || !effects.holds_any(&[FORM])
+            || playing.is_some_and(|playing| !playing.is_cast())
+        {
             continue;
         }
         let at = transform.translation;
@@ -640,6 +649,70 @@ mod tests {
         assert_eq!(
             held(&world, hero),
             [(7, 1097, 45.0), (60, DAEMON_FORM, 45.0)]
+        );
+    }
+
+    #[test]
+    fn a_buildings_cell_takes_the_daemons_rage_off_while_she_casts_a_spell_but_not_an_art() {
+        // docs/re/arts.md, "The effects", 50 (`0x594C42`, `0x594C48`): a building's footprint cell
+        // takes her rage off unless her action is 15 (a weapon art), so a spell's cast (action 4)
+        // does not hold the take-off back.
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let cell = |flags| Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0, 0],
+            flags,
+            ground: 0x40,
+        };
+        let mut cells = vec![cell(0); SIDE * SIDE];
+        cells[5 * SIDE + 5] = cell(crate::buildings::BUILDING_CELL);
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let make_heights = || {
+            let mut heights = Heights::default();
+            heights.add(&sector);
+            heights
+        };
+        // Casting a spell: rage and DAEMON_FORM effects end at once.
+        let (mut world, hero) = daemon_on(make_heights(), (5, 5), &rage());
+        let mut cast = crate::making::Playing::stand_in(hero);
+        cast.set_style(opensacred_rules::arts::Style::Cast(155));
+        world.entity_mut(hero).insert(cast);
+        world.run_system_once(towns).unwrap();
+        assert_eq!(
+            timed(&world, hero),
+            [
+                (FORMED, u32::from(FORM), 0.0),
+                (2, DAEMON_FORM, 0.0),
+                (52, DAEMON_FORM, 0.0),
+            ]
+        );
+        // Making a weapon art: rage stays.
+        let (mut world, hero) = daemon_on(make_heights(), (5, 5), &rage());
+        world
+            .entity_mut(hero)
+            .insert(crate::making::Playing::stand_in(hero));
+        world.run_system_once(towns).unwrap();
+        assert_eq!(
+            timed(&world, hero),
+            [
+                (FORMED, u32::from(FORM), 30.0),
+                (2, DAEMON_FORM, 30.0),
+                (52, DAEMON_FORM, 30.0),
+            ]
         );
     }
 }

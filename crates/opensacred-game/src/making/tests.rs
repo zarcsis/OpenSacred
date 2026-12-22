@@ -38,9 +38,27 @@ fn an_art_acts_only_once_its_first_clip_has_blended_in() {
     // clip's start included.
     assert!(playing.blended(0.201 / 3.98));
     assert!(playing.blended(0.0));
-    // A cast's, with no blend, never waits.
+    // A loaded save's art, with no blend, never waits.
     playing.blend = 0.0;
     assert!(playing.blended(0.0));
+    // A spell's cast waits for its clip's blend (`0x51D472`; docs/re/arts.md, "The spells' cast").
+    let cast = 120.0;
+    let expected = arts::clip_blend(0.2, arts::cast_rate(cast));
+    let mut cast_art = order::cast_playing(
+        155,
+        (
+            AnimationNodeIndex::new(7),
+            Handle::default(),
+            AssetId::default(),
+        ),
+        (1.0, 1.0),
+        (Vec3::ZERO, 1.0),
+        (target, 1),
+        (0.2, cast),
+    );
+    assert!((cast_art.blend - expected).abs() < 1e-6);
+    assert!(!cast_art.blended(expected * 0.5));
+    assert!(cast_art.blended(expected + 0.01));
 }
 
 #[test]
@@ -3469,6 +3487,47 @@ fn the_whirling_blow_turns_its_maker_a_whole_turn_in_360_degrees_over_its_rate_a
     assert!(spun(WHIRLING_BLOW, turn).distance(Vec3::X) < 1e-3);
     assert!(spun(WHIRLING_BLOW, turn / 8.0).distance(Vec3::X) > 0.1);
     assert!(spun(1069, turn / 2.0).distance(Vec3::X) < 1e-6);
+}
+
+#[test]
+fn the_whirling_blow_turns_her_from_the_grids_x_toward_its_y() {
+    // docs/re/arts.md, "The Seraphim's", 1020 (`0x594C8F`, `0x450650`, `0x44DDC0`):
+    // adds 1,000·dt degrees to her screen heading (clockwise on screen, from the grid's x toward
+    // its y).
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    world.init_resource::<Time>();
+    let target = world.spawn_empty().id();
+    let hero = world
+        .spawn((
+            Transform::IDENTITY,
+            Making {
+                art: WHIRLING_BLOW,
+                target,
+                point: None,
+                level: None,
+            },
+            Playing::stand_in(target),
+            Body::standing(),
+        ))
+        .id();
+    let start_deg = crate::npcs::degrees(Vec3::X);
+    let start_heading = crate::followers::heading(&Transform::IDENTITY);
+    world
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_secs_f32(0.01));
+    world.run_system_once(spin).expect("spin runs");
+    let transform = *world.get::<Transform>(hero).expect("the hero");
+    let end_deg = crate::npcs::degrees(transform.rotation * Vec3::X);
+    let end_heading = crate::followers::heading(&transform);
+    assert!(
+        ((end_deg - start_deg) - 10.0).abs() < 0.01,
+        "{start_deg} -> {end_deg}"
+    );
+    assert!(
+        end_heading > start_heading,
+        "{start_heading} -> {end_heading}"
+    );
 }
 
 #[test]

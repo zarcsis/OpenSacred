@@ -229,8 +229,10 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // `0x521BD2`).
         let rate = arts::cast_rate(cast);
         let played = speed.0 * rate * factors.of(clip);
-        let blend = Duration::from_secs_f32(arts::clip_blend(action.blend, rate));
-        transitions.play(player, node, blend).set_speed(played);
+        let blend = arts::clip_blend(action.blend, rate);
+        transitions
+            .play(player, node, Duration::from_secs_f32(blend))
+            .set_speed(played);
         // Its clip starts here: the spells' captures time their frames from this record
         // (`tools/game/arts.py`, #4285).
         info!(
@@ -242,33 +244,14 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             art: making.art,
             level,
         });
-        commands.entity(hero).insert(Playing {
-            style: Style::Cast(slot),
-            node,
-            length,
-            seconds: length / played.max(f32::EPSILON),
-            point,
-            points: vec![1.0 - share],
-            struck: 0,
-            fired: 0,
-            gathered: Vec::new(),
-            regenerated: false,
-            target: making.target,
-            last: None,
-            level,
-            factor: 1.0,
-            resume: false,
-            clip: Some(clip.clone()),
-            graph: clips.graph_id(),
-            played: 0.0,
-            figures: Vec::new(),
-            acted: None,
-            stance: None,
-            lost: false,
-            // A spell's cast acts at its share whatever its blend (`0x522480` and
-            // `0x51D150` read no `+0x241`).
-            blend: 0.0,
-        });
+        commands.entity(hero).insert(cast_playing(
+            slot,
+            (node, clip.clone(), clips.graph_id()),
+            (length, played),
+            (point, share),
+            (making.target, level),
+            (action.blend, cast),
+        ));
         return;
     }
     let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) else {
@@ -1087,4 +1070,46 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         (making.art, arts.kind, true),
         crate::weapon_streaks::Lasts::clip(seconds),
     );
+}
+
+/// Builds [`Playing`] for a hero's spell cast (`0x51D150`, `0x51D472`), whose first clip blends
+/// in over `arts::clip_blend(action_blend, arts::cast_rate(cast))` before it may act
+/// (docs/re/arts.md, "The spells' cast").
+pub(super) fn cast_playing(
+    slot: u16,
+    (node, clip, graph): (
+        AnimationNodeIndex,
+        Handle<AnimationClip>,
+        AssetId<AnimationGraph>,
+    ),
+    (length, played): (f32, f32),
+    (point, share): (Vec3, f32),
+    (target, level): (Entity, u32),
+    (action_blend, cast): (f32, f32),
+) -> Playing {
+    Playing {
+        style: Style::Cast(slot),
+        node,
+        length,
+        seconds: length / played.max(f32::EPSILON),
+        point,
+        points: vec![1.0 - share],
+        struck: 0,
+        fired: 0,
+        gathered: Vec::new(),
+        regenerated: false,
+        target,
+        last: None,
+        level,
+        factor: 1.0,
+        resume: false,
+        clip: Some(clip),
+        graph,
+        played: 0.0,
+        figures: Vec::new(),
+        acted: None,
+        stance: None,
+        lost: false,
+        blend: arts::clip_blend(action_blend, arts::cast_rate(cast)),
+    }
 }

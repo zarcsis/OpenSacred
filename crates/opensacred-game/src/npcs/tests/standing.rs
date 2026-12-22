@@ -257,3 +257,88 @@ fn a_held_creatures_walk_stands_till_its_first_step_and_one_underway_walks_on() 
     world.run_system_once(stance).ok();
     assert_eq!(main(&world), Some(walk_clip));
 }
+
+#[test]
+fn a_creatures_cast_acts_only_once_its_clip_has_blended_in() {
+    // docs/re/arts.md, "The spells' cast" (`0x51D472`): a creature's cast waits for its clip's
+    // blend (`CLIP_IN`) before inserting `ClipActs`, even once `seek_time` has passed its share.
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        50,
+    )))
+    .init_asset::<Gltf>()
+    .insert_resource(bare_npcs())
+    .init_resource::<WorldTick>()
+    .insert_resource(hero::GameSpeed(1.0))
+    .init_resource::<crate::motions::Factors>()
+    .add_message::<ArtHit>()
+    .add_systems(Update, script_clips);
+    let mut clip_asset = AnimationClip::default();
+    clip_asset.set_duration(1.0);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip_asset);
+    let mut graph = AnimationGraph::new();
+    let node = graph.add_clip(handle.clone(), 1.0, graph.root);
+    let graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    let mut anim_player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions
+        .play(&mut anim_player, node, Duration::ZERO)
+        .set_speed(1.0);
+    let player = app
+        .world_mut()
+        .spawn((anim_player, transitions, AnimationGraphHandle(graph)))
+        .id();
+    let mut script_clip = ScriptClip::casting(155, 0.05);
+    script_clip.playing = Some((node, handle));
+    let creature = app
+        .world_mut()
+        .spawn((
+            Npc {
+                gltf: Handle::default(),
+                model: String::new(),
+                names: ClipNames::default(),
+                graph: None,
+                player: Some(player),
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                stilled: None,
+            },
+            script_clip,
+        ))
+        .id();
+    // 0.1 s elapsed (3 updates at 50 ms; first update has dt = 0): seek_time = 0.1 >= 0.05, but
+    // elapsed = 0.1 < CLIP_IN (0.25 s), so no ClipActs yet.
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        !app.world().entity(creature).contains::<ClipActs>(),
+        "before CLIP_IN elapsed"
+    );
+    // 4 more updates (+0.2 s -> elapsed = 0.3 >= CLIP_IN): ClipActs inserted.
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(
+        app.world().entity(creature).contains::<ClipActs>(),
+        "once CLIP_IN elapsed"
+    );
+}
