@@ -47,6 +47,7 @@ fn a_ghost_dodges_a_target_two_levels_above_it_at_every_second_decision_after_it
     let dodging = Pursuit {
         walk: Some(Walking {
             target: at(300.0, 240.0),
+            next: at(300.0, 240.0),
             comes_on: false,
             runs: true,
         }),
@@ -244,6 +245,7 @@ fn a_flyer_comes_down_at_its_melees_decision_walking_but_not_fled_or_fled_but_st
     let walking = Pursuit {
         walk: Some(Walking {
             target: Spot::new(10.0, 0.0),
+            next: Spot::new(10.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -334,6 +336,7 @@ fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_do
     let walking = |comes_on| Pursuit {
         walk: Some(Walking {
             target: Spot::default(),
+            next: Spot::default(),
             comes_on,
             runs: true,
         }),

@@ -368,8 +368,8 @@ fn a_creature_comes_on_and_steps_back_at_a_run_in_29_cases_of_33_one_of_class_5_
     // Its band near the target at a run but for class 5.
     assert!(thief.keeps_band_runs(200.0, &mut rng));
     assert!(!undead.keeps_band_runs(200.0, &mut rng));
-    // From the band's near edge on, as it comes on: here at a walk, its rolls 10 and 0.
-    assert!(!thief.keeps_band_runs(casts::BAND_NEAR, &mut Rolls(vec![10, 0])));
+    // From the band's near edge on, as it comes on: here at a walk, its rolls 0 and 0.
+    assert!(!thief.keeps_band_runs(casts::BAND_NEAR, &mut Rolls(vec![0, 0])));
 }
 
 #[test]
@@ -397,6 +397,7 @@ fn an_archer_of_the_heroes_class_shoots_from_anywhere_after_its_decision() {
     );
     let walking = Some(Walking {
         target: at(-900.0, 0.0),
+        next: at(-900.0, 0.0),
         comes_on: true,
         runs: true,
     });
@@ -451,6 +452,7 @@ fn a_riding_archer_decides_as_any_and_shoots_nearer_than_800_whatever_its_walk_a
     // backs off nor goes round.
     let walking = Some(Walking {
         target: at(-900.0, 0.0),
+        next: at(-900.0, 0.0),
         comes_on: true,
         runs: true,
     });
@@ -731,6 +733,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(-70.0, 0.0),
+            next: at(-70.0, 0.0),
             comes_on: false,
             runs: false,
         }),
@@ -748,6 +751,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
     let coming = Pursuit {
         walk: Some(Walking {
             target: at(200.0, 0.0),
+            next: at(200.0, 0.0),
             comes_on: true,
             runs: true,
         }),
@@ -1010,6 +1014,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         hero: at(100.0, 0.0),
         walk: comes_on.then_some(Walking {
             target: at(100.0, 0.0),
+            next: at(100.0, 0.0),
             comes_on: true,
             runs: true,
         }),
@@ -1235,6 +1240,7 @@ fn an_unmarked_creature_of_a_mark_4_type_neither_casts_nor_shoots_coming_on_nor_
     let coming = |distance| Pursuit {
         walk: Some(Walking {
             target: at(distance, 0.0),
+            next: at(distance, 0.0),
             comes_on: true,
             runs: true,
         }),
@@ -1279,6 +1285,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         hero: at(distance, 0.0),
         walk: comes_on.then_some(Walking {
             target: at(distance, 0.0),
+            next: at(distance, 0.0),
             comes_on: true,
             runs: true,
         }),
@@ -1340,8 +1347,8 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
             variant: 0
         })
     );
-    // Standing, in its decision of three with a way: the fire by its choice of 2.
-    let mut rolls = Script::new(vec![0, 2]);
+    // Standing, in its decision of three with a way: the fire by its choice of 0.
+    let mut rolls = Script::new(vec![0, 0]);
     assert_eq!(
         demon.cast(&sight(200.0, false), &cast, || true, &mut rolls),
         Some(Pursues::Casts {
@@ -1660,10 +1667,11 @@ fn the_demon_prince_calls_its_group_and_runs_about_its_target_where_a_member_is_
     let mut grouped = prince(Some(3));
     assert_eq!(decide(&mut grouped, far, 1, vec![0]), fan);
     assert_eq!(grouped.takes_call(), Some(Call::Members));
-    // A coin of 1: it stands where it counted a member, and fights hand to hand where none.
+    // A coin of 1: it stands without turning where it counted a member, and fights hand to hand
+    // where none (#5584).
     assert_eq!(
         decide(&mut prince(Some(3)), far, 1, vec![1]),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     let mut alone = prince(None);
     assert_eq!(decide(&mut alone, far, 0, vec![1]), None);
@@ -1878,6 +1886,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(700.0, 0.0),
+            next: at(700.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -1980,6 +1989,7 @@ fn the_queen_circles_the_hero_while_another_hornet_lives() {
         here: at(50.0, 50.0),
         walk: Some(Walking {
             target,
+            next: target,
             comes_on: false,
             runs: true,
         }),
@@ -2003,11 +2013,12 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
     let mut larva = fighting(191);
     let cast = hornets_cast(0, (0, false), false);
     let near = hornets_sight(100.0, false);
-    // A roll of 0 of 3: it stands that tick, and decides again at the next (#4662).
+    // A roll of 0 of 3: it stands that tick without turning, and decides again at the next
+    // (#4662, #5584).
     let mut rolls = Script::new(vec![0]);
     assert_eq!(
         larva.cast(&near, &cast, || true, &mut rolls),
-        Some(Pursues::Faces)
+        Some(Pursues::Stays)
     );
     assert_eq!(larva.stands, 0);
     // No straight line to the hero: it leaves its fight (#4663).
@@ -2193,6 +2204,7 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(0.0, 0.0),
+            next: at(0.0, 0.0),
             comes_on: false,
             runs: false,
         }),
@@ -3018,6 +3030,7 @@ fn a_minimummy_blinks_throws_runs_or_strikes() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(0.0, 0.0),
+            next: at(0.0, 0.0),
             comes_on: false,
             runs: false,
         }),
@@ -3903,6 +3916,7 @@ fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
         hero: at(300.0, 0.0),
         walk: Some(Walking {
             target: at(-700.0, 0.0),
+            next: at(-700.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -4156,6 +4170,7 @@ fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
         hero: at(150.0, 0.0),
         walk: Some(Walking {
             target: at(-700.0, 0.0),
+            next: at(-700.0, 0.0),
             comes_on,
             runs: true,
         }),
@@ -4226,6 +4241,7 @@ fn an_archer_shoots_from_250_to_650_as_it_decides_and_in_its_band_as_it_moves() 
     let mut bandit = archer();
     let strolling = Some(Walking {
         target: at(0.0, 300.0),
+        next: at(0.0, 300.0),
         comes_on: false,
         runs: false,
     });
@@ -4520,6 +4536,7 @@ fn an_archer_backs_off_ten_times_then_shoots_near() {
     // While it walks, it walks on; the eleventh time it shoots where it stands.
     let walking = Some(Walking {
         target: at(-200.0, 0.0),
+        next: at(-200.0, 0.0),
         comes_on: false,
         runs: false,
     });
@@ -4571,6 +4588,7 @@ fn an_archer_comes_on_from_afar_goes_round_without_a_line_and_gives_up_beyond_20
     let coming = |target| {
         Some(Walking {
             target,
+            next: target,
             comes_on: true,
             runs: false,
         })
@@ -4782,6 +4800,7 @@ fn an_archer_attacked_from_near_goes_to_melee_in_one_case_of_two_as_it_decides_o
     backing.deciding = false;
     let walking = Some(Walking {
         target: at(-190.0, 0.0),
+        next: at(-190.0, 0.0),
         comes_on: false,
         runs: false,
     });
@@ -4822,6 +4841,7 @@ fn a_creature_that_went_to_melee_from_its_bow_takes_one_beyond_its_reach_and_100
     // Beyond, coming on or not, it takes a bow and fights at range again, the bit cleared.
     let coming = Some(Walking {
         target: at(231.0, 0.0),
+        next: at(231.0, 0.0),
         comes_on: true,
         runs: true,
     });
@@ -5060,6 +5080,7 @@ fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
         hero: target,
         walk: walk.map(|target| Walking {
             target,
+            next: target,
             comes_on: false,
             runs: true,
         }),
@@ -5267,6 +5288,7 @@ fn the_heroes_class_coming_on_nearer_than_its_band_strikes_and_pushes_its_target
     let coming = |here: Spot| Pursuit {
         walk: Some(Walking {
             target: Spot::default(),
+            next: Spot::default(),
             comes_on: true,
             runs: true,
         }),
@@ -5704,6 +5726,7 @@ fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
     let coming = |here: Spot, levels_meet| Pursuit {
         walk: Some(Walking {
             target: Spot::default(),
+            next: Spot::default(),
             comes_on: true,
             runs: true,
         }),
@@ -5735,17 +5758,14 @@ fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
     assert!(!matches!(elsewhere, Some(Pursues::Strikes(_))));
     // Coming on from afar, its walk stops nearer than its reach, the band's middle, at the
     // latest.
-    assert_eq!(
+    assert!(matches!(
         goblin.pursue(
             &listed(at(600.0, 0.0), 0, at(600.0, 0.0)),
             || true,
             &mut rng
         ),
-        Some(Pursues::ComesOn {
-            runs: false,
-            within: 130.0
-        })
-    );
+        Some(Pursues::ComesOn { within, .. }) if (within - 130.0).abs() < 1e-6
+    ));
 }
 
 #[test]
@@ -5796,6 +5816,7 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     let stepping = |x, y| Pursuit {
         walk: Some(Walking {
             target: at(170.0, 0.0),
+            next: at(170.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -5893,6 +5914,7 @@ fn walking(here: Spot, comes_on: bool) -> Pursuit {
     Pursuit {
         walk: Some(Walking {
             target: Spot::default(),
+            next: Spot::default(),
             comes_on,
             runs: true,
         }),
@@ -6502,6 +6524,7 @@ fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
         let walking = Pursuit {
             walk: Some(Walking {
                 target: at(115.0, 0.0),
+                next: at(115.0, 0.0),
                 comes_on: false,
                 runs: false,
             }),
@@ -6616,6 +6639,7 @@ fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_a
     let walking = |comes_on| Pursuit {
         walk: Some(Walking {
             target: at(-300.0, 0.0),
+            next: at(-300.0, 0.0),
             comes_on,
             runs: false,
         }),
@@ -6646,6 +6670,7 @@ fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_a
     let far = Pursuit {
         walk: Some(Walking {
             target: at(-10.0, 0.0),
+            next: at(-10.0, 0.0),
             comes_on: true,
             runs: false,
         }),
@@ -6764,6 +6789,7 @@ fn a_melee_creature_decides_a_tick_later_after_its_flight_ends() {
     let fleeing = Pursuit {
         walk: Some(Walking {
             target: to,
+            next: to,
             comes_on: false,
             runs: true,
         }),
@@ -8386,6 +8412,7 @@ fn a_flyer_in_melee_is_no_flyer_but_in_its_flight_and_comes_down() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: Spot::new(10.0, 0.0),
+            next: Spot::new(10.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -10461,17 +10488,17 @@ fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
         at_hero: false,
         ..hornets_cast(0, (0, false), false)
     };
-    // Between its blink and its band: its turn by 1 of a coin, its splinters by 0.
+    // Between its blink and its band: its turn by 0 of a coin, its splinters by 1 (#5578).
     let mut mage = fighting(271);
     let mid = hornets_sight(250.0, false);
     assert_eq!(
-        mage.cast(&mid, &cast, || true, &mut Script::new(vec![1])),
+        mage.cast(&mid, &cast, || true, &mut Script::new(vec![0])),
         Some(Pursues::Faces)
     );
     assert_eq!(mage.stands, casts::BLINKER_STANDS);
     let mut mage = fighting(271);
     assert_eq!(
-        mage.cast(&mid, &cast, || true, &mut Script::new(vec![0])),
+        mage.cast(&mid, &cast, || true, &mut Script::new(vec![1])),
         Some(Pursues::Casts {
             spell: casts::SPLINTERS,
             variant: 0
@@ -10486,13 +10513,13 @@ fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
         ..hornets_sight(100.0, false)
     };
     assert_eq!(
-        fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![1])),
+        fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![0])),
         Some(Pursues::Faces)
     );
     // At its near reach itself, no blink either.
     let at_reach = hornets_sight(casts::BLINKER_NEAR, false);
     assert_eq!(
-        fighting(271).cast(&at_reach, &cast, || true, &mut Script::new(vec![1])),
+        fighting(271).cast(&at_reach, &cast, || true, &mut Script::new(vec![0])),
         Some(Pursues::Faces)
     );
     let mut mage = fighting(271);
@@ -10535,7 +10562,7 @@ fn the_black_magician_10_past_its_far_reach_walks_into_its_band_until_its_last_m
         ..hornets_sight(400.0, false)
     };
     assert_eq!(
-        fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![1])),
+        fighting(271).cast(&slowed, &cast, || true, &mut Script::new(vec![0])),
         Some(Pursues::Faces)
     );
     assert!(mage.banding);
@@ -10546,7 +10573,7 @@ fn the_black_magician_10_past_its_far_reach_walks_into_its_band_until_its_last_m
             &hornets_sight(casts::BLINKER_FAR, false),
             &cast,
             || true,
-            &mut Script::new(vec![1])
+            &mut Script::new(vec![0])
         ),
         Some(Pursues::Faces)
     );
@@ -10558,7 +10585,7 @@ fn the_black_magician_10_past_its_far_reach_walks_into_its_band_until_its_last_m
             &hornets_sight(400.0, false),
             &cast,
             || true,
-            &mut Script::new(vec![1])
+            &mut Script::new(vec![0])
         ),
         Some(Pursues::Faces)
     );
@@ -10603,6 +10630,7 @@ fn a_magician_whose_bands_walk_orders_none_stands_two_ticks_and_then_decides() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(100.0, 0.0),
+            next: at(100.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -10645,6 +10673,7 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(100.0, 0.0),
+            next: at(100.0, 0.0),
             comes_on: false,
             runs: true,
         }),
@@ -11340,6 +11369,7 @@ fn rounded_distances_decide_followers_look_and_specials() {
     cast.hornet_lives = true;
     sight.walk = Some(Walking {
         target: off(99.6),
+        next: off(99.6),
         comes_on: false,
         runs: true,
     });
@@ -11349,6 +11379,7 @@ fn rounded_distances_decide_followers_look_and_specials() {
     );
     sight.walk = Some(Walking {
         target: off(99.4),
+        next: off(99.4),
         comes_on: false,
         runs: true,
     });
@@ -11520,4 +11551,146 @@ fn rounded_distances_decide_followers_look_and_specials() {
         ag.cast(&s, &c, || false, &mut Script::new(vec![2, 1, 0, 1])),
         Some(Pursues::Strolls(..))
     ));
+}
+
+#[test]
+fn come_on_runs_on_faces_above_three() {
+    // docs/re/fight.md, "Melee: the AI's state 4" (`0x4E13CD`–`0x4E13E3`, #5578): `rand() % 11`
+    // above 3 runs (4..=10), 0..=3 walks; a type not of class 5 upgrades on `rand() % 3 != 0`.
+    use crate::spawning::Script;
+    let skeleton = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (48, 5));
+    assert!(!skeleton.comes_on_runs(&mut Script::new(vec![0])));
+    assert!(!skeleton.comes_on_runs(&mut Script::new(vec![3])));
+    assert!(skeleton.comes_on_runs(&mut Script::new(vec![4])));
+    assert!(skeleton.comes_on_runs(&mut Script::new(vec![7])));
+    assert!(skeleton.comes_on_runs(&mut Script::new(vec![10])));
+    let goblin = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (76, 2));
+    assert!(!goblin.comes_on_runs(&mut Script::new(vec![3, 0])));
+    assert!(goblin.comes_on_runs(&mut Script::new(vec![3, 1])));
+}
+
+#[test]
+fn the_queens_walk_test_measures_to_its_ways_next_point() {
+    // docs/re/ai.md (`0x4DAB44`, #5581): the hornet queen compares its rounded distance to its
+    // way's point 1 (`Walking::next`), not its walk's end (`Walking::target`).
+    use crate::spawning::Script;
+    let here = at(500.0, 50.0);
+    let mut queen = fighting(casts::QUEEN);
+    let cast = hornets_cast(1, (0, false), true);
+    let walk_sight = |target, next| Pursuit {
+        here,
+        hero: at(800.0, 50.0),
+        walk: Some(Walking {
+            target,
+            next,
+            comes_on: false,
+            runs: true,
+        }),
+        ..hornets_sight(300.0, false)
+    };
+    // 120 from walk's end, 60 from its way's next point: decides and circles.
+    assert!(matches!(
+        queen.cast(
+            &walk_sight(at(620.0, 50.0), at(560.0, 50.0)),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::Strolls(..))
+    ));
+    // 99.6 from next point (rounds to 100 >= 100): walks on; 99.4 (rounds to 99): circles.
+    assert_eq!(
+        queen.cast(
+            &walk_sight(at(620.0, 50.0), at(599.6, 50.0)),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::Faces)
+    );
+    assert!(matches!(
+        queen.cast(
+            &walk_sight(at(620.0, 50.0), at(599.4, 50.0)),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::Strolls(..))
+    ));
+}
+
+#[test]
+fn anducars_guards_dropped_fire_checks_its_melees_band_and_layer() {
+    // docs/re/ai.md (`0x51CFD0`, #5582): a dropped fire stands 1 tick within its melee's band
+    // `[reach - BAND, reach + BAND]` on its layer, and 2 outside it or on another layer.
+    use crate::spawning::Script;
+    let plain = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let dropped = |d: f32, levels_meet: bool| {
+        let mut guard = anducars_guard(None);
+        let mut sight = hornets_sight(d, false);
+        sight.levels_meet = levels_meet;
+        // Fire cast (roll 1), deadline roll 0, then GUARD_ANSWERS roll 0 drops it.
+        let answer = guard.cast(&sight, &plain, || true, &mut Script::new(vec![1, 0, 0]));
+        assert_eq!(answer, Some(Pursues::Faces));
+        guard.band_waits
+    };
+    let reach = reach_f32(anducars_guard(None).size(), SIZE);
+    assert_eq!(dropped(reach, true), 1);
+    assert_eq!(dropped(reach - BAND, true), 1);
+    assert_eq!(dropped(reach + BAND, true), 1);
+    assert_eq!(dropped(reach - BAND - 1.0, true), 2);
+    assert_eq!(dropped(reach + BAND + 1.0, true), 2);
+    assert_eq!(dropped(270.0, true), 2);
+    assert_eq!(dropped(reach, false), 2);
+}
+
+#[test]
+fn a_larva_and_the_demon_prince_stay_unturned_unless_placed() {
+    // docs/re/ai.md (`0x4D9789`, `0x4D8578`, #5584): the larva's walk / 1-in-3 and the demon
+    // prince's stand answer `Pursues::Stays` (leaving facing) when not placed, and `None` when
+    // placed (sub-state 5); the mark 8, keep-back and black magician 10 keep `Pursues::Faces`.
+    use crate::spawning::Script;
+    let mut larva = fighting(191);
+    let cast = hornets_cast(0, (0, false), false);
+    let mut near = hornets_sight(100.0, false);
+    assert_eq!(
+        larva.cast(&near, &cast, || true, &mut Script::new(vec![0])),
+        Some(Pursues::Stays)
+    );
+    near.walk = Some(Walking {
+        target: at(200.0, 0.0),
+        next: at(200.0, 0.0),
+        comes_on: false,
+        runs: true,
+    });
+    assert_eq!(
+        larva.cast(&near, &cast, || true, &mut Script::new(vec![])),
+        Some(Pursues::Stays)
+    );
+    // Placed (2nd of hero's list standing right beside 1st): answers None so melee places it.
+    let mut placed_sight = hornets_sight(100.0, false);
+    placed_sight.listed = Some((1, at(0.0, 0.0)));
+    assert_eq!(
+        larva.cast(&placed_sight, &cast, || true, &mut Script::new(vec![0])),
+        None
+    );
+    // Demon prince beyond reach + 30 with a member counted, coin 1: Stays unless placed.
+    let mut prince = fighting(185);
+    let reach = reach_f32(prince.size(), SIZE);
+    let mut counted = cast;
+    counted.group.near = 1;
+    let far = hornets_sight(reach + 35.0, false);
+    assert_eq!(
+        prince.cast(&far, &counted, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Stays)
+    );
+    let mut far_placed = far;
+    far_placed.listed = Some((1, at(0.0, 0.0)));
+    assert_eq!(
+        prince.cast(&far_placed, &counted, || true, &mut Script::new(vec![1])),
+        None
+    );
 }

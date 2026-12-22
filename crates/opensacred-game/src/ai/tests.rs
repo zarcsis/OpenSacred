@@ -3501,3 +3501,145 @@ fn a_peaceful_horse_trader_with_a_stabled_horse_stays_when_struck() {
     assert!(app.world().get::<Walk>(trader).is_none());
     assert!(app.world().get::<Walk>(plain).is_some());
 }
+
+#[test]
+fn a_walking_creatures_next_point_comes_from_its_ways_point_1() {
+    // docs/re/ai.md (`0x4DAB44`, #5581): `Walk::next_point` returns point 1 of a planned multi-cell
+    // way, not the walk's end, and falls back to the leg/target for a straight course.
+    let start = at_cell(10.0, 10.0);
+    let end = at_cell(16.0, 10.0);
+    let way = vec![
+        ((10, 10), (None, 0, false)),
+        ((12, 10), (None, 0, false)),
+        ((16, 10), (None, 0, false)),
+    ];
+    let planned = paths::Planned::new(end, end, paths::Course::Way(way, None), start);
+    let walk = Walk::run(end, None, 180.0).with_course(planned);
+    let point_1 = at_cell(12.0, 10.0);
+    assert!((walk.next_point() - point_1).xz().length() < 0.01);
+    assert!((walk.target() - end).xz().length() < 0.01);
+    let straight = paths::Planned::new(end, end, paths::Course::Straight(start.xz()), start);
+    let walk = Walk::run(end, None, 180.0).with_course(straight);
+    assert!((walk.next_point() - end).xz().length() < 0.01);
+}
+
+#[test]
+fn a_townsperson_within_350_of_a_closed_door_leaves_it_out_at_its_next_decision() {
+    // docs/re/ai.md, "Houses and doors", "The door left out" (`0x4F1056`, `0x4F10B1`, #5652):
+    // a townsperson within 350 of a door that stays closed after its open request keeps that door
+    // in `+0x124` (`Mind::door`) and leaves it out at its next decision, choosing another door.
+    use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer_cell = LayerCell {
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: vec![Layer {
+            x: 10,
+            y: 10,
+            width: 31,
+            height: 31,
+            cells: vec![layer_cell; 31 * 31],
+        }],
+        buildings: vec![Building {
+            cell: 20 * 64 + 20,
+            floors: vec![1],
+            heights: vec![0],
+            open: false,
+        }],
+    });
+    let here = at_cell(20.0, 20.0);
+    let mut nearest = Nearest::default();
+    nearest.looked = true;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(Clock::at(22, 0))
+        .init_resource::<Daemon>()
+        .insert_resource(heights)
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()));
+    let latched = app
+        .world_mut()
+        .spawn((
+            Object {
+                at: here + Vec3::new(100.0, 0.0, 0.0),
+                level: None,
+            },
+            Door::for_test(false),
+        ))
+        .id();
+    let second = app
+        .world_mut()
+        .spawn((
+            Object {
+                at: here + Vec3::new(250.0, 0.0, 0.0),
+                level: None,
+            },
+            Door::for_test(true),
+        ))
+        .id();
+    let mut mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    mind.active = true;
+    let folk = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Run until the evening's way rolls to go in: tries the nearest door (`latched`), writes
+    // `+0x124`, requests `Swing::to(true)`, and does not walk through the closed door.
+    for _ in 0..30 {
+        app.update();
+        if app.world().get::<Mind>(folk).unwrap().door == Some(latched) {
+            break;
+        }
+        app.world_mut().entity_mut(folk).remove::<Walk>();
+    }
+    assert_eq!(app.world().get::<Mind>(folk).unwrap().door, Some(latched));
+    assert!(
+        app.world()
+            .get::<Swing>(latched)
+            .is_some_and(|swing| swing.open)
+    );
+    assert!(app.world().get::<Walk>(folk).is_none());
+    // `latched` stays closed (`open == false`): next evening go-in leaves `latched` out and picks
+    // `second`.
+    app.world_mut().entity_mut(latched).remove::<Swing>();
+    for _ in 0..30 {
+        app.update();
+        if app.world().get::<Mind>(folk).unwrap().door == Some(second) {
+            break;
+        }
+        app.world_mut().entity_mut(folk).remove::<Walk>();
+    }
+    assert_eq!(app.world().get::<Mind>(folk).unwrap().door, Some(second));
+    assert!(app.world().get::<Walk>(folk).is_some());
+}

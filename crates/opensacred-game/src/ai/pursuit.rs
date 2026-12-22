@@ -440,6 +440,7 @@ pub(super) fn pursue(
             hero: spot(target),
             walk: walk.map(|walk| Walking {
                 target: spot(walk.target()),
+                next: spot(walk.next_point()),
                 comes_on: walk.comes_on(),
                 runs: walk.runs(),
             }),

@@ -28,6 +28,20 @@ impl Door {
     pub fn kind(&self) -> u32 {
         self.kind
     }
+
+    /// A door for a test.
+    #[cfg(test)]
+    pub(crate) fn for_test(open: bool) -> Self {
+        Self {
+            kind: 5700,
+            gltf: Handle::default(),
+            clips: None,
+            player: None,
+            open,
+            trigger: None,
+            along: Vec2::X,
+        }
+    }
 }
 
 /// An NPC rider that a door in its way gets off its horse (`0x53A170`, its mount its target;

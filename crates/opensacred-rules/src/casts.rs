@@ -88,12 +88,12 @@ pub const DEMON_FIRE: u16 = 50;
 
 /// What a big demon casts at a decision of its melee (`0x4D5B95`), standing: in one decision of
 /// three (a roll `rand() % 3` of 0, `0x4D5D96`–`0x4D5E94`) with a straight way to its target
-/// (`way`), the eye lasers in two cases of three (`choice`, a `rand() % 3` below 2) or the fire, with
-/// no deadline; without the way, none, and it fights hand to hand at once, with no walk about its
-/// target (`0x4D5E99`–`0x4D5F2D`; docs/decisions/ai.md, "A big demon without a way fights at
+/// (`way`), the eye lasers in two cases of three (`choice`, a `rand() % 3` not 0) or the fire,
+/// with no deadline; without the way, none, and it fights hand to hand at once, with no walk about
+/// its target (`0x4D5E99`–`0x4D5F2D`; docs/decisions/ai.md, "A big demon without a way fights at
 /// once").
 pub fn big_demon_casts(roll: u32, way: bool, choice: u32) -> Option<u16> {
-    (roll.is_multiple_of(3) && way).then_some(if choice % 3 < 2 {
+    (roll.is_multiple_of(3) && way).then_some(if !choice.is_multiple_of(3) {
         EYE_LASERS
     } else {
         DEMON_FIRE
@@ -1393,8 +1393,8 @@ pub const FLANK_STEPS: u32 = 8;
 pub const FLANK_TURN: f32 = 45.0;
 
 /// The queen's circle (`0x4DAB44`): 480 from the hero, at its own angle from the hero turned by
-/// 0.4 rad, one way for an odd id and the other for an even one; its walk kept while it is 100 or
-/// more from its point.
+/// 0.4 rad, one way for an odd id and the other for an even one; its walk kept while its rounded
+/// distance to its way's next point is 100 or more.
 pub const QUEEN_CIRCLE: f32 = 480.0;
 pub const QUEEN_TURN: f32 = 0.4;
 pub const QUEEN_KEEPS: f32 = 100.0;
@@ -2102,9 +2102,11 @@ mod tests {
     #[test]
     fn a_big_demon_casts_its_lasers_or_its_fire_standing_and_coming_on() {
         assert!(big_demon(53) && big_demon(94) && !big_demon(52));
-        // Standing: one decision of three with a way, the lasers in two cases of three.
+        // Standing: one decision of three with a way, the lasers in two cases of three (`choice`
+        // not 0 of 3, `0x4D5D96`–`0x4D5E94`, #5578).
+        assert_eq!(big_demon_casts(0, true, 0), Some(DEMON_FIRE));
         assert_eq!(big_demon_casts(0, true, 1), Some(EYE_LASERS));
-        assert_eq!(big_demon_casts(3, true, 2), Some(DEMON_FIRE));
+        assert_eq!(big_demon_casts(3, true, 2), Some(EYE_LASERS));
         assert_eq!(big_demon_casts(1, true, 0), None);
         assert_eq!(big_demon_casts(0, false, 0), None);
         // Coming on: from 371, by a roll below 5 of 101; beyond 500 the lasers, nearer the fire

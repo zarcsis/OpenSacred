@@ -201,7 +201,8 @@ pub(super) fn behave(
         Vec::new()
     };
     let barred = |door: Entity| barred.contains(&door);
-    let doors: Vec<(Entity, Vec3, Option<DoorPoints>)> = if nearest.looked {
+    let is_open = |door: Entity| doors.get(door).is_ok_and(|(_, _, door)| door.open);
+    let seen_doors: Vec<(Entity, Vec3, Option<DoorPoints>)> = if nearest.looked {
         doors
             .iter()
             .map(|(entity, object, door)| {
@@ -306,31 +307,46 @@ pub(super) fn behave(
             }
             continue;
         }
-        // Through its door, in or out, it closes it behind it (the sub-states 2 and 3).
-        if let Some(door) = mind.door.take() {
+        // Through its door, in or out, it closes it behind it and clears `+0x124` (`0x4F348C`,
+        // `0x4F35EF`); a door that stayed closed stays in `+0x124` so the next choice leaves it
+        // out (`0x4F10B1`, `0x4F3A09`).
+        if mind.entering.is_none()
+            && let Some(door) = mind.door
+            && is_open(door)
+        {
+            mind.door = None;
             swings.push((door, false));
         }
         // At its door's outer point it opens the door and walks through to its inner point onto
         // the building's floor (the sub-states 9 and 7); one that stopped farther than
         // [`OPENS_WITHIN`] from the door gives up, to decide again (docs/decisions/ai.md,
-        // "Townsfolk's traders, doors and danger").
+        // "Townsfolk's traders, doors and danger"). A closed door is tried once (written to
+        // `+0x124` and sent `0x21`); still closed, it stays in `+0x124` and the decision runs
+        // again without it (`0x4F10B1`, `0x4F3A09`).
         if let Some((door, at, inner)) = mind.entering.take()
             && (at - here).xz().length() <= OPENS_WITHIN
         {
-            debug!(
-                "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
-                Why::GoesIn,
-                here.x,
-                here.z,
-                inner.x,
-                inner.z
-            );
-            mind.door = Some(door);
-            swings.push((door, true));
-            // In danger before the Daemon it runs through.
-            let runs = daemon_danger(daemon_near(daemon.0, spot(here), spot(hero)), quests);
-            walks.push((entity, townsfolk_walk(inner, way.level, &mind, runs)));
-            continue;
+            if is_open(door) {
+                debug!(
+                    "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
+                    Why::GoesIn,
+                    here.x,
+                    here.z,
+                    inner.x,
+                    inner.z
+                );
+                mind.door = Some(door);
+                // In danger before the Daemon it runs through.
+                let runs = daemon_danger(daemon_near(daemon.0, spot(here), spot(hero)), quests);
+                walks.push((entity, townsfolk_walk(inner, way.level, &mind, runs)));
+                continue;
+            }
+            if mind.door != Some(door) {
+                mind.door = Some(door);
+                mind.entering = Some((door, at, inner));
+                swings.push((door, true));
+                continue;
+            }
         }
         // At the trader it walked to, it talks once (the sub-states 12 and 13), and stays, where
         // the original's goes into a house (docs/decisions/ai.md, "Townsfolk's traders, doors and
@@ -466,7 +482,7 @@ pub(super) fn behave(
             // At dusk and by night one on the ground goes dormant in a house: by the nearest door
             // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`).
             if folk && evening && way.level.is_none() {
-                let door = nearest_door(here, &doors, barred)
+                let door = nearest_door(here, &seen_doors, barred)
                     .map(|(_, at, _)| at)
                     .filter(|&at| (at - here).xz().length() <= DOOR_WITHIN);
                 if let Some((at, level)) =
@@ -509,15 +525,16 @@ pub(super) fn behave(
         // A townsperson awake decides at a look of the hero's, unless its dialogue holds it.
         if mind.active && folk && nearest.looked && !mind.dialogue {
             let (x, y) = sector(here);
-            // The nearest door (`0x4EE300`), which the day's way leaves by and the roll's stop
-            // measures from, and the one the evening's way and the going in take, within
+            // The nearest door (`0x4EE300`), which the day's way leaves by (where `+0x124` names
+            // none) and the roll's stop measures from; the evening's way and the going in leave
+            // out `+0x124`, a door within 350 that stayed closed (`0x4F1056`, `0x4F39AD`), within
             // [`DOOR_WITHIN`] (`0x4F1068`, `0x4F39BF`).
-            // Not followed (#5652): these two leave out the door of `+0x124`, one within 350 of
-            // which their event `0x21` left closed; and the day's way leaves by that door where it
-            // names one.
-            let nearest_door = nearest_door(here, &doors, barred);
+            let nearest_door_all = nearest_door(here, &seen_doors, barred);
+            let chosen_door = nearest_door(here, &seen_doors, |door| {
+                barred(door) || mind.door == Some(door)
+            });
             let door_within =
-                nearest_door.filter(|&(_, at, _)| (at - here).xz().length() <= DOOR_WITHIN);
+                chosen_door.filter(|&(_, at, _)| (at - here).xz().length() <= DOOR_WITHIN);
             let door = door_within.map(|(_, at, _)| at);
             // Going through it, it opens its door (`0x4FC8D0`).
             let through =
@@ -529,27 +546,42 @@ pub(super) fn behave(
                         swings.push((door, true));
                     }
                 };
-            // Going in, it walks to the door's outer point from afar, and within 350 opens it and
-            // walks through to its inner point (#431); without the points, through the
-            // building's entrance to a cell inside.
+            // Going in, it walks to the door's outer point from afar (clearing `+0x124`,
+            // `0x4F16A5`, `0x4F3BEB`), and within 350 writes `+0x124`, opens a closed door first
+            // and walks through to its inner point once open (#431); without the points, through
+            // the building's entrance to a cell inside.
             let goes_in = |mind: &mut Mind,
                            swings: &mut Vec<(Entity, bool)>,
                            rng: &mut Rng|
              -> Option<Vec3> {
                 match door_within.and_then(|door| entering(door, here, &heights)) {
                     Some(Entering::ToDoor(outer, then)) => {
+                        mind.door = None;
                         mind.entering = Some(then);
                         Some(outer)
                     }
                     Some(Entering::Through(door, inner)) => {
+                        let at = door_within.map_or(here, |(_, at, _)| at);
                         mind.door = Some(door);
-                        swings.push((door, true));
-                        Some(inner)
+                        if is_open(door) {
+                            Some(inner)
+                        } else {
+                            mind.entering = Some((door, at, inner));
+                            swings.push((door, true));
+                            None
+                        }
                     }
                     None => {
-                        let (inside, _) = door.and_then(|door| indoors(door, &heights, rng))?;
-                        through(mind, swings, door_within);
-                        Some(inside)
+                        let (door, at, _) = door_within?;
+                        let (inside, _) = indoors(at, &heights, rng)?;
+                        mind.door = Some(door);
+                        if is_open(door) {
+                            Some(inside)
+                        } else {
+                            mind.entering = Some((door, at, inside));
+                            swings.push((door, true));
+                            None
+                        }
                     }
                 }
             };
@@ -615,6 +647,7 @@ pub(super) fn behave(
                             .map(|(to, _)| (to, Why::Wanders))
                     }
                     Evening::Toward(to) => {
+                        mind.door = None;
                         mind.activity = activity::TO_DOOR + danger;
                         Some((point(to, here.y), Why::GoesIn))
                     }
@@ -644,12 +677,17 @@ pub(super) fn behave(
             {
                 torches.push((entity, torch));
             }
-            // Indoors on a free cell, by its roll, it leaves by day (`0x4F1AB9`).
+            // Indoors on a free cell, by its roll, it leaves by day (`0x4F1AB9`), through `+0x124`
+            // where it names a door (`0x4F1E2C`), else the nearest (`0x4F1E12`).
+            let leave_door = mind
+                .door
+                .and_then(|door| seen_doors.iter().copied().find(|&(e, ..)| e == door))
+                .or(nearest_door_all);
             if way.level.is_some()
                 && !crowded
                 && leaves_by_day(&mut minds.rng)
                 && let Some(target) =
-                    nearest_door.and_then(|(_, door, _)| outdoors(door, &heights, &mut minds.rng))
+                    leave_door.and_then(|(_, door, _)| outdoors(door, &heights, &mut minds.rng))
             {
                 debug!(
                     "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
@@ -659,7 +697,7 @@ pub(super) fn behave(
                     target.x,
                     target.z
                 );
-                through(&mut mind, &mut swings, nearest_door);
+                through(&mut mind, &mut swings, leave_door);
                 mind.activity = activity::GOES_OUT;
                 walks.push((entity, Walk::to(target, way.level, mind.speed)));
                 continue;
@@ -802,6 +840,9 @@ pub(super) fn behave(
                         walks.push((entity, Walk::to(target, way.level, mind.speed)));
                         continue;
                     }
+                    if mind.entering.is_some() {
+                        continue;
+                    }
                 }
                 Decision::Juggle => {
                     let (instrument, on) = mind.juggles(&mut minds.rng);
@@ -817,7 +858,7 @@ pub(super) fn behave(
                     // Standing by a door's point, it walks off within 250 of itself as a trader's
                     // visit's sub-state 12, to talk once where it stands again (`0x4F332F`,
                     // docs/re/ai.md, "The roll", #3424).
-                    if by_door_point(nearest_door, here) {
+                    if by_door_point(nearest_door_all, here) {
                         mind.activity = activity::WALKS_OFF;
                         mind.visiting = Some(entity);
                         let target = point(minds::walks_off(spot(here), &mut minds.rng), here.y);

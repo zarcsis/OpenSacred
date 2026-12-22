@@ -207,6 +207,23 @@ impl Walk {
         self.target
     }
 
+    /// Its way's next point, point 1 after the place it searched from (`0x4DAB44`), or its target
+    /// where its course is straight or not yet planned.
+    pub fn next_point(&self) -> Vec3 {
+        self.course
+            .as_ref()
+            .map_or(self.target, paths::Planned::next_point)
+    }
+
+    /// Sets a planned course on this walk (test helper).
+    #[cfg(test)]
+    pub(crate) fn with_course(self, course: paths::Planned<Floored>) -> Self {
+        Self {
+            course: Some(course),
+            ..self
+        }
+    }
+
     /// Its level (test helper).
     #[cfg(test)]
     pub(crate) fn level(&self) -> Level {

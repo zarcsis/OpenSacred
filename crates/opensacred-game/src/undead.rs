@@ -618,7 +618,12 @@ fn last(
             &Corpse,
             &Dies,
             &GlobalTransform,
-            (Has<Bursts>, Option<&crate::bodies::PutBack>),
+            (
+                Has<Bursts>,
+                Option<&crate::bodies::PutBack>,
+                Option<&OnDeath>,
+                Has<Talk>,
+            ),
         ),
         Added<Corpse>,
     >,
@@ -629,7 +634,8 @@ fn last(
         MessageWriter<crate::body_parts::Burst>,
     ),
 ) {
-    for (entity, corpse, dies, at, (bursts, put_back)) in &lying {
+    for (entity, corpse, dies, at, (bursts, put_back, on_death, talks)) in &lying {
+        let held = talks || on_death.is_some_and(|on_death| on_death.0.holds());
         if bursts {
             let set = gibs.as_ref().map_or(0, |gibs| gibs.of(corpse.creature));
             burst(
@@ -637,6 +643,7 @@ fn last(
                 (&mut sounds, &mut thrown),
                 (entity, corpse, at),
                 (set, 2),
+                held,
             );
             continue;
         }
@@ -676,6 +683,7 @@ fn last(
                     (&mut sounds, &mut thrown),
                     (entity, corpse, at),
                     (set, 1),
+                    held,
                 );
             }
             End::Vanishes => {
@@ -715,8 +723,10 @@ fn sparks_from(
 }
 
 /// Bursts a corpse at once (`0x4E8DA0`): its cloud in its gib set `set`'s colour (809) and
-/// `CHAR_SPLASH` at it, its body gone and destroyed at once, never to rise, and under the violence
-/// its `parts` and its blood decal (`body_parts`).
+/// `CHAR_SPLASH` at it, and under the violence its `parts` and its blood decal (`body_parts`).
+/// Where `held` (a dialogue or a script holds it, `0x4E9869`), the body stays visible and lies on,
+/// rising where a rise was rolled; else it is hidden and destroyed at once (`0x4E989D`), never to
+/// rise.
 fn burst(
     commands: &mut Commands,
     (sounds, bursts): (
@@ -725,6 +735,7 @@ fn burst(
     ),
     (entity, corpse, at): (Entity, &Corpse, &GlobalTransform),
     (set, parts): (u8, u8),
+    held: bool,
 ) {
     debug!("undead: {entity}, a {}, bursts", corpse.creature);
     bursts.write(crate::body_parts::Burst {
@@ -744,6 +755,10 @@ fn burst(
         at: Some(entity),
         rate: (0.5, Roll::None),
     });
+    if held {
+        commands.entity(entity).remove::<Bursts>();
+        return;
+    }
     gone(commands, entity);
     commands
         .entity(entity)
@@ -1202,5 +1217,74 @@ mod tests {
         }
         // The last of the warriors' changes, 115, has no part left to lose.
         assert!(!ever_rises(115, Rank::Boss));
+    }
+
+    #[test]
+    fn a_held_body_that_bursts_makes_its_cloud_and_lies_on_and_a_held_undead_rises() {
+        // docs/re/fight.md, "The burst" (`0x4E9869`, #5607): a body held by a dialogue or a
+        // script's death function makes its cloud, sound and parts, stays visible and lies on; a
+        // held undead whose rise was rolled keeps its rise.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Messages<Play>>();
+        world.init_resource::<Messages<crate::body_parts::Burst>>();
+        let corpse = |creature, class| Corpse {
+            creature,
+            class,
+            dialogue: false,
+            level: None,
+            hostile: true,
+            flags: 0,
+        };
+        let talker = world
+            .spawn((
+                corpse(76, 2),
+                Dies::default(),
+                GlobalTransform::default(),
+                Talk("quest".into()),
+                Bursts,
+            ))
+            .id();
+        let mut deaths = opensacred_rules::quests::DeathFunctions::default();
+        deaths.add("on_kill");
+        let mut rising_dies = Dies::default();
+        rising_dies.rises = true;
+        let held_undead = world
+            .spawn((
+                corpse(48, undead::CLASS),
+                rising_dies,
+                GlobalTransform::default(),
+                OnDeath(deaths),
+                Rises::of(None),
+                Bursts,
+            ))
+            .id();
+        let plain = world
+            .spawn((
+                corpse(76, 2),
+                Dies::default(),
+                GlobalTransform::default(),
+                Bursts,
+            ))
+            .id();
+        world.run_system_once(last).expect("last deaths run");
+        // All three made their splash sound and burst parts/cloud.
+        assert_eq!(world.resource::<Messages<Play>>().len(), 3);
+        assert_eq!(
+            world.resource::<Messages<crate::body_parts::Burst>>().len(),
+            3
+        );
+        // The two held bodies stay visible and keep their Corpse (and Rises for the undead).
+        for kept in [talker, held_undead] {
+            assert!(world.get::<Corpse>(kept).is_some());
+            assert!(world.get::<Visibility>(kept).is_none());
+            assert!(world.get::<Destroyed>(kept).is_none());
+            assert!(world.get::<Bursts>(kept).is_none());
+        }
+        assert!(world.get::<Rises>(held_undead).is_some());
+        // The unheld body is hidden and destroyed.
+        assert!(world.get::<Corpse>(plain).is_none());
+        assert_eq!(world.get::<Visibility>(plain), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<Destroyed>(plain).map(|d| d.0), Some(0.0));
     }
 }

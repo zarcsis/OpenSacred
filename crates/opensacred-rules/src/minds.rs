@@ -653,10 +653,10 @@ const SPARED_BY_AGAINST_ALL: [u32; 4] = [AGAINST_ALL, 55, 99, 109];
 const GUARD_ATTACKS: f32 = 500.0;
 /// The size of a creature of a type without one of its own, of which the reach of two creatures
 /// is the mean ([`size`], [`reach`], `0x4DBC60`), the band about the reach a creature keeps
-/// (`0x4E0300`), and in how many cases of 11 it comes on at a run.
+/// (`0x4E0300`), and the face of `rand() % 11` above which it comes on at a run (`0x4E13CD`).
 pub const SIZE: u32 = 130;
 const BAND: f32 = 15.0;
-const RUNS_IN: u32 = 7;
+const RUNS_ABOVE: u32 = 3;
 /// How near the hero a wounded creature flees, and in how many ticks of one it does
 /// (`0x4E0300`); the leash's distances from home, the nearer for a creature more than
 /// [`LEASH_LEVELS`] above its target, and how far its target stands for it to hold
@@ -3471,14 +3471,15 @@ impl Mind {
                 }
                 return Some(Pursues::Strolls(flank(here, target, cast.id), true));
             }
-            // It keeps its walk 100 or more from its point; else, while another hornet lives in
-            // the hero's list, it circles the hero (`0x4DAB44`). Either deciding again at its next
-            // tick, its count set under no mode (`0x4DABBC`, `0x4DAD36`; docs/decisions/ai.md, "The
-            // specials' walks run their counts whatever the sub-state").
+            // It keeps its walk while its rounded distance to its way's next point is 100 or more;
+            // else, while another hornet lives in the hero's list, it circles the hero
+            // (`0x4DAB44`). Either deciding again at its next tick, its count set under no mode
+            // (`0x4DABBC`, `0x4DAD36`; docs/decisions/ai.md, "The specials' walks run their counts
+            // whatever the sub-state").
             OwnMark::Queen => {
                 if sight
                     .walk
-                    .is_some_and(|walk| (walk.target - here).length().round() >= casts::QUEEN_KEEPS)
+                    .is_some_and(|walk| (walk.next - here).length().round() >= casts::QUEEN_KEEPS)
                 {
                     return Some(Pursues::Faces);
                 }
@@ -3719,7 +3720,7 @@ impl Mind {
             // counts whatever the sub-state").
             OwnMark::Larva => {
                 if sight.walk.is_some() || rng.below(3) == 0 {
-                    return Some(Pursues::Faces);
+                    return (!self.placed(sight)).then_some(Pursues::Stays);
                 }
                 // Without a straight way to the hero it stops, out of its fight until its idle
                 // handler takes it up again (`0x54E6D0(1, 0)`, `0x4D9A4F`).
@@ -3813,7 +3814,7 @@ impl Mind {
                 if d < casts::BLINKER_NEAR && unslowed {
                     return Some(Pursues::Blinks);
                 }
-                if rng.below(2) == 0 {
+                if rng.below(2) == 1 {
                     return casts(casts::SPLINTERS);
                 }
                 Some(Pursues::Faces)
@@ -3883,7 +3884,7 @@ impl Mind {
                     variant: 0,
                 });
             }
-            return counted.then_some(Pursues::Faces);
+            return (counted && !self.placed(sight)).then_some(Pursues::Stays);
         }
         if !counted {
             return None;
@@ -3988,14 +3989,12 @@ impl Mind {
         }
         self.walks_on |= run && d <= casts::BAND_FAR;
         Some(match decided {
-            // The fire's order dropped: it stands its state 6 out, a tick within its band and two
-            // beyond, and then fights again (`0x51CFD0`).
+            // The fire's order dropped: it stands its state 6 out, a tick within its melee's band
+            // on its layer and two outside it, and then fights again (`0x51CFD0`).
             Pursues::Casts { .. } => {
-                self.band_waits = if casts::band_walks(d, self.creature) {
-                    2
-                } else {
-                    1
-                };
+                let reach = reach_f32(self.size(), sight.hero_size);
+                let in_melee = sight.levels_meet && d >= reach - BAND && d <= reach + BAND;
+                self.band_waits = if in_melee { 1 } else { 2 };
                 Pursues::Faces
             }
             // Its run's walk goes on nearer than the band's far bound (`0x4E1CC6`–`0x4E1DC2`).
@@ -4485,11 +4484,11 @@ impl Mind {
         Pursues::StepsBack(here + (here - hero))
     }
 
-    /// Whether it comes on at a run (#2489): in [`RUNS_IN`] cases of 11 as it decides
-    /// (`0x4E13C4`–`0x4E13E3`), and a type not of class 5 in two cases of three more as it sets out
-    /// (`0x4E2102`–`0x4E215B`), a walk in some 4 of 33.
+    /// Whether it comes on at a run (#2489): where `rand() % 11` is above [`RUNS_ABOVE`] as it
+    /// decides (`0x4E13C4`–`0x4E13E3`), and a type not of class 5 in two cases of three more as it
+    /// sets out (`0x4E2102`–`0x4E215B`), a walk in some 4 of 33.
     pub fn comes_on_runs(&self, rng: &mut impl Dice) -> bool {
-        rng.below(11) < RUNS_IN || (self.class != 5 && rng.below(3) != 0)
+        rng.below(11) > RUNS_ABOVE || (self.class != 5 && rng.below(3) != 0)
     }
 
     /// Whether a caster walks to its band at a run, its target `d` from it (`0x4E1C80`–`0x4E1CB3`,
@@ -5720,12 +5719,13 @@ fn units(value: u32) -> f32 {
     f32::from(u16::try_from(value).unwrap_or(u16::MAX))
 }
 
-/// A creature's walk: its target, whether it comes on at the hero (a walk of
-/// [`Pursues::ComesOn`], which follows the hero as it moves) rather than fleeing, stepping back
-/// or going about, and whether it runs.
+/// A creature's walk: its target, its way's next point (point 1 after the place it searched from,
+/// `0x4DAB44`), whether it comes on at the hero (a walk of [`Pursues::ComesOn`], which follows the
+/// hero as it moves) rather than fleeing, stepping back or going about, and whether it runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Walking {
     pub target: Spot,
+    pub next: Spot,
     pub comes_on: bool,
     pub runs: bool,
 }
