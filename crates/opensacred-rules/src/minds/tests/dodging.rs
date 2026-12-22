@@ -194,30 +194,48 @@ fn a_creature_of_no_dodgers_mark_neither_flips_nor_dodges() {
 }
 
 #[test]
-fn a_dodge_runs_off_along_its_line_from_the_target_and_a_crow_alone_takes_off() {
+fn a_dodge_runs_off_along_its_line_from_the_target_and_a_non_ghost_with_slot_179_takes_off() {
     // The target at 100,100, the ghost 150 and 40 beyond it: `k` 1 and 5 along each axis.
-    let sight = Pursuit {
+    let base = Pursuit {
         hero: at(100.0, 100.0),
         ..target_at(at(250.0, 140.0), 5)
     };
     let mut dodger = ghost();
     assert_eq!(
-        after_strike(&mut dodger, &sight, vec![0, 4]),
+        after_strike(&mut dodger, &base, vec![0, 4]),
         Some(Pursues::Dodges {
             to: at(400.0, 340.0),
             runs: true,
         })
     );
     assert!(!dodger.flying);
-    // A crow given a dodger's mark, on the ground outside a dungeon, takes off (`0x4E0E83`).
-    let mut crow = ghost();
-    crow.creature = FLY_LOOP[0];
-    crow.phase = Some(DODGES_MARK);
-    assert!(matches!(
-        after_strike(&mut crow, &sight, vec![0, 0]),
-        Some(Pursues::Dodges { .. })
-    ));
-    assert!(crow.flying);
+    // A bat 514 with slot 179, not a ghost, on the ground outside a dungeon takes wing on dodge
+    // (`0x4E0E83`, #5572); a ghost with slot 179, a creature without slot 179, and one indoors do
+    // not.
+    for (creature, outdoors, fly_slot, ghost_flag, flies) in [
+        (514, true, true, false, true),
+        (514, false, true, false, false),
+        (46, true, true, true, false),
+        (514, true, false, false, false),
+    ] {
+        let mut flyer = ghost();
+        flyer.creature = creature;
+        flyer.phase = Some(DODGES_MARK);
+        let sight = Pursuit {
+            outdoors,
+            fly_slot,
+            ghost: ghost_flag,
+            ..base
+        };
+        assert!(matches!(
+            after_strike(&mut flyer, &sight, vec![0, 0]),
+            Some(Pursues::Dodges { .. })
+        ));
+        assert_eq!(
+            flyer.flying, flies,
+            "{creature} {outdoors} {fly_slot} {ghost_flag}"
+        );
+    }
 }
 
 #[test]

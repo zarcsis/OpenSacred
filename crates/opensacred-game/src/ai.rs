@@ -448,13 +448,14 @@ fn take_pushes(
             &mut Transform,
             &InTheWay,
             Option<&Walk>,
+            Has<partners::Ran>,
             Option<&crate::creature_arts::Makes>,
         ),
         (Without<crate::npcs::Dies>, Without<Body>),
     >,
 ) {
     for push in pushes.read() {
-        let Ok((mut mind, mut transform, way, walk, makes)) = creatures.get_mut(push.creature)
+        let Ok((mut mind, mut transform, way, walk, ran, makes)) = creatures.get_mut(push.creature)
         else {
             debug!(
                 "ai: {} is not pushed: a player's hero, or gone",
@@ -476,7 +477,8 @@ fn take_pushes(
             "ai: {} is pushed and walks back to {}",
             push.creature, push.to
         );
-        let walk = if walk.is_some_and(Walk::runs) {
+        // Walks back at its current gait, or the gait its last walk left (`+0x1F8`, `Ran`).
+        let walk = if walk.map_or(ran, Walk::runs) {
             Walk::run(push.to, way.level, mind.run)
         } else {
             Walk::to(push.to, way.level, mind.speed)
@@ -510,6 +512,7 @@ fn run_off(
     mut hits: MessageReader<crate::fight::Hit>,
     mut rolls: ResMut<Minds>,
     heroes: Query<(), With<Body>>,
+    stabled: Query<&crate::stables::Stabled>,
     mut minds: Query<
         (
             &mut Mind,
@@ -517,6 +520,7 @@ fn run_off(
             &InTheWay,
             Option<&crate::followers::Follower>,
             Has<crate::riding::Horse>,
+            Option<&crate::npcs::ScriptName>,
             (
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
@@ -536,7 +540,7 @@ fn run_off(
         if hit.attacker == hit.target {
             continue;
         }
-        let Ok((mut mind, at, way, follower, horse, (knocked, flung, casting, makes))) =
+        let Ok((mut mind, at, way, follower, horse, name, (knocked, flung, casting, makes))) =
             minds.get_mut(hit.target)
         else {
             continue;
@@ -551,11 +555,16 @@ fn run_off(
             continue;
         }
         let follows_hero = follower.is_some_and(|follower| heroes.contains(follower.master));
+        let owns_horse = name.is_some_and(|name| {
+            stabled
+                .iter()
+                .any(|horse| horse.trader.eq_ignore_ascii_case(&name.0))
+        });
         let foe = mind
             .foe()
             .and_then(|foe| foes.get(foe).ok())
             .filter(|(_, health)| health.current > 0);
-        if !mind.runs_off_struck(follows_hero, horse, foe.is_some()) {
+        if !mind.runs_off_struck(follows_hero, (horse, owns_horse), foe.is_some()) {
             continue;
         }
         let Some((from, _)) = foe else {

@@ -456,6 +456,31 @@ pub(crate) fn rehire(
     }
 }
 
+/// Makes `entity` an escort by `CreateNPC`'s event `0x10B` (`0x530415`; docs/re/ai.md, "The
+/// scripts' hired followers"): sets its master, ORs the flag 4 into its own word without masking
+/// other bits, wakes it, and lists it as kept; its side and level stay as they were.
+fn escort_event(world: &mut World, entity: Entity, master: Entity) {
+    let Ok(mut creature) = world.get_entity_mut(entity) else {
+        return;
+    };
+    if let Some(mut mind) = creature.get_mut::<Mind>() {
+        mind.flags |= minds::ESCORTED;
+        mind.wake();
+    }
+    creature.insert((
+        Follower {
+            master,
+            stepping_off: false,
+            escorted: true,
+            listed: true,
+            puts_seen: None,
+            carried: false,
+        },
+        crate::ai::Woken,
+    ));
+    info!("followers: {master} escorts {entity}");
+}
+
 /// Makes the hired `entity` an escort, a follower of the flag 4 in place of the follower's flag
 /// (`minds::escorted_flags`, `0x462A99`–`0x462AAC`).
 fn escort(world: &mut World, entity: Entity) {
@@ -550,15 +575,19 @@ fn take_hires(world: &mut World) {
                 if let Some(mut streamer) = world.get_resource_mut::<crate::sectors::Streamer>() {
                     streamer.disown(entity);
                 }
-                hire(world, entity, hero, true);
-                if hire_of == Hire::Escorts {
-                    escort(world, entity);
-                }
-                if hire_of == Hire::Fights || by_state {
-                    let level = world
-                        .get_resource::<crate::fight::Experience>()
-                        .map_or(1, |experience| experience.level);
-                    crate::npcs::level_follower(world, entity, level, true);
+                if hire_of == Hire::Escorts && !by_state {
+                    escort_event(world, entity, hero);
+                } else {
+                    hire(world, entity, hero, true);
+                    if hire_of == Hire::Escorts {
+                        escort(world, entity);
+                    }
+                    if world.contains_resource::<crate::npcs::Npcs>() {
+                        let level = world
+                            .get_resource::<crate::fight::Experience>()
+                            .map_or(1, |experience| experience.level);
+                        crate::npcs::level_follower(world, entity, level, true);
+                    }
                 }
             }
             (_, None) => {}
@@ -1772,30 +1801,47 @@ mod tests {
     fn a_scripts_escort_takes_the_flag_4_in_place_of_the_followers_and_keeps_it_hired_again() {
         let mut world = World::new();
         let hero = world.spawn(Body::standing()).id();
-        let creature = |flags| {
-            Mind::new(
+        let creature = |flags, side| {
+            let mut mind = Mind::new(
                 Vec3::ZERO,
                 flags,
                 (false, false),
                 None,
                 [70.0, 180.0],
                 (76, 2),
-            )
+            );
+            mind.side = side;
+            mind
         };
-        let escort = world.spawn((creature(0x2001), Hired(Hire::Escorts))).id();
+        // A `CreateNPC` escort (`0x10B`, #5575) ORs flag 4 alone without masking other bits or
+        // changing its side.
+        let create_escort = world
+            .spawn((creature(0x4001, 6), Hired(Hire::Escorts)))
+            .id();
+        // A `SetNPCState` escort (`ByState`) goes through `sdk_HIRE` first: masked flags, side 3.
+        let state_escort = world
+            .spawn((creature(0x4001, 6), Hired(Hire::Escorts), ByState))
+            .id();
         take_hires(&mut world);
-        let mind = world.get::<Mind>(escort).unwrap();
+        let mind = world.get::<Mind>(create_escort).unwrap();
         assert!(!mind.follows());
-        assert_eq!(mind.flags, 0x2000 | minds::ESCORTED);
-        assert!(world.get::<Follower>(escort).unwrap().escorted());
-        // A load's party hires its escort again so, and its other followers as followers.
-        let again = world.spawn(creature(0x2001)).id();
+        assert_eq!(mind.flags, 0x4001 | minds::ESCORTED);
+        assert_eq!(mind.side, 6);
+        assert!(world.get::<Follower>(create_escort).unwrap().escorted());
+        let mind = world.get::<Mind>(state_escort).unwrap();
+        assert!(!mind.follows());
+        assert_eq!(mind.flags, minds::ESCORTED);
+        assert_eq!(mind.side, HIRED_SIDE);
+        assert!(world.get::<Follower>(state_escort).unwrap().escorted());
+        // A load's party hires its escort again with the mask (`0x60BB41`), and its other
+        // followers as followers.
+        let again = world.spawn(creature(0x2001, 3)).id();
         rehire(&mut world, again, hero, (true, true));
         assert_eq!(
             world.get::<Mind>(again).unwrap().flags,
             0x2000 | minds::ESCORTED
         );
-        let hired = world.spawn(creature(0x2001)).id();
+        let hired = world.spawn(creature(0x2001, 3)).id();
         rehire(&mut world, hired, hero, (false, true));
         assert_eq!(
             world.get::<Mind>(hired).unwrap().flags,
@@ -1874,6 +1920,8 @@ mod tests {
             targeted: false,
             hero_size: 20,
             outdoors: true,
+            fly_slot: false,
+            ghost: false,
             ground: true,
             strikes_down: false,
             levels_meet: true,
