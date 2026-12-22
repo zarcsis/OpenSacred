@@ -421,6 +421,7 @@ fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
         if mind.side == 6 || mind.hostile() {
             mind.side = HIRED_SIDE;
         }
+        mind.wake();
     }
     if let Some(mut way) = creature.get_mut::<InTheWay>() {
         way.stands.hostile = false;

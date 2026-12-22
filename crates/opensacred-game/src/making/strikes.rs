@@ -273,18 +273,23 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         return;
     };
-    if !due(point, done) {
+    if !ready {
         if finished {
             end(commands);
         }
         return;
     }
-    // The Dwarf's with a gun fires at each point at its one target, alive or not, at
-    // any distance (`0x514B62` to `0x514CA8`, `0x514E8F`).
-    if making.art == arts::DWARF_ATTACKE {
-        fires.write(crate::sfx::Gunfire { shooter: hero });
-    }
+    // The Dwarf's with a gun skips the replacement search and standing-slot end (`0x514B8D`–
+    // `0x514BA7` jumping to `0x514CA8`) and fires at each hit point at its one target, alive or
+    // not, at any distance (`0x514B62` to `0x514CA8`, `0x514E8F`).
     if making.art == arts::DWARF_ATTACKE && gun_held {
+        if !due(point, done) {
+            if finished {
+                end(commands);
+            }
+            return;
+        }
+        fires.write(crate::sfx::Gunfire { shooter: hero });
         // The Dwarf's `1080` turns to its target, or the order's point where the id names none,
         // at every hit point (`0x514D02`–`0x514D64`; docs/re/arts.md, "An art in a strike").
         let at = places
@@ -314,6 +319,11 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         return;
     }
+    // At every post-blend run before `+0x16C` is set (the last strike), all eight executors run
+    // the target lookup, alive-and-reach test, hostile replacement (with turn) and standing-slot
+    // end before testing whether the next hit point is due (`0x4FF471`–`0x4FF5C8`,
+    // `0x503CFD`–`0x503E2D`, `0x514B33`–`0x514CA8`, `0x519687`–`0x5197B5`; docs/re/arts.md,
+    // "An art in a strike").
     // Its target gone from the world, its id naming no object, where a dying or dead body
     // still names one (`arts::attacke_target_gone`).
     if !places.contains(playing.target) {
@@ -325,8 +335,12 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 playing.lost = true;
                 playing.act();
             }
-            // At each hit point it turns to the order's point and strikes nothing.
-            arts::TargetGone::Points => {
+            // The Dwarf's (`0x514B5C`–`0x514CA8`): goes on to its hit points, turning to the
+            // order's point and striking nothing at each.
+            arts::TargetGone::Points if due(point, done) => {
+                if making.art == arts::DWARF_ATTACKE {
+                    fires.write(crate::sfx::Gunfire { shooter: hero });
+                }
                 let toward = (playing.point - here).with_y(0.0);
                 if toward.length() > f32::EPSILON {
                     transform.rotation = hero::facing(toward);
@@ -339,8 +353,8 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     playing.act();
                 }
             }
-            arts::TargetGone::PlaysOn if finished => end(commands),
-            arts::TargetGone::PlaysOn => {}
+            arts::TargetGone::Points | arts::TargetGone::PlaysOn if finished => end(commands),
+            arts::TargetGone::Points | arts::TargetGone::PlaysOn => {}
         }
         return;
     }
@@ -358,10 +372,9 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         .collect();
     let found = creatures.get(playing.target).ok().map(candidate);
     let Some(chosen) = attacke_next(playing.target, found, &listed) else {
-        // With no target left for its next strike it plays the standing clip over
-        // its own, which empties its queued stance, marks its act and ends at the
-        // second tick, the Dwarf's at the next (docs/re/arts.md, "The art's later
-        // clips", "Which arts end at their act", #4264).
+        // With no target left it plays the standing clip over its own, which empties its queued
+        // stance, marks its act and ends at the second tick, the Dwarf's at the next
+        // (docs/re/arts.md, "The art's later clips", "Which arts end at their act", #4264).
         let blend = arts::clip_blend(arts::attacke_end_blend(arts.kind), 1.0);
         transitions
             .play(player, standing, Duration::from_secs_f32(blend))
@@ -372,14 +385,31 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         playing.act();
         return;
     };
-    // Every `Attacke` turns its maker toward a replacement target, and the Dwarf's `1080` turns to
-    // its target at every hit point (docs/re/arts.md, "An art in a strike").
-    if (chosen != playing.target || making.art == arts::DWARF_ATTACKE)
-        && let Ok((_, at, ..)) = creatures.get(chosen)
-    {
-        let toward = (at.translation() - here).with_y(0.0);
-        if toward.length() > f32::EPSILON {
-            transform.rotation = hero::facing(toward);
+    // Every `Attacke` writes the replacement target and turns its maker toward it immediately on
+    // this tick (`0x44DD90`; docs/re/arts.md, "An art in a strike").
+    if chosen != playing.target {
+        if let Ok((_, at, ..)) = creatures.get(chosen) {
+            let toward = (at.translation() - here).with_y(0.0);
+            if toward.length() > f32::EPSILON {
+                transform.rotation = hero::facing(toward);
+            }
+        }
+        playing.target = chosen;
+    }
+    if !due(point, done) {
+        if finished {
+            end(commands);
+        }
+        return;
+    }
+    // The Dwarf's `1080` turns to its target at every hit point (`0x514D02`–`0x514D64`).
+    if making.art == arts::DWARF_ATTACKE {
+        fires.write(crate::sfx::Gunfire { shooter: hero });
+        if let Ok((_, at, ..)) = creatures.get(chosen) {
+            let toward = (at.translation() - here).with_y(0.0);
+            if toward.length() > f32::EPSILON {
+                transform.rotation = hero::facing(toward);
+            }
         }
     }
     if playing.struck == 0 {
@@ -398,7 +428,6 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .entry::<Mind>()
             .and_modify(move |mut mind| mind.held_at_least(seconds));
     }
-    playing.target = chosen;
     playing.struck += 1;
     if playing.struck >= playing.points.len() {
         playing.act();

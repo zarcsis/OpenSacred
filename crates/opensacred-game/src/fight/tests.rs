@@ -2957,3 +2957,45 @@ fn the_tentacles_kill_of_an_undead_that_would_rise_is_its_last_death_its_rewards
     assert_eq!(rises, Some(false));
     assert!(points > 0);
 }
+
+#[test]
+fn a_creature_making_an_art_of_the_bit_0x10_is_spared_set_blows() {
+    // docs/re/fight.md, "A strike at a holder of the bit `0x10`" (#5482): `fight::spared` checks
+    // `creature_arts::Makes::bars_walks`, so an ice druid making 1018 is spared set blows where a
+    // plain creature or one making 1059 takes them.
+    let blows = |makes: Option<crate::creature_arts::Makes>| {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        let mut holding = opensacred_rules::fight::Holds::default();
+        holding.sets.flags = opensacred_rules::set_bonuses::FIREBALLS;
+        world.entity_mut(hero).insert(Holding(holding));
+        let druid = creatures_of(world, 5, 1)[0];
+        if let Some(makes) = makes {
+            world.entity_mut(druid).insert(makes);
+        }
+        world.write_message(hit_of(hero, druid, BLOW));
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<SetBlow>>()
+            .drain()
+            .count()
+    };
+    assert_eq!(
+        blows(Some(crate::creature_arts::Makes::for_test(
+            1018,
+            Entity::PLACEHOLDER,
+            true
+        ))),
+        0
+    );
+    assert_eq!(
+        blows(Some(crate::creature_arts::Makes::for_test(
+            1059,
+            Entity::PLACEHOLDER,
+            false
+        ))),
+        1
+    );
+    assert_eq!(blows(None), 1);
+}

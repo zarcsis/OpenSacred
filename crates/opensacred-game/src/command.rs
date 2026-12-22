@@ -1233,15 +1233,21 @@ fn make_art(world: &mut World, art: u16) -> Result<String, String> {
 }
 
 /// The hero's attack on the hostile creature `id`, or the nearest alive, as a left click on it
-/// orders it (`attack::Attack::ordered`).
+/// orders it (`attack::Attack::ordered`); refused while the hero is [`crate::hero::Deaf`]
+/// (`0x52FB88`, matching `attack::aim`).
 fn attack(world: &mut World, id: Option<Entity>) -> Result<String, String> {
-    let mut heroes =
-        world.query_filtered::<(Entity, &Transform), (With<Body>, Without<npcs::Dies>)>();
-    let (hero, at) = heroes
+    let mut heroes = world.query_filtered::<
+        (Entity, &Transform, Has<crate::hero::Deaf>),
+        (With<Body>, Without<npcs::Dies>),
+    >();
+    let (hero, at, deaf) = heroes
         .iter(world)
         .next()
-        .map(|(hero, transform)| (hero, transform.translation))
+        .map(|(hero, transform, deaf)| (hero, transform.translation, deaf))
         .ok_or("the hero is not in the world yet")?;
+    if deaf {
+        return Err("the hero is deaf to attacks right now".to_owned());
+    }
     let mut creatures = world.query_filtered::<
         (Entity, &GlobalTransform, &ai::Mind, &fight::Health),
         Without<npcs::Dies>,
@@ -3683,5 +3689,38 @@ mod tests {
         assert!(records[2].fields["error"].as_str().is_some());
         // The state's output is its JSON, the object opensacred/state gives.
         assert!(records[3].fields["output"]["version"].is_string());
+    }
+
+    #[test]
+    fn attack_is_refused_while_the_hero_is_deaf() {
+        // docs/re/arts.md, "A click during the cast" (#5489): console `attack` drops the order
+        // while the hero is `hero::Deaf`, matching `attack::aim`.
+        let mut world = World::new();
+        let hero = world
+            .spawn((Transform::default(), Body::standing(), crate::hero::Deaf))
+            .id();
+        let mut mind = ai::Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        let goblin = world
+            .spawn((
+                GlobalTransform::from_translation(Vec3::X * 50.0),
+                mind,
+                fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id();
+        assert!(attack(&mut world, None).is_err());
+        assert!(world.get::<crate::attack::Attack>(hero).is_none());
+        world.entity_mut(hero).remove::<crate::hero::Deaf>();
+        assert!(attack(&mut world, None).is_ok());
+        assert_eq!(
+            world
+                .get::<crate::attack::Attack>(hero)
+                .and_then(|ordered| ordered.target()),
+            Some(goblin)
+        );
     }
 }

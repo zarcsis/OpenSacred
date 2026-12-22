@@ -391,8 +391,10 @@ pub(crate) fn script_records(
                 let trades = traders.get(entity).map_or(0, |trades| trades.0);
                 let (flags, stated, untrades) = state.flags_of(mind.flags, trades);
                 mind.flags = flags;
-                // A word of the bit 0 written wakes it (`0x461DE6`, #3149).
+                // A word of the bit 0 written wakes it (`0x461DE6`, `sdk_WAKE` `0x59F5AC`–
+                // `0x59F5CF`, #3149).
                 if stated & 0x1 != 0 {
+                    mind.wake();
                     commands.entity(entity).insert(crate::ai::Woken);
                 }
                 if untrades {

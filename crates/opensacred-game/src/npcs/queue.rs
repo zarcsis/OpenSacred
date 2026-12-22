@@ -342,19 +342,13 @@ impl ScriptClip {
     }
 
     /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`, #1364): the
-    /// standing action's sub-state `0x65`, which loses a wake that finds it
-    /// (`opensacred_rules::minds::Mind::loses_wake`).
+    /// standing action's sub-state `0x65`.
     pub(crate) fn fidget(slot: u16) -> Self {
         Self {
             fidget: true,
             ticks: true,
             ..Self::new(slot, 1)
         }
-    }
-
-    /// Whether it is a fidget's ([`Self::fidget`]).
-    pub(crate) fn fidgets(&self) -> bool {
-        self.fidget
     }
 
     /// The fall of a creature that a horse tramples, once at the rate 1.0 (`0x5941A0` at
@@ -442,7 +436,7 @@ impl ScriptClip {
     /// The clip of the slot `slot` that a script's `PlayAnim` plays `loops` times in the
     /// standing action's sub-states `0x65` and `0x66` (`0x544B6A`), started and ended at the
     /// world's ticks ([`Self::turns`]).
-    pub(super) fn played(slot: u16, loops: u32) -> Self {
+    pub(crate) fn played(slot: u16, loops: u32) -> Self {
         Self {
             ticks: true,
             ..Self::new(slot, loops)

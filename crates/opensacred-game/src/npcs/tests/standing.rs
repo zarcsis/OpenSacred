@@ -342,3 +342,68 @@ fn a_creatures_cast_acts_only_once_its_clip_has_blended_in() {
         "once CLIP_IN elapsed"
     );
 }
+
+#[test]
+fn a_dormant_creature_woken_by_setnpcstate_bit_0_is_awake_at_once() {
+    // docs/re/ai.md, "Dormant and awake" (#5504): `SetNPCState` writing bit 0 calls `sdk_WAKE`
+    // (`0x59F5AC`–`0x59F5CF`), waking a dormant creature (`Mind::awake`) and setting its timer
+    // count to its period alongside inserting `Woken`.
+    use opensacred_data::netscript::{Body, Operand, Record, Value};
+    let streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+        assets: std::path::PathBuf::new(),
+        world: opensacred_data::world::World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        },
+        sprites: opensacred_data::world::Sprites {
+            sprites: Vec::new(),
+        },
+        tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+        shadows: None,
+    }));
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(bare_npcs())
+        .init_resource::<Heights>()
+        .insert_resource(streamer)
+        .init_resource::<AreaChanges>()
+        .init_resource::<Morphs>()
+        .init_resource::<ScriptAttacks>()
+        .init_resource::<crate::creature_casts::PendingCasts>()
+        .init_resource::<fight::Experience>()
+        .add_message::<crate::scripts::ScriptLine>()
+        .add_message::<crate::pickup::Taken>()
+        .add_systems(Update, script_records);
+    let mind = ai::Mind::new(
+        Vec3::ZERO,
+        0x0,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    assert!(!mind.awake());
+    let goblin = app
+        .world_mut()
+        .spawn((ScriptName("wake_target".into()), Transform::default(), mind))
+        .id();
+    app.world_mut()
+        .insert_resource(crate::scripts::WorldRecords(vec![Record {
+            kind: SET_NPC_STATE,
+            body: Body::Operands(vec![
+                Operand {
+                    tag: 0x01,
+                    value: Value::Str("wake_target".into()),
+                },
+                Operand {
+                    tag: 0x12,
+                    value: Value::Marker,
+                },
+            ]),
+        }]));
+    app.update();
+    assert!(app.world().get::<ai::Mind>(goblin).unwrap().awake());
+    assert!(app.world().get::<ai::Woken>(goblin).is_some());
+}
