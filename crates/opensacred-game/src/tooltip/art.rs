@@ -1261,7 +1261,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         }
         1103 if weapon => {
             let w = v.weapon?;
-            let physical = ftol(f64::from(arts::ring_poison(w, v.level, v.daemon(0))));
+            // `0x4D22E0` answers 1.0 for every creature, the Daemon's type included.
+            let physical = ftol(f64::from(arts::ring_poison(w, v.level, 1.0)));
             let magic = ftol(f64::from(arts::fan_magic(w, v.level, v.daemon(2))));
             vec![
                 damage_line(n(1085), physical + magic, [physical, 0, magic, 0], base),
@@ -1903,5 +1904,54 @@ mod tests {
         assert!(slot_colours.contains(&RED));
         assert!(slot_colours.contains(&DAMAGE_COLOURS[0]));
         assert!(slot_colours.contains(&WHITE));
+    }
+
+    #[test]
+    fn the_daemons_1103_physical_part_takes_multiplier_one() {
+        // `0x4D22E0` answers 1.0 for every creature, the Daemon included.
+        let mut bolts = weapon_art(1103);
+        bolts.factor = [5.0, 0.0];
+        bolts.value_58 = [0.0, 0.0];
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![bolts],
+        };
+        let arts = Arts {
+            entries: vec![entry(Table::WeaponArts, 1103, 1, 5.0)],
+        };
+        let rules = opensacred_rules::fight::Rules::default();
+        let hero = Hero {
+            kind: 9,
+            level: 4,
+            arts: &arts,
+            speeds: Speeds {
+                spells: 1.0,
+                weapon_arts: 1.0,
+            },
+            multipliers: [2.0, 1.0, 3.0, 1.0],
+            spells: [1.0; KINDS],
+            attributes: [10.0; 6],
+            spent: [0; 6],
+            skills: &[],
+            ranged: false,
+            day: true,
+            rules: &rules,
+            halved: false,
+            thrown: Thrown::default(),
+            night_times: 1.0,
+            flight_times: 1.0,
+        };
+        let words = Words {
+            text: &|name| Some(format!("<{name}>")),
+            id: &|id| Some(format!("#{id}")),
+        };
+        let shown: Vec<String> = lines(1103, &hero, &tables, &words, false)
+            .iter()
+            .map(texts)
+            .collect();
+        assert!(
+            shown.contains(&"<1085>: 5 = 5+0+0+0".to_owned()),
+            "{shown:?}"
+        );
     }
 }
