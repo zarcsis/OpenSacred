@@ -844,8 +844,10 @@ fn an_orders_walk_goes_on_to_its_creatures_body_and_makes_the_art_at_once_once_i
             [refused, on(4.0), refused],
             // A body that goes with its death, a creature gone from the world.
             [refused, gone, refused],
-            // Turned peaceful: refused on the walk too; a friend's art takes it.
-            [refused, refused, on(6.0)],
+            // Turned peaceful: refused at the first run, walked on to once on the way; a friend's
+            // art takes it at the first run too (`0x4FD0F0`; docs/re/arts.md, "The order's
+            // distance").
+            [refused, on(6.0), on(6.0)],
             [refused, gone, refused],
         ]
     );

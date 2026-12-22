@@ -704,11 +704,24 @@ fn steps(
 /// The arts' uses while a combo runs or its mark holds go to the combos (`0x562470`): the running
 /// combo's regeneration from 0, every combo's less the art's time, and the mark set while a combo
 /// runs; the mark goes once no combo runs and the hero stands idle (`0x542C91`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's query names the hero's busy components"
+)]
 fn uses(
     arts: Option<ResMut<HeroArts>>,
     combos: Option<ResMut<HeroCombos>>,
     mut run: ResMut<ComboRun>,
-    heroes: Query<(Has<Making>, Has<Playing>), With<Body>>,
+    heroes: Query<
+        (
+            &Body,
+            Has<Making>,
+            Has<Playing>,
+            Has<crate::attack::Attack>,
+            Has<crate::talk::Talking>,
+        ),
+        With<Body>,
+    >,
 ) {
     let (Some(mut arts), Some(mut combos)) = (arts, combos) else {
         return;
@@ -730,7 +743,14 @@ fn uses(
     let idle = heroes
         .iter()
         .next()
-        .is_none_or(|(making, playing)| !making && !playing);
+        .is_none_or(|(body, making, playing, attacking, talking)| {
+            !making
+                && !playing
+                && !attacking
+                && !talking
+                && body.moving().is_none()
+                && body.target().is_none()
+        });
     if running.is_none() && run.mark && idle {
         run.mark = false;
     }

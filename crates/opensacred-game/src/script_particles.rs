@@ -268,8 +268,9 @@ const POWER_UP: u32 = 33;
 
 /// A statue's power-up on the hero `hero` of the whole value `whole` for `seconds` seconds: its
 /// effect 33 of the adder's half (whose whole values 0 to 3 add it to a damage kind's factor,
-/// 4 and 5 the potions' bits, docs/re/inventory.md), its health whole, its arts ready (the
-/// adder's `0x562470` of −1000 s for both kinds), its pick-up's clip and the jingle. The adder's
+/// 4 and 5 the potions' bits, docs/re/inventory.md), its health whole, its arts ready (or every
+/// combo filled while a combo runs or its mark holds: `0x562470` of −1000 s for both kinds,
+/// `arts::refresh`), its pick-up's clip and the jingle. The adder's
 /// effect 30 of a second, a cure of 0 per cent, cures nothing (docs/re/inventory.md, "7. The
 /// potions and the belt").
 fn power_up(
@@ -296,9 +297,7 @@ fn power_up(
         if let Some(mut health) = world.get_mut::<crate::fight::Health>(hero) {
             health.current = health.most;
         }
-        if let Some(mut arts) = world.get_resource_mut::<crate::arts::HeroArts>() {
-            arts.ready();
-        }
+        crate::arts::refresh(world);
     });
     sounds.write(Play {
         sound: Of::Id(POWER_UP_SOUND),
