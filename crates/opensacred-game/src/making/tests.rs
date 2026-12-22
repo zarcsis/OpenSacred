@@ -2270,6 +2270,15 @@ fn the_daemons_emperor_fans_its_bolts_and_her_breath_leaves_her_at_her_acts_part
     for bolt in &bolts {
         assert_eq!((bolt.shooter, bolt.damages), (stage.hero, damages));
     }
+    let sounds: Vec<_> = stage
+        .drain::<crate::sfx::PlayAt>()
+        .into_iter()
+        .map(|play| match play.sound {
+            crate::sfx::Of::Id(id) => Some(id),
+            crate::sfx::Of::Profile(..) => None,
+        })
+        .collect();
+    assert_eq!(sounds, [Some(2122)]);
     assert!(stage.regenerating());
 
     let record = weapon_art(1102, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
