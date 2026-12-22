@@ -259,6 +259,16 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         fires.write(crate::sfx::Gunfire { shooter: hero });
     }
     if making.art == arts::DWARF_ATTACKE && gun_held {
+        // The Dwarf's `1080` turns to its target, or the order's point where the id names none,
+        // at every hit point (`0x514D02`–`0x514D64`; docs/re/arts.md, "An art in a strike").
+        let at = places
+            .get(playing.target)
+            .ok()
+            .map_or(playing.point, GlobalTransform::translation);
+        let toward = (at - here).with_y(0.0);
+        if toward.length() > f32::EPSILON {
+            transform.rotation = hero::facing(toward);
+        }
         if playing.struck == 0 {
             arts.start(making.art);
         }
@@ -336,9 +346,9 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         playing.act();
         return;
     };
-    // The Dark Elf's turns him to a new target (`0x506CAF`).
-    if chosen != playing.target
-        && making.art == opensacred_rules::casts::DARK_ELFS_ATTACKE
+    // Every `Attacke` turns its maker toward a replacement target, and the Dwarf's `1080` turns to
+    // its target at every hit point (docs/re/arts.md, "An art in a strike").
+    if (chosen != playing.target || making.art == arts::DWARF_ATTACKE)
         && let Ok((_, at, ..)) = creatures.get(chosen)
     {
         let toward = (at.translation() - here).with_y(0.0);
