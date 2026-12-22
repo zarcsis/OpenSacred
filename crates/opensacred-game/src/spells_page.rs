@@ -383,18 +383,20 @@ const KEY_AT: Vec2 = Vec2::new(44.0, 42.0);
 const KEY_FONT: f32 = 19.5;
 
 /// The page's list of its arts' keys (`+0x2CC`, each entry's word `+0x0C`): the layout it was
-/// made for, the hero's type and its form by night, and the arts of a key with their keys' numbers.
+/// made for, the hero's type, its form by night, and whether the combat master's window showed,
+/// and the arts of a key with their keys' numbers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Keyed {
     kind: u32,
     night: bool,
+    mastered: bool,
     keys: Vec<(u16, u8)>,
 }
 
 impl Keyed {
     /// The list made for the hero's layout with the keys of its entries (`0x6C2500`, `0x580C80`):
     /// each art of the page that the hero holds with a shortcut's slot.
-    fn read(arts: &HeroArts, night: bool) -> Self {
+    fn read(arts: &HeroArts, night: bool, mastered: bool) -> Self {
         let keys = arts_of(arts.kind, night)
             .map(|(_, places)| {
                 places
@@ -409,6 +411,7 @@ impl Keyed {
         Self {
             kind: arts.kind,
             night,
+            mastered,
             keys,
         }
     }
@@ -467,6 +470,7 @@ fn press(
     (shown, page): (Res<Shown>, Res<Page>),
     (pointer, ui_scale, windows): (Res<crate::hud::Pointer>, Res<UiScale>, Query<&Window>),
     (arts, forms): (Option<ResMut<HeroArts>>, Option<Res<crate::forms::Forms>>),
+    master: Option<Res<crate::master::Master>>,
     (mut list, mut slots): (ResMut<ArtKeys>, ResMut<ArtSlots>),
 ) {
     // The keys F1 to F6 by their numbers (`0x65DD10`: the codes `0x10F` to `0x114`, less
@@ -490,7 +494,8 @@ fn press(
         .filter(|_| on)
         .and_then(|at| held_under(&arts, night, at));
     let keying = keyed(
-        list.0.get_or_insert_with(|| Keyed::read(&arts, night)),
+        list.0
+            .get_or_insert_with(|| Keyed::read(&arts, night, master.is_some())),
         key,
         over,
     );
@@ -654,17 +659,22 @@ fn show(
 ) {
     let on = shown.0 && page.0 == PAGE;
     let night = forms.is_some_and(|forms| forms.by_night());
+    let mastered = master.is_some();
     if on && let Some(arts) = arts.as_deref() {
-        let made = list.0.as_ref().map(|keyed| (keyed.kind, keyed.night));
+        let made = list
+            .0
+            .as_ref()
+            .map(|keyed| (keyed.kind, keyed.night, keyed.mastered));
         if was.is_none() {
             // The page's show makes its list and reads the keys (`0x6C1E60`).
-            list.0 = Some(Keyed::read(arts, night));
-        } else if made != Some((arts.kind, night)) {
+            list.0 = Some(Keyed::read(arts, night, mastered));
+        } else if made != Some((arts.kind, night, mastered)) {
             // Its draw makes the list anew for another layout, every key 0 (`0x6C2500`,
             // `0x6C2E60`).
             list.0 = Some(Keyed {
                 kind: arts.kind,
                 night,
+                mastered,
                 keys: Vec::new(),
             });
         }
@@ -918,6 +928,7 @@ mod tests {
         let mut list = Keyed {
             kind: 1,
             night: false,
+            mastered: false,
             keys: vec![(1070, 2)],
         };
         // F1 over 1071 binds it; F2 over it moves F2 from 1070, its F1 going.
@@ -1101,6 +1112,7 @@ mod tests {
         let by_day = Keyed {
             kind: 6,
             night: false,
+            mastered: false,
             keys: vec![(1022, 2)],
         };
         assert_eq!(keyed(&app), Some(by_day.clone()));
@@ -1110,6 +1122,7 @@ mod tests {
         let by_night = Keyed {
             kind: 7,
             night: false,
+            mastered: false,
             keys: Vec::new(),
         };
         assert_eq!(keyed(&app), Some(by_night.clone()));
@@ -1121,6 +1134,79 @@ mod tests {
         app.world_mut().insert_resource(Shown(true));
         app.update();
         assert_eq!(keyed(&app), Some(by_day));
+    }
+
+    #[test]
+    fn opening_or_shutting_the_masters_window_rebuilds_the_list_with_no_keys() {
+        // docs/re/arts.md, "The spells page": its draw makes the list anew, every key 0, when
+        // the combat master's window opens or shuts while the page is shown.
+        let mut app = shown_page(6, &[1022, 1030]);
+        app.world_mut()
+            .resource_mut::<HeroArts>()
+            .arts
+            .bind(1022, 2);
+        let keyed = |app: &App| app.world().resource::<ArtKeys>().0.clone();
+        let labels = |app: &mut App| -> Vec<String> {
+            let world = app.world_mut();
+            world
+                .query::<&Text>()
+                .iter(world)
+                .map(|t| t.0.clone())
+                .collect()
+        };
+        app.update();
+        assert_eq!(
+            keyed(&app),
+            Some(Keyed {
+                kind: 6,
+                night: false,
+                mastered: false,
+                keys: vec![(1022, 2)],
+            })
+        );
+        assert_eq!(labels(&mut app), vec!["F2"]);
+        // Opening the master's window while shown empties the list and draws no F%d label.
+        app.world_mut()
+            .insert_resource(crate::master::Master::showing(Entity::PLACEHOLDER));
+        app.update();
+        assert_eq!(
+            keyed(&app),
+            Some(Keyed {
+                kind: 6,
+                night: false,
+                mastered: true,
+                keys: Vec::new(),
+            })
+        );
+        assert!(labels(&mut app).is_empty());
+        // Hiding and showing again reads the keys back while the master's window is open.
+        app.world_mut().insert_resource(Shown(false));
+        app.update();
+        app.world_mut().insert_resource(Shown(true));
+        app.update();
+        assert_eq!(
+            keyed(&app),
+            Some(Keyed {
+                kind: 6,
+                night: false,
+                mastered: true,
+                keys: vec![(1022, 2)],
+            })
+        );
+        assert_eq!(labels(&mut app), vec!["F2"]);
+        // Shutting the master's window while shown empties the list again.
+        app.world_mut().remove_resource::<crate::master::Master>();
+        app.update();
+        assert_eq!(
+            keyed(&app),
+            Some(Keyed {
+                kind: 6,
+                night: false,
+                mastered: false,
+                keys: Vec::new(),
+            })
+        );
+        assert!(labels(&mut app).is_empty());
     }
 
     #[test]
