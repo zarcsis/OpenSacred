@@ -258,7 +258,8 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                 .filter(|(.., health)| health.current > 0)
                 .map_or(playing.point, |(_, at, ..)| at.translation());
             let n = arts::daemon_ratio(record, playing.level);
-            let physical = arts::ring_poison(record, playing.level, multipliers[0]);
+            // `0x4D22E0` answers 1.0 for every creature, the Daemon's type included.
+            let physical = arts::ring_poison(record, playing.level, 1.0);
             let magic = arts::fan_magic(record, playing.level, multipliers[2]);
             // The line, its length with its height and its turns in the effects'
             // frame, the bolts' directions brought to the ground (`0x51AF2B`; #4228).
