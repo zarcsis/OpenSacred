@@ -1187,6 +1187,7 @@ fn art_values(damage: [[f64; 2]; 4], sb: f64) -> ArtValues {
 fn art_damage(
     (arts, selected): (&HeroArts, Option<u16>),
     (combat, holding, spent): (&Combat, Option<&Holding>, [u8; 6]),
+    (halved, thrown): (bool, crate::tooltip::art::Thrown),
     level: u32,
     rules: &Rules,
 ) -> Option<[[f64; 2]; 4]> {
@@ -1203,8 +1204,8 @@ fn art_damage(
         ranged: holding.is_some_and(|holding| holding.0.ranged),
         day: true,
         rules,
-        halved: false,
-        thrown: crate::tooltip::art::Thrown::default(),
+        halved,
+        thrown,
         night_times: 1.0,
         flight_times: 1.0,
     };
@@ -1482,12 +1483,15 @@ fn show(
         Res<LastFoe>,
         Res<crate::drops::Survival>,
     ),
-    (attributes, learning, portraits, rules, selected): (
+    (attributes, learning, portraits, rules, selected, clips, tables, sets): (
         Res<Attributes>,
         Res<Learning>,
         Res<crate::talk::Portraits>,
         Res<Rules>,
         Res<crate::making::Selected>,
+        Option<Res<crate::hero::Clips>>,
+        Option<Res<crate::drops::Tables>>,
+        Option<Res<crate::sets::WeaponSets>>,
     ),
     heroes: Query<(&Base, &Combat, &Health, Option<&Holding>), With<Body>>,
     (followers, entries, data, request): (
@@ -1572,10 +1576,16 @@ fn show(
                     if portrait == Some(0) {
                         sheet.portrait = Some(true);
                     }
+                    let halved = clips
+                        .as_deref()
+                        .is_some_and(|clips| clips.arts.iter().any(|art| art.halved));
+                    let thrown =
+                        crate::tooltip::thrown(holding, combat, tables.as_deref(), sets.as_deref());
                     let damage = arts.as_deref().and_then(|arts| {
                         art_damage(
                             (arts, selected.0),
                             (combat, holding, base.extras),
+                            (halved, thrown),
                             experience.0.level,
                             &rules,
                         )
@@ -2860,6 +2870,64 @@ mod tests {
         let raised = art_values([[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]], 10.0);
         assert_eq!(raised.line, (110, 110));
         assert_eq!(raised.rows[0], Some((110, 110)));
+    }
+
+    #[test]
+    fn the_statistics_art_damage_of_1013_passes_the_hurled_damages() {
+        // docs/decisions/arts.md, "Arts' tooltips' numbers from their code": `art_damage` forwards
+        // `Thrown` to `window_damage` so 1013 takes the hurled weapon's damages rather than the
+        // strike's `combat.damage`.
+        let rules = Rules::default();
+        let mut combat = Combat(opensacred_rules::fight::combat_with(
+            &opensacred_rules::fight::Base::default(),
+            4,
+            Default::default(),
+            &[],
+            &[],
+            &rules,
+        ));
+        combat.0.damage = [[99.0, 99.0]; 4];
+        combat.0.attributes = [10.0; 6];
+        let mut tables = opensacred_data::tables::Arts::default();
+        tables.weapon_arts.push(opensacred_data::tables::WeaponArt {
+            id: 1013,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.2, 0.1],
+            value_58: [0.0; 2],
+            value_60: [0; 2],
+            value_68: [0; 2],
+            classes: 2,
+            flags: 0,
+        });
+        let mut arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        arts.learn(1013, 1).unwrap();
+        let hurled = [[8.0, 12.0], [0.0, 0.0], [0.0, 0.0], [2.0, 4.0]];
+        let thrown = crate::tooltip::art::Thrown {
+            strike: Some(combat.damage),
+            hurled: Some(hurled),
+        };
+        let damage = art_damage(
+            (&arts, Some(1013)),
+            (&combat, None, [0; 6]),
+            (false, thrown),
+            4,
+            &rules,
+        );
+        let factor = rules.glance_factor(&[], 10.0) * f64::from(1.2_f32 + 0.1_f32);
+        let expected = hurled.map(|ends| ends.map(|e| factor * f64::from(e) + 0.5));
+        assert_eq!(damage, Some(expected));
     }
 
     #[test]
