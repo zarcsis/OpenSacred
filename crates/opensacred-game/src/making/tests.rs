@@ -3695,3 +3695,56 @@ fn the_vipers_kick_stuns_its_target_and_the_heros_hostiles_within_its_radius_und
     // It plays on to its end.
     assert!(app.world().get::<Making>(hero).is_some());
 }
+
+#[test]
+fn a_spells_act_reads_the_heros_level_in_play_at_the_act() {
+    // docs/re/arts.md, "The spells' cast" (#5396): `0x522480` reads the spell's level in play
+    // (`0x580A10`, or a combo step's `0x56ABE0`) at the act rather than freezing it when the cast
+    // clip began.
+    let mut stage = Stage::new(3, weapon_art(15, [0.0; 2], [0.0; 2], ([0; 2], [0; 2])));
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<HeroArts>()
+        .arts
+        .entries[0]
+        .table = arts::Table::Spells;
+    let goblin = stage.creature(Vec3::X * 200.0, true, 40);
+    stage.play(Playing {
+        style: Style::Cast(154),
+        points: vec![0.4],
+        level: 1,
+        ..Playing::stand_in(goblin)
+    });
+    // Raise the hero's level in play for spell 15 between clip start and act.
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<HeroArts>()
+        .arts
+        .entries[0]
+        .level = 5;
+    stage.run(0.45, true);
+    let acts = stage.drain::<crate::spells::Acts>();
+    assert_eq!(acts.len(), 1);
+    assert_eq!(acts[0].level, 5);
+
+    // A combo step carries its own level (`making.level`, `0x56ABE0`) even when the hero's entry
+    // holds another level.
+    stage.play(Playing {
+        style: Style::Cast(154),
+        points: vec![0.4],
+        level: 1,
+        ..Playing::stand_in(goblin)
+    });
+    stage
+        .app
+        .world_mut()
+        .get_mut::<Making>(stage.hero)
+        .unwrap()
+        .level = Some(3);
+    stage.run(0.45, true);
+    let acts = stage.drain::<crate::spells::Acts>();
+    assert_eq!(acts.len(), 1);
+    assert_eq!(acts[0].level, 3);
+}
