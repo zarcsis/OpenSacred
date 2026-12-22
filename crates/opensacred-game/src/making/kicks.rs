@@ -70,7 +70,7 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
             )
         })
         .or_else(|| {
-            let (_, mind, stashed) = dying.get(playing.target).ok()?;
+            let (_, _, mind, stashed) = dying.get(playing.target).ok()?;
             let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
             let level = ways
                 .get(playing.target)
@@ -316,6 +316,7 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         commands,
         speed,
         creatures,
+        dying,
         hits,
         ..
     } = around;
@@ -351,21 +352,39 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         return;
     }
     let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
-    if let (Some(record), Ok((_, at, mind, health))) = (record, creatures.get(playing.target))
-        && health.current > 0
-    {
+    let target = creatures
+        .get(playing.target)
+        .ok()
+        .map(|(_, at, mind, health)| (at.translation(), mind, health.current > 0))
+        .or_else(|| {
+            let (_, at, mind, stashed) = dying.get(playing.target).ok()?;
+            let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+            Some((at.translation(), mind, false))
+        });
+    if let (Some(record), Some((at, mind, alive))) = (record, target) {
         let speed = arts::hurl_speed(record, playing.level, (mind.creature, mind.level), mind.big);
-        let along = (at.translation() - here).xz().normalize_or_zero() * speed;
-        let hold = arts::hurl_hold(playing.level, mind.level);
+        let along = (at - here).xz().normalize_or_zero() * speed;
+        let hold = if alive {
+            arts::hurl_hold(playing.level, mind.level)
+        } else {
+            0.0
+        };
         info!(
             "making: {} throws {} at {speed:.0}, held {hold:.1} s",
             making.art, playing.target
         );
-        // Its burning light for its hold's whole seconds (the FX event `0x2B`'s `[1]`,
-        // #3142).
-        crate::holding_sights::burn(commands, playing.target, hold);
-        // Its hit clip at the rate 1.0 (`0x5182F3`, seen, #3141).
-        commands.entity(playing.target).queue(stop).insert((
+        if alive {
+            // Its burning light for its hold's whole seconds (the FX event `0x2B`'s `[1]`,
+            // #3142).
+            crate::holding_sights::burn(commands, playing.target, hold);
+        }
+        // Its hit clip at the rate 1.0 (`0x5182F3`, seen, #3141), thrown and struck whether
+        // living or dead (`0x517EE2`; docs/re/arts.md, "The Dwarf's").
+        let mut target_commands = commands.entity(playing.target);
+        if alive {
+            target_commands.queue(stop);
+        }
+        target_commands.insert((
             Knocked {
                 by: hero,
                 left: 0.0,

@@ -463,7 +463,7 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             dying
                 .get(playing.target)
                 .ok()
-                .map(|(at, ..)| (at.translation(), false))
+                .map(|(_, at, ..)| (at.translation(), false))
         });
     if let (Some(record), Some((at, strikes))) = (record, target)
         && crate::paths::laser_reaches(transform.translation, at, |cell| {

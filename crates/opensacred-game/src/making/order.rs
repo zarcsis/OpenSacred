@@ -42,7 +42,7 @@ pub(super) fn order_target(
             .filter(|(.., health)| health.current == 0)
             .map(|(_, at, mind, _)| Aim::At(at.translation(), reach(mind)))
             .or_else(|| {
-                let (at, mind, stashed) = dying.get(target).ok()?;
+                let (_, at, mind, stashed) = dying.get(target).ok()?;
                 let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
                 Some(Aim::At(at.translation(), reach(mind)))
             })

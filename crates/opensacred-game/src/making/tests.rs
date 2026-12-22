@@ -2558,10 +2558,16 @@ fn the_dwarfs_sweep_strikes_its_target_and_the_hostiles_about_it_and_ends_at_the
     let at = Vec3::X * 60.0;
     let target = stage.creature(at, true, 40);
     let about = stage.creature(at + Vec3::Z * 150.0, true, 40);
-    // Beyond its sweep, peaceful, dead: none is struck.
+    // Beyond its sweep, peaceful, dead, or on another layer: none is struck (#5382).
     stage.creature(at + Vec3::Z * 170.0, true, 40);
     stage.creature(at + Vec3::X * 20.0, false, 40);
     stage.creature(at - Vec3::Z * 20.0, true, 0);
+    let other_layer = stage.creature(at + Vec3::Z * 50.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(other_layer)
+        .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))));
     assert!(arts::sweep_reaches(&record, [0.0, 150.0]));
     assert!(!arts::sweep_reaches(&record, [0.0, 170.0]));
     stage.play(Playing {
@@ -2584,6 +2590,47 @@ fn the_dwarfs_sweep_strikes_its_target_and_the_hostiles_about_it_and_ends_at_the
     assert!(stage.playing().is_some());
     stage.run(0.4, true);
     assert!(stage.playing().is_none());
+
+    // On a dead target on floor 1 (`Dies` + `Stashed`): strikes the corpse and hostiles about it
+    // on floor 1 alone, skipping those on the ground (#5382).
+    let mut stage = Stage::new(8, record.clone());
+    let floor = Some((0, 0, 1));
+    let corpse = stage.creature(at, true, 0);
+    let world = stage.app.world_mut();
+    let mind = world.entity_mut(corpse).take::<Mind>().unwrap();
+    world.entity_mut(corpse).insert((
+        Dies::default(),
+        crate::npcs::Stashed {
+            mind,
+            way: crate::crowd::InTheWay::of(0, 0, floor),
+            lain: 0.0,
+        },
+    ));
+    let same_floor = stage.creature(at + Vec3::Z * 50.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(same_floor)
+        .insert(crate::crowd::InTheWay::of(0, 0, floor));
+    let ground_foe = stage.creature(at - Vec3::Z * 50.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(ground_foe)
+        .insert(crate::crowd::InTheWay::of(0, 0, None));
+    stage.play(Playing {
+        style: Style::Sweep,
+        points: vec![0.3],
+        level,
+        ..Playing::stand_in(corpse)
+    });
+    stage.run(0.35, true);
+    let hits: Vec<(Entity, f32)> = stage
+        .drain::<fight::Hit>()
+        .iter()
+        .map(|hit| (hit.target, hit.share))
+        .collect();
+    assert_eq!(hits, [(corpse, 1.0), (same_floor, part)]);
 }
 
 #[test]
@@ -2629,6 +2676,53 @@ fn the_dwarfs_hurl_throws_its_living_target_holds_and_strikes_it_and_ends_at_the
     assert!(stage.regenerating());
     stage.run(0.4, true);
     assert!(stage.playing().is_none());
+
+    // On a dead target (`Dies` + `Stashed`): still throws, plays clip 175, and strikes, with no
+    // hold time (`0x517EE2`, #5382).
+    let mut stage = Stage::new(8, record.clone());
+    let corpse = stage.creature(at, true, 0);
+    let world = stage.app.world_mut();
+    let mind = world.entity_mut(corpse).take::<Mind>().unwrap();
+    let speed = arts::hurl_speed(&record, level, (mind.creature, mind.level), mind.big);
+    let along = at.xz().normalize() * speed;
+    world.entity_mut(corpse).insert((
+        Dies::default(),
+        crate::npcs::Stashed {
+            mind,
+            way: crate::crowd::InTheWay::of(0, 0, None),
+            lain: 0.0,
+        },
+    ));
+    stage.play(Playing {
+        style: Style::Hurl,
+        points: vec![0.3],
+        level,
+        ..Playing::stand_in(corpse)
+    });
+    stage.run(0.35, true);
+    let hits: Vec<(Entity, f32)> = stage
+        .drain::<fight::Hit>()
+        .iter()
+        .map(|hit| (hit.target, hit.share))
+        .collect();
+    assert_eq!(hits, [(corpse, arts::hurl_factor(&record, level))]);
+    let world = stage.app.world();
+    assert_eq!(
+        world.get::<Knocked>(corpse),
+        Some(&Knocked {
+            by: stage.hero,
+            left: 0.0,
+            held: 0.0,
+            throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
+            unheld: false,
+        })
+    );
+    assert_eq!(
+        world
+            .get::<crate::npcs::ScriptClip>(corpse)
+            .map(crate::npcs::ScriptClip::slot),
+        Some(arts::HIT_CLIP)
+    );
 }
 
 #[test]
@@ -2643,6 +2737,17 @@ fn the_dwarfs_cannon_strikes_each_hostile_near_its_line_and_knocks_it_back_unhel
     stage.app.insert_resource(crate::terrain::Heights::row(&[]));
     let target = stage.creature(Vec3::X * 300.0, true, 40);
     let beyond = stage.creature(Vec3::X * 500.0, true, 40);
+    let corpse = stage.creature(Vec3::X * 350.0, true, 0);
+    let world = stage.app.world_mut();
+    let mind = world.entity_mut(corpse).take::<Mind>().unwrap();
+    world.entity_mut(corpse).insert((
+        Dies::default(),
+        crate::npcs::Stashed {
+            mind,
+            way: crate::crowd::InTheWay::of(0, 0, None),
+            lain: 0.0,
+        },
+    ));
     let beside = stage.creature(Vec3::new(300.0, 0.0, 300.0), true, 40);
     let peaceful = stage.creature(Vec3::X * 400.0, false, 40);
     stage.play(Playing {
@@ -2668,10 +2773,11 @@ fn the_dwarfs_cannon_strikes_each_hostile_near_its_line_and_knocks_it_back_unhel
         struck,
         [
             (target, Some(damages(true))),
-            (beyond, Some(damages(false)))
+            (beyond, Some(damages(false))),
+            (corpse, Some(damages(false))),
         ]
     );
-    assert_eq!(stage.drain::<crate::gun_fires::Impact>().len(), 2);
+    assert_eq!(stage.drain::<crate::gun_fires::Impact>().len(), 3);
     let world = stage.app.world();
     for knocked in [target, beyond] {
         assert_eq!(
@@ -2685,7 +2791,7 @@ fn the_dwarfs_cannon_strikes_each_hostile_near_its_line_and_knocks_it_back_unhel
             })
         );
     }
-    for other in [beside, peaceful] {
+    for other in [beside, peaceful, corpse] {
         assert!(world.get::<Knocked>(other).is_none());
     }
     assert!(stage.regenerating());

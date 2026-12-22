@@ -14,7 +14,10 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let Around {
         commands,
         creatures,
+        dying,
         hits,
+        corpses,
+        ways,
         sparks,
         ..
     } = around;
@@ -47,18 +50,40 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         return;
     }
     let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
+    // Its target, any object living or dead, takes the strike; those about it on its layer alone
+    // (`0x517BB5`, `0x600730`; docs/re/arts.md, "The Dwarf's").
     let target = creatures
         .get(playing.target)
         .ok()
-        .filter(|(.., health)| health.current > 0);
-    if let (Some(record), Some((_, at, ..))) = (record, target) {
+        .map(|(_, at, ..)| {
+            (
+                at.translation(),
+                ways.get(playing.target).ok().and_then(|way| way.level),
+            )
+        })
+        .or_else(|| {
+            let (_, at, _, stashed) = dying.get(playing.target).ok()?;
+            let level = ways
+                .get(playing.target)
+                .ok()
+                .map(|way| way.level)
+                .or_else(|| stashed.map(|stashed| stashed.way.level))
+                .or_else(|| {
+                    corpses
+                        .get(playing.target)
+                        .ok()
+                        .map(|(_, corpse)| corpse.level)
+                })
+                .flatten();
+            Some((at.translation(), level))
+        });
+    if let (Some(record), Some((centre, target_level))) = (record, target) {
         hits.write(hit(playing.target, playing));
         sparks.write(Spark {
             art: making.art,
             by: hero,
             on: playing.target,
         });
-        let centre = at.translation();
         let part = arts::sweep_factor(record, playing.level);
         let about: Vec<Entity> = creatures
             .iter()
@@ -66,6 +91,7 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 entity != playing.target
                     && mind.hostile()
                     && health.current > 0
+                    && ways.get(entity).ok().and_then(|way| way.level) == target_level
                     && arts::sweep_reaches(record, (at.translation() - centre).xz().into())
             })
             .map(|(entity, ..)| entity)
