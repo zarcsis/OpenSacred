@@ -1549,6 +1549,21 @@ impl Ground {
     pub fn taken(&self) -> &[u32] {
         &self.taken
     }
+
+    /// A minimal ground carrying `sheets` for tests of staging and release.
+    #[cfg(test)]
+    pub(crate) fn with_sheets(sheets: Vec<(u32, Arc<Rgba>)>) -> Self {
+        Self {
+            sheets,
+            taken: Vec::new(),
+            stacks: Vec::new(),
+            slots: Vec::new(),
+            mesh: Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            ),
+        }
+    }
 }
 
 /// The ground of a sector: its stacks of layers and their tile sheets, decoded, and the mesh of
