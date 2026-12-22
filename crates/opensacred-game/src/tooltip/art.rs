@@ -38,33 +38,20 @@ const RED: u32 = 0xFFFF_0000;
 const LEVEL: u32 = 0xFFFF_FF80;
 const GREY: u32 = 0xFFAF_AFAF;
 const DAMAGE_COLOURS: [u32; 3] = [0xFFFF_5A09, 0xFF09_77FF, 0xFF09_FF15];
-/// The classes' colours by the creature type (`0x43C250`), any other black.
-const CLASS_COLOURS: [u32; 10] = [
-    0xFF00_0000,
-    0xFF87_CEFA,
-    0xFFE3_8217,
-    0xFF6C_4CE5,
-    0xFFA0_20F0,
-    0xFF22_8B22,
-    0xFFB7_5555,
-    0xFFB7_5555,
-    0xFF00_FFFF,
-    0xFFFF_6C00,
-];
-/// The class `Rundum` and `Hardhit` arts that a bow in hand makes 1061 and 1062.
-const RUNDUM: [u16; 6] = [1057, 1065, 1069, 1073, 1078, 1090];
-const HARDHIT: [u16; 6] = [1058, 1066, 1070, 1074, 1079, 1091];
-/// The weapon arts that cast a spell, and its id (`0x4D1E10`).
-const CASTS: [(u16, u16); 8] = [
-    (1018, 8),
-    (1019, 51),
-    (1044, 47),
-    (1049, 45),
-    (1050, 6),
-    (1051, 48),
-    (1052, 12),
-    (1053, 46),
-];
+
+/// The art id whose record the tooltip shows for `art` (`0x5893B0`, `0x6A6550`): with a ranged
+/// weapon in hand (`ranged`), a class's `Rundum` (and the Daemon's 1090) becomes
+/// [`arts::BOW_RUNDUM`] and a class's `Hardhit` (and the Daemon's 1091) becomes
+/// [`arts::BOW_HARDHIT`].
+fn shown_id(art: u16, ranged: bool) -> u16 {
+    if ranged && (arts::bow_rundum(art) || art == 1090) {
+        arts::BOW_RUNDUM
+    } else if ranged && (arts::bow_hardhit(art) || art == 1091) {
+        arts::BOW_HARDHIT
+    } else {
+        art
+    }
+}
 
 /// The hero that the tooltip weighs the art for: its creature type, its level, its arts, their
 /// speeds, its damages' multipliers (the stats' `+0x96` and `+0xA6`) and its spells' (`+0x96`
@@ -184,14 +171,10 @@ impl Values<'_> {
         self.spell.map_or(0, |s| word(s.effects[k], self.level))
     }
 
-    /// The value `j` held at its cap (`v_j`, `0x4D26B0`).
+    /// The value `j` held at its cap (`v_j`, [`opensacred_rules::spells::value`]).
     fn v(&self, j: usize) -> i64 {
         self.spell.map_or(0, |s| {
-            let value = word(s.values[j], self.level);
-            match s.caps[j] {
-                0 => value,
-                cap => value.min(i64::from(cap)),
-            }
+            i64::from(opensacred_rules::spells::value(s, j, self.level))
         })
     }
 
@@ -291,12 +274,9 @@ impl Values<'_> {
         ftol(100.0 * chance)
     }
 
-    /// The kicks' reach's factor `min(1, 5L/H)`, 1 at the level 0.
+    /// The kicks' reach's factor ([`arts::kick_ratio`]).
     fn kick(&self) -> f64 {
-        match self.hero.level {
-            0 => 1.0,
-            level => (5.0 * self.l() / f64::from(level)).min(1.0),
-        }
+        arts::kick_ratio(self.level, self.hero.level)
     }
 
     /// The trap's factor `1 + 0.01f·(c₂ + c₂₆) + (e2 + a2)/BalanceGeschick`, as its strikes take
@@ -408,33 +388,22 @@ pub(crate) fn lines(
         .iter()
         .find(|entry| entry.art == art)
         .map_or(0, |entry| entry.in_play());
-    let id = if hero.ranged && RUNDUM.contains(&art) {
-        1061
-    } else if hero.ranged && HARDHIT.contains(&art) {
-        1062
-    } else {
-        art
-    };
+    let id = shown_id(art, hero.ranged);
     let spell = tables.spells.iter().find(|s| s.id == id);
     let weapon = tables.weapon_arts.iter().find(|w| w.id == id);
     let (name, description) = spell
         .map(|s| (s.name, s.short_description))
         .or_else(|| weapon.map(|w| (w.name, w.short_description)))
         .unwrap_or((0, 0));
-    let cast = CASTS
-        .iter()
-        .find(|&&(of, _)| weapon.is_some() && of == id)
-        .and_then(|&(_, spell)| tables.spells.iter().find(|s| s.id == spell));
+    let cast = weapon
+        .and_then(|_| arts::cast_spell(id))
+        .and_then(|spell| tables.spells.iter().find(|s| s.id == spell));
     let spell = cast.or(spell);
     let base = if held == 0 { GREY } else { WHITE };
     let name_colour = if held == 0 {
         GREY
     } else {
-        usize::try_from(hero.kind)
-            .ok()
-            .and_then(|kind| CLASS_COLOURS.get(kind))
-            .copied()
-            .unwrap_or(CLASS_COLOURS[0])
+        crate::game::class_colour(hero.kind)
     };
     // Each line as the window breaks it, those after a colour's code counting it.
     let mut lines: Vec<Line> =
@@ -525,18 +494,11 @@ pub(crate) fn window_damage(
     if held == 0 {
         return None;
     }
-    let id = if hero.ranged && RUNDUM.contains(&art) {
-        1061
-    } else if hero.ranged && HARDHIT.contains(&art) {
-        1062
-    } else {
-        art
-    };
+    let id = shown_id(art, hero.ranged);
     let weapon_art = tables.weapon_arts.iter().find(|w| w.id == id);
-    let cast = CASTS
-        .iter()
-        .find(|&&(of, _)| weapon_art.is_some() && of == id)
-        .and_then(|&(_, spell)| tables.spells.iter().find(|s| s.id == spell));
+    let cast = weapon_art
+        .and_then(|_| arts::cast_spell(id))
+        .and_then(|spell| tables.spells.iter().find(|s| s.id == spell));
     let spell = cast.or_else(|| tables.spells.iter().find(|s| s.id == id));
     let values = Values {
         level: held,
@@ -906,11 +868,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         ],
         1003 | 1091 => {
             let level = v.hero.level;
-            let chance = if level == 0 {
-                100
-            } else {
-                ftol(100.0 * 5.0 * v.l() / f64::from(level)).min(100)
-            };
+            let chance = ftol(100.0 * arts::kick_ratio(v.level, level));
             let mut lines = vec![
                 signed_pc(n(1116), per_cent(v.strike())),
                 plain(format!(

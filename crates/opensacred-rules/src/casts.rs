@@ -1455,7 +1455,7 @@ pub fn druid_blink(angle_roll: u32, reach: f32) -> (f32, f32) {
 /// at the spell's level `L/5 + 1` of its own level `L`, and five about it, 100 from it at 0, 72,
 /// 144, 216 and 288 degrees, at `L/7 + 1`; each an offset of its centre and its spell's level.
 pub fn druid_thorns(level: u32) -> Vec<((f32, f32), u32)> {
-    let mut groups = vec![((0.0, 0.0), level / 5 + 1)];
+    let mut groups = vec![((0.0, 0.0), crate::fight::creature_spell_base(level))];
     groups.extend((0_u16..5).map(|k| {
         let angle = f32::from(k * 72).to_radians();
         (

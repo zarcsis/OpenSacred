@@ -109,8 +109,7 @@ pub struct Ball {
     pub(super) heal: Option<opensacred_data::tables::Spell>,
 }
 
-/// How fast a ball's share of its arc grows a second, its size, and the bone it leaves.
-pub(super) const BALL_RATE: f32 = 1.5;
+/// A ball's size, and the bone it leaves.
 pub(super) const BALL_SIZE: f32 = 20.0;
 pub(super) const BALL_HAND: &str = "Bip01 R Hand";
 
@@ -156,7 +155,7 @@ pub(super) fn throw(
     mut hits: MessageWriter<crate::fight::Hit>,
 ) {
     for (entity, mut ball, mut transform) in &mut balls {
-        ball.flown = (ball.flown + BALL_RATE * time.delta_secs()).min(1.0);
+        ball.flown = (ball.flown + opensacred_rules::arts::BALL_RATE * time.delta_secs()).min(1.0);
         let s = ball.flown;
         let rise = opensacred_rules::arts::ball_rise(s) * crate::iso::MODEL_SCALE;
         transform.translation = ball.from + (ball.to - ball.from) * s + Vec3::Y * rise;

@@ -1387,10 +1387,7 @@ pub fn steer(
                 let (point, level) = clicked(&picked, &heights, tables);
                 body.send_onto(point, level);
             }
-            None => {
-                let along = (height - ray.origin.y) / ray.direction.y;
-                body.send(ray.origin + ray.direction.as_vec3() * along);
-            }
+            None => body.send(crate::pick::at_height(ray, height)),
         }
     }
 }

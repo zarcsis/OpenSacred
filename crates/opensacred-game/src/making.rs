@@ -50,6 +50,7 @@ pub use blade_strikes::*;
 pub(crate) use bones::*;
 pub use choosing::*;
 pub use flights::*;
+pub(crate) use strikes::attacke_next;
 pub(crate) use styles::*;
 
 /// The blend that the Daemon's 1094 gives her form's stance over its clip (its second run's

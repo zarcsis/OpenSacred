@@ -28,11 +28,7 @@ pub fn soul_speed(age: f32) -> f32 {
 /// #3439), by which the art is refused while it holds; and its clip plays on to its end, the
 /// action's ending flag set (`0x507E94`).
 pub fn soulcatcher(spell: &Spell, level: u32, shown: f32) -> Boon {
-    let [base, step] = spell.values[0].map(u32::from);
-    let mut seconds = base + step * level;
-    if spell.caps[0] > 0 {
-        seconds = seconds.min(u32::from(spell.caps[0]));
-    }
+    let seconds = crate::spells::value(spell, 0, level);
     let effect = Effect {
         id: crate::spells::BORNE,
         whole: 0,

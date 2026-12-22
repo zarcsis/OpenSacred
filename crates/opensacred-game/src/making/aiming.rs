@@ -178,16 +178,17 @@ pub(crate) fn aim(
         // The order's point, the walkable cell under the cursor whatever it picks, as the hero's
         // walk takes it (`0x617BF6` to `0x617C1D`; `pick`), else where the cursor's line meets
         // the hero's height (docs/re/arts.md, "The right button").
-        let along = (at.translation().y - ray.origin.y) / ray.direction.y;
-        let ground = heights
-            .as_deref()
-            .zip(buildings.as_deref())
-            .and_then(|(heights, buildings)| {
-                crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
-            })
-            .map_or(ray.origin + ray.direction.as_vec3() * along, |picked| {
-                picked.point
-            });
+        let picked_ground =
+            heights
+                .as_deref()
+                .zip(buildings.as_deref())
+                .and_then(|(heights, buildings)| {
+                    crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
+                });
+        let ground = picked_ground.map_or_else(
+            || crate::pick::at_height(ray, at.translation().y),
+            |picked| picked.point,
+        );
         // What lies under the cursor, for the launch test: a creature alive or dead other than
         // the hero, and a follower of his alive on his floor, his friend (#3124).
         let other = under.filter(|&entity| entity != hero);
@@ -253,12 +254,10 @@ pub(crate) fn aim(
             // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
             // target's level, a corpse's where it lies, or the floor under the cursor of a point.
             let point_level = || {
-                let (Some(heights), Some(buildings)) = (heights.as_deref(), buildings.as_deref())
-                else {
+                if heights.is_none() || buildings.is_none() {
                     return body.level();
-                };
-                crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
-                    .and_then(|picked| picked.level)
+                }
+                picked_ground.and_then(|picked| picked.level)
             };
             let target_level = match launch {
                 Some(3) => Some(point_level()),

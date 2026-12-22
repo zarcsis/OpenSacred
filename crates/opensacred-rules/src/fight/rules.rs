@@ -4,17 +4,24 @@
 
 use super::*;
 
+/// The base spell level of a creature that is no player's and lacks the art (`0x580A10`,
+/// docs/re/arts.md, "A creature's arts"): `⌊level / 5⌋ + 1`.
+pub fn creature_spell_base(level: u32) -> u32 {
+    level / 5 + 1
+}
+
 impl Rules {
     /// The level at which a creature that is no player's and lacks a spell makes it, as every
-    /// creature's spells do (`0x580A10`, docs/re/ai.md, "The creatures' spells"): `⌊level / 5⌋ +
-    /// 1`, times `SpellFakBoss` for a boss and `SpellFakChamp` for a champion, truncated.
+    /// creature's spells do (`0x580A10`, docs/re/ai.md, "The creatures' spells"):
+    /// [`creature_spell_base`], times `SpellFakBoss` for a boss and `SpellFakChamp` for a
+    /// champion, truncated.
     pub fn creature_spell_level(&self, level: u32, rank: Rank) -> u32 {
         let factor = match rank {
             Rank::Boss => self.spell_ranks[0],
             Rank::Champion => self.spell_ranks[1],
             Rank::Common | Rank::Levelled => 1.0,
         };
-        whole_f64(f64::from(level / 5 + 1) * f64::from(factor))
+        whole_f64(f64::from(creature_spell_base(level)) * f64::from(factor))
     }
 
     /// The factor of the damage of a creature's spell of the level `level` (`0x56A800`):

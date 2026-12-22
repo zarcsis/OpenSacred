@@ -402,8 +402,7 @@ pub(crate) fn aim(
         // Where the cursor's line of sight meets the hero's height: the air it strikes, Ctrl held
         // and no creature under the cursor, whatever it attacked before (docs/decisions/fight.md,
         // "Ctrl click on the ground strikes the air").
-        let along = (transform.translation.y - ray.origin.y) / ray.direction.y;
-        let point = ray.origin + ray.direction.as_vec3() * along;
+        let point = crate::pick::at_height(ray, transform.translation.y);
         aim.0 = picked.is_some() || at_once;
         // Holding `+0x200` bit `0x10`, it loses the click, the attack it orders and the walk
         // that would end its attack alike (`0x52FB88`, `0x52EE6B`; `hero::Deaf`).

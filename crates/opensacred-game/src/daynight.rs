@@ -134,6 +134,12 @@ impl Clock {
         phase(self.minutes())
     }
 
+    /// Whether the clock stands in the day (`0x41BA60`: strictly between [`DAY`] and [`DUSK`] in
+    /// whole minutes).
+    pub fn is_day(&self) -> bool {
+        self.phase() == Phase::Day
+    }
+
     /// The clock after a frame's time of `seconds`.
     fn advance(&mut self, seconds: f64) {
         self.seconds = (self.seconds + seconds * SPEED).rem_euclid(DAY_SECONDS);

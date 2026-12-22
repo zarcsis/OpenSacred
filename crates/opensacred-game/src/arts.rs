@@ -120,11 +120,7 @@ impl HeroArts {
     /// Teaches `art`, below 1000 a spell, by `levels`, as that many runes would, whatever the
     /// hero's class.
     pub fn learn(&mut self, art: u16, levels: u8) -> Result<(), String> {
-        let table = if art < 1000 {
-            Table::Spells
-        } else {
-            Table::WeaponArts
-        };
+        let table = opensacred_rules::arts::table_of(art);
         let mut arts = std::mem::take(&mut self.arts);
         let rose = arts.teach(table, art, levels, &self.context());
         self.arts = arts;
@@ -158,13 +154,7 @@ impl HeroArts {
     /// a start of every art of its kind, as an executor's group 0; #2995).
     pub fn start_with(&mut self, art: u16, share: f32, group: Option<u16>) {
         let kind = self.arts.get(art).map_or_else(
-            || {
-                if art < 1000 || matches!(art, 1019 | 1085..=1087) {
-                    Table::Spells
-                } else {
-                    Table::WeaponArts
-                }
-            },
+            || opensacred_rules::arts::art_kind(art),
             opensacred_rules::arts::Entry::kind,
         );
         let time = self.arts.time_of(art, &self.tables) * share;

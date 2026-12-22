@@ -24,19 +24,6 @@ const WHITE: u32 = 0xFFFF_FFFF;
 const KIND_COLOURS: [u32; 4] = [0xFFFF_FFA0, 0xFFFF_A0A0, 0xFFA0_A0FF, 0xFFA0_FFA0];
 const GOLD: u32 = 0xFFD8_AB30;
 const BLUE: u32 = 0xFF44_9BEA;
-/// The classes' colours by their index (`0x43C250`).
-const CLASS_COLOURS: [u32; 10] = [
-    0xFF00_0000,
-    0xFF87_CEFA,
-    0xFFE3_8217,
-    0xFF6C_4CE5,
-    0xFFA0_20F0,
-    0xFF22_8B22,
-    0xFFB7_5555,
-    0xFFB7_5555,
-    0xFF00_FFFF,
-    0xFFFF_6C00,
-];
 const RESISTANCE_KEYS: [&str; 4] = [
     "INVENTAR_RES_PHYSICAL",
     "INVENTAR_RES_FIRE",
@@ -249,7 +236,7 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         15 => line.push_str(&format!("<colorl={WHITE:08X}>{} ", words.n(1183))),
         class => line.push_str(&format!(
             "<colorl={:08X}>{} ",
-            CLASS_COLOURS[usize::try_from(class).unwrap_or(0).min(9)],
+            crate::game::class_colour(class),
             words.n(class)
         )),
     }

@@ -373,7 +373,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 /// target `target` while it lives within the reach and 45 (`found`, none for a dying or dead
 /// body), else the first of the hero's list of hostiles `listed`, nearest first, alive and
 /// hostile within them; none ends the art. The candidates' ids are set here.
-pub(super) fn attacke_next(
+pub(crate) fn attacke_next(
     target: Entity,
     found: Option<Candidate>,
     listed: &[(Entity, Candidate)],
