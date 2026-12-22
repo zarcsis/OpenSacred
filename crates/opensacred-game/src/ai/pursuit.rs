@@ -87,12 +87,13 @@ pub(super) fn pursue(
             Without<crate::sectors::OffTimer>,
         ),
     >,
-    (real, experience, rules, difficulty, arts, mut pushes): (
+    (real, experience, rules, difficulty, arts, npcs, mut pushes): (
         Res<Time<bevy::time::Real>>,
         Option<Res<crate::fight::Experience>>,
         Option<Res<crate::fight::Rules>>,
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::npcs::Npcs>>,
         MessageWriter<Push>,
     ),
     (clips, scripted, makers, arms, bearers): (
@@ -448,8 +449,13 @@ pub(super) fn pursue(
             listed,
             targeted,
             hero_size: target_size,
-            // On the ground outside a dungeon, where a crow fleeing takes off (#2291).
+            // On the ground outside a dungeon, where a non-ghost creature with slot 179 takes wing
+            // on a wounded flight or a dodge (`0x4E1336`, `0x4E0E83`).
             outdoors: way.level.is_none() && !dungeon,
+            fly_slot: clips.get(entity).is_ok_and(crate::npcs::Npc::has_fly_slot),
+            ghost: npcs.as_deref().is_some_and(|npcs| {
+                npcs.table_flags(mind.creature) & opensacred_rules::undead::GHOST_FLAG != 0
+            }),
             ground: way.level.is_none(),
             // Its level on bronze's scale against the hero's (`0x4E1061`).
             strikes_down: strikes_fleeing

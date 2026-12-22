@@ -288,6 +288,8 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
         .insert(Walk::run(Vec3::ZERO, level, 180.0));
     let near = goblin(world);
     let far = goblin(world);
+    let far_ran = goblin(world);
+    world.entity_mut(far_ran).insert(partners::Ran);
     let deaf = goblin(world);
     world
         .get_mut::<Mind>(deaf)
@@ -299,6 +301,7 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
         (moving, Vec3::new(110.0, 0.0, 0.0)),
         (near, Vec3::new(110.0, 0.0, -30.0)),
         (far, Vec3::new(131.0, 0.0, 0.0)),
+        (far_ran, Vec3::new(131.0, 0.0, 0.0)),
         (deaf, Vec3::new(131.0, 0.0, 0.0)),
         (hero, Vec3::new(131.0, 0.0, 0.0)),
     ] {
@@ -310,12 +313,15 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
     let walk = world.get::<Walk>(moving).unwrap();
     assert!(walk.runs() && walk.is_backwards());
     assert!((walk.target() - Vec3::new(110.0, 0.0, 0.0)).length() < 1e-3);
-    // Standing within 30 along each axis, it turns to the point; farther, it walks there.
+    // Standing within 30 along each axis, it turns to the point; farther, it walks there at the
+    // gait its last walk left (`Ran`, #5566).
     assert!(world.get::<Walk>(near).is_none());
     let turned = world.get::<Transform>(near).unwrap().rotation;
     assert!(turned.angle_between(crate::hero::facing(Vec3::new(10.0, 0.0, -30.0))) < 1e-4);
     let walk = world.get::<Walk>(far).unwrap();
     assert!(!walk.runs() && walk.is_backwards());
+    let walk = world.get::<Walk>(far_ran).unwrap();
+    assert!(walk.runs() && walk.is_backwards());
     // A deaf one, as a waiting one, and the player's hero take none.
     assert!(world.get::<Walk>(deaf).is_none());
     assert_eq!(
@@ -1019,6 +1025,8 @@ fn shot_archer(group: Option<u32>, rng: &mut Rng) -> Mind {
         targeted: false,
         hero_size: 20,
         outdoors: true,
+        fly_slot: false,
+        ghost: false,
         ground: true,
         strikes_down: false,
         levels_meet: true,
@@ -3325,4 +3333,171 @@ fn hornet_flanks_on_targets_floor_and_princes_guard_walks_on_first_members_floor
         walk_level(&app, guard)
     });
     assert_eq!(placed, Some(upper));
+}
+
+#[test]
+fn a_child_running_after_the_hero_joins_a_playmate_and_a_standing_one_keeps_the_hero() {
+    // docs/re/ai.md, "Children and jugglers" (`0x4EE820`, #5573, #5569): a child running after
+    // the hero within 599 rounded of a playing child switches its partner to the player, while one
+    // standing beside the hero keeps the hero, and one at 599.6 is too far.
+    let here = at_cell(10.0, 10.0);
+    let leader_at = here + Vec3::new(300.0, 0.0, 0.0);
+    let child_mind = |flags| {
+        let mut mind = Mind::new(
+            leader_at,
+            flags,
+            (true, true),
+            None,
+            [70.0, 180.0],
+            (702, 3),
+        );
+        mind.active = true;
+        mind
+    };
+    let mut nearest = Nearest::default();
+    nearest.looked = true;
+    nearest.hostiles.push(Entity::PLACEHOLDER);
+    nearest.distance = 100.0;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    // Open field has no settlement bit on the hero's cell, so the leader always plays (`Child::Plays`).
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()))
+        .id();
+    let leader = app
+        .world_mut()
+        .spawn((
+            child_mind(0x8),
+            Transform::from_translation(leader_at),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Running after the hero within 500 of `leader`: switches partner to `leader`.
+    let mut running_mind = child_mind(0x8);
+    running_mind.partner = Some(hero);
+    let running = app
+        .world_mut()
+        .spawn((
+            running_mind,
+            Transform::from_translation(leader_at + Vec3::new(500.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            Walk::run(here, None, 180.0),
+        ))
+        .id();
+    // Standing in danger > 500 from the hero (within 250 of `leader`): keeps `hero`.
+    let mut standing_mind = child_mind(0x2000);
+    standing_mind.partner = Some(hero);
+    let standing = app
+        .world_mut()
+        .spawn((
+            standing_mind,
+            Transform::from_translation(here + Vec3::new(550.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Idle child at 599.4 from `leader` joins `leader`, idle child at 599.6 does not (rounded <= 599).
+    let mut near_mind = child_mind(0x8);
+    near_mind.active = false;
+    let near = app
+        .world_mut()
+        .spawn((
+            near_mind,
+            Transform::from_translation(leader_at + Vec3::new(599.4, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    let mut far_mind = child_mind(0x8);
+    far_mind.active = false;
+    let far = app
+        .world_mut()
+        .spawn((
+            far_mind,
+            Transform::from_translation(leader_at + Vec3::new(599.6, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<Mind>(running).unwrap().partner,
+        Some(leader)
+    );
+    assert_eq!(
+        app.world().get::<Mind>(standing).unwrap().partner,
+        Some(hero)
+    );
+    assert_eq!(app.world().get::<Mind>(near).unwrap().partner, Some(leader));
+    assert_eq!(app.world().get::<Mind>(far).unwrap().partner, None);
+}
+
+#[test]
+fn a_peaceful_horse_trader_with_a_stabled_horse_stays_when_struck() {
+    // docs/re/ai.md, "Foes among the creatures" (#5574): a peaceful creature on foot that owns a
+    // stabled horse has a horse link (`+0x570`) and does not run off when struck, while one
+    // without a horse does.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .init_resource::<Minds>()
+        .add_systems(Update, run_off);
+    let world = app.world_mut();
+    let foe = world
+        .spawn((
+            Transform::from_xyz(100.0, 0.0, 0.0),
+            crate::fight::Health {
+                current: 50,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let fighter = |world: &mut World, name: Option<&str>| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x4000,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (640, 3),
+        );
+        mind.side = 7;
+        assert!(!mind.hostile() && mind.send_at(foe));
+        let mut entity = world.spawn((mind, Transform::default(), InTheWay::of(0, 0, None)));
+        if let Some(name) = name {
+            entity.insert(crate::npcs::ScriptName(name.into()));
+        }
+        entity.id()
+    };
+    let trader = fighter(world, Some("StableMaster"));
+    let plain = fighter(world, Some("OtherNpc"));
+    world.spawn(crate::stables::Stabled {
+        trader: "stablemaster".into(),
+    });
+    for target in [trader, plain] {
+        world.write_message(crate::fight::Hit {
+            attacker: foe,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
+            ward: false,
+            object: false,
+        });
+    }
+    app.update();
+    assert!(app.world().get::<Walk>(trader).is_none());
+    assert!(app.world().get::<Walk>(plain).is_some());
 }

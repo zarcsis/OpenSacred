@@ -128,6 +128,8 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         targeted,
         hero_size: 20,
         outdoors: true,
+        fly_slot: false,
+        ghost: false,
         ground: true,
         strikes_down: false,
         levels_meet: true,

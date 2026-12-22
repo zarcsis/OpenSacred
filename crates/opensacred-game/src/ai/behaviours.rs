@@ -921,21 +921,26 @@ pub(super) fn behave(
         debug!("ai: {entity} {torch:?} a torch");
         commands.entity(entity).insert_if_new(Rearms::torch(torch));
     }
-    // The other idle children within 600 of one at play, without a dialogue, run after it
-    // (`0x4EE820`); not one sent off this tick (`sent`).
+    // The other children in the AI's state 0 within 599 rounded of one at play, without a
+    // dialogue, run after it (`0x4EE820`): idle children without a partner (not sent off this
+    // tick), and children running after a partner (`0x4EE0BD`–`0x4EE0DD`), whose partner is
+    // overwritten; a child standing beside its partner keeps it.
     for (leader, at) in playing {
         let (lx, ly) = sector(at);
         for (entity, transform, _, mut mind, walk) in &mut creatures {
             let (x, y) = sector(transform.translation);
+            let in_state_0 = if mind.partner.is_some() {
+                walk.is_some() || sent.contains(&entity)
+            } else {
+                walk.is_none() && !sent.contains(&entity)
+            };
             if entity != leader
-                && walk.is_none()
-                && !sent.contains(&entity)
+                && in_state_0
                 && mind.is_child()
-                && mind.partner.is_none()
                 && !mind.dialogue
                 && (x - lx).abs() <= 1.0
                 && (y - ly).abs() <= 1.0
-                && (transform.translation - at).xz().length() <= PLAYMATES
+                && (transform.translation - at).xz().length().round() < PLAYMATES
             {
                 debug!("ai: {entity} {:?} {leader}", Why::Gathers);
                 mind.partner = Some(leader);

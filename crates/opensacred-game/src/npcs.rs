@@ -821,6 +821,11 @@ impl Npc {
         self.names.defend
     }
 
+    /// Whether its model has the flyer's slot 179 (`*_FLY_LOOP`, `0x426250`, `0x4117B0`).
+    pub(crate) fn has_fly_slot(&self) -> bool {
+        self.names.fly.is_some()
+    }
+
     /// The slot of its dying clip `choice`, as [`die`] plays it, where its model has dying
     /// clips and they are made.
     pub(crate) fn dying_slot(&self, choice: u32) -> Option<u16> {

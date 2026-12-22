@@ -140,6 +140,9 @@ const COUNT_LEAST: f32 = -150.0;
 const PERIOD_MOST: f32 = 150.0;
 const PERIOD_HOSTILE: f32 = 2.5;
 const JITTER: f32 = 1.5;
+/// The timer's count set by the idle handler's far branch (`0x544426`; docs/re/ai.md, "Dormant
+/// and awake").
+const FAR_CLOCK: f32 = -3.0;
 /// The flags whose creatures their own timers' firings wake: the hostile ones and the townsfolk
 /// (`0x53949A`, `0x5394EE`).
 const TIMED: u32 = 0x3 | 0x408;
@@ -1681,15 +1684,21 @@ impl Mind {
     /// Whether, struck, it runs off from its target ([`runs_off`]) rather than turning on its
     /// attacker (the event 5's tail, `0x535A72`–`0x535AAD` and `0x535DDA`–`0x535DE8`): neither
     /// hostile to the local hero nor her follower (`follows_hero`), with no horse of its own
-    /// ([`Self::rides`], the link `+0x570`), at every blow, a hit or a miss, whatever it does; and
-    /// fighting a living target (`fights_living`), for the melee state stops at once, before it
-    /// takes a step, a horse (`horse`), a creature of the animals' side ([`ANIMALS`],
-    /// `0x4E043D`) and one with no living target (`0x4E0300` at `0x4E4C6D`), so that those stand
-    /// (docs/re/ai.md, "Foes among the creatures", "What the order comes to", #3591).
-    pub fn runs_off_struck(&self, follows_hero: bool, horse: bool, fights_living: bool) -> bool {
+    /// (`owns_horse` or [`Self::rides`], the link `+0x570`), at every blow, a hit or a miss,
+    /// whatever it does; and fighting a living target (`fights_living`), for the melee state stops
+    /// at once, before it takes a step, a horse (`horse`), a creature of the animals' side
+    /// ([`ANIMALS`], `0x4E043D`) and one with no living target (`0x4E0300` at `0x4E4C6D`), so that
+    /// those stand (docs/re/ai.md, "Foes among the creatures", "What the order comes to", #3591).
+    pub fn runs_off_struck(
+        &self,
+        follows_hero: bool,
+        (horse, owns_horse): (bool, bool),
+        fights_living: bool,
+    ) -> bool {
         !self.hostile()
             && !follows_hero
             && !self.rides
+            && !owns_horse
             && !horse
             && self.side != ANIMALS
             && self.fighting
@@ -1777,7 +1786,7 @@ impl Mind {
         }
         target?;
         match second {
-            Some((foe, at)) if (at - master).length() < HELPS_WITHIN => Some(foe),
+            Some((foe, at)) if (at - master).length().round() < HELPS_WITHIN => Some(foe),
             _ => target,
         }
     }
@@ -1920,7 +1929,7 @@ impl Mind {
             self.dodge_bit = !self.dodge_bit;
             if dodges(self, (d, sight.target_level, sight.target_makes), rng) {
                 self.decides_in_melee(sight);
-                return Some(self.dodging((sight.here, sight.hero), sight.outdoors, rng));
+                return Some(self.dodging((sight.here, sight.hero), sight.takes_wing(), rng));
             }
         }
         self.flight(sight, d, rng)
@@ -1930,7 +1939,8 @@ impl Mind {
     /// [`FLEES_ONE_IN`] drawn at each decision that comes so far, where [`flees`] lets it: the
     /// hero of set 58 strikes it down instead, and it has not fled (`0x4E1052`); else it runs off
     /// along the line from its target, or about itself on its target's place ([`runs_off`],
-    /// `0x4E115F`–`0x4E126E`), a crow on the ground outside a dungeon taking off (`0x4E1336`).
+    /// `0x4E115F`–`0x4E126E`), a non-ghost creature with slot 179 on the ground outside a dungeon
+    /// taking wing (`0x4E1336`).
     fn flight(&mut self, sight: &Pursuit, d: f32, rng: &mut impl Dice) -> Option<Pursues> {
         let roll = rng.below(FLEES_ONE_IN);
         let health = sight.health?;
@@ -1942,8 +1952,9 @@ impl Mind {
             return Some(Pursues::StruckDown);
         }
         self.fled = true;
-        // Its type no ghost (`Creature.pak` flags `0x20`, #2291).
-        if sight.outdoors && FLY_LOOP.contains(&self.creature) {
+        // On the ground outside a dungeon, a non-ghost whose model has slot 179 takes wing
+        // (`0x4E1336`).
+        if sight.takes_wing() {
             self.flying = true;
         }
         self.in_flight = true;
@@ -1974,16 +1985,16 @@ impl Mind {
 
     /// Its dodge from its target at `hero`, standing at `here` (`0x4E0DC2`–`0x4E0E58`): off along
     /// its line from the target by 1 to [`DODGES_FOR`] times its distance along each axis, at a
-    /// run but for the class 5; a crow on the ground outside a dungeon takes off as it dodges
-    /// (`0x4E0E83`).
+    /// run but for the class 5; a non-ghost creature with slot 179 on the ground outside a dungeon
+    /// takes wing as it dodges (`0x4E0E83`).
     fn dodging(
         &mut self,
         (here, hero): (Spot, Spot),
-        outdoors: bool,
+        takes_wing: bool,
         rng: &mut impl Dice,
     ) -> Pursues {
         self.in_flight = true;
-        if outdoors && FLY_LOOP.contains(&self.creature) {
+        if takes_wing {
             self.flying = true;
         }
         // Its factor along x, then along y.
@@ -2355,7 +2366,7 @@ impl Mind {
                 self.flags &= !0x1;
             }
             if far {
-                self.clock = -JITTER;
+                self.clock = FAR_CLOCK;
             } else if self.after_shot() {
                 // Dormant after its shot, the AI's state 0, it takes its target up in its fight's
                 // update, which has the shot's end (`0x542B20`; docs/re/fight.md, "At range: the
@@ -2835,7 +2846,7 @@ impl Mind {
         }
         self.stands = casts::KEEP_PAUSE;
         self.comes = self.comes.saturating_add(1);
-        let d = (sight.hero - sight.here).length();
+        let d = (sight.hero - sight.here).length().round();
         if casts::leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
             let to = sight.hero + (sight.here - sight.hero).unit() * casts::BAND_POINT;
             return Some(Some(self.walks_into_band(to)));
@@ -3246,7 +3257,7 @@ impl Mind {
         if !self.fighting || ranged || sight.striking {
             return None;
         }
-        let d = (sight.hero - sight.here).length();
+        let d = (sight.hero - sight.here).length().round();
         // A big demon casts as it comes on too (`0x4E1F73`), the spider shoots so alone, and a
         // dragon breathes its fire so.
         let comes_on = sight.walk.is_some_and(|walk| walk.comes_on);
@@ -3448,7 +3459,7 @@ impl Mind {
     ) -> Option<Pursues> {
         use casts::OwnMark;
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         let reach = reach_f32(self.size(), sight.hero_size);
         match own {
             // While another hornet of its mark is in the hero's list, it flanks the hero, at once
@@ -3467,7 +3478,7 @@ impl Mind {
             OwnMark::Queen => {
                 if sight
                     .walk
-                    .is_some_and(|walk| (walk.target - here).length() >= casts::QUEEN_KEEPS)
+                    .is_some_and(|walk| (walk.target - here).length().round() >= casts::QUEEN_KEEPS)
                 {
                     return Some(Pursues::Faces);
                 }
@@ -3859,7 +3870,7 @@ impl Mind {
         rng: &mut impl Dice,
     ) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         let reach = reach_f32(self.size(), sight.hero_size);
         if self.group.is_some() {
             self.call = Some(Call::Members);
@@ -3902,7 +3913,7 @@ impl Mind {
         rng: &mut impl Dice,
     ) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         let passed = casts::deadline_passed(self.cast_deadline, cast.now);
         let renew = |mind: &mut Self, roll: u32| {
             mind.cast_deadline = cast.now.floor()
@@ -3961,7 +3972,7 @@ impl Mind {
             let degrees = casts::guard_run_degrees(cast.group.index, rng.below(360));
             let angle = f32::from(u16::try_from(degrees % 360).unwrap_or(0)).to_radians();
             let point = target + Spot::new(angle.cos(), angle.sin()) * casts::GUARD_RUN;
-            if (point - here).length() <= casts::GUARD_RUN_NEAR {
+            if (point - here).length().round() <= casts::GUARD_RUN_NEAR {
                 break 'decided Pursues::Faces;
             }
             break 'decided Pursues::Strolls(point, self.class != 5);
@@ -4002,7 +4013,7 @@ impl Mind {
     /// (`0x4DA7EC`, `0x4DA89D`; docs/re/ai.md, "The stand count's stores").
     fn princes_guard(&mut self, sight: &Pursuit, cast: &CastSight) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         let reach = reach_f32(self.size(), sight.hero_size);
         let whole = sight
             .health
@@ -4029,7 +4040,7 @@ impl Mind {
     /// ticks more before its next decision.
     fn band_answer(&mut self, sight: &Pursuit) -> Pursues {
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         if sight.walk.is_some() {
             return Pursues::Faces;
         }
@@ -4048,7 +4059,7 @@ impl Mind {
     /// 2, `0x4E1DC7`, `0x4E436F`); none where it decides on.
     fn keeps_mages_band(&mut self, sight: &Pursuit) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         if !casts::mage_leaves_band(d, self.cast_ordered(), self.comes, sight.time) {
             return None;
         }
@@ -4066,7 +4077,7 @@ impl Mind {
         rng: &mut impl Dice,
     ) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
-        let d = (target - here).length();
+        let d = (target - here).length().round();
         let creature = self.creature;
         let passed = casts::mage_has_no_deadline(creature)
             || casts::deadline_passed(self.cast_deadline, cast.now);
@@ -4385,7 +4396,7 @@ impl Mind {
             if sixth && !striking && self.flips_dodge() {
                 self.dodge_bit = !self.dodge_bit;
                 if dodges(self, (d, sight.target_level, target_makes), rng) {
-                    return Some(self.dodging((here, hero), outdoors, rng));
+                    return Some(self.dodging((here, hero), sight.takes_wing(), rng));
                 }
             }
             if let Some(fled) = self.flight(sight, d, rng) {
@@ -5054,7 +5065,7 @@ impl Mind {
         rng: &mut impl Dice,
         mut reaches: impl FnMut(Spot) -> bool,
     ) -> Option<Spot> {
-        if self.hostile() || (here - hero).length() >= ASIDE_WITHIN {
+        if self.hostile() || (here - hero).length().round() >= ASIDE_WITHIN {
             return None;
         }
         (0..ASIDE_TRIES)
@@ -5400,9 +5411,14 @@ pub struct Pursuit {
     /// The hero's size ([`size`]), of which and the creature's the reach is the mean.
     pub hero_size: u32,
     /// Whether it stands on the ground outside a dungeon (`+0x24` 0, not a sector of
-    /// `0x63D180`), where a crow fleeing wounded takes off and a flyer of the mark 2 takes its
-    /// swoop by its roll (`0x63D260`).
+    /// `0x63D180`), where a non-ghost creature with slot 179 takes wing on a wounded flight or a
+    /// dodge and a flyer of the mark 2 takes its swoop by its roll (`0x63D260`).
     pub outdoors: bool,
+    /// Whether its model has the flyer's slot 179 (`*_FLY_LOOP`, `0x426250`, `0x4117B0`).
+    pub fly_slot: bool,
+    /// Whether its `Creature.pak` flags hold the ghost bit `0x20` (`undead::GHOST_FLAG`,
+    /// `0x43AD80`): a ghost never takes wing on a wounded flight or a dodge (`0x4E1336`).
+    pub ghost: bool,
     /// Whether it stands on the ground (`+0x24` 0), a dungeon's too, where alone the fight's
     /// specials swoop (`0x4D74F9`–`0x4D74FE`).
     pub ground: bool,
@@ -5434,9 +5450,13 @@ pub struct Pursuit {
     pub time: f32,
 }
 
-/// The types whose models have the slot 179 (`*_FLY_LOOP`), of the flying types the crows alone
-/// (docs/re/ai.md, "The flyers"), which take off as they flee wounded (`0x4E1336`).
-const FLY_LOOP: [u32; 3] = [513, 589, 590];
+impl Pursuit {
+    /// Whether this creature takes wing on a wounded flight or a dodge (`0x4E1336`, `0x4E0E83`):
+    /// on the ground outside a dungeon, its model has slot 179, and its type is no ghost.
+    fn takes_wing(&self) -> bool {
+        self.outdoors && self.fly_slot && !self.ghost
+    }
+}
 
 /// The order of a hold at the hero, the stone or the plant cage: turned where its set 52 turns
 /// it ([`casts::turned_hold`], #3437), else cast at the hero.
@@ -6596,7 +6616,7 @@ pub const HEALS_WITHIN: f32 = 350.0;
 /// that leaves its master as wounded is cast again as its clip ends, with no wait of its own.
 pub fn heals_master(spell: u8, here: Spot, master: Spot, (current, most): (u32, u32)) -> bool {
     u16::from(spell) == casts::HEAL
-        && (master - here).length() < HEALS_WITHIN
+        && (master - here).length().round() < HEALS_WITHIN
         && keeps(here, master) != Keeps::Stands
         && current <= most.saturating_mul(2) / 3
 }
@@ -6611,7 +6631,7 @@ const ESCORT_WOKEN_SPELLS: std::ops::RangeInclusive<u8> = 1..=72;
 /// hero (`0x535FAD`; docs/re/ai.md, "Dormant and awake"): a spell of 1 to 72, within 350 of
 /// the master. Its sight then runs, a healer's heal among it ([`heals_master`]).
 pub fn escort_woken(spell: u8, here: Spot, master: Spot) -> bool {
-    ESCORT_WOKEN_SPELLS.contains(&spell) && (master - here).length() < ESCORT_WOKEN_WITHIN
+    ESCORT_WOKEN_SPELLS.contains(&spell) && (master - here).length().round() < ESCORT_WOKEN_WITHIN
 }
 
 /// Whether the hero is in danger for its followers of the flag 4 (`0x4EF150` with the flag 4):
@@ -6704,7 +6724,7 @@ pub fn pulled(here: Spot, master: Spot, stands: bool) -> bool {
 /// from afar (`afar`, [`alerts_from_afar`]).
 pub fn defends(master: Spot, foe: Spot, afar: bool) -> bool {
     let within = if afar { DEFENDS_AT_RANGE } else { DEFENDS };
-    (foe - master).length() < within
+    (foe - master).length().round() < within
 }
 
 /// Whether a creature coming at a follower's master alerts the follower from afar ([`defends`],
@@ -6720,7 +6740,7 @@ pub fn alerts_from_afar(ranged: bool, mark: u16, spell: u8) -> bool {
 /// of the master, else the attacker.
 pub fn answers_strike<T>(master: Spot, attacker: T, second: Option<(T, Spot)>) -> T {
     match second {
-        Some((foe, at)) if (at - master).length() < ANSWERS_WITHIN => foe,
+        Some((foe, at)) if (at - master).length().round() < ANSWERS_WITHIN => foe,
         _ => attacker,
     }
 }
@@ -6942,42 +6962,52 @@ pub fn parting(home: Spot, here: Spot, rng: &mut impl Dice) -> Spot {
     }
 }
 
-/// A number between `low` and `high`, at random.
-fn between(low: f32, high: f32, rng: &mut impl Dice) -> f32 {
-    let part = f32::from(u16::try_from(rng.below(10_001)).unwrap_or(0)) / 10_000.0;
-    low + (high - low) * part
+/// Truncates a world coordinate offset to whole units (`0x84A1F4`).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "world offsets in units fit in i64"
+)]
+fn whole_units(value: f32) -> i64 {
+    value.trunc() as i64
 }
 
-/// Where a wild animal at `here` runs from `fear` (`0x4EF150`): along each axis of the grid away
-/// from it by half to twice its distance along that axis, and across by up to half its distance
-/// along the other either way.
+/// Converts a whole world offset back to float units.
+fn units_f32(value: i64) -> f32 {
+    narrow(f64::from(i32::try_from(value).unwrap_or(0)))
+}
+
+/// Where a wild animal at `here` runs from `fear` (`0x4F02A4`–`0x4F0339`): whole draws (`0x443B20`,
+/// `crate::drops::between`) in order (x's along, x's across, y's along, y's across), with no draw
+/// where both bounds are 0.
 fn flight<D: Dice>(here: Spot, fear: Spot, rng: &mut D) -> Spot {
-    let d = here - fear;
-    let (x, y) = (d.x.abs(), d.y.abs());
-    let along = |offset: f32, rng: &mut D| {
-        let away = between(offset.abs() / 2.0, offset.abs() * 2.0, rng);
-        if offset < 0.0 { -away } else { away }
-    };
-    let dx = along(d.x, rng) + between(-y / 2.0, y / 2.0, rng);
-    let dy = along(d.y, rng) + between(-x / 2.0, x / 2.0, rng);
-    here + Spot::new(dx, dy)
+    let (dx, dy) = (whole_units(here.x - fear.x), whole_units(here.y - fear.y));
+    let (ax, ay) = (dx.abs(), dy.abs());
+    let along_x = dx.signum() * crate::drops::between(ax / 2, ax * 2, rng);
+    let across_x = crate::drops::between(0, ay, rng) - ay / 2;
+    let along_y = dy.signum() * crate::drops::between(ay / 2, ay * 2, rng);
+    let across_y = crate::drops::between(0, ax, rng) - ax / 2;
+    here + Spot::new(units_f32(along_x + across_x), units_f32(along_y + across_y))
 }
 
 /// Where a wild flyer at `here` takes off to from `fear` nearer than 200 (`0x4F03CA`–`0x4F0451`):
-/// along each axis away from it by five times a number at random between half and twice its
-/// distance along that axis, and 400 times that distance over the whole (at least 1), whatever
-/// the side it lies on; the run's draw across is not made.
+/// along each axis away from it by five times a whole number at random between half and twice its
+/// distance along that axis (`0x443B20`), and 400 times that axis's distance over the whole
+/// distance (at least 1), truncated toward 0 (`0x84A1F4`); the run's draw across is not made.
 pub fn take_off<D: Dice>(here: Spot, fear: Spot, rng: &mut D) -> Spot {
-    let d = here - fear;
-    let whole = d.length().max(1.0);
-    let mut along = |offset: f32| {
-        let away = between(offset.abs() / 2.0, offset.abs() * 2.0, rng) * TAKE_OFF_RUNS;
-        let away = if offset < 0.0 { -away } else { away };
-        away + TAKE_OFF_LINE * offset.abs() / whole
+    let (dx, dy) = (whole_units(here.x - fear.x), whole_units(here.y - fear.y));
+    let whole = Spot::new(units_f32(dx), units_f32(dy))
+        .length()
+        .round()
+        .max(1.0);
+    let mut along = |offset: i64| {
+        let abs = offset.abs();
+        let away = units_f32(offset.signum() * crate::drops::between(abs / 2, abs * 2, rng))
+            * TAKE_OFF_RUNS;
+        away + TAKE_OFF_LINE * units_f32(abs) / whole
     };
-    let dx = along(d.x);
-    let dy = along(d.y);
-    here + Spot::new(dx, dy)
+    let rx = along(dx);
+    let ry = along(dy);
+    Spot::new((here.x + rx).trunc(), (here.y + ry).trunc())
 }
 
 /// A walk's gait ([`Mind::gait`]).
