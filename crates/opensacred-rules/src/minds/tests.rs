@@ -9069,13 +9069,26 @@ fn a_townsperson_runs_700_from_its_threat() {
 
 #[test]
 fn a_townsperson_follows_its_partner_and_meets_it() {
-    let here = Spot::default();
-    let partner = |d: f32| at(d, 0.0);
+    let here = at(1000.0, 500.0);
+    let partner = |d: f32| at(1000.0 + d, 500.0);
     assert_eq!(follow(here, partner(950.0), (false, false)), Why::GoesBack);
+    assert_eq!(follow(here, partner(900.0), (false, false)), Why::Follows);
     assert_eq!(follow(here, partner(500.0), (false, false)), Why::Follows);
+    assert_eq!(follow(here, partner(241.0), (false, false)), Why::Follows);
+    assert_eq!(follow(here, partner(240.0), (false, false)), Why::Forgets);
     assert_eq!(follow(here, partner(220.0), (false, false)), Why::Forgets);
+    assert_eq!(follow(here, partner(200.0), (false, false)), Why::Forgets);
+    assert_eq!(follow(here, partner(199.0), (false, false)), Why::Meets);
     assert_eq!(follow(here, partner(150.0), (false, false)), Why::Meets);
-    assert_eq!(follow(here, partner(81.0), (false, false)), Why::Meets);
+    assert_eq!(
+        follow(here, partner(149.0), (false, false)),
+        Why::StepsOffThenMeets
+    );
+    assert_eq!(
+        follow(here, partner(81.0), (false, false)),
+        Why::StepsOffThenMeets
+    );
+    assert_eq!(follow(here, partner(80.0), (false, false)), Why::StepsOff);
     assert_eq!(follow(here, partner(60.0), (false, false)), Why::StepsOff);
     // The hero is never left behind for its distance.
     assert_eq!(follow(here, partner(950.0), (true, false)), Why::Follows);
@@ -9084,23 +9097,76 @@ fn a_townsperson_follows_its_partner_and_meets_it() {
 
 #[test]
 fn a_townsperson_in_danger_stands_beyond_500_from_its_partner_and_steps_off_at_whole_radians() {
-    // docs/re/ai.md, "Partners".
-    let here = Spot::default();
-    let partner = |d: f32| at(d, 0.0);
+    // docs/re/ai.md, "Partners"; docs/decisions/ai.md, "A follower of a creature partner in
+    // danger stands" (#5657, #5659, #5661, #5662).
+    use crate::spawning::Script;
+    let here = at(1000.0, 500.0);
+    let partner = |d: f32| at(1000.0 + d, 500.0);
     // In danger: the hero's nearest hostile below 300 from the hero, or its partner fighting.
     assert!(in_danger(Some(299.0), false) && !in_danger(Some(300.0), false));
     assert!(!in_danger(None, false) && in_danger(None, true));
-    // In danger it stands beyond 500, after the hero too, and follows as out of danger within.
-    assert_eq!(follow(here, partner(600.0), (false, true)), Why::Stands);
-    assert_eq!(follow(here, partner(950.0), (true, true)), Why::Stands);
-    assert_eq!(follow(here, partner(500.0), (false, true)), Why::Follows);
-    assert_eq!(follow(here, partner(60.0), (false, true)), Why::StepsOff);
+    // In danger beyond 500 both stand; within 500 a creature partner stands except at meeting
+    // distance, while a player partner runs off at 200..=240 and follows/steps off otherwise.
+    assert_eq!(follow(here, partner(501.0), (false, true)), Why::Stands);
+    assert_eq!(follow(here, partner(501.0), (true, true)), Why::Stands);
+    assert_eq!(follow(here, partner(500.0), (false, true)), Why::Stands);
+    assert_eq!(follow(here, partner(220.0), (false, true)), Why::Stands);
+    assert_eq!(follow(here, partner(199.0), (false, true)), Why::Meets);
+    assert_eq!(follow(here, partner(150.0), (false, true)), Why::Meets);
+    assert_eq!(
+        follow(here, partner(149.0), (false, true)),
+        Why::StepsOffThenMeets
+    );
+    assert_eq!(follow(here, partner(80.0), (false, true)), Why::Stands);
+    assert_eq!(follow(here, partner(500.0), (true, true)), Why::Follows);
+    assert_eq!(follow(here, partner(241.0), (true, true)), Why::Follows);
+    assert_eq!(follow(here, partner(240.0), (true, true)), Why::Flees);
+    assert_eq!(follow(here, partner(200.0), (true, true)), Why::Flees);
+    assert_eq!(follow(here, partner(199.0), (true, true)), Why::Meets);
+    assert_eq!(
+        follow(here, partner(120.0), (true, true)),
+        Why::StepsOffThenMeets
+    );
+    assert_eq!(follow(here, partner(80.0), (true, true)), Why::StepsOff);
     assert_eq!(follow(here, partner(600.0), (false, false)), Why::Follows);
+    // Playing a clip once (`follow_clip`, `0x4EF4BD`, #5659): skips step 7, keeps danger & meeting.
+    assert_eq!(
+        follow_clip(here, partner(300.0), (false, false)),
+        Why::Forgets
+    );
+    assert_eq!(
+        follow_clip(here, partner(80.0), (false, false)),
+        Why::Forgets
+    );
+    assert_eq!(follow_clip(here, partner(81.0), (false, false)), Why::Meets);
+    assert_eq!(
+        follow_clip(here, partner(199.0), (false, false)),
+        Why::Meets
+    );
+    assert_eq!(
+        follow_clip(here, partner(200.0), (false, false)),
+        Why::Forgets
+    );
+    assert_eq!(follow_clip(here, partner(501.0), (true, true)), Why::Stands);
+    assert_eq!(follow_clip(here, partner(500.0), (true, true)), Why::Flees);
+    assert_eq!(
+        follow_clip(here, partner(500.0), (false, true)),
+        Why::Stands
+    );
+    assert_eq!(follow_clip(here, partner(120.0), (true, true)), Why::Meets);
+    // Step-off floor (`step_off_floor`, `0x4EF63C`, #5661): 0 on ground (no roll), `0..=f` upstairs.
+    assert_eq!(step_off_floor(0, &mut Script::new(vec![])), 0);
+    assert_eq!(step_off_floor(2, &mut Script::new(vec![0])), 0);
+    assert_eq!(step_off_floor(2, &mut Script::new(vec![2])), 2);
+    assert_eq!(step_off_floor(2, &mut Script::new(vec![3])), 0);
     // Out of danger it walks up to a creature at 900 and goes back from one beyond, its distance
     // taken from wherever it stands.
     assert_eq!(follow(here, partner(900.0), (false, false)), Why::Follows);
     let off = at(1000.0, 1000.0);
-    assert_eq!(follow(off, at(1100.0, 1000.0), (false, false)), Why::Meets);
+    assert_eq!(
+        follow(off, at(1100.0, 1000.0), (false, false)),
+        Why::StepsOffThenMeets
+    );
     assert_eq!(
         follow(off, at(1950.0, 1000.0), (false, false)),
         Why::GoesBack

@@ -1517,19 +1517,32 @@ fn a_follower_takes_its_partners_gait_and_steps_off_to_a_point_in_a_straight_lin
     // after a standing creature at a walk, and off a partner at its gait kept standing.
     let mind = Mind::new(Vec3::ZERO, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
     let walking = Walk::run(Vec3::X, None, 180.0);
-    let runner = Partner::creature(Vec3::ZERO, &mind, Some(&walking), (false, false));
+    let runner = Partner::creature(
+        (Vec3::ZERO, None),
+        &mind,
+        Some(&walking),
+        (false, false, 0, false, false, false),
+        0,
+    );
     assert!(runner.runs && runner.run_after());
     let walker = Partner::creature(
-        Vec3::ZERO,
+        (Vec3::ZERO, None),
         &mind,
         Some(&Walk::to(Vec3::X, None, 70.0)),
-        (true, false),
+        (true, false, 0, false, false, false),
+        0,
     );
     assert!(!walker.runs && !walker.run_after());
-    let stood = Partner::creature(Vec3::ZERO, &mind, None, (true, false));
+    let stood = Partner::creature(
+        (Vec3::ZERO, None),
+        &mind,
+        None,
+        (true, false, 0, false, false, false),
+        0,
+    );
     assert!(stood.runs && !stood.run_after());
-    assert!(Partner::hero(Vec3::ZERO, true, false).run_after());
-    assert!(!Partner::hero(Vec3::ZERO, false, false).run_after());
+    assert!(Partner::hero(Vec3::ZERO, None, true, false).run_after());
+    assert!(!Partner::hero(Vec3::ZERO, None, false, false).run_after());
     // Its step-off's point in a straight line on the ground, none beyond it.
     let heights = open_field();
     let here = at_cell(30.0, 20.0);
@@ -1540,7 +1553,7 @@ fn a_follower_takes_its_partners_gait_and_steps_off_to_a_point_in_a_straight_lin
 #[test]
 fn a_walk_after_a_partner_beyond_270_is_re_aimed_at_it_to_stop_within_200_but_a_step_off() {
     use bevy::ecs::system::RunSystemOnce;
-    // docs/re/ai.md, "Partners", "The walk".
+    // docs/re/ai.md, "Partners", "The walk", "The gait" (#5659, #5661).
     let mut world = World::new();
     world.init_resource::<Nearest>();
     let mind = || Mind::new(Vec3::ZERO, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
@@ -1548,10 +1561,23 @@ fn a_walk_after_a_partner_beyond_270_is_re_aimed_at_it_to_stop_within_200_but_a_
     let hero = world
         .spawn((Body::standing(), Transform::from_translation(hero_at)))
         .id();
+    let upper: Level = Some((0, 0, 1));
     let far = Vec3::new(600.0, 0.0, 0.0);
     let near = Vec3::new(-270.4, 0.0, 0.0);
-    let [partner, close] =
-        [far, near].map(|at| world.spawn((mind(), Transform::from_translation(at))).id());
+    let partner = world
+        .spawn((
+            mind(),
+            Transform::from_translation(far),
+            InTheWay::of(0, 0, upper),
+        ))
+        .id();
+    let close = world
+        .spawn((
+            mind(),
+            Transform::from_translation(near),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
     let walk = || Walk::to(Vec3::X * 100.0, None, 70.0);
     let mut follower = |partner: Entity, walk: Walk| {
         let mut mind = mind();
@@ -1571,15 +1597,29 @@ fn a_walk_after_a_partner_beyond_270_is_re_aimed_at_it_to_stop_within_200_but_a_
     let moment = crate::doings::Moment::default();
     let saved = |walk: &Walk| crate::doings::Saves::saved(walk, &moment);
     let walk_of = |world: &World, entity| world.get::<Walk>(entity).and_then(saved);
-    let aimed = |at: Vec3| saved(&Walk::to(at, None, 70.0).within(minds::FOLLOWER_STOPS));
-    assert_eq!(walk_of(&world, walking), aimed(far));
+    let aimed = |at: Vec3, onto: Level| {
+        saved(
+            &Walk::to(at, None, 70.0)
+                .onto(onto)
+                .within(minds::FOLLOWER_STOPS),
+        )
+    };
+    assert_eq!(walk_of(&world, walking), aimed(far, upper));
     assert_eq!(walk_of(&world, stepping_off), saved(&walk().stepping_off()));
     // A partner 270 off, rounded, is not re-aimed at; nor the hero while the hostile is near.
     assert_eq!(walk_of(&world, within), saved(&walk()));
     assert_eq!(walk_of(&world, after_hero), saved(&walk()));
     world.resource_mut::<Nearest>().distance = 300.0;
     world.run_system_once(reaim).unwrap();
-    assert_eq!(walk_of(&world, after_hero), aimed(hero_at));
+    assert_eq!(walk_of(&world, after_hero), aimed(hero_at, None));
+    // Once `close` starts running, at `within`'s next walk search `within` switches to a run
+    // (`0x4F6073`–`0x4F61D9`, #5659).
+    world
+        .entity_mut(close)
+        .insert(Walk::run(Vec3::X * 500.0, None, 180.0));
+    world.get_mut::<Walk>(within).unwrap().mark_searched();
+    world.run_system_once(reaim).unwrap();
+    assert!(world.get::<Walk>(within).unwrap().runs());
 }
 
 #[test]
@@ -1612,12 +1652,12 @@ fn a_meeting_turns_back_an_idle_partner_and_ends_at_one_that_trades_or_plays_a_c
         .map(|seed| Rng::of(3, 4, seed))
         .find(|rng| rng.clone().below(2) == 0)
         .unwrap();
-    let standing = Partner::hero(Vec3::X * 150.0, false, false);
+    let standing = Partner::hero(Vec3::X * 150.0, None, false, false);
     let standing = Partner {
         player: false,
         ..standing
     };
-    let meet = |creature: u32, seen: Partner| {
+    let meet = |creature: u32, dialogue: bool, seen: Partner| {
         let mut mind = Mind::new(
             Vec3::ZERO,
             0x8,
@@ -1626,6 +1666,7 @@ fn a_meeting_turns_back_an_idle_partner_and_ends_at_one_that_trades_or_plays_a_c
             [70.0, 180.0],
             (creature, 3),
         );
+        mind.dialogue = dialogue;
         mind.partner = Some(partner);
         let (mut turns, mut doings, mut stops) = (Vec::new(), Vec::new(), Vec::new());
         let talk = meets(
@@ -1639,12 +1680,12 @@ fn a_meeting_turns_back_an_idle_partner_and_ends_at_one_that_trades_or_plays_a_c
         (talk, turns, doings, stops)
     };
     // An idle partner standing in the AI's state 0 is turned back alone, and listens.
-    let (talk, turns, doings, stops) = meet(640, standing);
+    let (talk, turns, doings, stops) = meet(640, false, standing);
     assert_eq!(talk, Talk::Talks);
     assert_eq!(turns, [(follower, standing.at), (partner, Vec3::ZERO)]);
     assert_eq!(doings, [(partner, activity::LISTENS)]);
     assert!(stops.is_empty());
-    // One walking, or on its own way in the AI's state 2, is stopped too.
+    // One walking, on its own way in the AI's state 2, or fighting is stopped too (#5659).
     for moving in [
         Partner {
             walks: true,
@@ -1654,21 +1695,92 @@ fn a_meeting_turns_back_an_idle_partner_and_ends_at_one_that_trades_or_plays_a_c
             active: true,
             ..standing
         },
+        Partner {
+            fights: true,
+            ..standing
+        },
     ] {
-        assert_eq!(meet(640, moving).3, [partner]);
+        assert_eq!(meet(640, false, moving).3, [partner]);
     }
-    // A deaf one is neither turned nor stopped, and listens.
-    let (talk, turns, doings, stops) = meet(
-        640,
+    // A deaf or riding partner is neither turned nor stopped, and listens (#5663).
+    for spared in [
         Partner {
             deaf: true,
             walks: true,
             ..standing
         },
+        Partner {
+            riding: true,
+            walks: true,
+            ..standing
+        },
+    ] {
+        let (talk, turns, doings, stops) = meet(640, false, spared);
+        assert_eq!(talk, Talk::Talks);
+        assert_eq!(turns, [(follower, standing.at)]);
+        assert!(doings == [(partner, activity::LISTENS)] && stops.is_empty());
+    }
+    // Horse trader bit `0x4000000` alone does not end a meeting, whereas `0x7000` does (#5663).
+    let plain_mind = Mind::new(Vec3::ZERO, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    let horse_trader = Partner::creature(
+        (standing.at, None),
+        &plain_mind,
+        None,
+        (
+            false,
+            false,
+            opensacred_rules::quests::TRADER,
+            false,
+            false,
+            false,
+        ),
+        4,
     );
-    assert_eq!(talk, Talk::Talks);
-    assert_eq!(turns, [(follower, standing.at)]);
-    assert!(doings == [(partner, activity::LISTENS)] && stops.is_empty());
+    assert!(!horse_trader.trades);
+    assert_eq!(meet(640, false, horse_trader).0, Talk::Talks);
+    let smith = Partner::creature(
+        (standing.at, None),
+        &plain_mind,
+        None,
+        (
+            false,
+            false,
+            opensacred_rules::quests::SMITH,
+            false,
+            false,
+            false,
+        ),
+        0x20,
+    );
+    assert!(smith.trades);
+    assert_eq!(meet(640, false, smith).0, Talk::Silent);
+    // A follower with a dialogue of its own passes only a partner whose icon is > 50 unsigned
+    // (including negative `-1`; `0x4FC588`–`0x4FC5A6`, #5658).
+    for blocked in [0, 4, 13, 50] {
+        let (talk, turns, doings, stops) = meet(
+            640,
+            true,
+            Partner {
+                talk_icon: blocked,
+                ..standing
+            },
+        );
+        assert_eq!(talk, Talk::Silent);
+        assert_eq!(turns, [(follower, standing.at)]);
+        assert!(doings.is_empty() && stops.is_empty());
+    }
+    for allowed in [51, 126, 1062, -1] {
+        let (talk, turns, ..) = meet(
+            640,
+            true,
+            Partner {
+                talk_icon: allowed,
+                ..standing
+            },
+        );
+        assert_eq!(talk, Talk::Talks);
+        assert_eq!(turns, [(follower, standing.at), (partner, Vec3::ZERO)]);
+    }
     // One that trades or plays a clip once ends the meeting at the follower's turn.
     for busy in [
         Partner {
@@ -1681,13 +1793,13 @@ fn a_meeting_turns_back_an_idle_partner_and_ends_at_one_that_trades_or_plays_a_c
             ..standing
         },
     ] {
-        let (talk, turns, doings, stops) = meet(640, busy);
+        let (talk, turns, doings, stops) = meet(640, false, busy);
         assert_eq!(talk, Talk::Silent);
         assert_eq!(turns, [(follower, standing.at)]);
         assert!(doings.is_empty() && stops.is_empty());
     }
     // A child forgets its partner and turns to none.
-    let (talk, turns, ..) = meet(229, standing);
+    let (talk, turns, ..) = meet(229, false, standing);
     assert!(talk == Talk::Silent && turns.is_empty());
 }
 
@@ -3642,4 +3754,468 @@ fn a_townsperson_within_350_of_a_closed_door_leaves_it_out_at_its_next_decision(
     }
     assert_eq!(app.world().get::<Mind>(folk).unwrap().door, Some(second));
     assert!(app.world().get::<Walk>(folk).is_some());
+}
+
+#[test]
+fn a_child_in_danger_runs_off_and_a_creature_partner_follower_stands() {
+    // docs/re/ai.md, "Partners"; docs/decisions/ai.md, "A follower of a creature partner in
+    // danger stands" (#5657).
+    let here = at_cell(20.0, 20.0);
+    let mut nearest = Nearest::default();
+    nearest.hostiles.push(Entity::PLACEHOLDER);
+    nearest.distance = 100.0;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()))
+        .id();
+    let partner = app
+        .world_mut()
+        .spawn((
+            Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3)),
+            Transform::from_translation(here + Vec3::new(0.0, 0.0, 400.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Child following hero (flags without 0x8 so open_field's non-settlement ground keeps partner)
+    // at 220 from hero in danger -> runs 700 beyond itself.
+    let mut child_mind = Mind::new(here, 0x2000, (true, true), None, [70.0, 180.0], (702, 3));
+    child_mind.partner = Some(hero);
+    let child_at = here + Vec3::new(220.0, 0.0, 0.0);
+    let child = app
+        .world_mut()
+        .spawn((
+            child_mind,
+            Transform::from_translation(child_at),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Follower of a creature partner at 220 in danger -> stands, partner kept.
+    let mut folk_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    folk_mind.partner = Some(partner);
+    let folk = app
+        .world_mut()
+        .spawn((
+            folk_mind,
+            Transform::from_translation(here + Vec3::new(220.0, 0.0, 400.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    let child_walk = app
+        .world()
+        .get::<Walk>(child)
+        .expect("child runs off from hero in danger");
+    assert!(child_walk.runs());
+    assert!(
+        (child_walk.target() - (child_at + Vec3::new(700.0, 0.0, 0.0)))
+            .xz()
+            .length()
+            < 1.0
+    );
+    assert_eq!(app.world().get::<Mind>(child).unwrap().partner, Some(hero));
+    assert!(app.world().get::<Walk>(folk).is_none());
+    assert_eq!(
+        app.world().get::<Mind>(folk).unwrap().partner,
+        Some(partner)
+    );
+}
+
+#[test]
+fn a_fidgeting_follower_orders_no_walk_and_a_meeting_stops_a_fighting_partner() {
+    // docs/re/ai.md, "Partners" (`0x4EF4BD`, `0x54E6D0`, #5659).
+    let here = at_cell(20.0, 20.0);
+    let rng = (0..)
+        .map(|seed| Rng::of(3, 4, seed))
+        .find(|rng| rng.clone().below(2) == 0)
+        .unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds { rng })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()));
+    let partner = app
+        .world_mut()
+        .spawn((
+            Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3)),
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Fidgeting follower 300 off -> orders no walk, forgets partner.
+    let mut fidget_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    fidget_mind.partner = Some(partner);
+    let fidgeter = app
+        .world_mut()
+        .spawn((
+            fidget_mind,
+            Transform::from_translation(here + Vec3::new(300.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            crate::npcs::ScriptClip::fidget(8),
+        ))
+        .id();
+    // Fighting partner at 170 from a meeting follower -> meeting stops it out of its fight.
+    let mut fighter_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    assert!(fighter_mind.send_at_hero());
+    let fighter = app
+        .world_mut()
+        .spawn((
+            fighter_mind,
+            Transform::from_translation(here + Vec3::new(0.0, 0.0, 200.0)),
+            InTheWay::of(0, 0, None),
+            Walk::run(here, None, 180.0),
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    let mut meeter_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    meeter_mind.partner = Some(fighter);
+    let meeter = app
+        .world_mut()
+        .spawn((
+            meeter_mind,
+            Transform::from_translation(here + Vec3::new(170.0, 0.0, 200.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(fidgeter).is_none());
+    assert_eq!(app.world().get::<Mind>(fidgeter).unwrap().partner, None);
+    assert!(app.world().get::<Talks>(meeter).is_some());
+    assert!(!app.world().get::<Mind>(fighter).unwrap().fighting());
+    assert!(app.world().get::<Walk>(fighter).is_none());
+}
+
+#[test]
+fn a_follower_walks_onto_its_partners_floor_and_steps_off_to_a_rolled_floor() {
+    // docs/re/ai.md, "Partners", "The walk", "The step-off" (`0x4EF6E4`, `0x4EF63C`, #5661).
+    use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer_cell = LayerCell {
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer = || Layer {
+        x: 5,
+        y: 5,
+        width: 40,
+        height: 40,
+        cells: vec![layer_cell; 40 * 40],
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: vec![layer(), layer()],
+        buildings: vec![Building {
+            cell: 20 * 64 + 20,
+            floors: vec![1, 2],
+            heights: vec![0, 100],
+            open: false,
+        }],
+    });
+    let floor1 = heights.floor_level((20, 20), 1);
+    let floor2 = heights.floor_level((20, 20), 2);
+    assert!(floor1.is_some() && floor2.is_some());
+    let here = at_cell(20.0, 20.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(heights)
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()));
+    let partner = app
+        .world_mut()
+        .spawn((
+            Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3)),
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, floor1),
+        ))
+        .id();
+    let mut walker_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    walker_mind.partner = Some(partner);
+    let walker = app
+        .world_mut()
+        .spawn((
+            walker_mind,
+            Transform::from_translation(here + Vec3::new(300.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    let mut stepper_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    stepper_mind.partner = Some(partner);
+    let stepper = app
+        .world_mut()
+        .spawn((
+            stepper_mind,
+            Transform::from_translation(here + Vec3::new(40.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, floor2),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<Walk>(walker).unwrap().onto_level(),
+        Some(floor1)
+    );
+    let mut seen_floors = std::collections::HashSet::new();
+    for seed in 1..40 {
+        app.world_mut().entity_mut(stepper).remove::<Walk>();
+        app.world_mut().resource_mut::<Minds>().rng = crate::seed::dice(seed);
+        app.update();
+        let onto = app
+            .world()
+            .get::<Walk>(stepper)
+            .expect("steps off on floor 2")
+            .onto_level()
+            .expect("onto set");
+        seen_floors.insert(onto);
+    }
+    assert!(seen_floors.contains(&None));
+    assert!(seen_floors.contains(&floor1));
+    assert!(seen_floors.contains(&floor2));
+}
+
+#[test]
+fn a_follower_within_150_with_no_step_off_point_stands_without_meeting() {
+    // docs/re/ai.md, "Partners", "The step-off" (`0x4EF565`, `0x4F00B4`, #5662).
+    let here = at_cell(20.0, 20.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(Heights::default())
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(here), Body::standing()));
+    let partner = app
+        .world_mut()
+        .spawn((
+            Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3)),
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    let mut mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    mind.partner = Some(partner);
+    let folk = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(here + Vec3::new(120.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<Mind>(folk).unwrap().partner,
+        Some(partner)
+    );
+    assert!(app.world().get::<Talks>(folk).is_none());
+    assert!(app.world().get::<Walk>(folk).is_none());
+}
+
+#[test]
+fn a_partner_acting_in_strike_cast_or_art_puts_its_follower_in_danger_and_gone_is_forgotten() {
+    // docs/re/ai.md, "Partners", "The danger" (`0x4EF373`–`0x4EF455`, #5664);
+    // docs/decisions/ai.md, "A townsperson forgets a gone, dead or off-timer partner" (#5665).
+    let here = at_cell(20.0, 20.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(here),
+            Body::standing(),
+            crate::attack::Striking::stand_in(),
+        ))
+        .id();
+    // Creature partner casting a spell (AI state 6) with `mind.fighting() == false`.
+    let caster = app
+        .world_mut()
+        .spawn((
+            Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3)),
+            Transform::from_translation(here),
+            InTheWay::of(0, 0, None),
+            crate::creature_casts::Casting::new(7, 0, hero, here),
+        ))
+        .id();
+    let mut folk_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    folk_mind.partner = Some(caster);
+    let folk = app
+        .world_mut()
+        .spawn((
+            folk_mind,
+            Transform::from_translation(here + Vec3::new(600.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Child following a striking hero 600 off -> stands in danger too.
+    let mut child_mind = Mind::new(here, 0x2000, (true, true), None, [70.0, 180.0], (702, 3));
+    child_mind.partner = Some(hero);
+    let child = app
+        .world_mut()
+        .spawn((
+            child_mind,
+            Transform::from_translation(here + Vec3::new(0.0, 0.0, 600.0)),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(folk).is_none());
+    assert_eq!(app.world().get::<Mind>(folk).unwrap().partner, Some(caster));
+    assert!(app.world().get::<Walk>(child).is_none());
+    assert_eq!(app.world().get::<Mind>(child).unwrap().partner, Some(hero));
+    // Once `caster` is despawned, `folk` forgets it at once (#5665).
+    app.world_mut().despawn(caster);
+    app.update();
+    assert_eq!(app.world().get::<Mind>(folk).unwrap().partner, None);
+}
+
+#[test]
+fn a_child_following_the_hero_takes_her_last_steps_gait_and_dialogue_follower_checks_icon() {
+    // docs/re/ai.md, "Partners", "The gait" (#5695) and "The meeting" (`0x4FC588`, #5658).
+    let here = at_cell(20.0, 20.0);
+    let rng = (0..)
+        .map(|seed| Rng::of(3, 4, seed))
+        .find(|rng| rng.clone().below(2) == 0)
+        .unwrap();
+    let run_case = |body: Body, shift_held: bool| -> bool {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        if shift_held {
+            keys.press(KeyCode::ShiftLeft);
+        }
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds { rng: rng.clone() })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(keys)
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(here), body))
+            .id();
+        let mut child_mind = Mind::new(here, 0x2000, (true, true), None, [70.0, 180.0], (702, 3));
+        child_mind.partner = Some(hero);
+        let child = app
+            .world_mut()
+            .spawn((
+                child_mind,
+                Transform::from_translation(here + Vec3::new(300.0, 0.0, 0.0)),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        app.world()
+            .get::<Walk>(child)
+            .expect("child follows")
+            .runs()
+    };
+    // Standing after a run with Shift held now -> runs; no step taken yet -> walks (#5695).
+    assert!(run_case(Body::stood_after(crate::hero::Gait::Run), true));
+    assert!(!run_case(Body::standing(), false));
+
+    // Dialogue follower meeting a partner with icon 13 (blocked) vs 126 (allowed) (#5658).
+    let meets_icon = |talk_name: &str| -> bool {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds { rng: rng.clone() })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .insert_resource(Npcs::with_icons(&[("low", 13), ("open_quest", 126)]))
+            .add_systems(Update, behave);
+        app.world_mut()
+            .spawn((Transform::from_translation(here), Body::standing()));
+        let partner = app
+            .world_mut()
+            .spawn((
+                Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3)),
+                Transform::from_translation(here),
+                InTheWay::of(0, 0, None),
+                crate::npcs::Talk(talk_name.into()),
+            ))
+            .id();
+        let mut folk_mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+        folk_mind.dialogue = true;
+        folk_mind.partner = Some(partner);
+        let folk = app
+            .world_mut()
+            .spawn((
+                folk_mind,
+                Transform::from_translation(here + Vec3::new(170.0, 0.0, 0.0)),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        app.world().get::<Talks>(folk).is_some()
+    };
+    assert!(!meets_icon("low"));
+    assert!(meets_icon("open_quest"));
 }

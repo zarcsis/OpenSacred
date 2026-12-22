@@ -980,6 +980,17 @@ impl Npcs {
         }
         npcs
     }
+
+    /// Bare tables holding only the given dialogue `(name, icon)` entries, for the other modules'
+    /// tests.
+    pub(crate) fn with_icons(entries: &[(&str, i32)]) -> Self {
+        let mut npcs = tests::bare_npcs();
+        for &(name, icon) in entries {
+            npcs.dialogues.push(name.to_owned());
+            npcs.icons.push(icon);
+        }
+        npcs
+    }
 }
 
 #[cfg(test)]

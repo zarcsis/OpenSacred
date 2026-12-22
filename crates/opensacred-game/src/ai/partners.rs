@@ -40,38 +40,122 @@ pub(super) fn gaits(mut commands: Commands, walkers: Query<(Entity, &Walk, Has<R
     }
 }
 
+/// The trade bits that end a townsperson's meeting (`+0x200 & 0x7000`: smiths, merchants and
+/// wizards, not the horse trader's `0x4000000`; `0x4FC5AC`; docs/re/ai.md, "Partners", "The
+/// meeting").
+const MEETING_TRADES: u32 = opensacred_rules::quests::SMITH
+    | opensacred_rules::quests::MERCHANT
+    | opensacred_rules::quests::WIZARD;
+/// The highest unsigned talk icon value that ends a meeting for a follower with a dialogue of its
+/// own (`0x4FC588`–`0x4FC5A6`: `0..=50` ends it; `> 50` and negative values pass; docs/re/ai.md,
+/// "Partners", "The meeting").
+const MEETING_ICON_MAX: i32 = 50;
+
+/// Read-only partner queries used by [`super::behave`] to assemble [`Partner`] snapshots without
+/// overflowing the system parameter limit.
+#[derive(SystemParam)]
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy SystemParam carries its component queries"
+)]
+pub(super) struct PartnerInfo<'w, 's> {
+    trades: Query<'w, 's, &'static crate::npcs::Trades>,
+    talks: Query<'w, 's, &'static crate::npcs::Talk>,
+    stabled: Query<'w, 's, (), With<crate::stables::Stabled>>,
+    listens: Query<'w, 's, (), With<crate::talk::Listens>>,
+    seats: Query<'w, 's, (), With<crate::riding::Seat>>,
+    acting: Query<
+        'w,
+        's,
+        (),
+        Or<(
+            With<Strikes>,
+            With<crate::creature_casts::Casting>,
+            With<crate::creature_arts::Ordered>,
+            With<crate::creature_arts::Makes>,
+        )>,
+    >,
+}
+
+impl PartnerInfo<'_, '_> {
+    /// Builds a [`Partner`] snapshot for the creature `partner` at `at` on `level`.
+    pub(super) fn creature(
+        &self,
+        partner: Entity,
+        (at, level): (Vec3, Level),
+        (mind, walk): (&Mind, Option<&Walk>),
+        (ran, once): (bool, bool),
+        npcs: Option<&Npcs>,
+    ) -> Partner {
+        let trades = self.trades.get(partner).map_or(0, |trades| trades.0);
+        let stabled = self.stabled.contains(partner);
+        let talk_icon = if stabled || trades & opensacred_rules::quests::TRADER != 0 {
+            opensacred_rules::quests::icon(opensacred_rules::quests::TRADER_TALK, 0, None)
+        } else {
+            let entry = crate::talk::dialogue_of(self.talks.get(partner).ok(), mind, npcs)
+                .and_then(|name| npcs?.icon(&name));
+            opensacred_rules::quests::icon(0, 0, entry)
+        };
+        Partner::creature(
+            (at, level),
+            mind,
+            walk,
+            (
+                ran,
+                once,
+                trades,
+                self.acting.contains(partner),
+                self.listens.contains(partner),
+                self.seats.contains(partner),
+            ),
+            talk_icon,
+        )
+    }
+}
+
 /// A partner as its follower finds it at a tick: the hero ([`Partner::hero`]) or a creature
 /// ([`Partner::creature`]).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Partner {
     /// Its place.
     pub(super) at: Vec3,
+    /// Its floor (`+0x24`, `0x4EF6E4`–`0x4EF724`).
+    pub(super) level: Level,
     /// Whether it is the hero, a player.
     pub(super) player: bool,
     /// Whether it walks.
     pub(super) walks: bool,
     /// Whether its gait is a run: its walk's, else its last walk's ([`Ran`]).
     pub(super) runs: bool,
-    /// Whether it fights, which puts its follower in danger (`minds::in_danger`).
+    /// Whether it fights: AI state 4 or 8, action 3 or 5, or AI state 6 or 11 (`0x4EF373`–
+    /// `0x4EF455`), which puts its follower in danger (`minds::in_danger`).
     pub(super) fights: bool,
     /// Whether it plays a clip once, a talk, a fidget or a script's clip, its action's sub-state
     /// at 100 or more, which a meeting finds not idle (`0x4FC57A`).
     pub(super) once: bool,
-    /// Whether it trades ([`minds::Mind::trader`]), which ends a meeting (`0x4FC5AC`).
+    /// Whether it trades by `+0x200 & 0x7000` (smith, merchant or wizard), which ends a meeting
+    /// (`0x4FC5AC`).
     pub(super) trades: bool,
-    /// Whether it is deaf ([`minds::Mind::deaf`]), so that a meeting neither turns nor stops it
-    /// (`0x4FC5CB`).
+    /// Whether it holds `+0x200` bit `0x10` ([`minds::Mind::deaf`]) or `0x80` (`talk::Listens`),
+    /// so that a meeting neither turns nor stops it (`0x4FC5CB`).
     pub(super) deaf: bool,
+    /// Whether it rides a mount (`+0x14 & 2`, `riding::Seat`), so that a meeting neither turns
+    /// nor stops it (`0x4FC5BB`–`0x4FC613`).
+    pub(super) riding: bool,
     /// Whether it takes its behaviour, the AI's state 2, out of which a meeting's stop takes it
     /// (`0x54E6D0`).
     pub(super) active: bool,
+    /// Its talk's icon (`0x499E90(0x549920(), NULL)`, `0x4FC588`–`0x4FC5A6`): `0..=50` ends a
+    /// meeting for a follower with a dialogue of its own.
+    pub(super) talk_icon: i32,
 }
 
 impl Partner {
-    /// The hero at `at`, its gait a run where `runs`, fighting where `fights`.
-    pub(super) fn hero(at: Vec3, runs: bool, fights: bool) -> Self {
+    /// The hero at `at` on `level`, its gait a run where `runs`, fighting where `fights`.
+    pub(super) fn hero(at: Vec3, level: Level, runs: bool, fights: bool) -> Self {
         Self {
             at,
+            level,
             player: true,
             walks: false,
             runs,
@@ -79,28 +163,35 @@ impl Partner {
             once: false,
             trades: false,
             deaf: false,
+            riding: false,
             active: false,
+            talk_icon: 0,
         }
     }
 
-    /// A creature at `at` of the mind `mind` and the walk `walk`, whose last walk ran where `ran`
-    /// and which plays a clip once where `once`.
+    /// A creature at `at` on `level` of the mind `mind` and the walk `walk`, with its kept run
+    /// (`ran`), one-shot clip (`once`), trade bits (`trades`), acting combat state (`acting`),
+    /// active dialogue (`listens`), mount seat (`riding`), and talk icon (`talk_icon`).
     pub(super) fn creature(
-        at: Vec3,
+        (at, level): (Vec3, Level),
         mind: &Mind,
         walk: Option<&Walk>,
-        (ran, once): (bool, bool),
+        (ran, once, trades, acting, listens, riding): (bool, bool, u32, bool, bool, bool),
+        talk_icon: i32,
     ) -> Self {
         Self {
             at,
+            level,
             player: false,
             walks: walk.is_some(),
             runs: walk.map_or(ran, Walk::runs),
-            fights: mind.fighting(),
+            fights: mind.fighting() || acting,
             once,
-            trades: mind.trader,
-            deaf: mind.thinks.deaf(),
+            trades: trades & MEETING_TRADES != 0,
+            deaf: mind.thinks.deaf() || listens,
+            riding,
             active: mind.active,
+            talk_icon,
         }
     }
 
@@ -112,63 +203,111 @@ impl Partner {
     }
 }
 
-/// Each walking townsperson that follows its partner re-aimed at the partner's place at each of
-/// the world's ticks, to stop within [`minds::FOLLOWER_STOPS`] of it, where the rules re-aim it
-/// ([`minds::partner_reaimed`], `0x4F4C57`–`0x4F4F60`): one that neither steps off
+/// Each walking townsperson that follows its partner re-aimed at the partner's place and floor
+/// at each of the world's ticks, to stop within [`minds::FOLLOWER_STOPS`] of it, where the rules
+/// re-aim it ([`minds::partner_reaimed`], `0x4F4C57`–`0x4F4F60`), and taking its partner's gait
+/// again at each new search of its walk (`0x4F6073`–`0x4F61D9`): one that neither steps off
 /// ([`Walk::steps_off`]), fights (the AI's states 4 and 8), comes on nor rides, its partner
-/// found; so that it stops by where its partner then stands, for its next run's meeting
-/// (docs/re/ai.md, "Partners", "The walk"). The hero's followers keep by their master
-/// (`followers`), and one whose script's queue runs walks by its queue.
+/// found (docs/decisions/ai.md, "A townsperson forgets a gone, dead or off-timer partner"); so
+/// that it stops by where its partner then stands, for its next run's meeting (docs/re/ai.md,
+/// "Partners", "The walk", "The gait"). The hero's followers keep by their master (`followers`),
+/// and one whose script's queue runs walks by its queue.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
 pub(super) fn reaim(
     nearest: Res<Nearest>,
-    hero: Query<(Entity, &Transform), With<Body>>,
-    partners: Query<
-        &Transform,
-        (
-            With<Mind>,
-            Without<Body>,
-            Without<crate::npcs::Dies>,
-            Without<crate::sectors::OffTimer>,
-        ),
-    >,
-    mut walkers: Query<
-        (&Transform, &Mind, &mut Walk),
-        (
-            Without<Body>,
-            Without<crate::followers::Follower>,
-            Without<crate::npcs::ScriptQueue>,
-            Without<crate::riding::Seat>,
-        ),
-    >,
+    hero: Query<(Entity, &Transform, &Body)>,
+    mut queries: ParamSet<(
+        Query<
+            (&Transform, &InTheWay, Option<&Walk>, Has<Ran>),
+            (
+                With<Mind>,
+                Without<Body>,
+                Without<crate::npcs::Dies>,
+                Without<crate::sectors::OffTimer>,
+            ),
+        >,
+        Query<
+            (&Transform, &Mind, &mut Walk),
+            (
+                Without<Body>,
+                Without<crate::followers::Follower>,
+                Without<crate::npcs::ScriptQueue>,
+                Without<crate::riding::Seat>,
+            ),
+        >,
+    )>,
 ) {
-    let hero = hero.iter().next();
+    let hero = hero.iter().next().map(|(entity, at, body)| {
+        (
+            entity,
+            at.translation,
+            body.level(),
+            body.gait() == Some(crate::hero::Gait::Run),
+        )
+    });
     let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
-    for (transform, mind, mut walk) in &mut walkers {
+    let wanted: Vec<Entity> = queries
+        .p1()
+        .iter()
+        .filter_map(|(_, mind, walk)| {
+            let partner = mind.partner?;
+            if walk.steps_off() || walk.comes_on() || mind.fighting() {
+                return None;
+            }
+            if hero.is_some_and(|(the_hero, ..)| the_hero == partner) {
+                return None;
+            }
+            Some(partner)
+        })
+        .collect();
+    let looked: std::collections::HashMap<Entity, (Vec3, Level, bool)> = {
+        let partners = queries.p0();
+        wanted
+            .into_iter()
+            .filter_map(|partner| {
+                let (at, way, pwalk, ran) = partners.get(partner).ok()?;
+                let runs = pwalk.map_or(ran, Walk::runs);
+                Some((
+                    partner,
+                    (at.translation, way.level, runs && pwalk.is_some()),
+                ))
+            })
+            .collect()
+    };
+    for (transform, mind, mut walk) in &mut queries.p1() {
         let Some(partner) = mind.partner else {
             continue;
         };
         if walk.steps_off() || walk.comes_on() || mind.fighting() {
             continue;
         }
+        let searched = walk.take_searched();
         let found = match hero {
-            Some((the_hero, at)) if the_hero == partner => Some((at.translation, true)),
-            _ => partners.get(partner).ok().map(|at| (at.translation, false)),
+            Some((the_hero, at, level, runs)) if the_hero == partner => {
+                Some((at, level, true, runs))
+            }
+            _ => looked
+                .get(&partner)
+                .map(|&(at, level, run_after)| (at, level, false, run_after)),
         };
-        let Some((at, player)) = found else {
+        let Some((at, level, player, run_after)) = found else {
             continue;
         };
-        if minds::partner_reaimed(
+        let aim = minds::partner_reaimed(
             spot(transform.translation),
             spot(at),
             player,
             nearest_hostile,
-        ) {
-            // Not followed (#5661): it takes its partner's floor too (`0x4F4F09`).
-            walk.aim(at, minds::FOLLOWER_STOPS);
+        );
+        if aim {
+            walk.aim(at, level, minds::FOLLOWER_STOPS);
+        }
+        if aim || searched {
+            let speed = if run_after { mind.run } else { mind.speed };
+            walk.set_gait(run_after, speed);
         }
     }
 }
@@ -206,10 +345,12 @@ pub(super) type Meeting<'a> = (
 
 /// The meeting of the follower `entity` at `here` with its partner `id` as found (`0x4FC490`;
 /// docs/re/ai.md, "Partners", "The meeting"): it forgets its partner, and an adult, in one case
-/// of two, turns to it; a partner that plays a clip once or trades ends the meeting there; one
-/// not deaf is turned back to it, and stopped where it walks or takes its behaviour; then the
-/// follower takes its doing and its partner listens, and it talks, or a woman slaps where she may
-/// (`slaps`; [`minds::Mind::slaps`]).
+/// of two, turns to it; a partner that plays a clip once, one whose talk icon is 50 or less
+/// unsigned when the follower has a dialogue of its own (`0x4FC588`–`0x4FC5A6`), or one that
+/// trades by `+0x200 & 0x7000` ends the meeting there; one neither deaf (`+0x200 & 0x490`) nor
+/// riding (`+0x14 & 2`) is turned back to it, and stopped where it walks, takes its behaviour or
+/// fights (`0x54E6D0`); then the follower takes its doing and its partner listens, and it talks,
+/// or a woman slaps where she may (`slaps`; [`minds::Mind::slaps`]).
 pub(super) fn meets(
     (entity, here): (Entity, Vec3),
     (id, partner): (Entity, &Partner),
@@ -224,17 +365,18 @@ pub(super) fn meets(
         return Talk::Silent;
     }
     turns.push((entity, partner.at));
-    // Not followed (#5658): a creature of a dialogue of its own meets only a partner whose talk
-    // bears an icon above 50 (`0x499E90`, `0x4FC588`–`0x4FC5A6`).
-    // Not followed (#5663): the trade is `+0x200 & 0x7000` alone, and a partner of the bits `0x80`
-    // or `0x400` or riding is neither turned nor stopped (`0x4FC5AC`–`0x4FC613`).
-    if partner.once || partner.trades {
+    if partner.once {
         return Talk::Silent;
     }
-    if !partner.deaf {
+    if mind.dialogue && (0..=MEETING_ICON_MAX).contains(&partner.talk_icon) {
+        return Talk::Silent;
+    }
+    if partner.trades {
+        return Talk::Silent;
+    }
+    if !partner.deaf && !partner.riding {
         turns.push((id, here));
-        // Not followed (#5659): one that fights is stopped too, out of its fight.
-        if partner.walks || partner.active {
+        if partner.walks || partner.active || partner.fights {
             stops.push(id);
         }
     }

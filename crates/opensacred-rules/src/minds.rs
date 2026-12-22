@@ -520,6 +520,8 @@ pub enum Torch {
 /// `0x4FC490`).
 const FOLLOWS_WITHIN: f32 = 900.0;
 const MEETS: (f32, f32) = (80.0, 200.0);
+/// Nearer than which a townsperson tries its step-off points first (`0x4EF565`).
+const STEP_OFF_BELOW: f32 = 150.0;
 const CATCHES_UP: f32 = 240.0;
 const STEPS_OFF: f32 = 220.0;
 const STEP_OFF_TRIES: usize = 10;
@@ -6113,6 +6115,10 @@ pub enum Why {
     TakesPartner,
     Follows,
     StepsOff,
+    /// Nearer than [`STEP_OFF_BELOW`] and farther than [`MEETS`].0: tries its step-off points
+    /// first (`0x4EF565`–`0x4EF6AD`), meeting its partner if a point is reached and standing
+    /// (or fleeing for a player partner in danger) if none is (`0x4F00B4`).
+    StepsOffThenMeets,
     Meets,
     Stands,
     Forgets,
@@ -6298,31 +6304,71 @@ pub fn trader_for<T: Copy>(here: Spot, mut traders: Vec<(T, Spot)>) -> Option<T>
     }
 }
 
-/// What a townsperson standing at `here` does about its partner at `partner`, the hero or not,
-/// in danger or not ([`in_danger`]) (`0x4EF150` with the flag 4, `0x4FC490`): in danger it stands
-/// farther than 500 from it (`0x4F363D`); else farther than 900 it goes back to its own behaviour,
-/// its last partner kept (`0x4EF6AF`–`0x4EF6DF`), but never from the hero, a player, which it
-/// follows; between 80 and 200 it meets it and forgets it; farther than 240 it walks up to it
-/// ([`forgets_on_its_way`]); within 80 it steps off to 220 from it ([`steps_off`]); else it
-/// forgets it, as its last partner (`0x4EF949`–`0x4EF967`). The original steps off within 150
-/// (`0x4EF565`), and then has a creature of the townsfolk's flags (`0x8408`; a child alone where
-/// its partner is a player) meet its partner from 80 to 200 (`0x4EF72B`–`0x4EF774`), which stops
-/// the step-off it ordered (`0x4FC490`), so that only within 80 a townsperson steps off; every
-/// partner here is a townsperson's (#3234).
+/// What a townsperson standing at `here` does about its partner at `partner`, whether that
+/// partner is a player (`hero`) and whether it stands in danger (`danger`; [`in_danger`],
+/// `0x4EF150` with the flag 4, `0x4FC490`; docs/re/ai.md, "Partners"):
+/// - in danger farther than 500 it stands (`0x4F363D`);
+/// - within 500 in danger, a follower of a creature partner stands except at meeting distance
+///   (docs/decisions/ai.md, "A follower of a creature partner in danger stands");
+/// - within 500 in danger, a follower of a player partner is ordered off first (`0x539F60(0)` at
+///   `0x4EF479`), which stands from 200 to 240 (`Why::Flees`) and where no step-off point is
+///   found within 150;
+/// - from 80 to 150 it tries its step-off points first and meets only if one is reached
+///   (`Why::StepsOffThenMeets`, `0x4EF565`–`0x4EF6AD`, `0x4F00B4`);
+/// - from 150 to 200 it meets its partner (`0x4EF72B`–`0x4EF774`);
+/// - farther than 900 it goes back to its own behaviour unless following a player (`0x4EF6AF`);
+/// - farther than 240 it walks up to it (`Why::Follows`; [`forgets_on_its_way`]);
+/// - within 80 it steps off to 220 from it (`Why::StepsOff`, [`steps_off`]);
+/// - else (from 200 to 240 out of danger) it forgets it (`0x4EF949`–`0x4EF967`).
 pub fn follow(here: Spot, partner: Spot, (hero, danger): (bool, bool)) -> Why {
     let d = (partner - here).length();
     if danger && d > STANDS_IN_DANGER {
         Why::Stands
+    } else if d > MEETS.0 && d < STEP_OFF_BELOW {
+        Why::StepsOffThenMeets
+    } else if d >= STEP_OFF_BELOW && d < MEETS.1 {
+        Why::Meets
+    } else if danger && !hero {
+        Why::Stands
     } else if d > FOLLOWS_WITHIN {
         if hero { Why::Follows } else { Why::GoesBack }
-    } else if d > MEETS.0 && d < MEETS.1 {
-        Why::Meets
     } else if d > CATCHES_UP {
         Why::Follows
     } else if d <= MEETS.0 {
         Why::StepsOff
+    } else if danger {
+        Why::Flees
     } else {
         Why::Forgets
+    }
+}
+
+/// What a townsperson standing at `here` while playing a clip once (`+0x152 >= 100`) does about
+/// its partner at `partner` (`0x4EF4BD`; docs/re/ai.md, "Partners"): step 7 (the follow) is
+/// skipped, while step 5 (danger) and step 8 (the meeting's test) still run — meeting from 80 to
+/// 200, standing beyond 500 in danger, fleeing a player partner within 500 in danger, standing
+/// for a creature partner within 500 in danger (docs/decisions/ai.md, "A follower of a creature
+/// partner in danger stands"), and forgetting out of danger outside meeting distance.
+pub fn follow_clip(here: Spot, partner: Spot, (hero, danger): (bool, bool)) -> Why {
+    let d = (partner - here).length();
+    if danger && d > STANDS_IN_DANGER {
+        Why::Stands
+    } else if d > MEETS.0 && d < MEETS.1 {
+        Why::Meets
+    } else if danger {
+        if hero { Why::Flees } else { Why::Stands }
+    } else {
+        Why::Forgets
+    }
+}
+
+/// The floor number a follower stepping off on its own floor `floor` takes after a step-off point
+/// is reached (`0x4EF63C`–`0x4EF681`; docs/re/ai.md, "Partners", "The step-off"): 0 on the
+/// ground, else `rand() % (floor + 1)`.
+pub fn step_off_floor(floor: u8, rng: &mut impl Dice) -> u8 {
+    match floor {
+        0 => 0,
+        f => u8::try_from(rng.below(u32::from(f) + 1)).unwrap_or(f),
     }
 }
 

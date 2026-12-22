@@ -454,6 +454,12 @@ impl ScriptClip {
         DEFENDING.contains(&self.slot)
     }
 
+    /// Whether it is a clip of the standing action (`+0x152 >= 100`: a fidget, a parry or a
+    /// script's `PlayAnim`), which starts and ends at the world's ticks (`0x4EF4BD`, `0x544B6A`).
+    pub(crate) fn is_standing(&self) -> bool {
+        self.ticks
+    }
+
     /// The slot it plays.
     pub(crate) fn slot(&self) -> u16 {
         self.slot

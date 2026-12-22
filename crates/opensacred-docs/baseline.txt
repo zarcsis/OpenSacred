@@ -400,7 +400,7 @@ line docs/re/menus.md 36
 line docs/re/motions.md 45
 line docs/re/movement.md 41
 line docs/re/movies.md 1
-line docs/re/netscript.md 115
+line docs/re/netscript.md 114
 line docs/re/objects.md 8
 line docs/re/questbook.md 39
 line docs/re/saves.md 35

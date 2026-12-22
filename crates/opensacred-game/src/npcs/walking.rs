@@ -53,6 +53,9 @@ pub struct Walk {
     /// Whether it steps off from its partner, the walk's mode 3 (`+0x164`), which its moving
     /// action does not re-aim at the partner (`ai::reaim`; docs/re/ai.md, "Partners").
     pub(super) steps_off: bool,
+    /// Whether the moving action ran a new search for its way since the partner system last read
+    /// it (`0x4F6073`–`0x4F61D9`; docs/re/ai.md, "Partners", "The gait"). A save keeps it not.
+    pub(super) searched: bool,
 }
 
 /// A walk as a save keeps it (#3758; the original's creature's moving action, `+0x150` to
@@ -119,6 +122,7 @@ impl crate::doings::Saves for Walk {
             onto: saved.onto,
             backwards: false,
             steps_off: saved.steps_off,
+            searched: false,
         })
     }
 }
@@ -176,6 +180,7 @@ impl Walk {
             onto: None,
             backwards: false,
             steps_off: false,
+            searched: false,
         }
     }
 
@@ -230,6 +235,12 @@ impl Walk {
         self.level
     }
 
+    /// The level it walks onto (test helper).
+    #[cfg(test)]
+    pub(crate) fn onto_level(&self) -> Option<Level> {
+        self.onto
+    }
+
     /// Whether it runs.
     pub fn runs(&self) -> bool {
         self.runs
@@ -261,12 +272,36 @@ impl Walk {
         self.steps_off
     }
 
-    /// The walk re-aimed at `target`, to stop within `within` of it, its course found again
-    /// ([`Walk::steer`]).
-    pub fn aim(&mut self, target: Vec3, within: f32) {
+    /// The walk re-aimed at `target` on `onto`, to stop within `within` of it, its course found
+    /// again (`0x4F4F09`, [`Walk::steer`]).
+    pub fn aim(&mut self, target: Vec3, onto: Level, within: f32) {
+        let changed = self.onto != Some(onto);
         self.target = target;
+        self.onto = Some(onto);
         self.within = within;
-        self.steer();
+        if changed {
+            self.course = None;
+        } else {
+            self.steer();
+        }
+    }
+
+    /// Sets the walk's gait and speed (`0x4F6073`–`0x4F61D9`; docs/re/ai.md, "Partners", "The
+    /// gait").
+    pub fn set_gait(&mut self, runs: bool, speed: f32) {
+        self.runs = runs;
+        self.speed = speed;
+    }
+
+    /// Takes and clears whether the walk ran a new search (`0x4F6073`–`0x4F61D9`).
+    pub fn take_searched(&mut self) -> bool {
+        std::mem::take(&mut self.searched)
+    }
+
+    /// Marks the walk as having just run a new search (test helper).
+    #[cfg(test)]
+    pub(crate) fn mark_searched(&mut self) {
+        self.searched = true;
     }
 
     /// The walk, one that comes on at the hero in a fight (#387, `ai::pursue`).
@@ -559,7 +594,11 @@ pub fn walk(
         } else {
             paths::OTHERS_AGAIN
         };
-        if walk.course.is_none() || at_leg(&walk.course) {
+        let research = at_leg(&walk.course);
+        if walk.course.is_none() || research {
+            if research {
+                walk.searched = true;
+            }
             walk.course = plan(here, None);
             // No way to its target: one walking where it was sent heads for the last cell of the
             // line toward it that it may step into on its level, up to 14, which becomes its
@@ -580,10 +619,12 @@ pub fn walk(
         } else if let (Some(seconds), Some(planned)) = (tick.seconds, walk.course.as_mut())
             && planned.due(paths::cell_of(here.x, here.z), seconds, every)
         {
+            walk.searched = true;
             walk.course = plan(here, walk.course.take());
         }
         let mut step = follow(&mut walk.course);
         if step.is_none() && walk.course.is_some() {
+            walk.searched = true;
             walk.course = plan(here, None);
             step = follow(&mut walk.course);
         }
