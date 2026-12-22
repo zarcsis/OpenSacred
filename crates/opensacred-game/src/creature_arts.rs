@@ -94,14 +94,38 @@ impl Makes {
         self.art
     }
 
-    /// Whether an order to walk is lost while it makes its art: the maker's `+0x200` bit
-    /// `0x10` (`0x52EE6B`, `arts::holds_bit`), which the ice druid's BFG and energy bolts
-    /// hold to their end and the arts of strikes (1059, 1066, 1067) never set, whatever
-    /// their acts (#4156).
+    /// Whether an order to walk is lost and strike reactions are spared while it makes its art:
+    /// the maker's `+0x200` bit `0x10` (`0x52EE6B`, `0x534FB2`, `arts::holds_bit`), which the ice
+    /// druid's BFG and energy bolts hold to their end and the arts of strikes (1059, 1066, 1067)
+    /// never set, whatever their acts (#4156).
     pub(crate) fn bars_walks(&self) -> bool {
         self.boon
             .as_ref()
             .is_some_and(|&(art, _)| arts::holds_bit(art, 0))
+    }
+
+    /// A creature making the art `art` at `target`, as a boon when `boon` is true, for other
+    /// modules' tests.
+    #[cfg(test)]
+    pub(crate) fn for_test(art: u16, target: Entity, boon: bool) -> Self {
+        Self {
+            target,
+            art,
+            style: if boon { Style::Bolts } else { Style::Attacke },
+            level: 1,
+            factor: 1.0,
+            boon: boon.then_some((
+                art,
+                arts::Boon {
+                    point: 0.5,
+                    effects: Vec::new(),
+                    starts: Vec::new(),
+                    replaces: Vec::new(),
+                    clears: Vec::new(),
+                    ends: true,
+                },
+            )),
+        }
     }
 }
 

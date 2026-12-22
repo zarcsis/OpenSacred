@@ -330,9 +330,7 @@ pub(super) fn pursue(
             // By its hands, not by its fight at range, which the ice druid's bolts' effects give it
             // (#3571); its group's alarm that carries no target wakes it as the look does
             // (`ai::raise_alarms`, #4370), and a fidget loses each wake.
-            let fidgets = scripted
-                .get(entity)
-                .is_ok_and(crate::npcs::ScriptClip::fidgets);
+            let fidgets = scripted.contains(entity);
             let wakes = minds::ShotWakes {
                 woken,
                 held: mind.foe().is_none() && (knock_held || downed),
@@ -1657,12 +1655,13 @@ fn hiding_place(
 }
 
 /// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none
-/// for another creature or where none fits: one it may stand on, to which its straight way runs
-/// clear of all but the creatures (the order's test, `0x4FD0F0`, its flag 1), but whose straight
-/// way back to it some creature blocks (`0x4FCC80`, its flag 0; the target and itself aside),
-/// and from which a way leads to its target (`0x4F7710`); each point tested from where it
-/// stands, in a dungeon's sector or not (docs/decisions/ai.md, "The dryads' leap's search").
-fn dryads_leap(
+/// for another creature or where none fits: the search picks the first standing point whose
+/// straight way back to it some creature blocks (`0x4FCC80`, its flag 0; the target and itself
+/// aside) and from which a way leads to its target (`0x4F7710`), each tested from where it
+/// stands, in a dungeon's sector or not (docs/decisions/ai.md, "The dryads' leap's search");
+/// then the order's flown line tests that point alone (`0x4FD0F0`, its flag 1), refusing the leap
+/// where blocked.
+pub(super) fn dryads_leap(
     (entity, mind): (Entity, &Mind),
     (here, target, target_size): (Vec3, Vec3, u32),
     (level, heights, crowd, dungeon): (Level, &Heights, &Crowd, bool),
@@ -1678,17 +1677,17 @@ fn dryads_leap(
     let target_cell = paths::cell_of(target.x, target.z);
     let open = |cell| heights.walkable_on(cell, level);
     // Its leap's line flown over the water and the fences, its way back walked (`0x4D87E8`,
-    // #3358).
+    // #3358); the flown line tests only the point the search picks (`0x4FD0F0` flag 1).
     let flown = |cell| heights.flown_onto(cell, level, dungeon);
     opensacred_rules::casts::leap_point(spot(here), rng, |to| {
         let at = Vec2::new(to.x, to.y);
         heights.standing(at.x, at.y, level).is_some()
-            && paths::straight(here.xz(), at, flown)
             && !paths::straight(at, here.xz(), |cell| {
                 open(cell) && (cell == target_cell || !crowd.stops(cell, level, entity, false))
             })
             && way_to(point(to, here.y), level, spot(target), heights)
     })
+    .filter(|&to| paths::straight(here.xz(), Vec2::new(to.x, to.y), flown))
 }
 
 /// A walk or a run at the hero at `hero`, stopping within `within` of it, in the band.

@@ -1938,6 +1938,124 @@ fn every_attacke_turns_toward_its_replacement_target_and_1080_turns_at_each_hit_
 }
 
 #[test]
+fn an_attacke_tests_its_target_at_every_post_blend_tick_before_its_last_strike() {
+    // docs/re/arts.md, "An art in a strike" (#5480): in all eight executors the target check runs
+    // on every post-blend tick while `+0x16C == 0`, before the next hit point is due, and stops as
+    // soon as the last strike sets `+0x16C = 1`; the Dwarf's 1080 with a gun bypasses the search
+    // (`0x514B8D`–`0x514BA7`).
+    let mut stage = Stage::new(2, weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    let first = stage.creature(Vec3::X * 40.0, true, 0);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(first)
+        .insert(Dies::default());
+    let second = stage.creature(Vec3::NEG_Z * 50.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![second];
+    stage.play(Playing {
+        points: vec![0.2, 0.7],
+        ..Playing::stand_in(first)
+    });
+    // Before hit point 0 (0.1 < 0.2): target is dead, so it switches and turns immediately without
+    // striking or starting regeneration.
+    stage.run(0.1, true);
+    assert!(stage.struck().is_empty());
+    assert!(!stage.regenerating());
+    assert_eq!(stage.playing().map(|p| p.target), Some(second));
+    let facing = stage
+        .app
+        .world()
+        .get::<Transform>(stage.hero)
+        .unwrap()
+        .rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(Vec3::NEG_Z) * Vec3::X).length() < 1e-4,
+        "{facing:?}"
+    );
+    // Kill the replacement before hit point 0 with no other hostile: ends with standing clip on
+    // this tick (0.15 < 0.2), with no strike and no regeneration started.
+    stage
+        .app
+        .world_mut()
+        .get_mut::<Health>(second)
+        .unwrap()
+        .current = 0;
+    stage.run(0.15, true);
+    assert!(stage.struck().is_empty());
+    assert!(!stage.regenerating());
+    assert!(
+        stage
+            .playing()
+            .is_some_and(|p| p.stance.is_some() && p.acted.is_some())
+    );
+
+    // Target gone between hit points 0 and 1 ends the Gladiator's 1059 before hit point 1.
+    let mut between = Stage::new(2, weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    let target = between.creature(Vec3::X * 40.0, true, 40);
+    between.play(Playing {
+        points: vec![0.2, 0.7],
+        ..Playing::stand_in(target)
+    });
+    between.run(0.25, true);
+    assert_eq!(between.struck(), [target]);
+    between.app.world_mut().despawn(target);
+    between.run(0.45, true);
+    assert!(between.struck().is_empty());
+    assert_eq!(
+        between.playing().map(|p| (p.lost, p.stance)),
+        Some((true, Some(1)))
+    );
+
+    // After the last strike sets `+0x16C`, losing the target does not cut or replace it.
+    let mut after = Stage::new(2, weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    let target = after.creature(Vec3::X * 40.0, true, 40);
+    after.play(Playing {
+        points: vec![0.2],
+        ..Playing::stand_in(target)
+    });
+    after.run(0.25, true);
+    assert_eq!(after.struck(), [target]);
+    after.app.world_mut().despawn(target);
+    after.run(0.5, true);
+    assert_eq!(
+        after.playing().map(|p| (p.lost, p.stance)),
+        Some((false, None))
+    );
+
+    // Dwarf 1080 with a gun skips the replacement search and standing-slot end before hit point 0.
+    let mut gunner = Stage::new(8, weapon_art(1080, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2])));
+    gunner
+        .app
+        .world_mut()
+        .entity_mut(gunner.hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            gun: true,
+            ..Default::default()
+        }));
+    let dead = gunner.creature(Vec3::X * 40.0, true, 0);
+    gunner
+        .app
+        .world_mut()
+        .entity_mut(dead)
+        .insert(Dies::default());
+    gunner.play(Playing {
+        points: vec![0.2],
+        ..Playing::stand_in(dead)
+    });
+    gunner.run(0.1, true);
+    assert_eq!(
+        gunner.playing().map(|p| (p.stance, p.acted)),
+        Some((None, None))
+    );
+    gunner.run(0.25, true);
+    assert!(gunner.regenerating());
+}
+
+#[test]
 fn a_rundum_strikes_about_its_bone_from_its_first_tick_past_its_clips_blend() {
     // docs/re/arts.md, "The wait for the clip's blend": the Seraphim's `Rundum` 1069, which tests
     // no part of its clip, strikes by its bones from its first run past the blend, at the world's

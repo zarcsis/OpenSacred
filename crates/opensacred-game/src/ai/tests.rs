@@ -2720,3 +2720,269 @@ fn a_trap_goes_at_its_throwers_own_target_and_a_mark_8_cast_at_a_near_heros_foll
     let far = (hero.0, Vec3::new(1000.0, 0.0, 0.0));
     assert_eq!(at_a_foe(magician, (follower, true), far, here), follower);
 }
+
+#[test]
+fn a_creature_making_an_art_of_the_bit_0x10_is_spared_strike_reactions() {
+    // docs/re/fight.md, "A strike at a holder of the bit `0x10`" (#5482): `turn_on_attackers`
+    // skips a creature whose `Makes::bars_walks` holds `+0x200` bit `0x10` (1018/1019).
+    let turns = |makes: Option<crate::creature_arts::Makes>| {
+        let mut app = App::new();
+        app.add_message::<crate::fight::Hit>()
+            .init_resource::<Minds>()
+            .add_systems(Update, turn_on_attackers);
+        let hero = app.world_mut().spawn(Body::standing()).id();
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x0,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (141, 10),
+        );
+        mind.side = 2;
+        let mut entity = app.world_mut().spawn(mind);
+        if let Some(makes) = makes {
+            entity.insert(makes);
+        }
+        let druid = entity.id();
+        app.world_mut().write_message(crate::fight::Hit {
+            attacker: hero,
+            target: druid,
+            fixed: None,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
+            ward: false,
+            object: false,
+            share: 1.0,
+            ranged: false,
+            art: None,
+        });
+        app.update();
+        app.world().get::<Mind>(druid).unwrap().flags & 0x1 != 0
+    };
+    assert!(!turns(Some(crate::creature_arts::Makes::for_test(
+        1018,
+        Entity::PLACEHOLDER,
+        true
+    ))));
+    assert!(turns(Some(crate::creature_arts::Makes::for_test(
+        1059,
+        Entity::PLACEHOLDER,
+        false
+    ))));
+    assert!(turns(None));
+}
+
+#[test]
+fn a_dryad_whose_first_leap_point_has_a_blocked_flown_line_does_not_leap() {
+    // docs/decisions/ai.md, "The dryads' leap's search" (#5499): the dryad's leap search does not
+    // ask the flown line; the order's flown line (`0x4FD0F0` flag 1) tests the chosen point alone
+    // and refuses the leap when blocked rather than skipping to a later point.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let cell = |ground| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground,
+    };
+    let here = at_cell(32.5, 32.5);
+    let target = here + Vec3::X * 50.0;
+    // Probe the first point that `leap_point` tries for this seed (`Rng::of(0, 0, 0)`), and place
+    // a 5x2 wall across its ray at half the leap distance: wide enough to block `ways::straight`
+    // (which steps around a single closed cell), while leaving a walking path around to `target`.
+    let first =
+        opensacred_rules::casts::leap_point(spot(here), &mut Rng::of(0, 0, 0), |_| true).unwrap();
+    let first_v = Vec2::new(first.x, first.y);
+    let dir = (first_v - here.xz()).normalize();
+    let perp = Vec2::new(-dir.y, dir.x);
+    let wall_centre = here.xz() + dir * (crate::iso::CELL * 4.5);
+    let wall_cells: Vec<(i32, i32)> = (-2_i8..=2)
+        .flat_map(|s| {
+            (-1_i8..=0).map(move |t| {
+                let p = wall_centre
+                    + perp * (f32::from(s) * crate::iso::CELL)
+                    + dir * (f32::from(t) * crate::iso::CELL);
+                paths::cell_of(p.x, p.y)
+            })
+        })
+        .collect();
+    let build_heights = |with_wall: bool| {
+        let cells = (0..SIDE * SIDE)
+            .map(|k| {
+                let (x, y) = (
+                    i32::try_from(k % SIDE).unwrap(),
+                    i32::try_from(k / SIDE).unwrap(),
+                );
+                let ground = if with_wall && wall_cells.contains(&(x, y)) {
+                    0x41
+                } else {
+                    0x40
+                };
+                cell(ground)
+            })
+            .collect();
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let mut world = World::new();
+    let dryad = world.spawn_empty().id();
+    let blocker = world.spawn_empty().id();
+    let mind = Mind::new(here, 0x1, (false, false), None, [70.0, 180.0], (218, 2));
+    // A closed ring of creatures 2 cells around `here` blocks the walked line back from every
+    // candidate point (including later angles with a clear flown line), while leaving flown lines
+    // open; the wall blocks only `first`'s flown line, so the search picks `first` and the order's
+    // flown-line test refuses the leap rather than skipping to a later point.
+    let (hx, hy) = paths::cell_of(here.x, here.z);
+    let mut crowd = Crowd::default();
+    for dx in -2_i32..=2 {
+        for dy in -2_i32..=2 {
+            if dx.abs().max(dy.abs()) == 2 {
+                crowd.add((hx + dx, hy + dy), blocker, InTheWay::of(0, 0x1, None));
+            }
+        }
+    }
+    let walled = build_heights(true);
+    assert!(!paths::straight(here.xz(), first_v, |c| {
+        walled.flown_onto(c, None, false)
+    }));
+    let blocked = pursuit::dryads_leap(
+        (dryad, &mind),
+        (here, target, 100),
+        (None, &walled, &crowd, false),
+        &mut Rng::of(0, 0, 0),
+    );
+    assert_eq!(blocked, None);
+    // Without the wall on `first`'s flown line, `first` succeeds.
+    let clear = pursuit::dryads_leap(
+        (dryad, &mind),
+        (here, target, 100),
+        (None, &build_heights(false), &crowd, false),
+        &mut Rng::of(0, 0, 0),
+    );
+    assert_eq!(clear, Some(first));
+}
+
+#[test]
+fn a_creatures_script_playanim_clip_loses_an_alarms_wake() {
+    // docs/re/ai.md, "Dormant and awake" (#5505): a wake reaching a creature in any standing-action
+    // sub-state >= 100 (`ScriptClip`, including a script's `PlayAnim`, `0x542CAE`, `0x5445DF`) is
+    // lost, whereas a bare `ScriptQueue` (script walk, sub-state < 100) keeps it.
+    let run = |clip: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(open_field())
+            .add_systems(Update, think);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(5.5, 5.5)),
+            Body::standing(),
+        ));
+        let mut mind = Mind::new(
+            at_cell(50.5, 50.5),
+            0x0,
+            (false, false),
+            Some(4),
+            [70.0, 180.0],
+            (76, 2),
+        );
+        // Woken by an alarm while dormant.
+        assert!(mind.wakes(4, false));
+        assert!(mind.awake());
+        let mut entity = app.world_mut().spawn((
+            mind,
+            Transform::from_translation(at_cell(50.5, 50.5)),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+        ));
+        if clip {
+            entity.insert(crate::npcs::ScriptClip::played(10, 1));
+        } else {
+            entity.insert(crate::npcs::ScriptQueue::default());
+        }
+        let id = entity.id();
+        app.update();
+        app.world().get::<Mind>(id).unwrap().awake()
+    };
+    assert!(!run(true));
+    assert!(run(false));
+}
+
+#[test]
+fn a_member_moved_to_another_group_still_answers_its_old_groups_alarm() {
+    // docs/re/ai.md, "Groups", "The group's list" (#5511): `SetNPCState` moves `mind.group` to the
+    // new group while leaving the creature in its old group's list (`0x4629EF`), so the old
+    // group's alarm (`0x46AE70`) still reaches it.
+    let mut app = App::new();
+    app.add_plugins(crate::groups::GroupsPlugin)
+        .init_resource::<crate::frame::WorldTick>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, alarm_at_once);
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    let member = |group| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (76, 2),
+        );
+        mind.side = 2;
+        (mind, crate::groups::Listed::default())
+    };
+    let (mut raiser_mind, raiser_listed) = member(1);
+    assert!(raiser_mind.hears_alarm(1, false));
+    let raiser = app.world_mut().spawn((raiser_mind, raiser_listed)).id();
+    let moved = app.world_mut().spawn(member(1)).id();
+    let outsider = app.world_mut().spawn(member(3)).id();
+    // `SetNPCState` changes `mind.group` to 2 and joins list 2 without leaving list 1.
+    app.world_mut().get_mut::<Mind>(moved).unwrap().group = Some(2);
+    app.world_mut().trigger(crate::groups::Joins(moved));
+    // Group 1's alarm reaches `moved`, while `outsider` in group 3 stays idle.
+    app.world_mut().write_message(crate::fight::Hit {
+        attacker: hero,
+        target: raiser,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+        share: 1.0,
+        ranged: false,
+        art: None,
+    });
+    app.update();
+    assert!(app.world().get::<Mind>(moved).unwrap().fighting());
+    assert!(!app.world().get::<Mind>(outsider).unwrap().fighting());
+}

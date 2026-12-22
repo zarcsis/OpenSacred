@@ -695,6 +695,9 @@ pub(crate) struct Around<'w, 's> {
             &'static crate::making::Playing,
         ),
     >,
+    /// The creatures making a weapon art, some of which hold `+0x200` bit `0x10`
+    /// (`creature_arts::Makes::bars_walks`).
+    makes: Query<'w, 's, &'static crate::creature_arts::Makes>,
     /// The heroes that talk, and what each talks with.
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
     /// The horses that the hero rides, which stand on their rider's side.
@@ -1815,13 +1818,18 @@ fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) ->
     )
 }
 
-/// Whether the struck one of `strike` holds `+0x200` bit `0x10`, by an art that sets it or as a
-/// mind deaf to its foes, by which the event 5's handler returns before its extras (`0x534FB2`).
+/// Whether the struck one of `strike` holds `+0x200` bit `0x10`, by an art that sets it (a hero's
+/// or a creature's) or as a mind deaf to its foes, by which the event 5's handler returns before
+/// its extras (`0x534FB2`).
 fn spared(strike: &Strike, around: &Around) -> bool {
     around
         .spared
         .get(strike.hit.target)
         .is_ok_and(|(making, playing)| playing.holds_bit(making.art))
+        || around
+            .makes
+            .get(strike.hit.target)
+            .is_ok_and(crate::creature_arts::Makes::bars_walks)
         || strike.struck.mind.is_some_and(|mind| mind.thinks.deaf())
 }
 

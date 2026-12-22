@@ -19,6 +19,16 @@ use crate::npcs::{Dies, Walk};
 #[derive(Resource, Default, Debug)]
 pub struct Lists(HashMap<u32, Vec<Entity>>);
 
+impl Lists {
+    /// Whether `group`'s list holds `entity` (`0xAB4490`, `0x4A9EF0`): a creature moved to another
+    /// group by `SetNPCState` stays in its old list (`0x4629EF`).
+    pub fn holds(&self, group: u32, entity: Entity) -> bool {
+        self.0
+            .get(&group)
+            .is_some_and(|members| members.contains(&entity))
+    }
+}
+
 /// The groups whose lists hold a creature, its body too while it lies: one moved to another
 /// group stays in its old list (`SetNPCState`, `0x4629EF`).
 #[derive(Component, Default, Debug)]
