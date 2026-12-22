@@ -2898,6 +2898,146 @@ fn a_launch_type_3_art_keeps_the_creature_under_the_cursor_and_does_not_refuse_a
 }
 
 #[test]
+fn a_launch_type_5_art_over_a_peaceful_creature_targets_the_hero_with_no_turn_and_type_0_keeps_a_follower()
+ {
+    // docs/re/arts.md, "The right button", "The special weapon arts" (#5367): launch type 5 over
+    // any creature (such as a peaceful villager) targets the hero with no point so facing is kept,
+    // and launch type 0 keeps a non-hostile follower as `Making.target` without `order` refusing
+    // it.
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let (here, there, over) = (at(5.0, 5.0), at(8.0, 5.0), at(8.0, 7.0));
+    let (mut app, hero) = right_button(here, over, crate::terrain::Heights::row(&[]));
+    let mut boon = weapon_art(1047, [1.0, 0.0], [0.0; 2], ([200, 0], [0; 2]));
+    boon.launch = 5;
+    let mut trap = weapon_art(1050, [1.0, 0.0], [0.0; 2], ([200, 0], [0; 2]));
+    trap.launch = 0;
+    let entry = |id: u16| opensacred_data::heroes::HeroArt {
+        table: 2,
+        id,
+        level: 1,
+        bonus: 0,
+        flags: 0,
+        time: 10.0,
+        factor: 1.0,
+        remaining: 0.0,
+    };
+    let mut arts = HeroArts::new_game(
+        std::path::Path::new("no assets"),
+        4,
+        &[entry(1047), entry(1050)],
+        Vec::new(),
+        None,
+    );
+    arts.tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: Vec::new(),
+        weapon_arts: vec![boon, trap],
+    });
+    app.insert_resource(arts);
+    let spawn_friendly = |app: &mut App, follows: bool| {
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 8));
+        mind.thinks.level = 1;
+        let health = Health {
+            current: 40,
+            most: 100,
+            level: 1,
+        };
+        let world = app.world_mut();
+        let entity = world
+            .spawn((
+                GlobalTransform::from_translation(there),
+                mind,
+                health,
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        if follows {
+            world
+                .entity_mut(entity)
+                .insert(crate::followers::Follower::of(hero));
+        }
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(entity);
+        entity
+    };
+    let _villager = spawn_friendly(&mut app, false);
+    app.insert_resource(Selected(Some(1047)));
+    let (making, ..) = press_right(&mut app, hero, (true, false), None);
+    let making = making.expect("1047 is made on the hero");
+    assert_eq!(
+        (making.art, making.target, making.point),
+        (1047, hero, None)
+    );
+
+    let follower = spawn_friendly(&mut app, true);
+    app.insert_resource(Selected(Some(1050)));
+    let (making, ..) = press_right(&mut app, hero, (true, false), None);
+    let making = making.expect("1050 is made on the follower");
+    assert_eq!((making.art, making.target), (1050, follower));
+    assert!(making.point.is_some_and(|point| point.distance(over) < 1.0));
+
+    // In `order`, launch type 5 with `point: None` keeps the hero's facing, and launch type 0
+    // targeting a follower is not refused by `order`'s hostile/friend arm and turns toward the
+    // follower rather than the cursor cell's point.
+    let start = at(0.0, 0.0);
+    let follower_at = at(0.0, 2.0);
+    let point = at(2.0, 0.0);
+    let kept = hero::facing(Vec3::NEG_Z);
+    let mut stage = Stage::new(4, {
+        let mut r = weapon_art(1047, [1.0, 0.0], [0.0; 2], ([200, 0], [0; 2]));
+        r.launch = 5;
+        r
+    });
+    let world = stage.app.world_mut();
+    world.entity_mut(stage.hero).insert((
+        Transform::from_translation(start).with_rotation(kept),
+        Making {
+            art: 1047,
+            target: stage.hero,
+            point: None,
+            level: None,
+        },
+    ));
+    stage.run(0.0, true);
+    let world = stage.app.world();
+    assert!(world.get::<Cut>(stage.hero).is_none());
+    assert!(world.get::<Refused>(stage.hero).is_none());
+    let facing = world.get::<Transform>(stage.hero).unwrap().rotation;
+    assert!(
+        (facing * Vec3::X - kept * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {kept:?}"
+    );
+
+    let mut stage = Stage::new(4, {
+        let mut r = weapon_art(1050, [1.0, 0.0], [0.0; 2], ([200, 0], [0; 2]));
+        r.launch = 0;
+        r
+    });
+    let follower = stage.creature(follower_at, false, 40);
+    let world = stage.app.world_mut();
+    world
+        .entity_mut(follower)
+        .insert(crate::followers::Follower::of(stage.hero));
+    world.entity_mut(stage.hero).insert((
+        Transform::from_translation(start),
+        Making {
+            art: 1050,
+            target: follower,
+            point: Some(point),
+            level: None,
+        },
+    ));
+    stage.run(0.0, true);
+    let world = stage.app.world();
+    assert!(world.get::<Cut>(stage.hero).is_none());
+    assert!(world.get::<Refused>(stage.hero).is_none());
+    let facing = world.get::<Transform>(stage.hero).unwrap().rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(follower_at - start) * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {:?}",
+        hero::facing(follower_at - start)
+    );
+}
+
+#[test]
 fn an_art_not_ready_walks_the_hero_to_its_targets_place_and_under_ctrl_does_nothing() {
     // docs/re/arts.md, "The right button": the hero's handler takes an art not ready as an order
     // to walk to the target's place; with Ctrl held the hero neither moves, nor strikes, nor

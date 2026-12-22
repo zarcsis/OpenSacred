@@ -328,20 +328,27 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             return;
         }
     }
-    // A boon is made where the hero stands, on itself, and the changeling and launch-type-3 point
-    // arts there whatever their target (`0x50E6C0`, #4124; docs/re/arts.md, "The Dark Elf's"); any
+    // A boon is made where the hero stands, on itself, and the changeling, launch-type-3 point
+    // arts, and launch-type-0 arts on non-hostile or dead targets there whatever their target
+    // (`0x50E6C0`, #4124; docs/re/arts.md, "The Dark Elf's", "The special weapon arts"); any
     // other art on its target alive, within its distance.
     let changeling = arts::style(making.art) == Some(Style::Changeling);
-    let point_art = launch(arts, making.art) == Some(3);
-    // The creature targeted by a changeling or a launch-type-3 art, at its place of this tick.
-    let direct_target = ((changeling || point_art) && making.target != hero)
+    let art_launch = launch(arts, making.art);
+    let direct_art = art_launch == Some(3)
+        || (art_launch == Some(0)
+            && !creatures
+                .get(making.target)
+                .is_ok_and(|(_, _, mind, health)| mind.hostile() && health.current > 0));
+    // The creature targeted by a changeling, launch-type-3, or non-hostile launch-type-0 art, at
+    // its place of this tick.
+    let direct_target = ((changeling || direct_art) && making.target != hero)
         .then(|| {
             creatures
                 .get(making.target)
                 .ok()
                 .map(|(_, at, ..)| at.translation())
                 .or_else(|| {
-                    point_art
+                    direct_art
                         .then(|| {
                             corpses
                                 .get(making.target)
@@ -352,7 +359,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 })
         })
         .flatten();
-    if making.target != hero && !raises && !changeling && !point_art {
+    if making.target != hero && !raises && !changeling && !direct_art {
         // On an enemy hostile; one of the launch type 2 on a friend, which the aim
         // admitted (#3124); else its launch test refuses it (`0x51D840`, its cases 1 and 2).
         let friendly = launch(arts, making.art) == Some(2);
@@ -515,7 +522,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
-        } else if changeling || point_art {
+        } else if changeling || direct_art {
             direct_target.or(making.point)
         } else {
             making.point
@@ -527,7 +534,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         {
             transform.rotation = facing;
         }
-    } else if arts::turns_to_point(arts.kind, making.art) {
+    } else if direct_target.is_some() || arts::turns_to_point(arts.kind, making.art) {
         // Made on no living creature, it turns him on foot at once, before its clip, to the
         // dead one it raises, else to its point where his executor turns to the order's
         // point (docs/re/arts.md, "The maker's turn"); one made on himself, of no point,
@@ -539,7 +546,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
-        } else if changeling || point_art {
+        } else if changeling || direct_art {
             direct_target.or(making.point)
         } else {
             making.point
