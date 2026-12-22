@@ -280,10 +280,17 @@ fn look(held: bool, kind: u32, night: bool, i: usize) -> Look {
     }
 }
 
-/// Whether a press refuses the art `art` at the hour `night`, or with the master's window shown
-/// as by night (`0x4D1D60`): a night art by day (`arts::night_art`).
+/// Whether a press or key refuses the art `art` at the hour `night` (`0x4D1D60`): a night art by
+/// day (`arts::night_art`).
 fn refused(art: u16, night: bool) -> bool {
     !night && opensacred_rules::arts::night_art(art)
+}
+
+/// Whether a mouse press on the page refuses the art `art`: the right press (`0x6C1AE0`) always
+/// refuses a night art by day, whereas the left press (`0x6C1930`) admits it while the combat
+/// master's window shows (`0x75A9D0`).
+fn refused_press(art: u16, night: bool, master: bool, left: bool) -> bool {
+    refused(art, night || (left && master))
 }
 
 /// The art held by the hero under the point `at` of the original's screen on the page of its type
@@ -322,8 +329,9 @@ pub(crate) fn hovered(
 }
 
 /// A press on the page (`0x6C1F30`): the left with an art on the cursor lets it go; with the
-/// cursor empty, the held art under it onto the cursor (`0x6C1930`); the right on a held art puts
-/// it into the bar's selected slot (`0x6C1AE0`, the taskbar's messages 3 and 4).
+/// cursor empty, the held art under it onto the cursor (`0x6C1930`, admitting night arts by day
+/// while the combat master's window shows); the right on a held art puts it into the bar's
+/// selected slot (`0x6C1AE0`, the taskbar's messages 3 and 4, refusing night arts by day).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources as arguments, grouped"
@@ -362,14 +370,14 @@ fn pick(
         return;
     }
     let night = forms.is_some_and(|forms| forms.by_night());
-    // The master's window lets the night arts be taken by day (#3113).
-    let free = night || master.is_some();
-    let Some(art) = held_under(&arts, night, at).filter(|&art| !refused(art, free)) else {
+    let Some(art) = held_under(&arts, night, at) else {
         return;
     };
-    if left && held.0.is_none() && pack.held.is_none() {
+    let mastered = master.is_some();
+    if left && held.0.is_none() && pack.held.is_none() && !refused_press(art, night, mastered, true)
+    {
         held.0 = Some(art);
-    } else if right {
+    } else if right && !refused_press(art, night, mastered, false) {
         let slot = slots.selected;
         if slots.arts[slot] != Some(art) {
             slots.arts[slot] = Some(art);
@@ -921,6 +929,14 @@ mod tests {
         assert!(refused(1035, false));
         assert!(!refused(1035, true));
         assert!(!refused(1022, false));
+    }
+
+    #[test]
+    fn a_right_press_refuses_a_night_art_by_day_with_the_master_shown() {
+        assert!(refused_press(1030, false, true, false));
+        assert!(!refused_press(1030, false, true, true));
+        assert!(!refused_press(1030, true, false, false));
+        assert!(!refused_press(1073, false, true, false));
     }
 
     #[test]
