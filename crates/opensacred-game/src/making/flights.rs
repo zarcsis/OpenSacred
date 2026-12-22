@@ -206,7 +206,17 @@ pub(super) fn knock(
         ),
         Option<&crate::arrows::Size>,
     )>,
-    others: Query<(Entity, &Transform, &Mind, &Health), (Without<Knocked>, Without<Dies>)>,
+    others: Query<
+        (
+            Entity,
+            &Transform,
+            &Mind,
+            &Health,
+            Option<&crate::crowd::InTheWay>,
+            Option<&crate::arrows::Size>,
+        ),
+        (Without<Knocked>, Without<Dies>),
+    >,
     mut hits: MessageWriter<fight::Hit>,
 ) {
     let dt = time.delta_secs().min(arts::KNOCKBACK_STEP);
@@ -227,20 +237,22 @@ pub(super) fn knock(
                 level,
                 time.delta_secs(),
             );
-            // The first creature it meets, alive, not big, not flying, nearer than the two
-            // sizes: struck by its thrower, his ordinary strike, which lands without a roll as his
-            // art has ended (`0x56B130`), thrown on along its way, held 2 s; it keeps 0.9 of its
-            // speed (`0x44DFE0`'s blows).
+            // The first creature it meets, alive, not big, not flying, on its floor, nearer than
+            // the two sizes: struck by its thrower, his ordinary strike, which lands without a
+            // roll as his art has ended (`0x56B130`), thrown on along its way, held 2 s; it keeps
+            // 0.9 of its speed (`0x44DFE0`'s blows).
             let own = size.map_or(crate::arrows::size(0), |size| size.0);
             let here = transform.translation.xz();
             if let Some((other, at)) = others
                 .iter()
-                .filter(|&(e, at, mind, health)| {
+                .filter(|&(e, at, mind, health, other_way, other_size)| {
+                    let other_size = other_size.map_or(crate::arrows::size(0), |size| size.0);
                     e != entity
                         && e != knock.by
+                        && other_way.and_then(|way| way.level) == level
                         && arts::thrown_meets(
                             (opensacred_rules::minds::Spot::new(here.x, here.y), own),
-                            crate::followers::spot(at.translation),
+                            (crate::followers::spot(at.translation), other_size),
                             (mind.big, health.current > 0),
                         )
                 })

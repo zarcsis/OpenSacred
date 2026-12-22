@@ -263,11 +263,14 @@ pub fn shell_strikes((at, size): (Spot, f32), foe: bool, shell: Spot) -> bool {
     foe && (at - shell).length() < super::MORTAR_REACH + size
 }
 
-/// Whether a creature thrown at `here`, of the size `size`, meets another at `at` (`0x44DFE0`'s
-/// blows): one alive, not big, nearer than the two sizes, the other's an arrow's
-/// ([`arrows::size`]).
-pub fn thrown_meets((here, size): (Spot, f32), at: Spot, (big, alive): (bool, bool)) -> bool {
-    !big && alive && (at - here).length() < size + arrows::size(0)
+/// Whether a creature thrown at `here`, of the size `size`, meets another at `at` of the size
+/// `other` (`0x44DFE0`'s blows, `0x600340`): one alive, not big, nearer than the two sizes.
+pub fn thrown_meets(
+    (here, size): (Spot, f32),
+    (at, other): (Spot, f32),
+    (big, alive): (bool, bool),
+) -> bool {
+    !big && alive && (at - here).length() < size + other
 }
 
 /// The flight of the backbreaker's target thrown from `from` toward `to`, where it stood as the art
@@ -408,11 +411,12 @@ mod tests {
             shell
         ));
         assert!(!shell_strikes((shell, 10.0), false, shell));
-        let near = Spot::new(arrows::size(0) + 29.0, 0.0);
-        assert!(thrown_meets((shell, 30.0), near, (false, true)));
-        assert!(!thrown_meets((shell, 28.0), near, (false, true)));
-        assert!(!thrown_meets((shell, 30.0), near, (true, true)));
-        assert!(!thrown_meets((shell, 30.0), near, (false, false)));
+        let near = Spot::new(60.0 + 29.0, 0.0);
+        assert!(thrown_meets((shell, 30.0), (near, 60.0), (false, true)));
+        assert!(!thrown_meets((shell, 28.0), (near, 60.0), (false, true)));
+        assert!(!thrown_meets((shell, 30.0), (near, 58.0), (false, true)));
+        assert!(!thrown_meets((shell, 30.0), (near, 60.0), (true, true)));
+        assert!(!thrown_meets((shell, 30.0), (near, 60.0), (false, false)));
     }
 
     #[test]
@@ -636,11 +640,11 @@ mod tests {
         ));
         assert!(thrown_meets(
             (shell, 30.0),
-            Spot::new(1060.0, 0.0),
+            (Spot::new(1060.0, 0.0), 40.0),
             (false, true)
         ));
-        let bound = Spot::new(30.0 + arrows::size(0), 0.0);
-        assert!(!thrown_meets((origin, 30.0), bound, (false, true)));
+        let bound = Spot::new(30.0 + 60.0, 0.0);
+        assert!(!thrown_meets((origin, 30.0), (bound, 60.0), (false, true)));
         // An id of 1000 is no spell: of the launch type 5 over a creature, on the maker.
         let hostile = Under {
             maker: false,
