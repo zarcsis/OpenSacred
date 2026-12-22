@@ -160,6 +160,7 @@ Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`)
 - The step test `0x4F7E10`: a ridden horse, any horse of an NPC's id, or a creature of `+0x1F4` bits `0xF0` may not step onto a cell of the nibbles 3 (a teleport) and 5 to 8 (stairs).
 - The put-in `0x5FCCB0` moves no horse between floors: an entrance (the nibble 9) takes in no horse, a teleport moves none, and the stairs' change of floor passes over it; so a rider stays on the ground and enters no building.
 - A ridden horse has an id above 16, so every living creature in its way stops it, the townsfolk and the soldiers too, but while it tramples.
+  The step test `0x4F7E10` and the unseen check `0x54A6D0` both inspect the stepping horse's own id (`+0x0C` above 16), flags and state rather than its rider (`+0x1EC`), with no exception for a player rider (**confirmed** by code).
 - `sdk_ENGINE_TP` and `Teleport` (`0x54D9D0`, `0x491D40`) move the horse, which carries its rider, and refuse a dungeon's sector.
 
 ## Fighting from horseback

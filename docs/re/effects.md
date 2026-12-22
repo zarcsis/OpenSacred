@@ -3780,6 +3780,7 @@ The tag `0x85`'s own pentagram and skin are seen in docs/re/netscript.md, "`SetN
 
 **Seen**: the miss's column of blue streaks, brighter at its right edge and its foot (docs/re/evidence/effects.md, "The goblin mages' ball beside the game's").
 The ring's action 1 (`0x5B2600` at `0x5B45CD` to `0x5B4680`) gives a summoned 145 the magic wand 1850 (`0x5FB530`), made by the item maker at the 145's level (`0x5D5080`), in its slot 13, its right hand (`0x555E00`), and makes it a boss by its flags word's bit `0x80000` alone, at its level, before `sdk_HIRE`, which clears the bit (docs/re/fight.md, "Bosses and champions").
+The `cParticleSystem` constructor (`0x7616F0`) zeroes `+0x88` and `cParticleSystem_goblinimpact` (`0x774670`, `0x774C40`, `0x774730`) never sets it, so `0x5B2600` (`0x5B42A0`, reading `+0x88` via `0x7CBDF0`) skips the loop (`0x5B42A0`–`0x5B45B1`) that kills an existing follower of the same creature type.
 The sound of the ring's FX event is the handler's common play of its type's sound profile (`0x5A3840`), and the type 786 has none (`items.pak +0x24` 0, of no weapon's record to fall back on), so that it plays nothing.
 
 ## The guns' sights

@@ -463,6 +463,9 @@ Read 2026-10-26 (#1024) by the static reading of `Sacred.exe` (a subagent of the
   A creature alive, hostile to the hero (`0x548F30`) and of no talk is attacked instead, so that a hostile one with a dialogue is talked to.
   A hostile creature alive within the two creatures' reach and 15 of the first of the hero's hostiles (`0xAD3CE0`) leaves the hero idle instead (**hypothesis**: that `0xAD3CE4` is its distance).
 - The state 10's first step: farther than 1.5 times the two creatures' reach (`0x4DBC60`, the mean of their sizes) the hero walks to the creature's place, stopping within the reach, and the creature ends what it does (`0x54E6D0`) and has its AI's timer put back 5 s (`+0x208`), so that it waits; nearer, or once the walk ends, the hero takes the talk's action 7 (`0x52AB70`) toward it; a trader without a talk opens its windows instead (`UI_WND_BLACKSMITH`, `UI_WND_MERCHANT`, `UI_WND_MASTER` for `0x1000`, `0x2000`, `0x4000`).
+  In `0x529C60` sub-state 1, while the hero or its mount still walks (`+0x150` 1), it waits until the distance is strictly below `reach` (`0x529FE7`–`0x52A008`); once the walk stops (`+0x150` not 1), sub-state 1 tests no distance at all (`0x52A00E`–`0x52A01D`).
+  After a stopped approach, a target with a talk (`0x549920` above 0) still goes through action 7 and event `0x10C` to its own sub-state 0 check of `⌊1.5·reach⌋` (dropping the talk beyond it at `0x529E8C`).
+  A blacksmith, merchant or combat master with no talk (`0x549920` at most 0, including after `DelDlg`) opens its windows (`0x52A031`, `0x52A587`) at any distance once the walk stops.
 - The hero's action 7: on foot it plays its model's slot 177 (`*_TALK_A`, the blend 0.25), or its standing clip without it, turns to the creature and calls the quests' hook (`0x471790(hero, creature, 1, 0)`, "The dynamic quests"); unless the creature is in a dialogue already (`+0x200` bit `0x80`) it posts it the event `0x10C`, and sets its own `+0x200` bit `0x10`.
 - The event `0x10C` (`0x52E590`, at `0x5304EE`) gives the creature the AI's state 10 toward the hero: within 1.5 times the reach it takes its own action 7, the same clip and a turn to the hero; farther, once it stands, it drops the talk, so that it never walks to the hero.
   Its action 7 runs the dialogue for a talk from 1 to 200,000, and opens the trade windows for a talk of 0 or above 200,000; its idle AI waits while the talk lasts.
@@ -494,6 +497,8 @@ Read 2026-10-26 (#1024) by the static reading of `Sacred.exe` (a subagent of the
 - `DelDlg` (44, `0x477CA7`) takes the creature's talk away (its entry's `+0x4C` cleared, `sdk_STAMP_IDX(0, 1)`, `+0x14` bit `0x80000` cleared) and stops the function, whatever came before; what came before still shows.
 - `ToBegin` (111) runs the function again from its start without emptying the buttons; no `Dialog:` function holds it (91 other functions do).
 - After the run, with a text, the creature makes the window (`cUI_Manager` at `0x756F40`, a `cUI_Tooltip` `UI_WND_TOOLTIP`, `0x75AF90`) at the point (512, 384) of the 1,024 × 768 screen, 640 wide ("The window's layout" below); without a text the talk ends, the function's records having run all the same.
+  When the function (`0x46BA90` at `0x52BBB9`) emits no `Text` (`+0x200` bit `0x400` clear at `0x52BBC1`, or `0xAB4974` empty at `0x52BBCD`), `0x52AB70` ends the talk (`0x52BD60`, `+0x152` 2) with no fallback to `UI_WND_BLACKSMITH`, `UI_WND_MERCHANT` or `UI_WND_MASTER` on that click.
+  Where such an empty run called `DelDlg`, the creature's talk becomes 0, so the next click opens its service window directly (`0x52A010`, `0x52AE8D`).
 
 ### The window and its buttons
 
@@ -504,6 +509,7 @@ Read 2026-10-26 (#1024) by the static reading of `Sacred.exe` (a subagent of the
   the window is as high as the text's lines times the font's line and 4, at least as high as the portrait;
   the buttons (the first four of the slots, each with its label's width, `0x6E6D20`) take rows of `Σ(32 + w)/W + 1`, each row a line and 4 more at the window's foot, and within a row the window's width less the labels' is shared out evenly before, between and after them, `(W − Σw)/(n + 1)` each;
   the window then stands centred on (512, 384).
+  `cUI_Tooltip::draw` (`0x6E76C0`, `0x6E779D`–`0x6E7816`) passes the text rectangle's top `y` and height unmodified to `cFontTTF2::draw` (`0x64E9C0`) with flags built from base `0x400` plus style bits (`0x500` for dialogues, word-wrapped and justified), never setting the vertical-centring flag `0x80`; dialogue text is top-aligned, not vertically centred.
   **Seen** on the novice's and Sister Faladal's windows the same day (the driver's `ui` and frames): a line of 25 pixels, the name's first letters 6 below the window's top, the text from 117 past its left edge, the portrait's 96 × 128 at (8, 8), one button centred and two at 210 and 484 past the left edge for the labels' widths of 64 and 56, exactly as the rule shares them out.
   **Seen** on the maintainer's frames at 3,840 × 2,160: the window ends 2 units lower below its buttons than its line of 25 and 4 put it, its labels 62 pixels above the frame's bottom bar.
   The layout takes the rows of the text and of the buttons alike from one font's height of the letter `A` (`0x6E7BAD`, `0x6E7C5C`), so the 2 units are no line of a font of the buttons' own; their cause is not read.

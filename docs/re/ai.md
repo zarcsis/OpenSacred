@@ -678,6 +678,9 @@ So an ordinary townsperson: in 26 rolls one partner, one animal, one partner and
     an open door that a hero marked ignores the event (docs/re/fight.md, "Doors in the way"); on the ground with its walk over, the sub-state 5 (`0x4F34AD`);
   - the sub-state 5 (`0x4F3650`), where `+0x124` names a door: the nearest other door farther than 150 that a way reaches on the ground (`0x4F7710`, a second try `R(0, 100) − 50` off along each axis), to whose own place it walks in the sub-state 1 at the gait it has (`0x4F37A6`–`0x4F37E4`); with no such door the AI's state 0, and with `+0x124` naming none the sub-state 0.
 - **Leaving** (the sub-state 3, `0x4F34B9`): once on the ground it takes the AI's state 0 and, where `+0x124` names a door, closes it as the sub-state 2 does and clears `+0x124` (`0x4F35EF`); on a floor, once it stands, the sub-state 0.
+- **No door-flapping guard** (**confirmed** by code): townsfolk send `cEvent_object` `0x21` through `sdk_SACRED_KERNEL_RECV` (`0x8092F0`) with delay 0, which dispatches synchronously to `0x44BCD0` and flips trigger `+0x0A` bit 0 immediately.
+  Each open site (`0x4F10CE`, `0x4F1BC5`, `0x4F1E6B`, sub-states 7 and 8) tests `(state & 1) == 0` first, and each close site (sub-states 2 and 3, `0x4F3356` and `0x4F34B9`) tests `(state & 1) != 0` once on arrival and clears `+0x124`.
+  Nothing coordinates two townsfolk crossing the same doorway, and ordinary doors have no cooldown or lock (docs/re/fight.md, "Doors in the way"), so a townsperson arriving in sub-state 2 or 3 right after another opened an unmarked door closes it at once.
 
 ### Partners
 
