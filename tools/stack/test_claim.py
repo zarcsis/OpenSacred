@@ -28,15 +28,18 @@ class FakeGitHub:
     """The account, the issue and the open pull requests that `gh` would give, and the assignments asked for; the
     pull requests of `open_prs` filtered by their author, as `gh pr list --author` does."""
 
-    def __init__(self, issue, prs=()):
-        self.issue_, self.prs, self.assigned, self.read = issue, list(prs), [], []
+    def __init__(self, issue, prs=(), extra=None):
+        self.issues = {issue['number']: issue}
+        for other in extra or ():
+            self.issues[other['number']] = other
+        self.prs, self.assigned, self.read = list(prs), [], []
         self.unassigned = []
 
     def account(self):
         return ACCOUNT
 
     def issue(self, number):
-        return self.issue_
+        return self.issues[number]
 
     def open_prs(self, author):
         self.read.append(author)
@@ -190,6 +193,50 @@ class Take(unittest.TestCase):
 
     def test_a_slug_is_lower_case_words(self):
         self.assertIn('a slug is', self.refused(FakeGitHub(issue()), slug='Bad Slug'))
+
+    def test_a_reusable_slot_switches_branches_when_clean_and_refuses_when_dirty(self):
+        tree = claim.take(7, 'first', 'origin/main', root=self.checkout, github=FakeGitHub(issue(7)), slot='1')
+        self.assertEqual(tree, self.checkout / 'worktrees' / 'slot-1')
+        self.assertEqual(git(tree, 'branch', '--show-current').strip(), 'infra/7-first')
+        # Clean slot reuses the exact same path for the next issue.
+        tree2 = claim.take(8, 'second', 'origin/main', root=self.checkout, github=FakeGitHub(issue(8)), slot='1')
+        self.assertEqual(tree2, tree)
+        self.assertEqual(git(tree, 'branch', '--show-current').strip(), 'infra/8-second')
+        # Dirty slot is refused before assignment.
+        (tree / 'README.md').write_bytes(b'dirty\n')
+        gh9 = FakeGitHub(issue(9))
+        with self.assertRaises(SystemExit) as refused:
+            claim.take(9, 'third', 'origin/main', root=self.checkout, github=gh9, slot='1')
+        self.assertIn('uncommitted changes', str(refused.exception))
+        self.assertEqual(gh9.assigned, [])
+
+    def test_a_failed_push_on_an_existing_slot_restores_the_slot(self):
+        tree = claim.take(7, 'first', 'origin/main', root=self.checkout, github=FakeGitHub(issue(7)), slot='1')
+        git(self.checkout, 'config', 'remote.origin.pushurl', str(Path(self.dir.name) / 'missing.git'))
+        gh8 = FakeGitHub(issue(8))
+        with self.assertRaises(SystemExit):
+            claim.take(8, 'second', 'origin/main', root=self.checkout, github=gh8, slot='1')
+        self.assertEqual((gh8.assigned, gh8.unassigned), ([8], [8]))
+        self.assertEqual(git(tree, 'branch', '--show-current').strip(), 'infra/7-first')
+        self.assertEqual(git(self.checkout, 'branch', '--list', 'infra/8-second').strip(), '')
+
+    def test_also_claims_extra_issues_and_rolls_back_all_on_failure(self):
+        gh_ok = FakeGitHub(issue(7, kind='Bug'), extra=[issue(8, kind='Bug')])
+        tree = claim.take(7, 'batch', 'origin/main', root=self.checkout, github=gh_ok, slot='1', also=[8])
+        self.assertEqual(gh_ok.assigned, [7, 8])
+        self.assertEqual(git(tree, 'branch', '--show-current').strip(), 'bug/7-batch')
+        # A held extra issue blocks the whole batch before assigning the first.
+        gh_held = FakeGitHub(issue(9, kind='Bug'), extra=[issue(10, kind='Bug', assignees=['zarcsis'])])
+        with self.assertRaises(SystemExit) as refused:
+            claim.take(9, 'batch2', 'origin/main', root=self.checkout, github=gh_held, slot='1', also=[10])
+        self.assertIn('#10', str(refused.exception))
+        self.assertEqual(gh_held.assigned, [])
+        # Push failure rolls back every assigned issue in the batch.
+        git(self.checkout, 'config', 'remote.origin.pushurl', str(Path(self.dir.name) / 'missing.git'))
+        gh_fail = FakeGitHub(issue(11, kind='Bug'), extra=[issue(12, kind='Bug')])
+        with self.assertRaises(SystemExit):
+            claim.take(11, 'batch3', 'origin/main', root=self.checkout, github=gh_fail, slot='1', also=[12])
+        self.assertEqual((gh_fail.assigned, gh_fail.unassigned), ([11, 12], [11, 12]))
 
 
 if __name__ == '__main__':

@@ -41,6 +41,12 @@ class Select(unittest.TestCase):
     def test_manifests_that_cannot_be_read_select_the_workspace(self):
         self.assertIsNone(rust_checks.select(['crates/docs/src/lib.rs'], None))
 
+    def test_selecting_opensacred_game_checks_the_whole_workspace(self):
+        packages = {**PACKAGES, 'opensacred-game': ('crates/opensacred-game', {'data'})}
+        self.assertIsNone(rust_checks.select(['crates/opensacred-game/src/main.rs'], packages))
+        self.assertIsNone(rust_checks.select(['crates/data/src/lib.rs'], packages))
+        self.assertEqual(rust_checks.select(['crates/formats/src/lib.rs'], packages), {'formats', 'convert'})
+
 
 class Carries(unittest.TestCase):
     def test_a_push_of_the_commit_checked_out(self):
