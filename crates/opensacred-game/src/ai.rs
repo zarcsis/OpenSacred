@@ -1471,7 +1471,9 @@ fn think(
                 continue;
             }
             // The event 4 takes it whatever it does (`0x52F13D`): one going for a door leaves it,
-            // and one held or knocked walks as its hold ends, its walk waiting (`npcs::walking`).
+            // and one held or knocked walks as its hold ends, its walk waiting (`npcs::walking`),
+            // without waiting for a first draw to load the model (docs/decisions/ai.md,
+            // "Off-screen creatures walk without waiting for a loaded model").
             mind.opening = None;
             mind.takes_order();
             steps.push((entity, point(target, here.y)));
