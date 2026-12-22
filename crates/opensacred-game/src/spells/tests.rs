@@ -2352,6 +2352,12 @@ fn a_skull_whose_target_is_taken_out_of_the_world_ends_and_one_whose_target_dies
     app.update();
     let lives = skulls.map(|skull| app.world().get_entity(skull).is_ok());
     assert_eq!(lives, [false, true, true]);
+    // Without its caster, a skull flying at a living target ends too (docs/re/arts.md, "The
+    // Vampiress's", 1033).
+    app.world_mut().despawn(caster);
+    app.update();
+    let lives = skulls.map(|skull| app.world().get_entity(skull).is_ok());
+    assert_eq!(lives, [false, false, false]);
 }
 
 #[test]
