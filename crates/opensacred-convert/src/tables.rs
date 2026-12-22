@@ -499,12 +499,16 @@ fn text(index: u32) -> u32 {
     sacred_hash(index.to_string().as_bytes())
 }
 
-/// The ids of an art's name, long description and short description.
+/// The ids of an art's name, long description and short description (`0x5893B0`): a description
+/// index of 0 keeps 0 for the short one rather than adding [`SHORT_DESCRIPTION`].
 fn texts(head: &Head) -> Result<[u32; 3]> {
-    let short = head
-        .description
-        .checked_add(SHORT_DESCRIPTION)
-        .with_context(|| format!("Sacred.exe: art {}'s description index", head.id))?;
+    let short = if head.description == 0 {
+        0
+    } else {
+        head.description
+            .checked_add(SHORT_DESCRIPTION)
+            .with_context(|| format!("Sacred.exe: art {}'s description index", head.id))?
+    };
     Ok([text(head.name), text(head.description), text(short)])
 }
 
@@ -1086,8 +1090,8 @@ mod tests {
         );
     }
 
-    /// The arts' texts are `global.res` ids: every name and short description is a string of
-    /// it, and every long description but the eleven spells' of the index 0 (#505).
+    /// The arts' texts are `global.res` ids: every name is a string of it, and every long and
+    /// short description but the eleven spells' of the index 0.
     #[test]
     #[ignore = "needs the game files in OriginalGame/"]
     fn the_arts_name_their_texts_by_global_res_ids() {
@@ -1112,9 +1116,16 @@ mod tests {
                 }
             }
         }
-        let eleven: Vec<(u16, &str)> = (43..=53).map(|id| (id, "description")).collect();
+        let mut eleven: Vec<(u16, &str)> = (43..=53)
+            .flat_map(|id| [(id, "description"), (id, "short")])
+            .collect();
+        eleven.sort_unstable();
         missing.sort_unstable();
         assert_eq!(missing, eleven);
+        for id in 43..=53 {
+            let spell = arts.spells.iter().find(|s| s.id == id).unwrap();
+            assert_eq!(spell.short_description, spell.description);
+        }
         // `GUI_SPELL_IRRITATION`: the indices 816 and 9247, the short description 9847.
         let irritation = arts.spells.iter().find(|s| s.id == 18).unwrap();
         assert_eq!(
@@ -1130,6 +1141,22 @@ mod tests {
         assert_eq!(
             (attack.factor, attack.regeneration, attack.distance),
             ([0.75, 0.05], [10.0, 5.0], 130)
+        );
+    }
+
+    #[test]
+    fn an_art_of_no_description_keeps_zero_as_its_short_description() {
+        let head = |id, description| Head {
+            id,
+            name: 816,
+            description,
+            icon: String::new(),
+            sprites: [0; 3],
+        };
+        assert_eq!(texts(&head(43, 0)).unwrap(), [text(816), text(0), text(0)]);
+        assert_eq!(
+            texts(&head(18, 9247)).unwrap(),
+            [text(816), text(9247), text(9847)]
         );
     }
 
