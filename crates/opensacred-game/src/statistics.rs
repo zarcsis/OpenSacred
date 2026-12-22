@@ -2208,7 +2208,7 @@ pub(crate) fn refit(
         hero.pace = combat.pace_factor();
     }
     if let Some(arts) = arts {
-        arts.skills = skills;
+        arts.refit(base, level, &holds, &list);
     }
 }
 

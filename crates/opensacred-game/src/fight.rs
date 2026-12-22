@@ -3529,7 +3529,7 @@ pub(crate) fn level_up(
         ),
         (With<Body>, Without<Dies>),
     >,
-    mut sounds: MessageWriter<crate::sfx::Play>,
+    mut sounds: Option<MessageWriter<crate::sfx::Play>>,
     (mut pace, mut arts): (
         Option<ResMut<crate::hero::Hero>>,
         Option<ResMut<crate::arts::HeroArts>>,
@@ -3543,11 +3543,13 @@ pub(crate) fn level_up(
             continue;
         }
         if level > health.level {
-            sounds.write(crate::sfx::Play {
-                sound: crate::sfx::Of::Id(LEVEL_UP_SOUND),
-                at: None,
-                rate: (0.5, crate::sfx::Roll::None),
-            });
+            if let Some(sounds) = sounds.as_mut() {
+                sounds.write(crate::sfx::Play {
+                    sound: crate::sfx::Of::Id(LEVEL_UP_SOUND),
+                    at: None,
+                    rate: (0.5, crate::sfx::Roll::None),
+                });
+            }
             commands.entity(hero).insert(crate::level_sparks::Rises);
             // The followers it keeps rise with it (`0x564D60` at its end, #2896).
             commands.queue(move |world: &mut World| {
@@ -3583,7 +3585,7 @@ pub(crate) fn level_up(
             pace.pace = values.pace_factor();
         }
         if let Some(arts) = arts.as_deref_mut() {
-            arts.skills = skills;
+            arts.refit(base, level, &holds, &list);
         }
     }
 }

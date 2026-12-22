@@ -23,37 +23,30 @@ pub(super) enum Aim {
 /// What the order of an art at `target` finds of it (`0x4FD0F0`; docs/re/arts.md, "The order's
 /// distance"), its reach of the hero by `reach`: at its first run a creature alive and hostile,
 /// or a friend for an art of the launch type 2 (`friendly`); on its walk (`walking`), which no
-/// later run ends, also one struck down, dying or lying dead where its body lies, by its mind,
-/// and [`Aim::Gone`] where no creature of the id nor body of a mind is left.
+/// later run ends, any creature living or struck down (peaceful included), or dying or lying dead
+/// where its body lies by its mind, and [`Aim::Gone`] where no creature of the id nor body of a
+/// mind is left.
 pub(super) fn order_target(
     (target, walking, friendly): (Entity, bool, bool),
     (creatures, dying): (&Living, &Lying),
     reach: impl Fn(&Mind) -> u32,
 ) -> Aim {
     let creature = creatures.get(target).ok();
-    let alive = creature
-        .filter(|(_, _, mind, health)| (mind.hostile() || friendly) && health.current > 0)
-        .map(|(_, at, mind, _)| Aim::At(at.translation(), reach(mind)));
     if !walking {
-        return alive.unwrap_or(Aim::Refused);
+        return creature
+            .filter(|(_, _, mind, health)| (mind.hostile() || friendly) && health.current > 0)
+            .map_or(Aim::Refused, |(_, at, mind, _)| {
+                Aim::At(at.translation(), reach(mind))
+            });
     }
-    let lying = || {
-        creature
-            .filter(|(.., health)| health.current == 0)
-            .map(|(_, at, mind, _)| Aim::At(at.translation(), reach(mind)))
-            .or_else(|| {
-                let (_, at, mind, stashed) = dying.get(target).ok()?;
-                let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
-                Some(Aim::At(at.translation(), reach(mind)))
-            })
-    };
-    match alive.or_else(lying) {
-        Some(aim) => aim,
-        // Not followed (#5729): on its walk a creature turned peaceful is walked on to and the
-        // art made at it.
-        None if creature.is_some() => Aim::Refused,
-        None => Aim::Gone,
-    }
+    creature
+        .map(|(_, at, mind, _)| Aim::At(at.translation(), reach(mind)))
+        .or_else(|| {
+            let (_, at, mind, stashed) = dying.get(target).ok()?;
+            let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+            Some(Aim::At(at.translation(), reach(mind)))
+        })
+        .unwrap_or(Aim::Gone)
 }
 
 /// The hero's shot of the combat art `special` that `making` orders: at its target, or, made on
@@ -321,7 +314,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     let changeling = arts::style(making.art) == Some(Style::Changeling);
     let art_launch = launch(arts, making.art);
     let direct_art = art_launch == Some(3)
-        || (art_launch == Some(0)
+        || (!on_the_way
+            && art_launch == Some(0)
             && !creatures
                 .get(making.target)
                 .is_ok_and(|(_, _, mind, health)| mind.hostile() && health.current > 0));

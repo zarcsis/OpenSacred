@@ -1184,8 +1184,31 @@ fn finish(
     next.set(AppState::InGame);
 }
 
-/// The camera that every game and menu draws through, and the light.
-fn setup(mut commands: Commands) {
+/// The interface fonts kept alive for the run so Bevy's asset server never drops and re-parses
+/// them when the last text node holding a handle despawns.
+#[derive(Resource)]
+struct KeptFonts {
+    /// Strong handles to the converted interface fonts that exist in the assets.
+    _handles: Vec<Handle<Font>>,
+}
+
+/// Loads the interface fonts that `exists` finds so [`KeptFonts`] holds a strong handle to each
+/// for the process's run.
+fn keep_fonts(assets: &AssetServer, exists: impl Fn(&str) -> bool) -> KeptFonts {
+    KeptFonts {
+        _handles: [FONT, crate::menu::MENU_FONT]
+            .into_iter()
+            .filter(|path| exists(path))
+            .map(|path| assets.load::<Font>(path))
+            .collect(),
+    }
+}
+
+/// The camera that every game and menu draws through, the light, and the kept interface fonts.
+fn setup(mut commands: Commands, assets: Option<Res<AssetServer>>) {
+    if let Some(assets) = assets {
+        commands.insert_resource(keep_fonts(&assets, |path| files::exists(files::path(path))));
+    }
     commands
         .spawn((iso::camera(Vec3::ZERO, 1.0), daynight::Night::default()))
         .with_child(iso::untinted());
@@ -1412,5 +1435,21 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(app.world().resource::<Runs>().0, 2);
+    }
+
+    #[test]
+    fn kept_fonts_hold_the_interface_font_alive_when_texts_despawn() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>();
+        let kept = keep_fonts(app.world().resource::<AssetServer>(), |path| path == FONT);
+        assert_eq!(kept._handles.len(), 1);
+        let id = kept._handles[0].id();
+        app.insert_resource(kept);
+        let floating = app.world().resource::<AssetServer>().load::<Font>(FONT);
+        assert_eq!(floating.id(), id);
+        drop(floating);
+        // The resource's handle still keeps the font strong after the transient handle drops.
+        assert_eq!(app.world().resource::<KeptFonts>()._handles[0].id(), id);
     }
 }

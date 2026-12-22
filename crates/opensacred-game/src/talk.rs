@@ -1419,13 +1419,12 @@ fn first_tick(mut talkings: Query<&mut Talking>) {
 }
 
 /// Shows the combat master's window for `creature` and ends the talk of `hero` with it, every
-/// spell and weapon art of the hero ready, as the talk's `0x562470` with −1000 s for each kind
-/// takes what each has still to run to 0 (`0x52A83F`; docs/re/arts.md, "The regeneration").
+/// spell and weapon art of the hero ready, or every combo filled while a combo runs or its mark
+/// holds (`0x52A83F`, `0x52A863`, `0x562470` with −1000 s for each kind; docs/re/arts.md, "The
+/// regeneration").
 fn master(world: &mut World, hero: Entity, creature: Entity) {
     crate::master::open(world, creature);
-    if let Some(mut arts) = world.get_resource_mut::<crate::arts::HeroArts>() {
-        arts.ready();
-    }
+    crate::arts::refresh(world);
     end(world, hero, creature);
 }
 

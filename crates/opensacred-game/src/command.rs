@@ -1058,8 +1058,9 @@ pub(crate) fn teleport(
 }
 
 /// Sets the hero's experience to `points`, or adds them to it where `add`, its level and points
-/// as its kills would give them (`Experience::add`); `fight::level_up` then rebuilds its health
-/// and values. A rise adds the difference, so that the points spent stay spent (#1522); a fall
+/// as its kills would give them (`Experience::add`), then applies [`fight::level_up`] at once so
+/// consecutive commands in one frame (`stats`, `skills`, `arts`) read the new level and derived
+/// values. A rise adds the difference, so that the points spent stay spent (#1522); a fall
 /// starts again from none, the skills it holds kept (`Experience::restarted`). A line of what it
 /// has.
 fn experience(world: &mut World, points: u64, add: bool) -> Result<String, String> {
@@ -1072,25 +1073,34 @@ fn experience(world: &mut World, points: u64, add: bool) -> Result<String, Strin
         .iter(world)
         .next()
         .map(|base| base.0);
-    let mut experience = world
-        .get_resource_mut::<fight::Experience>()
-        .ok_or("no fight is played")?;
-    let points = match points.checked_sub(experience.points) {
-        _ if add => points,
-        Some(more) => more,
-        None => {
-            *experience = fight::Experience(match &base {
-                Some(base) => opensacred_rules::fight::Experience::restarted(rules.skills(), base),
-                None => opensacred_rules::fight::Experience::starting(rules.skills()),
-            });
-            points
-        }
+    let summary = {
+        let mut experience = world
+            .get_resource_mut::<fight::Experience>()
+            .ok_or("no fight is played")?;
+        let points = match points.checked_sub(experience.points) {
+            _ if add => points,
+            Some(more) => more,
+            None => {
+                *experience = fight::Experience(match &base {
+                    Some(base) => {
+                        opensacred_rules::fight::Experience::restarted(rules.skills(), base)
+                    }
+                    None => opensacred_rules::fight::Experience::starting(rules.skills()),
+                });
+                points
+            }
+        };
+        experience.add(points, &rules);
+        format!(
+            "the hero is level {} with {} experience, {} attribute and {} skill points",
+            experience.level,
+            experience.points,
+            experience.attribute_points,
+            experience.skill_points
+        )
     };
-    experience.add(points, &rules);
-    Ok(format!(
-        "the hero is level {} with {} experience, {} attribute and {} skill points",
-        experience.level, experience.points, experience.attribute_points, experience.skill_points
-    ))
+    let _ = world.run_system_cached(fight::level_up);
+    Ok(summary)
 }
 
 /// The hero makes `art` on the hostile creature nearest it (`making::Making`), or a boon on
@@ -3560,6 +3570,65 @@ mod tests {
         assert_eq!(world.resource::<fight::Experience>().level, 1);
         assert!(line.lines[0].starts_with("the hero is level 1 with 0 experience"));
         assert!(run(world, "experience -5").is_err());
+    }
+
+    #[test]
+    fn stats_reads_the_new_level_and_values_right_after_level_in_one_frame() {
+        let mut app = app("level-stats");
+        let world = app.world_mut();
+        let rules = fight::Rules::default();
+        let base = fight::Base(opensacred_rules::fight::Base {
+            id: 8,
+            attributes: [20, 20, 20, 20, 20, 20],
+            ..Default::default()
+        });
+        let health = fight::Health {
+            current: 100,
+            most: 100,
+            level: 1,
+        };
+        let combat = fight::Combat(opensacred_rules::fight::combat_with(
+            &base,
+            1,
+            opensacred_rules::fight::Holds::default(),
+            &[],
+            &[],
+            &rules,
+        ));
+        let attack_at_1 = combat.attack;
+        world.insert_resource(rules);
+        world.insert_resource(fight::Experience::default());
+        world.insert_resource(crate::arts::HeroArts::new_game(
+            std::path::Path::new("no assets"),
+            8,
+            &[],
+            Vec::new(),
+            None,
+        ));
+        world.spawn((
+            Body::standing(),
+            base,
+            health,
+            combat,
+            fight::Regenerates::new(0.0),
+        ));
+
+        // Consecutive commands in the same frame see the new level and recomputed values at once.
+        run(world, "level 10").unwrap();
+        let stats = run(world, "stats").unwrap().json.unwrap();
+        assert_eq!(stats["level"], 10);
+        assert!(
+            stats["health"][1].as_u64().unwrap() > 100,
+            "most health rises with level: {stats}"
+        );
+        assert!(
+            stats["combat"]["attack"].as_f64().unwrap() > f64::from(attack_at_1),
+            "attack rises with level: {stats}"
+        );
+        let skills = run(world, "skills").unwrap().json.unwrap();
+        let expected_skill_points = world.resource::<fight::Experience>().skill_points;
+        assert!(expected_skill_points > 0);
+        assert_eq!(skills["points"], expected_skill_points);
     }
 
     #[test]

@@ -141,12 +141,42 @@ impl HeroArts {
         result
     }
 
-    /// Every art ready at once.
+    /// Every art ready at once (the console's `arts ready`).
     pub fn ready(&mut self) {
-        // Not followed (#5739): while a combo runs or its mark holds, the original's −1000 s
-        // fill every combo by the cocktails' rule and leave the arts as they were (`0x562470`).
         for entry in &mut self.arts.entries {
             entry.remaining = 0.0;
+        }
+    }
+
+    /// Keeps the hero's skills, its arts' bonuses of its items and sets, their recomputed times
+    /// and its regeneration speeds in line with `base`, `level`, `holds` and `effects`
+    /// (`0x5796A0`, `0x562730`).
+    pub fn refit(
+        &mut self,
+        base: &Base,
+        level: u32,
+        holds: &opensacred_rules::fight::Holds,
+        effects: &[opensacred_rules::fight::Effect],
+    ) {
+        self.speeds = opensacred_rules::fight::arts_speeds_with(base, level, holds, effects);
+        let skills = crate::fight::hero_skills(base, level, holds);
+        let skills_changed = self.skills != skills;
+        if skills_changed {
+            self.skills = skills;
+        }
+        let bonuses = opensacred_rules::fight::art_bonuses(base, level, holds);
+        let weapon_arts = opensacred_rules::fight::concentration(base, level, holds);
+        let every = u16::try_from(holds.sets.all_arts).unwrap_or(u16::MAX);
+        let mut raised = self.arts.clone();
+        raised.set_bonuses(&bonuses, (weapon_arts, every), self.kind);
+        let raised_anew = raised != self.arts;
+        if raised_anew {
+            self.arts = raised;
+        }
+        if skills_changed || raised_anew {
+            let mut list = std::mem::take(&mut self.arts);
+            list.recompute(&self.context());
+            self.arts = list;
         }
     }
 
@@ -239,6 +269,47 @@ impl HeroArts {
     }
 }
 
+/// Readies every art of the hero, or fills every combo while a combo runs or its mark holds
+/// (`0x562470` with −1000 s for both kinds; docs/re/arts.md, "The regeneration"): the statue's
+/// power-up (`0x58420B`, `0x584235`) and the combat master's talk (`0x52A83F`, `0x52A863`).
+pub(crate) fn refresh(world: &mut World) {
+    let in_combo = world.get_resource::<crate::combos::ComboRun>().map_or_else(
+        || {
+            world
+                .get_resource::<HeroArts>()
+                .is_some_and(|arts| arts.combo_uses.is_some())
+        },
+        |run| run.running.is_some() || run.mark,
+    );
+    if in_combo {
+        let running = world
+            .get_resource_mut::<crate::combos::ComboRun>()
+            .and_then(|mut run| {
+                let index = run.running.map(|running| running.index);
+                if index.is_some() {
+                    run.mark = true;
+                }
+                index
+            });
+        let pending = world
+            .get_resource_mut::<HeroArts>()
+            .and_then(|mut arts| arts.combo_uses.as_mut().map(std::mem::take))
+            .unwrap_or_default();
+        if let Some(mut combos) = world.get_resource_mut::<crate::combos::HeroCombos>() {
+            for time in pending {
+                opensacred_rules::combos::used(&mut combos.0, running, time);
+            }
+            // A negative time of −1000 s takes `DriversComboCocktail` over `PotionDiv`, held at
+            // each combo's time (`0x562470`), filling every combo and leaving single arts alone.
+            opensacred_rules::combos::refilled(&mut combos.0, 1.0);
+        }
+        return;
+    }
+    if let Some(mut arts) = world.get_resource_mut::<HeroArts>() {
+        arts.ready();
+    }
+}
+
 /// The name of an art's table in the lines and the JSON of `arts`.
 fn table_name(table: Table) -> &'static str {
     match table {
@@ -283,27 +354,8 @@ fn regenerate(
     if !frozen {
         arts.arts.regenerate(seconds, speeds);
     }
-    arts.speeds = speeds;
-    // The skills with the bonuses of the items it holds and wears (#1717), as they change.
-    let skills = crate::fight::hero_skills(base, experience.level, &holds);
-    if arts.skills != skills {
-        arts.skills = skills;
-    }
-    // The arts' bonuses of the items it holds and wears (#1725) and of its sets (#1727), as they
-    // change.
-    let bonuses = opensacred_rules::fight::art_bonuses(base, experience.level, &holds);
-    let weapon_arts = opensacred_rules::fight::concentration(base, experience.level, &holds);
-    let every = u16::try_from(holds.sets.all_arts).unwrap_or(u16::MAX);
-    let mut raised = arts.arts.clone();
-    raised.set_bonuses(&bonuses, (weapon_arts, every), arts.kind);
-    let raised_anew = raised != arts.arts;
-    if raised_anew {
-        arts.arts = raised;
-    }
-    // The times made again from their records at the levels with their bonuses and shortened by
-    // the skills, as the skills or the bonuses change (`0x5796A0`, #2374), whoever changed the
-    // skills (`statistics::refit` too).
-    if raised_anew || timed.as_ref() != Some(&arts.skills) {
+    arts.refit(base, experience.level, &holds, &effects);
+    if timed.as_ref() != Some(&arts.skills) {
         let mut list = std::mem::take(&mut arts.arts);
         list.recompute(&arts.context());
         arts.arts = list;
@@ -463,5 +515,61 @@ mod tests {
         assert!(seraphim.arts.entries.is_empty());
         assert_eq!(seraphim.read_rune(1071), Ok(()));
         assert_eq!(seraphim.arts.get(1071).map(|entry| entry.level), Some(1));
+    }
+
+    #[test]
+    fn refresh_fills_combos_while_a_combo_runs_or_its_mark_holds_and_readies_arts_otherwise() {
+        // docs/re/arts.md, "The regeneration" (`0x562470` with −1000 s for both kinds): while a
+        // combo runs or its mark holds, the power-up and combat master talk fill every combo and
+        // leave single arts untouched; otherwise every art is readied and combos stay as they were.
+        let template = [HeroArt {
+            table: 2,
+            id: 1071,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 15.0,
+            factor: 1.0,
+            remaining: 10.0,
+        }];
+        let mut world = World::new();
+        let mut arts = HeroArts::new_game(Path::new("no assets"), 1, &template, Vec::new(), None);
+        arts.arts.entries[0].remaining = 10.0;
+        let mut combos = crate::combos::HeroCombos::default();
+        combos.0[0].time = 20.0;
+        combos.0[0].regenerated = 3.0;
+        combos.0[1].time = 12.0;
+        combos.0[1].regenerated = 0.0;
+        world.insert_resource(arts);
+        world.insert_resource(combos);
+        world.insert_resource(crate::combos::ComboRun {
+            running: None,
+            mark: true,
+        });
+
+        refresh(&mut world);
+        assert_eq!(
+            world.resource::<HeroArts>().arts.entries[0].remaining,
+            10.0,
+            "single arts stay unready while a combo's mark holds"
+        );
+        assert_eq!(
+            world.resource::<crate::combos::HeroCombos>().0[0].regenerated,
+            20.0
+        );
+        assert_eq!(
+            world.resource::<crate::combos::HeroCombos>().0[1].regenerated,
+            12.0
+        );
+
+        // Once the mark clears, every art is readied and combos are left untouched.
+        world.resource_mut::<crate::combos::ComboRun>().mark = false;
+        world.resource_mut::<crate::combos::HeroCombos>().0[0].regenerated = 4.0;
+        refresh(&mut world);
+        assert_eq!(world.resource::<HeroArts>().arts.entries[0].remaining, 0.0);
+        assert_eq!(
+            world.resource::<crate::combos::HeroCombos>().0[0].regenerated,
+            4.0
+        );
     }
 }
