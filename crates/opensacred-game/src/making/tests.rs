@@ -908,6 +908,68 @@ fn a_slide_goes_from_its_kickers_place_and_ends_where_its_kicker_is_gone_or_itse
 }
 
 #[test]
+fn a_thrown_creature_knocks_another_within_the_sum_of_their_sizes_on_the_same_floor() {
+    use std::time::Duration;
+    // docs/re/arts.md, "The Dwarf's", 1083 (#5387): bowling uses the sum of the flyer's and the
+    // met creature's sizes on the flyer's floor.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(50),
+        ))
+        .insert_resource(column_walled(None))
+        .add_message::<fight::Hit>()
+        .add_systems(Update, knock);
+    let start = crate::iso::ground(5.5, 5.5);
+    let thrower = app.world_mut().spawn_empty().id();
+    let flyer = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            crate::crowd::InTheWay::of(0, 0, None),
+            crate::arrows::Size(30.0),
+            Knocked {
+                by: thrower,
+                left: 0.0,
+                held: 2.0,
+                throw: Some(arts::Flight::new([10.0, 0.0], arts::THROW_RISE)),
+                unheld: false,
+            },
+        ))
+        .id();
+    let other_at = |world: &mut World, dx: f32, level: crate::terrain::Level, size: f32| {
+        world
+            .spawn((
+                Transform::from_translation(start + Vec3::X * dx),
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8)),
+                Health {
+                    current: 40,
+                    most: 100,
+                    level: 1,
+                },
+                crate::crowd::InTheWay::of(0, 0, level),
+                crate::arrows::Size(size),
+            ))
+            .id()
+    };
+    let world = app.world_mut();
+    // Same position but on another floor: not knocked.
+    let other_floor = other_at(world, 10.0, Some((1, 2, 0)), 60.0);
+    // Smaller size (30 + 10 = 40 < 50): not knocked even though < 30 + default 50; placed on the
+    // opposite side from `met` so `met`'s own bowled flight does not collide with it.
+    let small_out = other_at(world, -50.0, None, 10.0);
+    // Larger size (30 + 60 = 90 > 85): knocked even though > 30 + default 50.
+    let met = other_at(world, 85.0, None, 60.0);
+    app.update();
+    app.update();
+    let world = app.world();
+    assert!(world.get::<Knocked>(flyer).is_some());
+    assert!(world.get::<Knocked>(other_floor).is_none());
+    assert!(world.get::<Knocked>(small_out).is_none());
+    assert!(world.get::<Knocked>(met).is_some());
+}
+
+#[test]
 fn the_clip_in_play_lasts_its_seconds_at_its_speed() {
     let mut animations = Assets::<AnimationClip>::default();
     let mut clip = AnimationClip::default();
