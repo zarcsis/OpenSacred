@@ -12,7 +12,7 @@
 
 use bevy::ecs::entity::MapEntities;
 use bevy::prelude::*;
-use opensacred_rules::fight::{Effect, combat_with, regeneration_with};
+use opensacred_rules::fight::{Effect, TimedEffect, combat_with, regeneration_with};
 
 use crate::fight::{self, Base, Combat, Experience, Holding, Regenerates, Rules};
 use crate::frame::{Step, WorldTick};
@@ -30,6 +30,42 @@ pub struct Timed {
     #[entities]
     #[serde(with = "crate::names::optional")]
     pub source: Option<Entity>,
+}
+
+impl TimedEffect for Timed {
+    type Source = Entity;
+
+    fn new(effect: Effect, left: f32, source: Option<Entity>) -> Self {
+        Self {
+            effect,
+            left,
+            source,
+        }
+    }
+
+    fn effect(&self) -> &Effect {
+        &self.effect
+    }
+
+    fn effect_mut(&mut self) -> &mut Effect {
+        &mut self.effect
+    }
+
+    fn left(&self) -> f32 {
+        self.left
+    }
+
+    fn left_mut(&mut self) -> &mut f32 {
+        &mut self.left
+    }
+
+    fn source(&self) -> Option<Entity> {
+        self.source
+    }
+
+    fn source_mut(&mut self) -> &mut Option<Entity> {
+        &mut self.source
+    }
 }
 
 /// The effects that a rise takes off: the bleeding (23), the poison (30) and the knock-out (31)
@@ -57,85 +93,26 @@ impl Effects {
         }
     }
 
-    /// Adds `effect` from `source` for `seconds` at the list's end, as `0x582D50` adds an effect
-    /// of an adder's creature, held alone as [`Effects::add`] holds it.
+    /// Adds `effect` from `source` for `seconds` at the list's end, held alone as
+    /// [`opensacred_rules::fight::add_effect`] holds it.
     pub fn add_from(&mut self, effect: Effect, seconds: f32, source: Entity) {
-        if self.takes(effect, seconds) {
-            self.0.push(Timed {
-                effect,
-                left: seconds,
-                source: Some(source),
-            });
-        }
+        opensacred_rules::fight::add_effect(&mut self.0, effect, seconds, Some(source));
     }
 
-    /// Adds `effect` for `seconds` at the list's end, as `0x582D50` adds it, but for the ids it
-    /// holds alone ([`Effects::takes`]): so that a creature frozen by the frost's 15 that a bite
-    /// 1030, a stone or a cage holds keeps the frost's value for the hold's seconds, and 1094's
-    /// two 50s leave one, whose countdown comes in the form's last seconds (docs/re/arts.md, "The
-    /// effects").
+    /// Adds `effect` for `seconds` at the list's end, held alone as
+    /// [`opensacred_rules::fight::add_effect`] holds it: so that a creature frozen by the frost's
+    /// 15 that a bite 1030, a stone or a cage holds keeps the frost's value for the hold's
+    /// seconds, and 1094's two 50s leave one, whose countdown comes in the form's last seconds
+    /// (docs/re/arts.md, "The effects").
     pub fn add(&mut self, effect: Effect, seconds: f32) {
-        if self.takes(effect, seconds) {
-            self.0.push(Timed {
-                effect,
-                left: seconds,
-                source: None,
-            });
-        }
+        opensacred_rules::fight::add_effect(&mut self.0, effect, seconds, None);
     }
 
-    /// Whether the adder appends `effect` for `seconds` (`0x582D50`): where one of its id held
-    /// alone holds, it renews that one's seconds to `seconds` or is refused
-    /// (`opensacred_rules::fight::alone`), and where none holds a 40 of less than a second is
-    /// refused (`opensacred_rules::fight::refused_first`).
-    fn takes(&mut self, effect: Effect, seconds: f32) -> bool {
-        use opensacred_rules::fight::{Alone, alone, refused_first};
-        let held = self.0.iter_mut().find(|timed| timed.effect.id == effect.id);
-        match (alone(effect.id), held) {
-            (Some(Alone::Renewed), Some(held)) => {
-                held.left = seconds;
-                false
-            }
-            (Some(Alone::Refused), Some(_)) => false,
-            (_, None) => !refused_first(effect.id, seconds),
-            (None, Some(_)) => true,
-        }
-    }
-
-    /// Adds a strike's poison from `source` as `0x582D50` adds the effect 30 (at `0x583E40`;
-    /// #1354): to the first effect 30 that holds, unless `source` gave it, both doses spread over
-    /// the longer time and the source the larger dose's, its whole value as it was
-    /// (`opensacred_rules::fight::poison_added`); else at the list's end, slowing by its whole
-    /// value and gathering from its key (`Effect::art`, `+0x1C`). Whether it changed the list.
-    /// The caller leaves out a bearer whose sets refuse the poison
+    /// Adds a strike's poison from `source` ([`opensacred_rules::fight::add_poison`], #1354).
+    /// Whether it changed the list. The caller leaves out a bearer whose sets refuse the poison
     /// (`opensacred_rules::set_bonuses::Stats::refuses_poison`).
     pub fn poison(&mut self, poison: opensacred_rules::fight::Poison, source: Entity) -> bool {
-        let held = self
-            .0
-            .iter_mut()
-            .find(|timed| timed.effect.id == opensacred_rules::fight::effects::SLOWS);
-        let Some(timed) = held else {
-            self.0.push(Timed {
-                effect: Effect {
-                    whole: poison.whole,
-                    art: poison.gathered,
-                    ..Effect::new(opensacred_rules::fight::effects::SLOWS, poison.value)
-                },
-                left: poison.seconds,
-                source: Some(source),
-            });
-            return true;
-        };
-        if timed.source == Some(source) {
-            return false;
-        }
-        let was = (timed.effect.value, timed.left);
-        let added = (poison.value, poison.seconds);
-        if opensacred_rules::fight::poison_outweighs(was, added) {
-            timed.source = Some(source);
-        }
-        (timed.effect.value, timed.left) = opensacred_rules::fight::poison_added(was, added);
-        true
+        opensacred_rules::fight::add_poison(&mut self.0, poison, source)
     }
 
     /// Whether it bleeds, an effect 23 holding.
@@ -169,67 +146,27 @@ impl Effects {
         }
     }
 
-    /// Adds a strike's open wound from `source` (`opensacred_rules::fight::open_wound`, #1727):
+    /// Adds a strike's open wound from `source` ([`opensacred_rules::fight::add_wound`], #1727):
     /// the effect 23 of the value `value` for `seconds`, unless it bleeds already. Whether it went.
     pub fn wound(&mut self, value: f32, seconds: f32, source: Entity) -> bool {
-        if self.bleeds() {
-            return false;
-        }
-        self.0.push(Timed {
-            effect: Effect::new(opensacred_rules::arts::BLEEDS, value),
-            left: seconds,
-            source: Some(source),
-        });
-        true
+        opensacred_rules::fight::add_wound(&mut self.0, value, seconds, source)
     }
 
-    /// Adds the effect 38 from `source` for `seconds` (`0x56E0A4`, #3438): its own of that source
-    /// takes the new seconds, else a new one at the list's end.
+    /// Adds the effect 38 from `source` for `seconds` ([`opensacred_rules::fight::add_spare`],
+    /// #3438).
     pub fn spare(&mut self, seconds: f32, source: Entity) {
-        let id = opensacred_rules::fight::SPARED_BY_FIRE;
-        let held = self
-            .0
-            .iter_mut()
-            .find(|timed| timed.effect.id == id && timed.source == Some(source));
-        match held {
-            Some(timed) => timed.left = seconds,
-            None => self.0.push(Timed {
-                effect: Effect::new(id, 0.0),
-                left: seconds,
-                source: Some(source),
-            }),
-        }
+        opensacred_rules::fight::add_spare(&mut self.0, seconds, source);
     }
 
-    /// Adds a potion's effect 33 for `seconds` as `0x582D50` does (at `0x584328`): one of the
-    /// same whole value alone, which keeps its place and value and takes the longer time.
+    /// Adds a potion's effect 33 for `seconds` ([`opensacred_rules::fight::add_alone`]).
     pub fn add_alone(&mut self, effect: Effect, seconds: f32) {
-        let held = self
-            .0
-            .iter_mut()
-            .find(|timed| timed.effect.id == effect.id && timed.effect.whole == effect.whole);
-        match held {
-            Some(timed) => timed.left = timed.left.max(seconds),
-            None => self.add(effect, seconds),
-        }
+        opensacred_rules::fight::add_alone(&mut self.0, effect, seconds);
     }
 
-    /// Adds the butterflies' effect 31 `effect` for `seconds` as `0x582D50` does (at `0x58437C`;
-    /// #3023): to the first that holds, its seconds then `seconds`, its art grown by `effect`'s
-    /// where that is the larger, its value the larger of the two; else at the list's end. The art
-    /// that its butterflies then take (`0x584528`): the one that holds, else `effect`'s.
+    /// Adds the butterflies' effect 31 `effect` for `seconds`
+    /// ([`opensacred_rules::fight::add_knock_out`], #3023).
     pub fn knock_out(&mut self, effect: Effect, seconds: f32) -> u32 {
-        let held = self.0.iter_mut().find(|timed| timed.effect.id == effect.id);
-        let Some(timed) = held else {
-            self.add(effect, seconds);
-            return effect.art;
-        };
-        timed.left = seconds;
-        if timed.effect.art < effect.art {
-            timed.effect.art = timed.effect.art.saturating_add(effect.art);
-        }
-        timed.effect.value = timed.effect.value.max(effect.value);
-        timed.effect.art
+        opensacred_rules::fight::add_knock_out(&mut self.0, effect, seconds)
     }
 
     /// A green potion's cure of `per_cent` (`0x582D50` at `0x583F1B`): each effect 30 keeps the
@@ -282,11 +219,9 @@ impl Effects {
         }
     }
 
-    /// The place of the last effect of `id` keyed by `art`, the latest given.
+    /// The place of the last effect of `id` keyed by `art` ([`opensacred_rules::fight::last_keyed`]).
     fn last_keyed(&self, id: u32, art: u32) -> Option<usize> {
-        self.0
-            .iter()
-            .rposition(|timed| timed.effect.id == id && timed.effect.art == art)
+        opensacred_rules::fight::last_keyed(&self.0, id, art)
     }
 
     /// Whether an effect of `id` keyed by `art` holds.
