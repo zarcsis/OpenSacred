@@ -72,5 +72,34 @@ class Report(unittest.TestCase):
         self.assertTrue(rust_checks.report(output, False).startswith('start'))
 
 
+class PreCommitPolicy(unittest.TestCase):
+    def test_prohibited_paths_and_agent_configs_are_refused(self):
+        allowed = [
+            '.agents/skills/pr/SKILL.md', '.agents/roles/architect.md', 'AGENTS.md', 'CLAUDE.md',
+            'crates/opensacred-game/tests/screenshots/scene.png',
+            'crates/opensacred-game/tests/sound/tone.opus',
+            'crates/opensacred-game/tests/video/colours.webm',
+        ]
+        self.assertEqual(rust_checks.check_staged_paths(allowed), [])
+        forbidden = [
+            'OriginalGame/Sacred.exe', 'assets/a.ron', 'assets-src/a.ron', 'assets-hd/a.ktx2',
+            '.agents/hooks.json', '.agents/agents/a.md', '.claude/settings.json', '.cursor/a',
+            '.codex/config.toml', '.gemini/settings.json', '.mcp.json', 'GEMINI.md',
+            'docs/shot.png', 'tools/clip.mp4', 'tools/raw.pak', 'tools/x.dmp',
+        ]
+        errors = rust_checks.check_staged_paths(forbidden)
+        self.assertEqual(len(errors), len(forbidden), errors)
+
+    def test_utf8_lf_and_claude_import_are_checked(self):
+        self.assertIsNone(rust_checks.check_staged_bytes('docs/a.md', b'plain utf-8\n'))
+        self.assertIsNone(rust_checks.check_staged_bytes('CLAUDE.md', b'@AGENTS.md\n'))
+        self.assertIn('verbatim', rust_checks.check_staged_bytes('CLAUDE.md', b'@AGENTS.md\nmore\n'))
+        self.assertIn('BOM', rust_checks.check_staged_bytes('docs/a.md', b'\xef\xbb\xbfhello\n'))
+        self.assertIn('CR/CRLF', rust_checks.check_staged_bytes('docs/a.md', b'hello\r\n'))
+        self.assertIn('UTF-8', rust_checks.check_staged_bytes('docs/a.md', b'\xff\xfe'))
+        self.assertIsNone(rust_checks.check_staged_bytes('crates/opensacred-game/tests/screenshots/scene.png',
+                                                         b'\x89PNG\r\n\x1a\n'))
+
+
 if __name__ == '__main__':
     unittest.main()

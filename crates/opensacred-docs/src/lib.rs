@@ -4,7 +4,7 @@
 //! lines from the code's citations of them ([`mod@implemented`]); the documents' and the comments'
 //! citations are looked up in the tree ([`broken_citations`]) and their code paths in an index of
 //! the code's items ([`index`]); what the rules of the documents forbid is held by ratchets
-//! ([`checks`]). The command prints what an audit targets ([`report`]) and the impact list of a
+//! ([`checks`]) and repository-wide policy checks ([`policy`]). The command prints what an audit targets ([`report`]) and the impact list of a
 //! diff ([`mod@impact`]), moves a note's observations into its evidence journal
 //! ([`mod@evidence`]), lists what a change to the notes lost ([`mod@preserved`]) and the gap
 //! markers of the issues a pull request closes ([`mod@gaps`]), and ranks and slices the
@@ -17,6 +17,7 @@ pub mod gaps;
 pub mod impact;
 pub mod implemented;
 pub mod index;
+pub mod policy;
 pub mod preserved;
 pub mod report;
 

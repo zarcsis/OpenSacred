@@ -50,6 +50,13 @@ MAINTAINER_PATHS = (
 # The accounts beside the repository's owner whose pull requests the guard does not label: the maintainer's GitHub
 # App of the daily dependency update (tools/deps/daily.py), which commits the lock files alone and merges itself.
 TRUSTED = ('opensacred-deps[bot]',)
+# Lock files that only a dependency pull request (labeled `deps`) may edit (AGENTS.md, "Work order"; #5874).
+LOCKFILES = ('Cargo.lock', 'uv.lock')
+DEPS_LABEL = 'deps'
+# Branch naming convention for repository branches (docs/03 §3.6; #5874): `<type>/<N>-<slug>` or
+# `deps/cargo-update-<YYYY-MM-DD>`. External contributor forks are exempt (and already wait for the maintainer).
+BRANCH_RE = re.compile(r'^(?:bug|deps|feature|research|infra|docs)/\d+-[a-z0-9][a-z0-9-]*$'
+                       r'|^deps/cargo-update-\d{4}-\d{2}-\d{2}$')
 # How many of those paths a refusal names.
 SHOWN_PATHS = 5
 # GitHub's closing keywords (docs.github.com, "Linking a pull request to an issue").
@@ -182,6 +189,34 @@ def grounds(pr, owner, paths):
     return found
 
 
+def lockfiles(pr, paths, labels):
+    """Why a lockfile edit is refused, or None: `Cargo.lock` and `uv.lock` may change only on a pull request carrying
+    the `deps` label (AGENTS.md, "Work order"; #5874)."""
+    touched = sorted({path for path in paths if path in LOCKFILES})
+    if not touched or DEPS_LABEL in labels:
+        return None
+    return (f'pull request #{pr["number"]} changes {shown(touched)} without the `{DEPS_LABEL}` label. Leave '
+            '`Cargo.lock` and `uv.lock` alone unless the task is about dependencies (AGENTS.md, "Work order"): '
+            f'revert the lockfile edit, or add the `{DEPS_LABEL}` label if a dependency update is intended.')
+
+
+def branch_name(pr, repo):
+    """Why a repository branch's name is refused, or None: `<type>/<N>-<slug>` or `deps/cargo-update-<YYYY-MM-DD>`.
+    External contributor forks are skipped."""
+    head = pr.get('head') or {}
+    ref = head.get('ref')
+    if not ref:
+        return None
+    head_repo = (head.get('repo') or {}).get('full_name')
+    if head_repo and head_repo.lower() != repo.lower():
+        return None
+    if BRANCH_RE.fullmatch(ref):
+        return None
+    return (f'pull request #{pr["number"]} uses branch `{ref}`, which does not match `<type>/<N>-<slug>` '
+            '(with `<type>` one of bug, deps, feature, research, infra, docs) or `deps/cargo-update-<YYYY-MM-DD>` '
+            '(AGENTS.md, "Issues and pull requests"; docs/03 §3.6).')
+
+
 def judge(event, github):
     """Why the event's pull request does not merge, a line a reason, none when nothing holds it. The label is put on
     a pull request that has grounds to wait and lacks it, but in the run that its removal by the repository's owner
@@ -190,8 +225,10 @@ def judge(event, github):
     if pr.get('state') != 'open':
         return []
     number, owner = pr['number'], event['repository']['owner']['login']
+    repo = event['repository']['full_name']
     labels = github.labels(number)
-    found = grounds(pr, owner, github.paths(number))
+    paths = github.paths(number)
+    found = grounds(pr, owner, paths)
     removed = (event.get('action') == 'unlabeled' and (event.get('label') or {}).get('name') == LABEL
                and (event.get('sender') or {}).get('login', '').lower() == owner.lower())
     put = bool(found) and LABEL not in labels and not removed
@@ -206,6 +243,12 @@ def judge(event, github):
     passing = closed_in_passing(pr, github)
     if passing:
         reasons.append(passing)
+    locks = lockfiles(pr, paths, labels)
+    if locks:
+        reasons.append(locks)
+    branch = branch_name(pr, repo)
+    if branch:
+        reasons.append(branch)
     return reasons
 
 

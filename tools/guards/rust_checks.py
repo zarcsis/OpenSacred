@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""The Rust checks at a commit and at a push, which the Git hooks of tools/githooks/ run for every agent and person
-(#5871; docs/03-toolchain.md, §3.4; AGENTS.md, "Before finishing a task").
+"""The local checks at a commit and at a push, which the Git hooks of tools/githooks/ run for every agent and person
+(#5871, #5874; docs/03-toolchain.md, §3.4; AGENTS.md, "Before finishing a task").
 
-  fmt    pre-commit: when the commit holds a .rs file, `cargo fmt --all -- --check`. Unformatted code refuses the
-         commit, and `cargo fmt --all` mends it.
-  push   pre-push: `check` when the push carries the commit checked out and no branch of a remote holds that commit
-         yet; a push of another commit, of one pushed before or of a deletion alone passes unchecked.
-  check  `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` for the crates that the branch changed
-         since it left origin/main or that hold uncommitted changes, and for the crates that depend on them: a change
-         is one of Rust sources, of the workspace configuration or of any other file under a crate's directory (its
-         manifest, its test data, a screenshot reference). A failure refuses the push. A passing state is remembered
-         in target/, so a push with no new change to those files rebuilds nothing; run by hand before the push, it
-         leaves the push nothing to wait for.
+  precommit  pre-commit: refuses staged game/media/dump files, disallowed agent configs, UTF-8 BOM or CR/CRLF line
+             ends, a modified `CLAUDE.md` other than `@AGENTS.md`, and (when the commit holds a `.rs` file) unformatted
+             Rust (`cargo fmt --all -- --check`).
+  fmt        `cargo fmt --all -- --check` when staged files hold a `.rs` file.
+  push       pre-push: `check` when the push carries the commit checked out and no branch of a remote holds that commit
+             yet; a push of another commit, of one pushed before or of a deletion alone passes unchecked.
+  check      `cargo clippy --all-targets -- -D warnings` and `cargo nextest run` for the crates that the branch changed
+             since it left origin/main or that hold uncommitted changes, and for the crates that depend on them: a
+             change is one of Rust sources, of the workspace configuration or of any other file under a crate's
+             directory (its manifest, its test data, a screenshot reference). A failure refuses the push. A passing state
+             is remembered in target/, so a push with no new change to those files rebuilds nothing; run by hand before
+             the push, it leaves the push nothing to wait for.
 
 Example
   uv run --no-project python -I tools/guards/rust_checks.py check
@@ -38,6 +40,21 @@ MAIN = 'origin/main'
 REPORT_CHARS = 6000
 # Cargo progress lines carry no diagnostics.
 PROGRESS = ('Compiling ', 'Checking ', 'Blocking ', 'Finished ', 'Fresh ', 'Downloading ', 'Downloaded ', 'Locking ')
+# Policy rules mirrored from `opensacred-docs::policy` and `opensacred-convert::utf8` for fast pre-commit refusal.
+ALLOWED_AGENTS_DIRS = ('.agents/skills/', '.agents/roles/')
+BANNED_AGENT_DIRS = ('.claude/', '.agent/', '_agents/', '_agent/', '.cursor/', '.codex/', '.gemini/')
+BANNED_AGENT_FILES = {'.mcp.json', 'GEMINI.md'}
+BANNED_CONTENT_DIRS = {'originalgame', 'assets', 'assets-src', 'assets-hd'}
+ALLOWED_SCREENSHOT_DIR = 'crates/opensacred-game/tests/screenshots/'
+ALLOWED_TEST_MEDIA = {
+    'crates/opensacred-game/tests/sound/tone.opus',
+    'crates/opensacred-game/tests/video/colours.webm',
+}
+BANNED_EXTENSIONS = {
+    '7z', 'bin', 'bmp', 'dll', 'dmp', 'exe', 'flac', 'gif', 'glb', 'gltf', 'gpr', 'grn', 'jpeg', 'jpg', 'ktx2',
+    'mkv', 'mp3', 'mp4', 'ogg', 'opus', 'pak', 'pax', 'png', 'sav', 'so', 'tar', 'tga', 'wav', 'webm', 'webp', 'zip',
+}
+CLAUDE_IMPORT = b'@AGENTS.md\n'
 
 
 def git(*args):
@@ -56,9 +73,63 @@ def cargo(*args):
                           text=True, encoding='utf-8', errors='replace')
 
 
-def fmt():
+def staged_paths():
+    """Added, copied, modified or renamed paths staged in Git's index."""
+    return [path for path in git('diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR').split('\0') if path]
+
+
+def staged_bytes(path):
+    """Exact bytes staged in Git's index for `path`, or None if unavailable."""
+    result = subprocess.run(['git', 'show', f':{path}'], cwd=ROOT, capture_output=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def check_staged_paths(paths):
+    """Errors for staged paths that violate repository path, media or agent-config prohibitions."""
+    errors = []
+    for path in paths:
+        first = path.split('/', 1)[0].lower()
+        if first in BANNED_CONTENT_DIRS:
+            errors.append(f'{path}: game files and converter outputs must never be committed (AGENTS.md, "Prohibitions")')
+            continue
+        if path.startswith('.agents/') and not path.startswith(ALLOWED_AGENTS_DIRS):
+            errors.append(f'{path}: only `.agents/skills/` and `.agents/roles/` are allowed under `.agents/`')
+            continue
+        if path.startswith(BANNED_AGENT_DIRS) or path in BANNED_AGENT_FILES:
+            errors.append(f'{path}: tool-specific agent configuration must stay outside Git (docs/03 §3.4)')
+            continue
+        if path in ALLOWED_TEST_MEDIA or (path.startswith(ALLOWED_SCREENSHOT_DIR) and path.endswith('.png')):
+            continue
+        name = path.rsplit('/', 1)[-1]
+        if '.' in name:
+            ext = name.rsplit('.', 1)[-1].lower()
+            if ext in BANNED_EXTENSIONS:
+                errors.append(f'{path}: binary, dump or media file `.{ext}` must not be committed (docs/08 §3)')
+    return errors
+
+
+def check_staged_bytes(path, data):
+    """Error if staged bytes of text file `path` contain a UTF-8 BOM, CR/CRLF, invalid UTF-8, or alter `CLAUDE.md`."""
+    if path in ALLOWED_TEST_MEDIA or (path.startswith(ALLOWED_SCREENSHOT_DIR) and path.endswith('.png')):
+        return None
+    if b'\x00' in data:
+        return None
+    if path == 'CLAUDE.md' and data != CLAUDE_IMPORT:
+        return 'CLAUDE.md must be verbatim `@AGENTS.md` with LF line ending (docs/03 §3.1)'
+    if data.startswith(b'\xef\xbb\xbf'):
+        return f'{path}: UTF-8 BOM found (must be UTF-8 without BOM; AGENTS.md, "Code conventions")'
+    if b'\r' in data:
+        return f'{path}: CR/CRLF line ending found (must be LF; AGENTS.md, "Code conventions")'
+    try:
+        data.decode('utf-8')
+    except UnicodeDecodeError:
+        return f'{path}: not valid UTF-8 (AGENTS.md, "Code conventions")'
+    return None
+
+
+def fmt(staged=None):
     """Why the commit is refused, or None: its staged Rust code as `cargo fmt` would not write it."""
-    staged = git('diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR').split('\0')
+    staged = staged_paths() if staged is None else staged
     if not any(path.endswith('.rs') for path in staged):
         return None
     result = cargo('fmt', '--all', '--', '--check', '--files-with-diff')
@@ -66,6 +137,21 @@ def fmt():
         return None
     return ('The commit holds Rust code that `cargo fmt --all -- --check` refuses. Run `cargo fmt --all`, stage '
             f'what it changed and commit again:\n\n{report(from_root(result.stdout), False)}')
+
+
+def precommit():
+    """Fast local pre-commit checks on staged files: prohibited paths/media/configs, UTF-8/LF, and rustfmt."""
+    staged = staged_paths()
+    errors = check_staged_paths(staged)
+    for path in staged:
+        data = staged_bytes(path)
+        if data is not None:
+            problem = check_staged_bytes(path, data)
+            if problem:
+                errors.append(problem)
+    if errors:
+        return 'The commit violates repository policy:\n\n' + '\n'.join(f'- {error}' for error in errors)
+    return fmt(staged)
 
 
 def from_root(output, root=ROOT):
@@ -206,8 +292,10 @@ def check():
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else ''
-    if mode not in ('fmt', 'push', 'check'):
-        sys.exit(f'usage: {Path(__file__).name} fmt|push|check  (push reads the pre-push hook\'s lines on stdin)')
+    if mode not in ('precommit', 'fmt', 'push', 'check'):
+        sys.exit(f'usage: {Path(__file__).name} precommit|fmt|push|check  (push reads the pre-push hook\'s lines on stdin)')
+    if mode == 'precommit':
+        sys.exit(precommit())
     if mode == 'fmt':
         sys.exit(fmt())
     if mode == 'push':

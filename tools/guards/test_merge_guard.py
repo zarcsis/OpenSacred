@@ -44,12 +44,15 @@ class FakeGitHub:
         self.labels_.add(merge_guard.LABEL)
 
 
-def event(action='synchronize', author=OWNER, body='Closes #9', label=None, sender=OWNER, state='open'):
+def event(action='synchronize', author=OWNER, body='Closes #9', label=None, sender=OWNER, state='open',
+          branch='infra/9-task', head_repo=None):
     """A pull request's event as the workflow's file gives it."""
+    repo = f'{OWNER}/OpenSacred'
     return {'action': action, 'label': {'name': label} if label else None, 'sender': {'login': sender},
-            'repository': {'full_name': f'{OWNER}/OpenSacred', 'owner': {'login': OWNER}},
+            'repository': {'full_name': repo, 'owner': {'login': OWNER}},
             'pull_request': {'number': 7, 'state': state, 'title': 'Game: a thing (#9)', 'body': body,
-                             'user': {'login': author}}}
+                             'user': {'login': author},
+                             'head': {'ref': branch, 'repo': {'full_name': head_repo or repo}}}}
 
 
 class Waiting(unittest.TestCase):
@@ -106,10 +109,12 @@ class Judge(unittest.TestCase):
 
     def test_the_daily_updates_pull_request_passes(self):
         github = FakeGitHub(labels=['deps'], paths=['Cargo.lock', 'uv.lock'])
-        self.assertEqual(merge_guard.judge(event('opened', author='opensacred-deps[bot]', body='The update.'),
+        self.assertEqual(merge_guard.judge(event('opened', author='opensacred-deps[bot]', body='The update.',
+                                                 branch='deps/cargo-update-2026-12-21'),
                                            github), [])
         held = FakeGitHub(labels=['deps'], paths=['Cargo.lock', '.github/workflows/ci.yml'])
-        self.assertIn('.github/workflows/ci.yml', merge_guard.judge(event('opened', author='opensacred-deps[bot]'),
+        self.assertIn('.github/workflows/ci.yml', merge_guard.judge(event('opened', author='opensacred-deps[bot]',
+                                                                          branch='deps/cargo-update-2026-12-21'),
                                                                     held)[0])
 
     def test_the_maintainers_removal_of_the_label_passes_it(self):
@@ -207,6 +212,48 @@ class Message(unittest.TestCase):
     def test_the_diff_of_a_verbose_commit_is_no_part_of_the_message(self):
         text = f'Game: a thing (#9)\n{merge_guard.SCISSORS}\n+// this fixes #20 in passing\n'
         self.assertIsNone(merge_guard.message(text))
+
+
+class Lockfiles(unittest.TestCase):
+    def test_lockfile_without_deps_label_is_refused(self):
+        github = FakeGitHub(labels=['feature'], paths=['crates/a.rs', 'Cargo.lock'], closing=[9])
+        reasons = merge_guard.judge(event(), github)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('`Cargo.lock`', reasons[0])
+        self.assertIn('`deps`', reasons[0])
+
+    def test_uv_lock_without_deps_label_is_refused(self):
+        github = FakeGitHub(labels=['infra'], paths=['uv.lock'], closing=[9])
+        reasons = merge_guard.judge(event(), github)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('`uv.lock`', reasons[0])
+
+    def test_lockfiles_with_deps_label_pass(self):
+        github = FakeGitHub(labels=['deps'], paths=['Cargo.lock', 'uv.lock'], closing=[9])
+        self.assertEqual(merge_guard.judge(event(branch='deps/9-bump'), github), [])
+
+
+class BranchName(unittest.TestCase):
+    def test_valid_repository_branches_pass(self):
+        github = FakeGitHub(labels=['feature'], paths=['crates/a.rs'], closing=[9])
+        for branch in ('bug/12-fix', 'feature/5874-rules-in-ci', 'docs/7-note', 'research/8-ai',
+                       'infra/9-guards', 'deps/10-bevy', 'deps/cargo-update-2026-12-21'):
+            self.assertEqual(merge_guard.judge(event(branch=branch), github), [], branch)
+
+    def test_invalid_repository_branches_are_refused(self):
+        github = FakeGitHub(labels=['feature'], paths=['crates/a.rs'], closing=[9])
+        for branch in ('my-branch', 'feat/12-x', 'bug/no-number', 'bug/12-Upper', 'deps/cargo-update-today'):
+            reasons = merge_guard.judge(event(branch=branch), github)
+            self.assertEqual(len(reasons), 1, branch)
+            self.assertIn(f'branch `{branch}`', reasons[0])
+
+    def test_contributor_fork_branch_is_not_refused_for_name(self):
+        github = FakeGitHub(labels=['bug'], paths=['crates/a.rs'])
+        reasons = merge_guard.judge(event('opened', author='someone', branch='patch-1',
+                                          head_repo='someone/OpenSacred'), github)
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('waits for the maintainer', reasons[0])
+        self.assertNotIn('branch `patch-1`', reasons[0])
 
 
 if __name__ == '__main__':
