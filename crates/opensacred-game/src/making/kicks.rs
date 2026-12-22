@@ -469,7 +469,7 @@ pub(super) fn throw(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 /// back, the target being a creature of `health` that lives or not, or one that dies or lies dead
 /// (`dying`): its sparks at any creature, its strike and knock at one living, as a body's entry
 /// drops the strike (`0x507A6A` to `0x507D6F`, `0x548F60`; docs/re/arts.md, "The kicks").
-pub(super) fn kicked(health: Option<&Health>, dying: bool) -> (bool, bool) {
+pub(crate) fn kicked(health: Option<&Health>, dying: bool) -> (bool, bool) {
     let lives = health.is_some_and(|health| health.current > 0);
     (health.is_some() || dying, lives)
 }

@@ -50,6 +50,7 @@ pub use blade_strikes::*;
 pub(crate) use bones::*;
 pub use choosing::*;
 pub use flights::*;
+pub(crate) use kicks::kicked;
 pub(crate) use strikes::attacke_next;
 pub(crate) use styles::*;
 
