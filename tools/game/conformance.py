@@ -2,7 +2,7 @@
 """A conformance run of opensacred-game against the original (#600, docs/03 §3.7, §3.8).
 
 Purpose: the checks of the game's rules against the original's, repeated with one command after a change. Both games
-must run with their remote control, the game with `--remote` (this Claude Code session's port as remote.py finds it,
+must run with their remote control, the game with `--remote` (this worktree's port as remote.py finds it,
 #1397, else 127.0.0.1:15702) and the original under `tools/original/host.py` (127.0.0.1:15703); `strikes` alone starts
 a game of its own (`--game`, `--game-assets`) and needs only the original. The run starts them afresh
 (`new-game --class seraphim` in the game, `load SAVE` in the original, a save of the Seraphim's new game) and goes
@@ -488,7 +488,9 @@ def main():
     parser.add_argument('--levels', default='1,10,25,40', help="the stats suite's levels")
     parser.add_argument('--assets', default=os.path.join(ROOT, 'assets-src'),
                         help="the masters, whose tables/ the drops suite reads (assets/ holds the game's archives)")
-    parser.add_argument('--game-port', type=int, help="the game's port (this session's game's by default)")
+    parser.add_argument('--game-port', type=int, help="the game's port (this worktree's game's by default)")
+    parser.add_argument('--worktree', default=os.environ.get('OPENSACRED_WORKTREE'),
+                        help="worktree directory whose game to drive (else OPENSACRED_WORKTREE or cwd's worktree)")
     parser.add_argument('--original-port', type=int, default=15703)
     parser.add_argument('--game', default=scenario.DEFAULTS['game'],
                         help="the game's build that strikes runs: the checkout's release build by default")
@@ -510,7 +512,7 @@ def main():
             strikes_suite(original, report, args)
             continue
         if game is None:
-            game = compare.Game('the game', compare.game_port(args.game_port))
+            game = compare.Game('the game', compare.game_port(args.game_port, args.worktree))
         fresh(game, original, args.save)
         if suite == 'experience':
             experience_suite(game, original, report)

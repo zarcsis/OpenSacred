@@ -3,13 +3,13 @@
 ## Summary
 
 * **Why:** before this work everything the game could be told was a command line option, read before Bevy started; the hero's class was fixed for the process, and a change meant a restart.
-  The tools let the maintainer test the game as a game, and let Claude Code drive a running game by itself.
+  The tools let the maintainer test the game as a game, and let agent sessions drive a running game by themselves.
 * **Settings:** `settings.toml` in the user's directory; borderless full screen by default, F11 for a window, both kept.
 * **Menu:** a main menu and the choice of the hero, the original's since #1118 and #1119, which need the game to start and end inside one process: states, and a loading in the background.
   Esc in the game, or the taskbar's Options button, pauses it under the original's Esc menu (#1410).
 * **On the screen:** the first HUD's portrait, health bar and gait went (#168), the original's bar and portrait in their place since #1087; F7 shows a debug overlay (the frame rate and times, the hero's place), F12 the log, which a file keeps too.
 * **Commands:** one set of commands, which the command line's scripts, the console on `~` and the remote protocol run alike; the command line's options become commands.
-* **Remote control:** Bevy's Remote Protocol (JSON-RPC over HTTP, loopback only, off by default) with the game's own methods: run a command, read the state, send the player's input, take a screenshot, read the log; a client in `tools/game/` and the project skill `game` for Claude Code, no MCP server.
+* **Remote control:** Bevy's Remote Protocol (JSON-RPC over HTTP, loopback only, off by default) with the game's own methods: run a command, read the state, send the player's input, take a screenshot, read the log; a client in `tools/game/` and the project skill `game` for agent sessions, no MCP server.
 * **Saves by hand:** a save is a ZIP of RON parts, which a player can edit and trim: the fields whose absence is plainly harmless read as nothing of them (§10, #4100).
 * **Work:** the issue #165 and its sub-issues #166–#181 and #189, in M2, then #196, #198 and #202; done 2026-10-19 and 2026-10-20.
 
@@ -18,7 +18,7 @@
 1. The maintainer starts the game as a player would: full screen, a menu, a hero to choose.
 2. The maintainer sees what the game is doing without a debugger: the frame rate and times, the hero's place, the log.
 3. What the command line can set now, the console can change while the game runs, without a restart.
-4. Claude Code starts the game, plays it as a player does (the menu, the clicks, the keys), reads its state and log, takes screenshots, and repeats a run from a script, without the maintainer.
+4. Agent sessions start the game, play it as a player does (the menu, the clicks, the keys), read its state and log, take screenshots, and repeat a run from a script, without the maintainer.
 
 None of this changes the game's rules or look; the first menu and HUD were stopgaps until the interface of M5, whose menus (#1118, #1119) and bar (#1087) took their place.
 
@@ -54,7 +54,7 @@ The commands are the one way in: the console, the scripts and the remote protoco
 * No file means the defaults, and the file is written the first time a setting changes.
   A file that does not parse is reported and left alone, never overwritten; an unknown key is reported.
 * Writing changes only the keys it sets and keeps the user's comments (`toml_edit`).
-* The command line overrides the file for one run without writing it: `--settings FILE` (another file, for the tests and Claude Code's runs), `--windowed` or `--borderless`, `--width` and `--height`, and `--hidden`, a window that is never shown, for the runs driven from afar (#556).
+* The command line overrides the file for one run without writing it: `--settings FILE` (another file, for the tests and agent runs), `--windowed` or `--borderless`, `--width` and `--height`, and `--hidden`, a window that is never shown, for the runs driven from afar (#556).
 * `--mute` silences the run whatever the settings' sound says (#3412): every channel's track at no volume from the start, the movies' too, so that a game driven in the background is not heard; the game plays on as a player's does, its music chosen, its sounds started and its volumes kept, and a recording's sound track is silent.
 * `--screenshot`, `--record` and `--benchmark` run in a window of the given size, as now, so that their frames do not depend on the monitor.
 * The hidden window takes the size that `--width` and `--height` ask, larger than the monitor too, so that its frames, its screenshots and its recordings are of any size and shape, the interface and the visible area laid out by it as by any window (#5323).
@@ -201,8 +201,8 @@ The command line's options, the commands' among them: §1 there.
 
 ## 8. Remote control (#175, #176)
 
-* `--remote [PORT]` turns on Bevy's Remote Protocol: JSON-RPC 2.0 over HTTP on `127.0.0.1:15702` by default, on the loopback only, off by default and never from the settings.
-  Under a Claude Code session, `--remote` without a port takes a port of the session's own, which the client finds (docs/03 §3.7, #1397).
+* `--remote [PORT]` turns on Bevy's Remote Protocol: JSON-RPC 2.0 over HTTP on `127.0.0.1`, off by default and never from the settings.
+  Without a port, `--remote` picks a free loopback port, records it with the game's pid and worktree root under `%LOCALAPPDATA%\OpenSacred\remote\`, and the client finds it for that worktree (docs/03 §3.7, #1397, #5873); an explicit port listens on that port directly.
   The build that the releases ship keeps the protocol, off unless `--remote` is on its command line: its feature `packaged` (§6) leaves `bevy_remote` in, and a Cargo feature of its own could leave it out of a player's build.
 * The game's own methods:
 
@@ -293,7 +293,7 @@ The command line's options, the commands' among them: §1 there.
   Bevy fixed it in bevyengine/bevy#26438, which 0.20.1 does not carry; a test of `remote` fails once the Bevy in use does, and the game's method goes then (#4843).
 * The client, `tools/game/remote.py`, uses the standard library alone: `exec "zoom 1.5"`, `state`, `wait-state`, `wait-ready`, `key F11`, `type`, `click X Y`, `move`, `wheel`, `screenshot FILE`, `logs`, `wait-log PATTERN`, `events`, `wait-event KIND NAME [FIELD=VALUE…]`, `call METHOD`, `shell`, and `--port`; `state --json` gives the state as the method returns it, `exec --json` the command's JSON.
   `shell` (#550) reads lines until `:quit`, for driving a game by hand: a line is a command of the game, one starting with `:` a call of the client with the same arguments (`:state`, `:key Escape`, `:screenshot FILE`), and `:logs` goes on from the last record shown; `:follow on` prints the new records after each line, `:json on` the commands' JSON.
-* Claude Code runs the game so that it neither covers the maintainer's screen nor touches the maintainer's settings: `--remote --hidden --mute --settings <scratch>/settings.toml --log-file <scratch>/game.log`, the window hidden (#556).
+* Agent sessions run the game so that it neither covers the maintainer's screen nor touches the maintainer's settings: `--remote --hidden --mute --settings <scratch>/settings.toml --log-file <scratch>/game.log`, the window hidden (#556).
 * Screenshots and logs taken this way are pictures of the converted assets: they stay local, but for the frames and recordings of a problem, which its issue or pull request carries as attachments (`gh … --attach`; docs/08 §3, #1222, #3654).
 * Done 2026-10-19 (#175), in a module `remote`, with the client `tools/game/remote.py` and the recipe in docs/03 §3.7.
   The input waits in a queue that sends each message in its frame before Bevy reads the input: a key's release `hold` frames after its press (1 by default, #1409), a click's press a frame after the cursor's move and its release `hold` frames later (2 by default), so that the game's systems see the key and the button held.

@@ -8,8 +8,7 @@ come in each game lists its creatures (`creatures RADIUS`). The creatures are pa
 of the other game's within --pair cells, and the report prints the pairs whose level, most health, hostility or rank
 differ, then the creatures of one game that found no pair, by type, with their levels and most health. The original's
 driver's lines carry the fields `ID type T cell X,Y [floor F] health H/M level L hostile|peaceful [champion|boss]`,
-which this reads; the game's side it reads from the JSON of `creatures` and `stats` (docs/12 §2). Both games must run with their remote control: the game with `--remote` (this Claude Code
-session's port as remote.py finds it, #1397, else 127.0.0.1:15702) and the original under `tools/original/host.py`
+which this reads; the game's side it reads from the JSON of `creatures` and `stats` (docs/12 §2). Both games must run with their remote control: the game with `--remote` (this worktree's port as remote.py finds it, #1397, #5873, else 127.0.0.1:15702) and the original under `tools/original/host.py`
 (127.0.0.1:15703), each in a game. Nothing is written: the report goes to the
 standard output, and it names creatures by their types and cells alone, so it may go into an issue (docs/08 §3).
 
@@ -45,9 +44,9 @@ LINE = re.compile(r'^(\S+) type (\d+) cell (-?\d+),(-?\d+)(?: floor (\d+))?.*? h
 CELL = re.compile(r'^\s*(\d+)\s*,\s*(\d+)\s*$')
 
 
-def game_port(given):
-    """The game's port: the one given, else this Claude Code session's game's as remote.py finds it (#1397)."""
-    return given if given is not None else remote.game_port()[0]
+def game_port(given, worktree=None):
+    """The game's port: the one given, else this worktree's game's as remote.py finds it (#1397, #5873)."""
+    return given if given is not None else remote.game_port(worktree)[0]
 
 
 class Endpoint:
@@ -242,10 +241,13 @@ def main():
         parser.add_argument('--types-file', help='a file of types, one a line, # comments')
         parser.add_argument('--levels', default='1', help='levels, comma-separated (1)')
         parser.add_argument('--at', default='+3,+3', help="where to make them, from the hero's cell (+3,+3)")
-        parser.add_argument('--game-port', type=int, help="the game's port (this session's game's by default)")
+        parser.add_argument('--game-port', type=int, help="the game's port (this worktree's game's by default)")
+        parser.add_argument('--worktree', default=os.environ.get('OPENSACRED_WORKTREE'),
+                            help="worktree directory whose game to drive (else OPENSACRED_WORKTREE or cwd's worktree)")
         parser.add_argument('--original-port', type=int, default=15703)
         args = parser.parse_args()
-        stats_sweep(Game('the game', game_port(args.game_port)), Endpoint('the original', args.original_port), args)
+        stats_sweep(Game('the game', game_port(args.game_port, args.worktree)),
+                    Endpoint('the original', args.original_port), args)
         return
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('cells', nargs='*', help='X,Y global cells')
@@ -256,7 +258,9 @@ def main():
     parser.add_argument('--timeout', type=float, default=60, help='seconds to wait for the game to be ready')
     parser.add_argument('--level', type=int, help="the heroes' level first (each game's `level`)")
     parser.add_argument('--time', help='the clock first, HH:MM')
-    parser.add_argument('--game-port', type=int, help="the game's port (this session's game's by default)")
+    parser.add_argument('--game-port', type=int, help="the game's port (this worktree's game's by default)")
+    parser.add_argument('--worktree', default=os.environ.get('OPENSACRED_WORKTREE'),
+                        help="worktree directory whose game to drive (else OPENSACRED_WORKTREE or cwd's worktree)")
     parser.add_argument('--original-port', type=int, default=15703)
     args = parser.parse_args()
     cells = list(args.cells)
@@ -271,7 +275,7 @@ def main():
         parsed.append((int(match[1]), int(match[2])))
     if not parsed:
         parser.error('no cells given')
-    game, original = Game('the game', game_port(args.game_port)), Endpoint('the original', args.original_port)
+    game, original = Game('the game', game_port(args.game_port, args.worktree)), Endpoint('the original', args.original_port)
     for endpoint in (game, original):
         if args.level:
             endpoint.exec(f'level {args.level}')

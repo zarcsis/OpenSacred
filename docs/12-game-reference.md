@@ -9,7 +9,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 
 | Option | What it does |
 |---|---|
-| `--assets ASSETS` | Directory of the converted assets (opensacred-convert all): assets, or in the packaged build assets in the user's data directory (%LOCALAPPDATA%\OpenSacred on Windows) |
+| `--assets ASSETS` | Directory of the converted assets (opensacred-convert all): assets (falling back to the main checkout's assets/ when run from a Git worktree), or in the packaged build assets in the user's data directory (%LOCALAPPDATA%\OpenSacred on Windows) |
 | `--settings FILE` | The settings file, instead of settings.toml in the user's configuration directory (%APPDATA%\OpenSacred on Windows) |
 | `--log-file FILE` | The log file, instead of logs\opensacred.log in the user's state directory (%LOCALAPPDATA%\OpenSacred on Windows); the two before it are kept with a number before the extension (opensacred.1.log, opensacred.2.log) |
 | `--windowed` | A window for this run, whatever the settings say (F11 switches) |
@@ -41,7 +41,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 | `--exec COMMANDS` | Run these commands, between semicolons, from the start (`help` lists them), for example "new-game --class mage; wait ready; screenshot a.png; quit" |
 | `--script FILE` | Run the commands of this file from the start, a line each, after those of --exec |
 | `--coverage FILE` | Count the content run from the start, as `coverage on` does, the counts kept in this file across runs: `coverage` reports those it held with the run's, and the run's are merged into it as the game ends; a category that this game does not know is kept as it is |
-| `--remote [PORT]` | Listen for remote control on this port of 127.0.0.1 (Bevy's Remote Protocol): given none, 15702, or under a Claude Code session a port of the session's own that its tools/game/remote.py finds; the window then opens without taking the focus |
+| `--remote [PORT]` | Listen for remote control on this port of 127.0.0.1 (Bevy's Remote Protocol): given none, inside a Git checkout a port of this worktree's own recorded for tools/game/remote.py, else 15702; the window then opens without taking the focus |
 | `--hidden` | Keep the window hidden, a window as with --windowed, for a run driven from afar: it is on no screen, taskbar or Alt-Tab, draws on and takes its screenshots, and takes the size --width and --height ask, larger than the monitor too |
 | `--mute` | No sound for this run, whatever the settings say: the effects, the speech, the music, the ambient loops and the movies all silent from the start, for a game driven in the background (a recording's sound track silent too) |
 | `--seed SEED` | The seed of the run's rolls, which the log tells of every run, to play one again; the clock's by default, as the original seeds its rolls with the time |

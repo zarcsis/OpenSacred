@@ -3,7 +3,7 @@
 
 Purpose: each art made in both games from one start, its frames at fixed times after the order and its numbers taken in
 each, then their differences listed and their frames laid side by side, so that a comparison of every art of every
-class (#4065 to #4106) can be repeated after a fix. The game runs with `--remote` (this Claude Code session's port as
+class (#4065 to #4106) can be repeated after a fix. The game runs with `--remote` (this worktree's port as
 remote.py finds it, #1397, else 127.0.0.1:15702), the original under `tools/original/host.py` (127.0.0.1:15703); a
 capture drives one of them at a time, so the two may run one after the other.
 
@@ -177,7 +177,7 @@ class Endpoint:
 def endpoint(args):
     if args.original:
         return Endpoint(args.port or ORIGINAL_PORT, True)
-    return Endpoint(compare.game_port(args.port), False)
+    return Endpoint(compare.game_port(args.port, args.worktree), False)
 
 
 def repository():
@@ -612,7 +612,7 @@ def new_game(ep, cls):
 
 
 def command_saves(args):
-    game = Endpoint(compare.game_port(args.port), False)
+    game = Endpoint(compare.game_port(args.port, args.worktree), False)
     original = Endpoint(args.original_port, True)
     for cls in args.classes.split(','):
         load(original, args.from_prefix + cls)
@@ -906,7 +906,7 @@ def tally(events, target):
 
 
 def command_hits(args):
-    ep = Endpoint(compare.game_port(args.port), False)
+    ep = Endpoint(compare.game_port(args.port, args.worktree), False)
     fresh(ep, args.save_prefix + args.cls, '12:00')
     if args.setup:
         run_setup(ep, setup_steps(args.setup))
@@ -940,7 +940,9 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
 
     def driving(p, original=True):
-        p.add_argument('--port', type=int, help="the game's port (else this session's game), or the original's")
+        p.add_argument('--port', type=int, help="the game's port (else this worktree's game), or the original's")
+        p.add_argument('--worktree', default=os.environ.get('OPENSACRED_WORKTREE'),
+                       help="worktree directory whose game to drive (else OPENSACRED_WORKTREE or cwd's worktree)")
         if original:
             p.add_argument('--original', action='store_true', help='the original under its driver (15703)')
         p.add_argument('--save-prefix', default='all-arts-', help="the saves' names before the class")
@@ -981,7 +983,9 @@ def main():
     p.set_defaults(run=command_levels)
 
     p = sub.add_parser('saves', help="the game's saves of each class with the arts of the original's")
-    p.add_argument('--port', type=int, help="the game's port (else this session's game)")
+    p.add_argument('--port', type=int, help="the game's port (else this worktree's game)")
+    p.add_argument('--worktree', default=os.environ.get('OPENSACRED_WORKTREE'),
+                   help="worktree directory whose game to drive (else OPENSACRED_WORKTREE or cwd's worktree)")
     p.add_argument('--original-port', type=int, default=ORIGINAL_PORT)
     p.add_argument('--classes', default=','.join(CLASSES))
     p.add_argument('--from-prefix', default='all-arts-', help="the original's saves' names before the class")

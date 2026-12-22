@@ -16,7 +16,7 @@ decision where it is labeled `needs-maintainer` (#4698). A closed issue, one tha
 before these checks, and a base that names no commit (a pull request's number given for its branch) is refused first.
 Otherwise the issue is assigned to the account, the branch `<type>/<N>-<SLUG>` (its issue type in
 lower case) made from origin/main (or --base) in the worktree
-`.claude/worktrees/<N>-<SLUG>` of the main checkout, and pushed at once, so that a session that looks next sees it; a
+`worktrees/<N>-<SLUG>` of the main checkout, and pushed at once, so that a session that looks next sees it; a
 branch that another session pushed meanwhile for the same issue is reported. Where the worktree or the push fails,
 the worktree and the branch go and the issue is unassigned again, so that it is free for the next try (#5290). CI
 runs on pull requests and on `main` alone, so the pushed branch costs no run. The repository's Git hooks are pointed
@@ -24,7 +24,7 @@ at `tools/githooks/` where they are not (#5871), and what `rules.py` tells is pr
 `main`, its CI red.
 
 Example
-  uv run python -I tools/stack/claim.py 1401 claim              # then EnterWorktree with the path it prints
+  uv run python -I tools/stack/claim.py 1401 claim              # work in the worktree path it prints
   uv run python -I tools/stack/claim.py 1402 holder --base origin/infra/1401-claim   # a stacked one
   uv run python -I tools/stack/claim.py 1401 claim --dry-run    # only the checks
 
@@ -195,15 +195,14 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
     prs = [pr for pr in github.open_prs(account) if login(pr) == account]
     reasons = holders(issue, prs, branches(git, number))
     if reasons:
-        raise SystemExit(f"#{number} ({issue['title']}) is held: {'; '.join(reasons)}. Leave it to its holder, or ask "
-                         'the peer sessions (ListAgents, SendMessage)')
+        raise SystemExit(f"#{number} ({issue['title']}) is held: {'; '.join(reasons)}. Leave it to its holder")
     blocking = blockers(issue)
     if blocking:
         raise SystemExit(f"#{number} ({issue['title']}) is blocked by {', '.join(blocking)}: it waits until they are "
                          'closed')
     branch = f'{kind(issue)}/{number}-{slug}'
     checkout = Path(git.out('rev-parse', '--path-format=absolute', '--git-common-dir')).parent
-    tree = checkout / '.claude' / 'worktrees' / f'{number}-{slug}'
+    tree = checkout / 'worktrees' / f'{number}-{slug}'
     if tree.exists():
         raise SystemExit(f'{tree} exists already')
     if dry_run:
@@ -219,9 +218,8 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
     print(f"took #{number} ({issue['title']}): {branch} from {base}, pushed")
     others = [name for name in pushed(git, number) if name != branch]
     if others:
-        print(f"but another branch of #{number} is on {REMOTE} too: {', '.join(others)}; ask the peer sessions which "
-              'keeps it (ListAgents, SendMessage)')
-    print(f'worktree {tree}: enter it with EnterWorktree and this path')
+        print(f"but another branch of #{number} is on {REMOTE} too: {', '.join(others)}; coordinate before continuing")
+    print(f'worktree {tree}: work in this directory (switch your workspace to it, or pass its path to tools)')
     return tree
 
 

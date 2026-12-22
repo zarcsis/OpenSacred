@@ -343,8 +343,9 @@ use opensacred_rules::spawning;
     about = "OpenSacred: the game on the converted assets"
 )]
 struct Cli {
-    /// Directory of the converted assets (opensacred-convert all): assets, or in the packaged
-    /// build assets in the user's data directory (%LOCALAPPDATA%\OpenSacred on Windows)
+    /// Directory of the converted assets (opensacred-convert all): assets (falling back to the
+    /// main checkout's assets/ when run from a Git worktree), or in the packaged build assets in
+    /// the user's data directory (%LOCALAPPDATA%\OpenSacred on Windows)
     #[arg(long)]
     assets: Option<PathBuf>,
     /// The settings file, instead of settings.toml in the user's configuration directory
@@ -402,8 +403,8 @@ struct Cli {
     #[arg(long, value_name = "FILE")]
     coverage: Option<PathBuf>,
     /// Listen for remote control on this port of 127.0.0.1 (Bevy's Remote Protocol): given none,
-    /// 15702, or under a Claude Code session a port of the session's own that its
-    /// tools/game/remote.py finds; the window then opens without taking the focus
+    /// inside a Git checkout a port of this worktree's own recorded for tools/game/remote.py, else
+    /// 15702; the window then opens without taking the focus
     #[arg(long, value_name = "PORT", num_args = 0..=1)]
     remote: Option<Option<u16>>,
     /// Keep the window hidden, a window as with --windowed, for a run driven from afar: it is on no
@@ -454,14 +455,24 @@ fn task_pools() -> TaskPoolOptions {
     options
 }
 
-/// The assets' directory when `--assets` names none: `assets` in the working directory, or in the
-/// packaged build `assets` in the user's data directory, where the converter writes them for the
-/// player (#1495).
+/// The assets' directory when `--assets` names none: `assets` in the working directory (falling
+/// back to the main checkout's `assets/` when run from a linked Git worktree), or in the packaged
+/// build `assets` in the user's data directory, where the converter writes them for the player
+/// (#1495).
 fn default_assets() -> PathBuf {
-    let packaged = cfg!(feature = "packaged")
-        .then(opensacred_data::converted::assets_dir)
-        .flatten();
-    packaged.unwrap_or_else(|| PathBuf::from("assets"))
+    if cfg!(feature = "packaged")
+        && let Some(dir) = opensacred_data::converted::assets_dir()
+    {
+        return dir;
+    }
+    let local = PathBuf::from("assets");
+    if local.is_dir() {
+        return local;
+    }
+    std::env::current_dir()
+        .ok()
+        .and_then(|dir| opensacred_locate::main_assets(&dir))
+        .unwrap_or(local)
 }
 
 fn run(cli: Cli) -> Result<AppExit> {

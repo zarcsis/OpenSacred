@@ -23,6 +23,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-convert/src/item_patches.rs`: The client's own changes to its items table as it loads it
 - `crates/opensacred-convert/src/ktx.rs`: `build`'s textures
 - `crates/opensacred-convert/src/locate.rs`: The installation found, by `opensacred-locate`
+- `crates/opensacred-convert/src/lock.rs`: Exclusive writer lock for `assets-src/` and `assets/`
 - `crates/opensacred-convert/src/luau.rs`: NetScript translated into Luau
 - `crates/opensacred-convert/src/main.rs`: `opensacred-convert`: offline converter of the player's own Sacred Gold 2.28 installation
 - `crates/opensacred-convert/src/manifest.rs`: The run manifests

@@ -93,7 +93,7 @@ class Take(unittest.TestCase):
     def test_a_free_issue_is_taken(self):
         github = FakeGitHub(issue())
         tree = self.take(github)
-        self.assertEqual(tree, self.checkout / '.claude' / 'worktrees' / '7-claim')
+        self.assertEqual(tree, self.checkout / 'worktrees' / '7-claim')
         self.assertEqual(git(tree, 'branch', '--show-current').strip(), 'infra/7-claim')
         self.assertIn('refs/heads/infra/7-claim', git(self.checkout, 'ls-remote', '--heads', 'origin'))
         self.assertEqual(github.assigned, [7])
@@ -102,7 +102,7 @@ class Take(unittest.TestCase):
         self.take(FakeGitHub(issue()))
         self.assertEqual(git(self.checkout, 'config', '--get', 'core.hooksPath').strip(), claim.HOOKS)
         # A worktree's Git reads the repository's configuration.
-        tree = self.checkout / '.claude' / 'worktrees' / '7-claim'
+        tree = self.checkout / 'worktrees' / '7-claim'
         self.assertEqual(git(tree, 'config', '--get', 'core.hooksPath').strip(), 'tools/githooks')
 
     def test_an_issue_taken_by_another_session_is_refused_by_its_branch(self):
@@ -182,7 +182,7 @@ class Take(unittest.TestCase):
         github = FakeGitHub(issue())
         self.assertIn('unassigned again', self.refused(github))
         self.assertEqual((github.assigned, github.unassigned), ([7], [7]))
-        self.assertFalse((self.checkout / '.claude' / 'worktrees' / '7-claim').exists())
+        self.assertFalse((self.checkout / 'worktrees' / '7-claim').exists())
         self.assertEqual(git(self.checkout, 'branch', '--list', 'infra/7-claim').strip(), '')
         # The issue is free again: a second try, with the push mended, takes it.
         git(self.checkout, 'config', '--unset', 'remote.origin.pushurl')

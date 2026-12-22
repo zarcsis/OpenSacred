@@ -10,7 +10,7 @@ The original is the developer's own `Sacred.exe` in `OriginalGame/` (a link to t
 ## Start and stop
 
 ```bash
-uv run python -I tools/original/host.py --holder <session> --log-file <scratch>/original.log   # run in the background; one original at a time
+uv run python -I tools/original/host.py --log-file <scratch>/original.log   # run in the background; one original at a time
 uv run python -I tools/game/remote.py --port 15703 wait-state menu           # up, on its main menu
 uv run python -I tools/game/remote.py --port 15703 exec "new-game --class seraphim"
 uv run python -I tools/game/remote.py --port 15703 wait-ready                # in the world, the first windows closed
@@ -26,7 +26,7 @@ It refuses to start while this Windows session is disconnected, its console anot
 
 Stopping the host's background task ends the game within a second (a job object). A run that hangs is ended by stopping that task, never by killing `Sacred.exe` by hand while the host lives.
 
-One original runs on the machine, whichever worktree starts it. `--holder` names the session or worktree holding the original: while the host runs it records the holder, the session, the branch and the worktree in `%LOCALAPPDATA%\OpenSacred\original-holder.json`, removed as the host ends, and a host started meanwhile refuses with them and how long they have held it (#1398); a record whose host is gone is taken over. When the host refuses, wait until the holder finishes (or coordinate with it where your tool supports peer messaging), never ending another session's original (docs/03 §3.5).
+One original runs on the machine, whichever worktree starts it. While the host runs it records its branch, worktree, host pid and optional `--holder` label in `%LOCALAPPDATA%\OpenSacred\original-holder.json`, removed as the host ends, and a host started meanwhile refuses with them and how long they have held it (#1398); a record whose host is gone is taken over. When the host refuses, wait until the holder finishes, never ending another session's original (docs/03 §3.5).
 
 | Option | What it does |
 |---|---|
@@ -39,7 +39,7 @@ One original runs on the machine, whichever worktree starts it. `--holder` names
 | `--mute` | the game's volumes 64, so that it plays its sounds (for the sound traces), while the agent mutes the process's audio session in Windows' mixer, unmuted as the game ends (#3944); never `--sound` while the maintainer may hear it |
 | `--arg WORD` | a word of `Sacred.exe`'s command line, as `--arg tabblocker` (docs/re/window.md) |
 | `--port N` | another port (15703 by default) |
-| `--holder NAME` | who holds the original while the host runs, which a host started meanwhile names as it refuses (#1398) |
+| `--holder NAME` | optional label for who holds the original while the host runs (branch, worktree and pid are always recorded), named in a refusal (#1398) |
 | `--game-dir DIR`, `--agent FILE` | another installation (`OriginalGame/`, else the registry's GOG one, by default), another agent (`tools/original/agent.js` by default) |
 | `--interactive` (`--monitor N`) | the maintainer's play (#551, docs/03 §3.8): the original full screen through dgVoodoo2 on the primary monitor (or the n-th the log lists), scaled with its proportions kept, the maintainer's mouse and keyboard reaching it while it has the foreground; it takes the screen and the focus, so only when the maintainer starts it or asks for it, never for an agent's own check |
 
