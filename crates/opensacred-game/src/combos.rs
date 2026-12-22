@@ -314,7 +314,8 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
 }
 
 /// A press of the right button with a combo on it (the engine's `+0x58` 2, its id at `+0x5A`):
-/// where no combo runs and that one is ready (`0x581A60`), it runs from its first step, on the
+/// where no combo runs and its mark does not hold (`0x530178`, `0x530186`) and that one is ready
+/// (`0x581A60`), it runs from its first step, on the
 /// creature or the body that the cursor picks (`under_cursor`), whatever its side, and the order's
 /// point, the walkable cell under the cursor (`pick`), else where the cursor's line meets the
 /// hero's height (`0x530186` to `0x530276`, kept at `0xAD3EA8`); a combo not ready does nothing,
@@ -339,7 +340,7 @@ fn order(
     heroes: Query<(&GlobalTransform, &Body), (Without<Dies>, Without<crate::hero_held::HeroHeld>)>,
     creatures: Query<(), (Or<(With<Mind>, With<crate::npcs::Corpse>)>, Without<Body>)>,
 ) {
-    if !buttons.just_pressed(MouseButton::Right) || run.running.is_some() {
+    if !buttons.just_pressed(MouseButton::Right) || run.running.is_some() || run.mark {
         return;
     }
     let (Some(id), Some(combos), Some(cursor), Ok((hero, body))) = (
@@ -1436,5 +1437,116 @@ mod tests {
         assert_eq!(regenerating.speed, regenerating.speed_of(magic, physical));
         assert!(regenerating.speed > 1.0);
         assert_eq!(regenerating.regenerated, 2.0 + 0.5 * regenerating.speed);
+    }
+
+    #[test]
+    fn the_players_orders_are_dropped_while_a_combo_runs_or_its_mark_holds() {
+        // docs/re/arts.md, "A hero's combos" (`0x530178`, `0x530186`): a right-button order of an
+        // art, a spell or a combo is dropped while a combo runs or its mark holds.
+        use bevy::camera::CameraProjection;
+        let mut app = App::new();
+        let mut tables = named_tables();
+        tables.weapon_arts[1].classes = 2;
+        let mut arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        arts.learn(1059, 1).unwrap();
+        arts.ready();
+        let mut combos = HeroCombos::default();
+        combos.0[0].steps = [Some((1059, 1)), None, None, None];
+        combos.0[0].time = 10.0;
+        combos.0[0].regenerated = 10.0;
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<ComboRun>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .add_message::<crate::trample::Start>()
+            .insert_resource(crate::hud::Pointer(Some(Vec2::new(400.0, 300.0))))
+            .insert_resource(arts)
+            .insert_resource(combos)
+            .add_systems(Update, (crate::making::aim, order));
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let mut mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.side = 2;
+        let foe = world
+            .spawn((
+                mind,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(foe);
+        let hero = world
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        let press = |app: &mut App, art: u16| {
+            app.world_mut().resource_mut::<crate::making::Selected>().0 = Some(art);
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.reset_all();
+            buttons.press(MouseButton::Right);
+            app.update();
+        };
+
+        // While a combo runs (without `Playing` on the hero), a right press for an art inserts no
+        // `Making`.
+        app.world_mut().resource_mut::<ComboRun>().start(Run {
+            index: 0,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: true,
+            seen: false,
+        });
+        press(&mut app, 1059);
+        assert!(app.world().get::<Making>(hero).is_none());
+
+        // With `running` none and `mark` set, neither an art nor a combo press takes hold.
+        *app.world_mut().resource_mut::<ComboRun>() = ComboRun {
+            running: None,
+            mark: true,
+        };
+        press(&mut app, 1059);
+        assert!(app.world().get::<Making>(hero).is_none());
+        press(&mut app, 0x200);
+        assert!(app.world().resource::<ComboRun>().running.is_none());
+
+        // Once the mark clears, both an art and a combo press take hold.
+        app.world_mut().resource_mut::<ComboRun>().mark = false;
+        press(&mut app, 1059);
+        assert_eq!(app.world().get::<Making>(hero).map(|m| m.art), Some(1059));
+        app.world_mut().entity_mut(hero).remove::<Making>();
+        press(&mut app, 0x200);
+        assert_eq!(
+            app.world()
+                .resource::<ComboRun>()
+                .running
+                .map(|run| run.index),
+            Some(0)
+        );
     }
 }

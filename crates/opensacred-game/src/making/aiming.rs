@@ -70,7 +70,8 @@ pub(crate) fn point_reached(
 /// him ([`stand_refused`]). With Ctrl held a leap, a special arrow or a class's bow art with a
 /// bow in hand is made on bare ground too, at its point, its launch test skipped
 /// ([`opensacred_rules::arts::launch_skipped`]). A press of the left button ends an order not yet
-/// under way. A held hero takes no press (`hero_held`).
+/// under way. While a combo runs or its mark holds, a press of the right button is dropped
+/// (`0x530178`, `0x530186`). A held hero takes no press (`hero_held`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -86,10 +87,11 @@ pub(crate) fn aim(
         Option<Res<crate::daynight::Dungeons>>,
     ),
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
-    (selected, arts, pack, mut tramples): (
+    (selected, arts, pack, combo, mut tramples): (
         Res<Selected>,
         Option<Res<HeroArts>>,
         Option<Res<crate::pickup::Pack>>,
+        Option<Res<crate::combos::ComboRun>>,
         MessageWriter<crate::trample::Start>,
     ),
     (creatures, corpses, ranks, experience, followers, ways, bearers): (
@@ -128,7 +130,9 @@ pub(crate) fn aim(
             }
         }
     }
-    if !buttons.just_pressed(MouseButton::Right) {
+    if !buttons.just_pressed(MouseButton::Right)
+        || combo.is_some_and(|combo| combo.running.is_some() || combo.mark)
+    {
         return;
     }
     let (Some(cursor), Some(art), Some(arts)) = (pointer.0, selected.0, arts) else {
