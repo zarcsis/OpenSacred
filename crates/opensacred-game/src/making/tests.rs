@@ -2366,6 +2366,33 @@ fn the_daemons_emperor_fans_its_bolts_and_her_breath_leaves_her_at_her_acts_part
     stage.run(1.05 - arts::DAEMON_ACTS, true);
     assert_eq!(breaths(&mut stage), 1);
     assert!(stage.regenerating());
+
+    // On foot, 1102 ordered on a creature turns her to the order's point rather than to the
+    // creature (`0x51B764`; docs/re/arts.md, "The Daemon's", #5389).
+    let mut record = weapon_art(1102, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
+    record.launch = 0;
+    let mut stage = Stage::new(9, record);
+    let creature_at = Vec3::X * 200.0;
+    let point = Vec3::Z * 200.0;
+    let goblin = stage.creature(creature_at, true, 40);
+    stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+        art: 1102,
+        target: goblin,
+        point: Some(point),
+        level: None,
+    });
+    stage.run(0.0, true);
+    let facing = stage
+        .app
+        .world()
+        .get::<Transform>(stage.hero)
+        .unwrap()
+        .rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(point) * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {:?}",
+        hero::facing(point)
+    );
 }
 
 #[test]

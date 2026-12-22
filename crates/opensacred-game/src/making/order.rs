@@ -499,12 +499,22 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // From the saddle his order turns the horse with him by its executor, off the
         // line to its target, a shot of a bow as a shot does (`0x4DBAD0`, `0x4DBB70`;
         // docs/re/horses.md, "The mount's turns"; seen, #2908, #4045); an art of no such
-        // turn keeps the pair's facing.
-        let toward = (target - here).with_y(0.0);
-        if gone {
+        // turn keeps the pair's facing. The Daemon's breath 1102 turns her on foot to the
+        // order's point rather than the creature (`0x51B764`; docs/re/arts.md, "The
+        // Daemon's").
+        let breath = arts::style(making.art) == Some(Style::Breath);
+        let toward = if breath {
+            making.point.unwrap_or(target)
+        } else {
+            target
+        };
+        let toward = (toward - here).with_y(0.0);
+        if gone && !breath {
             // Its creature gone, he keeps his facing.
         } else if !riding {
-            transform.rotation = hero::facing(toward);
+            if toward.length() > f32::EPSILON {
+                transform.rotation = hero::facing(toward);
+            }
         } else if let Some(turn) = bow
             .map(|_| opensacred_rules::horses::MountTurn::Shot)
             .or_else(|| arts::mount_turn(arts.kind, making.art, true))
@@ -522,6 +532,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
+        } else if arts::style(making.art) == Some(Style::Breath) {
+            making.point
         } else if changeling || direct_art {
             direct_target.or(making.point)
         } else {
@@ -546,6 +558,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 .get(making.target)
                 .ok()
                 .map(|(at, _)| at.translation())
+        } else if arts::style(making.art) == Some(Style::Breath) {
+            making.point
         } else if changeling || direct_art {
             direct_target.or(making.point)
         } else {
