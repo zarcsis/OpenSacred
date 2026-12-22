@@ -48,6 +48,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         rules,
         dice,
         creatures,
+        dying,
         hits,
         ranks,
         sizes,
@@ -101,7 +102,9 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         .map(|(_, at, ..)| at.translation());
     let first = playing.points.first().copied().unwrap_or(0.5);
     let flat = |v: Vec2| opensacred_rules::minds::Spot::new(v.x, v.y);
-    let hostile_near = |from: Vec2, to: Vec2| -> Vec<(Entity, &Mind)> {
+    // The flamer burns living hostiles alone (`0x516D45`); the cannon strikes every hostile near
+    // its line, living or dead (`0x5174E7`; docs/re/arts.md, "The Dwarf's").
+    let living_hostile_near = |from: Vec2, to: Vec2| -> Vec<Entity> {
         creatures
             .iter()
             .filter(|&(entity, at, mind, health)| {
@@ -112,8 +115,33 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     (flat(from), flat(to)),
                 )
             })
-            .map(|(entity, _, mind, _)| (entity, mind))
+            .map(|(entity, ..)| entity)
             .collect()
+    };
+    let cannon_hostile_near = |from: Vec2, to: Vec2| -> Vec<(Entity, Vec3, &Mind, bool)> {
+        let mut found: Vec<(Entity, Vec3, &Mind, bool)> = creatures
+            .iter()
+            .filter(|&(entity, at, mind, _)| {
+                let size = sizes.get(entity).map_or(crate::arrows::size(0), |s| s.0);
+                arts::line_strikes(
+                    (flat(at.translation().xz()), size),
+                    mind.hostile(),
+                    (flat(from), flat(to)),
+                )
+            })
+            .map(|(entity, at, mind, health)| (entity, at.translation(), mind, health.current > 0))
+            .collect();
+        found.extend(dying.iter().filter_map(|(entity, at, mind, stashed)| {
+            let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+            let size = sizes.get(entity).map_or(crate::arrows::size(0), |s| s.0);
+            arts::line_strikes(
+                (flat(at.translation().xz()), size),
+                mind.hostile(),
+                (flat(from), flat(to)),
+            )
+            .then(|| (entity, at.translation(), mind, false))
+        }));
+        found
     };
     match playing.style {
         Style::Flamer => {
@@ -164,9 +192,8 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                             })
                     };
                     let burned: Vec<Entity> =
-                        hostile_near(from, from + facing * arts::FLAMES_LENGTH)
+                        living_hostile_near(from, from + facing * arts::FLAMES_LENGTH)
                             .into_iter()
-                            .map(|(entity, _)| entity)
                             .filter(|&entity| reached(entity))
                             .collect();
                     if !burned.is_empty() {
@@ -264,18 +291,14 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 heights.passes(crate::paths::cell_of(at.x, at.y), level)
             });
             let far = from + direction * reach;
-            // Each creature near the line once
+            // Each creature near the line once, living or dead
             // (docs/decisions/arts.md, "Cannon strikes each creature near its line once").
-            let struck = hostile_near(from, far);
+            let struck = cannon_hostile_near(from, far);
             info!("making: {} shoots {} creatures", making.art, struck.len());
-            for (entity, mind) in struck {
+            for (entity, at, mind, alive) in struck {
                 // Its impact at the creature along the line's far end less it
                 // (`0x517A10`, `gun_fires`).
-                let away = creatures
-                    .get(entity)
-                    .ok()
-                    .and_then(|(_, at, _, _)| (far - at.translation().xz()).try_normalize())
-                    .unwrap_or(direction);
+                let away = (far - at.xz()).try_normalize().unwrap_or(direction);
                 impacts.write(crate::gun_fires::Impact {
                     on: entity,
                     direction: Vec3::new(away.x, 0.0, away.y),
@@ -299,7 +322,8 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     ward: false,
                     object: false,
                 });
-                if !mind.big
+                if alive
+                    && !mind.big
                     && knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity))
                 {
                     hit_clip(commands, entity, arts::CANNON_KNOCK);

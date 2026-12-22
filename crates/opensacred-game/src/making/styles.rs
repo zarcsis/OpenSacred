@@ -79,6 +79,7 @@ pub(super) type Lying<'w, 's> = Query<
     'w,
     's,
     (
+        Entity,
         &'static GlobalTransform,
         Option<&'static Mind>,
         Option<&'static crate::npcs::Stashed>,
