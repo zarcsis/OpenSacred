@@ -37,7 +37,7 @@ pub(crate) fn script_records(
             Option<&mut fight::Health>,
             Option<&Talk>,
             Option<&mut buildings::Layered>,
-            Option<&Called>,
+            (Option<&Called>, Has<crate::riding::OwnHorse>),
         ),
         (Without<Dies>, Without<hero::Body>),
     >,
@@ -302,9 +302,10 @@ pub(crate) fn script_records(
                 envision(commands.entity(entity), corpse.creature);
             }
         }
-        for (entity, _, on_death, mut transform, mut mind, way, _, talk, ..) in creatures
-            .iter_mut()
-            .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == name))
+        for (entity, _, on_death, mut transform, mut mind, way, _, talk, _, (_, own_horse)) in
+            creatures
+                .iter_mut()
+                .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == name))
         {
             if let Some(hire) = state.hire {
                 commands
@@ -377,7 +378,9 @@ pub(crate) fn script_records(
                 if state.stocked {
                     mind.dialogue = false;
                 }
-                if let Some(trader) = &state.stock {
+                if let Some(trader) = &state.stock
+                    && !own_horse
+                {
                     commands.entity(entity).insert(crate::stables::Stabled {
                         trader: trader.clone(),
                     });
@@ -424,7 +427,8 @@ pub(crate) fn script_records(
                 crate::pickup::take_named(world, &name);
             });
         }
-        for (entity, named, on_death, transform, mind, way, health, _, _, called) in &mut creatures
+        for (entity, named, on_death, transform, mind, way, health, _, _, (called, _)) in
+            &mut creatures
         {
             let member = match &change {
                 Regrouped::Group(state) => {

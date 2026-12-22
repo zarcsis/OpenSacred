@@ -343,9 +343,9 @@ fn truncated(x: f32) -> u32 {
 pub struct OwnHorse;
 
 /// Makes `horse` the hero's own (the owners linked both ways, `0x555300`): no sector keeps it
-/// any longer, and it goes with the game alone. A horse owned before is no longer, and throws
-/// down its bridle, its slot 0's, wherever it wears one (`0x55C640`, `0x4E9900(0)`;
-/// docs/decisions/horses.md, "The old horse's bridle thrown by its own slot").
+/// any longer, no stable's any longer, and it goes with the game alone. A horse owned before is no
+/// longer, and throws down its bridle, its slot 0's, wherever it wears one (`0x55C640`,
+/// `0x4E9900(0)`; docs/decisions/horses.md, "The old horse's bridle thrown by its own slot").
 pub fn own(world: &mut World, horse: Entity) {
     let before = world.get_resource::<Owned>().and_then(|owned| owned.0);
     if let Some(before) = before.filter(|&before| before != horse)
@@ -376,7 +376,9 @@ pub fn own(world: &mut World, horse: Entity) {
         streamer.disown(horse);
     }
     if let Ok(mut entity) = world.get_entity_mut(horse) {
-        entity.insert((OwnHorse, DespawnOnExit(AppState::InGame)));
+        entity
+            .remove::<crate::stables::Stabled>()
+            .insert((OwnHorse, DespawnOnExit(AppState::InGame)));
     }
 }
 
@@ -1866,5 +1868,22 @@ mod tests {
         assert!(text(&running[5]).ends_with(" (7)"), "{}", text(&running[5]));
         let ending = description(None, &described(Some((0.4, 0.0))));
         assert!(text(&ending[4]).ends_with("s (0s)"), "{}", text(&ending[4]));
+    }
+
+    #[test]
+    fn owning_a_stabled_horse_removes_stabled() {
+        let mut world = World::new();
+        let horse = world
+            .spawn((
+                Horse { class: 1 },
+                crate::stables::Stabled {
+                    trader: "res:17136".into(),
+                },
+            ))
+            .id();
+        own(&mut world, horse);
+        assert_eq!(world.resource::<Owned>().0, Some(horse));
+        assert!(world.get::<OwnHorse>(horse).is_some());
+        assert!(world.get::<crate::stables::Stabled>(horse).is_none());
     }
 }
