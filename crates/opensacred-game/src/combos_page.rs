@@ -55,7 +55,7 @@ const WHITE: u32 = 0xFFFF_FFFF;
 const TOOLTIP: &str = "UI_TOOLTIP_COMBOSYMBOL";
 /// The controls' own text, their tooltip while the combat master's window shows (the text 9937,
 /// which bids the player put the symbol in at the master; seen, #3113).
-const MASTER_TOOLTIP: u32 = 9937;
+const MASTER_TOOLTIP: &str = "9937";
 const TOOLTIP_FROM: Vec2 = Vec2::new(48.0, 80.0);
 
 /// The files of the backgrounds and the symbols, found once.
@@ -281,11 +281,11 @@ fn tooltip(
         return;
     };
     let text = texts.as_deref().and_then(|texts| {
-        if master.is_some() {
-            texts.id(MASTER_TOOLTIP)
+        texts.named(if master.is_some() {
+            MASTER_TOOLTIP
         } else {
-            texts.named(TOOLTIP)
-        }
+            TOOLTIP
+        })
     });
     if let Some(text) = text {
         spawn_tip(
@@ -432,5 +432,38 @@ mod tests {
                 vec![(Val::Px(centre.x), Val::Px(centre.y))]
             )
         );
+    }
+
+    #[test]
+    fn a_symbol_rested_on_with_the_masters_window_open_shows_text_9937() {
+        // docs/re/arts.md, "The combos page": while the combat master's window shows, a control's
+        // tooltip is the text named `9937` (#5357).
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(Shown(true))
+            .insert_resource(Page(PAGE))
+            .insert_resource(crate::master::Master::showing(Entity::PLACEHOLDER))
+            .insert_resource(Texts::of(&format!(
+                "{} = Put symbol at master\n",
+                opensacred_data::text::message(MASTER_TOOLTIP)
+            )))
+            .add_systems(Update, tooltip);
+        pointed(app.world_mut(), symbol(0));
+        for ms in [0, 400] {
+            app.world_mut()
+                .resource_mut::<Time<Real>>()
+                .update_with_duration(Duration::from_millis(ms));
+            app.update();
+        }
+        let world = app.world_mut();
+        let spans: String = world
+            .query::<&TextSpan>()
+            .iter(world)
+            .map(|span| span.0.clone())
+            .collect();
+        assert_eq!(spans, "Put symbol at master");
     }
 }
