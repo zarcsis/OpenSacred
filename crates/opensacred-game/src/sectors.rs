@@ -87,6 +87,13 @@ impl Built {
         }
         stage(self.statics.staged(), images, taken.then_some(bytes))
     }
+
+    /// Gives back to `pool` any tile sheets this sector already staged before it was discarded.
+    fn release(&self, pool: &mut SheetPool) {
+        for &sheet in self.ground.taken() {
+            pool.release(sheet);
+        }
+    }
 }
 
 /// Adds the next of `textures` not added yet to `images`, [`UPLOAD_PER_FRAME`] bytes of them and
@@ -313,6 +320,18 @@ impl Streamer {
         self.building.insert(at, task);
     }
 
+    /// Drops ready sectors outside `near` and releases any tile sheets they already staged in
+    /// `pool`.
+    fn drop_far(&mut self, near: &HashSet<(u32, u32)>, pool: &mut SheetPool) {
+        self.ready.retain(|(at, built)| {
+            let keep = near.contains(at);
+            if !keep {
+                built.release(pool);
+            }
+            keep
+        });
+    }
+
     /// Takes sector `at` built: ready to spawn, or missing where the grid has none or its build
     /// failed.
     fn finish(&mut self, at: (u32, u32), result: Building) {
@@ -420,9 +439,7 @@ pub fn leave(
     }
     if let (Some(streamer), Some(mut pool)) = (streamer, pool) {
         for (_, built) in &streamer.ready {
-            for &sheet in built.ground.taken() {
-                pool.release(sheet);
-            }
+            built.release(&mut pool);
         }
     }
 }
@@ -490,6 +507,24 @@ fn around((x, y): (i64, i64), radius: i64) -> impl Iterator<Item = (u32, u32)> {
         .flat_map(move |dy| (-radius..=radius).map(move |dx| (x + dx, y + dy)))
         .filter(|&(x, y)| (0..GRID).contains(&x) && (0..GRID).contains(&y))
         .filter_map(|(x, y)| Some((u32::try_from(x).ok()?, u32::try_from(y).ok()?)))
+}
+
+/// The sectors within `radius` of `here`, ordered nearest to `point` on the ground first
+/// (breaking ties by grid coordinates) so background warming builds the sectors the hero is
+/// closest to before the far corners.
+fn nearest_around(point: Vec3, here: (i64, i64), radius: i64) -> Vec<(u32, u32)> {
+    let side = SIDE as f32;
+    let distance_sq = |at: (u32, u32)| {
+        let centre = iso::ground((at.0 as f32 + 0.5) * side, (at.1 as f32 + 0.5) * side);
+        (centre - point).xz().length_squared()
+    };
+    let mut sectors: Vec<(u32, u32)> = around(here, radius).collect();
+    sectors.sort_by(|&a, &b| {
+        distance_sq(a)
+            .total_cmp(&distance_sq(b))
+            .then_with(|| a.cmp(&b))
+    });
+    sectors
 }
 
 /// What the world's camera shows about the point it looks at: half its width and half its
@@ -637,8 +672,8 @@ pub fn stream(
     };
     let here = sector_of(point);
     let near: HashSet<(u32, u32)> = around(here, KEEP_RADIUS).collect();
-    // Built for a place the hero has left.
-    streamer.ready.retain(|(at, _)| near.contains(at));
+    // Built for a place the hero has left: give back any staged tile sheets too (#5899).
+    streamer.drop_far(&near, &mut pool);
     // A hero that arrives somewhere sees its place whole in its frame, as the original's (#1650),
     // and a walk never shows a sector missing.
     let at_once = streamer.at_once(point, view, fixed.is_some());
@@ -747,7 +782,7 @@ pub fn stream(
         streamer.loaded.insert(at, entities);
     }
 
-    for at in around(here, LOAD_RADIUS) {
+    for at in nearest_around(point, here, LOAD_RADIUS) {
         if streamer.building.len() >= BUILDING_AT_ONCE {
             break;
         }
@@ -1474,5 +1509,74 @@ mod tests {
         let handle = handle.clone();
         assert_eq!(first.handle(&mut images), handle);
         assert_eq!(images.len(), 4);
+    }
+
+    #[test]
+    fn discarding_a_far_ready_sector_releases_its_staged_sheets() {
+        let mut images = Assets::<Image>::default();
+        let mut pool = SheetPool::new(&mut images);
+        let sheet = || {
+            Arc::new(terrain::Rgba {
+                width: crate::sheet_pool::SHEET,
+                height: crate::sheet_pool::SHEET,
+                pixels: vec![0; 4 * crate::sheet_pool::SHEET * crate::sheet_pool::SHEET],
+            })
+        };
+        let sector = |x, y| Sector {
+            x,
+            y,
+            id: x + 100 * y,
+            liquids: [0; 2],
+            cells: Vec::new(),
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let make = |at: (u32, u32),
+                    ids: &[u32],
+                    images: &mut Assets<Image>,
+                    pool: &mut SheetPool| {
+            let s = sector(at.0, at.1);
+            let mut built = Built {
+                liquids: liquids::build(&s),
+                sector: s,
+                ground: terrain::Ground::with_sheets(ids.iter().map(|&id| (id, sheet())).collect()),
+                statics: statics::Statics::default(),
+            };
+            built.stage(images, pool);
+            built
+        };
+        let far = make((10, 10), &[100, 101], &mut images, &mut pool);
+        let kept = make((50, 50), &[101, 102], &mut images, &mut pool);
+        assert_eq!(pool.held(), 3);
+        let mut streamer = Streamer::empty(shared());
+        streamer.ready.push(((10, 10), far));
+        streamer.ready.push(((50, 50), kept));
+        let near: HashSet<(u32, u32)> = around((50, 50), KEEP_RADIUS).collect();
+        streamer.drop_far(&near, &mut pool);
+        assert_eq!(streamer.ready.len(), 1);
+        assert_eq!(streamer.ready[0].0, (50, 50));
+        // Sheet 100 was only held by the discarded sector and is freed; 101 and 102 stay held by
+        // the kept sector.
+        assert_eq!(pool.held(), 2);
+        assert!(pool.layer(100).is_none());
+        assert!(pool.layer(101).is_some() && pool.layer(102).is_some());
+        // Teleporting away from the remaining sector frees its sheets too.
+        streamer.drop_far(&HashSet::new(), &mut pool);
+        assert!(streamer.ready.is_empty());
+        assert_eq!(pool.held(), 0);
+    }
+
+    #[test]
+    fn warming_orders_sectors_nearest_to_the_hero_first() {
+        let side = SIDE as f32;
+        // Standing near the east edge of sector (50, 50), its own sector comes first and the
+        // eastern neighbour (51, 50) next, before the northwest corner (49, 49).
+        let point = iso::ground(50.9 * side, 50.5 * side);
+        let ordered = nearest_around(point, (50, 50), LOAD_RADIUS);
+        assert_eq!(ordered.len(), 9);
+        assert_eq!(ordered[0], (50, 50));
+        assert_eq!(ordered[1], (51, 50));
+        assert_ne!(ordered[ordered.len() - 1], (51, 50));
     }
 }
