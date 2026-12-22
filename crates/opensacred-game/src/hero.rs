@@ -721,11 +721,6 @@ impl Clips {
         self.stance.clone()
     }
 
-    /// The idle clip's node.
-    pub fn idle(&self) -> AnimationNodeIndex {
-        self.idle
-    }
-
     /// Its graph, which a new model or new clips make anew ([`spawn`]).
     pub fn graph_id(&self) -> AssetId<AnimationGraph> {
         self.graph.id()

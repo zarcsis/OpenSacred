@@ -7,9 +7,9 @@
 //! against the undead too (#3385).
 //!
 //! A player's hero knocked back by a creature's whirlwind (#2901, [`Pushed`]): it leaves what it
-//! does, stands in its idle clip and slides away from the whirlwind's caster until it has gone the knock's
-//! distance, which each new strike sets anew (the event of the kind 3, `0x531AF7`, which the
-//! original's hero takes as a creature does; seen 2026-11-19).
+//! does, lays its standing clip at once and slides away from the whirlwind's caster until it has
+//! gone the knock's distance, which each new strike sets anew (the event of the kind 3,
+//! `0x531AF7`, which the original's hero takes as a creature does; seen 2026-11-19).
 //!
 //! A player's hero knocked back by the type 56's dash ([`Knock`], #4133) or by a creature's
 //! whirlwind slides so and is held 3 s from each knock ([`KnockHeld`], #4147, #4152): it takes no
@@ -22,7 +22,6 @@
 //! object 874, #3023). It lies turned to its attacker, and its terror fells no creature
 //! meanwhile (`fight::terrify`, #3079).
 
-use bevy::animation::RepeatAnimation;
 use bevy::prelude::*;
 use opensacred_rules::arts::{KNOCKBACK_SPEED, KNOCKBACK_STEP};
 use opensacred_rules::fight::KNOCKED_BACK;
@@ -213,15 +212,49 @@ fn unhold(mut commands: Commands, time: Res<Time>, mut heroes: Query<(Entity, &m
 }
 
 /// The hero knocked back by a whirlwind (#2901) leaves what it does as it is first knocked, its
-/// walk, its attack and its art, and stands in its idle clip (`0x54E6D0(0, 1)`).
+/// walk, its attack and its art, and lays its standing clip at once, looped (`0x54E6D0(0, 1)`):
+/// nothing where it already stands idle or its health is below 2, nor a new transition where its
+/// standing clip already plays or blends in.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's query carries the hero's optional components"
+)]
 fn pushed(
     mut commands: Commands,
     clips: Option<Res<Clips>>,
     speed: Res<GameSpeed>,
-    mut heroes: Query<(Entity, &mut Body), Added<Pushed>>,
+    nearest: Option<Res<crate::crowd::Nearest>>,
+    mut heroes: Query<
+        (
+            Entity,
+            &mut Body,
+            Option<&Health>,
+            Option<&crate::fight::Holding>,
+            Option<&crate::riding::Seat>,
+            Option<&crate::effects::Effects>,
+            (
+                Has<crate::attack::Attack>,
+                Has<crate::attack::Striking>,
+                Has<crate::making::Making>,
+                Has<crate::making::Playing>,
+            ),
+        ),
+        Added<Pushed>,
+    >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    for (hero, mut body) in &mut heroes {
+    let empty_nearest = crate::crowd::Nearest::default();
+    let nearest = nearest.as_deref().unwrap_or(&empty_nearest);
+    for (hero, mut body, health, holding, seat, effects, (attack, striking, making, playing)) in
+        &mut heroes
+    {
+        let idle = body.moving().is_none()
+            && !body.ordered()
+            && body.target().is_none()
+            && !(attack || striking || making || playing);
+        if idle || health.is_some_and(|health| health.current < 2) {
+            continue;
+        }
         body.stop();
         commands.entity(hero).try_remove::<(
             crate::attack::Attack,
@@ -233,10 +266,13 @@ fn pushed(
             && let Some(player) = clips.player
             && let Ok((mut player, mut transitions)) = players.get_mut(player)
         {
-            transitions
-                .play(&mut player, clips.idle(), BLEND)
-                .set_repeat(RepeatAnimation::Count(crate::hero::STOP_LOOPS))
-                .set_speed(speed.0);
+            let standing = clips.standing(nearest, holding, (seat.is_some(), effects));
+            if transitions.get_main_animation() != Some(standing) {
+                transitions
+                    .play(&mut player, standing, std::time::Duration::ZERO)
+                    .repeat()
+                    .set_speed(speed.0);
+            }
         }
     }
 }
@@ -467,6 +503,90 @@ mod tests {
             (moved.x - 80.0).abs() < 0.01 && moved.z.abs() < 0.01,
             "{moved}"
         );
+    }
+
+    #[test]
+    fn a_push_lays_the_standing_clip_at_once_when_acting_and_leaves_an_idle_hero() {
+        // docs/re/arts.md, "The kicks" (`0x54E6D0(0, 1)`): a walking hero pushed lays its standing
+        // clip with no blend, looped; an idle hero in its standing clip starts no new transition;
+        // a hero of health below 2 is not stopped.
+        use bevy::animation::RepeatAnimation;
+        let run = |moving: bool, health: u32, start_node: AnimationNodeIndex| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    10,
+                )))
+                .insert_resource(GameSpeed(1.0))
+                .add_systems(
+                    Update,
+                    (
+                        pushed,
+                        bevy::animation::transition::advance_transitions,
+                        bevy::animation::transition::expire_completed_transitions,
+                    )
+                        .chain(),
+                );
+            app.update();
+            let mut anim_player = AnimationPlayer::default();
+            let mut transitions = AnimationTransitions::new();
+            transitions
+                .play(&mut anim_player, start_node, Duration::ZERO)
+                .repeat()
+                .seek_to(0.25);
+            let player = app.world_mut().spawn((anim_player, transitions)).id();
+            let clips = Clips::played_by(player);
+            let idle = clips.standing(&crate::crowd::Nearest::default(), None, (false, None));
+            app.insert_resource(clips);
+            let mut body = Body::standing();
+            if moving {
+                body.send(Vec3::X * 200.0);
+            }
+            let hero = app
+                .world_mut()
+                .spawn((
+                    body,
+                    Health {
+                        current: health,
+                        most: 100,
+                        level: 1,
+                    },
+                    Pushed {
+                        by: Entity::PLACEHOLDER,
+                        left: 60.0,
+                    },
+                ))
+                .id();
+            app.update();
+            let world = app.world();
+            let ap = world.get::<AnimationPlayer>(player).unwrap();
+            let tr = world.get::<AnimationTransitions>(player).unwrap();
+            let ordered = world.get::<Body>(hero).unwrap().ordered();
+            (
+                idle,
+                ordered,
+                tr.get_main_animation(),
+                ap.animation(idle).map(|a| (a.repeat_mode(), a.seek_time())),
+                ap.animation(start_node).is_some(),
+            )
+        };
+        let walk = AnimationNodeIndex::new(1);
+        // Walking hero pushed: stops, plays standing at once (no blend leaving walk active), looped.
+        let (idle, ordered, main, idle_state, walk_active) = run(true, 100, walk);
+        assert!(!ordered);
+        assert_eq!(main, Some(idle));
+        assert_eq!(idle_state, Some((RepeatAnimation::Forever, 0.0)));
+        assert!(!walk_active);
+        // Idle hero already in standing clip: no new transition (seek_time kept at 0.25).
+        let (idle, _, main, idle_state, _) = run(false, 100, AnimationNodeIndex::new(0));
+        assert_eq!(main, Some(idle));
+        assert_eq!(idle_state, Some((RepeatAnimation::Forever, 0.25)));
+        // Health below 2: not stopped, walk kept.
+        let (_, ordered, main, idle_state, walk_active) = run(true, 1, walk);
+        assert!(ordered);
+        assert_eq!(main, Some(walk));
+        assert_eq!(idle_state, None);
+        assert!(walk_active);
     }
 
     #[test]
