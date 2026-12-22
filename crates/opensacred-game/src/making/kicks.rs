@@ -16,6 +16,7 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
         experience,
         dice,
         creatures,
+        dying,
         children,
         bones,
         hits,
@@ -57,16 +58,36 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
         return;
     }
     arts.start_with(making.art, 1.0, None);
-    if let Ok((_, _, _, health)) = creatures.get(playing.target)
-        && health.current > 0
-    {
+    // The let-go acts on the target found by its id whether living or dead (`0x5013F5`–
+    // `0x501769`; docs/re/arts.md, "The Gladiator's").
+    let target = creatures
+        .get(playing.target)
+        .ok()
+        .map(|(_, _, _, health)| {
+            (
+                health.level,
+                ways.get(playing.target).ok().and_then(|way| way.level),
+            )
+        })
+        .or_else(|| {
+            let (_, mind, stashed) = dying.get(playing.target).ok()?;
+            let mind = mind.or(stashed.map(|stashed| &stashed.mind))?;
+            let level = ways
+                .get(playing.target)
+                .ok()
+                .map(|way| way.level)
+                .or_else(|| stashed.map(|stashed| stashed.way.level))
+                .flatten();
+            Some((mind.thinks.level, level))
+        });
+    if let Some((target_level, level)) = target {
         let speed = arts
             .tables
             .weapon_arts
             .iter()
             .find(|a| a.id == making.art)
             .map_or(0.0, |record| {
-                arts::backbreaker_throw(record, playing.level, experience.level, health.level)
+                arts::backbreaker_throw(record, playing.level, experience.level, target_level)
             });
         let hand = bone(
             hero,
@@ -75,7 +96,6 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
             (bones, worn),
         )
         .unwrap_or(here);
-        let level = ways.get(playing.target).ok().and_then(|way| way.level);
         let ground = heights.standing(hand.x, hand.z, level).unwrap_or(here.y);
         let flight = arts::backbreaker_flight(
             (
@@ -100,7 +120,7 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
             .get(playing.target)
             .is_ok_and(|rank| rank.0 == opensacred_rules::fight::Rank::Boss);
         let roll = dice.0.below(100);
-        if !arts::backbreaker_holds(playing.level, health.level, boss, roll) {
+        if !arts::backbreaker_holds(playing.level, target_level, boss, roll) {
             commands
                 .entity(playing.target)
                 .entry::<Mind>()
