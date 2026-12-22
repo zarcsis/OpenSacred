@@ -1001,3 +1001,82 @@ fn a_summons_place_is_on_the_circle_about_its_caster_through_its_target_where_it
         None
     );
 }
+
+#[test]
+fn demon_fire_50_and_fan_of_flames_71_do_not_act_when_their_target_is_gone() {
+    // docs/re/arts.md, "The creatures' own spells" (#5406): spells 50 and 71 act only while their
+    // order's target is still in the world.
+    let spell = |id: u16| opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[10, 0]; 3],
+        caps: [0; 3],
+        element: 1,
+        classes: 0,
+        flags: 0,
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![spell(casts::DEMON_FIRE), spell(casts::FAN_OF_FLAMES)],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        })
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::spits::Spat>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_systems(Update, act);
+    let here = crate::iso::ground(2.5, 0.5);
+    let point = crate::iso::ground(5.5, 0.5);
+    let gone = app.world_mut().spawn_empty().id();
+    app.world_mut().despawn(gone);
+    let spawn_caster = |world: &mut World, spell_id: u16, creature: u32, target: Entity| {
+        world
+            .spawn((
+                Casting::new(spell_id, 0, target, point),
+                ClipActs,
+                Transform::from_translation(here),
+                Mind::new(here, 0, (true, false), None, [70.0, 180.0], (creature, 10)),
+                InTheWay::of(2, 0, None),
+            ))
+            .id()
+    };
+    // With the target despawned before the act, neither 50 nor 71 spawns its objects or fires.
+    spawn_caster(app.world_mut(), casts::DEMON_FIRE, 134, gone);
+    spawn_caster(app.world_mut(), casts::FAN_OF_FLAMES, 140, gone);
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(world.query::<&HomingFire>().iter(world).count(), 0);
+    assert_eq!(world.query::<&Flame>().iter(world).count(), 0);
+    assert!(
+        world
+            .resource_mut::<Messages<crate::fx::SmallFire>>()
+            .drain()
+            .next()
+            .is_none()
+    );
+    // With a living target present in the world, both act normally.
+    let target = world.spawn(GlobalTransform::from_translation(point)).id();
+    spawn_caster(world, casts::DEMON_FIRE, 134, target);
+    spawn_caster(world, casts::FAN_OF_FLAMES, 140, target);
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(world.query::<&HomingFire>().iter(world).count(), 1);
+    assert!(world.query::<&Flame>().iter(world).count() > 0);
+}

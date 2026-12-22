@@ -15,9 +15,13 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
     let Spelled {
         damages,
         here,
+        target,
         direction,
         ..
     } = *spelled;
+    if target.is_none() {
+        return;
+    }
     // Its rows along the line to the target, each flame where it may be walked on,
     // bursting as the wave from the prince comes to it.
     // Not followed (#5420): the fan's act plays 2095 and 2064.
