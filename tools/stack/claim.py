@@ -170,10 +170,13 @@ def hooks(git):
         print(f'core.hooksPath is {HOOKS} now: the Git hooks check each commit and push (docs/03 §3.4)')
 
 
-def take(number, slug, base, root=ROOT, github=None, dry_run=False):
-    """Take the issue `number` into work as `<type>/<number>-<slug>` from `base`: the worktree's path."""
+def take(number, slug, base, root=ROOT, github=None, dry_run=False, slot=None, also=()):
+    """Take `number` (and any `also` issues for a batch PR) into work as `<type>/<number>-<slug>` from `base`: the
+    worktree's path. With `slot`, reuse or create `worktrees/slot-<slot>` so incremental build caches stay warm."""
     if not SLUG.fullmatch(slug):
         raise SystemExit(f'a slug is lower-case words joined by hyphens, not {slug!r}')
+    if slot is not None and not SLUG.fullmatch(slot):
+        raise SystemExit(f'a slot is lower-case words joined by hyphens, not {slot!r}')
     git, github = Git(root), github or GitHub(root)
     git.run('fetch', '--quiet', REMOTE)
     # As `git worktree add` names it, and a commit: `^{commit}` alone would pick the one commit among the objects of an
@@ -183,44 +186,83 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
         raise SystemExit(f'the base {base} names no commit: give a branch, such as {REMOTE}/<type>/<N>-<slug> of a '
                          "pull request, not the pull request's number")
     account = github.account()
-    issue = github.issue(number)
-    refusal = foreign(issue, account)
-    if refusal:
-        raise SystemExit(refusal)
+    numbers = [number] + [n for n in also if n != number]
+    issues = [github.issue(n) for n in numbers]
+    for issue in issues:
+        refusal = foreign(issue, account)
+        if refusal:
+            raise SystemExit(refusal)
     base_branch = base.removeprefix(f'{REMOTE}/')
     base_author = None if base_branch == MAIN else github.pr_of(base_branch)
     if base_author not in (None, account):
         raise SystemExit(f'the base {base} is the branch of a pull request by {base_author}, not by {account}: a '
                          'stack is built on the account\'s own pull requests alone (#1421)')
     prs = [pr for pr in github.open_prs(account) if login(pr) == account]
-    reasons = holders(issue, prs, branches(git, number))
-    if reasons:
-        raise SystemExit(f"#{number} ({issue['title']}) is held: {'; '.join(reasons)}. Leave it to its holder")
-    blocking = blockers(issue)
-    if blocking:
-        raise SystemExit(f"#{number} ({issue['title']}) is blocked by {', '.join(blocking)}: it waits until they are "
-                         'closed')
+    for issue in issues:
+        n = issue['number']
+        reasons = holders(issue, prs, branches(git, n))
+        if reasons:
+            raise SystemExit(f"#{n} ({issue['title']}) is held: {'; '.join(reasons)}. Leave it to its holder")
+        blocking = blockers(issue)
+        if blocking:
+            raise SystemExit(f"#{n} ({issue['title']}) is blocked by {', '.join(blocking)}: it waits until they are "
+                             'closed')
+        kind(issue)
+    issue = issues[0]
     branch = f'{kind(issue)}/{number}-{slug}'
     checkout = Path(git.out('rev-parse', '--path-format=absolute', '--git-common-dir')).parent
-    tree = checkout / 'worktrees' / f'{number}-{slug}'
-    if tree.exists():
+    tree = checkout / 'worktrees' / (f'slot-{slot}' if slot is not None else f'{number}-{slug}')
+    reusing = slot is not None and tree.exists()
+    if reusing:
+        if not (tree / '.git').is_file():
+            raise SystemExit(f'{tree} exists and is not a git worktree')
+        if Git(tree).out('status', '--porcelain=v1').strip():
+            raise SystemExit(f'{tree} has uncommitted changes: commit, push or clean it before reusing the slot')
+    elif tree.exists():
         raise SystemExit(f'{tree} exists already')
     if dry_run:
-        print(f"#{number} ({issue['title']}) is free: it would be {branch} from {base} in {tree}")
+        extra = f' (with {", ".join(f"#{n}" for n in numbers[1:])})' if len(numbers) > 1 else ''
+        action = 'reuse' if reusing else 'in'
+        print(f"#{number} ({issue['title']}){extra} is free: it would be {branch} from {base} {action} {tree}")
         return tree
     hooks(git)
-    github.assign(number)
+    assigned = []
     try:
-        add(git, tree, branch, base)
+        for n in numbers:
+            github.assign(n)
+            assigned.append(n)
+        if reusing:
+            switch_slot(git, tree, branch, base)
+        else:
+            add(git, tree, branch, base)
     except SystemExit as failed:
-        github.unassign(number)
-        raise SystemExit(f'{failed}\n#{number} is unassigned again, its worktree and branch gone') from None
+        for n in assigned:
+            github.unassign(n)
+        back = ', '.join(f'#{n}' for n in assigned)
+        raise SystemExit(f'{failed}\n{back} unassigned again, branch gone') from None
     print(f"took #{number} ({issue['title']}): {branch} from {base}, pushed")
+    for extra_issue in issues[1:]:
+        print(f"  also #{extra_issue['number']} ({extra_issue['title']})")
     others = [name for name in pushed(git, number) if name != branch]
     if others:
         print(f"but another branch of #{number} is on {REMOTE} too: {', '.join(others)}; coordinate before continuing")
     print(f'worktree {tree}: work in this directory (switch your workspace to it, or pass its path to tools)')
     return tree
+
+
+def switch_slot(git, tree, branch, base):
+    """Switches an existing clean slot worktree `tree` to a new branch `branch` at `base` and pushes it, or restores
+    its previous checkout on failure."""
+    slot_git = Git(tree)
+    prev_branch = slot_git.out('branch', '--show-current').strip()
+    prev_ref = prev_branch or slot_git.out('rev-parse', 'HEAD').strip()
+    slot_git.run('checkout', '--quiet', '--no-track', '-b', branch, base)
+    try:
+        slot_git.run('push', '--quiet', '--set-upstream', REMOTE, branch)
+    except SystemExit:
+        slot_git.run('checkout', '--quiet', prev_ref, check=False)
+        git.run('branch', '-D', branch, check=False)
+        raise
 
 
 def add(git, tree, branch, base):
@@ -239,9 +281,12 @@ def main():
     parser.add_argument('number', type=int, help='the issue')
     parser.add_argument('slug', help="the branch's and the worktree's name after the number, as `claim`")
     parser.add_argument('--base', default=f'{REMOTE}/{MAIN}', help=f'the branch to start from ({REMOTE}/{MAIN})')
+    parser.add_argument('--slot', help='reuse or create `worktrees/slot-<slot>` to keep incremental build caches warm')
+    parser.add_argument('--also', type=int, nargs='+', default=[],
+                        help='extra related issues claimed into the same batch branch')
     parser.add_argument('--dry-run', action='store_true', help='only the checks')
     args = parser.parse_args()
-    take(args.number, args.slug, args.base, dry_run=args.dry_run)
+    take(args.number, args.slug, args.base, dry_run=args.dry_run, slot=args.slot, also=args.also)
     rules.tell(Git(ROOT))
 
 

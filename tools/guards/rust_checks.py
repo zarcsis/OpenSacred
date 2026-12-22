@@ -33,6 +33,9 @@ WORKSPACE_FILES = {'Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rust-toolchain.to
 DOCS_CRATE = 'opensacred-docs'
 DOCS_FILES = {'AGENTS.md', 'README.md', 'PLAN.md', 'CONTRIBUTING.md', 'CLAUDE.md'}
 DOCS_DIRS = ('docs/', '.agents/', '.github/', 'tools/')
+# A crate whose standalone `-p` build unifies workspace features differently from `--workspace`
+# (ci.yml): checking the whole workspace avoids a duplicate compile and matches CI.
+WORKSPACE_UNIFIED = {'opensacred-game'}
 STAMP = ROOT / 'target' / 'guards' / 'check.ok'
 # What the branch is compared with: where it left this, its changes begin.
 MAIN = 'origin/main'
@@ -230,7 +233,7 @@ def select(paths, packages):
     while True:
         dependents = {name for name, (_, deps) in packages.items() if deps & selected} - selected
         if not dependents:
-            return selected
+            return None if selected & WORKSPACE_UNIFIED else selected
         selected |= dependents
 
 
