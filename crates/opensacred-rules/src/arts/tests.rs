@@ -2935,14 +2935,18 @@ fn a_rundums_regeneration_starts_by_its_class() {
     );
     assert!(!rundum_hops(1000) && !rundum_hops(1057) && !rundum_hops(DWARF_RUNDUM));
     assert_eq!(RUNDUM_HOP, 0.2);
-    // The first frame: none for the Gladiator's and the Dwarf's, the Dark Elf's own group, the
-    // others none.
+    // The first frame: none for the Gladiator's, the Dwarf's, and the Seraphim's 1020 and 1069;
+    // the Dark Elf's own group; the others none (group 0).
     assert_eq!(rundum_starts(GLADIATOR_RUNDUM), None);
     assert_eq!(rundum_starts(DWARF_RUNDUM), None);
+    assert_eq!(rundum_starts(1020), None);
+    assert_eq!(rundum_starts(1069), None);
     // The Gladiator's below 0.7 of its clip left, as his bones first strike, the Dwarf's below
-    // 0.6 (#4073, #3011); the others at their first frame.
+    // 0.6 (#4073, #3011); the Seraphim's 1020 and 1069 at their first sub-state-1 tick (#5372);
+    // the others at their first frame.
     assert_eq!(rundum_starts_late(GLADIATOR_RUNDUM), Some(0.7));
     assert_eq!(rundum_starts_late(DWARF_RUNDUM), Some(DWARF_RUNDUM_STARTS));
+    assert_eq!(rundum_starts_late(1020), None);
     assert_eq!(rundum_starts_late(1065), None);
     assert_eq!(rundum_starts_late(1069), None);
     assert_eq!(rundum_starts(1065), Some(Some(1065)));

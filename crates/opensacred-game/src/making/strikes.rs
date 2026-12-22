@@ -608,6 +608,16 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if !arts::rundum_looks(making.art, done) || !ready {
         return;
     }
+    // The Seraphim's whirl 1020 and her `Rundum` 1069 share `0x504F37`–`0x504F61`: they start no
+    // regeneration on their first run (`arts::rundum_starts`), instead starting once on their
+    // first sub-state-1 tick past the blend (`ready`) with the group 0.
+    if arts::rundum_starts(making.art).is_none()
+        && arts::rundum_starts_late(making.art).is_none()
+        && !playing.regenerated
+    {
+        arts.start_with(making.art, 1.0, None);
+        playing.regenerated = true;
+    }
     // The tables apart from the arts, whose regeneration each strike starts.
     let tables = std::sync::Arc::clone(&arts.tables);
     let Some(record) = tables.weapon_arts.iter().find(|a| a.id == making.art) else {

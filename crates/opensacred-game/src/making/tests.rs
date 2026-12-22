@@ -1943,8 +1943,60 @@ fn a_rundum_strikes_about_its_bone_from_its_first_tick_past_its_clips_blend() {
     stage.run(0.1, true);
     stage.run(0.25, false);
     assert!(stage.struck().is_empty());
+    assert!(!stage.regenerating());
     stage.run(0.3, true);
     assert_eq!(stage.struck(), [goblin]);
+    assert!(stage.regenerating());
+
+    // Both the Seraphim's whirl 1020 and her `Rundum` 1069 share `0x504F37`–`0x504F61`: neither
+    // starts regeneration at `order` (first frame), and both start it on their first sub-state-1
+    // tick past the blend even with no target struck (#5372).
+    for (art, style) in [(1069, Style::Rundum), (1020, Style::Whirl)] {
+        let mut stage = Stage::new(1, weapon_art(art, [1.0, 0.0], [0.0; 2], ([100, 0], [0; 2])));
+        let world = stage.app.world_mut();
+        let mut clip = AnimationClip::default();
+        clip.set_duration(1.0);
+        let clip = world.resource_mut::<Assets<AnimationClip>>().add(clip);
+        world.resource_mut::<Clips>().arts.push(hero::ArtNode {
+            style,
+            node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+            clip: Some(clip),
+            points: Vec::new(),
+            rate: 1.0,
+            fixed: true,
+            cast: false,
+            halved: false,
+            blend: 0.2,
+        });
+        let target = stage.creature(Vec3::X * 500.0, true, 40);
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art,
+            target,
+            point: None,
+            level: None,
+        });
+        stage.run(0.0, true);
+        assert!(
+            stage.app.world().get::<Playing>(stage.hero).is_some(),
+            "{art} ({style:?}) should start playing"
+        );
+        assert!(
+            !stage.regenerating(),
+            "{art} must not start regeneration on its first frame"
+        );
+        // Still blending on the next tick: still not regenerating.
+        stage.run(0.1, true);
+        assert!(
+            !stage.regenerating(),
+            "{art} must not start regeneration while blending"
+        );
+        // Past the clip's blend on the next world tick: regeneration starts.
+        stage.run(0.3, true);
+        assert!(
+            stage.regenerating(),
+            "{art} must start regeneration on its first sub-state-1 tick past the blend"
+        );
+    }
 }
 
 #[test]
@@ -2215,8 +2267,10 @@ fn the_gladiators_jump_strikes_the_hostiles_of_his_list_within_its_radius_as_he_
     stage.run(1.05 - flies, true);
     assert!(stage.app.world().get::<Leap>(stage.hero).is_some());
     assert!(stage.struck().is_empty());
+    assert!(!stage.regenerating());
     stage.run(1.05 - lands, true);
     assert_eq!(stage.struck(), [near]);
+    assert!(stage.regenerating());
     let world = stage.app.world();
     let held = |creature| world.get::<Mind>(creature).is_some_and(|mind| mind.held());
     assert!(held(near));
