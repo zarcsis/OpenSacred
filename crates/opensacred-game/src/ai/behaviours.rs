@@ -309,8 +309,9 @@ pub(super) fn behave(
             mind.activity = activity::STANDS;
         }
         if let Some(walk) = walk {
-            // A guard decides as it walks too, the others only standing (`0x4EE030`, #608): on a
-            // stroll it turns back to its post from farther than 90.
+            // A guard decides as it walks too, once the AI's state 2 comes back (`0x4EE030`,
+            // `0x544401`–`0x54440F`, #608): on a stroll it turns back to its post from farther
+            // than 90, its walk leaving it in the AI's state 0 (`0x4EFCFA`, `0x4EFC5D`).
             let walking = (false, Some(spot(walk.target())), in_the_open);
             if mind.active
                 && mind.is_guard()
@@ -323,10 +324,9 @@ pub(super) fn behave(
                     here.x, here.z, target.x, target.z
                 );
                 walks.push((entity, Walk::to(target, way.level, mind.speed)));
-                // A hostile guard's walk takes it back to the AI's state 0 (#3073).
-                if mind.on_guard() {
-                    mind.active = false;
-                }
+                // A guard's walk back to its post or its stroll takes it back to the AI's state 0
+                // (`0x4EFCFA`, `0x4EFC5D`).
+                mind.active = false;
             }
             continue;
         }
@@ -387,8 +387,7 @@ pub(super) fn behave(
                 mind.partner = None;
                 continue;
             }
-            if (here - hero).xz().length() > BEHAVES_WITHIN {
-                mind.active = false;
+            if mind.partner_far((here - hero).xz().length(), &mut minds.rng) {
                 continue;
             }
             let found = if partner == the_hero {
@@ -525,15 +524,11 @@ pub(super) fn behave(
         // A townsperson of a dialogue keeps still before every test of its branch: it goes not
         // dormant by its distance, nor into a house at dusk (`0x4F0A6A`–`0x4F0A81`; docs/re/ai.md,
         // "Range, dialogue and the far ones").
-        let keeps_still = folk && mind.dialogue;
-        if mind.active
-            && !mind.is_guard()
-            && !keeps_still
-            && (here - hero).xz().length() > mind.range(zoom)
-        {
-            mind.active = false;
+        if mind.is_far((here - hero).xz().length(), zoom) {
             // At dusk and by night one on the ground goes dormant in a house: by the nearest door
-            // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`).
+            // within [`DOOR_WITHIN`] of it, put there at once (`0x4F0ADC`, `0x4EEFCB`), and its
+            // timer's distance is measured again from there (`0x4F0BA0`).
+            let mut from = here;
             if folk && evening && way.level.is_none() {
                 let door = nearest_door(here, &seen_doors, barred)
                     .map(|(_, at, _)| at)
@@ -549,11 +544,13 @@ pub(super) fn behave(
                         at.x,
                         at.z
                     );
+                    from = at;
                     commands
                         .entity(entity)
                         .insert((PutAt { at, level }, crate::npcs::JustPlaced));
                 }
             }
+            mind.dormant_far((from - hero).xz().length(), &mut minds.rng);
         }
         // A townsperson awake in danger runs from its threat, at every tick it stands
         // (docs/decisions/ai.md, "Townsfolk's traders, doors and danger").
@@ -989,9 +986,9 @@ pub(super) fn behave(
                 minds::Gait::Walks => Walk::to(target, way.level, mind.speed),
             },
         ));
-        // A hostile guard's walk back to its post or its stroll takes it back to the AI's state 0
-        // (#3073).
-        if mind.on_guard() {
+        // A guard's walk back to its post or its stroll takes it back to the AI's state 0
+        // (`0x4EFCFA`, `0x4EFC5D`).
+        if mind.is_guard() {
             mind.active = false;
         }
     }
