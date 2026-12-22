@@ -186,15 +186,21 @@ impl Values<'_> {
         })
     }
 
-    /// The four damages, each the effect times its multiplier truncated, `weapon` the stats'
+    /// The four damages dealt by the spell (`opensacred_rules::arts::bolt_damages`, held at
+    /// 65,534 as the spell's hit deals them, where `0x5893B0` wraps each `D_k` at 16 bits;
+    /// docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), `weapon` the stats'
     /// damage multipliers rather than the spells'.
     fn damages(&self, weapon: bool) -> [i64; KINDS] {
+        let Some(spell) = self.spell else {
+            return [0; KINDS];
+        };
         let multipliers = if weapon {
             self.hero.multipliers
         } else {
             self.hero.spells
         };
-        std::array::from_fn(|k| ftol(float(self.e(k)) * f64::from(multipliers[k])))
+        let level = i32::try_from(self.level).unwrap_or(i32::MAX);
+        arts::bolt_damages(spell, level, multipliers).map(|d| ftol(f64::from(d)))
     }
 
     /// The weapon art's values by the level: `W50`, `W58` (floats), `W60`, `W68` (whole).
@@ -382,12 +388,15 @@ pub(crate) fn lines(
         return Vec::new();
     }
     // The level in play, 0 where the hero holds none (`0x580A10`).
-    let held = hero
+    let (base_level, bonus) = hero
         .arts
         .entries
         .iter()
         .find(|entry| entry.art == art)
-        .map_or(0, |entry| entry.in_play());
+        .map_or((0, 0), |entry| {
+            (u32::from(entry.level), u32::from(entry.bonus))
+        });
+    let held = base_level + bonus;
     let id = shown_id(art, hero.ranged);
     let spell = tables.spells.iter().find(|s| s.id == id);
     let weapon = tables.weapon_arts.iter().find(|w| w.id == id);
@@ -428,7 +437,7 @@ pub(crate) fn lines(
     let (time, next_time) = arts::told_times(
         tables,
         (art, id),
-        (held, next),
+        ((base_level, bonus), next),
         |timed| {
             hero.arts
                 .entries
@@ -485,12 +494,15 @@ pub(crate) fn window_damage(
     tables: &Tables,
     weapon: [[f32; 2]; KINDS],
 ) -> Option<[[f64; 2]; KINDS]> {
-    let held = hero
+    let (base_level, bonus) = hero
         .arts
         .entries
         .iter()
         .find(|entry| entry.art == art)
-        .map_or(0, |entry| entry.in_play());
+        .map_or((0, 0), |entry| {
+            (u32::from(entry.level), u32::from(entry.bonus))
+        });
+    let held = base_level + bonus;
     if held == 0 {
         return None;
     }
@@ -1093,9 +1105,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         ],
         // The guns' damages and the flames' seconds as the Dwarf's guns deal them
         // (`opensacred_rules::arts::gun_damage`, `flame_seconds`, `cannon_damages`), where the
-        // original's lines leave out the flames' least of 2 s and pair the cannon's damages with
-        // their own kinds' multipliers, which its shot crosses (docs/decisions/arts.md, "Arts'
-        // tooltips' numbers from their code").
+        // original's lines leave out the flames' least of 2 s, pair the cannon's damages with
+        // their own kinds' multipliers, which its shot crosses, and sum its untruncated products
+        // before truncating (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         1085..=1087 if weapon => {
             let w = v.weapon?;
             let m = v.hero.multipliers;
@@ -1756,5 +1768,34 @@ mod tests {
         // A negative share rounds to the nearest (#1741), where the original's `_ftol` gives −19.
         assert_eq!(per_cent(0.8_f32.into()), -20);
         assert_eq!(per_cent(1.3), 30);
+    }
+
+    #[test]
+    fn an_arts_next_level_grows_by_bonus_and_spell_damages_cap_at_bolts_limit() {
+        // 10 + 5L with base level 1 and bonus 2: t(1,2) = 20, t(2,2) = 25 -> ×1.25 (not 1.2).
+        let mut fire = spell(5);
+        fire.regeneration = [10, 5];
+        fire.effects[1] = [50_000, 0];
+        let tables = Tables {
+            spells: vec![fire],
+            weapon_arts: Vec::new(),
+        };
+        let mut e = entry(Table::Spells, 5, 1, 20.0);
+        e.bonus = 2;
+        let arts = Arts { entries: vec![e] };
+        // Speeds::spells = 2.0 in shown_next -> 10.0s growing by 1.25 to 12.5s (not 12.0s).
+        // Fire 50,000 × 1.5 = 75,000, capped at 65,534 as arts::bolt_damages deals it.
+        let lines = shown_next(5, &arts, &tables, true);
+        assert_eq!(
+            lines[5..],
+            [
+                "<1107>: 10.0s",
+                "<1085>: 65534 = 0+65534+0+0",
+                "",
+                "<UI_TT_NEXTLEARNEDLEVEL>:",
+                "<1107>: 12.5s",
+                "<1085>: 65534 = 0+65534+0+0",
+            ]
+        );
     }
 }

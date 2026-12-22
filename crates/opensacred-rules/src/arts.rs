@@ -1700,6 +1700,15 @@ pub fn time(tables: &Tables, art: u16, level: u32) -> Option<f64> {
     Some(f64::from(level).mul_add(step, base))
 }
 
+/// The record's regeneration time at base `level` with `bonus` (docs/re/arts.md, "The art's
+/// block"): [`time`] at `level`, and where `time(level + bonus)` is greater, half of what `bonus`
+/// adds, `t(l) + (t(l + b) − t(l))/2`.
+pub fn time_with_bonus(tables: &Tables, art: u16, level: u32, bonus: u32) -> Option<f64> {
+    let base = time(tables, art, level)?;
+    let with_bonus = time(tables, art, level + bonus)?;
+    Some((with_bonus - base).max(0.0).mul_add(0.5, base))
+}
+
 /// A float of the original's stores to an `f32`.
 #[expect(
     clippy::cast_possible_truncation,

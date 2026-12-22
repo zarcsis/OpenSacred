@@ -285,7 +285,7 @@ impl super::Speeds {
 /// level `held` (0 for none) and the spells page showing its next level (`next`): its time over
 /// its kind's speed ([`super::Speeds::of_art`]), its entry's (`entry`), else its record's at 0, or
 /// with `next` at 1 (`0x582A20`); the next level's, of a held art with `next`, that time scaled
-/// by its record's growth to it.
+/// by its record's growth from `(level, bonus)` to `(level + 1, bonus)` ([`super::time_with_bonus`]).
 ///
 /// A class's own `Rundum` with a bow tells [`super::BOW_RUNDUM`]'s time, its entry's else its
 /// record's at 0, which its shot starts whatever the class's own art's level, and no growth, and
@@ -296,7 +296,7 @@ impl super::Speeds {
 pub fn told_times(
     tables: &Tables,
     (art, id): (u16, u16),
-    (held, next): (u32, bool),
+    ((level, bonus), next): ((u32, u32), bool),
     entry: impl Fn(u16) -> Option<f32>,
     speeds: super::Speeds,
 ) -> (f64, Option<f64>) {
@@ -311,10 +311,11 @@ pub fn told_times(
         .or_else(|| super::time(tables, timed, at))
         .unwrap_or(0.0)
         / f64::from(speeds.of_art(id)).max(f64::EPSILON);
+    let held = level + bonus;
     let next_time = (next && held != 0).then(|| {
         let growth = match (
-            super::time(tables, timed, held),
-            super::time(tables, timed, held + 1),
+            super::time_with_bonus(tables, timed, level, bonus),
+            super::time_with_bonus(tables, timed, level + 1, bonus),
         ) {
             _ if bow_shot => 1.0,
             (Some(now), Some(then)) if now > f64::from(f32::EPSILON) => then / now,
