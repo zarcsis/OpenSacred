@@ -1886,6 +1886,68 @@ fn a_rundum_strikes_about_its_bone_from_its_first_tick_past_its_clips_blend() {
 }
 
 #[test]
+fn the_dark_elfs_rundum_truncates_its_left_blades_radius() {
+    // docs/re/arts.md, "A `Rundum`'s run" (#5362): the Dark Elf's 1065 truncates both passes'
+    // radii (`0x5072A4`, `0x507757`), so a creature at `trunc(reach * percent)` from the left
+    // blade is outside its radius while one a unit closer is struck.
+    let record = weapon_art(1065, [1.0, 0.0], [0.0; 2], ([173, 0], [0; 2]));
+    let reach = minds::reach(minds::SIZE, minds::SIZE);
+    let exact = rundum_radius(&record, 1, reach);
+    assert!(exact.fract() > 0.1, "expected fractional radius: {exact}");
+    let truncated = exact.trunc();
+    let run = |offset: f32| {
+        let mut stage = Stage::new(4, record.clone());
+        let hero = stage.hero;
+        let holding = opensacred_rules::fight::Holds {
+            class: 1,
+            ..Default::default()
+        };
+        stage
+            .app
+            .world_mut()
+            .entity_mut(hero)
+            .insert(crate::fight::Holding(holding));
+        // Put the right-hand blade far away so only the left-hand pass can reach the target.
+        let right_item = stage
+            .app
+            .world_mut()
+            .spawn((
+                crate::npcs::Wielded::right(),
+                crate::models::OrderedWith(hero),
+            ))
+            .id();
+        stage.app.world_mut().spawn((
+            Name::new(WEAPON_BONES[0]),
+            GlobalTransform::from_translation(Vec3::X * 2_000.0),
+            ChildOf(right_item),
+        ));
+        let left_item = stage
+            .app
+            .world_mut()
+            .spawn((
+                crate::npcs::Wielded::left(),
+                crate::models::OrderedWith(hero),
+            ))
+            .id();
+        stage.app.world_mut().spawn((
+            Name::new(WEAPON_BONES[0]),
+            GlobalTransform::IDENTITY,
+            ChildOf(left_item),
+        ));
+        let goblin = stage.creature(Vec3::X * offset, true, 40);
+        stage.play(Playing {
+            style: Style::Rundum,
+            blend: 0.0,
+            ..Playing::stand_in(goblin)
+        });
+        stage.run(0.3, true);
+        stage.struck().contains(&goblin)
+    };
+    assert!(!run(truncated));
+    assert!(run(truncated - 1.0));
+}
+
+#[test]
 fn a_walk_ordered_while_an_art_plays_takes_it_at_the_next_tick_and_is_lost_under_the_makers_bit() {
     // docs/re/arts.md, "A walk while an art plays": at the world's next tick the walk takes the
     // action from the art, before its act or after it, and ends it as a walk does (a running

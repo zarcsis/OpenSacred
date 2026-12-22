@@ -96,17 +96,30 @@ pub fn viper_stung<T: Copy + PartialEq>(
         .collect()
 }
 
+/// The Dark Elf's `Rundum` (1065), whose left pass truncates its radius too and whose bare-handed
+/// second pass looks about his right hand again (`0x5072A4`, `0x5075C9`, `0x507757`).
+const DARK_ELFS_RUNDUM: u16 = 1065;
+
 /// The points about which a `Rundum` looks for a creature in turn, and whether the radius of each
 /// is truncated (docs/re/arts.md, "A `Rundum`'s run", #3120): the effects' bone of the item in the
 /// right hand (`right`), else the hand's own (`hand`), else its place `here`, truncated; then the
 /// bone of the item in the left hand (`left`), whole, where it has one.
-pub fn rundum_points<P>(
+/// For [`DARK_ELFS_RUNDUM`] (1065), both passes truncate their radius, and bare-handed (`class` 0
+/// or none) the second pass looks about the right hand's bone again.
+pub fn rundum_points<P: Clone>(
+    (art, class): (u16, Option<u8>),
     (right, hand): (Option<P>, impl FnOnce() -> Option<P>),
     left: Option<P>,
     here: P,
 ) -> impl Iterator<Item = (P, bool)> {
-    let right = right.or_else(hand).unwrap_or(here);
-    std::iter::once((right, true)).chain(left.map(|left| (left, false)))
+    let dark_elf = art == DARK_ELFS_RUNDUM;
+    let first = right.or_else(hand).unwrap_or(here);
+    let second = if dark_elf && class.is_none_or(|class| class == 0) {
+        Some((first.clone(), true))
+    } else {
+        left.map(|left| (left, dark_elf))
+    };
+    std::iter::once((first, true)).chain(second)
 }
 
 /// How long the Gladiator's bare-handed `Attacke` holds its creature at least, in seconds (the
@@ -543,12 +556,25 @@ mod tests {
 
     #[test]
     fn a_rundum_looks_about_its_right_items_bone_else_its_hand_else_its_place_then_its_left() {
-        let points: Vec<_> = rundum_points((Some(1), || Some(2)), Some(3), 4).collect();
+        let points: Vec<_> =
+            rundum_points((1057, Some(1)), (Some(1), || Some(2)), Some(3), 4).collect();
         assert_eq!(points, [(1, true), (3, false)]);
-        let points: Vec<_> = rundum_points((None, || Some(2)), None, 4).collect();
+        let points: Vec<_> = rundum_points((1057, None), (None, || Some(2)), None, 4).collect();
         assert_eq!(points, [(2, true)]);
-        let points: Vec<_> = rundum_points((None, || None), Some(3), 4).collect();
+        let points: Vec<_> = rundum_points((1057, Some(1)), (None, || None), Some(3), 4).collect();
         assert_eq!(points, [(4, true), (3, false)]);
+        // The Dark Elf's 1065 truncates both passes, and bare-handed makes a second pass about
+        // his right hand's bone again (#5362).
+        let points: Vec<_> =
+            rundum_points((1065, Some(1)), (Some(1), || Some(2)), Some(3), 4).collect();
+        assert_eq!(points, [(1, true), (3, true)]);
+        let points: Vec<_> =
+            rundum_points((1065, Some(1)), (Some(1), || Some(2)), None, 4).collect();
+        assert_eq!(points, [(1, true)]);
+        let points: Vec<_> = rundum_points((1065, Some(0)), (None, || Some(2)), None, 4).collect();
+        assert_eq!(points, [(2, true), (2, true)]);
+        let points: Vec<_> = rundum_points((1065, None), (None, || Some(2)), None, 4).collect();
+        assert_eq!(points, [(2, true), (2, true)]);
     }
 
     #[test]

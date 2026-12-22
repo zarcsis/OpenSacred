@@ -46,6 +46,12 @@ pub struct Retextured(
 pub struct Wielded(pub(super) Hand);
 
 impl Wielded {
+    /// An item in the left hand.
+    #[cfg(test)]
+    pub(crate) fn left() -> Self {
+        Self(Hand::Left)
+    }
+
     /// An item in the right hand.
     #[cfg(test)]
     pub(crate) fn right() -> Self {

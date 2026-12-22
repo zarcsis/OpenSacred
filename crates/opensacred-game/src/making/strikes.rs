@@ -524,6 +524,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let Parts {
         hero,
         making,
+        holding,
         here,
         ref mut transform,
         ref mut arts,
@@ -622,7 +623,13 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .and_then(|(model, ..)| bone(model, &WEAPON_BONES, children, (bones, worn)))
     };
     let hand = || bone(hero, &[HAND_BONE], children, (bones, worn));
-    for (point, truncated) in arts::rundum_points((held_bone(1), hand), held_bone(0), here) {
+    let class = holding.map(|holding| holding.0.class);
+    for (point, truncated) in arts::rundum_points(
+        (making.art, class),
+        (held_bone(1), hand),
+        held_bone(0),
+        here,
+    ) {
         let radius = |reach| {
             let radius = rundum_radius(record, playing.level, reach);
             if truncated { radius.trunc() } else { radius }
