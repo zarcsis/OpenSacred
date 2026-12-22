@@ -1766,6 +1766,98 @@ fn an_attacke_whose_target_lies_dead_strikes_the_nearest_of_the_heros_list() {
 }
 
 #[test]
+fn every_attacke_turns_toward_its_replacement_target_and_1080_turns_at_each_hit_point() {
+    // docs/re/arts.md, "An art in a strike" (#5920): all eight `Attacke` executors turn the maker
+    // toward a replacement target, and the Dwarf's 1080 turns to its target (or order point) at
+    // every hit point.
+    let record = weapon_art(1059, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let mut stage = Stage::new(2, record);
+    let body = stage.creature(Vec3::X * 40.0, true, 0);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(body)
+        .insert(Dies::default());
+    let behind = stage.creature(Vec3::NEG_Z * 50.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .hostiles = vec![behind];
+    stage.play(Playing {
+        points: vec![0.2, 0.6],
+        ..Playing::stand_in(body)
+    });
+    stage.run(0.3, true);
+    assert_eq!(stage.struck(), [behind]);
+    let facing = stage
+        .app
+        .world()
+        .get::<Transform>(stage.hero)
+        .unwrap()
+        .rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(Vec3::NEG_Z) * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {:?}",
+        hero::facing(Vec3::NEG_Z)
+    );
+
+    // Dwarf 1080 melee: turns toward its existing target at each hit point.
+    let dwarf_record = weapon_art(1080, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let mut dwarf = Stage::new(8, dwarf_record);
+    let target = dwarf.creature(Vec3::NEG_X * 40.0, true, 40);
+    dwarf.play(Playing {
+        points: vec![0.2, 0.6],
+        ..Playing::stand_in(target)
+    });
+    dwarf.run(0.3, true);
+    assert_eq!(dwarf.struck(), [target]);
+    let facing = dwarf
+        .app
+        .world()
+        .get::<Transform>(dwarf.hero)
+        .unwrap()
+        .rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(Vec3::NEG_X) * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {:?}",
+        hero::facing(Vec3::NEG_X)
+    );
+
+    // Dwarf 1080 with a gun: turns toward its target at each hit point, or toward the order's
+    // point when the target is gone.
+    let gun_record = weapon_art(1080, [1.0, 0.0], [0.0; 2], ([0; 2], [0; 2]));
+    let mut gunner = Stage::new(8, gun_record);
+    let holding = opensacred_rules::fight::Holds {
+        gun: true,
+        ..Default::default()
+    };
+    gunner
+        .app
+        .world_mut()
+        .entity_mut(gunner.hero)
+        .insert(crate::fight::Holding(holding));
+    let gone = Entity::PLACEHOLDER;
+    gunner.play(Playing {
+        point: Vec3::Z * 100.0,
+        points: vec![0.2],
+        ..Playing::stand_in(gone)
+    });
+    gunner.run(0.3, true);
+    let facing = gunner
+        .app
+        .world()
+        .get::<Transform>(gunner.hero)
+        .unwrap()
+        .rotation;
+    assert!(
+        (facing * Vec3::X - hero::facing(Vec3::Z) * Vec3::X).length() < 1e-4,
+        "{facing:?} vs {:?}",
+        hero::facing(Vec3::Z)
+    );
+}
+
+#[test]
 fn a_rundum_strikes_about_its_bone_from_its_first_tick_past_its_clips_blend() {
     // docs/re/arts.md, "The wait for the clip's blend": the Seraphim's `Rundum` 1069, which tests
     // no part of its clip, strikes by its bones from its first run past the blend, at the world's
