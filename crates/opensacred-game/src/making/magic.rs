@@ -14,6 +14,7 @@ pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let combo = around.combo_runs();
     let Around {
         commands,
+        experience,
         creatures,
         acts,
         ..
@@ -51,12 +52,27 @@ pub(super) fn cast(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 transform.rotation = hero::facing(toward);
             }
         }
+        // The spell's level in play is read at its act (`0x522480`, `0x580A10`), or the combo
+        // step's level (`making.level`, `0x56ABE0`; docs/re/arts.md, "The spells' cast").
+        let level = making
+            .level
+            .or_else(|| {
+                arts.arts.level_in_play(
+                    making.art,
+                    Creature {
+                        kind: arts.kind,
+                        level: experience.level,
+                        player: true,
+                    },
+                )
+            })
+            .unwrap_or(playing.level);
         acts.write(crate::spells::Acts {
             caster: hero,
             spell: making.art,
             target: playing.target,
             point: playing.point,
-            level: playing.level,
+            level,
         });
     }
     let left = (1.0 - done) * playing.seconds;
