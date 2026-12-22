@@ -27,7 +27,7 @@
 | One language for everything | The converter and the game share data types (`opensacred-data`); no second toolchain is needed |
 | Memory safety without a garbage collector | No class of bugs that code from 2006 is full of (dangling pointers, buffer overflows) |
 | Cargo and crates.io | Builds and dependencies with one command; daily updates (`cargo update` in a pull request of its own, docs/03 §3.3) |
-| wgpu | One graphics codebase for Vulkan, DX12, Metal and GLES, i.e. for Windows, Linux, macOS and Android |
+| wgpu | One graphics codebase for Vulkan, DX12, Metal, GLES and WebGPU, i.e. for Windows, Linux, macOS, Android and the browser |
 | Strong types and tests | Claude Code gets fast feedback from the compiler and tests; misunderstandings surface early |
 
 ### 1.2 What it costs
@@ -250,7 +250,7 @@ The direct dependencies of `[workspace.dependencies]` in `Cargo.toml` and what B
 The game reads `global.ftl` with a reader of its own (`opensacred_data::text`), finds the user's directories from the environment (`settings.rs`), takes input from Bevy's `ButtonInput`, draws its debug panels and console in Bevy UI, and rolls with a generator of its own (§3).
 
 Luau took Rhai's place on 2026-10-23 (PLAN.md ADR-13, #720): its types let a definition file of the scripts' API check scripts in luau-lsp, its sandbox and interrupts come built in, the converter compiles its bytecode ahead, and it is faster.
-It costs a C++ build of Luau's vendored sources, in the scripts' crate and the crates that use mlua (the converter compiles the scripts into bytecode, the game runs them), and its WebAssembly needs Emscripten, which no longer matters since the browser version was dropped.
+It costs a C++ build of Luau's vendored sources, in the scripts' crate and the crates that use mlua (the converter compiles the scripts into bytecode, the game runs them), and with the browser version returning to M8 on 2026-12-21 (#5893), how Luau's C++ build targets WebAssembly cleanly without brittle toolchain hacks is researched in #5894.
 
 ### 6.2 Planned, not yet a dependency
 
