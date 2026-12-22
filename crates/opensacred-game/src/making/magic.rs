@@ -148,6 +148,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
         launches,
         heights,
         rings,
+        points,
         ..
     } = around;
     let Parts {
@@ -250,6 +251,14 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                 making.art,
                 fan.len()
             );
+            for &id in crate::art_sounds::objects(making.art).1 {
+                points.write(crate::sfx::PlayAt {
+                    sound: crate::sfx::Of::Id(id),
+                    point: here,
+                    rate: (0.5, crate::sfx::Roll::None),
+                    factor: 1.0,
+                });
+            }
             for direction in fan {
                 launches.write(crate::bolts::Launch {
                     shooter: hero,
