@@ -480,6 +480,18 @@ pub(crate) fn lines(
         ));
         lines.extend(block(held + 1, next_time));
     }
+    // On the spells page a not-held art uses style `0x8B | 0x4000`, whose font flag `0x10`
+    // ignores `\c` and `\w` and keeps `\d`'s grey throughout (docs/re/arts.md, "The spells page";
+    // docs/re/interface.md, "The tooltip").
+    if next && held == 0 {
+        for line in &mut lines {
+            for piece in &mut line.0 {
+                match piece {
+                    Piece::Text(_, colour) | Piece::Image(_, colour) => *colour = GREY,
+                }
+            }
+        }
+    }
     lines
 }
 
@@ -1797,5 +1809,99 @@ mod tests {
                 "<1085>: 65534 = 0+65534+0+0",
             ]
         );
+    }
+
+    #[test]
+    fn a_not_held_arts_page_tooltip_keeps_every_span_grey() {
+        // docs/re/arts.md, "The spells page"; docs/re/interface.md, "The tooltip" (#5352): a
+        // not-held art's page tooltip (`0x8B | 0x4000`) renders its restriction line, damage parts
+        // and `+` all in `GREY`.
+        let mut fire = spell(5);
+        fire.flags = 1;
+        fire.effects[1] = [10, 5];
+        fire.effects[2] = [20, 5];
+        fire.effects[3] = [30, 5];
+        let tables = Tables {
+            spells: vec![fire],
+            weapon_arts: Vec::new(),
+        };
+        let rules = opensacred_rules::fight::Rules::of(None);
+        let not_held = Arts::default();
+        let held = Arts {
+            entries: vec![entry(Table::Spells, 5, 1, 10.0)],
+        };
+        let text = |name: &str| Some(format!("<{name}>"));
+        let id = |n: u32| Some(format!("#{n}"));
+        let words = Words {
+            text: &text,
+            id: &id,
+        };
+        let make = |arts: &Arts, next: bool| {
+            let hero = Hero {
+                kind: 3,
+                level: 1,
+                arts,
+                speeds: Speeds {
+                    spells: 1.0,
+                    weapon_arts: 1.0,
+                },
+                multipliers: [1.0; KINDS],
+                spells: [1.0; KINDS],
+                attributes: [0.0; 6],
+                spent: [0; 6],
+                skills: &[],
+                ranged: false,
+                day: true,
+                rules: &rules,
+                halved: false,
+                thrown: Thrown::default(),
+                night_times: 1.0,
+                flight_times: 1.0,
+            };
+            lines(5, &hero, &tables, &words, next)
+        };
+        let plain = |line: &Line| -> String {
+            line.0
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Text(s, _) => s.as_str(),
+                    Piece::Image(..) => "",
+                })
+                .collect()
+        };
+        let colours = |ls: &[Line]| -> Vec<u32> {
+            ls.iter()
+                .flat_map(|line| line.0.iter())
+                .map(|piece| match *piece {
+                    Piece::Text(_, c) | Piece::Image(_, c) => c,
+                })
+                .collect()
+        };
+        // Not held on spells page: restriction line and multi-piece damage line are present, and
+        // every span across the entire tooltip is GREY.
+        let page_unheld = make(&not_held, true);
+        assert!(
+            page_unheld
+                .iter()
+                .any(|l| plain(l) == "<UI_HORSE_CANTCAST>")
+        );
+        let damage = page_unheld
+            .iter()
+            .find(|l| plain(l).starts_with("<1085>:"))
+            .expect("damage line present");
+        assert!(damage.0.len() > 1);
+        assert!(colours(&page_unheld).into_iter().all(|c| c == GREY));
+        // Held on spells page: restriction stays RED and damage parts keep their colours and WHITE.
+        let page_held = make(&held, true);
+        let held_colours = colours(&page_held);
+        assert!(held_colours.contains(&RED));
+        assert!(held_colours.contains(&DAMAGE_COLOURS[0]));
+        assert!(held_colours.contains(&WHITE));
+        // Not held on bar slot (`next == false`, style `0x8B`): restriction and damage keep colour.
+        let slot_unheld = make(&not_held, false);
+        let slot_colours = colours(&slot_unheld);
+        assert!(slot_colours.contains(&RED));
+        assert!(slot_colours.contains(&DAMAGE_COLOURS[0]));
+        assert!(slot_colours.contains(&WHITE));
     }
 }
