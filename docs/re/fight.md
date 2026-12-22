@@ -791,11 +791,15 @@ That bit is a hero's mark: the door's event handler (`0x44BCD0`) sets it when th
 The event is an object's event of the kind 6 and the class `0x22` (the vtable `0x8908AC`): its `+0x04` the event's kind, `+0x08` the sender's id, `+0x0C` the door's.
 
 - **The sender.** Of a sender above 16, a door marked and open ignores the kinds `0x21`, 1 and 2; a sender of 0 neither marks nor is ignored.
+  A hero's manual close sets `+0x04` bit `0x2000` (`0x44BD52`) and clears `+0x0A` bit 0, so a creature of id above 16 is not blocked while the door is closed and can open it; once opened, both bits hold and creatures above 16 can no longer close it.
+  The handler `0x44BCD0` has no animation-playing guard and no cooldown.
 - **The kinds 1 and 2** are the door's opening and closing; the handler turns a `0x21` into one of them by the trigger's state, `(state & 1) << 1` for a barred door, else `(state & 1) + 1`.
   The kind 1 opens a door neither barred nor open: its clip `0xAA`, its sound (`0x6770E0`, `0x695800`), its object's `+0x14` bit `0x2000000`, and the trigger's bit 0 set (`0x415F00`).
   The kind 2 closes an open door: its clip `0xAB`, and the trigger's bit 0 cleared (`0x416280`).
   Its other kinds are `0x20` (a clip), `0x40` and `0x41` (a turn and a place) and `0x42` to `0x44`.
 - **Who sends the kinds 1 and 2**: the trigger's two setters alone, `0x415F00` the kind 1 as it sets the trigger's bit 0 from the state 0, and `0x416280` the kind 2 as it clears that bit, each for a trigger whose word `+0x04` has the bits `0x44` and each with the sender 0.
+  When `+0x04 & 0x44` is non-zero, both `0x415F00` and `0x416280` also set state bit `0x4000` and queue a `cEvent_trigger` mode 2 delayed by 1,000 ms (`0x8092F0`) to clear it, refusing further flips while bit `0x4000` is set.
+  Ordinary house doors never hold bits `0x04` or `0x40`: `CreateTrigger` (`0x496520`, `0x6387B0`, `0x415E70`) writes `0x81` or `0x82`, `Triggers.PAK` (`0x638570`) loads `0x10`, and `SetObj` (`0x48AE90` at `0x48B07D`) sets bit `0x04` only on object types 5676 to 5679 (`0x162C`–`0x162F`).
   A trigger with a key (`+0x0C`) that the hero lacks (`0x5DEBC0`, `0x5DF1D0`) sends nothing: the setter plays the sound `0x14B` or `0x14C` by a coin and stops.
   Every other builder of the event's class in the image sends another kind: 3 (`0x4A02A0`, `0x53C165`, `0x53C217`), 4 (`0x4A11BC`, `0x4A1278`), `0x10` (`0x54AB36`, `0x6C0F1F`), `0x40` (`0x5FB69C`, `0x601C73`, `0x606EAD`), `0x42` (`0x5FC43A`), `0x43` (`0x6C1132`, `0x6C12A6`, `0x6C1363`) and `0x44` (`0x805854`).
   The `0x21`s carry a creature's id (the behaviours' `0x4F10CE`, `0x4F1BC5`, `0x4F1E6B`, `0x4F33EA`, `0x4F354A`; the walker's at `0x53BF46`, below) or 0 (`0x53C34F`, and the network's `0x7DF331`, `0x7DF3E1`, `0x7DF5AB`, `0x7DF670`); the network's factory `0x8080A0` serves a game of the network alone.

@@ -649,6 +649,9 @@ Read 2026-10-25 (#911) by the static reading of `Sacred.exe`; **confirmed** by c
   9. **Into the inventory's grid**: the item's size in cells (`0x428D60`) is looked for in the grid (`0x5DABA0`), column by column from the left, each from the top, at the first place where it fits; the item clears `+0x14` bit `0x100000`, the scripts hear of it (`0x471790` with the code 2), and it leaves the world for that place (`0x5D9F00`), with the sound event `(9, 0x80)`.
      Then comes its line, where the object is still an item (`0x558FA3`–`0x558FC4`).
   10. **Without room**, or for a creature without an entry: the sound event `(8, 3)` with the item's type, the hero's `CANTCARRYMORE` line (docs/re/sound.md, "About items"; read 2026-10-28, #1324), then `0x5592B0`, and no line over it.
+- Neither `cCreature::pickupItem` (`0x558080`) nor the automatic pick-up (`0x4EC560`, which calls `0x558080` at `0x4ECF69` and `0x4ED095`) pushes item names to `UI_WND_TEXTLINES` (**confirmed** by code).
+  Branches 2, 4, 5, 6, 8 and 9 send only a rising line over the picker (`cEvent_engine` kind 6), and branch 10 sends none.
+  Only branch 1's `SetOnCollect` (`0x4AAAE0` at `0x4AAD3F`, `0x4AADB6` and `0x4AAFF4`) posts `cEvent_engine` kind `0xB` for the collect count or text `0x44EB` (17643), with no rising line.
 - So a creature without an inventory entry (an id of 32 and above) takes gold, and an item into a hand or a slot where it is of the heroes' class and may use it; any other item goes the way of no room, but one of the category 14 or for the list, which stays where it lies.
 - So in a game of one player the hero walks to the item and plays the clip even with the inventory full: the room is looked for only at the take (**seen** 2026-11-23, #3525, "Without room" below).
 

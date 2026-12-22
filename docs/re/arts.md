@@ -775,6 +775,10 @@ No direct writer of `0x182EE3C` sets the bit `0x20`: the start's at `0x81602F`, 
 - `Attacke`, the Gladiator's and the Seraphim's alike: each time its executor runs, while its target lives (`0x549080`) within the two creatures' reach and 45 (`0x5370B0` against `0x4DBC60`), it waits for the clip's next hit point and strikes then, the first strike starting the regeneration (`+0x18C` counts the strikes).
   It keeps its target while it is alive within the reach and 45, its hostility not asked.
   Its target lost (no longer alive, or beyond the reach and 45), it takes the first of the local hero's list of hostiles (`0xAD3CE0`, nearest first; "A combo's run" above) other than its target that is alive and hostile to the maker (`0x548F60`) within the reach and 45, writes it as its target (`0x4FF592`), and with none plays the standing slot and ends (`0x4FF7EB`) (**confirmed** by code).
+  Every `Attacke` executor turns the maker directly toward that replacement target via `0x44DD90` as it writes `+0x154` (**confirmed** by code):
+  - Gladiator 1059 (`0x4FF57E`–`0x4FF5BE`), Seraphim 1071 (`0x503DEA`–`0x503E23`), Dark Elf 1067 (`0x506C72`–`0x506CAF`) and Wood Elf 1063 (`0x50B0CD`–`0x50B10A`);
+  - generic 1002 (`0x50D166`–`0x50D1A3`), Vampiress 1040 and 1075 (`0x50EB72`–`0x50EBAC`), Dwarf 1080 (`0x514C40`–`0x514C79`) and Daemon 1092 (`0x519771`–`0x5197AB`).
+  The Dwarf's 1080 additionally turns to its target, or to the order's point when the id names no object, at every hit point (`0x514D02`–`0x514D64`).
   With no target at all it ends at once (`0x4FF827`); the search is the Gladiator's `0x4FF471`–`0x4FF5A0` and the Seraphim's `0x503D57`–`0x503DEA`.
   A creature's `Attacke` searches the local hero's list too, which holds the creatures hostile to the hero, so that it takes another only among those hostile to it as well: never the hero nor his followers.
   The same test of the reach and 45 stands in the Wood Elf's 1063, the Vampiress's 1040 and 1075, the Dwarf's 1080 and the Daemon's 1092, and in `0x50CD10` for 1000 to 1002.
@@ -2990,6 +2994,8 @@ The casters are docs/re/ai.md's ("The creatures' spells").
   The 145 is made a boss before the hire, which clears the bit, so that no summoned 145 is a boss (docs/re/effects.md, "The goblin mages' ball"; docs/re/fight.md, "Bosses and champions").
   **Seen**: the Dwarf taught 53 cast it at the bare ground and a goblin warrior 76 of his level came at the point, his follower (docs/re/evidence/arts.md, "The Dwarf's 53 on bare ground").
   A creature caster's hire makes no follower but a creature of its side in its list, which its death dismisses (docs/re/ai.md, "Followers").
+  No per-mage summon cap and no global creature cap limit the goblin mages (127, 143, 144).
+  `0x4D31C0`'s follower-count gate (`1..99` at `0x4D3885`) applies only to spell 3, `0x5B2600` skips replacing existing followers because `cParticleSystem_goblinimpact` leaves `+0x88` at 0 (`0x5B42A0`), and both `sdk_CREATE` (`0x5FAFE0`) and `sdk_HIRE` (`0x54B200`, `0x5541D0`) grow their vectors without a fixed cap.
   Each gathered creature not hostile to the caster takes an object 784 (`FX_HEALING`) of the spell 7's record at the level ⌊caster's level / 4⌋, at least 1, which heals it once by that record's value 0 at that level, times the caster's magic lore's share (docs/re/effects.md, "The healing").
   A cell that may not be walked on breaks it before it lands (**hypothesis**: then it strikes nothing).
 - **69, the ring of flames** (Anducar's demon 183): launch type 1, 25 + 25·L fire and 25 + 25·L magic.
