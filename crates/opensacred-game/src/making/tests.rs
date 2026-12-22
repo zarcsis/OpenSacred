@@ -2050,6 +2050,98 @@ fn a_walk_ordered_while_an_art_plays_takes_it_at_the_next_tick_and_is_lost_under
 }
 
 #[test]
+fn backbreaker_skips_stun_and_hold_without_neck_and_throws_a_dead_held_target() {
+    // docs/re/arts.md, "The Gladiator's", 1010 (#5376): the hold (`0x502DF5`–`0x50317E`) is tried
+    // before stunning (`0x5030E4`), so a target lacking `Bip01 Neck` is neither stunned nor taken
+    // up while the clip plays alone; and at let-go (`0x5013F5`–`0x501769`) a held target that died
+    // meanwhile (0 health or already `Dies` with `Stashed`) is still thrown.
+    let record = || weapon_art(1010, [70.0, 6.0], [0.0, 1.0], ([0; 2], [0; 2]));
+    let with_clip = |stage: &mut Stage| {
+        let world = stage.app.world_mut();
+        let mut clip = AnimationClip::default();
+        clip.set_duration(1.0);
+        let clip = world.resource_mut::<Assets<AnimationClip>>().add(clip);
+        world.resource_mut::<Clips>().arts.push(hero::ArtNode {
+            style: Style::Backbreaker,
+            node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+            clip: Some(clip),
+            points: Vec::new(),
+            rate: 1.0,
+            fixed: true,
+            cast: false,
+            halved: false,
+            blend: 0.2,
+        });
+    };
+
+    // Without `Bip01 Neck` on the target: clip plays, neither stunned nor taken up.
+    let mut stage = Stage::new(2, record());
+    with_clip(&mut stage);
+    let hero = stage.hero;
+    let goblin = stage.creature(Vec3::X * 50.0, true, 40);
+    stage.app.world_mut().spawn((
+        Name::new("Bip01 R Hand"),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    stage.app.world_mut().entity_mut(hero).insert(Making {
+        art: 1010,
+        target: goblin,
+        point: None,
+        level: None,
+    });
+    stage.run(0.0, true);
+    let world = stage.app.world();
+    assert!(world.get::<Playing>(hero).is_some());
+    assert!(!world.get::<Mind>(goblin).unwrap().held());
+    assert!(world.get::<crate::backbreaker::TakenUp>(goblin).is_none());
+
+    // With `Bip01 Neck` on the target and `Bip01 R Hand` on the hero: stunned and taken up, and
+    // thrown at let-go even if it dies (`Dies` + `Stashed`, `InTheWay` removed) while held.
+    let mut stage = Stage::new(2, record());
+    with_clip(&mut stage);
+    let hero = stage.hero;
+    let goblin = stage.creature(Vec3::X * 50.0, true, 40);
+    stage.app.world_mut().spawn((
+        Name::new("Bip01 R Hand"),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    stage
+        .app
+        .world_mut()
+        .spawn((Name::new(NECK), GlobalTransform::IDENTITY, ChildOf(goblin)));
+    stage.app.world_mut().entity_mut(hero).insert(Making {
+        art: 1010,
+        target: goblin,
+        point: None,
+        level: None,
+    });
+    stage.run(0.0, true);
+    let world = stage.app.world();
+    assert!(world.get::<Mind>(goblin).unwrap().held());
+    assert!(world.get::<crate::backbreaker::TakenUp>(goblin).is_some());
+
+    // Target dies while held: `Mind` and `InTheWay` move into `Stashed`, `Dies` added.
+    let world = stage.app.world_mut();
+    let mind = world.entity_mut(goblin).take::<Mind>().unwrap();
+    world.entity_mut(goblin).remove::<crate::crowd::InTheWay>();
+    world.entity_mut(goblin).insert((
+        Dies::default(),
+        crate::npcs::Stashed {
+            mind,
+            way: crate::crowd::InTheWay::of(0, 0, None),
+            lain: 0.0,
+        },
+    ));
+    stage.run(0.55, true);
+    let world = stage.app.world();
+    assert!(world.get::<crate::backbreaker::TakenUp>(goblin).is_none());
+    assert!(world.get::<crate::backbreaker::Flung>(goblin).is_some());
+    assert_eq!(stage.struck(), [goblin]);
+}
+
+#[test]
 fn the_seraphims_jump_flies_short_of_its_target_and_strikes_it_as_it_lands() {
     // docs/re/arts.md, "The Seraphim's", 1017: once `left` is below the first of her points she
     // flies to her target's place brought nearer by half the two's reach, a twelfth of the way

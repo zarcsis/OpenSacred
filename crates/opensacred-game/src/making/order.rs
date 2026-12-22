@@ -96,6 +96,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         graphs,
         creatures,
         dying,
+        children,
+        bones,
         cries,
         made,
         corpses,
@@ -103,6 +105,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         nearest,
         crowd,
         heights,
+        worn,
         dungeons,
         ..
     } = around;
@@ -955,10 +958,13 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     } else {
         arts::strike_factor(arts.kind, record, level, action.halved)
     };
-    // The backbreaker takes its target up, by its neck in his hand, and holds it, stopped first
-    // (`0x4FF0B0`, `0x5030E4`, `backbreaker`).
+    // The backbreaker tries the hold first (`0x502DF5`–`0x50317E`): where the target holds its
+    // neck bone and the Gladiator holds his right hand bone, it stops and holds the target and
+    // takes it up; else nothing is held or stunned and his clip plays alone (`0x4FF0B0`,
+    // `0x5030E4`, `backbreaker`).
     if style == Style::Backbreaker
         && let Ok((_, at, _, health)) = creatures.get(making.target)
+        && crate::backbreaker::can_hold(making.target, hero, children, (bones, worn))
     {
         let seconds = arts::backbreaker_hold(experience.level, health.level);
         crate::making::stun(commands, making.target, seconds);
