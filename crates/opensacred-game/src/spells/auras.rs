@@ -442,12 +442,18 @@ pub(super) fn strike(
                 commands.queue(move |world: &mut World| crate::npcs::disarm(world, target));
             }
             if let Some(damages) = aura.damages {
-                debug!(
-                    "spells: {entity} of {} strikes {target} for {damages:?} at {share}",
+                // The gust (826) sends its strike from its bearer (`0x5ACFEF`; docs/re/arts.md,
+                // "The objects' hits", 826).
+                let attacker = if aura.key == spells::GUST {
+                    aura.follows.unwrap_or(aura.caster)
+                } else {
                     aura.caster
+                };
+                debug!(
+                    "spells: {entity} of {attacker} strikes {target} for {damages:?} at {share}"
                 );
                 hits.write(fight::Hit {
-                    attacker: aura.caster,
+                    attacker,
                     target,
                     share,
                     ranged: false,
