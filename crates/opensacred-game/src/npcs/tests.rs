@@ -12,6 +12,7 @@ mod horses;
 mod hunting;
 mod posing;
 mod regrouping;
+mod saves;
 mod standing;
 mod walking;
 
@@ -2202,75 +2203,6 @@ fn a_save_keeps_a_follower_lying_to_rise_with_the_time_it_has_lain() {
     // A load lays it down again with the time it had lain.
     assert!((Dies::lying(7.5).lain - 7.5).abs() < f32::EPSILON);
     assert!(Dies::lying(7.5).fallen && !Dies::lying(7.5).killed);
-}
-
-#[test]
-fn a_saved_follower_holds_again_what_it_held() {
-    let values = fight::ItemValues::default();
-    let bow = InHand {
-        item: 1732,
-        category: WEAPON,
-        kind: Some(BOW),
-        hand: Hand::Left,
-    };
-    // Holding what it was made with, it changes nothing.
-    let hands = [(1732, Hand::Left, Some(values))];
-    assert_eq!(rearms_for(&hands, &[bow]), None);
-    // A sword given into its right hand: that hand takes it, with its values.
-    let given = [(1732, Hand::Left, None), (1753, Hand::Right, Some(values))];
-    let rearms = rearms_for(&given, &[bow]).unwrap();
-    assert_eq!(rearms.away, [Hand::Right]);
-    assert_eq!(rearms.takes, [(1753, Hand::Right, Some(values))]);
-    // Its bow taken back: the left hand emptied.
-    let rearms = rearms_for(&[], &[bow]).unwrap();
-    assert_eq!((rearms.away, rearms.takes), (vec![Hand::Left], Vec::new()));
-    // Its save reads back as written.
-    let following = Following {
-        made: Made::Filled(
-            (51, 39),
-            Box::new(Placement {
-                model: "thief".to_owned(),
-                holding: vec![bow],
-                ..Placement::default()
-            }),
-        ),
-        stood: Stood {
-            marked: false,
-            cell: (3300, 2518),
-            layer: 1,
-            heading: 0.0,
-            health: fight::Health {
-                current: 30,
-                most: 50,
-                level: 4,
-            },
-        },
-        flags: minds::FOLLOWS,
-        side: 3,
-        stands: ways::InTheWay {
-            stops: true,
-            hostile: false,
-            creature: true,
-        },
-        escorted: true,
-        listed: true,
-        hands: given.to_vec(),
-        given: Some(crate::mercenaries::Given::default()),
-        own: Some(crate::mercenaries::Own::default()),
-        effects: None,
-        rises: true,
-        lain: Some(7.5),
-        queue: SavedQueue(vec![Queued::Sound(7), Queued::Call("sprich_15".into())]),
-    };
-    let text = crate::saves::text_of(&following).unwrap();
-    assert_eq!(ron::from_str::<Following>(&text).unwrap(), following);
-    let summoned = Made::Roams {
-        creature: 1026,
-        rank: fight::Rank::Common,
-        born: Some(41),
-    };
-    let text = crate::saves::text_of(&summoned).unwrap();
-    assert_eq!(ron::from_str::<Made>(&text).unwrap(), summoned);
 }
 
 #[test]

@@ -86,6 +86,7 @@ fn a_loaded_own_horse_is_not_stabled_and_script_records_do_not_restable_it() {
         rises: false,
         lain: None,
         queue: SavedQueue::default(),
+        talk: SavedTalk::default(),
     };
     let own_horse = mount_again(app.world_mut(), saved_horse).expect("the own horse spawns");
     assert!(
