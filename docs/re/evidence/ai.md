@@ -739,3 +739,44 @@ The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/ai.md, "The pea
 - Neither `0x55862B`, `0x558D18` nor `0x5592B0` was reached.
 
 The claims it bears: docs/re/ai.md, "The lines over the creatures", "The lines' senders".
+
+## Named and unnamed members at their groups' steps about 47,39
+
+**Seen** 2026-12-22 for #5648 under the driver of #448.
+The Seraphim's new game on bronze under the god mode, her hero put by `cell` to 3052,2542 (sector 47,39) and later 3088,2571 (48,40), paused while setting probes, with `creatures` read every 3.5 s.
+Three off-screen fills' groups (each hostile, side 14, flags `0x1`):
+- group 7680 in 47,39 (27 cells west of 3052,2542): three named 267s of key 17557 (1549 at 3029,2555, 1551 at 3026,2553, 1552 at 3026,2552), an unnamed 308 (1548 at 3028,2554) and an unnamed 305 (1550 at 3026,2554);
+- group 9403 in 47,40 (35 cells south of 3052,2542): two named 269s of key 17557 (1521 at 3045,2578, 1526 at 3043,2577), two unnamed 314s (1519 at 3043,2578, 1525 at 3045,2580) and an unnamed 308 (1524 at 3042,2576);
+- group 7256 in 48,40 (24 cells east of 3088,2571): a named 267 of key 17557 (1483 at 3113,2571), two unnamed 307s (1485 at 3111,2571, 1488 at 3113,2572) and an unnamed 308 (1489 at 3112,2570).
+
+Probed:
+- the idle action's gate 5 (`0x54EACB`), rolls (`0x54EB23`), group step (`0x54F2AE`), member loop (`0x54F37E`) and event 4 send (`0x54F70A`, reading each member's key `+0x3C`, flags `+0x14` and home `+0x2BD`, `+0x2C1`);
+- the event 4 handler (`0x52EE60`), its take (`0x52F13D`) and its turn within 30 (`0x52F0B0`);
+- the AI's state 2 model test (`0x4EE05C`), its copy into the moving action (`0x4EE289`), its unloaded drop (`0x4EE2B6`) and its 2,000 drop (`0x4EE2AA`);
+- the moving action (`0x4F4793`), its path failure (`0x4F53A9`), its path take (`0x4F541D`) and its unloaded stop (`0x4F731F`);
+- in the second run, the standing action's unblended fidget (`0x544B84`) and the model loader `0x5559E0` with its caller and load flag.
+
+What was seen:
+
+- **Off-screen before drawing (hero at 3052,2542, 20 s).**
+  Every member started with `+0x14` `0x90400000` (bit `0x4000000` clear) and action `0.0`.
+  Group 7680 rolled 8 steps (3 by 1548, 5 by 1550), sending all 5 members 8 event 4s; group 9403 rolled 16 steps (2 by 1519, 10 by 1524, 4 by 1525), sending all 5 members 16 event 4s.
+  Every member took every send at `0x52F13D` (8 each in 7680, 16 each in 9403).
+  The three named 267s (1549, 1551, 1552) and two named 269s (1521, 1526) were refused at every idle action (59 to 73 looks), kept `+0x14` `0x90400000`, dropped every send at `0x4EE2B6` (8/8 and 16/16) and stood on their cells.
+  The unnamed members dropped their first sends at `0x4EE2B6` alike while unloaded (4 of 8 for 1548, 3 of 8 for 1550, 4 of 16 for 1519, 14 of 16 for 1524, 11 of 16 for 1525), then gained bit `0x4000000` (`0x944082xx`) and walked every later send (`0x4EE289`: 4, 5, 12, 2 and 5 times).
+- **Drawn while paused, then back off-screen (hero to 3028,2553 for 0.8 s paused, back to 3052,2542 for 20 s).**
+  At frame 17749, while paused at 3028,2553, `cCreature_render` (`0x59992C`, the call at `0x599929`) called `0x5559E0(1)` on 1549, 1551, 1552, 1521, 1526 and a lone named 269 (1527), loading their models.
+  Back at 3052,2542, group 7680 rolled 5 steps (2 by 1548, 3 by 1550) and group 9403 rolled 7 steps (2 by 1519, 3 by 1524, 2 by 1525), none of the loaded members dropping a send at `0x4EE2B6`.
+  1551 and 1552 walked all 5 steps (`0x4EE289`: 5 each, to 3032,2562 and 3030,2559) and 1549 walked 4 (to 3040,2578); 1549's third send (frame 18744, to 162852,137817 from 3034,2568) lay within 30 units while standing and set `+0x14` bit `0x400000` (`0x94008048` to `0x94408048`).
+  1521 and 1526 walked all 7 steps (`0x4EE289`: 7 each, to 3033,2574 and 3031,2571), some 35 cells (1,900 units) south of the hero, keeping bit `0x4000000` throughout.
+  The five named members kept their single first homes across all sends (162580,137142; 162419,137035; 162419,136981; 163438,138376; 163331,138323), while their unnamed fellows updated their homes on all 5 or 7 sends.
+  The lone named 269 (1527, group 0) switched from action `0.0` to `0.1` once loaded and stayed on 3050,2575 across 87 idle looks.
+- **Untouched off-screen group 7256 and fidget loads (hero at 3052,2542, then 3088,2571 for 18 s).**
+  While the hero still stood at 3052,2542, 1485's first fidget (frame 18409, slot 114) hit `0x544B84` and called `0x5559E0(1)` from `0x44A6DA` (the call at `0x44A6D7` in `0x44A6C0`); at the group's step that followed, 1485 walked while 1483, 1488 and 1489 dropped it at `0x4EE2B6`.
+  At 3088,2571, group 7256 rolled 10 steps (4 by 1485, 4 by 1488, 2 by 1489), sending all 4 members 10 event 4s, each taken at `0x52F13D`.
+  1485 walked all 10 (`0x4EE289`: 10, `0x4EE2B6`: 0).
+  1489 and 1488 dropped their first 5 sends each at `0x4EE2B6`, then hit `0x544B84` at their first fidgets (frame 19713, slot 84 for 1489; frame 19732, slot 114 for 1488), each calling `0x5559E0(1)` from `0x44A6DA`, and walked their next 5 sends (`0x4EE289`: 5 each, `0x4F541D`: 5 each).
+  The named 267 (1483) was refused at all 66 looks (`0x54EACB`), kept `+0x14` `0x90400000`, never hit `0x544B84` or `0x5559E0`, dropped all 10 sends at `0x4EE2B6`, stood on 3113,2571 and kept its home 167087,138001 while 1485, 1488 and 1489 updated theirs at all 10 sends.
+  In the same 18 s, loaded group 7680 rolled 2 more steps from 47,39 (about 55 cells west), and 1549, 1551 and 1552 walked both (`0x4EE289`: 2 each, keeping their first homes), while a creature in idle sector 49,38 (1443 at 3136,2490) had `0x5559E0(0)` called from `0x44BA1B` (`0x44B9D0`).
+
+The claims it bears: docs/re/ai.md, "The idle action"; docs/re/ai.md, "An order to walk: the event 4".
