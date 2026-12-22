@@ -14,7 +14,7 @@ pub const FORMED: u32 = 50;
 pub const FORM_SECONDS_MOST: f32 = 180.0;
 /// The effect that each of her forms of fire, poison and energy gives, keyed by her form, its
 /// values not taken (docs/re/arts.md, "The Daemon's").
-const FORM_MARK: u32 = 60;
+pub const FORM_MARK: u32 = 60;
 
 /// The Daemon's clips while an effect [`FORMED`] lies in her list, whatever its key and its
 /// seconds, and she does not ride (`0x5467A0` at `0x5469F2`–`0x546A69`, docs/re/motions.md, "The

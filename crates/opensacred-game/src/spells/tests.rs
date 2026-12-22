@@ -553,8 +553,8 @@ fn the_tentacles_kill_bursts_an_undead_that_would_rise_and_one_tentacle_rises_a_
     world.entity_mut(talker).insert(Dies::default());
     world.flush();
     let bursts = |world: &World, entity| world.get::<crate::undead::Bursts>(entity).is_some();
-    assert!(bursts(&world, undead));
-    assert!(!bursts(&world, changed) && !bursts(&world, talker));
+    assert!(bursts(&world, undead) && bursts(&world, talker));
+    assert!(!bursts(&world, changed));
     let raised = world.query::<&Tentacle>().iter(&world).count();
     assert_eq!(raised, 2, "the undead's and the talker's");
 }

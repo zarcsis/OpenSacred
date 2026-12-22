@@ -242,6 +242,18 @@ impl<L: Copy + PartialEq> Planned<L> {
         matches!(&self.course, Course::Way(way, _) if way.len() >= 3)
     }
 
+    /// The way's point 1, the first point after the place it searched from (docs/re/movement.md,
+    /// "Searching again"; `0x4DAB44`), or [`Self::leg`] for a straight course or a single-cell way.
+    pub fn next_point(&self) -> Vec3 {
+        match &self.course {
+            Course::Way(way, _) => way.get(1).map_or(self.leg, |&(cell, _)| {
+                let point = centre(cell);
+                Vec3::new(point.x, self.leg.y, point.y)
+            }),
+            Course::Straight(_) => self.leg,
+        }
+    }
+
     /// The way a walker on this one takes as it is searched again from `position` on `layer`,
     /// `found` the search's: this one, its course and what it heads for kept, where it is still
     /// open and no longer than `found`; else `found`. A straight course is open while the line
