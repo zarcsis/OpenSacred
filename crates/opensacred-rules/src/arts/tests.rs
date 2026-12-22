@@ -2664,6 +2664,17 @@ fn her_shots_are_bolts_while_their_effects_hold() {
         bolt_damages_by(&bolt, 1, [1.0, 1.5, 1.0, 1.0], 0.597),
         [14.0, 6.0, 0.0, 0.0]
     );
+    assert_eq!((Bolt::Railgun.art(), Bolt::Bfg.art()), (1019, 1018));
+    // 801 takes the art 1019's level in play (1 if missing), ignoring the effect's whole value;
+    // 875 takes the effect 16's whole value when >= 2, else the art 1018's level in play (#5374).
+    assert_eq!(Bolt::Railgun.level(Some(9), Some(4)), 4);
+    assert_eq!(Bolt::Railgun.level(Some(9), None), 1);
+    assert_eq!(Bolt::Bfg.level(Some(1), Some(3)), 3);
+    assert_eq!(Bolt::Bfg.level(Some(0), Some(3)), 3);
+    assert_eq!(Bolt::Bfg.level(None, Some(3)), 3);
+    assert_eq!(Bolt::Bfg.level(Some(1), None), 1);
+    assert_eq!(Bolt::Bfg.level(Some(2), Some(3)), 2);
+    assert_eq!(Bolt::Bfg.level(Some(5), Some(3)), 5);
     assert_eq!(
         bolt_damages_by(&bfg, 3_000, [100.0; 4], 0.6),
         [65_534.0, 0.0, 0.0, 0.0]
