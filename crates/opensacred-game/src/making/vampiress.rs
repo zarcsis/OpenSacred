@@ -406,6 +406,7 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let Around {
         commands,
         creatures,
+        dying,
         hits,
         heights,
         ..
@@ -440,7 +441,7 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     arts.start(making.art);
     let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
     // Her star at her spine where her target is a creature (`0x50FFAC`, #3062).
-    if creatures.contains(playing.target) {
+    if creatures.contains(playing.target) || dying.contains(playing.target) {
         crate::bite_sights::bite(commands, hero);
     }
     // Her beam from her spine to its (`beams`, #2119), whose line, which a cell it may
@@ -454,10 +455,18 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ),
         opensacred_rules::particles::BITE_BEAM,
     );
-    if let (Some(record), Ok((_, at, mind, health))) = (record, creatures.get(playing.target))
-        && mind.hostile()
-        && health.current > 0
-        && crate::paths::laser_reaches(transform.translation, at.translation(), |cell| {
+    let target = creatures
+        .get(playing.target)
+        .ok()
+        .map(|(_, at, mind, health)| (at.translation(), mind.hostile() && health.current > 0))
+        .or_else(|| {
+            dying
+                .get(playing.target)
+                .ok()
+                .map(|(at, ..)| (at.translation(), false))
+        });
+    if let (Some(record), Some((at, strikes))) = (record, target)
+        && crate::paths::laser_reaches(transform.translation, at, |cell| {
             heights.passes(cell, body.level())
         })
     {
@@ -474,16 +483,9 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .entry::<crate::effects::Effects>()
             .or_default()
             .and_modify(move |mut effects| effects.add(effect, arts::BITE_HOLD));
-        // A record of fixed damages of the kind 0, which takes no hit chance
-        // (`0x5102EA`, `0x56B939`, #4106).
-        hits.write(fight::Hit {
-            share: 1.0,
-            fixed: Some([to_f32(drain), 0.0, 0.0, 0.0]),
-            kind: fight::Kind::Plain,
-            ..hit(playing.target, playing)
-        });
         // Her health by her own event 6 of the sub-kind 3, the heal's, which cures
-        // her poisons too (`0x510248` to `0x5102DC`, #3213).
+        // her poisons too (`0x510248` to `0x5102DC`, #3213), before the strike and
+        // whatever the strike's handler drops (docs/re/arts.md, "The Vampiress's", 1030).
         commands
             .entity(hero)
             .entry::<Health>()
@@ -491,6 +493,17 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 health.current = (health.current + drain).min(health.most);
             });
         crate::effects::heal_cures(commands, hero);
+        // A record of fixed damages of the kind 0, which takes no hit chance
+        // (`0x5102EA`–`0x5103CE`, `0x56B939`, #4106); dropped where the target is dead
+        // or no foe (`0x531DD3`–`0x531E9A`).
+        if strikes {
+            hits.write(fight::Hit {
+                share: 1.0,
+                fixed: Some([to_f32(drain), 0.0, 0.0, 0.0]),
+                kind: fight::Kind::Plain,
+                ..hit(playing.target, playing)
+            });
+        }
         info!("making: {} drains {drain}", making.art);
     }
 }

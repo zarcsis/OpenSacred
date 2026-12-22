@@ -3240,15 +3240,15 @@ fn her_arts_act_at_their_share_take_a_click_at_the_second_tick_after_and_end_at_
 }
 
 #[test]
-fn her_bite_holds_its_living_foe_drains_it_and_gives_her_the_drain_up_to_her_most() {
+fn her_bite_holds_and_heals_before_the_strike_even_when_the_strike_is_dropped() {
     // docs/re/arts.md, "The Vampiress's", 1030: below `arts::BITES` left of its clip its target
-    // is held with the effect 15 keyed by 1030 for `arts::BITE_HOLD` and struck with a fixed
-    // physical damage of its drain, and she takes as much health, at most her most;
-    // docs/decisions/arts.md, "Domination and bite of a living foe alone".
+    // is held with the effect 15 keyed by 1030 for `arts::BITE_HOLD` and she takes her drain as
+    // health, at most her most, before the strike, which is dropped for a dead or non-hostile
+    // target.
     use opensacred_rules::fight::TIME;
     let record = plain_weapon_art(1030);
     let drain = arts::bite_drain(&record, 1);
-    let bite = |side: u8, health: u32| {
+    let bite = |side: u8, dead: bool, health: u32| {
         let records = vec![record.clone()];
         let (mut app, hero, player) = art_in_play(
             (1030, Style::Bite, arts::VAMPIRESS_BY_DAY),
@@ -3256,6 +3256,10 @@ fn her_bite_holds_its_living_foe_drains_it_and_gives_her_the_drain_up_to_her_mos
             |world| {
                 let goblin = goblin_at(world, HERE + Vec3::X * 60.0);
                 world.get_mut::<Mind>(goblin).unwrap().side = side;
+                if dead {
+                    world.get_mut::<Health>(goblin).unwrap().current = 0;
+                    world.entity_mut(goblin).insert(Dies::default());
+                }
                 goblin
             },
         );
@@ -3275,16 +3279,19 @@ fn her_bite_holds_its_living_foe_drains_it_and_gives_her_the_drain_up_to_her_mos
         let health = app.world().get::<Health>(hero).unwrap().current;
         (target, struck, held, health)
     };
-    let (target, struck, held, health) = bite(2, 100);
+    let (target, struck, held, health) = bite(2, false, 100);
     let fixed = Some([f32::from(u16::try_from(drain).unwrap()), 0.0, 0.0, 0.0]);
     assert_eq!(struck, [(target, fixed, fight::Kind::Plain)]);
     assert_eq!(held, [(TIME, 0, 1030, arts::BITE_HOLD)]);
     assert_eq!(health, 100 + drain);
-    assert_eq!(bite(2, 190).3, 200);
-    // A friend is neither held, struck nor drained.
-    let (_, struck, held, health) = bite(3, 100);
-    assert!(struck.is_empty() && held.is_empty());
-    assert_eq!(health, 100);
+    assert_eq!(bite(2, false, 190).3, 200);
+    // A peaceful or dead creature in reach still heals her and takes the effect 15, with no strike.
+    for (side, dead) in [(3, false), (2, true)] {
+        let (_, struck, held, health) = bite(side, dead, 100);
+        assert!(struck.is_empty());
+        assert_eq!(held, [(TIME, 0, 1030, arts::BITE_HOLD)]);
+        assert_eq!(health, 100 + drain);
+    }
 }
 
 #[test]
