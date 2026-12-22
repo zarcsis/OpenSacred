@@ -167,6 +167,69 @@ fn a_sprinters_aura_of_a_mage_off_the_timer_gives_nothing_its_time_running_on() 
 }
 
 #[test]
+fn a_sprinters_aura_waits_a_second_even_when_it_finds_no_sprinter() {
+    use std::time::Duration;
+    // docs/re/arts.md, "The creatures' own spells" (#5405): `0x5B1C20` looks, gives, then waits
+    // 1 s whether it found a sprinter or not.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(125),
+        ))
+        .add_systems(Update, spread);
+    let mind = |creature| {
+        Mind::new(
+            Vec3::ZERO,
+            0,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (creature, 3),
+        )
+    };
+    let world = app.world_mut();
+    let mage = world.spawn((GlobalTransform::default(), mind(212))).id();
+    let given = opensacred_rules::fight::Effect {
+        id: SPRINTERS_DAMAGE,
+        whole: 0,
+        value: SPRINTERS_DAMAGE_VALUE,
+        art: u32::from(casts::SPRINTERS_AURA),
+        level: 0,
+    };
+    let aura = world
+        .spawn((
+            SprintersAura {
+                mage,
+                left: 10.0,
+                cooldown: 0.0,
+                given: vec![(given, 5.0)],
+            },
+            Transform::default(),
+        ))
+        .id();
+    // First look finds no sprinter, yet sets the 1 s cooldown.
+    app.update();
+    let cooldown = app.world().get::<SprintersAura>(aura).unwrap().cooldown;
+    assert!((cooldown - 1.0).abs() < 1e-4, "{cooldown}");
+    // A sprinter arriving during that second waits until the 1 s cooldown elapses.
+    let sprinter = app
+        .world_mut()
+        .spawn((GlobalTransform::from_xyz(10.0, 0.0, 0.0), mind(211)))
+        .id();
+    for _ in 0..7 {
+        app.update();
+    }
+    assert!(
+        app.world()
+            .get::<crate::effects::Effects>(sprinter)
+            .is_none()
+    );
+    app.update();
+    let effects = app.world().get::<crate::effects::Effects>(sprinter);
+    assert!(effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA])));
+}
+
+#[test]
 fn a_homing_fire_keeps_its_headings_rise_and_flies_down_at_its_target() {
     // docs/re/effects.md, "The homing fires" (#4715).
     use opensacred_data::world::{Cell, SIDE, Sector};
