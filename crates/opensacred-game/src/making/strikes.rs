@@ -492,8 +492,9 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         arts.start(making.art);
         playing.struck = 1;
         playing.act();
-        // The Dwarf's cuts its clip with the standing clip and ends at the next tick
-        // (`0x515500`, `0x515507`, #4264).
+        // An art that cuts its clip at its act plays the standing clip; the Dwarf's `Hardhit`
+        // 1079 plays its clip on and still sets sub-state 2 (`0x515500`, `0x515507`) to end at the
+        // next tick (`stance_at_act`).
         if let Some(blend) = arts::act_cut(making.art) {
             transitions
                 .play(
@@ -503,8 +504,8 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 )
                 .repeat()
                 .set_speed(speed.0);
-            playing.stance = arts::stance_at_act(making.art);
         }
+        playing.stance = arts::stance_at_act(making.art);
     } else if finished {
         end(commands);
     }

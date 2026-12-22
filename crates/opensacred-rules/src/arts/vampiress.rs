@@ -467,24 +467,39 @@ pub struct Dash {
 
 /// The Vampiress's dash from `from` to the action's point `to` (`0x50F6AD`, the loop `0x50F74F` to
 /// `0x50F90E`; docs/re/arts.md, "The Vampiress's", 1028): along the line a step of a whole
-/// unit along its longer axis at a time, the other axis following, the count of the steps from 0
-/// to one below the line's longer extent, each count's point the one after one step more; at every
-/// [`DASH_STEP`]th count the line ends on its point where the count is above her reach `reach`
-/// and she may stand there (`stands`, `0x4EBC40`), else a figure stands there; a line that runs
-/// whole ends at `to`. So her reach is counted along the longer axis, a dash along the world's
-/// diagonal goes √2 farther than one along a cell's side, the first figure stands a step off her
-/// start, none where the reach ends the line, and one at her landing where the line runs whole
-/// and its extent is one more than a multiple of 30.
+/// unit along its longer axis at a time, the shorter axis following by Bresenham's error starting
+/// at `⌊n/2⌋` (`0x50F734`–`0x50F786`: `⌊(⌊n/2⌋ + k·m)/n⌋` where the first axis is longer, else
+/// `⌈(k·m − ⌊n/2⌋)/n⌉`), the count of the steps from 0 to one below the line's longer extent, each
+/// count's point the one after one step more; at every [`DASH_STEP`]th count the line ends on its
+/// point where the count is above her reach `reach` and she may stand there (`stands`,
+/// `0x4EBC40`), else a figure stands there; a line that runs whole ends at `to`. So her reach is
+/// counted along the longer axis, a dash along the world's diagonal goes √2 farther than one along
+/// a cell's side, the first figure stands a step off her start, none where the reach ends the
+/// line, and one at her landing where the line runs whole and its extent is one more than a
+/// multiple of 30.
 pub fn dash(from: [f32; 2], to: [f32; 2], reach: u32, stands: impl Fn([f32; 2]) -> bool) -> Dash {
     let delta = [0, 1].map(|i| f64::from(to[i] - from[i]).trunc());
-    let steps = delta[0].abs().max(delta[1].abs());
+    let extent = [delta[0].abs(), delta[1].abs()];
+    let first_longer = extent[0] >= extent[1];
+    let (long, short) = if first_longer { (0, 1) } else { (1, 0) };
+    let steps = extent[long];
+    let minor = extent[short];
+    let half = (steps / 2.0).floor();
     let mut figures = Vec::new();
     for count in (0_u32..)
         .map(|k| k * DASH_STEP)
         .take_while(|&count| f64::from(count) < steps)
     {
         let after = f64::from(count) + 1.0;
-        let point = [0, 1].map(|i| narrow(f64::from(from[i]) + (delta[i] * after / steps).trunc()));
+        let other = if first_longer {
+            ((half + after * minor) / steps).floor()
+        } else {
+            ((after * minor - half) / steps).ceil()
+        };
+        let mut offset = [0.0; 2];
+        offset[long] = after.copysign(delta[long]);
+        offset[short] = other.copysign(delta[short]);
+        let point = [0, 1].map(|i| narrow(f64::from(from[i]) + offset[i]));
         if count > reach && stands(point) {
             return Dash {
                 end: point,

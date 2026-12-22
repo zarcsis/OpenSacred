@@ -898,7 +898,7 @@ pub fn spiders(commands: &mut Commands, target: Entity, count: u32, level: u32) 
 
 /// Makes the spider arrow's spiders ([`spiders`]).
 fn make_spiders(world: &mut World, target: Entity, count: u32, level: u32) {
-    use opensacred_rules::arts::{SPIDER, SPIDERS_FLAGS, SPIDERS_LIVE, SPIDERS_SIDE};
+    use opensacred_rules::arts::{SPIDER, SPIDERS_LIVE, SPIDERS_SIDE, spiders_word};
     let (Some(at), Some(way)) = (
         world.get::<Transform>(target).map(|at| at.translation),
         world.get::<InTheWay>(target).map(|way| way.level),
@@ -954,7 +954,7 @@ fn make_spiders(world: &mut World, target: Entity, count: u32, level: u32) {
             continue;
         };
         if let Some(mut mind) = spider.get_mut::<Mind>() {
-            mind.flags = SPIDERS_FLAGS;
+            mind.flags = spiders_word(mind.flags);
             mind.side = SPIDERS_SIDE;
             mind.send_at(target);
         }

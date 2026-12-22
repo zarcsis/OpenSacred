@@ -1,16 +1,22 @@
 //! The Wood Elf's arts (docs/re/arts.md, "The Wood Elf's"): the spiders of her spider arrow
-//! ([`spiders`]), her multi-shot ([`volley`]), her blades ([`blades`]) and her club arrow's
-//! knock-back ([`club_knockback`]).
+//! ([`spiders`], [`spiders_word`]), her multi-shot ([`volley`]), her blades ([`blades`]) and her
+//! club arrow's knock-back ([`club_knockback`]).
 
 use super::*;
 
 /// The spiders that the spider arrow 1006 makes at its first hit (`0x5BB010`): their type, their
-/// side, a friend of the heroes', their flags word, the guards' (`0x4000`, docs/re/ai.md), and how
-/// long they live, the effect 29's time.
+/// side, a friend of the heroes', the guards' bit OR-ed into their flags word (`0x4000`,
+/// [`spiders_word`], docs/re/ai.md), and how long they live, the effect 29's time.
 pub const SPIDER: u32 = 71;
 pub const SPIDERS_SIDE: u8 = 7;
 pub const SPIDERS_FLAGS: u32 = 0x4000;
 pub const SPIDERS_LIVE: f32 = 15.0;
+
+/// The flags word of a spider made by the spider arrow 1006 (`0x5BBFAD`–`0x5BBFC6`): the guards'
+/// bit [`SPIDERS_FLAGS`] OR-ed into the creature's constructed flags word `word`.
+pub fn spiders_word(word: u32) -> u32 {
+    word | SPIDERS_FLAGS
+}
 
 /// How many spiders the spider arrow of `record` at the level in play `level` makes, and their
 /// level, the local hero of the level `hero` (`0x5BB010`): `⌊([+0x60] + [+0x64]·L) / ([+0x68] +

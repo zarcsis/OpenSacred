@@ -3162,3 +3162,59 @@ fn a_gust_cast_on_a_follower_strikes_from_the_follower() {
     assert!(hits.contains(&(follower, foe)));
     assert!(hits.contains(&(hero, foe)));
 }
+
+#[test]
+fn a_hellfire_strikes_none_with_no_hostile_near_the_hero() {
+    // docs/re/arts.md, "The Daemon's spells", 64 (`0x5AFF86`, `0x5A870F`): with no hostile within
+    // 800 of the hero and 1,300 of the hellfire, the update hands an empty list and it strikes no
+    // creature, even one within 300 of its point.
+    let mut app = tenths();
+    app.insert_resource(crate::terrain::Heights::default())
+        .insert_resource(Dice(crate::seed::dice(0)))
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_systems(Update, strike);
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            GlobalTransform::from_translation(Vec3::ZERO),
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let fire_at = Vec3::new(900.0, 0.0, 0.0);
+    // 100 from the hellfire's point, 1,000 from the hero (outside HELLFIRE_HERO = 800).
+    let _far_foe = world
+        .spawn(foe_of_level(Vec3::new(1_000.0, 0.0, 0.0), 1))
+        .id();
+    world.spawn((
+        Aura {
+            caster: hero,
+            follows: None,
+            reach: 0.0,
+            classes: &[],
+            damages: Some([10.0, 10.0, 0.0, 0.0]),
+            gives: Vec::new(),
+            key: spells::HELLFIRE,
+            level: None,
+            left: 20.0,
+            cooldown: 0.0,
+            strikes: Strikes::OneAtRandom,
+        },
+        Transform::from_translation(fire_at),
+    ));
+    // Run over three beats of 1 s (35 tenths).
+    for _ in 0..35 {
+        app.update();
+    }
+    let hits: Vec<fight::Hit> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    assert!(hits.is_empty());
+}

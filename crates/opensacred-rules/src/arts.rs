@@ -26,8 +26,8 @@ pub use bolts::{
 };
 pub use choices::{
     Aim, BARE_ATTACKE_HOLD, Sting, Under, aim, attacke_holds, backbreaker_flight, cannon_reach,
-    glance_damages, glance_target, knocks_back, line_strikes, rundum_points, rune_teaches,
-    shell_strikes, thrown_meets, told_times, viper_stung,
+    glance_damages, glance_target, knocks_back, line_strikes, rundum_points, shell_strikes,
+    thrown_meets, told_times, viper_stung,
 };
 pub use clips::*;
 pub use daemon::*;

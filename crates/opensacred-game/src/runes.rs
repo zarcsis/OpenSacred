@@ -2,8 +2,9 @@
 //! a rune of the grid, the cursor empty, teaches the hero the rune's combat art or raises it a
 //! level (`cItemUpgrade`, `0x5CD100`), where the hero may use the rune (`0x54ABE0`: its classes,
 //! its weapon's kind and the level it asks); the rune is then used up, with the sound of an item
-//! used up (`0x5D8000`). A rune the hero may not use, or of no art, is left as it is; one of a spell
-//! that no record holds or whose classes lack the hero's is left with `UPGRADE_MOVE01` (#1672).
+//! used up (`0x5D8000`). A rune the hero may not use, or of no art, is left as it is; one of an
+//! art that no record holds or whose classes lack the hero's is left with `UPGRADE_MOVE01`
+//! (#1672).
 //!
 //! A book or a scroll (the category 16) read the same way (#1358, the book's handler at
 //! `0x5CBFC0`) joins the hero's books read, once (`pickup::Pack::read`, `0x5DD5D0`), and is used
@@ -18,7 +19,7 @@
 //! book new to the list sparkles the bar's book button (`UI_TB_BOOK`; `sparkles::Told`, #3095).
 
 use bevy::prelude::*;
-use opensacred_rules::arts::rune_teaches;
+use opensacred_rules::arts::Refusal;
 use opensacred_rules::equipment::may_use;
 
 use crate::arts::HeroArts;
@@ -35,7 +36,7 @@ use crate::sfx;
 
 /// `UI_INV_USEITEM01`, an item used up (`0x5D8000`).
 const USED_UP: u32 = 7006;
-/// `UPGRADE_MOVE01`, a rune's spell that the hero's class cannot learn (the event (7, 2)).
+/// `UPGRADE_MOVE01`, a rune's art that the hero's class cannot learn (the event (7, 2)).
 const REFUSED: u32 = 7010;
 
 /// The category of the books and the scrolls (`items.pak +0x2E`).
@@ -154,22 +155,9 @@ fn read(
         debug!("runes: the hero may not read {}", dropped.item);
         return;
     }
-    // A spell not the hero's class's to learn is refused with `UPGRADE_MOVE01` and the rune kept
-    // (the event (7, 2) at `0x5CD46C`).
-    let spell = arts.tables.spells.iter().find(|spell| spell.id == art);
-    if !rune_teaches(art, spell, hero.creature) {
-        sounds.write(sfx::Play {
-            sound: sfx::Of::Id(REFUSED),
-            at: None,
-            rate: (0.5, sfx::Roll::None),
-        });
-        debug!(
-            "runes: the hero's class cannot learn {art} of {}",
-            dropped.item
-        );
-        return;
-    }
-    match arts.learn(art, 1) {
+    // An art neither table holds for the hero's class is refused with `UPGRADE_MOVE01` and the
+    // rune kept (the event (7, 2) at `0x5CD46C`, `0x5CD100`).
+    match arts.read_rune(art) {
         Ok(()) => {
             told.write(crate::sparkles::Told::SpellsTab);
             pack.use_up(placed.key);
@@ -177,7 +165,18 @@ fn read(
             used_up(&mut sounds);
             info!("runes: the hero reads {}: the art {art}", dropped.item);
         }
-        Err(e) => debug!("runes: {}: {e}", dropped.item),
+        Err(Refusal::NotForClass) => {
+            sounds.write(sfx::Play {
+                sound: sfx::Of::Id(REFUSED),
+                at: None,
+                rate: (0.5, sfx::Roll::None),
+            });
+            debug!(
+                "runes: the hero's class cannot learn {art} of {}",
+                dropped.item
+            );
+        }
+        Err(e) => debug!("runes: {}: {e:?}", dropped.item),
     }
 }
 

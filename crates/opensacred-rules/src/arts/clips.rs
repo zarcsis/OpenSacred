@@ -434,11 +434,11 @@ pub fn saddle_blend(slot: u16) -> f32 {
 }
 
 /// The blend of the standing clip that the art `art` plays over its own at its act, ending at
-/// the next tick ([`stance_at_act`]), if it does: the Dwarf's `Hardhit` 1079 at its strike
-/// (`0x515500`, `0x515507`) and his 1083 at its throw (`0x5183B4`, `0x5183C8`), at 0.15; every
-/// other plays its clip on (docs/re/arts.md, "Which arts end at their act").
+/// the next tick ([`stance_at_act`]), if it does: the Dwarf's 1083 at its throw (`0x5183B4`,
+/// `0x5183C8`), at 0.15; every other (including the Dwarf's `Hardhit` 1079, `0x515500`,
+/// `0x515507`) plays its clip on (docs/re/arts.md, "Which arts end at their act").
 pub fn act_cut(art: u16) -> Option<f32> {
-    matches!(art, DWARF_HARDHIT | HURL).then_some(JUMP_BLEND)
+    (art == HURL).then_some(JUMP_BLEND)
 }
 
 /// The ticks counted toward the art's end ([`ends_after_stance`]) that the art `art` takes at its

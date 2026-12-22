@@ -293,9 +293,17 @@ fn a_rune_of_another_class_or_of_no_art_is_refused() {
         arts.read_rune(0, &context(SERAPHIM, &tables)),
         Err(Refusal::NoArt)
     );
-    // The generic `Attacke` is of no class.
+    // The generic `Attacke` is of no class; 1011 has no record; 1057 is the Gladiator's.
     assert_eq!(
         arts.read_rune(1002, &context(SERAPHIM, &tables)),
+        Err(Refusal::NotForClass)
+    );
+    assert_eq!(
+        arts.read_rune(1011, &context(SERAPHIM, &tables)),
+        Err(Refusal::NotForClass)
+    );
+    assert_eq!(
+        arts.read_rune(1057, &context(SERAPHIM, &tables)),
         Err(Refusal::NotForClass)
     );
     assert_eq!(arts, before);
@@ -1582,6 +1590,11 @@ fn the_spider_arrow_makes_spiders_by_its_values_at_most_of_the_heros_level() {
     );
     assert_eq!(spiders(&arrow, 1, 99).1, 5);
     assert_eq!(spiders(&arrow, 4, 7).1, 7);
+    assert_eq!(
+        spiders_word(crate::ways::constructed(SPIDER, 0)),
+        0x100_4000
+    );
+    assert_eq!(spiders_word(SPIDERS_FLAGS), SPIDERS_FLAGS);
 }
 
 #[test]
@@ -1670,10 +1683,32 @@ fn the_dash_leaves_her_figure_every_thirty_steps_behind_her() {
     assert_eq!(ended.figures[1], [31.0, -31.0]);
     assert_eq!(ended.figures[14], [421.0, -421.0]);
     assert_eq!(ended.end, [451.0, -451.0]);
-    // Along the longer axis, the other following.
+    // Along the longer axis, the other following by Bresenham's error (halves up where the first
+    // axis is longer, down where the second is).
     assert_eq!(
         dash([10.0, 20.0], [100.0, 50.0], 425, anywhere).figures,
         [[11.0, 20.0], [41.0, 30.0], [71.0, 40.0]]
+    );
+    assert_eq!(
+        dash([0.0, 0.0], [60.0, 1.0], 425, anywhere).figures,
+        [[1.0, 0.0], [31.0, 1.0]]
+    );
+    assert_eq!(
+        dash([0.0, 0.0], [1.0, 60.0], 425, anywhere).figures,
+        [[0.0, 1.0], [1.0, 31.0]]
+    );
+    // Exact half at step 31 of 62: rounds up when the first axis is longer, down when the second is.
+    assert_eq!(
+        dash([0.0, 0.0], [62.0, 1.0], 425, anywhere).figures,
+        [[1.0, 0.0], [31.0, 1.0], [61.0, 1.0]]
+    );
+    assert_eq!(
+        dash([0.0, 0.0], [1.0, 62.0], 425, anywhere).figures,
+        [[0.0, 1.0], [0.0, 31.0], [1.0, 61.0]]
+    );
+    assert_eq!(
+        dash([0.0, 0.0], [62.0, -1.0], 425, anywhere).figures,
+        [[1.0, 0.0], [31.0, -1.0], [61.0, -1.0]]
     );
     // A line of an extent of one more than a multiple of 30 has a figure at her landing; none
     // for a dash of no step.
@@ -1722,7 +1757,7 @@ fn the_dash_puts_the_vampiress_at_its_point_within_its_reach() {
     );
     assert_eq!(
         end([10.0, 20.0], [610.0, 320.0], 425, &anywhere),
-        [461.0, 245.0]
+        [461.0, 246.0]
     );
     // At the reach itself, not beyond it, the line goes on.
     assert_eq!(end([0.0, 0.0], [0.0, 900.0], 450, &anywhere), [0.0, 481.0]);
@@ -3321,8 +3356,9 @@ fn few_arts_end_at_their_act_the_rest_play_on_to_their_stance() {
     }
     assert!(!ends_after_stance(Some(attacke_end_counted(9) + 1)));
     assert!(ends_after_stance(Some(attacke_end_counted(8) + 1)));
-    // The Dwarf's Hardhit and his 1083 cut their clips at 0.15 and end; the others' play on.
-    assert_eq!(act_cut(DWARF_HARDHIT), Some(0.15));
+    // The Dwarf's 1083 cuts its clip at 0.15 and ends; the others (including his Hardhit 1079)
+    // play their clips on.
+    assert_eq!(act_cut(DWARF_HARDHIT), None);
     assert_eq!(act_cut(1083), Some(0.15));
     assert_eq!(act_cut(1058), None);
     assert_eq!(act_cut(1084), None);
@@ -3404,17 +3440,6 @@ fn the_seraphims_hurls_and_whirl_are_refused_with_a_bow_or_a_crossbow_alone() {
         assert!(!refused_with_bow(2, art, 7));
     }
     assert!(!refused_with_bow(1, 1069, 7) && !refused_with_bow(1, 1017, 12));
-}
-
-#[test]
-fn a_rune_teaches_a_weapon_art_always_and_a_spell_of_the_heroes_class() {
-    let hero = 1;
-    let ours = spell(12, [0, 0], crate::equipment::class_bit(hero));
-    assert!(rune_teaches(1071, None, hero));
-    assert!(rune_teaches(1000, None, hero));
-    assert!(rune_teaches(12, Some(&ours), hero));
-    assert!(!rune_teaches(12, Some(&spell(12, [0, 0], 1 << 22)), hero));
-    assert!(!rune_teaches(999, None, hero));
 }
 
 #[test]
@@ -3562,4 +3587,44 @@ fn shared_art_helpers_match_their_tables_and_bounds() {
     assert_eq!(crate::fight::creature_spell_base(4), 1);
     assert_eq!(crate::fight::creature_spell_base(5), 2);
     assert_eq!(crate::fight::creature_spell_base(25), 6);
+}
+
+#[test]
+fn the_cannon_turns_and_shoots_only_after_its_flash() {
+    // docs/re/arts.md, "The Dwarf's", 1087 (`0x518E44`, `0x5173AA`, `0x517B64`, `0x5174E7`):
+    // before the flash it only waits or flashes, never turning or shooting; turning and shooting
+    // run only from a later run.
+    let first = 0.43;
+    let rate = 1.0;
+    assert_eq!(cannon_run(0.9, first, rate, 100.0, false), CannonRun::Wait);
+    // Exact flash threshold (1 - 0.43 + 0.05 = 0.62) still waits; strictly below flashes.
+    assert_eq!(
+        cannon_run(
+            1.0 - first + CANNON_FLASH_LEAD * rate,
+            first,
+            rate,
+            100.0,
+            false
+        ),
+        CannonRun::Wait
+    );
+    // Rate scaling: at rate 2.0 the flash threshold rises by 0.05 (to 0.67).
+    assert_eq!(cannon_run(0.65, first, 2.0, 100.0, false), CannonRun::Flash);
+    assert_eq!(cannon_run(0.65, first, 1.0, 100.0, false), CannonRun::Wait);
+    assert_eq!(
+        cannon_run(0.55, first, rate, 100.0, false),
+        CannonRun::Flash
+    );
+    assert_eq!(cannon_run(0.2, first, rate, 100.0, false), CannonRun::Flash);
+    // Once flashed: turns while left >= cannon_left(d), shoots strictly below.
+    assert_eq!(cannon_run(0.55, first, rate, 100.0, true), CannonRun::Turn);
+    assert_eq!(
+        cannon_run(cannon_left(100.0), first, rate, 100.0, true),
+        CannonRun::Turn
+    );
+    assert_eq!(cannon_run(0.47, first, rate, 100.0, true), CannonRun::Shoot);
+    assert_eq!(cannon_run(0.35, first, rate, 1000.0, true), CannonRun::Turn);
+    // Without a first hit point (first <= 0), skips the flash gate.
+    assert_eq!(cannon_run(0.55, 0.0, rate, 100.0, false), CannonRun::Turn);
+    assert_eq!(cannon_run(0.47, 0.0, rate, 100.0, false), CannonRun::Shoot);
 }

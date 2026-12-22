@@ -656,7 +656,7 @@ pub(super) fn act(
                     Aura {
                         caster: act.caster,
                         follows: None,
-                        reach: spells::HELLFIRE_NEAR,
+                        reach: 0.0,
                         classes: &[],
                         damages: Some(bolt_damages(record, level, multipliers)),
                         gives: Vec::new(),
