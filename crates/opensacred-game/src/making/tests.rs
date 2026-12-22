@@ -2079,6 +2079,61 @@ fn the_daemons_charge_flies_once_its_clip_has_blended_in_and_landed_strikes_and_
 }
 
 #[test]
+fn the_daemons_charge_lands_into_her_fight_stance_once_away_from_a_fight() {
+    // docs/re/arts.md, "Which arts end at their act" (#5361): landed with no hostile near, 1091
+    // still plays her fight stance (slot 14) once at blend 0.5 rather than looping idle.
+    let record = weapon_art(1091, [1.35, 0.15], [150.0, 2.0], ([400, 20], [0; 2]));
+    let mut stage = Stage::new(9, record);
+    let mut clip = AnimationClip::default();
+    clip.set_duration(1.2);
+    let stance_clip = stage
+        .app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip);
+    let stance_node = AnimationNodeIndex::new(14);
+    let player = stage.player;
+    stage
+        .app
+        .world_mut()
+        .insert_resource(Clips::played_by(player).with_stance(stance_node, stance_clip));
+    // No hostiles near: `Nearest` is empty.
+    stage.play(Playing {
+        style: Style::Charge,
+        point: Vec3::X * 200.0,
+        struck: 1,
+        blend: 0.0,
+        ..Playing::stand_in(Entity::PLACEHOLDER)
+    });
+    stage.run(0.4, true);
+    let playing = stage
+        .playing()
+        .expect("1091 plays through her fight stance");
+    assert_eq!(playing.node, stance_node);
+    assert_eq!(playing.struck, 2);
+    assert_eq!(playing.acted, Some(0));
+    assert!((playing.length - 1.2).abs() < 1e-4);
+    let player_ref = stage
+        .app
+        .world()
+        .get::<AnimationPlayer>(stage.player)
+        .unwrap();
+    let active = player_ref
+        .animation(stance_node)
+        .expect("fight stance playing");
+    assert_eq!(
+        active.repeat_mode(),
+        bevy::animation::RepeatAnimation::Never
+    );
+    let transitions = stage
+        .app
+        .world()
+        .get::<AnimationTransitions>(stage.player)
+        .unwrap();
+    assert_eq!(transitions.get_main_animation(), Some(stance_node));
+}
+
+#[test]
 fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_acts_part() {
     // docs/re/arts.md, "The Daemon's", 1101: once `left` is below her act's part
     // ([`arts::DAEMON_ACTS`]), each hostile creature alive within the ring's reach and its size

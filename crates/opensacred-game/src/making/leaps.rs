@@ -164,21 +164,26 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             here,
         ));
     }
-    // Landed, she plays her stance, out of her form, over the charge's clip at the
-    // blend 0.5 (`0x519E6E`; docs/re/arts.md, "The art's later clips"), queues her
-    // standing clip again and marks her act (`0x519EB6`, `0x519ECF`): the art plays
-    // on through that loop, its clip now, and ends at the second tick after the stance
-    // after it (`arts::ends_after_stance`; docs/re/arts.md, "Which arts end at their act").
-    let stance = clips.standing(nearest, holding, (riding, None));
+    // Landed, she plays her fight stance (slot 14, [`hero::Clips::fight_stance`]) once over the
+    // charge's clip at the blend 0.5 (`0x519E94`; docs/re/arts.md, "The art's later clips"), and
+    // marks her act (`0x519ECF`): the art plays on through that loop, its clip now, queues her
+    // standing clip once its end nears (`styles`), and ends at the second tick after that stance
+    // starts (`arts::ends_after_stance`; docs/re/arts.md, "Which arts end at their act").
+    let (stance, clip) = match clips.fight_stance() {
+        Some(stance) => stance,
+        None => {
+            let stance = clips.standing(nearest, holding, (riding, None));
+            let Some(clip) = clips.clip_at(stance).cloned() else {
+                end(commands);
+                return;
+            };
+            (stance, clip)
+        }
+    };
     let blend = arts::clip_blend(arts::CLIP_BLEND, 1.0);
     transitions
         .play(player, stance, Duration::from_secs_f32(blend))
-        .repeat()
         .set_speed(speed.0);
-    let Some(clip) = clips.clip_at(stance).cloned() else {
-        end(commands);
-        return;
-    };
     let length = animations
         .get(&clip)
         .map_or(1.0, AnimationClip::duration)
