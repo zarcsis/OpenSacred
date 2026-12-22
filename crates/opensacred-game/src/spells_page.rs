@@ -357,7 +357,7 @@ fn pick(
     if !on_page {
         return;
     }
-    if left && held.0.is_some() {
+    if left && held.0.is_some_and(|art| !crate::combos::is_combo(art)) {
         held.0 = None;
         return;
     }
@@ -367,7 +367,7 @@ fn pick(
     let Some(art) = held_under(&arts, night, at).filter(|&art| !refused(art, free)) else {
         return;
     };
-    if left && pack.held.is_none() {
+    if left && held.0.is_none() && pack.held.is_none() {
         held.0 = Some(art);
     } else if right {
         let slot = slots.selected;
@@ -1214,5 +1214,24 @@ mod tests {
         assert_eq!(flash_frame(0.0), (0, 0));
         assert_eq!(flash_frame(5.0 / 13.0 + 1e-3), (1, 1));
         assert_eq!(flash_frame(16.0 / 13.0 + 1e-3), (0, 0));
+    }
+
+    #[test]
+    fn a_left_press_lets_go_an_art_but_keeps_a_combo_on_the_cursor() {
+        // docs/re/arts.md, "The spells page" (#5354): a left press on the page drops a spell or
+        // weapon art on the cursor, leaving a combo untouched.
+        use bevy::ecs::system::RunSystemOnce;
+        let run = |on_cursor: Option<u16>, at: Vec2| {
+            let mut world = pressed(&[1022], on_cursor, MouseButton::Left, at);
+            world.run_system_once(pick).unwrap();
+            world.resource::<HeldArt>().0
+        };
+        let off = CORNER + Vec2::new(10.0, 10.0);
+        // Holding an art: left press drops it, on an icon or off one.
+        assert_eq!(run(Some(1022), icon(6, 1022)), None);
+        assert_eq!(run(Some(1022), off), None);
+        // Holding a combo: left press leaves it on the cursor, even on a held art's icon.
+        assert_eq!(run(Some(0x200), icon(6, 1022)), Some(0x200));
+        assert_eq!(run(Some(0x200), off), Some(0x200));
     }
 }

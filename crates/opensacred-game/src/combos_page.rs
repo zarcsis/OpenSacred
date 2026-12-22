@@ -92,9 +92,9 @@ fn begin(mut commands: Commands, data: Option<Res<Data>>) {
     });
 }
 
-/// A press on the page (`0x6BF420`): with a combo or an art on the cursor, the left lets it go;
-/// with the cursor empty, the combo under it onto the cursor; the right puts the combo under it
-/// into the bar's selected slot.
+/// A press on the page (`0x6BF420`): a left press on a slot with the cursor empty takes its combo
+/// onto the cursor; a right press on a slot puts its combo into the bar's selected slot; any other
+/// press within the page lets go a combo on the cursor, leaving a spell or weapon art alone.
 fn pick(
     buttons: Res<ButtonInput<MouseButton>>,
     (shown, page): (Res<Shown>, Res<Page>),
@@ -115,20 +115,21 @@ fn pick(
     if !Rect::from_corners(CORNER, CORNER + SIZE).contains(at) {
         return;
     }
-    if left && held.0.is_some() {
-        held.0 = None;
-        return;
-    }
-    let Some(combo) = control_at(at).and_then(|index| combos.0.get(index)) else {
-        return;
-    };
-    if left && pack.held.is_none() {
-        held.0 = Some(combo.id);
-    } else if right {
-        let slot = slots.selected;
-        if slots.arts[slot] != Some(combo.id) {
-            slots.arts[slot] = Some(combo.id);
+    if let Some(combo) = control_at(at).and_then(|index| combos.0.get(index)) {
+        if left && held.0.is_none() && pack.held.is_none() {
+            held.0 = Some(combo.id);
+            return;
         }
+        if right {
+            let slot = slots.selected;
+            if slots.arts[slot] != Some(combo.id) {
+                slots.arts[slot] = Some(combo.id);
+            }
+            return;
+        }
+    }
+    if held.0.is_some_and(crate::combos::is_combo) {
+        held.0 = None;
     }
 }
 
@@ -381,6 +382,13 @@ mod tests {
         assert_eq!(picked(left, symbol(2), Some(ids[2])), (None, None));
         let off = CORNER + Vec2::new(200.0, 200.0);
         assert_eq!(picked(left, off, Some(ids[2])), (None, None));
+        // A right press off a slot lets go a combo on the cursor, while a spell or weapon art on
+        // the cursor stays on any press (#5354).
+        assert_eq!(picked(right, off, Some(ids[2])), (None, None));
+        assert_eq!(picked(left, symbol(2), Some(18)), (Some(18), None));
+        assert_eq!(picked(left, off, Some(18)), (Some(18), None));
+        assert_eq!(picked(right, off, Some(18)), (Some(18), None));
+        assert_eq!(picked(right, symbol(3), Some(18)), (Some(18), Some(ids[3])));
     }
 
     #[test]
