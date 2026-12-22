@@ -550,8 +550,9 @@ struct KickDice(crate::spawning::Rng);
 /// executor kicks (the Dark Elf's 1068, `0x506770` at `0x507A6A`; docs/re/arts.md, "The other
 /// classes' kicks", #4600): a roll of 0 to 99 below the kick's chance knocks a creature it kicks
 /// back by the kick's distance, and ends the slide of a player's hero, whom no creature's kick
-/// knocks (the bit `0x40` of `+0x200`, `0x507B57`–`0x507B71`); then its sparks and the strike of
-/// the art's factor at a target that lives. The art ends at its point, its clip playing on.
+/// knocks (the bit `0x40` of `+0x200`, `0x507B57`–`0x507B71`); then its sparks at any creature
+/// ([`crate::making::kicked`]) and the strike of the art's factor at a target that lives. The art
+/// ends at its point, its clip playing on.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -559,7 +560,12 @@ struct KickDice(crate::spawning::Rng);
 fn kick(
     mut commands: Commands,
     makers: Query<(Entity, &Makes), With<npcs::ClipActs>>,
-    targets: Query<(&Health, Option<&Mind>, Has<crate::fight::Pushed>)>,
+    targets: Query<(
+        Option<&Health>,
+        Option<&Mind>,
+        Has<crate::fight::Pushed>,
+        Has<crate::npcs::Dies>,
+    )>,
     ranks: Query<&fight::Ranked>,
     (arts_tables, hero, npcs, rules): (
         Option<Res<crate::arts::HeroArts>>,
@@ -578,12 +584,24 @@ fn kick(
             continue;
         }
         commands.entity(entity).remove::<(npcs::ClipActs, Makes)>();
-        let Ok((health, mind, pushed)) = targets.get(makes.target) else {
+        let Ok((health, mind, pushed, dying)) = targets.get(makes.target) else {
             continue;
         };
-        if health.current == 0 {
+        let (bursts, strikes) = crate::making::kicked(health, dying);
+        if !bursts {
             continue;
         }
+        sparks.write(crate::hit_sparks::Spark {
+            art: makes.art,
+            by: entity,
+            on: makes.target,
+        });
+        if !strikes {
+            continue;
+        }
+        let Some(health) = health else {
+            continue;
+        };
         // The chance by the target's level, a player's scaled by the difficulty
         // (`0x552230(L, 0)`), and the target's alone but for the kick's level in play.
         let chance = match mind {
@@ -646,11 +664,6 @@ fn kick(
             }
             _ => {}
         }
-        sparks.write(crate::hit_sparks::Spark {
-            art: makes.art,
-            by: entity,
-            on: makes.target,
-        });
         debug!("creature_arts: {entity} kicks {}", makes.target);
         hits.write(fight::Hit {
             attacker: entity,
@@ -2157,11 +2170,15 @@ mod tests {
             .iter()
             .map(|spark| (spark.art, spark.on))
             .collect();
-        assert_eq!(sparked, [(1068, goblin), (1068, unmoved), (1068, hero)]);
+        assert_eq!(
+            sparked,
+            [(1068, goblin), (1068, unmoved), (1068, hero), (1068, dead)]
+        );
         // The goblin of level 2, its chance `100·25/2` past any roll, slides 110 off.
         let knocked = app.world().get::<crate::making::Knocked>(goblin).unwrap();
         assert_eq!((knocked.by, knocked.left), (kickers[0], 110.0));
         assert!(app.world().get::<crate::making::Knocked>(unmoved).is_none());
+        assert!(app.world().get::<crate::making::Knocked>(dead).is_none());
         // The hero is knocked by no creature's kick; the roll passed ends its slide.
         assert!(app.world().get::<crate::making::Knocked>(hero).is_none());
         assert!(app.world().get::<crate::fight::Pushed>(hero).is_none());
