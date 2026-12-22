@@ -25,6 +25,7 @@ use bevy_kira_audio::prelude::{
 
 use crate::daynight::{Clock, Phase};
 use crate::events::{PlayNoted, Played};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Playing, Unpaused};
 use crate::game::AppState;
 use bevy_kira_audio::AudioApp;
@@ -101,7 +102,7 @@ pub fn choose(
     let track = atmosphere
         .loaded
         .entry(file.to_owned())
-        .or_insert_with(|| assets.load(file.to_owned()))
+        .or_insert_with(|| assets.load_tracked(file.to_owned()))
         .clone();
     // At its factor, at the effects' volume; a music that the choice takes for a loop (the
     // pub's, the undead siege's) at the music's (`volumes`).

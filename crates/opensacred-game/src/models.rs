@@ -55,6 +55,7 @@ use bevy::world_serialization::{WorldInstance, WorldInstanceReady};
 
 use crate::blended::Layer;
 use crate::buildings::{self, Layered};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Step;
 use crate::hero::Body;
 use crate::npcs::Object;
@@ -732,8 +733,8 @@ pub struct Source(pub Handle<Gltf>);
 /// The scene of the glTF `model` for a model's root, with the glTF it comes from ([`Source`]).
 pub fn scene(assets: &AssetServer, model: &str) -> (WorldAssetRoot, Source) {
     (
-        WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(model.to_owned()))),
-        Source(assets.load(model.to_owned())),
+        WorldAssetRoot(assets.load_tracked(GltfAssetLabel::Scene(0).from_asset(model.to_owned()))),
+        Source(assets.load_tracked(model.to_owned())),
     )
 }
 

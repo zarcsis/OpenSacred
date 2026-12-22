@@ -43,6 +43,7 @@ use bevy::ui_render::ui_material::UiMaterialKey;
 use crate::art_slots::{ArtSlots, HeldArt};
 use crate::arts::HeroArts;
 use crate::bar::{self, UiImages};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Unpaused;
 use crate::game::{AppState, Data, FONT};
 use crate::inventory::{Page, Shown};
@@ -836,7 +837,7 @@ fn show(
                     },
                     Text::new(name),
                     TextFont {
-                        font: assets.load::<Font>(FONT).into(),
+                        font: assets.load_tracked::<Font>(FONT).into(),
                         font_size: FontSize::Px(KEY_FONT),
                         ..default()
                     },

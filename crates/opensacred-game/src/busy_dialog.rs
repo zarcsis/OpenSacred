@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use crate::bar;
 use crate::choice::{self, Atlases};
 use crate::controls::{Action, Keys};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::lines::Texts;
 use crate::pause::{Busy, Play};
@@ -76,7 +77,7 @@ pub(crate) fn spawn<B: Component + Copy>(
     buttons: &[(B, Rect, (&str, &str))],
 ) -> Vec<(Entity, B)> {
     let atlases = Atlases::load(images, assets);
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let lettering = |size: f32| TextFont {
         font: font.clone().into(),
         font_size: FontSize::Px(size),

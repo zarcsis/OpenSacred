@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use crate::bar::{self, UiImages};
 use crate::busy_dialog;
 use crate::choice::{self, Atlases};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::FONT;
 use crate::hud::Pointer;
 use crate::menu::{Screen, Words};
@@ -615,7 +616,7 @@ fn spawn(
     (assets, words, draft): (Res<AssetServer>, Res<Words>, Res<Draft>),
 ) {
     let atlases = Atlases::load(&choices, &assets);
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let texts = &*words;
     let mut root = commands.spawn((
         Root,

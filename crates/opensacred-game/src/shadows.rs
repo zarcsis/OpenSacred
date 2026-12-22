@@ -57,6 +57,7 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::{ShaderDefVal, ShaderRef};
 
 use crate::blended::{self, Layer};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Step;
 use crate::iso;
 use crate::models::{Anchors, Fringe, ModelMaterial, Ordered, OrderedWith, Sunk};
@@ -707,7 +708,7 @@ fn init_levels(
     assets: Res<AssetServer>,
     pipeline_cache: Res<PipelineCache>,
 ) {
-    let shader = assets.load(LEVEL_SHADER);
+    let shader = assets.load_tracked(LEVEL_SHADER);
     let layout = BindGroupLayoutDescriptor::new(
         "shadow mask's level",
         &BindGroupLayoutEntries::sequential(

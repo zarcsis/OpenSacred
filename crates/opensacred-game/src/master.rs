@@ -48,6 +48,7 @@ use crate::bar::{self, UiImages};
 use crate::choice::Layer;
 use crate::combos::HeroCombos;
 use crate::drops::Tables;
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::hud::Pointer;
 use crate::inventory::{Page, Shown};
@@ -801,7 +802,7 @@ fn show(
             .unwrap_or(key)
             .to_owned()
     };
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let root = commands
         .spawn((
             WindowRoot,

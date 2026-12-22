@@ -64,6 +64,7 @@ use opensacred_data::world::{
 };
 
 use crate::blended::{self, Layer};
+use crate::fixed_step::LoadTracked as _;
 use crate::parallel::{self, Spread};
 use crate::sectors::Staged;
 use crate::{buildings, files, iso, liquids};
@@ -1701,7 +1702,7 @@ fn make_shadows(
     let Some(atlas) = atlas else {
         return;
     };
-    let texture: Handle<Image> = assets.load(atlas.0.clone());
+    let texture: Handle<Image> = assets.load_tracked(atlas.0.clone());
     let mut material = |layer, on_floor| {
         materials.add(SpriteMaterial {
             atlas: texture.clone(),
@@ -1758,7 +1759,7 @@ pub fn spawn(
                 None => continue,
             },
             BatchTexture::Atlas(path) => {
-                let atlas: Handle<Image> = assets.load(path);
+                let atlas: Handle<Image> = assets.load_tracked(path);
                 let veil =
                     fades.then(|| veil_pass(materials, atlas.clone(), fade, false, batch.on_floor));
                 (

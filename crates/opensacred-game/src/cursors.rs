@@ -30,6 +30,7 @@ use crate::ai::Mind;
 use crate::buildings::Buildings;
 use crate::drops::{Lying, Tables};
 use crate::fight::{Health, Holding};
+use crate::fixed_step::LoadTracked as _;
 use crate::forms::Forms;
 use crate::game::{AppState, FONT};
 use crate::hero::Body;
@@ -809,7 +810,7 @@ fn name_tag(
         },
         Text::new(name),
         TextFont {
-            font: assets.load(FONT).into(),
+            font: assets.load_tracked(FONT).into(),
             font_size: FontSize::Px(NAME_SIZE),
             ..default()
         },

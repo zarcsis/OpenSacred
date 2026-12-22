@@ -3,6 +3,7 @@ use serde_json::json;
 
 use super::*;
 use crate::fight::Struck;
+use crate::fixed_step::LoadTracked as _;
 
 fn taking(kinds: &[Kind]) -> Events {
     let mut events = Events::default();
@@ -519,7 +520,7 @@ fn a_sound_is_told_by_its_file_as_a_channel_plays_it_and_none_before_the_kind_is
     let load = |app: &App, file: &str| {
         app.world()
             .resource::<AssetServer>()
-            .load::<AudioSource>(file.to_owned())
+            .load_tracked::<AudioSource>(file.to_owned())
     };
     let (step, music) = (
         load(&app, "sound/samples/00100.opus"),

@@ -34,6 +34,7 @@ use opensacred_rules::weather::QUAKE;
 
 use crate::daynight::{self, Clock, Dungeons};
 use crate::events::{PlayNoted, Played};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Step, Unpaused};
 use crate::game::{AppState, Data};
 use crate::sfx::{self, Sfx};
@@ -255,7 +256,7 @@ fn spawn(
     .map(|(i, address)| {
         found.get(i).cloned().flatten().map(|path| {
             assets
-                .load_builder()
+                .load_tracked_builder()
                 .with_settings(move |settings: &mut ImageLoaderSettings| {
                     settings.is_srgb = false;
                     settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {

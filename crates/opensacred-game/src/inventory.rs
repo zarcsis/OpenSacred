@@ -27,6 +27,7 @@ use bevy::prelude::*;
 use opensacred_rules::spawning::Rng;
 
 use crate::bar::{self, UiImages};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::HoldsControl;
 use crate::game::{AppState, FONT};
 use crate::hud::Pointer;
@@ -480,7 +481,7 @@ fn show(
     let anchors = |index| images.anchors(index);
     let size = |index| images.size(index);
     let piece = |index: u32, at: Vec2| bar::piece(&images, &assets, index, at, Vec2::ZERO);
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let screen = commands
         .spawn((
             Screen,

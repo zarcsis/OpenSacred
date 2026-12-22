@@ -11,6 +11,7 @@ use bevy_kira_audio::AudioApp;
 use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioSource};
 
 use crate::events::{PlayNoted, Played};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::AppState;
 use crate::music;
 use crate::ripples::Fallen;
@@ -143,7 +144,7 @@ fn start(
         return;
     };
     debug!("menu: music {file}");
-    let track = assets.load(file);
+    let track = assets.load_tracked(file);
     // At the music's volume, its factor 1 (`MENU_ADDON`, `volumes`).
     channel
         .play_noted(track.clone(), &played)

@@ -11,6 +11,7 @@
 //! horses, wolves and citizens wear their record's variant of their model's skin.
 
 use super::*;
+use crate::fixed_step::LoadTracked as _;
 
 /// `FX_OPAQUE.TGA`, the texture record 203: 16 × 16 texels of nothing, which the items that the
 /// original draws by their effects name (the Seraphim's 3809, its glow): such an item takes it
@@ -261,7 +262,7 @@ pub fn equipment(assets: &AssetServer, held: &[Held]) -> Equipment {
         held.iter()
             .map(|held| Equip {
                 piece: held.piece(),
-                gltf: assets.load(held.model.clone()),
+                gltf: assets.load_tracked(held.model.clone()),
                 texture: held.texture.as_ref().map(|t| load_texture(assets, t)),
                 ready: false,
                 waits: SETTLES,
@@ -278,7 +279,7 @@ impl Equip {
     /// (#4329).
     pub(super) fn taken(piece: Piece, assets: &AssetServer, settled: bool) -> Self {
         Self {
-            gltf: assets.load(piece.model.clone()),
+            gltf: assets.load_tracked(piece.model.clone()),
             texture: piece.texture.as_ref().map(|t| load_texture(assets, t)),
             piece,
             ready: settled,

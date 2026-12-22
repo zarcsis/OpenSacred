@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::hud;
 use crate::lines::Texts;
@@ -364,8 +365,8 @@ fn main_screen(
         cave: false,
     };
     let water = ripples.spawn(&mut commands, (&mut targets, &assets), (screen, &pond));
-    let font: Handle<Font> = assets.load(MENU_FONT);
-    let small: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(MENU_FONT);
+    let small: Handle<Font> = assets.load_tracked(FONT);
     commands
         .spawn((
             DespawnOnExit(screen),

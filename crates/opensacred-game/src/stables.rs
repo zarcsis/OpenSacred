@@ -35,6 +35,7 @@ use opensacred_rules::horses;
 use crate::ai::Mind;
 use crate::bar::{self, UiImages};
 use crate::fight::Health;
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::hero::{Body, Hero};
 use crate::npcs::{Dies, ScriptName};
@@ -469,7 +470,7 @@ fn draw(
             .unwrap_or(key)
             .to_owned()
     };
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let root = commands
         .spawn((
             WindowRoot,

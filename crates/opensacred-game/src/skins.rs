@@ -26,6 +26,7 @@ use opensacred_rules::spells::{
 };
 
 use crate::blended::Layer;
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Playing, Unpaused};
 use crate::game::Data;
 use crate::models::{Anchors, ModelMaterial, Pass, in_order};
@@ -519,11 +520,11 @@ fn texture(data: Option<&Data>, server: &AssetServer, overlay: Overlay) -> Optio
         return None;
     };
     if overlay == Overlay::Stone {
-        return Some(server.load(path));
+        return Some(server.load_tracked(path));
     }
     Some(
         server
-            .load_builder()
+            .load_tracked_builder()
             .with_settings(|settings: &mut ImageLoaderSettings| {
                 settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                     lod_max_clamp: 0.0,

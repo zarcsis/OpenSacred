@@ -5,6 +5,7 @@
 //! the waters' crabs and fish ([`swimmers`]); docs/re/spawning.md.
 
 use super::*;
+use crate::fixed_step::LoadTracked as _;
 
 /// What a creature type is made of for its template ([`template`]): its item's model, texture
 /// and size (`items.pak`, by the type's slot), and its `Creature.pak` speeds, class, fight values
@@ -703,7 +704,7 @@ pub(super) fn place_index(
             .entity(entity)
             .insert(crate::containers::Container::new(
                 placement.creature.0,
-                assets.load(placement.model.clone()),
+                assets.load_tracked(placement.model.clone()),
                 (function.clone(), placement.trigger.clone()),
                 index,
                 npcs.emptied.contains(&index),

@@ -48,6 +48,7 @@ use bevy::render::view::ViewTarget;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::Shader;
 
+use crate::fixed_step::LoadTracked as _;
 use crate::iso;
 
 /// The render layer of the veil, which [`VeilCamera`] alone draws.
@@ -276,7 +277,7 @@ fn init(mut commands: Commands, assets: Res<AssetServer>, fullscreen: Res<Fullsc
     commands.insert_resource(LayBack {
         layout,
         vertex: fullscreen.to_vertex_state(),
-        shader: assets.load(LAY_BACK),
+        shader: assets.load_tracked(LAY_BACK),
         pipelines: HashMap::new(),
     });
 }

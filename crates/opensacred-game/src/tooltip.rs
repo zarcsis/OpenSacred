@@ -44,6 +44,7 @@ use crate::choice::Layer;
 use crate::cursors::item_name;
 use crate::drops::Tables;
 use crate::fight::{Combat, Experience, Rules};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::hero::Body;
 use crate::hud::Pointer;
@@ -953,7 +954,7 @@ fn spawn(
     at: Vec2,
     (lines, sockets): (&[Line], &[u8]),
 ) -> (Entity, Option<Entity>) {
-    let font = assets.load(FONT);
+    let font = assets.load_tracked(FONT);
     let row_size = sockets_size(sockets.len());
     let panel = commands
         .spawn((
@@ -1392,7 +1393,7 @@ pub(crate) fn spawn_tip_in(
     frame: Frame,
 ) -> Entity {
     let font = TextFont {
-        font: assets.load(FONT).into(),
+        font: assets.load_tracked(FONT).into(),
         font_size: FontSize::Px(FONT_SIZE),
         ..default()
     };
@@ -1483,7 +1484,7 @@ pub(crate) fn spawn_lines_tip_in(
     (lines, centre): (&[Line], Vec2),
     frame: Frame,
 ) -> Entity {
-    let font = assets.load(FONT);
+    let font = assets.load_tracked(FONT);
     let panel = commands
         .spawn((
             Tip(centre),

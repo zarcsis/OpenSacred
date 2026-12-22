@@ -19,6 +19,7 @@ use crate::art_slots::{ArtSlots, HeldArt};
 use crate::arts::HeroArts;
 use crate::bar;
 use crate::combos::HeroCombos;
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, Data, FONT};
 use crate::hud::Pointer;
 use crate::inventory::{Page, Shown};
@@ -196,7 +197,7 @@ fn show(
             commands.entity(root).add_child(child);
         }
     }
-    let font = assets.load(FONT);
+    let font = assets.load_tracked(FONT);
     for (index, control) in CONTROLS.iter().enumerate() {
         let at = CORNER + *control;
         let mut outer = bar::placed(at, Vec2::splat(SYMBOL));

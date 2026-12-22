@@ -31,6 +31,7 @@ use bevy_kira_audio::prelude::{
 use opensacred_data::sound::Sound;
 
 use crate::events::{PlayNoted, Played};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Unpaused;
 use crate::hero::{self, Body};
 use crate::iso;
@@ -180,7 +181,7 @@ impl Sfx {
     pub fn sample(&mut self, id: u32, file: String, assets: &AssetServer) -> Handle<AudioSource> {
         self.samples
             .entry(id)
-            .or_insert_with(|| assets.load(file))
+            .or_insert_with(|| assets.load_tracked(file))
             .clone()
     }
 

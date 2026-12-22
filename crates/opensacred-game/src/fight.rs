@@ -22,6 +22,7 @@ use opensacred_rules::fight::{
 use opensacred_rules::kills::{self, Bonus, Earner, Gains, Killer};
 use opensacred_rules::potions;
 
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::hero::Body;
 use crate::npcs::Dies;
@@ -3786,7 +3787,7 @@ fn rise(
                     },
                     Text::new(format!(" {} ", number.text)),
                     TextFont {
-                        font: assets.load(FONT).into(),
+                        font: assets.load_tracked(FONT).into(),
                         font_size: FontSize::Px(NUMBER_SIZE),
                         ..default()
                     },

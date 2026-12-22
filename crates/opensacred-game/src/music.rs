@@ -61,6 +61,7 @@ use opensacred_rules::spawning::Rng;
 
 use crate::daynight::{self, Clock};
 use crate::events::{PlayNoted, Played};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::AppState;
 use crate::npcs::Dies;
 use crate::scripts::ScriptSound;
@@ -383,7 +384,7 @@ impl Music {
             return;
         };
         debug!("music: {file} once");
-        let track = assets.load(file);
+        let track = assets.load_tracked(file);
         once.stop();
         once.play_noted(track.clone(), played)
             .miles(self.factor(id), 0.0);
@@ -691,7 +692,7 @@ pub fn play(
         return;
     };
     debug!("music: {file}");
-    let track = assets.load(file.clone());
+    let track = assets.load_tracked(file.clone());
     // At its factor; an `ATMO` name, a spot loop or the scripts' loop, at the effects' volume as
     // the ambient loops, the others at the music's (`volumes`, `0x694510`).
     let id = want.unwrap_or_default();

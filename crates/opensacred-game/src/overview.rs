@@ -20,6 +20,7 @@ use bevy::text::FontSize;
 use opensacred_rules::quests::Marker;
 
 use crate::bar::{self, UiImages};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::lines::Texts;
 use crate::pause::Play;
@@ -312,7 +313,7 @@ fn show(
     let lettering = || {
         (
             TextFont {
-                font: assets.load(FONT).into(),
+                font: assets.load_tracked(FONT).into(),
                 font_size: FontSize::Px(TEXT_SIZE),
                 ..default()
             },
