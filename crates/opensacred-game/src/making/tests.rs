@@ -2205,10 +2205,16 @@ fn the_daemons_ring_of_poison_burns_the_hostiles_within_its_reach_once_at_her_ac
     let mut stage = Stage::new(9, record.clone());
     let reach = arts::RING_REACH + crate::arrows::size(0);
     let near = stage.creature(Vec3::X * (reach - 10.0), true, 40);
-    // Beyond its reach, peaceful, dead: none burns.
+    // Beyond its reach, peaceful, dead, or on another floor: none burns (#5391).
     stage.creature(Vec3::Z * (reach + 10.0), true, 40);
     stage.creature(Vec3::X * 100.0, false, 40);
     stage.creature(Vec3::Z * 100.0, true, 0);
+    let other_floor = stage.creature(Vec3::X * 100.0, true, 40);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(other_floor)
+        .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))));
     stage.play(Playing {
         style: Style::Ring,
         level,
