@@ -100,6 +100,8 @@ const FRAME: u32 = 246;
 const FRAME_LIT: u32 = 247;
 const SYMBOL_AT: Vec2 = Vec2::new(27.0, 103.0);
 const SYMBOL: f32 = 64.0;
+/// The combos' symbol textures (`UI_COMBO1` to `4`, the table's `+0x20`, `0x4D2B10`).
+const SYMBOLS: [&str; combos::COMBOS] = ["ui_combo1", "ui_combo2", "ui_combo3", "ui_combo4"];
 /// The steps' frames (202), 88 apart from (16, 212), and the arrows between them (251).
 const STEP_FRAME: u32 = 202;
 const STEPS_FROM: Vec2 = Vec2::new(16.0, 212.0);
@@ -175,6 +177,19 @@ const RUNES_LAYER: usize = 20;
 /// The runes' category, the only items that the slots take (`0x6D5760`: the cursor's kind 1 of
 /// the category `0x1C`).
 const RUNES: u8 = 28;
+
+/// The files of the combos' symbol textures, found once (`+0x808`, `UI_COMBO1` to `4`).
+#[derive(Resource, Default)]
+struct Symbols([Option<String>; combos::COMBOS]);
+
+/// Finds the files of the combos' symbol textures once the assets are known.
+fn load_symbols(mut commands: Commands, data: Option<Res<crate::game::Data>>) {
+    let Some(data) = data else {
+        return;
+    };
+    let mut found = crate::hud::find_textures(&data.0.assets, &SYMBOLS).into_iter();
+    commands.insert_resource(Symbols(std::array::from_fn(|_| found.next().flatten())));
+}
 
 /// The EXCHANGE page's runes: those in its four slots, as they came off the cursor, and the rune
 /// made, waiting in the result's slot.
@@ -519,7 +534,7 @@ fn press(
         }
         return;
     }
-    if left && BUTTON.contains(at) && held.0.is_none() {
+    if left && BUTTON.contains(at) && held.0.is_none() && pack.held.is_none() {
         let (cost, lit) = priced(&master, pack.gold);
         let Some(index) = master.combo.and_then(combos::index_of).filter(|_| lit) else {
             return;
@@ -715,6 +730,8 @@ struct Look {
     master: Master,
     gold: u32,
     combo_held: bool,
+    /// The file of the combo symbol currently in the frame (`UI_COMBO<n>`).
+    symbol: Option<String>,
     /// The rune that the result's slot shows, made or chosen.
     preview: Option<u32>,
 }
@@ -733,10 +750,11 @@ fn show(
     mut commands: Commands,
     (master, pack, held): (Option<Res<Master>>, Res<Pack>, Res<HeldArt>),
     (images, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
-    (arts, portraits, foot): (
+    (arts, portraits, foot, symbols): (
         Option<Res<HeroArts>>,
         Option<Res<crate::talk::Portraits>>,
         Res<crate::trade_frame::Foot>,
+        Option<Res<Symbols>>,
     ),
     (tables, choice, rules): (
         Option<Res<Tables>>,
@@ -755,6 +773,10 @@ fn show(
         master: master.clone(),
         gold: pack.gold,
         combo_held: held.0.is_some_and(crate::combos::is_combo),
+        symbol: master
+            .combo
+            .and_then(combos::index_of)
+            .and_then(|index| symbols.as_deref()?.0[index].clone()),
         preview: tables
             .as_deref()
             .zip(arts.as_deref())
@@ -894,15 +916,16 @@ fn show(
     };
     let frame = if look.combo_held { FRAME_LIT } else { FRAME };
     add(&mut commands, piece(frame, SYMBOL_FRAME.min));
-    let Some(id) = master.combo else {
+    if master.combo.is_none() {
         return;
-    };
-    if let Some([_, _, vivid]) = crate::combos::sprites(id) {
-        let (mut node, mut image) = piece(vivid, SYMBOL_AT);
-        node.width = Val::Px(SYMBOL);
-        node.height = Val::Px(SYMBOL);
+    }
+    if let Some(file) = look.symbol.as_ref() {
+        let mut image = ImageNode::new(crate::hud::image(&assets, file.clone()));
         image.image_mode = NodeImageMode::Stretch;
-        add(&mut commands, (node, image));
+        add(
+            &mut commands,
+            (bar::placed(SYMBOL_AT, Vec2::splat(SYMBOL)), image),
+        );
     }
     let gold = said(GOLD);
     for k in 0..STEPS {
@@ -1287,6 +1310,12 @@ pub struct MasterPlugin;
 impl Plugin for MasterPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
+            Update,
+            load_symbols
+                .run_if(resource_exists::<crate::game::Data>)
+                .run_if(not(resource_exists::<Symbols>)),
+        )
+        .add_systems(
             Update,
             (
                 follow,
@@ -1904,5 +1933,85 @@ mod tests {
         let short = rules.exchange_price(4) - 1;
         assert_eq!(made(4, short, (1, 0)), (runes(4), None, None, short));
         assert_eq!(made(1, 50, (0, 0)), (runes(1), None, None, 50));
+    }
+
+    #[test]
+    fn the_button_makes_nothing_with_an_item_on_the_cursor() {
+        // docs/re/arts.md, "The combat master" (#5358): the button makes the combo only with the
+        // cursor empty (no art and no item held).
+        let steps = [Some((1022, 2)), None, None, None];
+        let mut world = pressed(
+            master([None; STEPS], steps),
+            &[(1022, 2, 0)],
+            (5_000, None),
+            MouseButton::Left,
+            BUTTON.center(),
+        );
+        world.resource_mut::<Pack>().held = Some(Held {
+            key: 1,
+            dropped: Dropped {
+                kind: Kind::Other,
+                item: 100,
+                level: 0,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            size: (1, 1),
+        });
+        run_press(&mut world);
+        assert_eq!(world.resource::<Pack>().gold, 5_000);
+        assert_eq!(world.resource::<Master>().combo, Some(0x200));
+        assert_eq!(world.resource::<HeroCombos>().0[0].steps, [None; STEPS]);
+    }
+
+    #[test]
+    fn the_combo_symbol_draws_from_its_symbol_texture() {
+        // docs/re/arts.md, "The combat master" (#5358): the symbol in the frame uses the record's
+        // `+0x20` texture (`UI_COMBO<n>`) rather than the vivid sprite from `gui_combo01`.
+        let mut app = App::new();
+        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_asset::<Layer>()
+            .init_resource::<UiImages>()
+            .init_resource::<Pack>()
+            .init_resource::<HeldArt>()
+            .init_resource::<crate::trade_frame::Foot>()
+            .init_resource::<RuneChoice>()
+            .init_resource::<crate::fight::Rules>()
+            .insert_resource(Symbols([
+                None,
+                Some("textures/ui_combo2.png".to_owned()),
+                None,
+                None,
+            ]))
+            .insert_resource(Master {
+                combo: Some(0x201),
+                ..Master::showing(Entity::PLACEHOLDER)
+            })
+            .add_systems(Update, show);
+        app.update();
+        let expected = crate::hud::image(
+            app.world().resource::<AssetServer>(),
+            "textures/ui_combo2.png",
+        );
+        let world = app.world_mut();
+        let drawn = world
+            .query::<(&Node, &ImageNode)>()
+            .iter(world)
+            .any(|(node, image)| {
+                node.left == Val::Px(SYMBOL_AT.x)
+                    && node.top == Val::Px(SYMBOL_AT.y)
+                    && node.width == Val::Px(SYMBOL)
+                    && node.height == Val::Px(SYMBOL)
+                    && image.image == expected
+            });
+        assert!(drawn);
     }
 }
