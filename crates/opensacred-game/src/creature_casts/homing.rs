@@ -110,9 +110,13 @@ pub(super) fn demon_fire(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Spelled {
         damages,
         here,
+        target,
         direction,
         ..
     } = *spelled;
+    if target.is_none() {
+        return;
+    }
     // A small fire at its feet that strikes nothing (`0x527669`, #2898).
     small_fires.write(crate::fx::SmallFire {
         caster: None,
