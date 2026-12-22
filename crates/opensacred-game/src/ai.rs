@@ -749,17 +749,38 @@ fn stand_in_id(home: Spot) -> u32 {
     u32::try_from((x + y).rem_euclid(1 << 16)).unwrap_or(0)
 }
 
-/// The game's generator for the creatures' chances.
+/// The game's generator for the creatures' chances, and the real time at the first run of the
+/// specials in a run of the game (`0xAB80B4`; `0x4D4EC0`–`0x4D4EF1`, docs/re/ai.md, "The casters'
+/// deadline").
 #[derive(Resource)]
-struct Minds {
+pub(crate) struct Minds {
     rng: Rng,
+    /// `Time<Real>` seconds at the first specials decision of the run, none before it.
+    specials_origin: Option<f64>,
 }
 
 impl Default for Minds {
     fn default() -> Self {
         Self {
             rng: crate::seed::dice(0),
+            specials_origin: None,
         }
+    }
+}
+
+impl Minds {
+    /// Seconds since the run's first specials decision (`0x4D4EC0`–`0x4D4EF1`), recording `real`
+    /// as the origin on the first call.
+    pub(crate) fn specials_clock(&mut self, real: f64) -> f64 {
+        let origin = *self.specials_origin.get_or_insert(real);
+        (real - origin).max(0.0)
+    }
+
+    /// Seconds since the run's first specials decision at `real`, or `0.0` before any specials
+    /// decision has run (`doings::Moment::of`).
+    pub(crate) fn specials_elapsed(&self, real: f64) -> f64 {
+        self.specials_origin
+            .map_or(0.0, |origin| (real - origin).max(0.0))
     }
 }
 
@@ -1127,6 +1148,8 @@ fn think(
                 Has<crate::attack::Striking>,
                 Option<&crate::attack::Attack>,
                 Option<&crate::fight::Holding>,
+                Has<crate::making::Playing>,
+                Option<&crate::making::Making>,
             ),
             (
                 Has<crate::knock_down::KnockHeld>,
@@ -1181,14 +1204,21 @@ fn think(
         Query<&mut crate::npcs::ShotEnded>,
     ),
 ) {
-    let Some((hero, size, unseen, (striking, attack, holding), (knock_held, downed, fallen))) =
-        hero.iter().next()
+    let Some((
+        hero,
+        size,
+        unseen,
+        (striking, attack, holding, hero_playing, hero_making),
+        (knock_held, downed, fallen),
+    )) = hero.iter().next()
     else {
         return;
     };
     // The hero held, by a knock-back or lying knocked down (`+0x200` bit `0x40000`).
     let hero_held = knock_held || downed;
     let attacking = striking || attack.and_then(crate::attack::Attack::target).is_some();
+    let hero_fights = attacking || hero_playing || hero_making.is_some();
+    let hero_creature = kind.as_deref().map_or(1, |hero| hero.creature);
     let unseen = unseen_hero(
         kind.as_deref().map(|hero| hero.creature),
         (unseen, holding),
@@ -1219,6 +1249,7 @@ fn think(
         side: other.side,
         fights: other.fighting || acting.contains(other.entity),
         marked: other.tagged || other.turned,
+        hero: false,
     };
     // The creatures that fight, with their current groups: in the AI's state 4 or 8, or their
     // strike or shot playing, but none dormant after its shot's end, which stands in the AI's
@@ -1303,10 +1334,31 @@ fn think(
         let takes_on = |other: &Other| {
             crate::fight::takes_on(on_bronze(mind.level), other.level, balance.experience)
         };
-        let foes: Vec<Foe> = candidates
+        let hero_takes_on =
+            crate::fight::takes_on(on_bronze(mind.level), experience.level, balance.experience);
+        let mut foes: Vec<Foe> = candidates
             .iter()
             .map(|other| looked(other, takes_on(other)))
             .collect();
+        // The hero is weighed as any creature of the sector (`0x5433F2`–`0x54361A`; docs/re/ai.md,
+        // "Foes among the creatures").
+        if (mind.hostile() || mind.turned)
+            && !mind.fighting()
+            && !fallen
+            && (sx, sy) == (x, y)
+            && (minds::hostile(mind.side, mind.creature, 1, hero_creature) != mind.turned)
+        {
+            foes.push(Foe {
+                at: spot(hero),
+                takes_on: hero_takes_on,
+                size: hero_size,
+                creature: hero_creature,
+                side: 1,
+                fights: hero_fights,
+                marked: false,
+                hero: true,
+            });
+        }
         // The hero's hostiles but itself, as foes and as the Underworld's pairs see them, and its
         // own distance from the hero, where it is in the list, else the first's.
         let hostiles: Vec<&Other> = if (mind.hostile() || mind.turned) && !mind.fighting() {
@@ -1347,11 +1399,7 @@ fn think(
             hero_held,
             looked_held: nearest.looked_held,
             hero_idle: nearest.hero_idle,
-            takes_on: crate::fight::takes_on(
-                on_bronze(mind.level),
-                experience.level,
-                balance.experience,
-            ),
+            takes_on: hero_takes_on,
             // Its strike or its shot playing, it stands not, as when it walks (the action not 0).
             walking: walking || shots.contains(entity),
             striking: shots.contains(entity),
@@ -1433,11 +1481,12 @@ fn think(
             commands.entity(entity).remove::<Walk>();
         }
         if thought.attacks {
-            // A fighter, else one of the hero's hostiles, its index after the fighters'.
+            // A fighter, else one of the hero's hostiles, its index after the fighters' (and the
+            // hero entry in `foes`, which `picks_foe` returns as `None`).
             let picked = thought.foe.and_then(|index| {
                 candidates
                     .get(index)
-                    .or_else(|| hostiles.get(index.checked_sub(candidates.len())?))
+                    .or_else(|| hostiles.get(index.checked_sub(foes.len())?))
                     .copied()
             });
             mind.foe = picked.map(|other| other.entity);

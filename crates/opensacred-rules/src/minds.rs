@@ -1031,11 +1031,15 @@ const GOBLIN_WARRIOR: u32 = 76;
 pub const BLACK_HORSE: u32 = 261;
 /// How far from the hero a creature of a behaviour goes dormant again (`0x5370B0`, the distance).
 pub const BEHAVES_WITHIN: f32 = 1_500.0;
-/// The distance from the hero by whose whole parts a guard's timer is set back a second each as
-/// its behaviour leaves it dormant far ([`Mind::guards_far`], `0x4EF998`–`0x4EFA26`).
+/// The distance from the hero by whose whole parts a creature's timer is set back a second each
+/// as its behaviour leaves it dormant far (`0x4EF3BC`–`0x4EF448`, `0x4EF998`–`0x4EFA26`,
+/// `0x4F065A`–`0x4F06F0`, `0x4F0B49`–`0x4F0BCF`; docs/re/ai.md, "A behaviour's far dormancy"):
+/// 250 for followers of the flag 4, guards, farm animals and townsfolk, and 150 for wild animals
+/// (`0x4F0035`, [`FAR_WILD_PER_SECOND`]).
 const FAR_PER_SECOND: f32 = 250.0;
-/// The share of its roll from 1 to 10 that a guard's timer gains as its behaviour leaves it
-/// dormant far ([`Mind::guards_far`], the float at `0x890910`).
+const FAR_WILD_PER_SECOND: f32 = 150.0;
+/// The share of its roll from 1 to 10 that a creature's timer gains as its behaviour leaves it
+/// dormant far (the float at `0x890910`; docs/re/ai.md, "A behaviour's far dormancy").
 const FAR_ROLL_SHARE: f32 = 0.333_333_34;
 /// One that an animal may fear ([`Mind::fears`]): where it stands, whether it is an animal (the
 /// types that `0x426A30` and `0x4266F0` test, of the classes 4 and 6), its flags word (`+0x1F4`),
@@ -1807,7 +1811,9 @@ impl Mind {
     /// (`foes`, which the caller finds), and admits each nearer than 800, the distances rounded:
     /// one of the bits [`TAGGED`] or turned ([`Foe::marked`]); one of another side that fights,
     /// no farther than the hero; and any other its own case admits ([`Self::admits_in_look`]).
-    /// It takes each admitted in two cases of three, the last it takes counting; one with a
+    /// It takes each admitted in two cases of three, the last it takes counting; the hero is
+    /// weighed in her place in `foes` (`Foe::hero`), where taking her makes her the target again
+    /// (`None`) in the place of any creature taken before her (`0x5433F2`–`0x54361A`). One with a
     /// ranged weapon too, which fights it at range (#670). Its index in `foes`, or `None` for the
     /// hero.
     fn picks_foe(
@@ -1821,8 +1827,6 @@ impl Mind {
         if !rolled && !self.looks_always() {
             return None;
         }
-        // Not followed (#5677): the hero is weighed as any creature of the sector, in her place
-        // in its list, taken again in the place of one taken before her.
         let to_hero = (hero - here).length().round();
         let mut picked = None;
         for (index, foe) in foes.iter().enumerate() {
@@ -1831,7 +1835,7 @@ impl Mind {
                 || (foe.side != self.side && foe.fights && d <= to_hero)
                 || self.admits_in_look(foe);
             if d < ATTACKS_WITHIN && admitted && rng.below(TAKES_FOE) != 0 {
-                picked = Some(index);
+                picked = (!foe.hero).then_some(index);
             }
         }
         picked
@@ -1969,9 +1973,6 @@ impl Mind {
     /// hornets taking it again at once (#2577), coming down from where it is. The decision takes
     /// it out of its sub-state 0 ([`Self::sent_at`]), to a walk, a strike or a flight.
     fn decides_in_melee(&mut self, sight: &Pursuit) {
-        // Not followed (#5669): a decision of the sub-state 0 whose special answers 1 keeps that
-        // sub-state, deciding again at its next update (docs/re/fight.md, "The stand under the
-        // special mode").
         self.deciding = false;
         self.shots.reset();
         self.walks_on = false;
@@ -2077,6 +2078,11 @@ impl Mind {
         self.flags & GUARD != 0
     }
 
+    /// Whether it is a wild animal by its behaviour (`0x40`, `0x80`).
+    pub fn is_wild_animal(&self) -> bool {
+        self.flags & WILDS != 0
+    }
+
     /// Whether it is a farm or a wild animal by its behaviour.
     pub fn is_animal(&self) -> bool {
         self.flags & (WILD | WILD_TOO | FARM | FARM_LOOSE) != 0
@@ -2141,20 +2147,64 @@ impl Mind {
         }
     }
 
+    /// Sets the creature dormant from its behaviour with its timer's count set back by the whole
+    /// parts of `per_second` in `distance` plus [`FAR_ROLL_SHARE`] of a roll from 1 to 10
+    /// (docs/re/ai.md, "A behaviour's far dormancy").
+    fn set_far_dormant(&mut self, distance: f32, per_second: f32, rng: &mut impl Dice) {
+        self.active = false;
+        let roll = f32::from(u16::try_from(rng.below(10)).unwrap_or(0)) + 1.0;
+        self.clock = self.period - (distance / per_second).floor() + roll * FAR_ROLL_SHARE;
+    }
+
     /// Whether a guard awake by its behaviour, walking or standing, the hero `distance` off, goes
     /// dormant there: farther than [`BEHAVES_WITHIN`], the distance rounded, it leaves its
-    /// behaviour, a walk of its going on to its point, and its timer's count is set to its period
-    /// less the whole parts of [`FAR_PER_SECOND`] in that distance plus [`FAR_ROLL_SHARE`] of a
-    /// roll from 1 to 10 (`0x4EF97D`–`0x4EFA26`; docs/re/ai.md, "A behaviour's far dormancy").
+    /// behaviour, a walk of its going on to its point, and its timer's count is set by
+    /// [`FAR_PER_SECOND`] (`0x4EF97D`–`0x4EFA26`; docs/re/ai.md, "A behaviour's far dormancy").
     pub fn guards_far(&mut self, distance: f32, rng: &mut impl Dice) -> bool {
         let distance = distance.round();
         if !(self.active && self.is_guard() && distance > BEHAVES_WITHIN) {
             return false;
         }
-        self.active = false;
-        let roll = f32::from(u16::try_from(rng.below(10)).unwrap_or(0)) + 1.0;
-        self.clock = self.period - (distance / FAR_PER_SECOND).floor() + roll * FAR_ROLL_SHARE;
+        self.set_far_dormant(distance, FAR_PER_SECOND, rng);
         true
+    }
+
+    /// Whether a follower of the flag 4 (a partner or a child escort), the hero `distance` off,
+    /// goes dormant there: farther than [`BEHAVES_WITHIN`], the distance rounded, it leaves its
+    /// behaviour and its timer's count is set by [`FAR_PER_SECOND`] (`0x4EF2B2`,
+    /// `0x4EF3BC`–`0x4EF448`; docs/re/ai.md, "A behaviour's far dormancy").
+    pub fn partner_far(&mut self, distance: f32, rng: &mut impl Dice) -> bool {
+        let distance = distance.round();
+        if distance <= BEHAVES_WITHIN {
+            return false;
+        }
+        self.set_far_dormant(distance, FAR_PER_SECOND, rng);
+        true
+    }
+
+    /// Whether an awake non-guard creature of a behaviour, the hero `distance` off, stands beyond
+    /// its far-dormancy range (`0x4EFFCE`, `0x4F0645`, `0x4F0A87`; docs/re/ai.md, "A behaviour's
+    /// far dormancy"): `distance` rounded above [`Self::range`], a townsperson with a dialogue
+    /// spared.
+    pub fn is_far(&self, distance: f32, zoom: f32) -> bool {
+        self.active
+            && !self.is_guard()
+            && !(self.is_townsperson() && self.dialogue)
+            && distance.round() > self.range(zoom)
+    }
+
+    /// Leaves a non-guard creature of a behaviour dormant from `distance` to the hero (for a
+    /// townsperson put into a house, measured again from there, `0x4F0BA0`), setting its timer's
+    /// count by [`FAR_WILD_PER_SECOND`] for wild animals (`0x4EFFE3`–`0x4F0079`) and
+    /// [`FAR_PER_SECOND`] for farm animals and townsfolk (`0x4F065A`–`0x4F06F0`,
+    /// `0x4F0B49`–`0x4F0BCF`; docs/re/ai.md, "A behaviour's far dormancy").
+    pub fn dormant_far(&mut self, distance: f32, rng: &mut impl Dice) {
+        let per_second = if self.is_wild_animal() {
+            FAR_WILD_PER_SECOND
+        } else {
+            FAR_PER_SECOND
+        };
+        self.set_far_dormant(distance.round(), per_second, rng);
     }
 
     /// How far from the hero it goes dormant again while it stands awake by its behaviour: a
@@ -2587,6 +2637,7 @@ impl Mind {
             self.taking_up = self.taking_up.max(ticks);
             // The end of a flight or a dodge leaves it in the sub-state 0 (`0x4E14FE`–`0x4E151D`).
             self.sixth = !flight;
+            self.deciding = flight;
         }
     }
 
@@ -3114,6 +3165,7 @@ impl Mind {
     /// A caster takes its melee up again from its start after its cast (the sub-state 0, which
     /// clears `+0x128` to `+0x12B`, `0x4E070F`–`0x4E0726`; #1852), the step's counters too.
     pub fn cast_ends(&mut self) {
+        self.deciding = true;
         self.stands = 0;
         self.banding = false;
         self.band_waits = 0;
@@ -3218,7 +3270,40 @@ impl Mind {
     /// champion of a mark of [`casts::KEEPS_BACK`], of a type of no cast too, may keep back
     /// (#2563). A shot or a spit of the mark 4 at a decision is none where the creature takes its
     /// place about the hero instead ([`Self::placed`]).
+    /// A special's answer that keeps its sub-state leaves [`Self::deciding`] as it was, so that a
+    /// decision of the sub-state 0 refuses an event `0x100` ([`Self::sent_at`]) until a decision
+    /// writes another sub-state (docs/re/fight.md, "The stand under the special mode";
+    /// docs/re/ai.md, "Foes among the creatures").
     pub fn cast(
+        &mut self,
+        sight: &Pursuit,
+        cast: &CastSight,
+        clear: impl FnMut() -> bool,
+        rng: &mut impl Dice,
+    ) -> Option<Pursues> {
+        let decided = self.decide_cast(sight, cast, clear, rng);
+        match decided {
+            Some(
+                Pursues::Casts { .. }
+                | Pursues::Aids { .. }
+                | Pursues::HoldsTurned { .. }
+                | Pursues::MakesArt { .. }
+                | Pursues::Leaps(_)
+                | Pursues::ThrowsDaggers { .. }
+                | Pursues::KeepsBand(_)
+                | Pursues::Hops { .. }
+                | Pursues::Flees(_)
+                | Pursues::Strikes(_)
+                | Pursues::GivesUp
+                | Pursues::Idles,
+            ) => self.deciding = false,
+            Some(Pursues::Refused) => self.deciding = true,
+            _ => {}
+        }
+        decided
+    }
+
+    fn decide_cast(
         &mut self,
         sight: &Pursuit,
         cast: &CastSight,
@@ -3602,6 +3687,7 @@ impl Mind {
                             more: casts::daggers_more(rng),
                         });
                     }
+                    self.deciding = false;
                     self.stands = casts::MUMMY_STANDS;
                     let to = about(&mut || rng.below(361), casts::MUMMY_FAR * reach);
                     return Some(Pursues::Strolls(to, true));
@@ -3803,6 +3889,7 @@ impl Mind {
                 let unslowed = casts::unslowed(sight.time);
                 if d > casts::BLINKER_FAR && self.comes < casts::BAND_MOVES && unslowed {
                     if sight.walk.is_some() {
+                        self.deciding = false;
                         return Some(Pursues::Faces);
                     }
                     if casts::band_walks(d, self.creature) {
@@ -3838,6 +3925,7 @@ impl Mind {
                     return Some(band);
                 }
                 if !casts::ice_druid_orders(d, reach, || rng.below(3)) {
+                    self.deciding = false;
                     self.stands = casts::ICE_DRUID_STROLL_STANDS;
                     return Some(Self::runs(target, (casts::STROLL, self.tail_runs()), rng));
                 }
@@ -3891,6 +3979,7 @@ impl Mind {
         if !counted {
             return None;
         }
+        self.deciding = false;
         self.stands = casts::PRINCE_RUN_STANDS;
         Some(Self::runs(
             target,
@@ -3946,6 +4035,7 @@ impl Mind {
                 break 'decided self.band_answer(sight);
             }
             if sight.walk.is_some() {
+                self.deciding = false;
                 break 'decided Pursues::Faces;
             }
             // Its moves go back to 0, and a deadline more than 100 s ahead to 0
@@ -3985,6 +4075,9 @@ impl Mind {
         // [`casts::GUARD_RUN_NEAR`] it stands, under no sub-state (docs/decisions/ai.md, "The
         // specials' walks run their counts whatever the sub-state").
         let run = matches!(decided, Pursues::Strolls(..));
+        if run {
+            self.deciding = false;
+        }
         if rng.below(casts::GUARD_ANSWERS) != 0 {
             self.walks_on |= run;
             return Some(decided);
@@ -3994,6 +4087,7 @@ impl Mind {
             // The fire's order dropped: it stands its state 6 out, a tick within its melee's band
             // on its layer and two outside it, and then fights again (`0x51CFD0`).
             Pursues::Casts { .. } => {
+                self.deciding = false;
                 let reach = reach_f32(self.size(), sight.hero_size);
                 let in_melee = sight.levels_meet && d >= reach - BAND && d <= reach + BAND;
                 self.band_waits = if in_melee { 1 } else { 2 };
@@ -4040,6 +4134,7 @@ impl Mind {
     /// it walks to [`casts::BAND_POINT`] from its target; else it stands [`casts::BAND_WAITS`]
     /// ticks more before its next decision.
     fn band_answer(&mut self, sight: &Pursuit) -> Pursues {
+        self.deciding = false;
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length().round();
         if sight.walk.is_some() {
@@ -4080,11 +4175,11 @@ impl Mind {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length().round();
         let creature = self.creature;
-        let passed = casts::mage_has_no_deadline(creature)
-            || casts::deadline_passed(self.cast_deadline, cast.now);
-        let renew = |mind: &mut Self, roll: u32| {
-            mind.cast_deadline = cast.now.floor()
+        let passed = casts::deadline_passed(self.cast_deadline, cast.now);
+        let renew = |mind: &mut Self, roll: u32, divisor: f64| {
+            let sum = cast.now.floor()
                 + f64::from(casts::deadline(mind.level, cast.elite, cast.hostiles, roll));
+            mind.cast_deadline = (sum / divisor).floor();
         };
         // It counts a move first, its cage's decision too (`0x4D5F79`–`0x4D5F90`).
         self.comes = self.comes.saturating_add(1);
@@ -4098,7 +4193,7 @@ impl Mind {
                 (self.level, cast.target_level),
                 (cast.held, clear()),
             ) {
-                renew(self, rng.below(3));
+                renew(self, rng.below(3), 1.0);
                 return Some(hold(casts::CAGE, cast.uncaged, rng));
             }
         }
@@ -4109,6 +4204,9 @@ impl Mind {
         // own), its walk going on: it casts nothing until its walk ends (`0x4D6234`,
         // `0x4D6C82`–`0x4D6C9C`, `0x4D6D0A`).
         if sight.walk.is_some() {
+            if !matches!(creature, casts::ANDUCAR | casts::ANDUCARS_DEMON) {
+                self.deciding = false;
+            }
             return Some(Pursues::Faces);
         }
         // Its moves go back to 0 (`0x4D625C`).
@@ -4127,7 +4225,7 @@ impl Mind {
         }
         let roll = rng.below(3);
         if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
-            renew(self, rng.below(3));
+            renew(self, rng.below(3), casts::mage_deadline_divisor(creature));
             let spell = casts::mage_spell(
                 creature,
                 cast.scripted,
@@ -4172,6 +4270,7 @@ impl Mind {
         if creature == casts::ANDUCARS_DEMON && d > 400.0 && rng.below(3) < 2 {
             return Some(Pursues::Stays);
         }
+        self.deciding = false;
         self.stands = casts::MAGE_RUN_STANDS;
         Some(Self::runs(
             target,
@@ -4350,6 +4449,7 @@ impl Mind {
                     self.comes = 0;
                     self.mirrors = 0;
                     if !striking && (!levels_meet || (!heroes && d.round() < lo)) {
+                        self.deciding = true;
                         return Some(Pursues::Refused);
                     }
                     return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
@@ -4387,6 +4487,7 @@ impl Mind {
         // band's lower bound or farther (`0x4E51E3`–`0x4E51FB`).
         if stepped && walk.is_none() && d <= hi {
             if !striking && !levels_meet && d.round() >= lo {
+                self.deciding = true;
                 return Some(Pursues::Refused);
             }
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
@@ -5289,6 +5390,9 @@ pub struct Foe {
     /// `0x50000`, `0x54349E`), which admit it to every look whatever its side, its fight and its
     /// distance against the hero's.
     pub marked: bool,
+    /// Whether this entry is the hero herself, weighed in her place in the sector's list
+    /// (`0x5433F2`–`0x54361A`; docs/re/ai.md, "Foes among the creatures").
+    pub hero: bool,
 }
 
 /// What a creature's thought makes it do this tick ([`Mind::think`]).

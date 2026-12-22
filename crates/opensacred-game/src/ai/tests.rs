@@ -2333,6 +2333,7 @@ fn the_heros_hired_follower_stops_an_idle_goblins_look_among_the_fighters() {
             .add_message::<crate::fight::DecidesAtRange>()
             .insert_resource(Minds {
                 rng: crate::seed::dice(seed),
+                specials_origin: None,
             })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
@@ -2535,6 +2536,7 @@ fn a_walking_guard_far_from_the_hero_goes_dormant_its_walk_going_on() {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Minds {
                 rng: crate::seed::dice(1),
+                specials_origin: None,
             })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
@@ -2578,6 +2580,7 @@ fn a_townsperson_of_a_dialogue_keeps_still_beyond_the_range() {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Minds {
                 rng: crate::seed::dice(1),
+                specials_origin: None,
             })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
@@ -2619,6 +2622,7 @@ fn a_held_creature_parts_not_from_its_crowded_cell() {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Minds {
                 rng: crate::seed::dice(1),
+                specials_origin: None,
             })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
@@ -2670,6 +2674,7 @@ fn a_dormant_creature_of_a_behaviour_standing_crowded_is_woken() {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Minds {
                 rng: crate::seed::dice(1),
+                specials_origin: None,
             })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
@@ -3139,6 +3144,7 @@ fn a_townsperson_field_roll_does_not_stop() {
         app.add_plugins(MinimalPlugins)
             .insert_resource(Minds {
                 rng: crate::seed::dice(seed),
+                specials_origin: None,
             })
             .init_resource::<Crowd>()
             .insert_resource(nearest)
@@ -3474,6 +3480,7 @@ fn a_child_running_after_the_hero_joins_a_playmate_and_a_standing_one_keeps_the_
     app.add_plugins(MinimalPlugins)
         .insert_resource(Minds {
             rng: crate::seed::dice(1),
+            specials_origin: None,
         })
         .init_resource::<Crowd>()
         .insert_resource(nearest)
@@ -3686,6 +3693,7 @@ fn a_townsperson_within_350_of_a_closed_door_leaves_it_out_at_its_next_decision(
     app.add_plugins(MinimalPlugins)
         .insert_resource(Minds {
             rng: crate::seed::dice(1),
+            specials_origin: None,
         })
         .init_resource::<Crowd>()
         .insert_resource(nearest)
@@ -3768,6 +3776,7 @@ fn a_child_in_danger_runs_off_and_a_creature_partner_follower_stands() {
     app.add_plugins(MinimalPlugins)
         .insert_resource(Minds {
             rng: crate::seed::dice(1),
+            specials_origin: None,
         })
         .init_resource::<Crowd>()
         .insert_resource(nearest)
@@ -3842,7 +3851,10 @@ fn a_fidgeting_follower_orders_no_walk_and_a_meeting_stops_a_fighting_partner() 
         .unwrap();
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(Minds { rng })
+        .insert_resource(Minds {
+            rng,
+            specials_origin: None,
+        })
         .init_resource::<Crowd>()
         .init_resource::<Nearest>()
         .init_resource::<ButtonInput<KeyCode>>()
@@ -3958,6 +3970,7 @@ fn a_follower_walks_onto_its_partners_floor_and_steps_off_to_a_rolled_floor() {
     app.add_plugins(MinimalPlugins)
         .insert_resource(Minds {
             rng: crate::seed::dice(1),
+            specials_origin: None,
         })
         .init_resource::<Crowd>()
         .init_resource::<Nearest>()
@@ -4027,6 +4040,7 @@ fn a_follower_within_150_with_no_step_off_point_stands_without_meeting() {
     app.add_plugins(MinimalPlugins)
         .insert_resource(Minds {
             rng: crate::seed::dice(1),
+            specials_origin: None,
         })
         .init_resource::<Crowd>()
         .init_resource::<Nearest>()
@@ -4073,6 +4087,7 @@ fn a_partner_acting_in_strike_cast_or_art_puts_its_follower_in_danger_and_gone_i
     app.add_plugins(MinimalPlugins)
         .insert_resource(Minds {
             rng: crate::seed::dice(1),
+            specials_origin: None,
         })
         .init_resource::<Crowd>()
         .init_resource::<Nearest>()
@@ -4146,7 +4161,10 @@ fn a_child_following_the_hero_takes_her_last_steps_gait_and_dialogue_follower_ch
         }
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .insert_resource(Minds { rng: rng.clone() })
+            .insert_resource(Minds {
+                rng: rng.clone(),
+                specials_origin: None,
+            })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
             .insert_resource(keys)
@@ -4182,7 +4200,10 @@ fn a_child_following_the_hero_takes_her_last_steps_gait_and_dialogue_follower_ch
     let meets_icon = |talk_name: &str| -> bool {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .insert_resource(Minds { rng: rng.clone() })
+            .insert_resource(Minds {
+                rng: rng.clone(),
+                specials_origin: None,
+            })
             .init_resource::<Crowd>()
             .init_resource::<Nearest>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -4218,4 +4239,177 @@ fn a_child_following_the_hero_takes_her_last_steps_gait_and_dialogue_follower_ch
     };
     assert!(!meets_icon("low"));
     assert!(meets_icon("open_quest"));
+}
+
+#[test]
+fn a_strolling_guard_walks_past_90_until_woken_into_state_2() {
+    // docs/re/ai.md, "The guards' mode on a hostile creature" (`0x4EFCFA`, `0x4EFC5D`,
+    // `0x544401`–`0x54440F`): a guard's stroll leaves it in the AI's state 0 (`active = false`),
+    // so it walks past 90 from its post until woken back into state 2, then turns back.
+    let mut app = App::new();
+    let mut nearest = Nearest::default();
+    nearest.hero_idle = true;
+    let mut tick = crate::frame::WorldTick::default();
+    tick.seconds = Some(0.1);
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+            specials_origin: None,
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .init_resource::<Heights>()
+        .insert_resource(tick)
+        .insert_resource(FightRules::default())
+        .insert_resource(crate::fight::Experience::default())
+        .add_systems(Update, (think, behave).chain());
+    let post = Vec3::new(1_000.0, 0.0, 1_000.0);
+    app.world_mut().spawn((
+        Transform::from_translation(post + Vec3::new(200.0, 0.0, 0.0)),
+        Body::standing(),
+    ));
+    let mut mind = Mind::new(post, 0x4000, (false, false), None, [70.0, 180.0], (76, 7));
+    mind.active = false;
+    let far_target = post + Vec3::new(180.0, 0.0, 0.0);
+    let guard = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(post + Vec3::new(100.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            Layered::of(&Heights::default(), None, 0),
+            Walk::to(far_target, None, 70.0),
+        ))
+        .id();
+    // Without a wake (`looked = false`), the strolling guard stays in state 0 and walks past 90.
+    app.update();
+    assert!(!app.world().get::<Mind>(guard).unwrap().active);
+    assert_eq!(app.world().get::<Walk>(guard).unwrap().target(), far_target);
+    // Once the hero's look wakes it, `think` restores state 2 (`active = true`), `behave` turns
+    // it back to its post, and that walk leaves it in state 0 (`active = false`) again.
+    app.world_mut().resource_mut::<Nearest>().looked = true;
+    app.update();
+    assert_eq!(app.world().get::<Walk>(guard).unwrap().target(), post);
+    assert!(!app.world().get::<Mind>(guard).unwrap().active);
+}
+
+#[test]
+fn townsperson_far_dormancy_remeasures_distance_after_put_in_house() {
+    // docs/re/ai.md, "A behaviour's far dormancy" (`0x4F0ADC`, `0x4F0BA0`): a townsperson put
+    // into a house at dusk sets its far-dormancy timer from the house's distance to the hero.
+    use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer_cell = LayerCell {
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: vec![Layer {
+            x: 0,
+            y: 0,
+            width: u32::try_from(SIDE).unwrap(),
+            height: u32::try_from(SIDE).unwrap(),
+            cells: vec![layer_cell; SIDE * SIDE],
+        }],
+        buildings: vec![Building {
+            cell: 5 * 64 + 47,
+            floors: vec![1],
+            heights: vec![0],
+            open: false,
+        }],
+    });
+    let hero_at = at_cell(5.0, 5.0);
+    let folk_at = at_cell(20.0, 5.0); // ~805 from hero (> 600 at zoom 1.0)
+    let door_at = at_cell(47.0, 5.0); // ~1,449 from folk (<= 1,500), ~2,254 from hero
+    let mut nearest = Nearest::default();
+    nearest.looked = true;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+            specials_origin: None,
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(Clock::at(22, 0))
+        .init_resource::<Daemon>()
+        .insert_resource(heights)
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()));
+    app.world_mut().spawn((
+        Object {
+            at: door_at,
+            level: None,
+        },
+        Door::for_test(true),
+    ));
+    let mut mind = Mind::new(folk_at, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+    mind.active = true;
+    let folk = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(folk_at),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    let mut mind = app.world().get::<Mind>(folk).unwrap().clone();
+    let put = app.world().get::<PutAt>(folk).expect("put into house");
+    assert!(!mind.active && !mind.awake());
+    let house_d = (put.at - hero_at).xz().length().round();
+    let old_d = (folk_at - hero_at).xz().length().round();
+    let whole_house = (house_d / 250.0).floor();
+    let whole_old = (old_d / 250.0).floor();
+    assert!(
+        whole_house >= whole_old + 4.0,
+        "{whole_house} vs {whole_old}"
+    );
+    // Timer fires once `whole_house − r/3` seconds are counted (`r` in 1..=10).
+    let mut rng = crate::seed::dice(9);
+    let mut counted = 0.0;
+    while !mind.awake() && counted < 20.0 {
+        mind.run_timer(0.05, (false, false), &mut rng);
+        counted += 0.05;
+    }
+    let low = whole_house - 10.0 * 0.333_333_34;
+    let high = whole_house - 0.333_333_34;
+    assert!(
+        counted >= low - 0.1 && counted <= high + 0.1,
+        "fired after {counted:.2} s, expected in [{low:.2}, {high:.2}] (old would be ~{whole_old})"
+    );
+}
+
+#[test]
+fn specials_clock_counts_from_the_runs_first_decision() {
+    // docs/re/ai.md, "The casters' deadline" (`0x4D4EC0`–`0x4D4EF1`): the clock starts at 0 at the
+    // first specials decision of a run, not from program start.
+    let mut minds = Minds::default();
+    assert_eq!(minds.specials_elapsed(100.0), 0.0);
+    assert_eq!(minds.specials_clock(100.0), 0.0);
+    assert_eq!(minds.specials_clock(112.5), 12.5);
+    assert_eq!(minds.specials_elapsed(112.5), 12.5);
 }

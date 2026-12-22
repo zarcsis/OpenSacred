@@ -758,10 +758,16 @@ pub fn mage_run(creature: u32) -> f32 {
 }
 pub const MAGE_RUN_STANDS: u8 = 3;
 
-/// Whether a magician's cast keeps no deadline in effect (`0x4D4670(1)` halved or quartered as an
-/// absolute time): the god (144), Anducar (182) and his demon (183).
-pub fn mage_has_no_deadline(creature: u32) -> bool {
-    matches!(creature, 144 | 182 | 183)
+/// The divisor of a magician's renewed deadline `⌊(n + D) / div⌋` on a cast (`0x4D6A12`,
+/// `0x4D6A2F`, `0x4D6F42`, `0x4D6F5F`; docs/re/ai.md, "The casters' deadline"): 2 for the god
+/// ([`GOD`]) and Anducar ([`ANDUCAR`]), 4 for Anducar's demon ([`ANDUCARS_DEMON`]), and 1 for any
+/// other magician.
+pub fn mage_deadline_divisor(creature: u32) -> f64 {
+    match creature {
+        GOD | ANDUCAR => 2.0,
+        ANDUCARS_DEMON => 4.0,
+        _ => 1.0,
+    }
 }
 
 /// The raising (43) of the black magicians 263 and 264, Anducar's demon's rings of flames (69)
@@ -2525,5 +2531,14 @@ mod tests {
         assert_eq!(faces(ANDUCAR), 3);
         assert_eq!(faces(ANDUCARS_DEMON), 3);
         assert!(mage_turns(127, || panic!("no roll for another magician")));
+    }
+
+    #[test]
+    fn the_god_and_anducar_halve_and_his_demon_quarters_their_cast_deadline() {
+        use super::{ANDUCAR, ANDUCARS_DEMON, GOD, mage_deadline_divisor};
+        assert_eq!(mage_deadline_divisor(GOD), 2.0);
+        assert_eq!(mage_deadline_divisor(ANDUCAR), 2.0);
+        assert_eq!(mage_deadline_divisor(ANDUCARS_DEMON), 4.0);
+        assert_eq!(mage_deadline_divisor(266), 1.0);
     }
 }

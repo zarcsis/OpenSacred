@@ -36,8 +36,9 @@ pub trait Saves: Component + Sized {
     fn again(saved: Self::Saved, at: &Moment) -> Option<Self>;
 }
 
-/// The moment of a save or of a load: the real clock's seconds, from which a saved form keeps
-/// its clocks of the real time and on which a load puts them (`Time<Real>`).
+/// The moment of a save or of a load: the seconds since the run's first specials decision
+/// (`ai::Minds::specials_elapsed`, or `Time<Real>` where no `ai::Minds` resource is present), from
+/// which a saved form keeps its clocks of the real time and on which a load puts them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Moment {
     pub now: f64,
@@ -46,11 +47,13 @@ pub struct Moment {
 impl Moment {
     /// The moment of `world` now.
     pub fn of(world: &World) -> Self {
-        Self {
-            now: world
-                .get_resource::<Time<bevy::time::Real>>()
-                .map_or(0.0, Time::<bevy::time::Real>::elapsed_secs_f64),
-        }
+        let real = world
+            .get_resource::<Time<bevy::time::Real>>()
+            .map_or(0.0, Time::<bevy::time::Real>::elapsed_secs_f64);
+        let now = world
+            .get_resource::<crate::ai::Minds>()
+            .map_or(real, |minds| minds.specials_elapsed(real));
+        Self { now }
     }
 }
 

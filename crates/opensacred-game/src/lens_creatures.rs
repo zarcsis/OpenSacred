@@ -45,9 +45,16 @@ const ANIMALS: u8 = 6;
 /// (`0x434070`, the category `0x20`).
 const CHILDREN: [u32; 7] = [229, 230, 231, 702, 703, 704, 705];
 const WATER: std::ops::RangeInclusive<u32> = 163..=166;
-/// The dialogue's icons below this are its "!" and "?", not a townsperson's activity
-/// (`0x54FBC0`).
+/// The dialogue's icons below this (unsigned: 0 to 49) are its "!" and "?", not a townsperson's
+/// activity (`0x54FBC0`).
 const TALK_ICONS: i32 = 50;
+
+/// Whether a creature's icon marks it talkable in the lens (`0x54FBC0`): its icon comes from a
+/// dialogue (`of_talk`) and lies in `0..TALK_ICONS` (unsigned `< 50`, so negative icons such as −1
+/// do not pass; docs/re/netscript.md, "The icons over the creatures").
+fn talkable_icon(of_talk: bool, value: i32) -> bool {
+    of_talk && (0..TALK_ICONS).contains(&value)
+}
 /// The hero's sight in world units by day and at night (`0x6CEAB9`).
 const SIGHT: f32 = 650.0;
 const NIGHT_SIGHT: f32 = 350.0;
@@ -255,7 +262,7 @@ impl Creatures<'_, '_> {
                 follows_hero: follower.is_some_and(|follower| follower.master == hero_entity),
                 alive: dies.is_none() && health.is_none_or(|health| health.current > 0),
                 talks: mind.kept
-                    || icon.is_some_and(|icon| icon.of_talk() && icon.value() < TALK_ICONS),
+                    || icon.is_some_and(|icon| talkable_icon(icon.of_talk(), icon.value())),
                 hostile: mind.hostile(),
                 trades: trades.map_or(0, |trades| trades.0),
             };
@@ -420,5 +427,12 @@ mod tests {
         assert!(shows(Mark::Dot(BLUE), false, true, false));
         assert!(shows(Mark::Merchant(0), false, false, true));
         assert!(!shows(Mark::Dot(BLUE), false, false, true));
+        // Only talk icons in 0..50 (unsigned < 50) mark a creature talkable; negative values such
+        // as −1 do not pass (`0x54FBC0`).
+        assert!(!talkable_icon(true, -1));
+        assert!(talkable_icon(true, 0));
+        assert!(talkable_icon(true, 49));
+        assert!(!talkable_icon(true, 50));
+        assert!(!talkable_icon(false, 0));
     }
 }

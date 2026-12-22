@@ -1456,6 +1456,11 @@ fn keep(
         }
         let flees = minds::escort_flees(spot(here), spot(master), danger);
         match keeps {
+            // A child escort of the flag 4 goes dormant farther than 1,500 instead of being put
+            // near the hero (`0x4EF3BC`–`0x4EF448`; docs/re/ai.md, "The scripts' hired followers").
+            Keeps::PutNear if follower.escorted && mind.is_child() => {
+                mind.partner_far((master - here).xz().length(), &mut dice.0);
+            }
             Keeps::PutNear => {
                 put_near(&mut commands);
             }

@@ -232,7 +232,7 @@ pub(super) fn pursue(
         })
         .map(|(entity, ..)| entity)
         .collect();
-    let now = real.elapsed_secs_f64();
+    let real_now = real.elapsed_secs_f64();
     let hero_level = experience
         .as_deref()
         .map_or(1, |experience| experience.level);
@@ -539,6 +539,7 @@ pub(super) fn pursue(
             mind.decides_first(&sight, &mut minds.rng)
         };
         let cast = (!casting && special && first.is_none()).then(|| {
+            let now = minds.specials_clock(real_now);
             let sight_of_cast = opensacred_rules::minds::CastSight {
                 now,
                 at_hero: foe.is_none(),
@@ -1380,7 +1381,7 @@ pub(super) fn pursue(
                     );
                     transform.translation = to;
                     teleported(&mut commands, entity, &mut mind);
-                    mind.mummy_blinked(now);
+                    mind.mummy_blinked(minds.specials_clock(real_now));
                 }
             }
             Pursues::Leaps(to) => {
@@ -1495,7 +1496,7 @@ pub(super) fn pursue(
                 transform.translation = to;
                 transform.rotation = crate::hero::facing(hero - to);
                 teleported(&mut commands, entity, &mut mind);
-                mind.druid_blinked(now);
+                mind.druid_blinked(minds.specials_clock(real_now));
                 commands
                     .entity(entity)
                     .insert(crate::creature_casts::DruidThorns {

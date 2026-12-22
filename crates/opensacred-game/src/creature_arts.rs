@@ -384,8 +384,11 @@ const BLADES: u16 = 1008;
 /// (`0x582D50`), the energy bolts' sights at its hands with 1019's; the art ends with them where
 /// it does so, the others' clips playing on to their ends (the Seraphim's 1018 and 1019,
 /// `0x503B52`, #4065).
-fn give(mut commands: Commands, makers: Query<(Entity, &Makes), With<npcs::ClipActs>>) {
-    for (entity, makes) in &makers {
+fn give(
+    mut commands: Commands,
+    mut makers: Query<(Entity, &Makes, Option<&mut Mind>), With<npcs::ClipActs>>,
+) {
+    for (entity, makes, mind) in &mut makers {
         let Some((art, boon)) = &makes.boon else {
             continue;
         };
@@ -408,6 +411,9 @@ fn give(mut commands: Commands, makers: Query<(Entity, &Makes), With<npcs::ClipA
         }
         if boon.ends {
             commands.entity(entity).remove::<(Makes, ScriptClip)>();
+            if let Some(mut mind) = mind {
+                mind.cast_ends();
+            }
         }
     }
 }
@@ -704,10 +710,18 @@ fn kick(
     }
 }
 
-/// An art whose clip is over, or gone, is over.
-fn end(mut commands: Commands, ended: Query<Entity, (With<Makes>, Without<ScriptClip>)>) {
+/// An art whose clip is over, or gone, is over, taking its melee up again from its start
+/// (`0x4FE80A`).
+fn end(
+    mut commands: Commands,
+    ended: Query<Entity, (With<Makes>, Without<ScriptClip>)>,
+    mut minds: Query<&mut Mind>,
+) {
     for entity in &ended {
         commands.entity(entity).remove::<Makes>();
+        if let Ok(mut mind) = minds.get_mut(entity) {
+            mind.cast_ends();
+        }
     }
 }
 
@@ -901,6 +915,7 @@ fn leaps(
             mind.phase = Some(casts::DRYAD_LANDED);
             if !flying {
                 commands.entity(entity).remove::<Leaps>();
+                mind.cast_ends();
                 debug!("creature_arts: {entity} lands at {}", transform.translation);
             }
         }
@@ -1058,7 +1073,7 @@ fn volleys(
             Entity,
             &mut Volley,
             &mut Transform,
-            &Mind,
+            &mut Mind,
             &npcs::Arms,
             &fight::Combat,
             Option<&fight::Ranked>,
@@ -1068,7 +1083,7 @@ fn volleys(
     >,
     targets: Query<&GlobalTransform, With<crate::hero::Body>>,
 ) {
-    for (entity, mut volley, mut transform, mind, arms, combat, rank, way) in &mut throwers {
+    for (entity, mut volley, mut transform, mut mind, arms, combat, rank, way) in &mut throwers {
         if volley.flying {
             continue;
         }
@@ -1079,6 +1094,7 @@ fn volleys(
         let (Ok(target_at), Some((dagger, values))) = (targets.get(volley.target), arms.right())
         else {
             commands.entity(entity).remove::<Volley>();
+            mind.cast_ends();
             continue;
         };
         let here = transform.translation;
@@ -1172,7 +1188,7 @@ fn daggers(
     mut dice: ResMut<DaggerDice>,
     mut hits: MessageWriter<fight::Hit>,
     mut flying: Query<(Entity, &mut Transform, &mut Thrown)>,
-    mut volleys: Query<&mut Volley>,
+    mut volleys: Query<(&mut Volley, Option<&mut Mind>)>,
     throwers: Query<(Option<&Health>, Has<crate::making::Knocked>), Without<crate::hero::Body>>,
     targets: Query<
         (
@@ -1258,9 +1274,12 @@ fn daggers(
             continue;
         }
         commands.entity(entity).despawn();
-        if let Ok(mut volley) = volleys.get_mut(flight.thrower) {
+        if let Ok((mut volley, mind)) = volleys.get_mut(flight.thrower) {
             if volley.more == 0 {
                 commands.entity(flight.thrower).remove::<Volley>();
+                if let Some(mut mind) = mind {
+                    mind.cast_ends();
+                }
             } else {
                 volley.more -= 1;
                 volley.wait = casts::DAGGER_THROWN_AFTER;
