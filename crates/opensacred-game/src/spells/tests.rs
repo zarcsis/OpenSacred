@@ -3043,3 +3043,65 @@ fn a_kill_raises_the_calls_value_and_a_tentacle_at_the_tentacles_level_and_a_cre
     assert_eq!(doomed(&world), Some(spells::doom_kills(1.0, word)));
     assert_eq!(world.query::<&Tentacle>().iter(&world).count(), 1);
 }
+
+#[test]
+fn a_gust_cast_on_a_follower_strikes_from_the_follower() {
+    // docs/re/arts.md, "The objects' hits", 826 (#5397): the gust strikes from its bearer,
+    // whereas other following auras such as fire skin strike from their caster.
+    let mut app = tenths();
+    app.insert_resource(crate::terrain::Heights::default())
+        .insert_resource(Dice(crate::seed::dice(0)))
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_systems(Update, strike);
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            GlobalTransform::default(),
+            Body::standing(),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ))
+        .id();
+    let follower_at = Vec3::new(300.0, 0.0, 0.0);
+    let follower = world
+        .spawn(GlobalTransform::from_translation(follower_at))
+        .id();
+    let foe = world
+        .spawn(foe_of_level(follower_at + Vec3::X * 20.0, 1))
+        .id();
+    let spawn_aura = |world: &mut World, key: u16| {
+        let area = spells::area(key).expect("area spell");
+        world.spawn((
+            Aura {
+                caster: hero,
+                follows: Some(follower),
+                reach: area.reach,
+                classes: area.classes,
+                damages: Some([10.0, 0.0, 0.0, 0.0]),
+                gives: Vec::new(),
+                key,
+                level: None,
+                left: 10.0,
+                cooldown: 0.0,
+                strikes: Strikes::About,
+            },
+            Transform::from_translation(follower_at),
+        ));
+    };
+    spawn_aura(world, spells::GUST);
+    spawn_aura(world, FIRE_SKIN);
+    app.update();
+    let hits: Vec<(Entity, Entity)> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .map(|hit| (hit.attacker, hit.target))
+        .collect();
+    assert_eq!(hits.len(), 2);
+    assert!(hits.contains(&(follower, foe)));
+    assert!(hits.contains(&(hero, foe)));
+}
