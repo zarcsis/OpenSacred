@@ -593,6 +593,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/exchange.rs`: The combat master's exchange of runes
 - `crates/opensacred-rules/src/explored.rs`: The land explored
 - `crates/opensacred-rules/src/fight.rs`: The fight's rules as far as the game follows them
+- `crates/opensacred-rules/src/fight/adder.rs`: The effects' adder
 - `crates/opensacred-rules/src/fight/base.rs`: A creature type's values as its fight takes them
 - `crates/opensacred-rules/src/fight/combat.rs`: A creature's fight values
 - `crates/opensacred-rules/src/fight/experience.rs`: A hero's experience and the kills'

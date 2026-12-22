@@ -15,6 +15,7 @@ use crate::drops::{self, Difficulty};
 use crate::hero;
 use crate::set_bonuses::Special;
 use crate::spawning::{Dice, SpawnValues};
+pub use adder::*;
 pub use base::*;
 pub use combat::*;
 pub use experience::*;
@@ -319,6 +320,7 @@ fn to_f32_i64(value: i64) -> f32 {
     i16::try_from(value).map_or(0.0, f32::from)
 }
 
+mod adder;
 mod base;
 mod combat;
 mod experience;
