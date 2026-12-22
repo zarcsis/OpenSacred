@@ -198,10 +198,13 @@ fn an_immortal_takes_the_hits_but_keeps_its_health() {
     assert!(app.world().get::<crate::npcs::RisesAgain>(marked).is_some());
 }
 
-/// One strike of fixed damage at a creature of 100 health, her bats by their types, their
-/// healths and whether they are hers, spawned in that order: her health after it, her bats', and
-/// the bursts at the bats that the guard passed.
-fn struck_with_bats(bats: &[(u32, u32, bool)]) -> (Option<u32>, Vec<Option<u32>>, usize) {
+/// One strike of fixed damage at a creature of 100 health (immortal where `immortal`), her bats by
+/// their types, their healths and whether they are hers, spawned in that order: her health after
+/// it, her bats', and the bursts at the bats that the guard passed.
+fn struck_with_bats(
+    bats: &[(u32, u32, bool)],
+    immortal: bool,
+) -> (Option<u32>, Vec<Option<u32>>, usize) {
     let combat = Combat(opensacred_rules::fight::Combat {
         attack: 200.0,
         defence: 10.0,
@@ -244,6 +247,9 @@ fn struck_with_bats(bats: &[(u32, u32, bool)]) -> (Option<u32>, Vec<Option<u32>>
     let her = world
         .spawn((combat, health(100), GlobalTransform::default()))
         .id();
+    if immortal {
+        world.entity_mut(her).insert(Immortal);
+    }
     let another = world
         .spawn((combat, health(100), GlobalTransform::default()))
         .id();
@@ -300,23 +306,28 @@ fn her_guarding_bat_takes_a_strike_at_her_on_itself_and_her_others_and_anothers_
     // `minds::FOLLOWS` and the mark's bit `arts::BAT_GUARDS`, with its burst: a damage below its
     // health falls on that health; else its health is lifted from the damage, the bat losing
     // nothing; her health rises by what was taken.
-    let (Some(alone), ..) = struck_with_bats(&[]) else {
+    let (Some(alone), ..) = struck_with_bats(&[], false) else {
         panic!("she has a health");
     };
     let damage = 100 - alone;
     assert!(damage > 10, "{damage}");
     assert_eq!(
-        struck_with_bats(&[(596, 1000, true)]),
+        struck_with_bats(&[(596, 1000, true)], false),
         (Some(100), vec![Some(1000 - damage)], 1)
     );
     assert_eq!(
-        struck_with_bats(&[(596, 10, true)]),
+        struck_with_bats(&[(596, 10, true)], false),
         (Some(alone + 10), vec![Some(10)], 1)
     );
     // Her blood bat and another's guarding bat guard nothing.
     assert_eq!(
-        struck_with_bats(&[(594, 1000, true), (596, 1000, false)]),
+        struck_with_bats(&[(594, 1000, true), (596, 1000, false)], false),
         (Some(alone), vec![Some(1000), Some(1000)], 0)
+    );
+    // Under god mode (Immortal), the guarding bat still takes its share and bursts (#5381).
+    assert_eq!(
+        struck_with_bats(&[(596, 1000, true)], true),
+        (Some(100 + damage), vec![Some(1000 - damage)], 1)
     );
 }
 

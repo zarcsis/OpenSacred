@@ -2275,8 +2275,9 @@ fn take_health(
     }
     // Her guarding bats take the damage that the resolution answered on themselves, in her
     // list's order, and her health rises by what they took, at most to its most, before her
-    // death is asked (`0x54E350` at `0x532727`; docs/re/arts.md, "The Vampiress's", #4103).
-    if damage > 0 && !guards.is_empty() && !struck.immortal && !unharmed {
+    // death is asked, under god mode too (`0x54E350` at `0x532727`; docs/re/arts.md, "The
+    // Vampiress's", #4103).
+    if damage > 0 && !guards.is_empty() && !unharmed {
         let mut healths: Vec<u32> = guards.iter().map(|&(_, health)| health).collect();
         let (passed, taken) = opensacred_rules::arts::guard(damage, &mut healths);
         for (&(bat, _), left) in guards.iter().zip(healths).take(passed) {
