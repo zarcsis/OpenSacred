@@ -75,6 +75,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-docs/src/index.rs`: The index of the code's items
 - `crates/opensacred-docs/src/lib.rs`: `opensacred-docs`: development only
 - `crates/opensacred-docs/src/main.rs`: `opensacred-docs`' command
+- `crates/opensacred-docs/src/policy.rs`: Repository policy checks enforced in CI
 - `crates/opensacred-docs/src/preserved.rs`: The preservation check of a change to the documents that hold the original's facts
 - `crates/opensacred-docs/src/report.rs`: What an audit targets, as reports that never fail
 
