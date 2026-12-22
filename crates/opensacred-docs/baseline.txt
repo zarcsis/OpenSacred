@@ -202,7 +202,6 @@ phrasing crates/opensacred-game/src/compass.rs 1
 phrasing crates/opensacred-game/src/esc_menu.rs 1
 phrasing crates/opensacred-game/src/first_start.rs 1
 phrasing crates/opensacred-game/src/foe_panel.rs 1
-phrasing crates/opensacred-game/src/followers.rs 1
 phrasing crates/opensacred-game/src/hud.rs 1
 phrasing crates/opensacred-game/src/icons.rs 1
 phrasing crates/opensacred-game/src/knock_down.rs 1

@@ -2986,3 +2986,343 @@ fn a_member_moved_to_another_group_still_answers_its_old_groups_alarm() {
     assert!(app.world().get::<Mind>(moved).unwrap().fighting());
     assert!(!app.world().get::<Mind>(outsider).unwrap().fighting());
 }
+
+#[test]
+fn a_townsperson_field_roll_does_not_stop() {
+    // docs/re/ai.md, "The roll" (`0x4F22F0`, #5509): a flag-8 townsperson taking the field branch
+    // (`Decision::Again`) returns without setting `activity::NONE` or walking off a door's point.
+    let here = at_cell(10.5, 10.5);
+    let farmer_mind = || {
+        let mut mind = Mind::new(here, 0x8, (true, true), None, [70.0, 180.0], (640, 3));
+        mind.active = true;
+        mind.activity = minds::activity::WALKS;
+        mind
+    };
+    let find_seed = |want_again: bool| {
+        (1usize..500)
+            .find(|&seed| {
+                let mut rng = crate::seed::dice(seed);
+                let decision =
+                    minds::townsperson::<Entity>(&farmer_mind().thinks, None, None, None, &mut rng);
+                if want_again {
+                    decision == minds::Decision::Again
+                } else {
+                    decision == minds::Decision::Stop
+                }
+            })
+            .expect("seed for townsperson decision")
+    };
+    let run_with = |seed: usize| {
+        let mut nearest = Nearest::default();
+        nearest.looked = true;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(seed),
+            })
+            .init_resource::<Crowd>()
+            .insert_resource(nearest)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(open_field())
+            .add_systems(Update, behave);
+        app.world_mut()
+            .spawn((Transform::from_translation(here), Body::standing()));
+        let farmer = app
+            .world_mut()
+            .spawn((
+                farmer_mind(),
+                Transform::from_translation(here),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        let activity = app.world().get::<Mind>(farmer).unwrap().activity;
+        let walks = app.world().get::<Walk>(farmer).is_some();
+        (activity, walks)
+    };
+    assert_eq!(run_with(find_seed(true)), (minds::activity::WALKS, false));
+    assert_eq!(run_with(find_seed(false)), (minds::activity::NONE, false));
+}
+
+#[test]
+fn second_striker_follows_the_groups_list_order() {
+    // docs/re/ai.md, "The group's list" (`0x4EB8E0`, #5547): the second other striker is taken in
+    // `groups::Lists` joining order, not ECS query order.
+    let mut world = World::new();
+    world.init_resource::<crate::groups::Lists>();
+    world.init_resource::<crate::groups::Sights>();
+    let mut app = App::new();
+    app.add_plugins(crate::groups::GroupsPlugin)
+        .init_resource::<crate::frame::WorldTick>();
+    let mut spawn = |creature| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, true),
+            Some(7),
+            [70.0, 180.0],
+            (creature, 2),
+        );
+        mind.side = 2;
+        app.world_mut().spawn(mind).id()
+    };
+    let a = spawn(76);
+    let b = spawn(76);
+    let c = spawn(76);
+    let watcher = spawn(76);
+    let lists = app.world().resource::<crate::groups::Lists>();
+    assert_eq!(lists.members(7), &[a, b, c, watcher]);
+    let mut strikers = std::collections::HashMap::new();
+    strikers.insert(c, (7, 30, Spot::new(300.0, 0.0), true));
+    strikers.insert(a, (7, 10, Spot::new(100.0, 0.0), true));
+    strikers.insert(b, (7, 20, Spot::new(200.0, 0.0), true));
+    // Index 1 among [a, b, c] is always `b`, regardless of HashMap insertion order.
+    assert_eq!(
+        second_striker(watcher, 7, Some(lists), &strikers, true),
+        Some((Spot::new(200.0, 0.0), 20))
+    );
+    assert_eq!(
+        second_striker(watcher, 7, Some(lists), &strikers, false),
+        Some((Spot::new(200.0, 0.0), 20))
+    );
+    // When `b` only makes an art (`strikes = false`), `strikes_only = false` still takes `b`
+    // while `strikes_only = true` skips `b` and takes `c`.
+    strikers.insert(b, (7, 20, Spot::new(200.0, 0.0), false));
+    assert_eq!(
+        second_striker(watcher, 7, Some(lists), &strikers, false),
+        Some((Spot::new(200.0, 0.0), 20))
+    );
+    assert_eq!(
+        second_striker(watcher, 7, Some(lists), &strikers, true),
+        Some((Spot::new(300.0, 0.0), 30))
+    );
+    let _ = world;
+}
+
+#[test]
+fn the_larvas_hiding_line_is_stopped_by_the_larva_itself_and_spares_the_hero() {
+    // docs/re/ai.md, "The hornets and the larvae" (`0x4D9950`, `0x4D9995`, #5548): the hiding
+    // line runs from the candidate point to the hero, and every creature on it stops it, the
+    // larva itself included, sparing only the hero.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let walkable = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let wall = Cell {
+        ground: 0x01,
+        ..walkable.clone()
+    };
+    let mut cells = vec![walkable; SIDE * SIDE];
+    // Narrow 1-cell doorway at the larva's cell (30, 20) and around hero's cell (29, 20).
+    for x in 29..=30 {
+        cells[19 * SIDE + x] = wall.clone();
+        cells[21 * SIDE + x] = wall.clone();
+    }
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let mut world = World::new();
+    let hero = world.spawn_empty().id();
+    let larva = world.spawn_empty().id();
+    let hero_at = at_cell(29.0, 20.0);
+    let larva_at = at_cell(30.0, 20.0);
+    let first = opensacred_rules::minds::hiding_points(spot(larva_at), 0)
+        .next()
+        .unwrap();
+    let is_first = |found: Option<Vec3>| {
+        found.is_some_and(|at| (at.xz() - Vec2::new(first.x, first.y)).length() < 1.0)
+    };
+    // With only the hero in `Crowd`, the hero's own cell is spared so the line from the point at
+    // angle 0 to the hero passes cleanly through (30, 20): angle 0 is not taken.
+    let mut crowd = Crowd::default();
+    crowd.add((29, 20), hero, InTheWay::of(0, 1, None));
+    assert!(!is_first(hiding_place(
+        (larva_at, None),
+        (hero, hero_at),
+        0,
+        (&heights, &crowd),
+    )));
+    // Placing the larva itself at (30, 20) blocks the doorway between the point and the hero, so
+    // the point at angle 0 is taken.
+    crowd.add((30, 20), larva, InTheWay::of(0, 1, None));
+    assert!(is_first(hiding_place(
+        (larva_at, None),
+        (hero, hero_at),
+        0,
+        (&heights, &crowd),
+    )));
+}
+
+#[test]
+fn hornet_flanks_on_targets_floor_and_princes_guard_walks_on_first_members_floor() {
+    // docs/re/ai.md, "The hornets and the larvae" (`0x4D89F2`) and "The group's list" (`0x4DA8AB`,
+    // #5548): hornet 190 flanks on its target's floor, and a prince's guard walks to its place on
+    // its group's first member's floor.
+    let upper = Some((0, 0, 1));
+    let walk_level = |app: &App, entity: Entity| app.world().get::<Walk>(entity).map(Walk::level);
+
+    // 1. Hornet 190 on ground flanking the hero on `upper`.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue);
+    let at = at_cell(10.0, 5.0);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(at), Body::standing_on(upper)))
+        .id();
+    let mut hornet_mind = Mind::new(
+        at,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (opensacred_rules::casts::HORNET, 2),
+    );
+    hornet_mind.side = 2;
+    assert!(hornet_mind.send_at_hero());
+    let hornet = app
+        .world_mut()
+        .spawn((
+            hornet_mind,
+            Transform::from_translation(at + Vec3::new(150.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    let mut ally_mind = Mind::new(
+        at,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (opensacred_rules::casts::HORNET, 2),
+    );
+    ally_mind.side = 2;
+    let ally = app
+        .world_mut()
+        .spawn((
+            ally_mind,
+            Transform::from_translation(at + Vec3::new(80.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            Strikes::at(hero, 0),
+        ))
+        .id();
+    app.world_mut().resource_mut::<Nearest>().hostiles = vec![ally, hornet];
+    let flanked = (0..10).find_map(|_| {
+        app.update();
+        walk_level(&app, hornet)
+    });
+    assert_eq!(flanked, Some(upper));
+
+    // 2. Prince's guard 205 on ground walking to its place beside its group's first member on
+    // `upper`.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let mut first_mind = Mind::new(at, 0x1, (false, true), Some(4), [70.0, 180.0], (205, 2));
+    first_mind.side = 2;
+    let mut guard_mind = Mind::new(at, 0x1, (false, true), Some(4), [70.0, 180.0], (205, 2));
+    guard_mind.side = 2;
+    assert!(guard_mind.send_at_hero());
+    let reach = minds::reach_f32(guard_mind.thinks.size(), minds::SIZE);
+    app.world_mut().spawn((
+        Transform::from_translation(at + Vec3::new(3.0 * reach, 0.0, 0.0)),
+        Body::standing(),
+    ));
+    app.world_mut().spawn((
+        first_mind,
+        Transform::from_translation(at),
+        InTheWay::of(0, 0, upper),
+        crate::buildings::Layered {
+            building: None,
+            layer: 1,
+            open: false,
+        },
+        crate::fight::Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        },
+    ));
+    let guard = app
+        .world_mut()
+        .spawn((
+            guard_mind,
+            Transform::from_translation(at + Vec3::new(0.0, 0.0, 60.0)),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crate::fight::Health {
+                current: 20,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    let placed = (0..10).find_map(|_| {
+        app.update();
+        walk_level(&app, guard)
+    });
+    assert_eq!(placed, Some(upper));
+}

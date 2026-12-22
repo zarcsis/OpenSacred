@@ -536,25 +536,6 @@ fn a_turned_create_npc_takes_the_pairs_flags_in_its_words_low_half() {
 }
 
 #[test]
-fn the_dialogues_table_doubles_its_first_entry() {
-    let mut dialogues = Dialogues::default();
-    for name in ["first", "second", "auftrag22"] {
-        dialogues.add(name, -1);
-    }
-    assert_eq!(dialogues.len(), 4);
-    // The n-th from 1 stands at the index n, the first too; the first copy's cleared name finds
-    // the index 0, which takes the dialogue away (#5478).
-    assert_eq!(dialogues.by_name("AUFTRAG22"), Some(3));
-    assert_eq!(dialogues.stamp(dialogues.by_name("first"), 37), Some(1));
-    assert_eq!(dialogues.stamp(dialogues.by_name(""), 38), None);
-    assert_eq!(dialogues.stamp(dialogues.by_name("auftrag22"), 38), Some(3));
-    assert_eq!(dialogues.get(3).and_then(|entry| entry.creature), Some(38));
-    // Every entry's number is −1, so a number of 0 finds none.
-    assert_eq!(dialogues.stamp(dialogues.by_number(0), 38), None);
-    assert_eq!(dialogues.stamp(dialogues.by_name("nowhere"), 38), None);
-}
-
-#[test]
 fn a_creatures_icon_is_its_stamps_its_trades_or_its_dialogues() {
     // The novice's dialogue's icon, 0, and one that `SetIcon` made 13.
     assert_eq!(icon(5, 0, Some(0)), 0);
@@ -1071,7 +1052,6 @@ fn the_scripts_state_round_trips() {
     scripts.quests.set_up(1, &mut runtime(&mut ran, true));
     scripts.quests.trigger(1, &mut runtime(&mut ran, true));
     scripts.variables.set("quest1_done", 1);
-    scripts.dialogues.add("first", -1);
     scripts.regions.init(2);
     scripts.positions.define("novizin1", &[3237, 2514]);
     scripts

@@ -809,6 +809,9 @@ pub(super) fn behave(
                     commands.entity(entity).insert(Plays { instrument, on });
                     continue;
                 }
+                // A field's roll that found no field (`0x4F22F0`): it returns without stopping,
+                // walking off no door's point.
+                Decision::Again => {}
                 Decision::Stop => {
                     mind.activity = activity::NONE;
                     // Standing by a door's point, it walks off within 250 of itself as a trader's
@@ -950,9 +953,6 @@ pub(super) fn behave(
         }
     }
     if let Some(toward) = shooed {
-        commands.entity(the_hero).insert(Shoos {
-            toward,
-            left: SHOO_HOLDS,
-        });
+        commands.entity(the_hero).insert(Shoos { toward });
     }
 }

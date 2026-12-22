@@ -598,6 +598,14 @@ impl Placed {
             Source::Filled(_) => None,
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn test_kept() -> Self {
+        Self {
+            at: (0, 0),
+            source: Source::Kept(0),
+        }
+    }
 }
 
 /// The sector whose first coming after a load brings the creature `entity` back, where that is

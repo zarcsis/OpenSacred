@@ -1634,15 +1634,15 @@ fn rise_again(
     }
 }
 
-/// Raises each follower of the hero `hero` made of a placement (the scripts' and the hirelings',
-/// not the summoned nor the raised), whose level stands below the hero's new level `level`
-/// scaled, as the hero's own setting of its level raises those of its list it keeps (`0x564D60`
-/// at its end, read 2026-11-18 for #2896; `npcs::level_follower`).
+/// Raises each kept follower of the hero `hero` ([`Follower::listed`], not the summoned nor the
+/// raised), whose level stands below the hero's new level `level` scaled, as the hero's own
+/// setting of its level raises those of its list it keeps (`0x564D60` at its end;
+/// `npcs::level_follower`).
 pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
     let followers: Vec<Entity> = world
-        .query_filtered::<(Entity, &Follower), With<crate::npcs::Placed>>()
+        .query::<(Entity, &Follower)>()
         .iter(world)
-        .filter(|(_, follower)| follower.master == hero)
+        .filter(|(_, follower)| follower.master == hero && follower.listed)
         .map(|(entity, _)| entity)
         .collect();
     for follower in followers {
@@ -2807,5 +2807,65 @@ mod tests {
         mark_bat(&mut bat, 596);
         assert_eq!(bat.side, HIRED_SIDE);
         assert_ne!(bat.flags & opensacred_rules::arts::BATS_FLAGS, 0);
+    }
+
+    #[test]
+    fn rise_with_levels_kept_followers_and_not_unkept_placed_ones() {
+        // docs/re/ai.md, "Followers" (`0x564D60`): a hero's level-up raises followers with the
+        // keep byte (`Follower::listed`), not raised or summoned creatures that happen to carry
+        // `Placed`.
+        let mut world = World::new();
+        world.insert_resource(crate::npcs::Npcs::bare(&[]));
+        let hero = world.spawn_empty().id();
+        let mut spawn_follower = |listed: bool, placed: bool| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                minds::FOLLOWS,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            );
+            mind.level = 1;
+            let mut follower = Follower::of(hero);
+            follower.listed = listed;
+            let mut entity = world.spawn((
+                Transform::default(),
+                mind,
+                follower,
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                crate::fight::Combat(opensacred_rules::fight::Combat {
+                    attack: 10.0,
+                    defence: 10.0,
+                    damage: [[0.0; 2]; 4],
+                    resistance: [0.0; 4],
+                    damping: [0; 4],
+                    speed: 100.0,
+                    pace: 100.0,
+                    multipliers: [1.0; 4],
+                    resistance_factors: [1.0; 4],
+                    spells: [1.0; 4],
+                    cast: opensacred_rules::fight::CAST_SPEED,
+                    attributes: [0.0; 6],
+                    attack_factor: 1.0,
+                    defence_factor: 1.0,
+                }),
+                crate::npcs::Arms::wearing_values(opensacred_rules::fight::ItemValues::default()),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+            ));
+            if placed {
+                entity.insert(crate::npcs::Placed::test_kept());
+            }
+            entity.id()
+        };
+        let kept = spawn_follower(true, false);
+        let raised_placed = spawn_follower(false, true);
+        rise_with(&mut world, hero, 20);
+        assert!(world.get::<Health>(kept).unwrap().level > 1);
+        assert_eq!(world.get::<Health>(raised_placed).unwrap().level, 1);
     }
 }

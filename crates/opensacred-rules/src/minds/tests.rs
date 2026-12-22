@@ -7347,6 +7347,19 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
     assert!(stunned.held());
     stunned.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!stunned.held());
+    // `held_for` holds for the exact seconds asked without clamping to 2 s (#5526).
+    let mut exact = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    exact.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
+    assert!(exact.fighting);
+    exact.to_door = true;
+    exact.held_for(1.0);
+    assert!(exact.held() && !exact.fighting && !exact.to_door);
+    for _ in 0..9 {
+        exact.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
+    }
+    assert!(exact.held());
+    exact.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
+    assert!(!exact.held());
     // The cannon's knock and the Vampiress's domination stop it: it leaves the fight, held by
     // nothing, and thinks at its next update.
     for stop in [Mind::knocked_unheld as fn(&mut Mind), Mind::stopped] {
@@ -8676,7 +8689,7 @@ fn a_townsperson_rolls_home_an_animal_or_a_stop() {
     let home = at(1000.0, 1000.0);
     let farmer = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (640, 3));
     let (pig, wife) = ("pig", "wife");
-    let (mut homes, mut visits, mut stops) = (0, 0, 0);
+    let (mut homes, mut visits, mut again, mut stops) = (0, 0, 0, 0);
     let (mut partners, mut walking, mut houses) = (0, 0, 0);
     for _ in 0..26_000 {
         match townsperson(&farmer, Some(wife), Some(pig), None, &mut rng) {
@@ -8687,6 +8700,7 @@ fn a_townsperson_rolls_home_an_animal_or_a_stop() {
                 walking += usize::from(home);
             }
             Decision::House => houses += 1,
+            Decision::Again => again += 1,
             Decision::Stop => stops += 1,
             other => panic!("{other:?}"),
         }
@@ -8695,9 +8709,66 @@ fn a_townsperson_rolls_home_an_animal_or_a_stop() {
     assert!((800..1_200).contains(&homes), "{homes}");
     assert!((800..1_200).contains(&visits), "{visits}");
     assert!((1_700..2_300).contains(&partners) && (800..1_200).contains(&walking));
-    // A house in three rolls of 26.
+    // A house in three rolls of 26; a field's roll in two thirds of two rolls of 26.
     assert!((2_700..3_300).contains(&houses), "{houses}");
-    assert_eq!(homes + visits + partners + houses + stops, 26_000);
+    assert!((1_100..1_600).contains(&again), "{again}");
+    assert_eq!(homes + visits + partners + houses + again + stops, 26_000);
+    // For flag 8 or 0x8000 on roll 5 or 8, two thirds take the field branch (`Decision::Again`,
+    // never `Decision::Stop`), even without a trader; a townsperson without those bits visits a
+    // trader or stops without rolling for a field.
+    use crate::spawning::Script;
+    for flags in [TOWNSFOLK, TOWNSFOLK_TOO] {
+        let folk = Mind::new(home, flags, (true, true), None, SPEEDS, (640, 3));
+        for roll_val in [5, 8] {
+            for trader in [None, Some("smith")] {
+                assert_eq!(
+                    townsperson(
+                        &folk,
+                        None,
+                        None,
+                        trader,
+                        &mut Script::new(vec![roll_val, 1])
+                    ),
+                    Decision::Again
+                );
+                assert_eq!(
+                    townsperson(
+                        &folk,
+                        None,
+                        None,
+                        trader,
+                        &mut Script::new(vec![roll_val, 2])
+                    ),
+                    Decision::Again
+                );
+                assert_eq!(
+                    townsperson(
+                        &folk,
+                        None,
+                        None,
+                        trader,
+                        &mut Script::new(vec![roll_val, 0])
+                    ),
+                    trader.map_or(Decision::Stop, Decision::Trade)
+                );
+            }
+        }
+    }
+    let other_folk = Mind::new(home, 0x400, (true, true), None, SPEEDS, (640, 3));
+    assert_eq!(
+        townsperson(
+            &other_folk,
+            None,
+            None,
+            Some("smith"),
+            &mut Script::new(vec![5])
+        ),
+        Decision::Trade("smith")
+    );
+    assert_eq!(
+        townsperson::<&str>(&other_folk, None, None, None, &mut Script::new(vec![8])),
+        Decision::Stop
+    );
     // Without a human or an animal those rolls walk home or stop.
     assert!((0..100).all(|_| !matches!(
         townsperson::<&str>(&farmer, None, None, None, &mut rng),

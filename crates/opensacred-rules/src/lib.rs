@@ -10,7 +10,7 @@
 //! drops ([`drops`]), what a container gives as it opens ([`containers`]), a creature's combat
 //! arts with the runes that teach them ([`arts`]) and the Daemon's breath ([`breath`]), a hero's combos ([`combos`]), the combat
 //! master's exchange of runes ([`exchange`]), the spells' cast ([`spells`]), the creatures'
-//! casts ([`casts`]), the scripts' state: the quests, the variables and the dialogues
+//! casts ([`casts`]), the scripts' state: the quests and the variables
 //! ([`quests`]), the regions' kills ([`regions`]), a quest's reward ([`rewards`]), the weather
 //! ([`weather`]), the peace stream's music and the fights' ([`music`]), the undead that rise
 //! again ([`undead`]), the particle systems ([`particles`]) with a held weapon's effects

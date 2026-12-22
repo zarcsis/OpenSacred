@@ -10,9 +10,11 @@ use opensacred_rules::minds::{Call, GroupSight, Member, Spot};
 
 use crate::ai::{Mind, Thinks};
 use crate::creature_casts::Casting;
+use crate::crowd::InTheWay;
 use crate::fight::Health;
 use crate::frame::Step;
 use crate::npcs::{Dies, Walk};
+use crate::terrain::Level;
 
 /// Each group's members by its number, in the order they joined it (`0xAB4490`, `0x4A9EF0`); a
 /// member leaves as its entity goes, the list's last taking its index (`0x4AA1D0`).
@@ -27,6 +29,11 @@ impl Lists {
             .get(&group)
             .is_some_and(|members| members.contains(&entity))
     }
+
+    /// The members of `group`, in the order they joined it.
+    pub fn members(&self, group: u32) -> &[Entity] {
+        self.0.get(&group).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// The groups whose lists hold a creature, its body too while it lies: one moved to another
@@ -38,14 +45,24 @@ pub struct Listed(Vec<u32>);
 #[derive(Event, Clone, Copy, Debug)]
 pub(crate) struct Joins(pub(crate) Entity);
 
-/// What each member of a group sees of its group's list at this tick ([`see`]).
+/// What each member of a group sees of its group's list at this tick ([`see`]), alongside the
+/// first member's floor when another leads the list.
 #[derive(Resource, Default, Debug)]
-pub struct Sights(HashMap<Entity, GroupSight>);
+pub struct Sights(HashMap<Entity, (GroupSight, Option<Level>)>);
 
 impl Sights {
     /// What `entity` sees of its group's list: nothing where it is in none.
     pub fn of(&self, entity: Entity) -> GroupSight {
-        self.0.get(&entity).copied().unwrap_or_default()
+        self.0
+            .get(&entity)
+            .map(|&(sight, _)| sight)
+            .unwrap_or_default()
+    }
+
+    /// The floor of `entity`'s group's first member when another leads the list and stands on a
+    /// known floor (`0x4DA8AB`).
+    pub fn first_level(&self, entity: Entity) -> Option<Level> {
+        self.0.get(&entity).and_then(|&(_, level)| level)
     }
 }
 
@@ -123,6 +140,7 @@ fn see(
             Option<&Mind>,
             Option<&Walk>,
             Option<&Health>,
+            Option<&InTheWay>,
             Has<Dies>,
         ),
         With<Listed>,
@@ -132,7 +150,7 @@ fn see(
     let lives = |mind: Option<&Mind>, health: Option<&Health>, dies: bool| {
         !dies && mind.is_some() && health.is_none_or(|health| health.current > 0)
     };
-    for (entity, transform, mind, _, health, dies) in &members {
+    for (entity, transform, mind, _, health, _, dies) in &members {
         let Some(mind) = mind.filter(|_| lives(mind, health, dies)) else {
             continue;
         };
@@ -140,19 +158,20 @@ fn see(
             continue;
         };
         let here = transform.translation;
-        let first = list
+        let first_entry = list
             .first()
             .filter(|&&first| first != entity)
-            .and_then(|&first| members.get(first).ok())
-            .map(|(_, first, _, walk, ..)| Member {
-                at: spot(first.translation),
-                facing: spot(first.rotation * Vec3::X),
-                runs: walk.is_some_and(Walk::runs),
-            });
+            .and_then(|&first| members.get(first).ok());
+        let first = first_entry.map(|(_, first, _, walk, ..)| Member {
+            at: spot(first.translation),
+            facing: spot(first.rotation * Vec3::X),
+            runs: walk.is_some_and(Walk::runs),
+        });
+        let first_level = first_entry.and_then(|(_, _, _, _, _, way, _)| way.map(|way| way.level));
         let near = list
             .iter()
             .filter_map(|&member| members.get(member).ok())
-            .filter(|&(_, at, mind, _, health, dies)| {
+            .filter(|&(_, at, mind, _, health, _, dies)| {
                 lives(mind, health, dies)
                     && mind.is_some_and(|mind| mind.hostile())
                     && (at.translation - here).xz().length() <= PRINCE_CALLS
@@ -160,12 +179,15 @@ fn see(
             .count();
         sights.0.insert(
             entity,
-            GroupSight {
-                index: list.iter().position(|&member| member == entity),
-                members: list.len(),
-                first,
-                near: u32::try_from(near).unwrap_or(u32::MAX),
-            },
+            (
+                GroupSight {
+                    index: list.iter().position(|&member| member == entity),
+                    members: list.len(),
+                    first,
+                    near: u32::try_from(near).unwrap_or(u32::MAX),
+                },
+                first_level,
+            ),
         );
     }
 }

@@ -99,6 +99,16 @@ impl Crowd {
         })
     }
 
+    /// Whether any creature other than `spared` stops a creature's step into `cell` at `level`
+    /// (`0x4D9995`, docs/re/ai.md, "The hornets and the larvae"): every creature that stops an
+    /// NPC stops the line, including the caller itself, sparing only `spared`.
+    pub fn stops_except(&self, cell: Cell, level: Level, spared: Entity) -> bool {
+        self.cells.get(&(cell, level)).is_some_and(|here| {
+            here.iter()
+                .any(|standing| standing.entity != spared && standing.way.stops_step(false))
+        })
+    }
+
     /// Whether another creature than `entity` stands in `cell` at `level`, the hero among them: a
     /// place free of the creatures, as the places about the hero and the fills' ask it.
     pub fn crowded(&self, cell: Cell, level: Level, entity: Entity) -> bool {
@@ -256,20 +266,24 @@ type Busy = Or<(
 /// types (`0x548F30`, `ai::Mind::hostile`), or whose sides are turned over (the effect 14,
 /// `0x5472FB`, #3976), in the 3 × 3 sectors about the hero and within [`minds::RANGE`]; not by
 /// their flags word, whose bits 0 and 1 a summoned follower has too (#1013); none while the hero
-/// is knocked back or lies knocked down ([`minds::Look::looks`]).
+/// is knocked back or lies knocked down ([`minds::Look::looks`]). Each look clears a shoo's stance
+/// bit (`ai::Shoos`, `0x547070`; docs/re/ai.md, "Children and jugglers").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
 pub(crate) fn look(
+    mut commands: Commands,
     tick: Res<WorldTick>,
     mut nearest: ResMut<Nearest>,
     hero: Query<(
+        Entity,
         &Transform,
         &Body,
         Has<crate::knock_down::KnockHeld>,
         Has<crate::fight::Downed>,
         Option<&crate::riding::Seat>,
+        Has<crate::ai::Shoos>,
     )>,
     busy: Query<(), (With<Body>, Busy)>,
     creatures: Query<(Entity, &Transform, &crate::ai::Mind), Without<Dies>>,
@@ -277,13 +291,16 @@ pub(crate) fn look(
     let nearest = &mut *nearest;
     let hero = hero.iter().next();
     // Knocked back or lying knocked down, the hero is held (`+0x200` bit `0x40000`).
-    let held = hero.is_some_and(|(_, _, knocked, downed, _)| knocked || downed);
+    let held = hero.is_some_and(|(_, _, _, knocked, downed, _, _)| knocked || downed);
     let look = nearest.look.looks(tick.seconds.unwrap_or_default(), held);
     nearest.looked = look.is_some();
     nearest.looked_held = look == Some(true);
-    let (Some((hero, body, _, _, seat)), true) = (hero, nearest.looked) else {
+    let (Some((the_hero, hero, body, _, _, seat, shooed)), true) = (hero, nearest.looked) else {
         return;
     };
+    if shooed {
+        commands.entity(the_hero).remove::<crate::ai::Shoos>();
+    }
     nearest.hero_moves = body.moving().is_some();
     // The look comes before the hero's orders are taken in its tick: an order of this tick is
     // the AI's state 2 that a click or a held button writes, which stands until that update.
@@ -520,5 +537,38 @@ mod tests {
         let crowd = app.world().resource::<Crowd>();
         assert!(crowd.stops((6, 6), None, walker, false));
         assert!(!crowd.stops((9, 6), None, walker, false));
+    }
+
+    #[test]
+    fn a_shoo_clears_at_the_heros_next_look() {
+        // docs/re/ai.md, "Children and jugglers": a shoo's stance bit holds until the hero's next
+        // look, not a fixed timer (#5514).
+        let mut app = App::new();
+        app.init_resource::<Nearest>()
+            .init_resource::<WorldTick>()
+            .add_systems(Update, look);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::default(), Body::standing()))
+            .id();
+        // Advance the look timer by 0.25 s (0.05 s shy of the 0.3 s look period).
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.25);
+        app.update();
+        assert!(!app.world().resource::<Nearest>().looked);
+        // A child shoo inserts `Shoos`; a tick of 0.04 s before the look keeps it.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::ai::Shoos { toward: Vec3::X });
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.04);
+        app.update();
+        assert!(!app.world().resource::<Nearest>().looked);
+        assert!(app.world().get::<crate::ai::Shoos>(hero).is_some());
+        // The next tick reaches the look (0.1 s after the shoo) with no hostile within 350 and
+        // clears `Shoos` at that look.
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.06);
+        app.update();
+        let nearest = app.world().resource::<Nearest>();
+        assert!(nearest.looked && !nearest.found);
+        assert!(app.world().get::<crate::ai::Shoos>(hero).is_none());
     }
 }

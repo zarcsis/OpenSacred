@@ -485,10 +485,7 @@ mod tests {
     fn a_shoo_puts_the_hero_in_its_stance_with_no_foe_near_and_its_clip_plays_out() {
         // docs/re/fight.md, "The hero's defence", "With no foe near": the shoo's bit, set until
         // the hero's next look, takes the defence with Shift held.
-        let shoo = crate::ai::Shoos {
-            toward: Vec3::X,
-            left: 0.3,
-        };
+        let shoo = crate::ai::Shoos { toward: Vec3::X };
         let shooed = |shoos: bool| {
             defends_at(154.0, |world, hero| {
                 world.resource_mut::<crate::crowd::Nearest>().found = false;

@@ -73,10 +73,15 @@ fn a_member_sees_its_index_its_first_member_and_the_living_hostiles_near() {
             member(205, Some(4)),
             Transform::from_xyz(-500.0, 0.0, 0.0)
                 .with_rotation(crate::hero::facing(Vec3::new(0.0, 0.0, 1.0))),
+            InTheWay::of(0, 0, Some((1, 2, 1))),
         ))
         .id();
     let second = world
-        .spawn((member(205, Some(4)), Transform::default()))
+        .spawn((
+            member(205, Some(4)),
+            Transform::default(),
+            InTheWay::of(0, 0, None),
+        ))
         .id();
     let far = world
         .spawn((member(205, Some(4)), Transform::from_xyz(1200.0, 0.0, 0.0)))
@@ -99,10 +104,15 @@ fn a_member_sees_its_index_its_first_member_and_the_living_hostiles_near() {
     // Itself and the first within 1,000; not the far one, the peaceful one nor the dead.
     assert_eq!(sight.near, 2);
     assert_eq!(sights.of(far).near, 1);
+    assert_eq!(sights.first_level(second), Some(Some((1, 2, 1))));
     // The first sees no first member; the dead sees nothing.
     assert_eq!(sights.of(first).first, None);
+    assert_eq!(sights.first_level(first), None);
     assert_eq!(sights.of(first).index, Some(0));
     assert_eq!(sights.of(dead), GroupSight::default());
+    assert_eq!(sights.first_level(dead), None);
+    assert_eq!(world.resource::<Lists>().members(4).first(), Some(&first));
+    assert!(world.resource::<Lists>().members(99).is_empty());
 }
 
 /// What Anducar's guard or the demon prince sees: its target 600 off, fighting it or not.
