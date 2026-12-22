@@ -2874,6 +2874,49 @@ fn the_flamers_flames_burn_the_hostiles_before_him_on_his_layer_at_its_runs_in_i
 }
 
 #[test]
+fn the_flamers_flames_run_along_the_cannons_bone() {
+    // docs/re/arts.md, "The Dwarf's", 1085 (`0x44CDF0`): the flames run 300 along the x axis of
+    // `canon_fx01` on the ground, not his facing.
+    let record = weapon_art(1085, [0.0; 2], [9.0, 13.5], ([3, 0], [1, 0]));
+    let mut stage = Stage::new(8, record);
+    stage.app.insert_resource(crate::terrain::Heights::row(&[]));
+    let hero = stage.hero;
+    let angle = 20.0_f32.to_radians();
+    let bone_gt = GlobalTransform::from(Transform::from_rotation(Quat::from_rotation_y(-angle)));
+    stage
+        .app
+        .world_mut()
+        .spawn((Name::new("canon_fx01"), bone_gt, ChildOf(hero)));
+    let bone_dir = bone_gt.affine().transform_vector3(Vec3::X).xz().normalize();
+    let along_bone = stage.creature(
+        Vec3::new(bone_dir.x * 280.0, 0.0, bone_dir.y * 280.0),
+        true,
+        40,
+    );
+    let along_facing = stage.creature(Vec3::new(280.0, 0.0, 0.0), true, 40);
+    for creature in [along_bone, along_facing] {
+        stage.app.world_mut().entity_mut(creature).insert((
+            crate::crowd::InTheWay::of(0, 0, None),
+            crate::arrows::Size(20.0),
+        ));
+    }
+    stage.play(Playing {
+        style: Style::Flamer,
+        points: vec![0.1],
+        level: 1,
+        ..Playing::stand_in(hero)
+    });
+    stage.run(0.5, true);
+    let burned: Vec<Entity> = stage
+        .app
+        .world()
+        .get::<crate::burns::Burns>(hero)
+        .map(|burns| burns.burning().iter().map(|(on, _)| *on).collect())
+        .unwrap_or_default();
+    assert_eq!(burned, [along_bone]);
+}
+
+#[test]
 fn the_dwarfs_gun_rundum_shoots_its_target_then_those_gathered_at_its_hit_points_at_the_ticks() {
     // docs/re/arts.md, "The Dwarf's", 1078 with a gun: at each hit point of its clip, at the
     // world's first tick past it, the shot 0 takes the order's target, the shots 1 to 3 the

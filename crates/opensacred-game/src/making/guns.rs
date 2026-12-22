@@ -6,6 +6,9 @@ use super::*;
 /// How far ahead of the cannon's clip's first hit point its flash comes, a share of the clip for
 /// each unit of the clips' rate (the double `0x890F08`, tested at `0x5172BB`–`0x5172CF`).
 const CANNON_FLASH_LEAD: f32 = 0.05;
+/// The Dwarf's back cannon's muzzle bone (46), whose `x` axis on the ground directs the
+/// flamethrower's flames (`0x44CDF0`, `0x516D45`).
+const FLAMER_BONE: [&str; 1] = ["canon_fx01"];
 
 /// What a run of the flamethrower does, `left` of its clip still to play (`0x516D45`): its flames
 /// burn while `left` lies below the first of [`arts::FLAMES`], and end below the second. Its runs
@@ -49,6 +52,9 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         dice,
         creatures,
         dying,
+        children,
+        bones,
+        worn,
         hits,
         ranks,
         sizes,
@@ -191,8 +197,16 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                                 })
                             })
                     };
+                    // Along the `x` axis of `canon_fx01` on the ground (`0x44CDF0`), falling back to
+                    // his facing where no such bone exists.
+                    let along = bone_entity(hero, &FLAMER_BONE, children, (bones, worn))
+                        .and_then(|bone| bones.get(bone).ok())
+                        .and_then(|(_, at)| {
+                            at.affine().transform_vector3(Vec3::X).xz().try_normalize()
+                        })
+                        .unwrap_or(facing);
                     let burned: Vec<Entity> =
-                        living_hostile_near(from, from + facing * arts::FLAMES_LENGTH)
+                        living_hostile_near(from, from + along * arts::FLAMES_LENGTH)
                             .into_iter()
                             .filter(|&entity| reached(entity))
                             .collect();
