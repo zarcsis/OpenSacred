@@ -463,7 +463,8 @@ fn follow(
     }
 }
 
-/// The presses on the COMBO page.
+/// The presses on the COMBO page (`0x6D26D0`): either button on the symbol's frame or the button;
+/// left sets and right clears a step.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources as arguments"
@@ -491,7 +492,7 @@ fn press(
     let Some(at) = crate::inventory::screen_point(&pointer, &ui_scale, &windows) else {
         return;
     };
-    if left && SYMBOL_FRAME.contains(at) {
+    if SYMBOL_FRAME.contains(at) {
         match (held.0, master.combo) {
             // A combo dropped on the frame takes its place with its steps, the spells page
             // selected, which clicks every time (seen, #3118): where it shows already, here, as
@@ -534,7 +535,7 @@ fn press(
         }
         return;
     }
-    if left && BUTTON.contains(at) && held.0.is_none() && pack.held.is_none() {
+    if BUTTON.contains(at) && held.0.is_none() && pack.held.is_none() {
         let (cost, lit) = priced(&master, pack.gold);
         let Some(index) = master.combo.and_then(combos::index_of).filter(|_| lit) else {
             return;
@@ -1968,6 +1969,35 @@ mod tests {
         assert_eq!(world.resource::<Pack>().gold, 5_000);
         assert_eq!(world.resource::<Master>().combo, Some(0x200));
         assert_eq!(world.resource::<HeroCombos>().0[0].steps, [None; STEPS]);
+    }
+
+    #[test]
+    fn a_right_press_on_the_frame_drops_and_gives_back_the_combo() {
+        // docs/re/arts.md, "The combat master": either button on the symbol's frame drops a held
+        // combo or gives back the one there, and either button on the lit button makes the combo.
+        let steps = [Some((1070, 3)), Some((18, 2)), Some((1020, 1)), None];
+        let mut world = pressed(
+            Master::showing(Entity::PLACEHOLDER),
+            &[],
+            (5_000, Some(0x200)),
+            MouseButton::Right,
+            SYMBOL_FRAME.center(),
+        );
+        world.resource_mut::<HeroCombos>().0[0].steps = steps;
+        run_press(&mut world);
+        assert_eq!(world.resource::<Master>().combo, Some(0x200));
+        assert_eq!(world.resource::<Master>().steps, steps);
+        assert_eq!(world.resource::<HeldArt>().0, None);
+        // A second right press gives the combo back onto the cursor and clears the steps.
+        let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+        buttons.reset_all();
+        buttons.press(MouseButton::Right);
+        run_press(&mut world);
+        assert_eq!(world.resource::<Master>().combo, None);
+        assert_eq!(world.resource::<Master>().steps, [None; STEPS]);
+        assert_eq!(world.resource::<HeldArt>().0, Some(0x200));
+        // A right press on the lit button makes the combo, taking its cost.
+        assert_eq!(made(5_000, None, MouseButton::Right), (3_200, steps, false));
     }
 
     #[test]
