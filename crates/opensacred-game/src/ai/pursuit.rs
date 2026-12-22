@@ -1297,7 +1297,7 @@ pub(super) fn pursue(
                     commands.queue(move |world: &mut World| {
                         world.write_message(crate::knock_down::Knock {
                             hero: aimed,
-                            from: here,
+                            by: entity,
                             left: minds::DASH_KNOCKBACK,
                         });
                     });

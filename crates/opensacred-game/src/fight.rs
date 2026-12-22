@@ -488,13 +488,22 @@ pub struct Downed {
     pub thrown: f32,
 }
 
-/// A player's hero knocked back by a whirlwind's strike (the event of the kind 3, `0x531AF7`,
-/// #2901): the place of the whirlwind's caster, the event's sender (#3305), and how far it still
-/// slides (`+0x24D`), which each new knock sets anew (`knock_down::slide`).
+/// A player's hero knocked back by a whirlwind's strike or a dash (the event of the kind 3,
+/// `0x531AF7`): its sender (`+0x259`), from whose place of each step it slides, and how far it
+/// still slides (`+0x24D`), which each new knock sets anew (`knock_down::slide`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pushed {
-    pub from: Vec3,
+    /// Its sender, from whose place it slides (`+0x259`).
+    #[serde(default = "placeholder_entity", with = "crate::names::required")]
+    pub by: Entity,
+    /// How far it has still to slide, in world units (`+0x24D`).
     pub left: f32,
+}
+
+/// Default sender for [`Pushed`] when loading a save of version 141 or earlier, whose fixed
+/// position carried no sender entity.
+fn placeholder_entity() -> Entity {
+    Entity::PLACEHOLDER
 }
 impl bevy::ecs::entity::MapEntities for Downed {
     fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, _: &mut E) {}
@@ -513,7 +522,9 @@ impl crate::doings::Saves for Downed {
 }
 
 impl bevy::ecs::entity::MapEntities for Pushed {
-    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, _: &mut E) {}
+    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
+        self.by = mapper.get_mapped(self.by);
+    }
 }
 
 impl crate::doings::Saves for Pushed {

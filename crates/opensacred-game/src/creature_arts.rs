@@ -2085,7 +2085,7 @@ mod tests {
                     level: 1,
                 },
                 crate::fight::Pushed {
-                    from: Vec3::X,
+                    by: Entity::PLACEHOLDER,
                     left: 200.0,
                 },
             ))
