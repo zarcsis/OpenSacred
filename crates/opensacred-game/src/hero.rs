@@ -630,8 +630,8 @@ impl Body {
 pub struct Clips {
     graph: Handle<AnimationGraph>,
     idle: AnimationNodeIndex,
-    /// The fight stance, where the model has one.
-    stance: Option<AnimationNodeIndex>,
+    /// The fight stance's node and clip, where the model has one.
+    stance: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The walk and the run clips and their nodes.
     moving: [(Handle<AnimationClip>, AnimationNodeIndex); 2],
     /// The attack clips' nodes, the clips and the fractions at which they hit.
@@ -705,6 +705,22 @@ impl Clips {
         Some((self.player?, self.graph.clone(), self.hit.as_mut()?))
     }
 
+    /// Attaches a fight stance node and clip, for tests of arts that land into it.
+    #[cfg(test)]
+    pub(crate) fn with_stance(
+        mut self,
+        node: AnimationNodeIndex,
+        clip: Handle<AnimationClip>,
+    ) -> Self {
+        self.stance = Some((node, clip));
+        self
+    }
+
+    /// The hero's fight stance node and clip (`motions::Slots::stance`), where the model has one.
+    pub(crate) fn fight_stance(&self) -> Option<(AnimationNodeIndex, Handle<AnimationClip>)> {
+        self.stance.clone()
+    }
+
     /// The idle clip's node.
     pub fn idle(&self) -> AnimationNodeIndex {
         self.idle
@@ -759,6 +775,7 @@ impl Clips {
                     .as_ref()
                     .map(|form| (form.moving.0, &form.moving.1)),
             )
+            .chain(self.stance.iter().map(|(node, clip)| (*node, clip)))
             .chain(self.carried.iter().map(|(node, clip)| (*node, clip)));
         arts.chain(attacks).chain(others)
     }
@@ -789,9 +806,9 @@ impl Clips {
                 form.stand
             };
         }
-        match (moving, self.stance) {
+        match (moving, &self.stance) {
             (Some(gait), _) => self.of(gait).1,
-            (None, Some(stance)) if fight => stance,
+            (None, Some((stance, _))) if fight => *stance,
             (None, _) => self.idle,
         }
     }
@@ -962,7 +979,7 @@ pub fn spawn(
             .collect();
         let mut clips = vec![idle, walk.clone(), run.clone()];
         let stances = usize::from(stance.is_some());
-        clips.extend(stance);
+        clips.extend(stance.clone());
         clips.extend(attacks.iter().map(|(clip, _)| clip.clone()));
         let strikes = attacks.len();
         clips.extend(dying);
@@ -1068,7 +1085,7 @@ pub fn spawn(
         commands.insert_resource(Clips {
             graph: graphs.add(graph),
             idle: nodes[0],
-            stance: (stances > 0).then(|| nodes[3]),
+            stance: stance.map(|clip| (nodes[3], clip)),
             moving: [(walk, nodes[1]), (run, nodes[2])],
             attacks: attacks
                 .into_iter()
@@ -2752,7 +2769,7 @@ mod tests {
             carried: None,
             player: None,
         };
-        let with = clips(Some(node(4)));
+        let with = clips(Some((node(4), Handle::default())));
         assert_eq!(with.node(None, true, (false, false)), node(4));
         assert_eq!(with.node(None, false, (false, false)), node(1));
         // Moving, its gait's clip; a model without a stance, its idle.
@@ -2783,7 +2800,7 @@ mod tests {
         let mut clips = Clips {
             graph: Handle::default(),
             idle: node(1),
-            stance: Some(node(4)),
+            stance: Some((node(4), Handle::default())),
             moving: [(Handle::default(), node(2)), (Handle::default(), node(3))],
             attacks: Vec::new(),
             bolts: [None, None],
