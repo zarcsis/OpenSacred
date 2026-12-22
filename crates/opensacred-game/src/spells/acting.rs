@@ -3,6 +3,54 @@
 
 use super::*;
 
+/// The living hostile creatures on `floor` about `here` that the Wood Elf's changeling (36) may
+/// change (`0x525C8C`; docs/re/arts.md, "The Wood Elf's spells").
+#[expect(
+    clippy::type_complexity,
+    reason = "borrows the same Bevy queries as `act`"
+)]
+pub(super) fn changeling_candidates(
+    here: Vec3,
+    floor: crate::terrain::Level,
+    hearers: &Query<
+        (
+            Entity,
+            &GlobalTransform,
+            &ai::Mind,
+            Option<&Effects>,
+            Option<&arrows::Size>,
+        ),
+        (Without<Body>, Without<Dies>),
+    >,
+    sent: &Query<(&GlobalTransform, &crate::crowd::InTheWay, Option<&Combat>)>,
+    targets: &Query<(&mut Health, Option<&ai::Mind>, Option<&fight::Ranked>)>,
+    animals: &Query<(), With<Changeling>>,
+) -> Vec<spells::Changeable<Entity>> {
+    hearers
+        .iter()
+        .filter(|(entity, _, mind, ..)| {
+            mind.hostile()
+                && !animals.contains(*entity)
+                && targets
+                    .get(*entity)
+                    .is_ok_and(|(health, ..)| health.current > 0)
+                && sent.get(*entity).ok().and_then(|(_, way, _)| way.level) == floor
+        })
+        .map(|(entity, at, mind, ..)| spells::Changeable {
+            id: entity,
+            distance: (at.translation() - here).xz().length(),
+            class: mind.class,
+            big: mind.big,
+            level: mind.level,
+            rank: targets
+                .get(entity)
+                .ok()
+                .and_then(|(.., rank)| rank)
+                .map_or(fight::Rank::Common, |rank| rank.0),
+        })
+        .collect()
+}
+
 /// Carries out each spell that acts.
 #[expect(
     clippy::too_many_arguments,
@@ -392,27 +440,13 @@ pub(super) fn act(
                 }
             }
             spells::CHANGELING => {
-                // The nearest 20 hostile creatures within about 179 of her that it may change,
-                // where the original takes the first 20 of its gathering (`0x525C8C`;
+                // The nearest 20 hostile creatures on her floor within about 179 of her that it
+                // may change, where the original takes the first 20 of its gathering (`0x525C8C`;
                 // docs/decisions/arts.md, "The changeling takes the nearest 20"), each into an
                 // animal at random (`0x795E20`); not an animal that stands in for one changed,
                 // which holds the effect.
-                let hostiles: Vec<spells::Changeable<Entity>> = hearers
-                    .iter()
-                    .filter(|(entity, _, mind, ..)| mind.hostile() && !animals.contains(*entity))
-                    .map(|(entity, at, mind, ..)| spells::Changeable {
-                        id: entity,
-                        distance: (at.translation() - here).xz().length(),
-                        class: mind.class,
-                        big: mind.big,
-                        level: mind.level,
-                        rank: targets
-                            .get(entity)
-                            .ok()
-                            .and_then(|(.., rank)| rank)
-                            .map_or(fight::Rank::Common, |rank| rank.0),
-                    })
-                    .collect();
+                let hostiles =
+                    changeling_candidates(here, body.level(), &hearers, &sent, &targets, &animals);
                 let levels = (experience.level, act.level);
                 for (changed, animal) in spells::changed(hostiles, levels, &mut dice.0) {
                     let (entity, rank) = (changed.id, changed.rank);
@@ -653,21 +687,32 @@ pub(super) fn act(
                 // time's factor by its level for the spell's seconds (`spells::choir_slows`).
                 let seconds = fight_seconds(spells::value(record, 0, act.level));
                 let damages = bolt_damages(record, level, multipliers);
-                let taken: Vec<(Entity, f32)> = hearers
+                let floor = body.level();
+                // On her floor (`0x600730` at `0x527DD9`), taking the nearest 20 of those its
+                // tests admit (docs/decisions/arts.md, "The changeling takes the nearest 20").
+                let mut taken: Vec<(Entity, f32, f32)> = hearers
                     .iter()
                     .filter(|(hearer, at, mind, effects, _)| {
                         mind.hostile()
                             && targets
                                 .get(*hearer)
                                 .is_ok_and(|(health, ..)| health.current > 0)
+                            && sent.get(*hearer).ok().and_then(|(_, way, _)| way.level) == floor
                             && !mind.big
                             && !effects.is_some_and(|e| e.holds_any(&[act.spell]))
                             && (at.translation() - here).xz().length() < spells::CHOIR_REACH
                     })
-                    .map(|(entity, .., size)| (entity, size.map_or(arrows::size(0), |size| size.0)))
-                    .take(spells::CHOIR_MOST)
+                    .map(|(entity, at, .., size)| {
+                        (
+                            entity,
+                            size.map_or(arrows::size(0), |size| size.0),
+                            (at.translation() - here).xz().length_squared(),
+                        )
+                    })
                     .collect();
-                for (hearer, size) in taken {
+                taken.sort_by(|a, b| a.2.total_cmp(&b.2));
+                taken.truncate(spells::CHOIR_MOST);
+                for (hearer, size, _) in taken {
                     let effect = Effect {
                         id: BORNE,
                         whole: 0,

@@ -2957,16 +2957,67 @@ fn the_choir_takes_the_living_hostiles_in_its_reach_of_no_big_type_and_not_under
     if let Some(mut mind) = world.get_mut::<ai::Mind>(friend) {
         mind.side = 3;
     }
+    let other_floor = world.spawn(foe_of_level(x(100.0), 5)).id();
+    if let Some(mut way) = world.get_mut::<InTheWay>(other_floor) {
+        way.level = Some((0, 0, 1));
+    }
     cast(&mut app, hero, spells::CHOIR);
     assert_eq!(followed(&mut app), [taken]);
     let seconds = fight_seconds(20);
     assert_eq!(timed_of(&app, taken, BORNE), [(0, 0.0, key, seconds)]);
     let slows = spells::choir_slows(5, false, 1);
     assert_eq!(timed_of(&app, taken, TIME), [(0, slows, key, seconds)]);
-    for creature in [big, dead, far, friend] {
+    for creature in [big, dead, far, friend, other_floor] {
         assert!(timed_of(&app, creature, BORNE).is_empty(), "{creature}");
     }
     assert_eq!(timed_of(&app, under, BORNE).len(), 1);
+}
+
+#[test]
+fn changeling_gathers_hostiles_on_the_casters_floor_alone() {
+    // docs/re/arts.md, "The Wood Elf's spells", 36 (#5401): the changeling takes living hostiles
+    // on the caster's floor alone (`0x525C8C`), passing over those on another floor within reach.
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    let floor = Some((0, 0, 1));
+    let same = world.spawn(foe_of_level(Vec3::X * 100.0, 5)).id();
+    world.get_mut::<InTheWay>(same).unwrap().level = floor;
+    let below = world.spawn(foe_of_level(Vec3::X * 50.0, 5)).id();
+    let dead = world.spawn(foe_of_level(Vec3::X * 60.0, 5)).id();
+    world.get_mut::<InTheWay>(dead).unwrap().level = floor;
+    world.get_mut::<Health>(dead).unwrap().current = 0;
+    type Hearers<'w, 's> = Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static GlobalTransform,
+            &'static ai::Mind,
+            Option<&'static Effects>,
+            Option<&'static arrows::Size>,
+        ),
+        (Without<Body>, Without<Dies>),
+    >;
+    let found = world
+        .run_system_once(
+            move |hearers: Hearers<'_, '_>,
+                  sent: Query<(&GlobalTransform, &crate::crowd::InTheWay, Option<&Combat>)>,
+                  targets: Query<(&mut Health, Option<&ai::Mind>, Option<&fight::Ranked>)>,
+                  animals: Query<(), With<Changeling>>| {
+                acting::changeling_candidates(
+                    Vec3::ZERO,
+                    floor,
+                    &hearers,
+                    &sent,
+                    &targets,
+                    &animals,
+                )
+            },
+        )
+        .unwrap();
+    let ids: Vec<Entity> = found.into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, [same]);
+    assert!(!ids.contains(&below));
 }
 
 #[test]
