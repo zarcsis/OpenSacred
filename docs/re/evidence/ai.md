@@ -780,3 +780,26 @@ What was seen:
   In the same 18 s, loaded group 7680 rolled 2 more steps from 47,39 (about 55 cells west), and 1549, 1551 and 1552 walked both (`0x4EE289`: 2 each, keeping their first homes), while a creature in idle sector 49,38 (1443 at 3136,2490) had `0x5559E0(0)` called from `0x44BA1B` (`0x44B9D0`).
 
 The claims it bears: docs/re/ai.md, "The idle action"; docs/re/ai.md, "An order to walk: the event 4".
+
+## Quest 58's undead of the guards' mode woken in mid-strike
+
+**Seen** 2026-12-22 for #5654 in the running original (the driver of #448): the Seraphim's save `start-seraphim` on bronze, `god on`, `script Init58`, the hero set at 3385,2862; two hostile fill undead of the guards' mode (`0x4001`, side 5) fought her in melee, `1064` (type 34, mark `0x1000`, at 3383,2863) and `1025` (type 32, mark 0, walking up to 3386,2863).
+Probed:
+- `0x53949A` (the timer's wake: the creature, `+0xFC`, `+0xFE`, `+0x150`, `+0x152`, `+0x1F4`, `+0x25F`);
+- `0x54440F` (the idle handler's write of the AI's state 2: the same);
+- `0x4EF97D`, `0x4EFB31`, `0x4EFC4F` and `0x4EFCEC` (the guards' behaviour's entry, its attack within 500, its stroll and its walk home);
+- `0x52FB12` (the event `0x100`'s write of the AI's state: old `+0xFC`/`+0xFE`, new state, `+0x150`/`+0x152`, target);
+- `0x4E14EF` (the melee state's exit for an NPC in an action other than 0 or 1);
+- `0x4E81EB`, `0x4E7B74`, `0x4E8505`, `0x4E76AC` and `0x4E7CDF` (the strike's non-chaining ends and chains, reading `+0xFC` and `+0xFE` before their writes).
+
+What was seen:
+- **Marked zombie `1064`** (type 34, mark `0x1000`): its timer woke it 25 times in mid-strike (`0x53949A`: 7 in the action 3.1, 18 in 3.2), and in the same tick each reached `0x54440F` and took the AI's state 2.0.
+  At the next tick of all 25, the guards' behaviour ran while the action 3 still played (`0x4EF97D`: 3 in 3.1, 22 in 3.2), found the hero within 500 (`0x4EFB31`), and sent itself the event `0x100` (`0x52FB12`), writing the AI's state 4.0.
+  At each later tick of the strike, the melee state 4.0 ran (`0x4E14EF`: 36 ticks in 3.1, 139 in 3.2) and stayed in 4.0.
+  Four strikes chained at `0x4E7CDF` while in 4.0, keeping 4.0 through the chained strike; 24 of the 25 episodes ended at `0x4E81EB` (the 25th still swinging at quit), each finding 4.0 and overwriting it with 4.6 (alongside 42 unwoken ends finding 0.0 and 18 unwoken chains).
+- **Unmarked skeleton `1025`** (type 32, mark 0): its timer woke it 15 times in mid-strike (`0x53949A`: 12 in 3.1, 3 in 3.2), each reaching `0x54440F` in the same tick to take the AI's state 2.0.
+  In one of the 15 (frame 11049), its strike chained early at `0x4E76AC` in the wake's own tick while in 2.0, keeping 2.0 into the next tick.
+  At the next tick of all 15, the guards' behaviour ran in mid-strike (`0x4EF97D`: 11 in 3.1, 4 in 3.2), found the hero within 500 (`0x4EFB31`) and sent itself the event `0x100` (`0x52FB12`), writing 4.0.
+  56 early chains at `0x4E76AC` ran in 4.0 (551 ticks of `0x4E14EF`), keeping 4.0 across chains, and all 15 episodes ended at the unmarked early end `0x4E7B74` (100 early chains and 25 early ends in all, including 43 chains and 10 ends from 0.0; none reached `0x4E7CDF` or `0x4E81EB`).
+
+The claims it bears: docs/re/ai.md, "Dormant and awake", "The guards' mode on a hostile creature"; docs/re/fight.md, "Melee: the AI's state 4".
