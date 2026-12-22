@@ -160,10 +160,21 @@ pub fn bats_most(level: u32) -> u32 {
 /// `0x8910B4`, `0x890918`, `0x8909EC` and `0x8910B0`).
 pub(super) const BATS_KEPT: (u32, u32, u32, u32) = (34, 8, 7, 35);
 
+/// The middle of a sector's level range `(lowest, highest)` as `sdk_HIRE` reads it
+/// (`0x54CFFB`–`0x54D075`; docs/re/arts.md, "The Vampiress's", the bats): 1 where `highest` is 2
+/// or less, else `lowest + (highest - lowest) / 2` truncated.
+pub fn hire_middle(lowest: u32, highest: u32) -> u32 {
+    if highest <= 2 {
+        1
+    } else {
+        lowest + highest.saturating_sub(lowest) / 2
+    }
+}
+
 /// The level of a bat that the Vampiress of level `hero` calls in a sector whose range's middle
-/// is `middle` (`sdk_HIRE` at `0x510B38`, `0x5118B9`, `0x5120BE`): the greater of hers and the
-/// middle, the art's own `min(5·L, l)` set before it by `0x564D60` undone by the hire (seen 37 at
-/// 64,41 for her of level 1 with the art at 1).
+/// is `middle` ([`hire_middle`], `sdk_HIRE` at `0x510B38`, `0x5118B9`, `0x5120BE`): the greater of
+/// hers and the middle, the art's own `min(5·L, l)` set before it by `0x564D60` undone by the hire
+/// (seen 37 at 64,41 for her of level 1 with the art at 1).
 pub fn bat_level(hero: u32, middle: u32) -> u32 {
     hero.max(middle).max(1)
 }

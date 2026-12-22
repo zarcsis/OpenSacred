@@ -207,13 +207,20 @@ impl Npcs {
     }
 
     /// The middle of the levels' range of the sector of global cell `cell`, where its record
-    /// bounds them (`sdk_HIRE`'s level of a follower).
+    /// bounds them (`rewards`' quests' experience).
     pub fn middle(&self, (x, y): (u32, u32)) -> Option<u32> {
+        let (lowest, highest) = self.level_range((x, y))?;
+        Some((lowest + highest) / 2)
+    }
+
+    /// The levels' range `(lowest, highest)` of the sector of global cell `cell`, where its record
+    /// bounds them (`0x63D010`'s `+0xD3` and `+0xD5`, `sdk_HIRE`'s level of a follower).
+    pub fn level_range(&self, (x, y): (u32, u32)) -> Option<(u32, u32)> {
         let side = u32::try_from(SIDE).unwrap_or(64);
         self.values
             .get(&(x / side, y / side))
             .filter(|values| values.highest != u32::MAX)
-            .map(|values| (values.lowest + values.highest) / 2)
+            .map(|values| (values.lowest, values.highest))
     }
 
     /// The level that `CreateNPC` gives the creature of `placement`: its level tag's, held by

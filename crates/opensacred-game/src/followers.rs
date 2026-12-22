@@ -607,7 +607,8 @@ fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
         .map_or(1, |experience| experience.level);
     let middle = world.get_resource::<crate::npcs::Npcs>().and_then(|npcs| {
         let (x, y) = (u32::try_from(cell.0).ok()?, u32::try_from(cell.1).ok()?);
-        npcs.middle((x, y))
+        let (lo, hi) = npcs.level_range((x, y))?;
+        Some(opensacred_rules::arts::hire_middle(lo, hi))
     });
     let Some(heights) = world.get_resource::<Heights>() else {
         return;
@@ -658,16 +659,22 @@ fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
             continue;
         };
         if let Some(mut mind) = called.get_mut::<Mind>() {
-            mind.flags |= opensacred_rules::arts::BATS_FLAGS;
-            // Its art's mark: the blood bat feeds her, the distracting bat swoops, the guarding
-            // bat guards her (`0x511FB4`, `0x5116A0`, `0x51092F`; #3589, #4103).
-            mind.bat_marked(opensacred_rules::arts::bat_mark(bat));
+            mark_bat(&mut mind, bat);
         }
         if let Some(mut way) = called.get_mut::<InTheWay>() {
             way.stands.stops = false;
         }
         info!("followers: a bat {bat} of level {level}, {entity}, for {master}");
     }
+}
+
+/// Gives a called bat `mind` of type `bat` its flags, unconditional side 3, and its art's mark:
+/// the blood bat feeds her, the distracting bat swoops, the guarding bat guards her (`0x511FB4`,
+/// `0x5116A0`, `0x51092F`; docs/re/arts.md, "The Vampiress's", the bats).
+fn mark_bat(mind: &mut Mind, bat: u32) {
+    mind.flags |= opensacred_rules::arts::BATS_FLAGS;
+    mind.side = HIRED_SIDE;
+    mind.bat_marked(opensacred_rules::arts::bat_mark(bat));
 }
 
 /// The flags word's bit of a raised dead creature (`+0x1F4` bit `0x2000000`, `0x511088`), by
@@ -824,6 +831,7 @@ fn raise_dead(world: &mut World, master: Entity, corpse: Entity, level: u32, sec
         };
         if let Some(mut mind) = raised.get_mut::<Mind>() {
             mind.flags |= RAISED;
+            mind.side = HIRED_SIDE;
         }
         if let Some(seconds) = seconds {
             let mut effects = crate::effects::Effects::default();
@@ -856,13 +864,16 @@ fn stand_up(
         .entity_mut(corpse)
         .remove::<(Dies, crate::npcs::Corpse, Stashed)>()
         .insert((mind, stashed.way));
-    crate::npcs::raised_level(world, corpse, level.clamp(1, MOST_LEVEL));
+    if world.contains_resource::<crate::npcs::Npcs>() {
+        crate::npcs::raised_level(world, corpse, level.clamp(1, MOST_LEVEL));
+    }
     hire(world, corpse, master, false);
     let Ok(mut raised) = world.get_entity_mut(corpse) else {
         return;
     };
     if let Some(mut mind) = raised.get_mut::<Mind>() {
         mind.flags |= RAISED;
+        mind.side = HIRED_SIDE;
     }
     if let Some(seconds) = seconds {
         let lifetime = opensacred_rules::fight::Effect::new(crate::effects::LIFETIME, 0.0);
@@ -2768,5 +2779,32 @@ mod tests {
         };
         assert_eq!(killed(2), 2);
         assert_eq!(killed(4), 0);
+    }
+
+    #[test]
+    fn a_raised_peaceful_corpse_and_a_called_bat_take_the_hired_side_3() {
+        // docs/re/arts.md, "The Vampiress's", 1034 and the bats: both set side 3 unconditionally,
+        // even when the corpse or bat had another non-hostile side.
+        let mut world = World::new();
+        let master = world.spawn_empty().id();
+        let mut peaceful = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 8));
+        peaceful.side = 7;
+        assert!(!peaceful.hostile());
+        let stashed = Stashed {
+            mind: peaceful,
+            way: InTheWay::of(0, 0, None),
+            lain: 0.0,
+        };
+        let corpse = world.spawn((Dies::unkilled(), stashed.clone())).id();
+        stand_up(&mut world, (master, corpse), stashed, 5, Some(60.0));
+        let mind = world.get::<Mind>(corpse).expect("raised mind");
+        assert_eq!(mind.side, HIRED_SIDE);
+        assert_ne!(mind.flags & RAISED, 0);
+
+        let mut bat = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (596, 0));
+        bat.side = 7;
+        mark_bat(&mut bat, 596);
+        assert_eq!(bat.side, HIRED_SIDE);
+        assert_ne!(bat.flags & opensacred_rules::arts::BATS_FLAGS, 0);
     }
 }
