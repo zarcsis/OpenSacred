@@ -138,6 +138,7 @@ pub(crate) struct Weighing<'w, 's> {
     /// The hero's points spent on its attributes (`fight::Base::extras`).
     bases: Query<'w, 's, &'static crate::fight::Base, With<Body>>,
     holding: Query<'w, 's, &'static crate::fight::Holding, With<Body>>,
+    effects: Query<'w, 's, &'static crate::effects::Effects, With<Body>>,
     difficulty: Option<Res<'w, crate::game::Difficulty>>,
     clips: Option<Res<'w, crate::hero::Clips>>,
     clock: Option<Res<'w, crate::daynight::Clock>>,
@@ -228,6 +229,20 @@ impl Weighing<'_, '_> {
             )])
             .map(|line| Line::of(line, WHITE))
             .collect()
+    }
+
+    /// The panel key and mapped art of a taskbar art slot (`art` mapped for the hero's form via
+    /// [`opensacred_rules::arts::right_button`]; docs/re/arts.md, "The parameters and the
+    /// callers"): the Vampiress's day/night counterpart and the Daemon's form pair.
+    fn art_in_slot(&self, slot: usize, art: u16) -> Option<(u32, u16)> {
+        let art = self.arts.as_deref().map_or(art, |arts| {
+            let effects = self.effects.iter().next();
+            opensacred_rules::arts::right_button(art, arts.kind, |key| {
+                effects.is_some_and(|effects| effects.holds_any(&[key]))
+            })
+        });
+        let key = u32::try_from(slot).ok()? << 16 | u32::from(art);
+        Some((key, art))
     }
 
     /// The tooltip's lines of the art `art` of the texts `texts` (`0x5893B0`, #1694), and with
@@ -702,7 +717,7 @@ fn grid(
         let at = crate::inventory::screen_point(&pointer, &ui_scale, &windows)?;
         let count = slots.as_deref()?.0;
         let (slot, corner, art) = crate::art_slots::hovered(art_slots.as_deref()?, count, at)?;
-        let key = u32::try_from(slot).ok()? << 16 | u32::from(art);
+        let (key, art) = weighing.art_in_slot(slot, art)?;
         Some((
             Source::ArtSlot,
             key,
@@ -1866,5 +1881,128 @@ mod tests {
         assert_eq!(lines(ids[3]), white(&["Time: 7.0s"]));
         // None for an art that is no combo.
         assert_eq!(lines(1059), []);
+    }
+
+    #[test]
+    fn a_taskbar_art_slots_tooltip_maps_to_the_heros_form_and_changes_its_key() {
+        // docs/re/arts.md, "The parameters and the callers" (`Weighing::art_in_slot`).
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_rules::fight::{Effect, effects::KEPT};
+        let weapon_art = |id: u16, name: u32| opensacred_data::tables::WeaponArt {
+            id,
+            name,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.0, 0.0],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 1,
+            flags: 0,
+        };
+        let mut world = World::new();
+        world.init_resource::<Rules>();
+        world.init_resource::<Experience>();
+        world.insert_resource(Texts::of(
+            "id-9001 = Art1091\nid-9002 = Art1094\nid-9003 = Art1073\nid-9004 = Art1038\n",
+        ));
+        let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![
+                weapon_art(1091, 9001),
+                weapon_art(1094, 9002),
+                weapon_art(1073, 9003),
+                weapon_art(1038, 9004),
+            ],
+        });
+        let hero = world
+            .spawn((
+                Body::standing(),
+                Combat(opensacred_rules::fight::Combat {
+                    attack: 0.0,
+                    defence: 0.0,
+                    damage: [[0.0; 2]; 4],
+                    resistance: [0.0; 4],
+                    damping: [0; 4],
+                    speed: 100.0,
+                    pace: 130.0,
+                    multipliers: [1.0; 4],
+                    resistance_factors: [1.0; 4],
+                    spells: [1.0; 4],
+                    cast: 100.0,
+                    attributes: [0.0; 6],
+                    attack_factor: 1.0,
+                    defence_factor: 1.0,
+                }),
+                crate::effects::Effects::default(),
+            ))
+            .id();
+        world.insert_resource(HeroArts {
+            kind: 9,
+            tables: tables.clone(),
+            ..default()
+        });
+        let probe = |world: &mut World, slot: usize, art: u16| -> (u32, u16, String) {
+            world
+                .run_system_once(move |weighing: Weighing, texts: Res<Texts>| {
+                    let (key, mapped) = weighing
+                        .art_in_slot(slot, art)
+                        .expect("slot maps to a panel key");
+                    let lines = weighing.art_lines(mapped, Some(&texts), false);
+                    let first = match lines.first().and_then(|line| line.0.first()) {
+                        Some(Piece::Text(text, _)) => text.clone(),
+                        other => panic!("expected first text piece, got {other:?}"),
+                    };
+                    (key, mapped, first)
+                })
+                .unwrap()
+        };
+        // Daemon without 1094's effect: slot 1091 shows 1094's lines and key.
+        let (key_off, mapped_off, title_off) = probe(&mut world, 0, 1091);
+        assert_eq!(
+            (key_off, mapped_off, title_off.as_str()),
+            (1094, 1094, "Art1094")
+        );
+        // Once the Daemon holds an effect keyed by 1094, the same slot maps to 1091 and its key changes.
+        world
+            .entity_mut(hero)
+            .get_mut::<crate::effects::Effects>()
+            .unwrap()
+            .add(
+                Effect {
+                    id: KEPT,
+                    whole: 0,
+                    value: 0.0,
+                    art: 1094,
+                    level: 0,
+                },
+                30.0,
+            );
+        let (key_on, mapped_on, title_on) = probe(&mut world, 0, 1091);
+        assert_eq!(
+            (key_on, mapped_on, title_on.as_str()),
+            (1091, 1091, "Art1091")
+        );
+        assert_ne!(key_off, key_on);
+        // Vampiress by day vs by night: slot 1073 maps to 1073 by day and 1038 by night, changing its key.
+        world.resource_mut::<HeroArts>().kind = 6;
+        let (day_key, day_mapped, day_title) = probe(&mut world, 2, 1073);
+        assert_eq!(
+            (day_key, day_mapped, day_title.as_str()),
+            ((2 << 16) | 1073, 1073, "Art1073")
+        );
+        world.resource_mut::<HeroArts>().kind = opensacred_rules::arts::VAMPIRESS_BY_NIGHT;
+        let (night_key, night_mapped, night_title) = probe(&mut world, 2, 1073);
+        assert_eq!(
+            (night_key, night_mapped, night_title.as_str()),
+            ((2 << 16) | 1038, 1038, "Art1038")
+        );
+        assert_ne!(day_key, night_key);
     }
 }
