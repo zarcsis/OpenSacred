@@ -565,6 +565,7 @@ impl Npcs {
             let Some(whither) = [0x04, 0x0C, 0x0D]
                 .into_iter()
                 .find_map(|tag| whither(ops, tag, &self.places))
+                .or_else(|| world_whither(ops))
             else {
                 continue;
             };

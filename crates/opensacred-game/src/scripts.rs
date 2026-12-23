@@ -456,14 +456,11 @@ impl Mode {
         }
     }
 
-    /// Whether the record `name` of the operands `tags` is a `SetPlayMode` that ends both modes
-    /// at once and posts the interface its flag 0 (`0x4A4040`): one naming no creature, or any
-    /// outside the anim mode; no record of the trees names one.
-    fn plays(self, name: &str, tags: &Tags) -> bool {
-        // Not followed (#6052): SetPlayMode naming a creature under anim mode queues kind 5
-        // (0x4A4040, 0x59E926); Mode::plays leaves anim/cinema stuck true while npcs clears queued
-        // immediately.
-        name == "set_play_mode" && (tags.texts("_01").is_empty() || !self.anim)
+    /// Whether the record `name` is a `SetPlayMode` that ends both modes at once and posts the
+    /// interface its flag 0 (`0x4A4040`; docs/decisions/netscript.md, "SetPlayMode ends modes
+    /// immediately regardless of creature name").
+    fn plays(self, name: &str, _tags: &Tags) -> bool {
+        name == "set_play_mode"
     }
 }
 
@@ -2364,11 +2361,20 @@ impl Host for Recorder<'_> {
                     .first()
                     .is_none_or(|name| name.eq_ignore_ascii_case("hero"));
                 let positions = &self.state.positions;
-                // Not followed (#6036): Teleport (0x491D40), NPC_Goto (0x49E210) and Attack
-                // (0x4A2B40) also accept raw world coordinates via tag 0x20.
+                // `Teleport` (`0x491D40`) accepts cell/place tags `0x04`/`0x0C`/`0x0D` or raw
+                // world coordinates `0x20` (`0x491E3B`–`0x491E75`).
                 let spot = ["_04", "_0C", "_0D"]
                     .iter()
-                    .find_map(|key| tags.spot(key, positions, self.spots));
+                    .find_map(|key| tags.spot(key, positions, self.spots))
+                    .or_else(|| {
+                        tags.tuples("_20")
+                            .first()
+                            .and_then(|coords| match *coords.as_slice() {
+                                [x, y, layer, ..] => Some(crate::npcs::world_to_cell(x, y, layer)),
+                                [x, y] => Some(crate::npcs::world_to_cell(x, y, 0)),
+                                _ => None,
+                            })
+                    });
                 match spot {
                     // Under the anim mode it waits its turn in the hero's queue, which `npcs`
                     // keeps (seen: `annehmen2003`'s after its walk, #1280).
@@ -2598,12 +2604,11 @@ impl Host for Recorder<'_> {
             // At once as the line by name, outside the anim mode whatever its second name; under
             // it, a second name of the hero or of a creature waits its turn in that one's queue
             // (the kind 14), which `npcs` follows, playing the line at once where it finds none
-            // (`0x4A9730`; #1826).
+            // (`0x4A9730`; #1826). Tag `0x16` (`0x4A97AD`) replaces any `0x01` name via
+            // `0xAB4974`.
             "play_sound" => {
-                // Not followed (#6044): PlaySound 0x16 (+0x79F4, 0x4A9730) and InfoPlayer
-                // 0x16/0x1D/0x1E (0x4AE350) operands are not read.
                 let names = tags.texts("_01");
-                if let Some(sound) = names.first()
+                if let Some(sound) = tags.texts("_16").last().or_else(|| names.first())
                     && !(self.mode.anim && names.get(1).is_some_and(|name| !name.is_empty()))
                 {
                     self.window.sounds.push((*sound).to_owned());
@@ -2638,12 +2643,20 @@ impl Host for Recorder<'_> {
                 Handled::Answer(false)
             }
             "exit_dlg" => Handled::Done,
-            // What is shown to the player: its mode, its first `0x0B`, and its text's name, its
-            // first `0x01`, which the modes of a movie have none of (`0x4AE350`, #1033, #1946).
+            // What is shown to the player: its mode, its first `0x0B`, and its text's name from
+            // `0x01`, `0x1E`, `0x16` or `0x1D` (`0x4AE350`, `0x4AE3E2`–`0x4AE424`; #1033, #1946).
             "info_player" => {
                 if let Some(&mode) = tags.numbers("_0B").first() {
-                    let text = tags.texts("_01").first().copied().unwrap_or_default();
-                    self.infos.push((mode, text.to_owned()));
+                    let text = tags
+                        .texts("_01")
+                        .first()
+                        .copied()
+                        .or_else(|| tags.texts("_1E").first().copied())
+                        .or_else(|| tags.texts("_16").first().copied())
+                        .map(str::to_owned)
+                        .or_else(|| tags.numbers("_1D").first().map(i32::to_string))
+                        .unwrap_or_default();
+                    self.infos.push((mode, text));
                 }
                 Handled::Done
             }
@@ -2771,8 +2784,6 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
-            // Not followed (#6033): DeleteFunktionBlock (14, 0x46BA90) with string operands or
-            // 0x0B marks named/running functions done.
             _ => Handled::Done,
         }
     }

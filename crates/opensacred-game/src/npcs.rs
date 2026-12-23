@@ -141,6 +141,7 @@ pub(crate) use morphing::*;
 pub use objects::*;
 pub use placing::*;
 pub use queue::*;
+pub(crate) use records::world_to_cell;
 pub use records::*;
 pub(crate) use riders::*;
 pub use running::*;

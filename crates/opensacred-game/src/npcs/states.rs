@@ -484,11 +484,10 @@ pub(super) fn set_icons<'a>(records: impl IntoIterator<Item = &'a Record>) -> Ve
     icons
 }
 
-/// The dialogue of each creature type that `records`' `SetRgnDialog`s give (106, `0x465280`): its
+/// The dialogue of each creature type that `records`' `SetRgnDialog`s give (106, `0x465280`;
+/// docs/decisions/netscript.md, "SetRgnDialog read at load for global type dialogues alone"): its
 /// `0x02`'s type and its `0x09`'s name, a later one of the type replacing an earlier.
 pub(super) fn region_talks(records: &[&Record]) -> HashMap<u32, String> {
-    // Not followed (#6046): SetRgnDialog (0x465280) stores (type, region) with 0x09/0x0A at
-    // runtime and 0x549920 matches creature region or 0.
     let mut talks = HashMap::new();
     for record in records.iter().filter(|r| r.kind == SET_RGN_DIALOG) {
         let Body::Operands(ops) = &record.body else {
@@ -817,7 +816,8 @@ pub(super) fn played(
                 _ => None,
             })
             .collect();
-        // Not followed (#6054): PlayAnim naming schmiede opens UI_WND_BLACKSMITH (0x4A2550).
+        // `schmiede` blacksmith shortcut omitted (docs/decisions/netscript.md, "PlayAnim schmiede
+        // blacksmith shortcut omitted").
         let name = names
             .first()
             .filter(|name| *name != "hero" && *name != "schmiede")?;
@@ -1243,6 +1243,9 @@ pub(super) fn goto_targets(records: &[&Record]) -> HashMap<String, ((i32, i32, i
             };
             let target = ops.iter().find_map(|o| match (o.tag, &o.value) {
                 (0x04, Value::I32x3([x, y, layer])) => Some((*x, *y, *layer)),
+                (WORLD_POSITION, Value::I32x3([x, y, layer])) => {
+                    Some(world_to_cell(*x, *y, *layer))
+                }
                 _ => None,
             })?;
             let strolls = ops.iter().any(|o| o.tag == STROLLS);

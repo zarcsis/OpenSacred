@@ -446,3 +446,68 @@ fn unqueued_and_start_npc_goto_run_by_default_and_walk_with_0x66() {
     assert!(!stroll_walk.runs);
     assert!((stroll_walk.speed - 70.0).abs() < 1e-3);
 }
+
+#[test]
+fn raw_world_0x20_coordinates_work_for_npc_goto_teleport_and_attack() {
+    let op = |tag, value| Operand { tag, value };
+    let places = Places::default();
+    let world_op = op(WORLD_POSITION, Value::I32x3([5367, 10733, 1]));
+
+    // `goto_targets` accepts `0x20`.
+    let goto_rec = Record {
+        kind: NPC_GOTO,
+        body: Body::Operands(vec![op(0x01, Value::Str("mover".into())), world_op.clone()]),
+    };
+    let targets = goto_targets(&[&goto_rec]);
+    assert_eq!(targets["mover"], ((100, 200, 1), false));
+
+    // `Npcs::moves` accepts `0x20` for both `NPC_Goto` and `Teleport`.
+    let tp_rec = Record {
+        kind: TELEPORT,
+        body: Body::Operands(vec![op(0x01, Value::Str("mover".into())), world_op.clone()]),
+    };
+    let mut npcs = bare_npcs();
+    let moved = npcs.moves(&[goto_rec, tp_rec], 0.0);
+    assert_eq!(moved.len(), 2);
+    assert!(matches!(
+        moved[0].act,
+        Act::Go {
+            whither: Whither::Cell((100, 200, 1)),
+            walks: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        moved[1].act,
+        Act::Go {
+            whither: Whither::Cell((100, 200, 1)),
+            walks: false,
+            ..
+        }
+    ));
+
+    // `Attack` (`phased` and `cast_by`) accept `0x20`.
+    let phase_ops = vec![
+        op(0x01, Value::Str("mage".into())),
+        op(ART, Value::Str("ECS_TELEPORT".into())),
+        world_op.clone(),
+    ];
+    assert_eq!(
+        phased(&phase_ops, &places),
+        Some(("mage".into(), Whither::Cell((100, 200, 1))))
+    );
+
+    let cast_ops = vec![
+        op(0x01, Value::Str("mage".into())),
+        op(ART, Value::Str("ECS_METEOR".into())),
+        world_op,
+    ];
+    assert_eq!(
+        cast_by(&cast_ops, &places),
+        Some((
+            "mage".into(),
+            26,
+            CastAt::Place(Whither::Cell((100, 200, 1)))
+        ))
+    );
+}
