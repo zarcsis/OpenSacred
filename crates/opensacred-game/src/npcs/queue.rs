@@ -612,13 +612,184 @@ pub(super) fn counted(orders: &mut u8, noted: Vec3, here: Vec3) -> bool {
     past && (here - noted).xz().length() < QUEUED_MOVED
 }
 
+/// Living creatures inspected by `Wait` conditions (`0x59CAA5`) and queued `Attack` casts.
+type WaitOthers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ScriptName,
+        Option<&'static ai::Mind>,
+        Option<&'static fight::Health>,
+        (Has<Walk>, Has<ScriptClip>, Has<Plays>),
+        (
+            Has<Strikes>,
+            Has<crate::creature_casts::ScriptCast>,
+            Has<crate::creature_casts::Casting>,
+            Has<crate::creature_arts::Makes>,
+        ),
+    ),
+    (Without<Dies>, Without<hero::Body>),
+>;
+
+/// Resolves the `(fights, idle)` state of a `Wait` step's second creature (`other`, `0x59CAA5`):
+/// `None` when absent or dead, `hero_state` for `HERO`, or the first living creature of the name.
+fn wait_state(
+    other: Option<&str>,
+    hero_state: Option<(bool, bool)>,
+    others: &WaitOthers,
+) -> Option<(bool, bool)> {
+    match other {
+        None => None,
+        Some(HERO) => hero_state,
+        Some(name) => others
+            .iter()
+            .find(|(named, _, health, ..)| {
+                named.0 == name && health.is_none_or(|health| health.current > 0)
+            })
+            .map(
+                |(
+                    _,
+                    other_mind,
+                    _,
+                    (walks, other_clip, other_plays),
+                    (strikes, other_ordered, other_casting, other_makes),
+                )| {
+                    let fights = other_mind.is_some_and(|mind| mind.fighting())
+                        || strikes
+                        || other_ordered
+                        || other_casting
+                        || other_makes;
+                    let idle = !fights
+                        && other_mind.is_none_or(|mind| mind.idle())
+                        && !walks
+                        && !other_clip
+                        && !other_plays;
+                    (fights, idle)
+                },
+            ),
+    }
+}
+
+/// Moves every living follower of `master` near `(at, level)` (`0x51CE60`, `0x51CEB0` ->
+/// `0x4EBF20` at `0x59F11B`–`0x59F16C`), skipping horses into dungeons (`0x63D180`).
+fn move_followers(
+    world: &mut bevy::prelude::World,
+    master: Entity,
+    at: Vec3,
+    rotation: Quat,
+    level: Level,
+) {
+    let followers: Vec<(Entity, bool, u32)> = {
+        let mut query = world.query_filtered::<(
+            Entity,
+            &crate::followers::Follower,
+            Has<crate::riding::Horse>,
+            Option<&ai::Mind>,
+        ), Without<Dies>>();
+        query
+            .iter(world)
+            .filter(|(_, follower, ..)| follower.master == master)
+            .map(|(entity, _, horse, mind)| {
+                (entity, horse, mind.map_or(minds::SIZE, |mind| mind.size()))
+            })
+            .collect()
+    };
+    if followers.is_empty() {
+        return;
+    }
+    let in_dungeon = world
+        .get_resource::<daynight::Dungeons>()
+        .is_some_and(|dungeons| dungeons.holds(at.x, at.z));
+    let master_heading = crate::followers::heading(&Transform::from_rotation(rotation));
+    for (follower, is_horse, size) in followers {
+        if is_horse && in_dungeon {
+            continue;
+        }
+        let (dest, dest_level, layered) = match world.get_resource::<Heights>() {
+            Some(heights) => {
+                let floor = heights.floor_number(level);
+                let radius = minds::put_radius(1.0, Some(size));
+                let (mut dest, dest_level) = crate::followers::near_master(
+                    at,
+                    master_heading,
+                    (floor, floor),
+                    radius,
+                    heights,
+                )
+                .unwrap_or((at, level));
+                if let Some(y) = heights.standing(dest.x, dest.z, dest_level) {
+                    dest.y = y;
+                }
+                let layered = buildings::Layered::at(heights, dest.x, dest.z, dest_level);
+                (dest, dest_level, Some(layered))
+            }
+            None => (at, level, None),
+        };
+        if let Ok(mut entity) = world.get_entity_mut(follower) {
+            if let Some(mut transform) = entity.get_mut::<Transform>() {
+                transform.translation = dest;
+            }
+            if let Some(mut way) = entity.get_mut::<crowd::InTheWay>() {
+                way.level = dest_level;
+            }
+            if let (Some(layered), Some(mut current)) =
+                (layered, entity.get_mut::<buildings::Layered>())
+            {
+                *current = layered;
+            }
+            if let Some(mut mind) = entity.get_mut::<ai::Mind>() {
+                mind.home = minds::Spot::new(at.x, at.z);
+            }
+            entity.remove::<Walk>().insert(JustPlaced);
+        }
+    }
+}
+
+/// Syncs a teleported NPC's followers, its slot-18 mount, and the mount's own followers after
+/// queued `Teleport` kind 9 (`0x59F11B`–`0x59F264`, `0x51CE60`, `0x556F50(0x12)`, `0x4B4ED0`).
+fn sync_teleported_party(
+    world: &mut bevy::prelude::World,
+    leader: Entity,
+    at: Vec3,
+    rotation: Quat,
+    level: Level,
+) {
+    move_followers(world, leader, at, rotation, level);
+    let Some(horse) = world
+        .get::<crate::riding::Seat>(leader)
+        .and_then(crate::riding::Seat::ridden)
+    else {
+        return;
+    };
+    let layered = world
+        .get_resource::<Heights>()
+        .map(|heights| buildings::Layered::at(heights, at.x, at.z, level));
+    if let Ok(mut entity) = world.get_entity_mut(horse) {
+        if let Some(mut transform) = entity.get_mut::<Transform>() {
+            transform.translation = at;
+            transform.rotation = rotation;
+        }
+        if let Some(mut way) = entity.get_mut::<crowd::InTheWay>() {
+            way.level = level;
+        }
+        if let (Some(layered), Some(mut current)) =
+            (layered, entity.get_mut::<buildings::Layered>())
+        {
+            *current = layered;
+        }
+        entity.remove::<Walk>().insert(JustPlaced);
+    }
+    move_followers(world, horse, at, rotation, level);
+}
+
 /// Takes the first step of each creature's [`ScriptQueue`] at each tick of the world
-/// (`0x5375C0` calling `0x59A840`): a walk runs to its target, waiting while the creature fights
-/// or moves, and ends once it stands within [`QUEUED_ARRIVES`] of the target along each axis on
-/// the walk's level, or at its sixth order standing where the first of them found it ([`counted`]);
-/// a teleport puts the creature there at once; the other steps as [`Queued`] tells each. An entry
-/// done with more waiting leaves the creature's fight, unless it casts (`0x59F34A`, the AI's state
-/// 0 but in the states 6 and 11; #1874). The queue goes once empty.
+/// (`0x5375C0` calling `0x59A840`): a walk runs to its target, waiting while the creature fights,
+/// strikes or moves, and ends once it stands within [`QUEUED_ARRIVES`] of the target along each
+/// axis on the walk's level, or at its sixth order standing where the first of them found it
+/// ([`counted`]); a teleport puts the creature there at once and moves its followers and mount
+/// with it; the other steps as [`Queued`] tells each. An entry done with more waiting leaves the
+/// creature's fight, unless it casts (`0x59F34A`, the AI's state 0 but in the states 6 and 11;
+/// #1874). The queue goes once empty.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -634,21 +805,7 @@ pub(super) fn take_steps(
         Option<ResMut<crate::scripts::ObjStates>>,
         Particles,
     ),
-    others: Query<
-        (
-            &ScriptName,
-            Option<&ai::Mind>,
-            Option<&fight::Health>,
-            (Has<Walk>, Has<ScriptClip>, Has<Plays>),
-            (
-                Has<Strikes>,
-                Has<crate::creature_casts::ScriptCast>,
-                Has<crate::creature_casts::Casting>,
-                Has<crate::creature_arts::Makes>,
-            ),
-        ),
-        Without<Dies>,
-    >,
+    others: WaitOthers,
     (named, heroes): (
         Query<(Entity, &ScriptName)>,
         Query<(
@@ -676,6 +833,7 @@ pub(super) fn take_steps(
             (
                 Has<ScriptClip>,
                 Has<Plays>,
+                Has<Strikes>,
                 Has<crate::script_attacks::Phase>,
                 (
                     Has<crate::creature_casts::ScriptCast>,
@@ -707,21 +865,19 @@ pub(super) fn take_steps(
         way,
         layered,
         mut walk,
-        (clip, plays, phasing, (ordered, casting, makes)),
+        (clip, plays, striking, phasing, (ordered, casting, makes)),
         (mut stashed, dead),
     ) in &mut creatures
     {
         let walking = walk.is_some();
         let deaf = mind.is_some_and(|mind| mind.thinks.deaf());
         let here = transform.translation;
-        let level = way.as_ref().and_then(|way| way.level);
+        let level = way
+            .as_ref()
+            .and_then(|way| way.level)
+            .or_else(|| stashed.as_ref().and_then(|stashed| stashed.way.level));
         let done = match queue.0.front_mut() {
             None => true,
-            // A dead one walks, casts and phases nowhere; the rest of its queue runs on (#2477).
-            // Not followed (#6056): handlers do not test life before queueing Carry, Phase, Cast,
-            // Walk or Teleport onto a dead creature (0x5375C0, 0x59A840), and take_steps discards
-            // dead Walk/Cast/Phase.
-            Some(Queued::Walk { .. } | Queued::Cast { .. } | Queued::Phase { .. }) if dead => true,
             Some(Queued::Walk {
                 to,
                 onto,
@@ -729,7 +885,7 @@ pub(super) fn take_steps(
                 noted,
                 strolls,
             }) => {
-                if walking || mind.is_some_and(|mind| mind.fighting()) {
+                if walking || striking || mind.is_some_and(|mind| mind.fighting()) {
                     // Steered while it goes ([`Walk::steer`]); once the first re-search runs
                     // after the first order (`orders > 0`), the moving creature's gait drops to
                     // walk (`+0x1F8 = 1`, `0x59A885`, `0x4F5EFF`, docs/re/netscript.md, "The anim
@@ -750,23 +906,25 @@ pub(super) fn take_steps(
                         if *orders == 0 {
                             *noted = here;
                         }
-                        // At a run where its count is 0 and `0x66` is absent, else at a walk
-                        // (`+0x1F8`, `0x59A8D9`).
-                        let walk = if !*strolls && *orders == 0 {
-                            Walk::run(*to, level, mind.map_or(0.0, |mind| mind.run))
-                        } else {
-                            Walk::to(*to, level, mind.map_or(0.0, |mind| mind.speed))
-                        };
-                        commands.entity(entity).insert(walk.onto(onto).idle());
+                        // A dead creature in AI state 9 ignores walk orders and counts out
+                        // `QUEUED_ORDERS` ticks before dropping (`0x5375C0`, `0x59A885`).
+                        if !dead {
+                            // At a run where its count is 0 and `0x66` is absent, else at a walk
+                            // (`+0x1F8`, `0x59A8D9`).
+                            let walk = if !*strolls && *orders == 0 {
+                                Walk::run(*to, level, mind.map_or(0.0, |mind| mind.run))
+                            } else {
+                                Walk::to(*to, level, mind.map_or(0.0, |mind| mind.speed))
+                            };
+                            commands.entity(entity).insert(walk.onto(onto).idle());
+                        }
                         counted(orders, *noted, here)
                     }
                 }
             }
             // Lands directly on the cell (docs/decisions/netscript.md, "Creatures' script
-            // teleports land on their cell").
-            // Not followed (#6059): queued Teleport (kind 9) waits while target sector/region is
-            // unloaded (0x59F094, 0x59F0B4) and moves the NPC's followers and mount with it
-            // (0x51CE60).
+            // teleports land on their cell") and syncs followers and slot-18 mount
+            // (`0x59EF1A`–`0x59F264`, `0x51CE60`, `0x556F50(0x12)`).
             Some(&mut Queued::Put {
                 to,
                 level,
@@ -782,10 +940,16 @@ pub(super) fn take_steps(
                 }
                 if let Some(mut way) = way {
                     way.level = level;
+                } else if let Some(stashed) = stashed.as_deref_mut() {
+                    stashed.way.level = level;
                 }
                 if let Some(mut layered) = layered {
                     *layered = buildings::Layered::at(&heights, at.x, at.z, level);
                 }
+                let facing = transform.rotation;
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    sync_teleported_party(world, entity, at, facing, level);
+                });
                 // Its next step tested (`0x492267`).
                 commands.entity(entity).remove::<Walk>().insert(JustPlaced);
                 true
@@ -851,52 +1015,50 @@ pub(super) fn take_steps(
             }
             // Ordered at its turn, and done once its cast ends (#1871); a creature target must be
             // alive and one-way hostile (`0x59E4CE`, `0x549000`), else the step is dropped at once;
-            // a deaf one drops the order, the event `0x105`, and its step ends at the next tick
-            // with nothing done (`0x52FDFE`, `0x59E573`–`0x59F2AA`).
+            // a deaf or dead one drops the order, the event `0x105`, and its step ends at the next
+            // tick with nothing done (`0x52FDFE`, `0x59E573`–`0x59F2AA`).
             Some(Queued::Cast { cast, begun }) => {
                 if *begun {
                     !ordered && !casting
-                } else {
-                    if cast.target != Entity::PLACEHOLDER {
-                        let hostile = mind.is_some_and(|attacker| {
-                            if hero_info.is_some_and(|(hero, ..)| hero == cast.target) {
-                                hero_info.is_some_and(|(_, alive, ..)| alive) && attacker.hostile()
-                            } else {
-                                others.get(cast.target).ok().is_some_and(
-                                    |(_, target_mind, target_health, ..)| {
-                                        target_health.is_none_or(|health| health.current > 0)
-                                            && target_mind.is_some_and(|target_mind| {
-                                                attacker.hates(target_mind)
-                                            })
-                                    },
-                                )
-                            }
-                        });
-                        if !hostile {
-                            true
+                } else if cast.target != Entity::PLACEHOLDER {
+                    let attacker_mind = mind.or_else(|| stashed.as_deref().map(|s| &s.mind));
+                    let hostile = attacker_mind.is_some_and(|attacker| {
+                        if hero_info.is_some_and(|(hero, ..)| hero == cast.target) {
+                            hero_info.is_some_and(|(_, alive, ..)| alive) && attacker.hostile()
                         } else {
-                            if !deaf {
-                                commands.entity(entity).insert(*cast);
-                            }
-                            *begun = true;
-                            false
+                            others.get(cast.target).ok().is_some_and(
+                                |(_, target_mind, target_health, ..)| {
+                                    target_health.is_none_or(|health| health.current > 0)
+                                        && target_mind
+                                            .is_some_and(|target_mind| attacker.hates(target_mind))
+                                },
+                            )
                         }
+                    });
+                    if !hostile {
+                        true
                     } else {
-                        if !deaf {
+                        if !deaf && !dead {
                             commands.entity(entity).insert(*cast);
                         }
                         *begun = true;
                         false
                     }
+                } else {
+                    if !deaf && !dead {
+                        commands.entity(entity).insert(*cast);
+                    }
+                    *begun = true;
+                    false
                 }
             }
-            // Begun at its turn, and done once the creature stands at its end; a deaf one's as a
-            // cast's.
+            // Begun at its turn, and done once the creature stands at its end; a deaf or dead
+            // one's as a cast's.
             Some(Queued::Phase { phase, begun }) => {
                 if *begun {
                     !phasing
                 } else {
-                    if !deaf {
+                    if !deaf && !dead {
                         commands.entity(entity).insert(*phase);
                     }
                     *begun = true;
@@ -947,38 +1109,10 @@ pub(super) fn take_steps(
             // the AI state 0, a script's clip or an instrument's waited for too), none where none
             // was named or the target is gone; `HERO` checks the hero's combat and idle state.
             Some(Queued::Wait { other, until }) => {
-                let state = match other.as_deref() {
-                    None => None,
-                    Some(HERO) => hero_info
-                        .filter(|&(_, alive, ..)| alive)
-                        .map(|(_, _, fights, idle)| (fights, idle)),
-                    Some(name) => others
-                        .iter()
-                        .find(|(named, _, health, ..)| {
-                            named.0 == name && health.is_none_or(|health| health.current > 0)
-                        })
-                        .map(
-                            |(
-                                _,
-                                other_mind,
-                                _,
-                                (walks, other_clip, other_plays),
-                                (strikes, other_ordered, other_casting, other_makes),
-                            )| {
-                                let fights = other_mind.is_some_and(|mind| mind.fighting())
-                                    || strikes
-                                    || other_ordered
-                                    || other_casting
-                                    || other_makes;
-                                let idle = !fights
-                                    && other_mind.is_none_or(|mind| mind.idle())
-                                    && !walks
-                                    && !other_clip
-                                    && !other_plays;
-                                (fights, idle)
-                            },
-                        ),
-                };
+                let hero_state = hero_info
+                    .filter(|&(_, alive, ..)| alive)
+                    .map(|(_, _, fights, idle)| (fights, idle));
+                let state = wait_state(other.as_deref(), hero_state, &others);
                 let holds = until.holds(state, real.elapsed_secs_f64());
                 // While waiting (`0x58`–`0x5C`), it takes `+0x200` bit `0x10` and stops any
                 // non-zero AI state or walk (`0x54E6D0`, #3253); `0x5D`–`0x5F` touch neither while
@@ -1215,43 +1349,63 @@ pub(super) fn partikel_turn(
 /// Takes the first step of the hero's [`ScriptQueue`] at each tick of the world, as the hero's
 /// update steps its queue as a creature's (`0x5375C0` calling `0x59A840` for the local hero, seen
 /// in `annehmen2003`'s run, #1280): a walk orders the hero to its target at a run, the player's
-/// gait set to it (`+0x1F8` 2, seen kept after), steers it while it goes (its course found again
-/// from where it stands at each tick, [`hero::Body::steer`]), and ends once it stands
-/// within [`QUEUED_ARRIVES`] of the target along each axis on the walk's level, or at its sixth order standing
-/// where the first of them found it ([`counted`]); a teleport puts it there as the scripts'
-/// `Teleport` puts a player; a `PlaySound`'s sound, a `Partikel`'s effect and an `ActObj`'s door
-/// are done at their turns as a creature's ([`take_steps`]). The Sacred campaign queues no other
-/// step for the hero. The queue goes once empty.
+/// gait set to it (`+0x1F8` 2, seen kept after), waits while moving, attacking or casting
+/// (`0x59A885`), steers while moving ([`hero::Body::steer`]), and ends once it stands within
+/// [`QUEUED_ARRIVES`] of the target along each axis on the walk's level, or at its sixth order
+/// standing where the first of them found it ([`counted`]); a teleport puts it there and waits
+/// unpopped while arriving on floor `> 0` inside a building whose interior is not loaded yet
+/// (`0x59F094`, `0x59F0B4`); `PlayAnim` (`0x4A2550`), `Wait` (`0x4A1F20`), `CallFunktion`,
+/// `PlaySound`, `Partikel` and `ActObj` run at their turns as a creature's ([`take_steps`]). The
+/// queue goes once empty.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
 pub(super) fn take_hero_steps(
     mut commands: Commands,
-    (tick, mut plays, mut states): (
+    (tick, heights, real, streamer): (
         Res<WorldTick>,
+        Res<Heights>,
+        Res<Time<bevy::time::Real>>,
+        Option<Res<Streamer>>,
+    ),
+    (mut plays, mut states, mut due): (
         MessageWriter<sfx::Play>,
         Option<ResMut<crate::scripts::ObjStates>>,
+        Option<ResMut<crate::scripts::Due>>,
     ),
     hero: Option<ResMut<hero::Hero>>,
+    others: WaitOthers,
     mut heroes: Query<(
         Entity,
         &mut ScriptQueue,
         &mut hero::Body,
         &mut Transform,
+        Option<&fight::Health>,
+        (Has<Dies>, Has<hero::Fallen>),
         (
             Has<crate::attack::Attack>,
+            Has<crate::attack::Striking>,
             Has<crate::making::Making>,
             Has<crate::making::Playing>,
         ),
+        (Has<ScriptClip>, Has<crate::pickup::Picking>),
     )>,
     mut particles: Particles,
 ) {
     if tick.seconds.is_none() {
         return;
     }
-    let Ok((entity, mut queue, mut body, mut transform, (attacks, making, playing))) =
-        heroes.single_mut()
+    let Ok((
+        entity,
+        mut queue,
+        mut body,
+        mut transform,
+        health,
+        (dies, fallen),
+        (attacks, striking, making, playing),
+        (clip, picking),
+    )) = heroes.single_mut()
     else {
         return;
     };
@@ -1266,8 +1420,11 @@ pub(super) fn take_hero_steps(
             noted,
             strolls,
         }) => {
-            if body.target().is_some() || body.ordered() {
-                body.steer();
+            if body.target().is_some() || body.ordered() || attacks || striking || making || playing
+            {
+                if body.target().is_some() || body.ordered() {
+                    body.steer();
+                }
                 false
             } else {
                 let onto = *onto.get_or_insert(level);
@@ -1299,7 +1456,56 @@ pub(super) fn take_hero_steps(
             if let Some(degrees) = turn {
                 transform.rotation = hero::facing(heading(f32::from(degrees)));
             }
+            // Wait unpopped on floor > 0 while a building cell's interior or sector is not loaded
+            // yet (`0x59F094`, `0x59F0B4`; docs/re/netscript.md, "The other kinds, the waits and
+            // the cinema").
+            let waiting = matches!(arrival, hero::Arrival::On(Some(floor)) if floor > 0 && {
+                let cell = paths::cell_of(to.x, to.z);
+                let unloaded_sector = !heights.holds(cell)
+                    && u32::try_from(cell.0)
+                        .ok()
+                        .zip(u32::try_from(cell.1).ok())
+                        .is_some_and(|(x, y)| {
+                            let side = u32::try_from(SIDE).unwrap_or(64);
+                            streamer
+                                .as_deref()
+                                .is_some_and(|s| s.area((x / side, y / side)).is_some())
+                        });
+                let missing_building = heights.is_building_cell(cell)
+                    && heights.building_on_floor(cell, usize::from(floor)).is_none();
+                unloaded_sector || missing_building
+            });
+            !waiting
+        }
+        Some(&mut Queued::Clip { slot }) => {
+            if clip || picking {
+                false
+            } else {
+                body.stop();
+                commands.entity(entity).insert(ScriptClip::played(slot, 1));
+                true
+            }
+        }
+        Some(Queued::Call(function)) => {
+            if let Some(due) = due.as_deref_mut() {
+                due.0.push(std::mem::take(function));
+            }
             true
+        }
+        Some(Queued::Wait { other, until }) => {
+            let alive = !dies && !fallen && health.is_none_or(|health| health.current > 0);
+            let fights = attacks || striking || making || playing;
+            let idle = !fights && body.target().is_none() && !body.ordered() && !clip && !picking;
+            let hero_state = alive.then_some((fights, idle));
+            let state = wait_state(other.as_deref(), hero_state, &others);
+            let holds = until.holds(state, real.elapsed_secs_f64());
+            if holds && until.stops() {
+                body.halt();
+                if attacks {
+                    commands.entity(entity).remove::<crate::attack::Attack>();
+                }
+            }
+            !holds
         }
         Some(&mut Queued::Sound(id)) => {
             plays.write(queued_sound(id));
@@ -1319,8 +1525,6 @@ pub(super) fn take_hero_steps(
             }
             true
         }
-        // Not followed (#6053): queued walks wait while striking/attacking (0x59A885) and the
-        // hero's queue steps Wait, PlayAnim and CallFunktion (0x59A840, 0x4A2550, 0x4A1F20).
         Some(_) => true,
     };
     if done {

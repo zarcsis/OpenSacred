@@ -16,6 +16,7 @@ mod hunting;
 mod posing;
 mod preload;
 mod queue_wait_attack;
+mod queues_and_morph;
 mod region_and_state;
 mod regrouping;
 mod restating;
@@ -2501,8 +2502,15 @@ fn a_play_anim_names_its_creature_and_slot_and_the_others_take_their_turns() {
         (twice.name.as_str(), twice.act),
         ("malorka", Act::Clip { slot: 89, loops: 2 })
     );
-    // None for the hero, the smith's window or no slot.
-    assert!(played(PLAY_ANIM, &[name("HERO"), slot(53)], true, 0.0).is_none());
+    // `HERO` is accepted (`0x4A2550`); none for the smith's window or no slot.
+    assert_eq!(
+        played(PLAY_ANIM, &[name("HERO"), slot(53)], true, 0.0),
+        Some(Moved {
+            name: "hero".into(),
+            act: Act::Clip { slot: 53, loops: 1 },
+            queued: true,
+        })
+    );
     assert!(played(PLAY_ANIM, &[name("schmiede"), slot(53)], true, 0.0).is_none());
     assert!(played(PLAY_ANIM, &[name("res:17532"), slot(0)], true, 0.0).is_none());
     // `nimm_vilya_1`'s 255 under the mode carries its second name (#3959); its 79 plays the
@@ -3307,11 +3315,14 @@ fn a_dead_creatures_queued_clip_plays_while_staying_dead_and_its_queue_runs_on()
             stashed,
         ))
         .id();
-    // Its walk is dropped where it lies, and `0x59F2AA` clears its stashed mind's fighting state
-    // while keeping `Dies`.
-    app.update();
-    assert!(app.world().get::<Walk>(anducar).is_none());
-    assert!(app.world().get::<Dies>(anducar).is_some());
+    // Its walk counts `QUEUED_ORDERS` (5) ticks without moving and drops on the sixth order
+    // (`0x59A885`), where `0x59F2AA` clears its stashed mind's fighting state while keeping
+    // `Dies`.
+    for _ in 0..6 {
+        app.update();
+        assert!(app.world().get::<Walk>(anducar).is_none());
+        assert!(app.world().get::<Dies>(anducar).is_some());
+    }
     assert!(!app.world().get::<Stashed>(anducar).unwrap().mind.fighting());
     // Its clip plays while keeping it dead (no `lift` into living `Without<Dies>` systems).
     app.update();

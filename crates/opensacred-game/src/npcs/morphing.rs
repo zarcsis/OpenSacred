@@ -205,6 +205,56 @@ pub(super) fn morphed_placements(
     (placement, made, stated)
 }
 
+/// Throws any rider off a ridden horse `horse` at once without a dismount clip (`0x4A15A0`;
+/// docs/re/netscript.md, "`Morph`"): a hero via [`crate::riding::throw_off`], and an NPC rider
+/// by detaching its seat, restoring its own speeds and stepping it beside the horse.
+pub(super) fn dismount_ridden(world: &mut bevy::prelude::World, horse: Entity) {
+    let Some(ridden) = world.get::<crate::riding::Ridden>(horse).cloned() else {
+        return;
+    };
+    let rider = ridden.rider;
+    let way = ridden.way().copied();
+    if world.get::<hero::Body>(rider).is_some() {
+        if matches!(
+            world.get::<crate::riding::Seat>(rider),
+            Some(crate::riding::Seat::Riding { horse: mounted, .. }) if *mounted == horse
+        ) {
+            crate::riding::throw_off(world, rider);
+            return;
+        }
+        if let Ok(mut hero_entity) = world.get_entity_mut(rider) {
+            hero_entity.remove::<crate::riding::Seat>();
+        }
+    } else {
+        let horse_at = world.get::<Transform>(horse).copied();
+        let own_speeds = world
+            .get::<ai::Mind>(rider)
+            .map(|mind| mind.creature)
+            .zip(world.get_resource::<Npcs>())
+            .map(|(creature, npcs)| npcs.speeds_of(creature).map(f32::from));
+        if let Ok(mut rider_entity) = world.get_entity_mut(rider) {
+            rider_entity.remove::<crate::riding::Seat>();
+            if let Some(mut mind) = rider_entity.get_mut::<ai::Mind>() {
+                mind.thinks.rides = false;
+                if let Some(speeds) = own_speeds {
+                    mind.thinks.speed = speeds[0];
+                    mind.thinks.run = speeds[1];
+                }
+            }
+            if let (Some(at), Some(mut transform)) = (horse_at, rider_entity.get_mut::<Transform>())
+            {
+                transform.translation = at.translation + at.rotation * Vec3::Z * THROWN_BESIDE;
+            }
+        }
+    }
+    if let Ok(mut horse_entity) = world.get_entity_mut(horse) {
+        horse_entity.remove::<(crate::riding::Ridden, Steered)>();
+        if let Some(way) = way {
+            horse_entity.insert(way);
+        }
+    }
+}
+
 /// Carries out the scripts' `Morph`s (`0x464170`, #1829): each creature of the name in the world
 /// is made again of the new type where it stands, on its floor, with its placement's side (a
 /// `SetNPCState` of the same run already in it), its group, its dialogue, its death's functions
@@ -259,8 +309,6 @@ pub(super) fn morph(
     let side = u32::try_from(SIDE).unwrap_or(64);
     let hero = experience.level;
     let time = played.time(holding.iter().next());
-    // Not followed (#6057): Morph (0x4A15A0) dismounts any rider on a ridden horse at once, anim
-    // mode on or off.
     for morphed in std::mem::take(&mut morphs.0) {
         for (
             entity,
@@ -423,6 +471,9 @@ pub(super) fn morph(
                     commands.entity(made).insert(Remakes(Box::new(placement)));
                 }
             }
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                dismount_ridden(world, entity);
+            });
             made_again(&mut commands, entity, made);
             streamer.disown(entity);
             streamer.adopt(&mut commands, sector, made);
