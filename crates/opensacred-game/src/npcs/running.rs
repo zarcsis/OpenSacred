@@ -807,6 +807,31 @@ pub(crate) fn script_records(
             }
         }
     }
+    // A `Morph` throws any rider off a ridden horse at once, anim mode on or off (`0x4A15A0`;
+    // docs/re/netscript.md, "`Morph`").
+    for record in &records {
+        if record.kind != MORPH {
+            continue;
+        }
+        let Body::Operands(ops) = &record.body else {
+            continue;
+        };
+        if ops.iter().any(|o| o.tag == QUEUED_MORPH) {
+            continue;
+        }
+        let (Some(name), Some(_)) = (name_of(ops).filter(|name| name != HERO), morphed_type(ops))
+        else {
+            continue;
+        };
+        for (entity, ..) in creatures
+            .iter()
+            .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == name))
+        {
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                dismount_ridden(world, entity);
+            });
+        }
+    }
     morphed.0.extend(morphs(&records));
     attacks.0.extend(script_attacks(&records));
     // The steps queued in this run, for the creatures without a queue yet.
@@ -870,12 +895,16 @@ pub(crate) fn script_records(
                     bevy::log::info!("npcs: the scripts play the slot {slot} of {}", moved.name);
                     continue;
                 }
-                let mut bearers: Vec<Entity> = creatures
-                    .iter()
-                    .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
-                    .map(|(entity, ..)| entity)
-                    .collect();
-                bearers.extend(dead_of(&moved.name));
+                let bearers: Vec<Entity> = if moved.name == HERO {
+                    bodies.iter().map(|(entity, _)| entity).collect()
+                } else {
+                    creatures
+                        .iter()
+                        .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
+                        .map(|(entity, ..)| entity)
+                        .chain(dead_of(&moved.name))
+                        .collect()
+                };
                 for entity in bearers {
                     let step = Queued::Clip { slot };
                     match queues.get_mut(entity) {
@@ -890,13 +919,16 @@ pub(crate) fn script_records(
                 );
                 continue;
             }
-            // The carry of the slot 255 waits its turn in the queue of each creature of the name
-            // (#3959).
+            // The carry of the slot 255 waits its turn in the queue of each creature of the name,
+            // living or dead (`0x4A2550`, `0x59A840`, #3959).
             Act::Carry { other } => {
-                for (entity, ..) in creatures
+                let bearers: Vec<Entity> = creatures
                     .iter()
                     .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
-                {
+                    .map(|(entity, ..)| entity)
+                    .chain(dead_of(&moved.name))
+                    .collect();
+                for entity in bearers {
                     let step = Queued::Carry {
                         other: other.clone(),
                     };
@@ -1070,6 +1102,17 @@ pub(crate) fn script_records(
                         moved.name,
                         if moved.queued { " in its turn" } else { "" }
                     );
+                } else if let Some(entity) = dead_of(&moved.name).first().copied() {
+                    if moved.queued {
+                        let step = Queued::Phase {
+                            phase,
+                            begun: false,
+                        };
+                        match queues.get_mut(entity) {
+                            Ok(mut queue) => queue.0.push_back(step),
+                            Err(_) => queued.entry(entity).or_default().push(step),
+                        }
+                    }
                 } else if let Some((x, y, layer)) = cell {
                     // One away from the world goes there all the same, which its sector places
                     // as it comes in, as a `Teleport` puts it (#2448, #2470): the Underworld's
@@ -1136,9 +1179,18 @@ pub(crate) fn script_records(
                     continue;
                 };
                 let cast = crate::creature_casts::ScriptCast::new(spell, target, point);
-                // A caster that the run makes comes in a later frame: its cast waits for it.
+                // A caster that the run makes comes in a later frame: its cast waits for it;
+                // under anim mode a dead creature queues the step too (`0x5375C0`, `0x59A840`).
                 let Some((caster, _)) = named(&moved.name) else {
-                    if !moved.queued {
+                    if moved.queued {
+                        if let Some(caster) = dead_of(&moved.name).first().copied() {
+                            let step = Queued::Cast { cast, begun: false };
+                            match queues.get_mut(caster) {
+                                Ok(mut queue) => queue.0.push_back(step),
+                                Err(_) => queued.entry(caster).or_default().push(step),
+                            }
+                        }
+                    } else {
                         pending.wait(moved.name.clone(), cast);
                     }
                     continue;
@@ -1224,12 +1276,16 @@ pub(crate) fn script_records(
                 continue;
             }
             act @ (Act::Other(_) | Act::Call(_) | Act::Wait(..)) => {
-                let bearers: Vec<Entity> = creatures
-                    .iter()
-                    .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
-                    .map(|(entity, ..)| entity)
-                    .chain(dead_of(&moved.name))
-                    .collect();
+                let bearers: Vec<Entity> = if moved.name == HERO {
+                    bodies.iter().map(|(entity, _)| entity).collect()
+                } else {
+                    creatures
+                        .iter()
+                        .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
+                        .map(|(entity, ..)| entity)
+                        .chain(dead_of(&moved.name))
+                        .collect()
+                };
                 for entity in bearers {
                     let step = match &act {
                         Act::Call(function) => Queued::Call(function.clone()),
@@ -1391,6 +1447,35 @@ pub(crate) fn script_records(
                 }
                 // Its next step tested (`0x492267`).
                 commands.entity(entity).remove::<Walk>().insert(JustPlaced);
+            }
+        }
+        // Under anim mode a dead creature queues `NPC_Goto` and `Teleport` too (`0x5375C0`,
+        // `0x59A840`).
+        if moved.queued {
+            for (entity, _, transform, ..) in dying
+                .iter()
+                .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
+            {
+                in_world = true;
+                let step = if walks {
+                    Queued::Walk {
+                        to,
+                        onto: (layer > 0).then_some(level),
+                        orders: 0,
+                        noted: transform.translation,
+                        strolls,
+                    }
+                } else {
+                    Queued::Put {
+                        to,
+                        level,
+                        heading: turn,
+                    }
+                };
+                match queues.get_mut(entity) {
+                    Ok(mut queue) => queue.0.push_back(step),
+                    Err(_) => queued.entry(entity).or_default().push(step),
+                }
             }
         }
         // A teleport of one away from the world puts it there all the same, which its sector

@@ -296,13 +296,17 @@ pub const GAME_END: i32 = -120;
 pub struct Popups(pub Vec<Begins>);
 
 /// A script's `Partikel` (99, `0x4A8BB0`; #1828): the generic system 856 started by its FX
-/// event `0x50` at the creature of its first `0x01` (`hero` the hero), else at its cell, the first
-/// two of its `0x0B` where both are above 0, in its colour (`0xAARRGGBB`, the alpha forced opaque)
-/// and of its variant, which `script_particles` makes.
+/// event `0x50` at the creature of its first `0x01` (`hero` the hero), else at its cell on its
+/// floor (`n4`, `0x4A8CEE`–`0x4A8D5E`, `0x4A9351`), the first two of its `0x0B` where both are
+/// above 0, in its colour (`0xAARRGGBB`, the alpha forced opaque) and of its variant, which
+/// `script_particles` makes.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct Partikel {
     pub at: Option<String>,
     pub cell: Option<(i32, i32)>,
+    /// Floor/layer index (`0` ground, `> 0` building floor) on the world-point path (`n4`,
+    /// `0x4A8CEE`–`0x4A8D5E`, `0x4A9351`; `CreateNPC`/`CreateObj` tag `0x79` spot floor).
+    pub floor: u8,
     pub colour: u32,
     pub variant: u8,
     /// The statues' power-up of the record's two numbers and no name: the hero's effect 33 of
@@ -313,9 +317,10 @@ pub struct Partikel {
 impl Partikel {
     /// The generic system that a `CreateNPC`'s or a `CreateObj`'s `0x79` starts, its colour and
     /// its variant, at the place that its `0x04` makes the creature or the object at: a creature's
-    /// (`CPOS:`, the hero's for `CPOS:HERO`), a `DefPos`'s or a cell (`0x48371D`, `0x4878CA`;
-    /// #1838); none without one or of the variant 0, nor for a `CreateObj` without a random
-    /// item's `0x54`, which the original tests before the system (`0x4878CA`, `0x486FA1`; #1888).
+    /// (`CPOS:`, the hero's for `CPOS:HERO`), a `DefPos`'s or a cell with its floor (`0x48371D`,
+    /// `0x4878CA`; #1838); none without one or of the variant 0, nor for a `CreateObj` without a
+    /// random item's `0x54`, which the original tests before the system (`0x4878CA`, `0x486FA1`;
+    /// #1888).
     fn made(object: bool, tags: &Tags, positions: &quests::Positions) -> Option<Self> {
         let &[colour, variant, ..] = tags.numbers("_79").as_slice() else {
             return None;
@@ -329,16 +334,17 @@ impl Partikel {
             let place = place.to_ascii_lowercase();
             place.strip_prefix("cpos:").map(str::to_owned)
         });
-        let (at, cell) = match creature {
-            Some(creature) => (Some(creature), None),
+        let (at, cell, floor) = match creature {
+            Some(creature) => (Some(creature), None, 0),
             None => {
-                let (x, y, _) = tags.spot("_04", positions, None)?;
-                (None, Some((x, y)))
+                let (x, y, layer) = tags.spot("_04", positions, None)?;
+                (None, Some((x, y)), layer.to_le_bytes()[0])
             }
         };
         Some(Self {
             at,
             cell,
+            floor,
             colour,
             variant,
             power_up: None,
@@ -346,11 +352,11 @@ impl Partikel {
     }
 
     /// The `Partikel` of the names `names` and the numbers `numbers` (`0x4A8BB0`): the numbers
-    /// the cell, the colour and the variant, −1, −1, −1 and 0 where they are missing. Of fewer
-    /// than three numbers only two and no name do anything, the statues' power-up (`statue_ok`,
-    /// `0x4A9502`): the gold sparks of the variant 2 on the hero with its effect 33 (#1846);
-    /// a second name's label and its removal do nothing (docs/decisions/netscript.md, "Partikel
-    /// non-creature label and removal omitted").
+    /// the cell, the colour, the variant and the floor (`n4`, `0x4A8CEE`–`0x4A8D5E`, `0x4A9351`),
+    /// −1, −1, −1, 0 and 0 where they are missing. Of fewer than three numbers only two and no
+    /// name do anything, the statues' power-up (`statue_ok`, `0x4A9502`): the gold sparks of the
+    /// variant 2 on the hero with its effect 33 (#1846); a second name's label and its removal do
+    /// nothing (docs/decisions/netscript.md, "Partikel non-creature label and removal omitted").
     pub fn of(names: &[&str], numbers: &[i32]) -> Option<Self> {
         if let &[whole, seconds] = numbers
             && names.iter().all(|name| name.is_empty())
@@ -358,6 +364,7 @@ impl Partikel {
             return Some(Self {
                 at: Some("hero".to_owned()),
                 cell: None,
+                floor: 0,
                 colour: opensacred_rules::particles::STATUE_COLOUR,
                 variant: opensacred_rules::particles::STATUE_SPARKS,
                 power_up: Some((whole, seconds)),
@@ -374,6 +381,7 @@ impl Partikel {
                 .filter(|name| !name.is_empty())
                 .map(|name| name.to_ascii_lowercase()),
             cell: (x > 0 && y > 0).then_some((x, y)),
+            floor: number(4, 0).to_le_bytes()[0],
             colour: u32::from_ne_bytes(number(2, -1).to_ne_bytes()) | 0xFF00_0000,
             variant: number(3, 0).to_le_bytes()[0],
             power_up: None,

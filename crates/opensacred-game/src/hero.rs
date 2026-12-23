@@ -302,6 +302,11 @@ impl Hero {
         (!shown.is_empty()).then(|| crate::npcs::equipment(assets, &shown))
     }
 
+    /// The handle of the hero's glTF asset once loading, for on-demand script clips.
+    pub(crate) fn gltf(&self) -> Option<&Handle<Gltf>> {
+        self.gltf.as_ref()
+    }
+
     fn speed(&self) -> f32 {
         match self.gait {
             Gait::Walk => self.speeds[0],
@@ -672,11 +677,36 @@ pub struct Clips {
     /// lack it, so that the art plays it on to its end (1013's throw takes the weapon out of the
     /// hands, #4203).
     carried: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
+    /// The clips of slots that the scripts' `PlayAnim`s played on the hero, added to its graph as
+    /// they come (`0x4A2550`, `0x544B6A`).
+    scripted: std::collections::HashMap<u16, (AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The entity of the model's animation player.
     pub player: Option<Entity>,
 }
 
 impl Clips {
+    /// The node and clip of the motion slot `slot` on the hero's model in its graph, added on
+    /// first use (`0x4A2550`, `0x544B6A`); none where the model lacks the slot.
+    pub(crate) fn script_clip(
+        &mut self,
+        slot: u16,
+        model: &str,
+        gltf: &Handle<Gltf>,
+        data: &crate::npcs::Npcs,
+        (gltfs, graphs): (&Assets<Gltf>, &mut Assets<AnimationGraph>),
+    ) -> Option<(AnimationNodeIndex, Handle<AnimationClip>)> {
+        if let Some(scripted) = self.scripted.get(&slot) {
+            return Some(scripted.clone());
+        }
+        let name = data.slot_name(model, slot)?;
+        let handle = gltfs.get(gltf)?.named_animations.get(name)?.clone();
+        let mut graph_asset = graphs.get_mut(&self.graph)?;
+        let root = graph_asset.root;
+        let added = (graph_asset.add_clip(handle.clone(), 1.0, root), handle);
+        self.scripted.insert(slot, added.clone());
+        Some(added)
+    }
+
     /// Clips of no graph and no clip, their idle, walk and run at the nodes 0 to 2, played by
     /// `player`, for the tests, which give them the clips they play.
     #[cfg(test)]
@@ -700,6 +730,7 @@ impl Clips {
             talk: None,
             soaring: None,
             carried: None,
+            scripted: std::collections::HashMap::new(),
             player: Some(player),
         }
     }
@@ -1123,6 +1154,7 @@ pub fn spawn(
             talk,
             soaring,
             carried: carried.and_then(|clip| Some((*nodes.get(carried_at)?, clip))),
+            scripted: std::collections::HashMap::new(),
             player: None,
         });
     }
@@ -1573,6 +1605,7 @@ pub fn run(
             Option<&crate::hero_defence::Defending>,
             Has<crate::ai::Shoos>,
             Option<&crate::talk::Talking>,
+            Has<crate::npcs::ScriptClip>,
         ),
         (
             Has<crate::making::Playing>,
@@ -1611,7 +1644,7 @@ pub fn run(
         me,
         mut transform,
         mut body,
-        (striking, defending, shooed, talking),
+        (striking, defending, shooed, talking, script_clip),
         (making, picking, collects, (held, seat, (downed, pushed, knock_held, leaping))),
         dying,
         flies,
@@ -1984,7 +2017,8 @@ pub fn run(
         // Its gait's clip gone, so that the standing clip an art leaves playing plays on after it
         // (`making`, #4203).
         let defending = defending.is_some_and(crate::hero_defence::Defending::plays);
-        if striking || making || picking || dying || (defending && moving.is_none()) {
+        if striking || making || picking || dying || script_clip || (defending && moving.is_none())
+        {
             body.moving = None;
             body.stopping = None;
             body.reversed = false;
@@ -2195,6 +2229,7 @@ pub fn fall(
                     crate::making::Making,
                     crate::making::Playing,
                     crate::pickup::Picking,
+                    crate::npcs::ScriptClip,
                 )>()
                 .insert(Fallen {
                     lain: 0.0,
@@ -2682,6 +2717,7 @@ mod tests {
                 talk: None,
                 soaring: None,
                 carried: None,
+                scripted: std::collections::HashMap::new(),
                 player: None,
             });
         }
@@ -2809,6 +2845,7 @@ mod tests {
             talk: None,
             soaring: None,
             carried: None,
+            scripted: std::collections::HashMap::new(),
             player: None,
         };
         let with = clips(Some((node(4), Handle::default())));
@@ -2862,6 +2899,7 @@ mod tests {
                 strike: (node(7), Handle::default(), [0.27, 0.0]),
             }),
             carried: None,
+            scripted: std::collections::HashMap::new(),
             player: None,
         };
         // Standing, in a fight or not, his form's stance; moving at either gait, its move.

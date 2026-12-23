@@ -986,7 +986,13 @@ impl Plugin for NpcsPlugin {
                     instrument,
                     (hold_shots, strike).chain(),
                     die,
-                    (script_clips, turn_emerged, big_demons_stand).chain(),
+                    (
+                        script_clips,
+                        hero_script_clips,
+                        turn_emerged,
+                        big_demons_stand,
+                    )
+                        .chain(),
                     (stance, paced).chain(),
                     equip.in_set(crate::fixed_step::Builds),
                     bind_worn.in_set(crate::fixed_step::Builds),
@@ -996,6 +1002,13 @@ impl Plugin for NpcsPlugin {
             )
             .add_systems(Update, first_fight.before(fight::resolve))
             .add_systems(Update, earn.after(fight::resolve));
+    }
+}
+
+impl Npcs {
+    /// The clip name of motion slot `slot` on `model`, none where the model lacks the slot.
+    pub(crate) fn slot_name(&self, model: &str, slot: u16) -> Option<&str> {
+        self.slots.get(model)?.slot(slot)
     }
 }
 

@@ -502,7 +502,7 @@ fn a_creature_or_object_made_of_a_colour_and_variant_starts_its_sparks() {
              F[\"grab\"] = function()\n\
              create_npc { _02 = 32, _04 = \"CPOS:HERO\", _79 = { 16711680, 1 } }\n\
              create_obj { _04 = \"CPOS:HERO\", _54 = 3, _79 = { 16777215, 4 } }\n\
-             create_obj { _04 = { 3236, 2511, 0 }, _54 = 0, _79 = { 16777215, 4 } }\n\
+             create_obj { _04 = { 3236, 2511, 2 }, _54 = 0, _79 = { 16777215, 4 } }\n\
              create_obj { _02 = 5171, _04 = { 3236, 2511, 0 }, _79 = { 16777215, 4 } }\n\
              create_obj { _02 = 5171, _04 = { 3236, 2511, 0 }, _79 = { 16777215, 0 } }\n\
              create_obj { _02 = 5171, _04 = { 3236, 2511, 0 } }\n\
@@ -513,11 +513,12 @@ fn a_creature_or_object_made_of_a_colour_and_variant_starts_its_sparks() {
     let mut live = live(runtime);
     let effects = live.run_named("grab");
     // A grave's monster in a red ring at the hero, its random items in white sparks, at the
-    // hero and at a cell; none for an object of a type (`BRUNNEN`'s potion), of the variant 0
-    // or without a colour.
-    let at = |at: Option<&str>, cell, colour, variant| Partikel {
+    // hero and at a cell on its floor; none for an object of a type (`BRUNNEN`'s potion), of the
+    // variant 0 or without a colour.
+    let at = |at: Option<&str>, cell, floor, colour, variant| Partikel {
         at: at.map(str::to_owned),
         cell,
+        floor,
         colour,
         variant,
         power_up: None,
@@ -525,9 +526,9 @@ fn a_creature_or_object_made_of_a_colour_and_variant_starts_its_sparks() {
     assert_eq!(
         effects.particles,
         [
-            at(Some("hero"), None, 0xFFFF_0000, 1),
-            at(Some("hero"), None, 0xFFFF_FFFF, 4),
-            at(None, Some((3236, 2511)), 0xFFFF_FFFF, 4),
+            at(Some("hero"), None, 0, 0xFFFF_0000, 1),
+            at(Some("hero"), None, 0, 0xFFFF_FFFF, 4),
+            at(None, Some((3236, 2511)), 2, 0xFFFF_FFFF, 4),
         ]
     );
 }

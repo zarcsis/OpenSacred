@@ -765,6 +765,97 @@ pub(super) fn script_clips(
     }
 }
 
+/// Plays any queued script clip (`PlayAnim` naming `HERO`, `0x4A2550`, `0x544B6A`) on the hero's
+/// animation player, ending it once finished or when the hero's model lacks the slot.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
+pub(super) fn hero_script_clips(
+    mut commands: Commands,
+    (data, tick, hero, clips): (
+        Res<Npcs>,
+        Res<WorldTick>,
+        Option<Res<hero::Hero>>,
+        Option<ResMut<hero::Clips>>,
+    ),
+    mut heroes: Query<(Entity, &mut ScriptClip, Option<&fight::Combat>), With<hero::Body>>,
+    mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+    (gltfs, animations): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+    (speed, factors): (Res<hero::GameSpeed>, Res<crate::motions::Factors>),
+) {
+    let (Some(hero), Some(mut clips)) = (hero, clips) else {
+        return;
+    };
+    let Some(player_entity) = clips.player else {
+        return;
+    };
+    let Ok((mut player, mut transitions)) = players.get_mut(player_entity) else {
+        return;
+    };
+    for (entity, mut clip, combat) in &mut heroes {
+        if let Some((node, handle)) = clip.playing.clone() {
+            let length = animations.get(&handle).map_or(0.0, AnimationClip::duration);
+            let defending = DEFENDING.contains(&clip.slot);
+            let ended = transitions.get_main_animation() != Some(node)
+                || player.animation(node).is_none_or(|active| {
+                    let loops_left = clip.loops.saturating_sub(active.completions() + 1);
+                    let clip_left = (length - active.seek_time()).max(0.0)
+                        + f32::from(u16::try_from(loops_left).unwrap_or(u16::MAX)) * length;
+                    let time_left = if clip.played_rate > 0.0 {
+                        clip_left / clip.played_rate
+                    } else {
+                        f32::INFINITY
+                    };
+                    let max_left = if defending {
+                        DEFENDING_MAX_LEFT
+                    } else {
+                        CLIP_MAX_LEFT
+                    };
+                    active.is_finished()
+                        || (clip.ticks && time_left > max_left)
+                        || (defending
+                            && active.completions() + 1 >= clip.loops
+                            && active.seek_time() >= length - DEFENDING_BACK * clip.played_rate)
+                });
+            if ended && clip.turns(&tick) {
+                commands.entity(entity).remove::<ScriptClip>();
+            }
+            continue;
+        }
+        if !clip.turns(&tick) {
+            continue;
+        }
+        let Some(gltf) = hero.gltf() else {
+            continue;
+        };
+        let Some((node, handle)) =
+            clips.script_clip(clip.slot, &hero.model, gltf, &data, (&gltfs, &mut graphs))
+        else {
+            commands.entity(entity).remove::<ScriptClip>();
+            continue;
+        };
+        let slot_factor = if clip.slot == PICKUP_SLOT {
+            PICKUP_RATE
+        } else {
+            1.0
+        };
+        let rate = clip
+            .rate
+            .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
+            * slot_factor
+            * factors.of(&handle);
+        let active = transitions.play(&mut player, node, CLIP_IN);
+        active.replay();
+        active
+            .set_repeat(bevy::animation::RepeatAnimation::Count(clip.loops))
+            .set_speed(speed.0 * rate);
+        clip.played_rate = rate;
+        clip.playing = Some((node, handle));
+    }
+}
+
 /// The node and the clip of the slot `slot` of an NPC's model in its graph, added to it the first
 /// time it is asked (#1277); none where it has no graph or its model lacks the slot.
 pub(super) fn slot_clip(

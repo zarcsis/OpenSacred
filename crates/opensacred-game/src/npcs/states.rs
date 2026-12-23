@@ -326,9 +326,10 @@ pub(super) fn teleport_heading(ops: &[opensacred_data::netscript::Operand]) -> O
     })
 }
 
-/// The kind-13 `Partikel` payload `(at, [x, y, colour, variant])` for a deferred `CreateObj`'s
-/// `0x79` sparks (`0x486FA1`, `0x4878CA`; docs/re/netscript.md, "The other kinds, the waits and
-/// the cinema"), requiring `0x54 >= 0`, `0x79` with `variant > 0`, and a valid `0x04` spot.
+/// The kind-13 `Partikel` payload `(at, [x, y, colour, variant, floor])` for a deferred
+/// `CreateObj`'s `0x79` sparks (`0x486FA1`, `0x4878CA`; docs/re/netscript.md, "The other kinds,
+/// the waits and the cinema"), requiring `0x54 >= 0`, `0x79` with `variant > 0`, and a valid
+/// `0x04` spot.
 pub(super) fn made_partikel(record: &Record, named: &Places) -> Option<(String, Vec<i32>)> {
     if record.kind != CREATE_OBJ {
         return None;
@@ -355,7 +356,9 @@ pub(super) fn made_partikel(record: &Record, named: &Places) -> Option<(String, 
     })?;
     let variant = u8::try_from(variant).ok().filter(|&v| v > 0)?;
     match whither(ops, 0x04, named)? {
-        Whither::Cell((x, y, _)) => Some((String::new(), vec![x, y, colour, i32::from(variant)])),
+        Whither::Cell((x, y, layer)) => {
+            Some((String::new(), vec![x, y, colour, i32::from(variant), layer]))
+        }
         Whither::Creature(None) => {
             Some((HERO.to_owned(), vec![-1, -1, colour, i32::from(variant)]))
         }
@@ -804,13 +807,13 @@ pub(super) const HERO: &str = "hero";
 /// The slot of a `PlayAnim` that carries the creature of its second name ([`Act::Carry`]).
 pub(super) const CARRY_SLOT: u16 = 255;
 
-/// A `PlayAnim` of the operands `ops` (`0x4A2550`): the creature of its first `0x01`, the slot of
-/// its first `0x0B` and the count of its second, 1 by default; none for the hero, for no creature
-/// or slot above 0, or for the name `schmiede`, which opens the smith's window instead. Of another
-/// kind, what its record does to the creature it names, as told at each below: a deferred
-/// `CallFunktion`, a `PlaySound`, a `Partikel`, a `Morph`, an `ActObj` or a `Wait`; else, under the
-/// anim mode (`queued`), another record that waits its turn there and names a creature
-/// ([`QUEUED_OTHERS`]).
+/// A `PlayAnim` of the operands `ops` (`0x4A2550`): the creature of its first `0x01` (including
+/// `HERO`), the slot of its first `0x0B` and the count of its second, 1 by default; none for no
+/// creature or slot above 0, or for the name `schmiede`, which opens the smith's window instead.
+/// Of another kind, what its record does to the creature it names, as told at each below: a
+/// deferred `CallFunktion`, a `PlaySound`, a `Partikel`, a `Morph`, an `ActObj` or a `Wait`;
+/// else, under the anim mode (`queued`), another record that waits its turn there and names a
+/// creature ([`QUEUED_OTHERS`]).
 pub(super) fn played(
     kind: u16,
     ops: &[opensacred_data::netscript::Operand],
@@ -836,7 +839,7 @@ pub(super) fn played(
         // blacksmith shortcut omitted").
         let name = names
             .first()
-            .filter(|name| *name != "hero" && *name != "schmiede")?;
+            .filter(|name| !name.is_empty() && *name != "schmiede")?;
         let slot = u16::try_from(*numbers.first()?).ok().filter(|&s| s > 0)?;
         let loops = numbers
             .get(1)
@@ -954,10 +957,11 @@ pub(super) fn played(
             queued,
         });
     }
-    // A `Wait`, which outside the mode does nothing; a missing second `0x01` is `None` (ends at
-    // once for `0x59`–`0x5C`), distinct from `HERO` (`Some("hero")`, `0x4A1F20`).
+    // A `Wait`, which outside the mode does nothing; accepts `HERO` as either waiter or target,
+    // and a missing second `0x01` is `None` (ends at once for `0x59`–`0x5C`), distinct from
+    // `HERO` (`Some("hero")`, `0x4A1F20`).
     if kind == WAIT {
-        let name = names.first().filter(|name| *name != "hero")?;
+        let name = names.first().filter(|name| !name.is_empty())?;
         let other = names.get(1).filter(|other| !other.is_empty()).cloned();
         let until = ops.iter().find_map(|o| {
             let n = match o.value {
