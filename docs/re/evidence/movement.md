@@ -256,3 +256,22 @@ The claims it bears: docs/re/movement.md, "The hero's orders and its stop".
 - Ordering `go 3493,2474` directly from `(3492, 2473)` again hit `0x4F7EFE` on `(1, 3493, 2474, 2)` with `0x4F7E10 = 0` (frame 3870), and the hero remained standing at `(3492, 2473)` unable to step onto the empty floor-2 cell above `983`.
 
 The claims it bears: docs/re/movement.md, "The objects in the way".
+
+## Chest lifted onto floor 1 in Silver Creek
+
+2026-12-23, #6186, the original under its driver (`tools/original/host.py --holder issue-6178`, docs/03 §3.8).
+
+**Setup:** New Ancaria bronze game with a Dwarf (`new-game --class dwarf`, `god on`), starting at `(3470, 2779)` in sector 54,43 so sector 49,44 loads on arrival.
+Teleported outside the Silver Creek house anchored at `(3167, 2828)` via `cell 3162,2835`, inspected `cell-info 3166,2835`, `cell-info 3167,2828` and `cell-info 3168,2815`, and captured a frame outside.
+Teleported inside the house onto floor 1 via `cell 3167,2833 1`, checked `point #1449` and `point 3166,2835`, captured a frame inside, clicked the chest at `(360, 390)`, and re-checked `cell-info 3166,2835`.
+Teleported to `cell 3164,2816` to inspect nearby outside chest `chestR2_13` at `(3168, 2815)`.
+
+**Seen:**
+
+- At `(3162, 2835)` outside building `741623` (1 floor, anchor `+1,-7` at `(3167, 2828)`), the stone exterior wall was solid with no chest showing through it.
+- `cell-info 3166,2835` (sector 49,44, cell 30,19) reported ground `IND-STONE` (`0xD1`, `flags 0x07`, mass, closed trigger `2268` `chestTrigger`, state `0x0000`, not walkable) with no object in the ground chain, and floor 1 (`record 741624`, inside `49,44:1`) `IND-STONE` (`0xD0`, `flags 0x00`, walkable, hero may stand there) holding `1449` (`type 5201`, `chestR2_15`).
+- On floor 1 at `(3167, 2833)`, the roof cut away and `chestR2_15` (`1449`) stood visible in the southwest corner (`point #1449` at `371, 410`).
+- Clicking `(360, 390)` walked the hero onto `(3166, 2835)` on floor 1 (`flags 0x00`), opened `1449`, and dropped `1455` (`type 5132`, gold `47`) into floor 1's cell chain.
+- At `(3164, 2816)`, `chestR2_13` (`1391`, `type 5201`) showed openly on the ground outside the nearby house; `cell-info 3168,2815` (sector 49,43, cell 32,63) reported no building, ground `KIESROAD` (`0xC0`, `flags 0x06`, closed trigger `2268`, state `0x0000`), holding `1391` in the ground chain.
+
+The claims it bears: docs/re/movement.md, "Changing layers".

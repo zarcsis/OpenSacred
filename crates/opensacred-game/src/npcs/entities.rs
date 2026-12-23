@@ -24,8 +24,8 @@ pub(super) fn raised(spot: Vec2, height: f32) -> Vec3 {
 }
 
 /// `items.pak` FX type range (`TYPE_FX_*`) excluded from `0x5FCCB0`'s ground building-mass lift
-/// onto floor 1 (docs/re/movement.md, "Changing layers").
-const FX_NO_LIFT: std::ops::RangeInclusive<u32> = 0x300..=0x39C;
+/// onto floor 1 (`0x5FCEE9`–`0x5FCF5E`; docs/re/movement.md, "Changing layers").
+pub(super) const FX_NO_LIFT: std::ops::RangeInclusive<u32> = 0x300..=0x39C;
 
 /// Horse class rows from `Balance.bin` tail table 4 (`HorseData:`), each `(class_id, [7 words])`.
 pub(super) type HorseRows = [(u32, [u32; 7])];
@@ -54,11 +54,11 @@ pub(super) fn spawn(
         (Ok(cx), Ok(cy), Some(floor)) => heights.building_on_floor((cx, cy), floor),
         _ => None,
     };
-    // Any object or creature outside the FX types `0x300..=0x39C` put on the ground on a
-    // building's mass (nibble 1 or 2) goes onto the building's floor 1 where its grid holds the
-    // cell walkable (`0x5FCCB0`, docs/re/movement.md, "Changing layers").
-    let massed = match (i32::try_from(x), i32::try_from(y), floor) {
-        (Ok(cx), Ok(cy), None) if !FX_NO_LIFT.contains(&placement.creature.0) => {
+    // Any object or creature outside [`FX_NO_LIFT`] put with floor 0 on a building's mass
+    // (nibble 1 or 2) goes onto the building's floor 1 where its grid holds the cell walkable
+    // (`0x5FCCB0`, `0x5FCEE9`–`0x5FCF5E`; docs/re/movement.md, "Changing layers").
+    let massed = match (i32::try_from(x), i32::try_from(y), placement.layer) {
+        (Ok(cx), Ok(cy), 0) if !FX_NO_LIFT.contains(&placement.creature.0) => {
             heights.lifted_onto((cx, cy))
         }
         _ => None,
