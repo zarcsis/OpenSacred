@@ -224,10 +224,10 @@ fn the_heros_look_wakes_a_peaceful_creature_only_while_the_heros_ai_state_is_0()
     );
     let mut passed = townsperson.clone();
     assert!((0..50).all(|_| think(&mut passed, false) == Thought::default()));
-    assert!(passed.dormant());
+    assert!(passed.dormant(false));
     let mut woken = townsperson;
     think(&mut woken, true);
-    assert!(!woken.dormant() && woken.clock == woken.period);
+    assert!(!woken.dormant(false) && woken.clock == woken.period);
     // A hostile thief of bit 0 within the gate is woken to its take-up whatever the hero does.
     let mut thief = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (640, 3));
     assert!(think(&mut thief, false).attacks);
@@ -6589,17 +6589,25 @@ fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
 
 #[test]
 fn a_marked_creatures_strike_chains_in_one_case_of_four() {
+    use crate::spawning::Script;
     let marked = |creature| casts::mark(creature) != 0;
     assert!(marked(76) && marked(118) && marked(34) && marked(573) && marked(701));
     assert!(!marked(77) && !marked(572) && !marked(1) && !marked(36));
-    // A goblin warrior chains on a roll of 0, acting at once, else stands for the tick of
-    // its strike's end and that of its decision, and acts at the one after (#4308).
+    // A goblin warrior chains on a roll of 0 of 0..4, acting at once, else stands for the tick of
+    // its strike's end and that of its decision in sub-state 6, and acts at the one after (#4308).
     let mut rng = Rng::of(51, 39, 7);
     let mut warrior = goblin();
-    assert!(warrior.ends_strike(0));
+    warrior.active = true;
+    warrior.mid_strike_4 = true;
+    assert!(warrior.ends_strike(&mut Script::new(vec![0])));
+    assert!(warrior.active && warrior.mid_strike_4);
     assert_eq!(warrior.takes_up(), TakeUp::Acts);
     for roll in 1..4 {
-        assert!(!warrior.ends_strike(roll));
+        warrior.active = true;
+        warrior.mid_strike_4 = true;
+        assert!(!warrior.ends_strike(&mut Script::new(vec![roll])));
+        assert!(!warrior.active && !warrior.mid_strike_4);
+        assert!(warrior.sixth && !warrior.deciding);
         assert_eq!(
             [(); 3].map(|()| warrior.takes_up()),
             [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
@@ -6610,26 +6618,48 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
         warrior.pursue(&band, || true, &mut rng),
         Some(Pursues::Strikes(Some(_)))
     ));
-    // Out of its fight as its strike ends, it waits for nothing.
+    // Out of its fight as its strike ends, it clears `active` and waits for nothing.
     let mut done = goblin();
     done.fighting = false;
-    assert!(!done.ends_strike(1));
+    done.active = true;
+    assert!(!done.ends_strike(&mut Script::new(vec![1])));
+    assert!(!done.active);
     assert_eq!(done.takes_up(), TakeUp::Acts);
-    // One of a type not marked always chains; one of class 1 never does.
+    // An unmarked NPC chains in four cases of five (`rand() % 5 != 0`, #5910); on 0 it stops in
+    // sub-state 0 (`deciding`, not `sixth`) and clears `active`.
     let mut unmarked = goblin();
     unmarked.creature = 77;
-    assert!(unmarked.ends_strike(3));
-    assert_eq!(unmarked.takes_up(), TakeUp::Acts);
-    let mut human = goblin();
-    human.creature = 77;
-    human.class = 1;
-    assert!(!human.ends_strike(0));
-    assert_eq!(human.takes_up(), TakeUp::Waits);
+    for roll in 1..5 {
+        unmarked.active = true;
+        assert!(unmarked.ends_strike(&mut Script::new(vec![roll])));
+        assert!(unmarked.active);
+        assert_eq!(unmarked.takes_up(), TakeUp::Acts);
+    }
+    unmarked.active = true;
+    assert!(!unmarked.ends_strike(&mut Script::new(vec![0])));
+    assert!(!unmarked.active && !unmarked.sixth && unmarked.deciding);
+    assert_eq!(
+        [(); 3].map(|()| unmarked.takes_up()),
+        [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
+    );
+    // One of class 1 never chains (marked or unmarked) and enters sub-state 6.
+    for creature in [76, 77] {
+        let mut human = goblin();
+        human.creature = creature;
+        human.class = 1;
+        human.active = true;
+        assert!(!human.ends_strike(&mut Script::new(vec![0])));
+        assert!(!human.active && human.sixth && !human.deciding);
+        assert_eq!(human.takes_up(), TakeUp::Waits);
+    }
     // Its own mark, not its type's: a goblin raised by the awakening 1034, its mark cleared,
-    // chains always (docs/re/fight.md, "The strike's end and its chain").
+    // chains in four cases of five and stops in sub-state 0 on 0 (docs/re/fight.md, "The strike's
+    // end and its chain", #5910).
     let mut raised = goblin();
     raised.raised();
-    assert!((1..4).all(|roll| raised.ends_strike(roll)));
+    assert!((1..5).all(|roll| raised.ends_strike(&mut Script::new(vec![roll]))));
+    assert!(!raised.ends_strike(&mut Script::new(vec![0])));
+    assert!(!raised.sixth && raised.deciding);
 }
 
 #[test]
@@ -9595,7 +9625,7 @@ fn a_call_to_fight_in_mid_shot_raises_the_chain_once_until_the_next_update() {
     assert!(mind.called_mid_shot(4));
     assert!((mind.chain() - 1.2).abs() < 1e-6);
     // A strike's end sets it back.
-    mind.ends_strike(0);
+    mind.ends_strike(&mut crate::spawning::Script::new(vec![0]));
     assert_eq!(mind.chain(), 1.0);
 }
 
@@ -10157,12 +10187,14 @@ fn the_groups_alarm_reaches_a_striker_and_an_archer_in_mid_shot_and_no_guard_on_
         )
     };
     // A member that fights, its melee strike playing, joins a fellow's fight and comes at the
-    // hero; not between its strikes.
+    // hero; not between its strikes, nor once a mid-strike alarm already moved it into state 4.0.
     let mut striker = member();
     assert!(striker.hears_alarm(7, false) && striker.fighting());
     assert!(!striker.joins(7, false) && !striker.hears_alarm(7, false));
+    let mut striker_hero = striker.clone();
     assert!(striker.joins(7, true) && striker.fighting());
-    assert!(striker.hears_alarm(7, true) && !striker.hears_alarm(8, true));
+    assert!(!striker.joins(7, true) && !striker.wakes(7, true));
+    assert!(striker_hero.hears_alarm(7, true) && !striker_hero.hears_alarm(8, true));
     let mut to_door = member();
     to_door.to_door = true;
     assert!(!to_door.hears_alarm(7, true) && !to_door.joins(7, true));
@@ -12384,4 +12416,292 @@ fn the_god_and_anducar_and_his_demon_halve_or_quarter_their_cast_deadline() {
         ),
         Some(Pursues::Casts { .. })
     ));
+}
+
+#[test]
+fn a_melee_fighter_in_mid_strike_is_woken_into_behaviour_and_runs_state_4_0() {
+    use crate::spawning::Script;
+    let mut rng = Rng::of(51, 39, 7);
+
+    // `dormant(striking)`: a fighting melee creature in state 0.0 (`!active && !mid_strike_4 &&
+    // !to_door && !ranged`) is dormant while striking, but not if idle-only (`striking == false`),
+    // already `active`, `mid_strike_4`, `to_door`, or `ranged`.
+    let mut guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    guard.fighting = true;
+    assert!(guard.dormant(true));
+    assert!(!guard.dormant(false));
+    guard.to_door = true;
+    assert!(!guard.dormant(true));
+    guard.to_door = false;
+    guard.active = true;
+    assert!(!guard.dormant(true));
+    guard.active = false;
+    guard.mid_strike_4 = true;
+    assert!(!guard.dormant(true));
+    guard.mid_strike_4 = false;
+    guard.ranged = true;
+    assert!(!guard.dormant(true));
+
+    // `run_timer` (non-striking) does NOT wake a fighting melee creature, whereas `think` with
+    // `striking == true` wakes it on timer expiry and puts a behaviour creature into `active`.
+    let mut timed = Mind::new(
+        Spot::default(),
+        0x4001,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    timed.fighting = true;
+    timed.clock = 0.0;
+    timed.run_timer(timed.period + 0.1, (false, false), &mut rng);
+    assert!(!timed.awake());
+
+    let mut think_guard = Mind::new(
+        Spot::default(),
+        0x4001,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    think_guard.fighting = true;
+    think_guard.clock = 0.0;
+    let striking_timer = Senses {
+        striking: true,
+        ..sensing(200.0, think_guard.period + 0.1, (false, false, false))
+    };
+    think_guard.think(&striking_timer, |_| true, || false, |_| true, &mut rng);
+    assert!(think_guard.active);
+
+    // Without a behaviour bit, waking in mid-strike does not set `active`.
+    let mut plain = goblin();
+    plain.flags = 0x1;
+    plain.clock = 0.0;
+    let plain_timer = Senses {
+        striking: true,
+        ..sensing(200.0, plain.period + 0.1, (false, false, false))
+    };
+    plain.think(&plain_timer, |_| true, || false, |_| true, &mut rng);
+    assert!(!plain.active);
+
+    // Peaceful hero look wakes a peaceful melee fighter in mid-strike (`0x547944`), while hostile
+    // look still skips a striking creature (`0x54782F`) and does not ask an idle action.
+    let mut peaceful = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    peaceful.fighting = true;
+    peaceful.clock = 0.0;
+    let look_striking = Senses {
+        hero_idle: true,
+        striking: true,
+        ..sensing(200.0, 0.1, (true, false, false))
+    };
+    peaceful.think(&look_striking, |_| true, || false, |_| true, &mut rng);
+    assert!(peaceful.active);
+
+    let mut hostile_guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 2),
+    );
+    hostile_guard.fighting = true;
+    hostile_guard.clock = 0.0;
+    let thought = hostile_guard.think(&look_striking, |_| true, || false, |_| true, &mut rng);
+    assert!(!hostile_guard.active && thought == Thought::default());
+
+    // Woken while `after_shot()` and `striking`, it takes the striking branch rather than
+    // setting `shot_woken`.
+    let mut after_shot = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, true),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    after_shot.fighting = true;
+    after_shot.ranged = true;
+    after_shot.shot = true;
+    after_shot.clock = 0.0;
+    after_shot.think(&look_striking, |_| true, || false, |_| true, &mut rng);
+    assert!(!after_shot.woken_after_shot() && after_shot.active);
+
+    // Wake-only group alarm reaches a striking melee fighter in state 0.0, setting `awake` and
+    // resetting `clock` to `period`, but not one already `active` or `mid_strike_4`.
+    let mut ally = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    ally.group = Some(9);
+    ally.fighting = true;
+    ally.clock = 0.5;
+    assert!(ally.wakes(9, true));
+    assert!(ally.awake() && (ally.clock - ally.period).abs() < 1e-6);
+    ally.awake = false;
+    ally.active = true;
+    assert!(!ally.wakes(9, true));
+    ally.active = false;
+    ally.mid_strike_4 = true;
+    assert!(!ally.wakes(9, true));
+
+    // A guard woken mid-strike runs `guards()` while `fighting == true` and enters state 4.0
+    // (`mid_strike_4 == true`); a non-fighting guard entering fight keeps `mid_strike_4 == false`.
+    let mut fresh_guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    fresh_guard.active = true;
+    assert!(fresh_guard.guards(Spot::default(), at(300.0, 0.0)));
+    assert!(!fresh_guard.active && !fresh_guard.mid_strike_4 && fresh_guard.fighting);
+
+    let mut mid_guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 7),
+    );
+    mid_guard.fighting = true;
+    mid_guard.active = true;
+    assert!(mid_guard.guards(at(1_000.0, 0.0), at(1_300.0, 0.0)));
+    assert!(
+        !mid_guard.active && mid_guard.mid_strike_4 && mid_guard.deciding && mid_guard.fighting
+    );
+
+    // Mid-strike state 4.0 (`striking: true, mid_strike_4: true`): `decides_first` clears counters
+    // and tests wounded flight, skipping dodge/band; when `!mid_strike_4`, it returns `None`
+    // untouched.
+    let wounded = |d: f32| Pursuit {
+        striking: true,
+        health: Some((1, 100)),
+        ..listed(at(-d, 0.0), 0, at(-d, 0.0))
+    };
+    let mut non_deciding = goblin();
+    non_deciding.comes = 3;
+    non_deciding.mirrors = 2;
+    non_deciding.mid_strike_4 = false;
+    assert_eq!(
+        non_deciding.decides_first(&wounded(120.0), &mut Script::new(vec![0])),
+        None
+    );
+    assert_eq!((non_deciding.comes, non_deciding.mirrors), (3, 2));
+
+    let mut fleeing = goblin();
+    fleeing.mid_strike_4 = true;
+    fleeing.comes = 3;
+    fleeing.mirrors = 2;
+    fleeing.shots.raise();
+    assert!(matches!(
+        fleeing.decides_first(&wounded(120.0), &mut Script::new(vec![0])),
+        Some(Pursues::Flees(_))
+    ));
+    assert!(!fleeing.mid_strike_4);
+    assert_eq!((fleeing.comes, fleeing.mirrors), (0, 0));
+    assert_eq!(fleeing.chain(), 1.0);
+
+    // Mid-strike `pursue` in state 4.0: stays in 4.0 (`mid_strike_4 == true`) when within give-up,
+    // without bow switch and without flight; gives up strictly beyond `GIVES_UP`; switches to bow
+    // strictly beyond `reach + TAKES_BOW_BEYOND`; flees when wounded if `decides_first` was not
+    // asked, and does NOT re-roll flight when `decides_first` already asked.
+    let mut staying = goblin();
+    staying.mid_strike_4 = true;
+    staying.comes = 4;
+    staying.mirrors = 5;
+    staying.shots.raise();
+    let at_give_up = Pursuit {
+        striking: true,
+        here: at(500.0, 0.0),
+        hero: at(GIVES_UP + 500.0, 0.0),
+        health: Some((100, 100)),
+        ..listed(at(500.0, 0.0), 0, at(500.0, 0.0))
+    };
+    assert_eq!(staying.pursue(&at_give_up, || true, &mut rng), None);
+    assert!(staying.mid_strike_4 && staying.fighting);
+    assert_eq!((staying.comes, staying.mirrors), (0, 0));
+    assert_eq!(staying.chain(), 1.0);
+
+    let past_give_up = Pursuit {
+        striking: true,
+        health: Some((100, 100)),
+        ..listed(at(-(GIVES_UP + 1.0), 0.0), 0, at(-(GIVES_UP + 1.0), 0.0))
+    };
+    assert_eq!(
+        staying.pursue(&past_give_up, || true, &mut rng),
+        Some(Pursues::GivesUp)
+    );
+    assert!(!staying.fighting && !staying.mid_strike_4);
+
+    let mut bowman = goblin();
+    bowman.mid_strike_4 = true;
+    bowman.takes_bow = true;
+    let reach = reach_f32(bowman.size(), SIZE);
+    let at_bow_edge = Pursuit {
+        striking: true,
+        health: Some((100, 100)),
+        ..listed(
+            at(-(reach + TAKES_BOW_BEYOND), 0.0),
+            0,
+            at(-(reach + TAKES_BOW_BEYOND), 0.0),
+        )
+    };
+    assert_eq!(bowman.pursue(&at_bow_edge, || true, &mut rng), None);
+    let past_bow_edge = Pursuit {
+        striking: true,
+        health: Some((100, 100)),
+        ..listed(
+            at(-(reach + TAKES_BOW_BEYOND + 1.0), 0.0),
+            0,
+            at(-(reach + TAKES_BOW_BEYOND + 1.0), 0.0),
+        )
+    };
+    assert!(matches!(
+        bowman.pursue(&past_bow_edge, || true, &mut Script::new(vec![0])),
+        Some(Pursues::TakesBow(_))
+    ));
+    assert!(!bowman.mid_strike_4);
+
+    // Direct `pursue` without `decides_first` triggers mid-strike wounded flight...
+    let mut direct_flee = goblin();
+    direct_flee.mid_strike_4 = true;
+    assert!(matches!(
+        direct_flee.pursue(&wounded(120.0), || true, &mut Script::new(vec![0])),
+        Some(Pursues::Flees(_))
+    ));
+    assert!(!direct_flee.mid_strike_4);
+    // ...while if `decides_first` already ran and did not flee, `pursue` does not re-roll flight.
+    let mut asked_once = goblin();
+    asked_once.mid_strike_4 = true;
+    assert_eq!(
+        asked_once.decides_first(&wounded(120.0), &mut Script::new(vec![1])),
+        None
+    );
+    assert_eq!(
+        asked_once.pursue(&wounded(120.0), || true, &mut Script::new(vec![0])),
+        None
+    );
 }

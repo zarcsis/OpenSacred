@@ -65,7 +65,14 @@ pub(super) fn behave(
     clock: Res<Clock>,
     (daemon, quests): (Res<Daemon>, Option<Res<crate::rewards::QuestCounts>>),
     mut creatures: Query<
-        (Entity, &mut Transform, &InTheWay, &mut Mind, Option<&Walk>),
+        (
+            Entity,
+            &mut Transform,
+            &InTheWay,
+            &mut Mind,
+            Option<&Walk>,
+            Has<Strikes>,
+        ),
         (
             Without<Body>,
             Without<crate::npcs::Dies>,
@@ -112,7 +119,7 @@ pub(super) fn behave(
     // (`0x4EEE40`): the hero of its side 1 and a type of no exception's.
     let others: Vec<Other> = creatures
         .iter()
-        .map(|(entity, transform, _, mind, _)| Other::of(entity, transform.translation, mind))
+        .map(|(entity, transform, _, mind, ..)| Other::of(entity, transform.translation, mind))
         .chain(std::iter::once(Other {
             entity: the_hero,
             at: hero,
@@ -144,7 +151,7 @@ pub(super) fn behave(
     // attacks, and the hero (`minds::Mind::fears`, #1364).
     let feared: Vec<(Entity, Vec3, bool, u32, bool)> = creatures
         .iter()
-        .map(|(entity, transform, _, mind, _)| {
+        .map(|(entity, transform, _, mind, ..)| {
             (
                 entity,
                 transform.translation,
@@ -167,7 +174,7 @@ pub(super) fn behave(
         let of = |wanted: fn(&Mind) -> bool| -> Vec<(Entity, Vec3)> {
             creatures
                 .iter()
-                .filter(|(_, _, _, mind, _)| wanted(mind))
+                .filter(|(_, _, _, mind, ..)| wanted(mind))
                 .map(|(entity, transform, ..)| (entity, transform.translation))
                 .collect()
         };
@@ -182,9 +189,9 @@ pub(super) fn behave(
     // The creatures that others follow as their partners.
     let followed: std::collections::HashMap<Entity, Partner> = creatures
         .iter()
-        .filter_map(|(_, _, _, mind, _)| mind.partner)
+        .filter_map(|(_, _, _, mind, ..)| mind.partner)
         .filter_map(|partner| {
-            let (_, transform, way, mind, walk) = creatures.get(partner).ok()?;
+            let (_, transform, way, mind, walk, _) = creatures.get(partner).ok()?;
             let kept = (ran.contains(partner), once.contains(partner));
             Some((
                 partner,
@@ -243,10 +250,11 @@ pub(super) fn behave(
     // The last child shooed this tick, which the hero faces (#3150).
     let mut shooed: Option<Vec3> = None;
     let mut stops: Vec<Entity> = Vec::new();
+    let mut cuts: Vec<Entity> = Vec::new();
     // The doings written on others than the one deciding: a meeting's partner's (`0x4FC650`).
     let mut doings: Vec<(Entity, u16)> = Vec::new();
     let mut torches: Vec<(Entity, minds::Torch)> = Vec::new();
-    for (entity, transform, way, mut mind, walk) in &mut creatures {
+    for (entity, transform, way, mut mind, walk, striking) in &mut creatures {
         // A follower keeps by its master instead (`followers`), one whose script's queue runs by
         // its queue (`0x544890` at `0x545B1B`, #1220), and one playing a non-standing clip
         // (`!is_standing`) stands out of the standing action 0.
@@ -951,6 +959,10 @@ pub(super) fn behave(
             }
             continue;
         }
+        // Animals woken in mid-strike return keeping state 2.0 (`0x4EE129`–`0x4EE1A3`, #5909).
+        if striking && mind.is_animal() {
+            continue;
+        }
         // The nearest it fears in its own sector, each within its distance; it flees whatever
         // the hero wears, the effect 855's and set 41's terror being a swooping flyer's (#3596).
         let fear = mind.nearest_feared(
@@ -987,12 +999,20 @@ pub(super) fn behave(
             },
         ));
         // A guard's walk back to its post or its stroll takes it back to the AI's state 0
-        // (`0x4EFCFA`, `0x4EFC5D`).
+        // (`0x4EFCFA`, `0x4EFC5D`), cutting a mid-strike if it was fighting (#5909).
         if mind.is_guard() {
             mind.active = false;
+            if striking {
+                mind.loses_foe();
+                mind.foe = None;
+                cuts.push(entity);
+            }
         }
     }
     let sent: std::collections::HashSet<Entity> = walks.iter().map(|&(entity, _)| entity).collect();
+    for entity in cuts {
+        commands.entity(entity).remove::<Strikes>();
+    }
     for (entity, walk) in walks {
         commands.entity(entity).insert(walk);
     }
@@ -1029,7 +1049,7 @@ pub(super) fn behave(
     // overwritten; a child standing beside its partner keeps it.
     for (leader, at) in playing {
         let (lx, ly) = sector(at);
-        for (entity, transform, _, mut mind, walk) in &mut creatures {
+        for (entity, transform, _, mut mind, walk, _) in &mut creatures {
             let (x, y) = sector(transform.translation);
             let in_state_0 = if mind.partner.is_some() {
                 walk.is_some() || sent.contains(&entity)

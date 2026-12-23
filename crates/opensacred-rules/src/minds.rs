@@ -1395,6 +1395,11 @@ pub struct Mind {
     /// ([`Self::woken_after_shot`]) and a save keeps not.
     #[serde(skip)]
     shot_woken: bool,
+    /// Whether a guard's check or a group alarm sent event `0x100` while a melee strike was
+    /// playing, putting it into AI state `4.0` in mid-strike (`0x4E0300`, #5909); a save keeps it
+    /// not.
+    #[serde(skip)]
+    mid_strike_4: bool,
 }
 
 impl Mind {
@@ -1521,6 +1526,7 @@ impl Mind {
             waits_turned: false,
             decided: false,
             shot_woken: false,
+            mid_strike_4: false,
         }
     }
 
@@ -1669,17 +1675,15 @@ impl Mind {
 
     /// Whether a guard awake attacks the nearest creature hostile to it, standing at `foe`
     /// (`0x4EF150`, `0x4EEE40`): within 500 of it, it sends itself the event `0x100` with the
-    /// creature, which takes the AI's state 4 with it for its target (`0x52FA63`), unless it fights
-    /// already; the state 8 with a ranged weapon, in which it fights at range ([`Self::at_range`],
-    /// #670). Its behaviour waits while it fights.
+    /// creature, which takes the AI's state 4 with it for its target (`0x52FA63`), including when
+    /// woken in mid-strike (docs/re/ai.md, "The guards' mode on a hostile creature", #5909); the
+    /// state 8 with a ranged weapon, in which it fights at range ([`Self::at_range`], #670).
     pub fn guards(&mut self, here: Spot, foe: Spot) -> bool {
-        if !self.active
-            || !self.is_guard()
-            || self.fighting
-            || self.deaf
-            || (foe - here).length() >= GUARD_ATTACKS
-        {
+        if !self.active || !self.is_guard() || self.deaf || (foe - here).length() >= GUARD_ATTACKS {
             return false;
+        }
+        if self.fighting {
+            self.mid_strike_4 = true;
         }
         self.fighting = true;
         self.deciding = true;
@@ -1860,18 +1864,33 @@ impl Mind {
 
     /// As its strike in melee ends, whether the next one chains (`0x4E4CF0`, the attack action's
     /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one whose mark (`+0x25F`,
-    /// [`Self::mark`]) is set chains on a `roll` of 0 of `0..4`, any other always, one whose
-    /// raising cleared its mark among them ([`Self::raised`]). One that does not chain
-    /// and fights takes the sub-state 6 in that tick, decides at its next and strikes, comes on or
-    /// steps back at the one after (`0x4E81EB`–`0x4E81FA`, `0x4E09D7`; docs/re/fight.md, "The
-    /// decision's tick", #4308): it stands through [`Self::takes_up`] for the two ticks, the
-    /// strike's end coming before this tick's. Whether it chains.
-    pub fn ends_strike(&mut self, roll: u32) -> bool {
+    /// [`Self::mark`]) is set chains in one case of four (`rand() % 4 == 0`), and an unmarked NPC
+    /// (`+0x25F == 0`, including one whose raising cleared its mark, [`Self::raised`]) chains in
+    /// four cases of five (`rand() % 5 != 0`, `0x4E7494`–`0x4E775A`, #5910). Every non-chaining
+    /// exit unconditionally overwrites `+0xFC`/`+0xFE`, clearing any mid-strike state 2.0
+    /// (`self.active`, #5909); when fighting, a marked NPC (or class 1) takes sub-state 6
+    /// (`0x4E81EB`–`0x4E81FA`), while an unmarked NPC takes sub-state 0 (`0x4E7B36`–`0x4E7B9F`,
+    /// #5910), standing through [`Self::takes_up`] for the two ticks (`0x4E09D7`; docs/re/fight.md,
+    /// "The decision's tick", #4308). A chaining exit leaves `self.active` and `self.deciding`
+    /// untouched across chained strikes. Whether it chains.
+    pub fn ends_strike(&mut self, rng: &mut impl Dice) -> bool {
         self.shots.reset();
-        let chains = self.class != HEROES && (self.mark() == 0 || roll == 0);
-        if !chains && self.fighting {
-            self.taking_up = DECIDES_IN;
-            self.sixth = true;
+        let unmarked_npc = self.class != HEROES && self.mark() == 0;
+        let chains = if self.class == HEROES {
+            false
+        } else if unmarked_npc {
+            rng.below(5) != 0
+        } else {
+            rng.below(4) == 0
+        };
+        if !chains {
+            self.active = false;
+            self.mid_strike_4 = false;
+            if self.fighting {
+                self.taking_up = DECIDES_IN;
+                self.sixth = !unmarked_npc;
+                self.deciding = unmarked_npc;
+            }
         }
         chains
     }
@@ -1908,10 +1927,24 @@ impl Mind {
     /// held target, give-up, dash, swoop, bow taken again, charge or step's counters.
     pub fn decides_first(&mut self, sight: &Pursuit, rng: &mut impl Dice) -> Option<Pursues> {
         self.asked_first = false;
-        if !self.fighting || self.ranged || sight.striking {
+        if !self.fighting || self.ranged {
             return None;
         }
         let d = (sight.hero - sight.here).length();
+        if sight.striking {
+            // In mid-strike, only AI state 4.0 (`self.mid_strike_4`, reached from a guard's or
+            // group alarm's event `0x100`) runs its checks (`0x4E0300`, #5909): clearing step
+            // counters and shot chain (`0x4E070F`–`0x4E072A`, `0x4E14EF`) and testing wounded
+            // flight (`0x4E0EF9`–`0x4E1180`), skipping dodge, band and specials.
+            if !self.mid_strike_4 {
+                return None;
+            }
+            self.comes = 0;
+            self.mirrors = 0;
+            self.shots.reset();
+            self.asked_first = true;
+            return self.flight(sight, d, rng);
+        }
         let reach = reach_f32(self.size(), sight.hero_size);
         let earlier = self.stands > 0
             || sight.held.is_some()
@@ -1950,7 +1983,9 @@ impl Mind {
     fn flight(&mut self, sight: &Pursuit, d: f32, rng: &mut impl Dice) -> Option<Pursues> {
         let roll = rng.below(FLEES_ONE_IN);
         let health = sight.health?;
-        if sight.striking || !flees(health, d, self, (sight.target_makes, sight.boss), roll) {
+        if (sight.striking && !self.mid_strike_4)
+            || !flees(health, d, self, (sight.target_makes, sight.boss), roll)
+        {
             return None;
         }
         self.decides_in_melee(sight);
@@ -1974,6 +2009,7 @@ impl Mind {
     /// it out of its sub-state 0 ([`Self::sent_at`]), to a walk, a strike or a flight.
     fn decides_in_melee(&mut self, sight: &Pursuit) {
         self.deciding = false;
+        self.mid_strike_4 = false;
         self.shots.reset();
         self.walks_on = false;
         if self.flying
@@ -2230,6 +2266,19 @@ impl Mind {
     /// [`Self::think`] runs it first, and a creature that thinks not, a script's clip or queue
     /// running, still runs it (#3628).
     pub fn run_timer(&mut self, dt: f32, (sliding, flight): (bool, bool), rng: &mut impl Dice) {
+        self.run_timer_with(dt, (sliding, flight), false, rng);
+    }
+
+    /// Runs its timer `dt` seconds on (`0x53947B`–`0x53954A`), waking a timed dormant creature
+    /// including a melee fighter in mid-strike (`striking`, `docs/re/ai.md`, "Dormant and awake",
+    /// #5909).
+    fn run_timer_with(
+        &mut self,
+        dt: f32,
+        (sliding, flight): (bool, bool),
+        striking: bool,
+        rng: &mut impl Dice,
+    ) {
         if !flight {
             if self.clock < COUNT_LEAST {
                 self.clock = 0.0;
@@ -2240,7 +2289,7 @@ impl Mind {
             self.clock += dt;
         }
         if fires(&mut self.clock, self.period) {
-            if self.flags & TIMED != 0 && self.dormant() {
+            if self.flags & TIMED != 0 && self.dormant(striking) {
                 let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
                 self.clock -= jitter - JITTER;
                 self.awake = true;
@@ -2252,23 +2301,29 @@ impl Mind {
     }
 
     /// Whether it is dormant, the AI's state 0 in its sub-state 0, which its timer and
-    /// `sdk_WAKE` wake (`0x53949A`, `0x59F580`): idle ([`Self::idle`]) or standing after its shot
-    /// ([`Self::after_shot`]), with no wake pending.
-    fn dormant(&self) -> bool {
-        !self.awake && (self.idle() || self.after_shot())
+    /// `sdk_WAKE` wake (`0x53949A`, `0x59F580`): idle ([`Self::idle`]), standing after its shot
+    /// ([`Self::after_shot`]), or playing a melee strike before taking state 2 or 4
+    /// (`striking && !self.ranged && !self.mid_strike_4`, #5909), with no wake pending.
+    fn dormant(&self, striking: bool) -> bool {
+        !self.awake
+            && !self.to_door
+            && !self.active
+            && (self.idle()
+                || self.after_shot()
+                || (striking && !self.ranged && !self.mid_strike_4))
     }
 
     /// Woken by `sdk_WAKE` as a foe strikes its master, a follower of the flag 4
     /// ([`escort_woken`]): as [`Self::called`].
     pub fn wake(&mut self) {
-        self.called();
+        self.called(false);
     }
 
     /// Woken by `sdk_WAKE` (`0x59F580`) where it is dormant ([`Self::dormant`]), its timer's
     /// count set to its period (`0x59F5AC`–`0x59F5CF`), so that its timer's next firing wakes
     /// nothing and starts its period again (#4561).
-    fn called(&mut self) {
-        if self.dormant() {
+    fn called(&mut self, striking: bool) {
+        if self.dormant(striking) {
             self.awake = true;
             self.clock = self.period;
         }
@@ -2361,26 +2416,29 @@ impl Mind {
         let mut idle = std::mem::take(&mut self.idle_asked);
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
         // no hostile one on guard (the AI's state 2, which the look, the idle action and its
-        // group's alarm, all of the state 0, do not reach; #3073), nor one whose strike or shot
-        // plays (`0x54782F`); its wake, which skips a held creature (`0x59F580`'s test of
-        // `+0x200` bit `0x40000`), restarts the timer's period, whose firing below wakes nothing
-        // (#4561), and its idle action reaches a held one too (`0x54EA30`). One not hostile it
-        // passes over, waking it not and giving it nothing, while the hero's AI's state is not 0
-        // (`0x547905`).
-        if seen && distance < RANGE && !self.on_guard() && !striking {
+        // group's alarm, all of the state 0, do not reach; #3073); its hostile branch skips one
+        // whose strike or shot plays (`0x54782F`), while its peaceful branch (`0x547944`,
+        // `0x547B3F`) tests `+0xFC == 0 && +0xFE == 0` alone and wakes a peaceful fighter in
+        // mid-strike (#5909). Its wake, which skips a held creature (`0x59F580`'s test of `+0x200`
+        // bit `0x40000`), restarts the timer's period, whose firing below wakes nothing (#4561),
+        // and its idle action reaches a held one too (`0x54EA30`). One not hostile it passes over,
+        // waking it not and giving it nothing, while the hero's AI's state is not 0 (`0x547905`).
+        if seen && distance < RANGE && !self.on_guard() {
             if !self.hostile() {
                 if hero_idle && !self.held {
-                    self.called();
+                    self.called(striking);
                 }
-            } else if self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held) {
-                if !self.held {
-                    self.called();
+            } else if !striking {
+                if self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, looked_held) {
+                    if !self.held {
+                        self.called(striking);
+                    }
+                } else {
+                    idle = true;
                 }
-            } else {
-                idle = true;
             }
         }
-        self.run_timer(dt, (sliding, flight), rng);
+        self.run_timer_with(dt, (sliding, flight), striking, rng);
         if !self.turned {
             self.waits_turned = false;
         }
@@ -2419,15 +2477,15 @@ impl Mind {
             }
             if far {
                 self.clock = FAR_CLOCK;
-            } else if self.after_shot() {
+            } else if self.after_shot() && !striking {
                 // Dormant after its shot, the AI's state 0, it takes its target up in its fight's
                 // update, which has the shot's end (`0x542B20`; docs/re/fight.md, "At range: the
                 // AI's state 8").
                 self.shot_woken = true;
-            } else if striking && !self.fighting {
+            } else if striking {
                 // Woken while its strike or its shot plays, it takes its behaviour whatever its
-                // bit 0, and a creature of no behaviour does nothing (`0x543076`–`0x54308B`,
-                // `0x54440F`).
+                // bit 0 and whether it fights or not, and a creature of no behaviour does nothing
+                // (`0x543076`–`0x54308B`, `0x544401`–`0x544418`, #5909).
                 if self.flags & BEHAVIOURS != 0 {
                     self.active = true;
                 }
@@ -2660,7 +2718,7 @@ impl Mind {
     /// alone"); whether it sends this one, which leaves any other as it is.
     pub fn hears_alarm(&mut self, group: u32, striking: bool) -> bool {
         if self.reached_by_alarm(group, striking) && self.hostile() && !self.deaf {
-            self.answers_alarm();
+            self.answers_alarm(striking);
             true
         } else {
             false
@@ -2691,7 +2749,10 @@ impl Mind {
     /// Sent to its fight by its group's alarm (the event `0x100`, `0x52FA63`), to decide at range
     /// or in melee by what it holds; after its shot ([`Self::after_shot`]) with no test of the idle
     /// take-up that follows a shot, its shots' chain as it was.
-    fn answers_alarm(&mut self) {
+    fn answers_alarm(&mut self, striking: bool) {
+        if striking && !self.ranged {
+            self.mid_strike_4 = true;
+        }
         self.fighting = true;
         self.deciding = true;
         self.shot = false;
@@ -2727,10 +2788,14 @@ impl Mind {
 
     /// Whether its group `group`'s alarm reaches it, in the AI's state 0 whatever its action
     /// (`0x46B17F`): idle ([`Self::idle`]), after its shot or in mid-shot ([`Self::after_shot`]),
-    /// or its strike playing (`striking`), as a strike's order sets the AI's state 0 (`0x4E4CF0`);
-    /// so not one on guard ([`Self::on_guard`], the state 2) nor one going for a door (1).
+    /// or its strike playing in state 0 (`striking && !self.mid_strike_4`), as a strike's order
+    /// sets the AI's state 0 (`0x4E4CF0`); so not one on guard or awake in a behaviour
+    /// (`self.active`, the state 2) nor one going for a door (1).
     fn reached_by_alarm(&self, group: u32, striking: bool) -> bool {
-        self.group == Some(group) && !self.to_door && (self.idle() || self.after_shot() || striking)
+        self.group == Some(group)
+            && !self.to_door
+            && !self.active
+            && (self.idle() || self.after_shot() || (striking && !self.mid_strike_4))
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights a creature
@@ -2742,7 +2807,7 @@ impl Mind {
         if !self.reached_by_alarm(group, striking) || self.deaf {
             return false;
         }
-        self.answers_alarm();
+        self.answers_alarm(striking);
         true
     }
 
@@ -2754,7 +2819,7 @@ impl Mind {
         if !self.reached_by_alarm(group, striking) {
             return false;
         }
-        self.called();
+        self.called(striking);
         true
     }
 
@@ -3135,6 +3200,7 @@ impl Mind {
     /// cleared.
     fn leaves_fight(&mut self) {
         self.fighting = false;
+        self.mid_strike_4 = false;
         self.taking_up = 0;
         self.sixth = false;
         self.walks_on = false;
@@ -4341,6 +4407,27 @@ impl Mind {
         if self.ranged {
             return self.at_range(sight, clear, rng);
         }
+        if sight.striking && self.mid_strike_4 {
+            // Mid-strike AI state 4.0 (`0x4E0300`, #5909): clears step counters and shot chain,
+            // checks give-up, bow switch (`0x4E0C63`) and wounded flight (`0x4E0EF9`–`0x4E1180`),
+            // and otherwise stays in 4.0 leaving the strike playing.
+            let d = (sight.hero - sight.here).length();
+            let reach = reach_f32(self.size(), sight.hero_size);
+            self.comes = 0;
+            self.mirrors = 0;
+            self.shots.reset();
+            if d > GIVES_UP {
+                self.leaves_fight();
+                return Some(Pursues::GivesUp);
+            }
+            if self.takes_bow && d > reach + TAKES_BOW_BEYOND {
+                return Some(self.takes_a_bow(rng));
+            }
+            if !asked && let Some(fled) = self.flight(sight, d, rng) {
+                return Some(fled);
+            }
+            return None;
+        }
         self.decides_in_melee(sight);
         let Pursuit {
             here,
@@ -4993,6 +5080,7 @@ impl Mind {
         self.ranged = true;
         self.armed = true;
         self.deciding = true;
+        self.mid_strike_4 = false;
         self.placing = None;
         self.stepped = false;
         Pursues::TakesBow(bow(&mut |n| rng.below(n)))

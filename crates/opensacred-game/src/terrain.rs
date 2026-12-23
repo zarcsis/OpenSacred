@@ -1014,6 +1014,18 @@ impl Heights {
         }
     }
 
+    /// The level that an impact placed at `cell` with `level` resolves to (`0x5FCCB0`,
+    /// `0x5FCEAE`–`0x5FCFE6`, `0x5FDE26`–`0x5FDE32`; docs/re/fight.md, "Across a building's levels",
+    /// #5915): a floor above ground drops to ground off any building or where the building lacks
+    /// that floor, and a ground impact on a building's mass cell whose floor 1 is walkable snaps
+    /// onto floor 1.
+    pub fn impact_level(&self, cell: (i32, i32), level: Level) -> Level {
+        match level {
+            Some(_) => self.line_level(cell, self.floor_number(level)).flatten(),
+            None => self.flown_level(cell, None),
+        }
+    }
+
     /// The inside layer that a creature or the hero on the ground at a cell it may not walk on
     /// goes onto ([`Self::level_of`]), only where the ground's cell belongs to a building: the
     /// object manager's move keeps an object on a layer above the ground only over a building's

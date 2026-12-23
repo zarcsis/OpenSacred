@@ -24,7 +24,7 @@ fn target_at(here: Spot, level: u32) -> Pursuit {
 
 /// Its melee's decision after a strike that did not chain, two ticks on.
 fn after_strike(mind: &mut Mind, sight: &Pursuit, rolls: Vec<u32>) -> Option<Pursues> {
-    assert!(!mind.ends_strike(1));
+    assert!(!mind.ends_strike(&mut Script::new(vec![1])));
     assert_eq!(mind.takes_up(), TakeUp::Waits);
     assert_eq!(mind.takes_up(), TakeUp::Decides);
     mind.pursue(sight, || true, &mut Script::new(rolls))
@@ -161,7 +161,7 @@ fn a_decision_of_the_sub_state_0_or_a_specials_order_spends_no_dodge() {
     assert!(!ghost.dodge_bit);
     // A special's order that takes the decision of the sub-state 6 flips the bit, and the
     // decision after it is of the sub-state 0.
-    assert!(!ghost.ends_strike(1));
+    assert!(!ghost.ends_strike(&mut Script::new(vec![1])));
     ghost.decides_special();
     assert!(ghost.dodge_bit);
     let decided = ghost.pursue(&sight, || true, &mut Script::new(vec![1; 4]));
@@ -185,7 +185,7 @@ fn a_creature_of_no_dodgers_mark_neither_flips_nor_dodges() {
         "{decided:?}"
     );
     assert!(!goblin.dodge_bit);
-    assert!(!goblin.ends_strike(1));
+    assert!(!goblin.ends_strike(&mut Script::new(vec![1])));
     goblin.decides_special();
     assert!(!goblin.dodge_bit);
     // A dodger's special's order outside a decision of the sub-state 6 flips nothing.
@@ -270,7 +270,7 @@ fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
     // Its first decision of the sub-state 6 dodges before any special is asked; a special's
     // order or a pursuit after it flips the bit no more.
     let mut ghost = ghost();
-    assert!(!ghost.ends_strike(1));
+    assert!(!ghost.ends_strike(&mut Script::new(vec![1])));
     assert_eq!(ghost.takes_up(), TakeUp::Waits);
     assert_eq!(ghost.takes_up(), TakeUp::Decides);
     assert_eq!(
@@ -282,7 +282,7 @@ fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
     assert!(ghost.dodge_bit);
     // Its second flips the bit back, dodges not, and leaves the decision to the specials and
     // the pursuit, which flip it no more.
-    assert!(!ghost.ends_strike(1));
+    assert!(!ghost.ends_strike(&mut Script::new(vec![1])));
     assert_eq!(
         ghost.decides_first(&sight, &mut Script::new(vec![0, 4])),
         None
@@ -311,7 +311,7 @@ fn a_dodgers_decision_that_takes_its_bow_again_or_stands_off_is_left_to_its_purs
         ..sight
     };
     let mut ghost = ghost();
-    assert!(!ghost.ends_strike(1));
+    assert!(!ghost.ends_strike(&mut Script::new(vec![1])));
     assert_eq!(
         ghost.decides_first(&held, &mut Script::new(vec![0, 4])),
         None
@@ -438,7 +438,7 @@ fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_do
     cases.push(("taking its bow beyond", bowman.clone(), bow_at(1.0), true));
     cases.push(("taking its bow at", bowman, bow_at(0.0), false));
     for (name, mut mind, sight, earlier) in cases {
-        assert!(!mind.ends_strike(1), "{name}");
+        assert!(!mind.ends_strike(&mut Script::new(vec![1])), "{name}");
         let fighting = mind.fighting;
         mind.decides_first(&sight, &mut Script::new(vec![1, 0, 4]));
         // Its sub-state kept and its bit left where an earlier answer may take the decision.
@@ -448,7 +448,7 @@ fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_do
     }
     // Its distance is its target's from it: the target at 100,100, it 150 and 40 beyond.
     let mut ghost = ghost();
-    assert!(!ghost.ends_strike(1));
+    assert!(!ghost.ends_strike(&mut Script::new(vec![1])));
     let sight = Pursuit {
         hero: at(100.0, 100.0),
         ..target_at(at(250.0, 140.0), 5)
@@ -463,7 +463,7 @@ fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_do
 fn an_odd_count_written_lets_a_dodger_dodge_at_its_second_decision_an_even_one_at_its_first() {
     let sight = target_at(at(150.0, 40.0), 5);
     let dodges = |ghost: &mut Mind| {
-        assert!(!ghost.ends_strike(1));
+        assert!(!ghost.ends_strike(&mut Script::new(vec![1])));
         matches!(
             ghost.decides_first(&sight, &mut Script::new(vec![0, 4])),
             Some(Pursues::Dodges { .. })
@@ -562,7 +562,7 @@ fn the_guards_stand_flips_not_its_bit_and_leaves_its_decision_of_the_sub_state_6
     // After its run, its decisions of the sub-state 6 stand: none dodges, flips its bit or
     // spends the sub-state.
     guard.stands = casts::MAGE_RUN_STANDS;
-    assert!(!guard.ends_strike(1));
+    assert!(!guard.ends_strike(&mut Script::new(vec![1])));
     assert_eq!(guard.takes_up(), TakeUp::Waits);
     assert_eq!(guard.takes_up(), TakeUp::Decides);
     for left in (0..casts::MAGE_RUN_STANDS).rev() {

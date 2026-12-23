@@ -4432,3 +4432,65 @@ fn a_spells_act_reads_the_heros_level_in_play_at_the_act() {
     assert_eq!(acts.len(), 1);
     assert_eq!(acts[0].level, 3);
 }
+
+#[test]
+fn the_mortar_resolves_its_shells_level_from_its_target_and_landing_cell() {
+    // docs/re/arts.md, "The Dwarf's" (`0x5FCCB0`, #5915): takes the living target's floor if
+    // alive, else the caster's, and resolves the shell's landing floor at `at`.
+    let floor = Some((0, 0, 1));
+    let cell_center = |cx: f32, cy: f32| crate::iso::ground(cx + 0.5, cy + 0.5);
+    let spawn_shell = |hero_at: Vec3,
+                       hero_level: crate::terrain::Level,
+                       target_at: Vec3,
+                       target_level: crate::terrain::Level| {
+        let mut stage = Stage::new(
+            7,
+            weapon_art(1086, [10.0, 0.0], [5.0, 0.0], ([0; 2], [0; 2])),
+        );
+        stage
+            .app
+            .insert_resource(crate::terrain::Heights::built_house());
+        stage.app.world_mut().entity_mut(stage.hero).insert((
+            Transform::from_translation(hero_at),
+            Body::standing_on(hero_level),
+        ));
+        let target = stage.creature(target_at, true, 40);
+        stage
+            .app
+            .world_mut()
+            .entity_mut(target)
+            .insert(crate::crowd::InTheWay::of(0, 0, target_level));
+        stage.play(Playing {
+            style: Style::Mortar,
+            points: vec![0.4],
+            point: target_at,
+            ..Playing::stand_in(target)
+        });
+        stage.run(0.45, true);
+        let world = stage.app.world_mut();
+        let levels: Vec<_> = world
+            .query::<&crate::guns::Shell>()
+            .iter(world)
+            .map(crate::guns::Shell::level)
+            .collect();
+        assert_eq!(levels.len(), 1);
+        levels[0]
+    };
+    // Hero on ground, target on floor 1 inside the house mass (5, 5), > 200 away: shell lands on
+    // floor 1 at (5, 5).
+    assert_eq!(
+        spawn_shell(cell_center(0.0, 5.0), None, cell_center(5.0, 5.0), floor),
+        floor
+    );
+    // Hero on floor 1, target on floor 1 just outside the house at (5, 9): shell drops to ground.
+    assert_eq!(
+        spawn_shell(cell_center(5.0, 5.0), floor, cell_center(5.0, 9.0), floor),
+        None
+    );
+    // Hero and target both on ground, target pushed onto building mass (5, 5): ground impact snaps
+    // onto floor 1.
+    assert_eq!(
+        spawn_shell(cell_center(0.0, 5.0), None, cell_center(5.0, 5.0), None),
+        floor
+    );
+}

@@ -86,6 +86,12 @@ impl Shell {
             DespawnOnExit(AppState::InGame),
         )
     }
+
+    /// The level on which the shell lands.
+    #[cfg(test)]
+    pub(crate) fn level(&self) -> Level {
+        self.level
+    }
 }
 
 /// Strikes about each shell's point once it lands, and for [`IMPACT_WINDOW`] after where the

@@ -4413,3 +4413,85 @@ fn specials_clock_counts_from_the_runs_first_decision() {
     assert_eq!(minds.specials_clock(112.5), 12.5);
     assert_eq!(minds.specials_elapsed(112.5), 12.5);
 }
+
+#[test]
+fn a_guard_woken_in_mid_strike_switches_foe_or_cuts_its_strike_when_returning_to_post() {
+    // docs/re/ai.md, "The guards' mode on a hostile creature" (`0x4EF150`, #5909): a guard woken
+    // mid-strike switches to a hostile within 500 and keeps its strike running, or cuts its strike
+    // and leaves its fight when strolling / walking home with no hostile within 500.
+    let mut app = App::new();
+    let mut nearest = Nearest::default();
+    nearest.hero_idle = true;
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+            specials_origin: None,
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Clock>()
+        .init_resource::<Daemon>()
+        .insert_resource(open_field())
+        .add_systems(Update, behave);
+    let post = at_cell(10.0, 10.0);
+    app.world_mut().spawn((
+        Transform::from_translation(post + Vec3::X * 200.0),
+        Body::standing(),
+    ));
+    let old_foe = app.world_mut().spawn_empty().id();
+    let new_foe_mind = Mind::new(post, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+    let new_foe = app
+        .world_mut()
+        .spawn((
+            new_foe_mind,
+            Transform::from_translation(post + Vec3::X * 200.0),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    // Case 1: guard woken mid-strike with a hostile within 500 switches its foe and keeps striking.
+    let mut guard_with_foe = Mind::new(post, 0x4000, (false, false), None, [70.0, 180.0], (76, 7));
+    assert!(guard_with_foe.send_at(old_foe));
+    guard_with_foe.active = true;
+    let switching = app
+        .world_mut()
+        .spawn((
+            guard_with_foe,
+            Transform::from_translation(post),
+            InTheWay::of(0, 0, None),
+            Strikes::at(old_foe, 0),
+        ))
+        .id();
+    // Case 2: guard woken mid-strike far from its post with no hostile within 500 walks home,
+    // cutting its strike and leaving its fight.
+    let far_post = at_cell(24.0, 10.0);
+    let mut guard_alone = Mind::new(
+        far_post,
+        0x4000,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 7),
+    );
+    assert!(guard_alone.send_at(old_foe));
+    guard_alone.active = true;
+    let returning = app
+        .world_mut()
+        .spawn((
+            guard_alone,
+            Transform::from_translation(far_post + Vec3::X * 200.0),
+            InTheWay::of(0, 0, None),
+            Strikes::at(old_foe, 0),
+        ))
+        .id();
+    app.update();
+    let switched_mind = app.world().get::<Mind>(switching).unwrap();
+    assert_eq!(switched_mind.foe(), Some(new_foe));
+    assert!(switched_mind.fighting());
+    assert!(app.world().get::<Strikes>(switching).is_some());
+
+    let returned_mind = app.world().get::<Mind>(returning).unwrap();
+    assert!(!returned_mind.fighting() && returned_mind.foe().is_none());
+    assert!(app.world().get::<Strikes>(returning).is_none());
+    assert!(app.world().get::<Walk>(returning).is_some());
+}
