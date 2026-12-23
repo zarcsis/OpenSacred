@@ -40,22 +40,27 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result};
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::RenderLayers;
+use bevy::core_pipeline::core_3d::{Transparent3d, TransparentSortingInfo3d};
 use bevy::math::DVec3;
 use bevy::mesh::{
     Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat,
 };
 use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
 use bevy::prelude::{
-    AlphaMode, App, Asset, AssetServer, Assets, Commands, Entity, FromWorld, Handle, Image, Mesh,
-    Mesh3d, MeshMaterial3d, Plugin, Res, ResMut, Resource, Startup, TypePath, Vec2, Vec3, Vec4,
-    Visibility,
+    Added, AlphaMode, App, Asset, AssetServer, Assets, Commands, Entity, FromWorld, Handle, Image,
+    IntoScheduleConfigs, Mesh, Mesh3d, MeshMaterial3d, Plugin, Query, RemovedComponents, Res,
+    ResMut, Resource, Startup, TypePath, Vec2, Vec3, Vec4, Visibility,
 };
+use bevy::render::render_phase::{PhaseItem as _, ViewSortedRenderPhases, sort_phase_system};
 use bevy::render::render_resource::{
     AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, CompareFunction,
     Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension,
     TextureFormat,
 };
 use bevy::render::storage::ShaderBuffer;
+use bevy::render::sync_world::MainEntity;
+use bevy::render::view::ExtractedView;
+use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
 use opensacred_data::texture;
 use opensacred_data::world::{
@@ -331,6 +336,125 @@ impl Material for SpriteMaterial {
     }
 }
 
+/// The anchor of a fading sprite's own translucent mesh ([`sprite_mesh`]), by which
+/// [`sort_fading`] orders its [`Transparent3d`] item in the shader's exact draw order
+/// (`order.wesl`).
+#[derive(bevy::prelude::Component, Clone, Copy, Debug)]
+struct SpriteOrder {
+    /// The sprite's anchor (`ATTRIBUTE_ANCHOR`): cell centre at height 0 and list depth, plus its
+    /// chain place in `w`.
+    anchor: [f32; 4],
+}
+
+/// The anchors of live fading sprites' translucent meshes in the render world, keyed by their
+/// main-world entity.
+#[derive(Resource, Default)]
+struct SpriteOrders(HashMap<MainEntity, [f32; 4]>);
+
+/// Syncs added and despawned [`SpriteOrder`] components into [`SpriteOrders`] in the render world.
+fn extract_sprite_orders(
+    mut orders: ResMut<SpriteOrders>,
+    added: Extract<Query<(Entity, &SpriteOrder), Added<SpriteOrder>>>,
+    mut removed: Extract<RemovedComponents<SpriteOrder>>,
+) {
+    for entity in removed.read() {
+        orders.0.remove(&MainEntity::from(entity));
+    }
+    for (entity, order) in &added {
+        orders.0.insert(MainEntity::from(entity), order.anchor);
+    }
+}
+
+/// Total-order wrapper for `f64` phase sort keys (`f64::total_cmp`).
+#[derive(Clone, Copy)]
+struct SortKey(f64);
+
+impl PartialEq for SortKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.total_cmp(&other.0).is_eq()
+    }
+}
+
+impl Eq for SortKey {}
+
+impl PartialOrd for SortKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for SortKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+/// The `f64` back-to-front sort key of a [`Transparent3d`] item for a view at `cam_pos` with
+/// screen-space `back` (`-forward`) and `right` axes: a fading sprite (`anchor`) uses the exact
+/// `order::toward` formula (`order.wesl`, [`ACROSS`] and [`CHAIN`]) without sector-boundary jumps
+/// or `f32` quantisation at `Layer::Objects.bias()`; any other item keeps `depth_bias` plus its
+/// `mesh_center`'s view-space depth in `f64`.
+fn sort_key(
+    sorting_info: TransparentSortingInfo3d,
+    anchor: Option<[f32; 4]>,
+    cam_pos: DVec3,
+    back: DVec3,
+    right: DVec3,
+) -> f64 {
+    match sorting_info {
+        TransparentSortingInfo3d::AlwaysOnTop => f64::NEG_INFINITY,
+        TransparentSortingInfo3d::Sorted {
+            mesh_center,
+            depth_bias,
+        } => {
+            let depth = match anchor {
+                Some([x, y, z, chain]) => {
+                    let looked_at = cam_pos - back * f64::from(iso::DISTANCE);
+                    let relative = DVec3::new(f64::from(x), f64::from(y), f64::from(z)) - looked_at;
+                    -f64::from(iso::DISTANCE)
+                        + relative.dot(back)
+                        + ACROSS * relative.dot(right)
+                        + CHAIN * f64::from(chain)
+                }
+                None => (mesh_center.as_dvec3() - cam_pos).dot(back),
+            };
+            f64::from(depth_bias) + depth
+        }
+    }
+}
+
+/// Re-sorts each view's [`Transparent3d`] phase that holds fading sprites in `f64` by [`sort_key`]
+/// so [`Pass::Fringe`] agrees with [`Pass::Body`]'s depth order (`order.wesl`) across sector
+/// boundaries, diagonals and cell chains.
+fn sort_fading(
+    views: Query<&ExtractedView>,
+    orders: Res<SpriteOrders>,
+    mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
+) {
+    if orders.0.is_empty() {
+        return;
+    }
+    for view in &views {
+        let Some(phase) = phases.get_mut(&view.retained_view_entity) else {
+            continue;
+        };
+        if !phase
+            .items
+            .values()
+            .any(|item| orders.0.contains_key(&item.main_entity()))
+        {
+            continue;
+        }
+        let cam_pos = view.world_from_view.translation().as_dvec3();
+        let back = view.world_from_view.back().as_dvec3();
+        let right = view.world_from_view.right().as_dvec3();
+        phase.items.sort_by_key(|_, item| {
+            let anchor = orders.0.get(&item.main_entity()).copied();
+            SortKey(sort_key(item.sorting_info, anchor, cam_pos, back, right))
+        });
+    }
+}
+
 /// The sprites' material and its shader.
 pub struct StaticsPlugin;
 
@@ -340,6 +464,17 @@ impl Plugin for StaticsPlugin {
         app.add_plugins(MaterialPlugin::<SpriteMaterial>::default())
             .init_resource::<Fade>()
             .add_systems(Startup, make_shadows);
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app
+                .init_resource::<SpriteOrders>()
+                .add_systems(ExtractSchedule, extract_sprite_orders)
+                .add_systems(
+                    Render,
+                    sort_fading
+                        .after(sort_phase_system::<Transparent3d>)
+                        .in_set(RenderSystems::PhaseSort),
+                );
+        }
     }
 }
 
@@ -1790,11 +1925,17 @@ pub fn spawn(
         // mesh of its own, ordered among the blended things by its place (#3866): the opaque pass
         // and the veil keep the whole batch.
         let split = passes.len() == 2 && !batch.sprites.is_empty();
-        let sprites: Vec<Handle<Mesh>> = if split {
+        let sprites: Vec<(Handle<Mesh>, Option<[f32; 4]>)> = if split {
             batch
                 .sprites
                 .iter()
-                .map(|firsts| meshes.add(sprite_mesh(&batch, firsts)))
+                .map(|firsts| {
+                    let anchor = firsts
+                        .first()
+                        .and_then(|&first| usize::try_from(first).ok())
+                        .and_then(|first| batch.anchors.get(first).copied());
+                    (meshes.add(sprite_mesh(&batch, firsts)), anchor)
+                })
                 .collect()
         } else {
             Vec::new()
@@ -1815,16 +1956,20 @@ pub fn spawn(
                     (1, true) => fringe.clone()?,
                     _ => mesh.clone(),
                 };
-                Some((mesh, material, None))
+                Some((mesh, material, None, None))
             });
         let sprites = sprites
             .into_iter()
-            .filter_map(|sprite| Some((sprite, fringe_material.clone()?, None)));
-        let veil = veil.map(|(material, layers)| (mesh.clone(), material, layers));
-        for (pass, (mesh, material, layers)) in passes.chain(veil).chain(sprites).enumerate() {
+            .filter_map(|(sprite, anchor)| Some((sprite, fringe_material.clone()?, None, anchor)));
+        let veil = veil.map(|(material, layers)| (mesh.clone(), material, layers, None));
+        for (pass, (mesh, material, layers, order)) in passes.chain(veil).chain(sprites).enumerate()
+        {
             let mut entity = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
             if let Some(layers) = layers {
                 entity.insert(layers);
+            }
+            if let Some(anchor) = order {
+                entity.insert(SpriteOrder { anchor });
             }
             // The body's pass keeps the batch's fading sprites, once.
             if pass == 0
@@ -1864,20 +2009,9 @@ fn batch_mesh(batch: &Batch, indices: Vec<u32>) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-/// How far toward the camera, in world units, a sprite's own mesh lies per world unit that its
-/// anchor lies right of its sector's middle ([`sprite_mesh`]): the shader's `ACROSS`, by which of
-/// two sprites on one diagonal, at one depth, the original draws the one further right later.
-const SORT_ACROSS: f32 = 0.002;
-
-/// The mesh of the quads of one sprite of `batch` whose first vertices are `firsts`, its
-/// vertices `batch`'s, its positions, which serve Bevy's culling and the blended things' order
-/// alone, laid toward the camera by [`SORT_ACROSS`] of the anchor's place right of its sector's
-/// middle (#3866). Its vertices lie in the plane of the screen through its anchor ([`Spot::at`]),
-/// so that Bevy, which orders the blended meshes by their centres, draws the translucent texels
-/// of the fading sprites in the original's order of their places, the rows, where a batch of a
-/// sector's sprites sorts by the sector's middle alone; the sprites of one cell keep their
-/// batch's order. The positions move along the line of sight alone, which leaves them where they
-/// show; the sector's middle keeps the move to a few units, under a row's step of some 30.
+/// The mesh of the quads of one sprite of `batch` whose first vertices are `firsts`, its vertices
+/// `batch`'s, lying in the plane of the screen through its anchor ([`Spot::at`]) for culling,
+/// while [`sort_fading`] orders its translucent draw by [`SpriteOrder`] in full `f64` precision.
 fn sprite_mesh(batch: &Batch, firsts: &[u32]) -> Mesh {
     let vertices: Vec<usize> = firsts
         .iter()
@@ -1891,17 +2025,9 @@ fn sprite_mesh(batch: &Batch, firsts: &[u32]) -> Mesh {
             .collect()
     };
     let anchors = take(&batch.anchors);
-    let shift = anchors.first().map_or(0.0, |&[x, _, z, _]| {
-        let side = opensacred_data::world::SIDE as f32;
-        let middle = |at: f32| ((at / iso::CELL / side).floor() + 0.5) * side * iso::CELL;
-        let off = Vec3::new(x - middle(x), 0.0, z - middle(z));
-        SORT_ACROSS * off.dot(iso::right())
-    });
-    let toward = -iso::forward() * shift;
     let positions: Vec<[f32; 3]> = vertices
         .iter()
-        .filter_map(|&i| batch.positions.get(i))
-        .map(|&p| (Vec3::from(p) + toward).to_array())
+        .filter_map(|&i| batch.positions.get(i).copied())
         .collect();
     let pick2 = |values: &[[f32; 2]]| -> Vec<[f32; 2]> {
         vertices
@@ -2801,29 +2927,18 @@ pub(crate) mod tests {
         assert_eq!(batch.sprites, [vec![12], vec![4]]);
         let fringe: Vec<u32> = batch.fringe.chunks(6).map(|q| q[0] / 4).collect();
         assert_eq!(fringe, [0, 2]);
-        // A sprite's own mesh: its quad's vertices, moved along the line of sight alone, toward
-        // the camera by `ACROSS` of its anchor right of its sector's middle.
+        // A sprite's own mesh keeps its quad's positions in the screen plane through its anchor.
         let mesh = sprite_mesh(batch, &batch.sprites[1]);
         let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
             mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         else {
             panic!("no positions");
         };
-        assert_eq!(positions.len(), 4);
-        let side = opensacred_data::world::SIDE as f32 * iso::CELL;
-        let middle = Vec3::new(side / 2.0, 0.0, side / 2.0);
-        let second_at = Vec3::new(second[0], second[1], second[2]);
-        let shift = SORT_ACROSS * (second_at - middle).dot(iso::right());
-        for (moved, was) in positions.iter().zip(&batch.positions[4..8]) {
-            let off = Vec3::from(*moved) - Vec3::from(*was);
-            assert!((off.dot(-iso::forward()) - shift).abs() < 1e-3, "{off}");
-            assert!(off.dot(iso::right()).abs() < 1e-3 && off.dot(iso::up()).abs() < 1e-3);
-        }
+        assert_eq!(positions, &batch.positions[4..8]);
         let Some(bevy::mesh::Indices::U32(indices)) = mesh.indices() else {
             panic!("no indices");
         };
         assert_eq!(indices, &[0, 2, 1, 0, 3, 2]);
-        assert!((f64::from(SORT_ACROSS) - ACROSS).abs() < 1e-9);
         assert!(batch.fading.iter().all(|faded| {
             let [x0, y0, x1, y1] = faded.rect;
             (x1 - x0, y1 - y0) == (8.0, 8.0) && faded.near == nearness(faded.anchor)
@@ -3251,5 +3366,95 @@ pub(crate) mod tests {
             [[-4.0, 264.0], [12.0, 264.0], [12.0, 272.0], [-4.0, 272.0]]
         );
         assert_eq!(list1.uvs[0], [320.0 / 512.0, 128.0 / 512.0]);
+    }
+
+    #[test]
+    fn fading_sort_key_matches_nearness_across_sectors_diagonals_and_chains() {
+        let back = -iso::forward().as_dvec3();
+        let right = iso::right().as_dvec3();
+        let looked_at = iso::ground(3479.5, 2426.5).as_dvec3();
+        let cam_pos = looked_at + back * f64::from(iso::DISTANCE);
+        let sprite_key = |cx: f32, cy: f32, chain: f32| {
+            let g = iso::ground(cx, cy);
+            let anchor = [g.x, g.y, g.z, chain];
+            let info = TransparentSortingInfo3d::Sorted {
+                mesh_center: g,
+                depth_bias: Layer::Objects.bias(),
+            };
+            (
+                nearness(anchor),
+                sort_key(info, Some(anchor), cam_pos, back, right),
+            )
+        };
+        // Same diagonal across a sector boundary (54,38 vs 54,37): the sprite further right
+        // sorts later, matching `nearness` (`order.wesl`).
+        let (left_near, left_key) = sprite_key(3481.5, 2433.5, 0.0);
+        let (right_near, right_key) = sprite_key(3483.5, 2431.5, 0.0);
+        assert!(left_near < right_near);
+        assert!(left_key < right_key);
+        // Adjacent cells on the same diagonal within one sector: `f64` keeps the 0.152-unit step
+        // that `f32` quantisation at `Layer::Objects.bias()` rounded to a tie.
+        let (adj_left_near, adj_left_key) = sprite_key(3494.5, 2444.5, 0.0);
+        let (adj_right_near, adj_right_key) = sprite_key(3495.5, 2443.5, 0.0);
+        assert!(adj_left_near < adj_right_near);
+        assert!(adj_left_key < adj_right_key);
+        // Same cell, consecutive chain slots: `CHAIN` (0.0045) is preserved.
+        let (chain0_near, chain0_key) = sprite_key(3483.5, 2431.5, 0.0);
+        let (chain1_near, chain1_key) = sprite_key(3483.5, 2431.5, 1.0);
+        assert!(chain0_near < chain1_near);
+        assert!(chain0_key < chain1_key);
+        // Layers stay strictly separated and `AlwaysOnTop` stays first.
+        let shadow_key = sort_key(
+            TransparentSortingInfo3d::Sorted {
+                mesh_center: iso::ground(3483.5, 2431.5),
+                depth_bias: Layer::Shadows.bias(),
+            },
+            None,
+            cam_pos,
+            back,
+            right,
+        );
+        let glow_key = sort_key(
+            TransparentSortingInfo3d::Sorted {
+                mesh_center: iso::ground(3483.5, 2431.5),
+                depth_bias: Layer::Glows.bias(),
+            },
+            None,
+            cam_pos,
+            back,
+            right,
+        );
+        let top_key = sort_key(
+            TransparentSortingInfo3d::AlwaysOnTop,
+            None,
+            cam_pos,
+            back,
+            right,
+        );
+        assert!(top_key < shadow_key);
+        assert!(shadow_key < left_key);
+        assert!(right_key < glow_key);
+        // Non-sprite meshes in `Layer::Objects` interleave by row depth with fading sprites.
+        let earlier_row = sort_key(
+            TransparentSortingInfo3d::Sorted {
+                mesh_center: iso::ground(3481.5, 2432.5),
+                depth_bias: Layer::Objects.bias(),
+            },
+            None,
+            cam_pos,
+            back,
+            right,
+        );
+        let later_row = sort_key(
+            TransparentSortingInfo3d::Sorted {
+                mesh_center: iso::ground(3481.5, 2434.5),
+                depth_bias: Layer::Objects.bias(),
+            },
+            None,
+            cam_pos,
+            back,
+            right,
+        );
+        assert!(earlier_row < left_key && right_key < later_row);
     }
 }
