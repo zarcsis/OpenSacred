@@ -1024,6 +1024,9 @@ struct Sheet {
     /// the panel of a hovered skill's level: its lines and their colours.
     shield: bool,
     effects: Option<Vec<(String, u32)>>,
+    /// Whether the hovered skill's effects panel takes the smaller font 7 ([`effects_small`]);
+    /// none while no effects panel shows or before the font loads to measure its lines' widths.
+    effects_small: Option<bool>,
     /// The selected art's line and panel.
     art: ArtValues,
     /// While a portrait of the column is under the mouse (`0x75B340`, #1546): whether it is the
@@ -1091,20 +1094,56 @@ fn effects(texts: &Texts, sheet: &Sheet, rules: &Rules) -> Option<Vec<(String, u
     Some(lines)
 }
 
-/// The panel's lines' step and font's size: the window's where they fit the description's box,
-/// else the smaller font 7's (**estimate** by the original's frame of ten lines in 152 pixels).
-fn effects_lettering(lines: usize) -> (f32, f32) {
+/// Whether the skill-level effects panel needs the smaller font 7 (`0x6ABEA3`–`0x6AC0D0`): font 7
+/// whenever the lines' height in font 1 (`0x6AC07D`, [`FONT_1_HEIGHT`]) exceeds the lower panel's
+/// height (`0x017EA03E`, [`DESCRIPTION`]) or their widest line (`0x650F70`, `widest`) exceeds its
+/// un-inset width (`0x017EA03C`, [`EFFECTS_MAX_WIDTH`]); none while height fits and the font has
+/// not loaded yet to measure `widest`.
+fn effects_small(lines: usize, widest: Option<f32>) -> Option<bool> {
     let rows = f32::from(u8::try_from(lines).unwrap_or(u8::MAX));
-    if rows * ROW <= DESCRIPTION_FILL.height() {
-        (ROW, FONT_SIZE)
-    } else {
+    if rows * FONT_1_HEIGHT > DESCRIPTION.height() {
+        return Some(true);
+    }
+    widest.map(|width| width > EFFECTS_MAX_WIDTH)
+}
+
+/// The effects panel's line step and font size: font 7 ([`SMALL_ROW`], [`SMALL_FONT_SIZE`]) where
+/// `small` holds, else font 1 ([`ROW`], [`FONT_SIZE`]).
+fn effects_lettering(small: bool) -> (f32, f32) {
+    if small {
         (SMALL_ROW, SMALL_FONT_SIZE)
+    } else {
+        (ROW, FONT_SIZE)
     }
 }
 
-/// The font 7's line and size (**estimate**).
-const SMALL_ROW: f32 = 15.0;
-const SMALL_FONT_SIZE: f32 = 16.0;
+/// The widest line of `lines` in `font` at `size` pixels an em, unkerned as Bevy's shaper lays
+/// out the game's texts (`kerning`), or none where `font` does not parse.
+fn widest_line(font: &[u8], lines: &[(String, u32)], size: f32) -> Option<f32> {
+    let face = swash::FontRef::from_index(font, 0)?;
+    let metrics = face.glyph_metrics(&[]).scale(size);
+    let charmap = face.charmap();
+    let widest = lines
+        .iter()
+        .map(|(line, _)| {
+            line.chars()
+                .map(|c| metrics.advance_width(charmap.map(c)))
+                .sum::<f32>()
+        })
+        .fold(0.0_f32, f32::max);
+    Some(widest)
+}
+
+/// Font 1's `tmHeight` (`0x651780`) that `0x6AC07D` multiplies the skill-effects lines by.
+const FONT_1_HEIGHT: f32 = 20.0;
+/// The lower panel's un-inset width (`0x017EA03C`) that `0x6AC08E` compares the measured skill
+/// effects' widest line against, reaching the fill's right edge from [`DESCRIPTION`]'s left.
+const EFFECTS_MAX_WIDTH: f32 = 246.0;
+/// Font 7's (`AntiquaSSK 8`, `0xA1CDB4`) `tmHeight` (`0x64DCB0`) and size in Bevy, as the
+/// options' and the saves' windows' labels use it (docs/re/interface.md, "The wrapped texts'
+/// lines (`cFontTTF2`)").
+const SMALL_ROW: f32 = 13.0;
+const SMALL_FONT_SIZE: f32 = 13.0;
 
 /// The description of the row that the mouse is over in `sheet` (`0x6ABDC6`, `0x6AC14E`): a
 /// skill's name, or a skill to learn, its name (9399 + the skill) and its text (9499 + the
@@ -1391,6 +1430,7 @@ fn sheet(
         description: None,
         shield: false,
         effects: None,
+        effects_small: None,
         art: ArtValues::default(),
         portrait: None,
         first: Scroll::default(),
@@ -1476,7 +1516,12 @@ fn said<'a>(sheet: &'a Sheet, name: &str) -> &'a str {
 fn show(
     mut commands: Commands,
     shown: Option<Res<Shown>>,
-    (images, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
+    (images, assets, typefaces, texts): (
+        Res<UiImages>,
+        Res<AssetServer>,
+        Res<Assets<Font>>,
+        Option<Res<Texts>>,
+    ),
     (experience, arts, pack, foe, played): (
         Res<Experience>,
         Option<Res<HeroArts>>,
@@ -1635,6 +1680,13 @@ fn show(
             sheet.effects = texts
                 .as_deref()
                 .and_then(|texts| effects(texts, &sheet, &rules));
+            sheet.effects_small = sheet.effects.as_deref().and_then(|lines| {
+                let handle: Handle<Font> = assets.load_tracked(FONT);
+                let widest = typefaces
+                    .get(&handle)
+                    .and_then(|face| widest_line(face.data.as_ref(), lines, FONT_SIZE));
+                effects_small(lines.len(), widest)
+            });
             sheet
         });
     if *last == current {
@@ -1926,32 +1978,53 @@ fn show(
             );
         }
     }
-    // A skill's level's panel, line by line in the box, in the smaller font where they do not fit.
+    // A skill's level's panel in the box, in font 7 where it does not fit font 1 by height or
+    // width (`0x6ABEA3`–`0x6AC0D0`); font 7 wraps at word boundaries if a line still exceeds the
+    // panel's width.
     if let Some(lines) = &sheet.effects {
-        let (step, size) = effects_lettering(lines.len());
-        for (k, (line, colour)) in (0_u8..).zip(lines) {
-            let child = commands
-                .spawn((
-                    Text::new(line.clone()),
-                    TextFont {
-                        font: font.clone().into(),
-                        font_size: FontSize::Px(size),
-                        ..default()
-                    },
-                    TextLayout {
-                        linebreak: LineBreak::NoWrap,
-                        ..default()
-                    },
-                    TextColor(argb(*colour)),
-                    bar::placed(
-                        DESCRIPTION.min + Vec2::new(0.0, step * f32::from(k)),
-                        Vec2::new(DESCRIPTION.width(), step),
-                    ),
-                    Pickable::IGNORE,
-                ))
-                .id();
-            commands.entity(window).add_child(child);
-        }
+        let small = sheet.effects_small.unwrap_or(false);
+        let (step, size) = effects_lettering(small);
+        let text_font = TextFont {
+            font: font.clone().into(),
+            font_size: FontSize::Px(size),
+            ..default()
+        };
+        let linebreak = if small {
+            LineBreak::WordBoundary
+        } else {
+            LineBreak::NoWrap
+        };
+        let block = commands
+            .spawn((
+                Text::default(),
+                text_font.clone(),
+                bevy::text::LineHeight::Px(step),
+                TextLayout::new(bevy::text::Justify::Left, linebreak),
+                TextColor(argb(WHITE)),
+                bar::placed(
+                    DESCRIPTION.min,
+                    Vec2::new(EFFECTS_MAX_WIDTH, DESCRIPTION.height()),
+                ),
+                Pickable::IGNORE,
+            ))
+            .with_children(|block| {
+                let last = lines.len().saturating_sub(1);
+                for (k, (line, colour)) in lines.iter().enumerate() {
+                    let words = if k < last {
+                        format!("{line}\n")
+                    } else {
+                        line.clone()
+                    };
+                    block.spawn((
+                        TextSpan::new(words),
+                        text_font.clone(),
+                        bevy::text::LineHeight::Px(step),
+                        TextColor(argb(*colour)),
+                    ));
+                }
+            })
+            .id();
+        commands.entity(window).add_child(block);
         finish(&mut commands, window, (&images, &assets), &sheet);
         return;
     }
@@ -3117,6 +3190,27 @@ mod tests {
             pluses(&new, (0, 8), (false, true)),
             [0, 1, 2, 3, 4, 5, 6, 7]
         );
+    }
+
+    #[test]
+    fn the_effects_panel_takes_font_7_when_height_or_width_exceeds_the_panel() {
+        // Up to 7 lines and at most the lower panel's width stay in font 1.
+        assert_eq!(effects_small(4, Some(200.0)), Some(false));
+        assert_eq!(effects_small(7, Some(EFFECTS_MAX_WIDTH)), Some(false));
+        assert_eq!(effects_lettering(false), (ROW, FONT_SIZE));
+        // A wide short panel (such as Disarming's 4 lines) switches to font 7.
+        assert_eq!(effects_small(4, Some(EFFECTS_MAX_WIDTH + 0.5)), Some(true));
+        // Eight lines exceed the lower panel's height in font 1 even before width is known.
+        assert_eq!(effects_small(8, Some(100.0)), Some(true));
+        assert_eq!(effects_small(8, None), Some(true));
+        // Before the font loads, a short panel waits to measure its width.
+        assert_eq!(effects_small(4, None), None);
+        // Armor's 12 lines fit inside the lower panel's height in font 7.
+        let (step, size) = effects_lettering(true);
+        assert_eq!((step, size), (SMALL_ROW, SMALL_FONT_SIZE));
+        assert!(12.0 * step <= DESCRIPTION.height());
+        // Invalid font bytes yield no width.
+        assert_eq!(widest_line(&[], &[("abc".into(), WHITE)], FONT_SIZE), None);
     }
 
     #[test]
