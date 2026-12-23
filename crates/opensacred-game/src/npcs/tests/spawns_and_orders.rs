@@ -706,3 +706,139 @@ fn pre_opened_trigger_on_nibble_two_cell_becomes_walkable_on_sector_entry() {
     assert!(heights.walkable_on((1, 0), None));
     assert!(!heights.walkable_on((2, 0), None));
 }
+
+/// Any floor-0 placement outside [`entities::FX_NO_LIFT`] on a building's mass whose floor 1 is
+/// walkable lifts onto floor 1 and hides while the building's state is outside; excluded FX
+/// boundary types, negative layers, doors on entrances, non-building cells and unwalkable floor-1
+/// cells stay on layer 0.
+#[test]
+fn non_fx_objects_on_a_buildings_mass_lift_onto_floor_1_and_hide_outside() {
+    use bevy::prelude::Visibility;
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::app::TaskPoolPlugin::default(),
+        bevy::asset::AssetPlugin::default(),
+    ))
+    .init_asset::<Gltf>()
+    .init_asset::<WorldAsset>()
+    .init_asset::<Image>();
+    let assets = app.world().resource::<AssetServer>().clone();
+    let heights = Heights::built_house();
+    let outside = buildings::Buildings::default();
+    let inside = buildings::Buildings::inside((4, 4), 1);
+    let floor1 = Some((0, 0, 1));
+    let rules = fight::Rules::default();
+    let templates = fight::Templates::default();
+    let base_kind = Kind {
+        model: "models/chest.glb".to_owned(),
+        texture: None,
+        size: 130.0,
+        speed: [70.0, 180.0],
+        class: 0,
+        base: fight::Base::default(),
+        flags: 0,
+        casts: true,
+        woman: false,
+    };
+    let make_placement = |cell: (u32, u32), object: bool, type_id: u32, door: bool| {
+        let mut placement = template(type_id, &base_kind, &motions::Slots::default());
+        placement.cell = cell;
+        placement.layer = 0;
+        placement.object = object;
+        placement.blocks = object && !door;
+        placement.door = door;
+        placement
+    };
+    let spawn_with =
+        |world: &mut bevy::prelude::World, placement: &Placement, states: &buildings::Buildings| {
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            let entity = spawn(
+                &mut commands,
+                placement,
+                &heights,
+                states,
+                &assets,
+                (1, &rules, &templates, &[]),
+            );
+            queue.apply(world);
+            entity
+        };
+
+    // Chest (type 5201) on building mass (5, 5): lifts onto floor 1, hidden outside, shown inside.
+    let chest = make_placement((5, 5), true, 5201, false);
+    let chest_out = spawn_with(app.world_mut(), &chest, &outside);
+    let chest_in = spawn_with(app.world_mut(), &chest, &inside);
+    assert_eq!(app.world().get::<Object>(chest_out).unwrap().level, floor1);
+    assert_eq!(
+        app.world().get::<crowd::InTheWay>(chest_out).unwrap().level,
+        floor1
+    );
+    assert_eq!(
+        app.world().get::<buildings::Layered>(chest_out),
+        Some(&buildings::Layered {
+            building: Some((4, 4)),
+            layer: 1,
+            open: false,
+        })
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(chest_out),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(chest_in),
+        Some(&Visibility::Inherited)
+    );
+
+    // Boundary types just outside [`entities::FX_NO_LIFT`] lift onto floor 1 and hide outside.
+    for type_id in [0x2FF, 0x39D] {
+        let placement = make_placement((5, 5), true, type_id, false);
+        let entity = spawn_with(app.world_mut(), &placement, &outside);
+        assert_eq!(
+            app.world().get::<Object>(entity).unwrap().level,
+            floor1,
+            "type {type_id:#x} should lift"
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(entity),
+            Some(&Visibility::Hidden)
+        );
+    }
+
+    // FX boundary types inside [`entities::FX_NO_LIFT`] stay on layer 0 even on building mass.
+    for type_id in [0x300, 886, 0x39C] {
+        let placement = make_placement((5, 5), true, type_id, false);
+        let entity = spawn_with(app.world_mut(), &placement, &outside);
+        assert_eq!(
+            app.world().get::<Object>(entity).unwrap().level,
+            None,
+            "FX type {type_id:#x} must stay on ground"
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(entity),
+            Some(&Visibility::Inherited)
+        );
+    }
+
+    // Door on entrance cell (5, 6, nibble 9), chest on non-building cell (7, 5) under floor 1,
+    // and chest on mass cell (4, 4) whose floor 1 is unwalkable all stay on layer 0.
+    for placement in [
+        make_placement((5, 6), true, 5650, true),
+        make_placement((7, 5), true, 5201, false),
+        make_placement((4, 4), true, 5201, false),
+    ] {
+        let entity = spawn_with(app.world_mut(), &placement, &outside);
+        assert_eq!(
+            app.world().get::<Object>(entity).unwrap().level,
+            None,
+            "placement at {:?} should stay on ground",
+            placement.cell
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(entity),
+            Some(&Visibility::Inherited)
+        );
+    }
+}
