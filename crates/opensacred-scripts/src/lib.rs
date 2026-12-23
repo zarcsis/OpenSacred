@@ -94,6 +94,12 @@ pub trait Host {
     fn record(&mut self, name: &str, operands: &[Operand], ran: &[bool]) -> Handled;
     /// The value of the variable `name` (`var("name")`), or `None` when never set.
     fn var(&mut self, name: &str) -> Option<i32>;
+    /// Whether the function `function` (its canonical name in the tree's index) may run
+    /// (`0x46BA90`'s quest `SET_UP` guard): by default it may; returning false refuses the call
+    /// ([`Outcome::Refused`]) without loading its file or calling [`Host::begins`].
+    fn may_run(&mut self, _function: &str) -> bool {
+        true
+    }
     /// The function `function` begins to run, one neither done nor refused: the runner makes its
     /// index the running function's (`0x94E07C`, at `0x46BD0D`).
     fn begins(&mut self, _function: &str) {}
@@ -306,6 +312,12 @@ impl Runtime {
             .map_or(0, |(_, entries)| entries.len())
     }
 
+    /// The canonical name in the tree's index of the function matching `function`, case aside
+    /// (`0x859690`), none where the tree lacks it.
+    pub fn canonical<'a>(&'a self, function: &str) -> Option<&'a str> {
+        self.inner.found(function).map(|(name, _)| name)
+    }
+
     /// Runs the function of the name `function` that stands `entry`-th of those of its name
     /// ([`Self::entries`]), its records reaching `host`: how it ended. A call by the name alone
     /// runs the first, as the client's search of its table finds it (`0x859690`).
@@ -512,6 +524,9 @@ fn run(
         })?;
     if inner.done.borrow().contains(&done_of(entry)) {
         return Ok(Outcome::Done);
+    }
+    if !host.borrow_mut().may_run(function) {
+        return Ok(Outcome::Refused);
     }
     host.borrow_mut().begins(function);
     let outcome = run_entry(lua, inner, entry, function);
@@ -1164,5 +1179,59 @@ mod tests {
         assert!(!refused("InitRg5pools"));
         assert!(!refused("InitRg12"));
         assert!(!refused("Region1Init"));
+    }
+
+    #[test]
+    fn canonical_and_may_run_gate_top_level_and_nested_calls() {
+        struct Gated {
+            allowed: BTreeSet<String>,
+            events: Vec<String>,
+        }
+        impl Host for Gated {
+            fn record(&mut self, name: &str, _: &[Operand], ran: &[bool]) -> Handled {
+                if name == "run_inner" {
+                    return if ran.is_empty() {
+                        Handled::Run("blocked".to_owned())
+                    } else {
+                        self.events.push(format!("ran={}", ran[0]));
+                        Handled::Done
+                    };
+                }
+                self.events.push(name.to_owned());
+                Handled::Done
+            }
+            fn var(&mut self, _: &str) -> Option<i32> {
+                None
+            }
+            fn may_run(&mut self, function: &str) -> bool {
+                self.allowed.contains(function)
+            }
+            fn begins(&mut self, function: &str) {
+                self.events.push(format!("+{function}"));
+            }
+            fn ends(&mut self) {
+                self.events.push("-".to_owned());
+            }
+        }
+        let (runtime, _) = runtime(&[(
+            "gate.luau",
+            "local t = {}\n\
+             t.Outer = function()\n  call(\"BLOCKED\")\n  run_inner({})\n  return true\nend\n\
+             t.blocked = function()\n  hit({})\n  return true\nend\n\
+             return t",
+        )]);
+        assert_eq!(runtime.canonical("BLOCKED"), Some("blocked"));
+        assert_eq!(runtime.canonical("missing"), None);
+        let mut host = Gated {
+            allowed: BTreeSet::from(["Outer".to_owned()]),
+            events: Vec::new(),
+        };
+        assert_eq!(
+            runtime.call("BLOCKED", &mut host).ok(),
+            Some(Outcome::Refused)
+        );
+        assert!(host.events.is_empty());
+        assert_eq!(runtime.call("outer", &mut host).ok(), Some(Outcome::Ran));
+        assert_eq!(host.events, ["+Outer", "ran=false", "-"]);
     }
 }

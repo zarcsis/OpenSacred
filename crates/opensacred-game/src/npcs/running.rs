@@ -213,7 +213,7 @@ pub(crate) fn script_records(
         {
             bevy::log::info!("npcs: the scripts give {item} straight into the hero's backpack");
             npcs.taken.insert(index);
-            taken.write(crate::pickup::Taken(item, None));
+            taken.write(crate::pickup::Taken(item));
         } else {
             bevy::log::info!(
                 "npcs: no room in the hero's backpack for {item}, which lies where its record put it"

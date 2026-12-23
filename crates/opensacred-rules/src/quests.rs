@@ -1259,7 +1259,14 @@ impl Counts {
     /// Counts one of the type `kind` on the first entry of that type (`0x4AA630`, `0x4AAAE0`);
     /// none where no entry counts it.
     pub fn count(&mut self, kind: u32) -> Option<Counted> {
-        let at = self.0.iter().position(|c| c.kind == kind)?;
+        self.count_matching(|entry| entry == kind)
+    }
+
+    /// Counts one on the first entry whose stored type satisfies `matches`, decrementing it and
+    /// removing it at 0 (`0x4AA630`, `0x4AAAE0`): used by `SetOnCollect` so a creature-typed entry
+    /// matches every active `SetDrop` item of that creature without overwriting its stored type.
+    pub fn count_matching(&mut self, mut matches: impl FnMut(u32) -> bool) -> Option<Counted> {
+        let at = self.0.iter().position(|c| matches(c.kind))?;
         let entry = &mut self.0[at];
         entry.left = entry.left.saturating_sub(1);
         if entry.left > 0 {
@@ -1271,14 +1278,9 @@ impl Counts {
         Some(Counted::Done(self.0.remove(at).function))
     }
 
-    /// Gives each entry whose type `item` maps its item's type in its place: `SetOnCollect`'s
-    /// entries of a creature's type count the item of its `SetDrop` (`0x4AAAE0`).
-    pub fn retype(&mut self, item: impl Fn(u32) -> Option<u32>) {
-        for entry in &mut self.0 {
-            if let Some(item) = item(entry.kind) {
-                entry.kind = item;
-            }
-        }
+    /// The active counts as `(kind, left)` pairs, in the order set.
+    pub fn entries(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.0.iter().map(|c| (c.kind, c.left))
     }
 }
 

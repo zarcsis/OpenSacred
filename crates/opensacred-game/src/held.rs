@@ -310,6 +310,8 @@ fn drop_held(
         (cell, level),
         held.dropped,
     );
+    // An item already carried passed `0x558080`'s `SetOnCollect` check (`+0x14` bit `0x4000`).
+    commands.entity(dropped).insert(crate::pickup::Counted);
     if let Some(function) = kept {
         commands
             .entity(dropped)
@@ -395,6 +397,8 @@ fn drop_shifted(
         (cell, level),
         dropped,
     );
+    // An item already carried passed `0x558080`'s `SetOnCollect` check (`+0x14` bit `0x4000`).
+    commands.entity(dropped).insert(crate::pickup::Counted);
     if let Some(function) = kept {
         commands
             .entity(dropped)

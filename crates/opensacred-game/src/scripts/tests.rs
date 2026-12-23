@@ -665,7 +665,8 @@ fn the_kills_and_the_items_collected_run_their_functions_once_counted() {
              F[\"bounty\"] = function()\n\
              set_on_kill { _02 = 691, _05 = \"ok_10252\", _0B = 2 }\n\
              set_drop { _02 = { 38, 6005 }, _0B = 75 }\n\
-             set_on_collect { _02 = 38, _0B = 1, _41 = \"oc_10250\" }\n\
+             set_drop { _02 = { 38, 6006 }, _0B = 50 }\n\
+             set_on_collect { _02 = 38, _0B = 2, _41 = \"oc_10250\" }\n\
              return true\n\
              end\n\
              F[\"OK_10252\"] = function()\n\
@@ -691,18 +692,25 @@ fn the_kills_and_the_items_collected_run_their_functions_once_counted() {
     assert_eq!(last.healths.len(), 1);
     assert_eq!(last.infos.first(), Some(&(3, "res:17631".to_owned())));
     assert!(live.kill(691).healths.is_empty());
-    // The drop of the creature 38 counts as its item is picked up; another item does not.
+    // Both `SetDrop` items of creature 38 satisfy creature-typed `SetOnCollect`; another item
+    // does not.
+    assert_eq!(live.wanted_collect(), [(vec![6005, 6006], 2)]);
     assert!(live.collect(1).is_none());
-    let collected = live.collect(6005).expect("6005 is counted");
+    let first_item = live.collect(6005).expect("6005 is counted");
+    assert!(first_item.healths.is_empty());
+    assert_eq!(first_item.infos, [(3, "count:6005:1:2".to_owned())]);
+    let collected = live.collect(6006).expect("6006 is counted");
     assert_eq!(collected.healths.len(), 1);
     assert_eq!(collected.infos.first(), Some(&(3, "res:17643".to_owned())));
     assert!(live.collect(6005).is_none());
+    assert!(live.collect(6006).is_none());
 }
 
-/// A picked item's line shows over its picker unless the collecting counts the item, which the
-/// original takes before its other branches with no line (docs/re/ai.md, "The lines' senders").
+/// `scripts::collect` counts `TakenForCollect`, records it in `live.state.items` (using `"-1"`
+/// when unnamed so `QuestItems` does not lock up), runs `SetOnCollect` before `Take:`, and syncs
+/// `pickup::Wanted`; `take_for_quest` likewise uses `"-1"` for unnamed `0x8E` items.
 #[test]
-fn a_picked_items_line_shows_unless_the_collecting_counts_it() {
+fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
     let runtime = runtime(&[(
         "start.luau",
         "local F = {}\n\
@@ -710,13 +718,22 @@ fn a_picked_items_line_shows_unless_the_collecting_counts_it() {
              return true\n\
              end\n\
              F[\"gather\"] = function()\n\
-             set_on_collect { _02 = 6005, _0B = 2, _41 = \"oc_1\" }\n\
+             set_on_collect { _02 = 6005, _0B = 1, _41 = \"oc_1\" }\n\
+             return true\n\
+             end\n\
+             F[\"oc_1\"] = function()\n\
+             set_var { _01 = \"order\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             F[\"take_1\"] = function()\n\
+             if test { _48 = { 1, \"order\" } } then set_var { _01 = \"order\", _0B = 2 } end\n\
              return true\n\
              end\n\
              return F",
     )]);
     let mut live = live(runtime);
     live.run_named("gather");
+    let initial_wanted = live.wanted_collect();
     let mut app = bevy::app::App::new();
     app.world_mut().insert_non_send(live);
     app.init_resource::<ObjStates>()
@@ -726,7 +743,7 @@ fn a_picked_items_line_shows_unless_the_collecting_counts_it() {
         .init_resource::<HeroHome>()
         .init_resource::<Infos>()
         .init_resource::<Popups>()
-        .init_resource::<crate::pickup::Pack>()
+        .insert_resource(crate::pickup::Wanted(initial_wanted))
         .add_message::<ScriptSound>()
         .add_message::<ScriptLine>()
         .add_message::<Partikel>()
@@ -737,30 +754,41 @@ fn a_picked_items_line_shows_unless_the_collecting_counts_it() {
         .add_message::<crate::pickup::Given>()
         .add_message::<crate::stashes::RandomItem>()
         .add_message::<crate::rewards::QuestWon>()
-        .add_message::<crate::pickup::Taken>()
-        .add_message::<crate::sfx::Play>()
-        .add_systems(Update, collect);
-    let hero = app.world_mut().spawn_empty().id();
-    let line = |text: &str| {
-        Some((
-            hero,
-            crate::lines::Says::own(text, bevy::color::Color::WHITE),
-        ))
-    };
+        .add_message::<crate::pickup::TakenForCollect>()
+        .add_message::<crate::pickup::TakenForQuest>()
+        .add_systems(Update, (collect, take_for_quest).chain());
     app.world_mut()
-        .write_message(crate::pickup::Taken(6005, line("counted")));
-    app.world_mut()
-        .write_message(crate::pickup::Taken(1711, line("kept")));
+        .write_message(crate::pickup::TakenForCollect {
+            item: 6005,
+            name: None,
+            take: Some("take_1".into()),
+        });
+    app.world_mut().write_message(crate::pickup::TakenForQuest {
+        item: 6048,
+        take: None,
+        index: 0,
+        name: None,
+    });
+    app.world_mut().write_message(crate::pickup::TakenForQuest {
+        item: 6049,
+        take: None,
+        index: 1,
+        name: Some("res:6049".into()),
+    });
     app.update();
-    let shown: Vec<String> = app
-        .world()
-        .get::<crate::lines::Says>(hero)
-        .map(crate::lines::Says::shown)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(text, _, _)| text)
-        .collect();
-    assert_eq!(shown, ["kept"]);
+    let live = app.world().non_send::<Live>();
+    // `oc_1` ran before `take_1` (setting `order` 1 -> 2), and `Wanted` is now empty.
+    assert_eq!(live.variable("order"), 2);
+    assert!(app.world().resource::<crate::pickup::Wanted>().0.is_empty());
+    // Unnamed items use `"-1"` (no key-0 lockup, so subsequent items still enter the list).
+    assert_eq!(
+        live.quests_items(),
+        [
+            (6005, "-1".to_owned()),
+            (6048, "-1".to_owned()),
+            (6049, "res:6049".to_owned()),
+        ]
+    );
 }
 
 #[test]
@@ -787,20 +815,29 @@ fn a_creature_that_its_deaths_function_heals_rises() {
         "start.luau",
         "local F = {}\n\
              F[\"StartCode\"] = function()\n\
+             set_on_kill { _02 = 691, _05 = \"ok_done\", _0B = 2 }\n\
              return true\n\
              end\n\
              F[\"tot2203\"] = function()\n\
+             set_hp { _01 = \"res:17260\", _0B = 0 }\n\
              set_hp { _01 = \"res:17260\", _0B = 50 }\n\
+             set_hp { _01 = \"res:99999\", _0B = 25 }\n\
              return true\n\
              end\n\
-             F[\"tot2\"] = function()\n\
-             set_hp { _01 = \"res:17260\", _0B = 0 }\n\
+             F[\"tot_low\"] = function()\n\
+             set_hp { _01 = \"res:17261\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             F[\"tot_undead\"] = function()\n\
+             set_var { _01 = \"undead_ran\", _0B = 1 }\n\
              return true\n\
              end\n\
              return F",
     )]);
+    let mut live = live(runtime);
+    live.run_named(START);
     let mut app = bevy::app::App::new();
-    app.world_mut().insert_non_send(live(runtime));
+    app.world_mut().insert_non_send(live);
     app.init_resource::<ObjStates>()
         .init_resource::<BuildingStates>()
         .init_resource::<Healths>()
@@ -819,34 +856,107 @@ fn a_creature_that_its_deaths_function_heals_rises() {
         .add_message::<crate::pickup::Given>()
         .add_message::<crate::stashes::RandomItem>()
         .add_message::<crate::rewards::QuestWon>()
-        .add_systems(Update, deaths);
-    let dying = |app: &mut App, function: &str| {
-        let mut functions = quests::DeathFunctions::default();
-        functions.add(function);
-        app.world_mut()
-            .spawn((
-                OnDeath(functions),
-                ScriptName("res:17260".into()),
-                Health {
-                    current: 0,
-                    most: 300,
-                    level: 10,
-                },
-                Dies::default(),
-            ))
-            .id()
-    };
-    // Its function gives it half its health: it rises, its function spent.
-    let target = dying(&mut app, "tot2203");
-    // Its function leaves it at 0: it stays dead.
-    let other = dying(&mut app, "tot2");
+        .add_systems(Update, (deaths, npcs::script_healths).chain());
+    let mut effects_with_bleed = crate::effects::Effects::default();
+    effects_with_bleed.add(opensacred_rules::fight::Effect::new(23, 10.0), 5.0);
+    effects_with_bleed.add(opensacred_rules::fight::Effect::new(7, 10.0), 5.0);
+    let mut target_fns = quests::DeathFunctions::default();
+    target_fns.add("tot2203");
+    let target = app
+        .world_mut()
+        .spawn((
+            OnDeath(target_fns),
+            ScriptName("res:17260".into()),
+            Health {
+                current: 0,
+                most: 300,
+                level: 10,
+            },
+            Dies::default(),
+            Mind::new(
+                bevy::math::Vec3::ZERO,
+                0,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (691, 2),
+            ),
+            effects_with_bleed,
+        ))
+        .id();
+    let mut low_fns = quests::DeathFunctions::default();
+    low_fns.add("tot_low");
+    let low = app
+        .world_mut()
+        .spawn((
+            OnDeath(low_fns),
+            ScriptName("res:17261".into()),
+            Health {
+                current: 0,
+                most: 50,
+                level: 1,
+            },
+            Dies::default(),
+        ))
+        .id();
+    let mut undead_fns = quests::DeathFunctions::default();
+    undead_fns.add("tot_undead");
+    let mut rising_dies = Dies::default();
+    rising_dies.rises = true;
+    let undead = app
+        .world_mut()
+        .spawn((
+            OnDeath(undead_fns),
+            ScriptName("res:17262".into()),
+            Health {
+                current: 0,
+                most: 200,
+                level: 5,
+            },
+            rising_dies,
+            Mind::new(
+                bevy::math::Vec3::ZERO,
+                0,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (691, 2),
+            ),
+        ))
+        .id();
+    let bystander = app
+        .world_mut()
+        .spawn((
+            ScriptName("res:99999".into()),
+            Health {
+                current: 200,
+                most: 200,
+                level: 10,
+            },
+        ))
+        .id();
     app.update();
     let world = app.world();
+    // `target` rose through `0x53E460(1)`: 100% HP (300, not 150), `Dies` gone, effect 23 cleared
+    // while effect 7 stays, `SetOnKill` still counted 1 of 2, and its `SetHP` entries consumed.
     assert!(!world.entity(target).contains::<Dies>());
-    assert_eq!(world.get::<Health>(target).map(|h| h.current), Some(150));
+    assert_eq!(world.get::<Health>(target).map(|h| h.current), Some(300));
     assert!(world.get::<OnDeath>(target).is_some_and(|d| d.0.is_empty()));
-    assert!(world.entity(other).contains::<Dies>());
-    assert_eq!(world.resource::<Healths>().0.len(), 2);
+    let kept_effects = world.get::<crate::effects::Effects>(target).unwrap();
+    assert!(!kept_effects.holds(23) && kept_effects.holds(7));
+    // `low` has `50 * 1 / 100 == 0`: stays dead and does not rise-then-die in `script_healths`.
+    assert!(world.entity(low).contains::<Dies>());
+    assert_eq!(world.get::<Health>(low).map(|h| h.current), Some(0));
+    // Class-5 rising undead skipped `SetOnKill`, yet still ran its `0x05` death function.
+    assert!(world.entity(undead).contains::<Dies>());
+    assert_eq!(world.non_send::<Live>().variable("undead_ran"), 1);
+    assert_eq!(
+        world.resource::<Infos>().0,
+        [(COUNT_MODE, "count:691:1:2".to_owned())]
+    );
+    // `SetHP` for another creature (`res:99999`) was not consumed and ran in `script_healths`.
+    assert_eq!(world.get::<Health>(bystander).map(|h| h.current), Some(50));
+    assert!(world.resource::<Healths>().0.is_empty());
 }
 
 #[test]
@@ -1050,9 +1160,23 @@ fn a_cinema_that_a_function_leaves_on_holds_through_the_runs_after_it() {
         .map(|record| record.kind)
         .collect();
     assert_eq!(kinds, [72, 89]);
-    // Each `SetCinemaMode` and each `SetPlayMode` that ends the modes posted its flag to the
-    // interface, the last whatever the modes were (#2393).
+    // Each `SetAnimMode`, `SetCinemaMode` and `SetPlayMode` that ends the modes posted its flag
+    // to the interface, the last whatever the modes were (#2393).
     assert_eq!(live.flags, [true, false, false]);
+    // `SetAnimMode`..`SetPlayMode` emits `[true, false]` (not an unpaired `[false]`).
+    let anim_runtime = self::runtime(&[(
+        "start.luau",
+        "local F = {}\n\
+             F[\"span\"] = function()\n\
+             set_anim_mode {}\n\
+             set_play_mode {}\n\
+             return true\n\
+             end\n\
+             return F",
+    )]);
+    let mut anim_live = self::live(anim_runtime);
+    anim_live.run("span", 0);
+    assert_eq!(anim_live.flags, [true, false]);
     // `SetAnimMode` turns the anim mode on alone.
     let tags = Tags(None);
     assert_eq!(
@@ -1260,6 +1384,16 @@ fn a_create_obj_of_0x61_gives_its_item_and_runs_its_function() {
              create_obj { _01 = \"Res:6050\", _02 = 6050, _04 = \"CPOS:hero\", _41 = \"go11a2\", _62 = true }
              return true
              end
+             F[\"noop\"] = function()
+             return true
+             end
+             F[\"go11a2_between\"] = function()
+             if test { _48 = { 1, \"done_between\" } } then return true end
+             set_var { _01 = \"done_between\", _0B = 1 }
+             call(\"noop\")
+             create_obj { _01 = \"Res:6051\", _02 = 6051, _04 = \"CPOS:hero\", _41 = \"go11a2_between\", _62 = true }
+             return true
+             end
              F[\"lays\"] = function()
              create_obj { _01 = \"Res:6046\", _02 = 6046, _04 = \"CPOS:hero\", _41 = \"take1001\", _61 = true, _8E = true }
              create_obj { _02 = 5218, _04 = { 3421, 3162, 1 }, _29 = \"chest\" }
@@ -1277,12 +1411,20 @@ fn a_create_obj_of_0x61_gives_its_item_and_runs_its_function() {
             .count()
     };
     // Both given with no object, the second's function run in its record's middle, whose
-    // own `CreateObj` of that function gives its item and lays its object (#1256).
+    // own `CreateObj` of that same `Take:` function skips `addMainQuestItem` (`0x48680B`) and
+    // lays its object instead (#1256).
     let effects = live.run_named("gives");
-    assert_eq!(effects.given, [6048, 6049, 6050]);
+    assert_eq!(effects.given, [6048, 6049]);
     let shares: Vec<u32> = effects.healths.iter().map(|set| set.share).collect();
     assert_eq!(shares, [11]);
     assert_eq!(objects(&effects), 1);
+    assert!(!live.state.items.holds("RES:6050"));
+    // After a nested call returns (`self.between == true`, `0x94E07C == -1`), the self-`Take:`
+    // check is bypassed and the item is given.
+    let between = live.run_named("go11a2_between");
+    assert_eq!(between.given, [6051]);
+    assert_eq!(objects(&between), 0);
+    assert!(live.state.items.holds("RES:6051"));
     // A quest's item to lie in the world, and a chest, give nothing and go to `npcs`.
     let effects = live.run_named("lays");
     assert!(effects.given.is_empty());
@@ -2214,6 +2356,7 @@ fn a_region_change_keeps_its_areas_pairs_for_the_create_npcs_after_it() {
              return F",
         )]);
     let mut state = quests::Scripts::default();
+    state.quests.set_up(45, &mut |_| true);
     let mut rng = Rng::of(0, 0, SEED);
     let made = records(
         &runtime,
@@ -2585,4 +2728,165 @@ fn step_on_runs_base_triggers_queued_by_cell_trigger_while_hero_stands() {
             .get("tripped"),
         Some(1)
     );
+}
+
+#[test]
+fn case_mismatched_and_nested_calls_obey_quest_guards_and_timer_limits() {
+    let long_name = "a".repeat(64);
+    let long_source = format!(
+        "local F = {{}}\n\
+         F[\"{long_name}\"] = function()\n\
+         set_var {{ _01 = \"long_ran\", _0B = 1 }}\n\
+         return true\n\
+         end\n\
+         return F"
+    );
+    let runtime = runtime(&[
+        (
+            "start.luau",
+            "local F = {}\n\
+             F[\"caller\"] = function()\n\
+             call(\"auftrag22\")\n\
+             call(\"AUFTRAG22\")\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "quests/22.luau",
+            "local F = {}\n\
+             F[\"auftrag22\"] = function()\n\
+             set_var { _01 = \"q22\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "quests/7.luau",
+            "local F = {}\n\
+             F[\"QIS_Trigger7\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"late7\"] = function()\n\
+             set_var { _01 = \"q7\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "quests/0.luau",
+            "local F = {}\n\
+             F[\"stray\"] = function()\n\
+             set_var { _01 = \"q0\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        ("long.luau", &long_source),
+    ]);
+    let mut live = live(runtime);
+    // Case-mismatched top-level and nested calls into unset-up quest 22 do not run.
+    live.run_named("AUFTRAG22");
+    live.run_named("caller");
+    assert_eq!(live.variable("q22"), 0);
+    // `quests/0.luau` (`+0x48 == 0`) is not gated on quest 0.
+    live.run_named("STRAY");
+    assert_eq!(live.variable("q0"), 1);
+    // Case-mismatched timer for finished quest 7 and `>= 64`-byte timer name do not run.
+    live.transition(Transition::SetUp, 7);
+    live.transition(Transition::Trigger, 7);
+    live.transition(Transition::Exit, 7);
+    live.state.timers.set(1, "LATE7", 5);
+    live.state.timers.set(2, &long_name, 5);
+    live.clock(0);
+    live.clock(10);
+    assert_eq!(live.variable("q7"), 0);
+    assert_eq!(live.variable("long_ran"), 0);
+    // `run_function` canonicalizes before checking `SET_UP`.
+    let mut world = World::new();
+    world.init_resource::<ObjStates>();
+    world.init_resource::<BuildingStates>();
+    world.init_resource::<Healths>();
+    world.init_resource::<WorldRecords>();
+    world.init_resource::<HeroHome>();
+    world.init_resource::<Infos>();
+    world.init_resource::<Popups>();
+    world.insert_non_send(live);
+    let lines = run_function(&mut world, "AUFTRAG22").expect("canonicalizes");
+    assert!(lines[0].contains("waits for its quest 22"), "{lines:?}");
+    assert_eq!(world.non_send::<Live>().variable("q22"), 0);
+}
+
+#[test]
+fn finished_quest_gates_nested_rewards_and_create_obj_unless_between_calls() {
+    let runtime = runtime(&[
+        (
+            "start.luau",
+            "local F = {}\n\
+             F[\"caller\"] = function()\n\
+             call(\"done7\")\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "quests/7.luau",
+            "local F = {}\n\
+             F[\"QIS_Trigger7\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"done7\"] = function()\n\
+             add_gold { _0B = 100 }\n\
+             add_exp { _0B = 200 }\n\
+             prize { _0B = 1 }\n\
+             create_obj { _01 = \"res:6048\", _02 = 6048, _04 = \"CPOS:hero\", _61 = true }\n\
+             create_obj { _02 = 5218, _04 = { 1, 2, 0 } }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "quests/65.luau",
+            "local F = {}\n\
+             F[\"QIS_Trigger65\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"QIS_OnExit65\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"Exit65\"] = function()\n\
+             exit_quest { _0B = 65 }\n\
+             add_gold { _0B = 100 }\n\
+             add_exp { _0B = 200 }\n\
+             prize { _0B = 1 }\n\
+             create_obj { _02 = 5218, _04 = { 1, 2, 0 } }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+    ]);
+    let mut live = live(runtime);
+    for q in [7, 65] {
+        live.transition(Transition::SetUp, q);
+        live.transition(Transition::Trigger, q);
+    }
+    live.transition(Transition::Exit, 7);
+    // Nested call from a non-quest caller into finished quest 7 blocks rewards and `CreateObj`.
+    let blocked = live.run_named("caller");
+    assert!(blocked.given.is_empty());
+    assert!(
+        blocked.records.is_empty(),
+        "expected no reward or create_obj records, got {:?}",
+        kinds(&blocked.records)
+    );
+    // `Exit65` calls `exit_quest` whose `QIS_OnExit65` returns (`0x94E07C == -1`, `between == true`),
+    // so subsequent rewards and `CreateObj` still emit.
+    let post_exit = live.run_named("Exit65");
+    let record_kinds = kinds(&post_exit.records);
+    for expected in [18_u16, 17, 125, 8] {
+        assert!(
+            record_kinds.contains(&expected),
+            "expected record kind {expected} in {record_kinds:?}"
+        );
+    }
 }

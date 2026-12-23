@@ -399,15 +399,62 @@ pub struct Held {
     pub size: (u8, u8),
 }
 
-/// An item that the hero took into its pack or its hands, which the scripts' collecting counts
-/// (`cCreature::pickupItem` at `0x558175`, `scripts`).
+/// An item that the hero picked up (or received into its backpack via `CreateObj` `0x3F`), its
+/// type, for the events' channel (`events`, #5758).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Taken(pub u32);
+
+/// Marks a lying item that has already passed `cCreature::pickupItem`'s `SetOnCollect` check
+/// without being counted (`+0x14` bit `0x4000`, `0x558175`; docs/re/items.md, "What becomes of
+/// the item"), including items dropped from the backpack or cursor (`held`).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Counted;
+
+/// The item types that active `SetOnCollect` counts want, paired with the count left on each
+/// entry (`0x4AAAE0`, `scripts::Live::wanted_collect`): a creature-typed count lists every active
+/// `SetDrop` item of that creature. Checked in [`Taking::take`] before `QuestItem`, equipment,
+/// cursor and backpack (`0x558175`).
+#[derive(Resource, Default, Clone, Debug, PartialEq, Eq)]
+pub struct Wanted(pub Vec<(Vec<u32>, u32)>);
+
+impl Wanted {
+    /// Whether an active `SetOnCollect` entry wants `item`.
+    pub fn wants(&self, item: u32) -> bool {
+        self.0
+            .iter()
+            .any(|(items, left)| *left > 0 && items.contains(&item))
+    }
+
+    /// Claims one unit of `item` from the first matching entry, removing it at 0: whether an
+    /// entry claimed it.
+    pub fn claim(&mut self, item: u32) -> bool {
+        let Some(at) = self
+            .0
+            .iter()
+            .position(|(items, left)| *left > 0 && items.contains(&item))
+        else {
+            return false;
+        };
+        self.0[at].1 -= 1;
+        if self.0[at].1 == 0 {
+            self.0.remove(at);
+        }
+        true
+    }
+}
+
+/// A lying item claimed by an active `SetOnCollect` count before the other pickup branches
+/// (`cCreature::pickupItem` at `0x558175`, `0x4AAAE0`), for `scripts::collect` to count, record in
+/// the main quest items list (`0x5D8280`), and run any `Take:` function (`0x4A71F0`).
 #[derive(Message, Clone, Debug)]
-pub struct Taken(
+pub struct TakenForCollect {
     /// The item's type.
-    pub u32,
-    /// Its line over its picker, which shows unless the collecting counts the item.
-    pub Option<(Entity, crate::lines::Says)>,
-);
+    pub item: u32,
+    /// Its script name, if any, by whose key it enters the main quest items list.
+    pub name: Option<String>,
+    /// Its `Take:` function, if any, run after `SetOnCollect` and `addMainQuestItem`.
+    pub take: Option<String>,
+}
 
 /// An item that the hero used, its type: a potion drunk from the pack or given to a follower, a
 /// book or a rune read, an item whose `Use:` function the scripts run (`belt`, `mercenaries`,
@@ -780,20 +827,6 @@ impl Pack {
         self.items.push((key, dropped));
         true
     }
-
-    /// Moves the last item of the type `item` of the pack among the main quest's items, out of
-    /// the grid.
-    pub fn keep_for_quest(&mut self, item: u32) {
-        if let Some(at) = self
-            .items
-            .iter()
-            .rposition(|(_, dropped)| dropped.item == item)
-        {
-            let (key, kept) = self.items.remove(at);
-            self.grid.remove(key);
-            self.quest.push(kept);
-        }
-    }
 }
 
 /// Takes the marks of the items that left the backpack's grid off ([`Pack::unmark_moved`]),
@@ -885,6 +918,7 @@ type LyingItem<'a> = (
     Option<&'a crate::npcs::ScriptItem>,
     Option<&'a KeptUse>,
     Option<&'a crate::npcs::TextName>,
+    Has<Counted>,
 );
 
 /// The colours of a pick-up's line over its picker (docs/re/ai.md, "The lines' senders"): a
@@ -910,6 +944,8 @@ pub(crate) struct Taking<'w, 's> {
     placed: MessageWriter<'w, TakenPlaced>,
     to_run: MessageWriter<'w, TakenToRun>,
     for_quest: MessageWriter<'w, TakenForQuest>,
+    for_collect: MessageWriter<'w, TakenForCollect>,
+    wanted: Option<ResMut<'w, Wanted>>,
     tables: Option<Res<'w, crate::drops::Tables>>,
     shown: Option<Res<'w, crate::inventory::Shown>>,
     remarks: MessageWriter<'w, crate::remarks::Remark>,
@@ -940,13 +976,17 @@ impl Taking<'_, '_> {
 
     /// Whether the options' collect mode lets the collecting take `item` (`PICKUPAUTO`,
     /// `0x4EC330`, `opensacred_rules::drops::collects`), by the hero's level; a quest's item that
-    /// the scripts laid always (**hypothesis**: the filter's list at `0xAB45A0` or its bit
-    /// `0x800`, neither read).
+    /// the scripts laid or an item wanted by `SetOnCollect` always passes.
     fn passes(&self, item: Entity) -> bool {
-        let Ok((lying, quest, ..)) = self.items.get(item) else {
+        let Ok((lying, quest, _, _, _, counted)) = self.items.get(item) else {
             return false;
         };
-        let (Some(tables), false) = (self.tables.as_deref(), quest.is_some()) else {
+        let wanted = !counted
+            && self
+                .wanted
+                .as_deref()
+                .is_some_and(|wanted| wanted.wants(lying.dropped.item));
+        let (Some(tables), false) = (self.tables.as_deref(), quest.is_some() || wanted) else {
             return true;
         };
         let mode = match self
@@ -973,31 +1013,37 @@ impl Taking<'_, '_> {
     }
 
     /// Whether the hero may carry `item`, as the collecting asks before it walks to one
-    /// (`0x4EC560`): gold, a quest's item that the scripts laid, or an item for which the
-    /// backpack's grid has room (`0x5DABA0`).
+    /// (`0x4EC560`): gold, a quest's item that the scripts laid, an item wanted by `SetOnCollect`,
+    /// or an item for which the backpack's grid has room (`0x5DABA0`).
     fn carries(&self, item: Entity) -> bool {
-        let Ok((lying, quest, ..)) = self.items.get(item) else {
+        let Ok((lying, quest, _, _, _, counted)) = self.items.get(item) else {
             return false;
         };
+        let wanted = !counted
+            && self
+                .wanted
+                .as_deref()
+                .is_some_and(|wanted| wanted.wants(lying.dropped.item));
         let size = self
             .tables
             .as_deref()
             .map_or((1, 1), |tables| tables.size(lying.dropped.item));
         lying.dropped.kind == Kind::Gold
             || quest.is_some()
+            || wanted
             || self.pack.grid.first_fit(size).is_some()
     }
 
     /// Takes `item` (`cCreature::pickupItem`, `0x558080`), if it still lies there, for `picker`:
-    /// gold sounds `GOLD01` and an item put on in a hand or a slot its category's put sound (the
-    /// events `(9, 0x83)` and `(9, 5)`; #1167), and the scripts' collecting sounds any other item
-    /// (`scripts`). A quest's item that the scripts laid goes among the main quest's items with
-    /// `UI_QUESTBOOK_WRITING` (the event `(9, 0x81)`), and the scripts run its taking's function
-    /// (`Take:`, `0x4A71F0`; #1256). Each take but one that finds no room shows its line over the
-    /// picker: the pile's amount and the gold's word, else the item's name, as its label names it
+    /// branch 1 claims an uncounted item matching `SetOnCollect` (`0x558175`, `QUESTS_ITEM`, no
+    /// rising line, before `QuestItem`, equipment, cursor or pack); otherwise marks [`Counted`]
+    /// (`+0x14` bit `0x4000`) and proceeds to `QuestItem` (`0x8E`, `QUESTS_ITEM` and
+    /// `LISTED_LINE`), gold (`GOLD01`), equipment (`put_on` with its category's put sound and
+    /// `TAKEN_LINE`), cursor or backpack (`INTO_THE_PACK` and `TAKEN_LINE`/`REFUSED_LINE`). Each
+    /// take but branch 1 and one that finds no room shows its line over the picker
     /// ([`Taking::line`]).
     fn take(&mut self, item: Entity, picker: Picker) {
-        let Ok((lying, quest, script_item, kept, text)) = self.items.get(item) else {
+        let Ok((lying, quest, script_item, kept, text, counted)) = self.items.get(item) else {
             return;
         };
         let name = self.texts.as_deref().and_then(|texts| {
@@ -1013,6 +1059,43 @@ impl Taking<'_, '_> {
             "pickup: the hero takes {:?} {} x{}",
             lying.dropped.kind, lying.dropped.item, lying.dropped.amount
         );
+        // Branch 1 (`0x558175`): an item without `+0x14` bit `0x4000` claimed by `SetOnCollect`
+        // goes straight into the main quest items list with `UI_QUESTBOOK_WRITING` and no rising
+        // line, bypassing `QuestItem`, equipment, cursor and backpack.
+        if !counted
+            && self
+                .wanted
+                .as_deref_mut()
+                .is_some_and(|wanted| wanted.claim(lying.dropped.item))
+        {
+            self.for_collect.write(TakenForCollect {
+                item: lying.dropped.item,
+                name: quest
+                    .and_then(|q| q.name.clone())
+                    .or_else(|| lying.dropped.script.clone()),
+                take: quest
+                    .and_then(|q| q.take.clone())
+                    .or_else(|| script_item.and_then(|s| s.take.clone())),
+            });
+            self.sounds.write(sfx::Play {
+                sound: sfx::Of::Id(QUESTS_ITEM),
+                at: None,
+                rate: (0.4, sfx::Roll::Share(0.2)),
+            });
+            self.pack.quest.push(lying.dropped.clone());
+            self.taken.write(Taken(lying.dropped.item));
+            if let Some(index) = quest
+                .map(|q| q.index)
+                .or_else(|| script_item.map(|s| s.index))
+            {
+                self.placed.write(TakenPlaced(index));
+            }
+            self.commands.entity(item).despawn();
+            return;
+        }
+        // Branch 2 sets `+0x14` bit `0x4000` before testing `0x8E` or room, so an item left on the
+        // ground when the backpack is full never triggers `SetOnCollect` on a later pickup.
+        self.commands.entity(item).insert(Counted);
         // Not followed (#6049): cCreature::pickupItem (0x558080) sends types passing 0x428680
         // (element stones 6008–6017) into the main quest items list even without 0x8E.
         if let Some(quest) = quest {
@@ -1032,6 +1115,7 @@ impl Taking<'_, '_> {
                 rate: (0.4, sfx::Roll::Share(0.2)),
             });
             self.pack.quest.push(lying.dropped.clone());
+            self.taken.write(Taken(lying.dropped.item));
         } else if !self.formed()
             && put_on(
                 (&mut self.pack, self.sets.as_deref_mut()),
@@ -1040,8 +1124,10 @@ impl Taking<'_, '_> {
                 &lying.dropped,
             )
         {
-            let line = self.line(picker, name.as_deref(), TAKEN_LINE);
-            self.taken.write(Taken(lying.dropped.item, line));
+            if let Some((picker, says)) = self.line(picker, name.as_deref(), TAKEN_LINE) {
+                crate::lines::Says::add(&mut self.commands, picker, says);
+            }
+            self.taken.write(Taken(lying.dropped.item));
         } else {
             let size = self
                 .tables
@@ -1078,8 +1164,15 @@ impl Taking<'_, '_> {
                 } else {
                     REFUSED_LINE
                 };
-                let line = self.line(picker, name.as_deref(), colour);
-                self.taken.write(Taken(lying.dropped.item, line));
+                if let Some((picker, says)) = self.line(picker, name.as_deref(), colour) {
+                    crate::lines::Says::add(&mut self.commands, picker, says);
+                }
+                self.sounds.write(sfx::Play {
+                    sound: sfx::Of::Id(INTO_THE_PACK),
+                    at: None,
+                    rate: (0.4, sfx::Roll::Share(0.2)),
+                });
+                self.taken.write(Taken(lying.dropped.item));
                 // A `CreateObj`'s item keeps its use's function in the backpack (#1272), and
                 // one dropped and taken again its own (#3099).
                 let function = script_item
@@ -1818,9 +1911,11 @@ pub struct PickupPlugin;
 impl Plugin for PickupPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Pack>()
+            .init_resource::<Wanted>()
             .add_message::<Taken>()
             .add_message::<Spent>()
             .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
             .add_message::<TakenPlaced>()
             .add_message::<TakenToRun>()
             .add_message::<Given>()
@@ -2254,9 +2349,6 @@ mod tests {
         // The sword down the first column, the stone under it (#1268).
         let places: Vec<(u8, u8)> = pack.grid.items.iter().map(|item| item.at).collect();
         assert_eq!(places, [(0, 0), (0, 3)]);
-        pack.keep_for_quest(1712);
-        assert_eq!(pack.grid.items.len(), 1);
-        assert_eq!(pack.quest.len(), 1);
         pack.gold = 0x7FFF_FFF0;
         assert!(pack.take(dropped(Kind::Gold, 5135, 1000), (1, 1)));
         assert_eq!(pack.gold, 0x7FFF_FFFE);
@@ -2399,6 +2491,7 @@ mod tests {
         );
         let mut app = App::new();
         app.init_resource::<Pack>()
+            .init_resource::<Wanted>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
             .insert_resource(crate::lines::Texts::of(&ftl))
@@ -2407,6 +2500,7 @@ mod tests {
             .add_message::<TakenPlaced>()
             .add_message::<TakenToRun>()
             .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
             .add_message::<crate::remarks::Remark>()
             .add_message::<crate::drops::Jump>()
             .add_systems(Update, take_all);
@@ -2430,32 +2524,158 @@ mod tests {
         };
         let taken = |app: &mut App| {
             let mut taken = app.world_mut().resource_mut::<Messages<Taken>>();
-            let lines: Vec<_> = taken
-                .drain()
-                .map(|Taken(item, line)| (item, line.map(|(over, says)| (over, says.shown()))))
-                .collect();
-            lines
+            taken.drain().map(|Taken(item)| item).collect::<Vec<_>>()
         };
         let yellow = crate::tooltip::argb(TAKEN_LINE);
         assert_eq!(
             shown(&app),
-            [("250 Gold".to_owned(), crate::lines::GOLD_HIGHER, yellow)]
+            [
+                ("250 Gold".to_owned(), crate::lines::GOLD_HIGHER, yellow),
+                ("Short Sword".to_owned(), 0.0, yellow),
+            ]
         );
-        assert_eq!(
-            taken(&mut app),
-            [(
-                1711,
-                Some((hero, vec![("Short Sword".to_owned(), 0.0, yellow)]))
-            )]
-        );
+        assert_eq!(taken(&mut app), [1711]);
         assert_eq!(app.world().resource::<Pack>().gold, 250);
-        // With the backpack full, the item stays, and no line comes.
+        // With the backpack full, an ordinary item stays (marked `Counted`), and no new line comes.
         let mut pack = app.world_mut().resource_mut::<Pack>();
         while pack.take(dropped(Kind::Other, 1, 1), (1, 1)) {}
-        app.world_mut().spawn(lies(dropped(Kind::Other, 1711, 1)));
+        let rejected = app
+            .world_mut()
+            .spawn(lies(dropped(Kind::Other, 1711, 1)))
+            .id();
         app.update();
-        assert_eq!(shown(&app).len(), 1);
+        assert_eq!(shown(&app).len(), 2);
         assert!(taken(&mut app).is_empty());
+        assert!(app.world().get::<Counted>(rejected).is_some());
+        // A `SetOnCollect` item is claimed even with a full backpack or `0x8E`, playing
+        // `QUESTS_ITEM` alone with no rising line; the already-`Counted` item is skipped and
+        // stays on the ground.
+        app.world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .clear();
+        app.world_mut().resource_mut::<Wanted>().0 = vec![(vec![1711], 2)];
+        let quest_collect = app
+            .world_mut()
+            .spawn((
+                lies(dropped(Kind::Other, 1711, 1)),
+                QuestItem {
+                    name: Some("res:1711".into()),
+                    take: Some("on_take".into()),
+                    index: 7,
+                },
+            ))
+            .id();
+        app.update();
+        // `rejected` stays because it already carries `Counted` (`+0x14` bit `0x4000`).
+        assert!(app.world().get_entity(rejected).is_ok());
+        assert!(app.world().get_entity(quest_collect).is_err());
+        assert_eq!(app.world().resource::<Pack>().quest.len(), 1);
+        assert_eq!(shown(&app).len(), 2);
+        let sounds: Vec<u32> = app
+            .world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .filter_map(|play| match play.sound {
+                sfx::Of::Id(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sounds, [QUESTS_ITEM]);
+        let collected: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<TakenForCollect>>()
+            .drain()
+            .map(|msg| (msg.item, msg.name, msg.take))
+            .collect();
+        assert_eq!(
+            collected,
+            [(1711, Some("res:1711".into()), Some("on_take".into()))]
+        );
+        let placed: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<TakenPlaced>>()
+            .drain()
+            .map(|TakenPlaced(index)| index)
+            .collect();
+        assert_eq!(placed, [7]);
+        // With inventory open and cursor empty, a `SetOnCollect` item still goes to `pack.quest`
+        // (not onto the cursor), while `rejected` (carrying `Counted`) falls through to the cursor.
+        app.world_mut()
+            .insert_resource(crate::inventory::Shown(true));
+        let open_collect = app
+            .world_mut()
+            .spawn(lies(dropped(Kind::Other, 1711, 1)))
+            .id();
+        app.update();
+        assert!(app.world().get_entity(open_collect).is_err());
+        assert_eq!(app.world().resource::<Pack>().quest.len(), 2);
+        assert_eq!(
+            app.world()
+                .resource::<Pack>()
+                .held
+                .as_ref()
+                .map(|held| held.dropped.item),
+            Some(1711)
+        );
+    }
+
+    #[test]
+    fn put_on_plays_category_put_sound_without_into_the_pack() {
+        fn take_all(
+            mut taking: Taking,
+            items: Query<Entity, With<Lying>>,
+            heroes: Query<Entity, With<Body>>,
+        ) {
+            let Some(hero) = heroes.iter().next() else {
+                return;
+            };
+            for item in &items {
+                taking.take(item, (hero, None));
+            }
+        }
+        let tables = crate::drops::Tables::of_items(&[(1711, WEAPON, 0)]);
+        let mut hero = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero.creature = 1;
+        let mut app = App::new();
+        app.init_resource::<Pack>()
+            .init_resource::<Wanted>()
+            .init_resource::<crate::sets::WeaponSets>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .insert_resource(tables)
+            .insert_resource(hero)
+            .add_message::<Taken>()
+            .add_message::<sfx::Play>()
+            .add_message::<TakenPlaced>()
+            .add_message::<TakenToRun>()
+            .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::Jump>()
+            .add_systems(Update, take_all);
+        app.world_mut().spawn(Body::standing());
+        app.world_mut().spawn(Lying {
+            dropped: dropped(Kind::Weapon, 1711, 1),
+            resting: true,
+        });
+        app.update();
+        let sets = app.world().resource::<crate::sets::WeaponSets>();
+        assert_eq!(sets.halves[0][1].as_ref().map(|d| d.item), Some(1711));
+        let sounds: Vec<u32> = app
+            .world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .filter_map(|play| match play.sound {
+                sfx::Of::Id(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sounds, [crate::held::put_sound(WEAPON).0]);
+        assert!(!sounds.contains(&INTO_THE_PACK));
     }
 
     /// The gold's sounds leave the pack unchanged where none are owed: changed at every frame, it

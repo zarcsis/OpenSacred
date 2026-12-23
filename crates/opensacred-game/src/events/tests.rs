@@ -439,7 +439,7 @@ fn the_heros_items_are_told_as_it_picks_up_uses_and_wears_them() {
         .resource_mut::<Events>()
         .turn(&[Kind::Item], true);
     app.update();
-    app.world_mut().write_message(Taken(500, None));
+    app.world_mut().write_message(Taken(500));
     app.world_mut().write_message(Spent(501));
     let worn = opensacred_rules::drops::Dropped {
         kind: opensacred_rules::drops::Kind::Weapon,
