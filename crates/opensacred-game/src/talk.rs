@@ -40,7 +40,7 @@ use crate::frame::{Control, HoldsControl, Playing, Step, Unpaused};
 use crate::game::{AppState, FONT};
 use crate::hero::{self, Body, Size};
 use crate::lines::Texts;
-use crate::npcs::{Corpse, Dies, Npcs, ScriptName, Still, Talk, Talks, Trades, Walk};
+use crate::npcs::{Corpse, Dies, Npcs, ScriptName, Still, Strikes, Talk, Talks, Trades, Walk};
 use crate::scripts::{self, SHOWN};
 use crate::sfx::PlayMiles;
 use crate::sfx::Sfx;
@@ -99,6 +99,8 @@ const BUTTON_DROP: f32 = 3.0;
 /// lines of 25 put it (both texts and buttons share the same font, `0x6E7BAD`, `0x6E7C5C`).
 /// Without it the labels' feet reached the frame's edge.
 const BUTTON_FOOT: f32 = 2.0;
+/// Horizontal gap per button counted in `cUI_Tooltip`'s multi-row wrap (`0x6E7AF0`, `0x6E6D20`).
+const BUTTON_GAP: f32 = 32.0;
 /// The size of the window's font, AntiquaSSK, at which a long line is as wide as the original's
 /// (docs/decisions/interface.md, "Wrapped lines by Bevy's glyphs", "Texts placed by Bevy's
 /// layout"): its hinted glyphs of whole pixels make a line of narrow ones wider, so that such a
@@ -276,16 +278,12 @@ pub struct Portraits {
 }
 
 impl Portraits {
-    /// Reads `tables/portraits.ron` of `assets` and finds its textures.
-    pub fn read(assets: &std::path::Path) -> anyhow::Result<Self> {
-        let path = assets.join("tables").join(PORTRAITS);
-        if !files::exists(&path) {
+    /// Reads `tables/portraits.ron` through `tables` and finds its textures under `assets`.
+    pub fn read(tables: &crate::tables::Tables, assets: &std::path::Path) -> anyhow::Result<Self> {
+        if !files::exists(tables.path(PORTRAITS)) {
             return Ok(Self::default());
         }
-        let text = files::read_to_string(&path)
-            .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
-        let table: opensacred_data::tables::Portraits =
-            ron::from_str(&text).map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))?;
+        let table = tables.portraits()?.clone();
         let mut names: Vec<&str> = table
             .creatures
             .iter()
@@ -634,7 +632,7 @@ fn approach(
         Option<&Size>,
     )>,
     mut creatures: Query<
-        (&mut Transform, &Mind, &Health, &crate::crowd::InTheWay),
+        (&mut Transform, &mut Mind, &Health, &crate::crowd::InTheWay),
         (Without<Body>, Without<Dies>),
     >,
     corpses: Query<(&Transform, &Corpse), (With<Talk>, With<Dies>, Without<Body>)>,
@@ -644,9 +642,10 @@ fn approach(
             continue;
         }
         let size = size.map_or(minds::SIZE, |size| size.0);
-        let (mut theirs, reach, level) = match creatures.get_mut(talking.creature) {
+        let (mut theirs, mut their_mind, reach, level) = match creatures.get_mut(talking.creature) {
             Ok((theirs, mind, health, way)) if health.current > 0 => {
-                (Some(theirs), minds::reach_f32(size, mind.size()), way.level)
+                let reach = minds::reach_f32(size, mind.size());
+                (Some(theirs), Some(mind), reach, way.level)
             }
             Ok(_) => {
                 commands.entity(hero).remove::<Talking>();
@@ -654,6 +653,7 @@ fn approach(
             }
             Err(_) => match corpses.get(talking.creature) {
                 Ok((_, corpse)) => (
+                    None,
                     None,
                     minds::reach_f32(size, minds::size(corpse.creature, false)),
                     corpse.level,
@@ -678,10 +678,19 @@ fn approach(
         };
         let here = transform.translation;
         let distance = (there - here).xz().length();
-        // Not followed (#6041): starting a talk from > 1.5 * reach immediately stops the target
-        // and backs off its AI timer by 5 s (0x529C60), and hero action 7 plays slot 177
-        // (*_TALK_A, 0x52AB70).
+        // Starting a talk from `> 1.5 * reach` immediately stops the target and backs off its AI
+        // timer by 5 s (`0x529C60`, `0x54E6D0`).
+        let first_walk = talking.walks.is_none();
         let walks = *talking.walks.get_or_insert(distance > OPENS_WITHIN * reach);
+        if first_walk
+            && walks
+            && let Some(mut mind) = their_mind.take()
+        {
+            mind.stop_for_talk();
+            commands
+                .entity(talking.creature)
+                .remove::<(Walk, Strikes)>();
+        }
         // An order waits for the world's next tick (`hero::take_orders`).
         let ended = !body.ordered() && body.target().is_none();
         if !opens(distance, reach, walks, ended) {
@@ -1364,23 +1373,27 @@ fn spawn_window(
                                     }
                                 });
                         });
-                    // Not followed (#6045): cUI_Tooltip (0x6E7AF0, 0x6E6D20) wraps the first four
-                    // buttons onto Σ(32 + w)/W + 1 rows of height LINE + 4.
+                    // `cUI_Tooltip` (`0x6E7AF0`, `0x6E6D20`) wraps the first four buttons onto
+                    // rows of height `LINE + FOOT`, counting `BUTTON_GAP` per button.
                     if !buttons.is_empty() {
                         panel
                             .spawn(Node {
-                                height: Val::Px(LINE + FOOT + BUTTON_FOOT),
+                                min_height: Val::Px(LINE + FOOT + BUTTON_FOOT),
                                 padding: UiRect {
                                     top: Val::Px(BUTTON_DROP),
                                     bottom: Val::Px(BUTTON_FOOT),
-                                    ..default()
+                                    left: Val::Px(BUTTON_GAP / 2.0),
+                                    right: Val::Px(BUTTON_GAP / 2.0),
                                 },
                                 flex_direction: FlexDirection::Row,
+                                flex_wrap: FlexWrap::Wrap,
                                 justify_content: JustifyContent::SpaceEvenly,
+                                row_gap: Val::Px(FOOT),
+                                column_gap: Val::Px(BUTTON_GAP),
                                 ..default()
                             })
                             .with_children(|row| {
-                                for (index, (label, _)) in buttons.iter().enumerate() {
+                                for (index, (label, _)) in buttons.iter().take(SHOWN).enumerate() {
                                     spawn_button(row, (label, index), &words);
                                 }
                             });
@@ -2775,5 +2788,97 @@ mod tests {
         press_enter(&mut app);
         assert!(!app.world().contains_resource::<Shown>());
         assert_eq!(ran(&mut app), vec![(0, "first".into())]);
+    }
+
+    #[test]
+    fn approach_from_beyond_reach_stops_target_and_backs_off_ai_timer() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, approach);
+        let mut mind = Mind::new(
+            Vec3::new(500.0, 0.0, 0.0),
+            0x1,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        assert!(mind.send_at_hero());
+        assert!(mind.fighting());
+        let npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(500.0, 0.0, 0.0),
+                mind,
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::crowd::InTheWay::of(0, 0, None),
+                Walk::run(Vec3::new(600.0, 0.0, 0.0), None, 180.0),
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(0.0, 0.0, 0.0),
+                Body::standing(),
+                Talking {
+                    creature: npc,
+                    dialogue: Speech::Dialogue("dlg".into()),
+                    open: false,
+                    walks: None,
+                    stops: 0,
+                    first: false,
+                },
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        assert!(!world.get::<Talking>(hero).unwrap().open);
+        assert!(world.get::<Walk>(npc).is_none());
+        assert!(!world.get::<Mind>(npc).unwrap().fighting());
+    }
+
+    #[test]
+    fn spawn_window_wraps_first_four_buttons_into_multi_row_container() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>();
+        let font: Handle<Font> = Handle::default();
+        let buttons = vec![
+            ("One".into(), "f1".into()),
+            ("Two".into(), "f2".into()),
+            ("Three".into(), "f3".into()),
+            ("Four".into(), "f4".into()),
+            ("Five".into(), "f5".into()),
+        ];
+        let runs = vec![("Body".into(), WORDS)];
+        let root = spawn_window(
+            &mut app.world_mut().commands(),
+            &font,
+            (Some("Speaker"), None),
+            (&runs, &buttons),
+            Vec::new(),
+        );
+        app.world_mut().flush();
+
+        let mut wrapped = app
+            .world_mut()
+            .query::<(&Node, &Children)>()
+            .iter(app.world())
+            .filter(|(node, _)| node.flex_wrap == FlexWrap::Wrap)
+            .map(|(node, children)| (node.clone(), children.len()))
+            .collect::<Vec<_>>();
+        assert_eq!(wrapped.len(), 1);
+        let (node, count) = wrapped.pop().unwrap();
+        assert_eq!(count, SHOWN);
+        assert_eq!(node.height, Val::Auto);
+        assert_eq!(node.min_height, Val::Px(LINE + FOOT + BUTTON_FOOT));
+        assert_eq!(node.row_gap, Val::Px(FOOT));
+        assert_eq!(node.column_gap, Val::Px(BUTTON_GAP));
+        assert!(app.world().get_entity(root).is_ok());
     }
 }

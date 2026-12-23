@@ -804,6 +804,7 @@ fn load(
     hero.knocked = clips.knocked;
     hero.defend = clips.defend;
     hero.hit = clips.hit;
+    hero.talk = clips.talk;
     hero.soaring = clips.soaring;
     hero.speeds = record.speed.map(|s| f32::from(s) * hero.pace * speed);
     if game.walking {
@@ -972,6 +973,10 @@ pub fn clips_of(
         .as_ref()
         .and_then(|slots| slots.slot(opensacred_rules::arts::HIT_CLIP))
         .map(str::to_owned);
+    // The talk clip, slot 177 (`*_TALK_A`, `0x52AB70`).
+    let talk = slots
+        .as_ref()
+        .and_then(|slots| slots.talk().map(str::to_owned));
     // The Daemon's clips in the form of 1094, the hero's of the type 9, where the model has all
     // three (#3887).
     let soaring = slots
@@ -1017,6 +1022,7 @@ pub fn clips_of(
         knocked,
         defend,
         hit,
+        talk,
         soaring,
     }
 }

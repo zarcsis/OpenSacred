@@ -139,6 +139,9 @@ const PERIOD: f32 = 5.0;
 const COUNT_LEAST: f32 = -150.0;
 const PERIOD_MOST: f32 = 150.0;
 const PERIOD_HOSTILE: f32 = 2.5;
+/// How many seconds a talk started from beyond `1.5 * reach` backs off the target's AI timer
+/// (`+0x208`, `0x529C60`).
+pub const TALK_BACKOFF: f32 = 5.0;
 const JITTER: f32 = 1.5;
 /// The timer's count set by the idle handler's far branch (`0x544426`; docs/re/ai.md, "Dormant
 /// and awake").
@@ -2899,6 +2902,13 @@ impl Mind {
     pub fn stopped(&mut self) {
         self.stops();
         self.to_door = false;
+    }
+
+    /// Stopped where it stands and its AI timer (`+0x208`) backed off by [`TALK_BACKOFF`] seconds
+    /// when a hero starts approaching it from beyond `1.5 * reach` (`0x529C60`, `0x54E6D0`).
+    pub fn awaited_for_talk(&mut self) {
+        self.stopped();
+        self.clock -= TALK_BACKOFF;
     }
 
     /// Held by the Gladiator's bare-handed `Attacke` (the slot 210, `0x502711`–`0x502772`;

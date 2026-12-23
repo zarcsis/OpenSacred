@@ -152,27 +152,19 @@ impl Npcs {
         // The balance, from which the fills' factors and the health's (none where it is lacking).
         let balance = tables.balance().ok();
         // The templates of the items' values (`wpmod.bin`), none where they cannot be read.
-        let modifiers: Vec<opensacred_data::tables::WeaponModifier> = files::read_to_string(
-            assets
-                .join("tables")
-                .join(opensacred_data::tables::WEAPON_MODIFIERS),
-        )
-        .ok()
-        .and_then(|text| ron::from_str(&text).ok())
-        .unwrap_or_default();
+        let modifiers: Vec<opensacred_data::tables::WeaponModifier> = tables
+            .weapon_modifiers()
+            .map(<[opensacred_data::tables::WeaponModifier]>::to_vec)
+            .unwrap_or_default();
         let weapons = tables.weapons()?;
         // A weapon's kind, by its type, which is its item's slot (docs/02 §6.2).
         let kinds: HashMap<u32, u8> = weapons.iter().map(|w| (w.id, w.bytes_1c[2])).collect();
         let models = model_files(assets)?;
         let textures = texture_files(assets)?;
-        let switches: Vec<Vec<[u32; 2]>> = files::read_to_string(
-            assets
-                .join("tables")
-                .join(opensacred_data::tables::ARMOUR_SWITCHES),
-        )
-        .ok()
-        .and_then(|text| ron::from_str(&text).ok())
-        .unwrap_or_default();
+        let switches: Vec<Vec<[u32; 2]>> = tables
+            .armour_switches()
+            .map(<[Vec<[u32; 2]>]>::to_vec)
+            .unwrap_or_default();
         let makers = Makers {
             assets: assets.clone(),
             switches,
@@ -388,14 +380,8 @@ impl Npcs {
             );
         }
         // The scripts' pools, which `wea.bin`'s lists replace (#2651).
-        let groups: Option<Vec<Vec<u32>>> = files::read_to_string(
-            assets
-                .join("tables")
-                .join(opensacred_data::tables::WEAPON_GROUPS),
-        )
-        .ok()
-        .and_then(|text| ron::from_str(&text).ok());
-        let pools = with_groups(pools(&records), groups.as_deref());
+        let groups = tables.weapon_groups().ok();
+        let pools = with_groups(pools(&records), groups);
         // The pools' items, the weapons that an archer takes to melee and back (#396), the
         // hero's (#486), and every type of a `Weapon.pak` record: the bows and the weapons of
         // kind 1 that a crossbow its holder cannot shoot becomes (#1217), and whatever weapon,

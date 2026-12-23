@@ -90,7 +90,6 @@ use opensacred_rules::quests::DeathFunctions;
 use opensacred_rules::shaddar::SHADDAR;
 use opensacred_rules::{equipment, minds, quests, script_traps, ways};
 
-use crate::files;
 use crate::frame::{Step, WorldTick};
 use crate::names::{Id, Named};
 use crate::sectors::Streamer;
@@ -924,7 +923,9 @@ fn taken_items(
     mut npcs: ResMut<Npcs>,
 ) {
     for taken in taken.read() {
-        npcs.taken.insert(taken.index);
+        if let Some(index) = taken.index {
+            npcs.taken.insert(index);
+        }
     }
     for taken in items.read() {
         npcs.taken.insert(taken.0);

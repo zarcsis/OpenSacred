@@ -1,8 +1,10 @@
 //! The tables of `tables/` that the start and every game's load read (`items.ron`,
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
-//! `mercenaries.ron`, `stairs.ron`), and the rules' own table of `rules/` (`hero.ron`, the
-//! game's defaults where the assets hold none; docs/13 §2.2): each read and parsed once, when
-//! first asked for, and shared through `sectors::Shared` (#830).
+//! `mercenaries.ron`, `stairs.ron`, `item_sets.ron`, `weapon_modifiers.ron`, `runes.ron`,
+//! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`), and the rules'
+//! own table of `rules/` (`hero.ron`, the game's defaults where the assets hold none; docs/13
+//! §2.2): each read and parsed once, when first asked for, and shared through `sectors::Shared`
+//! (#830, #6062).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,8 +12,9 @@ use std::sync::OnceLock;
 
 use anyhow::{Result, anyhow};
 use opensacred_data::tables::{
-    BALANCE, Balance, CREATURES, Creature, ITEMS, Item, MERCENARIES, MOTIONS, Mercenary, Motion,
-    STAIRS, Stair, TYPE_NAMES, TypeName, WEAPONS, Weapon,
+    ARMOUR_SWITCHES, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature, ITEM_SETS, ITEMS,
+    Item, ItemSet, MERCENARIES, MOTIONS, Mercenary, Motion, PORTRAITS, Portraits, RUNES, STAIRS,
+    Stair, TYPE_NAMES, TypeName, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, Weapon, WeaponModifier,
 };
 use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
@@ -35,6 +38,13 @@ pub struct Tables {
     type_names: Parsed<Vec<TypeName>>,
     mercenaries: Parsed<Vec<Mercenary>>,
     stairs: Parsed<Vec<Stair>>,
+    item_sets: Parsed<Vec<ItemSet>>,
+    weapon_modifiers: Parsed<Vec<WeaponModifier>>,
+    runes: Parsed<Vec<u32>>,
+    armour_switches: Parsed<Vec<Vec<[u32; 2]>>>,
+    weapon_groups: Parsed<Vec<Vec<u32>>>,
+    portraits: Parsed<Portraits>,
+    boss_drops: Parsed<Vec<BossDrop>>,
     /// `stairs.ron` by its cells and floors.
     stairs_by_cell: OnceLock<HashMap<(u16, u16, u8), [u16; 2]>>,
 }
@@ -54,6 +64,13 @@ impl Tables {
             type_names: OnceLock::new(),
             mercenaries: OnceLock::new(),
             stairs: OnceLock::new(),
+            item_sets: OnceLock::new(),
+            weapon_modifiers: OnceLock::new(),
+            runes: OnceLock::new(),
+            armour_switches: OnceLock::new(),
+            weapon_groups: OnceLock::new(),
+            portraits: OnceLock::new(),
+            boss_drops: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
         }
     }
@@ -99,6 +116,44 @@ impl Tables {
     /// (#2508).
     pub fn stairs(&self) -> Result<&[Stair]> {
         self.parsed(&self.stairs, STAIRS).map(Vec::as_slice)
+    }
+
+    /// `item_sets.ron`, the item sets table.
+    pub fn item_sets(&self) -> Result<&[ItemSet]> {
+        self.parsed(&self.item_sets, ITEM_SETS).map(Vec::as_slice)
+    }
+
+    /// `weapon_modifiers.ron`, `bin/wpmod.bin`'s weapon and armour modifier templates.
+    pub fn weapon_modifiers(&self) -> Result<&[WeaponModifier]> {
+        self.parsed(&self.weapon_modifiers, WEAPON_MODIFIERS)
+            .map(Vec::as_slice)
+    }
+
+    /// `runes.ron`, the combat arts' runes drawn by drops (#1183).
+    pub fn runes(&self) -> Result<&[u32]> {
+        self.parsed(&self.runes, RUNES).map(Vec::as_slice)
+    }
+
+    /// `armour_switches.ron`, the classes' armour variant switch groups (#1516).
+    pub fn armour_switches(&self) -> Result<&[Vec<[u32; 2]>]> {
+        self.parsed(&self.armour_switches, ARMOUR_SWITCHES)
+            .map(Vec::as_slice)
+    }
+
+    /// `weapon_groups.ron`, `bin/wea.bin`'s weapon pool lists (#2651).
+    pub fn weapon_groups(&self) -> Result<&[Vec<u32>]> {
+        self.parsed(&self.weapon_groups, WEAPON_GROUPS)
+            .map(Vec::as_slice)
+    }
+
+    /// `portraits.ron`, the creatures' dialogue and column portraits (#1032).
+    pub fn portraits(&self) -> Result<&Portraits> {
+        self.parsed(&self.portraits, PORTRAITS)
+    }
+
+    /// `boss_drops.ron`, the bosses' drops by their creature type (#2269).
+    pub fn boss_drops(&self) -> Result<&[BossDrop]> {
+        self.parsed(&self.boss_drops, BOSS_DROPS).map(Vec::as_slice)
     }
 
     /// The cell that a click on the global cell `cell` of the floor `floor` (0 the ground, `n` a
@@ -236,5 +291,47 @@ mod tests {
             .to_string();
         assert!(unknown.contains("parsing"), "{unknown}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remaining_ron_tables_parse_once_and_cache() {
+        let dir = std::env::temp_dir().join(format!(
+            "opensacred-game-tables-extra-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tables")).unwrap();
+        std::fs::write(dir.join("tables").join(ITEM_SETS), "[]").unwrap();
+        std::fs::write(dir.join("tables").join(WEAPON_MODIFIERS), "[]").unwrap();
+        std::fs::write(dir.join("tables").join(RUNES), "[100, 200]").unwrap();
+        std::fs::write(dir.join("tables").join(ARMOUR_SWITCHES), "[[(1, 2)]]").unwrap();
+        std::fs::write(dir.join("tables").join(WEAPON_GROUPS), "[[10, 20]]").unwrap();
+        std::fs::write(
+            dir.join("tables").join(PORTRAITS),
+            "(default: (texture: \"p\", rect: (0, 0, 96, 128)), creatures: [])",
+        )
+        .unwrap();
+        std::fs::write(dir.join("tables").join(BOSS_DROPS), "[]").unwrap();
+        let tables = Tables::new(&dir);
+        let sets = tables.item_sets().unwrap();
+        let mods = tables.weapon_modifiers().unwrap();
+        let runes = tables.runes().unwrap();
+        let switches = tables.armour_switches().unwrap();
+        let groups = tables.weapon_groups().unwrap();
+        let portraits = tables.portraits().unwrap();
+        let bosses = tables.boss_drops().unwrap();
+        assert_eq!(runes, &[100, 200]);
+        assert_eq!(switches, &[vec![[1, 2]]]);
+        assert_eq!(groups, &[vec![10, 20]]);
+        assert_eq!(portraits.default.texture, "p");
+        // Files removed: every cached table still returns the identical slice/reference.
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(std::ptr::eq(sets, tables.item_sets().unwrap()));
+        assert!(std::ptr::eq(mods, tables.weapon_modifiers().unwrap()));
+        assert!(std::ptr::eq(runes, tables.runes().unwrap()));
+        assert!(std::ptr::eq(switches, tables.armour_switches().unwrap()));
+        assert!(std::ptr::eq(groups, tables.weapon_groups().unwrap()));
+        assert!(std::ptr::eq(portraits, tables.portraits().unwrap()));
+        assert!(std::ptr::eq(bosses, tables.boss_drops().unwrap()));
     }
 }
