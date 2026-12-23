@@ -1625,13 +1625,15 @@ pub fn run(
         let charging = seat
             .and_then(crate::riding::Seat::ridden)
             .is_some_and(|horse| tramplers.contains(horse));
-        // Unseen, in the water form or the Dark Elf in his set, and attacking nothing, it steps
-        // through the creatures, its ways through their cells too (`0x4F7E10` asking
-        // `0x54A6D0`, #3084).
+        // Unseen, in the water form or the Dark Elf in his set, and attacking nothing, an
+        // unmounted hero steps through the creatures, its ways through their cells too
+        // (`0x4F7E10` asking `0x54A6D0`, #3084); mounted, `0x4F7E10` passes the horse itself and
+        // never inspects the rider (docs/re/horses.md, "The cells and the buildings", #5921).
         let attacking =
             striking || making || attack.and_then(crate::attack::Attack::target).is_some();
-        let through =
-            charging || crate::ai::unseen_hero(Some(hero.creature), (unseen, holding), attacking);
+        let through = charging
+            || (!riding
+                && crate::ai::unseen_hero(Some(hero.creature), (unseen, holding), attacking));
         let pace = mount.map_or_else(
             || hero.speed(),
             |[walk, run]| match hero.gait {
@@ -2855,5 +2857,71 @@ mod tests {
         formed.art = opensacred_rules::arts::DAEMON_FORM;
         effects.add(formed, 10.0);
         assert!(soaring(Some(&effects)));
+    }
+
+    #[test]
+    fn an_unseen_hero_is_stopped_by_creatures_while_riding_unless_trampling() {
+        // docs/re/horses.md, "The cells and the buildings" (`0x4F7E10`, #5921): mounted, the horse
+        // itself is tested and not the rider's invisibility, so an unseen mounted hero is blocked
+        // by creatures unless the horse is trampling.
+        use bevy::ecs::system::RunSystemOnce;
+        let step_x = |mounted: bool, trampling: bool| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(100));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.creature = 2;
+            world.insert_resource(hero);
+            world.insert_resource(Heights::row(&[0x40; 8]));
+            let mut crowd = crate::crowd::Crowd::default();
+            let blocker = world.spawn_empty().id();
+            crowd.add((2, 0), blocker, crate::crowd::InTheWay::of(0, 0, None));
+            world.insert_resource(crowd);
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let start = iso::ground(1.5, 0.5);
+            let dest = iso::ground(3.5, 0.5);
+            let mut body = Body::standing();
+            body.target = Some(dest);
+            body.unplaced = false;
+            let entity = world
+                .spawn((
+                    Transform::from_translation(start),
+                    body,
+                    crate::spells::Unseen {
+                        after: 0.0,
+                        left: 10.0,
+                    },
+                ))
+                .id();
+            if mounted {
+                let mut horse = world.spawn_empty();
+                if trampling {
+                    horse.insert(crate::trample::Trampling::for_test());
+                }
+                let horse = horse.id();
+                world
+                    .entity_mut(entity)
+                    .insert(crate::riding::Seat::Riding {
+                        horse,
+                        speeds: [250.0, 250.0],
+                        offset: Vec3::ZERO,
+                    });
+            }
+            for _ in 0..10 {
+                world.run_system_once(run).unwrap();
+            }
+            world.get::<Transform>(entity).unwrap().translation.x
+        };
+        let blocker_x = iso::ground(2.0, 0.5).x;
+        // Unmounted unseen hero passes right through cell (2, 0) to cell 3.
+        assert!(step_x(false, false) > blocker_x + iso::CELL * 0.5);
+        // Mounted unseen hero (not trampling) is stopped before cell (2, 0).
+        assert!(step_x(true, false) < blocker_x);
+        // Mounted unseen hero whose horse is trampling passes through cell (2, 0).
+        assert!(step_x(true, true) > blocker_x + iso::CELL * 0.5);
     }
 }

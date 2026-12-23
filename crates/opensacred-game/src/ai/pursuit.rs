@@ -319,8 +319,7 @@ pub(super) fn pursue(
         // dormant after its shot, which a wake while the shot still plays loses.
         let woken = mind.woken_after_shot();
         if ended {
-            let roll = minds.rng.below(4);
-            if mind.ends_strike(roll) {
+            if mind.ends_strike(&mut minds.rng) {
                 mind.chains = true;
             }
             commands.entity(entity).remove::<crate::npcs::StrikeEnded>();
@@ -390,6 +389,9 @@ pub(super) fn pursue(
                     debug!("ai: {entity} leaves its fight with {foe}, dead or gone");
                     mind.loses_foe();
                     mind.foe = None;
+                    if striking {
+                        commands.entity(entity).remove::<Strikes>();
+                    }
                     continue;
                 }
             },
@@ -731,6 +733,9 @@ pub(super) fn pursue(
             Pursues::GivesUp => {
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} {:?} at {d:.0}", Why::GivesUp);
+                if striking {
+                    commands.entity(entity).remove::<Strikes>();
+                }
             }
             Pursues::Idles => {
                 // Stopped (`0x54E6D0(1, 0)`), its idle action at its next thought.
@@ -757,13 +762,14 @@ pub(super) fn pursue(
             }
             Pursues::Flees(to) => {
                 debug!("ai: {entity} {:?} the hero", Why::Flees);
-                // A crow that took off flies its flight (`0x4E1336`, #2291).
+                // A crow that took off flies its flight (`0x4E1336`, #2291); a wounded flight
+                // triggered in mid-strike cuts the strike into a walk (`0x4E1180`, #5909).
                 let walk = if mind.flying {
                     Walk::fly(point(to, here.y), way.level, mind.fly)
                 } else {
                     Walk::run(point(to, here.y), way.level, mind.run)
                 };
-                commands.entity(entity).insert(walk);
+                commands.entity(entity).remove::<Strikes>().insert(walk);
             }
             Pursues::Dodges { to, runs } => {
                 debug!("ai: {entity} dodges its target, to {:.0},{:.0}", to.x, to.y);
@@ -1511,7 +1517,7 @@ pub(super) fn pursue(
                 debug!("ai: {entity} takes the bow {bow} again, the hero at {d:.0}");
                 commands
                     .entity(entity)
-                    .remove::<Walk>()
+                    .remove::<(Walk, Strikes)>()
                     .insert(Rearms::bow(bow));
             }
         }

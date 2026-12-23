@@ -46,6 +46,20 @@ pub struct Trampling {
     pending: Vec<(Entity, f32, u8)>,
 }
 
+#[cfg(test)]
+impl Trampling {
+    /// A minimal trampling state for tests outside this module.
+    pub(crate) fn for_test() -> Self {
+        Self {
+            value: 0.0,
+            factor: 0.0,
+            left: 10.0,
+            at: Vec3::ZERO,
+            pending: Vec::new(),
+        }
+    }
+}
+
 impl bevy::ecs::entity::MapEntities for Trampling {
     fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
         for (entity, ..) in &mut self.pending {

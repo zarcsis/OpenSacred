@@ -510,8 +510,9 @@ fn press(
                 }
                 page.0 = crate::spells_page::PAGE;
             }
-            // A press on the symbol gives it back.
-            (None, Some(id)) => {
+            // A press on the symbol gives it back while no item is held on the cursor
+            // (docs/decisions/arts.md, "Master's frame keeps what the cursor holds", #5913).
+            (None, Some(id)) if pack.held.is_none() => {
                 held.0 = Some(id);
                 master.combo = None;
                 master.old = [None; STEPS];
@@ -526,8 +527,10 @@ fn press(
     if let Some(k) = step_under(at).filter(|_| master.combo.is_some()) {
         if right {
             master.steps[k] = None;
-        } else if held.0.is_none_or(|art| !crate::combos::is_combo(art)) {
-            // The step's art onto the cursor, the cursor's into the step at the hero's level.
+        } else if pack.held.is_none() && held.0.is_none_or(|art| !crate::combos::is_combo(art)) {
+            // The step's art onto the cursor, the cursor's into the step at the hero's level,
+            // doing nothing while an item is held (docs/decisions/arts.md, "Master's frame keeps
+            // what the cursor holds", #5913).
             let into = held.0.and_then(|art| Some((art, level_of(&arts, art)?)));
             if held.0.is_some() && into.is_none() {
                 return;
@@ -643,7 +646,7 @@ fn press_exchange(
         buttons.just_pressed(MouseButton::Left),
         buttons.just_pressed(MouseButton::Right),
     );
-    if !(left || right) || master.page != EXCHANGE_PAGE || held.0.is_some() {
+    if !(left || right) || master.page != EXCHANGE_PAGE {
         return;
     }
     let Some(at) = crate::inventory::screen_point(&pointer, &ui_scale, &windows) else {
@@ -654,6 +657,9 @@ fn press_exchange(
     if let Some(k) = (0..exchange::SLOTS)
         .find(|&k| control(&images, SLOT_FILLED, slot_at(k, width)).contains(at))
     {
+        if held.0.is_some() {
+            return;
+        }
         let rune_held = pack
             .held
             .as_ref()
@@ -668,7 +674,7 @@ fn press_exchange(
     }
     let result = control(&images, SLOT_FILLED, RESULT_AT);
     if result.contains(at) {
-        if pack.held.is_some() {
+        if pack.held.is_some() || held.0.is_some() {
             return;
         }
         let Some(dropped) = runes.result.take() else {
@@ -2062,5 +2068,147 @@ mod tests {
         run_press(&mut world);
         assert_eq!(world.resource::<Master>().steps[0], Some((1070, 300)));
         assert_eq!(priced(world.resource::<Master>(), 50_000), (30_000, true));
+    }
+
+    #[test]
+    fn an_item_on_the_cursor_keeps_the_combo_and_steps_from_picking_up() {
+        // docs/decisions/arts.md, "Master's frame keeps what the cursor holds" (#5913): holding an
+        // inventory item leaves the symbol frame and filled steps untouched so the cursor cannot
+        // hold both an item and an art or combo.
+        let steps = [Some((1022, 2)), None, None, None];
+        for (button, at) in [
+            (MouseButton::Left, SYMBOL_FRAME.center()),
+            (MouseButton::Right, SYMBOL_FRAME.center()),
+            (MouseButton::Left, step_middle(0)),
+        ] {
+            let mut world = pressed(
+                master(steps, steps),
+                &[(1022, 2, 0)],
+                (5_000, None),
+                button,
+                at,
+            );
+            world.resource_mut::<Pack>().held = Some(held_item(SWORD));
+            run_press(&mut world);
+            assert_eq!(world.resource::<Master>().combo, Some(0x200));
+            assert_eq!(world.resource::<Master>().steps, steps);
+            assert_eq!(world.resource::<HeldArt>().0, None);
+            assert_eq!(
+                world
+                    .resource::<Pack>()
+                    .held
+                    .as_ref()
+                    .map(|held| held.dropped.item),
+                Some(SWORD)
+            );
+        }
+    }
+
+    #[test]
+    fn exchange_arrows_and_button_work_while_an_art_is_held_but_slots_ignore_presses() {
+        // docs/re/arts.md, "The combat master's exchange" (#5914): holding an art or combo on the
+        // cursor does not block the preview arrows or the exchange button, while the input and
+        // result slots still refuse clicks to avoid dual-cursor holds.
+        use bevy::ecs::system::RunSystemOnce;
+        let rules = opensacred_rules::fight::Rules::of(None);
+        let four = [Some(5375), Some(5375), Some(5376), Some(5377)];
+        let (_, next) = arrows(&UiImages::default());
+        let with_art = |slots: [Option<u32>; exchange::SLOTS], result: Option<u32>, gold, at| {
+            let mut world = pressed(
+                Master::showing(Entity::PLACEHOLDER),
+                &[],
+                (gold, Some(1022)),
+                MouseButton::Left,
+                at,
+            );
+            {
+                let mut master = world.resource_mut::<Master>();
+                master.page = EXCHANGE_PAGE;
+                master.exchange = Exchange {
+                    slots: slots.map(|slot: Option<u32>| slot.map(held_item)),
+                    result: result.map(rune_item),
+                };
+            }
+            let weapon_art = |id, classes| opensacred_data::tables::WeaponArt {
+                id,
+                name: 0,
+                description: 0,
+                short_description: 0,
+                icon: String::new(),
+                sprites: [0; 3],
+                value_3c: 0,
+                regeneration: [4.0, 0.5],
+                distance: 0,
+                launch: 1,
+                factor: [1.0, 0.0],
+                value_58: [0.0, 0.0],
+                value_60: [0, 0],
+                value_68: [0, 0],
+                classes,
+                flags: 0,
+            };
+            world.resource_mut::<HeroArts>().tables =
+                std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: Vec::new(),
+                    weapon_arts: vec![
+                        weapon_art(1022, opensacred_rules::arts::class_mask(6)),
+                        weapon_art(1023, opensacred_rules::arts::class_mask(6)),
+                        weapon_art(1059, opensacred_rules::arts::class_mask(1)),
+                    ],
+                });
+            let items: Vec<(u32, u8, u16)> = RUNE_ARTS
+                .iter()
+                .map(|&(rune, art)| (rune, RUNES, art))
+                .collect();
+            world.insert_resource(Tables::of_items(&items));
+            world.insert_resource(crate::fight::Rules(opensacred_rules::fight::Rules::of(
+                None,
+            )));
+            world.init_resource::<UiImages>();
+            world.insert_resource(RuneChoice(exchange::Choice(0)));
+            world.insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 0,
+            )));
+            world.run_system_once(press_exchange).unwrap();
+            world
+        };
+        // Arrow cycles the preview choice while keeping the held art.
+        let world = with_art(four, None, 0, next.min);
+        assert_eq!(world.resource::<RuneChoice>().0.0, 1);
+        assert_eq!(world.resource::<HeldArt>().0, Some(1022));
+        // Exchange button crafts the rune and deducts gold while keeping the held art.
+        let price = rules.exchange_price(4);
+        let world = with_art(four, None, price, BUTTON.center());
+        assert_eq!(
+            world
+                .resource::<Master>()
+                .exchange
+                .result
+                .as_ref()
+                .map(|d| d.item),
+            Some(5375)
+        );
+        assert_eq!(world.resource::<Pack>().gold, 0);
+        assert_eq!(world.resource::<HeldArt>().0, Some(1022));
+        // Input slot and result slot ignore presses while an art is held.
+        let world = with_art(four, None, 0, slot(0));
+        assert_eq!(
+            world.resource::<Master>().exchange.slots[0]
+                .as_ref()
+                .map(|h| h.dropped.item),
+            Some(5375)
+        );
+        assert!(world.resource::<Pack>().held.is_none());
+        let world = with_art([None; exchange::SLOTS], Some(5377), 0, RESULT_AT);
+        assert_eq!(
+            world
+                .resource::<Master>()
+                .exchange
+                .result
+                .as_ref()
+                .map(|d| d.item),
+            Some(5377)
+        );
+        assert!(world.resource::<Pack>().held.is_none());
     }
 }

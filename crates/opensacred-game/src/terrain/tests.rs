@@ -1161,3 +1161,19 @@ fn a_sector_taken_out_leaves_no_cell_layer_or_floor_of_its_own_and_its_closed_ce
     heights.remove((5, 5));
     assert_eq!(heights.sectors().collect::<Vec<_>>(), [(1, 0)]);
 }
+
+#[test]
+fn a_mortar_impacts_level_follows_the_buildings_floors_at_its_landing_cell() {
+    // docs/re/fight.md, "Across a building's levels" (`0x5FCCB0`, #5915): a floor above ground
+    // stays on a building's matching floor and drops to ground off any building; a ground impact
+    // snaps onto floor 1 over a building's mass where floor 1 is walkable.
+    let heights = Heights::built_house();
+    let floor = Some((0, 0, 1));
+    assert_eq!(heights.impact_level((5, 5), floor), floor);
+    assert_eq!(heights.impact_level((5, 6), floor), floor);
+    assert_eq!(heights.impact_level((5, 8), floor), None);
+    assert_eq!(heights.impact_level((5, 5), None), floor);
+    assert_eq!(heights.impact_level((5, 6), None), None);
+    assert_eq!(heights.impact_level((5, 4), None), None);
+    assert_eq!(heights.impact_level((5, 8), None), None);
+}

@@ -236,7 +236,13 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 return;
             }
             let aim = target.unwrap_or(playing.point);
+            // Takes the target's floor if alive, else the order point's (docs/re/arts.md, "The
+            // Dwarf's"), then resolves the impact's floor at the landing cell (`0x5FCCB0`, #5915).
+            let target_level = target
+                .and_then(|_| ways.get(playing.target).ok().map(|way| way.level))
+                .unwrap_or_else(|| body.level());
             let at = arts::mortar_point(here.xz().into(), aim.xz().into(), facing.into());
+            let landing = heights.impact_level(crate::paths::cell_of(at[0], at[1]), target_level);
             let damages = [
                 arts::gun_damage(record.factor, playing.level, multipliers[0], gun),
                 arts::gun_damage(record.value_58, playing.level, multipliers[1], gun),
@@ -258,7 +264,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             commands.spawn(crate::guns::Shell::thrown(
                 hero,
                 Vec2::from(at),
-                body.level(),
+                landing,
                 damages,
             ));
             arts.start(making.art);
