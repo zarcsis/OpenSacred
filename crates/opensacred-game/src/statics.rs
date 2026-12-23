@@ -1755,15 +1755,23 @@ pub struct Fade {
     last: Vec<[f32; 4]>,
 }
 
+/// Fixed byte capacity of [`Fade::buffer`]: header plus [`FADE_POINTS`] points of three `vec4`
+/// slots each, kept constant so changing the point count never reallocates the GPU buffer or
+/// invalidates every `SpriteMaterial` bind group (#6113).
+fn fade_buffer(data: Vec<[f32; 4]>) -> ShaderBuffer {
+    let entries = 1 + 3 * FADE_POINTS;
+    let bytes = u64::try_from(entries * size_of::<[f32; 4]>()).unwrap_or(0);
+    let mut buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
+    buffer.resize_buffer(bytes);
+    buffer
+}
+
 impl FromWorld for Fade {
     fn from_world(world: &mut bevy::prelude::World) -> Self {
         let last = vec![[0.0; 4]];
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
-            .add(ShaderBuffer::new(
-                last.clone(),
-                RenderAssetUsages::default(),
-            ));
+            .add(fade_buffer(last.clone()));
         Self { buffer, last }
     }
 }
@@ -1807,7 +1815,7 @@ impl Fade {
         }
         self.last.clone_from(&data);
         if let Some(mut buffer) = buffers.get_mut(&self.buffer) {
-            *buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
+            *buffer = fade_buffer(data);
         }
     }
 }
@@ -3119,6 +3127,10 @@ pub(crate) mod tests {
             ])
             .fades()
         );
+        // The GPU storage buffer keeps a constant byte size regardless of active point count.
+        let fixed = u64::try_from((1 + 3 * FADE_POINTS) * size_of::<[f32; 4]>()).unwrap();
+        assert_eq!(fade_buffer(Fade::data(size, &[])).buffer_size(), fixed);
+        assert_eq!(fade_buffer(Fade::data(size, &many)).buffer_size(), fixed);
     }
 
     #[test]

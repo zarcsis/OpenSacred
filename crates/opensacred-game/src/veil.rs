@@ -20,7 +20,7 @@
 //! product of their colour where they lie behind that place
 //! ([`Veiled`](crate::blended::Veiled), `VEILED`, #3889).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::RenderLayers;
@@ -40,7 +40,7 @@ use bevy::render::render_resource::{
     BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState, ColorWrites,
     Extent3d, FragmentState, LoadOp, Operations, PipelineCache, RenderPassColorAttachment,
     RenderPassDescriptor, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureSampleType, TextureUsages, VertexState,
+    TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureViewId, VertexState,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::texture::{CachedTexture, GpuImage, TextureCache};
@@ -252,14 +252,15 @@ fn behind(
 const LAY_BACK: &str = "embedded://opensacred_game/veil_back.wesl";
 
 /// The pass that lays the frame's copy back ([`lay_back`]), in the render world: its bind
-/// group's layout, the kept frame's and the veil's, its stages, and its pipelines by the frame's
-/// format.
+/// group's layout, the kept frame's and the veil's, its stages, its pipelines by the frame's
+/// format, and its cached bind groups by `(frame_view, veil_view)` (#6113).
 #[derive(Resource)]
 struct LayBack {
     layout: BindGroupLayoutDescriptor,
     vertex: VertexState,
     shader: Handle<Shader>,
     pipelines: HashMap<TextureFormat, CachedRenderPipelineId>,
+    groups: HashMap<(TextureViewId, TextureViewId), BindGroup>,
 }
 
 /// Makes [`LayBack`].
@@ -279,6 +280,7 @@ fn init(mut commands: Commands, assets: Res<AssetServer>, fullscreen: Res<Fullsc
         vertex: fullscreen.to_vertex_state(),
         shader: assets.load_tracked(LAY_BACK),
         pipelines: HashMap::new(),
+        groups: HashMap::new(),
     });
 }
 
@@ -336,6 +338,7 @@ fn prepare(
     ),
     views: Query<(Entity, &ViewTarget, Has<Behind>)>,
 ) {
+    let mut used_groups = HashSet::new();
     for (view, target, behind) in &views {
         let format = target.main_texture_format();
         let pipeline = match lay.pipelines.get(&format) {
@@ -366,17 +369,27 @@ fn prepare(
                 view_formats: &[],
             },
         );
-        let group = device.create_bind_group(
-            "veil_back",
-            &pipelines.get_bind_group_layout(&lay.layout),
-            &BindGroupEntries::sequential((&frame.default_view, &veil.texture_view)),
-        );
+        let key = (frame.default_view.id(), veil.texture_view.id());
+        used_groups.insert(key);
+        let lay = &mut *lay;
+        let group = lay
+            .groups
+            .entry(key)
+            .or_insert_with(|| {
+                device.create_bind_group(
+                    "veil_back",
+                    &pipelines.get_bind_group_layout(&lay.layout),
+                    &BindGroupEntries::sequential((&frame.default_view, &veil.texture_view)),
+                )
+            })
+            .clone();
         commands.entity(view).insert(Kept {
             frame,
             pipeline,
             group,
         });
     }
+    lay.groups.retain(|key, _| used_groups.contains(key));
 }
 
 /// Copies the frame, as the world camera and its night's pass left it, into the [`Behind`] view's

@@ -957,7 +957,10 @@ impl Plugin for NpcsPlugin {
             .add_observer(named)
             .add_systems(
                 Update,
-                tick.run_if(bevy::prelude::in_state(crate::game::AppState::InGame)),
+                (
+                    equipping::prune_retextured,
+                    tick.run_if(bevy::prelude::in_state(crate::game::AppState::InGame)),
+                ),
             )
             .add_observer(hear_again)
             .add_systems(

@@ -694,6 +694,7 @@ fn dress(
                     tag.clone(),
                     ChildOf(entity),
                     RenderLayers::layer(crate::iso::UNTINTED),
+                    crate::shadows::NoShadow,
                 ));
                 if let Some(skinned) = skinned {
                     copy.insert(skinned.clone());

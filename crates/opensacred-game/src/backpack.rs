@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
+use bevy::asset::AssetEvent;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
@@ -607,8 +608,10 @@ pub(crate) fn lay_models<B: Bundle>(
     }
 }
 
-/// The copies of the items' parts' materials that [`layer`] made, by the material copied.
-type Copies = HashMap<AssetId<StandardMaterial>, Handle<ApartMaterial>>;
+/// The copies of the items' parts' materials that [`layer`] made, by the material copied: non-owning
+/// [`AssetId`]s upgraded while any live UI item still holds them so closed inventory/tooltip scenes
+/// drop their [`ApartMaterial`]s and let `model_effects::Apart` prune them (#6114).
+type Copies = HashMap<AssetId<StandardMaterial>, AssetId<ApartMaterial>>;
 
 /// A part of an item's model over its type's effect, and its two materials: its laid copy,
 /// drawn at the options' detail 0, and its copy over the effect, drawn above it
@@ -657,8 +660,21 @@ pub(crate) fn layer(
         crate::model_effects::Making,
         Option<Res<crate::settings::Settings>>,
     ),
-    (mut laid, mut over): (Local<Copies>, Local<Copies>),
+    (mut apart_events, mut laid, mut over): (
+        MessageReader<AssetEvent<ApartMaterial>>,
+        Local<Copies>,
+        Local<Copies>,
+    ),
 ) {
+    if apart_events.read().any(|event| {
+        matches!(
+            event,
+            AssetEvent::Removed { .. } | AssetEvent::Unused { .. }
+        )
+    }) {
+        laid.retain(|src, dst| materials.contains(*src) && making.contains(*dst));
+        over.retain(|src, dst| materials.contains(*src) && making.contains(*dst));
+    }
     let shown = crate::model_effects::shown(settings.as_deref());
     for (model, layers) in &models {
         for part in children.iter_descendants(model) {
@@ -696,15 +712,23 @@ pub(crate) fn layer(
                 ..base.clone()
             };
             let alone = laid
-                .entry(id)
-                .or_insert_with(|| making.laid(base.clone()))
-                .clone();
+                .get(&id)
+                .copied()
+                .and_then(|dst| making.get_strong(dst))
+                .unwrap_or_else(|| {
+                    let made = making.laid(base.clone());
+                    laid.insert(id, made.id());
+                    made
+                });
             let dressed = effect.and_then(|effect| {
-                over.get(&id).cloned().or_else(|| {
-                    let made = making.over(base, effect, false)?;
-                    over.insert(id, made.clone());
-                    Some(made)
-                })
+                over.get(&id)
+                    .copied()
+                    .and_then(|dst| making.get_strong(dst))
+                    .or_else(|| {
+                        let made = making.over(base, effect, false)?;
+                        over.insert(id, made.id());
+                        Some(made)
+                    })
             });
             let mut part = commands.entity(part);
             if came.is_some() {
@@ -900,5 +924,52 @@ mod tests {
             name_key: 0,
             script: None,
         }
+    }
+
+    #[test]
+    fn layer_cache_releases_apart_materials_when_items_despawn() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<ApartMaterial>()
+            .init_resource::<crate::model_effects::Apart>()
+            .add_systems(Update, layer);
+
+        let src = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let root = app
+            .world_mut()
+            .spawn((Matte, RenderLayers::layer(ITEMS)))
+            .id();
+        let part = app
+            .world_mut()
+            .spawn((MeshMaterial3d(src.clone()), ChildOf(root)))
+            .id();
+
+        app.update();
+        let apart_id = app
+            .world()
+            .get::<MeshMaterial3d<ApartMaterial>>(part)
+            .expect("part converted to ApartMaterial")
+            .0
+            .id();
+        assert!(
+            app.world()
+                .resource::<Assets<ApartMaterial>>()
+                .contains(apart_id)
+        );
+
+        app.world_mut().entity_mut(root).despawn();
+        app.update();
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<Assets<ApartMaterial>>()
+                .contains(apart_id),
+            "Local<Copies> must not keep ApartMaterial alive after UI item despawns"
+        );
     }
 }
