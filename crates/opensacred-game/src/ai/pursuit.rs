@@ -819,7 +819,7 @@ pub(super) fn pursue(
                 }
                 commands
                     .entity(entity)
-                    .insert(come_on(&mind, hero, way, runs, within));
+                    .insert(come_on(&mind, aimed, hero, way, runs, within));
             }
             Pursues::TakesPlace { to, runs, within } => {
                 debug!(
@@ -926,13 +926,22 @@ pub(super) fn pursue(
                     debug!("ai: {entity} stands on the hero's point and steps nowhere");
                     commands.entity(entity).remove::<Walk>();
                 } else {
-                    // Backwards, facing the hero (#3948).
-                    let walk = if mind.steps_back_runs(&mut minds.rng) {
+                    // Backwards, facing the hero (#3948). A mirrored step-back (`walk.is_some()`,
+                    // `0x4E4677`–`0x4E46BB`) preserves the prior walk's mode 15 tracked target
+                    // and stop distance (`0x598915`); a fresh `step_off` (`walk.is_none()`)
+                    // keeps no distance stop.
+                    let mut next = if mind.steps_back_runs(&mut minds.rng) {
                         Walk::run(to, way.level, mind.run)
                     } else {
                         Walk::to(to, way.level, mind.speed)
-                    };
-                    commands.entity(entity).insert(walk.backwards());
+                    }
+                    .backwards();
+                    if let Some((tracked, within)) =
+                        walk.and_then(|prior| prior.tracks().map(|e| (e, prior.within_distance())))
+                    {
+                        next = next.within(within).tracking(tracked);
+                    }
+                    commands.entity(entity).insert(next);
                 }
             }
             // Steered by the step's counters, at its gait, its walk stopping near the point
@@ -1785,14 +1794,22 @@ pub(super) fn dryads_leap(
     .filter(|&to| paths::straight(here.xz(), Vec2::new(to.x, to.y), flown))
 }
 
-/// A walk or a run at the hero at `hero`, stopping within `within` of it, in the band.
-fn come_on(mind: &Mind, hero: Vec3, way: &InTheWay, runs: bool, within: f32) -> Walk {
+/// A walk or a run at `aimed` at `hero`, stopping within `within` of its live position, in the
+/// band (mode 15, `0x5987E8`).
+fn come_on(
+    mind: &Mind,
+    aimed: Entity,
+    hero: Vec3,
+    way: &InTheWay,
+    runs: bool,
+    within: f32,
+) -> Walk {
     let walk = if runs {
         Walk::run(hero, way.level, mind.run)
     } else {
         Walk::to(hero, way.level, mind.speed)
     };
-    walk.within(within).coming_on()
+    walk.within(within).coming_on().tracking(aimed)
 }
 
 /// How near its point a caster's run about its target ends (`0x4D51ED`, #1852).

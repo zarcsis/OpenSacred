@@ -758,6 +758,15 @@ fn a_base_trigger_holds_its_box_split_at_the_sectors_edges() {
     triggers.set("one", (10, 20, 40), None);
     assert_eq!(triggers.at((10, 20), 0), Some("one"));
     assert_eq!(triggers.at((10, 21), 0), None);
+    // Cross-sector lookup (`0x6230C0`): searching sector `(0, 0)` for a box in sector `(1, 0)`
+    // finds nothing, while searching `(1, 0)` finds it.
+    triggers.set("edge", (64, 10, 0), Some((66, 12)));
+    assert_eq!(triggers.at_in_sector((0, 0), (64, 10), 0), None);
+    assert_eq!(triggers.at_in_sector((1, 0), (64, 10), 0), Some("edge"));
+    assert_eq!(triggers.at_in_sector((1, 0), (64, 10), 1), Some("edge"));
+    assert_eq!(triggers.at_in_sector((1, 0), (64, 10), 2), None);
+    assert_eq!(triggers.at_in_sector((1, 0), (67, 10), 0), None);
+    assert_eq!(triggers.at_in_sector((1, 0), (64, 13), 0), None);
 }
 
 #[test]

@@ -956,12 +956,14 @@ impl Triggers {
         }
     }
 
-    /// The trigger of the global cell `cell` on the layer `layer`: the first of its sector's
-    /// boxes that holds it on its layer, the layers 0 and 1 alike (`0x6230C0`).
-    pub fn at(&self, (x, y): (i32, i32), layer: u8) -> Option<&str> {
+    /// The trigger of the global cell `cell` on the layer `layer` in `sector`'s trigger list
+    /// (`0x6230C0`): the first box of `sector` that holds `cell` on `layer`, the layers 0 and 1
+    /// alike. Used by the first-step placement guard (`0x593CE0`), which searches the walker's
+    /// sector before the step (`+0x18`) rather than `cell`'s sector.
+    pub fn at_in_sector(&self, sector: (i32, i32), (x, y): (i32, i32), layer: u8) -> Option<&str> {
         let layer = trigger_layer(layer);
         self.0
-            .get(&(x.div_euclid(SIDE), y.div_euclid(SIDE)))?
+            .get(&sector)?
             .iter()
             .find(|b| {
                 trigger_layer(b.layer) == layer
@@ -969,6 +971,12 @@ impl Triggers {
                     && (b.from.1..=b.to.1).contains(&y)
             })
             .map(|b| b.name.as_str())
+    }
+
+    /// The trigger of the global cell `cell` on the layer `layer`: the first of its sector's
+    /// boxes that holds it on its layer, the layers 0 and 1 alike (`0x6230C0`).
+    pub fn at(&self, (x, y): (i32, i32), layer: u8) -> Option<&str> {
+        self.at_in_sector((x.div_euclid(SIDE), y.div_euclid(SIDE)), (x, y), layer)
     }
 
     /// Each sector that holds a part of a base trigger's box, and its parts in their order.

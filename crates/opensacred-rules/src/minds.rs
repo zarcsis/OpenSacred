@@ -6771,9 +6771,9 @@ const STEPS_TO: f32 = 195.0;
 const OTHER_WAY: f32 = 3.1415;
 const ASIDE_TURN: f32 = 1.51;
 /// On its way to its master: how far from it a follower heads for its place again, and how near
-/// it stops (`0x4F4770`).
+/// it stops (`0x4F4770`, `0x5987E8`).
 const HEADS_AGAIN: f32 = 270.0;
-const ARRIVES: f32 = 170.0;
+pub const ARRIVES: f32 = 170.0;
 /// How near its master a creature that comes at the master sends a follower at it, from afar
 /// farther ([`alerts_from_afar`], `0x4E0010`), and how near the master the second of the hero's
 /// hostiles takes a follower's help (`0x4F4044`).
@@ -6799,7 +6799,7 @@ pub enum Keeps {
     /// Farther than 1,500, it is put near the master ([`put_near`]).
     PutNear,
     /// Farther than 240, it walks or runs to the master as the master goes, stopping within
-    /// [`FOLLOWER_STOPS`].
+    /// [`ARRIVES`] on the master's floor.
     Walks,
     /// From 150 to 240, it stands.
     Stands,
@@ -6952,15 +6952,22 @@ pub enum OnTheWay {
 }
 
 /// What a follower walking at `here` does about its master at `master`, unless it steps off
-/// from it (the walk's mode 3, `0x4F4770`): it heads again only where it `reaims`
-/// ([`escort_reaimed`]).
-pub fn on_the_way(here: Spot, master: Spot, stepping_off: bool, reaims: bool) -> Option<OnTheWay> {
+/// from it (the walk's mode 3, `0x4F4770`): it stops within [`ARRIVES`] only on the master's
+/// floor (`same_floor`, `+0x160 == +0x24`, `0x5987E8`; docs/re/movement.md, "Searching again"),
+/// and heads again only where it `reaims` ([`escort_reaimed`]).
+pub fn on_the_way(
+    here: Spot,
+    master: Spot,
+    same_floor: bool,
+    stepping_off: bool,
+    reaims: bool,
+) -> Option<OnTheWay> {
     let d = (master - here).length();
     if d > PUT_NEAR {
         Some(OnTheWay::PutNear)
     } else if stepping_off {
         None
-    } else if d < ARRIVES {
+    } else if same_floor && d < ARRIVES {
         Some(OnTheWay::Stops)
     } else if d > HEADS_AGAIN && reaims {
         Some(OnTheWay::HeadsAgain)
