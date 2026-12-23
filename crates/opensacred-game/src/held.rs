@@ -309,7 +309,7 @@ fn drop_held(
         .and_then(|cursor| camera.viewport_to_world(view, cursor).ok())
         .map(|ray| pick::order_point(ray, Some(&heights), Some(&buildings), (here.y, level)))
         .map_or(hero_cell, |point| paths::cell_of(point.x, point.z));
-    let cell = drop_cell(hero_cell, toward, |cell| heights.walkable_at(cell, level));
+    let cell = drop_cell(hero_cell, toward, |cell| heights.walkable_on(cell, level));
     let Some(held) = pack.held.take() else {
         return;
     };
@@ -400,7 +400,7 @@ fn drop_shifted(
     let level = body.level();
     let hero_cell = paths::cell_of(here.x, here.z);
     let cell = drop_cell(hero_cell, hero_cell, |cell| {
-        heights.walkable_at(cell, level)
+        heights.walkable_on(cell, level)
     });
     info!(
         "held: {} dropped from the backpack at {cell:?}",

@@ -1417,6 +1417,23 @@ pub(crate) fn clicked(
     (Vec3::new(centre.x, y, centre.y), level)
 }
 
+/// Resolves a screen ray into a world order point and floor level (`0x617030`,
+/// docs/re/movement.md, "The cursor's point"): picks the walkable cell under `ray` (`pick::pick`)
+/// and applies `bin/treppe.bin` stair/teleport remapping ([`clicked`]), or falls back to height
+/// `0.0` on the ground floor (`None`) when nothing walkable is picked.
+pub(crate) fn order_target(
+    ray: Ray3d,
+    heights: &Heights,
+    buildings: &crate::buildings::Buildings,
+    tables: Option<&crate::tables::Tables>,
+    (y, level): (f32, Level),
+) -> (Vec3, Level) {
+    match crate::pick::pick(ray, heights, buildings, (y, level)) {
+        Some(picked) => clicked(&picked, heights, tables),
+        None => (crate::pick::at_height(ray, 0.0), None),
+    }
+}
+
 /// The hero holds `+0x200` bit `0x10`: while it makes an art that holds it
 /// (`making::Playing::holds_bit`), or plays its mount's or its dismount's clip (`0x53D1FE`,
 /// `0x53AD4D`; `riding::Seat::busy`). The original drops a left click's order then, an attack,
@@ -1506,16 +1523,11 @@ pub fn steer(
     let Ok(ray) = camera.viewport_to_world(view, cursor) else {
         return;
     };
+    let tables = data.as_deref().map(|data| &data.0.tables);
     for (transform, mut body) in &mut bodies {
         let height = transform.translation.y;
-        match crate::pick::pick(ray, &heights, &buildings, (height, body.level)) {
-            Some(picked) => {
-                let tables = data.as_deref().map(|data| &data.0.tables);
-                let (point, level) = clicked(&picked, &heights, tables);
-                body.send_onto(point, level);
-            }
-            None => body.send(crate::pick::at_height(ray, height)),
-        }
+        let (point, level) = order_target(ray, &heights, &buildings, tables, (height, body.level));
+        body.send_onto(point, level);
     }
 }
 
@@ -3769,5 +3781,47 @@ mod tests {
         // A floor 1 over adjacent B switches to B floor 1; A floor 2 drops to ground.
         assert_eq!(resolve((6, 5), a1), b1);
         assert_eq!(resolve((6, 5), a2), None);
+    }
+
+    #[test]
+    fn order_target_and_steer_fall_back_to_ground_height_zero_and_remap_treppe_stairs() {
+        use bevy::ecs::system::RunSystemOnce;
+        let heights = Heights::row(&[0x40; 10]);
+        let buildings = crate::buildings::Buildings::default();
+        let tables = crate::tables::Tables::with_stairs(&[((2, 0, 0), [7, 0])]);
+        let sight = |x: f32, y: f32, height: f32| {
+            let point = iso::ground(x, y).with_y(height);
+            let forward = iso::forward();
+            Ray3d::new(point - forward * 5_000.0, Dir3::new(forward).unwrap())
+        };
+        // (1) Unwalkable / off-sector ray with hero at y = 200.0 on floor 1 falls back to y = 0.0
+        // and ground floor `None`.
+        let miss_ray = sight(200.5, 200.5, 0.0);
+        let (miss_point, miss_level) = order_target(
+            miss_ray,
+            &heights,
+            &buildings,
+            Some(&tables),
+            (200.0, Some((0, 0, 1))),
+        );
+        assert_eq!(miss_level, None);
+        assert!(miss_point.y.abs() < 1e-3, "{miss_point:?}");
+        let expected_miss = crate::pick::at_height(miss_ray, 0.0);
+        assert!((miss_point - expected_miss).length() < 1e-3);
+        // (2) Picking a `treppe.bin` key cell (2, 0, floor 0) remaps to (7, 0)'s centre.
+        let hit_ray = sight(2.5, 0.5, 0.0);
+        let (remapped, remapped_level) =
+            order_target(hit_ray, &heights, &buildings, Some(&tables), (0.0, None));
+        assert_eq!(remapped_level, None);
+        assert_eq!(paths::cell_of(remapped.x, remapped.z), (7, 0));
+        // (3) `Body::send_onto(miss_point, miss_level)` followed by `take_orders` orders
+        // `onto = Some(None)` (explicit ground floor), not `onto = None` (keep floor 1).
+        let mut world = World::new();
+        let mut body = Body::standing_on(Some((0, 0, 1)));
+        body.send_onto(miss_point, miss_level);
+        assert_eq!(body.order.map(|(_, onto, _)| onto), Some(Some(None)));
+        let entity = world.spawn(body).id();
+        world.run_system_once(take_orders).unwrap();
+        assert_eq!(world.get::<Body>(entity).unwrap().onto(), Some(None));
     }
 }

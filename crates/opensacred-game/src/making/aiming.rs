@@ -79,12 +79,13 @@ pub(crate) fn point_reached(
 pub(crate) fn aim(
     mut commands: Commands,
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
-    (pointer, under, heights, buildings, dungeons): (
+    (pointer, under, heights, buildings, dungeons, data): (
         Res<crate::hud::Pointer>,
         Res<crate::under_cursor::UnderCursor>,
         Option<Res<crate::terrain::Heights>>,
         Option<Res<crate::buildings::Buildings>>,
         Option<Res<crate::daynight::Dungeons>>,
+        Option<Res<crate::game::Data>>,
     ),
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
     (selected, arts, pack, combo, mut tramples): (
@@ -179,19 +180,20 @@ pub(crate) fn aim(
         // Gladiator's 1015, of the launch type 2, made on himself so, and on himself by a click
         // on the ground too; refused on a hostile creature).
         let on_hero = under == Some(hero);
-        // The order's point, the walkable cell under the cursor whatever it picks, as the hero's
-        // walk takes it (`0x617BF6` to `0x617C1D`; `pick`), else where the cursor's line meets
-        // the hero's height (docs/re/arts.md, "The right button").
-        let picked_ground =
-            heights
-                .as_deref()
-                .zip(buildings.as_deref())
-                .and_then(|(heights, buildings)| {
-                    crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
-                });
-        let ground = picked_ground.map_or_else(
-            || crate::pick::at_height(ray, at.translation().y),
-            |picked| picked.point,
+        // The order's point, the walkable cell under the cursor with `bin/treppe.bin` remapping
+        // as the hero's walk takes it (`0x617BF6` to `0x617C1D`, `0x617030`; `hero::order_target`),
+        // falling back to height 0.0 on the ground floor (docs/re/arts.md, "The right button").
+        let (ground, ground_level) = heights.as_deref().zip(buildings.as_deref()).map_or_else(
+            || (crate::pick::at_height(ray, 0.0), body.level()),
+            |(heights, buildings)| {
+                crate::hero::order_target(
+                    ray,
+                    heights,
+                    buildings,
+                    data.as_deref().map(|data| &data.0.tables),
+                    (at.translation().y, body.level()),
+                )
+            },
         );
         // What lies under the cursor, for the launch test: a creature alive or dead other than
         // the hero, and a follower of his alive on his floor, his friend (#3124).
@@ -256,15 +258,10 @@ pub(crate) fn aim(
                 break 'refusal None;
             }
             // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
-            // target's level, a corpse's where it lies, or the floor under the cursor of a point.
-            let point_level = || {
-                if heights.is_none() || buildings.is_none() {
-                    return body.level();
-                }
-                picked_ground.and_then(|picked| picked.level)
-            };
+            // target's level, a corpse's where it lies, or the remapped floor under the cursor of
+            // a point.
             let target_level = match launch {
-                Some(3) => Some(point_level()),
+                Some(3) => Some(ground_level),
                 _ if target == hero => None,
                 _ => crate::npcs::level_of(
                     ways.get(target).ok(),

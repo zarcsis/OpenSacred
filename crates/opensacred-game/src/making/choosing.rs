@@ -264,5 +264,5 @@ pub fn standing(
         && heights
             .flags(cell)
             .is_some_and(|flags| flags & crate::buildings::BUILDING_CELL != 0);
-    (town, heights.walkable_at(cell, level))
+    (town, heights.walkable_on(cell, level))
 }

@@ -113,16 +113,23 @@ impl Swing {
 /// and a container placed again emptied (`containers`).
 pub(crate) const AT_ONCE: f32 = 1000.0;
 
-/// The cells and levels that a trigger's cell `(x, y, floor)` closes: the ground's for the
-/// floors 0 and 1, the building's floor's for 1 and above (`0x463F50`, which keys the floors 0
-/// and 1 alike).
+/// The cells and levels that a trigger's cell `(x, y, floor)` closes or opens (`0x463F50`,
+/// `0x636C55`–`0x636C7B`): the ground for floors 0 and 1, the building's floor for 1 and above,
+/// and for floor 0 any building's floor-1 entrance cell at `(x, y)` that carries static door bit
+/// 2 (which `0x636C10` maps to key `floor = 0`).
 pub(super) fn spot_levels(heights: &Heights, (x, y, floor): Spot) -> Vec<((i32, i32), Level)> {
     let mut levels = Vec::new();
     if floor <= 1 {
         levels.push(((x, y), None));
     }
-    if let Ok(floor) = usize::try_from(floor)
-        && floor >= 1
+    if floor == 0 {
+        if let Some(building) = heights.building_on_floor((x, y), 1)
+            && let Some(level) = heights.floor_level(building, 1)
+            && heights.has_door_flag((x, y), Some(level))
+        {
+            levels.push(((x, y), Some(level)));
+        }
+    } else if let Ok(floor) = usize::try_from(floor)
         && let Some(building) = heights.building_on_floor((x, y), floor)
         && let Some(level) = heights.floor_level(building, floor)
     {

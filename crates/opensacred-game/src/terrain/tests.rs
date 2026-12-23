@@ -1436,3 +1436,49 @@ fn put_at_preserves_upper_floor_and_marks_transitions_stairs_and_teleports() {
     let tp = tp_heights.put_at((1, 0), None, false);
     assert_eq!((tp.level, tp.just_placed), (None, true));
 }
+
+#[test]
+fn trigger_patches_override_static_walls_and_unpatched_door_walls_stay_closed() {
+    // docs/re/movement.md, "Which cells may be walked on" (`0x636C10`):
+    // (a) static bit-2 cell with ground nibble 1 and no trigger is closed;
+    // (b) nibble-2 cell without static bit 2 patched by a trigger is closed while occupied and
+    //     walkable after opening (`free`);
+    // (d) an open-trigger override on an unloaded cell stays unwalkable.
+    let cell = |ground, flags| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags,
+        ground,
+    };
+    let mut cells = vec![cell(0x40, 0); SIDE * SIDE];
+    cells[1] = cell(0xD1, DOOR);
+    cells[2] = cell(0x42, 0);
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    // (a) Unpatched static bit-2 + nibble 1 wall stays closed.
+    assert!(!heights.walkable_on((1, 0), None));
+    // (b) Patched nibble-2 cell without static bit 2: closed while occupied, open after `free`.
+    heights.occupy((2, 0), None);
+    assert!(!heights.walkable_on((2, 0), None));
+    heights.free((2, 0), None);
+    assert!(heights.walkable_on((2, 0), None));
+    // Closing again overrides back to closed.
+    heights.occupy((2, 0), None);
+    assert!(!heights.walkable_on((2, 0), None));
+    // (d) Open-trigger override on an unloaded cell still returns false.
+    heights.free((200, 200), None);
+    assert!(!heights.walkable_on((200, 200), None));
+}

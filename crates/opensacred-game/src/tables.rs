@@ -24,6 +24,10 @@ use crate::files;
 /// A table parsed once, or why it could not be.
 type Parsed<T> = OnceLock<Result<T, String>>;
 
+/// One `stairs.ron` (`bin/treppe.bin`) entry for tests: `((x, y, floor), [to_x, to_y])`.
+#[cfg(test)]
+pub(crate) type StairMapping = ((u16, u16, u8), [u16; 2]);
+
 /// The tables, parsed when first asked for: none of their files changes while the game runs.
 pub struct Tables {
     dir: PathBuf,
@@ -202,6 +206,14 @@ impl Tables {
     /// The path of the table `file`, for messages.
     pub fn path(&self, file: &str) -> PathBuf {
         self.dir.join(file)
+    }
+
+    /// Test tables with pre-populated `stairs.ron` (`bin/treppe.bin`) entries.
+    #[cfg(test)]
+    pub(crate) fn with_stairs(entries: &[StairMapping]) -> Self {
+        let tables = Self::new(Path::new(""));
+        let _ = tables.stairs_by_cell.set(entries.iter().copied().collect());
+        tables
     }
 
     /// The table `file`, read and parsed into `cell` the first time.

@@ -328,12 +328,13 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
 fn order(
     buttons: Res<ButtonInput<MouseButton>>,
     selected: Res<crate::making::Selected>,
-    (pointer, camera, under, heights, buildings): (
+    (pointer, camera, under, heights, buildings, data): (
         Res<crate::hud::Pointer>,
         Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
         Res<crate::under_cursor::UnderCursor>,
         Option<Res<crate::terrain::Heights>>,
         Option<Res<crate::buildings::Buildings>>,
+        Option<Res<crate::game::Data>>,
     ),
     combos: Option<Res<HeroCombos>>,
     mut run: ResMut<ComboRun>,
@@ -365,11 +366,18 @@ fn order(
     // The order's creature whatever the pick gives, each step's kind then deciding by it
     // ([`combos::step_target`]).
     let target = under.0.filter(|&entity| creatures.contains(entity));
-    let ground = crate::pick::order_point(
-        ray,
-        heights.as_deref(),
-        buildings.as_deref(),
-        (hero.translation().y, body.level()),
+    let ground = heights.as_deref().zip(buildings.as_deref()).map_or_else(
+        || crate::pick::at_height(ray, 0.0),
+        |(heights, buildings)| {
+            crate::hero::order_target(
+                ray,
+                heights,
+                buildings,
+                data.as_deref().map(|data| &data.0.tables),
+                (hero.translation().y, body.level()),
+            )
+            .0
+        },
     );
     info!("combos: {id:#x} runs on {target:?}");
     run.start(Run {
