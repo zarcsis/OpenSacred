@@ -285,6 +285,7 @@ The command line's options, the commands' among them: §1 there.
 * `tools/game/clips.py` (#5750) checks every creature type's clips by their structure, with no frame: it lists the types (`stage list`), shows each clip of each type's listing on the stand and reads its poses (`stage poses --frames N`), a pose a time from the clip's start to its end.
   Its rules: the clip plays on the stand; its animation's length is the listing's; a clip of a looping slot (standing, the fight stance, walking, running) ends in the pose it began with; an item held keeps one distance from the bone of the hand or the back that holds it.
   A bone closes within twice its largest step between two poses in a row: most converted loops end about a step's motion from their start.
+  Where the original's `PAK/models*.pak` is available (`--game-dir`), a bone whose original GRN first and last keys jump at the wrap passes while our clip's wrap stays within tolerance of the original's own wrap.
   A pose is set and applied within the command (Bevy's `animate_targets`), so that it needs no frame and no clock, and it places each node in the creature's model, its own placement left out.
   A type whose model and items held are an earlier type's is checked as that one; a failure prints its type, its clip and its rule with the line that checks the type again.
 * Bevy's own methods (`rpc.discover`, `world.query`, `world.get_resources`, `world.mutate_resources`, …) see what is registered for reflection, which is none of the game's types yet.

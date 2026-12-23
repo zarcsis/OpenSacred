@@ -583,11 +583,12 @@ pub(crate) enum Dress {
 
 /// The command `wear` (#4110), as the original's driver's (#973): an item of a type as
 /// `item --plain` makes it ([`Tables::plain`]) put on in the slot asked where the class has it
-/// and it takes the item, else in the slot that the right button sends it to from the grid
-/// ([`slot_for`]), the class's and the level's refusals kept and what the slot held put into the
-/// backpack, a hand's slot asked filling the selected weapon set ([`hold`]); or the item of a
-/// slot put into the backpack ([`unhold`] of a hand). Its lines tell what it did, then what the
-/// hero holds and wears by the original's slots ([`dressed`]).
+/// and it takes the item, else in a hand of the selected weapon set ([`hold`]) for a weapon or a
+/// shield (`opensacred_rules::equipment::first_hand`, #5807) or in the slot that the right button
+/// sends it to from the grid ([`slot_for`]), the class's and the level's refusals kept and what
+/// the slot held put into the backpack, a hand's slot asked filling the selected weapon set
+/// ([`hold`]); or the item of a slot put into the backpack ([`unhold`] of a hand). Its lines tell
+/// what it did, then what the hero holds and wears by the original's slots ([`dressed`]).
 pub(crate) fn dress_by_command(
     In(dress): In<Dress>,
     mut pack: ResMut<Pack>,
@@ -641,36 +642,53 @@ pub(crate) fn dress_by_command(
                 .plain(item)
                 .ok_or_else(|| format!("item {item} is not in the items' table"))?;
             let asks = tables.asks(&dropped, &rules);
-            let fits = |slot: u8| class.contains(&slot) && takes(slot, asks.category);
-            let slot = match slot {
-                Some(slot) if fits(slot) => slot,
-                Some(slot) => return Err(format!("slot {slot} of the class takes no item {item}")),
-                None => slot_for(asks.category, |slot| {
-                    class.contains(&slot) && worn(&pack, slot).is_none()
-                })
-                .filter(|&slot| fits(slot))
-                .ok_or_else(|| format!("no slot of the class takes item {item}"))?,
-            };
-            if let Some(why) = refusal(&wearer, &asks) {
-                return Err(format!("the hero may not use item {item}: {why:?}"));
-            }
-            if let Some((key, old)) = worn(&pack, slot) {
-                if !pack.unwear(slot, tables.size(old.item)) {
-                    return Err(format!(
-                        "no room in the backpack for {key} type {}",
+            if slot.is_none()
+                && let Some(hand) =
+                    opensacred_rules::equipment::first_hand(asks.category, asks.kind, item)
+            {
+                let sets = weapon_sets.as_deref_mut().ok_or("no weapon sets")?;
+                lines.extend(hold(
+                    sets,
+                    &mut pack,
+                    &tables,
+                    (&wearer, &rules),
+                    item,
+                    hand,
+                )?);
+            } else {
+                let fits = |slot: u8| class.contains(&slot) && takes(slot, asks.category);
+                let slot = match slot {
+                    Some(slot) if fits(slot) => slot,
+                    Some(slot) => {
+                        return Err(format!("slot {slot} of the class takes no item {item}"));
+                    }
+                    None => slot_for(asks.category, |slot| {
+                        class.contains(&slot) && worn(&pack, slot).is_none()
+                    })
+                    .filter(|&slot| fits(slot))
+                    .ok_or_else(|| format!("no slot of the class takes item {item}"))?,
+                };
+                if let Some(why) = refusal(&wearer, &asks) {
+                    return Err(format!("the hero may not use item {item}: {why:?}"));
+                }
+                if let Some((key, old)) = worn(&pack, slot) {
+                    if !pack.unwear(slot, tables.size(old.item)) {
+                        return Err(format!(
+                            "no room in the backpack for {key} type {}",
+                            old.item
+                        ));
+                    }
+                    lines.push(format!(
+                        "took {key} type {} off slot {slot} into the backpack",
                         old.item
                     ));
                 }
-                lines.push(format!(
-                    "took {key} type {} off slot {slot} into the backpack",
-                    old.item
-                ));
-            }
-            if !pack.wear_picked(dropped, slot) {
-                return Err(format!("slot {slot} takes nothing"));
-            }
-            if let Some((key, _)) = worn(&pack, slot) {
-                lines.push(format!("put {key} type {item} into slot {slot}"));
+                if !pack.wear_picked(dropped, slot) {
+                    return Err(format!("slot {slot} takes nothing"));
+                }
+                if let Some((key, _)) = worn(&pack, slot) {
+                    lines.push(format!("put {key} type {item} into slot {slot}"));
+                }
             }
         }
     }
@@ -1155,6 +1173,87 @@ mod tests {
                     { "slot": 13, "key": null, "held": true, "type": 7900 },
                 ],
             })
+        );
+    }
+
+    #[test]
+    fn wear_without_a_slot_puts_weapons_and_shields_into_the_selected_weapon_set() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Pack::default());
+        world.insert_resource(Rules::default());
+        world.insert_resource(Experience::default());
+        world.insert_resource(crate::sets::WeaponSets::default());
+        world.insert_resource(
+            Tables::of_items(&[
+                (1853, 5, 0),  // musket (kind 14)
+                (1855, 5, 0),  // pistol (kind 13)
+                (1204, 13, 0), // shield
+                (7909, 5, 0),  // one-handed weapon (kind 1)
+            ])
+            .with_weapon_kinds(&[(1853, 14), (1855, 13), (7909, 1)]),
+        );
+        let mut hero = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero.creature = 8;
+        world.insert_resource(hero);
+        let wear = |world: &mut World, item| {
+            world
+                .run_system_once_with(dress_by_command, Dress::On { item, slot: None })
+                .unwrap()
+        };
+        let musket = wear(&mut world, 1853).expect("wear 1853 without --slot succeeds");
+        assert_eq!(
+            musket.worn,
+            [Dressed {
+                slot: RIGHT_HAND,
+                key: None,
+                item: 1853,
+            }]
+        );
+        let shield = wear(&mut world, 1204).expect("wear 1204 without --slot replaces musket");
+        assert_eq!(
+            shield.worn,
+            [Dressed {
+                slot: LEFT_HAND,
+                key: None,
+                item: 1204,
+            }]
+        );
+        let pistol = wear(&mut world, 1855).expect("wear 1855 without --slot goes into right hand");
+        assert_eq!(
+            pistol.worn,
+            [
+                Dressed {
+                    slot: LEFT_HAND,
+                    key: None,
+                    item: 1204,
+                },
+                Dressed {
+                    slot: RIGHT_HAND,
+                    key: None,
+                    item: 1855,
+                },
+            ]
+        );
+        let sword = wear(&mut world, 7909).expect("wear 7909 without --slot replaces right hand");
+        assert_eq!(
+            sword.worn,
+            [
+                Dressed {
+                    slot: LEFT_HAND,
+                    key: None,
+                    item: 1204,
+                },
+                Dressed {
+                    slot: RIGHT_HAND,
+                    key: None,
+                    item: 7909,
+                },
+            ]
         );
     }
 }

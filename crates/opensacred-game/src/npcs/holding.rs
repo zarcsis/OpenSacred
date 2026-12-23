@@ -243,13 +243,14 @@ pub(super) fn two_weapons_of(holding: &[InHand], class: u8) -> bool {
         || (holds(Hand::Right, None) && holds(Hand::Left, Some(false)))
 }
 
-/// Whether an `EquipNPC` takes the item `item` of the category `category` and the kind `kind`
-/// out of a hand before it equips another (`0x5CECD0`): a weapon of the kinds 2, 3, 4, 7 or 12,
-/// or of the types 4067 to 4072.
-pub(super) fn taken_out(item: u32, category: u8, kind: Option<u8>) -> bool {
+/// Whether an `EquipNPC` takes the item `item` (whose `Weapon.pak` parent is `parent`, 0 for
+/// none) of the category `category` and the kind `kind` out of a hand before it equips another
+/// (`0x5CECD0`): a weapon of the kinds 2, 3, 4, 7 or 12, or of the fist types 4067 to 4072 by its
+/// parent or its own type (`opensacred_rules::sets::grip_type`; docs/re/inventory.md §5).
+pub(super) fn taken_out(item: u32, parent: u32, category: u8, kind: Option<u8>) -> bool {
     category == WEAPON
         && (kind.is_some_and(|kind| matches!(kind, 2 | 3 | 4 | 7 | 12))
-            || (4067..=4072).contains(&item))
+            || (4067..=4072).contains(&opensacred_rules::sets::grip_type(item, parent)))
 }
 
 /// The values of the items of a creature's hands `holding`, its left's (slot 12) and its right's

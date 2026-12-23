@@ -103,6 +103,22 @@ class Rules(unittest.TestCase):
         self.assertAlmostEqual(clips.turn(STILL, turned(30.0)), 30.0, places=3)
         self.assertAlmostEqual(clips.turn(STILL, [-x for x in turned(30.0)]), 30.0, places=3)
 
+    def test_a_loop_matching_the_original_grns_wrap_passes_while_a_larger_wrap_fails(self):
+        # Hand moves 2.0 units and turns 12.0 degrees between first and last poses.
+        open_loop = poses(*(pose(k / 4, hand=(5.0, 10.0 + k / 2, 0.0), hand_rotation=turned(3.0 * k),
+                                 sword=(6.0, 10.0 + k / 2, 0.0)) for k in range(5)))
+        # Without original baseline, both translation and rotation fail.
+        self.assertEqual([rule for rule, _ in clips.check(listed([27]), open_loop)], ['loop', 'loop'])
+        # Matching original wrap passes within CLOSE * scale and TURN tolerances.
+        matching = {'Bip01 R Hand': (2.0, 12.0)}
+        self.assertEqual(clips.check(listed([27]), open_loop, matching), [])
+        # A real fault exceeding the original wrap still fails.
+        smaller = {'Bip01 R Hand': (0.5, 4.0)}
+        self.assertEqual([rule for rule, _ in clips.check(listed([27]), open_loop, smaller)], ['loop', 'loop'])
+        # Original baseline closing cleanly still rejects an unclosed converted clip.
+        self.assertEqual([rule for rule, _ in clips.check(listed([27]), open_loop, {'Bip01 R Hand': (0.0, 0.0)})],
+                         ['loop', 'loop'])
+
 
 if __name__ == '__main__':
     unittest.main()

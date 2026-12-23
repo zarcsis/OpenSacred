@@ -194,6 +194,16 @@ impl Tables {
         }
     }
 
+    /// Sets each `(item, kind)`'s weapon kind (`Weapon.pak +0x1E`), for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_weapon_kinds(mut self, kinds: &[(u32, u8)]) -> Self {
+        for &(item, kind) in kinds {
+            self.records
+                .insert(item, (0, kind, fight::ItemValues::default()));
+        }
+        self
+    }
+
     /// The tables of `tables/` (the balance's values the original's where `balance.ron` lacks
     /// them) and the models and textures of the converted items.
     fn read(shared: &sectors::Shared) -> Result<Self> {

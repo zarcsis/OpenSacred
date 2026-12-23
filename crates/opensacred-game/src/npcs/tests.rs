@@ -1214,20 +1214,26 @@ fn an_equip_npc_takes_a_two_handed_or_ranged_weapon_out_of_the_hands_first() {
             makers.kinds.insert(slot, kind);
         }
     }
+    // A derived fist weapon (2865 to 2894): kind 0, parent among 4067 to 4072 (#5799).
+    makers.parents.insert(2865, 4067);
+    makers.kinds.insert(2865, 0);
     // `0x481D80`: before each item, a weapon in a hand of the kinds 2, 3, 4, 7 or 12, or of
-    // the types 4067 to 4072, is taken out (`0x5CECD0`, #2756); the item goes after the others.
+    // the types 4067 to 4072 (directly or by parent), is taken out (`0x5CECD0`, #2756, #5799);
+    // the item goes after the others.
     assert_eq!(makers.equipped(&[1726], &[1729]), [1729]);
     assert_eq!(makers.equipped(&[1733], &[1729]), [1729]);
     assert_eq!(makers.equipped(&[4067], &[1729]), [1729]);
+    assert_eq!(makers.equipped(&[2865], &[1729]), [1729]);
     // A one-handed weapon, a shield and an armour stay.
     assert_eq!(makers.equipped(&[1729], &[1200]), [1729, 1200]);
     assert_eq!(makers.equipped(&[3852, 1726], &[1729]), [3852, 1729]);
     // Each item in turn: the bow given first goes as the shield comes, and as the sword does.
     assert_eq!(makers.equipped(&[1729], &[1733, 1200]), [1729, 1200]);
     assert_eq!(makers.equipped(&[], &[1733, 1729]), [1729]);
-    assert!(!taken_out(1729, WEAPON, Some(1)) && !taken_out(1200, SHIELD, None));
-    assert!(taken_out(4072, WEAPON, None) && !taken_out(4073, WEAPON, None));
-    assert!(taken_out(1, WEAPON, Some(12)) && !taken_out(1, WEAPON, Some(5)));
+    assert!(!taken_out(1729, 0, WEAPON, Some(1)) && !taken_out(1200, 0, SHIELD, None));
+    assert!(taken_out(4072, 0, WEAPON, None) && !taken_out(4073, 0, WEAPON, None));
+    assert!(taken_out(2865, 4067, WEAPON, Some(0)) && !taken_out(2865, 0, WEAPON, Some(0)));
+    assert!(taken_out(1, 0, WEAPON, Some(12)) && !taken_out(1, 0, WEAPON, Some(5)));
 }
 
 #[test]
