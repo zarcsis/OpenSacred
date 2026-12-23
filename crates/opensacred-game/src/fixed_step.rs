@@ -385,11 +385,13 @@ fn step(
     mut stepping: ResMut<Stepping>,
     mut time: ResMut<Time<Virtual>>,
     play: Option<Res<State<Play>>>,
+    halt: Option<Res<crate::pause::Halt>>,
 ) {
     if stepping.running && time.delta() > Duration::ZERO {
         stepping.left = stepping.left.saturating_sub(1);
     }
-    let paused = play.is_some_and(|play| *play.get() == Play::Paused);
+    let paused = play.is_some_and(|play| *play.get() == Play::Paused)
+        || halt.is_some_and(|halt| halt.held());
     if stepping.left > 0 && paused {
         time.unpause();
         stepping.running = true;

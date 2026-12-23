@@ -479,7 +479,7 @@ fn choose(
         Query<(), With<Door>>,
         Query<&crate::containers::Container>,
         Query<&crate::stashes::Stash>,
-        Query<&crate::npcs::Corpse>,
+        Query<(&crate::npcs::Corpse, Option<&Talk>)>,
     ),
     (heights, buildings, data, dungeons, ways): (
         Option<Res<Heights>>,
@@ -546,7 +546,11 @@ fn choose(
                 creature: creature.is_some_and(|(entity, ..)| !hero_ids.contains(entity)),
                 dead: picked.is_some_and(|entity| corpses.contains(entity)),
                 level: picked.and_then(|entity| {
-                    crate::npcs::level_of(ways.get(entity).ok(), None, corpses.get(entity).ok())
+                    crate::npcs::level_of(
+                        ways.get(entity).ok(),
+                        None,
+                        corpses.get(entity).ok().map(|(corpse, _)| corpse),
+                    )
                 }),
             };
             let creature_look =
@@ -576,8 +580,17 @@ fn choose(
                     .map(|(entity, _)| entity),
             ));
             let horse = horse.map(|(_, (owner, may))| horse_look(owner, may, rides, shift));
+            // A dead creature whose dialogue holds its body shows the speech bubble (`0x611E70`,
+            // docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
+            let corpse_talk = || {
+                corpses
+                    .get(picked?)
+                    .ok()
+                    .and_then(|(_, talk)| talk.is_some().then_some(Look::Talk))
+            };
             foe.or(horse)
                 .or_else(|| creature.and_then(creature_look))
+                .or_else(corpse_talk)
                 .or_else(|| {
                     let (lying, text) = items.get(picked?).ok()?;
                     item = Some((Some(lying.dropped.clone()), text.map(|text| text.0.clone())));
@@ -1060,5 +1073,67 @@ mod tests {
             (textures.len(), names.len()),
             (Look::ALL.len(), Look::ALL.len())
         );
+    }
+
+    #[test]
+    fn a_talkable_corpse_shows_the_talk_cursor() {
+        use bevy::camera::CameraProjection as _;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let corpse = |talk: bool| crate::npcs::Corpse {
+            creature: 83,
+            class: 0,
+            dialogue: talk,
+            level: None,
+            hostile: false,
+            flags: 0,
+            spell: 0,
+        };
+        let talkable = world
+            .spawn((Dies::default(), corpse(true), Talk("DlgWillbur45".into())))
+            .id();
+        let silent = world.spawn((Dies::default(), corpse(false))).id();
+
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(talkable);
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Talk);
+
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(silent);
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Arrow);
     }
 }

@@ -378,19 +378,30 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
         },
         (None, ..) => State::Buy,
     };
-    // The owner's name, its script name's text (`res:` and the text's number, `sdk_REFKEY`).
+    // The owner's name (`sdk_REFKEY`, `0x44A1C0`): its `res:` script name, else its `Called` key,
+    // else its creature type's name.
     let title = owner
-        .and_then(|owner| world.get::<ScriptName>(owner))
-        .and_then(|name| {
-            let prefix = name.0.get(..4)?;
-            prefix
-                .eq_ignore_ascii_case("res:")
-                .then(|| name.0[4..].to_owned())
-        })
-        .and_then(|key| {
+        .and_then(|owner| {
+            let texts = world.get_resource::<crate::lines::Texts>()?;
             world
-                .get_resource::<crate::lines::Texts>()
-                .and_then(|texts| texts.named(&key).map(str::to_owned))
+                .get::<ScriptName>(owner)
+                .and_then(|name| {
+                    name.0
+                        .get(..4)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("res:"))
+                        .then(|| &name.0[4..])
+                })
+                .and_then(|key| texts.named(key))
+                .or_else(|| {
+                    world
+                        .get::<crate::npcs::Called>(owner)
+                        .and_then(|called| texts.named(&called.0.to_string()))
+                })
+                .or_else(|| {
+                    let kind = world.get::<Mind>(owner)?.creature;
+                    texts.named(&kind.to_string())
+                })
+                .map(str::to_owned)
         })
         .unwrap_or_default();
     let portrait = owner.and_then(|owner| world.get::<Mind>(owner).map(|mind| mind.creature));
@@ -1181,5 +1192,34 @@ mod tests {
         world.run_system_cached(provoke).unwrap();
         let mut minds = world.query::<&Mind>();
         assert!(minds.iter(&world).all(|mind| !mind.hostile()));
+    }
+
+    #[test]
+    fn stables_opened_falls_back_from_script_name_to_called_and_creature_type() {
+        use opensacred_data::text::message;
+        let texts = crate::lines::Texts::of(&format!(
+            "{} = Sir Knight\n{} = Called Owner\n{} = Horse Master\n",
+            message("17136"),
+            message("17190"),
+            message("301"),
+        ));
+        let (mut world, horse) = knights_horse(2, Some(opensacred_rules::quests::TRADER));
+        world.insert_resource(texts);
+        assert_eq!(opened(&mut world, Some(horse), None).title, "Sir Knight");
+        // Non-res script name falls back to `Called`, then to creature type `301`.
+        let owner = world
+            .query_filtered::<Entity, With<ScriptName>>()
+            .single(&world)
+            .unwrap();
+        world.entity_mut(owner).insert((
+            ScriptName("plain_trader".into()),
+            crate::npcs::Called(17190),
+        ));
+        world.entity_mut(horse).insert(Stabled {
+            trader: "plain_trader".into(),
+        });
+        assert_eq!(opened(&mut world, Some(horse), None).title, "Called Owner");
+        world.entity_mut(owner).remove::<crate::npcs::Called>();
+        assert_eq!(opened(&mut world, Some(horse), None).title, "Horse Master");
     }
 }

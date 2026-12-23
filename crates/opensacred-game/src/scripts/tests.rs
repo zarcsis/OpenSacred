@@ -2173,6 +2173,11 @@ fn a_saves_places_lie_over_those_that_the_trees_load_knows() {
     assert_eq!(loaded.get("moved"), Some(&[1, 2][..]));
 }
 
+/// The scripts of `sources` after their start script ran, for tests in sibling modules.
+pub(crate) fn live_of(sources: &[(&str, &str)]) -> Live {
+    live(runtime(sources))
+}
+
 /// The scripts of `runtime` as they go on after its start script ran.
 fn live(runtime: Runtime) -> Live {
     let mut state = quests::Scripts::default();
