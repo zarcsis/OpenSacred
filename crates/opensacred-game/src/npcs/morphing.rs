@@ -164,6 +164,7 @@ pub(super) fn script_attacks(records: &[Record]) -> Vec<ScriptAttack> {
             <[Party; 2]>::try_from(parties).unwrap_or([Party::Hero, Party::Hero])
             && attacker != Party::Hero
             && !matches!(&attacker, Party::Named(name) if !attack_finds(name))
+            && !matches!(&target, Party::Named(name) if !attack_finds(name))
         {
             attacks.push(ScriptAttack { attacker, target });
         }

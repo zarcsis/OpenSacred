@@ -91,14 +91,17 @@ pub(super) enum Queued {
     /// sets out where the record names no floor, where the original takes the creature's layer as
     /// the record runs (`0x49E210`), so that its walk after a teleport down never counts as
     /// arrived and is dropped standing at its target (docs/decisions/netscript.md, "Queue's walk
-    /// onto the level it sets out on"); how many times it was ordered, from 1 for a record of the
-    /// tag `0x66` (#1892), and where the creature stood as the count began. Each order is a run
-    /// where its count is 0, else a walk (`+0x1F8`, `0x59A8D9`).
+    /// onto the level it sets out on"); how many times it was ordered, where the creature stood as
+    /// the count began, and whether tag `0x66` (`strolls`, #1892) keeps it at a walk across every
+    /// order. Each order is a run when `!strolls && orders == 0`, else a walk (`+0x1F8`,
+    /// `0x59A8D9`).
     Walk {
         to: Vec3,
         onto: Option<Level>,
         orders: u8,
         noted: Vec3,
+        #[serde(default)]
+        strolls: bool,
     },
     /// A teleport to `to` on the level `level`, facing `heading` if given (`Teleport`, the kind
     /// 9, `0x491D40`, `0x59EF1A`).
@@ -157,7 +160,7 @@ pub(super) enum Queued {
     /// #1278).
     Call(String),
     /// A `Wait` (the kind 2): holds the queue while its condition `until` holds of the other
-    /// creature, `None` the hero (#1279).
+    /// creature (`Some("hero")` the hero, `None` none given, #1279).
     Wait { other: Option<String>, until: Until },
     /// A `PlayAnim` of the slot 255: the creature of the name `other` taken up into the
     /// creature's right hand, or put down where it carries it already, done at once, waiting for
@@ -228,8 +231,8 @@ impl Until {
             0x5B => Self::Idle,
             0x5C => Self::Busy,
             0x5D | 0x5E => Self::Bit,
-            0x5F if n >= 0 => Self::Time(now.floor() + f64::from(n)),
-            0x5F => Self::Time(((now * 100.0).floor() + f64::from(n.unsigned_abs())) / 100.0),
+            0x5F if n >= 0 => Self::Time(now.floor() + f64::from(n) + 1.0),
+            0x5F => Self::Time(((now * 100.0).floor() + f64::from(n.unsigned_abs()) + 1.0) / 100.0),
             _ => return None,
         })
     }
@@ -623,13 +626,32 @@ pub(super) fn take_steps(
         (
             &ScriptName,
             Option<&ai::Mind>,
-            Has<Walk>,
-            Has<ScriptClip>,
-            Has<Plays>,
+            Option<&fight::Health>,
+            (Has<Walk>, Has<ScriptClip>, Has<Plays>),
+            (
+                Has<Strikes>,
+                Has<crate::creature_casts::ScriptCast>,
+                Has<crate::creature_casts::Casting>,
+                Has<crate::creature_arts::Makes>,
+            ),
         ),
         Without<Dies>,
     >,
-    (named, heroes): (Query<(Entity, &ScriptName)>, Query<&hero::Body>),
+    (named, heroes): (
+        Query<(Entity, &ScriptName)>,
+        Query<(
+            Entity,
+            &hero::Body,
+            Option<&fight::Health>,
+            (Has<Dies>, Has<hero::Fallen>),
+            (
+                Has<crate::attack::Attack>,
+                Has<crate::attack::Striking>,
+                Has<crate::making::Making>,
+                Has<crate::making::Playing>,
+            ),
+        )>,
+    ),
     mut creatures: Query<
         (
             Entity,
@@ -646,6 +668,7 @@ pub(super) fn take_steps(
                 (
                     Has<crate::creature_casts::ScriptCast>,
                     Has<crate::creature_casts::Casting>,
+                    Has<crate::creature_arts::Makes>,
                 ),
             ),
             (Option<&mut Stashed>, Has<Dies>),
@@ -656,6 +679,14 @@ pub(super) fn take_steps(
     if tick.seconds.is_none() {
         return;
     }
+    let hero_info = heroes.iter().next().map(
+        |(entity, body, health, (dies, fallen), (attacks, strikes, makes, plays))| {
+            let alive = !dies && !fallen && health.is_none_or(|health| health.current > 0);
+            let fights = attacks || strikes || makes || plays;
+            let idle = !fights && body.target().is_none() && !body.ordered();
+            (entity, alive, fights, idle)
+        },
+    );
     for (
         entity,
         mut queue,
@@ -664,7 +695,7 @@ pub(super) fn take_steps(
         way,
         layered,
         mut walk,
-        (clip, plays, phasing, (ordered, casting)),
+        (clip, plays, phasing, (ordered, casting, makes)),
         (mut stashed, dead),
     ) in &mut creatures
     {
@@ -684,6 +715,7 @@ pub(super) fn take_steps(
                 onto,
                 orders,
                 noted,
+                strolls,
             }) => {
                 if walking || mind.is_some_and(|mind| mind.fighting()) {
                     // Steered while it goes ([`Walk::steer`]).
@@ -697,9 +729,12 @@ pub(super) fn take_steps(
                         && (to.z - here.z).abs() < QUEUED_ARRIVES
                         && onto == level;
                     arrived || {
-                        // At a run where its count is 0, else at a walk (`+0x1F8`, `0x59A8D9`).
-                        let walk = if *orders == 0 {
+                        if *orders == 0 {
                             *noted = here;
+                        }
+                        // At a run where its count is 0 and `0x66` is absent, else at a walk
+                        // (`+0x1F8`, `0x59A8D9`).
+                        let walk = if !*strolls && *orders == 0 {
                             Walk::run(*to, level, mind.map_or(0.0, |mind| mind.run))
                         } else {
                             Walk::to(*to, level, mind.map_or(0.0, |mind| mind.speed))
@@ -778,18 +813,45 @@ pub(super) fn take_steps(
                 }
                 true
             }
-            // Ordered at its turn, and done once its cast ends (#1871); a deaf one drops the order,
-            // the event `0x105`, and its step ends at the next tick with nothing done
-            // (`0x52FDFE`, `0x59E573`–`0x59F2AA`).
+            // Ordered at its turn, and done once its cast ends (#1871); a creature target must be
+            // alive and one-way hostile (`0x59E4CE`, `0x549000`), else the step is dropped at once;
+            // a deaf one drops the order, the event `0x105`, and its step ends at the next tick
+            // with nothing done (`0x52FDFE`, `0x59E573`–`0x59F2AA`).
             Some(Queued::Cast { cast, begun }) => {
                 if *begun {
                     !ordered && !casting
                 } else {
-                    if !deaf {
-                        commands.entity(entity).insert(*cast);
+                    if cast.target != Entity::PLACEHOLDER {
+                        let hostile = mind.is_some_and(|attacker| {
+                            if hero_info.is_some_and(|(hero, ..)| hero == cast.target) {
+                                hero_info.is_some_and(|(_, alive, ..)| alive) && attacker.hostile()
+                            } else {
+                                others.get(cast.target).ok().is_some_and(
+                                    |(_, target_mind, target_health, ..)| {
+                                        target_health.is_none_or(|health| health.current > 0)
+                                            && target_mind.is_some_and(|target_mind| {
+                                                attacker.hates(target_mind)
+                                            })
+                                    },
+                                )
+                            }
+                        });
+                        if !hostile {
+                            true
+                        } else {
+                            if !deaf {
+                                commands.entity(entity).insert(*cast);
+                            }
+                            *begun = true;
+                            false
+                        }
+                    } else {
+                        if !deaf {
+                            commands.entity(entity).insert(*cast);
+                        }
+                        *begun = true;
+                        false
                     }
-                    *begun = true;
-                    false
                 }
             }
             // Begun at its turn, and done once the creature stands at its end; a deaf one's as a
@@ -846,36 +908,66 @@ pub(super) fn take_steps(
                 true
             }
             // The other's state: whether it fights and whether it stands idle (the action 0 and
-            // the AI state 0, a script's clip or an instrument's waited for too), none where it
-            // is gone; the hero idle where it goes nowhere.
+            // the AI state 0, a script's clip or an instrument's waited for too), none where none
+            // was named or the target is gone; `HERO` checks the hero's combat and idle state.
             Some(Queued::Wait { other, until }) => {
-                let state = match other {
-                    None => heroes
+                let state = match other.as_deref() {
+                    None => None,
+                    Some(HERO) => hero_info
+                        .filter(|&(_, alive, ..)| alive)
+                        .map(|(_, _, fights, idle)| (fights, idle)),
+                    Some(name) => others
                         .iter()
-                        .next()
-                        .map(|body| (false, body.target().is_none())),
-                    Some(name) => others.iter().find(|(named, ..)| named.0 == *name).map(
-                        |(_, mind, walks, clip, plays)| {
-                            let fights = mind.is_some_and(|mind| mind.fighting());
-                            (fights, !fights && !walks && !clip && !plays)
-                        },
-                    ),
+                        .find(|(named, _, health, ..)| {
+                            named.0 == name && health.is_none_or(|health| health.current > 0)
+                        })
+                        .map(
+                            |(
+                                _,
+                                other_mind,
+                                _,
+                                (walks, other_clip, other_plays),
+                                (strikes, other_ordered, other_casting, other_makes),
+                            )| {
+                                let fights = other_mind.is_some_and(|mind| mind.fighting())
+                                    || strikes
+                                    || other_ordered
+                                    || other_casting
+                                    || other_makes;
+                                let idle = !fights
+                                    && other_mind.is_none_or(|mind| mind.idle())
+                                    && !walks
+                                    && !other_clip
+                                    && !other_plays;
+                                (fights, idle)
+                            },
+                        ),
                 };
                 let holds = until.holds(state, real.elapsed_secs_f64());
-                let deaf = holds && until.stops();
-                if deaf {
-                    commands.entity(entity).remove::<Walk>();
-                }
-                // Held, it takes no foes' event, does not part and is stopped where it fights or
-                // walks, the stop leaving it to hear them till the next tick (`+0x200` bit
-                // `0x10`, `0x54E6D0`, #3253); done, it hears them again.
-                if mind.is_some_and(|mind| {
-                    mind.thinks.deaf() != deaf || (deaf && (mind.fighting() || walking))
-                }) {
+                // While waiting (`0x58`–`0x5C`), it takes `+0x200` bit `0x10` and stops any
+                // non-zero AI state or walk (`0x54E6D0`, #3253); `0x5D`–`0x5F` touch neither while
+                // waiting. Ending any condition except `0x58` clears bit `0x10` (`0x59CB56`–
+                // `0x59CE48`), while `0x58` leaves it as it stands (`0x59CABB`–`0x59CAC2`).
+                if holds {
+                    if until.stops() {
+                        commands.entity(entity).remove::<Walk>();
+                        if mind.is_some_and(|mind| !mind.thinks.deaf() || !mind.idle() || walking) {
+                            commands.entity(entity).queue(
+                                move |mut creature: bevy::ecs::world::EntityWorldMut| {
+                                    if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
+                                        mind.waits(true, walking);
+                                    }
+                                },
+                            );
+                        }
+                    }
+                } else if !matches!(until, Until::Mode)
+                    && mind.is_some_and(|mind| mind.thinks.deaf())
+                {
                     commands.entity(entity).queue(
                         move |mut creature: bevy::ecs::world::EntityWorldMut| {
                             if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
-                                mind.thinks.waits(deaf, walking);
+                                mind.waits(false, false);
                             }
                         },
                     );
@@ -885,8 +977,8 @@ pub(super) fn take_steps(
         };
         if done {
             queue.0.pop_front();
-            if !queue.0.is_empty() && !ordered && !casting {
-                if mind.is_some_and(|mind| mind.fighting()) {
+            if !queue.0.is_empty() && !ordered && !casting && !makes {
+                if mind.is_some() {
                     commands.entity(entity).queue(
                         |mut creature: bevy::ecs::world::EntityWorldMut| {
                             if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
@@ -994,6 +1086,7 @@ pub(super) fn cast_by(
     });
     let at = match (names.next_back(), group, whither(ops, 0x04, places)) {
         (Some(name), ..) if name == HERO => CastAt::Hero,
+        (Some(name), ..) if !attack_finds(&name) => return None,
         (Some(name), ..) => CastAt::Named(name),
         (None, Some(group), _) => CastAt::Group(group),
         (None, None, Some(place)) => CastAt::Place(place),
@@ -1092,6 +1185,10 @@ pub(super) fn partikel_turn(
 /// `Teleport` puts a player; a `PlaySound`'s sound, a `Partikel`'s effect and an `ActObj`'s door
 /// are done at their turns as a creature's ([`take_steps`]). The Sacred campaign queues no other
 /// step for the hero. The queue goes once empty.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 pub(super) fn take_hero_steps(
     mut commands: Commands,
     (tick, mut plays, mut states): (
@@ -1100,13 +1197,25 @@ pub(super) fn take_hero_steps(
         Option<ResMut<crate::scripts::ObjStates>>,
     ),
     hero: Option<ResMut<hero::Hero>>,
-    mut heroes: Query<(Entity, &mut ScriptQueue, &mut hero::Body, &mut Transform)>,
+    mut heroes: Query<(
+        Entity,
+        &mut ScriptQueue,
+        &mut hero::Body,
+        &mut Transform,
+        (
+            Has<crate::attack::Attack>,
+            Has<crate::making::Making>,
+            Has<crate::making::Playing>,
+        ),
+    )>,
     mut particles: Particles,
 ) {
     if tick.seconds.is_none() {
         return;
     }
-    let Ok((entity, mut queue, mut body, mut transform)) = heroes.single_mut() else {
+    let Ok((entity, mut queue, mut body, mut transform, (attacks, making, playing))) =
+        heroes.single_mut()
+    else {
         return;
     };
     let here = transform.translation;
@@ -1118,6 +1227,7 @@ pub(super) fn take_hero_steps(
             onto,
             orders,
             noted,
+            strolls,
         }) => {
             if body.target().is_some() || body.ordered() {
                 body.steer();
@@ -1132,7 +1242,11 @@ pub(super) fn take_hero_steps(
                         *noted = here;
                     }
                     if let Some(mut hero) = hero {
-                        hero.gait = hero::Gait::Run;
+                        hero.gait = if *strolls {
+                            hero::Gait::Walk
+                        } else {
+                            hero::Gait::Run
+                        };
                     }
                     body.send_onto(*to, onto);
                     counted(orders, *noted, here)
@@ -1168,13 +1282,15 @@ pub(super) fn take_hero_steps(
             }
             true
         }
-        // Not followed (#6053): queued walks wait while striking/attacking (0x59A885), the hero's
-        // queue steps Wait, PlayAnim and CallFunktion (0x59A840, 0x4A2550, 0x4A1F20), and Wait
-        // accepts HERO as its second name.
+        // Not followed (#6053): queued walks wait while striking/attacking (0x59A885) and the
+        // hero's queue steps Wait, PlayAnim and CallFunktion (0x59A840, 0x4A2550, 0x4A1F20).
         Some(_) => true,
     };
     if done {
         queue.0.pop_front();
+        if !queue.0.is_empty() && !making && !playing && attacks {
+            commands.entity(entity).remove::<crate::attack::Attack>();
+        }
     }
     if queue.0.is_empty() {
         commands.entity(entity).remove::<ScriptQueue>();

@@ -12963,3 +12963,59 @@ fn parting_refuses_ridden_black_horse_princes_guards_busy_and_hero_busy() {
             .is_none()
     );
 }
+
+#[test]
+fn queue_goes_on_and_waits_clear_ai_states_1_2_4_and_8() {
+    let make = || {
+        Mind::new(
+            Spot::default(),
+            0x8,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        )
+    };
+    // `queue_goes_on` clears state 1 (`to_door`), state 2 (`active`, `waits_turned`) and combat
+    // states 4/8 (`fighting`).
+    let mut door = make();
+    door.to_door = true;
+    assert!(!door.idle());
+    door.queue_goes_on();
+    assert!(door.idle() && !door.to_door);
+
+    let mut active = make();
+    active.active = true;
+    assert!(!active.idle());
+    active.queue_goes_on();
+    assert!(active.idle() && !active.active);
+
+    let mut turned = make();
+    turned.waits_turned = true;
+    turned.queue_goes_on();
+    assert!(!turned.waits_turned);
+
+    let mut fighter = make();
+    assert!(fighter.sent_at());
+    assert!(fighter.fighting());
+    fighter.queue_goes_on();
+    assert!(!fighter.fighting() && fighter.idle());
+
+    // `waits(true, false)` stops state 1 (`to_door`) and state 2 (`active`), clearing `deaf` on
+    // the stopping tick and setting `deaf` once idle; `waits(false, false)` clears `deaf` without
+    // clearing AI states.
+    let mut wait_door = make();
+    wait_door.to_door = true;
+    wait_door.waits(true, false);
+    assert!(wait_door.idle() && !wait_door.deaf());
+    wait_door.waits(true, false);
+    assert!(wait_door.deaf());
+    wait_door.active = true;
+    wait_door.waits(false, false);
+    assert!(!wait_door.deaf() && wait_door.active);
+
+    let mut wait_active = make();
+    wait_active.active = true;
+    wait_active.waits(true, false);
+    assert!(wait_active.idle() && !wait_active.deaf());
+}

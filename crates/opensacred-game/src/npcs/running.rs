@@ -628,13 +628,14 @@ pub(crate) fn script_records(
                 strolls,
                 heading: turn,
             } => (whither, (walks, strolls, turn)),
-            // The hero stopped where its queue is empty (#1280).
+            // The hero stopped where its queue is empty (#1280, `0x47740E`, `0x54E6D0`).
             Act::Halt => {
                 if let Ok((entity, mut body)) = bodies.single_mut()
                     && queues.get(entity).is_err()
                     && !queued.contains_key(&entity)
                 {
                     body.halt();
+                    commands.entity(entity).remove::<crate::attack::Attack>();
                     bevy::log::info!("npcs: the scripts' cinema mode stops the hero");
                 }
                 continue;
@@ -905,8 +906,12 @@ pub(crate) fn script_records(
                         let height = heights.standing(centre.x, centre.y, None).unwrap_or(0.0);
                         Some((Entity::PLACEHOLDER, Vec3::new(centre.x, height, centre.y)))
                     }
-                    CastAt::Place(Whither::Creature(None)) => hero(),
-                    CastAt::Place(Whither::Creature(Some(name))) => named(name),
+                    CastAt::Place(Whither::Creature(None)) => {
+                        hero().map(|(_, point)| (Entity::PLACEHOLDER, point))
+                    }
+                    CastAt::Place(Whither::Creature(Some(name))) => {
+                        named(name).map(|(_, point)| (Entity::PLACEHOLDER, point))
+                    }
                 };
                 let Some((target, point)) = target else {
                     continue;
@@ -1057,8 +1062,9 @@ pub(crate) fn script_records(
                     Queued::Walk {
                         to,
                         onto: (layer > 0).then_some(level),
-                        orders: u8::from(strolls),
+                        orders: 0,
                         noted: heroes.iter().next().map_or(to, |at| at.translation),
+                        strolls,
                     }
                 } else {
                     let arrival = match &whither {
@@ -1103,8 +1109,9 @@ pub(crate) fn script_records(
                     Queued::Walk {
                         to,
                         onto: (layer > 0).then_some(level),
-                        orders: u8::from(strolls),
+                        orders: 0,
                         noted: transform.translation,
+                        strolls,
                     }
                 } else {
                     Queued::Put {

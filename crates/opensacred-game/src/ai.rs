@@ -330,6 +330,31 @@ impl Mind {
         }
         goes
     }
+
+    /// A queued entry done with more waiting clears AI states 1, 2, 4 and 8
+    /// ([`minds::Mind::queue_goes_on`]), dropping any door, house-entry, trader-visit or foe
+    /// target.
+    pub fn queue_goes_on(&mut self) {
+        self.thinks.queue_goes_on();
+        self.opening = None;
+        self.entering = None;
+        self.visiting = None;
+        self.foe = None;
+    }
+
+    /// A queued `Wait` sets or clears `deaf` and stops any non-zero AI state
+    /// ([`minds::Mind::waits`]), dropping its door, house-entry, trader-visit and foe targets when
+    /// it stops a busy state.
+    pub fn waits(&mut self, deaf: bool, walks: bool) {
+        let busy = !self.thinks.idle();
+        self.thinks.waits(deaf, walks);
+        if deaf && busy {
+            self.opening = None;
+            self.entering = None;
+            self.visiting = None;
+            self.foe = None;
+        }
+    }
 }
 
 /// The Mage's hero type, a target that a creature of the mark 4 takes its special at the more
@@ -2149,6 +2174,7 @@ fn face(
             Without<Walk>,
             Without<Strikes>,
             Without<Talks>,
+            Without<crate::npcs::ScriptQueue>,
             Without<crate::npcs::Dies>,
             Without<crate::sectors::OffTimer>,
         ),

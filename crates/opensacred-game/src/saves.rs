@@ -215,7 +215,7 @@ use crate::{arts, drops, making};
 /// blocking cell (#5417); the version 146 a corpse's script spell (#5418) and a character's layout
 /// version (#5639); the version 147 queued teleport headings (#6013) and a creature's bloodlines
 /// mark (#6019).
-pub const VERSION: u32 = 147;
+pub const VERSION: u32 = 148;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/13 §4).

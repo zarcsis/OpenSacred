@@ -307,6 +307,7 @@ fn a_queued_walk_out_of_the_3_by_3_stops_on_the_idle_sectors_first_cell_and_is_d
             onto: None,
             orders: 0,
             noted: Vec3::ZERO,
+            strolls: false,
         },
         Queued::Sound(7),
     ];

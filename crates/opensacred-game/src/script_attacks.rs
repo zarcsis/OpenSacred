@@ -284,6 +284,7 @@ fn phase(
             &mut Phase,
             &mut Transform,
             Option<&Mind>,
+            Option<&crate::fight::Combat>,
             Option<&crate::fight::Ranked>,
             Option<&mut crowd::InTheWay>,
             Option<&mut buildings::Layered>,
@@ -301,7 +302,7 @@ fn phase(
     ),
 ) {
     let arrived: Vec<Entity> = arrives.read().map(|arrives| arrives.0).collect();
-    for (entity, mut phase, mut transform, mind, ranked, way, layered) in &mut phasing {
+    for (entity, mut phase, mut transform, mind, combat, ranked, way, layered) in &mut phasing {
         let here = transform.translation;
         match phase.left {
             None => {
@@ -340,7 +341,9 @@ fn phase(
                     if let Some(y) = heights.standing(phase.to.x, phase.to.z, phase.level) {
                         phase.to.y = y;
                     }
-                    let rate = opensacred_rules::fight::CAST_SPEED / 100.0;
+                    let rate = combat
+                        .map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.0.cast)
+                        / 100.0;
                     phase.left = Some(spells::TELEPORT_TIME / rate);
                     let creature = mind.map_or(0, |mind| mind.creature);
                     let slot = opensacred_rules::casts::clip(
@@ -708,5 +711,54 @@ mod tests {
             reach(champion)
         );
         assert!((reach(boss) - 140.0).abs() < 1e-3, "{}", reach(boss));
+    }
+
+    #[test]
+    fn phase_uses_creatures_combat_cast_speed() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[0x40; 10]))
+            .add_message::<Play>()
+            .add_message::<crate::teleports::Arrives>()
+            .add_systems(Update, phase);
+        let here = iso::ground(0.5, 0.5);
+        let combat = crate::fight::Combat(opensacred_rules::fight::Combat {
+            attack: 10.0,
+            defence: 10.0,
+            damage: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            resistance: [0.0; 4],
+            damping: [0; 4],
+            speed: 100.0,
+            pace: 100.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: 200.0,
+            attributes: [0.0; 6],
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+        });
+        let fast = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(here),
+                Phase {
+                    to: here + Vec3::X * 100.0,
+                    level: None,
+                    direct: true,
+                    left: None,
+                },
+                Mind::new(here, 0, (false, true), None, [0.0; 2], (76, 0)),
+                combat,
+            ))
+            .with_child(ViewVisibility::VISIBLE)
+            .id();
+        app.update();
+        let left = app.world().get::<Phase>(fast).unwrap().left.unwrap();
+        assert!(
+            (left - spells::TELEPORT_TIME / 2.0).abs() < 1e-5,
+            "expected {}, got {left}",
+            spells::TELEPORT_TIME / 2.0
+        );
     }
 }
