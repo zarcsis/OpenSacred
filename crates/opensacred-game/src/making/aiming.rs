@@ -33,7 +33,9 @@ pub(crate) fn enemy_reached(
     dungeon: bool,
 ) -> bool {
     crate::paths::straight(here.xz(), target.xz(), |cell| {
-        heights.flown_onto(cell, level, dungeon)
+        heights
+            .straight_level(cell, level)
+            .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
     }) || crate::ai::way_to(
         here,
         level,

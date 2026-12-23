@@ -705,7 +705,11 @@ pub(super) fn first_run_way(
     if gun {
         return in_sight(here, target, level, (heights, dungeon));
     }
-    crate::paths::straight(here.xz(), target.xz(), |cell| walkable(cell, level))
+    crate::paths::straight(here.xz(), target.xz(), |cell| {
+        heights
+            .straight_level(cell, level)
+            .is_some_and(|at| walkable(cell, at))
+    })
 }
 
 /// Whether a line of sight or of flight leads from `here` to `there`, tested on the level `level`:
@@ -720,7 +724,9 @@ pub(crate) fn in_sight(
     (heights, dungeon): (&crate::terrain::Heights, bool),
 ) -> bool {
     crate::paths::straight(here.xz(), there.xz(), |cell| {
-        heights.flown_onto(cell, level, dungeon)
+        heights
+            .straight_level(cell, level)
+            .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
     })
 }
 

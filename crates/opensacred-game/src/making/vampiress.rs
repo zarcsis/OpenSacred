@@ -381,7 +381,9 @@ pub(super) fn summon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let reaches = |[x, z]: [f32; 2]| {
         heights.walkable_on(crate::paths::cell_of(x, z), level)
             && crate::paths::straight(here.xz(), Vec2::new(x, z), |cell| {
-                heights.walkable_on(cell, level)
+                heights
+                    .straight_level(cell, level)
+                    .is_some_and(|at| heights.walkable_on(cell, at))
             })
     };
     let point = [playing.point.x, playing.point.z];

@@ -1387,7 +1387,9 @@ pub(crate) fn take(
         if !takes(here, at)
             // The creatures on the line stop it per the hero's step rules (`0x53C97D`).
             || !paths::straight(here.xz(), at.xz(), |cell| {
-                pass.passes(&heights, crowd.as_deref(), cell, level)
+                heights
+                    .straight_level(cell, level)
+                    .is_some_and(|at| pass.passes(&heights, crowd.as_deref(), cell, at))
             })
         {
             debug!("pickup: the hero cannot reach {}", picks.0);

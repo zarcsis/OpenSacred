@@ -3296,10 +3296,10 @@ fn second_striker_follows_the_groups_list_order() {
 }
 
 #[test]
-fn the_larvas_hiding_line_is_stopped_by_the_larva_itself_and_spares_the_hero() {
-    // docs/re/ai.md, "The hornets and the larvae" (`0x4D9950`, `0x4D9995`, #5548): the hiding
-    // line runs from the candidate point to the hero, and every creature on it stops it, the
-    // larva itself included, sparing only the hero.
+fn the_larvas_hiding_line_spares_itself_and_hero_but_stops_at_other_creatures() {
+    // #6175 (`0x4D9950`, `0x4D9995`, `0x4F823D`): the hiding line runs from the candidate point
+    // to the hero, sparing both the larva itself and the hero while stopping at any other
+    // creature.
     use opensacred_data::world::{Cell, SIDE, Sector};
     let walkable = Cell {
         tile: 0,
@@ -3316,8 +3316,8 @@ fn the_larvas_hiding_line_is_stopped_by_the_larva_itself_and_spares_the_hero() {
         ..walkable.clone()
     };
     let mut cells = vec![walkable; SIDE * SIDE];
-    // Narrow 1-cell doorway at the larva's cell (30, 20) and around hero's cell (29, 20).
-    for x in 29..=30 {
+    // Narrow 1-cell doorway across hero's cell (29, 20), larva's cell (30, 20), and (31, 20).
+    for x in 29..=31 {
         cells[19 * SIDE + x] = wall.clone();
         cells[21 * SIDE + x] = wall.clone();
     }
@@ -3335,6 +3335,7 @@ fn the_larvas_hiding_line_is_stopped_by_the_larva_itself_and_spares_the_hero() {
     let mut world = World::new();
     let hero = world.spawn_empty().id();
     let larva = world.spawn_empty().id();
+    let bystander = world.spawn_empty().id();
     let hero_at = at_cell(29.0, 20.0);
     let larva_at = at_cell(30.0, 20.0);
     let first = opensacred_rules::minds::hiding_points(spot(larva_at), 0)
@@ -3343,21 +3344,22 @@ fn the_larvas_hiding_line_is_stopped_by_the_larva_itself_and_spares_the_hero() {
     let is_first = |found: Option<Vec3>| {
         found.is_some_and(|at| (at.xz() - Vec2::new(first.x, first.y)).length() < 1.0)
     };
-    // With only the hero in `Crowd`, the hero's own cell is spared so the line from the point at
-    // angle 0 to the hero passes cleanly through (30, 20): angle 0 is not taken.
+    // With only the hero and the larva itself in `Crowd`, both are spared so the line from the
+    // point at angle 0 to the hero passes cleanly through (30, 20): angle 0 is not taken.
     let mut crowd = Crowd::default();
     crowd.add((29, 20), hero, InTheWay::of(0, 1, None));
+    crowd.add((30, 20), larva, InTheWay::of(0, 1, None));
     assert!(!is_first(hiding_place(
-        (larva_at, None),
+        (larva, larva_at, None),
         (hero, hero_at),
         0,
         (&heights, &crowd),
     )));
-    // Placing the larva itself at (30, 20) blocks the doorway between the point and the hero, so
-    // the point at angle 0 is taken.
-    crowd.add((30, 20), larva, InTheWay::of(0, 1, None));
+    // Placing a third creature in the doorway at (31, 20) blocks the line between the point and
+    // the hero, so the point at angle 0 is taken.
+    crowd.add((31, 20), bystander, InTheWay::of(0, 1, None));
     assert!(is_first(hiding_place(
-        (larva_at, None),
+        (larva, larva_at, None),
         (hero, hero_at),
         0,
         (&heights, &crowd),
@@ -4854,4 +4856,103 @@ fn strike_chain_requires_straight_way_to_target_or_targets_group() {
     };
     assert!(!run_case(false));
     assert!(run_case(true));
+}
+
+#[test]
+fn type_56_dasher_straight_way_is_not_blocked_by_intervening_creatures() {
+    // #6174 (`0x4D5B20`): type 56 dash straight-way test uses own id (`clear()`), so intervening
+    // creatures in a 1-cell corridor do not prevent the dash when `below(11) == 0`.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let walkable = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let wall = Cell {
+        ground: 0x01,
+        ..walkable.clone()
+    };
+    let mut cells = vec![walkable; SIDE * SIDE];
+    for x in 8..=18 {
+        cells[19 * SIDE + x] = wall.clone();
+        cells[21 * SIDE + x] = wall.clone();
+    }
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let seed = (0_u32..1000)
+        .find(|&s| Rng::of(s, 0, 0).below(11) == 0)
+        .expect("seed rolling 0 mod 11");
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .insert_resource(Minds {
+            rng: Rng::of(seed, 0, 0),
+            ..Default::default()
+        })
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(heights)
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let hero_at = at_cell(10.0, 20.0);
+    let dasher_at = at_cell(15.0, 20.0);
+    app.world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()));
+    let bystander_a = app.world_mut().spawn_empty().id();
+    let bystander_b = app.world_mut().spawn_empty().id();
+    {
+        let mut crowd = app.world_mut().resource_mut::<Crowd>();
+        crowd.add((12, 20), bystander_a, InTheWay::of(0, 0, None));
+        crowd.add((13, 20), bystander_b, InTheWay::of(0, 0, None));
+    }
+    let mut mind = Mind::new(
+        dasher_at,
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (minds::DASHER, 2),
+    );
+    mind.side = 2;
+    assert!(mind.send_at_hero());
+    let dasher = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(dasher_at),
+            InTheWay::of(0, 0, None),
+            crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+        ))
+        .id();
+    app.update();
+    let after = app.world().get::<Transform>(dasher).unwrap().translation;
+    assert!(
+        after.x < dasher_at.x - 50.0,
+        "expected type 56 dasher to dash past corridor bystanders, got {after:?} from {dasher_at:?}"
+    );
 }

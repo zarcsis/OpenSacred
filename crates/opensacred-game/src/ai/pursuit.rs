@@ -555,14 +555,14 @@ pub(super) fn pursue(
                 })
             })
         };
-        // The type 56's straight way at its target, which its dash's decision asks (`0x4FCC80`,
-        // the flag 0, #4133).
+        // The type 56's straight way at its target, which its dash's decision asks (`0x4D5B20`,
+        // `0x4FCC80` with own id and flag 0: terrain/triggers only, skipping creatures, #4133).
         sight.way = mind.creature == minds::DASHER
             && {
                 let d = (hero - here).xz().length().round();
                 d > minds::DASH_FROM && d < minds::DASH_TO
             }
-            && walked();
+            && clear();
         let stares = opensacred_rules::casts::stare(mind.creature).is_some();
         let demon = opensacred_rules::casts::big_demon(mind.creature);
         // A magician's friends (#1854), the one its aid would heal and the one it would shield.
@@ -692,8 +692,12 @@ pub(super) fn pursue(
                     heights.standing(at.x, at.z, way.level).is_some()
                 }
                 Pursues::Hides { from } => {
-                    hidden =
-                        hiding_place((here, way.level), (aimed, hero), from, (&heights, &crowd));
+                    hidden = hiding_place(
+                        (entity, here, way.level),
+                        (aimed, hero),
+                        from,
+                        (&heights, &crowd),
+                    );
                     hidden.is_some()
                 }
                 _ => true,
@@ -1525,8 +1529,10 @@ pub(super) fn pursue(
                     let to = here.xz() + Vec2::new(dx, dz);
                     // The creatures on the line stop it but the hero (`0x4D72C3`, #3360).
                     let reaches = paths::straight(here.xz(), to, |cell| {
-                        heights.walkable_on(cell, level)
-                            && !crowd.stops_but(cell, level, (entity, false), the_hero)
+                        heights.straight_level(cell, level).is_some_and(|at| {
+                            heights.walkable_on(cell, at)
+                                && !crowd.stops_but(cell, at, (entity, false), the_hero)
+                        })
                     });
                     let height = heights.standing(to.x, to.y, level)?;
                     reaches.then_some(Vec3::new(to.x, height, to.y))
@@ -1769,13 +1775,13 @@ pub(super) fn second_striker(
     }
 }
 
-/// Where a creature at `here` on its level hides from its target `aimed` at `hero`
+/// Where a creature `entity` at `here` on its level hides from its target `aimed` at `hero`
 /// ([`Pursues::Hides`] from the angle `from`): the first of its points on the ground that it may
 /// stand on, with no straight line from that point to `hero`, with a path to it (`0x4D98A4`); none
-/// where it finds nowhere. Every creature on the line stops it, the larva itself included, sparing
-/// only `aimed` (`0x4D9950`, `0x4D9995`).
+/// where it finds nowhere. Every other creature on the line stops it, sparing `entity` itself and
+/// `aimed` (`0x4D9950`, `0x4D9995`, `0x4F823D`).
 pub(super) fn hiding_place(
-    (here, level): (Vec3, Level),
+    (entity, here, level): (Entity, Vec3, Level),
     (aimed, hero): (Entity, Vec3),
     from: u32,
     (heights, crowd): (&Heights, &Crowd),
@@ -1783,10 +1789,10 @@ pub(super) fn hiding_place(
     opensacred_rules::minds::hiding_points(spot(here), from).find_map(|to| {
         let at = point(to, here.y);
         let height = heights.standing(at.x, at.z, None)?;
-        // From the hiding point to the target, every creature but the target stopping it
-        // (`0x4D9950`, `0x4D9995`).
+        // From the hiding point to the target, every other creature stopping it, sparing the
+        // larva itself and the target (`0x4D9950`, `0x4D9995`, `0x4F823D`).
         let seen = paths::straight(at.xz(), hero.xz(), |cell| {
-            heights.walkable_on(cell, None) && !crowd.stops_except(cell, None, aimed)
+            heights.walkable_on(cell, None) && !crowd.stops_but(cell, None, (entity, false), aimed)
         });
         (!seen && way_to(here, level, to, heights)).then_some(Vec3::new(at.x, height, at.z))
     })
@@ -1813,15 +1819,21 @@ pub(super) fn dryads_leap(
         return None;
     }
     let target_cell = paths::cell_of(target.x, target.z);
-    let open = |cell| heights.walkable_on(cell, level);
     // Its leap's line flown over the water and the fences, its way back walked (`0x4D87E8`,
     // #3358); the flown line tests only the point the search picks (`0x4FD0F0` flag 1).
-    let flown = |cell| heights.flown_onto(cell, level, dungeon);
+    let flown = |cell| {
+        heights
+            .straight_level(cell, level)
+            .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
+    };
     opensacred_rules::casts::leap_point(spot(here), rng, |to| {
         let at = Vec2::new(to.x, to.y);
         heights.standing(at.x, at.y, level).is_some()
             && !paths::straight(at, here.xz(), |cell| {
-                open(cell) && (cell == target_cell || !crowd.stops(cell, level, entity, false))
+                heights.straight_level(cell, level).is_some_and(|at_level| {
+                    heights.walkable_on(cell, at_level)
+                        && (cell == target_cell || !crowd.stops(cell, at_level, entity, false))
+                })
             })
             && way_to(point(to, here.y), level, spot(target), heights)
     })

@@ -250,7 +250,11 @@ fn open(
         // The creatures on the line stop it per the hero's step rules (`0x53BEDC`).
         let level = body.level();
         let pass = passes.of(hero);
-        let walkable = |cell| pass.passes(&heights, crowd.as_deref(), cell, level);
+        let walkable = |cell| {
+            heights
+                .straight_level(cell, level)
+                .is_some_and(|at| pass.passes(&heights, crowd.as_deref(), cell, at))
+        };
         if !container.opens() || !opens_from(transform.translation, at.at, walkable) {
             continue;
         }

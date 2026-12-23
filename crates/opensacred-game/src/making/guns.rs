@@ -58,6 +58,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ways,
         points,
         heights,
+        dungeons,
         impacts,
         ..
     } = around;
@@ -183,14 +184,19 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         arts::gun_damage(record.value_58, playing.level, multipliers[1], gun);
                     let seconds = to_f32(arts::flame_seconds(&record, playing.level));
                     let from = here.xz();
-                    // On his layer and reached by a straight way from him (`0x5FFC70`,
-                    // `0x4FCC80`; #3143).
+                    // On his layer and reached by a straight way with the flyer's flag from him
+                    // (`0x517027`, `0x4FCC80` flag 1; #3143).
                     let level = body.level();
+                    let dungeon = dungeons
+                        .as_deref()
+                        .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
                     let reached = |entity: Entity| {
                         ways.get(entity).is_ok_and(|way| way.level == level)
                             && creatures.get(entity).is_ok_and(|(_, at, ..)| {
                                 crate::paths::straight(from, at.translation().xz(), |cell| {
-                                    heights.walkable_on(cell, level)
+                                    heights
+                                        .straight_level(cell, level)
+                                        .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
                                 })
                             })
                     };
