@@ -982,6 +982,22 @@ struct Learning(bool);
 #[derive(Component)]
 struct StatsWindow;
 
+/// The lower panel's hero/follower health value (`current/most`), updated in place when only
+/// health changes (e.g. 10 Hz HP regeneration) instead of rebuilding the whole window.
+#[derive(Component)]
+struct HealthText;
+
+/// Whether `now` differs from `was` only in [`Sheet::health`] while the lower panel is shown.
+fn health_only_change(was: &Sheet, now: &Sheet) -> bool {
+    was.health != now.health
+        && now.effects.is_none()
+        && now.description.is_none()
+        && Sheet {
+            health: now.health,
+            ..was.clone()
+        } == *now
+}
+
 /// What the window shows, made again as it changes.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Sheet {
@@ -1562,7 +1578,9 @@ fn show(
     (pointer, ui_scale, screens): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (wheel, mut scroll): (Res<AccumulatedMouseScroll>, ResMut<Scroll>),
     windows: Query<Entity, With<StatsWindow>>,
+    mut health_texts: Query<&mut Text, With<HealthText>>,
     mut last: Local<Option<Sheet>>,
+    mut measured: Local<Option<(bool, Vec<(String, u32)>, Option<bool>)>>,
 ) {
     let on = shown.is_some_and(|shown| shown.0);
     // The portrait of the column under the mouse, the hero's own first (`0x75B340`, #1546).
@@ -1688,14 +1706,34 @@ fn show(
                 .and_then(|texts| effects(texts, &sheet, &rules));
             sheet.effects_small = sheet.effects.as_deref().and_then(|lines| {
                 let handle: Handle<Font> = assets.load_tracked(FONT);
+                let loaded = typefaces.get(&handle).is_some();
+                if let Some((was_loaded, cached_lines, cached_small)) = measured.as_ref()
+                    && *was_loaded == loaded
+                    && cached_lines.as_slice() == lines
+                {
+                    return *cached_small;
+                }
                 let widest = typefaces
                     .get(&handle)
                     .and_then(|face| widest_line(face.data.as_ref(), lines, FONT_SIZE));
-                effects_small(lines.len(), widest)
+                let small = effects_small(lines.len(), widest);
+                *measured = Some((loaded, lines.to_vec(), small));
+                small
             });
             sheet
         });
     if *last == current {
+        return;
+    }
+    if let (Some(was), Some(now)) = (last.as_ref(), current.as_ref())
+        && health_only_change(was, now)
+        && !health_texts.is_empty()
+    {
+        let text = format!("{}/{}", now.health.0, now.health.1);
+        for mut value in &mut health_texts {
+            value.0.clone_from(&text);
+        }
+        *last = current;
         return;
     }
     for window in &windows {
@@ -2064,12 +2102,13 @@ fn show(
         return;
     }
     // The lower panel.
+    write(
+        said(&sheet, "1073"),
+        Vec2::new(8.0, 222.0),
+        240.0,
+        (WHITE, left),
+    );
     let lines = [
-        (
-            222.0,
-            said(&sheet, "1073"),
-            format!("{}/{}", sheet.health.0, sheet.health.1),
-        ),
         (
             241.0,
             said(&sheet, "1119"),
@@ -2133,6 +2172,28 @@ fn show(
         240.0,
         (WHITE, centre),
     );
+    let mut health_box = bar::placed(Vec2::new(8.0, 222.0), Vec2::new(240.0, 18.0));
+    health_box.flex_direction = FlexDirection::Row;
+    health_box.justify_content = right;
+    let health_child = commands
+        .spawn((health_box, Pickable::IGNORE))
+        .with_child((
+            HealthText,
+            Text::new(format!("{}/{}", sheet.health.0, sheet.health.1)),
+            TextFont {
+                font: font.clone().into(),
+                font_size: FontSize::Px(FONT_SIZE),
+                ..default()
+            },
+            TextLayout {
+                linebreak: LineBreak::NoWrap,
+                ..default()
+            },
+            TextColor(argb(WHITE)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(window).add_child(health_child);
     // The kinds' icons, each the next to the left of the last, at its share's alpha; the panel's
     // its image 1 lower.
     let art_icons = sheet
@@ -2722,6 +2783,26 @@ impl Plugin for StatisticsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_only_change_detects_in_place_updates() {
+        let was = Sheet {
+            health: (50, 100),
+            ..Sheet::default()
+        };
+        let mut now = was.clone();
+        assert!(!health_only_change(&was, &now));
+        now.health = (51, 100);
+        assert!(health_only_change(&was, &now));
+        // Another field changing requires a full rebuild.
+        now.gold = 10;
+        assert!(!health_only_change(&was, &now));
+        // Hidden lower panel (effects or description shown) requires a full rebuild.
+        let mut described = was.clone();
+        described.health = (51, 100);
+        described.description = Some(("Skill".into(), "Text".into()));
+        assert!(!health_only_change(&was, &described));
+    }
 
     #[test]
     fn the_skills_print_as_the_original_drivers_and_give_the_same_values_as_json() {

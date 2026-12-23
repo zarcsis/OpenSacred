@@ -1296,6 +1296,12 @@ impl Orders<'_, '_> {
         Some(InOrder::in_list_0(position, self.looked()?))
     }
 
+    /// Translation along the line of sight that adjusts a stationary list-0 mesh built with
+    /// [`InOrder::in_list_0_local`] at `origin` for the current camera position.
+    pub(crate) fn list_0_shift(&self, origin: Vec3) -> Option<Vec3> {
+        Some(InOrder::list_0_shift(origin, self.looked()?))
+    }
+
     /// [`Self::after_statics`] for a system of an object `layered` in a building: on an upper
     /// storey's floor, no further back than the floor's plane where each of its vertices shows,
     /// in its order among the quads standing on the floor, as a model standing there
@@ -1370,7 +1376,7 @@ const _: () = assert!(CHAIN * LAST_PLACE < ACROSS * iso::CELL * std::f32::consts
 impl InOrder {
     /// The order of an FX object of list 0 on the ground at `position`, the camera looking at
     /// `looked` ([`Orders::in_list_0`]).
-    fn in_list_0(position: Vec3, looked: Vec3) -> Self {
+    pub(crate) fn in_list_0(position: Vec3, looked: Vec3) -> Self {
         let place = crate::models::place_of(position);
         let anchor = Vec4::new(place.x, 0.0, place.z, LAST_PLACE);
         Self::of(
@@ -1380,6 +1386,18 @@ impl InOrder {
             looked,
             0.0,
         )
+    }
+
+    /// Static list-0 order anchored at `position` with `looked = position`, paired with
+    /// [`Self::list_0_shift`] so stationary list-0 meshes (such as footprints) are built once.
+    pub(crate) fn in_list_0_local(position: Vec3) -> Self {
+        Self::in_list_0(position, position)
+    }
+
+    /// View-dependent shift along the line of sight matching [`Self::in_list_0`] at `looked`
+    /// when added to vertices built with [`Self::in_list_0_local`] at `origin`.
+    pub(crate) fn list_0_shift(origin: Vec3, looked: Vec3) -> Vec3 {
+        iso::forward() * (ACROSS * (looked - origin).dot(iso::right()))
     }
 
     /// How far `vertex`, from a mesh's origin `origin`, lies behind the order's depth along the
@@ -2258,9 +2276,16 @@ fn volume_of(burning: Option<&Burning>) -> Option<f32> {
     }
 }
 
-/// The fires' loops that play, each at its fire.
+/// One active fire loop: its source entity, audio handle, and last applied `(volume, pan)`.
+type CrackleLoop = (
+    Entity,
+    Handle<bevy_kira_audio::AudioInstance>,
+    Option<(f32, f32)>,
+);
+
+/// The fires' loops that play, each at its fire with its last applied `(volume, pan)`.
 #[derive(Resource, Default)]
-struct Crackles(Vec<(Entity, Handle<bevy_kira_audio::AudioInstance>)>);
+struct Crackles(Vec<CrackleLoop>);
 
 /// The fires' loop near the hero (`0x690420`): at each frame, while fewer than four play, one
 /// more starts at the nearest fire within 300 pixels, looping at the sample's rate, without
@@ -2293,7 +2318,7 @@ fn crackle(
     let near = |at: &GlobalTransform| {
         !quiet && crate::sfx::screen_distance(at.translation(), hero) <= NEAR
     };
-    crackles.0.retain(|(fire, handle)| {
+    crackles.0.retain(|(fire, handle, _)| {
         // A loop whose instance is not made yet is starting.
         #[expect(
             clippy::disallowed_methods,
@@ -2329,17 +2354,15 @@ fn crackle(
             "fx: the fires' loop starts at {fire}, {} playing",
             crackles.0.len() + 1
         );
-        crackles.0.push((fire, handle));
+        crackles.0.push((fire, handle, None));
     }
-    for (fire, handle) in &crackles.0 {
-        let (Ok((_, burning, at)), Some(mut instance)) =
-            (fires.get(*fire), instances.get_mut(handle))
-        else {
+    for (fire, handle, applied) in &mut crackles.0 {
+        let Ok((_, burning, at)) = fires.get(*fire) else {
             continue;
         };
         let factor = volume_of(burning).unwrap_or(0.0);
         let (volume, pan) = crate::sfx::placed_at_by(at.translation(), Some(hero), *heard, factor);
-        crate::sfx::set_miles(&mut instance, volume, pan);
+        crate::sfx::update_miles(&mut instances, handle, applied, volume, pan);
     }
 }
 
@@ -2351,7 +2374,7 @@ fn end(
     commands.remove_resource::<Fires>();
     commands.remove_resource::<StepFires>();
     commands.remove_resource::<DeathFires>();
-    for (_, handle) in crackles.iter().flat_map(|crackles| &crackles.0) {
+    for (_, handle, _) in crackles.iter().flat_map(|crackles| &crackles.0) {
         if let Some(mut instance) = instances.get_mut(handle) {
             instance.stop(bevy_kira_audio::prelude::AudioTween::default());
         }

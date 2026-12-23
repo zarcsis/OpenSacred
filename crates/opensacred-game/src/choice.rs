@@ -1035,7 +1035,6 @@ fn follow_window(
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     stages: Query<&RenderTarget, With<Stage>>,
     (mut images, mut layers): (ResMut<Assets<Image>>, ResMut<Assets<Layer>>),
-    nodes: Query<&MaterialNode<Layer>>,
 ) {
     let Some(window) = window.filter(|window| window.height() >= 1.0) else {
         return;
@@ -1043,7 +1042,7 @@ fn follow_window(
     let wanted = stage_pixels(window.height());
     for target in &stages {
         if let Some(handle) = target.as_image() {
-            crate::item_pictures::resize(handle, wanted, (&mut images, &mut layers), &nodes);
+            crate::item_pictures::resize(handle, wanted, (&mut images, &mut layers));
         }
     }
 }

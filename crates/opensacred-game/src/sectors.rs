@@ -44,6 +44,10 @@ const CELLS_RADIUS: i64 = KEEP_RADIUS + 1;
 const GRID: i64 = 100;
 /// Sectors built at once: Bevy compiles its pipelines on the same pool of threads.
 const BUILDING_AT_ONCE: usize = 2;
+/// Screen-pixel margin added to the camera view when pre-warming [`KEEP_RADIUS`] sectors in the
+/// background at wide zoom (`zoom > 1.0`), so crossing a sector boundary finds approaching sectors
+/// already built and staged without a synchronous [`Streamer::complete`] stall.
+const WARM_MARGIN: Vec2 = Vec2::new(2_048.0, 1_024.0);
 /// How far what a sector draws reaches past its cells' diamonds on the original's screen at zoom
 /// 1, up, down, left and right, where the world's index does not tell (`SectorEntry::reach`,
 /// written before #1656): the most of the 6,050 sectors.
@@ -589,6 +593,32 @@ fn meets(at: (u32, u32), reach: [u16; 4], centre: Vec2, view: View) -> bool {
         })
 }
 
+/// Background-warming candidates about `point` (in sector `here`): always the active 3 × 3
+/// ([`LOAD_RADIUS`]) nearest first, followed at wide zoom (`zoom > 1.0`, outside `--fixed-step`)
+/// by approaching [`KEEP_RADIUS`] sectors whose widened view meets the camera.
+fn warm_candidates(
+    point: Vec3,
+    here: (i64, i64),
+    view: View,
+    zoom: Option<f32>,
+    fixed: bool,
+    reach: impl Fn((u32, u32)) -> [u16; 4],
+) -> Vec<(u32, u32)> {
+    let mut candidates = nearest_around(point, here, LOAD_RADIUS);
+    if !fixed && zoom.is_some_and(|z| z > 1.0) {
+        let centre = on_screen(point);
+        let widened = View(view.0 + WARM_MARGIN);
+        for at in nearest_around(point, here, KEEP_RADIUS) {
+            if !near_hero(here, (i64::from(at.0), i64::from(at.1)))
+                && meets(at, reach(at), centre, widened)
+            {
+                candidates.push(at);
+            }
+        }
+    }
+    candidates
+}
+
 /// The sectors of the 3 × 3 about world point `p` that a view of `view` about it shows, by how
 /// far what each draws reaches past its cells (`reach`, #1656): at the original's zoom 1 some
 /// 2.4 an arrival on average, against 3.5 within half a sector along both axes of the ground
@@ -782,7 +812,9 @@ pub fn stream(
         streamer.loaded.insert(at, entities);
     }
 
-    for at in nearest_around(point, here, LOAD_RADIUS) {
+    for at in warm_candidates(point, here, view, zoom, fixed.is_some(), |at| {
+        streamer.reach(at)
+    }) {
         if streamer.building.len() >= BUILDING_AT_ONCE {
             break;
         }
@@ -1581,5 +1613,42 @@ mod tests {
         assert_eq!(ordered[0], (50, 50));
         assert_eq!(ordered[1], (51, 50));
         assert_ne!(ordered[ordered.len() - 1], (51, 50));
+    }
+
+    #[test]
+    fn zoomed_out_warming_includes_approaching_keep_radius_sectors() {
+        let side = SIDE as f32;
+        let none = |_| [0; 4];
+        // Approaching the west edge of sector (53, 39) at zoom = 2.0 on 16:9.
+        let point = iso::ground(53.05 * side, 39.5 * side);
+        let here = sector_of(point);
+        let wide = View::of(2.0, 16.0 / 9.0);
+        // At zoom = 1.0 or under --fixed-step, only LOAD_RADIUS (3 × 3) sectors warm.
+        assert_eq!(
+            warm_candidates(
+                point,
+                here,
+                View::of(1.0, 16.0 / 9.0),
+                Some(1.0),
+                false,
+                none
+            )
+            .len(),
+            9
+        );
+        assert_eq!(
+            warm_candidates(point, here, wide, Some(2.0), true, none).len(),
+            9
+        );
+        // At zoom = 2.0 without --fixed-step, the 3 × 3 come first and the approaching radius-2
+        // western neighbour (51, 39) is queued behind them.
+        let warmed = warm_candidates(point, here, wide, Some(2.0), false, none);
+        assert!(warmed.len() > 9);
+        assert!(
+            warmed[..9]
+                .iter()
+                .all(|&(x, y)| { near_hero(here, (i64::from(x), i64::from(y))) })
+        );
+        assert!(warmed[9..].contains(&(51, 39)));
     }
 }

@@ -72,6 +72,9 @@ const LAYER: usize = 31;
 /// as the render world runs a frame behind and an image may come in a frame after its node.
 const FRAMES: u8 = 3;
 
+/// Maximum unmatched mirror nodes kept in a band's pool before evicting the oldest.
+const MAX_POOLED: usize = 64;
+
 /// A node of the interface that draws at the window's pixels where the interface stacks it,
 /// between the bands: a material's, made [`Native`] by [`NativeMaterialPlugin`].
 #[derive(Component)]
@@ -1300,11 +1303,20 @@ fn mirror(
                 changed = true;
             }
         }
-        // The spare nodes no node of the tree took, hidden in the pool for a tree to come.
+        // The spare nodes no node of the tree took, hidden in the pool for a tree to come, capped
+        // so repeated rebuilds with changing images do not grow the pool without bound.
         let unused: Vec<Entity> = band.parts.spare.drain(..).collect();
         if !unused.is_empty() {
             commands.entity(band.parts.pool).add_children(&unused);
             band.parts.pooled.extend(unused);
+            changed = true;
+        }
+        if band.parts.pooled.len() > MAX_POOLED {
+            // `retree` prepends the previous tree's nodes before earlier pooled ones, so the
+            // tail holds the oldest (least-recently-used) entries.
+            for evicted in band.parts.pooled.drain(MAX_POOLED..) {
+                commands.entity(evicted).try_despawn();
+            }
             changed = true;
         }
         band.parts.order = order;
@@ -2106,6 +2118,69 @@ mod tests {
         pass(&mut world);
         let (taken, _) = order(&mut world);
         assert_eq!(taken, [made[1]]);
+    }
+
+    /// Pooled unmatched mirror nodes are bounded by [`MAX_POOLED`] across repeated retrees,
+    /// evicting and despawning the oldest entries.
+    #[test]
+    fn a_bands_pool_evicts_oldest_nodes_past_its_cap() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let part = |x: f32| ImageNode {
+            rect: Some(Rect::new(x, 0.0, x + 1.0, 1.0)),
+            ..ImageNode::default()
+        };
+        let tree = |world: &mut World, x: f32| {
+            let root = world.spawn(Node::default()).id();
+            world.spawn((Node::default(), part(x), ChildOf(root)));
+            root
+        };
+        let first = tree(&mut world, 0.0);
+        let root = world.spawn((Node::default(), Mirror)).id();
+        let pool = world.spawn((Node::default(), Mirror)).id();
+        let mut parts = parts_of(root, pool);
+        parts.mirrors.insert(first, root);
+        world.insert_resource(Layers(HashMap::from([(
+            (first, 0),
+            Band {
+                tree: first,
+                anchor: first,
+                pieces: HashSet::new(),
+                parts,
+            },
+        )])));
+        world.run_system_once(mirror).unwrap();
+        let oldest = world
+            .resource::<Layers>()
+            .0
+            .values()
+            .next()
+            .unwrap()
+            .parts
+            .order[0];
+        for step in 1..=(MAX_POOLED + 10) {
+            let next = tree(&mut world, step as f32);
+            world
+                .run_system_once(move |mut commands: Commands, mut layers: ResMut<Layers>| {
+                    if let Some(band) = layers.0.values_mut().next() {
+                        band.tree = next;
+                        retree(&mut commands, &mut band.parts, next);
+                    }
+                })
+                .unwrap();
+            world.run_system_once(mirror).unwrap();
+        }
+        let pooled = &world
+            .resource::<Layers>()
+            .0
+            .values()
+            .next()
+            .unwrap()
+            .parts
+            .pooled;
+        assert_eq!(pooled.len(), MAX_POOLED);
+        assert!(!pooled.contains(&oldest));
+        assert!(world.get_entity(oldest).is_err());
     }
 
     /// A node's showing is told from the tree itself, a node spawned this frame's too (#2642).

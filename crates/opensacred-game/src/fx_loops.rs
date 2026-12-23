@@ -34,9 +34,16 @@ pub fn sound_of(kind: u32) -> Option<u32> {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct FxLoop(pub u32);
 
-/// The loops that play, each at its object.
+/// One active object loop: its source entity, audio handle, and last applied `(volume, pan)`.
+type ActiveLoop = (
+    Entity,
+    Handle<bevy_kira_audio::AudioInstance>,
+    Option<(f32, f32)>,
+);
+
+/// The loops that play, each at its object with its last applied `(volume, pan)`.
 #[derive(Resource, Default)]
-struct Loops(Vec<(Entity, Handle<bevy_kira_audio::AudioInstance>)>);
+struct Loops(Vec<ActiveLoop>);
 
 /// Each such object within [`NEAR`] of the hero and not at its very place loops; a loop stops when
 /// its object goes or lies further; each plays at its object's place.
@@ -60,7 +67,7 @@ fn sing(
         return;
     };
     let distance = |at: &GlobalTransform| crate::sfx::screen_distance(at.translation(), hero);
-    loops.0.retain(|(object, handle)| {
+    loops.0.retain(|(object, handle, _)| {
         // A loop whose instance is not made yet is starting.
         #[expect(
             clippy::disallowed_methods,
@@ -83,7 +90,7 @@ fn sing(
     });
     for (object, &FxLoop(sound), at) in &objects {
         let d = distance(at);
-        if d == 0 || d >= NEAR || loops.0.iter().any(|(playing, _)| *playing == object) {
+        if d == 0 || d >= NEAR || loops.0.iter().any(|(playing, ..)| *playing == object) {
             continue;
         }
         let Some((id, file)) = sfx.with_id(sound) else {
@@ -96,22 +103,20 @@ fn sing(
             .with_volume(crate::sfx::decibels(0.0))
             .handle();
         debug!("fx_loops: {object}'s loop {sound} starts");
-        loops.0.push((object, handle));
+        loops.0.push((object, handle, None));
     }
-    for (object, handle) in &loops.0 {
-        let (Ok((_, _, at)), Some(mut instance)) =
-            (objects.get(*object), instances.get_mut(handle))
-        else {
+    for (object, handle, applied) in &mut loops.0 {
+        let Ok((_, _, at)) = objects.get(*object) else {
             continue;
         };
         let (volume, pan) = crate::sfx::placed_at(at.translation(), Some(hero), *heard);
-        crate::sfx::set_miles(&mut instance, volume, pan);
+        crate::sfx::update_miles(&mut instances, handle, applied, volume, pan);
     }
 }
 
 /// Stops the loops as the game ends.
 fn end(mut loops: ResMut<Loops>, mut instances: ResMut<Assets<bevy_kira_audio::AudioInstance>>) {
-    for (_, handle) in loops.0.drain(..) {
+    for (_, handle, _) in loops.0.drain(..) {
         if let Some(mut instance) = instances.get_mut(&handle) {
             instance.stop(bevy_kira_audio::prelude::AudioTween::default());
         }

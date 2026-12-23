@@ -732,9 +732,18 @@ fn work(
 #[derive(Component)]
 struct Root;
 
-/// The items' camera, light and models.
+/// The items' models (despawned and respawned on window rebuilds; the persistent camera stays).
 #[derive(Component, Clone)]
 struct Scene;
+
+/// The persistent camera and render target for the blacksmith window's items.
+#[derive(Resource)]
+struct Picture {
+    /// Material referencing the offscreen render target.
+    layer: Handle<Layer>,
+    /// Persistent `Camera3d` rendering `ITEMS`, auto-idled by `item_pictures::DrawnOnChange`.
+    camera: Entity,
+}
 
 /// A grid cell's tint, at its column and row.
 #[derive(Component)]
@@ -830,7 +839,11 @@ fn show(
     portraits: Option<Res<crate::talk::Portraits>>,
     (mut targets, mut layers): (ResMut<Assets<Image>>, ResMut<Assets<Layer>>),
     (window, weighing): (Option<Single<&Window>>, crate::tooltip::Weighing),
-    olds: Query<Entity, Or<(With<Root>, With<Scene>)>>,
+    (olds, cameras): (
+        Query<Entity, Or<(With<Root>, With<Scene>)>>,
+        Query<(), With<Camera>>,
+    ),
+    mut picture_res: Option<ResMut<Picture>>,
     mut was: Local<Option<Look>>,
 ) {
     let now = smith.as_deref().map(|smith| Look {
@@ -1003,19 +1016,48 @@ fn show(
         commands.entity(place).add_child(row);
         commands.entity(root).add_child(place);
     }
-    // The items' picture over the whole window.
+    // The items' picture over the whole window, reusing a persistent camera and render target.
     let scale = window.map_or(1.0, |window| window.height() / bar::SCREEN.y);
+    let layer = match picture_res
+        .as_deref()
+        .filter(|pic| cameras.contains(pic.camera))
+    {
+        Some(pic) => pic.layer.clone(),
+        None => {
+            let size = WINDOW.size();
+            let target = targets.add(crate::item_pictures::target(crate::item_pictures::pixels(
+                size, scale,
+            )));
+            let layer = layers.add(Layer {
+                figures: target.clone(),
+            });
+            let camera = commands
+                .spawn(crate::item_pictures::camera(
+                    target,
+                    (crate::item_pictures::WindowPixels::Part(size), size),
+                    (-2, ITEMS),
+                ))
+                .id();
+            if let Some(ref mut pic) = picture_res {
+                pic.layer = layer.clone();
+                pic.camera = camera;
+            } else {
+                commands.insert_resource(Picture {
+                    layer: layer.clone(),
+                    camera,
+                });
+            }
+            layer
+        }
+    };
     let picture = commands
-        .spawn((bar::placed(Vec2::ZERO, WINDOW.size()), Pickable::IGNORE))
+        .spawn((
+            bar::placed(Vec2::ZERO, WINDOW.size()),
+            bevy::ui_render::prelude::MaterialNode(layer),
+            Pickable::IGNORE,
+        ))
         .id();
     commands.entity(root).add_child(picture);
-    backpack::spawn_picture(
-        &mut commands,
-        (&mut targets, &mut layers),
-        scale,
-        (picture, WINDOW.size()),
-        (ITEMS, Scene),
-    );
     // The grid's item and the sockets' items, filled or waiting, as their models.
     let mut models: Vec<(u32, Transform)> = Vec::new();
     for placed in &smith.grid.items {
@@ -1273,6 +1315,7 @@ impl Plugin for BlacksmithPlugin {
         )
         .add_systems(OnExit(AppState::InGame), |mut commands: Commands| {
             commands.remove_resource::<Blacksmith>();
+            commands.remove_resource::<Picture>();
         });
     }
 }

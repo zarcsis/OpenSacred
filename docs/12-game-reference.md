@@ -16,6 +16,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 | `--borderless` | Borderless full screen for this run, whatever the settings say (F11 switches) |
 | `--width WIDTH` | The window's width in physical pixels for this run; the settings' by default |
 | `--height HEIGHT` | The window's height in physical pixels for this run; the settings' by default |
+| `--gpu NAME` | Preferred GPU adapter name (case-insensitive substring) for this run, overriding settings.toml's graphics.gpu (WGPU_ADAPTER_NAME takes precedence when set) |
 | `--class seraphim\|gladiator\|mage\|wood-elf\|dark-elf\|daemon\|dwarf\|vampiress` | The hero: its model, clips and footsteps, which the options below override (the Seraphim by default) |
 | `--sector X,Y` | The sector to start in, as X,Y on the 100 x 100 grid, at its centre; by default the hero's start in its start script |
 | `--zoom ZOOM` | The camera's zoom at the start, 0.5 to 2 as in the original: 2 shows twice the world (1 by default, a loaded save's own; the mouse wheel changes it) |

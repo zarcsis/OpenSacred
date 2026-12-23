@@ -1384,7 +1384,10 @@ impl Heights {
     /// to the beds ([`Self::liquid_bed`], [`Self::liquid_material`]), and their steps sounding
     /// as on a bridge ([`Self::step_nature`]; `0x62B4A1`, `0x63968C`–`0x6397C3`, #3021).
     pub fn drain(&mut self, drained: bool) {
-        self.drained = drained;
+        if self.drained != drained {
+            self.drained = drained;
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     /// Whether the global cell `key` is a liquid cell of the material drained now.

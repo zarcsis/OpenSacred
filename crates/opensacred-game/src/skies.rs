@@ -248,9 +248,12 @@ fn flake(dice: &mut Rng, screen: Vec2) -> Vec3 {
 #[derive(Resource)]
 pub(crate) struct RainLoop;
 
-/// Whether the rain's loop plays.
+/// Whether the rain's loop plays and its last applied volume.
 #[derive(Resource, Default)]
-struct Raining(bool);
+struct Raining {
+    playing: bool,
+    volume: Option<f32>,
+}
 
 /// The weather's layer of a game played, over the world and under the interface, and the snow's
 /// flakes.
@@ -564,19 +567,27 @@ fn rain_loop(
 ) {
     let drops = weather.map_or(0, |weather| weather.state.rain.now);
     if drops == 0 {
-        if raining.0 {
+        if raining.playing {
             channel.stop();
-            raining.0 = false;
+            raining.playing = false;
+            raining.volume = None;
         }
         return;
     }
-    channel.set_volume(sfx::miles((to_f32(drops) / FULL_RAIN).min(1.0), 0.0).0);
-    if !raining.0
+    let volume = (to_f32(drops) / FULL_RAIN).min(1.0);
+    if raining
+        .volume
+        .is_none_or(|prev| (prev - volume).abs() > 1e-4)
+    {
+        channel.set_volume(sfx::miles(volume, 0.0).0);
+        raining.volume = Some(volume);
+    }
+    if !raining.playing
         && let Some((id, file)) = sfx.with_id(RAIN_SOUND)
     {
         let sample = sfx.sample(id, file, &assets);
         channel.play_noted(sample, &played).looped();
-        raining.0 = true;
+        raining.playing = true;
     }
 }
 
@@ -587,7 +598,8 @@ fn hush(
     mut raining: ResMut<Raining>,
 ) {
     channel.stop();
-    raining.0 = false;
+    raining.playing = false;
+    raining.volume = None;
     commands.remove_resource::<Flakes>();
 }
 
