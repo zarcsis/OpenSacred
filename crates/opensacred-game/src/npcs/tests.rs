@@ -8,6 +8,7 @@ use opensacred_data::netscript::{Function, Operand};
 use super::*;
 
 mod arming;
+mod clips_triggers;
 mod cpos;
 mod health;
 mod horses;
@@ -4771,6 +4772,7 @@ pub(super) fn bare_npcs() -> Npcs {
         opened: HashSet::new(),
         marked: HashSet::new(),
         locked: HashSet::new(),
+        registered: HashSet::new(),
         named: HashMap::new(),
         pending_obj_states: HashMap::new(),
         makers: Makers {

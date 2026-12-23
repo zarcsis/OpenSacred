@@ -635,11 +635,26 @@ pub(super) fn script_clips(
                             && active.seek_time() >= length * share)
                 })
             });
+            let defending = DEFENDING.contains(&clip.slot);
             let ended = player.animation(node).is_none_or(|active| {
+                let loops_left = clip.loops.saturating_sub(active.completions() + 1);
+                let clip_left = (length - active.seek_time()).max(0.0)
+                    + f32::from(u16::try_from(loops_left).unwrap_or(u16::MAX)) * length;
+                let time_left = if clip.played_rate > 0.0 {
+                    clip_left / clip.played_rate
+                } else {
+                    f32::INFINITY
+                };
+                let max_left = if defending {
+                    DEFENDING_MAX_LEFT
+                } else {
+                    CLIP_MAX_LEFT
+                };
                 active.is_finished()
-                    || (DEFENDING.contains(&clip.slot)
+                    || (clip.ticks && time_left > max_left)
+                    || (defending
                         && active.completions() + 1 >= clip.loops
-                        && active.seek_time() >= length - DEFENDING_BACK)
+                        && active.seek_time() >= length - DEFENDING_BACK * clip.played_rate)
             });
             if acts {
                 commands.entity(entity).insert(ClipActs);
@@ -665,9 +680,15 @@ pub(super) fn script_clips(
             }
             let kept = mind.is_some_and(|mind| mind.held()) || flung || knocked;
             if ended && !kept && clip.turns(&tick) {
-                commands.entity(entity).remove::<ScriptClip>();
+                let mut target = commands.entity(entity);
+                target.remove::<ScriptClip>();
+                // Non-defending standing clips blend back to standing over 0.05 s (`0x544F06`),
+                // while defending slots 53–65 blend over 0.15 s (`0x545204`).
+                if clip.ticks && !defending {
+                    target.insert(ClipEnded);
+                }
                 if clip.slot == EMERGING {
-                    commands.entity(entity).insert(Emerged);
+                    target.insert(Emerged);
                 }
             }
             continue;
@@ -707,12 +728,30 @@ pub(super) fn script_clips(
             commands.entity(entity).remove::<ScriptClip>();
             continue;
         };
-        // Times its motion's own factor (`0x413610`, #3567).
-        let rate = clip
-            .rate
-            .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
-            * factors.of(&handle);
-        let active = transitions.play(&mut player, node, CLIP_IN);
+        // Times its motion's own factor (`0x413610`, #3567), times 1.8 for slot 172 (`0x544B6A`,
+        // docs/re/netscript.md, "`PlayAnim`"); a standing-action clip with no prior clip starts
+        // unblended at 1.0, and carried slot 175 cuts in unblended (`0x5930B0`).
+        let no_prior = transitions.get_main_animation().is_none();
+        let unblended_standing = no_prior && clip.ticks && clip.rate.is_none() && !clip.unblended;
+        let slot_factor = if clip.slot == PICKUP_SLOT {
+            PICKUP_RATE
+        } else {
+            1.0
+        };
+        let rate = if unblended_standing {
+            1.0
+        } else {
+            clip.rate
+                .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
+                * slot_factor
+                * factors.of(&handle)
+        };
+        let blend = if clip.unblended || unblended_standing {
+            Duration::ZERO
+        } else {
+            CLIP_IN
+        };
+        let active = transitions.play(&mut player, node, blend);
         active.replay();
         let repeat = if clip.slot == opensacred_rules::shaddar::HELD_SLOT && is_shaddar {
             bevy::animation::RepeatAnimation::Forever
@@ -720,6 +759,7 @@ pub(super) fn script_clips(
             bevy::animation::RepeatAnimation::Count(clip.loops)
         };
         active.set_repeat(repeat).set_speed(speed.0 * rate);
+        clip.played_rate = rate;
         clip.held_shift = 0.0;
         clip.playing = Some((node, handle));
     }

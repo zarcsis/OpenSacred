@@ -227,11 +227,14 @@ impl Npcs {
                 batch_npcs.insert(name.clone(), index);
             }
             if record.kind == CREATE_OBJ
-                && let (Some(name), Some(trigger)) = (name_of(ops), placement.trigger.clone())
+                && let Some(trigger) = placement.trigger.clone()
             {
-                self.named.insert(name.clone(), trigger.clone());
-                if let Some((barred, open)) = self.pending_obj_states.remove(&name) {
-                    applied_obj_states.push((trigger, barred, open));
+                self.registered.insert(trigger.clone());
+                if let Some(name) = name_of(ops) {
+                    self.named.insert(name.clone(), trigger.clone());
+                    if let Some((barred, open)) = self.pending_obj_states.remove(&name) {
+                        applied_obj_states.push((trigger, barred, open));
+                    }
                 }
             }
             self.by_sector.entry(at).or_default().push(index);
@@ -289,9 +292,17 @@ impl Npcs {
         })
     }
 
-    /// Takes the triggers that `records` make as they run ([`take_triggers`], #3867), also
-    /// attaching any preloaded `TriggerPatch` cells from [`Self::loaded_patches`].
+    /// Takes the triggers that `records` make as they run ([`take_triggers`], #3867), registering
+    /// every `CreateTrigger` in [`Self::registered`] (`+0x765C`, `0x496520`) and attaching any
+    /// preloaded `TriggerPatch` cells from [`Self::loaded_patches`].
     pub(super) fn add_triggers(&mut self, records: &[&Record], side: u32) -> Vec<(String, bool)> {
+        for record in records.iter().filter(|r| r.kind == CREATE_TRIGGER) {
+            if let Body::Operands(ops) = &record.body
+                && let Some(name) = name_of(ops)
+            {
+                self.registered.insert(name);
+            }
+        }
         take_triggers(
             records,
             side,

@@ -1381,9 +1381,12 @@ pub(super) fn script_states(
         if state.barred.is_none() && state.open.is_none() {
             continue;
         }
-        // A `SetTriggerState` names the trigger itself (#2450), a `SetObjState` its object.
+        // A `SetTriggerState` names a registered trigger (`+0x765C`, `0x4968A0`, #2450), a
+        // `SetObjState` its object.
         let trigger = if state.trigger {
-            Some(state.name.clone())
+            npcs.registered
+                .contains(&state.name)
+                .then(|| state.name.clone())
         } else {
             npcs.named.get(&state.name).cloned()
         };

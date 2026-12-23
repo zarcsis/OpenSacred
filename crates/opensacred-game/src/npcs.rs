@@ -485,6 +485,10 @@ pub struct Npcs {
     marked: HashSet<String>,
     /// The triggers locked (`0x8000` of their state, #1006), whose doors open to nobody.
     locked: HashSet<String>,
+    /// All trigger names registered in the script interpreter's trigger list (`+0x765C`,
+    /// `0x464760`), lower-cased: populated by `CreateTrigger` (`0x496520`), `CreateObj` (`0x29`,
+    /// `0x487FA5`) and sector `Enter` (`0x495155`), gating `SetTriggerState` (`0x4968A0`).
+    registered: HashSet<String>,
     /// The trigger of each object that the scripts name (`CreateObj`'s `0x01` and `0x29`), by
     /// the object's name lower-cased, which `SetObjState` sets (#952).
     named: HashMap<String, String>,

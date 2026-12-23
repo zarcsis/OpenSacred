@@ -1326,8 +1326,9 @@ pub fn spawn_word(tags: impl IntoIterator<Item = u8>) -> u32 {
 }
 
 /// The tags whose bits [`spawn_word`] takes.
-pub const SPAWN_WORD_TAGS: [u8; 16] = [
+pub const SPAWN_WORD_TAGS: [u8; 17] = [
     0x12, 0x13, 0x2B, 0x2E, 0x30, 0x2F, 0x31, 0x32, 0x42, 0x43, 0x44, 0x45, 0x46, 0x4C, 0x50, 0x85,
+    0x74,
 ];
 
 /// The entries of the scripts' `ReplaceSpawn`s, in order (the interpreter's vector `+0x394`),
