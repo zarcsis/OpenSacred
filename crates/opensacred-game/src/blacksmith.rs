@@ -751,13 +751,14 @@ struct Look {
 /// The lines of what waits beside the grid (`0x6A33A0`): from (124, 58) in a rectangle 160 high,
 /// up to seven in the font 1, more in the font 7 in two columns 180 apart, the first as many as
 /// the rectangle holds. The font 1's lines step 20 (seen), its text as the title's in its
-/// rectangle; the font 7's line and size are the statistics window's **estimate**.
+/// rectangle; the font 7's line and size are its `tmHeight` (`0x64DCB0`, docs/re/interface.md,
+/// "The wrapped texts' lines (`cFontTTF2`)").
 const WAITING_AT: Vec2 = Vec2::new(124.0, 58.0);
 const WAITING_HIGH: f32 = 160.0;
 const WAITING_APART: f32 = 180.0;
 const WAITING_IN_FONT_1: usize = 7;
 const WAITING_LINE: f32 = 20.0;
-const WAITING_SMALL: (f32, f32) = (15.0, 16.0);
+const WAITING_SMALL: (f32, f32) = (13.0, 13.0);
 
 /// Where each of `count` lines of what waits goes from the corner of the lines, and their font's
 /// size: one column in the font 1, or two in the font 7, the second's lines those that the
@@ -1352,12 +1353,12 @@ mod tests {
         let (places, size) = waiting_places(5);
         assert_eq!(size, FONT_SIZE);
         assert_eq!(places[4], Vec2::new(0.0, 80.0));
-        // The font 7's ten lines in 160 pixels, the rest 180 along.
-        let (places, size) = waiting_places(12);
-        assert_eq!(size, 16.0);
-        assert_eq!(places[9], Vec2::new(0.0, 135.0));
-        assert_eq!(places[10], Vec2::new(180.0, 0.0));
-        assert_eq!(places[11], Vec2::new(180.0, 15.0));
+        // The font 7's twelve lines in 160 pixels, the rest 180 along.
+        let (places, size) = waiting_places(14);
+        assert_eq!(size, 13.0);
+        assert_eq!(places[11], Vec2::new(0.0, 143.0));
+        assert_eq!(places[12], Vec2::new(180.0, 0.0));
+        assert_eq!(places[13], Vec2::new(180.0, 13.0));
     }
 
     #[test]
