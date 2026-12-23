@@ -25,8 +25,8 @@
 //! `call_function { … }` where it does not. A value is a
 //! number, a string,
 //! `true` for a marker, a list for a tuple, `var("name")` for a variable, and a number's
-//! expression (`A+VAR(B)`), whose value the client looks up in the variables, `var("A" ..
-//! var("B"))`; a string built at run time (`Res:…+VAR(…)`) stays the string the engine expands;
+//! expression (`A+VAR(B)`), whose value the client looks up in the variables, `var("A+Var(B)",
+//! n)`; a string built at run time (`Res:…+VAR(…)`) stays the string the engine expands;
 //! a payload the client reads from past its record's end is `truncated()`. The translation is
 //! strict: a record of no type it knows, an expression it cannot read or a flow that does not
 //! structure fails it, naming the tree, the function and the record.
@@ -99,20 +99,21 @@ fn list<T: ToString>(values: &[T]) -> String {
 }
 
 /// The Luau expression of a number's expression `A+VAR(B)…` (the operand reader `0x473C48`):
-/// the name built of its parts, literal or a variable's value, looked up as a variable.
-fn expression(text: &str) -> Result<String> {
-    let mut parts = Vec::new();
+/// validates the parts and emits `var(expr, default)` so the runtime expands `+Var(…)` via
+/// `ConstructVar` (`0x460720`, deleting unset inner variables) and keeps `default` when the outer
+/// variable is unset.
+fn expression(text: &str, default: i32) -> Result<String> {
     for part in text.split('+') {
         let upper = part.to_ascii_uppercase();
         if upper.starts_with("VAR(") && part.ends_with(')') {
-            parts.push(format!("var({})", string(&part[4..part.len() - 1])));
-        } else if !part.is_empty() && !part.contains(['(', ')']) {
-            parts.push(string(part));
-        } else {
-            bail!("the expression {text:?} does not read as names and VAR(…)");
+            continue;
         }
+        if !part.is_empty() && !part.contains(['(', ')']) {
+            continue;
+        }
+        bail!("the expression {text:?} does not read as names and VAR(…)");
     }
-    Ok(format!("var({})", parts.join(" .. ")))
+    Ok(format!("var({}, {default})", string(text)))
 }
 
 /// The Luau value of an operand's payload.
@@ -135,10 +136,10 @@ fn value(value: &Value) -> Result<String> {
             expression: None,
         } => format!("{{ {number}, {} }}", string(text)),
         Value::NumStr {
+            number,
             text,
             expression: Some(e),
-            ..
-        } => format!("{{ {}, {} }}", expression(e)?, string(text)),
+        } => format!("{{ {}, {} }}", expression(e, *number)?, string(text)),
         Value::Variable(name) => format!("var({})", string(name)),
         Value::Flag { flag, text: None } => flag.to_string(),
         Value::Flag {
@@ -469,8 +470,17 @@ pub fn translate(source: &str, tree: &Tree) -> Result<(BTreeMap<String, String>,
     let mut groups: BTreeMap<String, Vec<(String, &[Record])>> = BTreeMap::new();
     // Each file by its name lower-cased, the first spelling kept for the later ones (#1043).
     let mut spelt: BTreeMap<String, String> = BTreeMap::new();
+    let mut quest_names: BTreeMap<String, u32> = BTreeMap::new();
+    for quest in &tree.quests {
+        if quest.id != 0 && !quest.name.is_empty() {
+            quest_names
+                .entry(quest.name.to_lowercase())
+                .or_insert(quest.id);
+        }
+    }
     let mut index = Index {
         places: places(tree),
+        quest_names,
         ..Index::default()
     };
     let named = [(START, -1, &tree.start), (QUEST_FLAGS, -1, &tree.quest)]
@@ -799,7 +809,7 @@ mod tests {
             call(&create).unwrap(),
             "create_npc { _01 = \"res:1\", _04 = { 1098, 905, 0 }, _0E = true, \
              _19 = { { 76, 100, 1 }, { 77, 50, 1 } }, \
-             _48 = { var(\"MaxVerstecke_r\" .. var(\"RNr\")), \"Q\" }, _9F = var(\"dq_level\") }"
+             _48 = { var(\"MaxVerstecke_r+Var(RNr)\", -1), \"Q\" }, _9F = var(\"dq_level\") }"
         );
         // The markers' order beside the keys: the start's captain's `0E 46 13` (#993).
         let captain = record(
@@ -848,8 +858,38 @@ mod tests {
             call(&record(50, vec![op(0x2A, Value::Truncated)])).unwrap(),
             "trigger_patch { _2A = truncated() }"
         );
-        assert!(expression("A+VAR(B").is_err());
+        assert!(expression("A+VAR(B", -1).is_err());
+        assert_eq!(expression("OUTER", -1).unwrap(), "var(\"OUTER\", -1)");
         assert_eq!(string("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+        let tree = Tree {
+            quests: vec![
+                opensacred_data::netscript::Quest {
+                    id: 0,
+                    name: "Zero".into(),
+                    values: [0; 8],
+                },
+                opensacred_data::netscript::Quest {
+                    id: 5,
+                    name: "Main_Five".into(),
+                    values: [0; 8],
+                },
+                opensacred_data::netscript::Quest {
+                    id: 6,
+                    name: "main_five".into(),
+                    values: [0; 8],
+                },
+            ],
+            ..Tree {
+                functions: Vec::new(),
+                start: Vec::new(),
+                quest: Vec::new(),
+                quests: Vec::new(),
+                regions: Vec::new(),
+            }
+        };
+        let (_, index) = translate("test", &tree).unwrap();
+        assert_eq!(index.quest_names.get("zero"), None);
+        assert_eq!(index.quest_names.get("main_five"), Some(&5));
     }
 
     #[test]

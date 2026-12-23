@@ -1640,14 +1640,26 @@ impl<'a> Recorder<'a> {
     }
 
     /// The quest that an `ExitQuest` or a `LoseQuest` of the operands `tags` ends (`0x48EE20`):
-    /// that of its number, where the tree has it, else the quest of the function that runs.
+    /// scanning all `0x0B` quest numbers and `0x01` quest names (`index.quest_names`, ignoring
+    /// quest 0) before falling back to the quest of the function that runs.
     fn ending(&self, tags: &Tags) -> Option<u32> {
-        let named = tags
+        let by_number = tags
             .numbers("_0B")
-            .first()
-            .and_then(|&quest| u32::try_from(quest).ok())
-            .filter(|&quest| self.has_quest(quest));
-        named.or_else(|| self.running.last().copied().flatten())
+            .into_iter()
+            .filter_map(|quest| u32::try_from(quest).ok())
+            .find(|&quest| self.has_quest(quest));
+        let by_name = || {
+            tags.texts("_01").into_iter().find_map(|name| {
+                self.index
+                    .quest_names
+                    .get(&name.to_lowercase())
+                    .copied()
+                    .filter(|&quest| quest != 0)
+            })
+        };
+        by_number
+            .or_else(by_name)
+            .or_else(|| self.running.last().copied().flatten())
     }
 
     /// The quest and the compass of a `QuestKompassPos` or a `QuestKompassObj` (docs/re/
@@ -1710,9 +1722,12 @@ impl<'a> Recorder<'a> {
         Some((quest, compass))
     }
 
-    /// Whether the tree has the quest `quest`: a file of its functions (`0xAABF18`'s records,
-    /// **hypothesis**: a quest of none is not one of them).
+    /// Whether the tree has the quest `quest`: a non-zero quest whose functions file exists
+    /// (`0xAABF18`'s records, index 0 unused; **hypothesis**: a quest of none is not one of them).
     fn has_quest(&self, quest: u32) -> bool {
+        if quest == 0 {
+            return false;
+        }
         let file = format!("quests/{quest}.luau");
         self.index
             .functions
@@ -1792,7 +1807,11 @@ impl Host for Recorder<'_> {
             Some(Operand::Tags(tags)) => Tags(Some(tags)),
             _ => Tags(None),
         };
-        let Some(creature) = tags.texts("_01").first().map(|&c| c.to_owned()) else {
+        let Some(creature) = tags
+            .texts("_01")
+            .first()
+            .map(|&c| expand(c, &self.state.variables))
+        else {
             return false;
         };
         if !self.mode.anim {
@@ -1812,11 +1831,17 @@ impl Host for Recorder<'_> {
 
     fn record(&mut self, name: &str, operands: &[Operand], ran: &[bool]) -> Handled {
         let expanded = match operands.first() {
-            Some(Operand::Tags(tags)) => expanded_tags(tags, &self.state.variables),
+            Some(Operand::Tags(tags)) => {
+                expanded_tags(tags, &self.state.variables).map(Operand::Tags)
+            }
             _ => None,
         };
-        let tags = match (&expanded, operands.first()) {
-            (Some(tags), _) | (None, Some(Operand::Tags(tags))) => Tags(Some(tags)),
+        let effective: &[Operand] = match &expanded {
+            Some(one) => std::slice::from_ref(one),
+            None => operands,
+        };
+        let tags = match effective.first() {
+            Some(Operand::Tags(tags)) => Tags(Some(tags)),
             _ => Tags(None),
         };
         if matches!(name, "set_anim_mode" | "set_cinema_mode") {
@@ -1884,7 +1909,7 @@ impl Host for Recorder<'_> {
         }
         // A `CreateObj` that gives its item straight to the hero (#1256).
         if name == "create_obj"
-            && let Some(handled) = self.given(&tags, operands, ran)
+            && let Some(handled) = self.given(&tags, effective, ran)
         {
             return handled;
         }
@@ -1900,7 +1925,7 @@ impl Host for Recorder<'_> {
             return Handled::Done;
         }
         if ran.is_empty()
-            && let Some(mut record) = opensacred_scripts::record(name, operands)
+            && let Some(mut record) = opensacred_scripts::record(name, effective)
         {
             // A reward's numbers as its variables hold them now (`+0xA860`).
             if REWARDS.contains(&name)
@@ -2607,7 +2632,7 @@ impl Host for Recorder<'_> {
             // The pairs of types of an area for its later `CreateNPC`s (`0x4ABB60`,
             // `0x4ABFE0`; #1063); its change of the creatures that exist is `npcs`' (#1064).
             "region_change" => {
-                if let Some(record) = opensacred_scripts::record(name, operands)
+                if let Some(record) = opensacred_scripts::record(name, effective)
                     && let netscript::Body::Operands(ops) = &record.body
                     && let Some(change) = quests::AreaChange::of(ops)
                 {

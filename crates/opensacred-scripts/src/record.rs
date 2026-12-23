@@ -183,7 +183,7 @@ fn value(shape: Shape, operand: &Operand) -> Option<Value> {
     clippy::cast_possible_truncation,
     reason = "a number of the scripts is whole and within an i32, which the test before it checks"
 )]
-fn int(n: f64) -> Option<i32> {
+pub(crate) fn int(n: f64) -> Option<i32> {
     (n.fract() == 0.0 && n >= f64::from(i32::MIN) && n <= f64::from(i32::MAX)).then_some(n as i32)
 }
 

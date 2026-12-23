@@ -2895,3 +2895,191 @@ fn finished_quest_gates_nested_rewards_and_create_obj_unless_between_calls() {
         );
     }
 }
+
+#[test]
+fn recorder_record_and_defer_expand_plus_var_operands() {
+    let runtime = runtime(&[
+        (
+            "start.luau",
+            "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+        ),
+        (
+            "expand.luau",
+            "local F = {}\n\
+             F[\"go\"] = function()\n\
+             set_var { _01 = \"GNr\", _0B = 11 }\n\
+             create_npc { _01 = \"npc_+Var(GNr)\", _02 = 76, _04 = { 10, 20, 0 } }\n\
+             region_change { _69 = \"+Var(GNr)\", _02 = { 100, 200 } }\n\
+             set_anim_mode { _0B = 1 }\n\
+             call(\"fn\", { _01 = \"npc_+Var(GNr)\" })\n\
+             set_anim_mode { _0B = 0 }\n\
+             return true\n\
+             end\n\
+             F[\"fn\"] = function() return true end\n\
+             return F",
+        ),
+    ]);
+    let mut live = live(runtime);
+    let effects = live.run_named("go");
+    assert_eq!(live.state.area_types.turn(11, 100).map(|t| t.to), Some(200));
+    assert_eq!(live.state.area_types.turn(0, 100), None);
+    let npc_name = effects.records.iter().find_map(|r| {
+        if r.kind != 1 {
+            return None;
+        }
+        let Body::Operands(ops) = &r.body else {
+            return None;
+        };
+        ops.iter().find_map(|o| match (o.tag, &o.value) {
+            (0x01, Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        })
+    });
+    assert_eq!(npc_name, Some("npc_11"));
+    let deferred_target = effects.records.iter().find_map(|r| {
+        if r.kind != CALL_FUNCTION {
+            return None;
+        }
+        let Body::Operands(ops) = &r.body else {
+            return None;
+        };
+        match ops.as_slice() {
+            [_, op] => match &op.value {
+                Value::Str(s) => Some(s.as_str()),
+                _ => None,
+            },
+            _ => None,
+        }
+    });
+    assert_eq!(deferred_target, Some("npc_11"));
+}
+
+#[test]
+fn exit_and_lose_quest_ignore_quest_zero_and_scan_all_operands() {
+    let make_live = || {
+        let mut index = Index::default();
+        index.quest_names.insert("main_five".into(), 5);
+        index.quest_names.insert("side_six".into(), 6);
+        live(runtime_of(
+            &[
+                (
+                    "start.luau",
+                    "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+                ),
+                (
+                    "quests/0.luau",
+                    "local F = {}\nF[\"Stray\"] = function() return true end\nreturn F",
+                ),
+                (
+                    "quests/5.luau",
+                    "local F = {}\n\
+                     F[\"QIS_Trigger5\"] = function() return true end\n\
+                     F[\"QIS_OnEnter5\"] = function() return true end\n\
+                     F[\"QIS_OnExit5\"] = function() return true end\n\
+                     F[\"QIS_OnLose5\"] = function() return true end\n\
+                     F[\"end_zero\"] = function()\n\
+                     exit_quest { _0B = 0 }\n\
+                     return true\n\
+                     end\n\
+                     return F",
+                ),
+                (
+                    "quests/6.luau",
+                    "local F = {}\n\
+                     F[\"QIS_Trigger6\"] = function() return true end\n\
+                     F[\"QIS_OnEnter6\"] = function() return true end\n\
+                     F[\"QIS_OnExit6\"] = function() return true end\n\
+                     F[\"QIS_OnLose6\"] = function() return true end\n\
+                     return F",
+                ),
+                (
+                    "ops.luau",
+                    "local F = {}\n\
+                     F[\"end_second_num\"] = function()\n\
+                     exit_quest { _0B = { 9999, 6 } }\n\
+                     return true\n\
+                     end\n\
+                     F[\"lose_by_name\"] = function()\n\
+                     lose_quest { _01 = { \"unknown\", \"Main_Five\" } }\n\
+                     return true\n\
+                     end\n\
+                     F[\"end_bad_name_good_num\"] = function()\n\
+                     exit_quest { _01 = \"unknown\", _0B = 6 }\n\
+                     return true\n\
+                     end\n\
+                     return F",
+                ),
+            ],
+            index,
+        ))
+    };
+    // 1. With `quests/0.luau` present, `exit_quest { _0B = 0 }` in quest 5 falls back to quest 5.
+    let mut live1 = make_live();
+    live1.transition(Transition::SetUp, 5);
+    live1.transition(Transition::Trigger, 5);
+    live1.run_named("end_zero");
+    assert_ne!(live1.state.quests.flags(5) & quests::FINISHED, 0);
+    assert_eq!(live1.state.quests.flags(0) & quests::FINISHED, 0);
+
+    // 2. Second `_0B` finishes quest 6, and second `_01` loses quest 5.
+    let mut live2 = make_live();
+    for q in [5, 6] {
+        live2.transition(Transition::SetUp, q);
+        live2.transition(Transition::Trigger, q);
+    }
+    live2.run_named("end_second_num");
+    assert_ne!(live2.state.quests.flags(6) & quests::FINISHED, 0);
+    live2.run_named("lose_by_name");
+    assert_ne!(live2.state.quests.flags(5) & quests::FINISHED, 0);
+
+    // 3. Invalid `_01` with valid `_0B` finishes quest 6.
+    let mut live3 = make_live();
+    live3.transition(Transition::SetUp, 6);
+    live3.transition(Transition::Trigger, 6);
+    live3.run_named("end_bad_name_good_num");
+    assert_ne!(live3.state.quests.flags(6) & quests::FINISHED, 0);
+}
+
+#[test]
+fn num_str_variable_expression_deletes_unset_inner_and_keeps_negative_default() {
+    let matched = |vars: &[(&str, i32)], func: &str| -> bool {
+        let mut live = live(runtime(&[
+            (
+                "start.luau",
+                "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+            ),
+            (
+                "cmp.luau",
+                "local F = {}\n\
+                 F[\"check_expr\"] = function()\n\
+                 if test { _48 = { var(\"A+Var(B)\", -1), \"X\" } } then\n\
+                 set_var { _01 = \"matched\", _0B = 1 }\n\
+                 end\n\
+                 return true\n\
+                 end\n\
+                 F[\"check_lit\"] = function()\n\
+                 if test { _48 = { var(\"OUTER\", -1), \"X\" } } then\n\
+                 set_var { _01 = \"matched\", _0B = 1 }\n\
+                 end\n\
+                 return true\n\
+                 end\n\
+                 return F",
+            ),
+        ]));
+        for &(k, v) in vars {
+            live.state.variables.set(k, v);
+        }
+        live.run_named(func);
+        live.state.variables.get("matched") == Some(1)
+    };
+    // 1. B unset, A = 5 -> RHS is A (5), not A0.
+    assert!(matched(&[("A", 5), ("A0", 99), ("X", 5)], "check_expr"));
+    assert!(!matched(&[("A", 5), ("A0", 99), ("X", 99)], "check_expr"));
+    // 2. B = 1, A1 unset -> RHS stays -1 (not 0).
+    assert!(!matched(&[("B", 1), ("X", 0)], "check_expr"));
+    assert!(matched(&[("B", 1), ("X", -1)], "check_expr"));
+    // 3. Literal-only second string (no `+`) keeps -1 when unset, uses value when set.
+    assert!(!matched(&[("X", 0)], "check_lit"));
+    assert!(matched(&[("X", -1)], "check_lit"));
+    assert!(matched(&[("OUTER", 9), ("X", 9)], "check_lit"));
+}
