@@ -454,6 +454,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/sfx.rs`: The fight's sounds but the voices
 - `crates/opensacred-game/src/shaddar_slaves.rs`: Shaddar's slaves and their mark
 - `crates/opensacred-game/src/shaders.rs`: The library of the game's shaders
+- `crates/opensacred-game/src/shadow_composite.wesl`: Composes the per-view shadow coverage buffer (`shadows::ShadowCoverage`) onto the frame once per pixel
 - `crates/opensacred-game/src/shadow_dots.rs`: The models' shadow dots
 - `crates/opensacred-game/src/shadow_levels.wesl`: A level of the shadows' mask
 - `crates/opensacred-game/src/shadows.rs`: The models' shadows
@@ -535,7 +536,6 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/undead.rs`: The undead that rise again
 - `crates/opensacred-game/src/under_cursor.rs`: What lies under the cursor
 - `crates/opensacred-game/src/underworld_glyphs.rs`: The Underworld's glyphs
-- `crates/opensacred-game/src/untinted_depth.rs`: The world's depth given back to the untinted camera without the models' shadows
 - `crates/opensacred-game/src/vamp_casts.rs`: The Vampiress's casts' sights
 - `crates/opensacred-game/src/vamp_sights.rs`: The Vampiress's domination's ring and her raising's pentagram
 - `crates/opensacred-game/src/veil.rs`: The veil over the effects that the night leaves untinted

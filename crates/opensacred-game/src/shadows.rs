@@ -3,14 +3,13 @@
 //! deformed as the model's, flattened onto the plane at the object's height along a fixed light,
 //! black at a third of the light left, through the stencil, so that every pixel is darkened once
 //! (`cGranny::renderShadow`, `0x406FF0`). Each mesh of a model whose root is [`Casts`] has a copy
-//! here that [`ShadowMaterial`] draws so (`shadows.wesl`): at its model's place among the sprites,
-//! as the model is, in the shadows' layer (`blended::Layer::Shadows`), over what the
-//! original draws before the model and under the model and what it draws after; the depth test
-//! keeps a shadow's later triangles off the pixels its first ones darkened, where the original
-//! has the stencil (docs/decisions/drawing.md, "Models' shadows by depth, not stencil"), and the
-//! world's depth is given back without the shadows to the untinted camera (`untinted_depth`,
-//! #3901). The shadow of a model under a liquid's surface (`models::Sunk`) lies with it, in the
-//! layer under the liquids.
+//! here that [`ShadowMaterial`] draws (`shadows.wesl`) into a per-view `Rg8Unorm` coverage target
+//! ([`ShadowCoverage3d`], [`shadow_coverage_pass`], #5905), depth-tested against the opaque depth
+//! buffer without writing depth and merged by `Max` blending — dry shadows in red, sunk shadows
+//! (`models::Sunk`) in green — and two fullscreen draws inside `main_transparent_pass_3d`
+//! (`shadow_composite.wesl`) darken the frame at most once per pixel, in `blended::Layer::Shadows`
+//! and `blended::Layer::UnderLiquids` (docs/decisions/drawing.md, "Models' shadows by coverage,
+//! not stencil").
 //!
 //! The edges are soft (#2624; docs/decisions/drawing.md, "The models' shadows' soft edges"), as
 //! the statics' shadows, silhouettes of 32 texels stretched over many pixels, look beside them:
@@ -18,45 +17,82 @@
 //! child of the world's, draws into [`ShadowMask`] before the world, wherever any shadow lies; a
 //! shadow's pixel then takes its darkness from that mask blurred about it, full where the shadow
 //! reaches a few pixels on every side and none at its edge. A shadow's mask is its own silhouette
-//! and those of the shadows in front of its plane, by the nearest shadow's caster that the mask
-//! keeps at each pixel: another's shadow behind it, a chest's own under the chest that it falls
-//! on, which the chest hides, or a further creature's on the ground, kept its edge sharp (#2722,
-//! #2737). At close zooms on a large screen, where the blur's samples lie pixels apart, they read
-//! a level of the mask whose blocks are as wide, each with the casters that cover it and their
-//! shares, which a compute pass makes from the mask after its camera draws it: on the mask's own
-//! pixels a thin part's edge, a blade's, was striped across, falling between the samples in some
-//! rows and not in the next (#2739). At the highest detail alone (#2628): at the medium the
+//! and those of the shadows in front of or at its plane, by the nearest shadow's caster that the
+//! mask keeps at each pixel (#2722, #2737, #5905). At close zooms on a large screen, where the
+//! blur's samples lie pixels apart, they read a level of the mask whose blocks are as wide, each
+//! with the casters that cover it and their shares, which a compute pass makes from the mask
+//! after its camera draws it (#2739). At the highest detail alone (#2628): at the medium the
 //! shadows are the original's, sharp, the mask's camera off.
 
-use bevy::asset::{RenderAssetUsages, embedded_asset};
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+use bevy::asset::{RenderAssetUsages, UntypedAssetId, embedded_asset};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
-use bevy::camera::{CameraUpdateSystems, ClearColorConfig, RenderTarget};
-use bevy::core_pipeline::schedule::Core3d;
+use bevy::camera::{
+    CameraUpdateSystems, ClearColorConfig, MainPassResolutionOverride, RenderTarget, Viewport,
+};
+use bevy::core_pipeline::FullscreenShader;
+use bevy::core_pipeline::core_3d::{
+    CORE_3D_DEPTH_FORMAT, Transparent3d, TransparentSortingInfo3d, main_opaque_pass_3d,
+    main_transparent_pass_3d,
+};
+use bevy::core_pipeline::prepass::{OpaqueNoLightmap3dBatchSetKey, OpaqueNoLightmap3dBinKey};
+use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::core_pipeline::upscaling::upscaling;
+use bevy::ecs::query::ROQueryItem;
+use bevy::ecs::system::SystemParamItem;
+use bevy::material::OpaqueRendererMethod;
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::pbr::{
+    DrawMaterial, MaterialPipeline, MaterialPipelineKey, MeshPipeline, PreparedMaterial,
+    RenderMaterialInstances, RenderMeshInstances, SpecializedMaterialPipelineCache,
+    queue_material_meshes,
+};
 use bevy::prelude::*;
+use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
+use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics as _;
+use bevy::render::erased_render_asset::ErasedRenderAssets;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
+use bevy::render::mesh::allocator::{MeshAllocator, MeshSlabs};
 use bevy::render::render_asset::RenderAssets;
-use bevy::render::render_resource::binding_types::{texture_2d, texture_storage_2d};
+use bevy::render::render_phase::{
+    AddRenderCommand, BinnedPhaseItem, BinnedRenderPhase, BinnedRenderPhasePlugin,
+    BinnedRenderPhaseType, CachedRenderPipelinePhaseItem, DrawFunctionId, DrawFunctions,
+    InputUniformIndex, PhaseItem, PhaseItemExtraIndex, RenderCommand, RenderCommandResult,
+    SetItemPipeline, TrackedRenderPass, ViewBinnedRenderPhases, ViewSortedRenderPhases,
+};
+use bevy::render::render_resource::binding_types::{
+    texture_2d, texture_2d_multisampled, texture_storage_2d,
+};
 use bevy::render::render_resource::{
     AsBindGroup, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
-    CachedComputePipelineId, CompareFunction, ComputePassDescriptor, ComputePipelineDescriptor,
-    Extent3d, PipelineCache, RenderPipelineDescriptor, ShaderStages, SpecializedMeshPipelineError,
-    StorageTextureAccess, TextureDimension, TextureFormat, TextureId, TextureSampleType,
-    TextureUsages,
+    BlendComponent, BlendFactor, BlendOperation, BlendState, CachedComputePipelineId,
+    CachedRenderPipelineId, ColorTargetState, ColorWrites, CompareFunction, ComputePassDescriptor,
+    ComputePipelineDescriptor, DepthBiasState, DepthStencilState, Extent3d, FragmentState, LoadOp,
+    MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
+    RenderPipelineDescriptor, ShaderStages, SpecializedMeshPipelineError, StencilState,
+    StorageTextureAccess, StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureId,
+    TextureSampleType, TextureUsages, VertexState,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::storage::ShaderBuffer;
-use bevy::render::texture::GpuImage;
-use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
+use bevy::render::sync_world::MainEntity;
+use bevy::render::texture::{CachedTexture, GpuImage, TextureCache};
+use bevy::render::view::{
+    ExtractedView, NoIndirectDrawing, RenderVisibleEntities, RetainedViewEntity,
+    ViewDepthStencilTexture, ViewTarget,
+};
+use bevy::render::{
+    Extract, ExtractSchedule, Render, RenderApp, RenderDebugFlags, RenderStartup, RenderSystems,
+};
 use bevy::shader::{ShaderDefVal, ShaderRef};
 
-use crate::blended::{self, Layer};
+use crate::blended::Layer;
 use crate::fixed_step::LoadTracked as _;
 use crate::frame::Step;
 use crate::iso;
@@ -66,6 +102,12 @@ use crate::models::{Anchors, Fringe, ModelMaterial, Ordered, OrderedWith, Sunk};
 const SHADER: &str = "embedded://opensacred_game/shadows.wesl";
 /// The shader that makes a level of the mask ([`ShadowMask`]), embedded in the binary.
 const LEVEL_SHADER: &str = "embedded://opensacred_game/shadow_levels.wesl";
+/// The fullscreen shader that composes [`ShadowCoverage`] onto the frame (#5905), embedded in the
+/// binary.
+const COMPOSITE_SHADER: &str = "embedded://opensacred_game/shadow_composite.wesl";
+/// Offset inside [`Layer::UnderLiquids`] placing the sunk-shadow composite before sunk models'
+/// translucent fringes so a sunk model's own fringe is never darkened by its shadow.
+const WET_COMPOSITE_BIAS: f32 = -500_000.0;
 /// The spread of a shadow's edge, in world units: the shader's (`shadows.wesl`), by which
 /// [`level_for`] chooses the level of the mask that its blur reads.
 const SOFTNESS: f32 = 1.2;
@@ -122,6 +164,21 @@ pub struct MaskCopy;
 #[extract_app(RenderApp)]
 pub struct MaskCamera;
 
+/// Marks a world camera whose view renders [`ShadowMaterial`] meshes into a per-view
+/// [`ShadowCoverage`] buffer and composites them during `main_transparent_pass_3d` (#5905).
+#[derive(Component, Clone, Copy, Default, ExtractComponent)]
+#[extract_app(RenderApp)]
+pub struct ShadowTarget;
+
+/// Two persistent empty entities providing unique `MainEntity` keys in `Transparent3d` for the
+/// dry (`Layer::Shadows`) and wet (`Layer::UnderLiquids`) shadow composite fullscreen draws.
+#[derive(Resource, Clone, Copy, ExtractResource)]
+#[extract_app(RenderApp)]
+struct CompositeEntities {
+    dry: Entity,
+    wet: Entity,
+}
+
 /// Where any model's shadow lies on the screen, the size of the world camera's viewport: its red
 /// whole there and none elsewhere, its green and blue the number of the nearest shadow's caster
 /// there, its slot of the [`Anchors`] plus one. Drawn by [`MaskCamera`], read by
@@ -156,11 +213,10 @@ pub struct ShadowMaterial {
     level: Handle<Image>,
     /// Its x 1 for the soft edges, at the highest detail, and 0 for the original's sharp ones
     /// (#2628); its y the level of the mask that the blur reads, 0 for the mask's own pixels
-    /// (#2739).
+    /// (#2739); its z 1 for a sunk model's shadow (`Layer::UnderLiquids`) and 0 for a dry one
+    /// (`Layer::Shadows`, #5905).
     #[uniform(5)]
     soft: Vec4,
-    /// The shadows' layer, or the one under the liquids for the sunk models'.
-    layer: Layer,
 }
 
 /// The material of the shadows' copies in the [`ShadowMask`]: flattened as the shadows are, each
@@ -221,12 +277,15 @@ impl Material for ShadowMaterial {
         SHADER.into()
     }
 
+    /// Opaque + `Deferred` keeps `queue_material_meshes` from queueing shadows into `Opaque3d` or
+    /// `Transparent3d`, while `specialize_material_meshes` still specializes their pipelines for
+    /// [`ShadowCoverage3d`] (#5905).
     fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
+        AlphaMode::Opaque
     }
 
-    fn depth_bias(&self) -> f32 {
-        self.layer.bias()
+    fn opaque_render_method(&self) -> OpaqueRendererMethod {
+        OpaqueRendererMethod::Deferred
     }
 
     fn enable_prepass() -> bool {
@@ -237,26 +296,37 @@ impl Material for ShadowMaterial {
         false
     }
 
-    /// The depth that the fragment shader gives, written, and a pixel taken only where it is
-    /// nearer than what lies there: the shadow's own triangles, which give a pixel the same
-    /// depth, darken it once.
+    /// Writes shadow coverage into the per-view `Rg8Unorm` target (`Max`-blended, dry in red and
+    /// sunk in green) while depth-testing read-only against the world's opaque depth buffer
+    /// (#5905).
     fn specialize(
         _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _layout: &MeshVertexBufferLayoutRef,
         _key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        blended::unbias(descriptor);
-        // The shader's other fragment stage is the mask's; the vertices move out for the edges.
-        // Its black adds no colour, so it keeps the frame's alpha, the share of a pixel that the
-        // night's pass darkens, as it is: a shadow over a lit model leaves it out (#3693).
         if let Some(fragment) = descriptor.fragment.as_mut() {
             fragment.entry_point = Some("fragment".into());
-            crate::blended::keep_alpha(fragment);
+            fragment.targets = vec![Some(ColorTargetState {
+                format: TextureFormat::Rg8Unorm,
+                blend: Some(BlendState {
+                    color: BlendComponent {
+                        src_factor: BlendFactor::One,
+                        dst_factor: BlendFactor::One,
+                        operation: BlendOperation::Max,
+                    },
+                    alpha: BlendComponent {
+                        src_factor: BlendFactor::One,
+                        dst_factor: BlendFactor::One,
+                        operation: BlendOperation::Max,
+                    },
+                }),
+                write_mask: ColorWrites::RED | ColorWrites::GREEN,
+            })];
         }
         descriptor.vertex.shader_defs.push("SOFT_EDGES".into());
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
-            depth.depth_write_enabled = Some(true);
+            depth.depth_write_enabled = Some(false);
             depth.depth_compare = Some(CompareFunction::Greater);
         }
         Ok(())
@@ -288,7 +358,8 @@ impl FromWorld for Grounds {
 
 /// The shared [`ShadowMaterial`]s: of the shadows' layer, and of the layer under the liquids; and
 /// the [`MaskMaterial`].
-#[derive(Resource)]
+#[derive(Resource, Clone, ExtractResource)]
+#[extract_app(RenderApp)]
 pub struct Shared {
     dry: Handle<ShadowMaterial>,
     wet: Handle<ShadowMaterial>,
@@ -364,25 +435,30 @@ pub fn setup(
 ) {
     let image = images.add(mask_image(UVec2::ONE));
     let level_image = images.add(self::level_image(UVec2::ONE));
-    let mut in_layer = |layer| {
+    let mut in_channel = |wet: bool| {
         materials.add(ShadowMaterial {
             anchors: anchors.buffer().clone(),
             grounds: grounds.buffer.clone(),
             floors: anchors.floor_buffer().clone(),
             mask: image.clone(),
             level: level_image.clone(),
-            soft: Vec4::X,
-            layer,
+            soft: Vec4::new(1.0, 0.0, if wet { 1.0 } else { 0.0 }, 0.0),
         })
     };
     commands.insert_resource(Shared {
-        dry: in_layer(Layer::Shadows),
-        wet: in_layer(Layer::UnderLiquids),
+        dry: in_channel(false),
+        wet: in_channel(true),
         mask: masks.add(MaskMaterial {
             anchors: anchors.buffer().clone(),
             grounds: grounds.buffer.clone(),
             floors: anchors.floor_buffer().clone(),
         }),
+    });
+    let dry_entity = commands.spawn_empty().id();
+    let wet_entity = commands.spawn_empty().id();
+    commands.insert_resource(CompositeEntities {
+        dry: dry_entity,
+        wet: wet_entity,
     });
     commands.insert_resource(ShadowMask {
         image,
@@ -391,14 +467,14 @@ pub fn setup(
     });
 }
 
-/// Gives the world's camera, as it comes, the [`MaskCamera`] as a child.
+/// Gives the world's camera, as it comes, [`ShadowTarget`] and the [`MaskCamera`] as a child.
 fn attach_mask(
     mut commands: Commands,
     mask: Res<ShadowMask>,
     cameras: Query<Entity, iso::Eye<Added<Camera3d>>>,
 ) {
     for camera in &cameras {
-        commands.entity(camera).with_child((
+        commands.entity(camera).insert(ShadowTarget).with_child((
             MaskCamera,
             Camera3d::default(),
             Camera {
@@ -818,6 +894,567 @@ fn reduce(
     span.end(&mut pass);
 }
 
+/// A binned render phase item for [`ShadowMaterial`] meshes rendered into [`ShadowCoverage`]
+/// (#5905): `Max`-blending is order-independent, so meshes bin and multi-draw like `AlphaMask3d`.
+struct ShadowCoverage3d {
+    batch_set_key: OpaqueNoLightmap3dBatchSetKey,
+    representative_entity: (Entity, MainEntity),
+    batch_range: Range<u32>,
+    extra_index: PhaseItemExtraIndex,
+}
+
+impl PhaseItem for ShadowCoverage3d {
+    #[inline]
+    fn entity(&self) -> Entity {
+        self.representative_entity.0
+    }
+
+    #[inline]
+    fn main_entity(&self) -> MainEntity {
+        self.representative_entity.1
+    }
+
+    #[inline]
+    fn draw_function(&self) -> DrawFunctionId {
+        self.batch_set_key.draw_function
+    }
+
+    #[inline]
+    fn batch_range(&self) -> &Range<u32> {
+        &self.batch_range
+    }
+
+    #[inline]
+    fn batch_range_mut(&mut self) -> &mut Range<u32> {
+        &mut self.batch_range
+    }
+
+    #[inline]
+    fn extra_index(&self) -> PhaseItemExtraIndex {
+        self.extra_index.clone()
+    }
+
+    #[inline]
+    fn batch_range_and_extra_index_mut(&mut self) -> (&mut Range<u32>, &mut PhaseItemExtraIndex) {
+        (&mut self.batch_range, &mut self.extra_index)
+    }
+}
+
+impl BinnedPhaseItem for ShadowCoverage3d {
+    type BatchSetKey = OpaqueNoLightmap3dBatchSetKey;
+    type BinKey = OpaqueNoLightmap3dBinKey;
+
+    #[inline]
+    fn new(
+        batch_set_key: Self::BatchSetKey,
+        _bin_key: Self::BinKey,
+        representative_entity: (Entity, MainEntity),
+        batch_range: Range<u32>,
+        extra_index: PhaseItemExtraIndex,
+    ) -> Self {
+        Self {
+            batch_set_key,
+            representative_entity,
+            batch_range,
+            extra_index,
+        }
+    }
+}
+
+impl CachedRenderPipelinePhaseItem for ShadowCoverage3d {
+    #[inline]
+    fn cached_pipeline(&self) -> CachedRenderPipelineId {
+        self.batch_set_key.pipeline
+    }
+}
+
+/// The fullscreen shadow-composite pipelines (`shadow_composite.wesl`), keyed by
+/// `(frame format, MSAA samples, wet)` (#5905).
+#[derive(Resource)]
+struct CompositePipelines {
+    single_layout: BindGroupLayoutDescriptor,
+    multi_layout: BindGroupLayoutDescriptor,
+    vertex: VertexState,
+    shader: Handle<Shader>,
+    pipelines: HashMap<(TextureFormat, u32, bool), CachedRenderPipelineId>,
+}
+
+impl CompositePipelines {
+    /// Returns (or queues) the composite pipeline matching `format`, `samples`, and channel `wet`.
+    fn pipeline(
+        &mut self,
+        cache: &PipelineCache,
+        format: TextureFormat,
+        samples: u32,
+        wet: bool,
+    ) -> CachedRenderPipelineId {
+        let key = (format, samples, wet);
+        if let Some(&id) = self.pipelines.get(&key) {
+            return id;
+        }
+        let multisampled = samples > 1;
+        let layout = if multisampled {
+            self.multi_layout.clone()
+        } else {
+            self.single_layout.clone()
+        };
+        let mut shader_defs = Vec::new();
+        if multisampled {
+            shader_defs.push("MULTISAMPLED".into());
+        }
+        if wet {
+            shader_defs.push("WET".into());
+        }
+        let mut fragment = FragmentState {
+            shader: self.shader.clone(),
+            shader_defs,
+            entry_point: Some("fragment".into()),
+            targets: vec![Some(ColorTargetState {
+                format,
+                blend: Some(BlendState {
+                    color: BlendState::ALPHA_BLENDING.color,
+                    alpha: BlendComponent {
+                        src_factor: BlendFactor::Zero,
+                        dst_factor: BlendFactor::One,
+                        operation: BlendOperation::Add,
+                    },
+                }),
+                write_mask: ColorWrites::ALL,
+            })],
+            ..default()
+        };
+        crate::blended::keep_alpha(&mut fragment);
+        let id = cache.queue_render_pipeline(RenderPipelineDescriptor {
+            label: Some(
+                if wet {
+                    "shadow composite (wet)"
+                } else {
+                    "shadow composite (dry)"
+                }
+                .into(),
+            ),
+            layout: vec![layout],
+            vertex: self.vertex.clone(),
+            fragment: Some(fragment),
+            depth_stencil: Some(DepthStencilState {
+                format: CORE_3D_DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::Always),
+                stencil: StencilState::default(),
+                bias: DepthBiasState::default(),
+            }),
+            multisample: MultisampleState {
+                count: samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            ..default()
+        });
+        self.pipelines.insert(key, id);
+        id
+    }
+}
+
+/// Initializes [`CompositePipelines`] in the render world.
+fn init_composite(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    fullscreen: Res<FullscreenShader>,
+) {
+    let single_layout = BindGroupLayoutDescriptor::new(
+        "shadow composite",
+        &BindGroupLayoutEntries::single(
+            ShaderStages::FRAGMENT,
+            texture_2d(TextureSampleType::Float { filterable: false }),
+        ),
+    );
+    let multi_layout = BindGroupLayoutDescriptor::new(
+        "shadow composite (multisampled)",
+        &BindGroupLayoutEntries::single(
+            ShaderStages::FRAGMENT,
+            texture_2d_multisampled(TextureSampleType::Float { filterable: false }),
+        ),
+    );
+    commands.insert_resource(CompositePipelines {
+        single_layout,
+        multi_layout,
+        vertex: fullscreen.to_vertex_state(),
+        shader: assets.load_tracked(COMPOSITE_SHADER),
+        pipelines: HashMap::new(),
+    });
+}
+
+/// A world view's per-frame `Rg8Unorm` shadow coverage texture and its composite bind group
+/// (#5905).
+#[derive(Component)]
+struct ShadowCoverage {
+    texture: CachedTexture,
+    bind_group: BindGroup,
+}
+
+/// Draws a fullscreen shadow-composite triangle reading the view's [`ShadowCoverage`] bind group.
+struct DrawShadowComposite;
+
+impl<P: PhaseItem> RenderCommand<P> for DrawShadowComposite {
+    type Param = ();
+    type ViewQuery = Option<&'static ShadowCoverage>;
+    type ItemQuery = ();
+
+    fn render<'w>(
+        _item: &P,
+        coverage: ROQueryItem<'w, '_, Self::ViewQuery>,
+        _entity: Option<()>,
+        _param: SystemParamItem<'w, '_, Self::Param>,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        let Some(coverage) = coverage else {
+            return RenderCommandResult::Skip;
+        };
+        pass.set_bind_group(0, &coverage.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+        RenderCommandResult::Success
+    }
+}
+
+/// Prepares [`ViewBinnedRenderPhases<ShadowCoverage3d>`] for every active [`ShadowTarget`] camera.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy extract system's query carries its components and filter"
+)]
+fn extract_shadow_coverage_phases(
+    mut coverage_phases: ResMut<ViewBinnedRenderPhases<ShadowCoverage3d>>,
+    cameras: Extract<Query<(Entity, &Camera, Has<NoIndirectDrawing>), With<ShadowTarget>>>,
+    mut live_entities: Local<HashSet<RetainedViewEntity>>,
+    gpu_preprocessing_support: Res<GpuPreprocessingSupport>,
+) {
+    live_entities.clear();
+    for (main_entity, camera, no_indirect_drawing) in &cameras {
+        if !camera.is_active {
+            continue;
+        }
+        let gpu_preprocessing_mode = gpu_preprocessing_support.min(if !no_indirect_drawing {
+            GpuPreprocessingMode::Culling
+        } else {
+            GpuPreprocessingMode::PreprocessingOnly
+        });
+        let retained_view_entity = RetainedViewEntity::new(main_entity.into(), None, 0);
+        coverage_phases.prepare_for_new_frame(retained_view_entity, gpu_preprocessing_mode);
+        live_entities.insert(retained_view_entity);
+    }
+    coverage_phases.retain(|view_entity, _| live_entities.contains(view_entity));
+}
+
+/// Snapshot of a shadow mesh's binned key so [`queue_shadow_coverage`] re-bins whenever its
+/// pipeline, material bind group, slabs, mesh, channel, or uniform index changes.
+#[derive(Clone, PartialEq, Eq)]
+struct QueuedShadow {
+    pipeline: CachedRenderPipelineId,
+    material_bind_group_index: u32,
+    slabs: MeshSlabs,
+    mesh: UntypedAssetId,
+    material: UntypedAssetId,
+    uniform_index: InputUniformIndex,
+}
+
+/// Queues visible [`ShadowMaterial`] meshes into [`ShadowCoverage3d`] and schedules the dry and
+/// wet fullscreen composites in `Transparent3d` whenever their channels have shadow meshes
+/// (#5905).
+#[expect(
+    clippy::type_complexity,
+    reason = "Bevy's IntoSystem limits top-level parameter count, so render resources are grouped into tuples"
+)]
+fn queue_shadow_coverage(
+    (shared, entities, mut composite_pipelines, pipeline_cache): (
+        Option<Res<Shared>>,
+        Option<Res<CompositeEntities>>,
+        Option<ResMut<CompositePipelines>>,
+        Res<PipelineCache>,
+    ),
+    (coverage_draw_functions, transparent_draw_functions): (
+        Res<DrawFunctions<ShadowCoverage3d>>,
+        Res<DrawFunctions<Transparent3d>>,
+    ),
+    (
+        render_materials,
+        render_mesh_instances,
+        render_material_instances,
+        mesh_allocator,
+        gpu_preprocessing_support,
+        specialized_material_pipeline_cache,
+    ): (
+        Res<ErasedRenderAssets<PreparedMaterial>>,
+        Res<RenderMeshInstances>,
+        Res<RenderMaterialInstances>,
+        Res<MeshAllocator>,
+        Res<GpuPreprocessingSupport>,
+        Res<SpecializedMaterialPipelineCache>,
+    ),
+    (mut coverage_phases, mut transparent_phases): (
+        ResMut<ViewBinnedRenderPhases<ShadowCoverage3d>>,
+        ResMut<ViewSortedRenderPhases<Transparent3d>>,
+    ),
+    views: Query<(&ExtractedView, &RenderVisibleEntities, &ViewTarget, &Msaa), With<ShadowTarget>>,
+    (mut queued, mut seen_views, mut seen_entities): (
+        Local<HashMap<RetainedViewEntity, HashMap<MainEntity, QueuedShadow>>>,
+        Local<HashSet<RetainedViewEntity>>,
+        Local<HashSet<MainEntity>>,
+    ),
+) {
+    let (Some(shared), Some(entities), Some(composite_pipelines)) =
+        (shared, entities, composite_pipelines.as_deref_mut())
+    else {
+        return;
+    };
+    let dry_id = shared.dry.id().untyped();
+    let wet_id = shared.wet.id().untyped();
+    let draw_shadow = coverage_draw_functions.read().id::<DrawMaterial>();
+    let draw_composite = transparent_draw_functions
+        .read()
+        .id::<(SetItemPipeline, DrawShadowComposite)>();
+
+    seen_views.clear();
+    for (view, visible_entities, target, msaa) in &views {
+        seen_views.insert(view.retained_view_entity);
+        let (Some(coverage_phase), Some(transparent_phase)) = (
+            coverage_phases.get_mut(&view.retained_view_entity),
+            transparent_phases.get_mut(&view.retained_view_entity),
+        ) else {
+            continue;
+        };
+        let view_queued = queued.entry(view.retained_view_entity).or_default();
+        let view_pipelines = specialized_material_pipeline_cache.get(&view.retained_view_entity);
+        let visible_meshes = visible_entities.get::<Mesh3d>();
+
+        seen_entities.clear();
+        let mut has_dry = false;
+        let mut has_wet = false;
+
+        if let (Some(view_pipelines), Some(visible_meshes)) = (view_pipelines, visible_meshes) {
+            let visible_iter = visible_meshes
+                .entities_cpu_culling
+                .iter()
+                .map(|&(_, main_entity)| main_entity)
+                .chain(visible_meshes.entities_gpu_culling.keys().copied());
+            for main_entity in visible_iter {
+                let Some(material_instance) = render_material_instances.instances.get(&main_entity)
+                else {
+                    continue;
+                };
+                let is_dry = material_instance.asset_id == dry_id;
+                let is_wet = material_instance.asset_id == wet_id;
+                if !is_dry && !is_wet {
+                    continue;
+                }
+                let Some(&pipeline_id) = view_pipelines.get(&main_entity) else {
+                    continue;
+                };
+                let Some(mesh_instance) = render_mesh_instances.render_mesh_queue_data(main_entity)
+                else {
+                    continue;
+                };
+                let Some(material) = render_materials.get(material_instance.asset_id) else {
+                    continue;
+                };
+                let Some(mesh_slabs) = mesh_allocator.mesh_slabs(&mesh_instance.mesh_asset_id())
+                else {
+                    continue;
+                };
+
+                has_dry |= is_dry;
+                has_wet |= is_wet;
+                seen_entities.insert(main_entity);
+
+                let mesh_id: UntypedAssetId = mesh_instance.mesh_asset_id().into();
+                let snapshot = QueuedShadow {
+                    pipeline: pipeline_id,
+                    material_bind_group_index: material.binding.group.0,
+                    slabs: mesh_slabs,
+                    mesh: mesh_id,
+                    material: material_instance.asset_id,
+                    uniform_index: mesh_instance.current_uniform_index,
+                };
+                if view_queued.get(&main_entity) == Some(&snapshot) {
+                    continue;
+                }
+                if view_queued.contains_key(&main_entity) {
+                    coverage_phase.remove(main_entity);
+                }
+                let batch_set_key = OpaqueNoLightmap3dBatchSetKey {
+                    draw_function: draw_shadow,
+                    pipeline: pipeline_id,
+                    material_bind_group_index: Some(material.binding.group.0),
+                    slabs: mesh_slabs,
+                };
+                let bin_key = OpaqueNoLightmap3dBinKey { asset_id: mesh_id };
+                coverage_phase.add(
+                    batch_set_key,
+                    bin_key,
+                    (Entity::PLACEHOLDER, main_entity),
+                    mesh_instance.current_uniform_index,
+                    BinnedRenderPhaseType::mesh(
+                        mesh_instance.should_batch(),
+                        &gpu_preprocessing_support,
+                    ),
+                );
+                view_queued.insert(main_entity, snapshot);
+            }
+        }
+
+        view_queued.retain(|&main_entity, _| {
+            if seen_entities.contains(&main_entity) {
+                true
+            } else {
+                coverage_phase.remove(main_entity);
+                false
+            }
+        });
+
+        let format = target.main_texture_format();
+        let samples = msaa.samples();
+        let mesh_center = view.world_from_view.translation();
+        if has_wet {
+            let pipeline = composite_pipelines.pipeline(&pipeline_cache, format, samples, true);
+            transparent_phase.add_transient(Transparent3d {
+                sorting_info: TransparentSortingInfo3d::Sorted {
+                    mesh_center,
+                    depth_bias: Layer::UnderLiquids.bias() + WET_COMPOSITE_BIAS,
+                },
+                distance: 0.0,
+                pipeline,
+                entity: (Entity::PLACEHOLDER, entities.wet.into()),
+                draw_function: draw_composite,
+                batch_range: 0..1,
+                extra_index: PhaseItemExtraIndex::None,
+                indexed: false,
+            });
+        }
+        if has_dry {
+            let pipeline = composite_pipelines.pipeline(&pipeline_cache, format, samples, false);
+            transparent_phase.add_transient(Transparent3d {
+                sorting_info: TransparentSortingInfo3d::Sorted {
+                    mesh_center,
+                    depth_bias: Layer::Shadows.bias(),
+                },
+                distance: 0.0,
+                pipeline,
+                entity: (Entity::PLACEHOLDER, entities.dry.into()),
+                draw_function: draw_composite,
+                batch_range: 0..1,
+                extra_index: PhaseItemExtraIndex::None,
+                indexed: false,
+            });
+        }
+    }
+    queued.retain(|view_entity, _| seen_views.contains(view_entity));
+}
+
+/// Allocates the per-view `Rg8Unorm` [`ShadowCoverage`] texture and bind group whenever the view
+/// has shadow meshes to render (#5905).
+fn prepare_shadow_coverage(
+    mut commands: Commands,
+    mut texture_cache: ResMut<TextureCache>,
+    composite_pipelines: Option<Res<CompositePipelines>>,
+    pipeline_cache: Res<PipelineCache>,
+    device: Res<RenderDevice>,
+    coverage_phases: Res<ViewBinnedRenderPhases<ShadowCoverage3d>>,
+    views: Query<(Entity, &ExtractedView, &ViewDepthStencilTexture), With<ShadowTarget>>,
+) {
+    let Some(composite_pipelines) = composite_pipelines else {
+        return;
+    };
+    for (view_entity, extracted_view, depth) in &views {
+        if coverage_phases
+            .get(&extracted_view.retained_view_entity)
+            .is_none_or(BinnedRenderPhase::is_empty)
+        {
+            commands.entity(view_entity).remove::<ShadowCoverage>();
+            continue;
+        }
+        let depth_texture = depth.texture();
+        let samples = depth_texture.sample_count();
+        let texture = texture_cache.get(
+            &device,
+            TextureDescriptor {
+                label: Some("shadow coverage"),
+                size: depth_texture.size(),
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rg8Unorm,
+                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+        );
+        let layout = if samples > 1 {
+            &composite_pipelines.multi_layout
+        } else {
+            &composite_pipelines.single_layout
+        };
+        let bind_group = device.create_bind_group(
+            "shadow coverage",
+            &pipeline_cache.get_bind_group_layout(layout),
+            &BindGroupEntries::single(&texture.default_view),
+        );
+        commands.entity(view_entity).insert(ShadowCoverage {
+            texture,
+            bind_group,
+        });
+    }
+}
+
+/// Renders every visible shadow mesh into the view's `Rg8Unorm` [`ShadowCoverage`] target
+/// (`Max`-blended, depth-tested read-only against the world's opaque depth buffer) between
+/// `main_opaque_pass_3d` and `main_transparent_pass_3d` (#5905).
+fn shadow_coverage_pass(
+    world: &World,
+    view: ViewQuery<(
+        &ExtractedCamera,
+        &ExtractedView,
+        &ViewDepthStencilTexture,
+        &ShadowCoverage,
+        Option<&MainPassResolutionOverride>,
+    )>,
+    coverage_phases: Res<ViewBinnedRenderPhases<ShadowCoverage3d>>,
+    mut ctx: RenderContext,
+) {
+    let view_entity = view.entity();
+    let (camera, extracted_view, depth, coverage, resolution_override) = view.into_inner();
+    let Some(coverage_phase) = coverage_phases.get(&extracted_view.retained_view_entity) else {
+        return;
+    };
+    if coverage_phase.is_empty() {
+        return;
+    }
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let mut render_pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("shadow_coverage_pass"),
+        color_attachments: &[Some(RenderPassColorAttachment {
+            view: &coverage.texture.default_view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations {
+                load: LoadOp::Clear(LinearRgba::NONE.into()),
+                store: StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    let span = diagnostics.pass_span(&mut render_pass, "shadow_coverage_pass");
+    if let Some(viewport) =
+        Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution_override)
+    {
+        render_pass.set_camera_viewport(&viewport);
+    }
+    if let Err(err) = coverage_phase.render(&mut render_pass, world, view_entity) {
+        error!("Error encountered while rendering shadow coverage phase {err:?}");
+    }
+    span.end(&mut render_pass);
+}
+
 /// The models' shadows.
 pub struct ShadowsPlugin;
 
@@ -825,10 +1462,19 @@ impl Plugin for ShadowsPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "shadows.wesl");
         embedded_asset!(app, "shadow_levels.wesl");
+        embedded_asset!(app, "shadow_composite.wesl");
         app.add_plugins(MaterialPlugin::<ShadowMaterial>::default())
             .add_plugins(MaterialPlugin::<MaskMaterial>::default())
             .add_plugins(ExtractComponentPlugin::<MaskCamera>::default())
+            .add_plugins(ExtractComponentPlugin::<ShadowTarget>::default())
             .add_plugins(ExtractResourcePlugin::<ShadowMask>::default())
+            .add_plugins(ExtractResourcePlugin::<Shared>::default())
+            .add_plugins(ExtractResourcePlugin::<CompositeEntities>::default())
+            .add_plugins(
+                BinnedRenderPhasePlugin::<ShadowCoverage3d, MeshPipeline>::new(
+                    RenderDebugFlags::default(),
+                ),
+            )
             .init_resource::<Grounds>()
             .add_systems(Startup, setup)
             .add_systems(
@@ -849,13 +1495,34 @@ impl Plugin for ShadowsPlugin {
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app
                 .init_resource::<LevelBindGroup>()
-                .add_systems(RenderStartup, init_levels)
+                .init_resource::<DrawFunctions<ShadowCoverage3d>>()
+                .init_resource::<ViewBinnedRenderPhases<ShadowCoverage3d>>()
+                .add_render_command::<ShadowCoverage3d, DrawMaterial>()
+                .add_render_command::<Transparent3d, (SetItemPipeline, DrawShadowComposite)>()
+                .add_systems(RenderStartup, (init_levels, init_composite))
+                .add_systems(ExtractSchedule, extract_shadow_coverage_phases)
                 .add_systems(
                     Render,
-                    prepare_level.in_set(RenderSystems::PrepareBindGroups),
+                    (
+                        queue_shadow_coverage
+                            .in_set(RenderSystems::QueueMeshes)
+                            .after(queue_material_meshes),
+                        (prepare_level, prepare_shadow_coverage)
+                            .in_set(RenderSystems::PrepareBindGroups),
+                    ),
                 )
-                // The mask's camera draws into the mask at its upscaling, the last of its passes.
-                .add_systems(Core3d, reduce.after(upscaling));
+                .add_systems(
+                    Core3d,
+                    (
+                        // The mask's camera draws into the mask at its upscaling, the last of its
+                        // passes.
+                        reduce.after(upscaling),
+                        shadow_coverage_pass
+                            .after(main_opaque_pass_3d)
+                            .before(main_transparent_pass_3d)
+                            .in_set(Core3dSystems::MainPass),
+                    ),
+                );
         }
     }
 }
@@ -926,16 +1593,18 @@ mod tests {
     fn the_detail_chooses_the_shadows_edges() {
         let mut app = App::new();
         let mut materials = Assets::<ShadowMaterial>::default();
-        let material = || ShadowMaterial {
+        let material = |wet: bool| ShadowMaterial {
             anchors: Handle::default(),
             grounds: Handle::default(),
             floors: Handle::default(),
             mask: Handle::default(),
             level: Handle::default(),
-            soft: Vec4::X,
-            layer: Layer::Shadows,
+            soft: Vec4::new(1.0, 0.0, if wet { 1.0 } else { 0.0 }, 0.0),
         };
-        let (dry, wet) = (materials.add(material()), materials.add(material()));
+        let (dry, wet) = (
+            materials.add(material(false)),
+            materials.add(material(true)),
+        );
         app.insert_resource(materials)
             .insert_resource(Shared {
                 dry: dry.clone(),
@@ -1008,6 +1677,7 @@ mod tests {
             .map(|(parent, layers)| (parent.parent(), layers.clone()))
             .collect();
         assert_eq!(found, vec![(eye, RenderLayers::layer(MASK_LAYER))]);
+        assert!(world.get::<ShadowTarget>(eye).is_some());
     }
 
     /// The blur reads the mask's own pixels where its samples lie a pixel or so apart, and a level
@@ -1079,7 +1749,19 @@ mod tests {
     fn a_shadow_is_as_dark_as_its_texture() {
         // `WEATHER_RAIN01.TGA`, black at alpha 170 in all its 16 × 16 texels, under vertices of
         // opaque black (`0xFF000000`).
-        assert!((shader_constant(SHADER, "DARKNESS") - 170.0 / 255.0).abs() < 1e-7);
+        assert!(
+            (shader_constant(include_str!("shadow_composite.wesl"), "DARKNESS") - 170.0 / 255.0)
+                .abs()
+                < 1e-7
+        );
+    }
+
+    #[test]
+    fn equal_depth_shadows_count_in_each_others_mask() {
+        // Mounted rider and horse share one plane depth and must merge smoothly in `counts`
+        // (#5905).
+        assert!(SHADER.contains("theirs >= ours"));
+        assert!(!SHADER.contains("theirs > ours"));
     }
 
     #[test]
