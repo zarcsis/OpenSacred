@@ -1911,7 +1911,11 @@ fn piles_from_hits(
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
-    (heights, crowd): (Option<Res<Heights>>, Option<Res<crowd::Crowd>>),
+    (heights, crowd, passes): (
+        Option<Res<Heights>>,
+        Option<Res<crowd::Crowd>>,
+        crate::hero::HeroPasses,
+    ),
     heroes: Query<(Entity, &Transform, &Body), Without<Flying>>,
     mut flying: Query<(Entity, &mut Flying, &mut Lying, &mut Transform)>,
 ) {
@@ -1937,14 +1941,18 @@ fn fly(
             lying.resting = true;
             if flying.marked
                 && let Some((the_hero, hero, body)) = heroes.iter().next()
-                // The hostile creatures on the line stop it (`0x44F6C6` with the item's id,
-                // #3360).
-                && out_of_reach(hero.translation.xz(), transform.translation.xz(), |cell| {
-                    heights.walkable_on(cell, body.level())
-                        && crowd.as_deref().is_none_or(|crowd| {
-                            !crowd.stops(cell, body.level(), the_hero, true)
-                        })
-                })
+                && {
+                    let pass = passes.of(the_hero);
+                    let hero_level = body.level();
+                    // Terrain/triggers alone on the item's cell (`0x4EBCA0`); creatures on the
+                    // line stop it per the hero's step rules (`0x44F6C6`).
+                    out_of_reach(
+                        hero.translation.xz(),
+                        transform.translation.xz(),
+                        |cell| pass.open(&heights, cell, hero_level),
+                        |cell| pass.passes(&heights, crowd.as_deref(), cell, hero_level),
+                    )
+                }
             {
                 let at = transform.translation;
                 debug!(
@@ -1968,11 +1976,15 @@ fn fly(
 }
 
 /// Whether an item at `item` lies out of the reach of the hero at `hero` (`0x44F4D0`): on a cell
-/// that the hero may not stand on (`0x4EBCA0`), or with no straight line of walkable cells to it
-/// from the hero (`0x4FCC80`).
-fn out_of_reach(hero: Vec2, item: Vec2, walkable: impl Fn(crate::paths::Cell) -> bool) -> bool {
-    !walkable(crate::paths::cell_of(item.x, item.y))
-        || !crate::paths::straight(hero, item, walkable)
+/// that the hero may not stand on (`stands`, `0x4EBCA0`, ignoring creatures on the item's cell),
+/// or with no straight line of passable cells to it from the hero (`passes`, `0x4FCC80`).
+fn out_of_reach(
+    hero: Vec2,
+    item: Vec2,
+    stands: impl Fn(crate::paths::Cell) -> bool,
+    passes: impl Fn(crate::paths::Cell) -> bool,
+) -> bool {
+    !stands(crate::paths::cell_of(item.x, item.y)) || !crate::paths::straight(hero, item, passes)
 }
 
 /// Counts the survival counter's time while the hero stands in its fight stance: while the last
@@ -2553,8 +2565,73 @@ mod tests {
         let walkable = |(x, _): crate::paths::Cell| x != 5;
         let hero = crate::paths::centre((2, 2));
         let at = |x, y| crate::paths::centre((x, y));
-        assert!(!out_of_reach(hero, at(3, 4), walkable));
-        assert!(out_of_reach(hero, at(5, 3), walkable));
-        assert!(out_of_reach(hero, at(7, 2), walkable));
+        assert!(!out_of_reach(hero, at(3, 4), walkable, walkable));
+        assert!(out_of_reach(hero, at(5, 3), walkable, walkable));
+        assert!(out_of_reach(hero, at(7, 2), walkable, walkable));
+    }
+
+    #[test]
+    fn drops_fly_keeps_item_on_hostile_occupied_landing_cell_but_moves_when_line_blocked() {
+        use bevy::ecs::system::RunSystemOnce;
+        let run_case = |hostile_cells: &[(i32, i32)]| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(16));
+            world.insert_resource(time);
+            world.insert_resource(Heights::row(&[0x40; 10]));
+            let hero_pos = crate::iso::ground(1.5, 0.5);
+            let item_pos = crate::iso::ground(5.5, 0.5);
+            let hero = world
+                .spawn((Transform::from_translation(hero_pos), Body::standing()))
+                .id();
+            let mut crowd = crowd::Crowd::default();
+            crowd.add((1, 0), hero, crowd::InTheWay::of(0, 0, None));
+            for &cell in hostile_cells {
+                let foe = world.spawn_empty().id();
+                crowd.add(
+                    cell,
+                    foe,
+                    crowd::InTheWay::of(0, crowd::flags_word([0x12]), None),
+                );
+            }
+            world.insert_resource(crowd);
+            let dropped = Dropped {
+                kind: Kind::Gold,
+                item: 1,
+                level: 1,
+                key: 0,
+                quality: 0,
+                amount: 10,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            };
+            let drop_entity = world
+                .spawn((
+                    Flying {
+                        flight: Flight::laid([item_pos.x, item_pos.z]),
+                        level: None,
+                        upright: true,
+                        marked: true,
+                    },
+                    Lying {
+                        dropped,
+                        resting: false,
+                    },
+                    Transform::from_translation(item_pos),
+                ))
+                .id();
+            world.run_system_once(fly).unwrap();
+            world.get::<Transform>(drop_entity).unwrap().translation
+        };
+        let hero_x = crate::iso::ground(1.5, 0.5).x;
+        let item_x = crate::iso::ground(5.5, 0.5).x;
+        // Hostile standing on the item's own walkable cell `(5, 0)`: item stays at `(5, 0)`.
+        assert!((run_case(&[(5, 0)]).x - item_x).abs() < 1e-2);
+        // Hostiles across intermediate cells `(3, 0)` and `(3, 1)` (with `y = -1` unloaded so
+        // `ways::straight` cannot route round a single isolated cell): item teleports to hero.
+        assert!((run_case(&[(3, 0), (3, 1)]).x - hero_x).abs() < 1e-2);
     }
 }

@@ -1262,3 +1262,29 @@ fn on_floor_uses_building_at_without_scanning_other_buildings() {
     heights.remove((0, 0));
     assert_eq!(heights.building_on_floor((7, 5), 1), None);
 }
+
+#[test]
+fn barred_to_riders_blocks_only_teleports_and_stairs_on_ground_and_floors() {
+    // Ground nibbles 0..=10 laid along row 0.
+    let ground: Vec<u8> = (0..=10_u8).map(|n| 0x40 | n).collect();
+    let heights = Heights::row(&ground);
+    for nibble in 0..=10_i32 {
+        let barred = matches!(nibble, 3 | 5..=8);
+        assert_eq!(
+            heights.barred_to_riders((nibble, 0), None),
+            barred,
+            "ground nibble {nibble}"
+        );
+    }
+    // On inside layers (`two_floors()`): ordinary floor cell `(5, 5)`, entrance `(5, 6)`, and exit
+    // `(5, 7)` are not barred, while stairs `(6, 5)` (nibble 5) and `(5, 4)` (nibble 6) are barred.
+    let house = two_floors();
+    let floor1 = Some((0, 0, 1));
+    let floor2 = Some((0, 0, 2));
+    assert!(!house.barred_to_riders((5, 5), floor1));
+    assert!(!house.barred_to_riders((5, 6), floor1));
+    assert!(!house.barred_to_riders((5, 7), floor1));
+    assert!(house.barred_to_riders((6, 5), floor1));
+    assert!(house.barred_to_riders((5, 4), floor2));
+    assert!(!house.barred_to_riders((4, 4), floor2));
+}

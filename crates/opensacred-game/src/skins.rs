@@ -393,18 +393,24 @@ fn hidden_by_set(
         (
             Entity,
             Option<&crate::fight::Holding>,
-            (Has<crate::attack::Striking>, Option<&crate::attack::Attack>),
+            (
+                Has<crate::attack::Striking>,
+                Option<&crate::attack::Attack>,
+                Option<&crate::making::Making>,
+                Has<crate::making::Playing>,
+                Option<&crate::talk::Talking>,
+            ),
             Option<&mut Skin>,
         ),
         With<crate::hero::Body>,
     >,
 ) {
-    for (hero, holding, (striking, attack), skin) in &mut heroes {
-        let attacking = striking || attack.and_then(crate::attack::Attack::target).is_some();
+    for (hero, holding, (striking, attack, making, playing, talking), skin) in &mut heroes {
+        let activity = crate::ai::hero_activity(striking, attack, making, playing, talking);
         let hides = crate::ai::unseen_hero(
             kind.as_deref().map(|hero| hero.creature),
             (None, holding),
-            attacking,
+            activity,
         );
         match (hides, skin) {
             (true, Some(skin)) if skin.held => {}
@@ -1103,5 +1109,68 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved, "None");
+    }
+
+    #[test]
+    fn hidden_by_set_clears_water_overlay_on_art_play_talk_and_ctrl_attack() {
+        use bevy::ecs::system::RunSystemOnce;
+        let worn = opensacred_rules::set_bonuses::Worn::of((1..=7).map(|item| (item, 26)));
+        let mut holding = crate::fight::Holding::default();
+        holding.0.sets = opensacred_rules::set_bonuses::stats(
+            &worn,
+            opensacred_rules::drops::Difficulty::Bronze,
+            false,
+        );
+        let mut world = World::new();
+        let mut hero = crate::hero::Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = opensacred_rules::ways::DARK_ELF;
+        world.insert_resource(hero);
+        let entity = world.spawn((crate::hero::Body::standing(), holding)).id();
+
+        // Standing/walking Dark Elf with set 26 gets held Water overlay.
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_some_and(|skin| skin.held));
+
+        // Ordering a weapon art (`Making`, art >= 1000) clears the Water overlay.
+        world.entity_mut(entity).insert(crate::making::Making {
+            art: 1065,
+            target: Entity::PLACEHOLDER,
+            point: None,
+            level: None,
+        });
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_none());
+
+        // Clearing Making restores overlay; Playing clears it.
+        world
+            .entity_mut(entity)
+            .remove::<crate::making::Making>()
+            .insert(crate::making::Playing::for_test());
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_none());
+
+        // Approaching a talk keeps overlay; open Talking (action 7) clears it.
+        world
+            .entity_mut(entity)
+            .remove::<crate::making::Playing>()
+            .insert(crate::talk::Talking::with(Entity::PLACEHOLDER, false));
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_some_and(|skin| skin.held));
+
+        world
+            .entity_mut(entity)
+            .insert(crate::talk::Talking::with(Entity::PLACEHOLDER, true));
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_none());
+
+        // Ctrl-click Attack (target == None) clears overlay too.
+        world.entity_mut(entity).remove::<crate::talk::Talking>();
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_some_and(|skin| skin.held));
+        world
+            .entity_mut(entity)
+            .insert(crate::attack::Attack::in_air(Vec3::ZERO));
+        world.run_system_once(hidden_by_set).unwrap();
+        assert!(world.get::<Skin>(entity).is_none());
     }
 }

@@ -1607,6 +1607,183 @@ pub fn land(
     }
 }
 
+/// How the hero tests step passability (`0x4F7E10`, `0x4EBCA0`, `0x54A6D0`): whether mounted,
+/// trampling, unseen, and able to wade in Daemon form 1094.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HeroPass {
+    pub entity: Entity,
+    pub riding: bool,
+    pub charging: bool,
+    pub unseen: bool,
+    pub wades: bool,
+}
+
+impl HeroPass {
+    /// Default unmounted hero passability (not riding, not trampling, not unseen, not wading).
+    pub(crate) fn on_foot(entity: Entity) -> Self {
+        Self {
+            entity,
+            riding: false,
+            charging: false,
+            unseen: false,
+            wades: false,
+        }
+    }
+
+    /// Builds [`HeroPass`] from the hero's components and whether its ridden horse tramples.
+    pub(crate) fn of(
+        entity: Entity,
+        kind: Option<u32>,
+        (seat, charging, effects): (
+            Option<&crate::riding::Seat>,
+            bool,
+            Option<&crate::effects::Effects>,
+        ),
+        (unseen, holding, activity): (
+            Option<&crate::spells::Unseen>,
+            Option<&crate::fight::Holding>,
+            opensacred_rules::ways::UnseenActivity,
+        ),
+    ) -> Self {
+        let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+        let unseen = !riding && crate::ai::unseen_hero(kind, (unseen, holding), activity);
+        // The Daemon in her form of 1094 wades on foot only (`0x4EBCA0` at `0x4EBD62`; a ridden
+        // horse never wades).
+        let wades = !riding
+            && effects.is_some_and(|effects| effects.holds_any(&[opensacred_rules::arts::FORM]));
+        Self {
+            entity,
+            riding,
+            charging,
+            unseen,
+            wades,
+        }
+    }
+
+    /// Reads [`HeroPass`] for `entity` directly from `world`.
+    pub(crate) fn from_world(world: &World, entity: Entity) -> Self {
+        let kind = world.get_resource::<Hero>().map(|hero| hero.creature);
+        let Ok(hero) = world.get_entity(entity) else {
+            return Self::on_foot(entity);
+        };
+        let seat = hero.get::<crate::riding::Seat>();
+        let charging = seat
+            .and_then(crate::riding::Seat::ridden)
+            .is_some_and(|horse| world.get::<crate::trample::Trampling>(horse).is_some());
+        let activity = crate::ai::hero_activity(
+            hero.contains::<crate::attack::Striking>(),
+            hero.get::<crate::attack::Attack>(),
+            hero.get::<crate::making::Making>(),
+            hero.contains::<crate::making::Playing>(),
+            hero.get::<crate::talk::Talking>(),
+        );
+        Self::of(
+            entity,
+            kind,
+            (seat, charging, hero.get::<crate::effects::Effects>()),
+            (
+                hero.get::<crate::spells::Unseen>(),
+                hero.get::<crate::fight::Holding>(),
+                activity,
+            ),
+        )
+    }
+
+    /// Whether living creatures do not stop this hero's steps (trampling, or unseen on foot).
+    pub(crate) fn through(self) -> bool {
+        self.charging || (!self.riding && self.unseen)
+    }
+
+    /// Whether terrain and triggers at `(cell, level)` allow this hero to stand/step
+    /// (`0x4EBCA0`, `0x4F7E10` rider bar).
+    pub(crate) fn open(self, heights: &Heights, cell: paths::Cell, level: Level) -> bool {
+        (heights.walkable_on(cell, level) || (self.wades && heights.wadable_on(cell, level)))
+            && !(self.riding && heights.barred_to_riders(cell, level))
+    }
+
+    /// Whether this hero may step through `(cell, level)` across both terrain and `crowd`.
+    pub(crate) fn passes(
+        self,
+        heights: &Heights,
+        crowd: Option<&crate::crowd::Crowd>,
+        cell: paths::Cell,
+        level: Level,
+    ) -> bool {
+        self.open(heights, cell, level)
+            && (self.through()
+                || crowd
+                    .is_none_or(|crowd| !crowd.stops_hero(cell, level, self.entity, self.riding)))
+    }
+
+    /// [`Self::passes`] sparing `goal` (`0x4FCC80` with target id at `+0x259`).
+    pub(crate) fn passes_but(
+        self,
+        heights: &Heights,
+        crowd: Option<&crate::crowd::Crowd>,
+        cell: paths::Cell,
+        level: Level,
+        goal: Entity,
+    ) -> bool {
+        self.open(heights, cell, level)
+            && (self.through()
+                || crowd.is_none_or(|crowd| {
+                    !crowd.stops_hero_but(cell, level, (self.entity, self.riding), goal)
+                }))
+    }
+}
+
+/// System parameter reading [`HeroPass`] for any hero entity without conflicting with systems
+/// that mutate `Body`, `Transform`, or interaction markers.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct HeroPasses<'w, 's> {
+    hero: Option<Res<'w, Hero>>,
+    #[expect(
+        clippy::type_complexity,
+        reason = "a Bevy query reading the hero's passability components"
+    )]
+    states: Query<
+        'w,
+        's,
+        (
+            Option<&'static crate::riding::Seat>,
+            Option<&'static crate::effects::Effects>,
+            Option<&'static crate::spells::Unseen>,
+            Option<&'static crate::fight::Holding>,
+            (
+                Has<crate::attack::Striking>,
+                Option<&'static crate::attack::Attack>,
+                Option<&'static crate::making::Making>,
+                Has<crate::making::Playing>,
+                Option<&'static crate::talk::Talking>,
+            ),
+        ),
+        With<Body>,
+    >,
+    tramplers: Query<'w, 's, (), With<crate::trample::Trampling>>,
+}
+
+impl HeroPasses<'_, '_> {
+    /// Returns [`HeroPass`] for hero `entity`.
+    pub(crate) fn of(&self, entity: Entity) -> HeroPass {
+        let kind = self.hero.as_deref().map(|hero| hero.creature);
+        let Ok((seat, effects, unseen, holding, (striking, attack, making, playing, talking))) =
+            self.states.get(entity)
+        else {
+            return HeroPass::on_foot(entity);
+        };
+        let charging = seat
+            .and_then(crate::riding::Seat::ridden)
+            .is_some_and(|horse| self.tramplers.contains(horse));
+        let activity = crate::ai::hero_activity(striking, attack, making, playing, talking);
+        HeroPass::of(
+            entity,
+            kind,
+            (seat, charging, effects),
+            (unseen, holding, activity),
+        )
+    }
+}
+
 /// Moves the hero toward its target over the ground, turning to face it, and switches between
 /// the idle, the walk and the run clips.
 #[expect(
@@ -1655,6 +1832,7 @@ pub fn run(
             Option<&crate::fight::Holding>,
             Option<&crate::spells::Unseen>,
             Option<&crate::attack::Attack>,
+            Option<&crate::making::Making>,
         ),
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -1674,7 +1852,7 @@ pub fn run(
         (making, picking, collects, (held, seat, (downed, pushed, knock_held, leaping))),
         dying,
         flies,
-        (effects, holding, unseen, attack),
+        (effects, holding, unseen, attack, ordering),
     ) in &mut bodies
     {
         // Held, it takes no step, its clips still once its action under way ends (`hero_held`);
@@ -1703,15 +1881,14 @@ pub fn run(
         let charging = seat
             .and_then(crate::riding::Seat::ridden)
             .is_some_and(|horse| tramplers.contains(horse));
-        // Unseen, in the water form or the Dark Elf in his set, and attacking nothing, an
-        // unmounted hero steps through the creatures, its ways through their cells too
-        // (`0x4F7E10` asking `0x54A6D0`, #3084); mounted, `0x4F7E10` passes the horse itself and
-        // never inspects the rider (docs/re/horses.md, "The cells and the buildings", #5921).
-        let attacking =
-            striking || making || attack.and_then(crate::attack::Attack::target).is_some();
-        let through = charging
-            || (!riding
-                && crate::ai::unseen_hero(Some(hero.creature), (unseen, holding), attacking));
+        let activity = crate::ai::hero_activity(striking, attack, ordering, making, talking);
+        let pass = HeroPass::of(
+            me,
+            Some(hero.creature),
+            (seat, charging, effects),
+            (unseen, holding, activity),
+        );
+        let through = pass.through();
         let pace = mount.map_or_else(
             || hero.speed(),
             |[walk, run]| match hero.gait {
@@ -1720,10 +1897,7 @@ pub fn run(
             },
         );
         let picking = picking || collects.is_some_and(crate::pickup::Collects::picks_up);
-        // The Daemon in her form of 1094 wades where the ground is low (`0x4EBCA0` at
-        // `0x4EBD62`, an effect keyed by 1094).
-        let wades =
-            effects.is_some_and(|effects| effects.holds_any(&[opensacred_rules::arts::FORM]));
+        let wades = pass.wades;
         let mut moving = None;
         if body.unplaced
             && let Some(y) =
@@ -1763,7 +1937,7 @@ pub fn run(
                 }
             }
         } else {
-            if body.pinned.is_none() {
+            if !riding && body.pinned.is_none() {
                 if body.level.is_none() && !heights.walkable(cell) && body.landing.is_none() {
                     body.level = heights.lifted_onto(cell);
                 }
@@ -1776,7 +1950,8 @@ pub fn run(
                 body.climbed = false;
             }
             let mut here = here;
-            if !body.climbed
+            if !riding
+                && !body.climbed
                 && let Some((to, level)) = heights.climb(cell, body.level)
             {
                 let shift = iso::ground((to.0 - cell.0) as f32, (to.1 - cell.1) as f32);
@@ -1823,8 +1998,9 @@ pub fn run(
                 };
                 // Not followed (#6167): 0x4F7E10 blocks a hero with +0x245 > 0 (stamped Popup
                 // dialogue, 0x5498F0) by every live non-big non-critter creature.
-                let free =
-                    |cell, at| open(cell, at) && !(!through && crowd.stops(cell, at, me, !riding));
+                let free = |cell, at| {
+                    open(cell, at) && !(!through && crowd.stops_hero(cell, at, me, riding))
+                };
                 let walkable = |cell| free(cell, level);
                 // Round what blocks the way and through the doors, on the course found as it took
                 // its order, found anew off it (a stair's landing); straight on toward a target
@@ -1832,9 +2008,13 @@ pub fn run(
                 // From where it stands it climbs no more: the stair it stands on, if any, it has
                 // climbed already or arrived on.
                 // The level it walks onto, as it will stand on it: through the target cell's
-                // entrance or exit, as the creatures' (`npcs::walk`, #1438).
+                // entrance or exit on foot, as the creatures' (`npcs::walk`, #1438); a horse never
+                // transitions across entrances or exits (`0x5FCCB0`).
                 let target_cell = paths::cell_of(target.x, target.z);
                 let onto = body.onto.map(|onto| {
+                    if riding {
+                        return onto;
+                    }
                     let at = heights.transition(target_cell, onto);
                     if heights.floor(at).is_some() {
                         heights.on_floor(target_cell, heights.floor_number(at))
@@ -1877,7 +2057,7 @@ pub fn run(
                     let neighbours = |place| {
                         let mut next = heights.floored_neighbours(place, (start.1, goal), open);
                         next.retain(|&(cell, (at, ..))| {
-                            !(!through && crowd.stops(cell, at, me, !riding))
+                            !(!through && crowd.stops_hero(cell, at, me, riding))
                         });
                         next
                     };
@@ -3180,5 +3360,257 @@ mod tests {
             .as_ref()
             .expect("failed search stored as Unreachable");
         assert!(planned.is_unreachable());
+    }
+
+    #[test]
+    fn mounted_hero_keeps_ground_level_cannot_wade_and_is_blocked_by_own_follower() {
+        use bevy::ecs::system::RunSystemOnce;
+        // 1. Mounted hero standing on a house entrance `(5, 6)` stays on ground (`None`), never
+        // transitions to floor 1.
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(50));
+        world.insert_resource(time);
+        world.init_resource::<crate::frame::WorldTick>();
+        world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+        world.insert_resource(Heights::built_house());
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let horse = world.spawn_empty().id();
+        let mut body = Body::standing();
+        body.unplaced = false;
+        let entity = world
+            .spawn((
+                Transform::from_translation(iso::ground(5.5, 6.5)),
+                body,
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [200.0, 300.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world.run_system_once(run).unwrap();
+        assert_eq!(world.get::<Body>(entity).unwrap().level(), None);
+
+        // 2. Mounted Daemon in form 1094 cannot wade across low water (`0x92`), whereas on foot
+        // she crosses it.
+        let wade_x = |mounted: bool| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(100));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.creature = 9;
+            hero.speeds = [200.0, 250.0];
+            world.insert_resource(hero);
+            let mut sector = opensacred_data::world::Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells: vec![
+                    opensacred_data::world::Cell {
+                        tile: 0,
+                        overlays: Vec::new(),
+                        heights: [0; 4],
+                        light: [255; 4],
+                        heights2: [0; 4],
+                        offsets: [0; 2],
+                        flags: 0,
+                        ground: 0x40,
+                    };
+                    opensacred_data::world::SIDE * opensacred_data::world::SIDE
+                ],
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            };
+            // A river of wadable water (`0x92`, corner heights 0 < 2) across columns 2 and 3.
+            for y in 0..opensacred_data::world::SIDE {
+                for x in [2, 3] {
+                    sector.cells[y * opensacred_data::world::SIDE + x].ground = 0x92;
+                }
+            }
+            let mut heights = Heights::default();
+            heights.add(&sector);
+            world.insert_resource(heights);
+            world.init_resource::<crate::crowd::Crowd>();
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let mut effects = crate::effects::Effects::default();
+            effects.add(
+                opensacred_rules::fight::Effect {
+                    art: u32::from(opensacred_rules::arts::FORM),
+                    ..opensacred_rules::fight::Effect::new(50, 0.0)
+                },
+                30.0,
+            );
+            let mut body = Body::standing();
+            body.target = Some(iso::ground(4.5, 0.5));
+            body.unplaced = false;
+            let entity = world
+                .spawn((
+                    Transform::from_translation(iso::ground(1.5, 0.5)),
+                    body,
+                    effects,
+                ))
+                .id();
+            if mounted {
+                let horse = world.spawn_empty().id();
+                world
+                    .entity_mut(entity)
+                    .insert(crate::riding::Seat::Riding {
+                        horse,
+                        speeds: [250.0, 250.0],
+                        offset: Vec3::ZERO,
+                    });
+            }
+            for _ in 0..10 {
+                world.run_system_once(run).unwrap();
+            }
+            world.get::<Transform>(entity).unwrap().translation.x
+        };
+        let water_x = iso::ground(2.0, 0.5).x;
+        assert!(wade_x(false) > iso::ground(4.0, 0.5).x);
+        assert!(wade_x(true) < water_x);
+
+        // 3. Mounted hero is blocked by its own follower unless trampling.
+        let follower_x = |mounted: bool, trampling: bool| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(100));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.speeds = [250.0, 250.0];
+            world.insert_resource(hero);
+            world.insert_resource(Heights::row(&[0x40; 8]));
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let mut body = Body::standing();
+            body.target = Some(iso::ground(3.5, 0.5));
+            body.unplaced = false;
+            let entity = world
+                .spawn((Transform::from_translation(iso::ground(1.5, 0.5)), body))
+                .id();
+            let follower = world.spawn_empty().id();
+            let mut crowd = crate::crowd::Crowd::default();
+            crowd.add((1, 0), entity, crate::crowd::InTheWay::of(0, 0, None));
+            crowd.spare(
+                (2, 0),
+                follower,
+                crate::crowd::InTheWay::of(0, 0x101, None),
+                Some(entity),
+            );
+            world.insert_resource(crowd);
+            if mounted {
+                let mut horse = world.spawn_empty();
+                if trampling {
+                    horse.insert(crate::trample::Trampling::for_test());
+                }
+                let horse = horse.id();
+                world
+                    .entity_mut(entity)
+                    .insert(crate::riding::Seat::Riding {
+                        horse,
+                        speeds: [250.0, 250.0],
+                        offset: Vec3::ZERO,
+                    });
+            }
+            for _ in 0..10 {
+                world.run_system_once(run).unwrap();
+            }
+            world.get::<Transform>(entity).unwrap().translation.x
+        };
+        let blocker_x = iso::ground(2.0, 0.5).x;
+        assert!(follower_x(false, false) > blocker_x + iso::CELL * 0.5);
+        assert!(follower_x(true, false) < blocker_x);
+        assert!(follower_x(true, true) > blocker_x + iso::CELL * 0.5);
+    }
+
+    #[test]
+    fn water_form_hero_stopped_by_hostile_during_cast_and_ctrl_attack_not_weapon_art_order() {
+        use bevy::ecs::system::RunSystemOnce;
+        #[derive(Clone, Copy)]
+        enum Mode {
+            SpellCast,
+            WeaponArtOrder,
+            CtrlAttack,
+        }
+        let step_x = |mode: Mode| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(100));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.creature = 3;
+            hero.speeds = [250.0, 250.0];
+            world.insert_resource(hero);
+            world.insert_resource(Heights::row(&[0x40; 8]));
+            let mut crowd = crate::crowd::Crowd::default();
+            let hostile = world.spawn_empty().id();
+            crowd.add(
+                (2, 0),
+                hostile,
+                crate::crowd::InTheWay::of(0, crate::crowd::flags_word([0x12]), None),
+            );
+            world.insert_resource(crowd);
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let mut body = Body::standing();
+            body.target = Some(iso::ground(3.5, 0.5));
+            body.unplaced = false;
+            let entity = world
+                .spawn((
+                    Transform::from_translation(iso::ground(1.5, 0.5)),
+                    body,
+                    crate::spells::Unseen {
+                        after: 0.0,
+                        left: 10.0,
+                    },
+                ))
+                .id();
+            match mode {
+                Mode::SpellCast => {
+                    world.entity_mut(entity).insert(crate::making::Making {
+                        art: 5,
+                        target: hostile,
+                        point: None,
+                        level: None,
+                    });
+                }
+                Mode::WeaponArtOrder => {
+                    world.entity_mut(entity).insert(crate::making::Making {
+                        art: 1000,
+                        target: hostile,
+                        point: None,
+                        level: None,
+                    });
+                }
+                Mode::CtrlAttack => {
+                    world
+                        .entity_mut(entity)
+                        .insert(crate::attack::Attack::in_air(Vec3::ZERO));
+                }
+            }
+            for _ in 0..10 {
+                world.run_system_once(run).unwrap();
+            }
+            world.get::<Transform>(entity).unwrap().translation.x
+        };
+        let blocker_x = iso::ground(2.0, 0.5).x;
+        // Water form stays unseen during ordered weapon art (AI state 11), breaks on spell cast
+        // (AI state 6) and Ctrl-click attack (target == None).
+        assert!(step_x(Mode::WeaponArtOrder) > blocker_x + iso::CELL * 0.5);
+        assert!(step_x(Mode::SpellCast) < blocker_x);
+        assert!(step_x(Mode::CtrlAttack) < blocker_x);
     }
 }

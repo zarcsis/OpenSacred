@@ -729,12 +729,23 @@ impl Heights {
             }
     }
 
-    /// Whether a ridden horse may not step into a cell at a level (#2299): one of the low nibbles
-    /// 3, a teleport, and 5 to 8, the stairs (`0x4F7E10`), and 9 and 10, an entrance and an exit,
-    /// through which `0x5FCCB0` moves no horse; and any of an inside layer, which no horse
-    /// enters.
-    pub fn barred_to_riders(&self, cell: (i32, i32), level: Level) -> bool {
-        level.is_some() || self.stops_flight(cell)
+    /// Whether a ridden horse may not step into `cell` at `level` (`0x4F7E10`; docs/re/horses.md,
+    /// "The cells and the buildings"): low nibble 3 (a teleport) or 5 to 8 (the stairs), on the
+    /// ground or in an inside layer's grid; nibbles 9 and 10 (entrance/exit) and ordinary inside
+    /// floor cells are not barred by `0x4F7E10`.
+    pub fn barred_to_riders(&self, (cx, cy): (i32, i32), level: Level) -> bool {
+        let kind = match level {
+            None => match (u32::try_from(cx), u32::try_from(cy)) {
+                (Ok(x), Ok(y)) => self.cells.get(&(x, y)).map(|cell| cell.ground & 0xF),
+                _ => None,
+            },
+            Some(key) => self
+                .layers
+                .get(&key)
+                .and_then(|layer| layer.spot((cx, cy)))
+                .map(|spot| spot.kind),
+        };
+        kind.is_some_and(|nibble| matches!(nibble, 3 | 5..=8))
     }
 
     /// Whether a cell of the ground is of a low nibble that stops a wandering system (`0x636D70`,

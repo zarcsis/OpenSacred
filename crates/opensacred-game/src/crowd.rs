@@ -63,22 +63,41 @@ struct Standing {
 #[derive(Resource, Default)]
 pub struct Crowd {
     cells: HashMap<(Cell, Level), Vec<Standing>>,
+    /// Each gathered creature's own cell, spared by `0x4F7E10` (`stops`/`stops_but`).
+    own: HashMap<Entity, Cell>,
 }
 
 impl Crowd {
-    /// Whether a creature stops `stepper`'s step into `cell` at `level`: for the hero (`hero`),
-    /// a hostile one; for another, any that stops the others; never the stepper itself, nor its
-    /// followers but those that stop it all the same. Checks every occupant on the stepper's own
-    /// `(cell, level)` alone (docs/decisions/movement.md, "Step collision isolated per level on
-    /// building cells").
-    pub fn stops(&self, cell: Cell, level: Level, stepper: Entity, hero: bool) -> bool {
+    /// Core `0x4F7E10` cell-occupancy check: spares the stepper's own cell (`self.own`), the
+    /// stepper itself, an optional `goal`, and (when `spares_followers`) the stepper's
+    /// non-blocking followers (omitted for a mounted hero, whose horse's `+0x39C` has none).
+    /// Checks every occupant on the stepper's own `(cell, level)` alone
+    /// (docs/decisions/movement.md, "Step collision isolated per level on building cells").
+    fn stops_inner(
+        &self,
+        cell: Cell,
+        level: Level,
+        (stepper, hero, spares_followers): (Entity, bool, bool),
+        goal: Option<Entity>,
+    ) -> bool {
+        if self.own.get(&stepper) == Some(&cell) {
+            return false;
+        }
         self.cells.get(&(cell, level)).is_some_and(|here| {
             here.iter().any(|standing| {
                 standing.entity != stepper
-                    && standing.spares != Some(stepper)
+                    && Some(standing.entity) != goal
+                    && (!spares_followers || standing.spares != Some(stepper))
                     && standing.way.stops_step(hero)
             })
         })
+    }
+
+    /// Whether a creature stops `stepper`'s step into `cell` at `level`: for the hero (`hero`),
+    /// a hostile one; for another, any that stops the others; never the stepper itself, its own
+    /// cell (`0x4F7E10`), nor its followers but those that stop it all the same.
+    pub fn stops(&self, cell: Cell, level: Level, stepper: Entity, hero: bool) -> bool {
+        self.stops_inner(cell, level, (stepper, hero, true), None)
     }
 
     /// [`Self::stops`] but for the creature `goal` that the straight way's test names, its
@@ -91,14 +110,27 @@ impl Crowd {
         (stepper, hero): (Entity, bool),
         goal: Entity,
     ) -> bool {
-        self.cells.get(&(cell, level)).is_some_and(|here| {
-            here.iter().any(|standing| {
-                standing.entity != stepper
-                    && standing.entity != goal
-                    && standing.spares != Some(stepper)
-                    && standing.way.stops_step(hero)
-            })
-        })
+        self.stops_inner(cell, level, (stepper, hero, true), Some(goal))
+    }
+
+    /// Whether a creature stops the hero `hero` into `cell` at `level`, mounted when `riding`
+    /// (`0x4F7E10`; docs/decisions/movement.md, "Riding hero steers its horse"): on foot, only
+    /// hostile creatures (sparing own followers); mounted, every creature including the hero's
+    /// own followers (since the horse's `+0x39C` has none), while still sparing `hero`
+    /// itself and its own cell.
+    pub fn stops_hero(&self, cell: Cell, level: Level, hero: Entity, riding: bool) -> bool {
+        self.stops_inner(cell, level, (hero, !riding, !riding), None)
+    }
+
+    /// [`Self::stops_hero`] sparing `goal` (`0x4FCC80` with target id at `+0x259`).
+    pub fn stops_hero_but(
+        &self,
+        cell: Cell,
+        level: Level,
+        (hero, riding): (Entity, bool),
+        goal: Entity,
+    ) -> bool {
+        self.stops_inner(cell, level, (hero, !riding, !riding), Some(goal))
     }
 
     /// Whether any creature other than `spared` stops a creature's step into `cell` at `level`
@@ -153,7 +185,14 @@ impl Crowd {
     }
 
     /// Adds a creature standing in `cell`, which does not stop `master`'s steps.
-    fn spare(&mut self, cell: Cell, entity: Entity, way: InTheWay, master: Option<Entity>) {
+    pub(crate) fn spare(
+        &mut self,
+        cell: Cell,
+        entity: Entity,
+        way: InTheWay,
+        master: Option<Entity>,
+    ) {
+        self.own.insert(entity, cell);
         self.cells
             .entry((cell, way.level))
             .or_default()
@@ -192,6 +231,7 @@ pub fn gather(
     // Not followed (#6157): a creature taking itself off the timer past 6,900 is unlinked from its
     // cell's chain (0x5FC8B0) until its first active update (0x44BA20-0x44BBA9).
     crowd.cells.clear();
+    crowd.own.clear();
     for (entity, transform, way, body, object, follower) in &creatures {
         let mut way = *way;
         if let Some(body) = body {
@@ -574,5 +614,28 @@ mod tests {
         let nearest = app.world().resource::<Nearest>();
         assert!(nearest.looked && !nearest.found);
         assert!(app.world().get::<crate::ai::Shoos>(hero).is_none());
+    }
+
+    #[test]
+    fn stops_and_stops_but_spare_steppers_own_cell_and_mounted_blocks_followers() {
+        let mut world = World::new();
+        let [hero, hostile, other, follower] = std::array::from_fn(|_| world.spawn_empty().id());
+        let mut crowd = Crowd::default();
+        crowd.add((5, 5), hero, InTheWay::of(0, 0, None));
+        // Another hostile sharing stepper's own cell `(5, 5)` does not stop tests of `(5, 5)`.
+        crowd.add((5, 5), hostile, InTheWay::of(0, flags_word([0x12]), None));
+        crowd.add((6, 5), other, InTheWay::of(0, flags_word([0x12]), None));
+        crowd.spare((7, 5), follower, InTheWay::of(0, 0x101, None), Some(hero));
+
+        assert!(!crowd.stops((5, 5), None, hero, true));
+        assert!(!crowd.stops_but((5, 5), None, (hero, true), other));
+        assert!(!crowd.stops_hero((5, 5), None, hero, true));
+        assert!(crowd.stops((6, 5), None, hero, true));
+
+        // On foot hero passes own follower; mounted hero is stopped by own follower.
+        assert!(!crowd.stops_hero((7, 5), None, hero, false));
+        assert!(crowd.stops_hero((7, 5), None, hero, true));
+        assert!(crowd.stops_hero_but((7, 5), None, (hero, true), other));
+        assert!(!crowd.stops_hero_but((7, 5), None, (hero, true), follower));
     }
 }

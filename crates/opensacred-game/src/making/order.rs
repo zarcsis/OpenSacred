@@ -112,6 +112,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         effects,
         on_the_way,
         riding,
+        pass,
         mount,
         flight_times,
         here,
@@ -469,7 +470,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 target,
                 gun.is_some(),
                 (heights, dungeon),
-                |cell, at| crowd.stops_but(cell, at, (hero, true), making.target),
+                |cell, at| pass.passes_but(heights, Some(crowd), cell, at, making.target),
             )
         {
             info!("making: {} finds no way to its target", making.art);

@@ -652,17 +652,85 @@ fn a_dormant_goblin_struck_by_the_hero_turns_on_it() {
 
 #[test]
 fn the_hero_goes_unseen_in_the_water_form_or_the_dark_elfs_set_while_it_attacks_nothing() {
+    use opensacred_rules::ways::{DARK_ELF, UnseenActivity};
     let water = |after| crate::spells::Unseen { after, left: 10.0 };
+    let idle = UnseenActivity::default();
+    let attacking = UnseenActivity {
+        attacking: true,
+        ..idle
+    };
+    let casting = UnseenActivity {
+        casting: true,
+        ..idle
+    };
+    let ordering_art = UnseenActivity {
+        ordering_art: true,
+        ..idle
+    };
+    let playing = UnseenActivity {
+        playing: true,
+        ..idle
+    };
+    let talking = UnseenActivity {
+        talking: true,
+        ..idle
+    };
     // The water form once it starts, attacking nothing, whatever the hero's type (#3084).
-    assert!(unseen_hero(Some(3), (Some(&water(0.0)), None), false));
-    assert!(!unseen_hero(Some(3), (Some(&water(0.5)), None), false));
-    // Attacking, it is seen and stopped at once, the form still on it.
-    assert!(!unseen_hero(Some(3), (Some(&water(0.0)), None), true));
+    assert!(unseen_hero(Some(3), (Some(&water(0.0)), None), idle));
+    assert!(!unseen_hero(Some(3), (Some(&water(0.5)), None), idle));
+    // Ordered weapon art (AI state 11) keeps water form unseen; spell cast / attack / playing break it.
+    assert!(unseen_hero(
+        Some(3),
+        (Some(&water(0.0)), None),
+        ordering_art
+    ));
+    assert!(!unseen_hero(Some(3), (Some(&water(0.0)), None), attacking));
+    assert!(!unseen_hero(Some(3), (Some(&water(0.0)), None), casting));
+    assert!(!unseen_hero(Some(3), (Some(&water(0.0)), None), playing));
     // The Dark Elf without his set's seven pieces, and the others, go seen.
     let holding = crate::fight::Holding::default();
-    assert!(!unseen_hero(Some(DARK_ELF), (None, Some(&holding)), false));
-    assert!(!unseen_hero(Some(3), (None, Some(&holding)), false));
-    assert!(!unseen_hero(None, (None, None), false));
+    assert!(!unseen_hero(Some(DARK_ELF), (None, Some(&holding)), idle));
+    assert!(!unseen_hero(Some(3), (None, Some(&holding)), idle));
+    assert!(!unseen_hero(None, (None, None), idle));
+    // Dark Elf with set 26 active: idle unseen, but weapon art, playing, and talking all break it.
+    let worn = opensacred_rules::set_bonuses::Worn::of((1..=7).map(|item| (item, 26)));
+    let mut hidden = crate::fight::Holding::default();
+    hidden.0.sets = opensacred_rules::set_bonuses::stats(
+        &worn,
+        opensacred_rules::drops::Difficulty::Bronze,
+        false,
+    );
+    assert!(unseen_hero(Some(DARK_ELF), (None, Some(&hidden)), idle));
+    assert!(!unseen_hero(
+        Some(DARK_ELF),
+        (None, Some(&hidden)),
+        ordering_art
+    ));
+    assert!(!unseen_hero(Some(DARK_ELF), (None, Some(&hidden)), playing));
+    assert!(!unseen_hero(Some(DARK_ELF), (None, Some(&hidden)), talking));
+    // Ctrl-click Attack (target == None) marks attacking in hero_activity.
+    let ctrl_attack = crate::attack::Attack::in_air(Vec3::ZERO);
+    let act = hero_activity(false, Some(&ctrl_attack), None, false, None);
+    assert!(act.attacking);
+    assert!(!unseen_hero(Some(3), (Some(&water(0.0)), None), act));
+    assert!(!unseen_hero(Some(DARK_ELF), (None, Some(&hidden)), act));
+    // Approaching a talk keeps invisibility; an open talk (action 7) breaks Dark Elf set 26 only.
+    let approach = crate::talk::Talking::with(Entity::PLACEHOLDER, false);
+    let open_talk = crate::talk::Talking::with(Entity::PLACEHOLDER, true);
+    let act_approach = hero_activity(false, None, None, false, Some(&approach));
+    let act_open = hero_activity(false, None, None, false, Some(&open_talk));
+    assert!(!act_approach.talking && act_open.talking);
+    assert!(unseen_hero(
+        Some(DARK_ELF),
+        (None, Some(&hidden)),
+        act_approach
+    ));
+    assert!(!unseen_hero(
+        Some(DARK_ELF),
+        (None, Some(&hidden)),
+        act_open
+    ));
+    assert!(unseen_hero(Some(3), (Some(&water(0.0)), None), act_open));
 }
 
 #[test]

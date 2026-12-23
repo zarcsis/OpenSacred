@@ -181,6 +181,9 @@ pub(super) struct Around<'w, 's> {
     /// The combo that runs, under which the arts that would end before the combo's runner gives
     /// its next step play on ([`Around::combo_runs`]).
     pub(super) combo: Option<Res<'w, crate::combos::ComboRun>>,
+    /// The hero's creature kind and trampling horses for `0x4F7E10`/`0x54A6D0` step checks.
+    pub(super) hero: Option<Res<'w, crate::hero::Hero>>,
+    pub(super) tramplers: Query<'w, 's, (), With<crate::trample::Trampling>>,
 }
 
 impl Around<'_, '_> {
@@ -215,6 +218,8 @@ pub(super) struct Parts<'a, 'w> {
     pub(super) on_the_way: bool,
     /// Whether it rides: from the saddle its spells take the rider's clips and its `Hardhit` the rider's 194 (#2302), and its orders turn the horse with it (#4045).
     pub(super) riding: bool,
+    /// The hero's step passability (`0x4F7E10`, `0x4EBCA0`, `0x54A6D0`).
+    pub(super) pass: crate::hero::HeroPass,
     /// The type of the horse it rides, which a shot's turn of it reads, else 0.
     pub(super) mount: u32,
     /// How many times as long set 59 makes the Daemon's 1094 last (#3136).
@@ -342,6 +347,12 @@ pub(super) fn make(
             Option<&fight::Base>,
             Option<&crate::effects::Effects>,
             Has<OnTheWay>,
+            (
+                Option<&crate::spells::Unseen>,
+                Has<crate::attack::Striking>,
+                Option<&crate::attack::Attack>,
+                Option<&crate::talk::Talking>,
+            ),
         ),
         (
             Without<Dies>,
@@ -372,6 +383,7 @@ pub(super) fn make(
         base,
         effects,
         on_the_way,
+        (unseen, striking, attack, talking),
     ) in &mut heroes
     {
         let Some((player, transitions)) =
@@ -383,6 +395,17 @@ pub(super) fn make(
             .and_then(crate::riding::Seat::ridden)
             .and_then(|horse| around.creatures.get(horse).ok())
             .map_or(0, |(_, _, mind, _)| mind.creature);
+        let charging = seat
+            .and_then(crate::riding::Seat::ridden)
+            .is_some_and(|horse| around.tramplers.contains(horse));
+        let activity =
+            crate::ai::hero_activity(striking, attack, Some(making), playing.is_some(), talking);
+        let pass = crate::hero::HeroPass::of(
+            hero,
+            around.hero.as_deref().map(|hero| hero.creature),
+            (seat, charging, effects),
+            (unseen, holding, activity),
+        );
         let mut parts = Parts {
             hero,
             here: transform.translation,
@@ -396,7 +419,8 @@ pub(super) fn make(
             base,
             effects,
             on_the_way,
-            riding: seat.is_some_and(|seat| seat.ridden().is_some()),
+            riding: pass.riding,
+            pass,
             mount,
             flight_times: holding.map_or(1.0, |holding| holding.0.sets.flight_times()),
             player,
@@ -668,22 +692,20 @@ pub(super) fn advance<'a>(
 }
 
 /// Whether an art's first run finds its way from `here` on the level `level` to its creature at
-/// `target` ([`arts::first_run_tests_way`]): a walk's line of cells that no creature but its target
-/// stops (`stops`, the hero's step's; `0x4FCC80` with the target's id, its flag 0), or with a gun
-/// in the Dwarf's hands a line of sight ([`in_sight`], its flag 1).
+/// `target` ([`arts::first_run_tests_way`]): a walk's line of cells that `walkable` admits
+/// (`0x4FCC80` with the target's id, its flag 0), or with a gun in the Dwarf's hands a line of
+/// sight ([`in_sight`], its flag 1).
 pub(super) fn first_run_way(
     (here, level): (Vec3, crate::terrain::Level),
     target: Vec3,
     gun: bool,
     (heights, dungeon): (&crate::terrain::Heights, bool),
-    stops: impl Fn(crate::paths::Cell, crate::terrain::Level) -> bool,
+    walkable: impl Fn(crate::paths::Cell, crate::terrain::Level) -> bool,
 ) -> bool {
     if gun {
         return in_sight(here, target, level, (heights, dungeon));
     }
-    crate::paths::straight(here.xz(), target.xz(), |cell| {
-        heights.walkable_on(cell, level) && !stops(cell, level)
-    })
+    crate::paths::straight(here.xz(), target.xz(), |cell| walkable(cell, level))
 }
 
 /// Whether a line of sight or of flight leads from `here` to `there`, tested on the level `level`:

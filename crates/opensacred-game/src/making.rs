@@ -152,6 +152,38 @@ pub struct Playing {
     blend: f32,
 }
 
+#[cfg(test)]
+impl Playing {
+    /// Minimal playing marker for tests checking whether `Playing` is present.
+    pub(crate) fn for_test() -> Self {
+        Self {
+            style: Style::Kick,
+            node: AnimationNodeIndex::new(0),
+            length: 1.0,
+            seconds: 1.0,
+            point: Vec3::ZERO,
+            points: Vec::new(),
+            struck: 0,
+            fired: 0,
+            gathered: Vec::new(),
+            regenerated: false,
+            target: Entity::PLACEHOLDER,
+            last: None,
+            level: 1,
+            factor: 1.0,
+            resume: false,
+            clip: None,
+            graph: AssetId::default(),
+            played: 0.0,
+            figures: Vec::new(),
+            acted: None,
+            stance: None,
+            lost: false,
+            blend: 0.0,
+        }
+    }
+}
+
 /// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
 /// target too near, its order's state 1 (`0x4FD0F0`): at each tick of the world it makes the art
 /// within 35 short of the distance to 30 beyond it, and where its walk ends (docs/re/arts.md, "The
