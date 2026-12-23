@@ -50,6 +50,9 @@ use crate::voices;
 const OPENS_WITHIN: f32 = 1.5;
 /// How far apart the hero and the creature end their talk (`0x5370B0`).
 const ENDS_BEYOND: f32 = 1_500.0;
+/// Margin beyond melee reach within which a living hostile refuses a talk or trader click
+/// (`0x53A170`; docs/re/netscript.md, "The talk's start").
+const HOSTILE_MARGIN: f32 = 15.0;
 /// How far the creature moves from where the hero walks before the hero heads for it again, and
 /// how many times the hero stops short of it before it gives the talk up.
 const MOVED: f32 = 50.0;
@@ -469,9 +472,11 @@ impl Lines<'_, '_> {
 }
 
 /// On a press of the left button, the creature of a dialogue that the cursor picks
-/// (`under_cursor`) becomes the hero's to speak to, the hero walking to it (`0x53A170`): one
-/// alive, or a dead one whose body its dialogue holds ([`corpse_speech`]); any other press ends a
-/// talk not open yet.
+/// (`under_cursor`) becomes the hero's to speak to, the hero walking to it (`0x53A170`;
+/// docs/re/netscript.md, "The talk's start"): one alive, or a dead one whose body its dialogue
+/// holds ([`corpse_speech`]); any other press ends a talk not open yet. Where a living hostile
+/// stands within melee reach plus [`HOSTILE_MARGIN`] of the hero, the talk or trader click is
+/// refused and the hero stays idle.
 /// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 #[expect(
     clippy::too_many_arguments,
@@ -496,17 +501,29 @@ pub(crate) fn pick(
             &Health,
             Option<&Talk>,
             Option<&Trades>,
-            (&crate::crowd::InTheWay, Has<crate::stables::Stabled>),
+            (
+                Option<&crate::crowd::InTheWay>,
+                Has<crate::stables::Stabled>,
+            ),
         ),
         Without<Dies>,
     >,
     corpses: Query<(Entity, &GlobalTransform, &Talk, &Corpse), With<Dies>>,
-    mut heroes: Query<(Entity, &mut Body, Option<&Talking>), Without<crate::hero::Deaf>>,
+    mut heroes: Query<
+        (
+            Entity,
+            &GlobalTransform,
+            &mut Body,
+            Option<&Talking>,
+            Option<&Size>,
+        ),
+        Without<crate::hero::Deaf>,
+    >,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
-    for (hero, _, talking) in &heroes {
+    for (hero, _, _, talking, _) in &heroes {
         if talking.is_some_and(|talking| !talking.open) {
             commands.entity(hero).remove::<Talking>();
         }
@@ -528,7 +545,11 @@ pub(crate) fn pick(
                 lines.line(entity, mind)
             })?
         };
-        Some((entity, (at.translation(), way.level), dialogue))
+        Some((
+            entity,
+            (at.translation(), way.and_then(|way| way.level)),
+            dialogue,
+        ))
     });
     let dead = || {
         let (entity, at, talk, corpse) = corpses.get(under?).ok()?;
@@ -542,7 +563,21 @@ pub(crate) fn pick(
         return;
     };
     aim.0 = true;
-    for (hero, mut body, _) in &mut heroes {
+    for (hero, hero_at, mut body, _, size) in &mut heroes {
+        let hero_size = size.map_or(minds::SIZE, |size| size.0);
+        let threatened = creatures.iter().any(|(_, hostile_at, mind, health, ..)| {
+            health.current > 0
+                && mind.hostile()
+                && (hostile_at.translation() - hero_at.translation())
+                    .xz()
+                    .length()
+                    <= minds::reach_f32(hero_size, mind.size()) + HOSTILE_MARGIN
+        });
+        if threatened {
+            debug!("talk: hostile within reach refuses talk to {creature}");
+            body.halt();
+            continue;
+        }
         debug!("talk: the hero goes to speak to {creature} ({dialogue})");
         body.send_onto(at, level);
         // The strike goes with its attack: `attack::engage`, which alone ends it, takes only a
@@ -1479,12 +1514,13 @@ fn end(world: &mut World, hero: Entity, creature: Entity) {
     }
 }
 
-/// Closes a window without buttons on Enter or a press of a mouse button (`0x655920`), and any
-/// window once the hero and the creature stand farther than 1,500 apart or the creature is gone,
-/// its body lying on (`0x5370B0`): a dead one's dialogue that takes its dialogue away (`DelDlg`)
-/// keeps its window to the end ([`corpse_speech`]). The press closes it only while the game
-/// runs, as the original's talk tests it at its ticks: a press on the menu over a game or on the
-/// pause's window, which show over the dialogue's (#2877), leaves it.
+/// On Enter with buttons, chooses button 0 (`0x726FF0`, `0x6E7460`; docs/re/netscript.md, "The
+/// window and its buttons"); without buttons, closes on Enter or a mouse button press
+/// (`0x655920`); and closes any window once the hero and the creature stand farther than 1,500
+/// apart or the creature is gone, its body lying on (`0x5370B0`): a dead one's dialogue that takes
+/// its dialogue away (`DelDlg`) keeps its window to the end ([`corpse_speech`]). Input acts while
+/// [`crate::pause::Play::Running`] holds (including under `GameActive 0`), while the Esc menu and
+/// P-pause (`Play::Paused`, #2877) leave it.
 fn dismiss(
     mut commands: Commands,
     shown: Option<Res<Shown>>,
@@ -1500,10 +1536,8 @@ fn dismiss(
         return;
     };
     let running = play.is_none_or(|play| *play.get() == crate::pause::Play::Running);
-    let pressed = running
-        && shown.functions.is_empty()
-        && (keys.just_pressed(crate::controls::Action::Confirm)
-            || buttons.get_just_pressed().next().is_some());
+    let confirm = running && keys.just_pressed(crate::controls::Action::Confirm);
+    let mouse = running && buttons.get_just_pressed().next().is_some();
     let apart = match (heroes.iter().next(), creatures.get(shown.creature)) {
         (Some(hero), Ok((creature, dies, has_corpse))) => {
             let ended = if shown.corpse {
@@ -1515,7 +1549,11 @@ fn dismiss(
         }
         _ => true,
     };
-    if pressed || apart {
+    if apart {
+        commands.queue(close);
+    } else if confirm && !shown.functions.is_empty() {
+        commands.queue(|world: &mut World| choose(world, 0));
+    } else if (confirm || mouse) && shown.functions.is_empty() {
         commands.queue(close);
     }
 }
@@ -2525,5 +2563,217 @@ mod tests {
         assert_eq!(world.resource::<Shown>().text, "Wilbur\n\nLine.");
         assert!(world.resource::<Shown>().corpse);
         close(world);
+    }
+
+    #[test]
+    fn hostile_within_reach_plus_margin_refuses_talk_and_trader_clicks() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(crate::hud::Pointer(Some(Vec2::ZERO)))
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .init_resource::<Aim>()
+            .init_resource::<Atmospheres>()
+            .add_systems(Update, pick);
+        let hero_size = minds::SIZE;
+        let hero = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                Body::standing(),
+                Size(hero_size),
+            ))
+            .id();
+        let peaceful_mind =
+            || Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (677, 3));
+        let talker = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(100.0, 0.0, 0.0),
+                peaceful_mind(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Talk("auftrag10".into()),
+            ))
+            .id();
+        let trader = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(120.0, 0.0, 0.0),
+                peaceful_mind(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Trades(opensacred_rules::quests::MERCHANT),
+            ))
+            .id();
+        let mut hostile_mind =
+            Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+        hostile_mind.side = 2;
+        assert!(hostile_mind.hostile());
+        let cutoff = minds::reach_f32(hero_size, hostile_mind.size()) + HOSTILE_MARGIN;
+        let hostile = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(cutoff, 0.0, 0.0),
+                hostile_mind,
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id();
+
+        let click = |app: &mut App, target: Entity| {
+            app.world_mut().entity_mut(hero).remove::<Talking>();
+            app.world_mut()
+                .resource_mut::<crate::under_cursor::UnderCursor>()
+                .0 = Some(target);
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.release(MouseButton::Left);
+            buttons.clear();
+            app.world().get::<Talking>(hero).is_some()
+        };
+
+        // Living hostile at `reach + 15` refuses both dialogue and trader clicks.
+        assert!(!click(&mut app, talker));
+        assert!(!click(&mut app, trader));
+
+        // Dead by zero health allows clicking again.
+        app.world_mut().get_mut::<Health>(hostile).unwrap().current = 0;
+        assert!(click(&mut app, talker));
+        assert!(click(&mut app, trader));
+
+        // Alive again with `Dies` still allows clicking.
+        app.world_mut().get_mut::<Health>(hostile).unwrap().current = 50;
+        app.world_mut().entity_mut(hostile).insert(Dies::default());
+        assert!(click(&mut app, talker));
+
+        // Living and beyond `reach + 15` allows clicking.
+        app.world_mut().entity_mut(hostile).remove::<Dies>();
+        *app.world_mut().get_mut::<GlobalTransform>(hostile).unwrap() =
+            GlobalTransform::from_xyz(cutoff + 1.0, 0.0, 0.0);
+        assert!(click(&mut app, talker));
+        assert!(click(&mut app, trader));
+    }
+
+    #[test]
+    fn confirm_chooses_first_button_while_running_or_game_active_zero_but_not_under_pause() {
+        use crate::pause::{Busy, Halt, Play, Still};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<Play>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Still>()
+            .init_resource::<Busy>()
+            .init_resource::<Halt>()
+            .init_resource::<scripts::Infos>()
+            .init_resource::<scripts::Popups>()
+            .init_resource::<scripts::ObjStates>()
+            .init_resource::<scripts::BuildingStates>()
+            .init_resource::<scripts::Healths>()
+            .init_resource::<scripts::WorldRecords>()
+            .add_systems(Update, dismiss);
+        app.world_mut().insert_non_send(scripts::live_of(&[
+            (
+                "start.luau",
+                "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+            ),
+            (
+                "btn.luau",
+                "local F = {}\n\
+                 F[\"btn_first\"] = function()\n\
+                 info_player { _0B = 0, _01 = \"first\" }\n\
+                 return true\n\
+                 end\n\
+                 F[\"btn_second\"] = function()\n\
+                 info_player { _0B = 0, _01 = \"second\" }\n\
+                 return true\n\
+                 end\n\
+                 return F",
+            ),
+        ]));
+        let hero = app
+            .world_mut()
+            .spawn((Body::standing(), Transform::default()))
+            .id();
+        let npc = app
+            .world_mut()
+            .spawn(Transform::from_xyz(100.0, 0.0, 0.0))
+            .id();
+        let show = |app: &mut App| {
+            let root = app.world_mut().spawn_empty().id();
+            app.world_mut()
+                .entity_mut(hero)
+                .insert(Talking::with(npc, true));
+            app.insert_resource(Shown {
+                root,
+                creature: npc,
+                corpse: false,
+                functions: vec!["btn_first".into(), "btn_second".into()],
+                text: "Pick".into(),
+                labels: vec!["First".into(), "Second".into()],
+            });
+        };
+        let press_enter = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Enter);
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::Enter);
+            keys.clear();
+        };
+        let ran =
+            |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<scripts::Infos>().0);
+
+        // 1. Under Esc menu (`Play::Paused`), Enter does nothing.
+        show(&mut app);
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        app.update();
+        press_enter(&mut app);
+        assert!(app.world().contains_resource::<Shown>());
+        assert!(ran(&mut app).is_empty());
+
+        // 2. Under P-pause (`Play::Paused` + `Busy`), Enter does nothing.
+        app.world_mut().resource_mut::<Busy>().0 = true;
+        press_enter(&mut app);
+        assert!(app.world().contains_resource::<Shown>());
+        assert!(ran(&mut app).is_empty());
+        app.world_mut().resource_mut::<Busy>().0 = false;
+
+        // 3. In `Play::Running`, Enter closes the window and runs button 0.
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Running);
+        app.update();
+        app.update();
+        press_enter(&mut app);
+        assert!(!app.world().contains_resource::<Shown>());
+        assert!(app.world().get::<Talking>(hero).is_none());
+        assert_eq!(ran(&mut app), vec![(0, "first".into())]);
+
+        // 4. Under `GameActive 0` (`Play::Running` with `Time<Virtual>` paused), Enter still runs
+        // button 0.
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        show(&mut app);
+        press_enter(&mut app);
+        assert!(!app.world().contains_resource::<Shown>());
+        assert_eq!(ran(&mut app), vec![(0, "first".into())]);
     }
 }
