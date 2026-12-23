@@ -659,31 +659,29 @@ impl GroupState {
     }
 }
 
-/// Puts the play's `CreateNPC`s and `CreateObj`s placed at a creature's place (`0x04` of
-/// `CPOS:HERO` or `CPOS:<name>`, the field reader at `0x474222`, `0x474295`; #1046) on that
-/// creature's cell and floor as the records run, as `at` finds them by the creature's name, the
-/// hero's for none, which `at` moves on the ground to a free point about the hero where another
-/// creature stands in its cell (`0x45FF80`, `paths::about_hero`, #2858); one whose creature is
-/// not found keeps its name, which places nothing.
+/// Resolves `CPOS:HERO` and `CPOS:<name>` across all record kinds and position tags (`0x04`,
+/// `0x0C`, `0x0D`, `0x3C`; the field reader at `0x474222`, `0x474295`; #1046) onto that hero's,
+/// creature's, or object's cell and floor as the records run, as `at` finds them by lower-case
+/// name (`None` the hero's, which `at` moves on the ground to a free point about the hero where
+/// another creature stands in its cell, `0x45FF80`, `paths::about_hero`, #2858); unresolved names
+/// keep their text.
 pub(super) fn locate(records: &mut [Record], at: impl Fn(Option<&str>) -> Option<(i32, i32, i32)>) {
-    for record in records
-        .iter_mut()
-        .filter(|record| record.kind == CREATE_NPC || record.kind == CREATE_OBJ)
-    {
+    for record in records.iter_mut() {
         let Body::Operands(ops) = &mut record.body else {
             continue;
         };
-        // Not followed (#6035): CPOS:<name> (0x474222, 0x474295) resolves non-creature objects as
-        // well as creatures and applies to tags 0x0C, 0x0D and 0x3C across all record kinds.
-        for op in ops.iter_mut().filter(|op| op.tag == 0x04) {
+        for op in ops
+            .iter_mut()
+            .filter(|op| matches!(op.tag, 0x04 | 0x0C | 0x0D | 0x3C))
+        {
             let (Value::Name(name) | Value::Str(name)) = &op.value else {
                 continue;
             };
             let lower = name.to_ascii_lowercase();
-            let Some(creature) = lower.strip_prefix(CREATURE_POSITION) else {
+            let Some(target) = lower.strip_prefix(CREATURE_POSITION) else {
                 continue;
             };
-            let found = at((creature != "hero").then_some(creature));
+            let found = at((target != "hero").then_some(target));
             if let Some((x, y, floor)) = found {
                 op.value = Value::I32x3([x, y, floor]);
             }

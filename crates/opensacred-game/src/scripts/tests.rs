@@ -3287,3 +3287,157 @@ fn set_npc_state_uses_last_tag_for_name_knockout_bleeding_and_home_and_defers_an
     let eff = live.run_named("deferred_obj_sparks");
     assert!(eff.particles.is_empty());
 }
+
+#[test]
+fn dec_var_subtracts_literal_or_var_defaults_to_one_clamps_zero_and_creates_missing() {
+    let mut live = live_of(&[(
+        "decvar.luau",
+        "local F = {}\n\
+         F[\"run\"] = function()\n\
+           set_var { _01 = \"hp\", _0B = 10 }\n\
+           dec_var { _01 = \"hp\", _0B = 3 }\n\
+           set_var { _01 = \"after_lit\", _01_copy = true }\n\
+           return true\n\
+         end\n\
+         F[\"step_default\"] = function()\n\
+           dec_var { _01 = \"hp\" }\n\
+           return true\n\
+         end\n\
+         F[\"step_var\"] = function()\n\
+           set_var { _01 = \"step\", _0B = 4 }\n\
+           dec_var { _01 = { \"hp\", \"step\" } }\n\
+           return true\n\
+         end\n\
+         F[\"clamp\"] = function()\n\
+           dec_var { _01 = \"hp\", _0B = 99 }\n\
+           dec_var { _01 = \"missing_var\", _0B = 5 }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    live.run_named("run");
+    assert_eq!(live.state.variables.get("hp"), Some(7));
+    live.run_named("step_default");
+    assert_eq!(live.state.variables.get("hp"), Some(6));
+    live.run_named("step_var");
+    assert_eq!(live.state.variables.get("hp"), Some(2));
+    live.run_named("clamp");
+    assert_eq!(live.state.variables.get("hp"), Some(0));
+    assert_eq!(live.state.variables.get("missing_var"), Some(0));
+}
+
+#[test]
+fn if_0x48_loc_rg_checks_def_pos_x_or_missing_true_and_0x3a_ands_repeated_pairs() {
+    let mut live = live_of(&[(
+        "if_gaps.luau",
+        "local F = {}\n\
+         F[\"check_loc\"] = function()\n\
+           if test { _48 = { 0, \"LOC_RG1_ZIEL1\" } } then\n\
+             set_var { _01 = \"missing_zero\", _0B = 1 }\n\
+           end\n\
+           if test { _48 = { 99, \"loc_rg1_ziel1\" } } then\n\
+             set_var { _01 = \"missing_99\", _0B = 1 }\n\
+           end\n\
+           def_pos { _01 = \"LOC_RG1_ZIEL1\", _0B = { 3205, 2910 } }\n\
+           if test { _48 = { 0, \"LOC_RG1_ZIEL1\" } } then\n\
+             set_var { _01 = \"set_zero\", _0B = 1 }\n\
+           end\n\
+           if test { _48 = { 3205, \"LOC_RG1_ZIEL1\" } } then\n\
+             set_var { _01 = \"set_x\", _0B = 1 }\n\
+           end\n\
+           if test { _48 = { 2910, \"LOC_RG1_ZIEL1\" } } then\n\
+             set_var { _01 = \"set_y\", _0B = 1 }\n\
+           end\n\
+           if test { _6D = { 0, \"LOC_RG1_ZIEL1\" } } then\n\
+             set_var { _01 = \"gt_loc\", _0B = 1 }\n\
+           end\n\
+           return true\n\
+         end\n\
+         F[\"check_3a\"] = function()\n\
+           if test { _3A = { { \"HERO\", \"res:17527\" }, { \"HERO\", \"res:17526\" } } } then\n\
+             set_var { _01 = \"both_held\", _0B = 1 }\n\
+           else\n\
+             set_var { _01 = \"both_held\", _0B = 0 }\n\
+           end\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    live.run_named("check_loc");
+    assert_eq!(live.state.variables.get("missing_zero"), Some(1));
+    assert_eq!(live.state.variables.get("missing_99"), Some(1));
+    assert_eq!(live.state.variables.get("set_zero"), None);
+    assert_eq!(live.state.variables.get("set_x"), Some(1));
+    assert_eq!(live.state.variables.get("set_y"), None);
+    assert_eq!(live.state.variables.get("gt_loc"), None);
+
+    // Repeated `_3A` requires both items to be held (logical AND).
+    live.run_named("check_3a");
+    assert_eq!(live.state.variables.get("both_held"), Some(0));
+
+    live.state.items.add(6001, "res:17527");
+    live.run_named("check_3a");
+    assert_eq!(live.state.variables.get("both_held"), Some(0));
+
+    live.carried.insert("res:17526".into());
+    live.run_named("check_3a");
+    assert_eq!(live.state.variables.get("both_held"), Some(1));
+}
+
+#[test]
+fn tags_spot_resolves_cpos_for_hero_creatures_and_non_creature_objects() {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<ObjStates>()
+        .init_resource::<BuildingStates>()
+        .init_resource::<Healths>()
+        .init_resource::<WorldRecords>()
+        .init_resource::<HeroHome>()
+        .init_resource::<Infos>()
+        .init_resource::<Popups>()
+        .add_message::<ScriptSound>()
+        .add_message::<ScriptLine>()
+        .add_message::<Partikel>()
+        .add_message::<crate::knockouts::KnockOut>()
+        .add_message::<crate::effects::ScriptBleeding>()
+        .add_message::<crate::compass::GroupAsked>()
+        .add_message::<Remark>()
+        .add_message::<crate::pickup::Given>()
+        .add_message::<crate::stashes::RandomItem>()
+        .add_message::<crate::rewards::QuestWon>();
+    app.world_mut().insert_non_send(live_of(&[(
+        "cpos.luau",
+        "local F = {}\n\
+         F[\"use_cpos\"] = function()\n\
+           set_base_trigger { _01 = \"tr_cpos\", _0C = \"CPOS:crate_obj\", _0D = \"CPOS:npc_one\" }\n\
+           teleport { _01 = \"HERO\", _04 = \"CPOS:crate_obj\" }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]));
+    let hero = app
+        .world_mut()
+        .spawn((
+            crate::hero::Body::standing(),
+            Transform::from_translation(iso::ground(10.5, 10.5)),
+        ))
+        .id();
+    app.world_mut().spawn((
+        ScriptName("npc_one".into()),
+        Transform::from_translation(iso::ground(25.5, 35.5)),
+    ));
+    app.world_mut().spawn((
+        npcs::ObjectName("crate_obj".into()),
+        Transform::from_translation(iso::ground(20.5, 30.5)),
+        crate::buildings::Layered {
+            building: None,
+            layer: 2,
+            open: false,
+        },
+    ));
+    run_function(app.world_mut(), "use_cpos").unwrap();
+    let live = app.world().get_non_send::<Live>().unwrap();
+    assert_eq!(live.state.triggers.at((22, 32), 2), Some("tr_cpos"));
+    let hero_pos = app.world().get::<Transform>(hero).unwrap().translation;
+    assert_eq!(paths::cell_of(hero_pos.x, hero_pos.z), (20, 30));
+}

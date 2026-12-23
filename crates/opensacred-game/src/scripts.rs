@@ -332,7 +332,7 @@ impl Partikel {
         let (at, cell) = match creature {
             Some(creature) => (Some(creature), None),
             None => {
-                let (x, y, _) = tags.spot("_04", positions)?;
+                let (x, y, _) = tags.spot("_04", positions, None)?;
                 (None, Some((x, y)))
             }
         };
@@ -855,6 +855,10 @@ pub struct Live {
     /// The script names of the items that the hero carries, by which `0x3A` answers besides the
     /// list of the main quest's items ([`carried`], #3147), taken at each frame.
     carried: HashSet<String>,
+    /// The world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
+    /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`),
+    /// taken at each frame and before direct world runs.
+    spots: HashMap<String, (i32, i32, i32)>,
     /// Whether a talk's dialogue function runs ([`Self::talk`]).
     talking: bool,
     /// The scripts' modes as the last run left them, which the next begins in ([`Mode`], #1892).
@@ -908,6 +912,7 @@ impl Live {
             living: HashSet::new(),
             party: HashSet::new(),
             carried: HashSet::new(),
+            spots: HashMap::new(),
             talking: false,
             mode: started.mode,
             flags: Vec::new(),
@@ -1305,6 +1310,7 @@ impl Live {
         recorder.living = Some(&self.living);
         recorder.party = Some(&self.party);
         recorder.carried = Some(&self.carried);
+        recorder.spots = Some(&self.spots);
         recorder.talking = self.talking;
         recorder.mode = self.mode;
         let outcome = match self.runtime.call_entry(&canonical, entry, &mut recorder) {
@@ -1579,6 +1585,8 @@ struct Recorder<'a> {
     party: Option<&'a HashSet<String>>,
     /// The script names of the items that the hero carries, in the play; at the start, none.
     carried: Option<&'a HashSet<String>>,
+    /// The cells and floors of `"hero"`, creatures, and non-creature objects for `CPOS:<name>`.
+    spots: Option<&'a HashMap<String, (i32, i32, i32)>>,
     window: Window,
     infos: Vec<(i32, String)>,
     popups: Vec<Begins>,
@@ -1657,6 +1665,7 @@ impl<'a> Recorder<'a> {
             living: None,
             party: None,
             carried: None,
+            spots: None,
             window: Window::default(),
             infos: Vec::new(),
             popups: Vec::new(),
@@ -2150,6 +2159,24 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
+            "dec_var" => {
+                let names = tags.names("_01", variables);
+                let step = match (tags.numbers("_0B").last(), names.get(1)) {
+                    (Some(&step), _) => step,
+                    (None, Some(other)) => variables.value(other),
+                    (None, None) => 1,
+                };
+                if let Some(name) = names.first() {
+                    // Subtracts `step`, clamping below 0 to 0, and creates a missing variable at 0
+                    // (`0x49CEC0`; docs/re/netscript.md, "Variables and groups").
+                    let value = match variables.get(name) {
+                        Some(old) => old.saturating_sub(step).max(0),
+                        None => 0,
+                    };
+                    variables.set(name, value);
+                }
+                Handled::Done
+            }
             // A quest's log entry's title or line (`QuestBook`, 53, `0x496080`): the text, then
             // the quest's number and the line's index (docs/decisions/netscript.md, "QuestBook
             // reads tags 0x01 and 0x0B alone").
@@ -2245,7 +2272,7 @@ impl Host for Recorder<'_> {
                 };
                 // Its place a cell or a `DefPos`'s name, as any record's (`0x472BC0`; #2455):
                 // quest 61's elements lie at named places.
-                if let Some((x, y, floor)) = tags.spot("_04", &self.state.positions) {
+                if let Some((x, y, floor)) = tags.spot("_04", &self.state.positions, self.spots) {
                     let function = tags.texts("_41").first().copied().unwrap_or_default();
                     let corner = |key: &str| {
                         let numbers = tags.numbers(key);
@@ -2275,12 +2302,13 @@ impl Host for Recorder<'_> {
             }
             "set_base_trigger" => {
                 let positions = &self.state.positions;
+                let spots = self.spots;
                 // Each `0C` or `04` puts the first corner anew, and the other corner, where no
                 // `0D` gives it, is the first of them (`0x4819A0`, #2588, #6005).
                 let corners: Vec<(i32, i32, i32)> =
                     if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
-                        let mut c_spots = tags.raw_spots("_0C", positions).into_iter();
-                        let mut p_spots = tags.raw_spots("_04", positions).into_iter();
+                        let mut c_spots = tags.raw_spots("_0C", positions, spots).into_iter();
+                        let mut p_spots = tags.raw_spots("_04", positions, spots).into_iter();
                         let mut out = Vec::new();
                         for tag in order {
                             let spot = match tag {
@@ -2294,14 +2322,14 @@ impl Host for Recorder<'_> {
                         }
                         out
                     } else {
-                        tags.spots("_04", positions)
+                        tags.spots("_04", positions, spots)
                             .into_iter()
-                            .chain(tags.spots("_0C", positions))
+                            .chain(tags.spots("_0C", positions, spots))
                             .collect()
                     };
                 let first = corners.last().copied();
                 let second = tags
-                    .spot("_0D", positions)
+                    .spot("_0D", positions, spots)
                     .or_else(|| (corners.len() > 1).then(|| corners[0]))
                     .map(|(x, y, _)| (x, y));
                 if let (Some(name), Some(first)) = (tags.texts("_01").first(), first) {
@@ -2311,12 +2339,16 @@ impl Host for Recorder<'_> {
             }
             "del_base_trigger" => {
                 let positions = &self.state.positions;
+                let spots = self.spots;
                 // The lower of the corners given (`0x4817F0`).
-                let about = [tags.spot("_0C", positions), tags.spot("_0D", positions)]
-                    .into_iter()
-                    .flatten()
-                    .map(|(x, y, _)| (x, y))
-                    .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
+                let about = [
+                    tags.spot("_0C", positions, spots),
+                    tags.spot("_0D", positions, spots),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|(x, y, _)| (x, y))
+                .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
                 if let Some(name) = tags.texts("_01").first() {
                     self.state.triggers.delete(name, about);
                 }
@@ -2336,7 +2368,7 @@ impl Host for Recorder<'_> {
                 // (0x4A2B40) also accept raw world coordinates via tag 0x20.
                 let spot = ["_04", "_0C", "_0D"]
                     .iter()
-                    .find_map(|key| tags.spot(key, positions));
+                    .find_map(|key| tags.spot(key, positions, self.spots));
                 match spot {
                     // Under the anim mode it waits its turn in the hero's queue, which `npcs`
                     // keeps (seen: `annehmen2003`'s after its walk, #1280).
@@ -2429,7 +2461,7 @@ impl Host for Recorder<'_> {
                     });
                 }
                 if let (Some(word), Some((x, y, _))) =
-                    (word, tags.spot("_04", &self.state.positions))
+                    (word, tags.spot("_04", &self.state.positions, self.spots))
                 {
                     self.buildings.push(((x, y), word));
                 }
@@ -2741,8 +2773,6 @@ impl Host for Recorder<'_> {
             }
             // Not followed (#6033): DeleteFunktionBlock (14, 0x46BA90) with string operands or
             // 0x0B marks named/running functions done.
-            // Not followed (#6034): DecVar (76, 0x49CEC0) decrements a variable, clamping below 0
-            // to 0.
             _ => Handled::Done,
         }
     }
@@ -2775,10 +2805,18 @@ impl Host for Recorder<'_> {
     }
 }
 
-/// Resolves one cell or `DefPos` operand to `(x, y, layer)`.
-fn spot_of(operand: &Operand, positions: &quests::Positions) -> Option<(i32, i32, i32)> {
+/// Resolves one cell, `CPOS:<name>`, or `DefPos` operand to `(x, y, layer)`.
+fn spot_of(
+    operand: &Operand,
+    positions: &quests::Positions,
+    spots: Option<&HashMap<String, (i32, i32, i32)>>,
+) -> Option<(i32, i32, i32)> {
     match operand {
         Operand::Text(name) => {
+            let lower = name.to_ascii_lowercase();
+            if let Some(target) = lower.strip_prefix("cpos:") {
+                return spots.and_then(|spots| spots.get(target).copied());
+            }
             let place = positions.place(name)?;
             Some((place.cell.0, place.cell.1, place.level))
         }
@@ -2865,34 +2903,54 @@ impl Tags<'_> {
             .collect()
     }
 
-    /// The cell of the tag `key`: its numbers `(x, y)` or `(x, y, layer)`, or the cell and the
-    /// level of the place its `DefPos` name names (`quests::Place`), as the operand reader gives a
-    /// cell (`+0xA860` to `+0xA868`), the layer 0 where it is missing. A place's radius is not
-    /// drawn here: a `Teleport` or an `NPC_Goto` to one goes to its cell
-    /// (docs/decisions/netscript.md, "Places' cells drawn by their records").
-    fn spot(&self, key: &str, positions: &quests::Positions) -> Option<(i32, i32, i32)> {
-        self.spots(key, positions).into_iter().next()
+    /// The cell of the tag `key`: its numbers `(x, y)` or `(x, y, layer)`, a `CPOS:<name>`
+    /// creature or object's cell and floor (`0x474222`, `0x474295`), or the cell and the level of
+    /// the place its `DefPos` name names (`quests::Place`), as the operand reader gives a cell
+    /// (`+0xA860` to `+0xA868`), the layer 0 where it is missing. A place's radius is not drawn
+    /// here: a `Teleport` or an `NPC_Goto` to one goes to its cell (docs/decisions/netscript.md,
+    /// "Places' cells drawn by their records").
+    fn spot(
+        &self,
+        key: &str,
+        positions: &quests::Positions,
+        spots: Option<&HashMap<String, (i32, i32, i32)>>,
+    ) -> Option<(i32, i32, i32)> {
+        self.spots(key, positions, spots).into_iter().next()
     }
 
-    /// Every cell or `DefPos` spot of the tag `key` in record order, keeping one entry per operand
-    /// (`None` for an unresolved `DefPos` name) so callers walking `order` stay aligned.
-    fn raw_spots(&self, key: &str, positions: &quests::Positions) -> Vec<Option<(i32, i32, i32)>> {
+    /// Every cell, `CPOS:<name>`, or `DefPos` spot of the tag `key` in record order, keeping one
+    /// entry per operand (`None` for an unresolved name) so callers walking `order` stay aligned.
+    fn raw_spots(
+        &self,
+        key: &str,
+        positions: &quests::Positions,
+        spots: Option<&HashMap<String, (i32, i32, i32)>>,
+    ) -> Vec<Option<(i32, i32, i32)>> {
         let Some(operand) = self.0.and_then(|tags| tags.get(key)) else {
             return Vec::new();
         };
-        if let Some(one) = spot_of(operand, positions) {
+        if let Some(one) = spot_of(operand, positions, spots) {
             return vec![Some(one)];
         }
         match operand {
-            Operand::List(list) => list.iter().map(|item| spot_of(item, positions)).collect(),
+            Operand::List(list) => list
+                .iter()
+                .map(|item| spot_of(item, positions, spots))
+                .collect(),
             _ => vec![None],
         }
     }
 
-    /// Every resolved cell or `DefPos` spot of the tag `key` in record order, supporting both
-    /// single operands and repeated lists of `DefPos` names or `[x, y(, layer)]` tuples (#6005).
-    fn spots(&self, key: &str, positions: &quests::Positions) -> Vec<(i32, i32, i32)> {
-        self.raw_spots(key, positions)
+    /// Every resolved cell, `CPOS:<name>`, or `DefPos` spot of the tag `key` in record order,
+    /// supporting both single operands and repeated lists of names or `[x, y(, layer)]` tuples
+    /// (#6005).
+    fn spots(
+        &self,
+        key: &str,
+        positions: &quests::Positions,
+        spots: Option<&HashMap<String, (i32, i32, i32)>>,
+    ) -> Vec<(i32, i32, i32)> {
+        self.raw_spots(key, positions, spots)
             .into_iter()
             .flatten()
             .collect()
@@ -2959,23 +3017,31 @@ impl Tags<'_> {
                 continue;
             }
             // `0x3A`: the creature holds the named object, the hero by its list of the main
-            // quest's items (#1257) or its 256 slots, the items it carries (#3147); another
-            // creature never (docs/decisions/netscript.md, "Only a held item answers 0x3A").
-            // Not followed (#6037): IF 0x48 (0x4987B0) looks up LOC_RG* names in the DefPos table
-            // (+0x334), and IF 0x3A checks every repeated 0x3A pair (and non-hero inventory slots).
+            // quest's items (#1257) or its 256 slots, the items it carries (#3147); every repeated
+            // `0x3A` pair must hold (`0x4987B0`), and non-hero creatures are omitted
+            // (docs/decisions/netscript.md, "Only a held item answers 0x3A").
             if key == "_3A" {
-                let Operand::List(pair) = operand else {
-                    return Handled::Unknown;
+                let pairs: Vec<&Operand> = match operand {
+                    Operand::List(list) if list.iter().all(|t| matches!(t, Operand::List(_))) => {
+                        list.iter().collect()
+                    }
+                    one => vec![one],
                 };
-                let [Operand::Text(creature), Operand::Text(name)] = pair.as_slice() else {
-                    return Handled::Unknown;
-                };
-                let holds = creature.eq_ignore_ascii_case("hero")
-                    && (state.items.holds(name)
-                        || carried.is_some_and(|carried| carried.contains(&name.to_lowercase())));
-                bevy::log::debug!("scripts: {creature} holds {name}: {holds}");
-                if !holds {
-                    return Handled::Answer(false);
+                for pair in pairs {
+                    let Operand::List(pair) = pair else {
+                        return Handled::Unknown;
+                    };
+                    let [Operand::Text(creature), Operand::Text(name)] = pair.as_slice() else {
+                        return Handled::Unknown;
+                    };
+                    let holds = creature.eq_ignore_ascii_case("hero")
+                        && (state.items.holds(name)
+                            || carried
+                                .is_some_and(|carried| carried.contains(&name.to_lowercase())));
+                    bevy::log::debug!("scripts: {creature} holds {name}: {holds}");
+                    if !holds {
+                        return Handled::Answer(false);
+                    }
                 }
                 continue;
             }
@@ -3029,8 +3095,26 @@ impl Tags<'_> {
                 let [Operand::Number(n), Operand::Text(name)] = pair.as_slice() else {
                     return Handled::Unknown;
                 };
-                let (Some(n), Some(value)) = (int(*n), variables.get(&expand(name, variables)))
-                else {
+                let expanded = expand(name, variables);
+                // `0x48` with a `LOC_RG*` name (case-insensitive, 6 bytes) looks up `DefPos`
+                // (`+0x334`) instead of `Variables`: holds when missing, else holds when `x == n`
+                // (`0x4987B0`; docs/re/netscript.md, "Variables and groups").
+                if key == "_48"
+                    && expanded
+                        .get(..6)
+                        .is_some_and(|head| head.eq_ignore_ascii_case("loc_rg"))
+                {
+                    let Some(n) = int(*n) else {
+                        return Handled::Answer(false);
+                    };
+                    if let Some(numbers) = state.positions.get(&expanded)
+                        && numbers.first().copied() != Some(n)
+                    {
+                        return Handled::Answer(false);
+                    }
+                    continue;
+                }
+                let (Some(n), Some(value)) = (int(*n), variables.get(&expanded)) else {
                     return Handled::Answer(false);
                 };
                 let bits = u32::from_ne_bytes(value.to_ne_bytes());
@@ -3349,10 +3433,12 @@ fn carry_out(
 ) -> Result<Vec<String>, String> {
     let (effects, first, timers) = {
         let living = living_in(world);
+        let spots = spots_in(world);
         let mut live = world
             .get_non_send_mut::<Live>()
             .ok_or("the scripts do not run")?;
         live.living = living;
+        live.spots = spots;
         let (effects, first) = run(&mut live)?;
         let now = live.state.timers.minutes();
         let timers: Vec<String> = live
@@ -3378,6 +3464,100 @@ fn living_in(world: &mut World) -> HashSet<u32> {
     let mut minds = world.query_filtered::<&Mind, Without<Dies>>();
     let minds: Vec<Mind> = minds.iter(world).cloned().collect();
     living_groups(world.get_resource::<npcs::Npcs>(), minds.iter())
+}
+
+/// The current world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
+/// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`).
+fn spots_in(world: &mut World) -> HashMap<String, (i32, i32, i32)> {
+    let mut out = HashMap::new();
+    let hero = {
+        let mut heroes = world.query::<(Entity, &Transform, &Body)>();
+        heroes
+            .iter(world)
+            .next()
+            .map(|(entity, at, body)| (entity, at.translation, body.level()))
+    };
+    let floor_of = |world: &World, level| {
+        world
+            .get_resource::<Heights>()
+            .and_then(|heights| heights.floor(level))
+            .map_or(0, |(_, floor)| i32::from(floor))
+    };
+    if let Some((entity, pos, level)) = hero {
+        let spot = match world.get_resource::<Heights>() {
+            Some(heights) => {
+                let crowd = world.get_resource::<crate::crowd::Crowd>();
+                let ((x, y), floor) =
+                    crate::paths::about_hero((entity, pos, level), (heights, crowd), true);
+                (x, y, floor)
+            }
+            None => {
+                let (x, y) = paths::cell_of(pos.x, pos.z);
+                (x, y, 0)
+            }
+        };
+        out.insert("hero".to_owned(), spot);
+    }
+    let named_creatures: Vec<(
+        String,
+        bevy::prelude::Vec3,
+        crate::terrain::Level,
+        Option<i32>,
+    )> = {
+        let mut q = world.query::<(
+            &ScriptName,
+            &Transform,
+            Option<&crate::crowd::InTheWay>,
+            Option<&crate::buildings::Layered>,
+        )>();
+        q.iter(world)
+            .map(|(name, at, way, layered)| {
+                (
+                    name.0.to_ascii_lowercase(),
+                    at.translation,
+                    way.and_then(|way| way.level),
+                    layered.map(|layered| layered.layer),
+                )
+            })
+            .collect()
+    };
+    for (name, pos, level, layer) in named_creatures {
+        let (x, y) = paths::cell_of(pos.x, pos.z);
+        let floor = layer.unwrap_or_else(|| floor_of(world, level));
+        out.entry(name).or_insert((x, y, floor));
+    }
+    let named_objects: Vec<(
+        String,
+        bevy::prelude::Vec3,
+        crate::terrain::Level,
+        Option<i32>,
+    )> = {
+        let mut q = world.query::<(
+            &npcs::ObjectName,
+            Option<&Transform>,
+            Option<&npcs::Object>,
+            Option<&crate::buildings::Layered>,
+        )>();
+        q.iter(world)
+            .filter_map(|(name, at, object, layered)| {
+                let pos = at
+                    .map(|at| at.translation)
+                    .or_else(|| object.map(|object| object.at))?;
+                Some((
+                    name.0.to_ascii_lowercase(),
+                    pos,
+                    object.and_then(|object| object.level),
+                    layered.map(|layered| layered.layer),
+                ))
+            })
+            .collect()
+    };
+    for (name, pos, level, layer) in named_objects {
+        let (x, y) = paths::cell_of(pos.x, pos.z);
+        let floor = layer.unwrap_or_else(|| floor_of(world, level));
+        out.entry(name).or_insert((x, y, floor));
+    }
+    out
 }
 
 /// Hands `effects` on to the modules that carry them out, the hero put where the last teleport
@@ -3470,9 +3650,11 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
 /// function.
 pub fn speak(world: &mut World, dialogue: &str) -> Option<Window> {
     let living = living_in(world);
+    let spots = spots_in(world);
     let effects = {
         let mut live = world.get_non_send_mut::<Live>()?;
         live.living = living;
+        live.spots = spots;
         live.talk(dialogue)?
     };
     // Its sounds play as its window opens (`talk`).
@@ -3486,11 +3668,13 @@ pub fn speak(world: &mut World, dialogue: &str) -> Option<Window> {
 /// creature (`0x499DA0`, `0x46BA90(index, 0, 0)`; #1028), what it did to the world carried out.
 pub fn answer(world: &mut World, function: &str) {
     let living = living_in(world);
+    let spots = spots_in(world);
     let effects = {
         let Some(mut live) = world.get_non_send_mut::<Live>() else {
             return;
         };
         live.living = living;
+        live.spots = spots;
         live.answer(function)
     };
     hand_world(world, effects);
@@ -3669,6 +3853,84 @@ fn carried(
     let carried = pack.carried_names(sets.as_deref());
     if live.carried != carried {
         live.carried = carried;
+    }
+}
+
+/// Takes the cells and floors of `"hero"`, named creatures, and named non-creature objects for
+/// `CPOS:<name>` operands (`0x474222`, `0x474295`) at each frame, before scripts run.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+fn cpos(
+    live: Option<NonSendMut<Live>>,
+    heights: Option<Res<Heights>>,
+    crowd: Option<Res<crate::crowd::Crowd>>,
+    heroes: Query<(Entity, &Transform, &Body)>,
+    creatures: Query<(
+        &ScriptName,
+        &Transform,
+        Option<&crate::crowd::InTheWay>,
+        Option<&crate::buildings::Layered>,
+    )>,
+    objects: Query<(
+        &npcs::ObjectName,
+        Option<&Transform>,
+        Option<&npcs::Object>,
+        Option<&crate::buildings::Layered>,
+    )>,
+) {
+    let Some(mut live) = live else {
+        return;
+    };
+    let floor_of = |level| {
+        heights
+            .as_deref()
+            .and_then(|heights| heights.floor(level))
+            .map_or(0, |(_, floor)| i32::from(floor))
+    };
+    let mut next = HashMap::new();
+    if let Some((entity, at, body)) = heroes.iter().next() {
+        let spot = match heights.as_deref() {
+            Some(heights) => {
+                let ((x, y), floor) = crate::paths::about_hero(
+                    (entity, at.translation, body.level()),
+                    (heights, crowd.as_deref()),
+                    true,
+                );
+                (x, y, floor)
+            }
+            None => {
+                let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
+                (x, y, 0)
+            }
+        };
+        next.insert("hero".to_owned(), spot);
+    }
+    for (name, at, way, layered) in &creatures {
+        let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
+        let floor = layered
+            .map(|layered| layered.layer)
+            .unwrap_or_else(|| floor_of(way.and_then(|way| way.level)));
+        next.entry(name.0.to_ascii_lowercase())
+            .or_insert((x, y, floor));
+    }
+    for (name, at, object, layered) in &objects {
+        let Some(pos) = at
+            .map(|at| at.translation)
+            .or_else(|| object.map(|object| object.at))
+        else {
+            continue;
+        };
+        let (x, y) = paths::cell_of(pos.x, pos.z);
+        let floor = layered
+            .map(|layered| layered.layer)
+            .unwrap_or_else(|| floor_of(object.and_then(|object| object.level)));
+        next.entry(name.0.to_ascii_lowercase())
+            .or_insert((x, y, floor));
+    }
+    if live.spots != next {
+        live.spots = next;
     }
 }
 
@@ -3984,7 +4246,7 @@ impl Plugin for ScriptsPlugin {
             .add_message::<CinemaFlag>()
             .configure_sets(Update, crate::frame::OnWorld.run_if(no_cinema))
             .add_systems(PostUpdate, hold_mode)
-            .add_systems(PreUpdate, (party, carried, wanted))
+            .add_systems(PreUpdate, (party, carried, cpos, wanted))
             .add_systems(
                 Update,
                 run_due

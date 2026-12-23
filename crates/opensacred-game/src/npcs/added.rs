@@ -302,7 +302,8 @@ impl Npcs {
     }
 
     /// Changes the creatures that the `RegionChange` `change` reaches away from the world
-    /// (`0x4ABFE0`, #1064), each of its area where it stands (`area` the area of a sector): the
+    /// (`0x4ABFE0`, #1064; docs/decisions/netscript.md, "RegionChange reaches unloaded sectors
+    /// and rebuilds stats"), each of its area where it stands (`area` the area of a sector): the
     /// start's, the `Init`s' and the play's placements that are not in the world, where they
     /// went or were made, their health kept as its share ([`health_kept`]), and the fills' living
     /// creatures that went with their sectors. An `Enter`'s, made again at each coming, takes the
@@ -990,7 +991,8 @@ pub(super) fn made_again(commands: &mut Commands, old: Entity, made: Entity) {
 pub struct AreaChanges(pub(super) Vec<quests::AreaChange>);
 
 /// Carries out the play's `RegionChange`s on the creatures in the world (`0x4ABFE0`, #1064;
-/// [`Npcs::add`] those away from it): each creature of a placement that its area's change turns,
+/// [`Npcs::add`] those away from it; docs/decisions/netscript.md, "RegionChange reaches unloaded
+/// sectors and rebuilds stats"): each creature of a placement that its area's change turns,
 /// where it stands now, is made again of the new type in its place, on its floor, with its share
 /// of health, its group, its dialogue and its death's functions, its sector's still; a kept one's
 /// placement changes with it. The followers, hired already or to be hired (#2839), and the

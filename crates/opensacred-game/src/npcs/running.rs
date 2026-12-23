@@ -39,7 +39,7 @@ pub(crate) fn script_records(
             Option<&mut buildings::Layered>,
             (Option<&Called>, Has<crate::riding::OwnHorse>),
         ),
-        (Without<Dies>, Without<hero::Body>),
+        (Without<Dies>, Without<hero::Body>, Without<ObjectName>),
     >,
     (mut queues, real, sounds, mut lines, mut states, mut morphed, mut attacks, mut pending): (
         Query<&mut ScriptQueue>,
@@ -66,7 +66,13 @@ pub(crate) fn script_records(
         >,
         Particles,
         Query<&Trades>,
-        Query<(Entity, &ObjectName)>,
+        Query<(
+            Entity,
+            &ObjectName,
+            Option<&Transform>,
+            Option<&Object>,
+            Option<&crate::buildings::Layered>,
+        )>,
         Query<(Entity, &PlacementIndex), Without<Dies>>,
         (
             Res<fight::Experience>,
@@ -155,6 +161,19 @@ pub(crate) fn script_records(
         let (x, y) = crate::paths::cell_of(at.x, at.z);
         (x, y, floor)
     };
+    let object_at = |name: &str| {
+        objects
+            .iter()
+            .find(|(_, named, ..)| named.0 == name)
+            .and_then(|(_, _, at, object, layered)| {
+                let pos = at
+                    .map(|at| at.translation)
+                    .or_else(|| object.map(|object| object.at))?;
+                let level = object.and_then(|object| object.level);
+                let layer = layered.map(|layered| layered.layer);
+                Some((pos, level, layer))
+            })
+    };
     locate(&mut records, |name| match name {
         None => heroes.iter().next().map(|at| {
             let (hero, level) = bodies
@@ -171,7 +190,8 @@ pub(crate) fn script_records(
             (x, y, floor)
         }),
         // A dying creature still stands where it fell, as its death's function runs while its
-        // object lives on (#1295): quest 204's guard lays its book there.
+        // object lives on (#1295): quest 204's guard lays its book there; non-creature objects
+        // (`ObjectName`) resolve too (`0x474222`, `0x474295`).
         Some(name) => creatures
             .iter()
             .find(|(_, named, ..)| named.is_some_and(|named| named.0 == name))
@@ -185,6 +205,11 @@ pub(crate) fn script_records(
                     .map(|(_, _, at, way, ..)| {
                         cell_at(at.translation, way.map_or(0, |way| floor_of(way.level)))
                     })
+            })
+            .or_else(|| {
+                object_at(name).map(|(pos, level, layer)| {
+                    cell_at(pos, layer.unwrap_or_else(|| floor_of(level)))
+                })
             }),
     });
     let (born, equipped, into_pack) = match npcs.add(&records, |at| streamer.area(at)) {
@@ -604,7 +629,7 @@ pub(crate) fn script_records(
                     commands.entity(entity).despawn();
                 }
                 // The objects of the name too (`0x497F80`, #2758).
-                for (object, _) in objects.iter().filter(|(_, named)| named.0 == *name) {
+                for (object, ..) in objects.iter().filter(|(_, named, ..)| named.0 == *name) {
                     if gone.insert(object) {
                         commands.entity(object).despawn();
                     }
@@ -827,6 +852,20 @@ pub(crate) fn script_records(
                                 at.translation,
                                 way.and_then(|way| way.level),
                             )
+                        })
+                        .or_else(|| {
+                            dying.iter().find(|(_, named, ..)| named.0 == name).map(
+                                |(_, _, at, way, ..)| {
+                                    crate::script_attacks::Phase::to(
+                                        at.translation,
+                                        way.and_then(|way| way.level),
+                                    )
+                                },
+                            )
+                        })
+                        .or_else(|| {
+                            object_at(&name)
+                                .map(|(pos, level, _)| crate::script_attacks::Phase::to(pos, level))
                         }),
                 };
                 let Some(phase) = to else {
@@ -909,9 +948,15 @@ pub(crate) fn script_records(
                     CastAt::Place(Whither::Creature(None)) => {
                         hero().map(|(_, point)| (Entity::PLACEHOLDER, point))
                     }
-                    CastAt::Place(Whither::Creature(Some(name))) => {
-                        named(name).map(|(_, point)| (Entity::PLACEHOLDER, point))
-                    }
+                    CastAt::Place(Whither::Creature(Some(name))) => named(name)
+                        .map(|(_, point)| (Entity::PLACEHOLDER, point))
+                        .or_else(|| {
+                            dying
+                                .iter()
+                                .find(|(_, named, ..)| named.0 == *name)
+                                .map(|(_, _, at, ..)| (Entity::PLACEHOLDER, at.translation))
+                        })
+                        .or_else(|| object_at(name).map(|(pos, ..)| (Entity::PLACEHOLDER, pos))),
                 };
                 let Some((target, point)) = target else {
                     continue;
@@ -1043,9 +1088,13 @@ pub(crate) fn script_records(
             Whither::Creature(Some(name)) => creatures
                 .iter()
                 .find(|(_, named, ..)| named.is_some_and(|named| &named.0 == name))
-                .map(|(_, _, _, at, _, way, ..)| {
-                    (at.translation, way.and_then(|way| way.level), 1)
-                }),
+                .map(|(_, _, _, at, _, way, ..)| (at.translation, way.and_then(|way| way.level), 1))
+                .or_else(|| {
+                    dying.iter().find(|(_, named, ..)| &named.0 == name).map(
+                        |(_, _, at, way, ..)| (at.translation, way.and_then(|way| way.level), 1),
+                    )
+                })
+                .or_else(|| object_at(name).map(|(pos, level, _)| (pos, level, 1))),
         };
         let Some((to, level, layer)) = spot else {
             continue;

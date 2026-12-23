@@ -548,7 +548,8 @@ impl Makers {
     /// runs (`0x4ABFE0`, #1064): of the type that its pairs turn its type into ([`Self::remade`]),
     /// its items turned with it, the record's flags word and the side it gives; none where no
     /// pair turns its type, or the type has no item or no model. Its values are made anew of the
-    /// new type (**hypothesis**: the original keeps the creature's until they are made again).
+    /// new type (docs/decisions/netscript.md, "RegionChange reaches unloaded sectors and rebuilds
+    /// stats").
     pub(super) fn change(
         &self,
         placement: &Placement,
