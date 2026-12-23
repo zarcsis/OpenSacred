@@ -10,9 +10,11 @@ Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `open
 `0x636C10` tests a cell, given by its global position and a layer: it fetches the cell (`0x634C50`) and returns whether it may be walked on.
 
 - Not when the low nibble of the cell's ground byte (`+0x1F`) is 1 or 2, or its flags (`+0x1E`) have bit 3.
-- A cell with flag bit 2, a door, is looked up by its position and layer (packed as `((x << 14 | y) << 4) | layer`) in a tree of the world's triggers.
-  When it has one, the cell may be walked on when bit 0 of the word at `+0x0A` of the trigger's 16-byte record is set (the table at `+0x268` of the world, whose records also give the buildings' states, docs/re/drawing.md); otherwise the rule above decides.
+- A cell with flag bit 2, a door, is looked up by its position and floor number (`+0x0C`, packed as `((x << 14 | y) << 4) | (floor >= 2 ? floor : 0)`, `0x636C55`–`0x636C7B`) in a tree of the world's triggers.
+  When it has one, bit 0 of the word at `+0x0A` of the trigger's 16-byte record decides directly, bypassing the nibble-1/2 and bit-3 rule (`0x636C7D`–`0x636D12`, the table at `+0x268` of the world, docs/re/drawing.md); otherwise the rule above decides.
   The tree is the scripts' (`0xAB44C8`, `+0x7548` of the script manager at `0xAACF80`), and the scripts' `TriggerPatch` records fill it at run time, setting the flag on the cells they name ("The objects in the way"): the doors of the sector files are not its only cells.
+  Across the 6,050 sectors and 20 trees, 7 ground cells carry static bit 2 with nibble 1 and no `floor < 2` patch (closed by the fallback) and 0 inside-layer cells do (**confirmed** on the files).
+  In the same data, 484 static bit-2 floor-1 entrance cells share key `floor = 0` with `floor == 0` patches, and 4 quest-gate triggers open 7 nibble-2 ground cells that lack static bit 2 (**confirmed** on the files).
 
 **The layers.**
 For layer 0 `0x634C50` returns the sector's own cell.
@@ -202,7 +204,8 @@ The byte `+0x399` has three stores and four reads in the executable, all inside 
   The cells of its row and its column are not tested (**hypothesis**: the test was meant to pass over the cell itself), so a lone closed cell straight beside a cell does not close it to a wide walker, while a wall running beside it does, by its corners; a gap in a wall a cell thick must be three cells wide for the radius 1, and five for 2, to be passed over cells not marked before.
   It differs in two things more: it does not close a change of floor that leads away from the target's floor.
   Also, for a walker with a target (the AI's state 4 or 8 with `+0x104`, or the action 3 or 5 or the AI's state 6 or 11 with `+0x158`), a ground cell whose chain holds a flame of the fire spiral (the type 790, `0x4F8A60`) costs 200.
-  Under the flag `0xAD2510`, a zone of the kind 3 (`0xAD2530`, docs/re/arts.md) scales a step's cost as one of the kind 0 does in both searches (the zones' costs not read further).
+  Under the flag `0xAD2510`, a Ring of Frost zone (kind 3 of `0xAD2530`, docs/re/arts.md) within `|dx| < r` and `|dy| < r` skips the zone centre (unless grid `(0, 0)`) and for rounded distance `d < r` scales the step cost by `(9·r - 9·d) / r` when in `1..=99` (7, 5, 3, 1 for `r = 5`; `0x4F9A8A`–`0x4F9DE3`).
+  The kind-0 and kind-1 zone branches in both `0x4F8AF0` (`0x4F9081`–`0x4F92EB`) and `0x4F9410` are dead code because only kinds 2, 3 and 4 are ever created.
 - **With no way** the line and its search are the narrow ones for every walker ("The search" above), and the walk's own step tests the one cell it comes into (`0x5961F5`).
   So a wide walker with no wide way to its target walks its straight line as far as single cells let it, 14 at the most, and stands there; and within two cells of a narrow place, or with it on the first cells of its line, its search passes it by the marks.
 
@@ -315,7 +318,9 @@ The moving action's sub-states (`+0x152`): 0 an order, 1 moving, 2 the end (then
   Where one fails, it takes one of the two cells beside the step instead, the side ones whose direction from the walker's cell leads on toward the target (their cosines with the line above 0, else above 0.3, else above −0.6), passing over the cells kept at `+0x17C` and `+0x184` (**hypothesis**: the last it stood on), and ends its line there, or stops short where neither is open.
   It ends at the target or at as many units as the walker's speed (`+0x375`), and the action makes its way the two points, the walker's place and the line's end (`0x4F69A5` to `0x4F69DA`): so a walker in the straight mode steps round a closed cell onto one beside its line, a tick at a time, without a search.
   A search that fails sets `+0x175` to 0 (`0x4F6439`) and ends the walk of a creature, while a hero takes the straight mode, which ends unless `0x655920` holds (**hypothesis**: the left button held).
-- **The last argument** of `0x4FABE0`, not 0, fails its straight line at the first step, so that the window is searched at once, as the flag `0xAD2510` does (set for the players' foes near the areas of `0xAD2530`, not read); the searches themselves always take 1.
+- **The last argument** of `0x4FABE0`, not 0, fails its straight line at the first step, so that the window is searched at once, as the flag `0xAD2510` does; the searches themselves always take 1.
+  `0x4F4770` clears `0xAD2510` before each check and sets it to 1 for NPCs (`id > 16`) hostile to the local hero within `2·r` cells per axis of any zone of `0xAD2530` on re-search (`0x4F61E2`–`0x4F628B`) and on straight-mode ticks (`0x4F6867`–`0x4F68F5`).
+  Its order-time check (`0x4F52BA`–`0x4F5357`) filters for dead kind 1 and always stays 0.
   So a way once searched is searched again, never taken straight.
 - **Without a queue** nothing sets the far target again, so a walk toward a target beyond the window ends at its first leg (**confirmed** by code, not seen); a queue's walk sets it at each tick (docs/re/netscript.md, "The anim mode and the creatures' queues"), so that the first test above fires at every tick and the leg moves on with the walker, never reached.
 - `0x4F7710` gives no way, at an order, to a creature of an id above 16 that is neither the local player's follower nor owned and whose own cell fails `0x4EBCA0`; stops one of `+0x1F4 & 0x408` (the townsfolk's modes 8 and `0x400`) sent beyond 1,300, no player's follower, with no way (`0x54E6D0(1, 0)`); and gives the two points to one already in the target's cell on its floor.
@@ -418,7 +423,7 @@ The test of a straight way from a creature to a target, which a creature's attac
 | The launch's test (`0x51D840`): 1086 in a dungeon (`0x51DC57`), an art on an enemy (`0x51DD7B`), an art at a point (`0x51DF44`) | its own for 1086, else the order's target's, 0 for a point alone | 1 |
 | The executors' first run of an art on an enemy with a distance (the record's `+0x4C` 1, `+0x48` above 0): the way to the action's point (`0x502348`, `0x5059EF`, `0x509B6B` to `0x509C73`, `0x50BF36`, `0x50DFE3`, `0x51317C`, `0x51852B`, `0x51B38A`) | the target's where the order names one, else its own | 0, and 1 for the Dwarf's 1078 to 1080 with a weapon of the class 13 or 14 |
 | The executors' jumps, charges and gathering of targets (`0x502530`, `0x505BCC`, `0x50C0D9`, `0x5137DA`, `0x517027`, `0x518859`, `0x51B65D`) | its own | 1 |
-| The Vampiress's executor's other three (`0x512AD1`, `0x5138D0`, `0x513A6E`; not read further) | its own | 0 |
+| The Vampiress's wolf summoning 1026 and 1027 (`0x512AD1`) and two others (`0x5138D0`, `0x513A6E`; not read further) | its own | 0 |
 
 So a creature notices its foe, takes up its fight and shoots along a line of sight, over a fence, the water and a closed gate and across the creatures between, and a jump flies so.
 A chain of strikes, a follower's step and most of the specials ask the ground alone, while the melee's strike from beyond its band, the parry and four of the specials, with another's id, are stopped by a creature on the line, as the hero's reach for a container or an item is by a hostile one.
@@ -439,7 +444,9 @@ The object manager links an object into the chain of its cell as it places it (`
 
 The test takes a cell position and a layer, and goes by the ground's cell there.
 On a cell that is no building's (its flags' bit 0 clear) it asks the cell's own test on the ground and walks the ground cell's chain.
-On a building's cell it asks the cell's own test on the layer given and walks the chains of that cell on every floor of the building in turn (the building's children from `+0x17` on, while a floor's grid holds the cell), not the ground's: a creature on any floor of a building at that cell stops the step by the conditions below.
+On a building's cell (`+0x1E` bit 0) it asks the cell's own test on the layer given (`0x4F7EF5`) and walks every floor of the building in turn (its children from `+0x17` through `+0x1F`, while a floor's grid holds the cell), skipping the ground cell's chain altogether (`0x4F7ED1`–`0x4F816E`).
+At the end of each floor's chain iteration (`0x4F813A`) it tests the current object id against the chain head rather than the next object id (unlike `0x4F8396` on non-building cells), so it inspects only the first object of each floor's chain.
+So on a bit-0 cell, creatures on the ground chain stop nobody, and the head object of any floor's chain stops walkers on the ground and on every other floor of that building (**seen**: docs/re/evidence/movement.md, "Building-cell stepping ignores the ground chain and blocks across floors").
 Before either it refuses the cells of a teleport and of the stairs to a ridden horse, an NPC's horse and a creature of the flags' bits `0xF0` (docs/re/horses.md, "The cells and the buildings").
 
 `0x5941A0`, the creatures' update, tests the cells of a straight line to where the creature heads with the same test (`0x4F7DD0`, at `0x5961F5`), and the way's search tests every cell with it, so a creature goes round a chest, and stops at one that stands in its way.
@@ -451,8 +458,8 @@ So `0x4F7E10` does not stop the hero at a chest, yet the hero still does not pas
 **The chests' cells.**
 The cell keeps the hero off, not the object.
 Every start script creates one trigger closed, `CreateTrigger "chestTrigger" 28:0 27` (type 48, `0x496520`: tag `0x27` clears bit 0 of the state, `0x26` would set it), and names the cells of each chest before its `CreateObj` in a `TriggerPatch 01:"chestTrigger" 2A:(x, y, floor)` (type 50, `0x496F20`), several for a wide object.
-`0x463F50`, for each position of the patch (up to 100), puts the key `((x << 14 | y) << 4) | (floor ≥ 2 ? floor : 0)` in the scripts' tree of trigger cells (`0xAB44C8`, `0x4BF460`) with the trigger's index and keeps the position in the script manager's list (`+0x37C`).
-It also sets bit 2 of the cell's flags (`+0x1E`), of the ground's cell for the floors 0 and 1 and of the floor's cell above; `0x493440` sets the flags again as a sector comes in (`0x637AF0`).
+`0x463F50`, for each position of the patch (up to 100; at most 8 in any record across the 20 trees, **confirmed** on the files), puts the key `((x << 14 | y) << 4) | (floor ≥ 2 ? floor : 0)` in the scripts' tree of trigger cells (`0xAB44C8`, `0x4BF460`) with the trigger's index and keeps the position in the script manager's list (`+0x37C`).
+It also sets bit 2 of the cell's flags (`+0x1E`), of the ground's cell for the floors 0 and 1 (`0x4640E2`) and of the floor's cell for floor 1 and above (`0x464141`); `0x493440` sets the flags again as a sector comes in (`0x637AF0`).
 The cell's own test `0x4EBCA0`, which `0x4F7E10` makes first for every creature, refuses a cell of that flag whose trigger lacks bit 0 of its state (but to a creature of `+0x1F4` bit `0x200000` on the ground, outside a dungeon).
 No script opens `chestTrigger` (it is named only by 310 `CreateTrigger`, 49,241 `TriggerPatch` and 279 `CreateObj` records over the trees; a chest opens by its own trigger), so the chests' cells stay closed to every creature, the hero included.
 The `CreateObj`s that name it are of the dwarves' chests 5195, 9 in the Seraphim's tree, whose `0x29` is `chestTrigger` itself: opening one would open it, freeing every container's cell until another closes it (**hypothesis**, docs/re/containers.md, "The triggers and the locks").
@@ -497,7 +504,8 @@ The query holds for two kinds of creature (`0x54A6D0`):
 - the Dark Elf (the type 4) of at least seven pieces of set 26 (the byte 26 of the sets' counts at `+0x4F8`, 0 where their array's length `+0x4F4` is below 27), whose action is 0, 1 or 2 (standing or moving) and whose AI's state is none of 4, 6, 8 and 11, the last a weapon art ordered (docs/re/sets.md §4, M9).
 
 The creatures' fights ask the same query of their target, and pass over one for which it holds (`0x4DB8F8`, `0x4DC414`, `0x4DCA05`, `0x4E0A18`): the walker that the creatures do not see is the one that their bodies do not stop.
-A click on a foe gives the hero its fight's state at once (the AI's state 4, or 8 with a ranged weapon: docs/re/fight.md, "The hero's attack"), so the query fails from the attack's order to the end of its strike, and on the way to its target every creature that stops a hero's steps does so again, all but that target, its goal.
+A click on a foe writes AI state 1 until the hero's next update (`0x52FD7A`–`0x52FDE3`; docs/re/ai.md, "The hero's AI's state at the looks"), when state 1 switches to 4 or 8 before the approach's walk or search asks `0x54A6D0` (docs/re/fight.md, "The hero's attack").
+So the query fails from that update through the strike and every creature that stops a hero's steps does so again, all but that target, its goal.
 A walk, and the going to an item, a container or a talk (the AI's states 0, 1 and 10), leave it holding.
 The query is the stepper's alone: an unseen hero in a cell stops the other creatures' steps as it does seen.
 
@@ -518,7 +526,10 @@ The data agree (**confirmed** on the sector files, docs/02 §5.2): the second he
 ## The speed
 
 `0x4F75F0`, as a creature takes a gait, sets its speed (`+0x375`, an integer) to its `Creature.pak` record's walk speed (`+0x26`, for the gait 1 at `+0x1F8`) or run speed (`+0x28`), to a default of `0x4F73C0` if 0, or to 200 for a flyer aloft (`+0x1F4` bit `0x200000`, docs/re/ai.md, "The flyers"), times `GameSpeed` (1.25 in `Balance.bin`, docs/02 §6.3) times `f`, truncated.
-Here `f` is the word `+0x40` of the creature's stats at `+0x3A8`, its pace (`0x585070`; a companion's owner's in some cases, and the Daemon's (type 9) otherwise under the effect `0x449`), times the creature's float at `+0x2C9`, 1.0, times 0.01.
+All 474 records of `PAK/Creature.pak` carry non-zero walk and run speeds, so only `0x4F73C0`'s `(100, 200)` default is reachable on shipped data, for recordless types such as crab 163 (**confirmed** on the files).
+Here `f` is the pace from `0x585070` times the creature's float at `+0x2C9`, 1.0, times 0.01.
+`0x585070` starts from `+0x40` of the creature's stats (`+0x3A8`), recursively takes its master's pace when `+0x251 > 0`, `+0x1F4 & 0x104 != 0` and it is listed in `master + 0x39C` (`0x585086`–`0x585150`), and resets to the horse's own `+0x40` when ridden (`+0x1EC != 0`, `0x585155`–`0x585181`).
+For the Daemon (type 9) holding an active effect keyed `0x449` (`1097`), `0x585070` truncates the pace to `trunc(pace · Kampfdaemonbremse)` through `0xAD5700` (`Balance.bin +0x1270`, 1.0 in the shipped file; `0x585181`–`0x5851CD`, **confirmed** on the files).
 The pace is the same for both gaits: the stats' recomputation `0x5796A0` starts it at 130 for every creature but a horse and the type 5 (the Wood Elf), 120 for that type (at `0x579A61`, beside the attack speed `+0x3C`, 140 and 100, and the word `+0x3E`, 120 and 100).
 A horse's is the first word of its class's row of the horse data (`Balance.bin`'s tail table 4, docs/re/horses.md), and a creature hostile to the hero takes 160 on the difficulty 3 and 190 on 4.
 The items' effect 812 (`0x32C`) adds its value to it, truncated (`0x57A8C6`), as 811 does to the attack speed; the skill 11 adds a fifth curve beside its four resistances' (`0x5681E1`), of the balance's `RoffSP`, `R_s_SP` and `R_w_SP` (1, 50 and 10: 1 at the skill's level 1, 2 from level 4), truncated.
@@ -566,7 +577,8 @@ The orders' walks start in the hero's update, on the tick (**seen**: a look in a
 
 `0x616AD0` finds the cell under a point of the screen for a creature, the local player's hero: `cEngine::updateWorldCursor` (`0x611E70`) calls it for the cursor, and `0x617030` for the point of an order.
 
-- It takes the screen point into the world at height 0 (`0x6239C0`, through the view's matrices) and the cell there, and walks from that cell down the screen, one cell along both axes a step (`+1, +1`), for `|h / 24| + 8` steps, `h` the creature's own height (`0x449950`: its cell's height on its level, plus its floor's).
+- Its callers first unproject the screen pixel onto the ground plane at height 0 via `cWorldView::screenToWorld` (`0x629F30` → `0x622660`, called at `0x612A6C` in `0x611E70` and before `0x617030`; docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
+  `0x616AD0` takes that world point, projects it into the models' frame at height 0 through `0x6239C0` (`0x616B50`) and `0x623940`, starts from its cell, and walks down the screen, one cell along both axes a step (`+1, +1`), for `|h / 24| + 8` steps, `h` the creature's own height (`0x449950`: its cell's height on its level, plus its floor's).
   At each step it tests three cells, the step's own and the next along each axis (a table at `0x95F208`: `(0, 0)`, `(1, 0)`, `(0, 1)`), so that the walk covers the cells whose ground, raised, shows under the point.
 - In each cell it tests the ground and every floor of the building there (`0x635400` gives their count), each at its height: the cell's height on that level (`0x636520`) plus, from floor 2 up, the floor's (`+0x33 · 28` units, docs/re/drawing.md, "Depth").
 - It skips the cells of a mass or a wall (the ground byte's low nibble 1 or 2) and those that may not be walked on (`0x636C10`).
@@ -607,4 +619,3 @@ So the original's hero enters that cave by a click on its mouth only from where 
 ## Open
 
 - Whether the teleport spell's destination, the last point that passes `0x636A60` and on which its caster may stand (`0x636DB0`, both by the cell's test `0x636C10`), can be a cell of the low nibbles 3 or 5 to 10, onto which its arrival's put sets the flag of the first step ("The walk's step into a closed cell").
-- Whether the sector files and the buildings' grids hold cells of the flag bit 2 and the nibble 1 or 2 that no trigger names, which the nibble then closes ("Which cells may be walked on").

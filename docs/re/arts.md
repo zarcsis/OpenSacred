@@ -625,7 +625,7 @@ A step's order runs as an order of its art ("An art in a strike", "The order's d
   Which stop it was is a **hypothesis**: one of the moving action's (`0x4F4770` at `0x4F5E0B`, `0x4F72C3` or `0x4F731F`).
   The order's sub-state 2, after the art's end, gives the hero the AI's state 0 (`0x4FD5D4`), so that a step whose art ends without the runner ends the combo at the next update.
 - The executors' first runs that end without the runner write the AI's state 0, so that the idle handler ends the combo at the next update, before the executor runs again:
-  - the way test of an art of the launch type 1 and a distance above 0: the Gladiator's `0x502348` and `0x502372`–`0x5023AA`, the Seraphim's `0x5059EF`–`0x505A32`, the Dwarf's `0x51852B`–`0x51856C`, and `0x4FCC80` called so at `0x50DFE3`, `0x512AD1` and `0x51B38A`;
+  - the way test of an art of the launch type 1 and a distance above 0: the Gladiator's `0x502348` and `0x502372`–`0x5023AA`, the Seraphim's `0x5059EF`–`0x505A32`, the Dwarf's `0x51852B`–`0x51856C`, and `0x4FCC80` called so at `0x50DFE3`, `0x51317C` and `0x51B38A`;
   - the backbreaker on a creature of another class (`0x502D37`, its action left at 8);
   - the Seraphim's 1013, 1020 and 1054 with a bow or a crossbow (`0x5061F1`, "A refused art's later runs" below).
 - Others set the sub-state 2 at their first run with no runner, so that the next run ends the art and the order's sub-state 2 gives the AI's state 0:
