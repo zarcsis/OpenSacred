@@ -237,7 +237,7 @@ phrasing crates/opensacred-rules/src/smith.rs 1
 phrasing crates/opensacred-rules/src/spells/tests.rs 1
 phrasing crates/opensacred-rules/src/trade.rs 1
 phrasing crates/opensacred-scripts/src/record.rs 1
-phrasing docs/decisions/drawing.md 5
+phrasing docs/decisions/drawing.md 4
 phrasing docs/decisions/fight.md 1
 phrasing docs/decisions/interface.md 7
 phrasing docs/decisions/netscript.md 1
