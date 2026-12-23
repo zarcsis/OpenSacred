@@ -205,6 +205,12 @@ impl State {
             placement.rises = rises;
         }
         placement.vision |= self.vision;
+        // `0x80` clears `LIES_ON` and takes the dialogue away (`0x462180`–`0x4622B6`).
+        if self.releases {
+            placement.creature.2 &= !opensacred_rules::undead::LIES_ON;
+            placement.dialogue = false;
+            placement.talk = None;
+        }
     }
 
     /// Whether it gives its creature a sight function (`0x60`), which sets the flags word's
@@ -486,6 +492,17 @@ impl GroupState {
             key: ops
                 .iter()
                 .find_map(|o| match (o.tag, &o.value) {
+                    (0x01, Value::Str(s)) => {
+                        let text = if s
+                            .get(..4)
+                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("res:"))
+                        {
+                            &s[4..]
+                        } else {
+                            s
+                        };
+                        text.parse().ok()
+                    }
                     (0x01, Value::I32(v)) => u32::try_from(*v).ok(),
                     (0x01, Value::U16(v)) => Some(u32::from(*v)),
                     (0x01, Value::U8(v)) => Some(u32::from(*v)),
@@ -547,7 +564,9 @@ impl GroupState {
         if let Some(death) = &self.death {
             placement.on_death.set(death);
         }
+        // Type 7 has `items.pak +0x20 == 6 != 7` (`0x49F0F7`–`0x49F10E`).
         if let Some(key) = self.key
+            && *creature != 7
             && placement.name.is_none()
             && placement.called.is_none()
         {

@@ -301,6 +301,7 @@ impl crate::doings::Saves for ScriptClip {
             passed: saved.passed,
             fidget: saved.fidget,
             ticks: saved.ticks,
+            held_shift: 0.0,
         })
     }
 }
@@ -327,6 +328,9 @@ pub struct ScriptClip {
     /// Whether it starts and ends at the world's ticks alone, a clip of the standing action
     /// ([`ScriptClip::turns`]).
     pub(super) ticks: bool,
+    /// Offset added to the active animation's cumulative clip time when Shaddar's held slot 163
+    /// leaps to half its multi-loop span (`0x544C58`–`0x544DC3`).
+    pub(super) held_shift: f32,
 }
 
 /// A hit point of a creature's art's clip that its clip passed, the `n`-th from 0
@@ -386,6 +390,7 @@ impl ScriptClip {
             passed: 0,
             fidget: false,
             ticks: false,
+            held_shift: 0.0,
         }
     }
 
@@ -632,7 +637,7 @@ pub(super) fn take_steps(
                     Has<crate::creature_casts::Casting>,
                 ),
             ),
-            (Option<&Stashed>, Has<Dies>),
+            (Option<&mut Stashed>, Has<Dies>),
         ),
         (Without<hero::Body>, Without<crate::sectors::OffTimer>),
     >,
@@ -649,7 +654,7 @@ pub(super) fn take_steps(
         layered,
         mut walk,
         (clip, plays, phasing, (ordered, casting)),
-        (stashed, dead),
+        (mut stashed, dead),
     ) in &mut creatures
     {
         let walking = walk.is_some();
@@ -715,24 +720,17 @@ pub(super) fn take_steps(
                 true
             }
             // A one-off clip ordered or playing, the scripts' or an instrument's, makes it wait
-            // (`0x59E151`); a walk does not, its walk overwritten.
-            // On a dead one it lifts it out of its death and plays from standing (#2477); one
-            // that kept nothing aside to stand again takes no clip.
-            Some(&mut Queued::Clip { slot }) if dead => {
-                if let Some(stashed) = stashed {
-                    lift(&mut commands, entity, stashed);
-                    commands.entity(entity).insert(ScriptClip::played(slot, 1));
-                }
-                true
-            }
+            // (`0x59E151`); a walk does not, its walk overwritten. A dead creature plays the clip
+            // while staying dead (`Dies` kept, body end stopped) until a `SetHP` lifts it.
             Some(&mut Queued::Clip { slot }) => {
                 if clip || plays {
                     false
                 } else {
-                    commands
-                        .entity(entity)
-                        .remove::<Walk>()
-                        .insert(ScriptClip::played(slot, 1));
+                    let mut target = commands.entity(entity);
+                    if dead {
+                        crate::bodies::stands_again(&mut target);
+                    }
+                    target.remove::<Walk>().insert(ScriptClip::played(slot, 1));
                     true
                 }
             }
@@ -869,18 +867,20 @@ pub(super) fn take_steps(
         };
         if done {
             queue.0.pop_front();
-            if !queue.0.is_empty()
-                && mind.is_some_and(|mind| mind.fighting())
-                && !ordered
-                && !casting
-            {
-                commands
-                    .entity(entity)
-                    .queue(|mut creature: bevy::ecs::world::EntityWorldMut| {
-                        if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
-                            mind.queue_goes_on();
-                        }
-                    });
+            if !queue.0.is_empty() && !ordered && !casting {
+                if mind.is_some_and(|mind| mind.fighting()) {
+                    commands.entity(entity).queue(
+                        |mut creature: bevy::ecs::world::EntityWorldMut| {
+                            if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
+                                mind.queue_goes_on();
+                            }
+                        },
+                    );
+                } else if dead && let Some(stashed) = stashed.as_deref_mut() {
+                    // `0x59F2AA`: clears the dead creature's AI state 9/fighting when more
+                    // queued steps remain while keeping `health == 0` / `Dies`.
+                    stashed.mind.queue_goes_on();
+                }
             }
         }
         if queue.0.is_empty() {

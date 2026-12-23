@@ -3247,10 +3247,11 @@ fn a_clip_outside_the_mode_moves_shaddar_alone() {
     assert!(!clip_outside_the_mode(183));
 }
 
-/// Anducar dead, his queue of `QIS_OnEnter56` (#2477): the dead one's walk goes nowhere, its
-/// `PlayAnim` lifts it out of its death and plays, and its queue runs on.
+/// Anducar dead, his queue of `QIS_OnEnter56` (#2477, #6022): the dead one's walk goes nowhere
+/// and clears its stashed mind's fighting state (`0x59F2AA`), its `PlayAnim` plays its clip while
+/// keeping it dead (`Dies`/`Stashed` kept until `SetHP` lifts it), and its queue runs on.
 #[test]
-fn a_dead_creatures_queued_clip_lifts_it_and_its_queue_runs_on() {
+fn a_dead_creatures_queued_clip_plays_while_staying_dead_and_its_queue_runs_on() {
     let mut tick = WorldTick::default();
     tick.gather(0.2);
     let mut app = App::new();
@@ -3259,14 +3260,9 @@ fn a_dead_creatures_queued_clip_lifts_it_and_its_queue_runs_on() {
         .insert_resource(Heights::house())
         .add_message::<sfx::Play>()
         .add_systems(Update, take_steps);
-    let mind = ai::Mind::new(
-        Vec3::ZERO,
-        0x1,
-        (false, false),
-        None,
-        [70.0, 140.0],
-        (76, 2),
-    );
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 140.0], (76, 2));
+    assert!(mind.sent_at());
+    assert!(mind.fighting());
     let stashed = Stashed {
         mind,
         way: crowd::InTheWay::of(0, 0, None),
@@ -3288,34 +3284,22 @@ fn a_dead_creatures_queued_clip_lifts_it_and_its_queue_runs_on() {
             stashed,
         ))
         .id();
-    // Its walk is dropped where it lies.
+    // Its walk is dropped where it lies, and `0x59F2AA` clears its stashed mind's fighting state
+    // while keeping `Dies`.
     app.update();
     assert!(app.world().get::<Walk>(anducar).is_none());
     assert!(app.world().get::<Dies>(anducar).is_some());
-    // Its clip lifts it.
+    assert!(!app.world().get::<Stashed>(anducar).unwrap().mind.fighting());
+    // Its clip plays while keeping it dead (no `lift` into living `Without<Dies>` systems).
     app.update();
-    assert!(app.world().get::<Dies>(anducar).is_none());
-    assert!(app.world().get::<Stashed>(anducar).is_none());
-    assert!(app.world().get::<ai::Mind>(anducar).is_some());
-    assert!(app.world().get::<crowd::InTheWay>(anducar).is_some());
+    assert!(app.world().get::<Dies>(anducar).is_some());
+    assert!(app.world().get::<Stashed>(anducar).is_some());
+    assert!(app.world().get::<ai::Mind>(anducar).is_none());
+    assert!(app.world().get::<crowd::InTheWay>(anducar).is_none());
     assert!(app.world().get::<ScriptClip>(anducar).is_some());
-    // The rest runs on as a living one's does.
+    // The rest runs on while the clip plays.
     app.update();
     assert!(app.world().get::<ScriptQueue>(anducar).is_none());
-    // One that kept nothing to stand with stays dead, its queue running on.
-    let body = app
-        .world_mut()
-        .spawn((
-            Transform::default(),
-            ScriptQueue([Queued::Clip { slot: 144 }, Queued::Sound(7)].into()),
-            Dies::default(),
-        ))
-        .id();
-    app.update();
-    assert!(app.world().get::<Dies>(body).is_some());
-    assert!(app.world().get::<ScriptClip>(body).is_none());
-    app.update();
-    assert!(app.world().get::<ScriptQueue>(body).is_none());
 }
 
 /// `refresh_a`'s `SetHP` 100 on Anducar dead (#2477): a share above 0 lifts a dead creature

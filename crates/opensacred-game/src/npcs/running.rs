@@ -349,15 +349,6 @@ pub(crate) fn script_records(
                     fight_as_vision(world, entity);
                 });
             }
-            // Its body let go before its death (`0x80`, #3445): no hold of the flags word, no
-            // talk, its body then going at its time after its death.
-            if state.releases {
-                if let Some(mind) = mind.as_mut() {
-                    mind.flags &= !opensacred_rules::undead::LIES_ON;
-                    mind.dialogue = false;
-                }
-                talk_to(&mut commands, entity, None);
-            }
             match on_death {
                 Some(mut on_death) => state.restate(&mut on_death.0),
                 None if state.deaths.is_empty() => {}
@@ -391,6 +382,12 @@ pub(crate) fn script_records(
                 let trades = traders.get(entity).map_or(0, |trades| trades.0);
                 let (flags, stated, untrades) = state.flags_of(mind.flags, trades);
                 mind.flags = flags;
+                // Its body let go before its death (`0x80`, #3445): applied after `flags_of` so
+                // `0x45 + 0x80` leaves `LIES_ON` and dialogue clear.
+                if state.releases {
+                    mind.flags &= !opensacred_rules::undead::LIES_ON;
+                    mind.dialogue = false;
+                }
                 // A word of the bit 0 written wakes it (`0x461DE6`, `sdk_WAKE` `0x59F5AC`–
                 // `0x59F5CF`, #3149).
                 if stated & 0x1 != 0 {
@@ -416,6 +413,9 @@ pub(crate) fn script_records(
                     }
                     mind.side = side;
                 }
+            }
+            if state.releases {
+                talk_to(&mut commands, entity, None);
             }
             bevy::log::info!("npcs: the scripts set {name}'s state");
         }
@@ -459,9 +459,10 @@ pub(crate) fn script_records(
                     let mut functions = on_death.as_ref().map(|d| d.0.clone()).unwrap_or_default();
                     state.apply_to(&mut mind, way.map(|way| way.into_inner()), &mut functions);
                     talk_to(&mut commands, entity, state.talk.clone());
-                    // Its key where it bears no name of its own, and its rising again
-                    // (`0x49F0F7`, `0x6B`; #3148).
+                    // Its key where it bears no name of its own (skipping type 7, whose
+                    // `items.pak +0x20` is 6), and its rising again (`0x49F0F7`, `0x6B`; #3148).
                     if let Some(key) = state.key
+                        && mind.creature != 7
                         && named.is_none()
                         && called.is_none()
                     {
@@ -541,6 +542,28 @@ pub(crate) fn script_records(
                 state.group.map_or(0, |group| group & !SCRIPT_GROUP)
             ),
             Regrouped::Removed { name, bursts } => {
+                // Dead creatures of the name in the world too (`0x497F80`, `0x49809C`).
+                for (entity, _, transform, way, _, corpse, stashed) in
+                    dying.iter().filter(|(_, named, ..)| named.0 == *name)
+                {
+                    if !gone.insert(entity) {
+                        continue;
+                    }
+                    if bursts {
+                        let at = transform.translation;
+                        let creature = corpse
+                            .map(|corpse| corpse.creature)
+                            .or_else(|| stashed.map(|stashed| stashed.mind.creature))
+                            .unwrap_or(0);
+                        let level = way
+                            .and_then(|way| way.level)
+                            .or_else(|| stashed.and_then(|stashed| stashed.way.level));
+                        commands.queue(move |world: &mut bevy::prelude::World| {
+                            crate::undead::burst_living(world, at, creature, level);
+                        });
+                    }
+                    commands.entity(entity).despawn();
+                }
                 // The objects of the name too (`0x497F80`, #2758).
                 for (object, _) in objects.iter().filter(|(_, named)| named.0 == *name) {
                     if gone.insert(object) {
@@ -580,8 +603,8 @@ pub(crate) fn script_records(
                 if !moved.queued {
                     // Outside the mode, the event `0x108`, which the creature's receive takes
                     // for the type 700 alone, Shaddar, dead or alive: the clip and its loops
-                    // (`0x52E8AB`, #3252); a dead one is lifted to play it, as a queued clip
-                    // lifts it.
+                    // (`0x52E8AB`, #3252); a dead one plays it while staying dead (`Dies` kept,
+                    // body end stopped so it holds the clip without re-entering combat).
                     for (entity, ..) in creatures.iter().filter(|(_, named, _, _, mind, ..)| {
                         named.is_some_and(|named| named.0 == moved.name)
                             && mind
@@ -593,17 +616,16 @@ pub(crate) fn script_records(
                             .remove::<Walk>()
                             .insert(ScriptClip::played(slot, loops));
                     }
-                    for (entity, stashed) in
-                        dying.iter().filter_map(|(entity, named, .., stashed)| {
-                            let stashed = stashed?;
-                            (named.0 == moved.name
-                                && clip_outside_the_mode(stashed.mind.thinks.creature))
-                            .then_some((entity, stashed))
-                        })
-                    {
-                        lift(&mut commands, entity, stashed);
-                        commands
-                            .entity(entity)
+                    for (entity, ..) in dying.iter().filter(|(_, named, .., corpse, stashed)| {
+                        named.0 == moved.name
+                            && corpse
+                                .map(|corpse| corpse.creature)
+                                .or_else(|| stashed.map(|stashed| stashed.mind.thinks.creature))
+                                .is_some_and(clip_outside_the_mode)
+                    }) {
+                        let mut dead = commands.entity(entity);
+                        crate::bodies::stands_again(&mut dead);
+                        dead.remove::<Walk>()
                             .insert(ScriptClip::played(slot, loops));
                     }
                     bevy::log::info!("npcs: the scripts play the slot {slot} of {}", moved.name);

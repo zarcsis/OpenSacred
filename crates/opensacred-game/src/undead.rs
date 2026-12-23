@@ -917,7 +917,7 @@ fn burn_after_clip(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
-fn destroy(
+pub(crate) fn destroy(
     mut commands: Commands,
     mut hidden: Query<
         (

@@ -626,6 +626,9 @@ impl Npcs {
                         state.apply(&mut self.placements[index]);
                         self.left.remove(&index);
                     }
+                    // `SetGroupState 0x51` keeps dead members' bodies (`0x49FAF0`).
+                    Regrouped::Group(state) if state.removes && self.kept.lies(index).is_some() => {
+                    }
                     // Removed where it is not in the world, its `Enter`'s made again as theirs
                     // come in (`sdk_DESTROY`).
                     _ if !placement.made.0 && !self.kept.out.contains(&index) => {

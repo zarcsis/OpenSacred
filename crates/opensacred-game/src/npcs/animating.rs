@@ -563,17 +563,14 @@ pub(super) fn first_clip(
 pub(super) fn script_clips(
     mut commands: Commands,
     (data, tick): (Res<Npcs>, Res<WorldTick>),
-    mut npcs: Query<
-        (
-            Entity,
-            &mut Npc,
-            &mut ScriptClip,
-            Option<&fight::Combat>,
-            Option<&ai::Mind>,
-            (Has<crate::backbreaker::Flung>, Has<crate::making::Knocked>),
-        ),
-        Without<Dies>,
-    >,
+    mut npcs: Query<(
+        Entity,
+        &mut Npc,
+        &mut ScriptClip,
+        Option<&fight::Combat>,
+        (Option<&ai::Mind>, Option<&Corpse>, Option<&Stashed>),
+        (Has<crate::backbreaker::Flung>, Has<crate::making::Knocked>),
+    )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     (gltfs, clips): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -583,34 +580,49 @@ pub(super) fn script_clips(
         MessageWriter<ArtHit>,
     ),
 ) {
-    for (entity, mut npc, mut clip, combat, mind, (flung, knocked)) in &mut npcs {
+    for (entity, mut npc, mut clip, combat, (mind, corpse, stashed), (flung, knocked)) in &mut npcs
+    {
         let Some(player_entity) = npc.player else {
             continue;
         };
         let Ok((mut player, mut transitions)) = players.get_mut(player_entity) else {
             continue;
         };
+        let is_shaddar = mind.is_some_and(|mind| mind.creature == SHADDAR)
+            || corpse.is_some_and(|corpse| corpse.creature == SHADDAR)
+            || stashed.is_some_and(|stashed| stashed.mind.creature == SHADDAR);
         if let Some((node, handle)) = clip.playing.clone() {
             let length = clips.get(&handle).map_or(0.0, AnimationClip::duration);
-            if clip.slot == opensacred_rules::shaddar::HELD_SLOT
-                && mind.is_some_and(|mind| mind.creature == SHADDAR)
-            {
+            if clip.slot == opensacred_rules::shaddar::HELD_SLOT && is_shaddar {
                 if transitions.get_main_animation() != Some(node) {
                     bevy::log::debug!("npcs: {entity}'s held clip gives way to another");
                     commands.entity(entity).remove::<ScriptClip>();
                 } else if tick.seconds.is_some()
                     && length > 0.0
                     && let Some(active) = player.animation_mut(node)
-                    && active.elapsed() >= CLIP_IN.as_secs_f32()
-                    && opensacred_rules::shaddar::held_clip_leaps(
-                        (length - active.seek_time()).max(0.0) / length,
-                    )
+                    && active.weight() >= 1.0
                 {
-                    if active.is_finished() {
-                        active.replay();
+                    let loops = f32::from(u16::try_from(clip.loops.max(1)).unwrap_or(u16::MAX));
+                    let span = length * loops;
+                    let completed =
+                        f32::from(u16::try_from(active.completions()).unwrap_or(u16::MAX));
+                    let total = completed * length + active.seek_time();
+                    let pos = total + clip.held_shift;
+                    let left = (span - pos).max(0.0) / span;
+                    if opensacred_rules::shaddar::held_clip_leaps(left) {
+                        if active.is_finished() {
+                            active.replay();
+                        }
+                        let half = span / 2.0;
+                        let seek = half % length;
+                        active.seek_to(seek);
+                        let after =
+                            f32::from(u16::try_from(active.completions()).unwrap_or(u16::MAX))
+                                * length
+                                + seek;
+                        clip.held_shift = half - after;
+                        bevy::log::debug!("npcs: {entity}'s held clip leaps back to its half");
                     }
-                    active.seek_to(length / 2.0);
-                    bevy::log::debug!("npcs: {entity}'s held clip leaps back to its half");
                 }
                 continue;
             }
@@ -702,9 +714,13 @@ pub(super) fn script_clips(
             * factors.of(&handle);
         let active = transitions.play(&mut player, node, CLIP_IN);
         active.replay();
-        active
-            .set_repeat(bevy::animation::RepeatAnimation::Count(clip.loops))
-            .set_speed(speed.0 * rate);
+        let repeat = if clip.slot == opensacred_rules::shaddar::HELD_SLOT && is_shaddar {
+            bevy::animation::RepeatAnimation::Forever
+        } else {
+            bevy::animation::RepeatAnimation::Count(clip.loops)
+        };
+        active.set_repeat(repeat).set_speed(speed.0 * rate);
+        clip.held_shift = 0.0;
         clip.playing = Some((node, handle));
     }
 }
