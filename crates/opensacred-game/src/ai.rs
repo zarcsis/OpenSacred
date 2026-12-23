@@ -867,6 +867,8 @@ struct Doors<'w, 's> {
     npcs: Option<Res<'w, Npcs>>,
     /// The riders' seats, by which a rider goes for a gate alone (#2293).
     seats: Query<'w, 's, &'static crate::riding::Seat>,
+    /// Cached door points keyed by door entity, invalidated when [`Heights::generation`] changes.
+    cache: Local<'s, (u64, std::collections::HashMap<Entity, Option<DoorPoints>>)>,
 }
 
 impl Doors<'_, '_> {
@@ -881,23 +883,31 @@ impl Doors<'_, '_> {
     /// is open, a door turned this tick as it will stand (`npcs::swing` turns it later in the
     /// frame), whether its trigger is barred, the bit 15 that the scripts' `SetObjState` sets
     /// (`npcs::Npcs::locked`, #1369), and whether a hero marked it.
-    fn seen(&self, heights: &Heights) -> Vec<Seen> {
+    fn seen(&mut self, heights: &Heights) -> Vec<Seen> {
+        if self.cache.0 != heights.generation() {
+            self.cache.0 = heights.generation();
+            self.cache.1.clear();
+        }
+        let npcs = self.npcs.as_deref();
+        let cache = &mut self.cache.1;
         self.doors
             .iter()
             .map(|(entity, object, door, swing, layered)| DoorSeen {
                 door: (
                     entity,
                     object.at,
-                    self.npcs
-                        .as_ref()
-                        .and_then(|npcs| door_points(door, npcs.door_cell(door), heights)),
+                    npcs.and_then(|npcs| {
+                        *cache
+                            .entry(entity)
+                            .or_insert_with(|| door_points(door, npcs.door_cell(door), heights))
+                    }),
                     door.kind(),
                 ),
                 at: spot(object.at),
                 layer: layered.layer,
                 open: swing.map_or(door.open, |swing| swing.open),
-                barred: self.npcs.as_ref().is_some_and(|npcs| npcs.locked(door)),
-                marked: self.npcs.as_ref().is_some_and(|npcs| npcs.marked(door)),
+                barred: npcs.is_some_and(|npcs| npcs.locked(door)),
+                marked: npcs.is_some_and(|npcs| npcs.marked(door)),
             })
             .collect()
     }
@@ -1187,7 +1197,7 @@ fn think(
     ),
     (balance, rules): (Res<FightRules>, Option<Res<crate::fight::Rules>>),
     experience: Res<crate::fight::Experience>,
-    doors: Doors,
+    mut doors: Doors,
     hero: Query<
         (
             &Transform,

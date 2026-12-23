@@ -1808,9 +1808,15 @@ pub fn run(
                 // climbed already or arrived on.
                 // The level it walks onto, as it will stand on it: through the target cell's
                 // entrance or exit, as the creatures' (`npcs::walk`, #1438).
-                let onto = body
-                    .onto
-                    .map(|onto| heights.transition(paths::cell_of(target.x, target.z), onto));
+                let target_cell = paths::cell_of(target.x, target.z);
+                let onto = body.onto.map(|onto| {
+                    let at = heights.transition(target_cell, onto);
+                    if heights.floor(at).is_some() {
+                        heights.on_floor(target_cell, heights.floor_number(at))
+                    } else {
+                        at
+                    }
+                });
                 // A target beyond 25 cells along an axis it heads for a leg at a time, brought
                 // nearer along the line to the farthest cell within 26 (`k` from 27 down to 2)
                 // that it may stand on, on the target's floor of the building there, else on the
@@ -1841,11 +1847,7 @@ pub fn run(
                     // is, the goal's floor of the search over floor numbers: a target's cell on
                     // the ground at the floor number, where no building has that floor, is on
                     // the ground's (docs/decisions/movement.md, "The search's goal on the ground").
-                    let at = if leg == target {
-                        onto.unwrap_or(level)
-                    } else {
-                        level_at(end)
-                    };
+                    let at = level_at(end);
                     let goal = heights.floor_number(at);
                     let neighbours = |place| {
                         let mut next = heights.floored_neighbours(place, (start.1, goal), open);
@@ -1909,7 +1911,8 @@ pub fn run(
                 };
                 let at_leg = |planned: &Option<paths::Planned<Floored>>| {
                     planned.as_ref().is_some_and(|planned| {
-                        planned.leg != target
+                        !planned.fallback
+                            && planned.leg != target
                             && (planned.leg - here).with_y(0.0).length() <= ARRIVED
                     })
                 };
@@ -1920,7 +1923,10 @@ pub fn run(
                     // Not followed (#6161): on search failure at an order in AI states 2 and 4,
                     // 0x4F562E retries once with the target moved by rand() % 101 - 50 along each
                     // axis.
-                    body.course = plan(here, None);
+                    body.course = Some(
+                        plan(here, None)
+                            .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
+                    );
                 } else if let (Some(seconds), Some(planned)) = (tick.seconds, body.course.as_mut())
                     && planned.due(
                         paths::cell_of(here.x, here.z),
@@ -1928,13 +1934,24 @@ pub fn run(
                         paths::PLAYERS_AGAIN,
                     )
                 {
-                    body.course = plan(here, body.course.take());
+                    body.course = Some(
+                        plan(here, body.course.take())
+                            .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
+                    );
                 } else {
                     searched = false;
                 }
                 let mut step = follow(&mut body.course);
-                if step.is_none() && body.course.is_some() {
-                    body.course = plan(here, None);
+                if step.is_none()
+                    && body
+                        .course
+                        .as_ref()
+                        .is_some_and(|planned| !planned.is_unreachable())
+                {
+                    body.course = Some(
+                        plan(here, None)
+                            .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
+                    );
                     searched = true;
                     step = follow(&mut body.course);
                 }
@@ -1942,7 +1959,10 @@ pub fn run(
                 // in this frame, as a step it may not take is (below; docs/decisions/movement.md,
                 // "Walking the way by straight lines").
                 if matches!(step, Some(paths::Step::Blocked)) && !searched {
-                    body.course = plan(here, body.course.take());
+                    body.course = Some(
+                        plan(here, body.course.take())
+                            .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
+                    );
                     searched = true;
                     step = follow(&mut body.course);
                 }
@@ -3025,5 +3045,115 @@ mod tests {
         assert!(step_x(true, false) < blocker_x);
         // Mounted unseen hero whose horse is trampling passes through cell (2, 0).
         assert!(step_x(true, true) > blocker_x + iso::CELL * 0.5);
+    }
+
+    #[test]
+    fn hero_on_floor_one_sent_within_25_cells_to_ground_exits_building() {
+        // docs/decisions/movement.md, "The search's goal on the ground" (#6122): a hero on floor 1
+        // ordered within 25 cells to an outdoor ground cell takes the building's exit with both
+        // `onto = None` and `onto = Some(floor1)`.
+        use bevy::ecs::system::RunSystemOnce;
+        let floor1 = Some((0, 0, 1));
+        let start = iso::ground(5.5, 5.5);
+        let outside = iso::ground(5.5, 9.5);
+        for onto in [None, Some(floor1)] {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(50));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.speeds = [180.0, 260.0];
+            world.insert_resource(hero);
+            world.insert_resource(Heights::built_house());
+            world.init_resource::<crate::crowd::Crowd>();
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let mut body = Body::standing();
+            body.level = floor1;
+            body.target = Some(outside);
+            body.onto = onto;
+            body.unplaced = false;
+            let entity = world.spawn((Transform::from_translation(start), body)).id();
+            for _ in 0..80 {
+                world.run_system_once(run).unwrap();
+                if world.get::<Body>(entity).unwrap().target.is_none() {
+                    break;
+                }
+            }
+            let body = world.get::<Body>(entity).unwrap();
+            let at = world.get::<Transform>(entity).unwrap().translation;
+            assert_eq!(body.level(), None, "onto={onto:?}");
+            assert!(
+                (at - outside).xz().length() <= ARRIVED,
+                "{at} onto={onto:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hero_unreachable_walk_caches_failure_between_ticks() {
+        // #6111: an unreachable walk caches `Course::Unreachable` rather than leaving `course`
+        // `None` and repeating a full 64x64 BFS on every frame.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(16));
+        world.insert_resource(time);
+        world.init_resource::<crate::frame::WorldTick>();
+        world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+        // Solid wall across row 0..64 at x = 2 isolates cell (1, 0) from (5, 0) on row 0? Use
+        // a 3x3 ring of walls around (5, 5).
+        let mut sector = opensacred_data::world::Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![
+                opensacred_data::world::Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                opensacred_data::world::SIDE * opensacred_data::world::SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        for y in 4..=6 {
+            for x in 4..=6 {
+                if (x, y) != (5, 5) {
+                    sector.cells[y * opensacred_data::world::SIDE + x].ground = 0x41;
+                }
+            }
+        }
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        world.insert_resource(heights);
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let mut body = Body::standing();
+        body.target = Some(iso::ground(15.5, 5.5));
+        body.unplaced = false;
+        let entity = world
+            .spawn((Transform::from_translation(iso::ground(5.5, 5.5)), body))
+            .id();
+        world.run_system_once(run).unwrap();
+        let planned = world
+            .get::<Body>(entity)
+            .unwrap()
+            .course
+            .as_ref()
+            .expect("failed search stored as Unreachable");
+        assert!(planned.is_unreachable());
     }
 }

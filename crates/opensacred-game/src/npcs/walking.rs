@@ -277,13 +277,14 @@ impl Walk {
     /// The walk re-aimed at `target` on `onto`, to stop within `within` of it, its course found
     /// again (`0x4F4F09`, [`Walk::steer`]).
     pub fn aim(&mut self, target: Vec3, onto: Level, within: f32) {
-        let changed = self.onto != Some(onto);
+        let onto_changed = self.onto != Some(onto);
+        let target_changed = (self.target - target).xz().length_squared() > f32::EPSILON;
         self.target = target;
         self.onto = Some(onto);
         self.within = within;
-        if changed {
+        if onto_changed {
             self.course = None;
-        } else {
+        } else if target_changed {
             self.steer();
         }
     }
@@ -461,15 +462,21 @@ pub fn walk(
         layered.set_if_neq(buildings::Layered::at(&heights, here.x, here.z, walk.level));
         way.level = walk.level;
         let level = walk.level;
-        let target = walk.target;
+        let mut target = walk.target;
         // The level it walks onto, as it will stand on it: on the ground of an entrance, the
         // building's inside, and on an exit, the ground, which the cell takes it onto as it
         // steps there (`0x5FCCB0`). Sent onto the ground of the chapel's door, the novice had
         // stepped onto it, inside, and gone back out through the exit before it, round at every
         // frame (#1438).
-        let onto = walk
-            .onto
-            .map(|onto| heights.transition(paths::cell_of(target.x, target.z), onto));
+        let target_cell = paths::cell_of(target.x, target.z);
+        let mut onto = walk.onto.map(|onto| {
+            let at = heights.transition(target_cell, onto);
+            if heights.floor(at).is_some() {
+                heights.on_floor(target_cell, heights.floor_number(at))
+            } else {
+                at
+            }
+        });
         // A cell it may step into: walkable, no object and no other creature in it (`0x4F7E10`:
         // an NPC, of an id above 16, is stopped by any); aloft, any it flies onto, whoever stands
         // in it (`0x4EBCA0`, `0x4F7E10` for `+0x1F4` bit `0x200000`, #2250).
@@ -509,7 +516,7 @@ pub fn walk(
         let start = (level, heights.floor_number(level), false);
         // Searched again, for the point that `old` was searched for, `old` kept where the search
         // finds one alike (`paths::Planned::again`).
-        let plan = |here: Vec3, old: Option<paths::Planned<Floored>>| {
+        let plan = |here: Vec3, target: Vec3, old: Option<paths::Planned<Floored>>| {
             // Not followed (#6163): 0x4F7710 refuses orders for non-follower unowned NPCs whose
             // own cell fails 0x4EBCA0 and stops non-follower townsfolk (+0x1F4 & 0x408) sent
             // beyond 1,300.
@@ -526,11 +533,7 @@ pub fn walk(
             // The goal's floor of the search over floor numbers, that of the level the leg's end
             // is at, as the hero's (`hero::run`; docs/decisions/movement.md, "The search's goal on
             // the ground").
-            let goal = heights.floor_number(if leg == target {
-                onto.unwrap_or(level)
-            } else {
-                heights.on_floor(end, floor)
-            });
+            let goal = heights.floor_number(heights.on_floor(end, floor));
             let marks =
                 (radius > 0).then(|| ways::wide_marks(cell, end, radius, |at| free(at, level)));
             let wide = |place: &((i32, i32), Floored)| {
@@ -595,11 +598,61 @@ pub fn walk(
                 )
             })
         };
-        let at_leg = |planned: &Option<paths::Planned<Floored>>| {
+        let at_leg = |planned: &Option<paths::Planned<Floored>>, target: Vec3| {
             planned.as_ref().is_some_and(|planned| {
-                (planned.leg - here).with_y(0.0).length() <= AT_LEG
+                !planned.fallback
+                    && (planned.leg - here).with_y(0.0).length() <= AT_LEG
                     && (planned.leg - target).length() > 0.0
             })
+        };
+        // No way to its target: a non-flying walker heads for the last cell of the narrow
+        // (`radius = 0`) line toward `target` on its floor byte (`start.1`), up to 14 cells, and
+        // searches narrowly (`0x4F8AF0` at `0x4FB698`, `0x4FB44A`). Non-fighting walks (`!fighting`)
+        // write that cell back as their target and onto level (`0x4FB710`–`0x4FB741`); melee/AI-4
+        // fights keep `walk.target` intact. When even that yields no way, `Course::Unreachable`
+        // prevents repeating 64×64 BFS on every frame.
+        let fighting = walk.comes_on || mind.is_some_and(|mind| mind.fighting());
+        let no_way_fallback = |here: Vec3,
+                               walk: &mut Walk,
+                               target: &mut Vec3,
+                               onto: &mut Option<Level>|
+         -> paths::Planned<Floored> {
+            if flies {
+                return paths::Planned::unreachable(*target, here);
+            }
+            let to = paths::cell_of(target.x, target.z);
+            let end = ways::no_way_end(cell, to, |c| free(c, heights.on_floor(c, start.1)));
+            let end_level = heights.on_floor(end, start.1);
+            let fallback_goal = heights.floor_number(end_level);
+            let point = paths::centre(end);
+            let point = Vec3::new(point.x, here.y, point.y);
+            let narrow_neighbours = |place| {
+                let next = heights.floored_neighbours(place, (start.1, fallback_goal), open);
+                paths::passable(next, end, |c, (at, ..)| {
+                    !passes && crowd.stops(c, at, entity, false)
+                })
+            };
+            let narrow = paths::course(
+                here,
+                start,
+                point,
+                Some(fallback_goal),
+                true,
+                |c, (at, ..)| free(c, at),
+                narrow_neighbours,
+                |(_, floor, _)| floor,
+            );
+            let Some(course) = narrow else {
+                return paths::Planned::unreachable(*target, here);
+            };
+            bevy::log::debug!("npcs: {entity} finds no way to {to:?}, heads narrowly for {end:?}");
+            if !fighting {
+                walk.target = point;
+                walk.onto = Some(end_level);
+                *target = point;
+                *onto = Some(end_level);
+            }
+            paths::Planned::fallback(point, point, course, here)
         };
         // Searched again at the world's ticks as it moves, every half second at the longest for
         // the hero's follower, every two and a half for the others (`0x4F4770`;
@@ -610,40 +663,40 @@ pub fn walk(
         } else {
             paths::OTHERS_AGAIN
         };
-        let research = at_leg(&walk.course);
+        let research = at_leg(&walk.course, target);
         if walk.course.is_none() || research {
             if research || walk.moved {
                 walk.searched = true;
             }
             // Not followed (#6161): on search failure at an order in AI states 2 and 4, 0x4F562E
             // retries once with the target moved by rand() % 101 - 50 along each axis.
-            walk.course = plan(here, None);
-            // No way to its target: one walking where it was sent heads for the last cell of the
-            // line toward it that it may step into on its level, up to 14, which becomes its
-            // target on that level (`0x4FB44A`, `+0x158`, `+0x15C`), and stands there. So the
-            // start's novice, sent to the chapel's benches on the ground, stops inside its door,
-            // where the chapel's mass ends her line (#2481).
-            if walk.course.is_none() && walk.idle && !flies {
-                let to = paths::cell_of(target.x, target.z);
-                let end = ways::no_way_end(cell, to, |c| free(c, level));
-                if end != to {
-                    let point = paths::centre(end);
-                    walk.target = Vec3::new(point.x, here.y, point.y);
-                    walk.onto = Some(level);
-                    bevy::log::debug!("npcs: {entity} finds no way to {to:?}, heads for {end:?}");
-                    continue;
-                }
-            }
+            let found = plan(here, target, None);
+            walk.course = Some(
+                found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
+            );
         } else if let (Some(seconds), Some(planned)) = (tick.seconds, walk.course.as_mut())
             && planned.due(paths::cell_of(here.x, here.z), seconds, every)
         {
+            let fallback = planned.fallback;
             walk.searched = true;
-            walk.course = plan(here, walk.course.take());
+            let old = (!fallback).then(|| walk.course.take()).flatten();
+            let found = plan(here, target, old);
+            walk.course = Some(
+                found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
+            );
         }
         let mut step = follow(&mut walk.course);
-        if step.is_none() && walk.course.is_some() {
+        if step.is_none()
+            && walk
+                .course
+                .as_ref()
+                .is_some_and(|planned| !planned.is_unreachable())
+        {
             walk.searched = true;
-            walk.course = plan(here, None);
+            let found = plan(here, target, None);
+            walk.course = Some(
+                found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
+            );
             step = follow(&mut walk.course);
         }
         let (from, toward) = match step {
@@ -674,8 +727,12 @@ pub fn walk(
         // (docs/decisions/movement.md, "Walk ends at any step into a closed cell").
         let blocked = into != cell && !free(into, walk.level) && open(cell, walk.level);
         // Within its target's reach, on the level it walks onto unless its way found none.
-        let there = left <= walk.within
-            && (onto.is_none_or(|onto| onto == walk.level) || walk.course.is_none());
+        let unreachable = walk
+            .course
+            .as_ref()
+            .is_none_or(paths::Planned::is_unreachable);
+        let there =
+            left <= walk.within && (onto.is_none_or(|onto| onto == walk.level) || unreachable);
         let stands = there || blocked || distance <= f32::EPSILON;
         // Its first step after a placement takes the mark, and onto such a cell is refused and
         // ends its walk (`0x593DA9`, `0x593DC9`, `0x54E6D0(1, 0)`); a step the closed cell

@@ -60,6 +60,14 @@ pub struct Heights {
     liquids: HashMap<(u32, u32), [u8; 2]>,
     /// Whether the liquid material [`liquids::DRAINED`] is drained ([`Self::drain`]).
     drained: bool,
+    /// Inside layers covering each global cell, sorted by [`LayerKey`], for O(1) lookups in
+    /// [`Self::level_of`].
+    layer_cells: HashMap<(i32, i32), Vec<LayerKey>>,
+    /// Loaded buildings whose floor (1-based) covers each global cell, sorted by anchor, for O(1)
+    /// lookups in [`Self::building_on_floor`].
+    floor_cells: HashMap<((i32, i32), usize), Vec<buildings::Anchor>>,
+    /// Monotonic counter bumped whenever loaded cells, layers, or occupied triggers change.
+    generation: u64,
 }
 
 /// An inside layer: of its sector, by its index from 1 (docs/re/movement.md).
@@ -443,6 +451,7 @@ impl Heights {
 
     /// Adds the cells of `sector` and its inside layers.
     pub fn add(&mut self, sector: &Sector) {
+        self.generation = self.generation.wrapping_add(1);
         self.liquids.insert((sector.x, sector.y), sector.liquids);
         for (index, layer) in sector.layers.iter().enumerate() {
             let (Ok(key), Ok(x), Ok(y), Ok(width), Ok(height)) = (
@@ -466,8 +475,17 @@ impl Heights {
                     kind: cell.ground & 0xF,
                 })
                 .collect();
+            let layer_key = (sector.x, sector.y, key);
+            for ly in y..y + height {
+                for lx in x..x + width {
+                    let entry = self.layer_cells.entry((lx, ly)).or_default();
+                    if let Err(pos) = entry.binary_search(&layer_key) {
+                        entry.insert(pos, layer_key);
+                    }
+                }
+            }
             self.layers.insert(
-                (sector.x, sector.y, key),
+                layer_key,
                 LoadedLayer {
                     x,
                     y,
@@ -487,14 +505,25 @@ impl Heights {
                 .map(|&layer| (sector.x, sector.y, layer))
                 .collect();
             for (n, &key) in floors.iter().enumerate() {
-                if let Ok(floor) = u8::try_from(n + 1) {
-                    self.floor_of.insert(key, (anchor, floor));
+                let floor = n + 1;
+                if let Ok(floor_u8) = u8::try_from(floor) {
+                    self.floor_of.insert(key, (anchor, floor_u8));
                 }
                 if let Some(&height) = building.heights.get(n) {
                     self.lifts.insert(
                         key,
                         iso::height(f32::from(height) * iso::PIXELS_PER_MODEL_HEIGHT),
                     );
+                }
+                if let Some(layer) = self.layers.get(&key) {
+                    for ly in layer.y..layer.y + layer.height {
+                        for lx in layer.x..layer.x + layer.width {
+                            let entry = self.floor_cells.entry(((lx, ly), floor)).or_default();
+                            if let Err(pos) = entry.binary_search(&anchor) {
+                                entry.insert(pos, anchor);
+                            }
+                        }
+                    }
                 }
             }
             self.floors.insert(anchor, floors);
@@ -549,6 +578,7 @@ impl Heights {
         if self.liquids.remove(&(x, y)).is_none() {
             return;
         }
+        self.generation = self.generation.wrapping_add(1);
         for row in 0..side {
             for column in 0..side {
                 self.cells.remove(&(x * side + column, y * side + row));
@@ -557,11 +587,51 @@ impl Heights {
         let its_layer = |&(lx, ly, _): &LayerKey| (lx, ly) == (x, y);
         // A building's anchor is a cell of the sector whose record holds its floors.
         let its_building = |&(ax, ay): &buildings::Anchor| (ax / side, ay / side) == (x, y);
+        for (&anchor, floors) in &self.floors {
+            if !its_building(&anchor) {
+                continue;
+            }
+            for (n, key) in floors.iter().enumerate() {
+                let floor = n + 1;
+                if let Some(layer) = self.layers.get(key) {
+                    for ly in layer.y..layer.y + layer.height {
+                        for lx in layer.x..layer.x + layer.width {
+                            if let Some(entry) = self.floor_cells.get_mut(&((lx, ly), floor)) {
+                                entry.retain(|&a| a != anchor);
+                                if entry.is_empty() {
+                                    self.floor_cells.remove(&((lx, ly), floor));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (&key, layer) in &self.layers {
+            if !its_layer(&key) {
+                continue;
+            }
+            for ly in layer.y..layer.y + layer.height {
+                for lx in layer.x..layer.x + layer.width {
+                    if let Some(entry) = self.layer_cells.get_mut(&(lx, ly)) {
+                        entry.retain(|&k| k != key);
+                        if entry.is_empty() {
+                            self.layer_cells.remove(&(lx, ly));
+                        }
+                    }
+                }
+            }
+        }
         self.layers.retain(|key, _| !its_layer(key));
         self.floor_of.retain(|key, _| !its_layer(key));
         self.lifts.retain(|key, _| !its_layer(key));
         self.floors.retain(|anchor, _| !its_building(anchor));
         self.open.retain(|anchor| !its_building(anchor));
+    }
+
+    /// Monotonic counter bumped whenever loaded cells, layers, or occupied triggers change.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// The cell of world `(x, z)`; `None` outside the loaded sectors.
@@ -742,12 +812,16 @@ impl Heights {
     /// the steps stop at. It stays closed until its trigger opens ([`Self::free`]), and a sector
     /// that comes in again closes the cells of the triggers still closed again.
     pub fn occupy(&mut self, cell: (i32, i32), level: Level) {
-        self.occupied.insert((cell, level));
+        if self.occupied.insert((cell, level)) {
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     /// Frees a cell that [`Self::occupy`] closed: a door's, as its trigger opens (#372).
     pub fn free(&mut self, cell: (i32, i32), level: Level) {
-        self.occupied.remove(&(cell, level));
+        if self.occupied.remove(&(cell, level)) {
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     /// The places a hero at a place goes to next, as the client moves an object between levels
@@ -937,9 +1011,11 @@ impl Heights {
                 .and_then(|key| self.layers.get(key))
                 .is_some_and(|layer| layer.spot(cell).is_some())
         };
-        self.building_at(cell)
-            .filter(holds)
-            .or_else(|| self.floors.keys().copied().filter(holds).min())
+        self.building_at(cell).filter(holds).or_else(|| {
+            self.floor_cells
+                .get(&(cell, floor))
+                .and_then(|anchors| anchors.first().copied())
+        })
     }
 
     /// The level of the floor `floor` (from 1, 0 the ground) at global `cell`, as the way's
@@ -948,7 +1024,7 @@ impl Heights {
         match floor {
             0 => None,
             floor => self
-                .building_on_floor(cell, floor)
+                .building_at(cell)
                 .and_then(|building| self.floor_level(building, floor)),
         }
     }
@@ -1068,11 +1144,11 @@ impl Heights {
         if let Some(floors) = building.and_then(|b| self.floors.get(&b)) {
             return floors.first().copied().filter(walkable_in);
         }
-        self.layers
-            .keys()
-            .filter(|key| walkable_in(key))
+        self.layer_cells
+            .get(&cell)?
+            .iter()
             .copied()
-            .min()
+            .find(walkable_in)
     }
 
     /// Where a hero put on global `cell` by a command (`cell`, `sector`) stands, so that it can

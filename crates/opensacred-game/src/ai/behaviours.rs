@@ -74,6 +74,7 @@ pub(super) fn behave(
     ),
     cameras: Query<&Projection, crate::iso::Eye>,
     doors: Query<(Entity, &Object, &Door), Without<Mind>>,
+    mut door_cache: Local<(u64, std::collections::HashMap<Entity, Option<DoorPoints>>)>,
     npcs: Option<Res<Npcs>>,
     clock: Res<Clock>,
     (daemon, quests): (Res<Daemon>, Option<Res<crate::rewards::QuestCounts>>),
@@ -199,12 +200,12 @@ pub(super) fn behave(
         .collect();
     // What the townsfolk visit and take for partners: the farm and wild animals, the humans of
     // class 3 and the traders, at the hero's looks.
-    let [animals, humans, traders]: [Vec<(Entity, Vec3)>; 3] = if nearest.looked {
-        let of = |wanted: fn(&Mind) -> bool| -> Vec<(Entity, Vec3)> {
+    let [animals, humans, traders]: [Vec<(Entity, Vec3, Level)>; 3] = if nearest.looked {
+        let of = |wanted: fn(&Mind) -> bool| -> Vec<(Entity, Vec3, Level)> {
             creatures
                 .iter()
                 .filter(|(_, _, _, mind, ..)| wanted(mind))
-                .map(|(entity, transform, ..)| (entity, transform.translation))
+                .map(|(entity, transform, way, ..)| (entity, transform.translation, way.level))
                 .collect()
         };
         [
@@ -256,12 +257,19 @@ pub(super) fn behave(
     let barred = |door: Entity| barred.contains(&door);
     let is_open = |door: Entity| doors.get(door).is_ok_and(|(_, _, door)| door.open);
     let seen_doors: Vec<(Entity, Vec3, Option<DoorPoints>)> = if nearest.looked {
+        if door_cache.0 != heights.generation() {
+            door_cache.0 = heights.generation();
+            door_cache.1.clear();
+        }
         doors
             .iter()
             .map(|(entity, object, door)| {
-                let points = npcs
-                    .as_ref()
-                    .and_then(|npcs| door_points(door, npcs.door_cell(door), &heights));
+                let points = npcs.as_ref().and_then(|npcs| {
+                    *door_cache
+                        .1
+                        .entry(entity)
+                        .or_insert_with(|| door_points(door, npcs.door_cell(door), &heights))
+                });
                 (entity, object.at, points)
             })
             .collect()
@@ -398,7 +406,11 @@ pub(super) fn behave(
                 mind.door = Some(door);
                 // In danger before the Daemon it runs through.
                 let runs = daemon_danger(daemon_near(daemon.0, spot(here), spot(hero)), quests);
-                walks.push((entity, townsfolk_walk(inner, way.level, &mind, runs)));
+                let inner_level = heights.level_of(paths::cell_of(inner.x, inner.z));
+                walks.push((
+                    entity,
+                    townsfolk_walk(inner, way.level, &mind, runs).onto(inner_level),
+                ));
                 continue;
             }
             if mind.door != Some(door) {
@@ -640,18 +652,18 @@ pub(super) fn behave(
             let goes_in = |mind: &mut Mind,
                            swings: &mut Vec<(Entity, bool)>,
                            rng: &mut Rng|
-             -> Option<Vec3> {
+             -> Option<(Vec3, Level)> {
                 match door_within.and_then(|door| entering(door, here, &heights)) {
                     Some(Entering::ToDoor(outer, then)) => {
                         mind.door = None;
                         mind.entering = Some(then);
-                        Some(outer)
+                        Some((outer, None))
                     }
-                    Some(Entering::Through(door, inner)) => {
+                    Some(Entering::Through(door, inner, level)) => {
                         let at = door_within.map_or(here, |(_, at, _)| at);
                         mind.door = Some(door);
                         if is_open(door) {
-                            Some(inner)
+                            Some((inner, level))
                         } else {
                             mind.entering = Some((door, at, inner));
                             swings.push((door, true));
@@ -660,10 +672,10 @@ pub(super) fn behave(
                     }
                     None => {
                         let (door, at, _) = door_within?;
-                        let (inside, _) = indoors(at, &heights, rng)?;
+                        let (inside, level) = indoors(at, &heights, rng)?;
                         mind.door = Some(door);
                         if is_open(door) {
-                            Some(inside)
+                            Some((inside, level))
                         } else {
                             mind.entering = Some((door, at, inside));
                             swings.push((door, true));
@@ -699,7 +711,10 @@ pub(super) fn behave(
                     target.x,
                     target.z
                 );
-                walks.push((entity, townsfolk_walk(target, body.level(), &mind, false)));
+                walks.push((
+                    entity,
+                    townsfolk_walk(target, way.level, &mind, false).onto(body.level()),
+                ));
                 continue;
             }
             // At dusk and by night, or with the Daemon near, on a free cell, it takes the
@@ -731,30 +746,38 @@ pub(super) fn behave(
                         walks
                             .then(|| indoors(here, &heights, &mut minds.rng))
                             .flatten()
-                            .map(|(to, _)| (to, Why::Wanders))
+                            .map(|(to, level)| (to, Some(level), Why::Wanders))
                     }
                     Evening::Toward(to) => {
                         mind.door = None;
                         mind.activity = activity::TO_DOOR + danger;
-                        Some((point(to, here.y), Why::GoesIn))
+                        Some((point(to, here.y), Some(None), Why::GoesIn))
                     }
                     Evening::GoesIn => {
                         mind.activity = activity::TO_DOOR + danger;
-                        goes_in(&mut mind, &mut swings, &mut minds.rng).map(|to| (to, Why::GoesIn))
+                        goes_in(&mut mind, &mut swings, &mut minds.rng)
+                            .map(|(to, level)| (to, Some(level), Why::GoesIn))
                     }
                     Evening::Wanders(to) => {
                         mind.activity = activity::WALKS + danger;
-                        Some((point(to, here.y), Why::Wanders))
+                        Some((point(to, here.y), None, Why::Wanders))
                     }
                 };
-                if let Some((target, why)) = stage {
+                if let Some((target, onto, why)) = stage {
                     debug!(
                         "ai: {entity} {why:?} from {:.0},{:.0} to {:.0},{:.0}",
                         here.x, here.z, target.x, target.z
                     );
                     // On its way outdoors, in danger, it runs (`0x4F138D`, `0x4F17B7`).
                     let runs = in_danger && outdoors_way;
-                    walks.push((entity, townsfolk_walk(target, way.level, &mind, runs)));
+                    let walk = townsfolk_walk(target, way.level, &mind, runs);
+                    walks.push((
+                        entity,
+                        match onto {
+                            Some(level) => walk.onto(level),
+                            None => walk,
+                        },
+                    ));
                 }
                 continue;
             }
@@ -786,12 +809,12 @@ pub(super) fn behave(
                 );
                 through(&mut mind, &mut swings, leave_door);
                 mind.activity = activity::GOES_OUT;
-                walks.push((entity, Walk::to(target, way.level, mind.speed)));
+                walks.push((entity, Walk::to(target, way.level, mind.speed).onto(None)));
                 continue;
             }
-            let nearest = |of: &[(Entity, Vec3)]| {
+            let nearest = |of: &[(Entity, Vec3, Level)]| {
                 of.iter()
-                    .filter(|&&(other, at)| {
+                    .filter(|&&(other, at, _)| {
                         let (ax, ay) = sector(at);
                         other != entity
                             && Some(other) != mind.last
@@ -807,15 +830,23 @@ pub(super) fn behave(
             let (human, animal) = (nearest(&humans), nearest(&animals));
             let near_traders = traders
                 .iter()
-                .filter(|&&(other, at)| {
+                .filter(|&&(other, at, _)| {
                     let (ax, ay) = sector(at);
                     other != entity && (ax - x).abs() <= 1.0 && (ay - y).abs() <= 1.0
                 })
                 .map(|&trader| (trader, spot(trader.1)))
                 .collect();
             let trader = trader_for(spot(here), near_traders);
+            let home_level = |home: Vec3| {
+                let cell = paths::cell_of(home.x, home.z);
+                if heights.walkable(cell) {
+                    None
+                } else {
+                    heights.lifted_onto(cell)
+                }
+            };
             match townsperson(&mind, human, animal, trader, &mut minds.rng) {
-                Decision::Visits((animal, target)) => {
+                Decision::Visits((animal, target, level)) => {
                     mind.last = Some(animal);
                     mind.activity = activity::ANIMAL;
                     debug!(
@@ -826,7 +857,7 @@ pub(super) fn behave(
                         target.x,
                         target.z
                     );
-                    walks.push((entity, Walk::to(target, way.level, mind.speed)));
+                    walks.push((entity, Walk::to(target, way.level, mind.speed).onto(level)));
                     continue;
                 }
                 Decision::GoesHome => {
@@ -840,10 +871,13 @@ pub(super) fn behave(
                         target.x,
                         target.z
                     );
-                    walks.push((entity, Walk::to(target, way.level, mind.speed)));
+                    walks.push((
+                        entity,
+                        Walk::to(target, way.level, mind.speed).onto(home_level(target)),
+                    ));
                     continue;
                 }
-                Decision::Partner((partner, _), home) => {
+                Decision::Partner((partner, ..), home) => {
                     debug!("ai: {entity} {:?} {partner}", Why::TakesPartner);
                     mind.partner = Some(partner);
                     mind.activity = if home {
@@ -853,11 +887,14 @@ pub(super) fn behave(
                     };
                     if home {
                         let home = point(mind.home, here.y);
-                        walks.push((entity, Walk::to(home, way.level, mind.speed)));
+                        walks.push((
+                            entity,
+                            Walk::to(home, way.level, mind.speed).onto(home_level(home)),
+                        ));
                     }
                     continue;
                 }
-                Decision::Trade((trader, at)) => {
+                Decision::Trade((trader, at, level)) => {
                     debug!(
                         "ai: {entity} {:?} from {:.0},{:.0} at {trader} at {:.0},{:.0}",
                         Why::Trades,
@@ -869,7 +906,9 @@ pub(super) fn behave(
                     mind.last = Some(trader);
                     mind.visiting = Some(trader);
                     mind.activity = activity::TRADER;
-                    let walk = Walk::to(at, way.level, mind.speed).within(AT_THE_TRADER);
+                    let walk = Walk::to(at, way.level, mind.speed)
+                        .onto(level)
+                        .within(AT_THE_TRADER);
                     walks.push((entity, walk));
                     continue;
                 }
@@ -915,7 +954,7 @@ pub(super) fn behave(
                 }
                 Decision::House => {
                     mind.activity = activity::GOES_IN;
-                    if let Some(target) = goes_in(&mut mind, &mut swings, &mut minds.rng) {
+                    if let Some((target, level)) = goes_in(&mut mind, &mut swings, &mut minds.rng) {
                         debug!(
                             "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",
                             Why::GoesIn,
@@ -924,7 +963,7 @@ pub(super) fn behave(
                             target.x,
                             target.z
                         );
-                        walks.push((entity, Walk::to(target, way.level, mind.speed)));
+                        walks.push((entity, Walk::to(target, way.level, mind.speed).onto(level)));
                         continue;
                     }
                     if mind.entering.is_some() {
@@ -949,11 +988,13 @@ pub(super) fn behave(
                         mind.activity = activity::WALKS_OFF;
                         mind.visiting = Some(entity);
                         let target = point(minds::walks_off(spot(here), &mut minds.rng), here.y);
+                        let target_cell = paths::cell_of(target.x, target.z);
+                        let onto = heights.on_floor(target_cell, heights.floor_number(way.level));
                         debug!(
                             "ai: {entity} walks off a door's point from {:.0},{:.0} to {:.0},{:.0}",
                             here.x, here.z, target.x, target.z
                         );
-                        walks.push((entity, Walk::to(target, way.level, mind.speed)));
+                        walks.push((entity, Walk::to(target, way.level, mind.speed).onto(onto)));
                         continue;
                     }
                 }
