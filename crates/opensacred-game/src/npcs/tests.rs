@@ -13,6 +13,7 @@ mod horses;
 mod hunting;
 mod posing;
 mod regrouping;
+mod restating;
 mod saves;
 mod standing;
 mod walking;
@@ -892,9 +893,9 @@ fn a_set_npc_state_turns_the_creature_groups_it_and_stocks_a_horse() {
     assert_eq!(placement.heading, 45.0);
     assert_eq!(placement.group, Some(SCRIPT_GROUP | 2404));
     assert!(!placement.dialogue);
-    // Its level alone restates nothing of a creature made before.
+    // Its level (`0x1F`) restates a creature made before (`0x461540` at `0x46213D`).
     let level = State::of(&[op(LEVEL, Value::I32(7))], &[]);
-    assert!(!level.restates());
+    assert!(level.restates());
     // Its hostility does (#1841): quest 1703's noble turned hostile, his side as his
     // placement's would be.
     let hostile = State::of(
@@ -4057,7 +4058,7 @@ fn a_set_cv_of_the_play_sets_the_placements_made_before() {
     };
     placement.base.0.attributes = [10, 10, 10, 10, 10, 10];
     let mut placements = vec![placement, Placement::default()];
-    let values = revalued(&records, &mut placements);
+    let values = revalued(&records, &[], &mut placements);
     assert_eq!(values, [("res:18204".to_owned(), 3, 50)]);
     assert_eq!(placements[0].base.0.attributes, [10, 10, 10, 50, 10, 10]);
     assert_eq!(placements[1].base.0.attributes, [0; 6]);
@@ -4741,6 +4742,7 @@ pub(super) fn bare_npcs() -> Npcs {
         marked: HashSet::new(),
         locked: HashSet::new(),
         named: HashMap::new(),
+        pending_obj_states: HashMap::new(),
         makers: Makers {
             assets: std::path::PathBuf::new(),
             switches: Vec::new(),

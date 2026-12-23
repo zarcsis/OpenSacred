@@ -250,11 +250,11 @@ pub(crate) fn script_records(
         }
     }
     reicon(&npcs.dialogues, &mut npcs.icons, icons);
-    let values = npcs.revalue(&records);
+    let values = npcs.revalue(&records, &born);
     if !values.is_empty() {
         commands.queue(move |world: &mut bevy::prelude::World| set_values(world, &values));
     }
-    for (name, state) in npcs.restate(&records) {
+    for (name, state) in npcs.restate(&records, &born) {
         // A dead creature takes its dialogue too, which holds its body to be spoken to (the dying
         // action's hold, `0x53ECA0`; #2444): Wilbur's of quest 45, given by his death's function.
         if state.talk.is_some() {
@@ -362,6 +362,10 @@ pub(crate) fn script_records(
                 transform.rotation = hero::facing(heading(degrees));
             }
             if let Some(mut mind) = mind {
+                if let Some((hx, hy, _)) = state.home {
+                    let home = iso::ground(hx as f32 + 0.5, hy as f32 + 0.5);
+                    mind.home = minds::Spot::new(home.x, home.z);
+                }
                 if state.group.is_some() {
                     mind.group = state.group;
                     commands.trigger(crate::groups::Joins(entity));
@@ -394,8 +398,17 @@ pub(crate) fn script_records(
                     mind.wake();
                     commands.entity(entity).insert(crate::ai::Woken);
                 }
-                if untrades {
+                let new_trades = (if untrades { 0 } else { trades }) | state.trades;
+                if new_trades != 0 && (state.trades != 0 || untrades) {
+                    commands.entity(entity).insert(Trades(new_trades));
+                } else if untrades {
                     commands.entity(entity).remove::<Trades>();
+                }
+                if state.trades != 0 || untrades {
+                    mind.trader = new_trades != 0;
+                }
+                if state.stamped && !state.stocked {
+                    mind.dialogue = true;
                 }
                 if let Some(mut way) = way {
                     way.stands.hostile = ways::stops_the_hero(mind.flags);
@@ -1135,10 +1148,25 @@ pub(super) fn script_states(
             npcs.named.get(&state.name).cloned()
         };
         let Some(trigger) = trigger else {
-            bevy::log::debug!(
-                "npcs: SetObjState of {}, which names no object with a trigger",
-                state.name
-            );
+            if !state.trigger {
+                // Keep the first pending state for an object not yet registered (`0x48AE90`,
+                // `this+0x7520`; docs/decisions/netscript.md, "Object states kept for a gone
+                // object's name").
+                npcs.pending_obj_states
+                    .entry(state.name.clone())
+                    .or_insert((state.barred, state.open));
+                bevy::log::debug!(
+                    "npcs: kept pending SetObjState of {} (barred {:?}, open {:?})",
+                    state.name,
+                    state.barred,
+                    state.open
+                );
+            } else {
+                bevy::log::debug!(
+                    "npcs: SetTriggerState of {}, which names no trigger",
+                    state.name
+                );
+            }
             continue;
         };
         bevy::log::info!(

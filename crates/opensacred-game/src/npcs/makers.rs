@@ -369,6 +369,8 @@ impl Makers {
                 None
             },
             home: None,
+            home_layer: 0,
+            butterflies: None,
             walk,
             walk_floor,
             speed: [walking, running].map(f32::from),
@@ -628,9 +630,10 @@ impl Makers {
     }
 
     /// The placement `placement` of an NPC made of the type `creature` holding the items `items`:
-    /// its model, texture, size, speeds, `Creature.pak` values, class and flags, its shadow, what
-    /// it holds and its clips by them; its flags word, side, place and the rest kept. None where
-    /// the type has no item or no model.
+    /// its model, texture, size, speeds, class and flags, its shadow, what it holds and its clips
+    /// by them, and its `Creature.pak` values when the creature type changes (preserving `SetCV`
+    /// base attributes when re-equipping the same type, `0x48DF30`); its flags word, side, place
+    /// and the rest kept. None where the type has no item or no model.
     pub(super) fn remade(
         &self,
         placement: &Placement,
@@ -671,7 +674,9 @@ impl Makers {
             remade.walk = Some((to, f32::from(speed)));
         }
         remade.class = self.classes.get(&creature).copied().unwrap_or_default();
-        remade.base = self.bases.get(&creature).copied().unwrap_or_default();
+        if creature != placement.creature.0 {
+            remade.base = self.bases.get(&creature).copied().unwrap_or_default();
+        }
         remade.casts = !self.shadowless.contains(&creature);
         remade.clips = ClipNames::of(slots, arming.class);
         remade.held = arming.class;
