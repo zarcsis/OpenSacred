@@ -114,6 +114,15 @@ impl Follower {
 #[derive(Resource, Default, Debug)]
 pub(crate) struct List(pub(crate) Vec<Entity>);
 
+/// The sort key of `entity` in `list` ([`List`]), placing unlisted followers after listed ones by
+/// their entity index (`0x50E6C0`; docs/re/arts.md, "The Vampiress's").
+pub(crate) fn order(list: Option<&List>, entity: Entity) -> (usize, u32) {
+    let at = list
+        .and_then(|list| list.0.iter().position(|&listed| listed == entity))
+        .unwrap_or(usize::MAX);
+    (at, entity.index_u32())
+}
+
 /// Keeps the list `list` in step with the followers `theirs`: each that left gives its place to
 /// the list's last, in the list's order, and the newcomers come after by their entities' indices.
 pub(crate) fn kept_list(list: &mut Vec<Entity>, mut theirs: Vec<Entity>) {
@@ -615,8 +624,9 @@ fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
         .filter(|(_, follower, mind, _)| follower.master == master && mind.creature == bat)
         .map(|(entity, ..)| entity)
         .collect();
-    // Her list's order, the oldest first (**hypothesis**: the entities' order is the hires').
-    theirs.sort();
+    // Her list's order, the oldest first (`0x50E6C0`; docs/re/arts.md, "The Vampiress's").
+    let list = world.get_resource::<List>();
+    theirs.sort_unstable_by_key(|&entity| order(list, entity));
     let gone = (theirs.len() + 1).saturating_sub(usize::try_from(most).unwrap_or(1));
     for &entity in theirs.iter().take(gone) {
         info!("followers: {entity} goes for {master}'s new bat");
@@ -2833,6 +2843,38 @@ mod tests {
         };
         assert_eq!(killed(2), 2);
         assert_eq!(killed(4), 0);
+    }
+
+    #[test]
+    fn a_called_bat_kills_the_first_of_her_list() {
+        assert_eq!(bats_after_a_call(2), [true, true, false, false, false]);
+        // When `List` holds a custom order (as after a swap-remove), `call_bat` follows `List`.
+        let mut world = World::new();
+        let her = world.spawn_empty().id();
+        let mut bat = || {
+            let mind = Mind::new(
+                Vec3::ZERO,
+                minds::FOLLOWS,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (596, 0),
+            );
+            let health = Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            };
+            world.spawn((mind, Follower::of(her), health)).id()
+        };
+        let bats = [bat(), bat(), bat()];
+        world.insert_resource(List(vec![bats[2], bats[0], bats[1]]));
+        call_bat(&mut world, her, (596, 2));
+        let died: Vec<bool> = bats
+            .iter()
+            .map(|&entity| world.get::<Dies>(entity).is_some())
+            .collect();
+        assert_eq!(died, [true, false, true]);
     }
 
     #[test]

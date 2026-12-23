@@ -394,10 +394,11 @@ fn step_under(at: Vec2) -> Option<usize> {
     })
 }
 
-/// The hero's level of the art `art` with its bonus (`0x580A10`), none for an art it lacks.
-fn level_of(arts: &HeroArts, art: u16) -> Option<u8> {
+/// The hero's level of the art `art` with its bonus (`0x580A10`: `u16`, up to 510), none for an
+/// art it lacks.
+fn level_of(arts: &HeroArts, art: u16) -> Option<u16> {
     let entry = arts.arts.get(art)?;
-    Some(entry.level.saturating_add(entry.bonus))
+    Some(u16::from(entry.level) + u16::from(entry.bonus))
 }
 
 /// What the cost of `master`'s steps is, and whether the button lights, as a press makes the
@@ -2044,5 +2045,22 @@ mod tests {
                     && image.image == expected
             });
         assert!(drawn);
+    }
+
+    #[test]
+    fn a_step_level_above_255_is_preserved_without_saturating_at_u8_max() {
+        // docs/re/arts.md, "A creature's arts" (`0x580A10`, #5886): base level `u8` plus bonus
+        // `u8` is stored and priced as `u16` (up to 510).
+        let mut world = pressed(
+            master([None; STEPS], [None; STEPS]),
+            &[(1070, 200, 100)],
+            (50_000, Some(1070)),
+            MouseButton::Left,
+            step_middle(0),
+        );
+        assert_eq!(level_of(world.resource::<HeroArts>(), 1070), Some(300));
+        run_press(&mut world);
+        assert_eq!(world.resource::<Master>().steps[0], Some((1070, 300)));
+        assert_eq!(priced(world.resource::<Master>(), 50_000), (30_000, true));
     }
 }

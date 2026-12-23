@@ -681,7 +681,7 @@ pub(super) fn act(
                 ));
             }
             spells::CHOIR => {
-                // The first 20 creatures hostile to the hero, alive, within its reach, of no
+                // The nearest 20 creatures hostile to the hero, alive, within its reach, of no
                 // big type and without its effect: each with a choir following it, striking it
                 // once a second, the effect 35 keyed by the spell, and the effect 15 of its
                 // time's factor by its level for the spell's seconds (`spells::choir_slows`).

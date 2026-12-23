@@ -898,11 +898,12 @@ pub(crate) fn resolve(
     mut hits: MessageReader<Hit>,
     (mut kills, mut signs, mut statistics): (MessageWriter<Kill>, Signs, Statistics),
     around: Around,
-    (mut dice, mut experience, mut pack, sets): (
+    (mut dice, mut experience, mut pack, sets, followers): (
         ResMut<Dice>,
         ResMut<Experience>,
         Option<ResMut<crate::pickup::Pack>>,
         Option<Res<crate::sets::WeaponSets>>,
+        Option<Res<crate::followers::List>>,
     ),
     (mut lusts, guarding, quest_weapons): (
         Query<&mut Bloodlust>,
@@ -912,7 +913,7 @@ pub(crate) fn resolve(
     (attackers, mut targets): (Query<StrikerData>, Query<TargetData, Without<Dies>>),
 ) {
     for hit in hits.read() {
-        let (attacker_health, guards) = before_hit(hit, &targets, &guarding);
+        let (attacker_health, guards) = before_hit(hit, &targets, &guarding, followers.as_deref());
         let (
             Ok((
                 combat,
@@ -1108,6 +1109,7 @@ fn before_hit(
     hit: &Hit,
     targets: &Query<TargetData, Without<Dies>>,
     guarding: &Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
+    followers: Option<&crate::followers::List>,
 ) -> (Option<(u32, u32)>, Vec<(Entity, u32)>) {
     let attacker_health = targets
         .get(hit.attacker)
@@ -1122,7 +1124,7 @@ fn before_hit(
         })
         .filter_map(|(bat, ..)| Some((bat, targets.get(bat).ok()?.0.current)))
         .collect();
-    guards.sort_unstable();
+    guards.sort_unstable_by_key(|&(bat, _)| crate::followers::order(followers, bat));
     (attacker_health, guards)
 }
 

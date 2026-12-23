@@ -381,8 +381,8 @@ mod tests {
                     .push(record(name, operands).unwrap_or_else(|| panic!("{name}: {operands:?}")));
                 Handled::Done
             }
-            fn var(&mut self, _: &str) -> i32 {
-                0
+            fn var(&mut self, _: &str) -> Option<i32> {
+                None
             }
         }
         let mut functions = 0;

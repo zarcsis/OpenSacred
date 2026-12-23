@@ -332,6 +332,22 @@ fn her_guarding_bat_takes_a_strike_at_her_on_itself_and_her_others_and_anothers_
 }
 
 #[test]
+fn her_guarding_bats_take_a_strike_at_her_in_her_lists_order() {
+    let (Some(alone), ..) = struck_with_bats(&[], false) else {
+        panic!("she has a health");
+    };
+    let damage = 100 - alone;
+    assert_eq!(
+        struck_with_bats(&[(596, 10, true), (596, 1000, true)], false),
+        (
+            Some(100 - 10),
+            vec![Some(10), Some(1000 - (damage - 10))],
+            2
+        )
+    );
+}
+
+#[test]
 fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is_0() {
     let combat = Combat(opensacred_rules::fight::Combat {
         attack: 200.0,

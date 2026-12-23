@@ -756,7 +756,10 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         }
         runs.extend(painted(text));
     }
-    if lines.is_empty() {
+    // Both NPC talks (`0x52BBC1`–`0x52BBDC`) and hero `Popup` talks (`0x52C7FB`–`0x52C813`) open
+    // no window when the resolved text is empty (`strlen(0xAB4974) == 0`; docs/re/netscript.md,
+    // "The other kinds, the waits and the cinema").
+    if lines.iter().all(String::is_empty) {
         info!("talk: {dialogue} shows no text");
         end(world, hero, creature);
         return;
@@ -2184,5 +2187,32 @@ mod tests {
         assert_eq!(resource("RES:HQ_1"), "HQ_1");
         assert_eq!(resource("Dialog"), "Dialog");
         assert_eq!(resource("ré"), "ré");
+    }
+
+    #[test]
+    fn a_dialogue_with_only_empty_or_missing_text_opens_no_window_and_ends_the_talk() {
+        // docs/re/netscript.md, "The other kinds, the waits and the cinema" (#5867):
+        // `0x52BBC1`/`0x52C7FB` gate `UI_WND_TOOLTIP` on `strlen(0xAB4974) != 0`.
+        let empty_id = opensacred_data::text::sacred_hash(b"EMPTY");
+        let tag_id = opensacred_data::text::sacred_hash(b"EMPTY_TAG");
+        let mut world = World::new();
+        world.insert_resource(Texts::of(&format!(
+            "id-{empty_id} = \nid-{tag_id} = <color=FFFFFF80>\n"
+        )));
+        let hero = world.spawn(hero::Body::standing()).id();
+        let npc = world.spawn_empty().id();
+        for key in ["MISSING", "EMPTY", "EMPTY_TAG"] {
+            world.entity_mut(hero).insert(Talking::with(npc, true));
+            open(&mut world, (hero, npc), "Test", Some(key));
+            assert!(
+                world.get::<Talking>(hero).is_none(),
+                "empty/missing text key {key} ends the talk"
+            );
+            assert_eq!(
+                world.query::<&Window>().iter(&world).count(),
+                0,
+                "empty/missing text key {key} opens no window"
+            );
+        }
     }
 }
