@@ -121,7 +121,7 @@ pub(crate) fn circle(
         let cell = crate::paths::cell_of(at.x, at.z);
         let Some(ground) = heights
             .standing(at.x, at.z, level)
-            .filter(|_| heights.walkable_at(cell, level))
+            .filter(|_| heights.walkable_on(cell, level))
         else {
             continue;
         };

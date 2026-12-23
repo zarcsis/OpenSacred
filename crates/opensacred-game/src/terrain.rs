@@ -56,6 +56,9 @@ pub struct Heights {
     /// The cells closed to every creature, at their levels: the closed triggers'
     /// ([`Self::occupy`]).
     occupied: HashSet<((i32, i32), Level)>,
+    /// The cells explicitly opened by a trigger, at their levels ([`Self::free`]): overrides
+    /// static unwalkability (nibble 1/2 or bit 3) while the cell is loaded (`0x636C10`).
+    opened: HashSet<((i32, i32), Level)>,
     /// The liquid materials of the loaded sectors' two slots ([`Self::liquids`]).
     liquids: HashMap<(u32, u32), [u8; 2]>,
     /// Whether the liquid material [`liquids::DRAINED`] is drained ([`Self::drain`]).
@@ -158,14 +161,15 @@ struct LoadedLayer {
 
 /// A cell of an inside layer: whether the hero may walk on it, whether an arrow flies over it
 /// (the low nibble 2), whether it is an exit, which takes the hero out onto the ground, whether it
-/// is a stair, the heights a creature stands at on its corners ([`second_height`]), and the low
-/// nibble of its ground byte.
+/// is a stair, whether it carries static door bit 2 (`DOOR`, `0x4`), the heights a creature stands
+/// at on its corners ([`second_height`]), and the low nibble of its ground byte.
 #[derive(Clone, Copy)]
 struct Spot {
     walkable: bool,
     flown_over: bool,
     exit: bool,
     stair: Option<Stair>,
+    door: bool,
     standing: [f32; 4],
     kind: u8,
 }
@@ -335,13 +339,12 @@ struct LoadedCell {
     entrance: bool,
 }
 
-/// Whether a cell of the ground or of an inside layer may be walked on, by its flags and ground
-/// byte, by the client's test (`0x636C10`, docs/re/movement.md): not when the low nibble of its
-/// ground byte is 1 or 2, or its flags have bit 3, but a door (flag bit 2), which its trigger's
-/// state opens (the cells of the closed triggers are [`Heights::occupy`]'s). A building is
-/// its mass on the ground, 1 in the low nibble, and its inside a layer of its own.
+/// Whether a cell of the ground or of an inside layer is statically walkable, by its flags and
+/// ground byte (`0x636C10` fallback when no trigger matches, docs/re/movement.md): not when the
+/// low nibble of its ground byte is 1 or 2, or its flags have bit 3. Static door bit 2 (`DOOR`)
+/// alone never opens a nibble-1/2 or bit-3 cell without an open trigger ([`Heights::free`]).
 fn walkable(flags: u8, ground: u8) -> bool {
-    flags & DOOR != 0 || !(matches!(ground & 0xF, 1 | 2) || flags & 0x8 != 0)
+    !(matches!(ground & 0xF, 1 | 2) || flags & 0x8 != 0)
 }
 
 impl Heights {
@@ -490,6 +493,7 @@ impl Heights {
                     flown_over: cell.ground & 0xF == FLOWN_OVER,
                     exit: cell.ground & 0xF == EXIT,
                     stair: Stair::of(cell),
+                    door: cell.flags & DOOR != 0,
                     standing: cell.heights2.map(second_height),
                     kind: cell.ground & 0xF,
                 })
@@ -690,6 +694,38 @@ impl Heights {
         }
     }
 
+    /// Whether global cell `cell` at `level` is loaded (in a loaded sector on ground, or within
+    /// the loaded inside layer's grid).
+    fn holds_at(&self, cell: (i32, i32), level: Level) -> bool {
+        match level {
+            None => self.holds(cell),
+            Some(key) => self
+                .layers
+                .get(&key)
+                .and_then(|layer| layer.spot(cell))
+                .is_some(),
+        }
+    }
+
+    /// Whether `cell` on `level` carries static door flag bit 2 (`DOOR`, `0x4`; `0x636C55`–
+    /// `0x636C7B`, docs/re/movement.md, "Which cells may be walked on").
+    pub fn has_door_flag(&self, (cx, cy): (i32, i32), level: Level) -> bool {
+        match level {
+            None => match (u32::try_from(cx), u32::try_from(cy)) {
+                (Ok(x), Ok(y)) => self
+                    .cells
+                    .get(&(x, y))
+                    .is_some_and(|cell| cell.flags & DOOR != 0),
+                _ => false,
+            },
+            Some(key) => self
+                .layers
+                .get(&key)
+                .and_then(|layer| layer.spot((cx, cy)))
+                .is_some_and(|spot| spot.door),
+        }
+    }
+
     /// Whether global cell `(cx, cy)` of the ground is a building cell (`+0x1E` bit 0,
     /// `buildings::BUILDING_CELL`; `0x472AF0`).
     pub fn is_building_cell(&self, (cx, cy): (i32, i32)) -> bool {
@@ -712,11 +748,21 @@ impl Heights {
     }
 
     /// Whether a creature may step into a cell at a level, as the client's test of a step does
-    /// (`0x4F7E10`, docs/re/movement.md, "The objects in the way"): the cell may be walked on, on
-    /// the ground or in an inside layer's grid, and no closed trigger holds it (the creatures and
-    /// the chests that stop only some are `crowd`'s).
+    /// (`0x636C10`, `0x4F7E10`, docs/re/movement.md, "Which cells may be walked on"): an unloaded
+    /// cell is never walkable; when a trigger patch holds `(cell, level)`, its open/closed state
+    /// decides directly (bypassing static nibble 1/2 and bit 3); otherwise the static cell test
+    /// decides (the creatures and the chests that stop only some are `crowd`'s).
     pub fn walkable_on(&self, cell: (i32, i32), level: Level) -> bool {
-        self.walkable_at(cell, level) && !self.occupied.contains(&(cell, level))
+        if !self.holds_at(cell, level) {
+            return false;
+        }
+        if self.occupied.contains(&(cell, level)) {
+            return false;
+        }
+        if self.opened.contains(&(cell, level)) {
+            return true;
+        }
+        self.walkable_at(cell, level)
     }
 
     /// Whether the Daemon in her form of 1094 may step into a cell at a level that may not be
@@ -742,6 +788,7 @@ impl Heights {
             return self.walkable_on((cx, cy), level) || self.wadable_on((cx, cy), level);
         }
         self.walkable((cx, cy))
+            || (self.holds((cx, cy)) && self.opened.contains(&((cx, cy), None)))
             || match (u32::try_from(cx), u32::try_from(cy)) {
                 (Ok(x), Ok(y)) => self.cells.get(&(x, y)).is_some_and(|cell| cell.wadable),
                 _ => false,
@@ -838,18 +885,24 @@ impl Heights {
 
     /// Marks a cell at a level as closed to every creature: a cell that a start script's
     /// `TriggerPatch` puts under a closed trigger, the chests' and the barrels' among them
-    /// (`0x4EBCA0`, docs/re/movement.md, "The objects in the way"), which the ways go round and
-    /// the steps stop at. It stays closed until its trigger opens ([`Self::free`]), and a sector
-    /// that comes in again closes the cells of the triggers still closed again.
+    /// (`0x4EBCA0`, `0x636C10`, docs/re/movement.md, "The objects in the way"), which the ways go
+    /// round and the steps stop at. It stays closed until its trigger opens ([`Self::free`]), and
+    /// a sector that comes in again applies its triggers' states again.
     pub fn occupy(&mut self, cell: (i32, i32), level: Level) {
-        if self.occupied.insert((cell, level)) {
+        let removed = self.opened.remove(&(cell, level));
+        let inserted = self.occupied.insert((cell, level));
+        if removed || inserted {
             self.generation = self.generation.wrapping_add(1);
         }
     }
 
-    /// Frees a cell that [`Self::occupy`] closed: a door's, as its trigger opens (#372).
+    /// Marks a trigger-patched cell at a level as open (`0x636C10`, #372): clears any closed
+    /// trigger on it and records an open override so statically unwalkable nibble-1/2 or bit-3
+    /// cells (doors and quest gates) become walkable while loaded.
     pub fn free(&mut self, cell: (i32, i32), level: Level) {
-        if self.occupied.remove(&(cell, level)) {
+        let removed = self.occupied.remove(&(cell, level));
+        let inserted = self.opened.insert((cell, level));
+        if removed || inserted {
             self.generation = self.generation.wrapping_add(1);
         }
     }

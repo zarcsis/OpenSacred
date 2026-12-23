@@ -1090,11 +1090,16 @@ pub fn place(
         }
         npcs.spawned.insert(at);
         npcs.last_enter = Some(at);
-        // The closed triggers' cells: of the ground for the floors 0 and 1, of the building's
-        // floor for 1 and above (`0x463F50`, which keys the floors 0 and 1 alike).
+        // The patched triggers' cells: of the ground for floors 0 and 1, of the building's floor
+        // for 1 and above, and floor-1 static bit-2 entrance cells for floor 0 (`0x463F50`,
+        // `0x636C10`). Opened triggers record an explicit open override so nibble-1/2 quest gates
+        // opened before the sector loaded become walkable on entry.
         for (name, spot) in npcs.closed.get(&at).map(Vec::as_slice).unwrap_or_default() {
-            if !npcs.opened.contains(name) {
-                for (cell, level) in spot_levels(&heights, *spot) {
+            let open = npcs.opened.contains(name);
+            for (cell, level) in spot_levels(&heights, *spot) {
+                if open {
+                    heights.free(cell, level);
+                } else {
                     heights.occupy(cell, level);
                 }
             }

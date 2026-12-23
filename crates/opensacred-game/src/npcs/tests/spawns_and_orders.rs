@@ -643,3 +643,66 @@ fn entities_spawn_lifts_non_fx_objects_and_skips_fx_range_and_bit3_cells() {
         Some(floor1)
     );
 }
+
+#[test]
+fn spot_levels_includes_static_door_floor_one_for_floor_zero_patches() {
+    let heights = Heights::built_house();
+    let floor1 = Some((0, 0, 1));
+    // Floor-1 cell (5, 6) has static door flag bit 2 (flags: 4); (5, 5) has flags: 0.
+    assert_eq!(
+        spot_levels(&heights, (5, 6, 0)),
+        vec![((5, 6), None), ((5, 6), floor1)]
+    );
+    assert_eq!(spot_levels(&heights, (5, 5, 0)), vec![((5, 5), None)]);
+}
+
+#[test]
+fn pre_opened_trigger_on_nibble_two_cell_becomes_walkable_on_sector_entry() {
+    use bevy::ecs::system::RunSystemOnce;
+    let heights = Heights::row(&[0x40, 0x42, 0x42]);
+    assert!(!heights.walkable_on((1, 0), None));
+    assert!(!heights.walkable_on((2, 0), None));
+    let mut npcs = Npcs::bare(&[]);
+    npcs.closed.insert(
+        (0, 0),
+        vec![
+            ("opened_gate".into(), (1, 0, 0)),
+            ("closed_gate".into(), (2, 0, 0)),
+        ],
+    );
+    npcs.opened.insert("opened_gate".into());
+    let shared = std::sync::Arc::new(crate::sectors::Shared {
+        assets: std::path::PathBuf::new(),
+        world: opensacred_data::world::World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        },
+        sprites: opensacred_data::world::Sprites {
+            sprites: Vec::new(),
+        },
+        tables: crate::tables::Tables::new(std::path::Path::new("")),
+        shadows: None,
+    });
+    let mut streamer = crate::sectors::Streamer::empty(shared);
+    let mut app = App::new();
+    app.add_plugins(bevy::asset::AssetPlugin::default());
+    let dummy = app.world_mut().spawn_empty().id();
+    {
+        let mut commands = app.world_mut().commands();
+        streamer.adopt(&mut commands, (0, 0), dummy);
+    }
+    app.world_mut().flush();
+    app.insert_resource(npcs)
+        .insert_resource(streamer)
+        .insert_resource(heights)
+        .init_resource::<buildings::Buildings>()
+        .init_resource::<daynight::Dungeons>()
+        .init_resource::<fight::Experience>()
+        .init_resource::<drops::Survival>();
+    app.world_mut().run_system_once(place).unwrap();
+    let heights = app.world().resource::<Heights>();
+    assert!(heights.walkable_on((1, 0), None));
+    assert!(!heights.walkable_on((2, 0), None));
+}

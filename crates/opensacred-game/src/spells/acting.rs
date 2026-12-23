@@ -285,7 +285,7 @@ pub(super) fn act(
                     let cell = crate::paths::cell_of(place.x, place.z);
                     let Some(ground) = heights
                         .standing(place.x, place.z, body.level())
-                        .filter(|_| heights.walkable_at(cell, body.level()))
+                        .filter(|_| heights.walkable_on(cell, body.level()))
                     else {
                         continue;
                     };
@@ -529,7 +529,7 @@ pub(super) fn act(
                     let cell = crate::paths::cell_of(at.x, at.z);
                     let Some(ground) = heights
                         .standing(at.x, at.z, body.level())
-                        .filter(|_| heights.walkable_at(cell, body.level()))
+                        .filter(|_| heights.walkable_on(cell, body.level()))
                     else {
                         continue;
                     };
