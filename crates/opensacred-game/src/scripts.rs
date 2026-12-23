@@ -131,6 +131,12 @@ impl Started {
         places
     }
 
+    /// The tree's preloaded index (`Index`), holding dialogues and `TriggerPatch` cells from all
+    /// `StartCode` + `FunkCode` records (`0x46F9B0`).
+    pub fn index(&self) -> &Index {
+        &self.index
+    }
+
     /// The scripts as a loaded save left them, in place of the start's run (#1958): its state, its
     /// places over those that the tree's load knows, its functions done and its `rand()`, and none
     /// of the start's talks and texts, which the saved game showed as it began.
@@ -190,27 +196,63 @@ pub struct ObjState {
     pub trigger: bool,
 }
 
-/// The state word that a `SetTriggerState`'s tags `tags` make, in their order (`0x4968A0`): from
+/// The state word that a `SetTriggerState`'s tags make, in record order (`0x4968A0`): from
 /// none, `0x06` and `0x2C` set the bar `0x8000` and clear the open bit 0, `0x07` and `0x2D`
 /// clear the bar, `0x0F` and `0x26` set bit 0, `0x10` and `0x27` clear it, `0x0B` gives the word
 /// whole; none without one of them.
-fn trigger_state<'a>(tags: impl Iterator<Item = (&'a str, &'a Operand)>) -> Option<u16> {
-    let mut word: Option<u16> = None;
-    for (key, operand) in tags {
-        let current = word.unwrap_or(0);
-        word = match key {
-            "_06" | "_2C" => Some((current & !1) | 0x8000),
-            "_07" | "_2D" => Some(current & 0x7FFF),
-            "_0F" | "_26" => Some(current | 1),
-            "_10" | "_27" => Some(current & !1),
-            "_0B" => match operand {
-                Operand::Number(n) => int(*n)
-                    .and_then(|n| u16::try_from(n & 0xFFFF).ok())
-                    .or(word),
-                _ => word,
-            },
-            _ => word,
+fn trigger_state_step(word: Option<u16>, tag: u8, number: Option<i32>) -> Option<u16> {
+    let current = word.unwrap_or(0);
+    match tag {
+        0x06 | 0x2C => Some((current & !1) | 0x8000),
+        0x07 | 0x2D => Some(current & 0x7FFF),
+        0x0F | 0x26 => Some(current | 1),
+        0x10 | 0x27 => Some(current & !1),
+        0x0B => number.and_then(|n| u16::try_from(n & 0xFFFF).ok()).or(word),
+        _ => word,
+    }
+}
+
+/// Evaluates `SetTriggerState` operands in record order (`0x4968A0`, #6006): honours `order` across
+/// markers and `0x0B`, falls back to unsorted `marks`, and otherwise walks `BTreeMap` tag order
+/// (which already equals stream order when `order` and unsorted `marks` are absent).
+fn trigger_state(tags: &Tags<'_>) -> Option<u16> {
+    let tags_of = tags.0?;
+    let mut numbers = tags.numbers("_0B").into_iter();
+    if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
+        let mut word = None;
+        for tag in order {
+            let number = (tag == 0x0B).then(|| numbers.next()).flatten();
+            word = trigger_state_step(word, tag, number);
+        }
+        return word;
+    }
+    if let Some(marks) = tags.tag_list(opensacred_data::luau::MARKS)
+        && !marks.is_sorted()
+    {
+        let mut word = None;
+        for n in numbers {
+            word = trigger_state_step(word, 0x0B, Some(n));
+        }
+        for tag in marks {
+            word = trigger_state_step(word, tag, None);
+        }
+        return word;
+    }
+    let mut word = None;
+    for key in tags_of.keys() {
+        let Some(tag) = key
+            .strip_prefix('_')
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        else {
+            continue;
         };
+        if tag == 0x0B {
+            for n in numbers.by_ref() {
+                word = trigger_state_step(word, 0x0B, Some(n));
+            }
+        } else {
+            word = trigger_state_step(word, tag, None);
+        }
     }
     word
 }
@@ -2224,27 +2266,34 @@ impl Host for Recorder<'_> {
             }
             "set_base_trigger" => {
                 let positions = &self.state.positions;
-                // Each `0C` (or `04`) puts the first corner anew, and the other corner, where no
-                // `0D` gives it, is the first of them (`0x4819A0`): two `DefPos` names under one
-                // tag, as each tree's second dungeon's exit gives them (`teleportTrigger12_rg1`,
-                // #2588), are the box's two corners.
-                let named: Vec<(i32, i32, i32)> = tags
-                    .texts("_0C")
-                    .iter()
-                    .filter_map(|name| {
-                        let place = positions.place(name)?;
-                        Some((place.cell.0, place.cell.1, place.level))
-                    })
-                    .collect();
-                let first = match named.as_slice() {
-                    [_, .., last] => Some(*last),
-                    _ => tags
-                        .spot("_0C", positions)
-                        .or_else(|| tags.spot("_04", positions)),
-                };
+                // Each `0C` or `04` puts the first corner anew, and the other corner, where no
+                // `0D` gives it, is the first of them (`0x4819A0`, #2588, #6005).
+                let corners: Vec<(i32, i32, i32)> =
+                    if let Some(order) = tags.tag_list(opensacred_data::luau::ORDER) {
+                        let mut c_spots = tags.raw_spots("_0C", positions).into_iter();
+                        let mut p_spots = tags.raw_spots("_04", positions).into_iter();
+                        let mut out = Vec::new();
+                        for tag in order {
+                            let spot = match tag {
+                                0x0C => c_spots.next().flatten(),
+                                0x04 => p_spots.next().flatten(),
+                                _ => None,
+                            };
+                            if let Some(spot) = spot {
+                                out.push(spot);
+                            }
+                        }
+                        out
+                    } else {
+                        tags.spots("_04", positions)
+                            .into_iter()
+                            .chain(tags.spots("_0C", positions))
+                            .collect()
+                    };
+                let first = corners.last().copied();
                 let second = tags
                     .spot("_0D", positions)
-                    .or_else(|| (named.len() > 1).then(|| named[0]))
+                    .or_else(|| (corners.len() > 1).then(|| corners[0]))
                     .map(|(x, y, _)| (x, y));
                 if let (Some(name), Some(first)) = (tags.texts("_01").first(), first) {
                     self.state.triggers.set(name, first, second);
@@ -2353,11 +2402,10 @@ impl Host for Recorder<'_> {
             }
             // A trigger's whole state by its name (#2450), a building's by a cell (`0x04`, #2888).
             "set_trigger_state" => {
-                let Some(tags_of) = tags.0 else {
+                if tags.0.is_none() {
                     return Handled::Unknown;
-                };
-                let word =
-                    trigger_state(tags_of.iter().map(|(key, operand)| (key.as_str(), operand)));
+                }
+                let word = trigger_state(&tags);
                 if let (Some(word), Some(name), true) = (
                     word,
                     tags.texts("_01").first(),
@@ -2712,6 +2760,31 @@ impl Host for Recorder<'_> {
     }
 }
 
+/// Resolves one cell or `DefPos` operand to `(x, y, layer)`.
+fn spot_of(operand: &Operand, positions: &quests::Positions) -> Option<(i32, i32, i32)> {
+    match operand {
+        Operand::Text(name) => {
+            let place = positions.place(name)?;
+            Some((place.cell.0, place.cell.1, place.level))
+        }
+        Operand::List(list) => {
+            let numbers: Vec<i32> = list
+                .iter()
+                .map(|v| match v {
+                    Operand::Number(n) => int(*n),
+                    _ => None,
+                })
+                .collect::<Option<_>>()?;
+            match numbers.as_slice() {
+                [x, y] => Some((*x, *y, 0)),
+                [x, y, layer, ..] => Some((*x, *y, *layer)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// A record's operands by their tags, none for a record of none.
 struct Tags<'a>(Option<&'a std::collections::BTreeMap<String, Operand>>);
 
@@ -2756,19 +2829,44 @@ impl Tags<'_> {
     /// drawn here: a `Teleport` or an `NPC_Goto` to one goes to its cell
     /// (docs/decisions/netscript.md, "Places' cells drawn by their records").
     fn spot(&self, key: &str, positions: &quests::Positions) -> Option<(i32, i32, i32)> {
-        let numbers = match (self.numbers(key).as_slice(), self.texts(key).as_slice()) {
-            (numbers @ [_, _, ..], _) => numbers.to_vec(),
-            ([], [name]) => {
-                let place = positions.place(name)?;
-                return Some((place.cell.0, place.cell.1, place.level));
-            }
-            _ => return None,
+        self.spots(key, positions).into_iter().next()
+    }
+
+    /// Every cell or `DefPos` spot of the tag `key` in record order, keeping one entry per operand
+    /// (`None` for an unresolved `DefPos` name) so callers walking `order` stay aligned.
+    fn raw_spots(&self, key: &str, positions: &quests::Positions) -> Vec<Option<(i32, i32, i32)>> {
+        let Some(operand) = self.0.and_then(|tags| tags.get(key)) else {
+            return Vec::new();
         };
-        match numbers[..] {
-            [x, y] => Some((x, y, 0)),
-            [x, y, layer, ..] => Some((x, y, layer)),
-            _ => None,
+        if let Some(one) = spot_of(operand, positions) {
+            return vec![Some(one)];
         }
+        match operand {
+            Operand::List(list) => list.iter().map(|item| spot_of(item, positions)).collect(),
+            _ => vec![None],
+        }
+    }
+
+    /// Every resolved cell or `DefPos` spot of the tag `key` in record order, supporting both
+    /// single operands and repeated lists of `DefPos` names or `[x, y(, layer)]` tuples (#6005).
+    fn spots(&self, key: &str, positions: &quests::Positions) -> Vec<(i32, i32, i32)> {
+        self.raw_spots(key, positions)
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// A list of tag bytes stored under a metadata key such as `order` or `marks`.
+    fn tag_list(&self, key: &str) -> Option<Vec<u8>> {
+        let Operand::List(list) = self.0.and_then(|tags| tags.get(key))? else {
+            return None;
+        };
+        list.iter()
+            .map(|item| match item {
+                Operand::Number(n) => u8::try_from(int(*n)?).ok(),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The texts of the tag `key`.

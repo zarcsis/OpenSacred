@@ -3083,3 +3083,136 @@ fn num_str_variable_expression_deletes_unset_inner_and_keeps_negative_default() 
     assert!(matched(&[("X", -1)], "check_lit"));
     assert!(matched(&[("OUTER", 9), ("X", 9)], "check_lit"));
 }
+
+#[test]
+fn set_base_trigger_supports_repeated_numeric_corners_and_mixed_order() {
+    let mut live = live(runtime(&[
+        (
+            "start.luau",
+            "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+        ),
+        (
+            "trig.luau",
+            "local F = {}\n\
+             F[\"repeated_0c\"] = function()\n\
+             set_base_trigger { _01 = \"t_0c\", _0C = { { 10, 20, 0 }, { 12, 22, 0 } } }\n\
+             return true\n\
+             end\n\
+             F[\"repeated_04\"] = function()\n\
+             set_base_trigger { _01 = \"t_04\", _04 = { { 30, 40, 0 }, { 32, 42, 0 } } }\n\
+             return true\n\
+             end\n\
+             F[\"mixed_ordered\"] = function()\n\
+             set_base_trigger { _01 = \"t_mix\", _04 = { 52, 62, 2 }, _0C = { 50, 60, 1 }, order = { 0x01, 0x0C, 0x04 } }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+    ]));
+    live.run_named("repeated_0c");
+    assert_eq!(live.state.triggers.at((11, 21), 0), Some("t_0c"));
+    assert!(live.state.triggers.at((9, 21), 0).is_none());
+
+    live.run_named("repeated_04");
+    assert_eq!(live.state.triggers.at((31, 41), 0), Some("t_04"));
+
+    live.run_named("mixed_ordered");
+    // `_04` was last in `order`, so its layer (2) sets the trigger's floor.
+    assert_eq!(live.state.triggers.at((51, 61), 2), Some("t_mix"));
+    assert!(live.state.triggers.at((51, 61), 1).is_none());
+}
+
+#[test]
+fn set_trigger_state_evaluates_tags_in_record_order() {
+    let mut live = live(runtime(&[
+        (
+            "start.luau",
+            "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+        ),
+        (
+            "trig.luau",
+            "local F = {}\n\
+             F[\"open_then_bar_marks\"] = function()\n\
+             set_trigger_state { _01 = \"a\", _06 = true, _0F = true, marks = { 0x0F, 0x06 } }\n\
+             return true\n\
+             end\n\
+             F[\"bar_then_open\"] = function()\n\
+             set_trigger_state { _01 = \"b\", _06 = true, _0F = true, marks = { 0x06, 0x0F } }\n\
+             return true\n\
+             end\n\
+             F[\"open_then_word_zero\"] = function()\n\
+             set_trigger_state { _01 = \"c\", _0B = 0, _0F = true, order = { 0x01, 0x0F, 0x0B } }\n\
+             return true\n\
+             end\n\
+             F[\"word_one_then_bar\"] = function()\n\
+             set_trigger_state { _01 = \"d\", _06 = true, _0B = 1, order = { 0x01, 0x0B, 0x06 } }\n\
+             return true\n\
+             end\n\
+             F[\"sorted_bar_word_open\"] = function()\n\
+             set_trigger_state { _01 = \"e\", _06 = true, _0B = 1, _0F = true, marks = { 0x06, 0x0F } }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+    ]));
+    // [0x0F, 0x06] -> 0x8000 (barred=true, open=false).
+    let eff = live.run_named("open_then_bar_marks");
+    assert_eq!(
+        eff.states,
+        vec![ObjState {
+            name: "a".into(),
+            barred: Some(true),
+            open: Some(false),
+            signal: false,
+            trigger: true,
+        }]
+    );
+    // [0x06, 0x0F] -> 0x8001 (barred=true, open=true).
+    let eff = live.run_named("bar_then_open");
+    assert_eq!(
+        eff.states,
+        vec![ObjState {
+            name: "b".into(),
+            barred: Some(true),
+            open: Some(true),
+            signal: false,
+            trigger: true,
+        }]
+    );
+    // [0x0F, 0x0B(0)] -> 0x0000 (barred=false, open=false).
+    let eff = live.run_named("open_then_word_zero");
+    assert_eq!(
+        eff.states,
+        vec![ObjState {
+            name: "c".into(),
+            barred: Some(false),
+            open: Some(false),
+            signal: false,
+            trigger: true,
+        }]
+    );
+    // [0x0B(1), 0x06] -> 0x8000 (barred=true, open=false).
+    let eff = live.run_named("word_one_then_bar");
+    assert_eq!(
+        eff.states,
+        vec![ObjState {
+            name: "d".into(),
+            barred: Some(true),
+            open: Some(false),
+            signal: false,
+            trigger: true,
+        }]
+    );
+    // [0x06, 0x0B(1), 0x0F] (sorted tags, no `order`, sorted `marks`) -> 0x0001 (barred=false, open=true).
+    let eff = live.run_named("sorted_bar_word_open");
+    assert_eq!(
+        eff.states,
+        vec![ObjState {
+            name: "e".into(),
+            barred: Some(false),
+            open: Some(true),
+            signal: false,
+            trigger: true,
+        }]
+    );
+}

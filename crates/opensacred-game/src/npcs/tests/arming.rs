@@ -289,7 +289,7 @@ fn a_spawn_of_items_holds_them_as_a_create_npc_of_them_does() {
             &record,
             &ops,
             Origin::default(),
-            (&HashMap::new(), &HashMap::new()),
+            (&Places::default(), &HashMap::new()),
             &mut slots,
         )
         .expect("made")

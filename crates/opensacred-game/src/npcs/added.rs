@@ -40,7 +40,7 @@ impl Npcs {
         area: impl Fn((u32, u32)) -> Option<u8>,
     ) -> Result<Added> {
         let records: Vec<&Record> = records.iter().collect();
-        self.places.extend(positions(records.iter().copied()));
+        define_positions(&mut self.places, records.iter().copied());
         let targets = goto_targets(&records);
         let side = u32::try_from(SIDE)?;
         let mut made: HashMap<*const Record, usize> = HashMap::new();
@@ -160,11 +160,13 @@ impl Npcs {
         })
     }
 
-    /// Takes the triggers that `records` make as they run ([`take_triggers`], #3867).
+    /// Takes the triggers that `records` make as they run ([`take_triggers`], #3867), also
+    /// attaching any preloaded `TriggerPatch` cells from [`Self::loaded_patches`].
     pub(super) fn add_triggers(&mut self, records: &[&Record], side: u32) -> Vec<(String, bool)> {
         take_triggers(
             records,
             side,
+            &self.loaded_patches,
             (&mut self.triggers, &mut self.closed, &mut self.locked),
         )
     }

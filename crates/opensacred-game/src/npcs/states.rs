@@ -354,6 +354,23 @@ pub(super) fn hire_of(
     }
 }
 
+/// The dialogues' table built from preloaded `Index::dialogues` `(name, icon)` pairs (`0x46F9B0`;
+/// docs/re/netscript.md, "The tree's load and its tables"): doubles the first entry with an empty
+/// name at index 0 so the n-th entry stands at index n.
+pub(super) fn dialogues_from_index(entries: &[(String, i32)]) -> (Vec<String>, Vec<i32>) {
+    let mut names = Vec::with_capacity(entries.len() + usize::from(!entries.is_empty()));
+    let mut icons = Vec::with_capacity(entries.len() + usize::from(!entries.is_empty()));
+    for (name, icon) in entries {
+        if names.is_empty() {
+            names.push(String::new());
+            icons.push(*icon);
+        }
+        names.push(name.clone());
+        icons.push(*icon);
+    }
+    (names, icons)
+}
+
 /// The dialogues' table of `records` by name, as the tree's load fills it before any record
 /// runs (`0x46F9B0`; docs/re/netscript.md, "The tree's load and its tables"): their entries of
 /// type 40 in their order, the first twice with the first copy's name cleared, so that the n-th
@@ -952,12 +969,12 @@ pub(super) fn whither(
     ops.iter().find_map(|o| match (o.tag, &o.value) {
         (t, Value::I32x3([x, y, layer])) if t == tag => Some(Whither::Cell((*x, *y, *layer))),
         (t, Value::Name(name) | Value::Str(name)) if t == tag => {
-            let name = name.to_ascii_lowercase();
-            match name.strip_prefix(CREATURE_POSITION) {
+            let lower = name.to_ascii_lowercase();
+            match lower.strip_prefix(CREATURE_POSITION) {
                 Some("hero") => Some(Whither::Creature(None)),
                 Some(creature) => Some(Whither::Creature(Some(creature.to_owned()))),
                 None => named
-                    .get(&name)
+                    .place(name)
                     .map(|place| Whither::Cell((place.cell.0, place.cell.1, place.level))),
             }
         }
@@ -1183,6 +1200,32 @@ pub(super) fn goto_targets(records: &[&Record]) -> HashMap<String, (i32, i32, i3
         .collect()
 }
 
+/// Every `(trigger_name_lowercase, (x, y, floor))` cell from `TriggerPatch` records in `records`
+/// (`0x496F20`), regardless of whether `CreateTrigger` appears in `records` (`0x46F9B0`).
+pub(super) fn all_trigger_patches(records: &[&Record]) -> Vec<(String, Spot)> {
+    records
+        .iter()
+        .filter(|r| r.kind == TRIGGER_PATCH)
+        .filter_map(|r| match &r.body {
+            Body::Operands(ops) => Some(ops),
+            _ => None,
+        })
+        .filter_map(|ops| {
+            let name = ops.iter().find_map(|o| match (o.tag, &o.value) {
+                (0x01, Value::Str(name)) => Some(name.to_lowercase()),
+                _ => None,
+            })?;
+            Some((name, ops))
+        })
+        .flat_map(|(name, ops)| {
+            ops.iter().filter_map(move |o| match (o.tag, &o.value) {
+                (0x2A, Value::I32x3([x, y, floor])) => Some((name.clone(), (*x, *y, *floor))),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
 /// The cells, global and their floors, that the records' `TriggerPatch`es (`0x496F20`) put under
 /// every trigger made by `CreateTrigger` (`0x496520`, open or closed; callers filter open ones by
 /// `opened`): its tag [`CLOSED`] clears its state's open bit, [`OPEN`] sets it, the last of them
@@ -1231,6 +1274,7 @@ pub(super) fn trigger_cells(records: &[&Record]) -> Vec<(String, Spot)> {
 pub(super) fn take_triggers(
     records: &[&Record],
     side: u32,
+    loaded_patches: &HashMap<String, Vec<Spot>>,
     (triggers, closed, locked): (
         &mut HashMap<String, Vec<Spot>>,
         &mut HashMap<(u32, u32), Vec<(String, Spot)>>,
@@ -1245,21 +1289,33 @@ pub(super) fn take_triggers(
             locked.remove(name);
         }
     }
-    let patched = records
-        .iter()
-        .filter(|r| r.kind == TRIGGER_PATCH)
-        .filter_map(|r| match &r.body {
-            Body::Operands(ops) => Some(ops),
-            _ => None,
-        })
-        .filter_map(|ops| name_of(ops).map(|name| (name, ops)))
-        .filter(|(name, _)| made.contains_key(name) || triggers.contains_key(name))
-        .flat_map(|(name, ops)| {
-            ops.iter().filter_map(move |o| match (o.tag, &o.value) {
-                (0x2A, Value::I32x3([x, y, floor])) => Some((name.clone(), (*x, *y, *floor))),
-                _ => None,
-            })
-        })
+    let preloaded = made.keys().flat_map(|name| {
+        loaded_patches
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(move |&spot| (name.clone(), spot))
+    });
+    let patched = preloaded
+        .chain(
+            records
+                .iter()
+                .filter(|r| r.kind == TRIGGER_PATCH)
+                .filter_map(|r| match &r.body {
+                    Body::Operands(ops) => Some(ops),
+                    _ => None,
+                })
+                .filter_map(|ops| name_of(ops).map(|name| (name, ops)))
+                .filter(|(name, _)| made.contains_key(name) || triggers.contains_key(name))
+                .flat_map(|(name, ops)| {
+                    ops.iter().filter_map(move |o| match (o.tag, &o.value) {
+                        (0x2A, Value::I32x3([x, y, floor])) => {
+                            Some((name.clone(), (*x, *y, *floor)))
+                        }
+                        _ => None,
+                    })
+                }),
+        )
         .collect::<Vec<(String, Spot)>>();
     for (name, spot) in patched {
         let spots = triggers.entry(name.clone()).or_default();
@@ -1313,27 +1369,54 @@ pub(super) fn trigger_states(records: &[&Record]) -> HashMap<String, (bool, bool
         .collect()
 }
 
-/// The named positions of `records`: `DefPos` name and its place, of its first four numbers.
+/// Applies every `DefPos` record of `records` into `into` (`0x478780`), sharing
+/// [`quests::Positions`]: skips `-1` sentinels, copies the first three numbers on two-name
+/// records, and folds names with Unicode `.to_lowercase()`.
+pub(super) fn define_positions<'a>(
+    into: &mut Places,
+    records: impl IntoIterator<Item = &'a Record>,
+) {
+    for record in records.into_iter().filter(|r| r.kind == DEF_POS) {
+        let Body::Operands(ops) = &record.body else {
+            continue;
+        };
+        let names: Vec<&str> = ops
+            .iter()
+            .filter_map(|o| match (o.tag, &o.value) {
+                (0x01, Value::Str(name)) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        match names.as_slice() {
+            [] => {}
+            [name] => {
+                let numbers: Vec<i32> = ops
+                    .iter()
+                    .filter(|o| o.tag == 0x0B)
+                    .flat_map(|o| match &o.value {
+                        Value::I32(n) => vec![*n],
+                        Value::I32x2(n) => n.to_vec(),
+                        Value::I32x3(n) => n.to_vec(),
+                        Value::I32x4(n) => n.to_vec(),
+                        Value::U16(n) => vec![i32::from(*n)],
+                        Value::U8(n) => vec![i32::from(*n)],
+                        _ => Vec::new(),
+                    })
+                    .collect();
+                into.define(name, &numbers);
+            }
+            [name, like, ..] => into.define_like(name, like),
+        }
+    }
+}
+
+/// The named positions of `records`: `DefPos` name and its place (`0x478780`), sharing
+/// [`quests::Positions`].
+#[cfg(test)]
 pub(super) fn positions<'a>(records: impl IntoIterator<Item = &'a Record>) -> Places {
-    records
-        .into_iter()
-        .filter(|r| r.kind == DEF_POS)
-        .filter_map(|r| {
-            let Body::Operands(ops) = &r.body else {
-                return None;
-            };
-            let Value::Str(name) = &ops.first()?.value else {
-                return None;
-            };
-            let numbers: Vec<i32> = ops
-                .iter()
-                .skip(1)
-                .map_while(|o| value_i32(&o.value))
-                .take(4)
-                .collect();
-            Some((name.to_ascii_lowercase(), quests::Place::of(&numbers)?))
-        })
-        .collect()
+    let mut places = Places::default();
+    define_positions(&mut places, records);
+    places
 }
 
 /// A record's position (`0x04`): the global cell and the layer given as `(x, y, layer)`, or of a
@@ -1345,7 +1428,7 @@ pub(super) fn position(
 ) -> Option<((i32, i32, i32), i32)> {
     ops.iter().find_map(|o| match (o.tag, &o.value) {
         (0x04, Value::Name(name)) => named
-            .get(&name.to_ascii_lowercase())
+            .place(name)
             .map(|place| ((place.cell.0, place.cell.1, place.level), place.radius)),
         (0x04, Value::I32x3([x, y, layer])) => Some(((*x, *y, *layer), 0)),
         _ => None,

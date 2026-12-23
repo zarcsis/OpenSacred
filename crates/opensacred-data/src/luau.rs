@@ -42,6 +42,17 @@ pub struct Index {
     /// names a quest. None in an index written before it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub quest_names: BTreeMap<String, u32>,
+    /// The dialogues' table entries (type 40, `Body::Dialog`) of `StartCode` and then `FunkCode`
+    /// in file order (`0x46F9B0`; docs/re/netscript.md, "The tree's load and its tables"): each
+    /// entry's name and icon (`values[1]`), without the doubled slot 0, which the game prepends
+    /// on load. None in an index written before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dialogues: Vec<(String, i32)>,
+    /// The `TriggerPatch` (50, `0x496F20`) cells of `StartCode` and then `FunkCode` in file order
+    /// (`0x46F9B0`; docs/re/netscript.md, "The tree's load and its tables"): each trigger's
+    /// lower-cased name and `(x, y, floor)` cell. None in an index written before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trigger_patches: Vec<(String, (i32, i32, i32))>,
 }
 
 /// Where a `Teleport` leads, as its record names it: its last operand of the tags `0x04`,
@@ -76,14 +87,16 @@ pub const BYTECODE: &str = "luauc";
 /// two markers or more (#993): the operands' table keeps no order of its keys.
 pub const MARKS: &str = "marks";
 
-/// The key of a record's operands that lists the tags of its valued operands in their order, a
-/// tag for each, for a record of [`ORDERED`] whose order differs from its tags' (#1835).
+/// The key of a record's operands that lists the tags of its operands (valued and markers alike)
+/// in their order, a tag for each, for a record of [`ORDERED`] whose order differs from its
+/// tags' (#1835, #6006).
 pub const ORDER: &str = "order";
 
-/// The record types whose handlers read their valued operands in their order across tags, so
-/// that their calls keep it ([`ORDER`]): `Attack` (92, `0x4A2B40`), whose first `0x01` or `0x11`
-/// is the attacker and the next the target (#1835).
-pub const ORDERED: [u16; 1] = [92];
+/// The record types whose handlers read their operands in stream order across tags, so that their
+/// calls keep it ([`ORDER`]): `SetBaseTrigger` (4, `0x4819A0`, mixed `0x0C`/`0x04` corners),
+/// `SetTriggerState` (49, `0x4968A0`, state markers and `0x0B`), and `Attack` (92, `0x4A2B40`,
+/// whose first `0x01` or `0x11` is the attacker and the next the target; #1835).
+pub const ORDERED: [u16; 3] = [4, 49, 92];
 
 /// The record type of the dialogues' table's entries, whose call is [`DIALOG_ENTRY`].
 pub const DIALOG: u16 = 40;

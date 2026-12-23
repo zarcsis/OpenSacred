@@ -475,6 +475,10 @@ pub struct Npcs {
     /// a hero has turned, whose doors no townsperson closes.
     closed: HashMap<(u32, u32), Vec<(String, Spot)>>,
     triggers: HashMap<String, Vec<Spot>>,
+    /// The `TriggerPatch` cells preloaded from all `StartCode` + `FunkCode` records (`0x46F9B0`,
+    /// `0xAB7820`; `Index::trigger_patches`), by trigger name lower-cased, attached whenever a
+    /// trigger is created (`0x496520`).
+    loaded_patches: HashMap<String, Vec<Spot>>,
     opened: HashSet<String>,
     marked: HashSet<String>,
     /// The triggers locked (`0x8000` of their state, #1006), whose doors open to nobody.
