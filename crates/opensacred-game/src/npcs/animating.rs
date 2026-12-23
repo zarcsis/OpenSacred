@@ -9,6 +9,7 @@
 //! (`motions`; docs/re/motions.md).
 
 use super::*;
+use crate::fixed_step::LoadTracked as _;
 
 /// The clips an NPC plays, by name (`motions`): standing, walking where a script sends it,
 /// running where it flees, and its fight stance where its model has one
@@ -875,7 +876,7 @@ pub(super) fn instrument(
                 hand: Hand::Right,
                 mount: Mount::Hand,
             },
-            gltf: assets.load(model.clone()),
+            gltf: assets.load_tracked(model.clone()),
             texture: texture.as_ref().map(|t| load_texture(&assets, t)),
             ready: true,
             waits: 0,

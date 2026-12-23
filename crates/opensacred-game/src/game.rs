@@ -18,6 +18,7 @@ use clap::{Args, ValueEnum};
 
 use crate::files;
 use crate::fixed_step::HoldsSteps;
+use crate::fixed_step::LoadTracked as _;
 use crate::tables::Tables;
 use crate::{
     ai, arsenal, arts, atmosphere, daynight, fight, forms, hero, iso, lines, making, motions,
@@ -1109,7 +1110,7 @@ fn begin(
         None => root.with_child((
             Text::new("Loading"),
             TextFont {
-                font: assets.load(FONT).into(),
+                font: assets.load_tracked(FONT).into(),
                 font_size: FontSize::Px(32.0),
                 ..default()
             },
@@ -1199,7 +1200,7 @@ fn keep_fonts(assets: &AssetServer, exists: impl Fn(&str) -> bool) -> KeptFonts 
         _handles: [FONT, crate::menu::MENU_FONT]
             .into_iter()
             .filter(|path| exists(path))
-            .map(|path| assets.load::<Font>(path))
+            .map(|path| assets.load_tracked::<Font>(path))
             .collect(),
     }
 }
@@ -1446,7 +1447,10 @@ mod tests {
         assert_eq!(kept._handles.len(), 1);
         let id = kept._handles[0].id();
         app.insert_resource(kept);
-        let floating = app.world().resource::<AssetServer>().load::<Font>(FONT);
+        let floating = app
+            .world()
+            .resource::<AssetServer>()
+            .load_tracked::<Font>(FONT);
         assert_eq!(floating.id(), id);
         drop(floating);
         // The resource's handle still keeps the font strong after the transient handle drops.

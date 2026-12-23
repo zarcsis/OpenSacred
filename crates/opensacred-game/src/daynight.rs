@@ -56,6 +56,7 @@ use opensacred_data::tables::Item;
 use opensacred_data::world::{Sector, StaticObject, World};
 
 use crate::blended::{self, Layer};
+use crate::fixed_step::LoadTracked as _;
 
 /// The shader of [`Night`], embedded in the binary.
 pub const SHADER: &str = "embedded://opensacred_game/night.wesl";
@@ -610,7 +611,7 @@ pub fn make_glow(
     };
     let material = StandardMaterial {
         base_color: Color::NONE,
-        base_color_texture: Some(assets.load(texture.0.clone())),
+        base_color_texture: Some(assets.load_tracked(texture.0.clone())),
         unlit: true,
         alpha_mode: AlphaMode::Blend,
         cull_mode: None,

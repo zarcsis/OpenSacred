@@ -46,6 +46,7 @@ use bevy::text::FontSize;
 use opensacred_rules::quests::{Entry, Standing};
 
 use crate::bar::{self, UiImages};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::HoldsControl;
 use crate::game::AppState;
 use crate::hud::Pointer;
@@ -943,7 +944,7 @@ pub(crate) fn quests_in_lens(
             .with_child((
                 Text::new(title),
                 TextFont {
-                    font: assets.load(MENU_FONT).into(),
+                    font: assets.load_tracked(MENU_FONT).into(),
                     font_size: FontSize::Px(TIP_SIZE),
                     ..default()
                 },
@@ -1613,7 +1614,7 @@ fn tooltip(
         .with_child((
             Text::new(titles.join("\n")),
             TextFont {
-                font: assets.load(MENU_FONT).into(),
+                font: assets.load_tracked(MENU_FONT).into(),
                 font_size: FontSize::Px(TIP_SIZE),
                 ..default()
             },

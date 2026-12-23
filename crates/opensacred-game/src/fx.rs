@@ -62,6 +62,7 @@ use opensacred_rules::particles::{
 use opensacred_rules::spawning::Rng;
 
 use crate::bolt_looks::world;
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Playing, Unpaused};
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
@@ -396,7 +397,7 @@ pub(crate) fn particle_texture(
     let path = texture_path(assets, name)?;
     Some(
         server
-            .load_builder()
+            .load_tracked_builder()
             .with_settings(|settings: &mut ImageLoaderSettings| {
                 settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                     lod_max_clamp: 0.0,
@@ -417,7 +418,7 @@ pub(crate) fn repeated_texture(
     let path = texture_path(assets, name)?;
     Some(
         server
-            .load_builder()
+            .load_tracked_builder()
             .with_settings(|settings: &mut ImageLoaderSettings| {
                 settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                     lod_max_clamp: 0.0,
@@ -439,7 +440,7 @@ pub(crate) fn wrapped_texture(
     let path = texture_path(assets, name)?;
     Some(
         server
-            .load_builder()
+            .load_tracked_builder()
             .with_settings(|settings: &mut ImageLoaderSettings| {
                 settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                     lod_max_clamp: 0.0,

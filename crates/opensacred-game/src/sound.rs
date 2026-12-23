@@ -37,6 +37,7 @@ use opensacred_rules::spawning::Rng;
 use crate::effects::Effects;
 use crate::events::{PlayNoted, Played};
 use crate::files;
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Step;
 use crate::game::AppState;
 use crate::hero::{Body, Clips, Gait};
@@ -199,12 +200,15 @@ impl Footsteps {
 pub fn load(mut footsteps: ResMut<Footsteps>, assets: Res<AssetServer>) {
     let footsteps = &mut *footsteps;
     for (samples, files) in footsteps.samples.iter_mut().zip(&footsteps.files) {
-        *samples = files.iter().map(|file| assets.load(file.clone())).collect();
+        *samples = files
+            .iter()
+            .map(|file| assets.load_tracked(file.clone()))
+            .collect();
     }
     footsteps.wings = footsteps
         .wing_files
         .iter()
-        .map(|file| assets.load(file.clone()))
+        .map(|file| assets.load_tracked(file.clone()))
         .collect();
 }
 

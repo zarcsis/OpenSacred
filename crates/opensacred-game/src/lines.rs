@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use opensacred_data::text;
 
 use crate::files;
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Step;
 use crate::game::{AppState, FONT};
 
@@ -314,7 +315,7 @@ fn show(
                     .spawn(label(
                         text(said).unwrap_or_default(),
                         color,
-                        assets.load(FONT),
+                        assets.load_tracked(FONT),
                     ))
                     .id();
                 debug!("lines: {entity} says {}", said.line.name());

@@ -528,6 +528,9 @@ fn run(cli: Cli) -> Result<AppExit> {
         .or_else(|| settings::state_dir().map(|dir| dir.join("logs").join("opensacred.log")));
     // The run's seed, before the plugins make their generators (#1644).
     seed::init(cli.seed);
+    if cli.fixed_step.is_some() {
+        fixed_step::track_loads();
+    }
     let mut app = App::new();
     // Before Bevy's plugins, whose `LogPlugin` takes the log's layer from it.
     app.insert_resource(journal::Journal::new(log_file));

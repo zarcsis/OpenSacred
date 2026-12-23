@@ -37,6 +37,7 @@ use bevy::prelude::*;
 use opensacred_rules::drops::Kind;
 
 use crate::drops::{Lying, Tables};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::lines::Texts;
 use crate::npcs::{ScriptName, TextName};
@@ -604,7 +605,7 @@ fn label(
             BackgroundColor(PANEL),
             Text::new(name.clone()),
             TextFont {
-                font: assets.load(FONT).into(),
+                font: assets.load_tracked(FONT).into(),
                 font_size: FontSize::Px(SIZE),
                 ..default()
             },

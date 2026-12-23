@@ -60,6 +60,7 @@ use opensacred_rules::drops::Difficulty;
 
 use crate::bar::{self, UiImages};
 use crate::events::{PlayNoted, Played};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::HoldsControl;
 use crate::game::{AppState, Class, Data, FONT, Launch, Request};
 use crate::menu::{self, MENU_FONT, Screen, Words};
@@ -529,7 +530,7 @@ impl Atlases {
         let load = |path: &Option<String>| {
             path.as_ref().map(|path| {
                 assets
-                    .load_builder()
+                    .load_tracked_builder()
                     .with_settings(|settings: &mut ImageLoaderSettings| {
                         settings.is_srgb = false;
                         settings.sampler = ImageSampler::nearest();
@@ -1006,7 +1007,7 @@ fn stage(
         scope.bind(&mut commands.spawn((
             Figure {
                 pedestal: look.pedestal,
-                gltf: Some(assets.load(model.clone())),
+                gltf: Some(assets.load_tracked(model.clone())),
                 idle: look.idle.clone(),
             },
             Shades::default(),
@@ -1089,7 +1090,7 @@ fn screen(
         (Scope::Menu(Screen::Heroes), looks, height),
         (&mut targets, &mut layers, &assets),
     );
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     picture(
         &mut commands,
         (Scope::Menu(Screen::Heroes), &images, &assets),
@@ -1192,8 +1193,8 @@ fn saved_screen(
         (scope, looks, height),
         (&mut targets, &mut layers, &assets),
     );
-    let font: Handle<Font> = assets.load(FONT);
-    let label_font: Handle<Font> = assets.load(MENU_FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
+    let label_font: Handle<Font> = assets.load_tracked(MENU_FONT);
     let atlases = Atlases::load(&images, &assets);
     picture(&mut commands, (scope, &images, &assets), water, |picture| {
         picture.spawn((

@@ -35,6 +35,7 @@ use crate::bar::UiImages;
 use crate::events::{PlayNoted, Played};
 use crate::fight::Health;
 use crate::files;
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Control, HoldsControl, Playing, Step, Unpaused};
 use crate::game::{AppState, FONT};
 use crate::hero::{self, Body, Size};
@@ -779,7 +780,7 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         buttons.len()
     );
     voice(world, &window.sounds, creature);
-    let font: Handle<Font> = world.resource::<AssetServer>().load(FONT);
+    let font: Handle<Font> = world.resource::<AssetServer>().load_tracked(FONT);
     // Its portrait by its type (`0x4345C0`, #1032); the hero's own talk its dialogue's picture
     // where it has one (`0x6E8230`, #2418).
     let portrait = match picture {

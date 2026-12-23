@@ -19,6 +19,7 @@ use bevy::prelude::*;
 use opensacred_rules::quests;
 
 use crate::blended::{self, Layer, Sorted};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Step;
 use crate::game::AppState;
 use crate::npcs::{Npcs, Talk, Trades};
@@ -201,7 +202,7 @@ impl Looks {
                 materials.add(blended::sorted(
                     StandardMaterial {
                         base_color,
-                        base_color_texture: Some(assets.load(file.to_owned())),
+                        base_color_texture: Some(assets.load_tracked(file.to_owned())),
                         unlit: true,
                         cull_mode: None,
                         alpha_mode,

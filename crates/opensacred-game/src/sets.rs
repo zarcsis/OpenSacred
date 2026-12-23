@@ -36,6 +36,7 @@ use crate::bar::{self, BarRoot};
 use crate::choice::Layer;
 use crate::drops::Tables;
 use crate::fight;
+use crate::fixed_step::LoadTracked as _;
 use crate::game::AppState;
 use crate::item_pictures::{self, WindowPixels};
 use crate::npcs::Retexture;
@@ -799,7 +800,7 @@ fn arm(
         && let Some(model) = npcs.model_of(left)
     {
         if loading.as_ref().is_none_or(|(item, _)| *item != left) {
-            *loading = Some((left, assets.load(model.to_owned())));
+            *loading = Some((left, assets.load_tracked(model.to_owned())));
         }
         let Some((_, handle)) = loading.as_ref() else {
             return;

@@ -48,6 +48,7 @@ use opensacred_rules::quests::{Entry, Standing};
 use opensacred_rules::spawning::Rng;
 
 use crate::bar::{self, UiImages};
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::HoldsControl;
 use crate::game::{AppState, FONT};
 use crate::hud::Pointer;
@@ -1574,7 +1575,7 @@ fn measure(
 fn lettering(assets: &AssetServer, style: Style) -> (TextFont, LineHeight) {
     (
         TextFont {
-            font: assets.load(style.font()).into(),
+            font: assets.load_tracked(style.font()).into(),
             font_size: FontSize::Px(style.size()),
             ..default()
         },
@@ -1949,7 +1950,7 @@ fn system_font(assets: &std::path::Path, server: &AssetServer) -> Option<Handle<
     let path = crate::fx::texture_path(assets, SYSTEM_FONT)?;
     Some(
         server
-            .load_builder()
+            .load_tracked_builder()
             .with_settings(|settings: &mut ImageLoaderSettings| {
                 settings.sampler = ImageSampler::nearest();
             })

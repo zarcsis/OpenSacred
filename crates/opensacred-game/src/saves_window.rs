@@ -24,6 +24,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use crate::bar::{self, UiImages};
 use crate::busy_dialog::{self, word};
 use crate::choice::{self, Atlases};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::FONT;
 use crate::lines::Texts;
 use crate::menu::Screen;
@@ -420,7 +421,7 @@ fn spawn(
     (assets, texts, listing): (Res<AssetServer>, Option<Res<Texts>>, Res<Listing>),
 ) {
     let atlases = Atlases::load(&choices, &assets);
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let texts = texts.as_deref();
     let mut root = commands.spawn((
         Root,
@@ -701,7 +702,7 @@ fn redraw(
         return;
     }
     *last = Some(shown);
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let place = windows.single().map_or((0, 0), shown_place);
     commands
         .entity(rows)

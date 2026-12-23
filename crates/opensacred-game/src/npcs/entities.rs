@@ -8,6 +8,7 @@
 //! (`terrain::Heights::occupy`, docs/re/movement.md, "The objects in the way").
 
 use super::*;
+use crate::fixed_step::LoadTracked as _;
 
 /// The point `height` units of the models' height over the point `spot` of the ground at height
 /// 0, as the original puts an object of a script's height (the record's tag `0x7E`): the record's
@@ -241,7 +242,7 @@ pub(super) fn spawn(
         if placement.door {
             entity.insert(Door {
                 kind: placement.creature.0,
-                gltf: assets.load(placement.model.clone()),
+                gltf: assets.load_tracked(placement.model.clone()),
                 clips: None,
                 player: None,
                 open: false,
@@ -448,7 +449,7 @@ pub(super) fn spawn(
         }
         entity.insert((
             Npc {
-                gltf: assets.load(placement.model.clone()),
+                gltf: assets.load_tracked(placement.model.clone()),
                 model: placement.model.clone(),
                 names: placement.clips.clone().of_creature(creature),
                 graph: None,
@@ -545,7 +546,7 @@ pub(super) fn health_kept(
 /// coordinates run past the image (the lid of `chest.grn` from -0.99 to -0.36).
 pub(crate) fn load_texture(assets: &AssetServer, texture: &str) -> Handle<Image> {
     assets
-        .load_builder()
+        .load_tracked_builder()
         .with_settings(|settings: &mut ImageLoaderSettings| {
             let mut sampler = ImageSamplerDescriptor::linear();
             sampler.set_address_mode(ImageAddressMode::Repeat);

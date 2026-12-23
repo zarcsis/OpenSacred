@@ -11,6 +11,7 @@ use opensacred_rules::particles::{self, Rune, rune_colours};
 use opensacred_rules::spawning::Rng;
 
 use crate::bolt_looks::world;
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::Playing;
 use crate::fx::{
     Effect, Quads, empty, particle_material, particle_texture, texture_path, whole_material,
@@ -143,7 +144,7 @@ fn texture(data: &Data, assets: &AssetServer, name: &str, repeat: bool) -> Optio
     let path = texture_path(&data.0.assets, name)?;
     Some(
         assets
-            .load_builder()
+            .load_tracked_builder()
             .with_settings(|settings: &mut ImageLoaderSettings| {
                 settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                     lod_max_clamp: 0.0,

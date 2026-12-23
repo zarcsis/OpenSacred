@@ -35,6 +35,7 @@ use crate::arts::HeroArts;
 use crate::bar::{self, UiImages};
 use crate::effects::Effects;
 use crate::fight::{Base, Combat, Experience, Health, Holding, Regenerates, Rules};
+use crate::fixed_step::LoadTracked as _;
 use crate::game::{AppState, FONT};
 use crate::hero::{Body, Hero};
 use crate::hud::Pointer;
@@ -1646,7 +1647,7 @@ fn show(
     let Some(sheet) = current else {
         return;
     };
-    let font: Handle<Font> = assets.load(FONT);
+    let font: Handle<Font> = assets.load_tracked(FONT);
     let window = commands
         .spawn((
             StatsWindow,

@@ -11,6 +11,7 @@ use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use crate::fixed_step::LoadTracked as _;
 use crate::frame::{Control, Step, Unpaused};
 use crate::game::AppState;
 use crate::npcs::Dies;
@@ -251,7 +252,7 @@ impl Hero {
         self.defend.clone_from(&form.clips.defend);
         self.hit.clone_from(&form.clips.hit);
         self.soaring.clone_from(&form.clips.soaring);
-        self.gltf = Some(assets.load(self.model.clone()));
+        self.gltf = Some(assets.load_tracked(self.model.clone()));
         self.bare = !form.armed;
         self.equipment = self.equip(assets);
         self.spawned = false;
@@ -889,7 +890,7 @@ pub(crate) fn in_stance(
 }
 
 pub fn load(mut hero: ResMut<Hero>, assets: Res<AssetServer>) {
-    hero.gltf = Some(assets.load(hero.model.clone()));
+    hero.gltf = Some(assets.load_tracked(hero.model.clone()));
     hero.equipment = hero.equip(&assets);
 }
 

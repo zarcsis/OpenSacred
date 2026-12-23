@@ -87,6 +87,7 @@ enum Said {
     Own(&'static str),
 }
 
+use crate::fixed_step::LoadTracked as _;
 use Said::Original;
 
 /// A box: its text, and its place's corner and width on the original's screen.
@@ -273,7 +274,7 @@ fn spawn(
     let defaults = Controls::default();
     let controls = controls.as_deref().unwrap_or(&defaults);
     let font = TextFont {
-        font: assets.load(FONT).into(),
+        font: assets.load_tracked(FONT).into(),
         font_size: FontSize::Px(FONT_SIZE),
         ..default()
     };

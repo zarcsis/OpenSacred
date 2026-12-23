@@ -37,6 +37,7 @@ use crate::arts::HeroArts;
 use crate::daynight::Clock;
 use crate::fight::{Experience, Health};
 use crate::files;
+use crate::fixed_step::LoadTracked as _;
 use crate::followers::Follower;
 use crate::frame::HoldsControl;
 use crate::game::AppState;
@@ -285,7 +286,7 @@ const MOST_FOLLOWERS: usize = 4;
 /// draws its textures (one level): the disc's rings keep their runes as the ellipse shrinks them.
 fn crisp(assets: &AssetServer, path: String) -> Handle<Image> {
     assets
-        .load_builder()
+        .load_tracked_builder()
         .with_settings(|settings: &mut ImageLoaderSettings| {
             settings.is_srgb = false;
             settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
