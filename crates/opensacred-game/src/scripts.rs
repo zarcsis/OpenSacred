@@ -2594,8 +2594,8 @@ impl Host for Recorder<'_> {
         }
     }
 
-    fn var(&mut self, name: &str) -> i32 {
-        self.state.variables.value(name)
+    fn var(&mut self, name: &str) -> Option<i32> {
+        self.state.variables.get(name)
     }
 
     fn begins(&mut self, function: &str) {
@@ -2823,14 +2823,14 @@ pub(crate) const QUEST_BITS: &str = "HeroQBit";
 const EXPANDED: [&str; 8] = ["_01", "_1E", "_29", "_63", "_68", "_69", "_6A", "_9D"];
 
 /// A record's tags `tags` with their strings of [`EXPANDED`] expanded by `variables`; none where
-/// no such string holds a `+Var(…)`, the record's own tags serving then.
+/// no such string holds a `+`, the record's own tags serving then.
 fn expanded_tags(
     tags: &std::collections::BTreeMap<String, Operand>,
     variables: &quests::Variables,
 ) -> Option<std::collections::BTreeMap<String, Operand>> {
     fn holds(operand: &Operand) -> bool {
         match operand {
-            Operand::Text(text) => text.to_ascii_lowercase().contains("+var("),
+            Operand::Text(text) => text.contains('+'),
             Operand::List(items) => items.iter().any(holds),
             _ => false,
         }
@@ -2858,11 +2858,11 @@ fn expanded_tags(
     Some(tags)
 }
 
-/// A name as the engine expands it as it runs: each `+Var(NAME)` the value of the variable `NAME`
-/// (`grabstein_dialog_+Var(grvarNr)`, docs/re/netscript.md, "Operand reader `FUN_00472BC0`";
-/// `opensacred_scripts::expand`).
+/// A name as the engine expands it as it runs: each `+Var(NAME)` the value of `NAME` when set or
+/// empty when unset (`grabstein_dialog_+Var(grvarNr)`, docs/re/netscript.md, "Operand reader
+/// `FUN_00472BC0`"; `opensacred_scripts::expand`).
 fn expand(name: &str, variables: &quests::Variables) -> String {
-    opensacred_scripts::expand(name, |variable| variables.value(variable))
+    opensacred_scripts::expand(name, |variable| variables.get(variable))
 }
 
 /// A whole number of the scripts, if it is one an `i32` holds.

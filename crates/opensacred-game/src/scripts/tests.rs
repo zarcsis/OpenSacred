@@ -2313,6 +2313,19 @@ fn a_records_texts_and_names_built_as_it_runs_are_expanded() {
     assert_eq!(expanded["_48"], text("grabstein_dialog_+Var(GNr)"));
     let plain = std::collections::BTreeMap::from([("_1E".to_owned(), text("GRAB_OFFEN"))]);
     assert!(expanded_tags(&plain, &variables).is_none());
+    // An unset variable expands to empty, a variable set to 0 expands to "0", and bare `+` is
+    // stripped (`ConstructVar`, `0x460720`, #5867).
+    let mut vars = quests::Variables::default();
+    assert_eq!(expand("STATUE_POWERUP_0+Var(s)", &vars), "STATUE_POWERUP_0");
+    vars.set("s", 0);
+    assert_eq!(
+        expand("STATUE_POWERUP_0+Var(s)", &vars),
+        "STATUE_POWERUP_00"
+    );
+    assert_eq!(
+        expand("POOL1_HQ_+Var(PoolDLG)+_+Var(s)", &vars),
+        "POOL1_HQ__0"
+    );
 }
 
 #[test]
@@ -2352,8 +2365,8 @@ impl opensacred_scripts::Host for Quiet {
         Handled::Done
     }
 
-    fn var(&mut self, _: &str) -> i32 {
-        0
+    fn var(&mut self, _: &str) -> Option<i32> {
+        None
     }
 }
 

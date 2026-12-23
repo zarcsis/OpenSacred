@@ -88,7 +88,7 @@ impl HeroCombos {
                     .steps
                     .iter()
                     .flatten()
-                    .map(|&(art, level)| [art, u16::from(level)])
+                    .map(|&(art, level)| [art, level])
                     .collect();
                 serde_json::json!({
                     "combo": index + 1,
@@ -125,7 +125,7 @@ pub(crate) fn parse_steps(words: &[String]) -> Result<[Step; STEPS], String> {
         let parsed = word
             .split_once(':')
             .and_then(|(art, level)| Some((art.parse().ok()?, level.parse().ok()?)))
-            .filter(|&(_, level): &(u16, u8)| level > 0)
+            .filter(|&(_, level): &(u16, u16)| level > 0)
             .ok_or_else(|| format!("{word}: a step is ART:LEVEL, its level 1 or more"))?;
         *step = Some(parsed);
     }

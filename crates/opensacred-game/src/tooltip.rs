@@ -275,11 +275,11 @@ impl Weighing<'_, '_> {
         let (Some(arts), Some(combat)) = (self.arts.as_deref(), self.heroes.iter().next()) else {
             return Vec::new();
         };
-        // The day of the original's renderer, 05:20 to 20:20.
+        // The day of the original's renderer (`0x41BA60`: strictly between 05:20 and 20:20).
         let day = self
             .clock
             .as_deref()
-            .is_none_or(|clock| (320..1220).contains(&clock.minute()));
+            .is_none_or(crate::daynight::Clock::is_day);
         let hero = art::Hero {
             kind: arts.kind,
             level: self.experience.0.level,
@@ -2016,5 +2016,102 @@ mod tests {
             ((2 << 16) | 1038, 1038, "Art1038")
         );
         assert_ne!(day_key, night_key);
+    }
+
+    #[test]
+    fn art_tooltip_treats_minute_320_as_not_day_like_clock_is_day() {
+        // docs/re/daynight.md (`0x41BA60`, #5885): day is strictly `320 < t < 1220`, so 05:20
+        // (minute 320) uses the night wolf multiplier, while 05:21 (minute 321) uses the day one.
+        use crate::daynight::Clock;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Experience>();
+        world.init_resource::<Rules>();
+        world.insert_resource(Texts::of("id-1070 = Level\nid-9026 = Wolf\n"));
+        let wolf = opensacred_data::tables::WeaponArt {
+            id: 1026,
+            name: 9026,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [10.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [1.0, 0.0],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 1,
+            flags: 0,
+        };
+        let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+            spells: Vec::new(),
+            weapon_arts: vec![wolf],
+        });
+        let arts = opensacred_rules::arts::Arts {
+            entries: vec![opensacred_rules::arts::Entry {
+                table: opensacred_rules::arts::Table::WeaponArts,
+                art: 1026,
+                level: 10,
+                bonus: 0,
+                flags: 0,
+                time: 10.0,
+                factor: 1.0,
+                remaining: 0.0,
+            }],
+        };
+        world.insert_resource(HeroArts {
+            kind: 6,
+            arts,
+            tables,
+            ..default()
+        });
+        world.spawn((
+            Body::standing(),
+            Combat(opensacred_rules::fight::Combat {
+                attack: 0.0,
+                defence: 0.0,
+                damage: [[0.0; 2]; 4],
+                resistance: [0.0; 4],
+                damping: [0; 4],
+                speed: 100.0,
+                pace: 130.0,
+                multipliers: [1.0; 4],
+                resistance_factors: [1.0; 4],
+                spells: [1.0; 4],
+                cast: 100.0,
+                attributes: [0.0; 6],
+                attack_factor: 1.0,
+                defence_factor: 1.0,
+            }),
+            crate::effects::Effects::default(),
+        ));
+        let lines_at = |world: &mut World, clock: Clock| -> Vec<String> {
+            world.insert_resource(clock);
+            world
+                .run_system_once(|weighing: Weighing, texts: Res<Texts>| {
+                    weighing
+                        .art_lines(1026, Some(&texts), false)
+                        .into_iter()
+                        .map(|line| {
+                            line.0
+                                .into_iter()
+                                .filter_map(|piece| match piece {
+                                    Piece::Text(text, _) => Some(text),
+                                    Piece::Image(..) => None,
+                                })
+                                .collect::<String>()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap()
+        };
+        let at_320 = lines_at(&mut world, Clock::at(5, 20));
+        let at_321 = lines_at(&mut world, Clock::at(5, 21));
+        let at_night = lines_at(&mut world, Clock::at(0, 0));
+        assert_eq!(at_320, at_night);
+        assert_ne!(at_320, at_321);
     }
 }

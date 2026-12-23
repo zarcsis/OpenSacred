@@ -2974,6 +2974,24 @@ fn the_choir_takes_the_living_hostiles_in_its_reach_of_no_big_type_and_not_under
 }
 
 #[test]
+fn the_choir_takes_the_20_nearest_her_of_those_it_may_take() {
+    let (mut app, hero) = acting(spell_record(spells::CHOIR, [[19, 1], [0, 0], [0, 0]]));
+    let world = app.world_mut();
+    let mut taken: Vec<Entity> = (0..25u8)
+        .rev()
+        .map(|k| {
+            let at = Vec3::new(20.0 + 5.0 * f32::from(k), 0.0, 0.0);
+            (k, world.spawn(foe_of_level(at, 5)).id())
+        })
+        .filter(|&(k, _)| usize::from(k) < spells::CHOIR_MOST)
+        .map(|(_, creature)| creature)
+        .collect();
+    taken.sort_unstable();
+    cast(&mut app, hero, spells::CHOIR);
+    assert_eq!(followed(&mut app), taken);
+}
+
+#[test]
 fn changeling_gathers_hostiles_on_the_casters_floor_alone() {
     // docs/re/arts.md, "The Wood Elf's spells", 36 (#5401): the changeling takes living hostiles
     // on the caster's floor alone (`0x525C8C`), passing over those on another floor within reach.

@@ -92,8 +92,8 @@ pub trait Host {
     /// and the answers
     /// of the functions it asked to run so far ([`Handled::Run`]), none at first.
     fn record(&mut self, name: &str, operands: &[Operand], ran: &[bool]) -> Handled;
-    /// The value of the variable `name` (`var("name")`).
-    fn var(&mut self, name: &str) -> i32;
+    /// The value of the variable `name` (`var("name")`), or `None` when never set.
+    fn var(&mut self, name: &str) -> Option<i32>;
     /// The function `function` begins to run, one neither done nor refused: the runner makes its
     /// index the running function's (`0x94E07C`, at `0x46BD0D`).
     fn begins(&mut self, _function: &str) {}
@@ -406,7 +406,9 @@ fn dispatch(
                 Value::String(var) => var.to_string_lossy(),
                 _ => String::new(),
             };
-            Ok(Value::Number(f64::from(host.borrow_mut().var(&var))))
+            Ok(Value::Number(f64::from(
+                host.borrow_mut().var(&var).unwrap_or(0),
+            )))
         }
         "truncated" => Ok(Value::Nil),
         _ => {
@@ -452,22 +454,34 @@ pub fn refused(name: &str) -> bool {
 }
 
 /// A name as the engine expands it as it runs (`ConstructVar` `0x460720`, from the strings' field
-/// reader `0x472C4D` wherever a string holds a `+`; #2468): each `+Var(NAME)`, case aside, the
-/// value of the variable `NAME` that `var` answers. The gravestones' `grab_ok` calls
-/// `grab_+Var(GNr)`, the tree's `grab_11` and the others.
-pub fn expand(name: &str, mut var: impl FnMut(&str) -> i32) -> String {
-    const MARK: &str = "+var(";
+/// reader `0x472C4D` wherever a string holds a `+`; docs/re/netscript.md, "Operand reader
+/// `FUN_00472BC0`"): each `+Var(NAME)`, case aside, becomes the base-10 value of `NAME` when `var`
+/// answers `Some(value)` and empty when `None` (`0x460851`–`0x46092A`); a bare `+` without `Var(`
+/// after it is stripped (`0x46092C`–`0x46095B`), and an unclosed `+Var(` stays as written.
+/// The gravestones' `grab_ok` calls `grab_+Var(GNr)`, the tree's `grab_11` and the others.
+pub fn expand(name: &str, mut var: impl FnMut(&str) -> Option<i32>) -> String {
+    const MARK: &str = "var(";
     let mut out = String::new();
     let mut rest = name;
-    while let Some(at) = rest.to_ascii_lowercase().find(MARK) {
+    while let Some(at) = rest.find('+') {
         out.push_str(&rest[..at]);
-        let after = &rest[at + MARK.len()..];
-        let Some(end) = after.find(')') else {
-            out.push_str(&rest[at..]);
-            return out;
-        };
-        out.push_str(&var(&after[..end]).to_string());
-        rest = &after[end + 1..];
+        let after_plus = &rest[at + 1..];
+        if after_plus
+            .get(..MARK.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MARK))
+        {
+            let after = &after_plus[MARK.len()..];
+            let Some(end) = after.find(')') else {
+                out.push_str(&rest[at..]);
+                return out;
+            };
+            if let Some(value) = var(&after[..end]) {
+                out.push_str(&value.to_string());
+            }
+            rest = &after[end + 1..];
+        } else {
+            rest = after_plus;
+        }
     }
     out.push_str(rest);
     out
@@ -647,11 +661,12 @@ mod tests {
             }
         }
 
-        fn var(&mut self, name: &str) -> i32 {
+        fn var(&mut self, name: &str) -> Option<i32> {
             if name == "n" {
                 self.n += 1;
+                return Some(self.n);
             }
-            self.n
+            (name == "GNr").then_some(self.n)
         }
 
         fn begins(&mut self, function: &str) {
@@ -857,19 +872,37 @@ mod tests {
 
     #[test]
     fn a_calls_name_built_with_var_is_expanded() {
-        // The gravestones' `grab_ok` calls `grab_+Var(GNr)` (#2468); the recorder's variables
-        // all answer 0 here.
+        // The gravestones' `grab_ok` calls `grab_+Var(GNr)` (#2468); `GNr` set to 0 expands to
+        // `"0"`, while an unset variable expands to `""` (`ConstructVar`, `0x460720`, #5867).
         let (runtime, _) = runtime(&[(
             "grab.luau",
             "local t = {}\nt.grab_ok = function()\n  call(\"grab_+Var(GNr)\")\n  \
-             return true\nend\nt.grab_0 = function()\n  touch({})\n  return true\nend\nreturn t",
+             call(\"grab_+Var(Unset)\")\n  return true\nend\n\
+             t.grab_0 = function()\n  touch({})\n  return true\nend\n\
+             t.grab_ = function()\n  touch({})\n  return true\nend\nreturn t",
         )]);
         let mut host = Recorder::default();
         assert_eq!(runtime.call("grab_ok", &mut host).ok(), Some(Outcome::Ran));
-        assert_eq!(host.records.len(), 1);
+        assert_eq!(host.records.len(), 2);
         assert!(host.events.iter().any(|event| event == "+grab_0"));
-        assert_eq!(expand("a+VAR(x)b+var(y)", |_| 7), "a7b7");
-        assert_eq!(expand("no+var(end", |_| 7), "no+var(end");
+        assert!(host.events.iter().any(|event| event == "+grab_"));
+        assert_eq!(expand("a+VAR(x)b+var(y)", |_| Some(7)), "a7b7");
+        assert_eq!(
+            expand("STATUE_POWERUP_0+Var(s)", |_| None),
+            "STATUE_POWERUP_0"
+        );
+        assert_eq!(
+            expand("STATUE_POWERUP_0+Var(s)", |_| Some(0)),
+            "STATUE_POWERUP_00"
+        );
+        assert_eq!(expand("a+Var(neg)+b", |_| Some(-3)), "a-3b");
+        assert_eq!(
+            expand("POOL1_HQ_+Var(PoolDLG)+_+Var(Z)", |name| {
+                (name == "Z").then_some(0)
+            }),
+            "POOL1_HQ__0"
+        );
+        assert_eq!(expand("no+var(end", |_| Some(7)), "no+var(end");
     }
 
     #[test]
@@ -1049,8 +1082,8 @@ mod tests {
                 self.0 += 1;
                 Handled::Answer(false)
             }
-            fn var(&mut self, _: &str) -> i32 {
-                0
+            fn var(&mut self, _: &str) -> Option<i32> {
+                None
             }
         }
         for function in ["StartCode", "Sector5039Init", "Sector5039Enter"] {

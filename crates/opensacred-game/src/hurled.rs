@@ -320,7 +320,7 @@ fn fly(
             .filter(|(_, _, health, ..)| health.current > 0)
             .find(|(_, place, _, size, _)| {
                 let size = size.map_or(crate::arrows::size(0), |size| size.0);
-                (place.translation().xz() - at).length() <= flight.size + size
+                arts::blade_touches((place.translation().xz() - at).length(), size, flight.size)
             })
             .map(|(target, _, _, _, (mind, arms, ridden))| {
                 (target, struck_at(thrower_type, mind, arms, ridden))
@@ -465,5 +465,68 @@ mod tests {
         assert!(!marks_undead(at(5), &fight::ItemValues::default()));
         // A creature of no mind is of the side 0.
         assert!(!marks_undead(struck_at(1, None, None, false), &item(5)));
+    }
+
+    #[test]
+    fn a_hurled_weapon_uses_strict_less_than_for_touch_distance() {
+        // docs/re/arts.md, "The Gladiator's" (`0x600340`, #5884): exact equality `distance ==
+        // size + blade` does not touch, whereas strictly smaller distance hits.
+        let run = |creature_x: f32| -> usize {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(Heights::row(&[0x40; 4]))
+                .init_resource::<fight::Rules>()
+                .insert_resource(Tables::of_items(&[]))
+                .insert_resource(Dice(crate::seed::dice(1)))
+                .add_message::<fight::Hit>()
+                .add_message::<crate::hit_sparks::Spark>()
+                .add_systems(Update, fly);
+            let world = app.world_mut();
+            let thrower = world.spawn_empty().id();
+            world.spawn((
+                GlobalTransform::from_translation(Vec3::new(creature_x, 0.0, 0.0)),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                crate::arrows::Size(10.0),
+            ));
+            world.spawn((
+                Transform::default(),
+                Flying {
+                    item: Dropped {
+                        kind: opensacred_rules::drops::Kind::Other,
+                        item: 1,
+                        level: 1,
+                        key: 0,
+                        quality: 0,
+                        amount: 1,
+                        values: None,
+                        named: None,
+                        socketed: Vec::new(),
+                        name_key: 0,
+                        script: None,
+                    },
+                    from: Vec2::ZERO,
+                    to: Vec2::new(100.0, 0.0),
+                    height: 10.0,
+                    time: 10.0,
+                    flown: 0.0,
+                    level: None,
+                    thrower,
+                    art: (1, 1.0),
+                    clip_left: 1.0,
+                    size: 5.0,
+                },
+            ));
+            app.update();
+            app.world()
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count()
+        };
+        assert_eq!(run(15.0), 0);
+        assert_eq!(run(14.9), 1);
     }
 }

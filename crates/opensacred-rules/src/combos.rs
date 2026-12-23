@@ -22,7 +22,7 @@ const PRICE_PER_LEVEL: u32 = 100;
 
 /// What a step changed to the level `level` costs at a master (`0x4D2770`): [`PRICE_PER_LEVEL`]
 /// times its level.
-pub fn step_price(level: u8) -> u32 {
+pub fn step_price(level: u16) -> u32 {
     PRICE_PER_LEVEL * u32::from(level)
 }
 /// The Daemon's arts of the kind 2 that keep their step's creature (`0x4FE870`).
@@ -227,8 +227,8 @@ pub fn next_step_due(
 }
 
 /// A combo's step: its art and the level it makes it at, the art's with its bonus as the step took
-/// it.
-pub type Step = Option<(u16, u8)>;
+/// it (`0x580A10`, `u16` up to 510).
+pub type Step = Option<(u16, u16)>;
 
 /// A hero's combo (the stats' list at `+0x10E`, entries of 38 bytes).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -760,5 +760,16 @@ mod tests {
             ),
             Some(Aim::On(foe, true))
         );
+    }
+
+    #[test]
+    fn step_levels_above_255_are_stored_and_priced_in_16_bits() {
+        // docs/re/arts.md, "A creature's arts" (`0x580A10`, `0x6D23E0` -> `0x4D2770`, #5886):
+        // base `u8` + bonus `u8` reaches up to 510 and is carried as `u16`.
+        assert_eq!(step_price(300), 30_000);
+        assert_eq!(step_price(510), 51_000);
+        let old = [None; STEPS];
+        let new = [Some((1070, 300)), Some((1071, 260)), None, None];
+        assert_eq!(cost(&old, &new), 2 * (30_000 + 26_000));
     }
 }

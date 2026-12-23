@@ -1221,8 +1221,11 @@ fn daggers(
             .filter(|(place, health, size, ..)| {
                 let size = size.map_or(minds::SIZE, |size| size.0);
                 health.current > 0
-                    && (place.translation().xz() - at).length()
-                        <= flight.size + crate::arrows::size(size)
+                    && arts::blade_touches(
+                        (place.translation().xz() - at).length(),
+                        crate::arrows::size(size),
+                        flight.size,
+                    )
             });
         if let Some((.., holding, seat)) = struck {
             // Its slots against the hero's class count in the hit (`0x56ACD0`, #3383): the
@@ -2225,5 +2228,61 @@ mod tests {
         // The hero is knocked by no creature's kick; the roll passed ends its slide.
         assert!(app.world().get::<crate::making::Knocked>(hero).is_none());
         assert!(app.world().get::<crate::fight::Pushed>(hero).is_none());
+    }
+
+    #[test]
+    fn a_creatures_thrown_dagger_uses_strict_less_than_for_touch_distance() {
+        // docs/re/arts.md, "The Gladiator's" (`0x600340`, #5884): exact equality `distance ==
+        // size + blade` does not touch, whereas strictly smaller distance hits.
+        let hero_size = crate::arrows::size(minds::SIZE);
+        let blade_size = 5.0;
+        let run = |hero_x: f32| -> usize {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(crate::terrain::Heights::row(&[0x40; 4]))
+                .insert_resource(DaggerDice(crate::spawning::Rng::of(1, 2, 3)))
+                .add_message::<fight::Hit>()
+                .add_systems(Update, daggers);
+            let world = app.world_mut();
+            let thrower = world.spawn_empty().id();
+            let target = world
+                .spawn((
+                    crate::hero::Body::standing(),
+                    GlobalTransform::from_translation(Vec3::new(hero_x, 0.0, 0.0)),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            world.spawn((
+                Transform::default(),
+                Thrown {
+                    from: Vec2::ZERO,
+                    to: Vec2::new(100.0, 0.0),
+                    height: 10.0,
+                    time: 10.0,
+                    flown: 0.0,
+                    level: None,
+                    thrower,
+                    target,
+                    art: (1, 1.0),
+                    values: None,
+                    attributes: [0.0; 6],
+                    thrower_type: 1,
+                    times: 1.0,
+                    size: blade_size,
+                    look: None,
+                },
+            ));
+            app.update();
+            app.world()
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count()
+        };
+        assert_eq!(run(hero_size + blade_size), 0);
+        assert_eq!(run(hero_size + blade_size - 0.1), 1);
     }
 }
