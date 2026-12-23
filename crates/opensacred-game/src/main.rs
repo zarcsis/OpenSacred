@@ -131,6 +131,7 @@ mod glad_sights;
 mod glance;
 mod glitter;
 mod goblin_impacts;
+mod gpu;
 mod grenade_impacts;
 mod group_looks;
 mod groups;
@@ -368,6 +369,10 @@ struct Cli {
     /// The window's height in physical pixels for this run; the settings' by default
     #[arg(long)]
     height: Option<u32>,
+    /// Preferred GPU adapter name (case-insensitive substring) for this run, overriding
+    /// settings.toml's graphics.gpu (WGPU_ADAPTER_NAME takes precedence when set)
+    #[arg(long, value_name = "NAME")]
+    gpu: Option<String>,
     #[command(flatten)]
     game: game::NewGame,
     /// Save one frame to this PNG, or raw PPM where it ends in .ppm, once the scene is ready, then
@@ -585,6 +590,12 @@ fn run(cli: Cli) -> Result<AppExit> {
                 file_path: assets.to_string_lossy().into_owned(),
                 ..default()
             })
+            .set(bevy::render::RenderPlugin {
+                render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(
+                    gpu::wgpu_settings(cli.gpu.as_deref(), &settings.graphics.gpu),
+                )),
+                ..default()
+            })
             .set(TaskPoolPlugin {
                 task_pool_options: task_pools(),
             }),
@@ -729,6 +740,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         glance::GlancePlugin,
         glitter::GlitterPlugin,
         goblin_impacts::GoblinImpactsPlugin,
+        gpu::GpuPlugin,
         grenade_impacts::GrenadeImpactsPlugin,
     ))
     .add_plugins((

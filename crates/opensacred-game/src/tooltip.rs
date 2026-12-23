@@ -486,9 +486,22 @@ pub(crate) const WHITE: u32 = 0xFFFF_FFFF;
 #[derive(Component)]
 struct Root;
 
-/// The camera, the light and the models of a tooltip's sockets' items.
+/// The models of a tooltip's sockets' items (despawned on hover change; the camera stays).
 #[derive(Component, Clone)]
 struct Scene;
+
+/// Persistent camera and render target for tooltip socket item models.
+#[derive(Resource)]
+struct SocketPicture {
+    /// Offscreen render target resized when the hovered item's socket count changes.
+    target: Handle<Image>,
+    /// Material referencing [`Self::target`].
+    layer: Handle<Layer>,
+    /// Persistent `Camera3d` rendering `MODELS`, auto-idled by `item_pictures::DrawnOnChange`.
+    camera: Entity,
+    /// Last logical socket row size configured on [`Self::camera`].
+    size: Vec2,
+}
 
 /// Where the item that a tooltip shows lies: the backpack's grid, a page of a merchant's (#1618),
 /// a weapon set's slot of the bar (#1689), a slot of the equipment window (#1704), the smith's
@@ -599,6 +612,12 @@ fn grid(
     (weighing, sheet): (Weighing, crate::riding::HorseSheet),
     (images, assets): (Res<UiImages>, Res<AssetServer>),
     (mut targets, mut layers): (ResMut<Assets<Image>>, ResMut<Assets<Layer>>),
+    mut socket_picture: Option<ResMut<SocketPicture>>,
+    mut socket_cameras: Query<(
+        &mut crate::item_pictures::WindowPixels,
+        &mut Projection,
+        &mut Transform,
+    )>,
     (panels, scenes): (Query<(Entity, &Panel)>, Query<Entity, With<Scene>>),
     (roots, frames): (
         Query<Entity, With<Root>>,
@@ -881,18 +900,71 @@ fn grid(
     });
     commands.entity(root).add_child(panel);
     // The sockets' items' models at their squares' centres, over the squares.
-    if let (Some(row), Some(tables)) = (row, weighing.tables.as_deref()) {
+    if let (Some(row), Some(tables)) = (row, weighing.tables.as_deref())
+        && !dropped.socketed.is_empty()
+    {
+        let size = sockets_size(kinds.len());
         let scale = windows
             .iter()
             .next()
             .map_or(1.0, |window| window.height() / bar::SCREEN.y);
-        backpack::spawn_picture(
-            &mut commands,
-            (&mut targets, &mut layers),
-            scale,
-            (row, sockets_size(kinds.len())),
-            (MODELS, Scene),
-        );
+        let layer = match socket_picture.as_deref_mut().and_then(|pic| {
+            socket_cameras
+                .get_mut(pic.camera)
+                .ok()
+                .map(|cam| (pic, cam))
+        }) {
+            Some((pic, (mut window_pixels, mut projection, mut place))) => {
+                if pic.size != size {
+                    pic.size = size;
+                    *window_pixels = crate::item_pictures::WindowPixels::Part(size);
+                    crate::item_pictures::resize(
+                        &pic.target,
+                        crate::item_pictures::pixels(size, scale),
+                        (&mut targets, &mut layers),
+                    );
+                    (*projection, *place) = crate::item_pictures::view(size);
+                }
+                pic.layer.clone()
+            }
+            None => {
+                let target = targets.add(crate::item_pictures::target(
+                    crate::item_pictures::pixels(size, scale),
+                ));
+                let layer = layers.add(Layer {
+                    figures: target.clone(),
+                });
+                let camera = commands
+                    .spawn(crate::item_pictures::camera(
+                        target.clone(),
+                        (crate::item_pictures::WindowPixels::Part(size), size),
+                        (-2, MODELS),
+                    ))
+                    .id();
+                if let Some(ref mut pic) = socket_picture {
+                    pic.target = target;
+                    pic.layer = layer.clone();
+                    pic.camera = camera;
+                    pic.size = size;
+                } else {
+                    commands.insert_resource(SocketPicture {
+                        target,
+                        layer: layer.clone(),
+                        camera,
+                        size,
+                    });
+                }
+                layer
+            }
+        };
+        let picture = commands
+            .spawn((
+                bar::placed(Vec2::ZERO, size),
+                bevy::ui_render::prelude::MaterialNode(layer),
+                Pickable::IGNORE,
+            ))
+            .id();
+        commands.entity(row).add_child(picture);
         for (k, socket) in (0_u8..).zip(&dropped.socketed).take(kinds.len()) {
             let kind = socket.item.item;
             let Some((model, texture, pose)) = tables.look(kind) else {
@@ -1677,7 +1749,10 @@ impl Plugin for TooltipPlugin {
                         matches!(state.get(), AppState::InGame | AppState::Menu)
                     })
                 }),
-        );
+        )
+        .add_systems(OnExit(AppState::InGame), |mut commands: Commands| {
+            commands.remove_resource::<SocketPicture>();
+        });
     }
 }
 

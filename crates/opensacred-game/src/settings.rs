@@ -136,6 +136,9 @@ pub struct Graphics {
     /// the earthquake's sound with them, the original's `SCREEN_QUAKE` of `Settings.cfg`, on as
     /// the installation's; no control of the options window writes it (`0x81DDE0`, #1096).
     pub screen_quake: bool,
+    /// Preferred GPU adapter name (case-insensitive substring), empty for automatic selection
+    /// (`gpu`). Overridden by `--gpu` and `WGPU_ADAPTER_NAME`.
+    pub gpu: String,
 }
 
 impl Default for Graphics {
@@ -144,6 +147,7 @@ impl Default for Graphics {
             detail: 2,
             fsaa_filter: true,
             screen_quake: true,
+            gpu: String::new(),
         }
     }
 }
@@ -605,6 +609,7 @@ mod tests {
                 detail: 0,
                 fsaa_filter: false,
                 screen_quake: false,
+                gpu: "RTX 4090".into(),
             },
             interface: Interface {
                 enemy_info: false,
@@ -648,6 +653,7 @@ mod tests {
                 "graphics.detail",
                 "graphics.fsaa_filter",
                 "graphics.screen_quake",
+                "graphics.gpu",
                 "interface.enemy_info",
                 "interface.warning_level",
                 "interface.map_alpha",

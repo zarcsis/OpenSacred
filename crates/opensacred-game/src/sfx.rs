@@ -17,13 +17,13 @@
 //! camera's zoom sets ([`Listener`], #1181); a placed sound is placed again at every frame as it
 //! plays, following its entity and the hero ([`Placed`], #3334).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::log::debug;
 use bevy::prelude::{
-    App, AssetServer, Assets, Camera, Entity, GlobalTransform, Handle, IntoScheduleConfigs,
-    Message, MessageReader, MessageWriter, OnExit, Plugin, Projection, Query, Res, ResMut,
-    Resource, Time, Update, Vec3, With,
+    App, AssetId, AssetServer, Assets, Camera, Entity, GlobalTransform, Handle,
+    IntoScheduleConfigs, Local, Message, MessageReader, MessageWriter, OnExit, Plugin, PostUpdate,
+    Projection, Query, Real, Res, ResMut, Resource, Time, Update, Vec3, With,
 };
 use bevy_kira_audio::prelude::{
     Audio, AudioInstance, AudioSource, AudioTween, Decibels, PlaybackState,
@@ -387,6 +387,8 @@ pub struct Following {
     pub most: f32,
     /// How long its instance has been waited for, its sample loading.
     waited: f32,
+    /// Last applied `(volume, pan)` to avoid redundant per-frame `Assets<AudioInstance>` writes.
+    applied: Option<(f32, f32)>,
 }
 
 impl Following {
@@ -400,6 +402,7 @@ impl Following {
             factor: 1.0,
             most: f32::INFINITY,
             waited: 0.0,
+            applied: None,
         }
     }
 }
@@ -463,7 +466,7 @@ fn replace(
     let listener = listeners.iter().next().map(GlobalTransform::translation);
     let dt = time.delta_secs();
     placed.0.retain_mut(|sound| {
-        let Some(mut instance) = instances.get_mut(&sound.handle) else {
+        let Some(instance) = instances.get(&sound.handle) else {
             sound.waited += dt;
             return sound.waited < STARTING;
         };
@@ -487,13 +490,63 @@ fn replace(
         match again(sound.at, listener, sound.of.is_none()) {
             Again::Placed => {
                 let (near, pan) = placed_at_by(sound.at, Some(listener), *volume, sound.factor);
-                set_miles(&mut instance, near.min(sound.most), pan);
+                update_miles(
+                    &mut instances,
+                    &sound.handle,
+                    &mut sound.applied,
+                    near.min(sound.most),
+                    pan,
+                );
                 true
             }
             Again::Kept => true,
             Again::Dropped => false,
         }
     });
+}
+
+/// How often [`prune_stopped_audio`] sweeps `Assets<AudioInstance>` for finished handles, in real
+/// seconds. Using a two-sweep window guarantees every `Update` system sees stopped instances for
+/// at least one full interval before a handle is removed.
+const PRUNE_INTERVAL: f32 = 1.0;
+
+/// Reclaims finished [`AudioInstance`] assets from `Assets<AudioInstance>` (`bevy_kira_audio`
+/// inserts every played sound with a UUID handle that is never removed on stop).
+fn prune_stopped_audio(
+    time: Res<Time<Real>>,
+    instances: Option<ResMut<Assets<AudioInstance>>>,
+    mut elapsed: Local<f32>,
+    mut seen_stopped: Local<HashSet<AssetId<AudioInstance>>>,
+) {
+    *elapsed += time.delta_secs();
+    if *elapsed < PRUNE_INTERVAL {
+        return;
+    }
+    *elapsed = 0.0;
+    let Some(mut instances) = instances else {
+        seen_stopped.clear();
+        return;
+    };
+    let mut to_remove = Vec::new();
+    let mut next_seen = HashSet::new();
+    for (id, instance) in instances.iter() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "reclaims finished Kira audio instance assets; steers nothing of the play"
+        )]
+        let stopped = matches!(instance.state(), PlaybackState::Stopped);
+        if stopped {
+            if seen_stopped.contains(&id) {
+                to_remove.push(id);
+            } else {
+                next_seen.insert(id);
+            }
+        }
+    }
+    *seen_stopped = next_seen;
+    for id in to_remove {
+        instances.remove(id);
+    }
 }
 
 /// Lets go of the placed sounds as the game ends.
@@ -550,6 +603,26 @@ pub fn set_miles(instance: &mut AudioInstance, volume: f32, pan: f32) {
     let (volume, pan) = miles(volume, pan);
     instance.set_decibels(volume, AudioTween::default());
     instance.set_panning(pan, AudioTween::default());
+}
+
+/// Updates `handle`'s volume and pan as Miles plays them ([`set_miles`]) only when either changed
+/// from `last` by more than `1e-4`, skipping mutable asset lookups while unchanged.
+pub fn update_miles(
+    instances: &mut Assets<AudioInstance>,
+    handle: &Handle<AudioInstance>,
+    last: &mut Option<(f32, f32)>,
+    volume: f32,
+    pan: f32,
+) -> bool {
+    if last.is_some_and(|(v, p)| (v - volume).abs() <= 1e-4 && (p - pan).abs() <= 1e-4) {
+        return false;
+    }
+    let Some(mut instance) = instances.get_mut(handle) else {
+        return false;
+    };
+    set_miles(&mut instance, volume, pan);
+    *last = Some((volume, pan));
+    true
 }
 
 /// The swing's profile of the class of what a striker holds (`0x546F80`; the switch at
@@ -1021,7 +1094,8 @@ impl Plugin for SfxPlugin {
                     replace.in_set(Unpaused),
                 )
                     .chain(),
-            );
+            )
+            .add_systems(PostUpdate, prune_stopped_audio);
     }
 }
 
@@ -1255,5 +1329,31 @@ mod tests {
         assert!(missing.0.contains(&1) && missing.0.contains(&2));
         assert!(!missing.0.contains(&3));
         assert!(misses(536) && misses(591) && !misses(572));
+    }
+
+    #[test]
+    fn update_miles_skips_unchanged_placement_and_missing_instances() {
+        let mut instances = Assets::<AudioInstance>::default();
+        let handle = Handle::<AudioInstance>::default();
+        // Missing instance: does not cache placement until the instance exists.
+        let mut applied = None;
+        assert!(!update_miles(
+            &mut instances,
+            &handle,
+            &mut applied,
+            0.5,
+            0.25
+        ));
+        assert_eq!(applied, None);
+        // Matching cached placement within tolerance skips `Assets::get_mut` altogether.
+        let mut cached = Some((0.5, 0.25));
+        assert!(!update_miles(
+            &mut instances,
+            &handle,
+            &mut cached,
+            0.50005,
+            0.25005
+        ));
+        assert_eq!(cached, Some((0.5, 0.25)));
     }
 }

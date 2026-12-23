@@ -134,18 +134,32 @@ fn draw(
         visibility.set_if_neq(shown);
         picture = Some(image);
     }
+    let on = plus.shown && plus.glowing;
     let alpha = glow_alpha(time.elapsed_secs());
     for (material, mut visibility) in &mut glowing {
-        let on = plus.shown && plus.glowing && alpha > 0.0;
+        // Stay visible across `alpha == 0.0` sine troughs while pulsing so `ui_layers` does not
+        // repeatedly split and merge the column's bands.
         visibility.set_if_neq(if on {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
-        let (Some(picture), Some(mut glow)) = (picture, glows.get_mut(&material.0)) else {
+        if !on {
+            continue;
+        }
+        let Some(picture) = picture else {
             continue;
         };
-        if let Some(part) = picture.rect {
+        let Some(part) = picture.rect else {
+            continue;
+        };
+        if glows
+            .get(&material.0)
+            .is_some_and(|glow| glow.matches(&picture.image, part, alpha))
+        {
+            continue;
+        }
+        if let Some(mut glow) = glows.get_mut(&material.0) {
             glow.of(&picture.image, part, alpha);
         }
     }

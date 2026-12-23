@@ -270,6 +270,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/glitter.rs`: The glitter over the items lying on the ground and flying as they are thrown
 - `crates/opensacred-game/src/glow.wesl`: The glow of a picture of the interface
 - `crates/opensacred-game/src/goblin_impacts.rs`: The goblin mages' ball's impacts
+- `crates/opensacred-game/src/gpu.rs`: GPU adapter selection and startup diagnostics
 - `crates/opensacred-game/src/grenade_impacts.rs`: The mortar shells' impacts
 - `crates/opensacred-game/src/ground.wesl`: The ground's fragment shader
 - `crates/opensacred-game/src/group_looks.rs`: The sights of a script's `SetGroupState`

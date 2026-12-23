@@ -55,6 +55,18 @@ pub(crate) struct Normal;
 #[derive(Resource)]
 pub(crate) struct Big;
 
+/// Cached [`waters_seen`] result for a hero cell, camera zoom, and [`Heights`] generation.
+struct WaterCache {
+    /// Hero's ground cell `(x, y)`.
+    cell: (i32, i32),
+    /// Camera zoom bits (`f32::to_bits`).
+    zoom: u32,
+    /// Loaded [`Heights`] generation.
+    generation: u64,
+    /// Liquid cell count and clear-water midpoint.
+    seen: (u32, Option<Vec3>),
+}
+
 /// The ambience's clock, the sectors' music, the region's music last heard, the ids that wait,
 /// and the dice.
 #[derive(Resource)]
@@ -66,6 +78,10 @@ struct Ambience {
     dice: Rng,
     /// Which of the water's loops play.
     waters: [bool; 3],
+    /// Last applied `(volume, pan)` per water loop channel to avoid redundant per-frame commands.
+    water_applied: [Option<(f32, f32)>; 3],
+    /// Cached [`waters_seen`] result.
+    water_cache: Option<WaterCache>,
 }
 
 impl Ambience {
@@ -83,6 +99,8 @@ impl Ambience {
             waits: HashMap::new(),
             dice: crate::seed::dice(SEED),
             waters: [false; 3],
+            water_applied: [None; 3],
+            water_cache: None,
         }
     }
 
@@ -280,7 +298,27 @@ fn water(
             _ => None,
         })
         .unwrap_or(1.0);
-    let (count, middle) = waters_seen(&heights, at, zoom);
+    let cell = paths::cell_of(at.x, at.z);
+    let zoom_bits = zoom.to_bits();
+    let generation = heights.generation();
+    let (count, middle) = match ambience.water_cache {
+        Some(WaterCache {
+            cell: c,
+            zoom: z,
+            generation: g,
+            seen,
+        }) if (c, z, g) == (cell, zoom_bits, generation) => seen,
+        _ => {
+            let seen = waters_seen(&heights, at, zoom);
+            ambience.water_cache = Some(WaterCache {
+                cell,
+                zoom: zoom_bits,
+                generation,
+                seen,
+            });
+            seen
+        }
+    };
     // Without a clear water on the screen the manager hears a count of 0 (`0x62E093`).
     // And none at the lowest sound quality (`0x6906E4`, `0x690690`).
     let count = if middle.is_some() && !crate::settings::low_sound(settings.as_deref()) {
@@ -304,17 +342,24 @@ fn water(
                     let rate = 0.4 + 0.2 * ambience.share() + 0.5;
                     channel.start(sfx.sample(id, file, &assets), rate, &played);
                     ambience.waters[k] = true;
+                    ambience.water_applied[k] = None;
                     debug!(
                         "ambience: the water's loop {id} starts, d {:.0}",
                         spread(count, heard.0)
                     );
                 }
-                channel.set(volume, pan);
+                if ambience.water_applied[k]
+                    .is_none_or(|(v, p)| (v - volume).abs() > 1e-4 || (p - pan).abs() > 1e-4)
+                {
+                    channel.set(volume, pan);
+                    ambience.water_applied[k] = Some((volume, pan));
+                }
             }
             None => {
                 if ambience.waters[k] {
                     channel.silence();
                     ambience.waters[k] = false;
+                    ambience.water_applied[k] = None;
                 }
             }
         }

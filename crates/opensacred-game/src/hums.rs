@@ -26,9 +26,16 @@ pub struct Loudness(pub f32);
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Rate(pub (f32, crate::sfx::Roll));
 
-/// The loops that play, each at its entity.
+/// One active object hum: its source entity, audio handle, and last applied `(volume, pan)`.
+type HumLoop = (
+    Entity,
+    Handle<bevy_kira_audio::AudioInstance>,
+    Option<(f32, f32)>,
+);
+
+/// The loops that play, each at its entity with its last applied `(volume, pan)`.
 #[derive(Resource, Default)]
-struct Hums(Vec<(Entity, Handle<bevy_kira_audio::AudioInstance>)>);
+struct Hums(Vec<HumLoop>);
 
 /// Starts each new hum's loop, keeps each at its entity's place, and stops a loop whose entity
 /// goes or no longer carries it.
@@ -55,7 +62,7 @@ fn hum(
 ) {
     use crate::events::PlayNoted;
     use bevy_kira_audio::prelude::AudioTween;
-    hums.0.retain(|(entity, handle)| {
+    hums.0.retain(|(entity, handle, _)| {
         let keep = humming.contains(*entity);
         if !keep && let Some(mut instance) = instances.get_mut(handle) {
             instance.stop(AudioTween::default());
@@ -63,7 +70,7 @@ fn hum(
         keep
     });
     for (entity, &Hum(sound), _, _, rate) in &humming {
-        if hums.0.iter().any(|(playing, _)| *playing == entity) {
+        if hums.0.iter().any(|(playing, ..)| *playing == entity) {
             continue;
         }
         let Some((id, file)) = sfx.with_id(sound) else {
@@ -78,24 +85,22 @@ fn hum(
             .with_playback_rate(f64::from(rate))
             .handle();
         debug!("hums: {entity}'s loop {sound} starts");
-        hums.0.push((entity, handle));
+        hums.0.push((entity, handle, None));
     }
     let hero = heroes.iter().next().map(GlobalTransform::translation);
-    for (entity, handle) in &hums.0 {
-        let (Ok((_, _, at, loudness, _)), Some(mut instance)) =
-            (humming.get(*entity), instances.get_mut(handle))
-        else {
+    for (entity, handle, applied) in &mut hums.0 {
+        let Ok((_, _, at, loudness, _)) = humming.get(*entity) else {
             continue;
         };
         let factor = loudness.map_or(1.0, |&Loudness(loudness)| loudness);
         let (volume, pan) = crate::sfx::placed_at_by(at.translation(), hero, *heard, factor);
-        crate::sfx::set_miles(&mut instance, volume, pan);
+        crate::sfx::update_miles(&mut instances, handle, applied, volume, pan);
     }
 }
 
 /// Stops the loops as the game ends.
 fn hush(mut hums: ResMut<Hums>, mut instances: ResMut<Assets<bevy_kira_audio::AudioInstance>>) {
-    for (_, handle) in hums.0.drain(..) {
+    for (_, handle, _) in hums.0.drain(..) {
         if let Some(mut instance) = instances.get_mut(&handle) {
             instance.stop(bevy_kira_audio::prelude::AudioTween::default());
         }
