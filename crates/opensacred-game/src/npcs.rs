@@ -327,8 +327,8 @@ struct Placement {
     /// placed.
     #[serde(skip)]
     ended: bool,
-    /// Whether it has a dialogue, a `CreateNPC` with one (the operand `0x09`; **hypothesis**: the
-    /// one `0x483AFA` stamps; `ai::Mind`).
+    /// Whether it has a dialogue, a `CreateNPC` with one (the operand `0x09`; `0x483AFA`;
+    /// `ai::Mind`).
     dialogue: bool,
     /// Its trades, by its tags ([`TRADES`]; `opensacred_rules::minds::Mind::trader`), and whether
     /// its tags keep it out of its first update's flags ([`KEEPS`]).
@@ -408,7 +408,8 @@ struct Placement {
 impl Placement {
     /// Whether it is a merchant (`+0x200` bit `0x2000`, `CreateNPC`'s and `SetNPCState`'s tag
     /// `0x24`), whose `EquipNPC`s make no item (`0x481D80`): they go into the traders' list,
-    /// which no page shows in the release (docs/re/trade.md, "The stock").
+    /// which no page shows in the release (docs/re/trade.md, "The stock";
+    /// docs/decisions/netscript.md, "EquipNPC omits merchant stock and tags 0x7B and 0x9E").
     fn merchant(&self) -> bool {
         self.trades & quests::MERCHANT != 0
     }
@@ -424,6 +425,8 @@ impl Placement {
     /// (`+0x200` bits `0x4007000`) and none whose `0x6B` above 0 set `+0x2B7` bit `0x08`
     /// (`0x4ABFE0`, #1064).
     fn changes(&self) -> bool {
+        // Not followed (#6048): RegionChange (0x4ABFE0) walks every world object, retyping
+        // non-creature objects and unplaced/follower creatures too.
         !self.object && self.trades == 0 && !self.rises
     }
 

@@ -78,7 +78,7 @@ pub(super) const EMERGING: u16 = 154;
 pub(super) const BIG_DEMON: u32 = 53;
 /// The operand that `scripts` adds to a `CreateNPC` of the play for each area whose
 /// `RegionChange` list turns its type as it runs (#1063): the area, the new type and the pair's
-/// flags (`quests::Turn`), as `I32x3`; past the scripts' last tag, `0xA0`.
+/// flags (`quests::Turn`), as `I32x3`; past the scripts' last tag, `0xA1`.
 pub(crate) const AREA_TURN: u8 = 0xF0;
 /// The tags of `CreateNPC` that set `+0x200` bit `0x200` (`0x482510`), which keeps a creature
 /// out of its first update's flags (`opensacred_rules::minds::Mind::first_update`).
@@ -112,6 +112,8 @@ pub(super) const LEVEL: u8 = 0x1F;
 pub(super) const DEF_POS: u16 = 23;
 pub(super) const CREATE_TRIGGER: u16 = 48;
 pub(super) const TRIGGER_PATCH: u16 = 50;
+// Not followed (#6047): FillRegion (35, 0x47CF39) is not implemented and ReplaceSpawn applies
+// only to FillSector (51).
 pub(super) const FILL_SECTOR: u16 = 51;
 pub(super) const SPAWN_VALUES: u16 = 100;
 /// `Waffenpool`.
@@ -491,9 +493,8 @@ pub(super) fn name_of(ops: &[opensacred_data::netscript::Operand]) -> Option<Str
 
 /// The name that a `DelNPC` of the operands `ops` removes ([`name_of`]), and whether its tag
 /// [`REMOVES`] bursts its creature rather than removing it plainly (`0x497FC7`; docs/re/fight.md,
-/// "The senders of the event 9"). The original bursts the names after the tag; a script's call
-/// keeps no order between its markers and its names (`opensacred_data::luau::MARKS`), and the
-/// scripts' one such record has its tag before its one name.
+/// "The senders of the event 9"; docs/decisions/netscript.md, "DelNPC bursts regardless of tag
+/// 0x51's position").
 pub(super) fn deleted(ops: &[opensacred_data::netscript::Operand]) -> Option<(String, bool)> {
     let bursts = ops
         .iter()
@@ -516,8 +517,8 @@ pub(super) fn script_group(ops: &[opensacred_data::netscript::Operand]) -> Optio
 }
 
 /// The trader of a stable's horse named by `name` (`0x63`, `SetOwner:`; `0x4624FC`): none for
-/// an empty name, nor for `hero`, whose case of the original's no record takes
-/// (docs/re/horses.md, "The stables and the horse traders").
+/// an empty name, nor for `hero` (docs/re/horses.md, "The stables and the horse traders";
+/// docs/decisions/netscript.md, "SetNPCState 0x84, 0x8C and 0x63 hero branches omitted").
 pub(super) fn trader_of(name: &str) -> Option<String> {
     (!name.is_empty() && !name.eq_ignore_ascii_case("hero")).then(|| name.to_owned())
 }

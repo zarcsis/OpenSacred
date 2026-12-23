@@ -595,7 +595,8 @@ impl Body {
     /// Puts it at `position` by a command (`cell`, `sector`), a script's `Teleport` or its rise at
     /// its home, going nowhere: it lands on the cell there as `arrival` says once the sectors
     /// about it are in ([`land`]), and its next step is tested, as after the engine's teleport
-    /// (`sdk_ENGINE_TP`, `0x54D9D0`).
+    /// (`sdk_ENGINE_TP`, `0x54D9D0`; docs/decisions/netscript.md, "Hero's script teleports land on
+    /// their cell").
     pub fn put(&mut self, transform: &mut Transform, position: Vec3, arrival: Arrival) {
         self.teleport(transform, position);
         self.engine_puts = self.engine_puts.wrapping_add(1);

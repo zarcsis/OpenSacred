@@ -91,15 +91,15 @@ const DROP: f32 = 4.0;
 /// original at 3,840 × 2,160 (#2419), the labels' tops 1,375 pixels below the window's top edge
 /// where the texts' drop put them 3 lower.
 const BUTTON_DROP: f32 = 3.0;
-/// The room below a row of buttons past its line and 4 (`0x6E7AF0`): measured on the
-/// maintainer's frames of the original at 3,840 × 2,160 (#2419), whose window ends 2 of the
-/// interface's units lower below its buttons than lines of 25 put it, its top and its labels
-/// where the game's stand (**hypothesis**: the row takes the line of the buttons' font, which
-/// the client asks apart from the texts'). Without it the labels' feet reached the frame's edge.
+/// The room below a row of buttons past its line and 4 (`0x6E7AF0`): measured on frames of the
+/// original at 3,840 × 2,160, whose window ends 2 interface units lower below its buttons than
+/// lines of 25 put it (both texts and buttons share the same font, `0x6E7BAD`, `0x6E7C5C`).
+/// Without it the labels' feet reached the frame's edge.
 const BUTTON_FOOT: f32 = 2.0;
 /// The size of the window's font, AntiquaSSK, at which a long line is as wide as the original's
-/// (its GDI's size is not read): its hinted glyphs of whole pixels make a line of narrow ones
-/// wider, so that such a line may take a word more here (docs/decisions/interface.md).
+/// (docs/decisions/interface.md, "Wrapped lines by Bevy's glyphs", "Texts placed by Bevy's
+/// layout"): its hinted glyphs of whole pixels make a line of narrow ones wider, so that such a
+/// line may take a word more here.
 const FONT_SIZE: f32 = 23.7;
 /// The frame about the window, its `UI_STATIC_BORDER`s: the interface's images of an edge
 /// across, an edge down and a corner (`0x9ECEB0`'s 21, 34 and 55), each edge stretched along
@@ -637,6 +637,9 @@ fn approach(
         };
         let here = transform.translation;
         let distance = (there - here).xz().length();
+        // Not followed (#6041): starting a talk from > 1.5 * reach immediately stops the target
+        // and backs off its AI timer by 5 s (0x529C60), and hero action 7 plays slot 177
+        // (*_TALK_A, 0x52AB70).
         let walks = *talking.walks.get_or_insert(distance > OPENS_WITHIN * reach);
         // An order waits for the world's next tick (`hero::take_orders`).
         let ended = !body.ordered() && body.target().is_none();
@@ -739,7 +742,8 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         }
     }
     let texts = world.get_resource::<Texts>();
-    // A tip's quoted keys named as the controls bind their actions (#4001).
+    // A tip's quoted keys named as the controls bind their actions (docs/decisions/interface.md,
+    // "Tooltips name the keys in force").
     let controls = world.get_resource::<crate::controls::Controls>();
     let raw: Vec<String> = window
         .texts
@@ -1294,6 +1298,8 @@ fn spawn_window(
                                     }
                                 });
                         });
+                    // Not followed (#6045): cUI_Tooltip (0x6E7AF0, 0x6E6D20) wraps the first four
+                    // buttons onto Σ(32 + w)/W + 1 rows of height LINE + 4.
                     if !buttons.is_empty() {
                         panel
                             .spawn(Node {
@@ -1515,7 +1521,7 @@ fn veil(
 /// under those that show (`info_lines`, #2499), the mode 3 with its click (#2891); of the other
 /// modes `fades`, `movies`, `pictures` and `statistics` take theirs before it, and the rest
 /// change nothing: the sound events of the modes 0 to 2 play nothing, and the modes' bit of 23 to
-/// 25 holds in a game of one player always (`opensacred_rules::spells::vision`).
+/// 25 holds in a game of one player always (`0x4AE350`; docs/re/netscript.md, "Dialogues").
 pub(crate) fn notices(
     mut infos: ResMut<scripts::Infos>,
     (texts, controls): (Option<Res<Texts>>, Option<Res<crate::controls::Controls>>),

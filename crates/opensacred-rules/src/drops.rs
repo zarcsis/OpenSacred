@@ -8,7 +8,8 @@
 //! The runes come by their own pass (#1183), a unique and a set's piece by the keys 0 and 1
 //! (#2268), the bosses' drops by their type (#2269), the potions of a hero who wears five pieces
 //! of set 22 (#1727) and the healing potion of the killer's effect 868 (#1802); the scripts' drops
-//! (`SetDrop`) are the game's (#930). Left out: the party's factor of a network game. The gold
+//! (`SetDrop`) are the game's (docs/decisions/netscript.md, "Scripts' drops per creature and
+//! item"). Left out: the party's factor of a network game. The gold
 //! pile of a hit's effect 856 is [`fight::gold_pile`].
 //!
 //! Beside a death's drops, the module holds the items that a script's `CreateObj`
@@ -1621,7 +1622,8 @@ pub fn drops<D: Dice>(
     }
     for _ in 0..calls.count {
         // The scripts' drops of the dead's type (`0x4B06D0`): the client's one entry makes its
-        // item when `rand() % 100 + 1` is at most its chance, ours each entry so (#930); the
+        // item when `rand() % 100 + 1` is at most its chance, ours each entry so
+        // (docs/decisions/netscript.md, "Scripts' drops per creature and item"); the
         // items made so are the call's type at each of its passes, in place of its random ones.
         let mut forced: Vec<u32> = scripted
             .iter()

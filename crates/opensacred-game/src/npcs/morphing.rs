@@ -44,7 +44,8 @@ pub(crate) enum Morphed {
 
 /// The `Morph`s of `records` that act now ([`morph`]): those outside the anim mode, and those
 /// whose turn came in their creature's queue ([`QUEUED_MORPH`]); a `Morph` of no name, of the hero
-/// or of no type does nothing (`0x4A15A0`).
+/// or of no type does nothing (`0x4A15A0`; docs/decisions/netscript.md, "QUESTNPC and QUESTFELLOW
+/// dynamic-quest names omitted").
 pub(super) fn morphs(records: &[Record]) -> Vec<Morph> {
     let mut queued = false;
     let mut morphs = Vec::new();
@@ -259,6 +260,8 @@ pub(super) fn morph(
     let side = u32::try_from(SIDE).unwrap_or(64);
     let hero = experience.level;
     let time = played.time(holding.iter().next());
+    // Not followed (#6057): Morph (0x4A15A0) dismounts any rider on a ridden horse at once, anim
+    // mode on or off.
     for morphed in std::mem::take(&mut morphs.0) {
         for (
             entity,

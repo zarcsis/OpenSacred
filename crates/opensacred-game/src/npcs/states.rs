@@ -64,7 +64,8 @@ pub(super) struct State {
 
 impl State {
     /// The state of a `SetNPCState` of operands `ops`, its dialogues' names looked up in the
-    /// dialogues' table `dialogues` as it stands when the record runs.
+    /// dialogues' table `dialogues` as it stands when the record runs (docs/decisions/netscript.md,
+    /// "Tag 0x0A always clears creature dialogues").
     pub(super) fn of(ops: &[opensacred_data::netscript::Operand], dialogues: &[String]) -> Self {
         let markers = ops
             .iter()
@@ -419,6 +420,8 @@ pub(super) fn set_icons<'a>(records: impl IntoIterator<Item = &'a Record>) -> Ve
 /// The dialogue of each creature type that `records`' `SetRgnDialog`s give (106, `0x465280`): its
 /// `0x02`'s type and its `0x09`'s name, a later one of the type replacing an earlier.
 pub(super) fn region_talks(records: &[&Record]) -> HashMap<u32, String> {
+    // Not followed (#6046): SetRgnDialog (0x465280) stores (type, region) with 0x09/0x0A at
+    // runtime and 0x549920 matches creature region or 0.
     let mut talks = HashMap::new();
     for record in records.iter().filter(|r| r.kind == SET_RGN_DIALOG) {
         let Body::Operands(ops) = &record.body else {
@@ -440,7 +443,8 @@ pub(super) fn region_talks(records: &[&Record]) -> HashMap<u32, String> {
 }
 
 /// A `SetGroupState`'s change of its group's creatures (73, `0x49E760`; #1021,
-/// docs/re/netscript.md, "`SetGroupState`"): its group, whether it removes its living members
+/// docs/re/netscript.md, "`SetGroupState`"; docs/decisions/netscript.md, "Group states without
+/// carried bits"): its group, whether it removes its living members
 /// (`0x51`), and else the flags word of its operand-less tags ([`ways::state_word`]), its
 /// hostility, whether it gives a dialogue (an index above 0 by its `0x09`'s name; none, or a
 /// `0x0A`, takes the members' away), its death's and sight functions, its level, the key of a
@@ -468,7 +472,8 @@ pub(super) struct GroupState {
 
 impl GroupState {
     /// The change of a `SetGroupState` of operands `ops`, its dialogue looked up in the
-    /// dialogues' table `dialogues`.
+    /// dialogues' table `dialogues` (docs/decisions/netscript.md, "Tag 0x0A always clears creature
+    /// dialogues").
     pub(super) fn of(ops: &[opensacred_data::netscript::Operand], dialogues: &[String]) -> Self {
         let markers = ops
             .iter()
@@ -592,6 +597,8 @@ pub(super) fn locate(records: &mut [Record], at: impl Fn(Option<&str>) -> Option
         let Body::Operands(ops) = &mut record.body else {
             continue;
         };
+        // Not followed (#6035): CPOS:<name> (0x474222, 0x474295) resolves non-creature objects as
+        // well as creatures and applies to tags 0x0C, 0x0D and 0x3C across all record kinds.
         for op in ops.iter_mut().filter(|op| op.tag == 0x04) {
             let (Value::Name(name) | Value::Str(name)) = &op.value else {
                 continue;
@@ -734,6 +741,7 @@ pub(super) fn played(
                 _ => None,
             })
             .collect();
+        // Not followed (#6054): PlayAnim naming schmiede opens UI_WND_BLACKSMITH (0x4A2550).
         let name = names
             .first()
             .filter(|name| *name != "hero" && *name != "schmiede")?;
@@ -1158,12 +1166,12 @@ pub(super) fn goto_targets(records: &[&Record]) -> HashMap<String, (i32, i32, i3
 }
 
 /// The cells, global and their floors, that the records' `TriggerPatch`es (`0x496F20`) put under
-/// a trigger that a `CreateTrigger` (`0x496520`) made closed: its tag [`CLOSED`] clears its
-/// state's open bit, [`OPEN`] sets it, the last of them counting (a trigger of neither is open,
-/// **hypothesis**, as the sector files' are). The client's cell test (`0x4EBCA0`) refuses such a
-/// cell to every creature, the chests' and the barrels' among them (docs/re/movement.md, "The
-/// objects in the way"); no script of the start opens them, but a door that names its trigger
-/// does as it opens (#372). Each with its trigger's name, lower case.
+/// every trigger made by `CreateTrigger` (`0x496520`, open or closed; callers filter open ones by
+/// `opened`): its tag [`CLOSED`] clears its state's open bit, [`OPEN`] sets it, the last of them
+/// counting. The client's cell test (`0x4EBCA0`) refuses a closed trigger's cell to every
+/// creature, the chests' and the barrels' among them (docs/re/movement.md, "The objects in the
+/// way"); a door that names its trigger opens it as it opens. Each with its trigger's name, lower
+/// case.
 pub(super) fn trigger_cells(records: &[&Record]) -> Vec<(String, Spot)> {
     let ops = |kind| {
         records

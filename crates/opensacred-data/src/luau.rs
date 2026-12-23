@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 /// The index of a tree's functions, `index.ron` in its directory: for each name the functions of
 /// that name in the tree's order, a name that several share (the quests' `ToDo:-1.1`, 1,986
-/// functions of 142 names in a campaign tree) by each of them (**hypothesis**: the client's
-/// lookup by name, `0x460590`, takes the first).
+/// functions of 142 names in a campaign tree) by each of them (the client's lookup by name,
+/// `0x460590`, takes the first; docs/re/netscript.md, "Quests").
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct Index {

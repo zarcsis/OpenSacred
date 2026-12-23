@@ -729,10 +729,10 @@ pub(super) const FALLEN_SPEED: f32 = 1000.0;
 pub(super) const STANCE_WITHIN: f32 = 550.0;
 
 /// Puts each walking NPC in its walk or run clip, and each standing NPC whose model has a fight
-/// stance into it while the hero's nearest hostile is within 550 units, wherever the NPC stands,
-/// and back into its idle otherwise, blending over 0.15 s (`0x5467A0`, which a standing creature
-/// asks at every update, `0x544890`; docs/re/motions.md, "The fight stance"), over 0.2 s where a
-/// far shot stopped its walk ([`Halted`]). One knocked back keeps a standing clip in play, its
+/// stance into it while the hero's nearest hostile is within [`STANCE_WITHIN`] units, wherever
+/// the NPC stands, and back into its idle otherwise, blending over [`BLEND`] (`0x5467A0`, which a
+/// standing creature asks at every update, `0x544890`; docs/re/motions.md, "The fight stance"),
+/// over [`HALT_BLEND`] where a far shot stopped its walk ([`Halted`]). One knocked back keeps a standing clip in play, its
 /// standing action refused while it is held (`0x5448CA`), and takes it at once, with no blend,
 /// where its stop ended another (`crate::making::stop`, `0x54E778`). A standing one that talks ([`Talks`]) or plays its
 /// instrument ([`Plays`]) plays that clip first, a flyer aloft its flight's, and a horse under its

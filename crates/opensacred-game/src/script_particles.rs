@@ -188,6 +188,8 @@ fn make(
                 },
             )
         };
+        // Not followed (#6058): Partikel's fifth 0x0B (n4, 0x4A8BB0) and CreateNPC/CreateObj tag
+        // 0x79 place cell effects on their floor instead of ground.
         let ground = |at: Vec3| {
             let y = heights.standing(at.x, at.z, None).unwrap_or(at.y);
             (Vec3::new(at.x, y, at.z), On::Level(None), None)
