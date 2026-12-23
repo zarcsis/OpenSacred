@@ -542,6 +542,9 @@ pub(super) fn pursue(
         };
         let cast = (!casting && special && first.is_none()).then(|| {
             let now = minds.specials_clock(real_now);
+            let (striker, group_non_striker) = mind.group.map_or((None, false), |group| {
+                goblin_group(entity, group, lists.as_deref(), &strikers)
+            });
             let sight_of_cast = opensacred_rules::minds::CastSight {
                 now,
                 at_hero: foe.is_none(),
@@ -600,9 +603,8 @@ pub(super) fn pursue(
                     second_striker(entity, group, lists.as_deref(), &strikers, false)
                         .map(|(_, size)| size)
                 }),
-                striker: mind.group.and_then(|group| {
-                    second_striker(entity, group, lists.as_deref(), &strikers, true)
-                }),
+                striker,
+                group_non_striker,
                 // A brain-footer's strength by its level on bronze's scale against the
                 // hero's (#2567).
                 stare: opensacred_rules::casts::stare(mind.creature)
@@ -1650,6 +1652,39 @@ pub(super) fn friend_by_share(
         )
         .collect();
     opensacred_rules::casts::by_share(spell, &candidates)
+}
+
+/// The second other member of `group` along its list (`groups::Lists`, `0x4EB8E0`) whose action is
+/// the strike (3), and whether the walk of the list up to it met a member not striking
+/// (`0x4DB4B7`–`0x4DB65A`, `0x4DB55C`).
+pub(super) fn goblin_group(
+    entity: Entity,
+    group: u32,
+    lists: Option<&crate::groups::Lists>,
+    strikers: &std::collections::HashMap<Entity, (u32, u32, Spot, bool)>,
+) -> (Option<(Spot, u32)>, bool) {
+    let Some(lists) = lists else {
+        return (second_striker(entity, group, None, strikers, true), false);
+    };
+    let mut count = 0u32;
+    let mut non_striker = false;
+    for &other in lists.members(group) {
+        if other == entity {
+            continue;
+        }
+        if let Some(&(of, size, at, strikes)) = strikers.get(&other)
+            && of == group
+            && strikes
+        {
+            count += 1;
+            if count == 2 {
+                return (Some((at, size)), non_striker);
+            }
+        } else {
+            non_striker = true;
+        }
+    }
+    (None, non_striker)
 }
 
 /// The second other member of `group` (index 1) along its list (`groups::Lists`, `0x4EB8E0`)

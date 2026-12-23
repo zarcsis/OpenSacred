@@ -164,6 +164,7 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight {
@@ -229,4 +230,85 @@ fn the_prince_sends_its_idle_members_near_at_the_hero_and_the_guard_clears_its_l
     for member in [prince, idle, far, guard] {
         assert_eq!(world.get::<Mind>(member).unwrap().mark(), 0);
     }
+}
+
+#[test]
+fn group_is_dead_prunes_dead_and_raised_members_by_swap_ahead_of_the_first_living() {
+    // docs/re/ai.md, "The group's list" (`0x48C860`, `0x48CAE8`, `0x48CB10`, `0x4AA1D0`).
+    let mut app = App::new();
+    app.add_plugins(GroupsPlugin)
+        .init_resource::<crate::frame::WorldTick>();
+    let group = crate::npcs::SCRIPT_GROUP | 42;
+    let spawn = |app: &mut App, flags: u32, dead: bool| {
+        let mind = Mind::new(
+            Vec3::ZERO,
+            flags,
+            (false, true),
+            Some(group),
+            [70.0, 180.0],
+            (76, 2),
+        );
+        let entity = app.world_mut().spawn(mind).id();
+        if dead {
+            let mind = app.world_mut().entity_mut(entity).take::<Mind>().unwrap();
+            app.world_mut().entity_mut(entity).insert((
+                Dies::default(),
+                crate::npcs::Stashed {
+                    mind,
+                    way: InTheWay::of(0, 0, None),
+                    lain: 0.0,
+                },
+            ));
+        }
+        entity
+    };
+    let dead_a = spawn(&mut app, 0x1, true);
+    let dead_b = spawn(&mut app, 0x1, true);
+    let alive_c = spawn(&mut app, 0x1, false);
+    let raised_d = spawn(&mut app, 0x1 | crate::followers::RAISED, false);
+    assert_eq!(
+        app.world().resource::<Lists>().members(group),
+        &[dead_a, dead_b, alive_c, raised_d]
+    );
+    app.world_mut()
+        .write_message(crate::compass::GroupAsked { group, dead: false });
+    app.update();
+    // Index 0 (`dead_a`) swap-removes `raised_d` into 0, which is raised and also swap-removes
+    // `alive_c` into 0; `alive_c` is living so scanning stops, leaving `[alive_c, dead_b]`.
+    assert_eq!(
+        app.world().resource::<Lists>().members(group),
+        &[alive_c, dead_b]
+    );
+    assert_eq!(
+        app.world()
+            .get::<crate::npcs::Stashed>(dead_a)
+            .unwrap()
+            .mind
+            .group,
+        None
+    );
+    assert_eq!(app.world().get::<Mind>(raised_d).unwrap().group, None);
+    assert_eq!(app.world().get::<Mind>(alive_c).unwrap().group, Some(group));
+    assert_eq!(
+        app.world()
+            .get::<crate::npcs::Stashed>(dead_b)
+            .unwrap()
+            .mind
+            .group,
+        Some(group)
+    );
+    assert!(
+        !app.world()
+            .get::<Listed>(dead_a)
+            .unwrap()
+            .0
+            .contains(&group)
+    );
+    assert!(
+        !app.world()
+            .get::<Listed>(raised_d)
+            .unwrap()
+            .0
+            .contains(&group)
+    );
 }

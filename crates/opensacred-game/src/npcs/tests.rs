@@ -2275,6 +2275,7 @@ fn a_save_keeps_a_body_as_it_lies_but_a_dialogues_held_one_and_a_followers() {
         level: None,
         hostile: true,
         flags: 1,
+        spell: 0,
     };
     let health = fight::Health {
         current: 0,
@@ -4799,6 +4800,7 @@ fn an_art_on_the_dead_is_refused_at_a_corpse_on_another_level() {
         level: floor,
         hostile: true,
         flags: 0,
+        spell: 0,
     };
     // Its place in the way gone at its death, a corpse lies on the level it fell on.
     let lies_on = level_of(None, None, Some(&corpse));

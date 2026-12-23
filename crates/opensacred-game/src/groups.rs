@@ -239,6 +239,62 @@ fn answer(
     }
 }
 
+/// Removes dead or raised members ahead of the first living one from each group's list that
+/// `GroupIsDead` asked of (`0x48C860`, `0x48CAE8`, `0x48CB10`), by swap-removal (`0x4AA1D0`), and
+/// clears their group (`+0x249`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn prune(
+    mut asked: MessageReader<crate::compass::GroupAsked>,
+    mut lists: ResMut<Lists>,
+    mut members: Query<(
+        Option<&mut Mind>,
+        Option<&mut crate::npcs::Stashed>,
+        Option<&mut Listed>,
+        Option<&Health>,
+        Has<Dies>,
+    )>,
+) {
+    let mut groups = Vec::new();
+    for ask in asked.read() {
+        if !groups.contains(&ask.group) {
+            groups.push(ask.group);
+        }
+    }
+    for group in groups {
+        let Some(list) = lists.0.get_mut(&group) else {
+            continue;
+        };
+        while let Some(&entity) = list.first() {
+            let alive = members.get(entity).is_ok_and(|(mind, _, _, health, dies)| {
+                !dies
+                    && mind.is_some_and(|mind| mind.flags & crate::followers::RAISED == 0)
+                    && health.is_none_or(|health| health.current > 0)
+            });
+            if alive {
+                break;
+            }
+            list.swap_remove(0);
+            if let Ok((mind, stashed, listed, _, _)) = members.get_mut(entity) {
+                if let Some(mut mind) = mind {
+                    mind.group = None;
+                }
+                if let Some(mut stashed) = stashed {
+                    stashed.mind.group = None;
+                }
+                if let Some(mut listed) = listed {
+                    listed.0.retain(|&g| g != group);
+                }
+            }
+        }
+        if list.is_empty() {
+            lists.0.remove(&group);
+        }
+    }
+}
+
 /// The groups' lists and what their members see of them and ask of them.
 pub struct GroupsPlugin;
 
@@ -246,9 +302,11 @@ impl Plugin for GroupsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lists>()
             .init_resource::<Sights>()
+            .add_message::<crate::compass::GroupAsked>()
             .add_observer(made)
             .add_observer(joins)
             .add_observer(leaves)
+            .add_systems(Update, prune.in_set(Step::Crowd).before(see))
             .add_systems(
                 Update,
                 (see.before(Thinks), answer.after(Thinks))

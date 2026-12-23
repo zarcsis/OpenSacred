@@ -1007,7 +1007,14 @@ fn pressed(
     }
     let (line, yes, no) = match button {
         Button::Load => (
-            ("UI_BUSY_LOAD_SURE", "Load the game?"),
+            if listing
+                .save_of(listing.selected)
+                .is_some_and(|save| saves::is_newer_layout(save.header.version))
+            {
+                ("", "A newer version wrote this saved game. Load anyway?")
+            } else {
+                ("UI_BUSY_LOAD_SURE", "Load the game?")
+            },
             Answer::Load(true),
             Answer::Load(false),
         ),
@@ -1499,5 +1506,64 @@ mod tests {
         assert!(!listing.enabled(Button::Load));
         listing.quick = Some(slot("GAME00"));
         assert!(listing.enabled(Button::Load));
+    }
+
+    #[test]
+    fn a_save_of_a_newer_layout_names_it_before_loading_while_an_older_asks_normally() {
+        use bevy::ecs::system::RunSystemOnce;
+        let prompt_for = |version: u32| {
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                bevy::state::app::StatesPlugin,
+                AssetPlugin::default(),
+            ))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_state::<Screen>()
+            .init_resource::<choice::Images>();
+            let mut save = slot("GAME01");
+            save.header.version = version;
+            app.insert_resource(Listing {
+                mode: Mode::Load,
+                quick: None,
+                saves: vec![save],
+                place: 0,
+                selected: 1,
+                pattern: "dd/MM/yyyy".to_owned(),
+                typed: None,
+            });
+            app.world_mut()
+                .run_system_once_with(pressed, Button::Load)
+                .unwrap();
+            app.update();
+            let texts: Vec<String> = app
+                .world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .map(|t| t.0.clone())
+                .collect();
+            let answers: Vec<Answer> = app
+                .world_mut()
+                .query::<&Answer>()
+                .iter(app.world())
+                .copied()
+                .collect();
+            (texts, answers)
+        };
+        let (newer_texts, newer_answers) = prompt_for(saves::VERSION + 1);
+        assert!(
+            newer_texts.iter().any(|t| t.contains("newer version")),
+            "{newer_texts:?}"
+        );
+        assert!(newer_answers.contains(&Answer::Load(true)));
+        assert!(newer_answers.contains(&Answer::Load(false)));
+        let (older_texts, older_answers) = prompt_for(saves::VERSION - 1);
+        assert!(
+            older_texts.iter().any(|t| t == "Load the game?"),
+            "{older_texts:?}"
+        );
+        assert!(!older_texts.iter().any(|t| t.contains("newer version")));
+        assert!(older_answers.contains(&Answer::Load(true)));
     }
 }

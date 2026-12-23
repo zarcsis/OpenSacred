@@ -141,7 +141,7 @@ pub(super) fn ball_heals(
 )]
 pub(super) fn throw(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, heights): (Res<Time>, Res<Heights>),
     mut balls: Query<(Entity, &mut Ball, &mut Transform)>,
     mut heroes: Query<(Entity, &GlobalTransform, &Body, &mut crate::fight::Health), Without<Dies>>,
     (mut creatures, sizes, minds): (
@@ -157,9 +157,18 @@ pub(super) fn throw(
     for (entity, mut ball, mut transform) in &mut balls {
         ball.flown = (ball.flown + opensacred_rules::arts::BALL_RATE * time.delta_secs()).min(1.0);
         let s = ball.flown;
+        let at = ball.from.lerp(ball.to, s);
+        let cell = crate::paths::cell_of(at.x, at.z);
+        if !heights.passes(cell, ball.level) {
+            debug!(
+                "creature_casts: the ball of {} breaks at {cell:?}",
+                ball.caster
+            );
+            commands.entity(entity).despawn();
+            continue;
+        }
         let rise = opensacred_rules::arts::ball_rise(s) * crate::iso::MODEL_SCALE;
-        transform.translation = ball.from + (ball.to - ball.from) * s + Vec3::Y * rise;
-        // Not followed (#5419): a cell that may not be walked on breaks the ball before it lands.
+        transform.translation = at + Vec3::Y * rise;
         if s < 1.0 {
             continue;
         }

@@ -1101,6 +1101,7 @@ mod tests {
             level: None,
             hostile: true,
             flags,
+            spell: 0,
         };
         let mut spawn = |bundle| {
             app.world_mut()
@@ -1161,6 +1162,7 @@ mod tests {
                     level: None,
                     hostile: true,
                     flags: 0,
+                    spell: 0,
                 },
                 dies,
                 GlobalTransform::default(),
@@ -1235,6 +1237,7 @@ mod tests {
             level: None,
             hostile: true,
             flags: 0,
+            spell: 0,
         };
         let talker = world
             .spawn((

@@ -21,6 +21,17 @@ pub(super) fn danger(here: Vec3, hostiles: &[Vec3], rng: &mut Rng) -> Option<Vec
     Some(point(runs_from(spot(here), spot(threat), rng), here.y))
 }
 
+/// A hero in the AI's state 1 (going to a target) or 10 (talking), during which no creature parts
+/// (`0x5454E5`–`0x545B2A`; docs/re/ai.md, "The peaceful creatures' behaviours").
+type HeroPartingBusy = Or<(
+    With<crate::talk::Talking>,
+    With<crate::pickup::Picks>,
+    With<crate::pickup::Picking>,
+    With<crate::containers::Opens>,
+    With<crate::doors::Opens>,
+    With<crate::stashes::Searches>,
+)>;
+
 /// The peaceful creatures' behaviours while they stand awake, at every tick (`0x4EF150`); a
 /// creature farther than 1,500 from the hero goes dormant again, a townsperson farther than 600
 /// times the camera's zoom. A townsperson decides at each of the hero's looks, which wake it, as
@@ -47,7 +58,7 @@ pub(super) fn behave(
         Option<Res<crate::daynight::Dungeons>>,
         Option<Res<crate::riding::Owned>>,
     ),
-    (hero, keys): (
+    (hero, hero_busy_query, keys): (
         Query<(
             Entity,
             &Transform,
@@ -56,7 +67,9 @@ pub(super) fn behave(
             Has<crate::attack::Striking>,
             Option<&crate::making::Making>,
             Option<&crate::making::Playing>,
+            Option<&crate::riding::Seat>,
         )>,
+        Query<(), (With<Body>, HeroPartingBusy)>,
         crate::controls::Keys,
     ),
     cameras: Query<&Projection, crate::iso::Eye>,
@@ -80,7 +93,16 @@ pub(super) fn behave(
         ),
     >,
     forms: Option<Res<crate::forms::Forms>>,
-    (followers, queued, script_clips, arms, clips, (ran, once), partner_info): (
+    (
+        followers,
+        queued,
+        script_clips,
+        arms,
+        clips,
+        (ran, once),
+        (ridden, casting, makes),
+        partner_info,
+    ): (
         Query<(), With<crate::followers::Follower>>,
         Query<(), With<crate::npcs::ScriptQueue>>,
         Query<&crate::npcs::ScriptClip>,
@@ -90,14 +112,21 @@ pub(super) fn behave(
             Query<(), With<Ran>>,
             Query<(), Or<(With<crate::npcs::ScriptClip>, With<Talks>)>>,
         ),
+        (
+            Query<(), With<crate::riding::Ridden>>,
+            Query<(), With<crate::creature_casts::Casting>>,
+            Query<&crate::creature_arts::Makes>,
+        ),
         PartnerInfo,
     ),
 ) {
-    let Some((the_hero, hero, body, attack, hero_striking, hero_making, hero_playing)) =
+    let Some((the_hero, hero, body, attack, hero_striking, hero_making, hero_playing, hero_seat)) =
         hero.iter().next()
     else {
         return;
     };
+    let hero_parting_busy = matches!(hero_seat, Some(crate::riding::Seat::Approaching { .. }))
+        || !hero_busy_query.is_empty();
     // The hero's own horse, linked to the hero (`+0x570`).
     let owned = owned.and_then(|owned| owned.0);
     // The hero's count of its quests' rewards, by which the Daemon's onlookers fear her or not.
@@ -939,7 +968,18 @@ pub(super) fn behave(
         }
         if !mind.active || folk {
             let on_ground = way.level.is_none();
-            if let Some(target) = mind.parts(spot(here), (crowded, on_ground), &mut minds.rng) {
+            let busy = casting.contains(entity)
+                || makes
+                    .get(entity)
+                    .is_ok_and(crate::creature_arts::Makes::bars_walks);
+            let around = minds::Parting {
+                crowded,
+                on_ground,
+                ridden: ridden.contains(entity),
+                busy,
+                hero_busy: hero_parting_busy,
+            };
+            if let Some(target) = mind.parts(spot(here), around, &mut minds.rng) {
                 let target = point(target, here.y);
                 debug!(
                     "ai: {entity} {:?} from {:.0},{:.0} to {:.0},{:.0}",

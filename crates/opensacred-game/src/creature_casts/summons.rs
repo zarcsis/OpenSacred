@@ -105,7 +105,12 @@ pub(super) fn raising(
         .iter(world)
         .filter(|(_, corpse, at)| {
             crate::music::sector_of(at.translation.x, at.translation.z) == sector
-                && casts::raisable(kind, (corpse.creature, corpse.class), corpse.hostile)
+                && casts::raisable(
+                    kind,
+                    (corpse.creature, corpse.class),
+                    corpse.hostile,
+                    corpse.spell,
+                )
         })
         .min_by(|a, b| {
             let d = |at: &Transform| (at.translation - here).xz().length();

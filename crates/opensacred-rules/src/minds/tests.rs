@@ -687,6 +687,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -939,6 +940,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -1061,6 +1063,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -1158,6 +1161,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -1332,6 +1336,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -1427,6 +1432,7 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -3187,6 +3193,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -3284,6 +3291,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -3383,6 +3391,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -3530,6 +3539,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),
@@ -8713,13 +8723,36 @@ fn a_creature_that_parts_is_woken_its_timers_count_kept() {
     for flags in [0x1, TOWNSFOLK, 0x10] {
         let mut mind = Mind::new(home, flags, (false, false), None, SPEEDS, (76, 2));
         let clock = mind.clock;
-        while mind.parts(home, (true, true), &mut rng).is_none() {
+        while mind
+            .parts(
+                home,
+                Parting {
+                    crowded: true,
+                    on_ground: true,
+                    ..Parting::default()
+                },
+                &mut rng,
+            )
+            .is_none()
+        {
             assert!(!mind.awake(), "{flags:#x}");
         }
         assert!(mind.awake(), "{flags:#x}");
         assert_eq!(mind.clock, clock);
         let mut alone = Mind::new(home, flags, (false, false), None, SPEEDS, (76, 2));
-        assert!((0..100).all(|_| alone.parts(home, (false, true), &mut rng).is_none()));
+        assert!((0..100).all(|_| {
+            alone
+                .parts(
+                    home,
+                    Parting {
+                        crowded: false,
+                        on_ground: true,
+                        ..Parting::default()
+                    },
+                    &mut rng,
+                )
+                .is_none()
+        }));
         assert!(!alone.awake());
     }
 }
@@ -9272,11 +9305,21 @@ fn a_stroll_and_a_parting_come_in_one_tick_of_101_and_of_6() {
         .count();
     assert!((70..130).contains(&strolls), "{strolls}");
     let mut farmer = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (640, 3));
+    let crowded_ground = Parting {
+        crowded: true,
+        on_ground: true,
+        ..Parting::default()
+    };
+    let alone_ground = Parting {
+        crowded: false,
+        on_ground: true,
+        ..Parting::default()
+    };
     let parts = (0..10_000)
-        .filter(|_| farmer.parts(home, (true, true), &mut rng).is_some())
+        .filter(|_| farmer.parts(home, crowded_ground, &mut rng).is_some())
         .count();
     assert!((1_500..1_850).contains(&parts), "{parts}");
-    assert!((0..100).all(|_| farmer.parts(home, (false, true), &mut rng).is_none()));
+    assert!((0..100).all(|_| farmer.parts(home, alone_ground, &mut rng).is_none()));
     assert!(!farmer.flying);
     // A crow takes its flight to part on the ground (`0x545D36`), on a floor not; crowded
     // or not, it takes none where it does not part.
@@ -9286,15 +9329,20 @@ fn a_stroll_and_a_parting_come_in_one_tick_of_101_and_of_6() {
         crow
     };
     let mut aloft = crow();
-    while aloft.parts(home, (true, true), &mut rng).is_none() {
+    while aloft.parts(home, crowded_ground, &mut rng).is_none() {
         assert!(!aloft.flying);
     }
     assert!(aloft.flying);
     let mut indoors = crow();
-    while indoors.parts(home, (true, false), &mut rng).is_none() {}
+    let crowded_floor = Parting {
+        crowded: true,
+        on_ground: false,
+        ..Parting::default()
+    };
+    while indoors.parts(home, crowded_floor, &mut rng).is_none() {}
     assert!(!indoors.flying);
     let mut alone = crow();
-    assert!((0..100).all(|_| alone.parts(home, (false, true), &mut rng).is_none()));
+    assert!((0..100).all(|_| alone.parts(home, alone_ground, &mut rng).is_none()));
     assert!(!alone.flying);
 }
 
@@ -10090,7 +10138,19 @@ fn a_creature_waiting_in_its_queue_is_deaf_to_its_foes() {
     assert!(!guard.hears_alarm(7, false));
     let mut rng = Rng::of(1, 2, 3);
     for _ in 0..60 {
-        assert!(guard.parts(here, (true, true), &mut rng).is_none());
+        assert!(
+            guard
+                .parts(
+                    here,
+                    Parting {
+                        crowded: true,
+                        on_ground: true,
+                        ..Parting::default()
+                    },
+                    &mut rng,
+                )
+                .is_none()
+        );
     }
     guard.waits(false, false);
     assert!(!guard.deaf());
@@ -12703,5 +12763,203 @@ fn a_melee_fighter_in_mid_strike_is_woken_into_behaviour_and_runs_state_4_0() {
     assert_eq!(
         asked_once.pursue(&wounded(120.0), || true, &mut Script::new(vec![0])),
         None
+    );
+}
+
+#[test]
+fn a_medium_spider_in_a_group_turns_its_mark_to_0x400_on_a_missed_shot_and_back_to_4() {
+    use crate::spawning::Script;
+    let here = at(0.0, 0.0);
+    let sight = Pursuit {
+        here,
+        hero: at(120.0, 0.0),
+        ..listed(here, 0, at(120.0, 0.0))
+    };
+    let base_cast = hornets_cast(0, (0, false), false);
+    let spider_in_group = |group: Option<u32>| {
+        let mut mind = Mind::new(
+            here,
+            0x1,
+            (true, false),
+            group,
+            SPEEDS,
+            (crate::undead::MEDIUM_SPIDER, 2),
+        );
+        assert!(mind.sent_at());
+        mind
+    };
+    // Without a group: shoots and keeps mark 4.
+    let mut lone = spider_in_group(None);
+    assert!(matches!(
+        lone.cast(&sight, &base_cast, || true, &mut Script::new(vec![0])),
+        Some(Pursues::Casts {
+            spell: casts::SPIDER_SHOT,
+            variant: 0,
+        })
+    ));
+    assert_eq!(lone.mark(), casts::MARK_4);
+
+    // In a group, hitting `SPIDER_SHOOTS_ON` (2) shoots and keeps mark 4.
+    let mut hits = spider_in_group(Some(7));
+    assert!(matches!(
+        hits.cast(
+            &sight,
+            &base_cast,
+            || true,
+            &mut Script::new(vec![casts::SPIDER_SHOOTS_ON]),
+        ),
+        Some(Pursues::Casts {
+            spell: casts::SPIDER_SHOT,
+            variant: 0,
+        })
+    ));
+    assert_eq!(hits.mark(), casts::MARK_4);
+
+    // In a group, missing the 1-in-3 roll turns its mark from 4 to `0x400` and returns `None`.
+    let mut misses = spider_in_group(Some(7));
+    assert_eq!(
+        misses.cast(&sight, &base_cast, || true, &mut Script::new(vec![0])),
+        None
+    );
+    assert_eq!(misses.mark(), casts::GOBLINS_MARK);
+
+    // In the goblins' `0x400` case, a group member not striking turns the spider's mark back to 4.
+    let mut back_by_member = misses.clone();
+    assert_eq!(
+        back_by_member.cast(
+            &sight,
+            &CastSight {
+                group_non_striker: true,
+                ..base_cast
+            },
+            || true,
+            &mut Script::new(vec![0]),
+        ),
+        None
+    );
+    assert_eq!(back_by_member.mark(), casts::MARK_4);
+
+    // With a second striker and no non-striker, the spider keeps `0x400` and runs round.
+    let mut keeps_goblin = misses.clone();
+    assert!(matches!(
+        keeps_goblin.cast(
+            &sight,
+            &CastSight {
+                striker: Some((at(50.0, 0.0), SIZE)),
+                group_non_striker: false,
+                ..base_cast
+            },
+            || true,
+            &mut Script::new(vec![90]),
+        ),
+        Some(Pursues::Strolls(_, true))
+    ));
+    assert_eq!(keeps_goblin.mark(), casts::GOBLINS_MARK);
+
+    // Without a group, the `0x400` case turns the spider's mark back to 4.
+    let mut ungrouped = misses;
+    ungrouped.group = None;
+    assert_eq!(
+        ungrouped.cast(&sight, &base_cast, || true, &mut Script::new(vec![0])),
+        None
+    );
+    assert_eq!(ungrouped.mark(), casts::MARK_4);
+
+    // A regular goblin of mark `0x400` never turns its mark to 4.
+    let mut goblin = Mind::new(here, 0x1, (true, false), Some(7), SPEEDS, (76, 2));
+    assert!(goblin.sent_at());
+    assert_eq!(goblin.mark(), casts::GOBLINS_MARK);
+    assert_eq!(
+        goblin.cast(
+            &sight,
+            &CastSight {
+                group_non_striker: true,
+                ..base_cast
+            },
+            || true,
+            &mut Script::new(vec![0]),
+        ),
+        None
+    );
+    assert_eq!(goblin.mark(), casts::GOBLINS_MARK);
+}
+
+#[test]
+fn parting_refuses_ridden_black_horse_princes_guards_busy_and_hero_busy() {
+    use crate::spawning::Script;
+    let home = at(1000.0, 1000.0);
+    let base = Parting {
+        crowded: true,
+        on_ground: true,
+        ..Parting::default()
+    };
+    let make = |creature, class| {
+        Mind::new(
+            home,
+            TOWNSFOLK,
+            (true, true),
+            None,
+            SPEEDS,
+            (creature, class),
+        )
+    };
+    // Baseline: an ordinary crowded creature parts on roll 0.
+    let mut ok = make(640, 3);
+    assert!(
+        ok.parts(home, base, &mut Script::new(vec![0, 50, 50]))
+            .is_some()
+    );
+    // Refused when ridden (`+0x1EC` not 0).
+    let mut ridden = make(550, 4);
+    assert!(
+        ridden
+            .parts(
+                home,
+                Parting {
+                    ridden: true,
+                    ..base
+                },
+                &mut Script::new(vec![0, 50, 50]),
+            )
+            .is_none()
+    );
+    // Refused for the black horse (type 261).
+    let mut black_horse = make(BLACK_HORSE, 4);
+    assert!(
+        black_horse
+            .parts(home, base, &mut Script::new(vec![0, 50, 50]))
+            .is_none()
+    );
+    // Refused for the prince's guards (mark `0x218`, e.g. type 187).
+    let mut guard = make(187, 2);
+    assert_eq!(guard.mark(), casts::PRINCES_GUARDS_MARK);
+    assert!(
+        guard
+            .parts(home, base, &mut Script::new(vec![0, 50, 50]))
+            .is_none()
+    );
+    // Refused when holding `+0x200` bit `0x10` in the world (casting or making an art).
+    let mut busy = make(640, 3);
+    assert!(
+        busy.parts(
+            home,
+            Parting { busy: true, ..base },
+            &mut Script::new(vec![0, 50, 50]),
+        )
+        .is_none()
+    );
+    // Refused while the local hero is in AI state 1 (going to target) or 10 (talking).
+    let mut hero_busy = make(640, 3);
+    assert!(
+        hero_busy
+            .parts(
+                home,
+                Parting {
+                    hero_busy: true,
+                    ..base
+                },
+                &mut Script::new(vec![0, 50, 50]),
+            )
+            .is_none()
     );
 }
