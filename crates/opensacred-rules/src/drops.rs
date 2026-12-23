@@ -1144,7 +1144,7 @@ pub struct Catalogue {
     /// The types of the quality 15 by their template's word 38, their family (the map
     /// `0xAD4428`), in `Weapon.pak`'s order.
     uniques: HashMap<i64, Vec<u32>>,
-    /// The records' own values of the uniques and the set pieces, which a drop raises.
+    /// The records' own values of each `Weapon.pak` type, which a raised drop scales.
     owned: HashMap<u32, crate::fight::ItemValues>,
     /// The groups of the classes' variants by the types of a group (`0x43CA20`), whose takers
     /// the use's test asks ([`crate::equipment::class_allows`], #3091).
@@ -1302,12 +1302,10 @@ impl Catalogue {
             if unique && let Some([family, ..]) = templates.looked_up(weapon.id) {
                 uniques.entry(family).or_default().push(weapon.id);
             }
-            if unique || record.set {
-                owned.insert(
-                    weapon.id,
-                    crate::fight::ItemValues::of_record(&weapon.words_84),
-                );
-            }
+            owned.insert(
+                weapon.id,
+                crate::fight::ItemValues::of_record(&weapon.words_84),
+            );
         }
         Self {
             categories,
@@ -2369,10 +2367,10 @@ fn whole_level(x: f64) -> u32 {
     x.clamp(0.0, f64::from(u32::MAX)) as u32
 }
 
-/// A unique's or a set's piece's drop raised from its record, of its type's level as the load
-/// works it out ([`Catalogue::new`]), to the level `lo` on `difficulty` (`0x5C29A0`,
-/// [`Templates::raise`]): its values and its own level; its record as it stands
-/// where its type has no template of its own. Its name is its type's.
+/// A drop raised from its record, of its type's level as the load works it out ([`Catalogue::new`]),
+/// to the level `lo` on `difficulty` (`0x5C29A0`, [`Templates::raise`]): its values and its own
+/// level; its record as it stands where its type has no template of its own. Its name is its
+/// type's.
 fn raised(
     drop: &mut Dropped,
     (catalogue, templates): (&Catalogue, &Templates),
@@ -2462,9 +2460,10 @@ pub fn thrown(
 /// `level` ([`crate::fight::Rules::script_level`]) on `difficulty` (`0x487AB0`…`0x487EB8`,
 /// docs/re/netscript.md, "The items' levels"), `None` where it leaves the item as its type's
 /// record holds it: gold, a potion and the categories 26, 28, 30 and 31, and a type that the items
-/// table does not hold. One of the tag `0x9E` (`raised_only`), or a unique (its own template's
-/// word 40 15, else its record's quality bits all set, where it has no template), is raised from
-/// its record to the level as a drop's unique is ([`raise_level`], `0x5C29A0`). Another is made
+/// table does not hold. One of the tag `0x9E` (`raised_only`), or a unique (the template `0x42CA70`
+/// looks up via [`Templates::looked_up`] has word 40 equal to 15, else its record's quality bits
+/// all set where that lookup finds no template), is raised from its record to the level as a drop's
+/// unique is ([`raise_level`], `0x5C29A0`). Another is made
 /// by the item maker at the level, of the key `min(16 − k, 10)` for a pass's key `k` of 2 to 15,
 /// else 0, `k` drawn with no bonus and the factor of the share 1 ([`Rules::key`],
 /// [`Rules::spread`]; the original's sum `(1 − ItemThrowFactor) + ItemThrowFactor`), its sockets
@@ -2493,8 +2492,8 @@ pub fn scripted(
         script: None,
     };
     let unique = templates
-        .word_40(item)
-        .map_or_else(|| catalogue.unique(item), |quality| quality == 15);
+        .looked_up(item)
+        .map_or_else(|| catalogue.unique(item), |[.., quality]| quality == 15);
     if raised_only || unique {
         raised(&mut drop, (catalogue, templates), (level, difficulty));
         return Some(drop);

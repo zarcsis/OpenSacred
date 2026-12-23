@@ -2036,9 +2036,11 @@ fn the_difficulty_takes_its_column_of_the_rows_and_scales_the_levels() {
     assert_eq!(gold.raised(&none), none);
     // A script's item at the hero's level within the sector's levels: on gold, the lowest
     // `37 + ⌊37·50/100⌋` 55 and the highest `126 + ⌊126·50/100⌋` 189.
+    assert_eq!(gold.script_level(0, Some(&values)), 55);
     assert_eq!(gold.script_level(10, Some(&values)), 55);
     assert_eq!(gold.script_level(100, Some(&values)), 100);
     assert_eq!(gold.script_level(200, Some(&values)), 189);
+    assert_eq!(bronze.script_level(0, Some(&values)), 2);
     assert_eq!(bronze.script_level(1, Some(&values)), 2);
     assert_eq!(bronze.script_level(4, Some(&values)), 4);
     assert_eq!(bronze.script_level(30, Some(&values)), 6);

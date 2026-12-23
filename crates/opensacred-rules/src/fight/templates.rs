@@ -247,14 +247,15 @@ impl Templates {
         Some(item)
     }
 
-    /// The word 38 of the template of type `item` itself (`0x42CA70`), read as signed: the byte
-    /// of the made item's flags, which names its family, and its class for the namer.
+    /// The word 38 of the template of type `item` itself (without the one-parent lookup of
+    /// [`Self::looked_up`]), read as signed: the byte of the made item's flags, which names its
+    /// family, and its class for the namer.
     pub fn word_38(&self, item: u32) -> Option<i64> {
         self.by_type.get(&item).map(|words| signed(words[38]))
     }
 
-    /// The word 40 of the template of type `item` itself (`0x42CA70`), read as signed: the
-    /// quality of its family's items, 15 a unique's.
+    /// The word 40 of the template of type `item` itself (without the one-parent lookup of
+    /// [`Self::looked_up`]), read as signed: the quality of its family's items, 15 a unique's.
     pub fn word_40(&self, item: u32) -> Option<i64> {
         self.by_type.get(&item).map(|words| signed(words[40]))
     }

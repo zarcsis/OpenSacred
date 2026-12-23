@@ -102,13 +102,14 @@ impl RunesGiven {
 pub(crate) struct QuestCounts(pub(crate) opensacred_rules::rewards::QuestCounts);
 
 /// What laying a reward's item takes: the drops' tables and rolls, the assets, the hero's arts,
-/// the runes of its class given and the difficulty.
+/// the town chest, the runes of its class given and the difficulty.
 #[derive(SystemParam)]
 struct Laying<'w> {
     tables: Option<Res<'w, crate::drops::Tables>>,
     dice: ResMut<'w, crate::drops::Dice>,
     assets: Res<'w, AssetServer>,
     arts: Option<Res<'w, crate::arts::HeroArts>>,
+    chest: Option<Res<'w, crate::town_stash::Chest>>,
     given: ResMut<'w, RunesGiven>,
     difficulty: Option<Res<'w, crate::game::Difficulty>>,
 }
@@ -160,7 +161,12 @@ impl Laying<'_> {
             return;
         };
         let mut hero = crate::drops::hero(base, level);
-        crate::drops::carrying(&mut hero, pack, self.arts.as_deref(), tables);
+        crate::drops::carrying(
+            &mut hero,
+            (pack, self.chest.as_deref()),
+            self.arts.as_deref(),
+            tables,
+        );
         let difficulty = self.difficulty.as_deref().map(|d| d.0).unwrap_or_default();
         let made = crate::drops::hero_forced(
             commands,
@@ -300,7 +306,12 @@ fn reward(
                     continue;
                 };
                 let mut drops_hero = crate::drops::hero(base, level);
-                crate::drops::carrying(&mut drops_hero, &pack, laying.arts.as_deref(), tables);
+                crate::drops::carrying(
+                    &mut drops_hero,
+                    (&pack, laying.chest.as_deref()),
+                    laying.arts.as_deref(),
+                    tables,
+                );
                 let quality = prize.quality(difficulty, tables.rules(), &mut laying.dice.0);
                 let Some(item) =
                     prize.item(tables.catalogue(), &drops_hero, quality, &mut laying.dice.0)
@@ -346,7 +357,12 @@ fn quest_runes(
             continue;
         };
         let mut hero = crate::drops::hero(base, experience.0.level);
-        crate::drops::carrying(&mut hero, &pack, laying.arts.as_deref(), tables);
+        crate::drops::carrying(
+            &mut hero,
+            (&pack, laying.chest.as_deref()),
+            laying.arts.as_deref(),
+            tables,
+        );
         let range = tables.rules().quest_rune_range(&hero, &mut laying.given.0);
         if !tables.rules().rune_given(range, &mut laying.dice.0) {
             debug!("rewards: quest {quest} won, no rune (of 0 to {range})");

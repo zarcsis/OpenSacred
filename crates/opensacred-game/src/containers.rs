@@ -381,11 +381,12 @@ type Making<'w> = (
     Option<Res<'w, Npcs>>,
 );
 
-/// What a container's fill takes of its opener: its experience, its pack, its arts, the class's
-/// runes given and the survival counter.
+/// What a container's fill takes of its opener: its experience, its pack, its town chest, its
+/// arts, the class's runes given and the survival counter.
 type Opener<'w> = (
     Res<'w, crate::fight::Experience>,
     Res<'w, crate::pickup::Pack>,
+    Option<Res<'w, crate::town_stash::Chest>>,
     Option<Res<'w, crate::arts::HeroArts>>,
     ResMut<'w, crate::rewards::RunesGiven>,
     Option<Res<'w, crate::drops::Survival>>,
@@ -421,7 +422,7 @@ fn fill(
     In((opened, fills)): In<(Entity, Vec<Record>)>,
     mut commands: Commands,
     (tables, mut dice, assets, npcs): Making,
-    (experience, pack, arts, mut given, played): Opener,
+    (experience, pack, chest, arts, mut given, played): Opener,
     (containers, difficulty, heights, crowd): Around,
     heroes: Query<Hero>,
     lying: Query<&crate::drops::Lying>,
@@ -446,7 +447,12 @@ fn fill(
     let level = experience.0.level;
     let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
     let mut opener = crate::drops::hero(base, level);
-    crate::drops::carrying(&mut opener, &pack, arts.as_deref(), tables);
+    crate::drops::carrying(
+        &mut opener,
+        (&pack, chest.as_deref()),
+        arts.as_deref(),
+        tables,
+    );
     let icon_in_world = lying
         .iter()
         .any(|lying| (5101..=5106).contains(&lying.dropped.item))

@@ -140,12 +140,7 @@ impl Rules {
             return hero;
         };
         let (lowest, highest) = self.item_bounds(values);
-        let level = if hero == 0 {
-            highest
-        } else {
-            hero.min(highest)
-        };
-        level.max(lowest)
+        hero.min(highest).max(lowest)
     }
 
     /// A sector's levels `values` as the items that the scripts and the containers make take them
