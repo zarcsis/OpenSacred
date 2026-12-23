@@ -356,6 +356,8 @@ pub(super) fn paced(
         if let Some(active) = player.animation_mut(main)
             && minds::search_paces(active.elapsed())
         {
+            // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion
+            // factor in [0.8, 5), including a search finding a factored clip in play.
             bevy::log::debug!("npcs: {entity}'s search sets its standing clip to its pace's rate");
             active.set_speed(speed.0 * npc.pace);
         }

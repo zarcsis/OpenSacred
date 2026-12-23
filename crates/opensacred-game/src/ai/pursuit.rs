@@ -319,6 +319,8 @@ pub(super) fn pursue(
         // dormant after its shot, which a wake while the shot still plays loses.
         let woken = mind.woken_after_shot();
         if ended {
+            // Not followed (#6156): 0x4DB8A0 tests a straight way (0x4FCC80, own id, flag 0) to
+            // the target or its group (+0x249) before chaining a strike.
             if mind.ends_strike(&mut minds.rng) {
                 mind.chains = true;
             }
@@ -489,6 +491,8 @@ pub(super) fn pursue(
         // Each on its floor of the building at each cell (#3852).
         let floor = heights.floor_number(way.level);
         let clear = || {
+            // Not followed (#6165): own-id 0x4FCC80 for NPCs (id > 16) skips creatures but still
+            // stops at unpatched category-4 objects (0x4F7E10).
             paths::straight(here.xz(), hero.xz(), |cell| {
                 line_passes(&heights, floor, cell, |cell, at| {
                     heights.walkable_on(cell, at)

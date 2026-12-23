@@ -961,6 +961,9 @@ pub fn walkers_cells(
         match terrain::read_sector(&streamer.shared.assets, &streamer.shared.world, at) {
             Ok(Some(sector)) => {
                 debug!("sectors: {},{}: its cells read for a walker", at.0, at.1);
+                // Not followed (#6153): 0x637AF0/0x493440 re-applies TriggerPatch flags on every
+                // sector read, and 0x634340 loads sectors for pre-walk way_to/straight queries
+                // too.
                 heights.add(&sector);
             }
             Ok(None) => {

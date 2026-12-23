@@ -680,8 +680,9 @@ impl Heights {
         }
     }
 
-    /// Whether a cell may be walked on at a level, on the ground or in an inside layer's grid,
-    /// whatever objects take it (`0x636C10`).
+    /// Whether a cell's static ground or inside-layer grid is walkable at `level`, ignoring
+    /// dynamic closed triggers (`self.occupied`); use [`Self::walkable_on`] for `0x636C10` with
+    /// closed triggers included.
     pub fn walkable_at(&self, cell: (i32, i32), level: Level) -> bool {
         match level {
             None => self.walkable(cell),

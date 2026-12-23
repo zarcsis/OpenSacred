@@ -1024,9 +1024,10 @@ fn dismount(mut commands: Commands, time: Res<Time>, mut heroes: Query<(Entity, 
 }
 
 /// Carries each ridden horse under its rider, its walk or run playing as the rider moves
-/// (`0x5941A0` copies the horse's place into its rider; here the rider's into its horse); a
-/// rider whose horse is dead or gone, or who dies, is thrown off at once (`0x53ECA0`, `0x5375C0`),
-/// one who dies playing its death on horseback (`hero::fall`).
+/// (docs/decisions/movement.md, "Riding hero steers its horse"; `0x5941A0` copies the horse's
+/// place into its rider, here the rider's into its horse); a rider whose horse is dead or gone,
+/// or who dies, is thrown off at once (`0x53ECA0`, `0x5375C0`), one who dies playing its death on
+/// horseback (`hero::fall`).
 /// A rider that a script's `Teleport` puts somewhere (`hero::Body::landing`) gets off at once and
 /// lands there on foot, its horse left where it stood (docs/decisions/netscript.md, "Mounted hero
 /// dismounted by a teleport", #2798).

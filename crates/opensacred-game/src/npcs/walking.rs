@@ -48,7 +48,8 @@ pub struct Walk {
     pub(super) onto: Option<Level>,
     /// Whether it walks backwards, facing away from its way, its clip played backwards: a step
     /// back from the hero or an archer's back-off (`+0x200` bit `0x800`; docs/re/movement.md, "The
-    /// walk backwards", #3948). A save keeps it not: a walk loaded walks on facing its way.
+    /// walk backwards"). A save drops it (docs/decisions/movement.md, "Loads drop backwards gait
+    /// and NPC placement marks").
     pub(super) backwards: bool,
     /// Whether it steps off from its partner, the walk's mode 3 (`+0x164`), which its moving
     /// action does not re-aim at the partner (`ai::reaim`; docs/re/ai.md, "Partners").
@@ -58,10 +59,10 @@ pub struct Walk {
     pub(super) searched: bool,
 }
 
-/// A walk as a save keeps it (#3758; the original's creature's moving action, `+0x150` to
-/// `+0x1A3`, docs/re/saves.md, "A creature's record"): where it goes, on what level, how, and how
-/// near it stops; its course is found anew from where it stands, as its search runs again as it
-/// moves (`paths::Planned`).
+/// A walk as a save keeps it (the original's creature's moving action, `+0x150` to `+0x1A3`,
+/// docs/re/saves.md, "A creature's record"): where it goes, on what level, how, and how near it
+/// stops; its course is found anew from where it stands (docs/decisions/movement.md, "Way found
+/// anew at a load", "Loads drop backwards gait and NPC placement marks").
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedWalk {
     pub(super) target: Vec3,
@@ -137,7 +138,8 @@ pub(super) const AT_LEG: f32 = 1.0;
 /// A creature put where it stands rather than stepping there: by a teleport (`sdk_ENGINE_TP`, the
 /// scripts' `Teleport`), by `CreateNPC`, or by a move into another building, layer or floor. Its
 /// next step is then tested and the mark goes ([`walk`]; the walker's flag `+0x14` `0x40000000`,
-/// docs/re/movement.md, "The first step after a placement"). A save keeps it not.
+/// docs/re/movement.md, "The first step after a placement"). A save drops it
+/// (docs/decisions/movement.md, "Loads drop backwards gait and NPC placement marks").
 #[derive(Component)]
 pub struct JustPlaced;
 
@@ -350,10 +352,10 @@ impl Walk {
 /// Walks each walking NPC toward its target as the hero walks (`hero::run`): round what blocks
 /// the way and through the doors, at its walk speed times the game's, facing its way; at the
 /// target it stands, its idle clip playing. A target beyond 25 cells along an axis it heads for
-/// a leg at a time, its way searched to the cell brought nearer along the line (`paths::leg`,
-/// `0x4FABE0`, #425). A target it cannot reach it walks straight toward, up to what blocks it,
-/// and stands there; one whose first step is blocked stands a second in its idle before its walk
-/// ends (#258). The first step after a placement ([`JustPlaced`]) onto a cell of a building's mass
+/// a leg at a time, chaining legs to the target (`paths::leg`; docs/decisions/movement.md, "Walks
+/// beyond 25 cells chain their legs"). A target it cannot reach it walks straight toward, up to
+/// what blocks it, and stands there; one whose first step is blocked stands a second in its idle
+/// before its walk ends (docs/decisions/movement.md, "Walk ends at any step into a closed cell"). The first step after a placement ([`JustPlaced`]) onto a cell of a building's mass
 /// or a wall, a teleport or the stairs ([`Heights::refuses_placed`]) is refused, and its walk ends.
 /// A walker in a sector outside the 3 × 3 about the hero (`sectors::active`) stands, its walk
 /// ended at once (docs/re/movement.md, "No step in an idle sector"), and one in the 3 × 3 walks
@@ -475,6 +477,8 @@ pub fn walk(
         let dungeon = dungeons.as_deref().is_some_and(|dungeons| {
             dungeons.holds(transform.translation.x, transform.translation.z)
         });
+        // Not followed (#6166): 0x4F7E10 refuses teleport (3) and stair (5-8) cells to NPC horses,
+        // mounted NPCs, and creatures with +0x1F4 bits 0xF0.
         let open = |cell: (i32, i32), at: Level| {
             if flies {
                 heights.flown_onto(cell, at, dungeon)
@@ -506,6 +510,9 @@ pub fn walk(
         // Searched again, for the point that `old` was searched for, `old` kept where the search
         // finds one alike (`paths::Planned::again`).
         let plan = |here: Vec3, old: Option<paths::Planned<Floored>>| {
+            // Not followed (#6163): 0x4F7710 refuses orders for non-follower unowned NPCs whose
+            // own cell fails 0x4EBCA0 and stops non-follower townsfolk (+0x1F4 & 0x408) sent
+            // beyond 1,300.
             let leg = old.as_ref().map_or_else(
                 || {
                     paths::leg(here, target, |cell| {
@@ -517,7 +524,8 @@ pub fn walk(
             let line = old.as_ref().is_none_or(|old| !old.searched());
             let end = paths::cell_of(leg.x, leg.z);
             // The goal's floor of the search over floor numbers, that of the level the leg's end
-            // is at, as the hero's (`hero::run`, #2013).
+            // is at, as the hero's (`hero::run`; docs/decisions/movement.md, "The search's goal on
+            // the ground").
             let goal = heights.floor_number(if leg == target {
                 onto.unwrap_or(level)
             } else {
@@ -533,6 +541,9 @@ pub fn walk(
                 })
             };
             let neighbours = |place| {
+                // Not followed (#6159): 0x4F9410 keeps floor changes away from target open,
+                // charges cost 200 on ground fire-spiral flames (type 790, 0x4F8A60), and under
+                // 0xAD2510 forces window search and scales costs in 0xAD2530 spell zones.
                 let mut next = heights.floored_neighbours(place, (start.1, goal), open);
                 next.retain(|place| wide(place));
                 paths::passable(next, end, |cell, (at, ..)| {
@@ -546,6 +557,8 @@ pub fn walk(
                     ways::square_passes(cell, radius, |other| free(other, at))
                 }
             };
+            // Not followed (#6155): 0x4F8AF0 and 0x4F9410 ask 0x4F8560 first so an NPC ordered to
+            // a closed cell paths beside it or stops when already adjacent.
             let found = paths::course(
                 here,
                 start,
@@ -588,7 +601,9 @@ pub fn walk(
             })
         };
         // Searched again at the world's ticks as it moves, every half second at the longest for
-        // the hero's follower, every two and a half for the others (`0x4F4770`, #2175).
+        // the hero's follower, every two and a half for the others (`0x4F4770`;
+        // docs/decisions/movement.md, "Walking the way by straight lines", "Walks beyond 25 cells
+        // chain their legs").
         let every = if follows {
             paths::PLAYERS_AGAIN
         } else {
@@ -599,6 +614,8 @@ pub fn walk(
             if research || walk.moved {
                 walk.searched = true;
             }
+            // Not followed (#6161): on search failure at an order in AI states 2 and 4, 0x4F562E
+            // retries once with the target moved by rand() % 101 - 50 along each axis.
             walk.course = plan(here, None);
             // No way to its target: one walking where it was sent heads for the last cell of the
             // line toward it that it may step into on its level, up to 14, which becomes its
@@ -644,11 +661,16 @@ pub fn walk(
         let to = (toward - here).with_y(0.0);
         let distance = to.length();
         let left = (target - here).with_y(0.0).length();
+        // Frame delta is capped globally at 0.25 s and speeds stay floating-point
+        // (docs/decisions/movement.md, "Frame delta capped globally at 0.25 s", "Walk and run
+        // speeds kept as floats").
+        // Not followed (#6154): 0x5961F5 walks every cell of a diagonal or >1-cell frame step with
+        // 0x4F7DD0 and stops at the centre of any teleport or floor-change cell (0x596340).
         let mut position =
             paths::advance(from, toward, here, walk.speed * speed.0 * time.delta_secs());
         let into = paths::cell_of(position.x, position.z);
-        // A step it may not take ends its walk, as quest 1's novice stopped at the hero put in
-        // her way and stood there (seen in the original, #227's check 1).
+        // Any step into a closed cell ends the walk regardless of direction
+        // (docs/decisions/movement.md, "Walk ends at any step into a closed cell").
         let blocked = into != cell && !free(into, walk.level) && open(cell, walk.level);
         // Within its target's reach, on the level it walks onto unless its way found none.
         let there = left <= walk.within
@@ -697,6 +719,8 @@ fn stand(
         && let Some((mut player, mut transitions)) =
             npc.player.and_then(|p| players.get_mut(p).ok())
     {
+        // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion factor
+        // in [0.8, 5), including a search finding a factored clip in play.
         transitions
             .play(&mut player, clips.idle, BLEND)
             .repeat()
@@ -704,8 +728,9 @@ fn stand(
     }
 }
 
-/// A creature carried where another goes, a horse under its rider (`riding`, #2299): its walk
-/// or its run playing (`Some(true)` the run), or standing.
+/// A creature carried where another goes, a horse under its rider (`riding`;
+/// docs/decisions/movement.md, "Riding hero steers its horse"): its walk or its run playing
+/// (`Some(true)` the run), or standing.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Steered(pub Option<bool>);
 

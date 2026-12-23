@@ -104,7 +104,8 @@ pub type Strike = (AnimationNodeIndex, Handle<AnimationClip>, [f32; 2]);
 pub struct Hero {
     /// World units a second when walking and when running: the creature's speed pair in
     /// `Creature.pak` (70 and 180 for the heroes but two) times its pace's factor ([`Self::pace`])
-    /// times [`GameSpeed`] (`0x4F75F0`, #72, #599; **hypothesis**: the unit of a second).
+    /// times [`GameSpeed`] (`0x4F75F0`, docs/re/movement.md, "The speed"; kept as floats,
+    /// docs/decisions/movement.md, "Walk and run speeds kept as floats").
     pub speeds: [f32; 2],
     /// The factor of its walk and run speeds and of their clips' rate, its pace's
     /// (`opensacred_rules::fight::Combat::pace_factor`): 1.32 for the Seraphim with her blade.
@@ -1668,7 +1669,8 @@ pub fn run(
             continue;
         }
         // Riding, it goes at its horse's speeds, by no stair, teleport or entrance, and every
-        // creature stops it (`0x4F75F0`, `0x4F7E10`, `0x5FCCB0`).
+        // creature stops it (`0x4F75F0`, `0x4F7E10`, `0x5FCCB0`; docs/decisions/movement.md,
+        // "Riding hero steers its horse").
         let mount = seat.and_then(crate::riding::Seat::speeds);
         let riding = mount.is_some();
         // Its horse trampling, no living creature stops its steps (`+0x2B7` bit `0x10`,
@@ -1764,8 +1766,9 @@ pub fn run(
                 if sent_to_stair(body.target, cell) {
                     body.target = None;
                 }
-                // A landing it may not walk on, a bad stair's (#978): it steps out at once onto
-                // the first neighbour it may walk on, as the original's hero did.
+                // A landing it may not walk on, a bad stair's: it steps out at once onto the first
+                // neighbour it may walk on (docs/decisions/movement.md, "Stairs that land in a wall
+                // stepped out of at once").
                 if !heights.walkable_on(to, level)
                     && let Some(out) = step_out(
                         to,
@@ -1784,14 +1787,17 @@ pub fn run(
             let level = body.level;
             if let Some(target) = body.target {
                 // A cell it may step into: walkable, or one the Daemon wades over in her form, or
-                // on foot a closed door's that it opens as it comes (`doors::ClosedDoors`, #3832),
-                // no object and no hostile creature in it.
+                // on foot a closed door's that it opens as it comes (`doors::ClosedDoors`;
+                // docs/decisions/movement.md, "Hero opens the doors on its way"), no object and no
+                // hostile creature in it.
                 let open = |cell, at| {
                     (heights.walkable_on(cell, at)
                         || (wades && heights.wadable_on(cell, at))
                         || (!riding && doors.at(cell, at).is_some()))
                         && !(riding && heights.barred_to_riders(cell, at))
                 };
+                // Not followed (#6167): 0x4F7E10 blocks a hero with +0x245 > 0 (stamped Popup
+                // dialogue, 0x5498F0) by every live non-big non-critter creature.
                 let free =
                     |cell, at| open(cell, at) && !(!through && crowd.stops(cell, at, me, !riding));
                 let walkable = |cell| free(cell, level);
@@ -1806,17 +1812,20 @@ pub fn run(
                     .onto
                     .map(|onto| heights.transition(paths::cell_of(target.x, target.z), onto));
                 // A target beyond 25 cells along an axis it heads for a leg at a time, brought
-                // nearer along the line to the farthest cell within 25 that it may stand on, on
-                // the target's floor of the building there, else on the ground (`0x4FABE0`'s test
-                // `0x4EBCA0` of `0x6354D0`'s floor, #1344): from a building's floor its way so
-                // leaves the building rather than ending at its wall.
+                // nearer along the line to the farthest cell within 26 (`k` from 27 down to 2)
+                // that it may stand on, on the target's floor of the building there, else on the
+                // ground (`0x4FABE0`'s test `0x4EBCA0` of `0x6354D0`'s floor; chaining legs past
+                // 25 cells, docs/decisions/movement.md, "Walks beyond 25 cells chain their legs"):
+                // from a building's floor its way so leaves the building rather than ending at its
+                // wall.
                 let floor = heights.floor_number(onto.unwrap_or(level));
                 let level_at = |cell| heights.on_floor(cell, floor);
                 // Its place on its way, at its level and its floor number.
                 let start = (level, heights.floor_number(level), false);
                 // Its way searched from where it stands for a leg brought nearer, or, searched
                 // again, for the point that `old` was searched for, `old` kept where the search
-                // finds one alike (`paths::Planned::again`, #2175).
+                // finds one alike (`paths::Planned::again`; docs/decisions/movement.md, "Walking
+                // the way by straight lines").
                 let plan = |here: Vec3, old: Option<paths::Planned<Floored>>| {
                     let leg = old.as_ref().map_or_else(
                         || {
@@ -1831,7 +1840,7 @@ pub fn run(
                     // The level it heads for at the leg's end, and the floor number that level
                     // is, the goal's floor of the search over floor numbers: a target's cell on
                     // the ground at the floor number, where no building has that floor, is on
-                    // the ground's (#2013).
+                    // the ground's (docs/decisions/movement.md, "The search's goal on the ground").
                     let at = if leg == target {
                         onto.unwrap_or(level)
                     } else {
@@ -1908,6 +1917,9 @@ pub fn run(
                 // again at the world's ticks as it moves (`0x4F4770`, #2175).
                 let mut searched = true;
                 if body.course.is_none() || at_leg(&body.course) {
+                    // Not followed (#6161): on search failure at an order in AI states 2 and 4,
+                    // 0x4F562E retries once with the target moved by rand() % 101 - 50 along each
+                    // axis.
                     body.course = plan(here, None);
                 } else if let (Some(seconds), Some(planned)) = (tick.seconds, body.course.as_mut())
                     && planned.due(
@@ -1927,9 +1939,8 @@ pub fn run(
                     step = follow(&mut body.course);
                 }
                 // Its way's next step no longer clear: searched again at once, where it was not
-                // in this frame, as a step it may not take is (below). The original's hero in its
-                // straight mode steps round a closed cell onto one beside its line (`0x4FB7E0`);
-                // how its walk meets one on a way searched is not read.
+                // in this frame, as a step it may not take is (below; docs/decisions/movement.md,
+                // "Walking the way by straight lines").
                 if matches!(step, Some(paths::Step::Blocked)) && !searched {
                     body.course = plan(here, body.course.take());
                     searched = true;
@@ -1961,6 +1972,11 @@ pub fn run(
                     // Through a door: on, the next frame.
                     moving = body.moving;
                 } else {
+                    // Frame delta is capped globally at 0.25 s by Bevy's virtual clock
+                    // (docs/decisions/movement.md, "Frame delta capped globally at 0.25 s").
+                    // Not followed (#6154): 0x5961F5 walks every cell of a diagonal or >1-cell
+                    // frame step with 0x4F7DD0 and stops at the centre of any teleport or
+                    // floor-change cell (0x596340).
                     let mut position = paths::advance(from, toward, here, pace * time.delta_secs());
                     // A step into a cell it may not walk on, out of one it may, is not taken: it
                     // stands this frame as its way is searched again, and stops where it was
@@ -1975,7 +1991,8 @@ pub fn run(
                         .filter(|_| !riding);
                     if let Some(door) = door {
                         // A closed door on its way: it stands this frame and opens it as a hero,
-                        // and goes on once its cells are free (#3832).
+                        // and goes on once its cells are free (docs/decisions/movement.md, "Hero
+                        // opens the doors on its way").
                         commands
                             .entity(door)
                             .insert(crate::npcs::Swing::by_hero(true));
@@ -2069,6 +2086,8 @@ pub fn run(
             && reversed == body.reversed
             && transitions.get_main_animation() == Some(node);
         // A walk's and a run's clip play at its pace too (`0x413610`, #599).
+        // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion factor
+        // in [0.8, 5), including a search finding a factored clip in play.
         let rate = if moving.is_some() && !riding {
             hero.pace
         } else {

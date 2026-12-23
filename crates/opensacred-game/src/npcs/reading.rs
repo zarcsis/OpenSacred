@@ -142,7 +142,7 @@ impl Npcs {
             .map(|c| c.id)
             .collect();
         let record_flags: HashMap<u32, u8> = creatures.iter().map(|c| (c.id, c.flags)).collect();
-        // Each creature's walk and run speeds (`+0x26`, `+0x28`, the models' units a second).
+        // Each creature's walk and run speeds (`+0x26`, `+0x28`, world units a second).
         let speeds: HashMap<u32, [u16; 2]> = creatures.iter().map(|c| (c.id, c.speed)).collect();
         let classes: HashMap<u32, u8> = creatures.iter().map(|c| (c.id, c.class)).collect();
         let bases: HashMap<u32, fight::Base> = creatures
