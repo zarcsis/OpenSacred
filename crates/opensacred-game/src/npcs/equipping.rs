@@ -35,11 +35,30 @@ impl Retexture {
 }
 
 /// The glTF materials given an item's texture, by the material and the texture: shared by the
-/// models of one item.
+/// models of one item via non-owning [`AssetId`]s so unloaded models release their materials
+/// (#6114).
 #[derive(Resource, Default)]
 pub struct Retextured(
-    pub(super) HashMap<(AssetId<StandardMaterial>, AssetId<Image>), Handle<StandardMaterial>>,
+    pub(super) HashMap<(AssetId<StandardMaterial>, AssetId<Image>), AssetId<StandardMaterial>>,
 );
+
+/// Prunes entries from [`Retextured`] whose retextured `StandardMaterial` was dropped (#6114).
+pub(super) fn prune_retextured(
+    mut events: MessageReader<bevy::asset::AssetEvent<StandardMaterial>>,
+    materials: Res<Assets<StandardMaterial>>,
+    mut retextured: ResMut<Retextured>,
+) {
+    let removed = events.read().any(|event| {
+        matches!(
+            event,
+            bevy::asset::AssetEvent::Removed { .. } | bevy::asset::AssetEvent::Unused { .. }
+        )
+    });
+    if !removed {
+        return;
+    }
+    retextured.0.retain(|_, id| materials.contains(*id));
+}
 
 /// The model of an item that an NPC holds, attached to its hand (`equip`): the hand, its holder
 /// being the NPC of its `models::OrderedWith`.
@@ -661,8 +680,13 @@ pub fn retexture(
             continue;
         };
         let key = (material.0.id(), texture.id());
-        let handle = match retextured.0.get(&key) {
-            Some(handle) => handle.clone(),
+        let handle = match retextured
+            .0
+            .get(&key)
+            .copied()
+            .and_then(|id| materials.get_strong_handle(id))
+        {
+            Some(handle) => handle,
             None => {
                 let Some(original) = materials.get(&material.0) else {
                     continue;
@@ -670,7 +694,7 @@ pub fn retexture(
                 let mut copy = original.clone();
                 copy.base_color_texture = Some(texture.clone());
                 let handle = materials.add(copy);
-                retextured.0.insert(key, handle.clone());
+                retextured.0.insert(key, handle.id());
                 handle
             }
         };

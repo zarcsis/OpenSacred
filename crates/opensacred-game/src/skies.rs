@@ -129,9 +129,23 @@ impl UiMaterial for Skies {
     }
 }
 
+/// Initial high-water capacities for [`Skies::flakes`] and [`Skies::cells`] storage buffers so
+/// changing flake counts while snowing never reallocates the GPU buffer on every frame (#6113).
+const MIN_FLAKES_BUFFER: usize = 4_096;
+const MIN_CELLS_BUFFER: usize = 2_048;
+
+/// Pins `buffer`'s GPU byte capacity to `slots * stride` bytes so changing entry counts while
+/// snowing never reallocates the GPU buffer or invalidates the `Skies` bind group (#6113).
+fn reserve_buffer(mut buffer: ShaderBuffer, slots: usize, stride: usize) -> ShaderBuffer {
+    let bytes = u64::try_from(slots.max(1).saturating_mul(stride)).unwrap_or(u64::MAX);
+    buffer.resize_buffer(bytes);
+    buffer
+}
+
 /// The weather's layer of a game, its material, the fog's drift, the flash's time left, the
 /// steps drawn ([`fixed_step::on_step`](crate::fixed_step::on_step)), whose count seeds the rain,
-/// and the time before the earthquake's sound may play again.
+/// the time before the earthquake's sound may play again, and the monotonic capacities of its
+/// snow storage buffers.
 #[derive(Component)]
 struct Layer {
     material: Handle<Skies>,
@@ -139,6 +153,8 @@ struct Layer {
     flash: f32,
     frames: u32,
     rumble: f32,
+    flakes_cap: usize,
+    cells_cap: usize,
 }
 
 /// The snow's flakes, as the original keeps them (`+0x4B4`): a place on the screen in its pixels
@@ -272,13 +288,15 @@ fn spawn(
         params: Params::default(),
         fog,
         spark,
-        flakes: buffers.add(ShaderBuffer::new(
-            vec![Vec4::ZERO],
-            RenderAssetUsages::default(),
+        flakes: buffers.add(reserve_buffer(
+            ShaderBuffer::new(vec![Vec4::ZERO], RenderAssetUsages::default()),
+            MIN_FLAKES_BUFFER,
+            size_of::<Vec4>(),
         )),
-        cells: buffers.add(ShaderBuffer::new(
-            vec![UVec2::ZERO],
-            RenderAssetUsages::default(),
+        cells: buffers.add(reserve_buffer(
+            ShaderBuffer::new(vec![UVec2::ZERO], RenderAssetUsages::default()),
+            MIN_CELLS_BUFFER,
+            size_of::<UVec2>(),
         )),
         night: daynight::Night::default(),
     });
@@ -291,6 +309,8 @@ fn spawn(
             flash: 0.0,
             frames: 0,
             rumble: 0.0,
+            flakes_cap: MIN_FLAKES_BUFFER,
+            cells_cap: MIN_CELLS_BUFFER,
         },
         MaterialNode(material),
         Node {
@@ -440,16 +460,30 @@ fn draw(
     {
         flakes.fall(count, dt, slant(minutes) * FRAMES * dt, screen);
         let (entries, cells, cols, rows) = flakes.grid(count, zoom, screen);
+        if entries.len() > layer.flakes_cap {
+            layer.flakes_cap = entries.len().next_power_of_two().max(MIN_FLAKES_BUFFER);
+        }
+        if cells.len() > layer.cells_cap {
+            layer.cells_cap = cells.len().next_power_of_two().max(MIN_CELLS_BUFFER);
+        }
         grid = Vec4::new(to_f32(cols), to_f32(rows), SNOW_CELL, 1.0);
         if let Some(material) = materials.get(&layer.material) {
             for (handle, data) in [
                 (
                     &material.flakes,
-                    ShaderBuffer::new(entries, RenderAssetUsages::default()),
+                    reserve_buffer(
+                        ShaderBuffer::new(entries, RenderAssetUsages::default()),
+                        layer.flakes_cap,
+                        size_of::<Vec4>(),
+                    ),
                 ),
                 (
                     &material.cells,
-                    ShaderBuffer::new(cells, RenderAssetUsages::default()),
+                    reserve_buffer(
+                        ShaderBuffer::new(cells, RenderAssetUsages::default()),
+                        layer.cells_cap,
+                        size_of::<UVec2>(),
+                    ),
                 ),
             ] {
                 if let Some(mut buffer) = buffers.get_mut(handle) {

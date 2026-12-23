@@ -77,7 +77,7 @@ use bevy::render::render_resource::{
     MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
     RenderPipelineDescriptor, ShaderStages, SpecializedMeshPipelineError, StencilState,
     StorageTextureAccess, StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureId,
-    TextureSampleType, TextureUsages, VertexState,
+    TextureSampleType, TextureUsages, TextureViewId, VertexState,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::storage::ShaderBuffer;
@@ -147,6 +147,12 @@ pub struct Plane(pub f32);
 /// The copy of a model's mesh that draws its shadow.
 #[derive(Component)]
 pub struct Shadow;
+
+/// Marks a mesh that overlays an already-shadowed mesh (such as a non-worn skin copy in `skins` or
+/// a pulse copy in `models`) so [`cast`] does not spawn duplicate [`Shadow`] and [`MaskCopy`]
+/// entities for it (#6114).
+#[derive(Component)]
+pub struct NoShadow;
 
 /// A caster whose shadow the original draws at every detail, the lowest too: the fliers over the
 /// camera, whose draw (`0x41F7F0`) casts it with no test of the detail (`0x41F889`; #3920), where
@@ -341,14 +347,25 @@ pub struct Grounds {
     roots: Vec<Vec4>,
 }
 
+/// Minimum slot capacity for [`Grounds::buffer`], grown by powers of two so spawning shadow
+/// casters does not reallocate the GPU buffer and invalidate material bind groups every slot
+/// (#6113).
+const MIN_GROUND_SLOTS: usize = 256;
+
+/// Builds [`Grounds::buffer`] with a power-of-two GPU byte size at least [`MIN_GROUND_SLOTS`].
+fn grounds_buffer(data: Vec<[f32; 4]>) -> ShaderBuffer {
+    let slots = data.len().next_power_of_two().max(MIN_GROUND_SLOTS);
+    let bytes = u64::try_from(slots.saturating_mul(size_of::<[f32; 4]>())).unwrap_or(u64::MAX);
+    let mut buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
+    buffer.resize_buffer(bytes);
+    buffer
+}
+
 impl FromWorld for Grounds {
     fn from_world(world: &mut World) -> Self {
         let buffer = world
             .resource_mut::<Assets<ShaderBuffer>>()
-            .add(ShaderBuffer::new(
-                vec![[0.0_f32; 4]],
-                RenderAssetUsages::default(),
-            ));
+            .add(grounds_buffer(vec![[0.0_f32; 4]]));
         Self {
             buffer,
             roots: vec![Vec4::ZERO],
@@ -617,7 +634,14 @@ type ModelMesh = (
 pub fn cast(
     mut commands: Commands,
     shared: Res<Shared>,
-    meshes: Query<ModelMesh, (Added<MeshMaterial3d<ModelMaterial>>, Without<Fringe>)>,
+    meshes: Query<
+        ModelMesh,
+        (
+            Added<MeshMaterial3d<ModelMaterial>>,
+            Without<Fringe>,
+            Without<NoShadow>,
+        ),
+    >,
     parents: Query<&ChildOf>,
     models: Query<Option<&OrderedWith>, Model>,
     casters: Query<(Has<Sunk>, Has<AtEveryDetail>), (With<Casts>, With<Ordered>)>,
@@ -765,7 +789,7 @@ pub fn ground(
     if changed {
         let data: Vec<[f32; 4]> = grounds.roots.iter().map(|r| r.to_array()).collect();
         if let Some(mut buffer) = buffers.get_mut(&grounds.buffer) {
-            *buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
+            *buffer = grounds_buffer(data);
         }
     }
 }
@@ -1348,11 +1372,20 @@ fn queue_shadow_coverage(
     queued.retain(|view_entity, _| seen_views.contains(view_entity));
 }
 
+/// Cached per-view shadow coverage bind groups keyed by `(texture_view, multisampled)` (#6113).
+type CoverageBindGroups<'s> = Local<'s, HashMap<(TextureViewId, bool), BindGroup>>;
+
 /// Allocates the per-view `Rg8Unorm` [`ShadowCoverage`] texture and bind group whenever the view
-/// has shadow meshes to render (#5905).
+/// has shadow meshes to render (#5905), caching bind groups by `(texture_view, multisampled)`
+/// (#6113).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy render system takes its resources, caches, and queries as arguments"
+)]
 fn prepare_shadow_coverage(
     mut commands: Commands,
     mut texture_cache: ResMut<TextureCache>,
+    mut cached_groups: CoverageBindGroups,
     composite_pipelines: Option<Res<CompositePipelines>>,
     pipeline_cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
@@ -1362,6 +1395,7 @@ fn prepare_shadow_coverage(
     let Some(composite_pipelines) = composite_pipelines else {
         return;
     };
+    let mut seen_keys = HashSet::new();
     for (view_entity, extracted_view, depth) in &views {
         if coverage_phases
             .get(&extracted_view.retained_view_entity)
@@ -1385,21 +1419,30 @@ fn prepare_shadow_coverage(
                 view_formats: &[],
             },
         );
-        let layout = if samples > 1 {
-            &composite_pipelines.multi_layout
-        } else {
-            &composite_pipelines.single_layout
-        };
-        let bind_group = device.create_bind_group(
-            "shadow coverage",
-            &pipeline_cache.get_bind_group_layout(layout),
-            &BindGroupEntries::single(&texture.default_view),
-        );
+        let multisampled = samples > 1;
+        let key = (texture.default_view.id(), multisampled);
+        seen_keys.insert(key);
+        let bind_group = cached_groups
+            .entry(key)
+            .or_insert_with(|| {
+                let layout = if multisampled {
+                    &composite_pipelines.multi_layout
+                } else {
+                    &composite_pipelines.single_layout
+                };
+                device.create_bind_group(
+                    "shadow coverage",
+                    &pipeline_cache.get_bind_group_layout(layout),
+                    &BindGroupEntries::single(&texture.default_view),
+                )
+            })
+            .clone();
         commands.entity(view_entity).insert(ShadowCoverage {
             texture,
             bind_group,
         });
     }
+    cached_groups.retain(|key, _| seen_keys.contains(key));
 }
 
 /// Renders every visible shadow mesh into the view's `Rg8Unorm` [`ShadowCoverage`] target
@@ -1769,6 +1812,103 @@ mod tests {
         assert_eq!(
             shader_constant(SHADER, "SQUEEZE"),
             shader_constant(include_str!("models.wesl"), "SQUEEZE")
+        );
+    }
+
+    #[test]
+    fn grounds_buffer_rounds_up_to_power_of_two_slots() {
+        let min_bytes = u64::try_from(MIN_GROUND_SLOTS * size_of::<[f32; 4]>()).unwrap();
+        assert_eq!(grounds_buffer(vec![[0.0; 4]]).buffer_size(), min_bytes);
+        assert_eq!(
+            grounds_buffer(vec![[0.0; 4]; MIN_GROUND_SLOTS]).buffer_size(),
+            min_bytes
+        );
+        assert_eq!(
+            grounds_buffer(vec![[0.0; 4]; MIN_GROUND_SLOTS + 1]).buffer_size(),
+            min_bytes * 2
+        );
+    }
+
+    #[test]
+    fn cast_skips_no_shadow_overlay_meshes() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<ShaderBuffer>()
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<ShadowMaterial>()
+            .init_asset::<MaskMaterial>()
+            .init_resource::<Anchors>()
+            .init_resource::<Grounds>()
+            .insert_resource(Shared {
+                dry: Handle::default(),
+                wet: Handle::default(),
+                mask: Handle::default(),
+            })
+            .add_systems(Update, cast);
+
+        let mesh = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            ));
+        let anchors = app.world().resource::<Anchors>();
+        let mat = crate::models::in_order(
+            StandardMaterial::default(),
+            anchors,
+            crate::models::Pass::Tested,
+        );
+        let mat = app
+            .world_mut()
+            .resource_mut::<Assets<ModelMaterial>>()
+            .add(mat);
+
+        let root = app.world_mut().spawn((Casts, Ordered::default())).id();
+        let part = app
+            .world_mut()
+            .spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(mat.clone()),
+                MeshTag::new(0),
+                Transform::default(),
+                ChildOf(root),
+            ))
+            .id();
+        let overlay = app
+            .world_mut()
+            .spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(mat),
+                MeshTag::new(0),
+                Transform::default(),
+                ChildOf(part),
+                NoShadow,
+            ))
+            .id();
+
+        app.update();
+        let shadows = app
+            .world_mut()
+            .query_filtered::<Entity, With<Shadow>>()
+            .iter(app.world())
+            .count();
+        let masks = app
+            .world_mut()
+            .query_filtered::<Entity, With<MaskCopy>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(shadows, 1, "only the base mesh casts a shadow");
+        assert_eq!(masks, 1, "only the base mesh casts a mask copy");
+
+        app.world_mut().entity_mut(overlay).despawn();
+        app.update();
+        let children = app.world().get::<Children>(part);
+        assert!(
+            children.is_none_or(|c| c.is_empty()),
+            "despawning overlay must leave no orphaned shadow or mask entities on base mesh"
         );
     }
 }

@@ -35,7 +35,7 @@
 
 use std::collections::HashMap;
 
-use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::asset::{AssetEvent, RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::gltf::Gltf;
 use bevy::mesh::skinning::SkinnedMesh;
@@ -332,7 +332,26 @@ pub struct Anchors {
     effect_buffer: Handle<ShaderBuffer>,
     effects: Vec<Vec4>,
     free: Vec<u32>,
-    changed: bool,
+    anchors_changed: bool,
+    floors_changed: bool,
+    lights_changed: bool,
+    effects_changed: bool,
+}
+
+/// Minimum slot capacity for [`Anchors`] per-slot storage buffers, grown in powers of two so
+/// spawning models does not reallocate GPU buffers and rebuild material bind groups on every slot
+/// (#6113).
+const MIN_ANCHOR_SLOTS: usize = 256;
+
+/// Builds a per-slot `ShaderBuffer` whose GPU byte size is rounded up to a power of two (at least
+/// [`MIN_ANCHOR_SLOTS`] entries).
+fn slot_buffer(values: &[Vec4]) -> ShaderBuffer {
+    let slots = values.len().next_power_of_two().max(MIN_ANCHOR_SLOTS);
+    let bytes = u64::try_from(slots.saturating_mul(size_of::<[f32; 4]>())).unwrap_or(u64::MAX);
+    let data: Vec<[f32; 4]> = values.iter().map(|v| v.to_array()).collect();
+    let mut buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
+    buffer.resize_buffer(bytes);
+    buffer
 }
 
 /// A model's light in its slot until it is given its own: the ambient share of an object's, 0.8
@@ -369,7 +388,7 @@ impl Anchors {
             && Vec3::new(light.y, light.z, light.w) != colour
         {
             *light = Vec4::new(light.x, colour.x, colour.y, colour.z);
-            self.changed = true;
+            self.lights_changed = true;
         }
     }
 
@@ -381,7 +400,7 @@ impl Anchors {
             && light.x != share
         {
             light.x = share;
-            self.changed = true;
+            self.lights_changed = true;
         }
     }
 
@@ -397,7 +416,7 @@ impl Anchors {
         }
         if effects != self.effects {
             self.effects = effects;
-            self.changed = true;
+            self.effects_changed = true;
         }
     }
 
@@ -416,27 +435,26 @@ impl FromWorld for Anchors {
             effects.iter().map(|e| e.to_array()).collect::<Vec<_>>(),
             RenderAssetUsages::default(),
         ));
-        let light_buffer = buffers.add(ShaderBuffer::new(
-            vec![PLAIN_LIGHT.to_array()],
-            RenderAssetUsages::default(),
-        ));
-        let mut zero = || {
-            buffers.add(ShaderBuffer::new(
-                vec![[0.0_f32; 4]],
-                RenderAssetUsages::default(),
-            ))
-        };
+        let anchors = vec![Vec4::ZERO];
+        let floors = vec![Vec4::ZERO];
+        let lights = vec![PLAIN_LIGHT];
+        let buffer = buffers.add(slot_buffer(&anchors));
+        let floor_buffer = buffers.add(slot_buffer(&floors));
+        let light_buffer = buffers.add(slot_buffer(&lights));
         Self {
-            buffer: zero(),
-            anchors: vec![Vec4::ZERO],
-            floor_buffer: zero(),
-            floors: vec![Vec4::ZERO],
+            buffer,
+            anchors,
+            floor_buffer,
+            floors,
             light_buffer,
-            lights: vec![PLAIN_LIGHT],
+            lights,
             effect_buffer,
             effects,
             free: Vec::new(),
-            changed: false,
+            anchors_changed: false,
+            floors_changed: false,
+            lights_changed: false,
+            effects_changed: false,
         }
     }
 }
@@ -636,9 +654,10 @@ impl WithEffect {
 }
 
 /// The model materials of [`Pass::Effect`] and [`Pass::Hologram`] and of the pulses ([`Pulse`])
-/// and their kinds, whose offsets and colours `model_effects` moves.
+/// and their kinds, whose offsets and colours `model_effects` moves while they remain live
+/// (#6114).
 #[derive(Resource, Default)]
-pub struct EffectMaterials(pub Vec<(Handle<ModelMaterial>, u8)>);
+pub struct EffectMaterials(pub Vec<(AssetId<ModelMaterial>, u8)>);
 
 /// Whether some texels of `base` are translucent, of alpha under 1 and so drawn in two passes:
 /// those of its colour, or of its texture's image (`None` while the image loads; an image that
@@ -793,20 +812,80 @@ struct Made {
     fringe: Option<Fringe>,
 }
 
+/// Non-owning asset ids of [`Made`], upgraded through `Assets::get_strong_handle` while live so
+/// unloaded models release their materials (#6114).
+#[derive(Clone, Copy)]
+struct MadeIds {
+    mesh: AssetId<ModelMaterial>,
+    fringe: Option<(AssetId<ModelMaterial>, AssetId<ModelMaterial>)>,
+}
+
+impl MadeIds {
+    fn of(made: &Made) -> Self {
+        Self {
+            mesh: made.mesh.id(),
+            fringe: made
+                .fringe
+                .as_ref()
+                .map(|fringe| (fringe.dry.id(), fringe.wet.id())),
+        }
+    }
+
+    fn upgrade(self, materials: &mut Assets<ModelMaterial>) -> Option<Made> {
+        let mesh = materials.get_strong_handle(self.mesh)?;
+        let fringe = match self.fringe {
+            Some((dry, wet)) => Some(Fringe {
+                dry: materials.get_strong_handle(dry)?,
+                wet: materials.get_strong_handle(wet)?,
+            }),
+            None => None,
+        };
+        Some(Made { mesh, fringe })
+    }
+
+    fn live(self, materials: &Assets<ModelMaterial>) -> bool {
+        materials.contains(self.mesh)
+            && self
+                .fringe
+                .is_none_or(|(dry, wet)| materials.contains(dry) && materials.contains(wet))
+    }
+}
+
 /// The model materials made of the glTF ones, by the glTF material: as they are, over their
 /// effects ([`Effect`]), and the pulses' copies by the material and the effect texture ([`Pulse`]).
+/// Stores non-owning [`AssetId`]s so despawned models release their `ModelMaterial`s (#6114).
 #[derive(Resource, Default)]
 pub struct Converted(
-    HashMap<AssetId<StandardMaterial>, Made>,
-    HashMap<AssetId<StandardMaterial>, Made>,
-    HashMap<(AssetId<StandardMaterial>, AssetId<Image>), Handle<ModelMaterial>>,
+    HashMap<AssetId<StandardMaterial>, MadeIds>,
+    HashMap<AssetId<StandardMaterial>, AssetId<ModelMaterial>>,
+    HashMap<(AssetId<StandardMaterial>, AssetId<Image>), AssetId<ModelMaterial>>,
 );
 
 impl Converted {
     /// The model material that draws the meshes of the glTF material `material`, once made.
-    pub fn mesh_of(&self, material: AssetId<StandardMaterial>) -> Option<&Handle<ModelMaterial>> {
-        self.0.get(&material).map(|made| &made.mesh)
+    pub fn mesh_of(&self, material: AssetId<StandardMaterial>) -> Option<AssetId<ModelMaterial>> {
+        self.0.get(&material).map(|made| made.mesh)
     }
+}
+
+/// Prunes entries from [`Converted`] whose `ModelMaterial` assets were dropped (#6114).
+fn prune_converted(
+    mut events: MessageReader<AssetEvent<ModelMaterial>>,
+    materials: Res<Assets<ModelMaterial>>,
+    mut converted: ResMut<Converted>,
+) {
+    let removed = events.read().any(|event| {
+        matches!(
+            event,
+            AssetEvent::Removed { .. } | AssetEvent::Unused { .. }
+        )
+    });
+    if !removed {
+        return;
+    }
+    converted.0.retain(|_, ids| ids.live(&materials));
+    converted.1.retain(|_, id| materials.contains(*id));
+    converted.2.retain(|_, id| materials.contains(*id));
 }
 
 /// The models' material, its shader and the buffer of the anchors, and the models' places.
@@ -826,7 +905,7 @@ impl Plugin for ModelsPlugin {
             .add_observer(ready)
             .add_systems(
                 Update,
-                (convert, follow_detail, place, soak)
+                (prune_converted, convert, follow_detail, place, soak)
                     .chain()
                     .in_set(Step::Models)
                     .in_set(crate::fixed_step::Builds),
@@ -871,6 +950,8 @@ fn hold(added: On<Add<Ordered>>, mut anchors: ResMut<Anchors>, mut roots: Query<
         anchors.anchors.push(Vec4::ZERO);
         anchors.floors.push(Vec4::ZERO);
         anchors.lights.push(PLAIN_LIGHT);
+        anchors.anchors_changed = true;
+        anchors.floors_changed = true;
         Some(slot)
     });
     // A slot taken again lights its new model plainly, as an object by day, until it is given
@@ -880,7 +961,7 @@ fn hold(added: On<Add<Ordered>>, mut anchors: ResMut<Anchors>, mut roots: Query<
         .and_then(|slot| anchors.lights.get_mut(slot))
     {
         *light = PLAIN_LIGHT;
-        anchors.changed = true;
+        anchors.lights_changed = true;
     }
     ordered.0 = slot;
 }
@@ -980,8 +1061,10 @@ fn made(
     (images, server, anchors): (&Assets<Image>, &AssetServer, &Anchors),
     (converted, materials): (&mut Converted, &mut Assets<ModelMaterial>),
 ) -> Option<Made> {
-    if let Some(both) = converted.0.get(&material) {
-        return Some(both.clone());
+    if let Some(&ids) = converted.0.get(&material)
+        && let Some(both) = ids.upgrade(materials)
+    {
+        return Some(both);
     }
     let added = base.alpha_mode == AlphaMode::Add;
     let translucent = translucent(base, images, server)?;
@@ -1007,7 +1090,7 @@ fn made(
             fringe: None,
         }
     };
-    converted.0.insert(material, both.clone());
+    converted.0.insert(material, MadeIds::of(&both));
     Some(both)
 }
 
@@ -1122,10 +1205,13 @@ pub fn convert(
             }
             // Its pulse's copy, the effect texture unlit and added over it (#1850).
             if let Some(Pulse(texture)) = pulse {
+                let key = (material.0.id(), texture.id());
                 let added = converted
                     .2
-                    .entry((material.0.id(), texture.id()))
-                    .or_insert_with(|| {
+                    .get(&key)
+                    .copied()
+                    .and_then(|id| materials.get_strong_handle(id))
+                    .unwrap_or_else(|| {
                         let mut added = base.clone();
                         added.base_color = Color::WHITE;
                         added.base_color_texture = Some(texture.clone());
@@ -1133,19 +1219,22 @@ pub fn convert(
                         added.alpha_mode = AlphaMode::Add;
                         let added =
                             materials.add(in_order(added, &anchors, Pass::Added(Layer::Objects)));
-                        effects.0.push((added.clone(), crate::model_effects::PULSE));
+                        converted.2.insert(key, added.id());
+                        effects.0.push((added.id(), crate::model_effects::PULSE));
                         added
-                    })
-                    .clone();
+                    });
                 pulses.push((entity, added));
             }
             // Over its effect: one pass of every texel, opaque (#1834) or the hologram's (#1850);
             // the kind 9's bands in place of the first primitive, added (#1309).
             let over = if let Some(effect) = effect {
+                let key = material.0.id();
                 let over = converted
                     .1
-                    .entry(material.0.id())
-                    .or_insert_with(|| {
+                    .get(&key)
+                    .copied()
+                    .and_then(|id| materials.get_strong_handle(id))
+                    .unwrap_or_else(|| {
                         let pass = if effect.kind == crate::model_effects::HOLOGRAM {
                             Pass::Hologram
                         } else {
@@ -1159,14 +1248,10 @@ pub fn convert(
                         over.extension.glows =
                             Vec4::X * if effect.glow.is_some() { 1.0 } else { 0.0 };
                         let over = materials.add(over);
-                        effects.0.push((over.clone(), effect.kind));
-                        Made {
-                            mesh: over,
-                            fringe: None,
-                        }
-                    })
-                    .mesh
-                    .clone();
+                        converted.1.insert(key, over.id());
+                        effects.0.push((over.id(), effect.kind));
+                        over
+                    });
                 Some(over)
             } else if let Some(Bands(bands)) = bands
                 && let Some(base) = standard.get(bands)
@@ -1205,6 +1290,7 @@ pub fn convert(
                     RenderLayers::layer(iso::UNTINTED),
                     with,
                     with.visibility(shown),
+                    crate::shadows::NoShadow,
                 ),
             );
         }
@@ -1391,26 +1477,42 @@ pub fn place(
                 .map_or(Vec4::ZERO, |floor| floor.under(place_of(root)))
         };
         let anchors = &mut *anchors;
-        if let (Some(anchor), Some(floor)) =
-            (anchors.anchors.get_mut(slot), anchors.floors.get_mut(slot))
-            && (*anchor, *floor) != (at, on)
+        if let Some(anchor) = anchors.anchors.get_mut(slot)
+            && *anchor != at
         {
-            (*anchor, *floor) = (at, on);
-            anchors.changed = true;
+            *anchor = at;
+            anchors.anchors_changed = true;
+        }
+        if let Some(floor) = anchors.floors.get_mut(slot)
+            && *floor != on
+        {
+            *floor = on;
+            anchors.floors_changed = true;
         }
     }
-    if anchors.changed {
-        anchors.changed = false;
-        for (handle, values) in [
-            (&anchors.buffer, &anchors.anchors),
-            (&anchors.floor_buffer, &anchors.floors),
-            (&anchors.light_buffer, &anchors.lights),
-            (&anchors.effect_buffer, &anchors.effects),
-        ] {
-            let data: Vec<[f32; 4]> = values.iter().map(|a| a.to_array()).collect();
-            if let Some(mut buffer) = buffers.get_mut(handle) {
-                *buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
-            }
+    if anchors.anchors_changed {
+        anchors.anchors_changed = false;
+        if let Some(mut buffer) = buffers.get_mut(&anchors.buffer) {
+            *buffer = slot_buffer(&anchors.anchors);
+        }
+    }
+    if anchors.floors_changed {
+        anchors.floors_changed = false;
+        if let Some(mut buffer) = buffers.get_mut(&anchors.floor_buffer) {
+            *buffer = slot_buffer(&anchors.floors);
+        }
+    }
+    if anchors.lights_changed {
+        anchors.lights_changed = false;
+        if let Some(mut buffer) = buffers.get_mut(&anchors.light_buffer) {
+            *buffer = slot_buffer(&anchors.lights);
+        }
+    }
+    if anchors.effects_changed {
+        anchors.effects_changed = false;
+        let data: Vec<[f32; 4]> = anchors.effects.iter().map(|a| a.to_array()).collect();
+        if let Some(mut buffer) = buffers.get_mut(&anchors.effect_buffer) {
+            *buffer = ShaderBuffer::new(data, RenderAssetUsages::default());
         }
     }
 }
@@ -2141,5 +2243,76 @@ mod tests {
         world.run_system_once(place).unwrap();
         assert!(!world.entity(fish).contains::<Sunk>());
         assert_eq!(floor(&world, fish), Vec4::ZERO);
+    }
+
+    #[test]
+    fn slot_buffer_rounds_up_to_power_of_two_slots() {
+        let min_bytes = u64::try_from(MIN_ANCHOR_SLOTS * size_of::<[f32; 4]>()).unwrap();
+        assert_eq!(slot_buffer(&[Vec4::ZERO]).buffer_size(), min_bytes);
+        assert_eq!(
+            slot_buffer(&vec![Vec4::ZERO; MIN_ANCHOR_SLOTS]).buffer_size(),
+            min_bytes
+        );
+        assert_eq!(
+            slot_buffer(&vec![Vec4::ZERO; MIN_ANCHOR_SLOTS + 1]).buffer_size(),
+            min_bytes * 2
+        );
+    }
+
+    #[test]
+    fn converted_and_effect_materials_release_when_models_despawn() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<ShaderBuffer>()
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<ModelMaterial>()
+            .init_resource::<Anchors>()
+            .init_resource::<Converted>()
+            .init_resource::<EffectMaterials>()
+            .add_systems(Update, prune_converted);
+
+        let src = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let anchors = app.world().resource::<Anchors>();
+        let model_mat = in_order(StandardMaterial::default(), anchors, Pass::Tested);
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<ModelMaterial>>()
+            .add(model_mat);
+        let id = handle.id();
+        app.world_mut().resource_mut::<Converted>().0.insert(
+            src.id(),
+            MadeIds {
+                mesh: id,
+                fringe: None,
+            },
+        );
+        app.world_mut()
+            .resource_mut::<EffectMaterials>()
+            .0
+            .push((id, crate::model_effects::MULTITEX));
+
+        let holder = app.world_mut().spawn(MeshMaterial3d(handle)).id();
+        app.update();
+        assert!(app.world().resource::<Assets<ModelMaterial>>().contains(id));
+        assert!(
+            app.world()
+                .resource::<Converted>()
+                .mesh_of(src.id())
+                .is_some()
+        );
+
+        app.world_mut().entity_mut(holder).despawn();
+        // Two frames: first drops the asset and queues AssetEvent::Removed, second prunes Converted.
+        app.update();
+        app.update();
+        assert!(
+            !app.world().resource::<Assets<ModelMaterial>>().contains(id),
+            "Converted and EffectMaterials must not hold strong handles alive after despawn"
+        );
+        assert_eq!(app.world().resource::<Converted>().mesh_of(src.id()), None);
     }
 }

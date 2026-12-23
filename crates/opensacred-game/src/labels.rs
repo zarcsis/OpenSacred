@@ -342,7 +342,7 @@ fn label(
         let small = |at: Vec3| view.item(at).map(corner_of);
         let tall = |at: Vec3, kind: u32| view.creature(at, kind, false).map(corner_of);
         let modelled = |root: Entity, at: Vec3| {
-            view.model(&points.bounds_points(root, &meshes), at)
+            view.model_with(at, || points.bounds_points(root, &meshes))
                 .map(corner_of)
         };
         let chest = |at: Vec3| view.chest(at).map(corner_of);
