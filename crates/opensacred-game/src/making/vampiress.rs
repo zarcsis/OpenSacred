@@ -513,7 +513,12 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 pub(super) fn dash(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let due = act.due();
-    let Around { commands, tick, .. } = around;
+    let Around {
+        commands,
+        tick,
+        heights,
+        ..
+    } = around;
     let Parts {
         hero,
         making,
@@ -529,17 +534,21 @@ pub(super) fn dash(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ..
     } = *act;
     // Below 0.8 left of its clip, at the world's first tick past it as her executor
-    // runs (#4071), she runs her line, a figure of her in red sparks at every 30th
-    // count of it (`0x50F857`, #3468, #4126), is put at its point, starts its
-    // regeneration and plays on to its end after the stance (`0x50E6C0`, `0x50F980`,
-    // #4264).
+    // runs (#4071), she runs her line, put via `0x5FCCB0` at every 30th step (`0x50F7ED`)
+    // with a figure of her in red sparks (`0x50F857`, #3468, #4126), is put at its point
+    // (`0x50F967`), starts its regeneration and plays on to its end after the stance
+    // (`0x50E6C0`, `0x50F980`, #4264).
     let dashes = playing.struck == 0 && due(1.0 - arts::DASHES, done);
     if dashes && tick.seconds.is_some() {
         let places = std::mem::take(&mut playing.figures);
+        let level = body.level();
+        for &place in &places {
+            body.step_put(heights, place, level);
+        }
         commands.queue(move |world: &mut World| {
             crate::group_looks::figures_at(world, hero, &places, arts::DASH_SPARKS);
         });
-        body.teleport(transform, playing.point);
+        body.teleport_at(transform, playing.point, level, heights);
         arts.start(making.art);
         playing.struck = 1;
         playing.act();

@@ -837,14 +837,7 @@ pub(super) fn behave(
                 .map(|&trader| (trader, spot(trader.1)))
                 .collect();
             let trader = trader_for(spot(here), near_traders);
-            let home_level = |home: Vec3| {
-                let cell = paths::cell_of(home.x, home.z);
-                if heights.walkable(cell) {
-                    None
-                } else {
-                    heights.lifted_onto(cell)
-                }
-            };
+            let home_level = |home: Vec3| heights.lifted_onto(paths::cell_of(home.x, home.z));
             match townsperson(&mind, human, animal, trader, &mut minds.rng) {
                 Decision::Visits((animal, target, level)) => {
                     mind.last = Some(animal);

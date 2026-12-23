@@ -630,6 +630,45 @@ impl Body {
         self.placed = self.placed.wrapping_add(1);
     }
 
+    /// Puts it at `position` with requested `level` resolved through `0x5FCCB0`
+    /// ([`Heights::put_at`]; docs/re/movement.md, "Changing layers", "The first step after a
+    /// placement"): preserves or switches building floors, applies entrance/exit/stair
+    /// transitions, sets `just_placed` on nibbles 3 or 5 to 10 (without clearing an existing
+    /// mark), and updates vertical height when `position`'s sector is loaded.
+    pub fn teleport_at(
+        &mut self,
+        transform: &mut Transform,
+        position: Vec3,
+        level: Level,
+        heights: &Heights,
+    ) {
+        self.teleport(transform, position);
+        let cell = paths::cell_of(position.x, position.z);
+        let put = heights.put_at(cell, level, false);
+        if put.cell != cell {
+            let shift = iso::ground((put.cell.0 - cell.0) as f32, (put.cell.1 - cell.1) as f32);
+            transform.translation += shift.with_y(0.0);
+        }
+        if let Some(y) =
+            heights.standing(transform.translation.x, transform.translation.z, put.level)
+        {
+            transform.translation.y = y;
+            self.unplaced = false;
+        }
+        self.level = put.level;
+        self.climbed = put.climbed;
+        self.just_placed |= put.just_placed;
+    }
+
+    /// Runs an intermediate `0x5FCCB0` put at world `[x, z]` from `level` (as the Vampiress's
+    /// dash does at every 30th step, `0x50F7ED`; docs/re/movement.md, "The first step after a
+    /// placement"), preserving any `just_placed` flag set on nibbles 3 or 5 to 10.
+    pub fn step_put(&mut self, heights: &Heights, point: [f32; 2], level: Level) {
+        let cell = paths::cell_of(point[0], point[1]);
+        let put = heights.put_at(cell, level, false);
+        self.just_placed |= put.just_placed;
+    }
+
     /// Puts it at `position` by a command (`cell`, `sector`), a script's `Teleport` or its rise at
     /// its home, going nowhere: it lands on the cell there as `arrival` says once the sectors
     /// about it are in ([`land`]), and its next step is tested, as after the engine's teleport
@@ -1938,8 +1977,8 @@ pub fn run(
             }
         } else {
             if !riding && body.pinned.is_none() {
-                if body.level.is_none() && !heights.walkable(cell) && body.landing.is_none() {
-                    body.level = heights.lifted_onto(cell);
+                if heights.loaded(cell) && (body.level.is_some() || body.landing.is_none()) {
+                    body.level = heights.flown_level(cell, body.level);
                 }
                 // Taken in or out by an entrance or an exit, it was put there (`0x5FCCB0`).
                 let lifted = body.level;
@@ -3612,5 +3651,123 @@ mod tests {
         assert!(step_x(Mode::WeaponArtOrder) > blocker_x + iso::CELL * 0.5);
         assert!(step_x(Mode::SpellCast) < blocker_x);
         assert!(step_x(Mode::CtrlAttack) < blocker_x);
+    }
+
+    #[test]
+    fn teleport_at_preserves_floor_two_and_marks_exit_transition() {
+        let heights = crate::terrain::tests::two_floors();
+        let (floor1, floor2) = (Some((0, 0, 1)), Some((0, 0, 2)));
+        let mut transform = Transform::from_translation(iso::ground(4.5, 5.5));
+        let mut body = Body::standing_on(floor2);
+        // Floor 2 -> another floor-2 cell preserves floor 2 and updates height to floor 2's lift.
+        body.teleport_at(&mut transform, iso::ground(6.5, 5.5), floor2, &heights);
+        assert_eq!(body.level(), floor2);
+        assert!(!body.just_placed());
+        assert_eq!(
+            transform.translation.y,
+            heights
+                .standing(transform.translation.x, transform.translation.z, floor2)
+                .unwrap()
+        );
+        // Floor 1 -> exit cell (5, 7) drops to ground and sets just_placed.
+        body.level = floor1;
+        body.teleport_at(&mut transform, iso::ground(5.5, 7.5), floor1, &heights);
+        assert_eq!(body.level(), None);
+        assert!(body.just_placed());
+    }
+
+    #[test]
+    fn hero_run_drops_off_building_switches_buildings_and_lifts_only_mass_nibbles() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+        let cell = |ground, flags, offsets| Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets,
+            flags,
+            ground,
+        };
+        let mut cells = vec![cell(0x40, 0, [0, 0]); SIDE * SIDE];
+        // Building A anchored at (4, 4), 2 floors:
+        // (4, 4) bit-3 nibble-0 (no lift), (5, 4) bit-2 nibble-1 (lifts), (5, 5) nibble-1.
+        cells[4 * SIDE + 4] = cell(0xD0, 0x1 | 0x8, [0, 0]);
+        cells[4 * SIDE + 5] = cell(0xD1, 0x1 | 0x4, [-1, 0]);
+        cells[5 * SIDE + 5] = cell(0xD1, 0x1, [-1, -1]);
+        // Adjacent building B anchored at (6, 4), 1 floor only.
+        cells[4 * SIDE + 6] = cell(0xD1, 0x1, [0, 0]);
+        cells[5 * SIDE + 6] = cell(0xD1, 0x1, [0, -1]);
+        let open = |x, width| Layer {
+            x,
+            y: 4,
+            width,
+            height: 2,
+            cells: vec![
+                LayerCell {
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0xD0,
+                };
+                usize::try_from(width * 2).unwrap()
+            ],
+        };
+        let make_heights = || {
+            let mut h = Heights::default();
+            h.add(&Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells: cells.clone(),
+                statics: Vec::new(),
+                layers: vec![open(4, 2), open(4, 2), open(6, 1)],
+                buildings: vec![
+                    Building {
+                        cell: u16::try_from(4 * SIDE + 4).unwrap(),
+                        floors: vec![1, 2],
+                        heights: vec![0, 112],
+                        open: false,
+                    },
+                    Building {
+                        cell: u16::try_from(4 * SIDE + 6).unwrap(),
+                        floors: vec![3],
+                        heights: vec![0],
+                        open: false,
+                    },
+                ],
+            });
+            h
+        };
+        let resolve = |at_cell: (i32, i32), start_level: Level| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(16));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+            world.insert_resource(make_heights());
+            world.init_resource::<crate::crowd::Crowd>();
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let mut body = Body::standing_on(start_level);
+            body.unplaced = false;
+            let pos = iso::ground(at_cell.0 as f32 + 0.5, at_cell.1 as f32 + 0.5);
+            let entity = world.spawn((Transform::from_translation(pos), body)).id();
+            world.run_system_once(run).unwrap();
+            world.get::<Body>(entity).unwrap().level()
+        };
+        let (a1, a2, b1) = (Some((0, 0, 1)), Some((0, 0, 2)), Some((0, 0, 3)));
+        // Bit-3 nibble-0 stays on ground; bit-2 nibble-1 lifts onto A floor 1.
+        assert_eq!(resolve((4, 4), None), None);
+        assert_eq!(resolve((5, 4), None), a1);
+        // Floor 1 over non-building cell (2, 4) drops to ground without an exit.
+        assert_eq!(resolve((2, 4), a1), None);
+        // A floor 1 over adjacent B switches to B floor 1; A floor 2 drops to ground.
+        assert_eq!(resolve((6, 5), a1), b1);
+        assert_eq!(resolve((6, 5), a2), None);
     }
 }

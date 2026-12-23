@@ -3536,3 +3536,59 @@ fn a_fire_spiral_flame_stops_at_a_stair_and_turns_on_over_water() {
     let water_later_pos = water_later_pos.expect("water flame stays alive");
     assert!((water_later_pos - water_pos).length() > 1.0);
 }
+
+#[test]
+fn teleport_spell_preserves_caster_floor_two_through_arrival() {
+    let floor2 = Some((0, 0, 2));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            200,
+        )))
+        .insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![spell_record(spells::TELEPORT, [[400, 10], [0, 0], [0, 0]])],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        })
+        .init_resource::<fight::Rules>()
+        .init_resource::<fight::Experience>()
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .insert_resource(crate::terrain::tests::two_floors())
+        .add_message::<Acts>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<fight::Hit>()
+        .add_message::<crate::teleports::Arrives>()
+        .add_systems(Update, (act, teleport).chain());
+    let start = cell_middle(4.0, 5.0);
+    let end = cell_middle(6.0, 5.0);
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            Body::standing_on(floor2),
+        ))
+        .id();
+    app.world_mut().write_message(Acts {
+        caster: hero,
+        target: hero,
+        spell: spells::TELEPORT,
+        level: 1,
+        point: end,
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<Teleporting>(hero).map(|tp| tp.level),
+        Some(floor2)
+    );
+    app.world_mut()
+        .write_message(crate::teleports::Arrives(hero));
+    app.update();
+    assert!(app.world().get::<Teleporting>(hero).is_none());
+    let body = app.world().get::<Body>(hero).unwrap();
+    assert_eq!(body.level(), floor2);
+    assert!(!body.just_placed());
+}

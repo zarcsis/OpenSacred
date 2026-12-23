@@ -430,8 +430,8 @@ pub fn walk(
         }
         let mut here = transform.translation;
         let cell = paths::cell_of(here.x, here.z);
-        if walk.level.is_none() && !heights.walkable(cell) {
-            walk.level = heights.lifted_onto(cell);
+        if heights.loaded(cell) {
+            walk.level = heights.flown_level(cell, walk.level);
         }
         // Taken in or out by an entrance or an exit, or up or down a stair, it was put there
         // (`0x5FCCB0`), its next step tested, in this frame or a later one.
