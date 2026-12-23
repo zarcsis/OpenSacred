@@ -393,6 +393,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/npcs/tests/horses.rs`: Tests of an owned horse loaded from a save and guarded from restabling
 - `crates/opensacred-game/src/npcs/tests/hunting.rs`: Tests of what an Underworld hunter earns of its hunted one it kills
 - `crates/opensacred-game/src/npcs/tests/posing.rs`: Tests of how an NPC's model waits
+- `crates/opensacred-game/src/npcs/tests/preload.rs`: Tests of load-time preloading of dialogues and `TriggerPatch` cells from all `StartCode` + `FunkCode` records and `DefPos` position resolution
 - `crates/opensacred-game/src/npcs/tests/regrouping.rs`: Tests of the scripts' changes of a group's creatures and their removals by name
 - `crates/opensacred-game/src/npcs/tests/saves.rs`: Tests of saved followers' state
 - `crates/opensacred-game/src/npcs/tests/standing.rs`: Tests of how an NPC stands again

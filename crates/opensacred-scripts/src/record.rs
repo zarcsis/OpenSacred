@@ -59,25 +59,8 @@ pub fn record(name: &str, operands: &[Operand]) -> Option<Record> {
             }
         }
     }
-    // The valued operands in their order where the call lists it (#1835), else by their tags.
-    if let Some(Operand::List(order)) = tags.get(ORDER) {
-        let order: Vec<u8> = order
-            .iter()
-            .map(|tag| match tag {
-                Operand::Number(tag) => u8::try_from(int(*tag)?).ok(),
-                _ => None,
-            })
-            .collect::<Option<_>>()?;
-        let mut rest = out;
-        out = Vec::with_capacity(rest.len());
-        for tag in order {
-            let at = rest.iter().position(|operand| operand.tag == tag)?;
-            out.push(rest.remove(at));
-        }
-        out.append(&mut rest);
-    }
-    // The markers in their order where the call lists it, else by their tags.
-    let order: Option<Vec<u8>> = match tags.get(MARKS) {
+    // The markers' explicit order where the call lists `marks`, else by their tags.
+    let marks_order: Option<Vec<u8>> = match tags.get(MARKS) {
         Some(Operand::List(marks)) => marks
             .iter()
             .map(|mark| match mark {
@@ -87,15 +70,48 @@ pub fn record(name: &str, operands: &[Operand]) -> Option<Record> {
             .collect(),
         _ => None,
     };
-    out.extend(
-        order
-            .unwrap_or(markers)
-            .into_iter()
-            .map(|tag| netscript::Operand {
-                tag,
-                value: Value::Marker,
-            }),
-    );
+    // The operands in their recorded order where the call lists `order` (#1835, #6006): covers
+    // both valued operands and markers (while keeping compatibility with valued-only `order`
+    // tables by appending any unplaced markers in `marks` order).
+    if let Some(Operand::List(order)) = tags.get(ORDER) {
+        let order: Vec<u8> = order
+            .iter()
+            .map(|tag| match tag {
+                Operand::Number(tag) => u8::try_from(int(*tag)?).ok(),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        let mut rest = out;
+        let mut rest_markers = marks_order.unwrap_or(markers);
+        out = Vec::with_capacity(rest.len() + rest_markers.len());
+        for tag in order {
+            if let Some(at) = rest.iter().position(|operand| operand.tag == tag) {
+                out.push(rest.remove(at));
+            } else {
+                let at = rest_markers.iter().position(|&mark| mark == tag)?;
+                rest_markers.remove(at);
+                out.push(netscript::Operand {
+                    tag,
+                    value: Value::Marker,
+                });
+            }
+        }
+        out.append(&mut rest);
+        out.extend(rest_markers.into_iter().map(|tag| netscript::Operand {
+            tag,
+            value: Value::Marker,
+        }));
+    } else {
+        out.extend(
+            marks_order
+                .unwrap_or(markers)
+                .into_iter()
+                .map(|tag| netscript::Operand {
+                    tag,
+                    value: Value::Marker,
+                }),
+        );
+    }
     Some(Record {
         kind,
         body: Body::Operands(out),
@@ -329,6 +345,29 @@ mod tests {
                     values: [11439, 10]
                 }
             }
+        );
+        // `SetTriggerState` with mixed markers and valued `_0B` in `order` (#6006).
+        let trigger = record(
+            "set_trigger_state",
+            &tags(vec![
+                ("_06", Operand::Bool(true)),
+                ("_0B", number(1)),
+                ("_0F", Operand::Bool(true)),
+                ("marks", list(vec![number(0x0F), number(0x06)])),
+                (
+                    "order",
+                    list(vec![number(0x0F), number(0x0B), number(0x06)]),
+                ),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(
+            trigger.body,
+            Body::Operands(vec![
+                op(0x0F, Value::Marker),
+                op(0x0B, Value::I32(1)),
+                op(0x06, Value::Marker),
+            ])
         );
         assert_eq!(record("no_such_record", &tags(vec![])), None);
         assert_eq!(int(2.5), None);

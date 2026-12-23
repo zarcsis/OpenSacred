@@ -115,12 +115,13 @@ impl Npcs {
     }
 
     /// Reads the records of the scripts that ran, `tree` (`scripts::run`), the places that the
-    /// tree's load knows, `loaded` (`scripts::Started::loaded_places`), under those that the
-    /// records define, and the tables, and what of them the hero's template's items `worn` are
-    /// ([`Self::hero_holds`]), for the game of the seed `game`.
+    /// tree's load knows, `loaded` (`scripts::Started::loaded_places`), the tree's preloaded
+    /// `index` (`scripts::Started::index`, holding `StartCode` + `FunkCode` dialogues and
+    /// `TriggerPatch` cells; `0x46F9B0`), and the tables, and what of them the hero's template's
+    /// items `worn` are ([`Self::hero_holds`]), for the game of the seed `game`.
     pub fn read(
         shared: &sectors::Shared,
-        (tree, loaded): (&Tree, &quests::Positions),
+        (tree, loaded, index): (&Tree, &quests::Positions, &opensacred_data::luau::Index),
         worn: &[u32],
         (difficulty, game): (opensacred_rules::drops::Difficulty, crate::seed::Game),
     ) -> Result<Self> {
@@ -190,8 +191,14 @@ impl Npcs {
             shadowless: shadowless.clone(),
         };
         let records = start_records(tree);
-        // The dialogues' table as the tree's load fills it, before any record runs (#5478).
-        let (dialogues, mut icons) = dialogue_table(&records);
+        // The dialogues' table as the tree's load fills it from all `StartCode` + `FunkCode`
+        // type-40 entries before any record runs (`0x46F9B0`, #5478, #6011).
+        let (dialogues, mut icons) = if !index.dialogues.is_empty() {
+            dialogues_from_index(&index.dialogues)
+        } else {
+            let all = all_records(tree);
+            dialogue_table(&all)
+        };
         // The records of the sectors' and the regions' functions, which the start does not run,
         // and those of the sectors' `Enter` functions, whose creatures step otherwise.
         let in_sectors: HashSet<*const Record> = tree
@@ -219,11 +226,15 @@ impl Npcs {
                     .map(move |r| (std::ptr::from_ref(r), region))
             })
             .collect();
-        let mut places: Places = loaded
-            .places()
-            .map(|(name, place)| (name.to_owned(), place))
-            .collect();
-        places.extend(positions(records.iter().copied()));
+        // `loaded` holds every `StartCode` + `FunkCode` `DefPos` from the tree's load (`0x46F9B0`);
+        // overlay executed `StartCode` `DefPos`es alone (not unexecuted `Sector*`/`Region*`
+        // functions). When `loaded` is empty (a direct `Tree` without an `Index`), preload from
+        // all `Tree` records first.
+        let mut places: Places = loaded.clone();
+        if loaded.places().next().is_none() {
+            define_positions(&mut places, all_records(tree));
+        }
+        define_positions(&mut places, &tree.start);
         let targets = goto_targets(&records);
         // The NPCs' models' clips by their slots, each model read once.
         let mut model_slots: HashMap<String, motions::Slots> = HashMap::new();
@@ -401,13 +412,43 @@ impl Npcs {
             })
             .collect();
         reicon(&dialogues, &mut icons, set_icons(records.iter().copied()));
+        // Preloaded `TriggerPatch` cells from all `StartCode` + `FunkCode` records (`0x46F9B0`,
+        // `0xAB7820`, #6011).
+        let mut loaded_patches: HashMap<String, Vec<Spot>> = HashMap::new();
+        if !index.trigger_patches.is_empty() {
+            for &(ref name, spot) in &index.trigger_patches {
+                let spots = loaded_patches.entry(name.clone()).or_default();
+                if !spots.contains(&spot) {
+                    spots.push(spot);
+                }
+            }
+        } else {
+            let all = all_records(tree);
+            for (name, spot) in all_trigger_patches(&all) {
+                let spots = loaded_patches.entry(name).or_default();
+                if !spots.contains(&spot) {
+                    spots.push(spot);
+                }
+            }
+        }
         let mut closed: HashMap<(u32, u32), Vec<(String, Spot)>> = HashMap::new();
         let mut triggers: HashMap<String, Vec<Spot>> = HashMap::new();
-        for (name, (x, y, floor)) in trigger_cells(&records) {
-            triggers
-                .entry(name.clone())
-                .or_default()
-                .push((x, y, floor));
+        let patch_sources = states
+            .keys()
+            .flat_map(|name| {
+                loaded_patches
+                    .get(name)
+                    .into_iter()
+                    .flatten()
+                    .map(move |&spot| (name.clone(), spot))
+            })
+            .chain(trigger_cells(&records));
+        for (name, (x, y, floor)) in patch_sources {
+            let spots = triggers.entry(name.clone()).or_default();
+            if spots.contains(&(x, y, floor)) {
+                continue;
+            }
+            spots.push((x, y, floor));
             if let (Ok(cx), Ok(cy)) = (u32::try_from(x), u32::try_from(y)) {
                 closed
                     .entry((cx / side, cy / side))
@@ -420,6 +461,7 @@ impl Npcs {
             by_sector,
             closed,
             triggers,
+            loaded_patches,
             opened,
             marked: HashSet::new(),
             locked,

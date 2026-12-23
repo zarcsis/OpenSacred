@@ -12,6 +12,7 @@ mod health;
 mod horses;
 mod hunting;
 mod posing;
+mod preload;
 mod regrouping;
 mod saves;
 mod standing;
@@ -836,10 +837,14 @@ fn a_boss_or_a_champion_not_hostile_to_the_hero_is_made_at_the_marker_level() {
 #[test]
 fn a_goto_or_a_teleport_sends_its_creature_to_a_cell_a_place_or_a_creature() {
     let op = |tag, value| Operand { tag, value };
-    let named = HashMap::from([(
-        "novizin1".to_owned(),
-        quests::Place::of(&[3237, 2514]).unwrap(),
-    )]);
+    let named = positions(&[Record {
+        kind: DEF_POS,
+        body: Body::Operands(vec![
+            op(0x01, Value::Str("Novizin1".into())),
+            op(0x0B, Value::I32(3237)),
+            op(0x0B, Value::I32(2514)),
+        ]),
+    }]);
     assert_eq!(
         whither(&[op(0x04, Value::I32x3([3237, 2519, 1]))], 0x04, &named),
         Some(Whither::Cell((3237, 2519, 1)))
@@ -1292,7 +1297,7 @@ fn a_create_obj_of_a_quest_item_lays_it_to_be_picked_up() {
                 &record,
                 &ops,
                 Origin::default(),
-                (&HashMap::new(), &HashMap::new()),
+                (&Places::default(), &HashMap::new()),
                 &mut slots,
             )
             .expect("made")
@@ -1368,7 +1373,7 @@ fn a_create_npc_of_a_turned_area_makes_the_lists_type() {
                     started: false,
                     region: None,
                 },
-                (&HashMap::new(), &HashMap::new()),
+                (&Places::default(), &HashMap::new()),
                 &mut slots.clone(),
             )
             .expect("made")
@@ -1468,7 +1473,7 @@ fn a_region_change_makes_its_areas_soldier_hostile_of_the_new_type_with_its_item
             &record,
             &ops,
             Origin::default(),
-            (&HashMap::new(), &HashMap::new()),
+            (&Places::default(), &HashMap::new()),
             &mut slots,
         )
         .expect("made")
@@ -1778,8 +1783,8 @@ fn def_pos_records_name_global_cells() {
         },
     ];
     let named = positions(&records);
-    assert_eq!(named.len(), 3);
-    assert_eq!(named["hauptmann3"].cell, (3349, 2534));
+    assert_eq!(named.places().count(), 3);
+    assert_eq!(named.place("hauptmann3").unwrap().cell, (3349, 2534));
     // A name is on its fourth number's level, about it the radius of its third (#2442); a
     // cell carries its layer.
     let at = |value| position(&[op(0x02, Value::I32(5207)), op(0x04, value)], &named);
@@ -2689,10 +2694,8 @@ fn a_creatures_sound_and_object_wait_its_turn_under_the_anim_mode() {
 #[test]
 fn an_attack_of_ecs_teleport_teleports_its_creature_to_its_place() {
     let op = |tag, value| Operand { tag, value };
-    let places = HashMap::from([(
-        "pos_teleport15031".to_owned(),
-        quests::Place::of(&[3100, 2200]).unwrap(),
-    )]);
+    let mut places = Places::default();
+    places.define("pos_teleport15031", &[3100, 2200]);
     let teleport = |place: Value| {
         vec![
             op(0x01, Value::Str("Res:17019".into())),
@@ -2728,10 +2731,8 @@ fn an_attack_of_a_spells_art_orders_its_creatures_cast_at_its_target() {
     let name = |n: &str| op(0x01, Value::Str(n.into()));
     let art = |a: &str| op(ART, Value::Str(a.into()));
     // At the hero, named or not; at a creature.
-    let places = HashMap::from([(
-        "pos_trigarea_eck1_10252".to_owned(),
-        quests::Place::of(&[1509, 1216]).unwrap(),
-    )]);
+    let mut places = Places::default();
+    places.define("pos_trigarea_eck1_10252", &[1509, 1216]);
     let cast = |ops: &[Operand]| cast_by(ops, &places);
     assert_eq!(
         cast(&[name("Res:1"), name("HERO"), art("ECS_METEOR")]),
@@ -4227,9 +4228,15 @@ fn a_trigger_that_a_run_makes_closes_its_cells_and_a_later_run_patches_it() {
         patch("unknown", [1, 1, 0]),
     ];
     let (mut triggers, mut closed, mut locked) = (HashMap::new(), HashMap::new(), HashSet::new());
+    let loaded = HashMap::new();
     let mut take = |records: &[Record]| {
         let records: Vec<&Record> = records.iter().collect();
-        take_triggers(&records, 64, (&mut triggers, &mut closed, &mut locked))
+        take_triggers(
+            &records,
+            64,
+            &loaded,
+            (&mut triggers, &mut closed, &mut locked),
+        )
     };
     assert_eq!(take(&first), [("trigger2_10".to_owned(), false)]);
     // A later run's patch of it counts, a cell patched twice once; a barred one is barred.
@@ -4737,6 +4744,7 @@ pub(super) fn bare_npcs() -> Npcs {
         by_sector: HashMap::new(),
         closed: HashMap::new(),
         triggers: HashMap::new(),
+        loaded_patches: HashMap::new(),
         opened: HashSet::new(),
         marked: HashSet::new(),
         locked: HashSet::new(),
@@ -4756,7 +4764,7 @@ pub(super) fn bare_npcs() -> Npcs {
             shadowless: HashSet::new(),
         },
         horses: Vec::new(),
-        places: HashMap::new(),
+        places: Places::default(),
         pending: Vec::new(),
         played: HashSet::new(),
         near: HashMap::new(),

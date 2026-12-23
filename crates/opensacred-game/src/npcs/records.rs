@@ -383,6 +383,15 @@ pub fn start_position(tree: &Tree) -> Option<((u32, u32), Option<u8>)> {
         })
 }
 
+/// All records of `tree`'s start and every function in file order (`StartCode` then `FunkCode`,
+/// `0x46F9B0`), for load-time preloading when no `Index` preload is supplied.
+pub(super) fn all_records(tree: &Tree) -> Vec<&Record> {
+    tree.start
+        .iter()
+        .chain(tree.functions.iter().flat_map(|f| &f.records))
+        .collect()
+}
+
 /// The records that place the world's NPCs and objects: the start script's as it ran, with
 /// those of the sections of the quests that its `SetUpQuest`s and `TriggerQuest`s ran in their
 /// middle, the givers of `OnSetUp` and the entered quests' `OnEnter` among them (`scripts`,

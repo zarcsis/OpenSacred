@@ -573,7 +573,7 @@ fn load(
     let difficulty = game.difficulty.unwrap_or_default();
     let mut npcs = npcs::Npcs::read(
         shared,
-        (&scripts, &started.loaded_places()),
+        (&scripts, &started.loaded_places(), started.index()),
         &items,
         (difficulty, seed),
     )?;

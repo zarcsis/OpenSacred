@@ -85,9 +85,9 @@ pub(super) struct Makers {
     pub(super) shadowless: HashSet<u32>,
 }
 
-/// The places that the scripts' `DefPos`s name, by their names lower-cased: a global cell, a
-/// radius and a level (`quests::Place`, #2442).
-pub(super) type Places = HashMap<String, quests::Place>;
+/// The places that the scripts' `DefPos`s name, shared with `opensacred_rules::quests::Positions`
+/// (`0x478780`, #2442).
+pub(super) type Places = quests::Positions;
 
 /// What the play's records placed ([`Npcs::add`]): how many creatures and objects, and the
 /// `RegionChange`s that the creatures in the world take ([`region_changes`]).
