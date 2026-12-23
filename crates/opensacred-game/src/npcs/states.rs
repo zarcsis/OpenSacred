@@ -752,7 +752,8 @@ pub(super) fn played(
             .unwrap_or(1)
             .max(1);
         // Under the anim mode the slot 255 carries the creature of the second name, or puts it
-        // down (`0x59E151`, #3959).
+        // down (`0x59E151`, #3959; docs/decisions/netscript.md, "PlayAnim 255 without a second
+        // name does not pick up the hero").
         if queued
             && slot == CARRY_SLOT
             && let Some(other) = names.get(1)

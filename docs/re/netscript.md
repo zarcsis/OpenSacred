@@ -12,7 +12,7 @@ Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repair
 - It dispatches on the record type through a 141-entry jump table at `0x4784C0` (bound check `cmp eax, 0x8C`).
   18 entries go to the default case `0x4784B3`, which returns 1 and continues the section.
 - Type 40 copies the 80-byte body as is into a table of 0x50-byte entries at `this+0x755C` (`0x476A05`), after the entries that the tree's load put there ("The tree's load and its tables" below).
-  Where the table held none, the first entry is added twice and the first copy's name cleared.
+  Where the table held none, the first entry is added twice and the first copy's `+0` dword and name are cleared (`0x476AC9`–`0x476ACF`), leaving its `+0x48` icon word intact (**confirmed** by code).
 - Type 41 reads the body as a u16 and accepts 1..5, which it dispatches through a jump table at `0x478768`; type 42 ends the block it opens ("Control flow" below).
 - Type 43 returns 0 and ends the section.
 - Every other record reads its operands through the operand reader, one call per operand.
@@ -23,7 +23,8 @@ Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repair
 
 - **One record a call.** The walker reads the record at the cursor (its type and its length, a `u16` each), moves the cursor past it and handles it; it answers 1 to go on, 0 to stop the function, 2 and 3 (below).
   The runner (`WorkFunktion`) reads the function's bytes (`Vectoren.bin`'s offset and length) and calls the walker until the cursor reaches the function's end, when the function **ran to its end** and the runner answers 1, or until the walker answers 0, when it answers 0.
-  The walker's 2 marks the function done (`+0x50` of its entry in the table of 84-byte functions) and answers 1, so that the runner never runs it again; 3 starts the function again from its first record.
+  The walker's 2 marks the function done (`+0x50` of its entry in the table of 84-byte functions, `0x46BDB9`) and returns `1` on that first run (`0x46BF25`) (**confirmed** by code).
+  Later calls see `+0x50` set and return `0` without running it (`0x46BD87`–`0x46BD95`), and 3 starts the function again from its first record.
   The runner runs a function only while its entry is not done and, for a function of a quest (`+0x48` of its entry 0 or more), only while that quest is in the quest store with its flag 1.
   It refuses, answering that they did not run, the functions whose names begin with `InitRg`, case aside, and hold `Pools` or `(DQ_Quest)`, as written, and those beginning with `DQTrgRegion` or `DQStartRegion`, case aside (`0x46BB72` to `0x46BC0A`).
   These are the functions that would start the dynamic quests: `DQStartRegion<n>` checks a region's quest pool, `DQTrgRegion<n>` makes its givers, `InitRg<n>Pools` fills its pools; the Seraphim's tree calls them 244 times.
@@ -86,7 +87,7 @@ The table lists every handler with its cursor advance, payload first, then the t
 | `0x473607` | 3A | str, str; the second string's length is measured from its second byte, so an empty second string would desynchronize the cursor (none occurs) |
 | `0x4740AF` | 92 | str, str |
 | `0x473AF2`, `0x474A6E` | 6F; 7A | i32, str |
-| `0x473C48` | 48 49 4A 5D 5E 6D 6E | i32, str; then, if the i32 is negative and the next byte is not 0, a second str: an expression (`A+VAR(B)`) whose value, looked up in the variables at `this+0x7550`, replaces the i32 |
+| `0x473C48` | 48 49 4A 5D 5E 6D 6E | i32, str (`ConstructVar` at `0x473C72`); then, if i32 < 0 and next byte != 0, a second str (`A+VAR(B)`, `ConstructVar` when `+` appears at `0x473CF1`, `0x473D02`) whose value in `this+0x7550` replaces i32 if found, else keeping the negative i32 (`0x473D43`–`0x473DA9`) |
 | `0x474181`, `0x47463F` | 04 0C 0D; 3C | i32 × 3, or u32 0xFFFFFFFE and a str: a position name (`CPOS:hero`, `CPOS:RES:…`) |
 | `0x47487C` | 0B 38 5F | i32, or u32 0xFFED2979 and a str: a variable name looked up in `this+0x7550` |
 | `0x474C4F` | 37 4B | u8, and a str when it is 1 |
@@ -95,7 +96,8 @@ The table lists every handler with its cursor advance, payload first, then the t
 | `0x475504` (error exit) | 17 18 21 22 76 94, and 00 and A2–FF by the bound check | ends the record; no record of the release contains one |
 
 **Strings built as they run.**
-The strings' handler of the tags `01 29 63 68 69 6A 9D` (`0x472C4D`) and the texts' of `1E` (`0x4751C4`) expand a string that holds a `+` in the walker's buffer `+0xA460` through `ConstructVar` (`0x460720`, called at `0x472CAC` and `0x4751ED`): each `+Var(NAME)` the variable's value, as the expressions of the tags `48` to `6E` and the variables' references are (**confirmed** by code).
+The strings' handler of `01 29 63 68 69 6A 9D` (`0x472C4D`) and the texts' of `1E` (`0x4751C4`) expand any string holding `+` in the walker's buffer `+0xA460` through `ConstructVar` (`0x460720`, at `0x472CAC` and `0x4751ED`) (**confirmed** by code).
+`0x473C48` (`48 49 4A 5D 5E 6D 6E`) also calls `ConstructVar` unconditionally on its first string (`0x473C72`), and on its second string when `+` appears (`0x473CF1`, `0x473D02`), replacing `+Var(NAME)` before looking up the outer variable.
 `ConstructVar` (`0x460720`) scans left-to-right for `+` (`0x460743`, `0x460971`) and tests the next four bytes against `VAR(` case-insensitively (`0x85AA60` at `0x46077F`) (**confirmed** by code).
 For a `+Var(NAME)` whose variable is found in `[0xAB44D0..0xAB44D4]` (`0x859690` at `0x4607FC`, exact length at `0x46081E`), it formats the signed 32-bit integer in base 10 via `_itoa` (`0x854059` at `0x4608D1`: `0` as `"0"`, negative values as `"-N"`), zeroes the spare bytes and shifts any suffix left (`0x460858`–`0x46090C`).
 When `NAME` has never been set, it deletes the entire `+Var(NAME)` span (`0x460851`–`0x460897`, `0x460911`–`0x46092A`), expanding to the empty string `""` rather than `"0"`.
@@ -152,8 +154,8 @@ It compares the token with each name through `0x451AD0` and returns `codes[i]`.
 | `0x4522C0` | `esp+0x0C` → `esp+0x1C` | 3 dialog commands: `ExitDlg` 43, `DelDlg` 44, `ToBegin` 111 |
 
 **Coverage.**
-Together the resolvers name 135 of the 141 types.
-`DelNPC` and `DelOBJ` both compile to 55.
+Together the five resolvers hold 137 keyword entries naming 135 of the 141 types (**confirmed** by code).
+Two types have two keywords: `DelNPC` and `DelOBJ` both compile to 55 (`0x452370`), and `Text` (`0x452370`) and `Text:` (`0x452200`) both compile to 26.
 Types 0, 39, 40, 41, 42 and 47 have no keyword: the compiler emits them itself.
 Types 39–42 occur in the release.
 
@@ -205,7 +207,8 @@ What the tags mean in each type is told where the type is read, in the sections 
 - Before any record runs it fills three tables: the `DefPos` places (100-byte entries), the dialogues' table (80-byte entries) and the `TriggerPatch`es' cells (`0xAB7820`, 76-byte entries of the cell and the trigger's name).
 - It takes the three from the tree's cache `DefPos.bin` where that file opens, begins with `0x4D2` and holds more than 9 cells (`0x46FC5C`, `0x46FE71` to `0x46FF68`, the cells' count tested at `0x46FF20`; docs/02 §7.1).
 - Where the file opens without them, it reads `StartCode.bin` and then `FunkCode.bin` through, every record whatever the flow, the walker's flag `+0x14` set (`0x45F220`, called from `0x46FC8A` to `0x46FCC5`), and writes the cache anew (`0x46FCD4`).
-  That pass keeps a `DefPos` (23) as the walker's handler keeps it (`0x478780`), appends a type 40 to the dialogues' table, the first twice with the first copy's name cleared, and keeps each cell of a `TriggerPatch` (50) with its trigger's name (`0x496F20`, its flag 1); it passes over every other record.
+  That pass keeps a `DefPos` (23) as the walker's handler keeps it (`0x478780`), appends a type 40 to the dialogues' table (the first twice with the first copy's `+0` dword and name cleared), and keeps each cell of a `TriggerPatch` (50) with its trigger's name (`0x496F20`, its flag 1).
+  It passes over every other record.
 - The pass reads each of the two files from its start to its end in its bytes' order (`0x46FC74` to `0x46FCC5`, their handles at the manager's `+0` and `+4`), and neither `QuestCode.bin` (`+8`) nor `QuestPoolCode.bin` (`+0xC`).
   Neither of those holds a `DefPos` in any of the 20 trees (**confirmed** on the data).
   `Vectoren.bin` lists the function blocks of `FunkCode.bin` in that order, each beginning where the one before it ends, in each of the 20 trees (**confirmed** on the data; docs/02 §7.1), so that the pass meets the functions in the table's order.
@@ -269,13 +272,15 @@ What the tags mean in each type is told where the type is read, in the sections 
 
 - The scripts' variables are a vector of the interpreter (`+0x7550`, entries of 0x24 bytes), found by name without regard to case (`0x859690`) and of equal length.
 - `SetVarBit` (68, `0x49B840`) ORs `1 << (n mod 32)` into the variable for each `0x0B`, bits counted from 0; a missing variable is created with the mask.
-  Its first `0x01` is the variable; a second `0x01` beginning with `res` names a creature, and `HERO` the local hero, else a variable whose number's bit it ORs in too (**confirmed** by code).
+  Its first `0x01` is the variable, or `HeroQBit` to set a hero's quest bit of the difficulty (`0x424DA0`).
+  A second `0x01` beginning with `res` (3 bytes, case aside, `0x94F510`) names a creature (the `HERO` test at `0x94DA74` inside that branch is unreachable), else a variable whose value's bit it ORs in too (**confirmed** by code).
   Under the anim bit, with a creature found, the variable existing and a bit, it queues the kind 7 for that creature with the variable's index and the bit, and changes nothing at once; `HeroQBit` sets the hero's quest bit instead.
   No `SetVarBit` or `UnsetVarBit` of the 20 trees names a creature (across the 20 trees: 15,780 `SetVarBit`s, 40 of them under the anim mode, and 1,934 `UnsetVarBit`s, each of one name), so the kinds 7 and 8 never queue and every `SetVarBit` and `UnsetVarBit` changes its variable at once.
-  The name `HeroQBit` sets a hero's quest bit of the difficulty instead (`0x424DA0`); a second `0x01` names either a creature (`res:`) or a variable whose value is the bit.
 - `UnsetVarBit` (69, `0x49C160`) clears the bit of its last `0x0B`, and does nothing to a missing variable; for `HeroQBit` (case aside) it clears the hero's quest bit instead (`0x49C380`–`0x49C3BF`; docs/re/saves.md, "The hero's quest bits").
 - `IncVar` (75, `0x49C930`) adds the last `0x0B`, or a named variable's value, keeping the old value where the sum is smaller (a negative increment, an overflow); a missing variable is created with the increment.
-  It also counts in one of 150 counters (`+0x7750`) for a name that does not start with `atmo_rg`, by a number parsed from the name's eighth byte (its use not read).
+- `DecVar` (76, `0x49CEC0`) subtracts the last `0x0B` or a named variable's value (default 1), clamping below 0 to 0, and creates a missing variable at 0 (**confirmed** by code).
+- All four of `SetVar` (`0x49B441`), `IncVar` (`0x49CAB8`, `0x49CAC1`), `DecVar` (`0x49D04E`) and `RndVar` (`0x49D64D`) invert their `_strnicmp(name, "atmo_rg", 7)` branch (**confirmed** by code).
+  Names starting with `atmo_rg` skip `+0x7750`, while every other name parses `atoi(name + 7)` clamped to `0..149` and writes or updates one of the 150 counters at `+0x7750`.
 - The `IF` operands: `0x48` holds where the variable exists and equals the number (a name starting with `LOC_RG` looked up in another table, `+0x334`), `0x49` where the bit is set and `0x4A` where it is clear, both false for a missing variable.
 - The groups of creatures are one map of the global interpreter (`0xAACF80`, `+0x7510`), keyed by the group's number alone, each a list of object ids: no quest, area or function enters the key.
   `CreateNPC`'s `0x11` adds the creature to its number's group (`0x4A9EF0`) and keeps the number in the creature (`+0x249`); a destroyed creature leaves its group (`0x463A70`).
@@ -284,14 +289,14 @@ What the tags mean in each type is told where the type is read, in the sections 
 - `SetGroupState` (73, `0x49E760`) takes out of the group the members of `+0x14` bit `0x10`; with `0x51` it makes an object of type `0x30C` (780, `FX_PUZZLE_SOLVED`) at each other creature's place, posts it the FX event `0xC` and destroys the creature where it lives, wherever it is ("`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`" below).
 - `Attack` (92, `0x4A2B40`) looks both of its groups up in the same map.
 
-Not read: `DecVar` (76, `0x49CEC0`); when the map of groups is emptied, and whether a save keeps it.
+Not read: when the map of groups is emptied, and whether a save keeps it.
 Destroying a creature runs no death's function ("The deaths' functions" below).
 
 ## Base triggers
 
 **Confirmed** by code unless marked otherwise.
 
-- `SetBaseTrigger` (4, `0x4819A0`) takes the trigger's name (`01`), a corner (`0C`, or `04` in 6 records: a cell or a `DefPos` name, the cell's third number the layer, a place's fourth, held to 0..16; "`DefPos` as a record's cell" above) and the other corner (`0D`), a box of one cell without it; the corners are ordered.
+- `SetBaseTrigger` (4, `0x4819A0`) takes the trigger's name (`01`), a corner (`0C`, or `04` in 6 records: a cell or a `DefPos` name, the cell's third number the layer, a place's fourth, 0 to 16 else 0; "`DefPos` as a record's cell" above) and the other corner (`0D`), a box of one cell without it; the corners are ordered.
   Each `0C` or `04` puts the first corner anew, and the other corner, where no `0D` gives it, is the first of them (**confirmed** by code): the 22 records that give two `DefPos` names under `0C`, the exit of each tree's second dungeon (`teleportTrigger12_rg1`, 4824..4825,387, to 3180,2673), make a box of the two.
   `0x63C970` splits the box at the sectors' edges and appends each part to its sector's list (`+0x204`, entries of 0x4C bytes: `x0`, `y0`, the layer, `x1` and `y1` as `u16`, the name from `+0xC`; `0x622E80`).
 - `DelBaseTrigger` (5, `0x4817F0`) with the name alone takes that name's boxes out of every sector, and with corners out of the sector of the lower corner and its eight neighbours (`0x63CB10`); each box goes as the sector's last box is moved into its place, the names compared without regard to case (`0x622FA0`).
@@ -323,7 +328,8 @@ In the Seraphim's tree the base triggers' `Teleport`s take the hero into the cav
   Quest 51's `Init51` makes the dying soldier `res:18203` and sets him to 0 at once, and his dialogue holds his body to be spoken to.
 - That a creature left without health by a `SetHP` drops nothing as it dies is a **hypothesis**.
 - The stop (`0x54E6D0(1, 0)`, **confirmed** by code) does nothing where the creature already stands (the action 0 and the AI's state 0) or its health is below 2; otherwise it starts the standing clip, sets the action 0 of the sub-state 1 and the AI's state 0 of the sub-state 0, and clears `+0x200` bit `0x10`.
-  So a `SetHP` above 0 lifts a body where it lies, at that share of its most health, from any function, not its death's alone; the rise to the full health with a share of the gold lost (`0x53E460`; docs/re/fight.md, "Health") is the dying state's, after the death's functions, and a hired follower's letting go's (docs/re/ai.md, "Letting go").
+  Outside a death function, a `SetHP` above 0 lifts a body where it lies at that share of its most health.
+  The rise to full health (`+0x4D4`, with a share of gold lost for a hero, `0x53E460`; docs/re/fight.md, "Health") is the dying state's after a death function (`0x53E915`, `0x52F769`), clearing effects 23, 30 and 31 (`0x582B30(0)`), recomputing stats (`0x5796A0(0, 1)`) and overwriting any partial `SetHP`, and a hired follower's letting go's (docs/re/ai.md, "Letting go") (**confirmed** by code).
   The Underworld's `the_end_of_uw` lifts Vilya at 1 % and sets her to 0 again in the same run, which lays her down again, her dialogue `endofall` holding her body; `Game_over` lifts her at 100.
 
 ## `SetCV`
@@ -333,8 +339,8 @@ In the Seraphim's tree the base triggers' `Teleport`s take the hero into the cav
 - `SetCV` (103, the walker's case `0x475C21`, `0x48DF30`) takes a creature's name (its `01`; the hero's name the local player's hero) and two numbers (its `0B`s): the first an index, the second a value, held to 0..100 (`0x48E008`: above 100 it takes 100; below 0, 0).
 - It finds the creature by its name in the map of names (`0x464BD0`), so a creature that exists as the record runs; none found, it does nothing.
 - It writes the value into the creature's base attribute of that index, the stats' `b0` to `b5` (`+0x3F2` to `+0x3FC`, the stats' `+0x4A` to `+0x54`, docs/re/fight.md, "An NPC's attack, defence and damage"; `0x48E0B9`, a jump table of six cases, an index past 5 writing nothing).
-- It then takes the creature's health and most health (`0x549460(2)`, `(1)`), sets its level again (`0x564D60` of its stats' level `+0x56`, without the scaling, with the hold), which recomputes the stats from the base attributes (`0x5796A0`), and gives it the health `⌊m'·⌊100·h/m⌋/100⌋`, its share of its new most `m'` (`0x549480(…, 2)`).
-  For the local hero it also refreshes a copy of its stats kept elsewhere, and marks the creature's byte `+0x4CF` (not read).
+- It tests no life check (`0x549080`), takes health and most health (`0x549460(2)`, `(1)`), and calls `0x564D60` with level `+0x56`, `param_3 = 1` (no difficulty scaling) and `param_4 = 0` (applying the sector-highest cap at `0x565400`–`0x5654EB` for non-hero, non-horse creatures) (**confirmed** by code).
+  It then recomputes stats (`0x5796A0`), sets health to `⌊m'·⌊100·h/m⌋/100⌋` (`0x549480(…, 2)`) per record, and for the local hero refreshes its stats copy and marks `+0x4CF` (not read).
 - So a base attribute so set holds for good: the attributes `a_i = b_i + ⌊b_i·(L − 1)/10⌋` at every later level, `A`, `D`, the unarmed damage and the `Creature.pak` bonuses scaled by `a0`… (docs/re/fight.md, "An NPC's attack, defence and damage"), and the most health, whose sum `S` and exponent read the stats' `b0` and `b3` (`0x565912`, `0x56591E`; docs/re/fight.md, "Health").
 - **The records** (across the 20 trees' `*Code.bin`, **confirmed** on the files): 1,934 `SetCV`s, 1,925 in `FunkCode.bin` and 9 in `StartCode.bin`, each one name and two numbers; the indices 0 to 4 (374, 331, 339, 427 and 463 of them), never 5; their values 1, 5, 15, 50, 100 and 200, and 600, 650, 850, 900, 1,000, 1,200 and 1,400, so that 1,798 of them are held to 100.
   The Sacred campaign's trees hold 92 each (93 the Mage's), the Underworld's 99 each and the two multiplayer trees 107 each:
@@ -372,8 +378,10 @@ In the Seraphim's tree the base triggers' `Teleport`s take the hero into the cav
   - the first entry of the creature's id whose name has none of the items' prefixes (`0x4A71F0` with an empty name), else nothing;
   - the creature's entries of no `:` or of `See:` taken out, but those starting with `wegw` (`0x464330(id, 1, 1)`), the second and later logged as an `OnDeath` twice;
   - the function of that name, its length from 1 to 63, found in the functions' table by its name case aside (`0x46BF40`, `0x859690`) and run by the runner (`0x46BA90`), a quest's function only while its quest is set up ("Quests" above);
-  - then, the creature's health above 0, it rises (`0x53E460(1)`) and no more is done; else the quests' hook takes the death (`0x471790` with the event 4), which serves only the dynamic quests and so does nothing in the release ("The dynamic quests").
-- The run comes after the creature's drops and its killer's experience, which its events' handler gives as it dies (docs/re/items.md, "Drops"; docs/re/fight.md).
+  - then, the creature's health above 0, it rises through `0x53E460(1)` — clearing effects 23, 30 and 31 (`0x582B30(0)`), recomputing stats (`0x5796A0(0, 1)`) and refilling health to 100% (`+0x4D4`), overwriting `SetHP`'s share — and skips the quest hook (**confirmed** by code).
+    Otherwise the quests' hook takes the death (`0x471790` with the event 4), which serves only the dynamic quests and does nothing in the release ("The dynamic quests").
+- The death's function runs after drops, `SetOnKill` (`0x4AA630` at `0x534795`, `0x52F453`) and killer experience (docs/re/items.md, "Drops"; docs/re/fight.md), so a creature lifted by its death's function has already counted for `SetOnKill` (**confirmed** by code).
+  A class-5 rising undead (`0x426A80`, `+0x4D4 != 0`) skips loot (`0x533C7F`), `SetOnKill` and experience (`0x534775`–`0x534786`) on its first death, yet still enters AI state 9 sub-state 0 (`0x533BAC`) and runs its death's function there (`0x53E915`).
   The death's `GroupIsDead` finds the creature dead already, its health 0 (`0x549080`), so a group's function runs on at its last member's death.
 - In the Seraphim's tree, 32 of the functions so named give their own creature health again (`SetHP` above 0: a target beaten rather than killed, quest 2203's `tot2203` at 50, a hireling's `rg2_nachhause` at 100 after its `Teleport` home), and so it rises.
 - A creature destroyed, by `SetGroupState`'s `0x51` (`0x49E760`, at `0x49F741`) or as it is removed (`0x463A70`), has its entries taken out without their functions run: neither calls the runner `0x46BF40`, whose callers are the timers (`0x416F00`), the deaths above, the items' handlers, the AI's state 1 (`0x53A170`), `sdk_WAKE` and a few of the engine's events.
@@ -381,9 +389,11 @@ In the Seraphim's tree the base triggers' `Teleport`s take the hero into the cav
 ## The rewards: `AddExp`, `AddGold` and `Gewinn`
 
 **Confirmed** by code unless marked otherwise.
-The trees hold 1,023 `AddExp` (17), 1,473 `AddGold` (18) and 5,710 `Gewinn` (125), mostly in the quests' functions of their delivery.
+The trees hold 1,023 `AddExp` (17), 1,473 `AddGold` (18) and 5,666 `Gewinn` (125), mostly in the quests' functions of their delivery (**confirmed** on the data).
 
-- Each acts only outside a function whose quest is finished (`+0x120` bit 2) or not set up (bit 1 clear), by the running function's index (`0x94E07C`) and its quest (the trigger names' `+0x48`, the quests' store `0xAABF18`), as `CreateObj` does (`0x48D480`, `0x48DA40`, `0x4AC940`).
+- Each acts only outside a function whose quest is finished (`+0x120` bit 2) or not set up (bit 1 clear), by the running function's index `0x94E07C` and its quest (trigger names' `+0x48`, quests' store `0xAABF18`), as `CreateObj` does (`0x48D480` at `0x48D4BD`, `0x48DA40` at `0x48DA81`, `0x48DD32`, `0x4AC940` at `0x4AC99B`, `0x485D9C`).
+  Because `0x46BA90` resets `0x94E07C` to `-1` whenever any nested function returns (`0x46BDAD`, `0x46BF20`) — including `ExitQuest`'s `QIS_OnExit<n>` — rewards after a nested call or `ExitQuest` (`Exit65`, `zwergenbelohnung`, `rg6_goodie1_start2`) bypass that guard (**confirmed** by code).
+  `SetQuestInfo` (`0x4A6EA0`), `QuestKompassPos` (`0x49A4B0`), `QuestKompassObj` (`0x49AC80`) and `ExitQuest`/`LoseQuest` (`0x48EE20`) read the saved-and-restored `this+0x18` (`DAT_00aacf98`) instead, unaffected by nested calls.
 - `AddExp` (`0x48D480`) and `AddGold` (`0x48DA40`) name a creature by `0x01`, `HERO` (case aside) the local hero (`0x603E30`), and take a number by `0x0B`; a name that resolves to no object (the id −1) acts on the function's creature (the walker's argument).
   A record without a name differs between the two: `AddGold`'s name starts as `hero` (the string at `0x94E118`, copied at `0x48DA5B`), so that it acts on the local hero; `AddExp`'s starts empty (the byte at `0xAA453C`), so that it acts on the function's creature, and on nothing where the function runs without one, as a dialogue's button's does ("Dialogues").
   `AddExp` adds the points through the creature's `addExperience` (`0x549520`), with no difficulty's factor.
@@ -417,7 +427,7 @@ The trees hold 1,023 `AddExp` (17), 1,473 `AddGold` (18) and 5,710 `Gewinn` (125
   - So a young hero of few arts gains a rune with nearly every side quest: the Seraphim of level 1 with one art at level 1 has `r = 46`, every roll below 50.
 - `addExperience` (`0x57E160`) sends a player's creature the engine's event 6 of each positive gain, a line of the points and the game's text 1071 (the word for experience) in `0xFFFFFF20`, whatever the gain's cause: the kills', `AddExp`'s and `Gewinn`'s (**seen**: docs/re/evidence/netscript.md, "Reward item, side-quest rune and floating lines").
 
-In the functions that pay, the function's creature is the hero (**hypothesis**), so that a record without a name pays the hero.
+In the release, every reachable `AddExp` (`0x48D480`) names `HERO` (all 792 nameless ones stand in unreachable `Strafe:` dynamic-quest functions), while nameless `AddGold` (`0x48DA40`) defaults to `"hero"` (`0x94E118`) (**confirmed** by code and on the data).
 No record of any tree gives a reward to another creature than the hero.
 
 ## `SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`
@@ -450,7 +460,9 @@ No record of any tree gives a reward to another creature than the hero.
   - last a network event in a network game; it wakes no member, adds none to a group, and runs no function.
 
 **`DelNPC`** (55, `0x497F80`): each `0x01`, its number or its name resolved, is looked up in the map of names, which gives at most one object.
-A creature in an art's action (`+0xFC` 10) is stopped and marked vanishing, an item held is taken out of the hero's slots or inventory, and any other object is destroyed where its name (`0x44A200`) equals the record's string case aside or its key lies within 8,500 to 8,700 (**hypothesis** for which of the tree's 311 `DelNPC`s pass the test).
+A creature in an art's action (`+0xFC` 10) is stopped and marked vanishing, and an item held is taken out of the hero's slots or inventory.
+Any other object is destroyed where its resource name (`0x44A200`) equals the record's string case aside or its key lies within 8,500 to 8,700.
+Across all 20 trees no `DelNPC` carries more than one `0x01` or a key in `8500..=8700`, and each of the tree's 311 `DelNPC`s passes on its own `0x44A200` name (**confirmed** on the data).
 Then the name is erased from the map; it makes no effect object, and the destruction runs no function (`0x463A70`).
 With the tag `0x51` before them in the record (`0x497FC7`), the names of creatures (`0x426610`) burst instead (`0x4E8DA0(1, 2)` at `0x49809C`), living or not, and none of the above applies to them: quest 11110's `KillBaur` is the one such record (docs/re/fight.md, "The senders of the event 9").
 A `DelNPC` reaches the creatures that the records before it made, not those of the same run's later records, as the records run in their order: quest 45's `Init45` removes Prince Valor (`res:18104`) and its section `QIS_OnEnter45` makes him again at his camp at once.
@@ -485,7 +497,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
 
 - The hero's AI state 1 (`0x53A170`, the left click's event 7) takes the talk for a creature of the type categories 2 or 3 (`0x426220`) whose talk (`0x549920`, below) is above 0 or which trades (`+0x200 & 0x7000`): the AI's state 10 (`0x529C60`), the creature at `+0x100`.
   A creature alive, hostile to the hero (`0x548F30`) and of no talk is attacked instead, so that a hostile one with a dialogue is talked to.
-  A hostile creature alive within the two creatures' reach and 15 of the first of the hero's hostiles (`0xAD3CE0`) leaves the hero idle instead (**hypothesis**: that `0xAD3CE4` is its distance).
+  Where the hero's nearest hostile list (`0x547070`, count at `0xAD3BC8` written at `0x539244`) is non-empty and its first creature (`0xAD3CE0`) is alive, hostile and at distance `0xAD3CE4 <= reach(hero, hostile) + 15` (`0x4DBC60`), the hero refuses the talk (dialogue or trader) and stays idle in AI state 0 (**confirmed** by code).
 - The state 10's first step: farther than 1.5 times the two creatures' reach (`0x4DBC60`, the mean of their sizes) the hero walks to the creature's place, stopping within the reach, and the creature ends what it does (`0x54E6D0`) and has its AI's timer put back 5 s (`+0x208`), so that it waits.
   Nearer, or once the walk ends, the hero takes the talk's action 7 (`0x52AB70`) toward it; a trader without a talk opens its windows instead (`UI_WND_BLACKSMITH`, `UI_WND_MERCHANT`, `UI_WND_MASTER` for `0x1000`, `0x2000`, `0x4000`).
   In `0x529C60` sub-state 1, while the hero or its mount still walks (`+0x150` 1), it waits until the distance is strictly below `reach` (`0x529FE7`–`0x52A008`); once the walk stops (`+0x150` not 1), sub-state 1 tests no distance at all (`0x52A00E`–`0x52A01D`).
@@ -548,11 +560,13 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
   - the draw's flag `0x10` makes `<colorl=…>` and `<colorw=…>` do nothing.
   The base is a local of the draw that only `\d` and `\r` write (`[esp+0x74]`), so what a line break or a word's end brings back before either is not read.
   **Seen**: `<color=…>` persists across paragraphs until reset by another colour tag (docs/re/evidence/netscript.md, "Colour tag persistence on the first window").
-  About the window stand eight `UI_STATIC_BORDER`s (`cUI_Static2`): the interface's image 21 (`gui_main_03`'s 32 × 6 at (224, 0)) stretched along its top, 4 in from its left to its right, 4 above it, and turned upside down along its bottom, 3 below it.
-  The image 34 (6 × 32 at (120, 112)) stretches along its sides, 4 to the left and right, and the image 55 (`gui_main_02`'s 38 × 18 at (114, 180)) stands at its corners, 13 left and 14 right, 11 above and below, as it is at the top right and turned about across, along or both at the others.
-- A click on a button (`0x6E74E0`) hides the window, plays the interface's sound `0x5D`, and `0x499DA0` ends the talk of every player's hero (the event `0x10C` of the end) before it runs the button's function with no creature (`0x46BA90(index, 0, 0)`), the speaker still the dialogue's.
+  About the window stand eight `UI_STATIC_BORDER`s (`cUI_Static2`, `0x727B30`, **confirmed** by code): image 21 (`gui_main_03`'s 32 × 6 at (224, 0)) stretched `W − 4` wide at `(4, −4)` on top and turned upside down at `(4, H − 3)` along the bottom (3 below).
+  Image 34 (6 × 32 at (120, 112)) stretches `H` high at `x = −4` (4 left) and `x = W` (6 right), and image 55 (`gui_main_02`'s 38 × 18 at (114, 180)) stands at the corners, 13 left and 14 right, 11 above (`y = −11`) and 10 below (`y = H − 8`), stored as top right and turned about across, along or both at the others.
+- A click on a button (`0x6E74E0`) hides the window and sends `(9, 0x5D)` to the sound manager (`0x67A7A0` at `0x67ED45`, which plays no click sound and calls `0x693FB0` to stop any active voice-over line) (**confirmed** by code).
+  `0x499DA0` then ends the talk of every player's hero (the event `0x10C` of the end) before running the button's function with no creature (`0x46BA90(index, 0, 0)`), the speaker still the dialogue's.
   So the function's own `Text`s and `SetButton`s open no window: a conversation goes on only where the function begins another talk (`Popup`, `NPC_TalkTo`) or gives the creature its next dialogue for the next click (`SetNPCState`'s `0x09`), as the novice's does.
-- Without buttons the window closes at the talk's next tick on Enter or a mouse button held (`0x655920`); two other methods of the window run the first or the second button's function (**hypothesis**: keys).
+- Without buttons the window closes at the talk's next tick on Enter (`GetAsyncKeyState(VK_RETURN)`) or a mouse button held (`0x655920`, bit `0x100`, `0x52BED1`–`0x52BF32`).
+  With buttons, `cUI_Window2::receiveEvent` (`0x726FF0`) dispatches Enter (`0x0D`) to `vtable+0x38` (`0x6E7460`, running button 0 if `+0x2180 != 0`) and Esc (`0x1B`, where not taken by the Esc menu) to `vtable+0x34` (`0x6E74A0`, checking button 1 `+0x2194 != 0` yet still running button 0 `+0x2180`) (**confirmed** by code).
 - The talk's end clears the bits `0x80` and `0x10` and destroys the window; the hero, the first button chosen, calls the quests' hook (`0x471790(hero, creature, 0, 0)`).
 
 ### The talk's own end, and the world meanwhile
@@ -591,7 +605,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
 - `GameActive` (131) is handled in the record walker itself (`0x475D50`, the jump table `0x4784C0`'s entry 131, **confirmed** by code): its `0x0B` value, 1 without one; 0 stands the game's time (`0x6413E0(1)`, `0x641720`), as the options and the busy dialog do (docs/re/menus.md), any other value lets it run.
   The Seraphim's tree holds three: `Dialog:Hilfetext` begins with `GameActive 0` and its buttons' functions (`TT_OK` among them) give `GameActive 1`, so each tutorial tip stands the game while it shows.
 - `SetIcon` (86, `0x4A1A50`) writes the entry's `+0x48`, of the first entry of its `0x01` name, case aside, or, without one, of the running dialogue (`+0xA458`), its `0x0B` number; a name the table does not hold is logged.
-  The unnamed ones stand in the `Dialog:` functions (213 of the 214 in the Seraphim's tree).
+  The unnamed ones stand in the `Dialog:` functions (213 of the 214 in the Seraphim's tree) and in `QIS_OnEnter901` (`SetIcon 13`), which runs nested from `Dialog:ziel901`'s `TriggerQuest 901` while `+0xA458` holds `ziel901`'s index (**confirmed** by code and on the data).
 - `InfoPlayer` (132, `0x4AE350`) gathers its operands' values in order, a `0x01`'s (and `0x16`'s, `0x1D`'s, `0x1E`'s) a text's id, a `0x0B`'s a number, and takes the first for its mode.
   Modes 0 and 1 post sound manager events `(9, 0xC8)` and `(9, 0xC9)`, which play nothing, and 2 posts `(9, 0xC9)` with 7009 through the music once (`0x1B61`, an id without a music file; **hypothesis**: silent; docs/re/sound.md, "The sources").
   Each of modes 0 to 2 then posts engine event `(0xB, 0x10, 3)` with the second value, its text, which the engine hands the interface's info lines (docs/re/interface.md, "The info lines", **confirmed** by code); mode 3 plays sound 7000 and posts `(0xB, 1, 3)`.
@@ -617,7 +631,9 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
   - else in a case of 2 the region's, the regions 51, 52, 55, 53, 54 and 56 the lines `52` to `57` in that order and every region from 57 on `58`, the region 50 none;
   - else the kind's, its region's atmosphere `k` 1 below 1, 2 at 1 and 3 above: the farmers' `6k`, the kinds 232, 233, 239 to 241 and 364 `7k`, the kinds of the line `31` `9k`, the kinds 192, 329, 342, 343 and 363 `8k` (`0x549660`), the kinds of the line `41` `ak` (`0x549610`), the kinds 34, 131, 355 and 709 to 714 `bk` (`0x549630`), any other none;
   - each line's number `R(1, 5)`, the name `NPCUWR_<group><n>` written to `0xAB4928` (the formats at `0x95641C` on, as `NPCUWR_11%d`); none written (the buffer's default `Schrott`), the creature has no talk.
-  The regions' atmospheres are the interpreter's array `+0x7750`, which `IncVar`, `DecVar`, `SetVar` and `RndVar` of a variable named `atmo_rg<n>` keep (the number after its 7 letters, `0x49CAB8`); no tree names such a variable (the add-on's scripts keep theirs in `atmos_rg<n>`, which the test of 7 letters passes over), so every atmosphere stands at 0: the chapter is always the first and `k` 1.
+  The regions' atmospheres are the interpreter's array `+0x7750`, updated on an inverted `atmo_rg` test by `SetVar` (`0x49B441`), `IncVar` (`0x49CAB8`, `0x49CAC1`), `DecVar` (`0x49D04E`) and `RndVar` (`0x49D64D`) (**confirmed** by code).
+  Every variable not starting with `atmo_rg` updates slot `atoi(name + 7)` clamped to `0..149` (the add-on's `atmos_rg<n>` variables parse from byte 7, while no variable in the nine Underworld campaign trees parses to `50..=69`; only `eisrune61` in Ancaria's trees and `Addon/NetScript` parses to 61).
+  So in the Underworld campaign every slot in `50..=69` stays 0, keeping chapter 1 and `k` at 1 (**confirmed** on the data).
 
 ### The talks' binds and `SelfTriggerQuest<n>`
 
@@ -672,7 +688,8 @@ The engine keeps a system of dynamic quests, offered by givers that it picks at 
 - An entry of the list (44 bytes) holds an object's id at `+0`, its flags at `+4`, the record's index at `+8`, and 8 words that `SetClientVars` and `GetClientVars` (118, 119) keep.
   Its flags: 1 the giver; 4 a creature to bring (`CreateNPC`'s `0x1A`); 8 an item (`CreateObj`); `0x10` that creature joined; `0x20` the one to report to (`0x70`); `0x40` a hired creature (`0x71`, `SetNPCState`'s `0x71` too, `0x462AC2`); `0x80` a target to kill with every member of its group (`0x72`).
   `CreateNPC`'s tags `0x1A` and `0x70` to `0x72` give the creature the kept bit (`+0x200` `0x200`) and join it to a running record (`+0x14` not 0) whose list holds the creature that the call carries (`[esp + 0x6FC]`), or else the speaker (`+0x75C0`, `DLGNPC`); with no such record it joins none (`0x483D1A`–`0x483F86`).
-  The tag `0x72` then gives the creature the boss's bit (`+0x1F4` `0x80000`, `0x48407D`), whatever its level, and joins each creature of its group (`+0x249` above 0, through the groups' map `+0x7510`, up to 1,000 of them) to the record with the kept bit (`sdk_JOIN`, `0x48414E`), without the boss's bit.
+  Inside that running dynamic-quest record (`-1 < dq_idx < dq_count`), tag `0x72` gives the creature the boss's bit (`+0x1F4` `0x80000`, `0x48407D`), whatever its level, and joins each creature of its group (`+0x249` above 0, through `+0x7510`, up to 1,000 of them, `sdk_JOIN`, `0x48414E`) without the boss's bit (**confirmed** by code).
+  Across all 20 trees no `CreateNPC` outside a dynamic-quest `ToDo:` function carries `0x72` (**confirmed** on the data).
   A creature belongs to its record by its `+0x94`, which is −1 for none (`0x44A40B`); its quest's number, which `SetNPCState`'s `0x75` writes at `+0x96` (`0x450E20`), is compared where a trigger reports.
 
 ### The maker and the `ToDo`s
@@ -751,11 +768,11 @@ In both records `0x69`'s number is an area (a sector's `+0xD7`, keyx `+0x2C0`), 
   `BadToGood` (quest 72) turns them back and reverses the lists and the fills of areas 4 to 7, 11 and 24, so area 2's fills stay swapped and area 6's hostile soldiers turn good though `GoodToBad` never swapped them there.
 - `Init58` (quest 58) makes the fills of the areas 1 and 10 the hostile undead (the skeleton warrior 32 and the types 33, 34, 44, 48, 64, 66, 80 and 81, in place of 23 types) in the guards' mode, for good.
 - **Seen**: `GoodToBad` turns existing area 22 soldiers hostile, while reloading the sector respawns peaceful soldiers of their original types (docs/re/evidence/netscript.md, "GoodToBad RegionChange across sector reload in area 22").
-  A creature that `RegionChange` changes keeps its values until they are made again (**hypothesis**).
+  A creature that `RegionChange` changes keeps its existing stats without recomputation (`0x4ABFE0` updates only type, model, `+0x1F4`, side and equipped items' types, **confirmed** by code).
 
 `0x182EBEC`, by which `ReplaceSpawn` posts its entry over the network (`0x1CF`), is the byte of a network game (docs/re/saves.md, docs/re/menus.md).
 A fill's bare `0x02` lines are replaced only as far as they stand among its first lines by the count of its `0x19` ones, which no record's do, none having a bare line (docs/re/spawning.md, "`FillSector`", 4).
-Not read: whether `RegionChange` reaches the creatures kept for the sectors beyond the 3 × 3 about the hero (`+0x5A0`, **hypothesis**: they come back unchanged).
+`RegionChange` (`0x4ABFE0`) walks only live `cObjectManager` objects and never reaches unloaded sectors' kept creatures (`+0x5A0`), which return unchanged (**confirmed** by code).
 
 ## The community's quest defects
 
@@ -866,11 +883,12 @@ An object's `0x41` function runs as it is picked up ("The log's quest items (102
 
 - `SetGroupState` (73, `0x49E760`; the walker's case at `0x475ADB`) with `0x51` destroys every living creature of the group that its `0x11` names, wherever it is ("Variables and groups"); `DelNPC` (55, `0x497F80`) destroys the creature that its `0x01` names and takes the name out.
   Neither runs the creature's death's functions ("The deaths' functions").
-- `RegionChange` (116, `0x4ABB60`, applied by `0x4ABFE0`) takes pairs of types (`0x02`, from and to) and a number 0 to 49 (`0x69`), which it compares with the byte `+0xD7` of the creature's sector (`0x622D50`), the area (keyx `+0x2C0`, docs/re/sound.md's **hypothesis**).
+- `RegionChange` (116, `0x4ABB60`, applied by `0x4ABFE0`) takes pairs of types (`0x02`, from and to) and a number 0 to 49 (`0x69`), compared with the byte `+0xD7` of the creature's sector (`0x622D50`), the area (keyx `+0x2C0`, copied from `keyx +0x1E9` to `sector +0x17C` at `0x638160`, **confirmed** by code).
   It skips an object of another area, a trader (`+0x200` bits `0x4007000`), or one of `+0x2B7` bit `0x08`, which `0x6B` above 0 sets; the others take the pair's second type, the record's flags word (keeping `0x2000`), and with `0x08` a hostile side (2, or 14 where `+0x1F0` is 7) or with `0x0E` a peaceful one (3, or 7 with the guards' mode `0x4000`), their items of the pairs' types swapped too.
   It reads no `0x6B` of its own, so the `6B:0` of quest 55's three records does nothing.
   It walks every object of the world's list (`0x5FE6D0`, `0x5FE000`), and for each the pairs in order, so that a pair whose new type is not 0 turns the type the object has then, a later pair the type an earlier one gave; an object that is no creature takes the type alone.
-  At each turn of a creature, a record's flags word other than 0 replaces the creature's (its `0x2000` kept), the side follows only where the creature's hostility to the hero differs from the record's, and each of its 19 items' slots (`0x556F50`) has every pair in order turn the item's type.
+  At each turn of a creature, a record's flags word other than 0 replaces the creature's (its `0x2000` kept), and the side follows only where its hostility to the hero differs from the record's.
+  Each of its 19 items' slots (`0x556F50`) applies every pair in order to the item's type without skipping `to == 0` in the inner item loop (`0x4AC33B`–`0x4AC3C3`, **confirmed** by code).
 - **301 (Orcs!)**: `Region3Init` creates its farmer 17033 and his daughter 17032 with four cows in the group 3012, in area 3, whose dialogues hold the win once its orcs (the group 301) are dead.
   `Init55`, the start of quest 55 (the button of `Dialog:DlgPrinzValor55`), removes the groups 3012 and 301 with `SetGroupState` `0x51`, testing nothing of 301: an open 301 whose orcs are beaten but whose farmers are not yet spoken to stays entered and cannot be won; with its orcs alive its timer still loses it.
   It removes quest 302's cattle (the group 302) and robbers (3021) too, but not its giver 17029, and 302's ending runs through its death functions `tot302` and `tot2_302`, so an open 302 stays entered, for the removal runs none of them.
@@ -916,11 +934,11 @@ A removal runs no death's function, and a `DelNPC` runs none either: it destroys
   A save keeps building states set by `SetTriggerState` (**seen**: docs/re/evidence/netscript.md, "Building banner states kept across save and load").
   For a named FX object (a `cObjectFX`), the tag `0x3C` sends the object's handler an FX event of the object's own kind (`0x4B2F20` reads its `+0x44`) with its `+0x3C` 1, its point and direction 0 (`0x48B8C4` to `0x48B95E`), which a kind's case may take for a signal: the forge's elements fade by it (docs/re/effects.md, "The forge's elements").
 - On a name that the map does not hold, `SetObjState` keeps the state in a list by name, the first kept and a later one dropped; on a name whose id has no object any more it does nothing, neither applying nor keeping the state.
-  That `CreateObj` applies a kept state as it makes the object is a **hypothesis**, which the quests' usual course requires.
+  `CreateObj` (`0x486BAD`–`0x486CB2`) scans `this+0x7520` case aside (`0x859690`), copies any kept open or lock word (`!= 0xFFFF`) into the new object's state, and removes the entry (**confirmed** by code).
 - `CreateObj` (`0x485C10`) during the start's walk (the script manager's byte `+0x14`) keeps a container (category 4) of a `Take:` name, whose own name stands in the list of triggers and whose sector no `Enter` has marked, in the interpreter's list `+0x364` instead of making it.
   That sector's `Enter` makes it, shut where its trigger was never opened, else emptied (`+0x14` bit `0x4000`) and posed open (docs/re/fight.md, "Doors in the way").
 - `CreateObj` (`0x485C10`) sets bit `0x80000000` of an object's `+0x14` while an `Enter` runs (the interpreter's byte `+0x12`), and the sector's exit (`0x4954C0`) destroys such objects (`sdk_DESTROY` from `0x495E7B`), whose cleanup (`0x463A70`) erases the key from the map of names only where `+0x14` bits `0x90000000` are clear (`0x463AE4`).
-  So a door that an `Enter` made keeps its name, mapped to an id that no longer exists, once its sector has left the 3 × 3 (**hypothesis**: the exit's own calls on the map by the key, from `0x495C7D`, not read).
+  Before removing the object (`0x5FC8B0`) and calling `sdk_DESTROY`, the sector exit (`0x4954C0` at `0x495C7D`–`0x495D00`) looks up the object's `sdk_REFKEY` (`0x44A1C0`) in `+0x7668` and erases it (`0x4BDB60`), so an `Enter`-made door leaves no stale entry in the map of names when its sector unloads (**confirmed** by code).
 - `sdk_ENGINE_TP` (`0x54D9D0`) does not place a creature of `+0x14` bit 2 whose slot 18 (`+0x1EC`, `0x556F50`) holds a horse (`0x4266F0`) or the type 1879: it teleports that instead and answers 1, whatever the horse's teleport answered (`0x54DBAC` to `0x54DC34`).
   The horse's teleport answers 0 and moves nothing into a dungeon's sector (`0x63D1C0`, `0x622E20`), else the horse brings its rider; `Teleport` (46, `0x491D40`) tries other cells only on an answer of 0, so a mounted hero sent into a dungeon stays where he is, and nothing is logged.
   `+0x14` bit 2 marks an object out of the world, as a rider is (`0x5FC8B0`, `0x5FCCB0`); slot 18 holds the mount, the dismount `0x551E40` emptying it (docs/re/horses.md).
@@ -928,8 +946,8 @@ A removal runs no death's function, and a `DelNPC` runs none either: it destroys
 The quests:
 
 - **2411 (Scroll of Mhic'Dar-Mon)**: its door `R24NQ11_Tür` (item 5700) is made by `Sector38094Enter` on the trigger 519, which `Sector38094Init` makes locked, and unlocked by name by `QIS_OnEnter2411`, at the giver in sector 54,56, and by `OMO-1Goodie_02_rein`, the cave's entrance, where bit 1 of `2411` is set and bit 2 clear; the scroll behind it is made by `QIS_OnEnter2411` whatever the order.
-  The quest taken first, its unlocks meet a name never seen and are kept for the door that the next `Enter` makes; the cave entered first, the name is kept for a door already destroyed, both unlocks are lost, and the next door is locked.
-  This is a **hypothesis** where the door's `Enter` runs after the records of the function that teleports, as the 3 × 3 is walked when the view's centre changes (docs/re/spawning.md).
+  The quest taken first, its unlocks meet a name never seen and are kept in `+0x7520` for the door that the next `Enter` makes (**confirmed** by code).
+  Because sector exit (`0x4954C0` at `0x495C7D`–`0x495D00`) erases the door's key from `+0x7668` as the 3 × 3 changes (docs/re/spawning.md), unloading leaves the name absent rather than pointing to a dead id (any trap in 2411 or 2201 has another cause, not read).
 - **2201 (Spider Monster of Moorbrook)**: the same pattern: its door `R22_NQ1_Tür1` (item 5707) is made by `Sector94054Enter` in the dungeon R22.1b on the trigger 1099 that `Sector94054Init` locks.
   Its only unlock is the bit-11 branch of `postchange2201`, as item 6079 is taken from the giver's corpse, on the path that answers the target's dialogue with `change2201`; the path of `nochange2201` is won at the giver without the dungeon, as the community reports declining to avoid the trap.
 - In the Seraphim's tree the scripts unlock by name 38 objects that an `Enter` makes; each meets the same reading where its unlock can run after its sector was entered and left, and only 2411 and 2201 are reported.
@@ -955,7 +973,7 @@ To check in the original: 2411's cave entered before the quest and the trigger 5
 - `cInventoryEntry::addMainQuestItem` (`0x5D8280`) appends a pair unless an entry already has its type, or any entry has the key 0, and otherwise only logs that the item is there already: once an entry of the key 0 is in the list, no later quest item is ever added (that the add meant to compare with the new key, as its sibling `0x5D8490` does, is a **hypothesis**).
 - Every caller but one passes the object's key from `sdk_REFKEY` (`0x44A1C0`), the key of its script name (`+0x3C`), else its item type's name key (`+0x20`, `0x428830`): the pickup of a quest item (`0x558080`, at `0x558267` and `0x55923C`) and the collecting lists (`0x4AAAE0`, at `0x4AAEFB`), each destroying the picked object after the add, so that a picked quest item lives only in the list.
 - The exception is `CreateObj` (8, `0x485C10`): with `0x61` or `0x62`, an item type and no `0x8E`, it makes no object and gives the item straight to the local hero's list (`0x4868F6`), with the key of the record's first `0x01` name, or 0 where it names none (`0x4868DB` to `0x4868EA`), never the type's name key.
-  With a `0x41` it then runs that function (the name kept behind the prefix `Take:`), unless it runs inside that very function, where it makes the object in the world instead; with `0x8E` it makes the object in the world, marked as a quest item (`+0x14` bit `0x800`).
+  With a `0x41` it then runs that function (the name kept behind the prefix `Take:`), unless it runs inside that very function, where it skips `addMainQuestItem` and makes the object in the world instead (`0x48680B`); with `0x8E` it makes the object in the world, marked as a quest item (`+0x14` bit `0x800`).
   Inside a function whose quest is finished or not set up it does nothing (the running function's index `0x94E07C`, which `0x46BA90` sets and resets).
 - `0xA0` (`0x4987B0`) holds in a game of one player and `0x91` in a network game (`0x182EBEC`); the start scripts play the intro under `0xA0`.
 - `0x3A` (`0x4987B0`) holds where the hero's list holds the named key, where the name maps to an existing object whose type is in the list or any entry of the list has the key 0 (`0x498860`, `0x4988B4`), or where the creature's 256 slots hold an object of that key.
@@ -1002,7 +1020,8 @@ Not read: the engine's event that `CreateObj` posts before the add (`cEvent_engi
 - Its level is the local hero's (`+0x3FE`) held within the levels of the sector at the object's place (`sdk_SECTOR_RESOLVE`, `0x63CFC0`, its `SpawnValues`' lowest `+0xD3` and highest `+0xD5`) where that highest is above 0.
   The highest `h + LevelKap` and the lowest `l + OffLevel` of the difficulty's column (`0xAD4E1C`, `0xAD4C18`, docs/re/objects.md) each become `v + ⌊v·OffLevelProz/100⌋` in ints (`0xAD5648`), the highest plus the global `0xAB4680`, which nothing writes.
   The level is held at the highest first and then at the lowest, so that the lowest prevails.
-- An item of the tag `0x9E` (`0x485E70`: the scripts' own uniques 7911 to 7930 at the hero and 3072, 22 records of the Seraphim's tree), or a unique (its type's own template's word 40 15 by `0x42CA70`, else without one its `Weapon.pak` record's `+0x84` bits `0xF0000` all set), is only raised to the level by `0x5C29A0` (docs/re/items.md, "A pass: making the item").
+- An item of the tag `0x9E` (`0x485E70`: the scripts' own uniques 7911 to 7930 at the hero and 3072, 22 records of the Seraphim's tree), or a unique, is only raised to the level by `0x5C29A0` (docs/re/items.md, "A pass: making the item", **confirmed** by code).
+  Uniqueness checks template word 40 equal to 15 via `0x42CA70` (following one parent for `2001..=2998` and `6501..=7998`), else its `Weapon.pak` record's `+0x84` bits `0xF0000` all set (`0x487CDE`–`0x487D1B`).
 - Another is made again by the item maker (`0x5D5080`) at the level: a roll `R(1, 10000)` against the running sums of the quality keys' weights times `10·((1 − ItemThrowFactor) + ItemThrowFactor)`, which is 10, with no bonus, takes a key `k`, and the maker's key is `min(16 − k, 10)` for `k` of 2 to 15, else 0; its fourth argument is a `rand() % 4` that it never reads.
 - So the random item of `0x54` (`0x4863D4`, docs/re/containers.md, "The hidden stashes"), whose roll's level only chooses its type, is made at this level too.
 **Seen**: `beweise209` and `F_Gold` items scale to the sector-clamped level and bypass the maker on `0x9E` (docs/re/evidence/netscript.md, "CreateObj item levels and quality rolls in sector 50,39").
@@ -1013,7 +1032,7 @@ Not read: the engine's event that `CreateObj` posts before the add (`cEvent_engi
 
 - `CreateNPC` (`0x482510`) fails and logs where the record has no creature or no cell (`0x485A35`); for a name of its `0x01` that the map of names holds (`0x464BD0`, at `0x4830E4`) it makes nothing new, logs the name as given twice and teleports that creature to the record's cell, making a new one only where that creature is gone or has `+0x14` bits `0x30`.
   Into a sector not loaded (its `+0x30` bit 16 clear) it makes the creature with no place (`sdk_OBJ_CREATE_NPOS`) and then places it (`0x5FEE50`); during an `Enter` an unnamed creature that is not hostile is made only where the byte `0x182EE78` is set (`0x482DF0`).
-  A new creature's type is replaced through a list per area at `+0x1050` (0xAC bytes each, `0x482F41`; the lists that `RegionChange` keeps, "`ReplaceSpawn` and `RegionChange`" above), and the creature 86 at (3275, 4108) on layer 2 loses the hostility of its `0x08` (just after `0x482DA2`).
+  A new creature's type is replaced through a list per area at `+0x1048` (`0xAC` bytes each, pair count at `+0x1050`, `0x482F41`; the lists that `RegionChange` keeps, "`ReplaceSpawn` and `RegionChange`" above), and the creature 86 at (3275, 4108) on layer 2 loses the hostility of its `0x08` (just after `0x482DA2`).
 - `CreateObj` handles a name already held the other way round: it logs a warning, destroys the older object (`0x4860E7`) and makes the new one.
 - `RndVar` (105, `0x49D450`) sets its variable to `rand() % (high − low + 1) + low`; `SetBaseTrigger` (4, `0x4819A0`) orders the two corners itself, takes the layer from the third number of `0x0C` (0 to 16, else 0), and makes a box of one cell without `0x0D`.
 - `DefPos` (23, `0x478780`, a `__thiscall` on the script manager, the record on the stack) keeps a place in the list `+0x334`, entries of 100 bytes ("`DefPos` as a record's cell" above):
@@ -1265,7 +1284,7 @@ In the Seraphim's tree 65 functions hold 74 spans, 72 of `SetAnimMode` and 2 of 
   The entry keeps the condition (`+4`), the other's id (`+8`) and a value (`+0xC`): for `0x5D` and `0x5E` the variable's index (found as the record runs; a variable missing queues nothing; no `Wait` of any tree carries either) and the bit's number shifted by 16; for `0x5F` a deadline of the real clock (`0x6413E0`, the frame's performance counter `0x641520`), not the world's ticks.
   The conditions (table `0x59F538`), any of `0x59` to `0x5C` done where the other is gone: `0x58` while the anim bit holds; `0x59` while the other fights (AI state 4 or 8 with target `+0x104`, or action 3 or 5 or AI state 6 or 11 with target `+0x158`); `0x5A` while it lives (`0x549080`).
   `0x5B` waits while it stands idle and `0x5C` until it stands idle (action 0 and AI state 0, sub-states at most 1, so a script's clip, `0x65` or `0x66`, is waited for too); `0x5D` while the variable's bit is set; `0x5E` while it is clear.
-  `0x5F` waits for a number `n` above 0 until the clock's whole seconds pass the record's whole second and `n`, and below 0 until its hundredths pass the record's and `|n|`.
+  `0x5F` for `n >= 0` (`0x4A222D`) waits while `floor(start_s) + n >= floor(now_s)` (`jae` at `0x59CE42`, ending at `floor(start_s) + n + 1`, so `n == 0` waits for the next whole second), and for `n < 0` waits while `floor(start_cs) + |n| >= floor(now_cs)` (`jae` at `0x59CDEF`, ending at `floor(start_cs) + |n| + 1`) (**confirmed** by code).
   For `0x58` to `0x5C` the waiting creature takes `+0x200` bit `0x10` (docs/re/ai.md, "The bit `0x10` of `+0x200`") and is stopped (`0x54E6D0(1, 0)`) at each tick its AI state is not 0; for `0x5D` to `0x5F` it takes neither.
   The step sets the bit before its stop (`0x59CACE`, `0x59CC25`, `0x59CCB1`, the stop at `0x59CCCA`), and the stop clears it again (`0x54E788`), so that between two ticks the creature holds the bit only from a tick that found its AI's state 0.
   An entry of any condition but `0x58` that ends, by its condition or by the other's going, clears the bit, whatever set it (`0x59CB56`, `0x59CBA4`, `0x59CC0C`, `0x59CC9E`, `0x59CD2C`, `0x59CD97`, `0x59CDF5`, `0x59CE48`), so that a wait of `0x5D` to `0x5F` takes off a bit that something else set, an emerging creature's among them (docs/re/fight.md, "Sides").
@@ -1278,7 +1297,8 @@ In the Seraphim's tree 65 functions hold 74 spans, 72 of `SetAnimMode` and 2 of 
   Outside the mode, for each pair, where the two are hostile neither way (`0x548FB0`), the attacker turns to the side 13, hostile to and from every side, where it is hostile either way to the hero, else the target where it is, and always the target where a group attacks a group (`0x4A3193`); `+0x4CF` set beside (**hypothesis**: a mark for the network); nothing undoes it.
   Then the attacker is sent the event `0x100` with the target: the AI's state 4, or 8 with a ranged weapon, whose first decision drops a target it is not hostile to (`0x4E0A06`), so a pair that stays friendly fights not; the target is sent nothing and fights back by its own mind.
   The handler does not stop the attacker: it loads the model of one not loaded and starts its standing clip; the group paths empty the attacker's and the target's queues.
-  In the mode a single attacker queues the kind 4 (the step `0x59E3D6`): the entry ends at once where the target is dead or not hostile to the attacker (`0x549000`; no side is written in the mode); with an art it sends `0x105` once and waits while the attacker's AI state is 6 or 11 or its action 4.
+  In the mode a single attacker queues the kind 4 (the step `0x59E3D6`): when a creature target is given (`target != 0`, `0x59E4CE`), the entry ends at once if the target is dead or not hostile (`0x549000`, checked before the art test at `0x59E568`, leaving the side-13 block at `0x59E4FE` unreachable) (**confirmed** by code).
+  A place-targeted cast (`target == 0`, such as `ECS_TELEPORT`) skips `0x549000`; with an art it sends `0x105` once and waits while the attacker's AI state is 6 or 11 or its action 4.
   An attacker of `+0x200` bit `0x10` drops the event `0x100` and the event `0x105` alike, in the mode or outside it, so that its `Attack` does nothing and a queued one ends at the next tick (docs/re/ai.md, "The orders of `0x105`").
   Its test of the art is unsigned, so an `Attack` without `0x67` (−1) orders the weapon art 65535, which the AI's state 11 refuses above 5000, stopping the creature (`0x4FE81B`): the entry ends at the next tick, and a queued `Attack` without an art never fights (quest 1602's killer at its target).
   A group's entries in the mode go to odd queues (a group against a name into the target's queue, never ending), which no record of the 20 trees reaches.
@@ -1354,6 +1374,7 @@ In the Seraphim's tree 65 functions hold 74 spans, 72 of `SetAnimMode` and 2 of 
   So a `Teleport` of no creature, the local hero's, waits in the hero's queue under the mode.
 - Not read: the creatures' order in a tick and the walker's object in a called function's records.
 - A save keeps the mode word: the save writes the running dialogue `+0xA458` and the mode word `+0xA45C` (`0x465DAD`, `0x465DBE`) and the load reads them back (`0x467685`, `0x467696`), so the anim bit holds through a save and a load (**confirmed** by code).
+  Every exit of `0x46BA90` (`0x46BB2E`–`0x46BF1B`) resets `+0xA458` to `-1`, so a save always writes `-1` there.
 
 ### A dead creature's queue
 
@@ -1362,17 +1383,18 @@ In the Seraphim's tree 65 functions hold 74 spans, 72 of `SetAnimMode` and 2 of 
 - The creature's update (`0x5375C0`) steps its queue (`0x59A840`, at `0x5396CC`) whenever it is not empty, testing no AI state, action or health; it leaves early only for an object marked removed (`+0x14` bit `0x10`), and the dying state's handler (`0x53E7C0`) and the dying action's (`0x53ECA0`) come after the step in the same tick.
   The steps of `Wait`, `PlayAnim`, `CallFunktion`, `PlaySound` and `Morph` test the owner's life nowhere, and the records' handlers do not call the life test (`0x549080`), so the records that name a dead creature queue as they do a living one's.
   **Seen**: a dead creature in AI state 9, action 6 still reaches the queue check `0x5396A9` every tick (docs/re/evidence/netscript.md, "Dead goblin reaches queue step check every tick").
-- A body whose death's function stands (`0x4A71F0`), whose flags word holds `0x2000`, whose dialogue icon is not `0xFFFF` (including 160,000–180,000), whose `+0x2B7` has bit 8, or whose `+0x200` has bit `0x40` lies on (`0x53ECA0`, lying sub-mode 2; `0x54101B`; docs/re/fight.md, "The bodies' end"; "Dialogues" above): Anducar, his death's function `Ende_teil2`, lies until his queue lifts him.
+- A body whose death's function stands (`0x4A71F0`), whose flags word holds `0x2000`, whose dialogue icon is not `0xFFFF` (including 160,000–180,000), whose `+0x2B7` has bit 8, or whose `+0x200` has bit `0x40` lies on (`0x53ECA0`, lying sub-mode 2; `0x54101B`; docs/re/fight.md, "The bodies' end"; "Dialogues" above).
+  Anducar (`res:17810`, created with `0x45` in `QIS_OnEnter55` and `start_ek`, preserved by `endkampf_go`) lies on by his `+0x1F4` bit `0x2000` after `Ende_teil2` is removed at death, until his queue lifts him (**confirmed** by code and on the data).
 - A `PlayAnim` at its turn (`0x59E151`) waits only while the creature stands in the sub-states `0x64` to `0x66`, so on a dying creature (the action 6) it writes the action 0 of the sub-state `0x65` with its slot at once, and the standing action plays the clip in the same tick in place of the lying clip.
   With more entries waiting, the entry done (`0x59F2AA`) sets the AI's state and its sub-state to 0 (the state 9 is not spared), so the creature stands with health 0, which the life test still counts as dead.
 - A creature standing with health exactly 0 and an AI state other than 1 dies again at the standing action's tail (`0x546060`, the sub-states other than 0 and `0x65` to `0x67`), running its death's functions again at the next tick.
   It sets the AI's state 9 and its sub-state 0, and in a network game the action 6, then tells the network (`0x54D760(0x11A)`; **confirmed** by code).
   A dead creature stands only as a clip lifts it: a queued `PlayAnim` (above) or, outside the mode, the event `0x108` of Shaddar alone ("`PlayAnim`" above); so no script of the campaigns comes to a second death: Anducar's `SetHP` of quest 56 comes 0.5 s into his clip of 4.78 s, and Shaddar's clip 163 at quest 81 is held and never ends ("`PlayAnim`" above).
-  Anducar's clip 144 (`ANDU_ATTACK_SPECIAL01`, 4.78 s at 1) plays past `refresh_a`, whose `SetHP` gives him health first (the timing a **hypothesis**, not traced).
-- `QIS_OnEnter56` queues on the dead Anducar `PlayAnim` 144, two `PlaySound`s, a `Wait`, two `PlaySound`s, a `Wait`, two `PlaySound`s, a `Wait` and `CallFunktion refresh_a`; its `Partikel`s name one creature and act at once.
-  Its waits of `0x5F` −50 share one deadline on the real clock, 0.5 s after the record ran, and `refresh_a` runs with the anim bit clear, the mode ended by the function's own `SetPlayMode`.
-  `refresh_a` gives him health (`SetHP` 100, his body already standing), turns him into the type 183 in place (`Morph` at once: the same object, at the new type's full health, standing as he is alive), arms him, makes him hostile with the death's function `the_end_of_uw` and has him cast a meteor at Vilya.
-  The meteor is ordered on the same object that the `Morph` keeps, so that the type 183 casts it (**hypothesis** by the code, not seen).
+  Anducar's clip 144 (`ANDU_ATTACK_SPECIAL01`, 4.78 s at 1) plays past `refresh_a` (~0.51 s into the clip), whose `SetHP 100` gives him health while sub-state `0x66` still holds, so `0x546060` is never reached (**confirmed** by code).
+- `QIS_OnEnter56` queues on the dead Anducar `PlayAnim` 144, two `PlaySound`s, two `Wait`s, two `PlaySound`s, a `Wait` and `CallFunktion refresh_a` (four `PlaySound`s in all); its nine `Partikel`s name one creature and act at once (**confirmed** on the data).
+  Its waits of `0x5F` −50 share one deadline on the real clock, 0.51 s at most after the record ran, and `refresh_a` runs with the anim bit clear, the mode ended by the function's own `SetPlayMode`.
+  `refresh_a` gives him health (`SetHP` 100, his body already standing), turns him into type 183 in place (`Morph` `0x464170`, keeping the same object and id in `0x464BD0`, at the new type's full health), arms him (`GiveItem 1804`) and makes him hostile with `the_end_of_uw` (**confirmed** by code).
+  It then casts `ECS_METEOR` from that same morphed type-183 object at Vilya (`cpos:res:17790`) before setting her health to 0.
 
 ## Differences from the openheilig table
 

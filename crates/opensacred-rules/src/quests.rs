@@ -908,8 +908,8 @@ pub struct Triggers(BTreeMap<(i32, i32), Vec<TriggerBox>>);
 impl Triggers {
     /// `SetBaseTrigger`: the trigger `name` on the box from the corner `first`, a global cell and
     /// a layer, to the cell `second`, one cell where it is missing; the corners ordered, the
-    /// layer held to 0..16, and the box split at the sectors' edges, each sector's part appended
-    /// to its list.
+    /// layer in 0..=16 else 0, and the box split at the sectors' edges, each sector's part
+    /// appended to its list.
     pub fn set(&mut self, name: &str, first: (i32, i32, i32), second: Option<(i32, i32)>) {
         let (x0, y0, layer) = first;
         let (x1, y1) = second.unwrap_or((x0, y0));

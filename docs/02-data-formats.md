@@ -1026,7 +1026,7 @@ The game loads the tree of its hero's class, as the original does (`Bin\NetScrip
 **113** types occur in the shipped scripts (112 in the Sacred campaign, 87 in Underworld, 96 in MP); 28 never occur, and for 16 of them the client has no `case` at all; 42 and 62 (`NOP`) occur and are swallowed by the default branch.
 Coverage of campaign records: 45 types give 95%, 68 give 99%.
 **Names, confirmed 2026-10-17:** 135 of the 141 types have a keyword, read by `netscript_dump.py` off the five "keyword → type" resolvers of the compiler in the client's `.text` (61 + 60 statements, 7 + 6 quest directives, 3 dialog commands; docs/re/netscript.md); the strings themselves lie in `.data` at file offset 0x54CE78 (`tools/analysis/scripts/kwtab.py`).
-`DelNPC` and `DelOBJ` both compile to 55.
+Two types have two keywords: `DelNPC` and `DelOBJ` both compile to 55, and `Text` and `Text:` both compile to 26 (137 keywords in total for 135 types).
 Without a keyword: 0, 39–42, 47; of these 39 (binds an id to a trigger name, 12,146 records), 40 (the 80-byte dialog table entry, 16,460), 41 (a block selector 1–5, 4,950) and 42 (a no-op in the walker, 4,950) occur.
 Corrections to the earlier reading: 43, 44 and 111 are the dialog commands `ExitDlg`, `DelDlg` and `ToBegin` (not a guard bracket, "the dialog dispatcher" and "end of section"), and 122/123 are the quest sections `SolveTime:` and `Strafen:`, which settles the sacred-sdk/openheilig discrepancy.
 

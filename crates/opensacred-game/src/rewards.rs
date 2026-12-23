@@ -198,8 +198,8 @@ fn numbers(record: &Record) -> Vec<i32> {
     }
 }
 
-/// Whether a record names the hero: by `HERO`, case aside, or by no name, as the scripts' own
-/// rewards do (**hypothesis**: the function's creature, the hero, for a record without a name).
+/// Whether a record names the hero: by `HERO`, case aside, or by no name (nameless `AddGold`
+/// defaults to `"hero"`, `0x94E118`; every reachable `AddExp` names `HERO`).
 fn for_hero(record: &Record) -> bool {
     let RecordBody::Operands(ops) = &record.body else {
         return true;

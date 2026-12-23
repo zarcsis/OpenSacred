@@ -566,7 +566,8 @@ fn corpse_speech(talk: &Talk) -> Speech {
 }
 
 /// Whether the talk opens with the hero `distance` from the creature, `reach` their reach, as the
-/// first step of the hero's AI's state 10 decides (`0x529C60`): at once where the hero stood
+/// first step of the hero's AI's state 10 decides (`0x529C60`; docs/decisions/netscript.md,
+/// "Blocked approach retries and checks trader reach"): at once where the hero stood
 /// within 1.5 times the reach as it began (not `walks`); else once it comes within the reach, or
 /// once its walk to the creature has `ended` within 1.5 times the reach.
 fn opens(distance: f32, reach: f32, walks: bool, ended: bool) -> bool {
@@ -856,7 +857,8 @@ pub(crate) fn shown_text(text: &str) -> String {
     out
 }
 
-/// A text of `global.res` as the window paints it (#2420): its runs, each a stretch of
+/// A text of `global.res` as the window paints it (#2420; docs/decisions/interface.md, "Dialogue
+/// colour parser starts with white as base"): its runs, each a stretch of
 /// [`shown_text`]'s words and its colour, white at first; `<color=AARRGGBB>` the words after it
 /// until another colour's tag, across the line breaks (seen: the new game's first window, its
 /// title white and every paragraph after the tag `0xFFFFFF80` in the original), `<colorl=…>` the
