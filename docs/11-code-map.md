@@ -389,6 +389,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/npcs/states.rs`: The records that change the creatures and objects, read
 - `crates/opensacred-game/src/npcs/striking.rs`: An NPC's strikes and shots
 - `crates/opensacred-game/src/npcs/tests/arming.rs`: Tests of how a creature is armed by the `MakeGroup` rules and by the general maker
+- `crates/opensacred-game/src/npcs/tests/health.rs`: Tests of script `SetHP` handling
 - `crates/opensacred-game/src/npcs/tests/horses.rs`: Tests of an owned horse loaded from a save and guarded from restabling
 - `crates/opensacred-game/src/npcs/tests/hunting.rs`: Tests of what an Underworld hunter earns of its hunted one it kills
 - `crates/opensacred-game/src/npcs/tests/posing.rs`: Tests of how an NPC's model waits

@@ -8,6 +8,7 @@ use opensacred_data::netscript::{Function, Operand};
 use super::*;
 
 mod arming;
+mod health;
 mod horses;
 mod hunting;
 mod posing;
@@ -3300,71 +3301,6 @@ fn a_dead_creatures_queued_clip_plays_while_staying_dead_and_its_queue_runs_on()
     // The rest runs on while the clip plays.
     app.update();
     assert!(app.world().get::<ScriptQueue>(anducar).is_none());
-}
-
-/// `refresh_a`'s `SetHP` 100 on Anducar dead (#2477): a share above 0 lifts a dead creature
-/// of the name at that health, one below 2 leaves it dead, and 0 leaves it as it is; one lifted
-/// dies again at a later 0 of the same run.
-#[test]
-fn a_set_hp_above_0_raises_a_dead_creature_of_its_name() {
-    let mut app = App::new();
-    app.add_plugins(bevy::prelude::MinimalPlugins)
-        .init_resource::<crate::scripts::Healths>()
-        .add_systems(Update, script_healths);
-    let mind = ai::Mind::new(
-        Vec3::ZERO,
-        0x1,
-        (false, false),
-        None,
-        [70.0, 140.0],
-        (76, 2),
-    );
-    let dead = |app: &mut App, name: &str, most: u32| {
-        app.world_mut()
-            .spawn((
-                ScriptName(name.into()),
-                fight::Health {
-                    current: 0,
-                    most,
-                    level: 40,
-                },
-                Dies::default(),
-                Stashed {
-                    mind: mind.clone(),
-                    way: crowd::InTheWay::of(0, 0, None),
-                    lain: 0.0,
-                },
-            ))
-            .id()
-    };
-    let anducar = dead(&mut app, "res:17810", 900);
-    let faint = dead(&mut app, "faint", 100);
-    let kept = dead(&mut app, "kept", 100);
-    let set = |name: &str, share| crate::scripts::SetHealth {
-        name: Some(name.into()),
-        share,
-    };
-    let vilya = dead(&mut app, "res:17790", 3524);
-    app.world_mut().resource_mut::<crate::scripts::Healths>().0 = vec![
-        set("res:17810", 100),
-        set("faint", 1),
-        set("kept", 0),
-        set("res:17790", 1),
-        set("res:17790", 0),
-    ];
-    app.update();
-    let health = |app: &App, entity| app.world().get::<fight::Health>(entity).unwrap().current;
-    assert_eq!(health(&app, anducar), 900);
-    assert!(app.world().get::<Dies>(anducar).is_none());
-    assert!(app.world().get::<ai::Mind>(anducar).is_some());
-    assert_eq!(health(&app, faint), 1);
-    assert!(app.world().get::<Dies>(faint).is_some());
-    assert_eq!(health(&app, kept), 0);
-    assert!(app.world().get::<Dies>(kept).is_some());
-    // Lifted and laid down again by one run, as `the_end_of_uw` does to Vilya.
-    assert_eq!(health(&app, vilya), 0);
-    assert!(app.world().get::<Dies>(vilya).is_some());
-    assert!(app.world().get::<ai::Mind>(vilya).is_some());
 }
 
 #[test]

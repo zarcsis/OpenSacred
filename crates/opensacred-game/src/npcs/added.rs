@@ -652,8 +652,91 @@ impl Npcs {
         if placement.object || placement.made.0 {
             return None;
         }
+        if !self.kept.went.contains_key(&index) && placement.health_share == Some(0) {
+            return None;
+        }
         let made = placement.started || self.played.contains(&index);
         self.kept.away(index, placement.cell, made)
+    }
+
+    /// Where the placement `index` lies dead away from the world: kept as a lying body in
+    /// [`Kept::lies`], or never spawned yet with `health_share == Some(0)` after a `SetHP 0` on a
+    /// held body.
+    fn lies_away(&self, index: usize, placement: &Placement) -> Option<(u32, u32)> {
+        if let Some(cell) = self.kept.lies(index) {
+            return Some(cell);
+        }
+        if placement.object || placement.made.0 || self.kept.out.contains(&index) {
+            return None;
+        }
+        let made = placement.started || self.played.contains(&index);
+        (made && !self.kept.went.contains_key(&index) && placement.health_share == Some(0))
+            .then_some(placement.cell)
+    }
+
+    /// Applies a play-time `SetHP` (`0x48E280`; docs/re/netscript.md, "`SetHP`") to placements of
+    /// `name` (case aside) currently away from the world: updates `Stood` health (killing non-held
+    /// bodies to `None`, keeping held bodies at `0`, or lifting a lying body when `current >= 2`)
+    /// and updates never-spawned started/played placements via `health_share` or `kept.went`.
+    pub(super) fn set_health_away(&mut self, name: &str, share: u32) {
+        for index in 0..self.placements.len() {
+            let placement = &mut self.placements[index];
+            if placement.object
+                || placement.made.0
+                || self.kept.out.contains(&index)
+                || !placement
+                    .name
+                    .as_deref()
+                    .is_some_and(|own| own.eq_ignore_ascii_case(name))
+            {
+                continue;
+            }
+            let holds_body = placement.dialogue
+                || placement.talk.is_some()
+                || placement.creature.2 & opensacred_rules::undead::LIES_ON != 0;
+            match self.kept.went.get_mut(&index) {
+                Some(entry) => {
+                    let Some(stood) = entry else {
+                        continue;
+                    };
+                    if stood.lies() {
+                        if share == 0 {
+                            continue;
+                        }
+                        let mut updated = stood.health;
+                        set_health_share(&mut updated, share);
+                        if updated.current >= 2 {
+                            stood.health = updated;
+                        } else {
+                            stood.health.most = updated.most;
+                        }
+                    } else {
+                        set_health_share(&mut stood.health, share);
+                        if stood.health.current == 0 && !holds_body {
+                            *entry = None;
+                            self.queues.remove(&index);
+                            self.left.remove(&index);
+                        }
+                    }
+                }
+                None => {
+                    if !(placement.started || self.played.contains(&index)) {
+                        continue;
+                    }
+                    if share == 0 {
+                        if holds_body {
+                            placement.health_share = Some(0);
+                        } else {
+                            self.kept.went.insert(index, None);
+                            self.queues.remove(&index);
+                            self.left.remove(&index);
+                        }
+                    } else {
+                        placement.health_share = Some(share);
+                    }
+                }
+            }
+        }
     }
 
     /// The scripts' groups that hold a creature living away from the world
@@ -685,7 +768,7 @@ impl Npcs {
             })
             .find_map(|(index, placement)| {
                 self.lives_away(index, placement)
-                    .or_else(|| self.kept.lies(index))
+                    .or_else(|| self.lies_away(index, placement))
             })
     }
 
@@ -980,9 +1063,22 @@ pub(super) fn region_changes(
     }
 }
 
-/// Carries out the scripts' `SetHP`s (`0x48E280`, #1001): the creatures of the name, the hero for
-/// none, take the share of their most health, truncated; a creature of none dies, as by no
-/// player's hand (it drops nothing).
+/// Sets `health.current` to `share` % of `health.most`, truncated, after initializing
+/// `health.most` to `(level + 1) * 100` where it is below 1 (`0x48E280`; docs/re/netscript.md,
+/// "`SetHP`").
+fn set_health_share(health: &mut fight::Health, share: u32) {
+    if health.most < 1 {
+        health.most = health.level.saturating_add(1).saturating_mul(100);
+    }
+    let current = u64::from(health.most) * u64::from(share) / 100;
+    health.current = u32::try_from(current).unwrap_or(health.most);
+}
+
+/// Carries out the scripts' `SetHP`s (`0x48E280`, #1001; docs/re/netscript.md, "`SetHP`"): the
+/// creatures of the name (in the world or away), or the hero for none, take the share of their
+/// most health (initializing most health `< 1` to `(level + 1) * 100`), truncated; a living
+/// creature or hero taken to `0` dies as by no player's hand, and a dead one taken to at least `2`
+/// is lifted (`0x54E6D0`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -990,6 +1086,7 @@ pub(super) fn region_changes(
 pub(crate) fn script_healths(
     mut commands: Commands,
     healths: Option<ResMut<crate::scripts::Healths>>,
+    mut npcs: Option<ResMut<Npcs>>,
     mut creatures: Query<(
         Entity,
         &ScriptName,
@@ -997,7 +1094,16 @@ pub(crate) fn script_healths(
         Option<&Stashed>,
         Has<Dies>,
     )>,
-    mut heroes: Query<&mut fight::Health, (With<hero::Body>, Without<ScriptName>)>,
+    mut heroes: Query<
+        (
+            Entity,
+            &mut hero::Body,
+            &mut fight::Health,
+            Has<Dies>,
+            Has<hero::Fallen>,
+        ),
+        Without<ScriptName>,
+    >,
 ) {
     let Some(mut healths) = healths else {
         return;
@@ -1006,17 +1112,37 @@ pub(crate) fn script_healths(
     // Underworld's `the_end_of_uw` lifts Vilya at 1 % and lays her down again at 0.
     let mut lifted = HashSet::new();
     for set in std::mem::take(&mut healths.0) {
-        // Not followed (#6038): SetHP (0x48E280) initializes most health < 1 to (level + 1) * 100,
-        // reaches away placements, and kills/lifts the hero at 0 or >= 2.
         let Some(name) = &set.name else {
-            for mut health in &mut heroes {
-                health.current = health.most * set.share / 100;
+            for (entity, mut body, mut health, has_dies, has_fallen) in &mut heroes {
+                let dead = (has_dies || has_fallen) && !lifted.contains(&entity);
+                if dead {
+                    if set.share == 0 {
+                        continue;
+                    }
+                    set_health_share(&mut health, set.share);
+                    if health.current >= 2 {
+                        body.halt();
+                        commands.entity(entity).remove::<(Dies, hero::Fallen)>();
+                        lifted.insert(entity);
+                        bevy::log::info!(
+                            "npcs: the scripts raise the hero at {}/{}",
+                            health.current,
+                            health.most
+                        );
+                    }
+                    continue;
+                }
+                set_health_share(&mut health, set.share);
+                if health.current == 0 {
+                    commands.entity(entity).insert(Dies::unkilled());
+                    lifted.remove(&entity);
+                }
             }
             bevy::log::info!("npcs: the scripts set the hero's health to {} %", set.share);
             continue;
         };
         for (entity, named, mut health, stashed, dead) in &mut creatures {
-            if &named.0 != name {
+            if !named.0.eq_ignore_ascii_case(name) {
                 continue;
             }
             let dead = dead && !lifted.contains(&entity);
@@ -1027,7 +1153,7 @@ pub(crate) fn script_healths(
                 if set.share == 0 {
                     continue;
                 }
-                health.current = health.most * set.share / 100;
+                set_health_share(&mut health, set.share);
                 if let Some(stashed) = stashed
                     && health.current >= 2
                 {
@@ -1041,7 +1167,7 @@ pub(crate) fn script_healths(
                 }
                 continue;
             }
-            health.current = health.most * set.share / 100;
+            set_health_share(&mut health, set.share);
             bevy::log::info!(
                 "npcs: the scripts set {name}'s health to {}/{}",
                 health.current,
@@ -1051,6 +1177,9 @@ pub(crate) fn script_healths(
                 commands.entity(entity).insert(Dies::unkilled());
                 lifted.remove(&entity);
             }
+        }
+        if let Some(npcs) = npcs.as_deref_mut() {
+            npcs.set_health_away(name, set.share);
         }
     }
 }
