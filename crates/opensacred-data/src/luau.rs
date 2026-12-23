@@ -37,6 +37,11 @@ pub struct Index {
     /// index written before it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub places: BTreeMap<String, Vec<i32>>,
+    /// The quests' ids by their lower-cased names (`0xAABF18`; docs/re/netscript.md, "Quests"),
+    /// excluding quest 0: used by `ExitQuest` and `LoseQuest` (`0x48EE20`) when a `0x01` operand
+    /// names a quest. None in an index written before it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub quest_names: BTreeMap<String, u32>,
 }
 
 /// Where a `Teleport` leads, as its record names it: its last operand of the tags `0x04`,

@@ -418,9 +418,21 @@ fn dispatch(
                 Value::String(var) => var.to_string_lossy(),
                 _ => String::new(),
             };
-            Ok(Value::Number(f64::from(
-                host.borrow_mut().var(&var).unwrap_or(0),
-            )))
+            // A two-argument `var(expr, default)` carries a `NumStr` expression (`0x473C48`):
+            // expand `+Var(…)` through `ConstructVar` (`0x460720`, deleting unset inner vars) and
+            // fall back to `default` when the outer variable is missing.
+            let fallback = match args.get(1) {
+                Some(Value::Integer(n)) => i32::try_from(*n).ok(),
+                Some(Value::Number(n)) => record::int(*n),
+                _ => None,
+            };
+            let key = if fallback.is_some() {
+                expand(&var, |name| host.borrow_mut().var(name))
+            } else {
+                var
+            };
+            let value = host.borrow_mut().var(&key).or(fallback).unwrap_or(0);
+            Ok(Value::Number(f64::from(value)))
         }
         "truncated" => Ok(Value::Nil),
         _ => {
@@ -919,6 +931,48 @@ mod tests {
             "POOL1_HQ__0"
         );
         assert_eq!(expand("no+var(end", |_| Some(7)), "no+var(end");
+    }
+
+    #[test]
+    fn var_with_fallback_expands_inner_vars_and_preserves_default_when_outer_unset() {
+        let (runtime, _) = runtime(&[(
+            "expr.luau",
+            "local t = {}\n\
+             t.run = function()\n\
+               touch({ a = var(\"A+Var(B)\", -1), b = var(\"OUTER\", -1), c = var(\"MISSING\") })\n\
+               return true\n\
+             end\nreturn t",
+        )]);
+        struct Vars(BTreeMap<String, i32>, Vec<Operand>);
+        impl Host for Vars {
+            fn record(&mut self, _name: &str, operands: &[Operand], _ran: &[bool]) -> Handled {
+                self.1.extend(operands.iter().cloned());
+                Handled::Done
+            }
+            fn var(&mut self, name: &str) -> Option<i32> {
+                self.0.get(name).copied()
+            }
+        }
+        let read = |vars: &[(&str, i32)]| -> (f64, f64, f64) {
+            let mut host = Vars(
+                vars.iter().map(|&(k, v)| (k.to_owned(), v)).collect(),
+                Vec::new(),
+            );
+            assert_eq!(runtime.call("run", &mut host).ok(), Some(Outcome::Ran));
+            let Operand::Tags(tags) = &host.1[0] else {
+                panic!("expected tags");
+            };
+            let num = |k| match tags.get(k) {
+                Some(Operand::Number(n)) => *n,
+                other => panic!("expected number for {k}, got {other:?}"),
+            };
+            (num("a"), num("b"), num("c"))
+        };
+        // Unset inner `B` expands to "" (`"A"` = 5, not `"A0"`), unset literal `"OUTER"` keeps -1,
+        // 1-arg `var("MISSING")` stays 0.
+        assert_eq!(read(&[("A", 5), ("A0", 99)]), (5.0, -1.0, 0.0));
+        // Set inner `B = 1` with unset outer `"A1"` keeps -1 (not 0); set `"OUTER"` returns 9.
+        assert_eq!(read(&[("B", 1), ("OUTER", 9)]), (-1.0, 9.0, 0.0));
     }
 
     #[test]
