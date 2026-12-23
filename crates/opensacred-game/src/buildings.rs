@@ -319,6 +319,8 @@ impl Buildings {
             self.set(left, OUTSIDE);
         }
         if let Some((building, floor)) = entered {
+            // Not followed (#6158): 0x63A160 keeps a building's state out of INSIDE (2) at an
+            // entrance while a closed door lies in the 5x5 cells around it.
             self.set(
                 building,
                 1u8.checked_shl(u32::from(floor)).unwrap_or(INSIDE),

@@ -27,11 +27,12 @@
 //! event's cell", #3089), so that one on a building's floor is found far below its drawn floor,
 //! from that floor; an event on a floor neither blinks, nor sparks, nor lays its box.
 //!
-//! A click sends the hero by a way to the event's point, on the event's floor, unless its cell
-//! lies less than 2 from the event's (`0x53B7A6`–`0x53B945`, [`event_point`], [`walks_to`], #3839;
-//! docs/re/containers.md, "The walk"), in place of the cell that the click picks; as it arrives,
+//! A click sends the hero by a searched way to the event's point, on the event's floor, unless
+//! its cell lies less than 2 from the event's (`0x53B7A6`–`0x53B945`, [`event_point`],
+//! [`walks_to`]; docs/re/containers.md, "The walk"; docs/decisions/movement.md, "Mouse events
+//! reached by a searched way"), in place of the cell that the click picks; as it arrives,
 //! wherever its walk ended, it searches the event only where it reaches the event's point by a
-//! straight way, or cramped from near it (`0x53BB60`, [`reaches`], #3086).
+//! straight way, or cramped from near it (`0x53BB60`, [`reaches`]).
 
 use std::collections::HashSet;
 
@@ -322,7 +323,8 @@ fn pick(
         debug!("stashes: the hero goes to search {stash} from {point}");
         if walks_to(crate::paths::cell_of(here.x, here.z), event.cell) {
             // On the event's floor: the ground's, or the hero's own, from which alone one on a
-            // building's floor is found.
+            // building's floor is found (docs/decisions/movement.md, "Mouse events reached by a
+            // searched way").
             let level = if event.floor == 0 { None } else { body.level() };
             body.send_onto(Vec3::new(point.x, here.y, point.y), level);
         } else {

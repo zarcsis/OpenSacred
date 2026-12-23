@@ -187,6 +187,8 @@ pub fn gather(
         ),
     >,
 ) {
+    // Not followed (#6157): a creature taking itself off the timer past 6,900 is unlinked from its
+    // cell's chain (0x5FC8B0) until its first active update (0x44BA20-0x44BBA9).
     crowd.cells.clear();
     for (entity, transform, way, body, object, follower) in &creatures {
         let mut way = *way;

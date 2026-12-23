@@ -400,10 +400,10 @@ fn hire_summoned(world: &mut World, summoning: Summoning, at: Vec3) {
     }
 }
 
-/// A summoned follower's flags word takes bit 0 after its hiring (`0x5B4216`; seen in the
-/// original, #1013: the Vampiress's wolf of the flags `0x101`), so that it stops its master's
-/// steps as a hostile creature does (`0x4F7E10`, docs/re/movement.md, "The objects in the
-/// way"); the hero's hostiles are taken by their sides (`crowd::look`), which it is not of.
+/// A summoned follower's flags word takes bit 0 after its hiring (`0x5B4216`; docs/re/movement.md,
+/// "The objects in the way"); `Crowd::stops` still spares the hero's own followers (`+0x39C`
+/// pointing to the stepper). The hero's hostiles are taken by their sides (`crowd::look`), which
+/// it is not of.
 fn summoned(world: &mut World, entity: Entity) {
     let Ok(mut creature) = world.get_entity_mut(entity) else {
         return;

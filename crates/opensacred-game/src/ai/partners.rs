@@ -277,6 +277,9 @@ pub(super) fn reaim(
             })
             .collect()
     };
+    // Not followed (#6162): 0x4F5CFF-0x4F5E62 stops a riding linked partner (unless AI state 1, 4,
+    // 8 or 12) when the walk ends nearer than +0x176, and skips the non-riding stop in AI
+    // sub-states 2 and 3.
     for (transform, mind, mut walk) in &mut queries.p1() {
         let Some(partner) = mind.partner else {
             continue;
@@ -317,6 +320,8 @@ pub(super) fn reaim(
 /// of cells that no creature stops, the point's own cell passing closed (`0x4FCC80`).
 pub(super) fn reaches(here: Vec3, level: Level, to: Spot, heights: &Heights) -> bool {
     let floor = heights.floor_number(level);
+    // Not followed (#6165): own-id 0x4FCC80 for NPCs (id > 16) skips creatures but still stops at
+    // unpatched category-4 objects (0x4F7E10).
     paths::straight(here.xz(), Vec2::new(to.x, to.y), |cell| {
         line_passes(heights, floor, cell, |cell, at| {
             heights.walkable_on(cell, at)

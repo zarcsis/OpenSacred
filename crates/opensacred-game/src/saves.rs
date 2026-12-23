@@ -412,12 +412,12 @@ pub struct Windows {
     pub inventory: bool,
 }
 
-/// Where the hero was going as a save keeps it (#3742): its target's point and, where a click
-/// chose the level it lies on, that level's floor, 0 the ground; as the original's creature's
-/// record keeps its moving action with its point and floor (`+0x150` to `+0x1A3`, `0x54B3D0`), so
-/// that a load walks on to the same target. Its way is found anew from where it stands, as the
-/// original's search for the player's way runs again every half a second (docs/re/movement.md,
-/// "Searching again (`0x4F4770`)").
+/// Where the hero was going as a save keeps it: its target's point and, where a click chose the
+/// level it lies on, that level's floor, 0 the ground; as the original's creature's record keeps
+/// its moving action with its point and floor (`+0x150` to `+0x1A3`, `0x54B3D0`), so that a load
+/// walks on to the same target. Its way is found anew from where it stands
+/// (docs/decisions/movement.md, "Way found anew at a load", "Loads drop backwards gait and NPC
+/// placement marks").
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Walk {
     pub to: (f32, f32, f32),
@@ -1714,8 +1714,8 @@ fn restore(world: &mut bevy::prelude::World) {
     });
 }
 
-/// Sends a loaded hero on to where it was going ([`Walk`], #3742), once it has landed where the
-/// load put it back.
+/// Sends a loaded hero on to where it was going ([`Walk`]; docs/decisions/movement.md, "Way found
+/// anew at a load"), once it has landed where the load put it back.
 fn walk_on(
     mut commands: Commands,
     walk: Res<WalkOn>,

@@ -462,6 +462,8 @@ pub fn animate(
             let node = moving.unwrap_or(clips.idle);
             // The clips change through transitions, which blend them (`stance`); a walk's and a
             // run's play at its pace too (`0x413610`, #599).
+            // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion
+            // factor in [0.8, 5), including a search finding a factored clip in play.
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
             // A risen undead starts from the last pose of the dying clip it lay by ([`rise_from`]).
             let lying = lay.and_then(|Lay(slot)| {

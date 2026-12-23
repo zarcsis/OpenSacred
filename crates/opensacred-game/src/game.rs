@@ -806,6 +806,8 @@ fn load(
     hero.hit = clips.hit;
     hero.talk = clips.talk;
     hero.soaring = clips.soaring;
+    // Kept as floating-point world units a second (docs/decisions/movement.md, "Walk and run
+    // speeds kept as floats").
     hero.speeds = record.speed.map(|s| f32::from(s) * hero.pace * speed);
     if game.walking {
         hero.walking = true;

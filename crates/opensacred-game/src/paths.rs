@@ -1,12 +1,12 @@
-//! The hero's way around what blocks it (docs/re/movement.md). The client finds a way from the
-//! hero's cell to the target's by a search of the fewest steps over the walkable cells of a
-//! 64 × 64 window (`0x421B90`), on the hero's layer and, through the doors, the others; the game
-//! does the same (`opensacred_rules::ways`), at each order and again as the walker moves
-//! ([`Planned`]), and heads for the farthest cell of the way on its layer that it reaches in a
-//! straight line over the way's own cells, so that the hero does not zigzag from cell centre to
-//! cell centre. The creatures' ways are searched and walked the same (`npcs`), a far target's a leg
-//! at a time ([`leg`]), and the straight lines' tests ([`straight`], [`clear`], [`laser_reaches`])
-//! serve the other modules.
+//! The hero's way around what blocks it (docs/re/movement.md). The game searches a way of the
+//! fewest steps over the walkable cells of a 64 × 64 window (`opensacred_rules::ways`, departing
+//! from the original's weighted 55 × 55 search `0x4F8AF0`; docs/decisions/movement.md, "Way
+//! searched by the fewest steps"), on the walker's layer and through the doors onto the others,
+//! at each order and again as the walker moves ([`Planned`]), and heads for the farthest cell of
+//! the way on its layer that it reaches in a straight line over the way's own cells
+//! (docs/decisions/movement.md, "Walking the way by straight lines"). The creatures' ways are
+//! searched and walked the same (`npcs`), a far target's a leg at a time ([`leg`]), and the
+//! straight lines' tests ([`straight`], [`clear`], [`laser_reaches`]) serve the other modules.
 
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -227,9 +227,9 @@ impl<L: Copy + PartialEq> Planned<L> {
     /// original's moving action tests it at each tick (`0x4F4770`, `0x4F5EFF` to `0x4F5FF7`):
     /// once `every` has passed (the third test), and a way of cells once the walker has stepped
     /// off the cell it was searched from, where the original's walker searches again as it
-    /// passes its way's first point, a cell on (the fourth), about once a cell (seen, #2014). A
-    /// straight course, the original's way of two points, the walker and its target, which the
-    /// fourth test never takes, by the time alone.
+    /// passes its way's first point, a cell on (the fourth; docs/decisions/movement.md, "Walking
+    /// the way by straight lines"). A straight course, the original's way of two points, the
+    /// walker and its target, which the fourth test never takes, by the time alone.
     pub fn due(&mut self, here: Cell, seconds: f32, every: f32) -> bool {
         self.age += seconds;
         self.age >= every || matches!(self.course, Course::Way(..)) && here != self.from
@@ -263,7 +263,8 @@ impl<L: Copy + PartialEq> Planned<L> {
     /// cell to cell (`0x4F4770`); ours, which heads for the farthest place of its way that it
     /// sees ([`follow`]), so does not turn between two ways of as many steps, nor off a straight
     /// line onto a way whose first step from where it stands is to its cell's centre, and turns
-    /// where something has stepped into its way or a shorter way has opened.
+    /// where something has stepped into its way or a shorter way has opened
+    /// (docs/decisions/movement.md, "Walking the way by straight lines").
     pub fn again<K: PartialEq>(
         self,
         found: Option<Self>,
@@ -317,8 +318,9 @@ impl<L: Copy + PartialEq> Planned<L> {
 
 /// The course of a walker at `position` on `layer` ordered to `target`, on level `onto` when
 /// given: straight when `line` and the line to the target is clear on its layer and the target is
-/// on it, else the way that the search finds; `None` when the target cannot be reached. A place's
-/// layer is `level` of its `L`, which may carry more than the layer.
+/// on it (docs/decisions/movement.md, "Straight line kept to the target's floor", "Walking the way
+/// by straight lines"), else the way that the search finds; `None` when the target cannot be
+/// reached. A place's layer is `level` of its `L`, which may carry more than the layer.
 ///
 /// The original's line runs from cell to cell (`0x4FABE0`'s first loop, each cell and, where it
 /// steps diagonally, the cells beside the corner through `0x4FAA60`), so that a walker standing
@@ -338,6 +340,8 @@ pub fn course<L: Copy + Eq + Hash, K: PartialEq>(
     neighbours: impl Fn((Cell, L)) -> Vec<(Cell, L)>,
     level: impl Fn(L) -> K,
 ) -> Option<Course<L>> {
+    // Not followed (#6160): 0x4FABE0 returns no way whenever the walker's or target's cell lies
+    // outside 0..6400 (0x1900) along either axis.
     let (from, to) = (position.xz(), target.xz());
     let arrives = |at: L| onto.as_ref().is_none_or(|onto| level(at) == *onto);
     let on = |cell| walkable(cell, layer);
@@ -381,7 +385,8 @@ pub fn course_beside<L: Copy + Eq + Hash, K: PartialEq>(
     ))
 }
 
-/// What a walker at `position` on `layer` does next on its `course` to `target`: straight on;
+/// What a walker at `position` on `layer` does next on its `course` to `target`
+/// (docs/decisions/movement.md, "Walking the way by straight lines"): straight on;
 /// or along its way, through the door it stands on onto the way's next layer, else for the
 /// farthest place of the way on its layer that it reaches in a straight line over the way's own
 /// cells, past corners between cells it may step on (`walkable`), and for the target itself once

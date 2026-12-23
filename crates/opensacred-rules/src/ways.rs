@@ -1,12 +1,13 @@
 //! The ways and the cells in the way (docs/re/movement.md): the search of the fewest steps over
-//! the walkable cells of a 64 × 64 window (`0x421B90`), on a layer and, through the doors, the
-//! others, and which changes of floor the search over floor numbers takes (`0x4F8AF0`, [`change`]);
-//! the search's goal (`0x4F8560`, [`goal`]), its leg toward a far target (`0x4FABE0`, [`nearer`])
-//! and its line where no way leads (`0x4FB44A`, [`no_way_end`]); the straight line's test of the
-//! cells it crosses, and the original's test of a straight way by whole cells with its way round
-//! a closed cell (`0x4FCC80`); a door's points ([`DoorPoints`]); and who stops whose step into a
-//! cell that another creature holds (`0x4F7E10`, "The objects in the way"), with the creatures'
-//! flags words that tell it, as the scripts' tags make them ([`flags_word`], [`state_word`]).
+//! the walkable cells of a 64 × 64 window (departing from `0x4F8AF0`; docs/decisions/movement.md,
+//! "Way searched by the fewest steps"), on a layer and, through the doors, the others, and which
+//! changes of floor the search over floor numbers takes (`0x4F8AF0`, [`change`]); the search's
+//! goal (`0x4F8560`, [`goal`]), its leg toward a far target (`0x4FABE0`, [`nearer`]) and its line
+//! where no way leads (`0x4FB44A`, [`no_way_end`]); the straight line's test of the cells it
+//! crosses, and the original's test of a straight way by whole cells with its way round a closed
+//! cell (`0x4FCC80`); a door's points ([`DoorPoints`]); and who stops whose step into a cell that
+//! another creature holds (`0x4F7E10`, "The objects in the way"), with the creatures' flags words
+//! that tell it, as the scripts' tags make them ([`flags_word`], [`state_word`]).
 //! `opensacred-game` (`paths`, `crowd`) keeps the world's points, the cells that the creatures
 //! stand on and the systems that walk them; this module is the rules alone.
 
@@ -15,8 +16,9 @@ use std::hash::Hash;
 
 use crate::Cell;
 
-/// The side of the window the search covers, in cells, around the start's cell (`0x421B90`): from
-/// half of it before the start's cell to one less after it along each axis.
+/// The side of the window the search covers, in cells, around the start's cell (from half of it
+/// before the start's cell to one less after it along each axis; docs/decisions/movement.md,
+/// "Way searched by the fewest steps").
 pub const WINDOW: i32 = 64;
 /// [`WINDOW`] as an array dimension for the search's fixed-window head table.
 const WINDOW_SIDE: usize = 64;
@@ -82,7 +84,8 @@ pub fn path_beside<L: Copy + Eq + Hash>(
 
 /// The places from `from` to the first place in a cell that `ends` takes on a layer that `arrives`
 /// takes, of the fewest steps, within the window around `from`'s cell; `None` where `to` lies
-/// outside the window or none is reached.
+/// outside the window or none is reached (docs/decisions/movement.md, "Way searched by the fewest
+/// steps").
 fn search<L: Copy + Eq>(
     from: (Cell, L),
     to: Cell,
@@ -188,10 +191,10 @@ const LEG_STEPS: std::ops::RangeInclusive<i32> = 2..=27;
 
 /// The cell that a creature's way's search from `from` heads for, its target `to` (`0x4FABE0`,
 /// docs/re/movement.md, "The way"): a target farther than 25 cells along an axis it first brings
-/// nearer along the line to a leg, the first of the cells `from + ⌊span · k / d⌋` for `k` from
-/// 27 down to 2 that it may stand on (`walkable`, the test of `0x4EBCA0` on the target's floor),
-/// `d` the distance in cells rounded to the nearest, plus 1; where none may be, the cell of `k`
-/// 2 all the same.
+/// nearer along the line to a leg, the first of the cells `from + trunc(span · k / d)` (signed
+/// integer division truncated toward zero) for `k` from 27 down to 2 that it may stand on
+/// (`walkable`, the test of `0x4EBCA0` on the target's floor), `d` the distance in cells rounded
+/// to the nearest, plus 1; where none may be, the cell of `k` 2 all the same.
 pub fn nearer(from: Cell, to: Cell, walkable: impl Fn(Cell) -> bool) -> Cell {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     if dx.abs().max(dy.abs()) <= NEARER_THAN {
@@ -549,8 +552,9 @@ fn round(before: Cell, closed: Cell, beyond: Cell, passes: impl Fn(Cell) -> bool
     way(&mut (start..start + 8)) || way(&mut (start..start + 8).rev())
 }
 
-/// The walkable neighbours of `cell` on one layer, by `walkable`: round a corner, not between two
-/// cells that touch at it.
+/// The walkable neighbours of `cell` on one layer, by `walkable`: round a corner, never cutting a
+/// diagonal when either orthogonal neighbour is closed (docs/decisions/movement.md, "Way never
+/// cuts a corner").
 pub fn around(cell: Cell, walkable: impl Fn(Cell) -> bool) -> impl Iterator<Item = Cell> {
     STEPS.iter().filter_map(move |&(dx, dy)| {
         let next = (cell.0 + dx, cell.1 + dy);
@@ -571,8 +575,8 @@ const CORNER: f32 = 2e-3;
 /// for the cell of `a`.
 ///
 /// Every cell the line passes through counts, cell by cell along it, and where it passes a
-/// corner, the two cells beside the corner too: a hero cannot slip between two cells that touch
-/// at a corner.
+/// corner, the two cells beside the corner too: a hero cannot cut a corner where either side is
+/// closed (docs/decisions/movement.md, "Way never cuts a corner").
 pub fn clear(a: Point, b: Point, walkable: impl Fn(Cell) -> bool) -> bool {
     clear_by(a, b, &walkable, &walkable)
 }
@@ -580,7 +584,8 @@ pub fn clear(a: Point, b: Point, walkable: impl Fn(Cell) -> bool) -> bool {
 /// Whether the straight line from `a` to `b` crosses only cells that `crossed` takes, but for
 /// the cell of `a`, and passes a corner only between two cells that `beside` takes: as
 /// [`clear`], for a line that keeps to some cells, a way's, while a corner it passes needs only
-/// cells that may be walked on beside it, as the way's own diagonal steps do ([`around`]).
+/// cells that may be walked on beside it, as the way's own diagonal steps do ([`around`];
+/// docs/decisions/movement.md, "Way never cuts a corner").
 pub fn clear_by(
     a: Point,
     b: Point,

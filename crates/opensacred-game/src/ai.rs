@@ -1037,9 +1037,13 @@ pub(crate) fn way_onto(
     heights: &Heights,
 ) -> bool {
     let from = paths::cell_of(here.x, here.z);
+    // Not followed (#6160): 0x4FABE0 returns no way whenever the walker's or target's cell lies
+    // outside 0..6400 (0x1900) along either axis.
     let to = opensacred_rules::ways::nearer(from, paths::cell_of(to.x, to.y), |cell| {
         heights.walkable_on(cell, level)
     });
+    // Not followed (#6155): 0x4F8AF0 and 0x4F9410 ask 0x4F8560 first so an NPC ordered to a closed
+    // cell paths beside it or stops when already adjacent.
     paths::path_onto(
         (from, (level, false)),
         to,
@@ -1566,6 +1570,8 @@ fn think(
         if let Some(fidget) = thought.fidget {
             fidgets.push((entity, fidget));
         }
+        // Not followed (#6164): 0x54EA30 tests a straight way (0x4FCC80 at 0x54F261, own id, flag
+        // 0) before ordering an idle stroll.
         if let Some(step) = thought.step {
             let target = point(step, here.y);
             match (mind.group, mind.enter) {
