@@ -1174,7 +1174,7 @@ fn border() -> [(u32, Node, [bool; 2]); 8] {
                 None,
                 Some(6.0),
             ),
-            [false, false],
+            [false, true],
         ),
         // The left and the right down the whole height, 6 wide.
         (
@@ -2113,5 +2113,12 @@ mod tests {
         let at_night = lines_at(&mut world, Clock::at(0, 0));
         assert_eq!(at_320, at_night);
         assert_ne!(at_320, at_321);
+    }
+
+    #[test]
+    fn tooltip_border_flips_bottom_bar_vertically() {
+        let pieces = border();
+        assert_eq!(pieces[0].2, [false, false]);
+        assert_eq!(pieces[1].2, [false, true]);
     }
 }

@@ -801,21 +801,17 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         .filter_map(|key| texts.and_then(|texts| texts.named(key)))
         .map(|text| controls.map_or_else(|| text.to_owned(), |controls| controls.quoted(text)))
         .collect();
-    let lines: Vec<String> = raw.iter().map(|text| shown_text(text)).collect();
-    // The texts as their colours' tags paint them, a line between them (#2420).
-    let mut runs: Vec<(String, Color)> = Vec::new();
-    for (index, text) in raw.iter().enumerate() {
-        if index > 0 {
-            runs.push(("\n".to_owned(), WORDS));
-        }
-        runs.extend(painted(text));
-    }
+    // `0x6E70D0` concatenates `0xAB6974` entries directly into `0xAB4974` with no separator before
+    // parsing `<n>` and `<color=…>` tags (`0x673AD0`, `0x64E9C0`).
+    let combined = raw.concat();
+    let text = shown_text(&combined);
+    let runs = painted(&combined);
     // Both NPC talks (`0x52BBC1`–`0x52BBDC`) and hero `Popup` talks (`0x52C7FB`–`0x52C813`) open
     // no window when the resolved text is empty (`strlen(0xAB4974) == 0`; docs/re/netscript.md,
     // "The other kinds, the waits and the cinema"), while any `PlaySound` recorded by the dialogue
     // function still plays (`0x4A9730`).
     voice(world, &window.sounds, creature);
-    if lines.iter().all(String::is_empty) {
+    if text.is_empty() {
         info!("talk: {dialogue} shows no text");
         end(world, hero, creature);
         return;
@@ -856,7 +852,7 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         .collect();
     info!(
         "talk: {dialogue} shows {} texts and {} buttons",
-        lines.len(),
+        raw.len(),
         buttons.len()
     );
     let font: Handle<Font> = world.resource::<AssetServer>().load_tracked(FONT);
@@ -881,7 +877,6 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         (image, rect)
     });
     let functions = buttons.iter().map(|(_, f)| f.clone()).collect();
-    let text = lines.join("\n");
     let width = WIDTH + beside(portrait.as_ref());
     let frame = world
         .get_resource::<UiImages>()
@@ -1185,11 +1180,10 @@ fn beside(portrait: Option<&Portrait>) -> f32 {
     portrait.map_or(0.0, |(_, [_, _, w, _])| f32::from(*w) + BESIDE_PORTRAIT)
 }
 
-/// The pieces of the window's frame (#1458) about a window `width` wide: the edges across at the
-/// top and, turned about, at the bottom, the edges down at the sides, and the corners, each image
-/// on its node, placed about the window's rectangle as the original's frames show them; each
-/// node's size given, as an image's node along an edge would keep its picture's size.
-pub(crate) fn frame(images: &UiImages, assets: &AssetServer, width: f32) -> Vec<(ImageNode, Node)> {
+/// The eight border pieces' image indices, flip flags and layout nodes around a dialogue window
+/// (`0x727B30`): top corners at `top: -11`, bottom corners at `H - 8` (`bottom: -10` for 18 px
+/// height).
+fn frame_layout(width: f32, across_h: f32, down: f32, corner: Vec2) -> [(u32, [bool; 2], Node); 8] {
     let at = |[left, right, top, bottom]: [Option<f32>; 4], (width, height): (Val, Val)| Node {
         position_type: PositionType::Absolute,
         left: left.map_or(Val::Auto, Val::Px),
@@ -1200,10 +1194,8 @@ pub(crate) fn frame(images: &UiImages, assets: &AssetServer, width: f32) -> Vec<
         height,
         ..default()
     };
-    let across = (Val::Px(width - 4.0), Val::Px(images.size(EDGE_ACROSS).y));
-    let down = images.size(EDGE_DOWN).x;
+    let across = (Val::Px(width - 4.0), Val::Px(across_h));
     let side = (Val::Px(down), Val::Percent(100.0));
-    let corner = images.size(CORNER);
     let corner = (Val::Px(corner.x), Val::Px(corner.y));
     [
         (
@@ -1239,14 +1231,27 @@ pub(crate) fn frame(images: &UiImages, assets: &AssetServer, width: f32) -> Vec<
         (
             CORNER,
             [true, true],
-            at([Some(-13.0), None, None, Some(-11.0)], corner),
+            at([Some(-13.0), None, None, Some(-10.0)], corner),
         ),
         (
             CORNER,
             [false, true],
-            at([None, Some(-14.0), None, Some(-11.0)], corner),
+            at([None, Some(-14.0), None, Some(-10.0)], corner),
         ),
     ]
+}
+
+/// The pieces of the window's frame (#1458) about a window `width` wide: the edges across at the
+/// top and, turned about, at the bottom, the edges down at the sides, and the corners, each image
+/// on its node, placed about the window's rectangle as the original's frames show them (`0x727B30`);
+/// each node's size given, as an image's node along an edge would keep its picture's size.
+pub(crate) fn frame(images: &UiImages, assets: &AssetServer, width: f32) -> Vec<(ImageNode, Node)> {
+    frame_layout(
+        width,
+        images.size(EDGE_ACROSS).y,
+        images.size(EDGE_DOWN).x,
+        images.size(CORNER),
+    )
     .into_iter()
     .filter_map(|(index, [flip_x, flip_y], node)| {
         let (file, rect, [turned_x, turned_y]) = images.turned_part(index)?;
@@ -2880,5 +2885,60 @@ mod tests {
         assert_eq!(node.row_gap, Val::Px(FOOT));
         assert_eq!(node.column_gap, Val::Px(BUTTON_GAP));
         assert!(app.world().get_entity(root).is_ok());
+    }
+
+    #[test]
+    fn appended_text_records_concatenate_without_newline_and_carry_colour_state() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_resource::<scripts::Infos>()
+            .init_resource::<scripts::Popups>()
+            .init_resource::<scripts::ObjStates>()
+            .init_resource::<scripts::BuildingStates>()
+            .init_resource::<scripts::Healths>()
+            .init_resource::<scripts::WorldRecords>()
+            .insert_resource(Texts::of(&format!(
+                "{} = <color=FFFFFF80>West: \n{} = Silver Creek\n",
+                opensacred_data::text::message("PART_A"),
+                opensacred_data::text::message("PART_B"),
+            )))
+            .insert_non_send(scripts::live_of(&[
+                (
+                    "start.luau",
+                    "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+                ),
+                (
+                    "append.luau",
+                    "local F = {}\n\
+                     F[\"Dialog:Append\"] = function()\n\
+                       text { _1E = \"PART_A\" }\n\
+                       text { _7C = true, _1E = \"PART_B\" }\n\
+                       return true\n\
+                     end\n\
+                     return F",
+                ),
+            ]));
+        let world = app.world_mut();
+        let hero = world.spawn(hero::Body::standing()).id();
+        open(world, (hero, hero), "Append", None);
+        assert_eq!(world.resource::<Shown>().text, "West: Silver Creek");
+        let yellow = crate::tooltip::argb(0xFFFF_FF80);
+        let spans: Vec<(String, Color)> = world
+            .query::<(&TextSpan, &TextColor)>()
+            .iter(world)
+            .map(|(span, colour)| (span.0.clone(), colour.0))
+            .collect();
+        assert_eq!(spans, vec![("West: Silver Creek".into(), yellow)]);
+    }
+
+    #[test]
+    fn dialogue_frame_bottom_corners_overhang_10_px() {
+        let pieces = frame_layout(WIDTH, 6.0, 6.0, Vec2::new(38.0, 18.0));
+        assert_eq!(pieces[4].2.top, Val::Px(-11.0));
+        assert_eq!(pieces[5].2.top, Val::Px(-11.0));
+        assert_eq!(pieces[6].2.bottom, Val::Px(-10.0));
+        assert_eq!(pieces[7].2.bottom, Val::Px(-10.0));
     }
 }
