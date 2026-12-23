@@ -553,7 +553,9 @@ pub(super) fn first_clip(
 /// `opensacred_rules::shaddar::held_clip_leaps`, #3449), until another clip takes its place. A
 /// creature held or thrown keeps its clip's last pose once it has ended, until its hold ends or
 /// it lands, as the original's standing action waits for either (`0x544890` at `0x5448B7` and
-/// `0x5448CA`, #4075): the backbreaker's target lies where it fell through its hold.
+/// `0x5448CA`, #4075): the backbreaker's target lies where it fell through its hold. A lifted
+/// health-0 creature does not die again at the standing tail (docs/decisions/netscript.md, "Lifted
+/// health-0 creature does not die again at standing tail").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries its filters"

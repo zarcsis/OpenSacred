@@ -385,7 +385,7 @@ About the start, the thieves of 48,37, 48,38, 49,37 and 50,37 take a bow, half o
 ## The waters' crabs and fish
 
 Status: **confirmed** by code (`0x4939F0`, read 2026-10-23, #575) unless marked otherwise.
-After the sector's `Enter` function, the runner looks at the sector's list of kept creatures: with none, or more than 4,999, or a flag at `0x182EBEC` set (not read), it puts crabs and fish in the sector's waters; else it puts the kept ones back.
+After the sector's `Enter` function, the runner looks at the sector's list of kept creatures: with none, or more than 4,999, or the network-game flag `0x182EBEC` set (docs/re/netscript.md, "In the Seraphim's tree"; docs/re/saves.md, "The file"), it puts crabs and fish in the sector's waters; else it puts the kept ones back.
 A sector with no `Enter` function does the same.
 
 - None in a sector one of whose two liquid materials (keyx `+0x2E0`, `+0x2E1`, docs/02 §5.1) is 4, 5 or 6, `A_LAVA`, `B_LAVA` or `C_LAVA`.

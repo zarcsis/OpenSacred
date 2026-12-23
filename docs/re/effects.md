@@ -4036,7 +4036,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 | The Vampiress's dash, 1028 and 1029 (`0x50F857`, in her executor `0x50E6C0`) | 0 | `0xFF842222` | herself at the points after the steps 1, 31, 61, … of her line, her model posed again at each with no time passed, her figure in red sparks standing where made and fading within some 2 s (**seen**: docs/re/arts.md, "The Vampiress's") |
 | `0x4E1A1F`, in the melee state `0x4E0300` | 0 | `0xFF842222` | the type 56 at each 19th count of its dash's line, six a tick, its standing figure in red sparks falling into a pink sheet and gone by 3 s (**seen**: docs/re/evidence/effects.md, "The type 56's dash figures") |
 | `0x545157`, in the standing action `0x544890` | 0 | `0xFF804020` | not read |
-| `0x483757` in `CreateNPC`, `0x487941` in `CreateObj`, `0x59DF56` and `0x59E054` in the queue's step `0x59A840` | not read | not read | not read |
+| `CreateNPC` (`0x483757`), `CreateObj` (`0x487941`), and queued kind 13 (`0x59DF56`, `0x59E054` in `0x59A840`) | the record's (`0x79`) | the record's (`0x79`) | the new creature or object (`CreateObj` only with `0x54` >= 0; docs/re/netscript.md, "The other kinds, the waits and the cinema") |
 
 - Not seen in the running original: 846's white flash, the variant 9 at a rider's mount, the glow of the effect 62, and a rider's second flash at its mount.
 

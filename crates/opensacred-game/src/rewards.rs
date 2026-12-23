@@ -174,9 +174,8 @@ impl Laying<'_> {
 
 /// A record's numbers of its tags `0x0B` and `0x9F`, in their order in the record, the first
 /// three. The scripts' calls hold each tag's numbers together, the `0x0B`s before the `0x9F`s;
-/// of the orders that the trees' 5,666 `Gewinn`s take (4,606 `0B 0B 0B`, 1,000 `0B 9F 9F`, 20
-/// `9F 9F 9F`, 40 `0B 9F 0B`, counted 2026-10-27 on the listings), only the last differs, a
-/// variable's value between two numbers, which is put back there.
+/// of the orders that the trees' `Gewinn`s take (`0B 0B 0B`, `0B 9F 9F`, `9F 9F 9F`, `0B 9F 0B`),
+/// only the last differs, a variable's value between two numbers, which is put back there.
 fn numbers(record: &Record) -> Vec<i32> {
     let RecordBody::Operands(ops) = &record.body else {
         return Vec::new();
@@ -373,7 +372,8 @@ pub struct Unearned(pub bool);
 
 /// Shows a line of the experience the hero gained over it (`0x57E160`: the engine's event 6 of
 /// the points and the game's word for experience, at each gain of a player's): the gains of a
-/// frame together; none of an experience put back or carried ([`Unearned`]).
+/// frame together (docs/decisions/netscript.md, "Experience gains of a frame shown in one line");
+/// none of an experience put back or carried ([`Unearned`]).
 fn experience_line(
     mut commands: Commands,
     (experience, mut unearned): (Res<Experience>, ResMut<Unearned>),

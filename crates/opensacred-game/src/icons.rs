@@ -233,8 +233,8 @@ pub(crate) struct Icon {
 }
 
 impl Icon {
-    /// Its value (`quests::icon`): a dialogue's "!" and "?" below 50, a townsperson's activity
-    /// from it.
+    /// Its value (`quests::icon`): a dialogue's "!" and "?" below 50 (including trade icons
+    /// `0x20..=0x23`), a townsperson's activity from 50, and popup icons (`126`, `1024..=1111`).
     pub(crate) fn value(&self) -> i32 {
         self.icon
     }

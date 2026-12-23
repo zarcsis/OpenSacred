@@ -729,7 +729,8 @@ pub(super) fn place_index(
 }
 
 /// The cell that the creature or object of `placement`, made anew at a `DefPos` of a radius,
-/// takes about it (`quests::Place::drawn`, the field reader's draw at `0x474528`, #2442): one that
+/// takes about it (`quests::Place::drawn`, the field reader's draw at `0x474528`;
+/// docs/decisions/netscript.md, "Places' cells drawn by their records"): one that
 /// may be walked on at its level with no creature standing in it nor made there in this frame
 /// (`drawn`), as the original's test of a cell (`0x472AF0`) refuses the masses, the walls and the
 /// cells that a creature holds, a cell of no loaded sector free; drawn by dice of its record, so
@@ -761,6 +762,8 @@ pub(super) fn spread_cell(
     Some(place.drawn(&mut dice, |cell| {
         let level = level_of(cell);
         !heights.holds(cell)
+            // Not followed (#6061): 0x472AF0 refuses building cells (+0x1E bit 0) when drawing a
+            // DefPos radius cell.
             || (heights.walkable_on(cell, level)
                 && !drawn.contains(&cell)
                 && crowd.is_none_or(|crowd| !crowd.crowded(cell, level, Entity::PLACEHOLDER)))

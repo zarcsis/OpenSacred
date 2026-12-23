@@ -552,6 +552,8 @@ fn choose(
             let creature_look =
                 |(entity, mind, talk, trades): (Entity, &Mind, Option<&Talk>, Option<&Trades>)| {
                     // None over a deaf one (`+0x200` bit `0x10`, `0x612692`).
+                    // Not followed (#6042): cEngine::updateWorldCursor (0x612685) suppresses the
+                    // dialogue cursor on creatures with +0x1F4 bit 0x40000 (even with Talk).
                     let dialogue = !mind.thinks.deaf()
                         && (crate::talk::dialogue_of(talk, mind, npcs.as_deref()).is_some()
                             || (crate::talk::generic(talk, mind)

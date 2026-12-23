@@ -57,6 +57,10 @@ impl Npcs {
                 changes.push(change);
                 continue;
             }
+            // Not followed (#6050): CreateNPC teleports an existing named creature (0x4830E4),
+            // gates unnamed non-hostile Enter spawns on DETAILLEVEL != 0 (0x482DF0), and clears
+            // 0x08 on creature 86 at (3275, 4108) layer 2 (0x482DA2); CreateObj destroys an older
+            // object of the same name (0x4860E7).
             if record.kind != CREATE_NPC && record.kind != CREATE_OBJ {
                 continue;
             }
@@ -441,7 +445,7 @@ impl Npcs {
     /// those of the same records before them ([`set_states`]): each record's name, the base
     /// attribute's index and its value, given to the placements of that name here, and to the
     /// creatures in the world by [`script_records`] ([`set_values`]). One of the hero's name
-    /// changes nothing: the hero's attributes are its own (no record names it).
+    /// changes nothing (docs/decisions/netscript.md, "Hero's attributes unchanged by SetCV").
     pub(super) fn revalue(&mut self, records: &[Record]) -> Vec<(String, usize, u8)> {
         let values = revalued(records, &mut self.placements);
         self.forget_left(|name| values.iter().any(|(valued, ..)| valued == name));
@@ -716,9 +720,10 @@ impl Npcs {
 
     /// Puts the creatures of the script name `name`, case aside, that live away from the world
     /// ([`Self::lives_away`]) on the cell `(x, y)` at `layer`, as a script's `Teleport` moves a
-    /// creature wherever its sector stands (`0x491D40`, `sdk_ENGINE_TP`; #2448): where it stood,
-    /// or where it is to be made, undrawn about its place, the sector of that cell placing it as
-    /// it comes in, at once where that sector is in the world already. Whether any was.
+    /// creature wherever its sector stands (`0x491D40`, `sdk_ENGINE_TP`;
+    /// docs/decisions/netscript.md, "Creatures' script teleports land on their cell"): where it
+    /// stood, or where it is to be made, undrawn about its place, the sector of that cell placing
+    /// it as it comes in, at once where that sector is in the world already. Whether any was.
     pub fn put_away(&mut self, name: &str, (x, y): (i32, i32), layer: i32) -> bool {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
             return false;
@@ -998,6 +1003,8 @@ pub(crate) fn script_healths(
     // Underworld's `the_end_of_uw` lifts Vilya at 1 % and lays her down again at 0.
     let mut lifted = HashSet::new();
     for set in std::mem::take(&mut healths.0) {
+        // Not followed (#6038): SetHP (0x48E280) initializes most health < 1 to (level + 1) * 100,
+        // reaches away placements, and kills/lifts the hero at 0 or >= 2.
         let Some(name) = &set.name else {
             for mut health in &mut heroes {
                 health.current = health.most * set.share / 100;

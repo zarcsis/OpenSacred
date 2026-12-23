@@ -160,6 +160,9 @@ fn attack(
         };
         let attackers = party(&attack.attacker);
         let members = party(&attack.target);
+        // Not followed (#6055): unqueued group Attack empties attacker/target queues (0x4A2B40),
+        // queued artless Attack stops the creature (0x4FE81B), and 0x67 accepts all spells < 1000
+        // and weapon arts > 1000 (0x53027B).
         let groups = matches!(
             (&attack.attacker, &attack.target),
             (Party::Group(_), Party::Group(_))

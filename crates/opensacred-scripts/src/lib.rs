@@ -454,10 +454,11 @@ pub fn refused(name: &str) -> bool {
 }
 
 /// A name as the engine expands it as it runs (`ConstructVar` `0x460720`, from the strings' field
-/// reader `0x472C4D` wherever a string holds a `+`; docs/re/netscript.md, "Operand reader
-/// `FUN_00472BC0`"): each `+Var(NAME)`, case aside, becomes the base-10 value of `NAME` when `var`
-/// answers `Some(value)` and empty when `None` (`0x460851`–`0x46092A`); a bare `+` without `Var(`
-/// after it is stripped (`0x46092C`–`0x46095B`), and an unclosed `+Var(` stays as written.
+/// readers `0x472C4D` and `0x4751C4` wherever a string holds a `+`; docs/re/netscript.md,
+/// "Operand reader `FUN_00472BC0`"): each `+Var(NAME)`, case aside, becomes the base-10 value of
+/// `NAME` when `var` answers `Some(value)` and empty when `None` (`0x460851`–`0x46092A`); a bare
+/// `+` without `Var(` after it is stripped (`0x46092C`–`0x46095B`), and an unclosed `+Var(` stays
+/// as written (docs/decisions/netscript.md, "Unclosed +Var( left as written").
 /// The gravestones' `grab_ok` calls `grab_+Var(GNr)`, the tree's `grab_11` and the others.
 pub fn expand(name: &str, mut var: impl FnMut(&str) -> Option<i32>) -> String {
     const MARK: &str = "var(";

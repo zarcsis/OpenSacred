@@ -242,6 +242,9 @@ pub(super) fn swing(
             }
             continue;
         };
+        // Skip replaying the clip when the door is already in the target state
+        // (docs/decisions/netscript.md, "Queued ActObj skips clip on a door already in state, and
+        // mounts are omitted").
         if door.open != swing.open
             && let Ok((mut player, mut transitions)) = players.get_mut(player)
         {

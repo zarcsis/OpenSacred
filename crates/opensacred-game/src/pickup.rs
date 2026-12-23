@@ -1013,6 +1013,8 @@ impl Taking<'_, '_> {
             "pickup: the hero takes {:?} {} x{}",
             lying.dropped.kind, lying.dropped.item, lying.dropped.amount
         );
+        // Not followed (#6049): cCreature::pickupItem (0x558080) sends types passing 0x428680
+        // (element stones 6008–6017) into the main quest items list even without 0x8E.
         if let Some(quest) = quest {
             // Its line before it goes into the list (`0x5591D4`).
             if let Some((picker, says)) = self.line(picker, name.as_deref(), LISTED_LINE) {

@@ -8,8 +8,9 @@
 use super::*;
 
 /// The steps that the play's records give a creature under the scripts' anim mode (#1220;
-/// docs/re/netscript.md, "The anim mode and the creatures' queues"): its queue (`+0x588`), whose
-/// first step it takes at each tick of the world ([`take_steps`], `0x59A840`), its own idle
+/// docs/re/netscript.md, "The anim mode and the creatures' queues"; docs/decisions/netscript.md,
+/// "ScriptQueue has no 500-entry cap and tests movement within one unit"): its queue (`+0x588`),
+/// whose first step it takes at each tick of the world ([`take_steps`], `0x59A840`), its own idle
 /// behaviours left meanwhile (`ai`).
 #[derive(Component, Default, Debug, Clone)]
 pub struct ScriptQueue(pub(super) std::collections::VecDeque<Queued>);
@@ -186,7 +187,9 @@ impl Queued {
 /// it holds.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Until {
-    /// `0x58`: while the anim mode is on, which no span of the Sacred campaign keeps past its run.
+    /// `0x58`: while the anim mode is on; no span of the Sacred campaign keeps it past its run,
+    /// and while some Underworld spans do, no Underworld `Wait` carries `0x58`
+    /// (docs/decisions/netscript.md, "Wait conditions 0x58, 0x5D and 0x5E end at once").
     Mode,
     /// `0x59`: while the other fights.
     Fights,
@@ -221,7 +224,8 @@ impl Until {
     }
 
     /// Whether the queue waits on: the other's state `other`, whether it fights and whether it
-    /// stands idle, none where it is gone; the real clock at `now`.
+    /// stands idle, none where it is gone; the real clock at `now` (docs/decisions/netscript.md,
+    /// "Wait conditions 0x58, 0x5D and 0x5E end at once").
     pub(super) fn holds(self, other: Option<(bool, bool)>, now: f64) -> bool {
         match (self, other) {
             (Self::Mode | Self::Bit, _)
@@ -564,7 +568,8 @@ pub(super) const QUEUED_ORDERS: u8 = 5;
 pub(super) const QUEUED_MOVED: f32 = 1.0;
 
 /// Counts an order of a queue's walk given standing at `here`, the place noted at its count's
-/// start `noted` (`0x59A9A3`–`0x59A9EA`): the order that takes the count past
+/// start `noted` (`0x59A9A3`–`0x59A9EA`; docs/decisions/netscript.md, "ScriptQueue has no
+/// 500-entry cap and tests movement within one unit"): the order that takes the count past
 /// [`QUEUED_ORDERS`] is given all the same, and then answers whether the walk is dropped, its
 /// creature within [`QUEUED_MOVED`] of the place noted, else counts anew.
 pub(super) fn counted(orders: &mut u8, noted: Vec3, here: Vec3) -> bool {
@@ -578,9 +583,9 @@ pub(super) fn counted(orders: &mut u8, noted: Vec3, here: Vec3) -> bool {
 
 /// Takes the first step of each creature's [`ScriptQueue`] at each tick of the world
 /// (`0x5375C0` calling `0x59A840`): a walk runs to its target, waiting while the creature fights
-/// or moves, and ends once it stands within 40 of the target along each axis on the walk's
-/// level, or at its sixth order standing where the first of them found it ([`counted`]); a
-/// teleport puts the creature there at once; the other steps as [`Queued`] tells each. An entry
+/// or moves, and ends once it stands within [`QUEUED_ARRIVES`] of the target along each axis on
+/// the walk's level, or at its sixth order standing where the first of them found it ([`counted`]);
+/// a teleport puts the creature there at once; the other steps as [`Queued`] tells each. An entry
 /// done with more waiting leaves the creature's fight, unless it casts (`0x59F34A`, the AI's state
 /// 0 but in the states 6 and 11; #1874). The queue goes once empty.
 #[expect(
@@ -654,6 +659,9 @@ pub(super) fn take_steps(
         let done = match queue.0.front_mut() {
             None => true,
             // A dead one walks, casts and phases nowhere; the rest of its queue runs on (#2477).
+            // Not followed (#6056): handlers do not test life before queueing Carry, Phase, Cast,
+            // Walk or Teleport onto a dead creature (0x5375C0, 0x59A840), and take_steps discards
+            // dead Walk/Cast/Phase.
             Some(Queued::Walk { .. } | Queued::Cast { .. } | Queued::Phase { .. }) if dead => true,
             Some(Queued::Walk {
                 to,
@@ -685,6 +693,11 @@ pub(super) fn take_steps(
                     }
                 }
             }
+            // Lands directly on the cell (docs/decisions/netscript.md, "Creatures' script
+            // teleports land on their cell").
+            // Not followed (#6059): queued Teleport (kind 9) waits while target sector/region is
+            // unloaded (0x59F094, 0x59F0B4) and moves the NPC's followers and mount with it
+            // (0x51CE60).
             Some(&mut Queued::Put { to, level }) => {
                 let mut at = to;
                 if let Some(y) = heights.standing(at.x, at.z, level) {
@@ -972,10 +985,10 @@ pub(super) fn cast_by(
 }
 
 /// What an `ActObj` does to the trigger of the object `object`'s door, as a `SetObjState` would
-/// (`0x4A4310`, the step `0x59E9D5`; #1827): opening, the trigger's bar (`0x8000`) cleared and its
-/// open bit set, the door swinging open (the object's slot 170); closing, the open bit cleared, the
-/// door swinging shut (171). A mount mounted or left (`0x4266F0`) is left out: no
-/// record of the trees names one.
+/// (`0x4A4310`, the step `0x59E9D5`; docs/decisions/netscript.md, "Queued ActObj skips clip on a
+/// door already in state, and mounts are omitted"): opening, the trigger's bar (`0x8000`) cleared
+/// and its open bit set, the door swinging open (the object's slot 170); closing, the open bit
+/// cleared, the door swinging shut (171).
 pub(super) fn act_on(object: &str, open: bool) -> crate::scripts::ObjState {
     crate::scripts::ObjState {
         name: object.to_owned(),
@@ -1056,7 +1069,7 @@ pub(super) fn partikel_turn(
 /// in `annehmen2003`'s run, #1280): a walk orders the hero to its target at a run, the player's
 /// gait set to it (`+0x1F8` 2, seen kept after), steers it while it goes (its course found again
 /// from where it stands at each tick, [`hero::Body::steer`]), and ends once it stands
-/// within 40 of the target along each axis on the walk's level, or at its sixth order standing
+/// within [`QUEUED_ARRIVES`] of the target along each axis on the walk's level, or at its sixth order standing
 /// where the first of them found it ([`counted`]); a teleport puts it there as the scripts'
 /// `Teleport` puts a player; a `PlaySound`'s sound, a `Partikel`'s effect and an `ActObj`'s door
 /// are done at their turns as a creature's ([`take_steps`]). The Sacred campaign queues no other
@@ -1130,6 +1143,9 @@ pub(super) fn take_hero_steps(
             }
             true
         }
+        // Not followed (#6053): queued walks wait while striking/attacking (0x59A885), the hero's
+        // queue steps Wait, PlayAnim and CallFunktion (0x59A840, 0x4A2550, 0x4A1F20), and Wait
+        // accepts HERO as its second name.
         Some(_) => true,
     };
     if done {

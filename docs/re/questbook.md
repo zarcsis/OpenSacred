@@ -264,7 +264,6 @@ Read in the code for #1565; **seen** in the game where said.
 - Where an ornament falls where a page break and a main quest after another kind meet.
 - What plays `UI_QUESTBOOK_CLOSE02`, `TURN02` and `WRITING` (`WRITING`: an item of a quest picked up, docs/re/sound.md).
 - The sender of the UI message `0x20` that adds an information item to a shown book.
-- The `CreateObj` handler's condition for `addMainQuestItem` (`0x4868F6`), and when its entries' keys are 0.
 - The exact terms of the levels' damage values; whether the world's sectors' count (`+0x8284`) counts the empty slots of the sectors' array (**hypothesis**: it is the sectors the world loads, 6,050, by which three sectors visited make the original's 0.05 %).
 
 ## In `opensacred-game`

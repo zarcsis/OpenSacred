@@ -443,8 +443,8 @@ impl Variables {
         name[..end].to_ascii_lowercase()
     }
 
-    /// The value of the variable `name`, if one was set (**hypothesis**: a condition on a
-    /// variable never set reads 0, [`Self::value`]).
+    /// The value of the variable `name`, if one was set (an `IF` condition on a variable never set
+    /// is false, `0x4987B0`; docs/re/netscript.md, "Variables and groups").
     pub fn get(&self, name: &str) -> Option<i32> {
         self.0.get(&Self::key(name)).copied()
     }
@@ -472,7 +472,7 @@ pub const TRADER_TALK: u32 = 180_000;
 /// The icon over a creature of a talk `talk` (`+0x245`, a dialogue's index or a stamp), of the
 /// trades `trades`, whose dialogue's entry holds the icon `entry` (`+0x48`, the type-40 body's
 /// second value, as `SetIcon` changes it), `0x499E90`: 4 for a stamp of 160,000 or more (the
-/// trader of the tag `0x64`, the scripts' hires), else a trade's own (`0x20` to `0x23`), else the
+/// trader of the tag `0x64`, the stables' horses), else a trade's own (`0x20` to `0x23`), else the
 /// entry's, else 0.
 pub fn icon(talk: u32, trades: u32, entry: Option<i32>) -> i32 {
     if talk >= 160_000 {
@@ -820,9 +820,9 @@ fn kept(numbers: &[i32]) -> Option<Vec<i32>> {
 }
 
 /// A `DefPos`'s place as the field reader takes it for a record's cell by its name (`0x04`,
-/// `0x0C`, `0x0D`; `0x472BC0` at `0x474528` to `0x47463A`, read 2026-11-10 for #2442): its cell,
-/// its third number a radius in cells about it, and its fourth the level, 0 for one below 0 or
-/// none.
+/// `0x0C`, `0x0D`; `0x472BC0` at `0x474528` to `0x47463A`; docs/decisions/netscript.md, "Places'
+/// cells drawn by their records"): its cell, its third number a radius in cells about it, and its
+/// fourth the level, 0 for one below 0 or none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
     pub cell: (i32, i32),
@@ -1297,8 +1297,8 @@ pub struct Replacement {
 
 /// The flags word of a `ReplaceSpawn` record of the tags `tags` (`0x4A7B1D`–`0x4A7B8B`): each tag's
 /// bit OR'd in, `0x46` the guards' mode `0x4000` and `0x12` 1 among them, the only two that the
-/// trees' records carry; `0x14`, which clears the bits of the low half taken before it, the tags'
-/// order unknown here, is left out, as no record carries it (docs/re/netscript.md, #3073).
+/// trees' records carry; `0x14`, which clears the bits of the low half taken before it, is left
+/// out (docs/decisions/netscript.md, "ReplaceSpawn ignores tags 0x14, 0x04 and 0x19").
 pub fn spawn_word(tags: impl IntoIterator<Item = u8>) -> u32 {
     tags.into_iter()
         .map(|tag| match tag {

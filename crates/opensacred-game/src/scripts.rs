@@ -307,7 +307,8 @@ impl Partikel {
     /// the cell, the colour and the variant, −1, −1, −1 and 0 where they are missing. Of fewer
     /// than three numbers only two and no name do anything, the statues' power-up (`statue_ok`,
     /// `0x4A9502`): the gold sparks of the variant 2 on the hero with its effect 33 (#1846);
-    /// a second name's label and its removal, which no record takes, do nothing.
+    /// a second name's label and its removal do nothing (docs/decisions/netscript.md, "Partikel
+    /// non-creature label and removal omitted").
     pub fn of(names: &[&str], numbers: &[i32]) -> Option<Self> {
         if let &[whole, seconds] = numbers
             && names.iter().all(|name| name.is_empty())
@@ -417,6 +418,9 @@ impl Mode {
     /// at once and posts the interface its flag 0 (`0x4A4040`): one naming no creature, or any
     /// outside the anim mode; no record of the trees names one.
     fn plays(self, name: &str, tags: &Tags) -> bool {
+        // Not followed (#6052): SetPlayMode naming a creature under anim mode queues kind 5
+        // (0x4A4040, 0x59E926); Mode::plays leaves anim/cinema stuck true while npcs clears queued
+        // immediately.
         name == "set_play_mode" && (tags.texts("_01").is_empty() || !self.anim)
     }
 }
@@ -1118,6 +1122,8 @@ impl Live {
     /// `0x46BA90`; #1028): `Dialog:<name>`, else the name itself, found case aside; what it did,
     /// its window's contents among it; none where the tree has no such function.
     pub fn talk(&mut self, dialogue: &str) -> Option<Effects> {
+        // Not followed (#6043): the talking creature stays DLGNPC (+0x75C0, 0x465590, 0x499DA0)
+        // through the dialogue and button functions, and Morph (0x4A15A0) resolves DLGNPC.
         let function = self
             .named(&format!("Dialog:{dialogue}"))
             .or_else(|| self.named(dialogue))?;
@@ -1318,8 +1324,8 @@ impl Live {
     /// The game's clock at the minute `now` of its day (`0x416F00`): each minute completed since
     /// it was last seen counts on the timers, and at each but the one that ends a day the timers
     /// due run in turn, each the first due of the list as it stands, its function run unless the
-    /// function's quest is finished (`0x41715F`), and every timer of its id taken out after;
-    /// what they did to the world.
+    /// function's quest is finished (`0x41715F`), and every timer of its id taken out after
+    /// (docs/decisions/netscript.md, "Creature-id timers omitted"); what they did to the world.
     pub fn clock(&mut self, now: u16) -> Effects {
         let Some(last) = self.minute.replace(now) else {
             return Effects::default();
@@ -1964,6 +1970,8 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
+            // Applied at once without second-name queuing (docs/decisions/netscript.md,
+            // "SetVarBit and UnsetVarBit act at once without second-name queuing").
             "set_var_bit" => {
                 if let Some(name) = tags.names("_01", variables).first() {
                     // `HeroQBit` sets the hero's quest bits of the difficulty played
@@ -2023,7 +2031,8 @@ impl Host for Recorder<'_> {
                 Handled::Done
             }
             // A quest's log entry's title or line (`QuestBook`, 53, `0x496080`): the text, then
-            // the quest's number and the line's index.
+            // the quest's number and the line's index (docs/decisions/netscript.md, "QuestBook
+            // reads tags 0x01 and 0x0B alone").
             "quest_book" => {
                 if let (Some(text), [quest, line, ..]) =
                     (tags.texts("_01").first(), tags.numbers("_0B").as_slice())
@@ -2186,6 +2195,8 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
+            // The hero's immediate teleport lands on its cell (docs/decisions/netscript.md,
+            // "Hero's script teleports land on their cell").
             "teleport" => {
                 // The hero, named `hero` or not at all; another creature's is `npcs`', by its
                 // record.
@@ -2194,6 +2205,8 @@ impl Host for Recorder<'_> {
                     .first()
                     .is_none_or(|name| name.eq_ignore_ascii_case("hero"));
                 let positions = &self.state.positions;
+                // Not followed (#6036): Teleport (0x491D40), NPC_Goto (0x49E210) and Attack
+                // (0x4A2B40) also accept raw world coordinates via tag 0x20.
                 let spot = ["_04", "_0C", "_0D"]
                     .iter()
                     .find_map(|key| tags.spot(key, positions));
@@ -2305,6 +2318,8 @@ impl Host for Recorder<'_> {
                     .texts("_01")
                     .first()
                     .is_some_and(|name| name.eq_ignore_ascii_case("hero"));
+                // `0x8C` and `0x84` apply to the hero alone (docs/decisions/netscript.md,
+                // "SetNPCState 0x84, 0x8C and 0x63 hero branches omitted").
                 if hero
                     && let Some(&art) = tags.numbers("_8C").first()
                     && let Ok(art @ 1..) = u32::try_from(art)
@@ -2315,8 +2330,7 @@ impl Host for Recorder<'_> {
                     });
                 }
                 // `0x84 (v, s)`: the effect 23 of the value `v` for `s` seconds with no source,
-                // both above 0; `(0, 0)` ends every effect 23 (`0x461D1F`–`0x461DBD`, #3444). Every
-                // record of the trees names the hero.
+                // both above 0; `(0, 0)` ends every effect 23 (`0x461D1F`–`0x461DBD`, #3444).
                 if hero && let [value, seconds, ..] = tags.numbers("_84").as_slice() {
                     let bleeding = match (*value, *seconds) {
                         (0, 0) => Some(crate::effects::ScriptBleeding(None)),
@@ -2422,6 +2436,8 @@ impl Host for Recorder<'_> {
             // (the kind 14), which `npcs` follows, playing the line at once where it finds none
             // (`0x4A9730`; #1826).
             "play_sound" => {
+                // Not followed (#6044): PlaySound 0x16 (+0x79F4, 0x4A9730) and InfoPlayer
+                // 0x16/0x1D/0x1E (0x4AE350) operands are not read.
                 let names = tags.texts("_01");
                 if let Some(sound) = names.first()
                     && !(self.mode.anim && names.get(1).is_some_and(|name| !name.is_empty()))
@@ -2518,7 +2534,8 @@ impl Host for Recorder<'_> {
             }
             // A pair of types for the fills of an area (`0x4A79D0`, #55): exactly two `0x02`s
             // and no `0x19`, its area `0x69`'s number, hostile with `0x08`, and the flags word of
-            // its tags (`quests::spawn_word`, #3073); any other record stores nothing
+            // its tags (`quests::spawn_word`, #3073; docs/decisions/netscript.md, "ReplaceSpawn
+            // ignores tags 0x14, 0x04 and 0x19"); any other record without a `0x19` stores nothing
             // (`0x4A7BC8`).
             "replace_spawn" => {
                 if let ([from, to], Some(area)) = (
@@ -2590,6 +2607,10 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
+            // Not followed (#6033): DeleteFunktionBlock (14, 0x46BA90) with string operands or
+            // 0x0B marks named/running functions done.
+            // Not followed (#6034): DecVar (76, 0x49CEC0) decrements a variable, clamping below 0
+            // to 0.
             _ => Handled::Done,
         }
     }
@@ -2653,7 +2674,8 @@ impl Tags<'_> {
     /// The cell of the tag `key`: its numbers `(x, y)` or `(x, y, layer)`, or the cell and the
     /// level of the place its `DefPos` name names (`quests::Place`), as the operand reader gives a
     /// cell (`+0xA860` to `+0xA868`), the layer 0 where it is missing. A place's radius is not
-    /// drawn here: a `Teleport` or an `NPC_Goto` to one goes to its cell (#2442).
+    /// drawn here: a `Teleport` or an `NPC_Goto` to one goes to its cell
+    /// (docs/decisions/netscript.md, "Places' cells drawn by their records").
     fn spot(&self, key: &str, positions: &quests::Positions) -> Option<(i32, i32, i32)> {
         let numbers = match (self.numbers(key).as_slice(), self.texts(key).as_slice()) {
             (numbers @ [_, _, ..], _) => numbers.to_vec(),
@@ -2719,7 +2741,9 @@ impl Tags<'_> {
             }
             // `0x3A`: the creature holds the named object, the hero by its list of the main
             // quest's items (#1257) or its 256 slots, the items it carries (#3147); another
-            // creature never (its slots, which no creature of the game fills).
+            // creature never (docs/decisions/netscript.md, "Only a held item answers 0x3A").
+            // Not followed (#6037): IF 0x48 (0x4987B0) looks up LOC_RG* names in the DefPos table
+            // (+0x334), and IF 0x3A checks every repeated 0x3A pair (and non-hero inventory slots).
             if key == "_3A" {
                 let Operand::List(pair) = operand else {
                     return Handled::Unknown;
@@ -3182,6 +3206,8 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
     if let Some(spot) = home {
         world.resource_mut::<HeroHome>().0 = Some(spot);
     }
+    // Lands on the teleport's cell (docs/decisions/netscript.md, "Hero's script teleports land on
+    // their cell").
     let &Teleport {
         cell: (x, y),
         layer,
@@ -3660,7 +3686,8 @@ fn run_due(world: &mut World) {
 }
 
 /// Puts the hero where the last of `teleports` names, on its level, turned to its heading where
-/// it gives one (`0x44DDC0`, #1372).
+/// it gives one (`0x44DDC0`, #1372; docs/decisions/netscript.md, "Hero's script teleports land on
+/// their cell").
 fn put(live: &mut Live, teleports: &[Teleport], transform: &mut Transform, body: &mut Body) {
     if let Some(&Teleport {
         cell: (x, y),

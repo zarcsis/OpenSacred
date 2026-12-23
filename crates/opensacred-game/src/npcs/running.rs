@@ -405,6 +405,8 @@ pub(crate) fn script_records(
                 }
                 // Its side by the record's hostility, as its placement's (`0x461540`, #1841); a
                 // side changed flashes, its figure taken as it was.
+                // Not followed (#6051): SetNPCState (0x461540) updates followers' sides with
+                // 0x08/0x0E, applies 0x67 (+0x2B6/+0x261), and recomputes stats (0x5796A0) last.
                 if let Some(hostile) = state.hostile {
                     let side = minds::stated_side(mind.side, mind.creature, stated, hostile);
                     if let Some(colour) = minds::stated_flash(mind.side, side, hostile) {
@@ -442,6 +444,8 @@ pub(crate) fn script_records(
                 continue;
             }
             match (&change, mind) {
+                // Not followed (#6040): SetGroupState (0x49E760) outside 0x51 updates dead members
+                // in the world like living ones.
                 (Regrouped::Group(state), Some(mut mind)) if !state.removes => {
                     // A side changed flashes, its figure taken as it was (#2893).
                     if let Some(colour) = state
@@ -1006,8 +1010,8 @@ pub(crate) fn script_records(
         {
             in_world = true;
             // Under the anim mode, a step of its queue, in its turn (#1220): a walk to a cell
-            // of no floor onto the creature's own level (`0x49E210`), a teleport's floor 0 the
-            // ground.
+            // of no floor onto the creature's own level (`0x49E210`; docs/decisions/netscript.md,
+            // "Queue's walk onto the level it sets out on"), a teleport's floor 0 the ground.
             if moved.queued {
                 let step = if walks {
                     Queued::Walk {
@@ -1032,6 +1036,8 @@ pub(crate) fn script_records(
                 continue;
             }
             if walks {
+                // Not followed (#6060): unqueued NPC_Goto (0x49E210) runs by default and walks
+                // only with tag 0x66.
                 // At its walk speed, as the start's `NPC_Goto`s walk theirs (#132); to a cell of
                 // the floor 0 onto its own level as the record runs (`0x49E210`, #2481).
                 let speed = mind.as_ref().map_or(0.0, |mind| mind.speed);
@@ -1041,6 +1047,8 @@ pub(crate) fn script_records(
                     .entity(entity)
                     .insert(Walk::to(to, from, speed).onto(onto).idle());
             } else {
+                // Lands directly on the cell (docs/decisions/netscript.md, "Creatures' script
+                // teleports land on their cell").
                 let mut at = to;
                 if let Some(y) = heights.standing(at.x, at.z, level) {
                     at.y = y;

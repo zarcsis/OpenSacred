@@ -931,7 +931,8 @@ const KEPT_BY_GROUP: u32 = 0x668_2304;
 /// A member's flags word `old` after a `SetGroupState` whose tags make `word` ([`state_word`],
 /// `0x49E760`, #1021): the record's word with the old one's [`KEPT_BY_GROUP`] bits, or the old
 /// word where the record makes none. The original carries each member's kept bits on to the
-/// members after it, which the game does not follow (docs/re/netscript.md, "`SetGroupState`").
+/// members after it, which the game does not follow (docs/decisions/netscript.md, "Group states
+/// without carried bits").
 pub fn grouped_word(old: u32, word: u32) -> u32 {
     if word == 0 {
         old

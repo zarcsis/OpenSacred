@@ -594,11 +594,14 @@ impl Makers {
     }
 
     /// The items that a creature holding `held` holds after an `EquipNPC` of `items` (`0x481D80`,
-    /// #2756): before each item, a weapon in a hand ([`hands`]) of the kinds 2, 3, 4, 7 or 12, or
+    /// #2756; docs/decisions/netscript.md, "EquipNPC omits merchant stock and tags 0x7B and
+    /// 0x9E"): before each item, a weapon in a hand ([`hands`]) of the kinds 2, 3, 4, 7 or 12, or
     /// of the fist types 4067 to 4072 by its parent or its own type, is taken out of it
     /// (`0x5CECD0`, `0x556F10`), and the item goes after the others (`0x54B130`, the hand by
     /// [`hands`]).
     pub(super) fn equipped(&self, held: &[u32], items: &[u32]) -> Vec<u32> {
+        // Not followed (#6039): EquipNPC (0x481D80) calls 0x54CCC0(1) on empty items, and checks
+        // 0x54B0E0 admission and 0x44A200 key equality.
         let mut equipped = held.to_vec();
         for &item in items {
             let categories: Vec<(u8, Option<u8>)> = equipped
