@@ -100,11 +100,22 @@ pub(super) enum Queued {
         orders: u8,
         noted: Vec3,
     },
-    /// A teleport to `to` on the level `level` (`Teleport`, the kind 9).
-    Put { to: Vec3, level: Level },
-    /// The hero's teleport to `to`, landing there as `arrival` says, as the scripts' `Teleport`
-    /// puts a player (the kind 9 of the local hero's queue, #1280).
-    Land { to: Vec3, arrival: hero::Arrival },
+    /// A teleport to `to` on the level `level`, facing `heading` if given (`Teleport`, the kind
+    /// 9, `0x491D40`, `0x59EF1A`).
+    Put {
+        to: Vec3,
+        level: Level,
+        #[serde(default)]
+        heading: Option<u16>,
+    },
+    /// The hero's teleport to `to`, landing there as `arrival` says and facing `heading` if given,
+    /// as the scripts' `Teleport` puts a player (the kind 9 of the local hero's queue, #1280).
+    Land {
+        to: Vec3,
+        arrival: hero::Arrival,
+        #[serde(default)]
+        heading: Option<u16>,
+    },
     /// A clip of the slot `slot` (`PlayAnim`, the kind 3): waits while a one-off clip of the
     /// creature plays, then starts and is done (#1277).
     Clip { slot: u16 },
@@ -703,12 +714,19 @@ pub(super) fn take_steps(
             // Not followed (#6059): queued Teleport (kind 9) waits while target sector/region is
             // unloaded (0x59F094, 0x59F0B4) and moves the NPC's followers and mount with it
             // (0x51CE60).
-            Some(&mut Queued::Put { to, level }) => {
+            Some(&mut Queued::Put {
+                to,
+                level,
+                heading: turn,
+            }) => {
                 let mut at = to;
                 if let Some(y) = heights.standing(at.x, at.z, level) {
                     at.y = y;
                 }
                 transform.translation = at;
+                if let Some(degrees) = turn {
+                    transform.rotation = hero::facing(heading(f32::from(degrees)));
+                }
                 if let Some(mut way) = way {
                     way.level = level;
                 }
@@ -1121,8 +1139,15 @@ pub(super) fn take_hero_steps(
                 }
             }
         }
-        Some(&mut Queued::Land { to, arrival }) => {
+        Some(&mut Queued::Land {
+            to,
+            arrival,
+            heading: turn,
+        }) => {
             body.put(&mut transform, to, arrival);
+            if let Some(degrees) = turn {
+                transform.rotation = hero::facing(heading(f32::from(degrees)));
+            }
             true
         }
         Some(&mut Queued::Sound(id)) => {

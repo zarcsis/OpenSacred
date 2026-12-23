@@ -108,12 +108,33 @@ pub(crate) fn script_records(
             .collect::<Vec<_>>()
     };
     // The `CreateObj`s that wait their turns in the queues of the creatures they name, under the
-    // anim mode, which the moves below queue (#1826): the others made at once.
+    // anim mode, which the moves below queue (#1826): living and dead creatures alike (`0x486CB2`),
+    // the others made at once.
     let present: HashSet<&str> = creatures
         .iter()
         .filter_map(|(_, named, ..)| named.map(|named| named.0.as_str()))
+        .chain(dead.iter().map(|(_, name)| name.as_str()))
         .collect();
     let deferred = deferred_objects(&records, |name| present.contains(name));
+    // Under anim mode, `scripts` defers `0x79` sparks on any `CreateObj` with a second `_01`:
+    // emit them now when that creature is absent and the object is created immediately.
+    {
+        let mut anim = false;
+        for (index, record) in records.iter().enumerate() {
+            match record.kind {
+                SET_ANIM_MODE | SET_CINEMA_MODE => anim = true,
+                SET_PLAY_MODE => anim = false,
+                _ => {}
+            }
+            if anim
+                && !deferred.contains(&index)
+                && maker(record).is_some()
+                && let Some((at, numbers)) = made_partikel(record, &npcs.places)
+            {
+                partikel_turn((&at, None, &numbers), &mut particles);
+            }
+        }
+    }
     let all = (!deferred.is_empty()).then(|| records.clone());
     if !deferred.is_empty() {
         let mut index = 0;
@@ -413,6 +434,11 @@ pub(crate) fn script_records(
                 if let Some(mut way) = way {
                     way.stands.hostile = ways::stops_the_hero(mind.flags);
                 }
+                // `0x85` sets side 2 before `0x08`/`0x0E` (`0x46176A`; docs/re/netscript.md,
+                // "`SetNPCState`"), so a same-record `0x0E` can turn it peaceful again.
+                if stated & crate::followers::RAISED != 0 {
+                    mind.side = RAISED_SIDE;
+                }
                 // Its side by the record's hostility, as its placement's (`0x461540`, #1841); a
                 // side changed flashes, its figure taken as it was.
                 // Not followed (#6051): SetNPCState (0x461540) updates followers' sides with
@@ -595,12 +621,13 @@ pub(crate) fn script_records(
     // The steps queued in this run, for the creatures without a queue yet.
     let mut queued: HashMap<Entity, Vec<Queued>> = HashMap::new();
     for moved in npcs.moves(all.as_deref().unwrap_or(&records), real.elapsed_secs_f64()) {
-        let (whither, (walks, strolls)) = match moved.act {
+        let (whither, (walks, strolls, turn)) = match moved.act {
             Act::Go {
                 whither,
                 walks,
                 strolls,
-            } => (whither, (walks, strolls)),
+                heading: turn,
+            } => (whither, (walks, strolls, turn)),
             // The hero stopped where its queue is empty (#1280).
             Act::Halt => {
                 if let Ok((entity, mut body)) = bodies.single_mut()
@@ -836,7 +863,7 @@ pub(crate) fn script_records(
                     // negative numbers is the cell `|c| − 1`, on the ground (`0x522742`).
                     let unsigned = |c: i32| if c < 0 { -c - 1 } else { c };
                     let layer = if x < 0 || y < 0 { 0 } else { layer };
-                    if npcs.put_away(&moved.name, (unsigned(x), unsigned(y)), layer) {
+                    if npcs.put_away(&moved.name, (unsigned(x), unsigned(y)), layer, None) {
                         bevy::log::info!(
                             "npcs: the scripts teleport {} to {},{}, away from the world",
                             moved.name,
@@ -943,10 +970,30 @@ pub(crate) fn script_records(
                     .map(|(entity, ..)| entity)
                     .or_else(|| dead_of(&moved.name).first().copied())
                 {
+                    let sparks = made_partikel(&record, &npcs.places);
                     let step = Queued::Make(record);
                     match queues.get_mut(entity) {
-                        Ok(mut queue) => queue.0.push_back(step),
-                        Err(_) => queued.entry(entity).or_default().push(step),
+                        Ok(mut queue) => {
+                            queue.0.push_back(step);
+                            if let Some((at, numbers)) = sparks {
+                                queue.0.push_back(Queued::Partikel {
+                                    at,
+                                    caster: None,
+                                    numbers,
+                                });
+                            }
+                        }
+                        Err(_) => {
+                            let steps = queued.entry(entity).or_default();
+                            steps.push(step);
+                            if let Some((at, numbers)) = sparks {
+                                steps.push(Queued::Partikel {
+                                    at,
+                                    caster: None,
+                                    numbers,
+                                });
+                            }
+                        }
                     }
                     bevy::log::info!("npcs: the scripts make an object at {}'s turn", moved.name);
                 }
@@ -1018,7 +1065,11 @@ pub(crate) fn script_records(
                         Whither::Cell(_) => hero::Arrival::On(u8::try_from(layer).ok()),
                         Whither::Creature(_) => hero::Arrival::Nearest,
                     };
-                    Queued::Land { to, arrival }
+                    Queued::Land {
+                        to,
+                        arrival,
+                        heading: turn,
+                    }
                 };
                 match queues.get_mut(entity) {
                     Ok(mut queue) => queue.0.push_back(step),
@@ -1056,7 +1107,11 @@ pub(crate) fn script_records(
                         noted: transform.translation,
                     }
                 } else {
-                    Queued::Put { to, level }
+                    Queued::Put {
+                        to,
+                        level,
+                        heading: turn,
+                    }
                 };
                 match queues.get_mut(entity) {
                     Ok(mut queue) => queue.0.push_back(step),
@@ -1089,6 +1144,9 @@ pub(crate) fn script_records(
                     at.y = y;
                 }
                 transform.translation = at;
+                if let Some(degrees) = turn {
+                    transform.rotation = hero::facing(heading(f32::from(degrees)));
+                }
                 if let Some(mut way) = way {
                     way.level = level;
                 }
@@ -1101,8 +1159,9 @@ pub(crate) fn script_records(
         }
         // A teleport of one away from the world puts it there all the same, which its sector
         // places as it comes in (#2448): Prince Valor into Tyr-Fasul's fortress, quest 54.
-        let away =
-            !in_world && !walks && npcs.put_away(&moved.name, paths::cell_of(to.x, to.z), layer);
+        let away = !in_world
+            && !walks
+            && npcs.put_away(&moved.name, paths::cell_of(to.x, to.z), layer, turn);
         bevy::log::info!(
             "npcs: the scripts {} {} to {:?}{}{}",
             if walks { "send" } else { "put" },

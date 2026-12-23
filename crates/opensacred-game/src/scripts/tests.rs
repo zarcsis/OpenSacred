@@ -3216,3 +3216,74 @@ fn set_trigger_state_evaluates_tags_in_record_order() {
         }]
     );
 }
+
+#[test]
+fn set_npc_state_uses_last_tag_for_name_knockout_bleeding_and_home_and_defers_anim_create_obj_sparks()
+ {
+    let mut live = live(runtime(&[
+        (
+            "start.luau",
+            "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+        ),
+        (
+            "m4.luau",
+            "local F = {}\n\
+             F[\"last_wins\"] = function()\n\
+             set_npc_state {\n\
+               _01 = { \"npc_first\", \"HERO\" },\n\
+               _8C = { 100, 500 },\n\
+               _84 = { { 10, 60 }, { 25, 120 } },\n\
+               _4D = { { 10, 20, 0 }, { 30, 40, 2 } },\n\
+             }\n\
+             return true\n\
+             end\n\
+             F[\"last_not_hero\"] = function()\n\
+             set_npc_state {\n\
+               _01 = { \"HERO\", \"other_npc\" },\n\
+               _8C = 500,\n\
+               _4D = { 10, 20, 0 },\n\
+             }\n\
+             return true\n\
+             end\n\
+             F[\"deferred_obj_sparks\"] = function()\n\
+             set_anim_mode {}\n\
+             create_obj {\n\
+               _01 = { \"obj_a\", \"actor_b\" },\n\
+               _02 = 6001,\n\
+               _04 = { 100, 200, 0 },\n\
+               _54 = 0,\n\
+               _79 = { 0x00FF00, 1 },\n\
+             }\n\
+             set_play_mode {}\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+    ]));
+    // #6020: last `_01` ("HERO"), last `_8C` (500), last repeated `_84` (25, 120), last `_4D` (30, 40, 2).
+    let eff = live.run_named("last_wins");
+    assert_eq!(eff.knock_outs.len(), 1);
+    assert_eq!(eff.knock_outs[0].art, 500);
+    assert_eq!(
+        eff.bleedings,
+        vec![crate::effects::ScriptBleeding(Some((25.0, 120.0)))]
+    );
+    assert_eq!(
+        eff.home,
+        Some(Teleport {
+            cell: (30, 40),
+            layer: 2,
+            heading: None,
+        })
+    );
+
+    // Last `_01` is not HERO -> hero branches skipped.
+    let eff = live.run_named("last_not_hero");
+    assert!(eff.knock_outs.is_empty());
+    assert!(eff.home.is_none());
+
+    // #6021: deferred `CreateObj` with `_79` + `_54 >= 0` under anim mode does NOT emit `Partikel`
+    // immediately during script execution (left for kind-13 queuing in `npcs`).
+    let eff = live.run_named("deferred_obj_sparks");
+    assert!(eff.particles.is_empty());
+}

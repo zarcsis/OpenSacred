@@ -398,6 +398,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/npcs/tests/restating.rs`: Tests of `Npcs::living_groups` raised-dead filtering
 - `crates/opensacred-game/src/npcs/tests/saves.rs`: Tests of saved followers' state
 - `crates/opensacred-game/src/npcs/tests/standing.rs`: Tests of how an NPC stands again
+- `crates/opensacred-game/src/npcs/tests/teleport_morph.rs`: Tests of `Teleport` `0x03` heading
 - `crates/opensacred-game/src/npcs/tests/walking.rs`: Tests of an NPC's walk
 - `crates/opensacred-game/src/npcs/walking.rs`: An NPC's walk where a script or its mind sends it
 - `crates/opensacred-game/src/options.rs`: The options window

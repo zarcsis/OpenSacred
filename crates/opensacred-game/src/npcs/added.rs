@@ -420,6 +420,7 @@ impl Npcs {
             // Its count of orders starting at 1 with the tag `0x66` (`0x49E210`), so that its
             // first order is a walk's (#1892).
             let strolls = walks && ops.iter().any(|o| o.tag == STROLLS);
+            let heading = (!walks).then(|| teleport_heading(ops)).flatten();
             let Some(whither) = [0x04, 0x0C, 0x0D]
                 .into_iter()
                 .find_map(|tag| whither(ops, tag, &self.places))
@@ -434,6 +435,9 @@ impl Npcs {
                     if placement.name.as_ref() == Some(&name) && !self.kept.out.contains(&index) {
                         placement.cell = (x, y);
                         placement.layer = layer;
+                        if let Some(degrees) = heading {
+                            placement.heading = f32::from(degrees);
+                        }
                         self.left.remove(&index);
                     }
                 }
@@ -444,6 +448,7 @@ impl Npcs {
                     whither,
                     walks,
                     strolls,
+                    heading,
                 },
                 queued,
             });
@@ -850,7 +855,13 @@ impl Npcs {
     /// docs/decisions/netscript.md, "Creatures' script teleports land on their cell"): where it
     /// stood, or where it is to be made, undrawn about its place, the sector of that cell placing
     /// it as it comes in, at once where that sector is in the world already. Whether any was.
-    pub fn put_away(&mut self, name: &str, (x, y): (i32, i32), layer: i32) -> bool {
+    pub fn put_away(
+        &mut self,
+        name: &str,
+        (x, y): (i32, i32),
+        layer: i32,
+        heading: Option<u16>,
+    ) -> bool {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
             return false;
         };
@@ -873,11 +884,17 @@ impl Npcs {
             let placement = &mut self.placements[index];
             placement.cell = (x, y);
             placement.layer = layer;
+            if let Some(degrees) = heading {
+                placement.heading = f32::from(degrees);
+            }
             placement.spread = 0;
             self.left.remove(&index);
             if let Some(Some(stood)) = self.kept.went.get_mut(&index) {
                 stood.cell = (x, y);
                 stood.layer = layer;
+                if let Some(degrees) = heading {
+                    stood.heading = f32::from(degrees);
+                }
             }
             self.file_under(index, to);
             let now = self.spawned.contains(&to);

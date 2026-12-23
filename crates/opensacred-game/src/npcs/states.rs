@@ -8,6 +8,10 @@
 
 use super::*;
 
+/// Side assigned by `SetNPCState` tag `0x85` before any `0x08`/`0x0E` hostility tag (`0x46176A`,
+/// `0x48343C`; docs/re/netscript.md, "`SetNPCState`").
+pub(super) const RAISED_SIDE: u8 = 2;
+
 /// What a `SetNPCState` record changes in the creature its `01` names, of what the game keeps of a
 /// creature (`0x48BB40`, which reads the record's tags, and `0x461540`, which applies them;
 /// docs/re/netscript.md, "`SetNPCState`").
@@ -73,16 +77,13 @@ impl State {
             word: ways::state_word(markers),
             group: script_group(ops),
             hire: hire_of(ops),
-            rises: if rises(ops) {
-                Some(true)
-            } else {
-                listed(ops).then_some(false)
-            },
+            rises: rises_of(ops),
             vision: ops.iter().any(|op| op.tag == VISION),
-            releases: ops.iter().any(|op| op.tag == RELEASES),
-            butterflies: butterflies(ops),
             ..Self::default()
         };
+        // `0x7F` and `0x80` share one field (`+0x14C`, default 0; `0x48BCD2`, `0x48BCC6`):
+        // last wins, `0x80` writing -1.
+        let mut effect_14c: i32 = 0;
         for op in ops {
             match (op.tag, &op.value) {
                 (DIALOGUE, Value::Str(name)) => {
@@ -111,9 +112,15 @@ impl State {
                     state.stocked = true;
                     state.stock = trader_of(name);
                 }
+                (BUTTERFLIES, Value::I32(n)) => effect_14c = *n,
+                (BUTTERFLIES, Value::U16(n)) => effect_14c = i32::from(*n),
+                (BUTTERFLIES, Value::U8(n)) => effect_14c = i32::from(*n),
+                (RELEASES, Value::Marker) => effect_14c = -1,
                 _ => {}
             }
         }
+        state.butterflies = u32::try_from(effect_14c).ok().filter(|&s| s > 0);
+        state.releases = effect_14c < 0;
         state
     }
 
@@ -166,6 +173,11 @@ impl State {
         *word = flags;
         if untrades {
             placement.trades = 0;
+        }
+        // `0x85` sets side 2 before `0x08`/`0x0E` (`0x46176A`; docs/re/netscript.md,
+        // "`SetNPCState`"), so a same-record `0x0E` can turn it peaceful again.
+        if stated & crate::followers::RAISED != 0 {
+            placement.side = RAISED_SIDE;
         }
         if let Some(hostile) = self.hostile {
             placement.side = minds::stated_side(placement.side, *creature, stated, hostile);
@@ -234,14 +246,15 @@ impl State {
         self.deaths.iter().any(|(replaces, _)| !replaces)
     }
 
-    /// Gives `functions` its death's functions ([`Self::deaths`]).
+    /// Gives `functions` its death's functions ([`Self::deaths`]): `0x05` replacements run before
+    /// `0x60` sight additions (`0x461FBC`, `0x46204B`; docs/re/netscript.md, "`SetNPCState`"), so
+    /// a `0x05` after a `0x60` in the same record does not wipe the sight function.
     pub(super) fn restate(&self, functions: &mut DeathFunctions) {
-        for (replaces, name) in &self.deaths {
-            if *replaces {
-                functions.set(name);
-            } else {
-                functions.see(name);
-            }
+        for (_, name) in self.deaths.iter().filter(|(replaces, _)| *replaces) {
+            functions.set(name);
+        }
+        for (_, name) in self.deaths.iter().filter(|(replaces, _)| !*replaces) {
+            functions.see(name);
         }
     }
 
@@ -262,29 +275,78 @@ pub(super) fn trade(tag: u8) -> u32 {
         .map_or(0, |&(_, bit)| bit)
 }
 
-/// Whether the operands `ops` carry a `0x6B` other than 0 ([`RISES`]).
-pub(super) fn rises(ops: &[opensacred_data::netscript::Operand]) -> bool {
-    ops.iter().any(|op| {
-        op.tag == RISES
-            && !matches!(
-                op.value,
-                Value::I32(0) | Value::U16(0) | Value::U8(0) | Value::Marker
-            )
+/// The rise-again flag of the last `0x6B` operand in `ops` (`0x48BB40`, `0x461540`;
+/// docs/re/netscript.md, "`SetNPCState`"): `Some(true)` above 0, `Some(false)` for 0, and `None`
+/// when absent or negative (`-1` sentinel).
+pub(super) fn rises_of(ops: &[opensacred_data::netscript::Operand]) -> Option<bool> {
+    let mut value: i32 = -1;
+    for op in ops {
+        if op.tag != RISES {
+            continue;
+        }
+        match op.value {
+            Value::I32(n) => value = n,
+            Value::U16(n) => value = i32::from(n),
+            Value::U8(n) => value = i32::from(n),
+            Value::Marker => value = 0,
+            _ => {}
+        }
+    }
+    match value {
+        1.. => Some(true),
+        0 => Some(false),
+        _ => None,
+    }
+}
+
+/// The heading in degrees of a `Teleport`'s `0x03` operand (`0x491D40`, `0x44DDC0`;
+/// docs/re/netscript.md, "Base triggers"), where present and non-negative.
+pub(super) fn teleport_heading(ops: &[opensacred_data::netscript::Operand]) -> Option<u16> {
+    ops.iter().rev().find_map(|o| match (o.tag, &o.value) {
+        (0x03, Value::U16(degrees)) => Some(*degrees),
+        (0x03, Value::I32(degrees)) => u16::try_from(*degrees).ok(),
+        (0x03, Value::U8(degrees)) => Some(u16::from(*degrees)),
+        _ => None,
     })
 }
 
-/// The seconds of the butterflies that the operands `ops` show ([`BUTTERFLIES`]): the last
-/// `0x7F` of a number above 0.
-pub(super) fn butterflies(ops: &[opensacred_data::netscript::Operand]) -> Option<u32> {
-    ops.iter()
-        .rev()
-        .find_map(|op| match (op.tag, &op.value) {
-            (BUTTERFLIES, Value::I32(n)) => u32::try_from(*n).ok(),
-            (BUTTERFLIES, Value::U16(n)) => Some(u32::from(*n)),
-            (BUTTERFLIES, Value::U8(n)) => Some(u32::from(*n)),
+/// The kind-13 `Partikel` payload `(at, [x, y, colour, variant])` for a deferred `CreateObj`'s
+/// `0x79` sparks (`0x486FA1`, `0x4878CA`; docs/re/netscript.md, "The other kinds, the waits and
+/// the cinema"), requiring `0x54 >= 0`, `0x79` with `variant > 0`, and a valid `0x04` spot.
+pub(super) fn made_partikel(record: &Record, named: &Places) -> Option<(String, Vec<i32>)> {
+    if record.kind != CREATE_OBJ {
+        return None;
+    }
+    let Body::Operands(ops) = &record.body else {
+        return None;
+    };
+    let has_random = ops
+        .iter()
+        .find_map(|o| match (o.tag, &o.value) {
+            (0x54, Value::I32(n)) => Some(*n >= 0),
+            (0x54, Value::U16(_) | Value::U8(_)) => Some(true),
             _ => None,
         })
-        .filter(|&seconds| seconds > 0)
+        .unwrap_or(false);
+    if !has_random {
+        return None;
+    }
+    let (colour, variant) = ops.iter().find_map(|o| match (o.tag, &o.value) {
+        (0x79, Value::I32x2([c, v])) => Some((*c, *v)),
+        (0x79, Value::I32x3([c, v, _])) => Some((*c, *v)),
+        (0x79, Value::I32x4([c, v, _, _])) => Some((*c, *v)),
+        _ => None,
+    })?;
+    let variant = u8::try_from(variant).ok().filter(|&v| v > 0)?;
+    match whither(ops, 0x04, named)? {
+        Whither::Cell((x, y, _)) => Some((String::new(), vec![x, y, colour, i32::from(variant)])),
+        Whither::Creature(None) => {
+            Some((HERO.to_owned(), vec![-1, -1, colour, i32::from(variant)]))
+        }
+        Whither::Creature(Some(creature)) => {
+            Some((creature, vec![-1, -1, colour, i32::from(variant)]))
+        }
+    }
 }
 
 /// Whether the operands `ops` carry a [`BY_RULES`] of 0 or more, the last of them counting.
@@ -292,17 +354,6 @@ pub(super) fn by_rules(ops: &[opensacred_data::netscript::Operand]) -> bool {
     ops.iter()
         .rfind(|op| op.tag == BY_RULES)
         .is_some_and(|op| matches!(op.value, Value::I32(v) if v >= 0))
-}
-
-/// Whether the operands `ops` carry a `0x6B` of 0 ([`RISES`]).
-pub(super) fn listed(ops: &[opensacred_data::netscript::Operand]) -> bool {
-    ops.iter().any(|op| {
-        op.tag == RISES
-            && matches!(
-                op.value,
-                Value::I32(0) | Value::U16(0) | Value::U8(0) | Value::Marker
-            )
-    })
 }
 
 /// The pair of the area `area`'s `RegionChange` list that a play's `CreateNPC` of the operands
@@ -519,11 +570,7 @@ impl GroupState {
                     _ => None,
                 })
                 .filter(|&key| key > 0),
-            rises: if rises(ops) {
-                Some(true)
-            } else {
-                listed(ops).then_some(false)
-            },
+            rises: rises_of(ops),
             ..Self::default()
         };
         for op in ops {
@@ -666,11 +713,13 @@ pub(super) struct Moved {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Act {
     /// `NPC_Goto` (a walk) or `Teleport`, to `whither`; a walk of the tag `0x66` at a walk
-    /// (`strolls`, [`Queued::Walk`]).
+    /// (`strolls`, [`Queued::Walk`]), and a `Teleport`'s optional `0x03` heading in degrees
+    /// (`0x491D40`).
     Go {
         whither: Whither,
         walks: bool,
         strolls: bool,
+        heading: Option<u16>,
     },
     /// `PlayAnim`: the slot of its clip, and how many times it plays outside the anim mode.
     Clip { slot: u16, loops: u32 },

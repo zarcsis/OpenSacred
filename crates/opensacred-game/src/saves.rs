@@ -213,8 +213,9 @@ use crate::{arts, drops, making};
 /// scripts' unused dialogues' table (#5486) and a shoo's timer (#5514) left out; the version 144 a
 /// combo step's level in 16 bits (#5886); the version 145 a fire spiral flame's stop at a
 /// blocking cell (#5417); the version 146 a corpse's script spell (#5418) and a character's layout
-/// version (#5639).
-pub const VERSION: u32 = 146;
+/// version (#5639); the version 147 queued teleport headings (#6013) and a creature's bloodlines
+/// mark (#6019).
+pub const VERSION: u32 = 147;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/13 §4).

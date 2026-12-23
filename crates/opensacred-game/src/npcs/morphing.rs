@@ -230,28 +230,26 @@ pub(super) fn morph(
         Res<drops::Survival>,
         Query<&fight::Holding, With<hero::Body>>,
     ),
-    creatures: Query<
+    creatures: Query<(
+        Entity,
+        (&ScriptName, &Transform, Option<&crowd::InTheWay>),
+        (&fight::Health, Option<&ai::Mind>),
+        (Option<&Dies>, Option<&Stashed>, Option<&Corpse>),
         (
-            Entity,
-            (&ScriptName, &Transform, &crowd::InTheWay),
-            (&fight::Health, &ai::Mind),
+            Option<&Placed>,
+            Option<&Remakes>,
+            Option<&OnDeath>,
+            Option<&Talk>,
             (
-                Option<&Placed>,
-                Option<&Remakes>,
-                Option<&OnDeath>,
-                Option<&Talk>,
-                (
-                    Option<&crate::followers::Hired>,
-                    Option<&crate::followers::Follower>,
-                ),
-                (
-                    Option<&crate::creature_casts::ScriptCast>,
-                    Option<&ScriptQueue>,
-                ),
+                Option<&crate::followers::Hired>,
+                Option<&crate::followers::Follower>,
+            ),
+            (
+                Option<&crate::creature_casts::ScriptCast>,
+                Option<&ScriptQueue>,
             ),
         ),
-        Without<Dies>,
-    >,
+    )>,
 ) {
     if morphs.0.is_empty() {
         return;
@@ -267,12 +265,23 @@ pub(super) fn morph(
             entity,
             (named, at, way),
             (health, mind),
+            (dies, stashed, corpse),
             (placed, remakes, on_death, talk, (hired, follower), (cast, queue)),
         ) in &creatures
         {
             if named.0 != morphed.name {
                 continue;
             }
+            let mind_ref = mind.or_else(|| stashed.map(|stashed| &stashed.mind));
+            let old_creature = mind_ref
+                .map(|mind| mind.creature)
+                .or_else(|| corpse.map(|corpse| corpse.creature))
+                .unwrap_or(0);
+            let floor_level = way
+                .map(|way| way.level)
+                .or_else(|| stashed.map(|stashed| stashed.way.level))
+                .or_else(|| corpse.map(|corpse| corpse.level))
+                .flatten();
             let placement = match (placed.map(|placed| &placed.source), remakes) {
                 (Some(Source::Kept(index)), _) => npcs.placements.get(*index).cloned(),
                 (Some(Source::Filled(placement)), _) => Some((**placement).clone()),
@@ -311,11 +320,11 @@ pub(super) fn morph(
             let mut there = made_of;
             there.cell = (x, y);
             there.layer = heights
-                .floor(way.level)
+                .floor(floor_level)
                 .map_or(0, |(_, floor)| i32::from(floor));
             there.walk = None;
             there.health_share = None;
-            there.group = mind.group;
+            there.group = mind_ref.and_then(|mind| mind.group);
             there.on_death = on_death
                 .map(|on_death| on_death.0.clone())
                 .unwrap_or_default();
@@ -335,7 +344,7 @@ pub(super) fn morph(
             bevy::log::info!(
                 "npcs: the scripts morph {}, a {}, into a {} of level {level}",
                 morphed.name,
-                mind.creature,
+                old_creature,
                 morphed.creature
             );
             let made = spawn(
@@ -350,6 +359,24 @@ pub(super) fn morph(
                 commands
                     .entity(made)
                     .insert(health_kept(*health, &there, &npcs.fight));
+            }
+            // A dead creature morphed stays dead in slot 173 (`choice = 0`, `Dies::fallen()`,
+            // `0x464170`, #6021).
+            if let Some(dies) = dies {
+                commands.entity(made).insert(Dies {
+                    choice: 0,
+                    lain: dies.lain,
+                    ..Dies::fallen()
+                });
+                if morphed.level != Morphed::Kept {
+                    commands.entity(made).queue(
+                        |mut creature: bevy::ecs::world::EntityWorldMut| {
+                            if let Some(mut health) = creature.get_mut::<fight::Health>() {
+                                health.current = 0;
+                            }
+                        },
+                    );
+                }
             }
             // Its `SetNPCState`'s level after its making, its items as they are.
             if let Some(tag) = stated {
