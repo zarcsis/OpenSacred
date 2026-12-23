@@ -176,6 +176,7 @@ struct Inner {
     load: Loader,
     files: RefCell<BTreeMap<String, Table>>,
     done: RefCell<BTreeSet<Done>>,
+    running: RefCell<Vec<Done>>,
     unknown: RefCell<BTreeSet<String>>,
     steps: Rc<Cell<u64>>,
     budget: Rc<Cell<u64>>,
@@ -285,6 +286,7 @@ impl Runtime {
                 load: Box::new(load),
                 files: RefCell::new(BTreeMap::new()),
                 done: RefCell::new(BTreeSet::new()),
+                running: RefCell::new(Vec::new()),
                 unknown: RefCell::new(BTreeSet::new()),
                 steps,
                 budget,
@@ -435,6 +437,41 @@ fn dispatch(
             Ok(Value::Number(f64::from(value)))
         }
         "truncated" => Ok(Value::Nil),
+        // `DeleteFunktionBlock` (14, `0x46BA90`) with string operands marks each named function
+        // done (case aside, expanding `+Var(...)`), and with `0x0B` marks the running function
+        // done.
+        "delete_function_block" => {
+            if let Operand::Tags(tags) = operand(&first()) {
+                if tags.contains_key("_0B")
+                    && let Some(current) = inner.running.borrow().last().cloned()
+                {
+                    inner.done.borrow_mut().insert(current);
+                }
+                let mut names = Vec::new();
+                if let Some(op) = tags.get("_01") {
+                    match op {
+                        Operand::Text(name) => names.push(name.as_str()),
+                        Operand::List(list) => {
+                            for item in list {
+                                if let Operand::Text(name) = item {
+                                    names.push(name.as_str());
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for raw in names {
+                    let expanded = expand(raw, |name| host.borrow_mut().var(name));
+                    if let Some((_, entries)) = inner.found(&expanded)
+                        && let Some(entry) = entries.first()
+                    {
+                        inner.done.borrow_mut().insert(done_of(entry));
+                    }
+                }
+            }
+            Ok(Value::Nil)
+        }
         _ => {
             let operands: Vec<Operand> = args.iter().map(operand).collect();
             // The host's borrow ends with each answer, so that a function it asks to run reaches
@@ -541,7 +578,9 @@ fn run(
         return Ok(Outcome::Refused);
     }
     host.borrow_mut().begins(function);
+    inner.running.borrow_mut().push(done_of(entry));
     let outcome = run_entry(lua, inner, entry, function);
+    inner.running.borrow_mut().pop();
     host.borrow_mut().ends();
     outcome
 }
@@ -1290,5 +1329,53 @@ mod tests {
         assert!(host.events.is_empty());
         assert_eq!(runtime.call("outer", &mut host).ok(), Some(Outcome::Ran));
         assert_eq!(host.events, ["+Outer", "ran=false", "-"]);
+    }
+
+    #[test]
+    fn delete_function_block_with_names_or_0x0b_marks_functions_done() {
+        let (runtime, _) = runtime(&[(
+            "del.luau",
+            "local t = {}\n\
+             t.disable_targets = function()\n\
+               delete_function_block({ _01 = { \"TARGET_A\", \"target_+Var(GNr)\" } })\n\
+               return false\n\
+             end\n\
+             t.target_a = function() hit({}) return true end\n\
+             t.target_2 = function() hit({}) return true end\n\
+             t.disable_self = function()\n\
+               hit({})\n\
+               delete_function_block({ _0B = 1 })\n\
+               return false\n\
+             end\n\
+             return t",
+        )]);
+        let mut host = Recorder {
+            n: 2,
+            ..Recorder::default()
+        };
+        assert_eq!(
+            runtime.call("disable_targets", &mut host).ok(),
+            Some(Outcome::Stopped)
+        );
+        assert_eq!(
+            runtime.call("target_a", &mut host).ok(),
+            Some(Outcome::Done)
+        );
+        assert_eq!(
+            runtime.call("target_2", &mut host).ok(),
+            Some(Outcome::Done)
+        );
+        assert!(host.records.is_empty());
+
+        assert_eq!(
+            runtime.call("disable_self", &mut host).ok(),
+            Some(Outcome::Stopped)
+        );
+        assert_eq!(host.records.len(), 1);
+        assert_eq!(
+            runtime.call("disable_self", &mut host).ok(),
+            Some(Outcome::Done)
+        );
+        assert_eq!(host.records.len(), 1);
     }
 }

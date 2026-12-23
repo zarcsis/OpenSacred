@@ -3468,3 +3468,41 @@ fn replace_spawn_keeps_tag_0x74_in_word() {
     assert_eq!(out.entries[0].creature, 20);
     assert_eq!(out.word, 0x800_0000);
 }
+
+#[test]
+fn teleport_0x20_play_sound_0x16_info_player_alt_tags_and_set_play_mode_with_name() {
+    let mut live = live_of(&[(
+        "lf1.luau",
+        "local F = {}\n\
+         F[\"run_all\"] = function()\n\
+           teleport { _01 = \"HERO\", _20 = { 5367, 10733, 2 } }\n\
+           play_sound { _01 = \"IGNORED\", _16 = \"SOUND_FX_VERRUECKTER_SFX\" }\n\
+           info_player { _0B = 1, _1E = \"KEY_1E\" }\n\
+           info_player { _0B = 2, _1D = 17643 }\n\
+           info_player { _0B = 10, _16 = \"witz1.bmp\" }\n\
+           set_cinema_mode {}\n\
+           set_play_mode { _01 = \"npc_one\" }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    let eff = live.run_named("run_all");
+    assert_eq!(
+        eff.teleports,
+        vec![Teleport {
+            cell: (100, 200),
+            layer: 2,
+            heading: None,
+        }]
+    );
+    assert_eq!(eff.window.sounds, vec!["SOUND_FX_VERRUECKTER_SFX"]);
+    assert_eq!(
+        eff.infos,
+        vec![
+            (1, "KEY_1E".into()),
+            (2, "17643".into()),
+            (10, "witz1.bmp".into()),
+        ]
+    );
+    assert!(!live.mode.anim && !live.mode.cinema);
+}

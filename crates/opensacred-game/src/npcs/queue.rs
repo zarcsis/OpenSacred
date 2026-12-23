@@ -1050,7 +1050,10 @@ pub(super) fn phased(
     }
     let name =
         name_of(ops).filter(|name| !name.is_empty() && name != HERO && attack_finds(name))?;
-    Some((name, whither(ops, 0x04, places)?))
+    Some((
+        name,
+        whither(ops, 0x04, places).or_else(|| world_whither(ops))?,
+    ))
 }
 
 /// Whether an `Attack` finds the creature of its attacker's name `name` (`0x4A2B40`, #1871): it
@@ -1114,7 +1117,11 @@ pub(super) fn cast_by(
         (0x11, Value::I32(group)) => u32::try_from(*group).ok(),
         _ => None,
     });
-    let at = match (names.next_back(), group, whither(ops, 0x04, places)) {
+    let at = match (
+        names.next_back(),
+        group,
+        whither(ops, 0x04, places).or_else(|| world_whither(ops)),
+    ) {
         (Some(name), ..) if name == HERO => CastAt::Hero,
         (Some(name), ..) if !attack_finds(&name) => return None,
         (Some(name), ..) => CastAt::Named(name),

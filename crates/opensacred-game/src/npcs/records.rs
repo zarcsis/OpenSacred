@@ -334,6 +334,28 @@ pub(super) fn drawn_at(ops: &[opensacred_data::netscript::Operand]) -> Option<Ve
     })
 }
 
+/// Converts raw tag `0x20` world coordinates `(x, y, layer)` into `(cell_x, cell_y, layer)` by
+/// the `Teleport`/`Attack` formula `__ftol(coord / 53.66563 + 0.5)` (`0x491E3B`, `0x4A2D1A`).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "world coordinate divided by CELL fits easily in i32"
+)]
+pub(crate) fn world_to_cell(x: i32, y: i32, layer: i32) -> (i32, i32, i32) {
+    let cell = |coord: i32| ((f64::from(coord) / f64::from(iso::CELL)) + 0.5).trunc() as i32;
+    (cell(x), cell(y), layer)
+}
+
+/// The destination cell of a record's raw world-coordinate tag `0x20` ([`WORLD_POSITION`]),
+/// converted via [`world_to_cell`] (`0x491E3B`, `0x4A2D1A`, `0x49E2EE`).
+pub(super) fn world_whither(ops: &[opensacred_data::netscript::Operand]) -> Option<Whither> {
+    ops.iter().find_map(|o| match (o.tag, &o.value) {
+        (WORLD_POSITION, Value::I32x3([x, y, layer])) => {
+            Some(Whither::Cell(world_to_cell(*x, *y, *layer)))
+        }
+        _ => None,
+    })
+}
+
 /// The cell of a `CreateObj` that gives its world position `0x20` and no cell `0x04`: the cell
 /// under the point, on the layer of the position's third number. The client makes such an object
 /// at the point itself (`0x485C10`: the tag `0x20` marks that no cell was given, and the object is

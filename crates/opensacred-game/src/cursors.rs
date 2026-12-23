@@ -40,6 +40,10 @@ use crate::npcs::{Dies, Door, Npcs, Talk, TextName, Trades};
 use crate::terrain::{Heights, Level};
 use crate::{paths, pick};
 
+/// Creature `+0x1F4` flag suppressing the dialogue cursor (`cEngine::updateWorldCursor`,
+/// `0x612685`), even when the creature carries a `Talk` component.
+const NO_DIALOGUE_CURSOR: u32 = 0x4_0000;
+
 /// A picture of the cursor's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Look {
@@ -555,10 +559,10 @@ fn choose(
             };
             let creature_look =
                 |(entity, mind, talk, trades): (Entity, &Mind, Option<&Talk>, Option<&Trades>)| {
-                    // None over a deaf one (`+0x200` bit `0x10`, `0x612692`).
-                    // Not followed (#6042): cEngine::updateWorldCursor (0x612685) suppresses the
-                    // dialogue cursor on creatures with +0x1F4 bit 0x40000 (even with Talk).
+                    // None over a deaf one (`+0x200` bit `0x10`, `0x612692`) or one carrying
+                    // `+0x1F4` bit `0x40000` (`0x612685`).
                     let dialogue = !mind.thinks.deaf()
+                        && mind.flags & NO_DIALOGUE_CURSOR == 0
                         && (crate::talk::dialogue_of(talk, mind, npcs.as_deref()).is_some()
                             || (crate::talk::generic(talk, mind)
                                 && lines.line(entity, mind).is_some()));
@@ -1135,5 +1139,82 @@ mod tests {
             .0 = Some(silent);
         app.update();
         assert_eq!(app.world().resource::<Shown>().0, Look::Arrow);
+    }
+
+    #[test]
+    fn bit_0x40000_suppresses_dialogue_cursor_on_talk_creatures() {
+        use bevy::camera::CameraProjection as _;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let alive = || Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        };
+        let suppressed = world
+            .spawn((
+                GlobalTransform::default(),
+                alive(),
+                Mind::new(
+                    Vec3::ZERO,
+                    NO_DIALOGUE_CURSOR,
+                    (false, true),
+                    None,
+                    [70.0, 180.0],
+                    (677, 3),
+                ),
+                Talk("auftrag10".into()),
+            ))
+            .id();
+        let normal = world
+            .spawn((
+                GlobalTransform::default(),
+                alive(),
+                Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (677, 3)),
+                Talk("auftrag10".into()),
+            ))
+            .id();
+
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(suppressed);
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Arrow);
+
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(normal);
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Talk);
     }
 }
