@@ -754,3 +754,41 @@ pub(crate) fn refit(
     let skills = fight::skills(&arms.base, grade, arms.plain);
     opensacred_rules::fight::regeneration_with(&arms.base, grade, &skills, effects, rules)
 }
+
+/// Recomputes `entity`'s fight values, pace and regeneration at its current level (`0x5796A0` at
+/// `0x462BA3` after a `SetNPCState` without a level tag).
+pub(crate) fn refit_entity(world: &mut bevy::prelude::World, entity: Entity) {
+    if !world.contains_resource::<Npcs>() {
+        return;
+    }
+    let regeneration = world.resource_scope(|world, npcs: bevy::prelude::Mut<Npcs>| {
+        let mut creatures = world.query::<(
+            &fight::Health,
+            &mut ai::Mind,
+            &mut fight::Combat,
+            &Arms,
+            &mut Npc,
+            Option<&crate::effects::Effects>,
+        )>();
+        let Ok((health, mut mind, mut combat, arms, mut npc, effects)) =
+            creatures.get_mut(world, entity)
+        else {
+            return None;
+        };
+        let list = effects
+            .map(crate::effects::Effects::list)
+            .unwrap_or_default();
+        Some(refit(
+            arms,
+            health.level,
+            &npcs.fight,
+            &list,
+            (&mut *mind, &mut *combat, &mut *npc),
+        ))
+    });
+    if let Some(regeneration) = regeneration
+        && let Ok(mut creature) = world.get_entity_mut(entity)
+    {
+        creature.insert(fight::Regenerates::new(regeneration));
+    }
+}

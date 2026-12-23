@@ -621,17 +621,55 @@ impl Makers {
         Ok(())
     }
 
+    /// Whether `0x54B0E0` (`0x54ACC0 != 0x13`) admits `item` onto a non-hero creature currently
+    /// holding `equipped`: torches `5632`–`5633`, weapons, shields, bridles, and equipment slots
+    /// (`opensacred_rules::equipment::takes`), checking amulet (`20`, 2 slots) and ring (`8`, 4
+    /// slots) capacity.
+    fn admits_equip(&self, equipped: &[u32], item: u32) -> bool {
+        const TORCH_A: u32 = 0x1600;
+        const TORCH_B: u32 = 0x1601;
+        const AMULET: u8 = 20;
+        const RING: u8 = 8;
+        if matches!(item, TORCH_A | TORCH_B) {
+            return true;
+        }
+        let Some(record) = self.record(item) else {
+            return false;
+        };
+        let cat = category(record);
+        if matches!(cat, WEAPON | SHIELD | crate::riding::BRIDLES) {
+            return true;
+        }
+        let count = |wanted: u8| {
+            equipped
+                .iter()
+                .filter(|&&held| self.record(held).is_some_and(|r| category(r) == wanted))
+                .count()
+        };
+        match cat {
+            AMULET => count(AMULET) < 2,
+            RING => count(RING) < 4,
+            _ => (0..opensacred_rules::equipment::SLOTS)
+                .any(|slot| opensacred_rules::equipment::takes(slot, cat)),
+        }
+    }
+
     /// The items that a creature holding `held` holds after an `EquipNPC` of `items` (`0x481D80`,
     /// #2756; docs/decisions/netscript.md, "EquipNPC omits merchant stock and tags 0x7B and
-    /// 0x9E"): before each item, a weapon in a hand ([`hands`]) of the kinds 2, 3, 4, 7 or 12, or
-    /// of the fist types 4067 to 4072 by its parent or its own type, is taken out of it
-    /// (`0x5CECD0`, `0x556F10`), and the item goes after the others (`0x54B130`, the hand by
-    /// [`hands`]).
+    /// 0x9E"): an empty `items` strips every equipped item (`0x54CCC0(1)`); otherwise each item
+    /// that [`Self::admits_equip`] (`0x54B0E0`, `0x54ACC0`) admits first takes out of the hands
+    /// ([`hands`]) any weapon of the kinds 2, 3, 4, 7 or 12, or of the fist types 4067 to 4072 by
+    /// its parent or its own type (`0x5CECD0`, `0x556F10`), and goes after the others
+    /// (`0x54B130`).
     pub(super) fn equipped(&self, held: &[u32], items: &[u32]) -> Vec<u32> {
-        // Not followed (#6039): EquipNPC (0x481D80) calls 0x54CCC0(1) on empty items, and checks
-        // 0x54B0E0 admission and 0x44A200 key equality.
+        if items.is_empty() {
+            return Vec::new();
+        }
         let mut equipped = held.to_vec();
         for &item in items {
+            if !self.admits_equip(&equipped, item) {
+                continue;
+            }
             let categories: Vec<(u8, Option<u8>)> = equipped
                 .iter()
                 .map(|held| {

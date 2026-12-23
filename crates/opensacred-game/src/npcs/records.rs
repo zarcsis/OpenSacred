@@ -110,10 +110,10 @@ pub(super) const STOCK: u8 = 0x63;
 /// (`0x482510`, `fight::tagged_level`).
 pub(super) const LEVEL: u8 = 0x1F;
 pub(super) const DEF_POS: u16 = 23;
+/// `FillRegion` (`0x47C610`, sharing its handler with [`FILL_SECTOR`]).
+pub(super) const FILL_REGION: u16 = 35;
 pub(super) const CREATE_TRIGGER: u16 = 48;
 pub(super) const TRIGGER_PATCH: u16 = 50;
-// Not followed (#6047): FillRegion (35, 0x47CF39) is not implemented and ReplaceSpawn applies
-// only to FillSector (51).
 pub(super) const FILL_SECTOR: u16 = 51;
 pub(super) const SPAWN_VALUES: u16 = 100;
 /// `Waffenpool`.
@@ -244,6 +244,22 @@ pub(super) fn ruled_spell(value: i32) -> Given {
         Given::Unmarked
     } else {
         Given::Spell(low_byte(value))
+    }
+}
+
+/// What a creature keeps of a `SetNPCState`'s [`ART`] of the reader's value `value`
+/// (`0x461F23`–`0x461F83`): [`NO_SPELL_VALUE`] clears `+0x25F` and `+0x2B6`, `0` writes nothing,
+/// and any other value writes its low byte to `+0x2B6` before the unconditional `val & 1` guard
+/// (`0x461F72`–`0x461F7C`) zeroes `+0x2B6` for odd values.
+pub(super) fn stated_spell(value: i32) -> Option<Given> {
+    if value == NO_SPELL_VALUE {
+        Some(Given::Unmarked)
+    } else if value == 0 {
+        None
+    } else if value & 1 != 0 {
+        Some(Given::Spell(0))
+    } else {
+        Some(Given::Spell(low_byte(value)))
     }
 }
 
@@ -427,6 +443,17 @@ pub(super) fn start_records(tree: &Tree) -> Vec<&Record> {
         records.extend(&sector.records);
     }
     records
+}
+
+/// A `FillRegion` (35, `0x47C610`) record clipped to a cell rectangle: its inclusive origin
+/// `(x0, y0)`, dimensions `(width, height)`, optional `0x33` level range `(lowest, highest)`, and
+/// its [`spawning::Fill`].
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct RegionFill {
+    pub(super) origin: (i32, i32),
+    pub(super) size: (u32, u32),
+    pub(super) levels: Option<(u32, u32)>,
+    pub(super) fill: spawning::Fill,
 }
 
 /// What the sectors' `Enter` functions hold for their creatures ([`sectors()`]).

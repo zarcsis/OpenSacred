@@ -744,10 +744,11 @@ pub(super) fn place_index(
 /// The cell that the creature or object of `placement`, made anew at a `DefPos` of a radius,
 /// takes about it (`quests::Place::drawn`, the field reader's draw at `0x474528`;
 /// docs/decisions/netscript.md, "Places' cells drawn by their records"): one that
-/// may be walked on at its level with no creature standing in it nor made there in this frame
-/// (`drawn`), as the original's test of a cell (`0x472AF0`) refuses the masses, the walls and the
-/// cells that a creature holds, a cell of no loaded sector free; drawn by dice of its record, so
-/// that the same record makes it at the same cell. None for a placement of no radius.
+/// may be walked on at its level, is not a building cell ([`Heights::is_building_cell`]), and has
+/// no creature standing in it nor made there in this frame (`drawn`), as the original's test of a
+/// cell (`0x472AF0`) refuses the masses, the walls, building cells and the cells that a creature
+/// holds, a cell of no loaded sector free; drawn by dice of its record, so that the same record
+/// makes it at the same cell. None for a placement of no radius.
 pub(super) fn spread_cell(
     placement: &Placement,
     index: usize,
@@ -775,12 +776,183 @@ pub(super) fn spread_cell(
     Some(place.drawn(&mut dice, |cell| {
         let level = level_of(cell);
         !heights.holds(cell)
-            // Not followed (#6061): 0x472AF0 refuses building cells (+0x1E bit 0) when drawing a
-            // DefPos radius cell.
             || (heights.walkable_on(cell, level)
+                && !heights.is_building_cell(cell)
                 && !drawn.contains(&cell)
                 && crowd.is_none_or(|crowd| !crowd.crowded(cell, level, Entity::PLACEHOLDER)))
     }))
+}
+
+/// One `FillSector` or `FillRegion` (`0x47C610`) run's sector, cell box and fill parameters.
+struct FillRun<'a> {
+    at: (u32, u32),
+    origin: (i32, i32),
+    size: (u32, u32),
+    fill: &'a spawning::Fill,
+    values: spawning::SpawnValues,
+    seed_index: usize,
+    group_index: usize,
+}
+
+/// Spawns one `FillSector` or `FillRegion` (`0x47C610`) run into its sector over its cell box.
+fn spawn_fill_run(
+    commands: &mut Commands,
+    npcs: &mut Npcs,
+    streamer: &mut Streamer,
+    (heights, states, assets, dungeons): (
+        &Heights,
+        &buildings::Buildings,
+        &AssetServer,
+        &daynight::Dungeons,
+    ),
+    run: FillRun<'_>,
+    (hero, time, detail, armoury): (u32, fight::Played, u8, Option<Armoury>),
+) {
+    let FillRun {
+        at,
+        origin,
+        size,
+        fill,
+        values,
+        seed_index,
+        group_index,
+    } = run;
+    let side = u32::try_from(SIDE).unwrap_or(64);
+    let fill = &*spawning::at_detail(fill, detail);
+    let mut rng = spawning::Rng::of(at.0, at.1, seed_index);
+    let first = fill
+        .entries
+        .first()
+        .and_then(|entry| npcs.classes.get(&entry.creature).copied());
+    let factor = if spawning::animals(first) {
+        npcs.factors.animals
+    } else {
+        npcs.factors.enemies
+    };
+    let cells = size.0.saturating_mul(size.1);
+    let count = spawning::count_in(fill, cells, values, hero, factor, &mut rng);
+    // One level for all the creatures of the run, before they are made (`0x47D187`, #582).
+    let shared = fight::fill_level(&values, hero, time, &npcs.fight, &mut rng);
+    let made_list = {
+        let ground = spawning::Ground {
+            origin,
+            dungeon: dungeons.sector(at),
+            class: |creature| npcs.classes.get(&creature).copied(),
+            walkable: |cell| heights.walkable_on(cell, None),
+            flags: |cell| heights.flags(cell),
+        };
+        spawning::make_in(fill, count, size, &ground, &mut rng)
+    };
+    let assets_dir = npcs.makers.assets.clone();
+    for made in made_list {
+        if !npcs.templates.contains_key(&made.creature) {
+            let _ = npcs.template(made.creature, &assets_dir);
+        }
+        let (Some(template), Ok(cx), Ok(cy)) = (
+            npcs.templates.get(&made.creature),
+            u32::try_from(made.cell.0),
+            u32::try_from(made.cell.1),
+        ) else {
+            continue;
+        };
+        let mut placement = template.clone();
+        placement.cell = (cx, cy);
+        // Its items by the sector's rules, in its hands, and its clips by what it holds; a
+        // crossbow its model cannot shoot another weapon of the run's level (#1217).
+        let rules = npcs.rules.get(&at).map(Vec::as_slice).unwrap_or_default();
+        let weapon = |kind, rng: &mut spawning::Rng| {
+            armoury.and_then(|armoury| armoury.weapon(kind, shared, rng))
+        };
+        let shield =
+            |rng: &mut spawning::Rng| armoury.and_then(|armoury| armoury.shield(shared, rng));
+        let held = arm_by_rules(
+            &mut placement,
+            (rules, made.creature),
+            (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
+            (armoury.is_some(), weapon, shield),
+            (shared, hero),
+            &mut rng,
+        );
+        if !held.is_empty() {
+            bevy::log::debug!(
+                "npcs: a {} of {at:?}'s fills on {:?} takes {held:?}",
+                made.creature,
+                placement.cell,
+            );
+        }
+        // A magician's spell of the rule (#2949), or its mark cleared.
+        match spell_of(rules, made.creature, &mut rng) {
+            Some(Given::Spell(spell)) => placement.spell = spell,
+            Some(Given::Unmarked) => placement.unmarked = true,
+            None => {}
+        }
+        // The name its rules call it by (#3071).
+        placement.called = called_of(rules, made.creature);
+        // A random heading, as the creature maker gives one (`rand() % 361`).
+        placement.heading = f32::from(u16::try_from(rng.below(361)).unwrap_or(0));
+        // A hostile one bit 0, a peaceful one its type's behaviour (`0x480D40`), and a critter
+        // its constructor's bit (`0x52DE40`), which no `CreateNPC` writes over; the run's flags
+        // word that a `ReplaceSpawn` or `FillRegion` gave it OR'd in, bit 0 by its hostility, a
+        // peaceful one of a word taking no behaviour of its type (`0x480FBE`, `0x481048`; #3073).
+        placement.creature.2 |= crowd::constructed(made.creature, placement.creature.1)
+            | match (made.hostile, fill.word) {
+                (true, word) => word | crowd::HOSTILE,
+                (false, 0) => ai::of_type(made.creature),
+                (false, word) => word & !crowd::HOSTILE,
+            };
+        // Its side as the creature maker leaves it for the entry's hostility (#580).
+        placement.side = minds::made_side(placement.class, made.creature, made.hostile);
+        // A pack's group, by its sector, its record and its leader (docs/decisions/ai.md,
+        // "A fill's group numbered by its sector, record and leader").
+        placement.group = made.pack.and_then(|leader| {
+            let run = u32::try_from(group_index * 100 + leader).ok()? % 1000;
+            Some((at.0 % 100 * 100 + at.1 % 100) * 1000 + run)
+        });
+        // A boss or a champion, at the hero's level and more where it is hostile to the hero
+        // (`0x47E6B7`, `0x550E50`); any other at the run's level, one or two more on a dungeon's
+        // sector (#570), held at its sector's highest as the creature maker sets it (#562), a
+        // horse's not.
+        placement.rank = fight::Rank::of_fill(made.creature, made.hostile, &mut rng, &npcs.fight);
+        let level = if placement.rank == fight::Rank::Common {
+            let horse = placement.class == HORSES_CLASS;
+            let dungeon = dungeons.sector((cx / side, cy / side));
+            let creature = (made.creature, horse);
+            fight::filled_level(shared, dungeon, &values, creature, &npcs.fight, &mut rng)
+        } else {
+            placement.made_level(1, (hero, time), &values, &npcs.fight)
+        };
+        // A black rider's horse, of the undead's side, brings its rider (`0x47E863`, #2288).
+        let black = made.creature == minds::BLACK_HORSE;
+        if black {
+            placement.side = UNDEAD_SIDE;
+        }
+        let entity = spawn(
+            commands,
+            &placement,
+            heights,
+            states,
+            assets,
+            (level, &npcs.fight, &npcs.items),
+        );
+        let cell = placement.cell;
+        let heading = placement.heading;
+        let placed = Placed {
+            at,
+            source: Source::Filled(Box::new(placement)),
+        };
+        npcs.kept.spawned(&placed);
+        commands.entity(entity).insert(placed);
+        streamer.adopt(commands, at, entity);
+        if black {
+            black_rider(
+                commands,
+                (npcs, streamer),
+                (at, cell, heading, entity),
+                (shared, &values, &mut rng),
+                (heights, states, assets),
+            );
+        }
+    }
 }
 
 impl Npcs {
@@ -876,6 +1048,35 @@ pub fn place(
             &mut streamer,
         );
     }
+    // Runtime `FillRegion` records targeting already-loaded sectors (`0x47C610`).
+    for (index, (at, region_fill)) in std::mem::take(&mut npcs.pending_fills)
+        .into_iter()
+        .enumerate()
+    {
+        let mut values = npcs.values.get(&at).copied().unwrap_or_default();
+        if values.highest == u32::MAX
+            && let Some((lowest, highest)) = region_fill.levels
+        {
+            values.lowest = lowest;
+            values.highest = highest;
+        }
+        spawn_fill_run(
+            &mut commands,
+            npcs,
+            &mut streamer,
+            (&heights, &states, &assets, &dungeons),
+            FillRun {
+                at,
+                origin: region_fill.origin,
+                size: region_fill.size,
+                fill: &region_fill.fill,
+                values,
+                seed_index: 20_000 + index,
+                group_index: 80 + index,
+            },
+            (hero, time, detail, armoury),
+        );
+    }
     let loaded: Vec<(u32, u32)> = streamer.sectors().collect();
     let coming: Vec<u8> = loaded
         .iter()
@@ -929,9 +1130,10 @@ pub fn place(
             entered.back.len(),
             if entered.fill { "anew" } else { "nothing" }
         );
+        let had_back = !entered.back.is_empty();
         // The crabs and fish of its waters where none comes back (`0x4939F0`), once the sectors
         // about it are in.
-        if entered.back.is_empty() && !npcs.waters.contains(&at) {
+        if !had_back && !npcs.waters.contains(&at) {
             npcs.waters.push(at);
         }
         // A kept black horse's rider seated on it again, on the cell it shares with it
@@ -977,6 +1179,39 @@ pub fn place(
                     .queue(move |world: &mut bevy::prelude::World| seat_rider(world, rider, horse));
             }
         }
+        // One-shot `FillRegion` slices clipped to this sector (`0x47C610`; e.g. `Region20Init`):
+        // run once on first entry when no kept creatures returned.
+        if !had_back
+            && !npcs.region_filled.contains(&at)
+            && let Some(region_fills) = npcs.region_fills.get(&at).cloned()
+        {
+            npcs.region_filled.insert(at);
+            for (index, region_fill) in region_fills.iter().enumerate() {
+                let mut values = npcs.values.get(&at).copied().unwrap_or_default();
+                if values.highest == u32::MAX
+                    && let Some((lowest, highest)) = region_fill.levels
+                {
+                    values.lowest = lowest;
+                    values.highest = highest;
+                }
+                spawn_fill_run(
+                    &mut commands,
+                    npcs,
+                    &mut streamer,
+                    (&heights, &states, &assets, &dungeons),
+                    FillRun {
+                        at,
+                        origin: region_fill.origin,
+                        size: region_fill.size,
+                        fill: &region_fill.fill,
+                        values,
+                        seed_index: 10_000 + index,
+                        group_index: 50 + index,
+                    },
+                    (hero, time, detail, armoury),
+                );
+            }
+        }
         if !entered.fill {
             continue;
         }
@@ -999,137 +1234,22 @@ pub fn place(
             continue;
         };
         for (index, fill) in fills.iter().enumerate() {
-            let fill = &*spawning::at_detail(fill, detail);
-            let mut rng = spawning::Rng::of(at.0, at.1, index);
-            let first = fill
-                .entries
-                .first()
-                .and_then(|entry| npcs.classes.get(&entry.creature).copied());
-            let factor = if spawning::animals(first) {
-                npcs.factors.animals
-            } else {
-                npcs.factors.enemies
-            };
-            let count = spawning::count(fill, values, hero, factor, &mut rng);
-            // One level for all the creatures of the run, before they are made (`0x47D187`, #582).
-            let shared = fight::fill_level(&values, hero, time, &npcs.fight, &mut rng);
-            let ground = spawning::Ground {
-                origin: (x0, y0),
-                dungeon: dungeons.sector(at),
-                class: |creature| npcs.classes.get(&creature).copied(),
-                walkable: |cell| heights.walkable_on(cell, None),
-                flags: |cell| heights.flags(cell),
-            };
-            for made in spawning::make(fill, count, &ground, &mut rng) {
-                let (Some(template), Ok(cx), Ok(cy)) = (
-                    npcs.templates.get(&made.creature),
-                    u32::try_from(made.cell.0),
-                    u32::try_from(made.cell.1),
-                ) else {
-                    continue;
-                };
-                let mut placement = template.clone();
-                placement.cell = (cx, cy);
-                // Its items by the sector's rules, in its hands, and its clips by what it holds; a
-                // crossbow its model cannot shoot another weapon of the run's level (#1217).
-                let rules = npcs.rules.get(&at).map(Vec::as_slice).unwrap_or_default();
-                let weapon = |kind, rng: &mut spawning::Rng| {
-                    armoury.and_then(|armoury| armoury.weapon(kind, shared, rng))
-                };
-                let shield = |rng: &mut spawning::Rng| {
-                    armoury.and_then(|armoury| armoury.shield(shared, rng))
-                };
-                let held = arm_by_rules(
-                    &mut placement,
-                    (rules, made.creature),
-                    (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
-                    (armoury.is_some(), weapon, shield),
-                    (shared, hero),
-                    &mut rng,
-                );
-                if !held.is_empty() {
-                    bevy::log::debug!(
-                        "npcs: a {} of {at:?}'s fills on {:?} takes {held:?}",
-                        made.creature,
-                        placement.cell,
-                    );
-                }
-                // A magician's spell of the rule (#2949), or its mark cleared.
-                match spell_of(rules, made.creature, &mut rng) {
-                    Some(Given::Spell(spell)) => placement.spell = spell,
-                    Some(Given::Unmarked) => placement.unmarked = true,
-                    None => {}
-                }
-                // The name its rules call it by (#3071).
-                placement.called = called_of(rules, made.creature);
-                // A random heading, as the creature maker gives one (`rand() % 361`).
-                placement.heading = f32::from(u16::try_from(rng.below(361)).unwrap_or(0));
-                // A hostile one bit 0, a peaceful one its type's behaviour (`0x480D40`), and a
-                // critter its constructor's bit (`0x52DE40`), which no `CreateNPC` writes over;
-                // the run's flags word that a `ReplaceSpawn` gave it OR'd in, bit 0 by its
-                // hostility, a peaceful one of a word taking no behaviour of its type
-                // (`0x480FBE`, `0x481048`; #3073).
-                placement.creature.2 |= crowd::constructed(made.creature, placement.creature.1)
-                    | match (made.hostile, fill.word) {
-                        (true, word) => word | crowd::HOSTILE,
-                        (false, 0) => ai::of_type(made.creature),
-                        (false, word) => word & !crowd::HOSTILE,
-                    };
-                // Its side as the creature maker leaves it for the entry's hostility (#580).
-                placement.side = minds::made_side(placement.class, made.creature, made.hostile);
-                // A pack's group, by its sector, its record and its leader (docs/decisions/ai.md,
-                // "A fill's group numbered by its sector, record and leader").
-                placement.group = made.pack.and_then(|leader| {
-                    let run = u32::try_from(index * 100 + leader).ok()? % 1000;
-                    Some((at.0 % 100 * 100 + at.1 % 100) * 1000 + run)
-                });
-                // A boss or a champion, at the hero's level and more where it is hostile to the
-                // hero (`0x47E6B7`, `0x550E50`); any other at the run's level, one or two more on
-                // a dungeon's sector (#570), held at its sector's highest as the creature maker
-                // sets it (#562), a horse's not.
-                placement.rank =
-                    fight::Rank::of_fill(made.creature, made.hostile, &mut rng, &npcs.fight);
-                let level = if placement.rank == fight::Rank::Common {
-                    let horse = placement.class == HORSES_CLASS;
-                    let dungeon = dungeons.sector((cx / side, cy / side));
-                    let creature = (made.creature, horse);
-                    fight::filled_level(shared, dungeon, &values, creature, &npcs.fight, &mut rng)
-                } else {
-                    placement.made_level(1, (hero, time), &values, &npcs.fight)
-                };
-                // A black rider's horse, of the undead's side, brings its rider (`0x47E863`,
-                // #2288).
-                let black = made.creature == minds::BLACK_HORSE;
-                if black {
-                    placement.side = UNDEAD_SIDE;
-                }
-                let entity = spawn(
-                    &mut commands,
-                    &placement,
-                    &heights,
-                    &states,
-                    &assets,
-                    (level, &npcs.fight, &npcs.items),
-                );
-                let cell = placement.cell;
-                let heading = placement.heading;
-                let placed = Placed {
+            spawn_fill_run(
+                &mut commands,
+                npcs,
+                &mut streamer,
+                (&heights, &states, &assets, &dungeons),
+                FillRun {
                     at,
-                    source: Source::Filled(Box::new(placement)),
-                };
-                npcs.kept.spawned(&placed);
-                commands.entity(entity).insert(placed);
-                streamer.adopt(&mut commands, at, entity);
-                if black {
-                    black_rider(
-                        &mut commands,
-                        (npcs, &mut streamer),
-                        (at, cell, heading, entity),
-                        (shared, &values, &mut rng),
-                        (&heights, &states, &assets),
-                    );
-                }
-            }
+                    origin: (x0, y0),
+                    size: (64, 64),
+                    fill,
+                    values,
+                    seed_index: index,
+                    group_index: index,
+                },
+                (hero, time, detail, armoury),
+            );
         }
     }
     // The waters' crabs and fish of the sectors come in anew, the same ones each time, once no

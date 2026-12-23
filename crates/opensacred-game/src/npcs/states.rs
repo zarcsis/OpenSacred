@@ -61,6 +61,8 @@ pub(super) struct State {
     /// The seconds of the white butterflies that its `0x7F` shows over the creature's head
     /// ([`BUTTERFLIES`]), the last of them above 0; none for none.
     pub(super) butterflies: Option<u32>,
+    /// The spell given by its last `0x67` operand (`0x461F23`–`0x461F83`, [`stated_spell`]).
+    pub(super) spell: Option<Given>,
 }
 
 impl State {
@@ -84,6 +86,7 @@ impl State {
         // `0x7F` and `0x80` share one field (`+0x14C`, default 0; `0x48BCD2`, `0x48BCC6`):
         // last wins, `0x80` writing -1.
         let mut effect_14c: i32 = 0;
+        let mut spell_val: Option<i32> = None;
         for op in ops {
             match (op.tag, &op.value) {
                 (DIALOGUE, Value::Str(name)) => {
@@ -112,6 +115,7 @@ impl State {
                     state.stocked = true;
                     state.stock = trader_of(name);
                 }
+                (ART, Value::Str(name)) => spell_val = Some(script_spell(name)),
                 (BUTTERFLIES, Value::I32(n)) => effect_14c = *n,
                 (BUTTERFLIES, Value::U16(n)) => effect_14c = i32::from(*n),
                 (BUTTERFLIES, Value::U8(n)) => effect_14c = i32::from(*n),
@@ -121,13 +125,14 @@ impl State {
         }
         state.butterflies = u32::try_from(effect_14c).ok().filter(|&s| s > 0);
         state.releases = effect_14c < 0;
+        state.spell = spell_val.and_then(stated_spell);
         state
     }
 
     /// Whether it gives a creature made before what the game follows on one (`0x461540`): its
     /// level (`0x1F`), flags word, trades (`0x23`–`0x25`, `0x64`), home (`0x4D`), hostility,
     /// death's functions, heading, group, a trader's stock, a dialogue, a hire, its rise, a
-    /// vision's mark, body release (`0x80`) or butterflies (`0x7F`).
+    /// vision's mark, body release (`0x80`), butterflies (`0x7F`) or spell (`0x67`).
     pub(super) fn restates(&self) -> bool {
         self.level > 0
             || self.word != 0
@@ -145,6 +150,7 @@ impl State {
             || self.vision
             || self.releases
             || self.butterflies.is_some()
+            || self.spell.is_some()
     }
 
     /// The dialogue it leaves a creature that had `talk`: its own, or none for a horse it stocks.
@@ -237,6 +243,16 @@ impl State {
         placement.vision |= self.vision;
         if self.hire.is_some() {
             placement.hire = self.hire;
+        }
+        match self.spell {
+            Some(Given::Unmarked) => {
+                placement.unmarked = true;
+                placement.spell = 0;
+            }
+            Some(Given::Spell(spell)) => {
+                placement.spell = spell;
+            }
+            None => {}
         }
     }
 
@@ -1544,6 +1560,24 @@ mod tests {
         );
         // Made by earlier records and in the world, likewise.
         let mut npcs = super::super::tests::bare_npcs();
+        npcs.makers.items.insert(
+            1877,
+            Item {
+                slot: 1877,
+                kind: 2,
+                class: 0,
+                subclass: 0,
+                name: "staff.grn".into(),
+                texture: 0,
+                sprite: 0,
+                byte_03: 0,
+                words_08: [0; 2],
+                words_14: [0, 0, 0, 0, 0, 0, u32::from(WEAPON) << 16, 0],
+                bytes_34: [0; 3],
+                byte_57: 0,
+                words_58: [0; 10],
+            },
+        );
         for (name, trades) in [
             ("res:17298", quests::MERCHANT),
             ("res:17628", quests::SMITH),

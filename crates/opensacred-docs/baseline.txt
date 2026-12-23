@@ -134,7 +134,7 @@ address crates/opensacred-rules/src/casts.rs 13
 address crates/opensacred-rules/src/containers.rs 11
 address crates/opensacred-rules/src/drops.rs 14
 address crates/opensacred-rules/src/drops/names.rs 2
-address crates/opensacred-rules/src/drops/quality.rs 6
+address crates/opensacred-rules/src/drops/quality.rs 5
 address crates/opensacred-rules/src/equipment.rs 2
 address crates/opensacred-rules/src/explored.rs 3
 address crates/opensacred-rules/src/fight.rs 5

@@ -514,6 +514,27 @@ pub const SHOWN: usize = 4;
 
 /// The record kind of `SetIcon` (86, `0x4A1A50`).
 const SET_ICON: u16 = 86;
+/// The record kind of `Morph` (79, `0x4A15A0`).
+const MORPH: u16 = 79;
+
+/// Rewrites `Morph` (`0x4A15A0`) `0x01` operands naming `DLGNPC` (case aside) to the current
+/// dialogue speaker's script name (`+0x75C0`, `0x465590`, `0x499DA0`), or empties them when no
+/// speaker is active.
+fn resolve_dlgnpc(dlgnpc: Option<&str>, records: &mut [Record]) {
+    for record in records.iter_mut().filter(|r| r.kind == MORPH) {
+        let netscript::Body::Operands(ops) = &mut record.body else {
+            continue;
+        };
+        for op in ops {
+            if op.tag == 0x01
+                && let Value::Str(name) = &mut op.value
+                && name.eq_ignore_ascii_case("dlgnpc")
+            {
+                *name = dlgnpc.unwrap_or_default().to_owned();
+            }
+        }
+    }
+}
 
 /// What a run of the scripts did to the world beyond their state: the hero's teleports and the
 /// objects' states, in order.
@@ -856,8 +877,12 @@ pub struct Live {
     /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`),
     /// taken at each frame and before direct world runs.
     spots: HashMap<String, (i32, i32, i32)>,
-    /// Whether a talk's dialogue function runs ([`Self::talk`]).
+    /// Whether a talk's dialogue function runs ([`Self::talk_as`]).
     talking: bool,
+    /// The script name (lower-cased) of the creature whose talk opened last (`+0x75C0`,
+    /// `0x465590`, `0x499DA0`), kept across its dialogue and button functions so `Morph`
+    /// (`0x4A15A0`) resolves `DLGNPC`.
+    dlgnpc: Option<String>,
     /// The scripts' modes as the last run left them, which the next begins in ([`Mode`], #1892).
     mode: Mode,
     /// The flags its runs posted to the interface, not yet handed on ([`CinemaFlag`]).
@@ -911,6 +936,7 @@ impl Live {
             carried: HashSet::new(),
             spots: HashMap::new(),
             talking: false,
+            dlgnpc: None,
             mode: started.mode,
             flags: Vec::new(),
             ways: std::cell::RefCell::default(),
@@ -1158,12 +1184,22 @@ impl Live {
     /// Runs the dialogue `dialogue`'s function as a creature's talk runs it (`0x46B480`,
     /// `0x46BA90`; #1028): `Dialog:<name>`, else the name itself, found case aside; what it did,
     /// its window's contents among it; none where the tree has no such function.
+    #[cfg(test)]
     pub fn talk(&mut self, dialogue: &str) -> Option<Effects> {
-        // Not followed (#6043): the talking creature stays DLGNPC (+0x75C0, 0x465590, 0x499DA0)
-        // through the dialogue and button functions, and Morph (0x4A15A0) resolves DLGNPC.
+        self.talk_as(dialogue, None)
+    }
+
+    /// Runs the dialogue `dialogue`'s function as a creature's talk runs it (`0x46B480`,
+    /// `0x46BA90`; #1028), setting `DLGNPC` (`+0x75C0`, `0x465590`, `0x499DA0`) to `speaker`
+    /// (lower-cased) for the dialogue and any subsequent button function ([`Self::answer`]), so
+    /// `Morph` (`0x4A15A0`) resolves `DLGNPC`: `Dialog:<name>`, else the name itself, found case
+    /// aside; what it did, its window's contents among it; none where the tree has no such
+    /// function.
+    pub fn talk_as(&mut self, dialogue: &str, speaker: Option<&str>) -> Option<Effects> {
         let function = self
             .named(&format!("Dialog:{dialogue}"))
             .or_else(|| self.named(dialogue))?;
+        self.dlgnpc = speaker.map(str::to_ascii_lowercase);
         // The talk's function runs with the hero in its talk.
         self.talking = true;
         let mut effects = self.run(&function, 0);
@@ -1321,6 +1357,7 @@ impl Live {
         // A run that begins under the anim mode another left on queues its records as the
         // mode's own (#1892): `npcs` reads the mode from the records it is handed.
         let mut records = recorder.records;
+        resolve_dlgnpc(self.dlgnpc.as_deref(), &mut records);
         if self.mode.anim && !records.is_empty() {
             records.insert(
                 0,
@@ -3656,17 +3693,17 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
     line
 }
 
-/// Runs the dialogue `dialogue`'s function for a talk (#1028, [`Live::talk`]), what it did to the
-/// world carried out: its window's contents, none where the scripts do not run or have no such
-/// function.
-pub fn speak(world: &mut World, dialogue: &str) -> Option<Window> {
+/// Runs the dialogue `dialogue`'s function for a talk (#1028, [`Live::talk_as`]), with
+/// `speaker` as `DLGNPC` (`+0x75C0`, `0x465590`), what it did to the world carried out: its
+/// window's contents, none where the scripts do not run or have no such function.
+pub fn speak(world: &mut World, dialogue: &str, speaker: Option<&str>) -> Option<Window> {
     let living = living_in(world);
     let spots = spots_in(world);
     let effects = {
         let mut live = world.get_non_send_mut::<Live>()?;
         live.living = living;
         live.spots = spots;
-        live.talk(dialogue)?
+        live.talk_as(dialogue, speaker)?
     };
     // Its sounds play as its window opens (`talk`).
     let mut effects = effects;
