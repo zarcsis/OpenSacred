@@ -159,6 +159,73 @@ fn the_hurled_blades_strike_nothing_before_their_clip_has_blended_in() {
 }
 
 #[test]
+fn the_hurled_blades_strike_only_creatures_on_her_floor() {
+    // docs/re/arts.md, "The Seraphim's" (`0x600340`): 1054 counts only creatures on her own layer.
+    #[derive(Resource, Default)]
+    struct Struck(Vec<Entity>);
+    fn struck(mut hits: MessageReader<fight::Hit>, mut struck: ResMut<Struck>) {
+        struck.0.extend(hits.read().map(|hit| hit.target));
+    }
+    let upstairs = Some((1, 2, 1));
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_message::<Spark>()
+        .add_systems(Update, (blades, struck).chain());
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    let target = app.world_mut().spawn_empty().id();
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing_on(upstairs),
+            Playing {
+                style: Style::Blades,
+                blend: 0.0,
+                ..Playing::stand_in(target)
+            },
+            Blade {
+                right: true,
+                size: 50.0,
+            },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Name::new("Bone_weapon_01"),
+        GlobalTransform::IDENTITY,
+        ChildOf(hero),
+    ));
+    let spawn_goblin = |world: &mut World, x: f32, level| {
+        let mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+        let health = Health {
+            current: 40,
+            most: 100,
+            level: 1,
+        };
+        world
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0)),
+                mind,
+                health,
+                crate::crowd::InTheWay::of(0, 0, level),
+            ))
+            .id()
+    };
+    // Closer at the socket point, but downstairs: skipped.
+    let _downstairs = spawn_goblin(app.world_mut(), 0.0, None);
+    // Slightly farther, on her floor: struck.
+    let same_floor = spawn_goblin(app.world_mut(), 10.0, upstairs);
+    app.update();
+    assert_eq!(app.world().resource::<Struck>().0, [same_floor]);
+    // With no hostile on her floor, another floor's creature still takes no strike.
+    app.world_mut().despawn(same_floor);
+    app.world_mut().resource_mut::<Struck>().0.clear();
+    app.update();
+    assert!(app.world().resource::<Struck>().0.is_empty());
+}
+
+#[test]
 fn an_art_playing_plays_its_clip_again_after_a_load_its_hits_counted_on() {
     use crate::doings::{Moment, Saves};
     let mut world = World::new();

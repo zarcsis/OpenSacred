@@ -1601,6 +1601,18 @@ fn game_of(
     game
 }
 
+/// Takes every drowning (effect 55) off a loaded hero's effects where its Daemon form (effect 50)
+/// still holds for more than 1 s (`0x605C1C`).
+fn clean_loaded_effects(effects: &mut Effects) {
+    if effects
+        .timed()
+        .iter()
+        .any(|timed| timed.effect.id == opensacred_rules::arts::FORMED && timed.left > 1.0)
+    {
+        effects.remove(opensacred_rules::arts::DROWNS);
+    }
+}
+
 /// Puts a loaded save's hero back, once its hero stands in place and animates (`hero::Ready`),
 /// its values made at its spawn: its values, items, arts, combos, statistics and the calendar,
 /// after the resets of a game's start, and the hero where it stood; then its world
@@ -1615,10 +1627,9 @@ fn restore(world: &mut bevy::prelude::World) {
     };
     let (character, hero) = *saved;
     // Its effects' sources, the creatures that bear their names now (#3755).
-    // Not followed (#5412): a hero loaded with more than 1 s of the effect 50 loses every 55
-    // (`0x605C1C`).
     let (mut effects, lost) = loaded(world, &live.refs, hero.effects.clone());
     effects.forget_lost();
+    clean_loaded_effects(&mut effects);
     if lost > 0 {
         info!("saves: {lost} of the hero's effects' sources are not in the world");
     }
@@ -3446,5 +3457,24 @@ pub(crate) mod tests {
             assert_eq!(bits, wanted, "{version}");
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hero_loaded_with_over_a_second_of_form_50_loses_every_drowning_55() {
+        use opensacred_rules::arts::{DROWNS, FORMED};
+        use opensacred_rules::fight::Effect;
+        let mut effects = Effects::default();
+        effects.add(Effect::new(FORMED, 0.0), 2.0);
+        effects.add(Effect::new(DROWNS, 1.0), 5.0);
+        effects.add(Effect::new(DROWNS, 2.0), 4.0);
+        clean_loaded_effects(&mut effects);
+        assert!(effects.holds(FORMED));
+        assert!(!effects.holds(DROWNS));
+        // With 1 s or less of effect 50 left, drowning stays.
+        let mut ending = Effects::default();
+        ending.add(Effect::new(FORMED, 0.0), 1.0);
+        ending.add(Effect::new(DROWNS, 1.0), 5.0);
+        clean_loaded_effects(&mut ending);
+        assert!(ending.holds(DROWNS));
     }
 }
