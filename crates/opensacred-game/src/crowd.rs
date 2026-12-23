@@ -68,7 +68,9 @@ pub struct Crowd {
 impl Crowd {
     /// Whether a creature stops `stepper`'s step into `cell` at `level`: for the hero (`hero`),
     /// a hostile one; for another, any that stops the others; never the stepper itself, nor its
-    /// followers but those that stop it all the same.
+    /// followers but those that stop it all the same. Checks every occupant on the stepper's own
+    /// `(cell, level)` alone (docs/decisions/movement.md, "Step collision isolated per level on
+    /// building cells").
     pub fn stops(&self, cell: Cell, level: Level, stepper: Entity, hero: bool) -> bool {
         self.cells.get(&(cell, level)).is_some_and(|here| {
             here.iter().any(|standing| {

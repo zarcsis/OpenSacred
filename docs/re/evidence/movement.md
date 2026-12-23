@@ -233,3 +233,26 @@ The hero reached its target 51 ms into a tick, its last change of position, but 
 A capture of the screen around an arrival (a frame every 33 ms) showed the run clip playing in place on the frames between the last step and the action leaving 1, then the blend into the stand: so the hero runs in place for one or two ticks after it arrives.
 
 The claims it bears: docs/re/movement.md, "The hero's orders and its stop".
+
+## Building-cell stepping ignores the ground chain and blocks across floors
+
+2026-12-23, #6110, the original under its driver (`tools/original/host.py --holder researcher-movement`, docs/03 §3.8).
+
+**Setup:** New Ancaria bronze game with a Seraphim (`god on`), tracing `0x4F7E10` (`--abi thiscall --args ptr,uint --ret uint --ids 1`) and probing the building-cell branch at `0x4F7EFE` (`uint@esi+0xc,int@ebp+0x4,int@ebp+0x8,uint@ebp+0xc`) plus the entry probe `0x4F7E1C` for the control.
+
+1. **Ground chain skipped on a bit-0 porch cell (sector 50,39):** cell `(3237, 2523)` belongs to building `758529` (1 floor, ground `0xD0` walkable, `flags 0x01`, floor 1 `758530` empty).
+   Hostile goblin `1363` (`type 32`, `+0x1F4 = 0x1`) was spawned on the ground at `(3237, 2523)` and held (`hold 1363 on`).
+   Hero was placed on the ground at `(3239, 2524)` and ordered `go 3235,2523`.
+   Control: hostile goblin `983` (`type 32`, `+0x1F4 = 0x1`) was spawned and held on adjacent non-building cell `(3237, 2524)` (`flags 0x00`), and hero was ordered from `(3239, 2524)` via `go 3235,2524`.
+2. **Cross-floor blocking in a two-floor building (sector 54,38):** cell `(3493, 2474)` belongs to building `829419` (ground `0xD1` `flags 0x03`, floor 1 `829420` `0xD0` walkable at height `25.0`, floor 2 `829421` `0xD0` walkable at height `167.4`).
+   Hero was placed on floor 2 at `(3493, 2476)` (`inside 54,38:2`); hostile goblin `983` (`type 32`, `+0x1F4 = 0x1`) was spawned on floor 1 at `(3493, 2474)` and held (`hold 983 on`), leaving floor 2 at `(3493, 2474)` empty (`cell-info 3493,2474`).
+   Hero was ordered `go 3493,2473`, then from `(3492, 2473)` ordered `go 3493,2474`.
+
+**Seen:**
+
+- On porch cell `(3237, 2523)` (`flags 0x01`), `0x4F7EFE` logged `(1, 3237, 2523, 0)` and `0x4F7E10` returned `1` on the initial straight-line test (frame 11083) and on every per-frame step across `(3237, 2523)` (frames 11105–11110); the hero walked straight through `1363`'s cell to `(3235, 2523)` without detouring, and a roaming hostile (`705`) also stepped onto `(3237, 2523)` beside `1363`.
+- On control cell `(3237, 2524)` (`flags 0x00`), the straight-line test reached `(3237, 2524)` and failed (frame 14320), triggering window search (137 calls) that detoured north via `(3236, 2523)` around `983` to `(3235, 2524)`.
+- On floor 2 of building `829419`, ordering `go 3493,2473` entered `0x4F7EFE` on `(1, 3493, 2474, 2)` and returned `0x4F7E10 = 0` (frame 2447), forcing a detour west via `(3492, 2475)` → `(3492, 2474)` → `(3492, 2473)`.
+- Ordering `go 3493,2474` directly from `(3492, 2473)` again hit `0x4F7EFE` on `(1, 3493, 2474, 2)` with `0x4F7E10 = 0` (frame 3870), and the hero remained standing at `(3492, 2473)` unable to step onto the empty floor-2 cell above `983`.
+
+The claims it bears: docs/re/movement.md, "The objects in the way".

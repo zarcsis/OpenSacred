@@ -543,7 +543,8 @@ pub fn walk(
             let neighbours = |place| {
                 // Not followed (#6159): 0x4F9410 keeps floor changes away from target open,
                 // charges cost 200 on ground fire-spiral flames (type 790, 0x4F8A60), and under
-                // 0xAD2510 forces window search and scales costs in 0xAD2530 spell zones.
+                // 0xAD2510 forces window search on re-search near live 0xAD2530 zones (kinds 2-4)
+                // and scales wide-search costs in Ring of Frost (kind 3).
                 let mut next = heights.floored_neighbours(place, (start.1, goal), open);
                 next.retain(|place| wide(place));
                 paths::passable(next, end, |cell, (at, ..)| {
