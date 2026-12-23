@@ -1395,28 +1395,38 @@ fn keep(
             continue;
         }
         // At the master's gait, its last step's as it stands, and a run before its first
-        // (`0x4F6100`).
+        // (`0x4F6100`). Its walk stops within `minds::ARRIVES` (170) of its master on the
+        // master's floor (`+0x160 == +0x24`, `0x4F4770`, `0x5987E8`).
         let runs = body.gait() != Some(Gait::Walk);
-        let to_master = |within: f32| {
+        let master_entity = follower.master;
+        let master_level = body.level();
+        let same_floor = way.level == master_level;
+        let to_master = || {
             let walk = if runs {
                 Walk::run(master, way.level, mind.run)
             } else {
                 Walk::to(master, way.level, mind.speed)
             };
-            walk.within(within)
+            walk.onto(master_level)
+                .within(minds::ARRIVES)
+                .tracking(master_entity)
         };
         let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
         if walk.is_some() {
             // One of the flag 4 heads again but while a hostile is near the hero (`0x4F4F10`).
             let reaims = !follower.escorted || minds::escort_reaimed(nearest_hostile);
-            match minds::on_the_way(spot(here), spot(master), follower.stepping_off, reaims) {
+            match minds::on_the_way(
+                spot(here),
+                spot(master),
+                same_floor,
+                follower.stepping_off,
+                reaims,
+            ) {
                 Some(OnTheWay::PutNear) => {
                     put_near(&mut commands);
                 }
                 Some(OnTheWay::HeadsAgain) => {
-                    commands
-                        .entity(entity)
-                        .insert(to_master(minds::FOLLOWER_STOPS));
+                    commands.entity(entity).insert(to_master());
                 }
                 Some(OnTheWay::Stops) => {
                     commands.entity(entity).remove::<Walk>();
@@ -1480,9 +1490,7 @@ fn keep(
                     "followers: {entity} walks to {} from {d:.0}",
                     follower.master
                 );
-                commands
-                    .entity(entity)
-                    .insert(to_master(minds::FOLLOWER_STOPS));
+                commands.entity(entity).insert(to_master());
             }
             Keeps::Stands => {}
             // The bats never step off.
@@ -1541,7 +1549,9 @@ fn keep(
                 } else {
                     Walk::to(to, way.level, mind.speed)
                 };
-                commands.entity(entity).insert(walk.onto(onto(on)));
+                commands
+                    .entity(entity)
+                    .insert(walk.onto(onto(on)).stepping_off());
             }
         }
     }
@@ -2397,7 +2407,7 @@ mod tests {
         let moment = crate::doings::Moment::default();
         let saved = |walk: &Walk| crate::doings::Saves::saved(walk, &moment);
         let walk = |(entity, _): (Entity, Vec3)| world.get::<Walk>(entity).and_then(saved);
-        let goes = |walk: Walk| saved(&walk.within(minds::FOLLOWER_STOPS));
+        let goes = |walk: Walk| saved(&walk.onto(None).within(minds::ARRIVES));
         assert_eq!(walk(after_a_run), goes(Walk::run(after_a_run.1, None, run)));
         assert_eq!(
             walk(after_a_walk),
@@ -2962,5 +2972,124 @@ mod tests {
         rise_with(&mut world, hero, 20);
         assert!(world.get::<Health>(kept).unwrap().level > 1);
         assert_eq!(world.get::<Health>(raised_placed).unwrap().level, 1);
+    }
+
+    #[test]
+    fn follower_stops_at_170_on_masters_floor_not_200_or_another_floor() {
+        // #6135: a follower walking to its master keeps walking at 185 until < 170 on the
+        // master's floor, and does not stop at 100 while on another floor.
+        let mut app = App::new();
+        app.add_plugins(bevy::prelude::MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(16),
+            ))
+            .insert_resource(Dice(Rng::of(1, 2, 3)))
+            .insert_resource(Heights::house())
+            .init_resource::<Nearest>()
+            .init_resource::<List>()
+            .init_resource::<crate::crowd::Crowd>()
+            .init_resource::<crate::hero::GameSpeed>()
+            .init_resource::<crate::frame::WorldTick>()
+            .add_systems(Update, (keep, crate::npcs::walk).chain());
+        let cell_pt = |c: (i32, i32)| {
+            let p = crate::paths::centre(c);
+            Vec3::new(p.x, 0.0, p.y)
+        };
+        // Master stands on pure grass at (5, 8) outside the house (cells 4..=6, rows 4..=6).
+        let master_pos = cell_pt((5, 8));
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(master_pos), Body::standing()))
+            .id();
+        let make_mind = || {
+            Mind::new(
+                master_pos,
+                minds::FOLLOWS,
+                (false, false),
+                None,
+                [70.0, 200.0],
+                (76, 2),
+            )
+        };
+        let npc = || crate::npcs::Npc::with_player(Entity::PLACEHOLDER);
+        let layered = |level: crate::terrain::Level| crate::buildings::Layered {
+            building: None,
+            layer: i32::from(level.is_some()),
+            open: false,
+        };
+        // 1. Same floor at distance 185: keeps walking (does not stop at 200), stops once < 170.
+        let same_floor = app
+            .world_mut()
+            .spawn((
+                make_mind(),
+                Follower::of(hero),
+                Transform::from_translation(master_pos + Vec3::X * 185.0),
+                InTheWay::of(0, 0, None),
+                layered(None),
+                npc(),
+                Walk::run(master_pos, None, 200.0)
+                    .onto(None)
+                    .within(minds::ARRIVES)
+                    .tracking(hero),
+            ))
+            .id();
+        // 2. Different floor (house inside at (5, 5), distance ~161 < 170): does NOT stop while
+        // on another floor.
+        let inside = Some((0, 0, 1));
+        let other_pos = cell_pt((5, 5));
+        assert!((other_pos - master_pos).xz().length() < minds::ARRIVES);
+        let other_floor = app
+            .world_mut()
+            .spawn((
+                make_mind(),
+                Follower::of(hero),
+                Transform::from_translation(other_pos),
+                InTheWay::of(0, 0, inside),
+                layered(inside),
+                npc(),
+                Walk::run(master_pos, inside, 200.0)
+                    .onto(None)
+                    .within(minds::ARRIVES)
+                    .tracking(hero),
+            ))
+            .id();
+        app.update();
+        app.update();
+        assert!(app.world().get::<Walk>(same_floor).is_some());
+        assert!(app.world().get::<Walk>(other_floor).is_some());
+        // Step `same_floor` until distance drops below 170: walk ends there.
+        for _ in 0..20 {
+            app.update();
+            if app.world().get::<Walk>(same_floor).is_none() {
+                break;
+            }
+        }
+        assert!(app.world().get::<Walk>(same_floor).is_none());
+        let final_d = (app
+            .world()
+            .get::<Transform>(same_floor)
+            .unwrap()
+            .translation
+            - master_pos)
+            .xz()
+            .length();
+        assert!(final_d < minds::ARRIVES, "{final_d}");
+        // Once `other_floor` reaches master's floor at distance < 170, it stops.
+        app.world_mut()
+            .get_mut::<Transform>(other_floor)
+            .unwrap()
+            .translation = master_pos + Vec3::X * 100.0;
+        app.world_mut()
+            .get_mut::<InTheWay>(other_floor)
+            .unwrap()
+            .level = None;
+        app.world_mut().entity_mut(other_floor).insert(
+            Walk::run(master_pos, None, 200.0)
+                .onto(None)
+                .within(minds::ARRIVES)
+                .tracking(hero),
+        );
+        app.update();
+        assert!(app.world().get::<Walk>(other_floor).is_none());
     }
 }

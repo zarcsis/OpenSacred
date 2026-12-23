@@ -2254,9 +2254,9 @@ pub fn run(
                     // frame step with 0x4F7DD0 and stops at the centre of any teleport or
                     // floor-change cell (0x596340).
                     let mut position = paths::advance(from, toward, here, pace * time.delta_secs());
-                    // A step into a cell it may not walk on, out of one it may, is not taken: it
-                    // stands this frame as its way is searched again, and stops where it was
-                    // searched in this frame already.
+                    // A step into a cell it may not walk on is not taken: it stands this frame as
+                    // its way is searched again, and stops where it was searched in this frame
+                    // already (`0x596394`).
                     let (from, into) = (
                         paths::cell_of(here.x, here.z),
                         paths::cell_of(position.x, position.z),
@@ -2273,19 +2273,28 @@ pub fn run(
                             .entity(door)
                             .insert(crate::npcs::Swing::by_hero(true));
                         moving = body.moving;
-                    } else if into != from && !walkable(into) && walkable(from) {
+                    } else if into != from && !walkable(into) {
                         if searched {
                             body.arrives();
                         } else {
                             body.course = plan(here, body.course.take());
                             moving = body.moving;
                         }
-                    } else if std::mem::take(&mut body.just_placed)
-                        && first_step_refused(&heights, live.as_deref(), into, body.level)
+                    } else if position.xz() != here.xz()
+                        && std::mem::take(&mut body.just_placed)
+                        && first_step_refused(&heights, live.as_deref(), from, into, body.level)
                     {
                         // Its first step after a placement onto such a cell is refused, and it
-                        // stops (`0x593CE0`, `0x54E6D0(1, 0)`).
+                        // stops (`0x593CE0`, `0x54E6D0(1, 0)`), clearing its pending orders.
                         body.halt();
+                        commands.entity(me).remove::<(
+                            crate::attack::Attack,
+                            crate::making::Making,
+                            crate::containers::Opens,
+                            crate::doors::Opens,
+                            crate::pickup::Picks,
+                            crate::stashes::Searches,
+                        )>();
                     } else {
                         // On its level's heights: a bridge's deck, a building's floor.
                         if let Some(y) = heights.standing(position.x, position.z, body.level) {
@@ -2382,18 +2391,20 @@ pub fn run(
     }
 }
 
-/// Whether the hero's first step after a placement onto `cell` on `level` is refused
+/// Whether the hero's first step after a placement from `from` onto `cell` on `level` is refused
 /// (`0x593CE0`; docs/re/movement.md, "The first step after a placement"): onto a cell of a
 /// building's mass or a wall, a teleport or the stairs ([`Heights::refuses_placed`]), or one of a
-/// base trigger with functions ([`crate::scripts::Live::keyed`]), which then runs nothing.
+/// base trigger with functions in `from`'s sector ([`crate::scripts::Live::keyed`]), which then
+/// runs nothing.
 fn first_step_refused(
     heights: &Heights,
     live: Option<&crate::scripts::Live>,
+    from: (i32, i32),
     cell: (i32, i32),
     level: Level,
 ) -> bool {
     let layer = heights.floor(level).map_or(0, |(_, floor)| floor);
-    heights.refuses_placed(cell, level) || live.is_some_and(|live| live.keyed(cell, layer))
+    heights.refuses_placed(cell, level) || live.is_some_and(|live| live.keyed(from, cell, layer))
 }
 
 /// Plays the hero's looping clip `node` at `speed`, unless it plays already (`playing`): for
@@ -3048,9 +3059,15 @@ mod tests {
         // docs/re/movement.md, "The first step after a placement": onto a cell of the tests'
         // house's mass it is refused, onto the grass not; with no scripts, no trigger refuses it.
         let heights = Heights::house();
-        assert!(first_step_refused(&heights, None, (5, 5), None));
-        assert!(!first_step_refused(&heights, None, (2, 2), None));
-        assert!(!first_step_refused(&heights, None, (5, 5), Some((0, 0, 1))));
+        assert!(first_step_refused(&heights, None, (4, 5), (5, 5), None));
+        assert!(!first_step_refused(&heights, None, (1, 2), (2, 2), None));
+        assert!(!first_step_refused(
+            &heights,
+            None,
+            (4, 5),
+            (5, 5),
+            Some((0, 0, 1))
+        ));
         // The object manager's put (the teleport spell's arrival, the Daemon's form ending, the
         // Vampiress's dash) marks nothing; the engine's teleport (a command's, a script's
         // `Teleport`, the rise) marks it, its first step then tested.
@@ -3823,5 +3840,91 @@ mod tests {
         let entity = world.spawn(body).id();
         world.run_system_once(take_orders).unwrap();
         assert_eq!(world.get::<Body>(entity).unwrap().onto(), Some(None));
+    }
+
+    #[test]
+    fn hero_on_closed_cell_cannot_step_into_adjacent_wall() {
+        // #6133: dropping `walkable(from)` prevents a hero standing on a closed cell from
+        // stepping directly into an adjacent wall cell.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let heights = Heights::row(&[0x41, 0x41, 0x40]);
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(50));
+        world.insert_resource(time);
+        world.init_resource::<crate::frame::WorldTick>();
+        world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+        world.insert_resource(heights);
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let start = paths::centre((0, 0)).lerp(paths::centre((1, 0)), 0.48);
+        let start = Vec3::new(start.x, 0.0, start.y);
+        let goal = paths::centre((1, 0));
+        let mut body = Body::standing();
+        body.unplaced = false;
+        body.target = Some(Vec3::new(goal.x, 0.0, goal.y));
+        let hero = world.spawn((Transform::from_translation(start), body)).id();
+        world.run_system_once(run).unwrap();
+        let after = world.get::<Transform>(hero).unwrap().translation;
+        assert_eq!(paths::cell_of(after.x, after.z), (0, 0));
+    }
+
+    #[test]
+    fn first_step_guard_survives_zero_delta_and_clears_orders_on_refusal() {
+        // #6134: (1) `just_placed` is preserved across `dt == 0.0` frames; (2) refusal
+        // (`0x54E6D0(1, 0)`) clears pending `Attack`/`Making`/`Picks` orders and halts the hero.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let heights = Heights::row(&[0x40, 0x40, 0x43]);
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.init_resource::<crate::frame::WorldTick>();
+        world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+        world.insert_resource(heights);
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let dummy = world.spawn_empty().id();
+        let from = paths::centre((1, 0)).lerp(paths::centre((2, 0)), 0.48);
+        let from = Vec3::new(from.x, 0.0, from.y);
+        let beyond = paths::centre((2, 0));
+        let mut body = Body::standing();
+        body.unplaced = false;
+        body.just_placed = true;
+        body.target = Some(Vec3::new(beyond.x, 0.0, beyond.y));
+        let hero = world
+            .spawn((
+                Transform::from_translation(from),
+                body,
+                crate::attack::Attack::in_air(Vec3::ZERO),
+                crate::making::Making {
+                    art: 1,
+                    target: dummy,
+                    point: None,
+                    level: None,
+                },
+                crate::pickup::Picks::of(dummy),
+            ))
+            .id();
+        // Frame with dt == 0.0 must not consume `just_placed`.
+        world.run_system_once(run).unwrap();
+        assert!(world.get::<Body>(hero).unwrap().just_placed);
+        assert!(world.get::<crate::attack::Attack>(hero).is_some());
+        // Next frame steps into teleport cell (2, 0): refused, halting and clearing orders.
+        world
+            .resource_mut::<Time<()>>()
+            .advance_by(std::time::Duration::from_millis(50));
+        world.run_system_once(run).unwrap();
+        let body = world.get::<Body>(hero).unwrap();
+        assert!(!body.just_placed);
+        assert!(body.halted);
+        assert!(body.target.is_none());
+        assert!(world.get::<crate::attack::Attack>(hero).is_none());
+        assert!(world.get::<crate::making::Making>(hero).is_none());
+        assert!(world.get::<crate::pickup::Picks>(hero).is_none());
     }
 }

@@ -3641,20 +3641,29 @@ fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     assert_eq!(off(240.6), Keeps::Walks);
     assert_eq!([240.4, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
     assert_eq!(off(149.4), Keeps::StepsOff);
-    // On its way to the master it heads again from beyond 270 and stops within 170; stepping
-    // off it does neither.
-    let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off, true);
-    assert_eq!(way(300.0, false), Some(OnTheWay::HeadsAgain));
-    assert_eq!(way(270.0, false), None);
-    // One not re-aimed walks on, and stops all the same.
-    let held_off = |d: f32| on_the_way(at(1000.0 + d, 1000.0), master, false, false);
+    // On its way to the master it heads again from beyond 270 and stops within 170 on the
+    // master's floor; stepping off it does neither.
+    let way =
+        |d: f32, same_floor, off| on_the_way(at(1000.0 + d, 1000.0), master, same_floor, off, true);
+    assert_eq!(way(300.0, true, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(270.0, true, false), None);
+    assert_eq!(way(185.0, true, false), None);
+    assert_eq!(way(170.0, true, false), None);
+    assert_eq!(way(169.0, true, false), Some(OnTheWay::Stops));
+    // On another floor it does not stop within 170, still heads again beyond 270, and is put
+    // near beyond 1,500.
+    assert_eq!(way(100.0, false, false), None);
+    assert_eq!(way(300.0, false, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(1_600.0, false, false), Some(OnTheWay::PutNear));
+    // One not re-aimed walks on, and stops all the same on the master's floor.
+    let held_off = |d: f32| on_the_way(at(1000.0 + d, 1000.0), master, true, false, false);
     assert_eq!(held_off(300.0), None);
     assert_eq!(held_off(160.0), Some(OnTheWay::Stops));
     assert_eq!(held_off(1_600.0), Some(OnTheWay::PutNear));
-    assert_eq!(way(200.0, false), None);
-    assert_eq!(way(160.0, false), Some(OnTheWay::Stops));
-    assert_eq!(way(100.0, true), None);
-    assert_eq!(way(1_600.0, true), Some(OnTheWay::PutNear));
+    assert_eq!(way(200.0, true, false), None);
+    assert_eq!(way(160.0, true, false), Some(OnTheWay::Stops));
+    assert_eq!(way(100.0, true, true), None);
+    assert_eq!(way(1_600.0, true, true), Some(OnTheWay::PutNear));
     // Farther than 2,000 it is put near the master whatever it does, as the master stands, and
     // not while the master walks.
     assert!(pulled(at(3_001.0, 1000.0), master, true));

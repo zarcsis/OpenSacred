@@ -1841,11 +1841,19 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
     assert!(live.step_on((4083, 83), 0).teleports.is_empty());
     assert!(live.step_on((3048, 2893), 0).teleports.is_empty());
     // The triggers of functions are keyed, whether their quests are set up or not, to refuse a
-    // first step after a placement (docs/re/movement.md, "The first step after a placement").
-    assert!(live.keyed((3047, 2893), 1));
-    assert!(live.keyed((3205, 2910), 0));
-    assert!(!live.keyed((4083, 83), 0));
-    assert!(!live.keyed((3048, 2893), 0));
+    // first step after a placement (docs/re/movement.md, "The first step after a placement"),
+    // looked up in `from`'s sector (`+0x18`, `0x6230C0`).
+    assert!(live.keyed((3047, 2893), (3047, 2893), 1));
+    assert!(live.keyed((3205, 2910), (3205, 2910), 0));
+    assert!(!live.keyed((4083, 83), (4083, 83), 0));
+    assert!(!live.keyed((3048, 2893), (3048, 2893), 0));
+    // Stepping across a sector boundary from (63, 10) into a box in sector (1, 0) at (64, 10)
+    // checks sector (0, 0) and returns false; stepping within sector (1, 0) returns true.
+    live.state
+        .triggers
+        .set("Wolfattack", (64, 10, 0), Some((65, 10)));
+    assert!(!live.keyed((63, 10), (64, 10), 0));
+    assert!(live.keyed((64, 10), (65, 10), 0));
     // Two places under one corner's tag, its box from one to the other (#2588).
     for cell in [(4824, 387), (4825, 387)] {
         assert_eq!(

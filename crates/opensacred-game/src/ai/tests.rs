@@ -4600,3 +4600,85 @@ fn face_skips_queued_talkers() {
         Quat::IDENTITY
     );
 }
+
+#[test]
+fn mirrored_step_back_preserves_mode_15_while_step_off_keeps_no_distance_stop() {
+    // #6136: `Pursues::StepsBack` preserves the prior walk's mode 15 tracked target and `R` when
+    // mirroring a moving creature (`0x4E4677`, `0x598915`), while a standing `step_off` keeps no
+    // distance stop (`tracks == None`, default `within == ARRIVED`).
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+    app.world_mut()
+        .resource_mut::<crate::frame::WorldTick>()
+        .seconds = Some(0.1);
+    let origin = at_cell(10.0, 10.0);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(origin), Body::standing()))
+        .id();
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let make_mind = || {
+        let mut m = Mind::new(origin, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+        m.side = 2;
+        assert!(m.send_at_hero());
+        m
+    };
+    let reach = minds::reach_f32(make_mind().thinks.size(), minds::SIZE);
+    let near = origin + Vec3::X * (reach * 0.3);
+
+    // 1. Standing creature `< lo` -> `step_off`: backwards walk with no tracked target.
+    let standing = app
+        .world_mut()
+        .spawn((
+            make_mind(),
+            Transform::from_translation(near),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    // 2. Second creature starts standing `< lo`; tick 1 sets `stepped = true` via `step_off`,
+    // then inserting a mode 15 `ComesOn` walk (`tracks = Some(hero)`, `within = reach`) and
+    // ticking again invokes `mirrored`, which must preserve `tracks = Some(hero)` and
+    // `within = reach`.
+    let mirrored = app
+        .world_mut()
+        .spawn((
+            make_mind(),
+            Transform::from_translation(near),
+            InTheWay::of(0, 0, None),
+            layered,
+        ))
+        .id();
+    app.update();
+    let step_off_walk = app.world().get::<Walk>(standing).expect("step_off walk");
+    assert!(step_off_walk.is_backwards());
+    assert_eq!(step_off_walk.tracks(), None);
+    assert!((step_off_walk.within_distance() - crate::hero::ARRIVED).abs() < 1e-3);
+
+    app.world_mut().entity_mut(mirrored).insert(
+        Walk::run(origin, None, 180.0)
+            .within(reach)
+            .coming_on()
+            .tracking(hero),
+    );
+    app.update();
+    let mirrored_walk = app.world().get::<Walk>(mirrored).expect("mirrored walk");
+    assert!(mirrored_walk.is_backwards());
+    assert_eq!(mirrored_walk.tracks(), Some(hero));
+    assert!((mirrored_walk.within_distance() - reach).abs() < 1e-3);
+}

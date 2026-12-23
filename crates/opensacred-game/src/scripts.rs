@@ -1505,14 +1505,16 @@ impl Live {
         effects
     }
 
-    /// Whether the base trigger that holds the global cell `cell` on the layer `layer` has
-    /// functions, its name a key of the triggers' functions (`0xAB44AC`, case aside), whatever
-    /// they would run: the hero's first step after a placement onto it is refused (`0x593CE0`;
-    /// docs/re/movement.md, "The first step after a placement").
-    pub fn keyed(&self, cell: (i32, i32), layer: u8) -> bool {
+    /// Whether the base trigger that holds the global cell `cell` on the layer `layer` in `from`'s
+    /// sector (`+0x18`, `0x6230C0`) has functions, its name a key of the triggers' functions
+    /// (`0xAB44AC`, case aside), whatever they would run: the hero's first step after a placement
+    /// onto it is refused (`0x593CE0`; docs/re/movement.md, "The first step after a placement").
+    pub fn keyed(&self, from: (i32, i32), cell: (i32, i32), layer: u8) -> bool {
+        let side = i32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
+        let sector = (from.0.div_euclid(side), from.1.div_euclid(side));
         self.state
             .triggers
-            .at(cell, layer)
+            .at_in_sector(sector, cell, layer)
             .is_some_and(|trigger| self.triggered.contains_key(&trigger.to_lowercase()))
     }
 

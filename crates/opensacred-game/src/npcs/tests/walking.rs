@@ -581,3 +581,286 @@ fn npc_walk_drops_off_building_without_exit_and_switches_adjacent_buildings() {
     // Standing on A floor 2 over adjacent building B (6, 5) drops to ground (B has 1 floor).
     assert_eq!(resolve((6, 5), a2), None);
 }
+
+#[test]
+fn idle_sector_stops_flyers_and_resets_fighting_mind() {
+    // #6127: `npcs::walk` stops flying walks too in idle sectors and resets `ai::Mind` to AI
+    // state 0 (`0x54E6D0(1, 0)`).
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let mut heights = Heights::default();
+    heights.add(&grass(0, 0));
+    heights.add(&grass(5, 0));
+    let mut app = walking(heights);
+    app.world_mut().spawn((
+        Transform::from_translation(point((10, 10))),
+        hero::Body::standing(),
+    ));
+    let side = i32::try_from(SIDE).unwrap();
+    let idle_from = point((5 * side + 10, 10));
+    let idle_to = point((5 * side + 20, 10));
+    let layered = buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let flyer = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(idle_from),
+            Walk::fly(idle_to, None, 200.0),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    let mut fighting_mind =
+        ai::Mind::new(idle_from, 0x1, (true, false), None, [70.0, 140.0], (76, 2));
+    assert!(fighting_mind.send_at_hero());
+    assert!(fighting_mind.fighting());
+    let fighter = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(idle_from),
+            Walk::run(idle_to, None, 140.0),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            fighting_mind,
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(flyer).is_none());
+    assert!(app.world().get::<Walk>(fighter).is_none());
+    assert!(!app.world().get::<ai::Mind>(fighter).unwrap().fighting());
+}
+
+#[test]
+fn closed_cell_refusal_blocks_from_closed_spares_hero_followers_and_resets_mind() {
+    // #6133: (1) NPC on an unwalkable cell cannot step into an adjacent wall; (2) a hero-owned
+    // follower (`walk.moved == true`) keeps its `Walk` on closed-cell refusal (`0x596394`); (3) a
+    // fighting non-follower NPC loses `Walk` and leaves its fight (`0x54E6D0(1, 1)`).
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let layered = buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    // 1. Standing on closed cell (0, 0) stepping toward wall (1, 0) is refused.
+    let mut app = walking(Heights::row(&[0x41, 0x41, 0x40]));
+    let edge = point((0, 0)).lerp(point((1, 0)), 0.48);
+    let mut walk_wall = Walk::run(point((1, 0)), None, 276.0)
+        .with_course(paths::Planned::unreachable(point((1, 0)), edge));
+    walk_wall.moved = true;
+    let stuck = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(edge),
+            walk_wall,
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let at = app.world().get::<Transform>(stuck).unwrap().translation;
+    assert_eq!(paths::cell_of(at.x, at.z), (0, 0));
+    assert!(app.world().get::<Walk>(stuck).is_none());
+
+    // 2 & 3. Stepping from open (0, 0) into closed (1, 0): hero-owned follower keeps `Walk`,
+    // NPC-owned follower and fighting non-follower lose `Walk`, and fighter leaves its fight.
+    let mut app = walking(Heights::row(&[0x40, 0x41, 0x40]));
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(point((0, 0))),
+            hero::Body::standing(),
+        ))
+        .id();
+    let npc_master = app
+        .world_mut()
+        .spawn(Transform::from_translation(point((0, 0))))
+        .id();
+    let near_wall = point((0, 0)).lerp(point((1, 0)), 0.48);
+    let moved_walk = || {
+        let mut w = Walk::run(point((1, 0)), None, 276.0)
+            .with_course(paths::Planned::unreachable(point((1, 0)), near_wall));
+        w.moved = true;
+        w
+    };
+    let hero_follower = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(near_wall),
+            moved_walk(),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::followers::Follower::of(hero),
+        ))
+        .id();
+    let npc_follower = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(near_wall),
+            moved_walk(),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::followers::Follower::of(npc_master),
+        ))
+        .id();
+    let mut fighter_mind =
+        ai::Mind::new(near_wall, 0x1, (true, false), None, [70.0, 276.0], (76, 2));
+    assert!(fighter_mind.send_at_hero());
+    let fighter = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(near_wall),
+            moved_walk(),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            fighter_mind,
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert!(app.world().get::<Walk>(hero_follower).is_some());
+    assert_eq!(
+        paths::cell_of(
+            app.world()
+                .get::<Transform>(hero_follower)
+                .unwrap()
+                .translation
+                .x,
+            app.world()
+                .get::<Transform>(hero_follower)
+                .unwrap()
+                .translation
+                .z,
+        ),
+        (0, 0)
+    );
+    assert!(app.world().get::<Walk>(npc_follower).is_none());
+    assert!(app.world().get::<Walk>(fighter).is_none());
+    assert!(!app.world().get::<ai::Mind>(fighter).unwrap().fighting());
+}
+
+#[test]
+fn first_step_placement_refusal_resets_npc_mind() {
+    // #6134: first-step refusal onto a teleport cell (`0x54E6D0(1, 0)`) resets `ai::Mind` to AI
+    // state 0 in addition to removing `Walk`.
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let mut app = walking(Heights::row(&[0x40, 0x40, 0x43]));
+    let from = point((1, 0)).lerp(point((2, 0)), 0.48);
+    let mut mind = ai::Mind::new(from, 0x1, (true, false), None, [70.0, 276.0], (76, 2));
+    assert!(mind.send_at_hero());
+    assert!(mind.fighting());
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::run(point((4, 0)), None, 276.0),
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            JustPlaced,
+            mind,
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert!(app.world().get::<Walk>(npc).is_none());
+    assert!(!app.world().get::<ai::Mind>(npc).unwrap().fighting());
+}
+
+#[test]
+fn tracked_come_on_and_backwards_walk_evaluate_live_target_distance() {
+    // #6136: mode 15 (`0x5987E8`–`0x598915`) evaluates live target distance so (1) a forward
+    // `ComesOn` stops when the tracked target moves within `R` even while `walk.target` is stale,
+    // and (2) a backwards walk with `tracks` + `within = R` ends as soon as live distance exceeds
+    // `R`.
+    let mut heights = Heights::default();
+    heights.add(&grass(0, 0));
+    let mut app = walking(heights);
+    let layered = buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let start = Vec3::new(500.0, 0.0, 500.0);
+    let target = app
+        .world_mut()
+        .spawn(Transform::from_translation(start + Vec3::X * 250.0))
+        .id();
+    // 1. Forward `ComesOn` with stale `walk.target` 250 units away, `within = 90`: moving
+    // `target` to 80 units stops the walk immediately.
+    let chaser = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            Walk::run(start + Vec3::X * 250.0, None, 200.0)
+                .within(90.0)
+                .coming_on()
+                .tracking(target),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(chaser).is_some());
+    app.world_mut()
+        .get_mut::<Transform>(target)
+        .unwrap()
+        .translation = start + Vec3::X * 80.0;
+    app.update();
+    assert!(app.world().get::<Walk>(chaser).is_none());
+
+    // 2. Backwards mode 15 walk starting at live distance 60 < R (90) toward a far mirrored
+    // point: stops as soon as live distance exceeds 90 (well before reaching `walk.target`).
+    app.world_mut()
+        .get_mut::<Transform>(target)
+        .unwrap()
+        .translation = start;
+    let stepper = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start + Vec3::X * 60.0),
+            Walk::run(start + Vec3::X * 400.0, None, 200.0)
+                .within(90.0)
+                .backwards()
+                .tracking(target),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(stepper).is_some());
+    for _ in 0..30 {
+        app.update();
+        if app.world().get::<Walk>(stepper).is_none() {
+            break;
+        }
+    }
+    assert!(app.world().get::<Walk>(stepper).is_none());
+    let final_d = (app.world().get::<Transform>(stepper).unwrap().translation - start)
+        .xz()
+        .length();
+    assert!(final_d > 90.0 && final_d < 150.0, "{final_d}");
+}
