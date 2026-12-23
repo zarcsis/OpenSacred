@@ -415,7 +415,11 @@ fn give(
         Option<Res<crate::npcs::Npcs>>,
     ),
     difficulty: Option<Res<crate::game::Difficulty>>,
-    (pack, arts): (Res<crate::pickup::Pack>, Option<Res<crate::arts::HeroArts>>),
+    (pack, chest, arts): (
+        Res<crate::pickup::Pack>,
+        Option<Res<crate::town_stash::Chest>>,
+        Option<Res<crate::arts::HeroArts>>,
+    ),
     heroes: Query<(&Transform, &crate::fight::Base, &Body)>,
 ) {
     let count = made.read().count();
@@ -427,7 +431,12 @@ fn give(
     let level = experience.0.level;
     let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
     let mut hero = crate::drops::hero(base, level);
-    crate::drops::carrying(&mut hero, &pack, arts.as_deref(), tables);
+    crate::drops::carrying(
+        &mut hero,
+        (&pack, chest.as_deref()),
+        arts.as_deref(),
+        tables,
+    );
     for _ in 0..count {
         let (item, made_at) =
             match opensacred_rules::drops::script_item(level, base.id, difficulty, &mut dice.0) {

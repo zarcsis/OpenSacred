@@ -1012,17 +1012,19 @@ pub(crate) fn hero(base: &fight::Base, level: u32) -> Hero {
     }
 }
 
-/// Gives `hero` the runes it carries in `pack` and its arts' levels of `arts`, by which a rune's
-/// chance goes (`0x5598B0`, `0x5595A0`), and the types it wears.
+/// Gives `hero` the runes it carries in `pack` and stores in the town `chest` (`0x5DEBC0`,
+/// `0x5DEC90`) and its arts' levels of `arts`, by which a rune's chance goes (`0x5598B0`,
+/// `0x5595A0`), and the types it wears.
 pub(crate) fn carrying(
     hero: &mut Hero,
-    pack: &crate::pickup::Pack,
+    (pack, chest): (&crate::pickup::Pack, Option<&crate::town_stash::Chest>),
     arts: Option<&crate::arts::HeroArts>,
     tables: &Tables,
 ) {
     let runes = pack
         .items
         .iter()
+        .chain(chest.into_iter().flat_map(|chest| &chest.items))
         .filter(|(_, dropped)| tables.category(dropped.item) == RUNE_CATEGORY)
         .count();
     hero.runes = u32::try_from(runes).unwrap_or(u32::MAX);
@@ -1736,8 +1738,9 @@ fn dies(
     >,
     hero_arts: Option<Res<crate::arts::HeroArts>>,
     scripted: Option<Res<crate::scripts::ScriptDrops>>,
-    (pack, mut sounds, lying): (
+    (pack, chest, mut sounds, lying): (
         Res<crate::pickup::Pack>,
+        Option<Res<crate::town_stash::Chest>>,
         MessageWriter<crate::sfx::Play>,
         Query<&Lying>,
     ),
@@ -1793,7 +1796,12 @@ fn dies(
     let Some(mut hero) = hero else {
         return;
     };
-    carrying(&mut hero, &pack, hero_arts.as_deref(), &tables);
+    carrying(
+        &mut hero,
+        (&pack, chest.as_deref()),
+        hero_arts.as_deref(),
+        &tables,
+    );
     let mut death = death(
         died.entity,
         mind,
@@ -2509,6 +2517,44 @@ mod tests {
             1,
         );
         assert_eq!(near, [("gold".to_owned(), 5132, 17, 30.0, true)]);
+    }
+
+    #[test]
+    fn carrying_counts_runes_in_both_pack_and_town_chest() {
+        const RUNE: u32 = 5400;
+        const DAGGER: u32 = 2013;
+        let mut tables = tables_of(
+            (RUNE, 0, RUNE_CATEGORY),
+            fight::ItemValues::default(),
+            [0; 8],
+            0,
+        );
+        tables.categories.insert(DAGGER, 5);
+        let dropped = |item, kind| Dropped {
+            kind,
+            item,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut pack = crate::pickup::Pack::default();
+        pack.items.push((1, dropped(RUNE, Kind::Rune)));
+        pack.items.push((2, dropped(DAGGER, Kind::Weapon)));
+        let mut chest = crate::town_stash::Chest::default();
+        chest.items.push((3, dropped(RUNE, Kind::Rune)));
+        chest.items.push((4, dropped(RUNE, Kind::Rune)));
+        chest.items.push((5, dropped(DAGGER, Kind::Weapon)));
+        let mut hero = Hero::default();
+        carrying(&mut hero, (&pack, None), None, &tables);
+        assert_eq!(hero.runes, 1);
+        carrying(&mut hero, (&pack, Some(&chest)), None, &tables);
+        assert_eq!(hero.runes, 3);
     }
 
     #[test]

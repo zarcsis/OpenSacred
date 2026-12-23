@@ -1641,6 +1641,93 @@ fn a_scripts_item_is_made_at_its_level_of_a_key_of_ten_at_most() {
 }
 
 #[test]
+fn a_scripts_raised_item_and_derived_unique_are_raised_from_catalogue() {
+    const OWN_UNIQUE: u32 = 1750;
+    const DERIVED_UNIQUE: u32 = 2100;
+    const DERIVED_PLAIN: u32 = 2101;
+    let rules = Rules::default();
+    let mut unique_template = dagger_template();
+    unique_template.words[0] = OWN_UNIQUE;
+    unique_template.words[40] = 15;
+    let items = [slot(DAGGER, 5), slot(OWN_UNIQUE, 5)];
+    let weapon_with_damage = |id, parent| {
+        let mut w = weapon(id, parent);
+        w.words_84[0] = u16::try_from(ANY & 0xFFFF).unwrap();
+        w.words_84[1] = u16::try_from(ANY >> 16).unwrap();
+        // Physical damage least/most (`words_84[12..=13]`): gives `ItemValues::of_record` real
+        // stats to scale when raised.
+        w.words_84[12] = 10;
+        w.words_84[13] = 14;
+        w
+    };
+    let weapons = [
+        weapon_with_damage(DAGGER, 0),
+        weapon_with_damage(OWN_UNIQUE, 0),
+        weapon_with_damage(DERIVED_UNIQUE, OWN_UNIQUE),
+        weapon_with_damage(DERIVED_PLAIN, DAGGER),
+    ];
+    let templates = Templates::new(&[dagger_template(), unique_template], &weapons);
+    let catalogue = Catalogue::new(&items, &weapons, &[], &templates);
+    assert!(!catalogue.unique(DAGGER));
+    assert!(!catalogue.unique(OWN_UNIQUE));
+    assert!(!catalogue.unique(DERIVED_UNIQUE));
+    assert!(!catalogue.unique(DERIVED_PLAIN));
+    assert_eq!(templates.word_40(DERIVED_UNIQUE), None);
+
+    // Non-unique `0x9E` (`raised_only = true`) and non-unique with own template `word_40 == 15`
+    // are raised from `Catalogue::owned` without rolling dice.
+    for (item, raised_only) in [(DAGGER, true), (OWN_UNIQUE, false)] {
+        let mut dice = script(&[]);
+        let drop = scripted(
+            (&catalogue, &templates),
+            (&rules, Difficulty::Bronze),
+            (item, 10, raised_only),
+            &mut dice,
+        )
+        .unwrap();
+        assert_eq!((drop.quality, drop.named), (0, None), "{item}");
+        assert!(drop.values.is_some(), "{item} should have raised values");
+        assert!(drop.level > 0, "{item} should have a raised level");
+    }
+
+    // Derived item in `2001..=2998` (`catalogue.unique == false`, no own template) whose parent
+    // template has `word_40 == 15` (`0x42CA70` one-parent lookup via `Templates::looked_up`):
+    // treated as unique (raised-only, no dice rolled; `0x5C2210` takes no parent so its record
+    // stays unscaled).
+    let mut dice = script(&[]);
+    let derived_unique = scripted(
+        (&catalogue, &templates),
+        (&rules, Difficulty::Bronze),
+        (DERIVED_UNIQUE, 10, false),
+        &mut dice,
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            derived_unique.quality,
+            derived_unique.named,
+            derived_unique.values,
+            derived_unique.level,
+        ),
+        (0, None, None, 0)
+    );
+
+    // Derived item whose parent template has `word_40 != 15` is NOT treated as unique: it goes
+    // through the item maker and consumes its dice rolls.
+    let mut dice = script(&[9999, 0, 0, 0, 0, 0, 0, 0, 999, 0]);
+    let made = scripted(
+        (&catalogue, &templates),
+        (&rules, Difficulty::Bronze),
+        (DERIVED_PLAIN, 7, false),
+        &mut dice,
+    )
+    .unwrap();
+    assert!(dice.0.is_empty(), "{:?} left", dice.0);
+    assert_eq!((made.level, made.key, made.quality), (7, 16, 0));
+    assert!(made.values.is_some());
+}
+
+#[test]
 fn a_keyed_item_takes_the_makers_key_and_level_as_they_are() {
     let templates = Templates::new(&[dagger_template()], &[]);
     let bare = Record {
