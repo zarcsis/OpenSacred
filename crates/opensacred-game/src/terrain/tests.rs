@@ -1177,3 +1177,88 @@ fn a_mortar_impacts_level_follows_the_buildings_floors_at_its_landing_cell() {
     assert_eq!(heights.impact_level((5, 4), None), None);
     assert_eq!(heights.impact_level((5, 8), None), None);
 }
+
+#[test]
+fn on_floor_uses_building_at_without_scanning_other_buildings() {
+    // docs/re/movement.md, "Which cells may be walked on" (`0x6354D0`, #6125, #6111):
+    // a non-building ground cell inside a floor grid stays on ground, while a building cell
+    // outside its floor-1 grid still resolves to that building's floor 1 (unwalkable) instead of
+    // ground or another building.
+    let mut heights = Heights::built_house();
+    let floor1 = Some((0, 0, 1));
+    // Cell (7, 5) lies inside floor 1's 4x4 layer grid (4..=7, 4..=7), yet is not a building cell.
+    assert_eq!(heights.building_at((7, 5)), None);
+    assert_eq!(heights.building_on_floor((7, 5), 1), Some((4, 4)));
+    assert_eq!(heights.on_floor((7, 5), 1), None);
+    assert_eq!(heights.on_floor((5, 5), 1), floor1);
+    assert_eq!(heights.on_floor((5, 5), 0), None);
+
+    // Building A anchored at (4, 4) owns cell (3, 5) outside its floor-1 grid (4..=7), while
+    // building B anchored at (10, 10) has a floor-1 grid overlapping (3, 5).
+    use opensacred_data::world::{Building, Layer};
+    let cell = |ground, flags, offsets| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets,
+        flags,
+        ground,
+    };
+    let mut cells = vec![cell(0x40, 0, [0, 0]); SIDE * SIDE];
+    cells[4 * SIDE + 4] = cell(0xD1, 0x1, [0, 0]);
+    cells[5 * SIDE + 3] = cell(0xD1, 0x1, [1, -1]);
+    cells[10 * SIDE + 10] = cell(0xD1, 0x1, [0, 0]);
+    let layer_cell = LayerCell {
+        heights2: [0; 4],
+        offsets: [0, 0],
+        flags: 0,
+        ground: 0xD0,
+    };
+    let mut two = Heights::default();
+    two.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: vec![
+            Layer {
+                x: 4,
+                y: 4,
+                width: 2,
+                height: 2,
+                cells: vec![layer_cell; 4],
+            },
+            Layer {
+                x: 2,
+                y: 4,
+                width: 3,
+                height: 3,
+                cells: vec![layer_cell; 9],
+            },
+        ],
+        buildings: vec![
+            Building {
+                cell: u16::try_from(4 * SIDE + 4).unwrap(),
+                floors: vec![1],
+                heights: vec![0],
+                open: false,
+            },
+            Building {
+                cell: u16::try_from(10 * SIDE + 10).unwrap(),
+                floors: vec![2],
+                heights: vec![0],
+                open: false,
+            },
+        ],
+    });
+    assert_eq!(two.building_at((3, 5)), Some((4, 4)));
+    assert_eq!(two.on_floor((3, 5), 1), Some((0, 0, 1)));
+    assert!(!two.walkable_on((3, 5), Some((0, 0, 1))));
+    // Removing sector clears the spatial floor-cell index too.
+    heights.remove((0, 0));
+    assert_eq!(heights.building_on_floor((7, 5), 1), None);
+}

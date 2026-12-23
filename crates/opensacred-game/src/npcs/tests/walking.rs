@@ -364,3 +364,141 @@ fn a_queued_walk_out_of_the_3_by_3_stops_on_the_idle_sectors_first_cell_and_is_d
     assert!(heights.holds((192, 30)));
     assert!(!heights.holds((150, 70)));
 }
+
+#[test]
+fn npc_on_floor_one_sent_within_25_cells_to_ground_exits_building() {
+    // docs/decisions/movement.md, "The search's goal on the ground" (#6122): an NPC on floor 1
+    // ordered within 25 cells to an outdoor ground cell takes the building's exit with both
+    // `onto = None` and `onto = Some(floor1)`.
+    let floor1 = Some((0, 0, 1));
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let (inside, outside) = (point((5, 5)), point((5, 9)));
+    for order in [
+        Walk::run(outside, floor1, 276.0),
+        Walk::run(outside, floor1, 276.0).onto(floor1),
+    ] {
+        let (at, level, _, _) = walked_on(Heights::built_house(), (inside, floor1, false), order)
+            .expect("the walk ends");
+        assert_eq!(level, None);
+        assert!((at - outside).length() <= hero::ARRIVED, "{at}");
+    }
+}
+
+#[test]
+fn wide_melee_npc_walks_narrow_fallback_to_fence_keeping_melee_target() {
+    // docs/re/movement.md, "The search (`0x4F8AF0`)" and "The wide walkers (`+0x399`, `0x4F9410`)"
+    // (`0x4FB44A`, `0x4FB698`, #6131): a wide melee walker (troll 49, radius 1, `walk.idle = false`)
+    // north of a solid fence plans a narrow (`radius = 0`) fallback up to the fence without
+    // overwriting its melee target.
+    let mut sector = grass(0, 0);
+    for x in 0..SIDE {
+        sector.cells[10 * SIDE + x].ground = 0x41;
+    }
+    let mut heights = Heights::default();
+    heights.add(&sector);
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let from = point((10, 6));
+    let melee_target = point((10, 14));
+    let layered = buildings::Layered::at(&heights, from.x, from.z, None);
+    let mut app = walking(heights);
+    let mind = ai::Mind::new(from, 0x1, (true, false), None, [70.0, 200.0], (49, 2));
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::run(melee_target, None, 200.0).coming_on(),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            mind,
+        ))
+        .id();
+    // First frame plans the narrow fallback to cell (10, 9) without overwriting `walk.target`.
+    app.update();
+    let walk_after_first = app
+        .world()
+        .get::<Walk>(npc)
+        .expect("still walking to fence");
+    assert_eq!(walk_after_first.target(), melee_target);
+    let planned = walk_after_first
+        .course
+        .as_ref()
+        .expect("narrow fallback planned");
+    assert!(planned.fallback && !planned.is_unreachable());
+    assert_eq!(paths::cell_of(planned.leg.x, planned.leg.z), (10, 9));
+    // Subsequent frames walk right up to cell (10, 9) against the fence.
+    for _ in 0..200 {
+        app.update();
+        if app.world().get::<Walk>(npc).is_none() {
+            break;
+        }
+    }
+    let at = app.world().get::<Transform>(npc).unwrap().translation;
+    assert_eq!(paths::cell_of(at.x, at.z), (10, 9));
+}
+
+#[test]
+fn unreachable_walk_avoids_per_frame_research_and_aim_preserves_unchanged_course() {
+    // #6111: when no way exists (e.g. a boxed-in flying walk or no-way fallback), `Walk` caches
+    // `Course::Unreachable` instead of re-searching on every frame, and `Walk::aim` with an
+    // unchanged target and level keeps the cached course intact.
+    let mut sector = grass(0, 0);
+    for y in 4..=6 {
+        for x in 4..=6 {
+            if (x, y) != (5, 5) {
+                sector.cells[y * SIDE + x].ground = 0x41;
+            }
+        }
+    }
+    let mut heights = Heights::default();
+    heights.add(&sector);
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let from = point((5, 5));
+    let target = point((15, 5));
+    let layered = buildings::Layered::at(&heights, from.x, from.z, None);
+    let mut app = walking(heights);
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::fly(target, None, 200.0).onto(None),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    // Frame 1 searches once and stores `Course::Unreachable`.
+    app.update();
+    {
+        let mut walk = app.world_mut().get_mut::<Walk>(npc).unwrap();
+        assert!(
+            walk.course
+                .as_ref()
+                .is_some_and(paths::Planned::is_unreachable)
+        );
+        assert!(!walk.take_searched());
+        // Re-aiming with the same target and level keeps the cached course.
+        walk.aim(target, None, 4.0);
+        assert!(
+            walk.course
+                .as_ref()
+                .is_some_and(paths::Planned::is_unreachable)
+        );
+    }
+    // Additional 16 ms frames (before OTHERS_AGAIN = 2.5 s) do not re-search.
+    for _ in 0..5 {
+        app.update();
+        if let Some(mut walk) = app.world_mut().get_mut::<Walk>(npc) {
+            assert!(!walk.take_searched());
+        }
+    }
+}
