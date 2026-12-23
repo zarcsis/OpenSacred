@@ -13,6 +13,7 @@ mod horses;
 mod hunting;
 mod posing;
 mod preload;
+mod queue_wait_attack;
 mod regrouping;
 mod restating;
 mod saves;
@@ -2065,6 +2066,7 @@ fn a_save_keeps_the_creatures_of_the_sectors_in_the_world_as_they_would_go() {
         onto: None,
         orders: 1,
         noted: Vec3::ZERO,
+        strolls: false,
     };
     let waits = Queued::Wait {
         other: None,
@@ -2566,7 +2568,10 @@ fn a_play_anim_names_its_creature_and_slot_and_the_others_take_their_turns() {
     );
     assert_eq!(
         wait.map(|wait| (wait.name, wait.act)),
-        Some(("res:17273".into(), Act::Wait(None, Until::Busy)))
+        Some((
+            "res:17273".into(),
+            Act::Wait(Some("hero".into()), Until::Busy)
+        ))
     );
     assert!(played(90, &[name("res:17273"), name("HERO"), until], false, 0.0).is_none());
     let seconds = played(
@@ -2577,7 +2582,7 @@ fn a_play_anim_names_its_creature_and_slot_and_the_others_take_their_turns() {
     );
     assert_eq!(
         seconds.map(|wait| wait.act),
-        Some(Act::Wait(None, Until::Time(15.0)))
+        Some(Act::Wait(None, Until::Time(16.0)))
     );
 }
 
@@ -3286,6 +3291,7 @@ fn a_dead_creatures_queued_clip_plays_while_staying_dead_and_its_queue_runs_on()
         onto: None,
         orders: 0,
         noted: Vec3::ZERO,
+        strolls: false,
     };
     let steps = [walk, Queued::Clip { slot: 144 }, Queued::Sound(7)];
     let anducar = app
@@ -3346,21 +3352,22 @@ fn a_queued_walk_runs_at_its_first_order_and_one_of_the_tag_0x66_walks() {
         .insert_resource(Heights::house())
         .add_message::<sfx::Play>()
         .add_systems(Update, take_steps);
-    let walker = |app: &mut App, orders| {
+    let walker = |app: &mut App, orders, strolls| {
         let mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 140.0], (76, 2));
         let walk = Queued::Walk {
             to: Vec3::new(2000.0, 0.0, 0.0),
             onto: None,
             orders,
             noted: Vec3::ZERO,
+            strolls,
         };
         app.world_mut()
             .spawn((Transform::default(), mind, ScriptQueue([walk].into())))
             .id()
     };
-    let runs = walker(&mut app, 0);
-    // `NPC_Goto`'s of the tag `0x66` counts its orders from 1 (#1892).
-    let strolls = walker(&mut app, 1);
+    let runs = walker(&mut app, 0, false);
+    // `NPC_Goto`'s of the tag `0x66` walks on every order (#1892, #6026).
+    let strolls = walker(&mut app, 0, true);
     app.update();
     let walk = |entity| app.world().get::<Walk>(entity).unwrap();
     assert!(walk(runs).runs());
@@ -3451,11 +3458,14 @@ fn a_wait_holds_while_its_condition_holds() {
     assert!(Until::Fights.holds(Some((true, false)), 0.0));
     assert!(Until::Lives.holds(Some((false, true)), 0.0));
     assert!(!Until::Lives.holds(None, 0.0));
-    // A time: three seconds from the record's whole second; hundredths where negative.
-    let time = Until::of(0x5F, 3, 12.7).unwrap();
-    assert!(time.holds(None, 14.9) && !time.holds(None, 15.0));
-    let hundredths = Until::of(0x5F, -50, 12.731).unwrap();
-    assert!(hundredths.holds(None, 13.22) && !hundredths.holds(None, 13.23));
+    // A time (`0x4A222D`, `0x59CE42`/`0x59CDEF`, #6075): ends strictly past
+    // `floor(start) + n` (`floor(start) + n + 1`), and hundredths where negative.
+    let zero = Until::of(0x5F, 0, 10.3).unwrap();
+    assert!(zero.holds(None, 10.99) && !zero.holds(None, 11.0));
+    let time = Until::of(0x5F, 2, 10.3).unwrap();
+    assert!(time.holds(None, 12.99) && !time.holds(None, 13.0));
+    let hundredths = Until::of(0x5F, -50, 10.304).unwrap();
+    assert!(hundredths.holds(None, 10.809) && !hundredths.holds(None, 10.81));
     // The mode, which no span keeps past its run, and the variables' bits hold nothing.
     assert!(!Until::Mode.holds(None, 0.0));
     assert!(!Until::Bit.holds(None, 0.0));

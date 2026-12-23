@@ -503,6 +503,7 @@ pub(super) fn set_values(world: &mut bevy::prelude::World, values: &[(String, us
         let mut creatures = world.query_filtered::<(
             Entity,
             &ScriptName,
+            &Transform,
             (&mut ai::Mind, &mut fight::Health, &mut fight::Combat),
             (&mut Arms, &mut Npc),
             (&fight::Ranked, Option<&crate::effects::Effects>),
@@ -511,6 +512,7 @@ pub(super) fn set_values(world: &mut bevy::prelude::World, values: &[(String, us
         for (
             entity,
             named,
+            transform,
             (mut mind, mut health, mut combat),
             (mut arms, mut npc),
             (ranked, effects),
@@ -527,8 +529,17 @@ pub(super) fn set_values(world: &mut bevy::prelude::World, values: &[(String, us
                 continue;
             }
             let (current, most) = (health.current, health.most);
+            let horse = mind.class == opensacred_rules::horses::CLASS;
+            let grade = if horse {
+                opensacred_rules::fight::held_level(health.level, None, mind.creature, true, rules)
+            } else {
+                let values = npcs.values.get(&sector_of(transform.translation));
+                ranked
+                    .0
+                    .held(health.level, values, mind.creature, mind.big, rules)
+            };
             let regenerates = relevel(
-                health.level,
+                grade,
                 ranked.0,
                 (&mut mind, &mut health, &mut combat, &mut npc),
                 &arms,

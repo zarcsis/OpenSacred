@@ -4495,3 +4495,40 @@ fn a_guard_woken_in_mid_strike_switches_foe_or_cuts_its_strike_when_returning_to
     assert!(app.world().get::<Strikes>(returning).is_none());
     assert!(app.world().get::<Walk>(returning).is_some());
 }
+
+#[test]
+fn face_skips_queued_talkers() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_systems(Update, face);
+    app.world_mut().spawn((
+        Body::standing(),
+        Transform::from_translation(Vec3::new(0.0, 0.0, 100.0)),
+    ));
+    let mind = || Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 3));
+    let queued = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            mind(),
+            crate::npcs::Talk("dlg".into()),
+            crate::npcs::ScriptQueue::default(),
+        ))
+        .id();
+    let free = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            mind(),
+            crate::npcs::Talk("dlg".into()),
+        ))
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().get::<Transform>(queued).unwrap().rotation,
+        Quat::IDENTITY
+    );
+    assert_ne!(
+        app.world().get::<Transform>(free).unwrap().rotation,
+        Quat::IDENTITY
+    );
+}

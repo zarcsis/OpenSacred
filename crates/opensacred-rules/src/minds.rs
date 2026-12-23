@@ -1634,13 +1634,15 @@ impl Mind {
     /// It waits in its queue on a `Wait` of the conditions `0x58` to `0x5C`, `deaf`, or no more
     /// (`0x59CAA5`, docs/re/netscript.md, "`Wait`"): under `+0x200` bit `0x10` a creature takes no
     /// event `0x100` (`0x52FA63`), the guards' and the alarms' call to fight, and does not part;
-    /// the wait's tick sets the bit and stops one that fights or `walks` (`0x59CCB8`), which
-    /// leaves its fight, the stop clearing the bit again (`0x54E788`), so that it holds the bit
-    /// only from a tick that found it idle (#3253; docs/re/ai.md, "The bit `0x10` of `+0x200`").
+    /// the wait's tick sets the bit and stops one whose AI state is not 0 or that `walks`
+    /// (`0x59CCB8`, `0x54E6D0`), clearing states 1, 2, 4 and 8, the stop clearing the bit again
+    /// (`0x54E788`), so that it holds the bit only from a tick that found it idle (#3253;
+    /// docs/re/ai.md, "The bit `0x10` of `+0x200`").
     pub fn waits(&mut self, deaf: bool, walks: bool) {
-        let stopped = deaf && (self.fighting || walks);
-        if deaf && self.fighting {
-            self.leaves_fight();
+        let busy = !self.idle();
+        let stopped = deaf && (busy || walks);
+        if deaf && busy {
+            self.queue_goes_on();
         }
         self.deaf = deaf && !stopped;
     }
@@ -3148,10 +3150,14 @@ impl Mind {
     }
 
     /// A script's queued entry done with more of them waiting sets its AI's state to 0
-    /// (`0x59F368`; #1874): it leaves its fight, which an entry that waits for no fight (a sound,
-    /// a call, a teleport) may end. A caster's (the states 6 and 11) the caller leaves alone.
+    /// (`0x59F368`; #1874): it clears states 1 (`to_door`), 2 (`active`, `waits_turned`), 4 and 8
+    /// (`fighting`), which an entry that waits for no fight (a sound, a call, a teleport) may end.
+    /// A caster's (the states 6 and 11) the caller leaves alone.
     pub fn queue_goes_on(&mut self) {
         self.leaves_fight();
+        self.to_door = false;
+        self.active = false;
+        self.waits_turned = false;
     }
 
     /// It rises from its death (`0x53E460`, #2459): its action and its state back to 0, out of

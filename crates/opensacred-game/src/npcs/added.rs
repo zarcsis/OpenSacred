@@ -1241,12 +1241,23 @@ pub(crate) fn script_healths(
     }
 }
 
-/// A creature whose queue is gone waits no more: it hears its foes again (#3253).
-pub(super) fn hear_again(gone: On<Remove<ScriptQueue>>, mut minds: Query<&mut ai::Mind>) {
-    if let Ok(mut mind) = minds.get_mut(gone.entity)
+/// A creature whose queue is removed externally while actively waiting on a stopping `Wait`
+/// (`0x59`–`0x5C`) hears its foes again (#3253); normal queue completion (empty queue) and
+/// queues without a stopping `Wait` leave `deaf` untouched (`0x59CABB`–`0x59CE48`).
+pub(super) fn hear_again(
+    gone: On<Remove<ScriptQueue>>,
+    queues: Query<&ScriptQueue>,
+    mut minds: Query<&mut ai::Mind>,
+) {
+    if let Ok(queue) = queues.get(gone.entity)
+        && matches!(
+            queue.0.front(),
+            Some(Queued::Wait { until, .. }) if until.stops() && !matches!(until, Until::Mode)
+        )
+        && let Ok(mut mind) = minds.get_mut(gone.entity)
         && mind.thinks.deaf()
     {
-        mind.thinks.waits(false, false);
+        mind.waits(false, false);
     }
 }
 

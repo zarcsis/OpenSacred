@@ -940,10 +940,11 @@ pub(super) fn played(
             queued,
         });
     }
-    // A `Wait`, which outside the mode does nothing.
+    // A `Wait`, which outside the mode does nothing; a missing second `0x01` is `None` (ends at
+    // once for `0x59`–`0x5C`), distinct from `HERO` (`Some("hero")`, `0x4A1F20`).
     if kind == WAIT {
         let name = names.first().filter(|name| *name != "hero")?;
-        let other = names.get(1).filter(|other| *other != "hero").cloned();
+        let other = names.get(1).filter(|other| !other.is_empty()).cloned();
         let until = ops.iter().find_map(|o| {
             let n = match o.value {
                 Value::I32(n) => n,

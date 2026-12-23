@@ -12,8 +12,8 @@ use super::*;
 pub struct ScriptCast {
     pub(super) spell: u16,
     #[serde(skip, default = "at_a_place")]
-    pub(super) target: Entity,
-    pub(super) point: Vec3,
+    pub(crate) target: Entity,
+    pub(crate) point: Vec3,
 }
 
 /// The target of a cast at a place ([`ScriptCast`]).
