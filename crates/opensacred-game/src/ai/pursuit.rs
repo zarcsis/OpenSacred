@@ -41,7 +41,11 @@ pub(super) fn pursue(
         (
             Entity,
             &Transform,
-            (Has<crate::attack::Striking>, Has<crate::making::Playing>),
+            (
+                Has<crate::attack::Striking>,
+                Has<crate::making::Playing>,
+                Option<&crate::talk::Talking>,
+            ),
             (
                 Option<&crate::attack::Attack>,
                 Option<&crate::making::Making>,
@@ -120,7 +124,7 @@ pub(super) fn pursue(
     let Some((
         the_hero,
         hero,
-        (hero_strikes, hero_makes),
+        (hero_strikes, hero_makes, hero_talking),
         (attack, making),
         size,
         unseen,
@@ -144,10 +148,11 @@ pub(super) fn pursue(
     let hero_layer = body.level();
     let hero_health = hero_health.map(|health| (health.current, health.most));
     let attacking = hero_strikes || attack.and_then(crate::attack::Attack::target).is_some();
+    let activity = hero_activity(hero_strikes, attack, making, hero_makes, hero_talking);
     let unseen = unseen_hero(
         kind.as_deref().map(|hero| hero.creature),
         (unseen, holding),
-        attacking,
+        activity,
     );
     let hero = hero.translation;
     // The creature the hero attacks.

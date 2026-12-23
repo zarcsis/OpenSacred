@@ -34,22 +34,18 @@ pub fn cell_of(x: f32, z: f32) -> Cell {
 /// `crowd` has no creature but the hero standing in it, where the original's test takes the first
 /// object of the cell, of any kind (`0x634AF0`'s `+8`; docs/decisions/netscript.md, "Places at the
 /// hero freed of creatures alone").
-pub fn about_hero(
-    (hero, at, level): (bevy::prelude::Entity, Vec3, crate::terrain::Level),
+pub(crate) fn about_hero(
+    (pass, at, level): (crate::hero::HeroPass, Vec3, crate::terrain::Level),
     (heights, crowd): (&crate::terrain::Heights, Option<&crate::crowd::Crowd>),
     asked: bool,
 ) -> (Cell, i32) {
     let floor = heights.floor(level).map(|(_, floor)| i32::from(floor));
     let point = |[x, y]: [i32; 2]| Vec2::new(to_world(x), to_world(y));
-    // The line's cells walkable and free of the creatures that stop the hero (`0x4FCC80` of the
-    // id 0, #3360).
+    // The line's cells walkable and free of the creatures that stop the hero (`0x4FCC80` of id 0).
     let free = |whole: [i32; 2]| {
         let to = point(whole);
-        crowd.is_none_or(|crowd| !crowd.crowded(cell_of(to.x, to.y), level, hero))
-            && straight(at.xz(), to, |cell| {
-                heights.walkable_on(cell, level)
-                    && crowd.is_none_or(|crowd| !crowd.stops(cell, level, hero, true))
-            })
+        crowd.is_none_or(|crowd| !crowd.crowded(cell_of(to.x, to.y), level, pass.entity))
+            && straight(at.xz(), to, |cell| pass.passes(heights, crowd, cell, level))
     };
     let own = [whole(at.x), whole(at.z)];
     let place = ways::about_hero(own, floor.is_none(), asked.then_some(own), free);
@@ -628,8 +624,13 @@ mod tests {
         let at = Vec3::new(1.5 * iso::CELL, 0.0, 1.5 * iso::CELL);
         let mut crowd = Crowd::default();
         crowd.add((1, 1), hero, InTheWay::of(0, 0, None));
-        let place =
-            |crowd: &Crowd, asked| about_hero((hero, at, None), (&heights, Some(crowd)), asked);
+        let place = |crowd: &Crowd, asked| {
+            about_hero(
+                (crate::hero::HeroPass::on_foot(hero), at, None),
+                (&heights, Some(crowd)),
+                asked,
+            )
+        };
         assert_eq!(place(&crowd, true), ((1, 1), 0));
         // Another creature in its cell: the point 60 along x, in the cell beside it.
         crowd.add((1, 1), other, InTheWay::of(0, 0, None));
@@ -1402,5 +1403,18 @@ mod tests {
         assert!(failed.is_unreachable());
         assert!(!failed.due((1, 5), 0.1, OTHERS_AGAIN));
         assert!(failed.due((1, 5), OTHERS_AGAIN, OTHERS_AGAIN));
+    }
+
+    #[test]
+    fn straight_starting_at_shared_cell_is_not_blocked_by_occupant_in_own_cell() {
+        use crate::crowd::{Crowd, InTheWay, flags_word};
+        let mut world = bevy::prelude::World::new();
+        let (hero, hostile) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let mut crowd = Crowd::default();
+        crowd.add((5, 5), hero, InTheWay::of(0, 0, None));
+        crowd.add((5, 5), hostile, InTheWay::of(0, flags_word([0x12]), None));
+        assert!(straight(centre((5, 5)), centre((8, 5)), |cell| {
+            !crowd.stops(cell, None, hero, true)
+        }));
     }
 }

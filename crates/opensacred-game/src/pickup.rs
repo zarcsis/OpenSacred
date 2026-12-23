@@ -1346,10 +1346,11 @@ fn blend(rate: f32) -> Duration {
 )]
 pub(crate) fn take(
     mut taking: Taking,
-    (heights, settings, crowd): (
+    (heights, settings, crowd, passes): (
         Res<Heights>,
         Option<Res<crate::settings::Settings>>,
         Option<Res<crate::crowd::Crowd>>,
+        hero::HeroPasses,
     ),
     (clips, speed, animations, the_hero, rules): (
         Option<Res<hero::Clips>>,
@@ -1382,13 +1383,11 @@ pub(crate) fn take(
         };
         let (here, at) = (transform.translation, at.translation());
         let level = body.level();
+        let pass = passes.of(hero);
         if !takes(here, at)
-            // The hostile creatures on the line stop it (`0x53C97D` with the item's id, #3360).
+            // The creatures on the line stop it per the hero's step rules (`0x53C97D`).
             || !paths::straight(here.xz(), at.xz(), |cell| {
-                heights.walkable_on(cell, level)
-                    && crowd
-                        .as_deref()
-                        .is_none_or(|crowd| !crowd.stops(cell, level, hero, true))
+                pass.passes(&heights, crowd.as_deref(), cell, level)
             })
         {
             debug!("pickup: the hero cannot reach {}", picks.0);

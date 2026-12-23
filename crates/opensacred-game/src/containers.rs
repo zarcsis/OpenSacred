@@ -214,10 +214,11 @@ fn open(
     mut containers: Query<(&Object, &mut Container)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     mut heroes: Query<(Entity, &Transform, &Body, &mut Opens)>,
-    (mut npcs, mut heights, crowd): (
+    (mut npcs, mut heights, crowd, passes): (
         ResMut<Npcs>,
         ResMut<Heights>,
         Option<Res<crate::crowd::Crowd>>,
+        hero::HeroPasses,
     ),
     (speed, mut stash): (
         Res<hero::GameSpeed>,
@@ -246,14 +247,10 @@ fn open(
             continue;
         }
         commands.entity(hero).remove::<Opens>();
-        // The hostile creatures on the line stop it (`0x53BEDC` with the container's id, #3360).
+        // The creatures on the line stop it per the hero's step rules (`0x53BEDC`).
         let level = body.level();
-        let walkable = |cell| {
-            heights.walkable_on(cell, level)
-                && crowd
-                    .as_deref()
-                    .is_none_or(|crowd| !crowd.stops(cell, level, hero, true))
-        };
+        let pass = passes.of(hero);
+        let walkable = |cell| pass.passes(&heights, crowd.as_deref(), cell, level);
         if !container.opens() || !opens_from(transform.translation, at.at, walkable) {
             continue;
         }
@@ -399,6 +396,7 @@ type Around<'w, 's> = (
     Option<Res<'w, crate::game::Difficulty>>,
     Res<'w, Heights>,
     Option<Res<'w, crate::crowd::Crowd>>,
+    hero::HeroPasses<'w, 's>,
 );
 
 /// The hero as a container's fill reads it: its entity, its place, its base values, its body and
@@ -423,7 +421,7 @@ fn fill(
     mut commands: Commands,
     (tables, mut dice, assets, npcs): Making,
     (experience, pack, chest, arts, mut given, played): Opener,
-    (containers, difficulty, heights, crowd): Around,
+    (containers, difficulty, heights, crowd, passes): Around,
     heroes: Query<Hero>,
     lying: Query<&crate::drops::Lying>,
 ) {
@@ -514,7 +512,7 @@ fn fill(
                 // The point that `FillChest` asks for is two of its own values, which no test
                 // passes (`0x4A07D0`): the first free point about the hero.
                 let place = crate::paths::about_hero(
-                    (hero, hero_point, body.level()),
+                    (passes.of(hero), hero_point, body.level()),
                     (&heights, crowd.as_deref()),
                     false,
                 );
@@ -792,5 +790,122 @@ mod tests {
         assert!(!container(5201, true).opens());
         assert!(container(STASH, false).opens());
         assert!(!container(STASH, true).opens());
+    }
+
+    #[test]
+    fn containers_open_applies_unseen_riding_trampling_and_wading_rules() {
+        use bevy::ecs::system::RunSystemOnce;
+        #[derive(Clone, Copy)]
+        enum Setup {
+            FootHostile,
+            UnseenHostile,
+            RidingPeaceful,
+            TramplingPeaceful,
+            FootWater,
+            DaemonWadingWater,
+        }
+        let opens_chest = |setup: Setup| {
+            let mut world = World::new();
+            world.insert_resource(Npcs::bare(&[]));
+            world.insert_resource(hero::GameSpeed(1.0));
+            world.init_resource::<crate::town_stash::Opened>();
+            world.init_resource::<Shown>();
+            world.insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 0,
+            )));
+            world.init_resource::<Messages<sfx::Play>>();
+            let mut hero_res = hero::Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero_res.creature = match setup {
+                Setup::DaemonWadingWater => 9,
+                _ => 3,
+            };
+            world.insert_resource(hero_res);
+
+            let mut row = [0x40_u8; 8];
+            if matches!(setup, Setup::FootWater | Setup::DaemonWadingWater) {
+                // Wadable low nibble 2 (`WATERA` 0x92, heights 0 < 2).
+                row[2] = 0x92;
+                row[3] = 0x92;
+            }
+            let mut heights = Heights::row(&row);
+            // Close row 1 along the line so `ways::straight` cannot bypass a single isolated cell
+            // (`y = -1` is unloaded).
+            for x in 1..=5 {
+                heights.occupy((x, 1), None);
+            }
+            world.insert_resource(heights);
+
+            let hero_pos = crate::iso::ground(1.5, 0.5);
+            let chest_pos = crate::iso::ground(4.5, 0.5);
+            let chest = world
+                .spawn((
+                    Object {
+                        at: chest_pos,
+                        level: None,
+                    },
+                    Container::new(5201, Handle::default(), (None, None), 0, false),
+                ))
+                .id();
+            let hero = world
+                .spawn((
+                    Transform::from_translation(hero_pos),
+                    Body::standing(),
+                    Opens(chest, true, 0),
+                ))
+                .id();
+            let mut crowd = crate::crowd::Crowd::default();
+            crowd.add((1, 0), hero, crate::crowd::InTheWay::of(0, 0, None));
+            match setup {
+                Setup::FootHostile | Setup::UnseenHostile => {
+                    let foe = world.spawn_empty().id();
+                    crowd.add(
+                        (3, 0),
+                        foe,
+                        crate::crowd::InTheWay::of(0, crate::crowd::flags_word([0x12]), None),
+                    );
+                    if matches!(setup, Setup::UnseenHostile) {
+                        world.entity_mut(hero).insert(crate::spells::Unseen {
+                            after: 0.0,
+                            left: 10.0,
+                        });
+                    }
+                }
+                Setup::RidingPeaceful | Setup::TramplingPeaceful => {
+                    let npc = world.spawn_empty().id();
+                    crowd.add((3, 0), npc, crate::crowd::InTheWay::of(0, 0, None));
+                    let mut horse = world.spawn_empty();
+                    if matches!(setup, Setup::TramplingPeaceful) {
+                        horse.insert(crate::trample::Trampling::for_test());
+                    }
+                    let horse = horse.id();
+                    world.entity_mut(hero).insert(crate::riding::Seat::Riding {
+                        horse,
+                        speeds: [200.0, 300.0],
+                        offset: Vec3::ZERO,
+                    });
+                }
+                Setup::DaemonWadingWater => {
+                    let mut effects = crate::effects::Effects::default();
+                    effects.add(
+                        opensacred_rules::fight::Effect {
+                            art: u32::from(opensacred_rules::arts::FORM),
+                            ..opensacred_rules::fight::Effect::new(50, 0.0)
+                        },
+                        30.0,
+                    );
+                    world.entity_mut(hero).insert(effects);
+                }
+                Setup::FootWater => {}
+            }
+            world.insert_resource(crowd);
+            world.run_system_once(open).unwrap();
+            world.get::<Container>(chest).unwrap().emptied
+        };
+        assert!(!opens_chest(Setup::FootHostile));
+        assert!(opens_chest(Setup::UnseenHostile));
+        assert!(!opens_chest(Setup::RidingPeaceful));
+        assert!(opens_chest(Setup::TramplingPeaceful));
+        assert!(!opens_chest(Setup::FootWater));
+        assert!(opens_chest(Setup::DaemonWadingWater));
     }
 }

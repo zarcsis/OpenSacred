@@ -140,6 +140,17 @@ impl Attack {
             ..Self::shot(Entity::PLACEHOLDER, special)
         }
     }
+
+    /// A Ctrl-click attack in the air at `point`, of no target creature (`0x52EEA1`).
+    #[cfg(test)]
+    pub(crate) fn in_air(point: Vec3) -> Self {
+        Self {
+            target: None,
+            point,
+            at_once: true,
+            ..Self::ordered(Entity::PLACEHOLDER)
+        }
+    }
 }
 
 /// Ends the hero's attack `attack` with its strike: a combat art's shot with the combos' runner's

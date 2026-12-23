@@ -826,6 +826,61 @@ pub fn stops_its_master(hostile: bool, class: u8, word: u32) -> bool {
     hostile || class == SOLDIERS || word & GUARDS_MODE != 0
 }
 
+/// The Dark Elf's creature type id (`0x54A6D0`; docs/re/movement.md, "The unseen walker").
+pub const DARK_ELF: u32 = 4;
+
+/// What a hero is currently doing, as `0x54A6D0` checks it for invisibility to creatures and
+/// stepping through them (docs/re/movement.md, "The unseen walker").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnseenActivity {
+    /// An attack ordered or a strike/shot in play (AI state 4 or 8, or action 3 or 5), including
+    /// a Ctrl-click attack in the air (`Attack` with no target).
+    pub attacking: bool,
+    /// A spell cast ordered (`Making` of a spell, `art < 1000`, AI state 6).
+    pub casting: bool,
+    /// A weapon art ordered before its clip starts (`Making` of `art >= 1000`, AI state 11).
+    pub ordering_art: bool,
+    /// An art or spell clip playing (`Playing`, action 3, 4 or 5).
+    pub playing: bool,
+    /// In a dialogue (`Talking`, action 7).
+    pub talking: bool,
+}
+
+/// Whether a creature in the water form (overlay state `+0x60` in `1..=3`) passes `0x54A6D0`
+/// (docs/re/movement.md, "The unseen walker"): AI state not in `{4, 6, 8}` and action not in
+/// `{3, 4, 5}`, so ordered weapon arts (AI state 11 before playing) and dialogues (action 7)
+/// stay unseen.
+pub fn unseen_water_form(activity: UnseenActivity) -> bool {
+    !activity.attacking && !activity.casting && !activity.playing
+}
+
+/// Whether the Dark Elf ([`DARK_ELF`]) wearing at least seven pieces of set 26 (`set_unseen`)
+/// passes `0x54A6D0` (docs/re/movement.md, "The unseen walker"): AI state not in `{4, 6, 8, 11}`
+/// and action in `{0, 1, 2}`, so attacking, casting, ordered weapon arts, playing clips and
+/// talking all break invisibility.
+pub fn unseen_dark_elf_set(kind: u32, set_unseen: bool, activity: UnseenActivity) -> bool {
+    kind == DARK_ELF
+        && set_unseen
+        && !activity.attacking
+        && !activity.casting
+        && !activity.ordering_art
+        && !activity.playing
+        && !activity.talking
+}
+
+/// Whether a hero goes unseen by creatures and steps through them (`0x54A6D0`;
+/// docs/re/movement.md, "The unseen walker"): by [`unseen_water_form`] while `water_form` holds,
+/// or by [`unseen_dark_elf_set`] for the Dark Elf's seven-piece set 26.
+pub fn unseen_hero(
+    water_form: bool,
+    kind: Option<u32>,
+    set_unseen: bool,
+    activity: UnseenActivity,
+) -> bool {
+    (water_form && unseen_water_form(activity))
+        || kind.is_some_and(|kind| unseen_dark_elf_set(kind, set_unseen, activity))
+}
+
 /// The bits that the constructor (`0x52DE40`) sets on the flags word of a creature of type
 /// `creature`, whose `Creature.pak` record has `record_flags`: [`CRITTER`] on the critters, some
 /// types by their numbers and the types whose record has [`CRITTER_RECORD`], and [`FLYING`] on
@@ -1549,5 +1604,57 @@ mod tests {
             _ => Vec::new(),
         };
         assert_eq!(path((start, ()), (11, 51), bridge_outside), None);
+    }
+
+    #[test]
+    fn unseen_walker_splits_water_form_and_dark_elf_set_26_gates() {
+        let idle = UnseenActivity::default();
+        let attacking = UnseenActivity {
+            attacking: true,
+            ..idle
+        };
+        let casting = UnseenActivity {
+            casting: true,
+            ..idle
+        };
+        let ordering_art = UnseenActivity {
+            ordering_art: true,
+            ..idle
+        };
+        let playing = UnseenActivity {
+            playing: true,
+            ..idle
+        };
+        let talking = UnseenActivity {
+            talking: true,
+            ..idle
+        };
+
+        // Water form: idle, ordered weapon art (AI state 11), and talking (action 7) stay unseen;
+        // attacking (including Ctrl-click), casting (AI state 6), and playing break it.
+        assert!(unseen_water_form(idle));
+        assert!(unseen_water_form(ordering_art));
+        assert!(unseen_water_form(talking));
+        assert!(!unseen_water_form(attacking));
+        assert!(!unseen_water_form(casting));
+        assert!(!unseen_water_form(playing));
+
+        // Dark Elf set 26: only Dark Elf (type 4) with set_unseen and standing/moving passes;
+        // attacking, casting, ordered weapon art, playing, and talking all break it.
+        assert!(unseen_dark_elf_set(DARK_ELF, true, idle));
+        assert!(!unseen_dark_elf_set(3, true, idle));
+        assert!(!unseen_dark_elf_set(DARK_ELF, false, idle));
+        for breaks in [attacking, casting, ordering_art, playing, talking] {
+            assert!(!unseen_dark_elf_set(DARK_ELF, true, breaks), "{breaks:?}");
+        }
+
+        // Combined query: water form works for any class or None; Dark Elf set works without water.
+        assert!(unseen_hero(true, None, false, idle));
+        assert!(unseen_hero(true, Some(3), false, ordering_art));
+        assert!(!unseen_hero(true, Some(3), false, casting));
+        assert!(unseen_hero(false, Some(DARK_ELF), true, idle));
+        assert!(!unseen_hero(false, Some(DARK_ELF), true, ordering_art));
+        assert!(!unseen_hero(false, Some(DARK_ELF), true, talking));
+        assert!(!unseen_hero(false, Some(DARK_ELF), false, idle));
     }
 }

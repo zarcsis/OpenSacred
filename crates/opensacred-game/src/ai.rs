@@ -1152,26 +1152,43 @@ fn open(
     }
 }
 
-/// The Dark Elf (the type 4).
-const DARK_ELF: u32 = 4;
+/// Summarizes what the hero is currently doing for `0x54A6D0` ([`unseen_hero`]): an attack or
+/// strike (including Ctrl-click attacks with no target), a spell cast ordered (`art < 1000`), a
+/// weapon art ordered (`art >= 1000`), a playing art/spell clip, and a dialogue (`Talking`).
+pub(crate) fn hero_activity(
+    striking: bool,
+    attack: Option<&crate::attack::Attack>,
+    making: Option<&crate::making::Making>,
+    playing: bool,
+    talking: Option<&crate::talk::Talking>,
+) -> opensacred_rules::ways::UnseenActivity {
+    opensacred_rules::ways::UnseenActivity {
+        attacking: striking || attack.is_some(),
+        casting: making.is_some_and(|making| making.art < 1000),
+        ordering_art: making.is_some_and(|making| making.art >= 1000),
+        playing,
+        talking: talking.and_then(crate::talk::Talking::listener).is_some(),
+    }
+}
 
 /// Whether the hero of the type `kind` goes unseen by the creatures and steps through them
-/// (`0x54A6D0`; docs/re/movement.md, "The unseen walker", #3084), `attacking` nothing (no attack
-/// ordered and no strike, cast or shot playing: the water form's AI's state not 4, 6 or 8 and its
-/// action not 3, 4 or 5, the Dark Elf's action 0, 1 or 2 and its AI's state not 4, 6, 8 or 11):
-/// in the water form (`spells::Unseen`), or the Dark Elf of seven pieces of set 26
-/// (`set_bonuses::Stats::unseen`, #1727's M9) that `holding` gives.
+/// (`0x54A6D0`; docs/re/movement.md, "The unseen walker", #3084): in the water form
+/// (`spells::Unseen`), or the Dark Elf of seven pieces of set 26 (`set_bonuses::Stats::unseen`,
+/// #1727's M9) that `holding` gives, gated by `activity` (`opensacred_rules::ways::unseen_hero`).
 pub(crate) fn unseen_hero(
     kind: Option<u32>,
     (unseen, holding): (
         Option<&crate::spells::Unseen>,
         Option<&crate::fight::Holding>,
     ),
-    attacking: bool,
+    activity: opensacred_rules::ways::UnseenActivity,
 ) -> bool {
-    !attacking
-        && (unseen.is_some_and(|unseen| unseen.holds())
-            || kind == Some(DARK_ELF) && holding.is_some_and(|holding| holding.0.sets.unseen()))
+    opensacred_rules::ways::unseen_hero(
+        unseen.is_some_and(|unseen| unseen.holds()),
+        kind,
+        holding.is_some_and(|holding| holding.0.sets.unseen()),
+        activity,
+    )
 }
 
 /// Runs the creatures' timers, the wakes of the hero's look (`crowd::look`), and the awake
@@ -1209,6 +1226,7 @@ fn think(
                 Option<&crate::fight::Holding>,
                 Has<crate::making::Playing>,
                 Option<&crate::making::Making>,
+                Option<&crate::talk::Talking>,
             ),
             (
                 Has<crate::knock_down::KnockHeld>,
@@ -1267,7 +1285,7 @@ fn think(
         hero,
         size,
         unseen,
-        (striking, attack, holding, hero_playing, hero_making),
+        (striking, attack, holding, hero_playing, hero_making, hero_talking),
         (knock_held, downed, fallen),
     )) = hero.iter().next()
     else {
@@ -1275,13 +1293,14 @@ fn think(
     };
     // The hero held, by a knock-back or lying knocked down (`+0x200` bit `0x40000`).
     let hero_held = knock_held || downed;
-    let attacking = striking || attack.and_then(crate::attack::Attack::target).is_some();
-    let hero_fights = attacking || hero_playing || hero_making.is_some();
+    let activity = hero_activity(striking, attack, hero_making, hero_playing, hero_talking);
+    let hero_fights =
+        activity.attacking || activity.casting || activity.ordering_art || activity.playing;
     let hero_creature = kind.as_deref().map_or(1, |hero| hero.creature);
     let unseen = unseen_hero(
         kind.as_deref().map(|hero| hero.creature),
         (unseen, holding),
-        attacking,
+        activity,
     );
     // The creatures that an idle hostile creature of their sector weighs for its foe
     // (`0x5433F2`–`0x54361A`).

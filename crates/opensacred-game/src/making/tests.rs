@@ -398,7 +398,7 @@ fn an_arts_first_run_wants_a_walks_line_that_no_creature_but_its_target_stops() 
     let gapped = column_walled(Some(20));
     let (here, there) = (at(2.0, 5.0), at(4.0, 5.0));
     assert!(enemy_reached((here, None), there, &gapped, false));
-    let none = |_, _| false;
+    let none = |cell, at| gapped.walkable_on(cell, at);
     assert!(!first_run_way(
         (here, None),
         there,
@@ -417,7 +417,7 @@ fn an_arts_first_run_wants_a_walks_line_that_no_creature_but_its_target_stops() 
         none
     ));
     let between = crate::paths::cell_of(at(6.0, 5.0).x, at(6.0, 5.0).z);
-    let one = |cell, _| cell == between;
+    let one = |cell, at| gapped.walkable_on(cell, at) && cell != between;
     assert!(first_run_way(
         (near, None),
         beyond,
@@ -425,8 +425,9 @@ fn an_arts_first_run_wants_a_walks_line_that_no_creature_but_its_target_stops() 
         (&gapped, false),
         one
     ));
-    let stands =
-        |cell: crate::paths::Cell, _| cell.0 == between.0 && (cell.1 - between.1).abs() <= 1;
+    let stands = |cell: crate::paths::Cell, at| {
+        gapped.walkable_on(cell, at) && !(cell.0 == between.0 && (cell.1 - between.1).abs() <= 1)
+    };
     assert!(!first_run_way(
         (near, None),
         beyond,

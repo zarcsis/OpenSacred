@@ -18,13 +18,14 @@ pub(crate) fn script_records(
     mut commands: Commands,
     records: Option<ResMut<crate::scripts::WorldRecords>>,
     mut npcs: ResMut<Npcs>,
-    (mut heights, heroes, mut bodies, streamer, mut changes, crowd): (
+    (mut heights, heroes, mut bodies, streamer, mut changes, crowd, passes): (
         ResMut<Heights>,
         Query<&Transform, With<hero::Body>>,
         Query<(Entity, &mut hero::Body)>,
         Res<Streamer>,
         ResMut<AreaChanges>,
         Option<Res<crowd::Crowd>>,
+        hero::HeroPasses,
     ),
     mut creatures: Query<
         (
@@ -188,7 +189,7 @@ pub(crate) fn script_records(
                     (hero, body.level())
                 });
             let ((x, y), floor) = crate::paths::about_hero(
-                (hero, at.translation, level),
+                (passes.of(hero), at.translation, level),
                 (&heights, crowd.as_deref()),
                 true,
             );

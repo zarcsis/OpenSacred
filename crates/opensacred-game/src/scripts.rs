@@ -3543,8 +3543,9 @@ fn spots_in(world: &mut World) -> HashMap<String, (i32, i32, i32)> {
         let spot = match world.get_resource::<Heights>() {
             Some(heights) => {
                 let crowd = world.get_resource::<crate::crowd::Crowd>();
+                let pass = crate::hero::HeroPass::from_world(world, entity);
                 let ((x, y), floor) =
-                    crate::paths::about_hero((entity, pos, level), (heights, crowd), true);
+                    crate::paths::about_hero((pass, pos, level), (heights, crowd), true);
                 (x, y, floor)
             }
             None => {
@@ -3920,8 +3921,11 @@ fn carried(
 )]
 fn cpos(
     live: Option<NonSendMut<Live>>,
-    heights: Option<Res<Heights>>,
-    crowd: Option<Res<crate::crowd::Crowd>>,
+    (heights, crowd, passes): (
+        Option<Res<Heights>>,
+        Option<Res<crate::crowd::Crowd>>,
+        crate::hero::HeroPasses,
+    ),
     heroes: Query<(Entity, &Transform, &Body)>,
     creatures: Query<(
         &ScriptName,
@@ -3950,7 +3954,7 @@ fn cpos(
         let spot = match heights.as_deref() {
             Some(heights) => {
                 let ((x, y), floor) = crate::paths::about_hero(
-                    (entity, at.translation, body.level()),
+                    (passes.of(entity), at.translation, body.level()),
                     (heights, crowd.as_deref()),
                     true,
                 );
