@@ -1480,17 +1480,14 @@ fn deafen(
 
 /// Points the hero where the left mouse button is pressed: the cell under the cursor, on its
 /// level, as the client picks it (`pick`), or the stair's or the teleport's cell that it stands
-/// for ([`clicked`]); where it picks none, the point of the cursor's line of sight at the hero's
-/// height. A press orders it once; held, it orders it again at every tick once it has been held
-/// longer than 0.4 s (`0x60F130`, #640). A [`Deaf`] hero takes none.
+/// for ([`clicked`]); where it picks none, the point of the cursor's line of sight at ground
+/// height 0 ([`order_target`]). A press orders it once; held past 0.4 s, [`steer_held`] orders it
+/// again at every tick while moving (`0x60F130`, #640). A [`Deaf`] hero takes none.
 #[expect(
-    clippy::too_many_arguments,
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
 )]
 pub fn steer(
-    time: Res<Time>,
-    mut held: Local<f32>,
     buttons: Res<ButtonInput<MouseButton>>,
     pointer: Res<crate::hud::Pointer>,
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
@@ -1503,17 +1500,7 @@ pub fn steer(
     mut bodies: Query<(&Transform, &mut Body), (Without<Dies>, Without<Deaf>)>,
 ) {
     // A press that went to an attack does not steer (`attack::aim`).
-    if !buttons.pressed(MouseButton::Left) || aim.0 {
-        *held = 0.0;
-        return;
-    }
-    let pressed = buttons.just_pressed(MouseButton::Left);
-    *held = if pressed {
-        0.0
-    } else {
-        *held + time.delta_secs()
-    };
-    if !pressed && *held <= HELD {
+    if !buttons.just_pressed(MouseButton::Left) || aim.0 {
         return;
     }
     let Some(cursor) = pointer.0 else {
@@ -1525,6 +1512,57 @@ pub fn steer(
     };
     let tables = data.as_deref().map(|data| &data.0.tables);
     for (transform, mut body) in &mut bodies {
+        let height = transform.translation.y;
+        let (point, level) = order_target(ray, &heights, &buildings, tables, (height, body.level));
+        body.send_onto(point, level);
+    }
+}
+
+/// Posts walk orders to the cursor's point while the left mouse button is held past [`HELD`]
+/// (0.4 s), gated on world ticks (`WorldTick`), after [`take_orders`] and [`run`] so the order
+/// stands for the next tick's `crowd::look`, and only while the hero is moving (`body.moving` is
+/// `Some`, action 1 in `0x547060`, `0x60F130`; docs/re/movement.md, "The hero's orders and its
+/// stop").
+#[expect(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
+)]
+pub fn steer_held(
+    time: Res<Time>,
+    tick: Res<crate::frame::WorldTick>,
+    mut held: Local<f32>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    pointer: Res<crate::hud::Pointer>,
+    camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
+    (heights, buildings, data): (
+        Res<Heights>,
+        Res<crate::buildings::Buildings>,
+        Option<Res<crate::game::Data>>,
+    ),
+    aim: Res<crate::attack::Aim>,
+    mut bodies: Query<(&Transform, &mut Body), (Without<Dies>, Without<Deaf>)>,
+) {
+    if !buttons.pressed(MouseButton::Left) || aim.0 || buttons.just_pressed(MouseButton::Left) {
+        *held = 0.0;
+        return;
+    }
+    *held += time.delta_secs();
+    if *held <= HELD || tick.seconds.is_none() {
+        return;
+    }
+    let Some(cursor) = pointer.0 else {
+        return;
+    };
+    let (camera, view) = *camera;
+    let Ok(ray) = camera.viewport_to_world(view, cursor) else {
+        return;
+    };
+    let tables = data.as_deref().map(|data| &data.0.tables);
+    for (transform, mut body) in &mut bodies {
+        if body.moving.is_none() {
+            continue;
+        }
         let height = transform.translation.y;
         let (point, level) = order_target(ray, &heights, &buildings, tables, (height, body.level));
         body.send_onto(point, level);
@@ -2090,11 +2128,7 @@ pub fn run(
                 // the way by straight lines").
                 let plan = |here: Vec3, old: Option<paths::Planned<Floored>>| {
                     let leg = old.as_ref().map_or_else(
-                        || {
-                            paths::leg(here, target, |cell| {
-                                heights.walkable_on(cell, level_at(cell))
-                            })
-                        },
+                        || paths::leg(here, target, |cell| open(cell, level_at(cell))),
                         |old| old.sought,
                     );
                     let line = old.as_ref().is_none_or(|old| !old.searched());
@@ -2114,33 +2148,38 @@ pub fn run(
                     };
                     // A cell it may not step into, a container's or a hostile creature's, it
                     // goes round what is between them to the first cell beside it that its way
-                    // reaches (`0x4F8560`, `0x4F8AF0`, #1877); beside it already, it searches
-                    // none, and goes straight on.
-                    let found = match paths::goal(paths::cell_of(here.x, here.z), end, |cell| {
-                        free(cell, at)
-                    }) {
-                        paths::Goal::Cell(_) => paths::course(
-                            here,
-                            start,
-                            leg,
-                            Some(goal),
-                            line,
-                            |cell, (at, ..)| free(cell, at),
-                            neighbours,
-                            |(_, floor, _)| floor,
-                        )
-                        .map(|course| paths::Planned::new(leg, leg, course, here)),
-                        paths::Goal::Around(_) => paths::course_beside(
-                            here,
-                            start,
-                            leg,
-                            Some(goal),
-                            neighbours,
-                            |(_, floor, _)| floor,
-                        )
-                        .map(|(beside, course)| paths::Planned::new(leg, beside, course, here)),
-                        paths::Goal::Beside => return None,
-                    };
+                    // reaches (`0x4F8560`, `0x4F8AF0`, #1877); beside it already on the target's
+                    // floor, it stops where it stands (`0x4F8560`, `0x4FB3B0`).
+                    let here_cell = paths::cell_of(here.x, here.z);
+                    let found =
+                        match paths::goal(here_cell, end, start.1 == goal, |cell| free(cell, at)) {
+                            paths::Goal::Cell(_) => paths::course(
+                                here,
+                                start,
+                                leg,
+                                Some(goal),
+                                line,
+                                |cell, (at, ..)| free(cell, at),
+                                neighbours,
+                                |(_, floor, _)| floor,
+                            )
+                            .map(|course| paths::Planned::new(leg, leg, course, here)),
+                            paths::Goal::Around(_) => paths::course_beside(
+                                here,
+                                start,
+                                leg,
+                                Some(goal),
+                                neighbours,
+                                |(_, floor, _)| floor,
+                            )
+                            .map(|(beside, course)| paths::Planned::new(leg, beside, course, here)),
+                            paths::Goal::Beside => Some(paths::Planned::new(
+                                leg,
+                                here,
+                                paths::Course::Way(vec![(here_cell, start)], None),
+                                here,
+                            )),
+                        };
                     match old {
                         Some(old) => old.again(
                             found,
@@ -2168,7 +2207,7 @@ pub fn run(
                 let at_leg = |planned: &Option<paths::Planned<Floored>>| {
                     planned.as_ref().is_some_and(|planned| {
                         !planned.fallback
-                            && planned.leg != target
+                            && planned.sought != target
                             && (planned.leg - here).with_y(0.0).length() <= ARRIVED
                     })
                 };
@@ -2239,7 +2278,12 @@ pub fn run(
                 };
                 let to = (toward - here).with_y(0.0);
                 let distance = to.length();
-                let left = (target - here).with_y(0.0).length();
+                let stop_at = body
+                    .course
+                    .as_ref()
+                    .filter(|planned| !planned.fallback && planned.sought == target)
+                    .map_or(target, |planned| planned.leg);
+                let left = (stop_at - here).with_y(0.0).length();
                 // There on the target's level, or as near as it gets to one it cannot reach.
                 let on_level = !reachable || onto.is_none_or(|onto| onto == body.level);
                 if left <= ARRIVED && on_level {
@@ -2712,6 +2756,10 @@ impl Plugin for HeroPlugin {
                     take_orders.run_if(crate::frame::ticked),
                     land,
                     run,
+                    steer_held
+                        .in_set(crate::frame::OnWorld)
+                        .in_set(Unpaused)
+                        .in_set(Control),
                     fall,
                 )
                     .chain()
@@ -3926,5 +3974,242 @@ mod tests {
         assert!(world.get::<crate::attack::Attack>(hero).is_none());
         assert!(world.get::<crate::making::Making>(hero).is_none());
         assert!(world.get::<crate::pickup::Picks>(hero).is_none());
+    }
+
+    #[test]
+    fn daemon_form_1094_leg_selects_wadable_water_beyond_25_cells() {
+        // #6129: `hero::run` passes `open` (not `heights.walkable_on`) to `paths::leg`, so a
+        // Daemon in form 1094 sent > 25 cells across wadable water (`0x92`) picks a wadable leg
+        // cell around `k = 27` instead of collapsing to `k = 2`.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut sector = opensacred_data::world::Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![
+                opensacred_data::world::Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                opensacred_data::world::SIDE * opensacred_data::world::SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        for y in 0..opensacred_data::world::SIDE {
+            for x in 4..=42 {
+                sector.cells[y * opensacred_data::world::SIDE + x].ground = 0x92;
+            }
+        }
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(16));
+        world.insert_resource(time);
+        world.init_resource::<crate::frame::WorldTick>();
+        let mut hero_res = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero_res.creature = 9;
+        world.insert_resource(hero_res);
+        world.insert_resource(heights);
+        world.init_resource::<crate::crowd::Crowd>();
+        world.init_resource::<crate::crowd::Nearest>();
+        world.insert_resource(GameSpeed(1.0));
+        world.init_resource::<crate::doors::ClosedDoors>();
+        let mut effects = crate::effects::Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect {
+                art: u32::from(opensacred_rules::arts::FORM),
+                ..opensacred_rules::fight::Effect::new(50, 0.0)
+            },
+            30.0,
+        );
+        let mut body = Body::standing();
+        body.unplaced = false;
+        body.target = Some(iso::ground(40.5, 5.5));
+        let entity = world
+            .spawn((
+                Transform::from_translation(iso::ground(2.5, 5.5)),
+                body,
+                effects,
+            ))
+            .id();
+        world.run_system_once(run).unwrap();
+        let course = world
+            .get::<Body>(entity)
+            .unwrap()
+            .course
+            .as_ref()
+            .expect("planned course");
+        let leg_cell = paths::cell_of(course.leg.x, course.leg.z);
+        assert!(
+            leg_cell.0 >= 25,
+            "expected wadable leg >= 25, got {leg_cell:?}"
+        );
+    }
+
+    #[test]
+    fn hero_sent_to_closed_cell_stops_at_beside_centre_not_border() {
+        // #6130: sending the hero to a closed cell on the same floor stops at `beside`'s centre
+        // without stepping toward the closed cell's border (both approaching from afar and
+        // already standing adjacent).
+        let mut sector = opensacred_data::world::Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![
+                opensacred_data::world::Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                opensacred_data::world::SIDE * opensacred_data::world::SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        sector.cells[5 * opensacred_data::world::SIDE + 6].ground = 0x41;
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(16),
+            ))
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .insert_resource(heights)
+            .init_resource::<crate::crowd::Crowd>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(GameSpeed(1.0))
+            .init_resource::<crate::doors::ClosedDoors>()
+            .init_resource::<crate::frame::WorldTick>()
+            .add_systems(
+                Update,
+                (
+                    |time: Res<Time>, mut tick: ResMut<crate::frame::WorldTick>| {
+                        tick.gather(time.delta_secs());
+                    },
+                    run,
+                )
+                    .chain(),
+            );
+        let closed_target = iso::ground(6.5, 5.5);
+        let mut body = Body::standing();
+        body.unplaced = false;
+        body.target = Some(closed_target);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(iso::ground(2.5, 5.5)), body))
+            .id();
+        let beside_centre = iso::ground(5.5, 5.5);
+        for _ in 0..200 {
+            app.update();
+            if app.world().get::<Body>(hero).unwrap().target.is_none() {
+                break;
+            }
+        }
+        assert!(app.world().get::<Body>(hero).unwrap().target.is_none());
+        let final_pos = app.world().get::<Transform>(hero).unwrap().translation;
+        assert!(
+            (final_pos - beside_centre).xz().length() <= ARRIVED,
+            "expected stop at beside centre {beside_centre:?}, got {final_pos:?}"
+        );
+        // Ordering again from already-beside cell stops without stepping toward the closed cell.
+        let before = final_pos;
+        app.world_mut().get_mut::<Body>(hero).unwrap().target = Some(closed_target);
+        app.world_mut().get_mut::<Body>(hero).unwrap().course = None;
+        app.update();
+        assert!(app.world().get::<Body>(hero).unwrap().target.is_none());
+        assert_eq!(
+            app.world().get::<Transform>(hero).unwrap().translation,
+            before
+        );
+    }
+
+    #[test]
+    fn steer_held_gates_on_moving_and_ticks_after_take_orders() {
+        // #6144: (1) holding Left > 0.4 s while standing (`moving == None`) posts no walk order;
+        // (2) holding Left > 0.4 s while moving posts no order on non-tick frames and leaves
+        // `body.ordered() == true` after `take_orders` on tick frames.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(250),
+            ))
+            .insert_resource(Heights::row(&[0x40; 10]))
+            .init_resource::<crate::buildings::Buildings>()
+            .init_resource::<crate::attack::Aim>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(crate::hud::Pointer(Some(Vec2::new(400.0, 300.0))))
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_systems(
+                Update,
+                (take_orders.run_if(crate::frame::ticked), steer_held).chain(),
+            );
+        let projection = Projection::Orthographic(OrthographicProjection::default_3d());
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        app.world_mut().spawn((
+            Camera3d::default(),
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(100.0, 1_000.0, 100.0)
+                    .looking_at(Vec3::new(100.0, 0.0, 100.0), Vec3::Z),
+            ),
+        ));
+        let mut body = Body::standing();
+        body.unplaced = false;
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(iso::ground(1.5, 0.5)), body))
+            .id();
+        // Press Left on frame 1 (clears `just_pressed` afterwards so `pressed` holds without it).
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
+        // Advance past HELD (0.4 s) on a tick frame while standing (`moving == None`): no order.
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        app.update();
+        assert!(!app.world().get::<Body>(hero).unwrap().ordered());
+        // Now mark hero moving (`moving == Some(Gait::Run)`): non-tick frame posts no order.
+        app.world_mut().get_mut::<Body>(hero).unwrap().moving = Some(Gait::Run);
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = None;
+        app.update();
+        assert!(!app.world().get::<Body>(hero).unwrap().ordered());
+        // Tick frame: `take_orders` runs first, then `steer_held` posts so `ordered()` stays true.
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        assert!(app.world().get::<Body>(hero).unwrap().ordered());
     }
 }

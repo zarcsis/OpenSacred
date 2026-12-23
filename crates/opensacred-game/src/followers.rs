@@ -1508,8 +1508,15 @@ fn keep(
                     }
                 };
                 let on_floor = floor.map_or(0, |(_, floor)| floor);
+                let radius = opensacred_rules::ways::radius(mind.creature);
                 let reaches = |&(to, on): &(minds::Spot, u8)| {
-                    crate::ai::way_onto(here, way.level, (to, Some(onto(on))), &heights)
+                    crate::ai::way_onto_wide(
+                        here,
+                        way.level,
+                        (to, Some(onto(on))),
+                        radius,
+                        &heights,
+                    )
                 };
                 // One of the flag 4 tries its ten points 220 off at random, and where it reaches
                 // none stands, or flees in danger, its flight's order left (`0x4FCC80`).

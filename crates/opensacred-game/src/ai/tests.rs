@@ -4682,3 +4682,26 @@ fn mirrored_step_back_preserves_mode_15_while_step_off_keeps_no_distance_stop() 
     assert_eq!(mirrored_walk.tracks(), Some(hero));
     assert!((mirrored_walk.within_distance() - reach).abs() < 1e-3);
 }
+
+#[test]
+fn way_onto_uses_target_floor_for_long_leg_and_respects_wide_radius() {
+    // #6129: (1) `ai::way_onto` tests `ways::nearer` on `heights.on_floor(cell, floor)` so a
+    // >25-cell path from floor 1 of `Heights::built_house()` to outside ground `onto = Some(None)`
+    // succeeds instead of collapsing to `k = 2` inside floor 1; (2) `way_onto_wide` with
+    // `radius > 0` rejects a 1-cell gap in a wall outside the 5×5 marks.
+    let house = Heights::built_house();
+    let floor1 = Some((0, 0, 1));
+    assert!(way_onto(
+        at_cell(5.0, 5.0),
+        floor1,
+        (spot(at_cell(5.0, 35.0)), Some(None)),
+        &house,
+    ));
+
+    let mut heights = walled();
+    heights.free((10, 10), None);
+    let from = at_cell(10.0, 4.0);
+    let across = spot(at_cell(10.0, 15.0));
+    assert!(way_onto_wide(from, None, (across, None), 0, &heights));
+    assert!(!way_onto_wide(from, None, (across, None), 1, &heights));
+}
