@@ -41,7 +41,7 @@ pub enum Outcome {
     Ran,
     /// A record stopped it (`return false`).
     Stopped,
-    /// It is marked done, never to run again (`return "done"`, `DeleteFunktionBlock`).
+    /// Already marked done by an earlier run (`DeleteFunktionBlock`) and skipped without running.
     Done,
     /// The runner refuses it by its name ([`refused`]), so that it never runs.
     Refused,
@@ -586,7 +586,7 @@ fn run_entry(
             Value::Boolean(false) => return Ok(Outcome::Stopped),
             Value::String(end) if end.to_string_lossy() == "done" => {
                 inner.done.borrow_mut().insert(done_of(entry));
-                return Ok(Outcome::Done);
+                return Ok(Outcome::Ran);
             }
             Value::String(end) if end.to_string_lossy() == "again" => {}
             _ => return Ok(Outcome::Ran),
@@ -1037,10 +1037,7 @@ mod tests {
         ]);
         let mut host = Recorder::default();
         assert_eq!(runtime.entries("Sprich71"), 2);
-        assert_eq!(
-            runtime.call("Sprich71", &mut host).ok(),
-            Some(Outcome::Done)
-        );
+        assert_eq!(runtime.call("Sprich71", &mut host).ok(), Some(Outcome::Ran));
         // The dialogue's marked done, the quest's still runs.
         assert_eq!(
             runtime.call_entry("Sprich71", 1, &mut host).ok(),
@@ -1068,15 +1065,15 @@ mod tests {
             runtime.call_entry("Region2Init", 1, &mut host).ok(),
             Some(Outcome::Ran)
         );
-        assert_eq!(
-            runtime.call("Region2Init", &mut host).ok(),
-            Some(Outcome::Done)
-        );
+        // First run of `DeleteFunktionBlock` runs its body and answers `Ran` (`0x46BA90` returns
+        // 1); later calls skip the body and answer `Done` (`0x46BD87` returns 0).
+        let first = runtime.call("Region2Init", &mut host).ok();
+        assert_eq!(first, Some(Outcome::Ran));
+        assert!(first.unwrap().ran());
         // The first marked done, the second still runs.
-        assert_eq!(
-            runtime.call("Region2Init", &mut host).ok(),
-            Some(Outcome::Done)
-        );
+        let second = runtime.call("Region2Init", &mut host).ok();
+        assert_eq!(second, Some(Outcome::Done));
+        assert!(!second.unwrap().ran());
         assert_eq!(
             runtime.call_entry("Region2Init", 1, &mut host).ok(),
             Some(Outcome::Ran)
@@ -1178,6 +1175,7 @@ mod tests {
             "local t = {}\n\
              t.Stops = function() return false end\n\
              t.Once = function() touch({}) return \"done\" end\n\
+             t.CallOnce = function() if call(\"Once\") then return true end return false end\n\
              t.Thrice = function() if var(\"n\") < 3 then return \"again\" end return true end\n\
              t.Fails = function() broken({}) return true end\n\
              t.Asks = function() mystery({}) if mystery({}) then return true end return false end\n\
@@ -1188,8 +1186,13 @@ mod tests {
             runtime.call("Stops", &mut host).ok(),
             Some(Outcome::Stopped)
         );
-        assert_eq!(runtime.call("Once", &mut host).ok(), Some(Outcome::Done));
-        // Marked done, it runs no more.
+        // First call of a `DeleteFunktionBlock` function runs and reports `Ran` (`call()` true);
+        // the second skips the body and reports `Done` (`call()` false).
+        assert_eq!(runtime.call("CallOnce", &mut host).ok(), Some(Outcome::Ran));
+        assert_eq!(
+            runtime.call("CallOnce", &mut host).ok(),
+            Some(Outcome::Stopped)
+        );
         assert_eq!(runtime.call("Once", &mut host).ok(), Some(Outcome::Done));
         assert_eq!(host.records.len(), 1);
         // It starts again until its variable reaches 3.

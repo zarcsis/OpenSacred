@@ -316,6 +316,8 @@ impl crate::doings::Saves for ScriptClip {
             fidget: saved.fidget,
             ticks: saved.ticks,
             held_shift: 0.0,
+            unblended: false,
+            played_rate: 1.0,
         })
     }
 }
@@ -345,6 +347,13 @@ pub struct ScriptClip {
     /// Offset added to the active animation's cumulative clip time when Shaddar's held slot 163
     /// leaps to half its multi-loop span (`0x544C58`–`0x544DC3`).
     pub(super) held_shift: f32,
+    /// Whether the clip cuts in without a blend (`Duration::ZERO`; `0x5930B0` for carried slot
+    /// 175).
+    pub(super) unblended: bool,
+    /// The clip speed factor (before `GameSpeed`) applied when this clip started playing, used to
+    /// convert defending cutoff and remaining-time caps between clip seconds and game seconds
+    /// (`0x544C58`).
+    pub(super) played_rate: f32,
 }
 
 /// A hit point of a creature's art's clip that its clip passed, the `n`-th from 0
@@ -382,11 +391,12 @@ impl ScriptClip {
         }
     }
 
-    /// The clip of a creature that another carries, looping at the rate 1.0 as long as it is
-    /// carried (`0x5930B0` with the loops `FLT_MAX`; `carried`, #3959).
+    /// The clip of a creature that another carries, looping unblended at the rate 1.0 as long as
+    /// it is carried (`0x5930B0` with the loops `FLT_MAX`; `carried`, #3959).
     pub(crate) fn carried(slot: u16) -> Self {
         Self {
             rate: Some(1.0),
+            unblended: true,
             ..Self::new(slot, u32::MAX)
         }
     }
@@ -405,6 +415,8 @@ impl ScriptClip {
             fidget: false,
             ticks: false,
             held_shift: 0.0,
+            unblended: false,
+            played_rate: 1.0,
         }
     }
 
@@ -718,9 +730,15 @@ pub(super) fn take_steps(
                 strolls,
             }) => {
                 if walking || mind.is_some_and(|mind| mind.fighting()) {
-                    // Steered while it goes ([`Walk::steer`]).
+                    // Steered while it goes ([`Walk::steer`]); once the first re-search runs
+                    // after the first order (`orders > 0`), the moving creature's gait drops to
+                    // walk (`+0x1F8 = 1`, `0x59A885`, `0x4F5EFF`, docs/re/netscript.md, "The anim
+                    // mode and the creatures' queues").
                     if let Some(walk) = walk.as_deref_mut() {
                         walk.steer();
+                        if *orders > 0 && walk.take_searched() {
+                            walk.set_gait(false, mind.map_or(0.0, |mind| mind.speed));
+                        }
                     }
                     false
                 } else {

@@ -441,6 +441,20 @@ impl Npcs {
                 _ => None,
             })
             .collect();
+        let mut registered: HashSet<String> = records
+            .iter()
+            .filter_map(|r| match &r.body {
+                Body::Operands(ops) if r.kind == CREATE_TRIGGER => name_of(ops),
+                Body::Operands(ops) if r.kind == CREATE_OBJ => {
+                    ops.iter().find_map(|o| match (o.tag, &o.value) {
+                        (TRIGGER, Value::Str(name)) => Some(name.to_ascii_lowercase()),
+                        _ => None,
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        registered.extend(named.values().cloned());
         reicon(&dialogues, &mut icons, set_icons(records.iter().copied()));
         // Preloaded `TriggerPatch` cells from all `StartCode` + `FunkCode` records (`0x46F9B0`,
         // `0xAB7820`, #6011).
@@ -495,6 +509,7 @@ impl Npcs {
             opened,
             marked: HashSet::new(),
             locked,
+            registered,
             named,
             pending_obj_states: HashMap::new(),
             makers,

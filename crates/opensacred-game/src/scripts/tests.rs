@@ -3441,3 +3441,30 @@ fn tags_spot_resolves_cpos_for_hero_creatures_and_non_creature_objects() {
     let hero_pos = app.world().get::<Transform>(hero).unwrap().translation;
     assert_eq!(paths::cell_of(hero_pos.x, hero_pos.z), (20, 30));
 }
+
+#[test]
+fn replace_spawn_keeps_tag_0x74_in_word() {
+    let mut live = live_of(&[(
+        "rs74.luau",
+        "local F = {}\n\
+         F[\"rs74\"] = function()\n\
+           replace_spawn { _02 = { 10, 20 }, _69 = \"1\", _74 = true }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    live.run_named("rs74");
+    let fill = opensacred_rules::spawning::Fill {
+        per_area: (1, 1, 1),
+        entries: vec![opensacred_rules::spawning::Entry {
+            creature: 10,
+            weight: 1,
+            hostile: true,
+        }],
+        hostile: true,
+        word: 0,
+    };
+    let out = live.state.replacements.fill(1, &fill);
+    assert_eq!(out.entries[0].creature, 20);
+    assert_eq!(out.word, 0x800_0000);
+}

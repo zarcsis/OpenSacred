@@ -596,7 +596,7 @@ pub fn walk(
         };
         let research = at_leg(&walk.course);
         if walk.course.is_none() || research {
-            if research {
+            if research || walk.moved {
                 walk.searched = true;
             }
             walk.course = plan(here, None);
@@ -714,12 +714,19 @@ pub struct Steered(pub Option<bool>);
 #[derive(Component)]
 pub(crate) struct Halted;
 
+/// Marks an NPC whose non-defending standing-action [`ScriptClip`] just ended, so that its next
+/// [`stance`] blends back into standing over [`CLIP_BACK`] (`0x544F06`, 0.05 s).
+#[derive(Component)]
+pub struct ClipEnded;
+
 /// How long a standing creature's clip blends into the next (`0x593320`), its gaits' too
 /// (docs/decisions/motions.md, "Gaits' and stances' clips blended over 0.15 s").
 pub(super) const BLEND: Duration = Duration::from_millis(150);
 /// How long the standing clip blends in where a far shot stops a walk, the blend that the stop
 /// asks of `0x593320` (`0x5358E0`–`0x53594E`).
 pub(super) const HALT_BLEND: Duration = Duration::from_millis(200);
+/// How long a non-defending standing-action script clip blends back into standing (`0x544F06`).
+pub(super) const CLIP_BACK: Duration = Duration::from_millis(50);
 
 /// The speed of a put back body's dying clip, which it runs through in a frame (#2457): a frame of
 /// 1/60 s runs 16 s of it, more than any dying clip lasts.
@@ -755,6 +762,7 @@ pub fn stance(
                 Has<crate::flight::Aloft>,
                 Option<&Steered>,
                 Has<Halted>,
+                Has<ClipEnded>,
                 Has<crate::making::Knocked>,
             ),
         ),
@@ -764,9 +772,12 @@ pub fn stance(
     speed: Res<hero::GameSpeed>,
 ) {
     let fight = nearest.distance < STANCE_WITHIN;
-    for (entity, npc, walk, talks, plays, (aloft, steered, halted, knocked)) in &npcs {
+    for (entity, npc, walk, talks, plays, (aloft, steered, halted, clip_ended, knocked)) in &npcs {
         if halted {
             commands.entity(entity).remove::<Halted>();
+        }
+        if clip_ended {
+            commands.entity(entity).remove::<ClipEnded>();
         }
         let (Some(clips), Some(player)) = (&npc.graph, npc.player) else {
             continue;
@@ -850,6 +861,8 @@ pub fn stance(
             let rate = if reversed { -rate } else { rate };
             let blend = if knocked {
                 Duration::ZERO
+            } else if clip_ended {
+                CLIP_BACK
             } else if halted {
                 HALT_BLEND
             } else {
@@ -863,6 +876,12 @@ pub fn stance(
     }
 }
 
-/// How a scripts' clip blends in and back to standing (`0x544B6A`, `0x544F06`, `0x545204`).
+/// How a scripts' clip blends in and back to standing (`0x544B6A`, `0x544F06`, `0x545204`), its
+/// maximum remaining seconds before ending at once (`0x544C58`), and the pick-up slot 172's 1.8×
+/// rate multiplier (`0x544B6A`, docs/re/netscript.md, "`PlayAnim`").
 pub(super) const CLIP_IN: Duration = Duration::from_millis(250);
 pub(super) const DEFENDING_BACK: f32 = 0.2;
+pub(super) const CLIP_MAX_LEFT: f32 = 150.0;
+pub(super) const DEFENDING_MAX_LEFT: f32 = 50.0;
+pub(super) const PICKUP_SLOT: u16 = 172;
+pub(super) const PICKUP_RATE: f32 = 1.8;

@@ -368,8 +368,10 @@ fn a_replace_spawns_word_ors_its_tags_bits() {
     assert_eq!(spawn_word([0x4C, 0x50]), 0x1_8000);
     assert_eq!(spawn_word([0x85, 0x74]), 0xA00_0000);
     assert_eq!(spawn_word([]), 0);
-    // Every tag of the list takes a bit.
+    // Every tag of the list takes a bit, including `0x74` (#6007).
     assert!(SPAWN_WORD_TAGS.iter().all(|&tag| spawn_word([tag]) != 0));
+    assert!(SPAWN_WORD_TAGS.contains(&0x74));
+    assert_ne!(spawn_word(SPAWN_WORD_TAGS) & 0x800_0000, 0);
     assert_eq!(spawn_word([0x74]), 0x800_0000);
 }
 
