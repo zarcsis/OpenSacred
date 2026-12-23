@@ -76,6 +76,19 @@ impl Npcs {
                 changes.push(change);
                 continue;
             }
+            if record.kind == FILL_REGION {
+                if let Some(region_fill) = fill_region_of(ops, &self.places) {
+                    for (sector, slice) in clip_region_fill(&region_fill) {
+                        if self.spawned.contains(&sector) {
+                            self.pending_fills.push((sector, slice));
+                        } else {
+                            self.region_filled.remove(&sector);
+                            self.region_fills.entry(sector).or_default().push(slice);
+                        }
+                    }
+                }
+                continue;
+            }
             if record.kind == DEL_NPC {
                 if let Some((name, _)) = deleted(ops) {
                     deleted_names.insert(name.clone());
@@ -1132,13 +1145,13 @@ pub(super) fn made_again(commands: &mut Commands, old: Entity, made: Entity) {
 #[derive(Resource, Default)]
 pub struct AreaChanges(pub(super) Vec<quests::AreaChange>);
 
-/// Carries out the play's `RegionChange`s on the creatures in the world (`0x4ABFE0`, #1064;
-/// [`Npcs::add`] those away from it; docs/decisions/netscript.md, "RegionChange reaches unloaded
-/// sectors and rebuilds stats"): each creature of a placement that its area's change turns,
-/// where it stands now, is made again of the new type in its place, on its floor, with its share
-/// of health, its group, its dialogue and its death's functions, its sector's still; a kept one's
-/// placement changes with it. The followers, hired already or to be hired (#2839), and the
-/// creatures of no placement (the console's, the summons) are not changed.
+/// Carries out the play's `RegionChange`s on the creatures and objects in the world (`0x4ABFE0`,
+/// #1064; [`Npcs::add`] those away from it; docs/decisions/netscript.md, "RegionChange reaches
+/// unloaded sectors and rebuilds stats"): each creature (placed, remade, follower, hired, or
+/// unplaced) or non-creature object that its area's change turns, where it stands now, is made
+/// again of the new type in its place, on its floor, with its share of health, its group, its
+/// dialogue, its death's functions and any follower/hire/queue state kept; a kept one's placement
+/// changes with it.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -1161,13 +1174,31 @@ pub(super) fn region_changes(
                 Option<&Remakes>,
                 Option<&OnDeath>,
                 Option<&Talk>,
+                (
+                    Option<&crate::followers::Hired>,
+                    Option<&crate::followers::Follower>,
+                    Option<&ScriptName>,
+                    Option<&Trades>,
+                    Has<RisesAgain>,
+                ),
+                (
+                    Option<&Arms>,
+                    Option<&crate::creature_casts::ScriptCast>,
+                    Option<&ScriptQueue>,
+                ),
             ),
         ),
+        Without<Dies>,
+    >,
+    objects: Query<
         (
-            Without<Dies>,
-            Without<crate::followers::Hired>,
-            Without<crate::followers::Follower>,
+            Entity,
+            &Object,
+            &Named,
+            Option<&ObjectName>,
+            Option<&Special>,
         ),
+        (Without<Dies>, Without<ai::Mind>),
     >,
 ) {
     if changes.0.is_empty() {
@@ -1176,12 +1207,45 @@ pub(super) fn region_changes(
     let changes = std::mem::take(&mut changes.0);
     let npcs = &mut *npcs;
     let side = u32::try_from(SIDE).unwrap_or(64);
-    for (entity, at, way, health, mind, (placed, remakes, on_death, talk)) in &creatures {
+    let assets_dir = npcs.makers.assets.clone();
+    for (
+        entity,
+        at,
+        way,
+        health,
+        mind,
+        (
+            placed,
+            remakes,
+            on_death,
+            talk,
+            (hired, follower, named, trades, rises),
+            (arms, cast, queue),
+        ),
+    ) in &creatures
+    {
+        let unplaced = placed.is_none() && remakes.is_none();
         let placement = match (placed.map(|placed| &placed.source), remakes) {
             (Some(Source::Kept(index)), _) => npcs.placements.get(*index).cloned(),
             (Some(Source::Filled(placement)), _) => Some((**placement).clone()),
             (None, Some(remakes)) => Some((*remakes.0).clone()),
-            (None, None) => None,
+            (None, None) => npcs.template(mind.creature, &assets_dir).ok().map(|mut p| {
+                p.creature.2 = mind.flags;
+                p.side = mind.side;
+                p.trades = trades.map_or(0, |t| t.0);
+                p.rises = rises;
+                p.name = named.map(|n| n.0.clone());
+                p.made = (false, true);
+                if let Some(arms) = arms {
+                    p.items = arms
+                        .holding
+                        .iter()
+                        .map(|(held, _)| held.item)
+                        .chain(arms.worn.iter().map(|&(item, ..)| item))
+                        .collect();
+                }
+                p
+            }),
         };
         let Some(mut placement) = placement else {
             continue;
@@ -1243,6 +1307,25 @@ pub(super) fn region_changes(
             (health.level, &npcs.fight, &npcs.items),
         );
         commands.entity(made).insert(kept);
+        if let Some(hired) = hired {
+            commands.entity(made).insert(*hired);
+        }
+        if let Some(&cast) = cast {
+            commands.entity(made).insert(cast);
+        }
+        if let Some(queue) = queue {
+            commands.entity(made).insert(queue.clone());
+        }
+        if let Some(&follower) = follower {
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                crate::followers::rehire(
+                    world,
+                    made,
+                    follower.master,
+                    (follower.escorted(), follower.listed()),
+                );
+            });
+        }
         match placed {
             Some(placed) => {
                 let source = match &placed.source {
@@ -1254,9 +1337,75 @@ pub(super) fn region_changes(
                     source,
                 });
             }
-            None => {
+            None if !unplaced => {
                 commands.entity(made).insert(Remakes(Box::new(placement)));
             }
+            None => {}
+        }
+        made_again(&mut commands, entity, made);
+        streamer.disown(entity);
+        if follower.is_some() || unplaced {
+            commands
+                .entity(made)
+                .insert(bevy::prelude::DespawnOnExit(crate::game::AppState::InGame));
+        } else {
+            streamer.adopt(&mut commands, sector, made);
+        }
+    }
+    // Non-creature placed objects in the target area (`0x4ABFE0`).
+    for (entity, object, named, object_name, special) in &objects {
+        let Id::Placed(idx) = named.0 else {
+            continue;
+        };
+        let Ok(index) = usize::try_from(idx) else {
+            continue;
+        };
+        let Some(mut placement) = npcs.placements.get(index).filter(|p| p.object).cloned() else {
+            continue;
+        };
+        let (x, y) = paths::cell_of(object.at.x, object.at.z);
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            continue;
+        };
+        let sector = (x / side, y / side);
+        let area = streamer.area(sector);
+        let mut changed = false;
+        for change in changes.iter().filter(|change| Some(change.area) == area) {
+            if !placement.changes() {
+                break;
+            }
+            match npcs.makers.change(&placement, change, &mut npcs.slots) {
+                Ok(Some(new)) => {
+                    placement = new;
+                    changed = true;
+                }
+                Ok(None) => {}
+                Err(e) => bevy::log::warn!("npcs: {e:#}"),
+            }
+        }
+        if !changed {
+            continue;
+        }
+        npcs.placements[index] = placement.clone();
+        let mut there = placement.clone();
+        there.cell = (x, y);
+        there.layer = heights
+            .floor(object.level)
+            .map_or(0, |(_, floor)| i32::from(floor));
+        let made = spawn(
+            &mut commands,
+            &there,
+            &heights,
+            &states,
+            &assets,
+            (1, &npcs.fight, &npcs.items),
+        );
+        commands.entity(made).insert(Named(Id::Placed(idx)));
+        if let Some(name) = object_name {
+            commands.entity(made).insert(name.clone());
+        }
+        if special.is_some() || there.special {
+            commands.entity(made).insert(Special(there.creature.0));
         }
         made_again(&mut commands, entity, made);
         streamer.disown(entity);

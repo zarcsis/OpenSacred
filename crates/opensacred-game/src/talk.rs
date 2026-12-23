@@ -776,7 +776,10 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
             tip_image(icon, class)
         })
         .flatten();
-    let mut window = scripts::speak(world, dialogue).unwrap_or_default();
+    let speaker = (creature != hero)
+        .then(|| world.get::<ScriptName>(creature).map(|name| name.0.clone()))
+        .flatten();
+    let mut window = scripts::speak(world, dialogue, speaker.as_deref()).unwrap_or_default();
     if let Some(line) = line {
         match window.texts.first_mut() {
             Some(first) => *first = line.to_owned(),

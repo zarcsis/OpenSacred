@@ -16,6 +16,7 @@ mod hunting;
 mod posing;
 mod preload;
 mod queue_wait_attack;
+mod region_and_state;
 mod regrouping;
 mod restating;
 mod saves;
@@ -4811,6 +4812,9 @@ pub(super) fn bare_npcs() -> Npcs {
             },
         )]),
         fills: HashMap::new(),
+        region_fills: HashMap::new(),
+        region_filled: HashSet::new(),
+        pending_fills: Vec::new(),
         templates: HashMap::new(),
         types: HashMap::new(),
         classes: HashMap::new(),

@@ -601,6 +601,18 @@ impl Heights {
         }
     }
 
+    /// Whether global cell `(cx, cy)` of the ground is a building cell (`+0x1E` bit 0,
+    /// `buildings::BUILDING_CELL`; `0x472AF0`).
+    pub fn is_building_cell(&self, (cx, cy): (i32, i32)) -> bool {
+        match (u32::try_from(cx), u32::try_from(cy)) {
+            (Ok(cx), Ok(cy)) => self
+                .cells
+                .get(&(cx, cy))
+                .is_some_and(|cell| cell.flags & buildings::BUILDING_CELL != 0),
+            _ => false,
+        }
+    }
+
     /// Whether global cell `(cx, cy)` of the ground may be walked on; not outside the loaded
     /// sectors.
     pub fn walkable(&self, (cx, cy): (i32, i32)) -> bool {

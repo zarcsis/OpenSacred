@@ -3506,3 +3506,44 @@ fn teleport_0x20_play_sound_0x16_info_player_alt_tags_and_set_play_mode_with_nam
     );
     assert!(!live.mode.anim && !live.mode.cinema);
 }
+
+#[test]
+fn dlgnpc_speaker_persists_across_talk_and_answer_and_resolves_morph() {
+    let mut live = live_of(&[(
+        "dlgnpc.luau",
+        "local F = {}\n\
+         F[\"Dialog:dlg_morph\"] = function()\n\
+           morph { _01 = \"DLGNPC\", _02 = 183 }\n\
+           set_button { _01 = { \"ok\", \"btn_morph\" } }\n\
+           return true\n\
+         end\n\
+         F[\"btn_morph\"] = function()\n\
+           set_anim_mode {}\n\
+           morph { _01 = \"dlgnpc\", _02 = 184 }\n\
+           set_play_mode {}\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    let morph_name = |records: &[Record]| -> Option<String> {
+        records.iter().find_map(|r| {
+            (r.kind == MORPH).then(|| match &r.body {
+                netscript::Body::Operands(ops) => {
+                    ops.iter().find_map(|o| match (o.tag, &o.value) {
+                        (0x01, Value::Str(s)) => Some(s.clone()),
+                        _ => None,
+                    })
+                }
+                _ => None,
+            })?
+        })
+    };
+    let eff = live.talk_as("dlg_morph", Some("Res:17100")).unwrap();
+    assert_eq!(morph_name(&eff.records).as_deref(), Some("res:17100"));
+    // Speaker stays DLGNPC through the button's `answer` function too (`0x499DA0`).
+    let ans = live.answer("btn_morph");
+    assert_eq!(morph_name(&ans.records).as_deref(), Some("res:17100"));
+    // Talking without a speaker clears DLGNPC so `Morph` resolves to an empty name.
+    let no_speaker = live.talk_as("dlg_morph", None).unwrap();
+    assert_eq!(morph_name(&no_speaker.records).as_deref(), Some(""));
+}

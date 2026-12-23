@@ -355,12 +355,30 @@ impl Npcs {
             })
             .collect();
         let Sectors { values, fills } = sectors(tree);
+        // `FillRegion` records from `StartCode` and `Region<n>Init` clipped per overlapping
+        // sector (`0x47C610`).
+        let mut region_fills: HashMap<(u32, u32), Vec<RegionFill>> = HashMap::new();
+        for record in &records {
+            if record.kind != FILL_REGION {
+                continue;
+            }
+            let Body::Operands(ops) = &record.body else {
+                continue;
+            };
+            if let Some(region_fill) = fill_region_of(ops, &places) {
+                for (sector, slice) in clip_region_fill(&region_fill) {
+                    region_fills.entry(sector).or_default().push(slice);
+                }
+            }
+        }
         let mut templates: HashMap<u32, Placement> = HashMap::new();
-        // The fills' types, and the waters' crabs and fish (`spawning::swimmers`).
+        // The fills' types, the region fills' types, and the waters' crabs and fish
+        // (`spawning::swimmers`).
         let swimmers = std::iter::once(spawning::CRAB).chain(spawning::FISH);
         for creature in fills
             .values()
             .flatten()
+            .chain(region_fills.values().flatten().map(|r| &r.fill))
             .flat_map(spawning::types)
             .chain(swimmers)
         {
@@ -531,6 +549,9 @@ impl Npcs {
             region_talks: region_talks(&records),
             values,
             fills,
+            region_fills,
+            region_filled: HashSet::new(),
+            pending_fills: Vec::new(),
             templates,
             types,
             classes,

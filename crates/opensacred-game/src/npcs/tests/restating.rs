@@ -27,7 +27,7 @@ fn living_groups_excludes_raised_away_placements() {
 #[test]
 fn equip_npc_preserves_set_cv_base_attributes_on_same_type() {
     let mut npcs = bare_npcs();
-    let item = |slot: u32, name: &str| Item {
+    let item = |slot: u32, name: &str, cat: u8| Item {
         slot,
         kind: 2,
         class: 0,
@@ -37,14 +37,14 @@ fn equip_npc_preserves_set_cv_base_attributes_on_same_type() {
         sprite: 0,
         byte_03: 0,
         words_08: [0; 2],
-        words_14: [0; 8],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(cat) << 16, 0],
         bytes_34: [0; 3],
         byte_57: 0,
         words_58: [0; 10],
     };
-    npcs.makers.items.insert(50, item(50, "TROLL"));
-    npcs.makers.items.insert(51, item(51, "ORC"));
-    npcs.makers.items.insert(300, item(300, "SWORD"));
+    npcs.makers.items.insert(50, item(50, "TROLL", 0));
+    npcs.makers.items.insert(51, item(51, "ORC", 0));
+    npcs.makers.items.insert(300, item(300, "SWORD", WEAPON));
     npcs.makers
         .models
         .insert("TROLL".to_owned(), "troll.glb".to_owned());

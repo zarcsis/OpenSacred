@@ -37,7 +37,11 @@ pub(crate) fn script_records(
             Option<&mut fight::Health>,
             Option<&Talk>,
             Option<&mut buildings::Layered>,
-            (Option<&Called>, Has<crate::riding::OwnHorse>),
+            (
+                Option<&Called>,
+                Has<crate::riding::OwnHorse>,
+                Option<&crate::followers::Follower>,
+            ),
         ),
         (Without<Dies>, Without<hero::Body>, Without<ObjectName>),
     >,
@@ -334,11 +338,27 @@ pub(crate) fn script_records(
             .map(|&(item, _)| item)
             .collect();
         let arming = npcs.makers.arming(&after, creature);
+        let stripped = after.is_empty()
+            || worn
+                .iter()
+                .any(|item| !arming.worn.iter().any(|&(kept, _)| kept == *item));
         for (entity, _) in indexed.iter().filter(|(_, at)| at.0 == index) {
             bevy::log::info!("npcs: the scripts equip {entity} with {after:?}");
-            commands
-                .entity(entity)
-                .insert(Rearms::equipping(&arming, &worn));
+            if stripped {
+                let rearm = (!after.is_empty()).then(|| Rearms::equipping(&arming, &[]));
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    strip(world, entity);
+                    if let Some(rearm) = rearm
+                        && let Ok(mut target) = world.get_entity_mut(entity)
+                    {
+                        target.insert(rearm);
+                    }
+                });
+            } else {
+                commands
+                    .entity(entity)
+                    .insert(Rearms::equipping(&arming, &worn));
+            }
         }
     }
     reicon(&npcs.dialogues, &mut npcs.icons, icons);
@@ -400,7 +420,8 @@ pub(crate) fn script_records(
                 envision(commands.entity(entity), corpse.creature);
             }
         }
-        for (entity, _, on_death, mut transform, mut mind, way, _, talk, _, (_, own_horse)) in
+        let mut follower_sides: Vec<(Entity, bool)> = Vec::new();
+        for (entity, _, on_death, mut transform, mut mind, way, _, talk, _, (_, own_horse, _)) in
             creatures
                 .iter_mut()
                 .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == name))
@@ -516,10 +537,19 @@ pub(crate) fn script_records(
                 if stated & crate::followers::RAISED != 0 {
                     mind.side = RAISED_SIDE;
                 }
+                // Its spell (`0x67`, `0x461F23`–`0x461F83`).
+                match state.spell {
+                    Some(Given::Unmarked) => {
+                        mind.unmark();
+                        mind.spell = 0;
+                    }
+                    Some(Given::Spell(spell)) => {
+                        mind.spell = spell;
+                    }
+                    None => {}
+                }
                 // Its side by the record's hostility, as its placement's (`0x461540`, #1841); a
                 // side changed flashes, its figure taken as it was.
-                // Not followed (#6051): SetNPCState (0x461540) updates followers' sides with
-                // 0x08/0x0E, applies 0x67 (+0x2B6/+0x261), and recomputes stats (0x5796A0) last.
                 if let Some(hostile) = state.hostile {
                     let side = minds::stated_side(mind.side, mind.creature, stated, hostile);
                     if let Some(colour) = minds::stated_flash(mind.side, side, hostile) {
@@ -528,12 +558,37 @@ pub(crate) fn script_records(
                         });
                     }
                     mind.side = side;
+                    follower_sides.push((entity, hostile));
                 }
             }
             if state.releases {
                 talk_to(&mut commands, entity, None);
             }
+            // Post-state stat recomputation (`0x5796A0` at `0x462BA3`; `state.level > 0` already
+            // runs `state_level` -> `relevel` -> `refit`).
+            if state.level == 0 {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    levels::refit_entity(world, entity);
+                });
+            }
             bevy::log::info!("npcs: the scripts set {name}'s state");
+        }
+        // Followers' side updates (`0x461BCC`–`0x461CD5`): `0x08` always sets side `2`, `0x0E`
+        // sets `7` when `(flags & 0x4000) != 0 || side == 7` else `3`, with no recursion or flash.
+        for (leader, hostile) in follower_sides {
+            for (_, _, _, _, mind, _, _, _, _, (_, _, follower)) in &mut creatures {
+                if let (Some(follower), Some(mut mind)) = (follower, mind)
+                    && follower.master == leader
+                {
+                    mind.side = if hostile {
+                        2
+                    } else if mind.flags & 0x4000 != 0 || mind.side == 7 {
+                        7
+                    } else {
+                        3
+                    };
+                }
+            }
         }
     }
     // The creatures and the objects that this run's changes have removed already (`gone` above):
@@ -547,7 +602,7 @@ pub(crate) fn script_records(
                 crate::pickup::take_named(world, &name);
             });
         }
-        for (entity, named, on_death, transform, mind, way, health, _, _, (called, _)) in
+        for (entity, named, on_death, transform, mind, way, health, _, _, (called, _, _)) in
             &mut creatures
         {
             let member = match &change {

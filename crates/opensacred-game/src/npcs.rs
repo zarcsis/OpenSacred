@@ -432,13 +432,10 @@ impl Placement {
         self.made.1 && !self.object && self.trades == 0 && self.listed
     }
 
-    /// Whether a `RegionChange` may change the creature, a fill's or a `CreateNPC`'s: no trader
-    /// (`+0x200` bits `0x4007000`) and none whose `0x6B` above 0 set `+0x2B7` bit `0x08`
-    /// (`0x4ABFE0`, #1064).
+    /// Whether a `RegionChange` may change the object or creature: no trader (`+0x200` bits
+    /// `0x4007000`) and none whose `0x6B` above 0 set `+0x2B7` bit `0x08` (`0x4ABFE0`, #1064).
     fn changes(&self) -> bool {
-        // Not followed (#6048): RegionChange (0x4ABFE0) walks every world object, retyping
-        // non-creature objects and unplaced/follower creatures too.
-        !self.object && self.trades == 0 && !self.rises
+        self.trades == 0 && !self.rises
     }
 
     /// Whether its levelling waits for its first strike, hit or decision at range
@@ -541,9 +538,14 @@ pub struct Npcs {
     /// region 0 (`0x465280`, #1028).
     region_talks: HashMap<u32, String>,
     /// The sectors' values, which their creatures' levels take, and their fills ([`sectors()`]),
-    /// and what each type they make is placed as.
+    /// the clipped `FillRegion` records (`0x47C610`) by sector, which sectors have run their
+    /// one-shot `FillRegion`s, and runtime `FillRegion`s waiting for already-loaded sectors, and
+    /// what each type they make is placed as.
     values: HashMap<(u32, u32), spawning::SpawnValues>,
     fills: HashMap<(u32, u32), Vec<spawning::Fill>>,
+    region_fills: HashMap<(u32, u32), Vec<RegionFill>>,
+    region_filled: HashSet<(u32, u32)>,
+    pending_fills: Vec<((u32, u32), RegionFill)>,
     templates: HashMap<u32, Placement>,
     /// What each creature type with a model is made of, from which a template of a type that no
     /// fill makes is made when a command spawns one ([`Npcs::template`]).
