@@ -3859,4 +3859,7 @@ impl Plugin for ScriptsPlugin {
 }
 
 #[cfg(test)]
+pub(crate) use tests::live_of;
+
+#[cfg(test)]
 mod tests;

@@ -2,7 +2,7 @@
 
 The record format is in [docs/02 §7](../02-data-formats.md#7-netscript-scripts); this document describes how Sacred Gold 2.28 reads it.
 Status: **confirmed** on the code and on all 2,203,278 records of the 20 trees, unless marked otherwise.
-Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repairs`, `ui`), `opensacred-data` (`luau`, `netscript`, `tables`, `text`), `opensacred-formats` (`netscript`, `portraits`), `opensacred-game` (`bodies`, `carried`, `cinema`, `fades`, `fight`, `frame`, `group_looks`, `icons`, `lens_creatures`, `mercenaries`, `npcs`, `npcs/added`, `npcs/levels`, `npcs/objects`, `npcs/queue`, `npcs/records`, `npcs/states`, `pictures`, `rewards`, `script_attacks`, `script_particles`, `scripts`, `talk`), `opensacred-rules` (`drops`, `fight/rules`, `minds`, `quests`, `rewards`, `shaddar`, `ways`) and `opensacred-scripts` (`lib`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repairs`, `ui`), `opensacred-data` (`luau`, `netscript`, `tables`, `text`), `opensacred-formats` (`netscript`, `portraits`), `opensacred-game` (`bodies`, `carried`, `cinema`, `fades`, `fight`, `frame`, `group_looks`, `icons`, `lens_creatures`, `mercenaries`, `npcs`, `npcs/added`, `npcs/levels`, `npcs/objects`, `npcs/queue`, `npcs/records`, `npcs/states`, `pause`, `pictures`, `rewards`, `script_attacks`, `script_particles`, `scripts`, `talk`), `opensacred-rules` (`drops`, `fight/rules`, `minds`, `quests`, `rewards`, `shaddar`, `ways`) and `opensacred-scripts` (`lib`) (generated from the code's citations of this note).
 
 ## Record walker `FUN_00475680`
 

@@ -324,11 +324,15 @@ type Runs = [(String, Color)];
 /// A portrait in the window: its texture, and its part, its left, top, width and height.
 type Portrait = (Handle<Image>, [u16; 4]);
 
-/// The dialogue's window while it shows: its root, the creature, and its buttons' functions.
+/// The dialogue's window while it shows: its root, the creature, whether the creature was already
+/// dead when the talk opened, and its buttons' functions.
 #[derive(Resource, Clone, Debug)]
 pub struct Shown {
     root: Entity,
     creature: Entity,
+    /// Whether `creature` already carried [`Dies`] when the window opened: a living creature that
+    /// dies mid-talk closes the window, while a corpse talk stays open while [`Corpse`] holds.
+    corpse: bool,
     functions: Vec<String>,
     /// Its name and texts, and its buttons' labels, which the command `answer` tells.
     text: String,
@@ -343,6 +347,7 @@ impl Shown {
         Shown {
             root: Entity::PLACEHOLDER,
             creature,
+            corpse: false,
             functions: Vec::new(),
             text: String::new(),
             labels: Vec::new(),
@@ -763,16 +768,39 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
     }
     // Both NPC talks (`0x52BBC1`–`0x52BBDC`) and hero `Popup` talks (`0x52C7FB`–`0x52C813`) open
     // no window when the resolved text is empty (`strlen(0xAB4974) == 0`; docs/re/netscript.md,
-    // "The other kinds, the waits and the cinema").
+    // "The other kinds, the waits and the cinema"), while any `PlaySound` recorded by the dialogue
+    // function still plays (`0x4A9730`).
+    voice(world, &window.sounds, creature);
     if lines.iter().all(String::is_empty) {
         info!("talk: {dialogue} shows no text");
         end(world, hero, creature);
         return;
     }
-    let name = world
-        .get::<ScriptName>(creature)
-        .and_then(|name| texts.and_then(|texts| texts.named(resource(&name.0))))
-        .map(str::to_owned);
+    let texts = world.get_resource::<Texts>();
+    // Speaker name (`sdk_REFKEY`, `0x44A1C0`, `0x6E70D0`): hero `Popup` stays nameless; an NPC
+    // resolves its `ScriptName`, else its `Called` key, else its creature type's name.
+    let name = (creature != hero)
+        .then(|| {
+            let texts = texts?;
+            world
+                .get::<ScriptName>(creature)
+                .and_then(|name| texts.named(resource(&name.0)))
+                .or_else(|| {
+                    world
+                        .get::<crate::npcs::Called>(creature)
+                        .and_then(|called| texts.named(&called.0.to_string()))
+                })
+                .or_else(|| {
+                    let kind = world
+                        .get::<Mind>(creature)
+                        .map(|mind| mind.creature)
+                        .or_else(|| world.get::<Corpse>(creature).map(|corpse| corpse.creature))?;
+                    texts.named(&kind.to_string())
+                })
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+        })
+        .flatten();
     let buttons: Vec<(String, String)> = window
         .buttons
         .iter()
@@ -787,7 +815,6 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         lines.len(),
         buttons.len()
     );
-    voice(world, &window.sounds, creature);
     let font: Handle<Font> = world.resource::<AssetServer>().load_tracked(FONT);
     // Its portrait by its type (`0x4345C0`, #1032); the hero's own talk its dialogue's picture
     // where it has one (`0x6E8230`, #2418).
@@ -824,9 +851,11 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         frame,
     );
     world.flush();
+    let corpse = world.get::<Dies>(creature).is_some();
     world.insert_resource(Shown {
         root,
         creature,
+        corpse,
         functions,
         text: name.map_or(text.clone(), |name| format!("{name}\n\n{text}")),
         labels: buttons.into_iter().map(|(label, _)| label).collect(),
@@ -1456,10 +1485,6 @@ fn end(world: &mut World, hero: Entity, creature: Entity) {
 /// keeps its window to the end ([`corpse_speech`]). The press closes it only while the game
 /// runs, as the original's talk tests it at its ticks: a press on the menu over a game or on the
 /// pause's window, which show over the dialogue's (#2877), leaves it.
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system's queries carry their filters"
-)]
 fn dismiss(
     mut commands: Commands,
     shown: Option<Res<Shown>>,
@@ -1469,7 +1494,7 @@ fn dismiss(
         Option<Res<State<crate::pause::Play>>>,
     ),
     heroes: Query<&Transform, With<Body>>,
-    creatures: Query<&Transform, Or<(Without<Dies>, With<Corpse>)>>,
+    creatures: Query<(&Transform, Has<Dies>, Has<Corpse>)>,
 ) {
     let Some(shown) = shown else {
         return;
@@ -1480,8 +1505,13 @@ fn dismiss(
         && (keys.just_pressed(crate::controls::Action::Confirm)
             || buttons.get_just_pressed().next().is_some());
     let apart = match (heroes.iter().next(), creatures.get(shown.creature)) {
-        (Some(hero), Ok(creature)) => {
-            (creature.translation - hero.translation).xz().length() > ENDS_BEYOND
+        (Some(hero), Ok((creature, dies, has_corpse))) => {
+            let ended = if shown.corpse {
+                dies && !has_corpse
+            } else {
+                dies
+            };
+            ended || (creature.translation - hero.translation).xz().length() > ENDS_BEYOND
         }
         _ => true,
     };
@@ -1576,17 +1606,31 @@ pub(crate) fn popups(
     mut commands: Commands,
     mut popups: ResMut<scripts::Popups>,
     shown: Option<Res<Shown>>,
-    heroes: Query<Entity, With<Body>>,
+    mut heroes: Query<(Entity, &mut Body)>,
 ) {
     if shown.is_some() || popups.0.is_empty() {
         return;
     }
-    let Some(hero) = heroes.iter().next() else {
+    let Some((hero, mut body)) = heroes.iter_mut().next() else {
         return;
     };
     match popups.0.remove(0) {
         scripts::Begins::Own(dialogue) => {
             info!("talk: the hero's own talk of {dialogue}");
+            // Stop any ongoing walk and enter AI state 10 (`Talking`, `0x54CBB0`) so strikes
+            // drop during the popup window.
+            body.stop();
+            commands
+                .entity(hero)
+                .remove::<(attack::Attack, attack::Striking)>()
+                .insert(Talking {
+                    creature: hero,
+                    dialogue: Speech::Dialogue(dialogue.clone()),
+                    open: true,
+                    walks: None,
+                    stops: 0,
+                    first: false,
+                });
             commands.queue(move |world: &mut World| open(world, (hero, hero), &dialogue, None));
         }
         // The creature takes the dialogue, and the hero speaks to it as a click on it does
@@ -1975,6 +2019,7 @@ mod tests {
             app.insert_resource(Shown {
                 root,
                 creature,
+                corpse: false,
                 functions: functions.iter().map(|&f| f.to_owned()).collect(),
                 text: String::new(),
                 labels: Vec::new(),
@@ -2223,5 +2268,262 @@ mod tests {
                 "empty/missing text key {key} opens no window"
             );
         }
+    }
+
+    #[test]
+    fn a_hero_popup_stops_motion_and_marks_hero_talking() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_resource::<scripts::Infos>()
+            .init_resource::<scripts::Popups>()
+            .init_resource::<scripts::ObjStates>()
+            .init_resource::<scripts::BuildingStates>()
+            .init_resource::<scripts::Healths>()
+            .init_resource::<scripts::WorldRecords>()
+            .insert_resource(Texts::of(&format!(
+                "{} = A hero tip.\n",
+                opensacred_data::text::message("TIP_BODY")
+            )))
+            .insert_non_send(scripts::live_of(&[
+                (
+                    "start.luau",
+                    "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+                ),
+                (
+                    "tips.luau",
+                    "local F = {}\n\
+                     F[\"Dialog:Pre_Tutorial\"] = function()\n\
+                     text { _1E = \"TIP_BODY\" }\n\
+                     return true\n\
+                     end\n\
+                     return F",
+                ),
+            ]))
+            .add_systems(Update, popups);
+        let mut body = hero::Body::standing();
+        body.send_onto(Vec3::new(300.0, 0.0, 0.0), None);
+        assert!(body.ordered());
+        let hero = app.world_mut().spawn(body).id();
+        app.world_mut()
+            .resource_mut::<scripts::Popups>()
+            .0
+            .push(scripts::Begins::Own("Pre_Tutorial".into()));
+        app.update();
+        let body = app.world().get::<hero::Body>(hero).unwrap();
+        assert!(!body.ordered() && body.target().is_none());
+        let talking = app.world().get::<Talking>(hero).expect("hero is talking");
+        assert_eq!(talking.creature, hero);
+        assert!(talking.open);
+        // Hero Popup stays nameless (`docs/re/netscript.md`, line 555).
+        let shown = app.world().resource::<Shown>();
+        assert_eq!(shown.text, "A hero tip.");
+        assert_eq!(shown.creature, hero);
+    }
+
+    #[test]
+    fn a_living_creature_dying_mid_talk_closes_the_window_while_a_corpse_talk_stays_open() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<crate::pause::Play>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_systems(Update, dismiss);
+        let hero = app
+            .world_mut()
+            .spawn((Body::standing(), Transform::default()))
+            .id();
+        let living = app
+            .world_mut()
+            .spawn(Transform::from_xyz(100.0, 0.0, 0.0))
+            .id();
+        let root = app.world_mut().spawn_empty().id();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Talking::with(living, true));
+        app.insert_resource(Shown {
+            root,
+            creature: living,
+            corpse: false,
+            functions: vec!["ok".into()],
+            text: "Hi".into(),
+            labels: vec!["OK".into()],
+        });
+        app.update();
+        assert!(app.world().contains_resource::<Shown>());
+        // Living speaker dies mid-talk (gains `Dies` + `Corpse`): closes window and clears `Talking`.
+        app.world_mut().entity_mut(living).insert((
+            Dies::default(),
+            Corpse {
+                creature: 83,
+                class: 0,
+                dialogue: false,
+                level: None,
+                hostile: false,
+                flags: 0,
+                spell: 0,
+            },
+        ));
+        app.update();
+        assert!(!app.world().contains_resource::<Shown>());
+        assert!(app.world().get::<Talking>(hero).is_none());
+
+        // A talk opened on an already-dead corpse (`corpse: true`) stays open while `Corpse` holds.
+        let corpse = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(100.0, 0.0, 0.0),
+                Dies::default(),
+                Corpse {
+                    creature: 83,
+                    class: 0,
+                    dialogue: true,
+                    level: None,
+                    hostile: false,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        let root = app.world_mut().spawn_empty().id();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Talking::with(corpse, true));
+        app.insert_resource(Shown {
+            root,
+            creature: corpse,
+            corpse: true,
+            functions: vec!["ok".into()],
+            text: "Wilbur".into(),
+            labels: vec!["OK".into()],
+        });
+        app.update();
+        assert!(app.world().contains_resource::<Shown>());
+        assert!(app.world().get::<Talking>(hero).is_some());
+        // Once `Corpse` is removed, the corpse talk closes.
+        app.world_mut().entity_mut(corpse).remove::<Corpse>();
+        app.update();
+        assert!(!app.world().contains_resource::<Shown>());
+        assert!(app.world().get::<Talking>(hero).is_none());
+    }
+
+    #[test]
+    fn a_textless_dialogue_still_plays_its_recorded_sounds_before_ending() {
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<scripts::Infos>();
+        world.init_resource::<scripts::Popups>();
+        world.init_resource::<scripts::ObjStates>();
+        world.init_resource::<scripts::BuildingStates>();
+        world.init_resource::<scripts::Healths>();
+        world.init_resource::<scripts::WorldRecords>();
+        world.insert_resource(Sfx::new(&opensacred_data::sound::Sound {
+            samples: vec![42],
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: vec![opensacred_data::sound::SoundName {
+                id: 42,
+                name: "SOUND_FX_BELL_SFX".into(),
+            }],
+        }));
+        world.insert_non_send(scripts::live_of(&[
+            (
+                "start.luau",
+                "local F = {}\nF[\"StartCode\"] = function() return true end\nreturn F",
+            ),
+            (
+                "silent.luau",
+                "local F = {}\n\
+                 F[\"Dialog:Silent\"] = function()\n\
+                 play_sound { _01 = \"BELL_SFX\" }\n\
+                 return true\n\
+                 end\n\
+                 return F",
+            ),
+        ]));
+        let hero = world.spawn(hero::Body::standing()).id();
+        let npc = world.spawn_empty().id();
+        world.entity_mut(hero).insert(Talking::with(npc, true));
+        open(&mut world, (hero, npc), "Silent", None);
+        assert!(world.get_resource::<Shown>().is_none());
+        assert!(world.get::<Talking>(hero).is_none());
+        let played: Vec<_> = world
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .drain()
+            .collect();
+        assert_eq!(played.len(), 1);
+        assert!(matches!(played[0].sound, crate::sfx::Of::Id(42)));
+        assert_eq!(played[0].at, Some(npc));
+    }
+
+    #[test]
+    fn speaker_name_falls_back_from_script_name_to_called_to_creature_type() {
+        use opensacred_data::text::message;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .insert_resource(Texts::of(&format!(
+                "{} = Line.\n{} = Scripted\n{} = Grouped\n{} = Farmer\n{} = Wilbur\n",
+                message("LINE"),
+                message("NPC_NAMED"),
+                message("17190"),
+                message("677"),
+                message("83"),
+            )));
+        let world = app.world_mut();
+        let hero = world.spawn(hero::Body::standing()).id();
+        let mind = |kind| Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (kind, 3));
+
+        // 1. `ScriptName` wins over `Called` and creature type.
+        let scripted = world
+            .spawn((
+                ScriptName("res:NPC_NAMED".into()),
+                crate::npcs::Called(17_190),
+                mind(677),
+            ))
+            .id();
+        open(world, (hero, scripted), "Test", Some("LINE"));
+        assert_eq!(world.resource::<Shown>().text, "Scripted\n\nLine.");
+        close(world);
+
+        // 2. Without a resolvable `ScriptName`, falls back to `Called`.
+        let grouped = world
+            .spawn((
+                ScriptName("UNKNOWN_KEY".into()),
+                crate::npcs::Called(17_190),
+                mind(677),
+            ))
+            .id();
+        open(world, (hero, grouped), "Test", Some("LINE"));
+        assert_eq!(world.resource::<Shown>().text, "Grouped\n\nLine.");
+        close(world);
+
+        // 3. Without `ScriptName` or `Called`, falls back to creature type (`Mind` or `Corpse`).
+        let farmer = world.spawn(mind(677)).id();
+        open(world, (hero, farmer), "Test", Some("LINE"));
+        assert_eq!(world.resource::<Shown>().text, "Farmer\n\nLine.");
+        close(world);
+
+        let corpse = world
+            .spawn((
+                Dies::default(),
+                Corpse {
+                    creature: 83,
+                    class: 0,
+                    dialogue: true,
+                    level: None,
+                    hostile: false,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        open(world, (hero, corpse), "Test", Some("LINE"));
+        assert_eq!(world.resource::<Shown>().text, "Wilbur\n\nLine.");
+        assert!(world.resource::<Shown>().corpse);
+        close(world);
     }
 }

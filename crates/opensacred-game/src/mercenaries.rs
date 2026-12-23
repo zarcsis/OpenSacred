@@ -239,9 +239,11 @@ fn dismiss_dead(
 }
 
 /// The key of a creature's name (`sdk_REFKEY`, `0x44A1C0`): the number of its `CreateNPC`'s name
-/// of the prefix `res:` (docs/re/netscript.md), else its type.
-fn name_key(name: Option<&ScriptName>, creature: u32) -> u32 {
+/// of the prefix `res:` (docs/re/netscript.md), else its [`crate::npcs::Called`] key, else its
+/// type.
+fn name_key(name: Option<&ScriptName>, called: Option<&crate::npcs::Called>, creature: u32) -> u32 {
     name.and_then(|name| name.0.strip_prefix("res:")?.parse().ok())
+        .or_else(|| called.map(|called| called.0))
         .unwrap_or(creature)
 }
 
@@ -295,7 +297,7 @@ fn press(
         (
             (&Arms, &Mind, &mut Health, &crate::fight::Combat),
             (Option<&Given>, Option<&Own>),
-            Option<&ScriptName>,
+            (Option<&ScriptName>, Option<&crate::npcs::Called>),
         ),
         With<Follower>,
     >,
@@ -321,7 +323,8 @@ fn press(
     let Some(&follower) = k.checked_sub(1).and_then(|k| entries.0.get(k)) else {
         return;
     };
-    let Ok(((arms, mind, mut health, combat), (given, own), name)) = followers.get_mut(follower)
+    let Ok(((arms, mind, mut health, combat), (given, own), (name, called))) =
+        followers.get_mut(follower)
     else {
         return;
     };
@@ -409,7 +412,7 @@ fn press(
         worth(RIGHT_HAND),
     );
     remarks.write(Remark::Equipment {
-        key: name_key(name, mind.creature),
+        key: name_key(name, called, mind.creature),
         value,
     });
     let Some(grip) = npcs.grip(item) else {
@@ -651,12 +654,15 @@ mod tests {
     }
 
     #[test]
-    fn a_creatures_name_key_is_its_res_number_else_its_type() {
+    fn a_creatures_name_key_is_its_res_number_else_its_called_else_its_type() {
         let named = ScriptName("res:17095".to_owned());
-        assert_eq!(name_key(Some(&named), 322), 17095);
+        let called = crate::npcs::Called(17190);
+        assert_eq!(name_key(Some(&named), Some(&called), 322), 17095);
         let scripted = ScriptName("merc_1".to_owned());
-        assert_eq!(name_key(Some(&scripted), 322), 322);
-        assert_eq!(name_key(None, 77), 77);
+        assert_eq!(name_key(Some(&scripted), Some(&called), 322), 17190);
+        assert_eq!(name_key(Some(&scripted), None, 322), 322);
+        assert_eq!(name_key(None, Some(&called), 77), 17190);
+        assert_eq!(name_key(None, None, 77), 77);
     }
 
     #[test]
