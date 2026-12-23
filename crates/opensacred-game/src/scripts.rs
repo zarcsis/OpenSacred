@@ -2940,15 +2940,27 @@ fn share(
     }
 }
 
+/// A cell tested by the local hero's teleport (`0x522742`, message `0x45`), whose base trigger
+/// runs as if stepped on.
+#[derive(bevy::prelude::Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellTrigger {
+    /// The global cell tested along the teleport line.
+    pub cell: (i32, i32),
+    /// The floor layer of the test.
+    pub layer: u8,
+}
+
 /// Runs the base trigger of the hero's cell as the cell changes on its way, not by a teleport,
 /// puts the hero where its functions teleport it, on its level (`Arrival::On`, as the command
 /// `cell` does, as the scripts' `Teleport` puts a player), and hands on the rest of what they did.
+/// Also runs base triggers sent for cells tested along a local hero's teleport (`CellTrigger`).
 fn step_on(
     live: Option<NonSendMut<Live>>,
     heights: Option<Res<Heights>>,
     mut heroes: Query<(&mut Transform, &mut Body)>,
     mut queues: Queues,
     (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    cell_triggers: Option<bevy::prelude::MessageReader<CellTrigger>>,
 ) {
     let (Some(mut live), Some(heights)) = (live, heights) else {
         return;
@@ -2956,6 +2968,17 @@ fn step_on(
     let Ok((mut transform, mut body)) = heroes.single_mut() else {
         return;
     };
+    if let Some(mut triggers) = cell_triggers {
+        let queued: Vec<CellTrigger> = triggers.read().copied().collect();
+        if !queued.is_empty() {
+            live.living = living_groups(npcs.as_deref(), minds.iter());
+            for CellTrigger { cell, layer } in queued {
+                let effects = live.step_on(cell, layer);
+                put(&mut live, &effects.teleports, &mut transform, &mut body);
+                queues.hand(effects);
+            }
+        }
+    }
     let cell = paths::cell_of(transform.translation.x, transform.translation.z);
     let before = live.at.replace(cell);
     // A teleport onto a trigger's cell runs nothing (seen: the original's `cell` onto one called
@@ -3677,6 +3700,7 @@ impl Plugin for ScriptsPlugin {
             .add_message::<ScriptSound>()
             .add_message::<ScriptLine>()
             .add_message::<Partikel>()
+            .add_message::<CellTrigger>()
             .add_message::<crate::knockouts::KnockOut>()
             .add_message::<crate::effects::ScriptBleeding>()
             .add_message::<crate::compass::GroupAsked>()

@@ -2507,3 +2507,82 @@ fn the_trees_quests_are_its_quests_files_each_with_whether_it_can_be_lost() {
         BTreeMap::from([(12, true), (150, false)])
     );
 }
+
+#[test]
+fn step_on_runs_base_triggers_queued_by_cell_trigger_while_hero_stands() {
+    use bevy::prelude::{App, MinimalPlugins, Transform, Update, Vec3};
+    let runtime = runtime(&[
+        (
+            "start.luau",
+            "local F = {}\n\
+             F[\"StartCode\"] = function()\n\
+             set_base_trigger { _01 = \"line_trip\", _0C = { 3, 0, 0 }, _0D = { 3, 0, 0 } }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+        (
+            "triggers.luau",
+            "local F = {}\n\
+             F[\"OMO-1line_trip\"] = function()\n\
+             set_var { _01 = \"tripped\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             return F",
+        ),
+    ]);
+    let mut live = live(runtime);
+    live.run_named(START);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<ObjStates>()
+        .init_resource::<BuildingStates>()
+        .init_resource::<Healths>()
+        .init_resource::<WorldRecords>()
+        .init_resource::<HeroHome>()
+        .init_resource::<Infos>()
+        .init_resource::<Popups>()
+        .add_message::<ScriptSound>()
+        .add_message::<ScriptLine>()
+        .add_message::<Remark>()
+        .add_message::<crate::pickup::Given>()
+        .add_message::<crate::stashes::RandomItem>()
+        .add_message::<Partikel>()
+        .add_message::<crate::knockouts::KnockOut>()
+        .add_message::<crate::effects::ScriptBleeding>()
+        .add_message::<crate::compass::GroupAsked>()
+        .add_message::<crate::rewards::QuestWon>()
+        .add_message::<CellTrigger>()
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .insert_non_send(live)
+        .add_systems(Update, step_on);
+    let here = paths::centre((1, 0));
+    app.world_mut().spawn((
+        Transform::from_translation(Vec3::new(here.x, 0.0, here.y)),
+        crate::hero::Body::standing(),
+    ));
+    // First update records the hero's starting cell (1, 0); hero stays standing there.
+    app.update();
+    assert_eq!(
+        app.world()
+            .non_send::<Live>()
+            .state
+            .variables
+            .get("tripped"),
+        None
+    );
+    // Queueing CellTrigger for (3, 0) runs its base trigger without moving the hero.
+    app.world_mut().write_message(CellTrigger {
+        cell: (3, 0),
+        layer: 0,
+    });
+    app.update();
+    assert_eq!(
+        app.world()
+            .non_send::<Live>()
+            .state
+            .variables
+            .get("tripped"),
+        Some(1)
+    );
+}

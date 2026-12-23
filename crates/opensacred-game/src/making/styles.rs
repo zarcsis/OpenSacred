@@ -510,6 +510,7 @@ pub(super) fn advance<'a>(
         commands,
         tick,
         speed,
+        rules,
         animations,
         leaps,
         heights,
@@ -625,9 +626,8 @@ pub(super) fn advance<'a>(
             // speed, none after the jumps, at the rate 1.0 (docs/re/arts.md, "The art's end
             // and the stance after it", #4203, "The art's later clips").
             let left = (playing.length - seek).max(0.0) / rate.abs().max(f32::EPSILON);
-            let quickened = combat.map_or(100.0, |combat| {
-                arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0))
-            });
+            let quickened =
+                fight::attack_speed(combat, frenzy, (arts.kind, effects, Some(&*rules)));
             let blend = arts::stance_blend(arts.kind, playing.style, quickened);
             if playing.stance.is_none() && arts::stance_starts(left, blend) {
                 transitions

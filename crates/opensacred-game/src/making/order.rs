@@ -80,6 +80,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         tick,
         speed,
         buttons,
+        rules,
         experience,
         dice,
         animations,
@@ -812,11 +813,10 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         .get(&clip)
         .map_or(1.0, AnimationClip::duration)
         .max(0.01);
-    // At the attack speed, quickened by the Dwarf's frenzy (`0x584FE0`), or the casts'
-    // rate.
-    let clip_speed = combat.map_or(1.0, |combat| {
-        arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0)) / 100.0
-    });
+    // At the attack speed, quickened by the Dwarf's frenzy and braked by `Kampfdaemonbremse`
+    // (`0x584FE0`), or the casts' rate.
+    let clip_speed =
+        fight::attack_speed(combat, frenzy, (arts.kind, effects, Some(&*rules))) / 100.0;
     let cast_rate =
         arts::cast_rate(combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast));
     // The target's place, the jump's point, else the order's point; the order's point,

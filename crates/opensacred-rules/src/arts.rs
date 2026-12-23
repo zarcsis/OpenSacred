@@ -923,12 +923,28 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
     })
 }
 
-/// The attack speed of a creature whose stats give `speed`, its frenzy `frenzy` (`0x584FE0`): their
-/// sum truncated, at most [`crate::fight::SPEED_MOST`].
-pub fn quickened(speed: f32, frenzy: f32) -> f32 {
-    // Not followed (#5413): the Daemon's attack speed times Kampfdaemonbremse (`Balance.bin`
-    // `+0x1270`) while an effect keyed by `0x449` holds.
-    (speed + frenzy).trunc().min(crate::fight::SPEED_MOST)
+/// The Daemon's battle form art whose key (`0x449`) applies `Kampfdaemonbremse` to her attack
+/// speed (`0x584FE0`; docs/re/arts.md, "The effects").
+pub const BATTLE_FORM: u16 = 1097;
+
+/// The attack speed brake for a creature of type `kind`, holding an effect keyed by [`BATTLE_FORM`]
+/// (`0x449`), with the balance's `Kampfdaemonbremse` `factor` (`0x584FE0`): `Some(factor)` for the
+/// Daemon (type 9) while the effect holds, `None` otherwise.
+pub fn daemon_brake(kind: u32, holds_form: bool, factor: f32) -> Option<f32> {
+    (kind == 9 && holds_form).then_some(factor)
+}
+
+/// The attack speed of a creature whose stats give `speed`, its frenzy `frenzy`, and whose Daemon
+/// battle-form brake is `brake` (`Kampfdaemonbremse`, `Balance.bin +0x1270`, applied only for the
+/// Daemon while an effect keyed by `0x449` holds, [`daemon_brake`]) (`0x584FE0`): their sum
+/// truncated, times `brake` where given, then at most [`crate::fight::SPEED_MOST`].
+pub fn quickened(speed: f32, frenzy: f32, brake: Option<f32>) -> f32 {
+    let base = (speed + frenzy).trunc();
+    let scaled = match brake {
+        Some(factor) => base * factor,
+        None => base,
+    };
+    scaled.min(crate::fight::SPEED_MOST)
 }
 
 /// What is left of a kick's clip, as a part of it, below which it strikes (docs/re/arts.md, "The

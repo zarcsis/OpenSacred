@@ -199,6 +199,9 @@ pub struct Rules {
     /// The hundredths that a level of the Daemon's form raises a kind's second damage multiplier
     /// by (`DaemonDamageBonus`, `0x57B57F`).
     daemon_damage: f32,
+    /// The factor of the Daemon's attack speed while an effect keyed by 1097 (`0x449`) holds
+    /// (`Kampfdaemonbremse`, `Balance.bin +0x1270`, `0x584FE0`).
+    daemon_brake: f32,
     /// The terror's base (`SchreckenBase`, `0x5903F0`).
     terror_base: i32,
     /// The dragons' fires on the ground's damages of the four kinds a level (`dragonfire_dmg_ph`,
@@ -271,6 +274,7 @@ impl Default for Rules {
             multi_shot: 0.83,
             geschick: 200.0,
             daemon_damage: 2.0,
+            daemon_brake: 1.0,
             terror_base: 25,
             dragon_fire: [2.0, 2.5, 0.0, 0.0],
             dryad_ghost: [2.0, 2.5, 0.0, 0.0],

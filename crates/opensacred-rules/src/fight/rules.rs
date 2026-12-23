@@ -409,6 +409,7 @@ impl Rules {
             multi_shot: b.f32("Multipfeil").unwrap_or(default.multi_shot),
             geschick: b.f32("BalanceGeschick").unwrap_or(default.geschick),
             daemon_damage: b.f32("DaemonDamageBonus").unwrap_or(default.daemon_damage),
+            daemon_brake: b.f32("Kampfdaemonbremse").unwrap_or(default.daemon_brake),
             terror_base: b.i32("SchreckenBase").unwrap_or(default.terror_base),
             dragon_fire: {
                 let kinds = ["ph", "fi", "ma", "po"];
@@ -711,6 +712,12 @@ impl Rules {
     /// The balance's `BalanceGeschick`, over which the attributes add to some arts' factors.
     pub fn geschick(&self) -> f32 {
         self.geschick
+    }
+
+    /// The factor of the Daemon's attack speed while an effect keyed by 1097 (`0x449`) holds
+    /// (`Kampfdaemonbremse`, `Balance.bin +0x1270`, `0x584FE0`).
+    pub fn daemon_brake(&self) -> f32 {
+        self.daemon_brake
     }
 
     /// The terror's per cent that every hero's look has before its items' 852, as the list of
