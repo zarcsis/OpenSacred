@@ -217,7 +217,7 @@ fn a_script_that_changes_a_kept_creature_away_drops_its_doing_and_keeps_its_queu
         )],
         &[],
     );
-    assert!(npcs.put_away("magd", (3400, 20), 0));
+    assert!(npcs.put_away("magd", (3400, 20), 0, None));
     assert_eq!(npcs.left.keys().collect::<Vec<_>>(), [&3]);
     assert_eq!(npcs.queues.len(), 4);
     // A `DelNPC` drops both.

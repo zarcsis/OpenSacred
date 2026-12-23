@@ -1239,6 +1239,21 @@ mod tests {
             "{mixed_call}"
         );
 
+        // #6020: `SetNPCState` (3) preserves marker-vs-valued order (`0x80` before `0x7F`).
+        let npc_state = record(
+            3,
+            vec![
+                op(0x01, Value::Str("n".into())),
+                op(0x80, Value::Marker),
+                op(0x7F, Value::I32(20)),
+            ],
+        );
+        let npc_call = call(&npc_state).unwrap();
+        assert!(
+            npc_call.contains("order = { 0x01, 0x80, 0x7F }"),
+            "{npc_call}"
+        );
+
         // #6011: `Index::dialogues` and `Index::trigger_patches` scan both `StartCode` and
         // `FunkCode` in file order.
         let tree = Tree {

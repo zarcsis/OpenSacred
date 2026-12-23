@@ -17,6 +17,7 @@ mod regrouping;
 mod restating;
 mod saves;
 mod standing;
+mod teleport_morph;
 mod walking;
 
 #[test]
@@ -33,17 +34,26 @@ fn a_left_hands_weapon_of_no_ranged_kind_moves_right_where_its_model_lacks_the_s
 }
 
 #[test]
-fn a_states_butterflies_are_its_last_0x7f_above_0() {
+fn a_states_butterflies_and_releases_share_one_word_with_last_tag_winning() {
     use opensacred_data::netscript::Operand;
     let op = |tag, value| Operand { tag, value };
-    assert_eq!(butterflies(&[op(0x7F, Value::I32(20))]), Some(20));
     assert_eq!(
-        butterflies(&[op(0x7F, Value::U16(5)), op(0x7F, Value::U8(3))]),
+        State::of(&[op(0x7F, Value::I32(20))], &[]).butterflies,
+        Some(20)
+    );
+    assert_eq!(
+        State::of(&[op(0x7F, Value::U16(5)), op(0x7F, Value::U8(3))], &[]).butterflies,
         Some(3)
     );
-    assert_eq!(butterflies(&[op(0x7F, Value::I32(0))]), None);
-    assert_eq!(butterflies(&[op(0x7F, Value::I32(-4))]), None);
-    assert_eq!(butterflies(&[op(0x80, Value::I32(20))]), None);
+    assert_eq!(State::of(&[op(0x7F, Value::I32(0))], &[]).butterflies, None);
+    assert_eq!(
+        State::of(&[op(0x7F, Value::I32(-4))], &[]).butterflies,
+        None
+    );
+    let released = State::of(&[op(0x7F, Value::I32(20)), op(0x80, Value::Marker)], &[]);
+    assert!(released.releases && released.butterflies.is_none());
+    let overruled = State::of(&[op(0x80, Value::Marker), op(0x7F, Value::I32(20))], &[]);
+    assert!(!overruled.releases && overruled.butterflies == Some(20));
 }
 
 #[test]

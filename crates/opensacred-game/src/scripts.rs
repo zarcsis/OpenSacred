@@ -1942,8 +1942,17 @@ impl Host for Recorder<'_> {
             return Handled::Done;
         }
         // The generic system that its colour and variant start where it makes its creature or
-        // random item (`0x48371D`, `0x4878CA`; #1838, #1888).
+        // random item (`0x48371D`, `0x4878CA`; #1838, #1888): under anim mode a `CreateObj` with a
+        // second `_01` queues its sparks as kind 13 alongside the deferred object (`0x486FA1`).
+        let deferred_obj = name == "create_obj"
+            && self.mode.anim
+            && !tags.numbers("_02").is_empty()
+            && tags
+                .texts("_01")
+                .get(1)
+                .is_some_and(|s| !s.is_empty() && !s.eq_ignore_ascii_case("hero"));
         if matches!(name, "create_npc" | "create_obj")
+            && !deferred_obj
             && ran.is_empty()
             && let Some(sparks) = Partikel::made(name == "create_obj", &tags, &self.state.positions)
         {
@@ -2433,12 +2442,12 @@ impl Host for Recorder<'_> {
             "set_npc_state" => {
                 let hero = tags
                     .texts("_01")
-                    .first()
+                    .last()
                     .is_some_and(|name| name.eq_ignore_ascii_case("hero"));
                 // `0x8C` and `0x84` apply to the hero alone (docs/decisions/netscript.md,
                 // "SetNPCState 0x84, 0x8C and 0x63 hero branches omitted").
                 if hero
-                    && let Some(&art) = tags.numbers("_8C").first()
+                    && let Some(&art) = tags.numbers("_8C").last()
                     && let Ok(art @ 1..) = u32::try_from(art)
                 {
                     self.knock_outs.push(crate::knockouts::KnockOut {
@@ -2448,7 +2457,10 @@ impl Host for Recorder<'_> {
                 }
                 // `0x84 (v, s)`: the effect 23 of the value `v` for `s` seconds with no source,
                 // both above 0; `(0, 0)` ends every effect 23 (`0x461D1F`–`0x461DBD`, #3444).
-                if hero && let [value, seconds, ..] = tags.numbers("_84").as_slice() {
+                if hero
+                    && let Some(pair) = tags.tuples("_84").last()
+                    && let [value, seconds, ..] = pair.as_slice()
+                {
                     let bleeding = match (*value, *seconds) {
                         (0, 0) => Some(crate::effects::ScriptBleeding(None)),
                         (1.., 1..) => Some(crate::effects::ScriptBleeding(Some((
@@ -2459,7 +2471,10 @@ impl Host for Recorder<'_> {
                     };
                     self.bleedings.extend(bleeding);
                 }
-                if hero && let [x, y, rest @ ..] = tags.numbers("_4D").as_slice() {
+                if hero
+                    && let Some(home) = tags.tuples("_4D").last()
+                    && let [x, y, rest @ ..] = home.as_slice()
+                {
                     self.home = Some(Teleport {
                         cell: (*x, *y),
                         layer: rest
@@ -2810,6 +2825,33 @@ impl Tags<'_> {
             .into_iter()
             .filter_map(|v| match v {
                 Operand::Number(n) => int(*n),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The numeric tuples of a tuple-valued tag `key` in record order, supporting both a single
+    /// `{ a, b, … }` table and repeated `{ { a, b }, { c, d } }` lists (`0x48BB40`).
+    fn tuples(&self, key: &str) -> Vec<Vec<i32>> {
+        let Some(Operand::List(list)) = self.0.and_then(|tags| tags.get(key)) else {
+            return Vec::new();
+        };
+        let nums = |items: &[Operand]| -> Option<Vec<i32>> {
+            let out: Vec<i32> = items
+                .iter()
+                .filter_map(|v| match v {
+                    Operand::Number(n) => int(*n),
+                    _ => None,
+                })
+                .collect();
+            (!out.is_empty() && out.len() == items.len()).then_some(out)
+        };
+        if let Some(one) = nums(list) {
+            return vec![one];
+        }
+        list.iter()
+            .filter_map(|item| match item {
+                Operand::List(inner) => nums(inner),
                 _ => None,
             })
             .collect()

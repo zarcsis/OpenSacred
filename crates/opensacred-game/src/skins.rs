@@ -176,31 +176,32 @@ impl Overlay {
 
 /// A creature that wears the raised dead's blood lines already ([`bloodlines`]).
 #[derive(Component)]
-struct Bloodlined;
+pub(crate) struct Bloodlined;
 
 /// Gives each creature of the raised dead's flag (`+0x1F4` bit `0x2000000`) its blood lines for
 /// good, once (the event `0x109` with 11 and `FX_BLOODLINES.TGA`; docs/re/effects.md, "The light
 /// strikes", #3447): the Vampiress's raised (1034, `0x511088`), the raised dead's kills that
 /// rise (`followers::chain`) and the scripts' creatures of `0x85` (`CreateNPC`'s `0x48343C`,
-/// `SetNPCState`'s `0x46176A`–`0x4618E7`); one of the scripts', no follower, takes the side 2 and
-/// the raising's pentagram at its feet too (866).
+/// `SetNPCState`'s `0x46176A`–`0x4618E7`); one of the scripts', no follower, takes the raising's
+/// pentagram at its feet too (866), its side already set by `minds::created_side` or
+/// `SetNPCState`.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
 fn bloodlines(
     mut commands: Commands,
-    mut creatures: Query<
+    creatures: Query<
         (
             Entity,
-            &mut crate::ai::Mind,
+            &crate::ai::Mind,
             &GlobalTransform,
             Has<crate::followers::Follower>,
         ),
         (Without<Bloodlined>, Without<crate::npcs::Dies>),
     >,
 ) {
-    for (entity, mut mind, at, follows) in &mut creatures {
+    for (entity, mind, at, follows) in &creatures {
         if mind.flags & crate::followers::RAISED == 0 {
             continue;
         }
@@ -209,14 +210,10 @@ fn bloodlines(
             .entity(entity)
             .insert((Bloodlined, Asked(Overlay::Bloodlines, 0.0)));
         if !follows {
-            mind.side = SCRIPTS_RAISED_SIDE;
             crate::vamp_sights::raise(&mut commands, entity, at.translation());
         }
     }
 }
-
-/// The side that a script's `0x85` puts its creature on (`0x48BE22`, `0x46176A`).
-const SCRIPTS_RAISED_SIDE: u8 = 2;
 
 /// An ask for a bearer's skin, of its seconds (`spells`, `stones`, a split blow's `fight`; a
 /// vision's for good, `npcs`).
@@ -364,6 +361,20 @@ pub(crate) fn emerge_again(creature: &mut EntityWorldMut<'_>, left: Option<f32>)
                 creature.insert(Asked(Overlay::Emerging, left));
             }
         }
+    }
+}
+
+/// Whether `entity` already wears the raised dead's blood lines ([`Bloodlined`]), so a load
+/// restores the overlay without re-spawning the raising pentagram (`0x46176A`, #6019).
+pub(crate) fn bloodlined(world: &World, entity: Entity) -> bool {
+    world.get::<Bloodlined>(entity).is_some()
+}
+
+/// Restores [`Bloodlined`] and its blood lines overlay on a loaded creature when its save kept
+/// it ([`bloodlined`]), without re-spawning pentagram 866.
+pub(crate) fn bloodline_again(creature: &mut EntityWorldMut<'_>, kept: bool) {
+    if kept {
+        creature.insert((Bloodlined, Asked(Overlay::Bloodlines, 0.0)));
     }
 }
 
@@ -932,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn a_raised_creature_wears_the_blood_lines_and_a_scripts_takes_the_side_2() {
+    fn a_raised_creature_wears_the_blood_lines_without_clobbering_its_side() {
         let mut app = App::new();
         app.add_systems(Update, bloodlines);
         let mind = |flags| {
@@ -946,9 +957,11 @@ mod tests {
             )
         };
         let raised = crate::followers::RAISED;
+        let mut raised_peaceful = mind(raised | 0x1);
+        raised_peaceful.side = 3;
         let scripts = app
             .world_mut()
-            .spawn((mind(raised | 0x1), GlobalTransform::default()))
+            .spawn((raised_peaceful, GlobalTransform::default()))
             .id();
         let master = app.world_mut().spawn_empty().id();
         let followers = app
@@ -975,9 +988,10 @@ mod tests {
                 .get::<Asked>(scripts)
                 .is_some_and(|asked| asked.0 == Overlay::Bloodlines && asked.1 == 0.0)
         );
+        // `bloodlines` never overwrites `mind.side` (so `0x85` + `0x0E` stays peaceful).
         assert_eq!(
             world.get::<crate::ai::Mind>(scripts).map(|m| m.side),
-            Some(2)
+            Some(3)
         );
         assert!(world.get::<Bloodlined>(followers).is_some());
         assert_eq!(

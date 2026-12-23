@@ -206,6 +206,9 @@ pub struct Doing {
     /// The seconds left of its emerging glow (`skins::emerging_left`, #4882).
     #[serde(default)]
     glow: Option<f32>,
+    /// Whether it already wore the raised dead's blood lines (`skins::bloodlined`, #6019).
+    #[serde(default)]
+    bloodlined: bool,
 }
 
 impl Doing {
@@ -276,6 +279,7 @@ impl Doing {
             marks: saved::<KnockMarks>(world, entity, &at),
             ring: saved::<crate::health_rings::Ring>(world, entity, &at),
             glow: crate::skins::emerging_left(world, entity),
+            bloodlined: crate::skins::bloodlined(world, entity),
         };
         (doing != Self::default()).then_some(doing)
     }
@@ -372,6 +376,7 @@ impl Doing {
         put::<KnockMarks>(&mut creature, self.marks, &at);
         put::<crate::health_rings::Ring>(&mut creature, self.ring, &at);
         crate::skins::emerge_again(&mut creature, self.glow);
+        crate::skins::bloodline_again(&mut creature, self.bloodlined);
         if let Some(horse) = mounting {
             crate::riding::seat_again(world, entity, horse);
         }
