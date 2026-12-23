@@ -799,7 +799,8 @@ pub(super) fn pursue(
                 // In melee without a straight line: a way to the hero, or it gives up
                 // (`0x4E48F1`, `0x4E4940`).
                 if !mind.ranged && !walked() {
-                    let reaches = |to: Spot| way_to(here, way.level, to, &heights);
+                    let radius = opensacred_rules::ways::radius(mind.creature);
+                    let reaches = |to: Spot| way_to_wide(here, way.level, to, radius, &heights);
                     match mind.blocked(spot(hero), sight.walk.is_none(), reaches) {
                         Blocked::ComesOn => {}
                         Blocked::GivesUp => {

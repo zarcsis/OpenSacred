@@ -251,14 +251,18 @@ pub enum Goal {
 /// Where a way's search from `from` ends for the target `to` (`0x4F8560`, which both of the
 /// original's searches, `0x4F8AF0` and `0x4F9410`, ask first): the target's own cell where the
 /// walker may step into it (`open`, the step's test `0x4F7E10` on the target's floor);
-/// [`Goal::Beside`] where `from` is one of its neighbours ([`BESIDE`], tried in that order);
-/// else [`Goal::Around`], the search ending at the first place it reaches beside the target
-/// (`0xAD3BA5`, read in `0x4F8AF0`), so that a walker sent to a chest or a creature goes round
-/// what is between them to the nearest cell beside it by its way, not by the straight distance:
-/// sent from a pond's shore to a book stand on its island, over the bridge (#1877).
-pub fn goal(from: Cell, to: Cell, open: impl Fn(Cell) -> bool) -> Goal {
+/// [`Goal::Beside`] where `same_floor` holds (walker and target share a floor) and `from` is one
+/// of its neighbours ([`BESIDE`], tried in that order); else [`Goal::Around`], the search ending
+/// at the first place it reaches beside the target (`0xAD3BA5`, read in `0x4F8AF0`), so that a
+/// walker sent to a chest or a creature goes round what is between them to the nearest cell
+/// beside it by its way, not by the straight distance: sent from a pond's shore to a book stand
+/// on its island, over the bridge (#1877).
+pub fn goal(from: Cell, to: Cell, same_floor: bool, open: impl Fn(Cell) -> bool) -> Goal {
     if open(to) {
         return Goal::Cell(to);
+    }
+    if !same_floor {
+        return Goal::Around(to);
     }
     if BESIDE
         .iter()
@@ -388,42 +392,76 @@ const MARKED_STEPS: u32 = 4;
 /// The cells that a wide walker of the radius `radius` in cell `from` has marked by the single
 /// cell's test before its search toward `to` (`0x4FABE0`; docs/re/movement.md, "The wide
 /// walkers"), which its search then takes by that test alone ([`wide_passes`] for the others):
-/// the squares of its line's cells ([`square_passes`]) up to the first that fails; where that
-/// line failed while its count of steps was below four (the first step and a diagonal one
-/// counting two), the three by three cells about each of its next cells until the count is
-/// four; and the five by five cells about `from`. With the line clear, none: it goes straight.
+/// the squares of its line's cells ([`square_passes`]) — and the two cells beside each diagonal
+/// step (`0x4FB038`, `0x4FB079`) — up to the first that fails, skipping floor-change cells
+/// (`0x4F87C0`, `floor_change`); when `line` is `false` (forced window search, `0x4FABE0`'s last
+/// argument `!= 0`, or cross-floor rejection), the line fails at its first step; where the line
+/// failed while its count of steps was below four (the first step and a diagonal one counting
+/// two), the three by three cells about each of its next cells until the count is four; and the
+/// five by five cells about `from` (excluding floor-change cells). With a clear straight line
+/// (`line` and no failure), none: it goes straight.
 pub fn wide_marks(
     from: Cell,
     to: Cell,
     radius: i32,
+    line: bool,
     walkable: impl Fn(Cell) -> bool,
+    floor_change: impl Fn(Cell) -> bool,
 ) -> HashSet<Cell> {
-    let mut marks: HashSet<Cell> = square(from, 2).collect();
-    let mut line = Line::new(from, to);
+    let mut marks: HashSet<Cell> = HashSet::new();
+    let mut path = Line::new(from, to);
     let mut count = 0;
-    let mut failed = false;
-    while line.at != to {
-        let before = line.at;
-        let next = line.advance();
-        let diagonal = next.0 != before.0 && next.1 != before.1;
-        count += if count == 0 || diagonal { 2 } else { 1 };
-        let cells: Vec<Cell> = square(next, radius).collect();
-        let passes = cells.iter().all(|&cell| walkable(cell));
-        marks.extend(cells);
-        if !passes {
-            failed = true;
-            break;
+    let mut failed = !line;
+    let test_square = |center: Cell, marks: &mut HashSet<Cell>| -> bool {
+        let mut ok = true;
+        for cell in square(center, radius) {
+            if floor_change(cell) {
+                continue;
+            }
+            marks.insert(cell);
+            if !walkable(cell) {
+                ok = false;
+            }
+        }
+        ok
+    };
+    if line {
+        while path.at != to {
+            let before = path.at;
+            let next = path.advance();
+            let diagonal = next.0 != before.0 && next.1 != before.1;
+            count += if count == 0 || diagonal { 2 } else { 1 };
+            let passes = if diagonal {
+                test_square((next.0, before.1), &mut marks)
+                    && test_square((before.0, next.1), &mut marks)
+                    && test_square(next, &mut marks)
+            } else {
+                test_square(next, &mut marks)
+            };
+            if !passes {
+                failed = true;
+                break;
+            }
         }
     }
     if !failed {
         return HashSet::new();
     }
-    while count < MARKED_STEPS && line.at != to {
-        let before = line.at;
-        let next = line.advance();
+    while count < MARKED_STEPS && path.at != to {
+        let before = path.at;
+        let next = path.advance();
         let diagonal = next.0 != before.0 && next.1 != before.1;
-        count += if diagonal { 2 } else { 1 };
-        marks.extend(square(next, 1));
+        count += if count == 0 || diagonal { 2 } else { 1 };
+        for cell in square(next, 1) {
+            if !floor_change(cell) {
+                marks.insert(cell);
+            }
+        }
+    }
+    for cell in square(from, 2) {
+        if !floor_change(cell) {
+            marks.insert(cell);
+        }
     }
     marks
 }
@@ -1077,30 +1115,52 @@ mod tests {
 
     #[test]
     fn a_wide_walkers_marks_before_its_search() {
+        let no_change = |_: Cell| false;
         // A clear line marks nothing.
-        assert!(wide_marks((5, 4), (5, 2), 1, fenced).is_empty());
+        assert!(wide_marks((5, 4), (5, 2), 1, true, fenced, no_change).is_empty());
         // Failing at once by the fence: the squares of its line to the fence, the three by three
         // about its next cells to four steps, and the five by five about it.
-        let marks = wide_marks((5, 8), (5, 14), 1, fenced);
+        let marks = wide_marks((5, 8), (5, 14), 1, true, fenced, no_change);
         for cell in [(3, 6), (7, 10), (4, 9), (6, 9), (4, 11), (6, 12)] {
             assert!(marks.contains(&cell), "{cell:?}");
         }
         assert!(!marks.contains(&(5, 13)) && !marks.contains(&(8, 8)));
         // Failing far down its line: the squares to the fence, no three by three past it.
-        let far = wide_marks((5, 2), (5, 14), 1, fenced);
+        let far = wide_marks((5, 2), (5, 14), 1, true, fenced, no_change);
         assert!(far.contains(&(6, 10)) && far.contains(&(3, 0)) && !far.contains(&(5, 11)));
         // A straight step after the first counts one: failing at the second, one cell more.
-        assert!(wide_marks((5, 7), (5, 14), 1, fenced).contains(&(5, 11)));
+        assert!(wide_marks((5, 7), (5, 14), 1, true, fenced, no_change).contains(&(5, 11)));
         // Across, the same, the fence turned along a column.
         let turned = |(x, y): Cell| fenced((y, x));
-        assert!(wide_marks((7, 5), (14, 5), 1, turned).contains(&(11, 5)));
-        assert!(wide_marks((8, 5), (14, 5), 1, turned).contains(&(12, 5)));
+        assert!(wide_marks((7, 5), (14, 5), 1, true, turned, no_change).contains(&(11, 5)));
+        assert!(wide_marks((8, 5), (14, 5), 1, true, turned, no_change).contains(&(12, 5)));
         // A diagonal step counts two, before the line fails and after.
         let corner = |cell: Cell| cell != (8, 8);
-        assert!(!wide_marks((5, 5), (11, 11), 1, corner).contains(&(9, 9)));
+        assert!(!wide_marks((5, 5), (11, 11), 1, true, corner, no_change).contains(&(9, 9)));
         let first = |cell: Cell| cell != (7, 7);
-        let after = wide_marks((5, 5), (11, 11), 1, first);
+        let after = wide_marks((5, 5), (11, 11), 1, true, first, no_change);
         assert!(after.contains(&(8, 8)) && !after.contains(&(9, 9)));
+        // Diagonal step tests both side-corner squares (`0x4FB038`, `0x4FB079`): (7, 4) lies only
+        // in square((6, 5), 1), and (4, 7) lies only in square((5, 6), 1).
+        let side_x = wide_marks((5, 5), (6, 6), 1, true, |c| c != (7, 4), no_change);
+        assert!(side_x.contains(&(7, 4)) && side_x.contains(&(3, 3)));
+        let side_y = wide_marks((5, 5), (6, 6), 1, true, |c| c != (4, 7), no_change);
+        assert!(side_y.contains(&(4, 7)) && side_y.contains(&(3, 3)));
+        // Floor-change cells (`0x4F87C0`) are skipped by both the line test and mark writes
+        // (including post-failure 3×3 and 5×5 around `from`).
+        let stair = |c: Cell| c == (6, 5) || c == (4, 4) || c == (5, 9);
+        assert!(wide_marks((5, 5), (5, 7), 1, true, |c| c != (6, 5), stair).is_empty());
+        let forced_stair = wide_marks((5, 5), (5, 14), 1, false, |_| true, stair);
+        assert!(forced_stair.contains(&(3, 3)));
+        assert!(forced_stair.contains(&(5, 8)));
+        assert!(!forced_stair.contains(&(4, 4)));
+        assert!(!forced_stair.contains(&(5, 9)));
+        // Forced search (`line == false`) returns 3×3 + 5×5 marks even on clear ground, stopping
+        // at MARKED_STEPS = 4 (first straight step counts 2, next two count 1 each: steps 1..=3).
+        let forced = wide_marks((5, 5), (5, 14), 1, false, |_| true, no_change);
+        assert!(forced.contains(&(3, 3)));
+        assert!(forced.contains(&(5, 9)));
+        assert!(!forced.contains(&(5, 10)));
     }
 
     #[test]
@@ -1293,13 +1353,16 @@ mod tests {
         let chest = (5, 5);
         let closed = |cell: Cell| cell != chest;
         // A target it may step into stays.
-        assert_eq!(goal((0, 0), (5, 6), closed), Goal::Cell((5, 6)));
+        assert_eq!(goal((0, 0), (5, 6), true, closed), Goal::Cell((5, 6)));
         // A closed one is reached beside it, whichever side the way comes to first.
-        assert_eq!(goal((0, 5), chest, closed), Goal::Around(chest));
-        assert_eq!(goal((0, 5), chest, |_| false), Goal::Around(chest));
-        // The walker beside it: no search, whatever comes before its cell in the order.
-        assert_eq!(goal((6, 6), chest, closed), Goal::Beside);
-        assert_eq!(goal((4, 4), chest, closed), Goal::Beside);
+        assert_eq!(goal((0, 5), chest, true, closed), Goal::Around(chest));
+        assert_eq!(goal((0, 5), chest, true, |_| false), Goal::Around(chest));
+        // The walker beside it on the same floor: no search.
+        assert_eq!(goal((6, 6), chest, true, closed), Goal::Beside);
+        assert_eq!(goal((4, 4), chest, true, closed), Goal::Beside);
+        // 2D-adjacent on a different floor must still search around (to reach stairs/exits).
+        assert_eq!(goal((6, 6), chest, false, closed), Goal::Around(chest));
+        assert_eq!(goal((5, 6), chest, false, closed), Goal::Around(chest));
     }
 
     #[test]

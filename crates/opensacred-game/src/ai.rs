@@ -1039,6 +1039,17 @@ pub(crate) fn way_to(here: Vec3, level: Level, to: Spot, heights: &Heights) -> b
     way_onto(here, level, (to, None), heights)
 }
 
+/// [`way_to`] for a walker of wide radius `radius` (`ways::radius`, `0x4F9410`).
+pub(crate) fn way_to_wide(
+    here: Vec3,
+    level: Level,
+    to: Spot,
+    radius: i32,
+    heights: &Heights,
+) -> bool {
+    way_onto_wide(here, level, (to, None), radius, heights)
+}
+
 /// [`way_to`], onto the level `onto` where it is given: a follower's step off's floor (#1013).
 pub(crate) fn way_onto(
     here: Vec3,
@@ -1046,19 +1057,70 @@ pub(crate) fn way_onto(
     (to, onto): (Spot, Option<Level>),
     heights: &Heights,
 ) -> bool {
+    way_onto_wide(here, level, (to, onto), 0, heights)
+}
+
+/// [`way_onto`] for a walker of wide radius `radius` (`ways::radius`, `0x4FABE0`, `0x4F9410`):
+/// tests `ways::nearer` on the target's floor (`heights.on_floor(cell, floor)`) and applies
+/// wide-walker marks and corner checks when `radius > 0`.
+pub(crate) fn way_onto_wide(
+    here: Vec3,
+    level: Level,
+    (to, onto): (Spot, Option<Level>),
+    radius: i32,
+    heights: &Heights,
+) -> bool {
     let from = paths::cell_of(here.x, here.z);
+    let floor = heights.floor_number(onto.unwrap_or(level));
     // Not followed (#6160): 0x4FABE0 returns no way whenever the walker's or target's cell lies
     // outside 0..6400 (0x1900) along either axis.
     let to = opensacred_rules::ways::nearer(from, paths::cell_of(to.x, to.y), |cell| {
-        heights.walkable_on(cell, level)
+        heights.walkable_on(cell, heights.on_floor(cell, floor))
     });
+    let start_floor = heights.floor_number(level);
+    let goal = heights.floor_number(heights.on_floor(to, floor));
+    let at_floor = |other, at: Level| {
+        if heights.floor(at).is_some() {
+            heights.on_floor(other, heights.floor_number(at))
+        } else {
+            at
+        }
+    };
+    let marks = (radius > 0).then(|| {
+        opensacred_rules::ways::wide_marks(
+            from,
+            to,
+            radius,
+            start_floor == goal,
+            |other| heights.walkable_on(other, at_floor(other, level)),
+            |other| heights.floor_change(other, start_floor).is_some(),
+        )
+    });
+    if let Some(marks) = &marks
+        && marks.is_empty()
+        && start_floor == goal
+        && onto.is_none_or(|onto| heights.on_floor(to, floor) == onto)
+    {
+        return true;
+    }
     // Not followed (#6155): 0x4F8AF0 and 0x4F9410 ask 0x4F8560 first so an NPC ordered to a closed
     // cell paths beside it or stops when already adjacent.
     paths::path_onto(
         (from, (level, false)),
         to,
         |(at, _)| onto.is_none_or(|onto| at == onto),
-        |place| heights.neighbours(place),
+        |place| {
+            let mut next = heights.neighbours(place);
+            if let Some(marks) = &marks {
+                next.retain(|&(cell, (at, _))| {
+                    marks.contains(&cell)
+                        || opensacred_rules::ways::wide_passes(cell, radius, |other| {
+                            heights.walkable_on(other, at_floor(other, at))
+                        })
+                });
+            }
+            next
+        },
     )
     .is_some()
 }
@@ -1534,7 +1596,8 @@ fn think(
         };
         // A way to its target, round the cells that may not be walked on and through the doors
         // (`0x4F7710` at `0x544217`).
-        let reached = |to: Spot| way_to(here, way.level, to, &heights);
+        let radius = opensacred_rules::ways::radius(mind.creature);
+        let reached = |to: Spot| way_to_wide(here, way.level, to, radius, &heights);
         let thought = mind.think(&senses, clear, door, reached, &mut minds.rng);
         if let (true, Some(found)) = (thought.door, found) {
             go_for_door(

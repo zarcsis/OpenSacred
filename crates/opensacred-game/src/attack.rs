@@ -21,7 +21,7 @@ use crate::npcs::Dies;
 use crate::spawning::Rng;
 
 /// Whether the left button's press went to an attack: then it does not steer the hero while it
-/// is held (`hero::steer`).
+/// is held (`hero::steer_held`).
 #[derive(Resource, Default)]
 pub struct Aim(pub bool);
 

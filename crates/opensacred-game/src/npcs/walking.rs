@@ -589,13 +589,24 @@ pub fn walk(
             // is at, as the hero's (`hero::run`; docs/decisions/movement.md, "The search's goal on
             // the ground").
             let goal = heights.floor_number(heights.on_floor(end, floor));
-            let marks =
-                (radius > 0).then(|| ways::wide_marks(cell, end, radius, |at| free(at, level)));
+            let start_floor = start.1;
+            let marks = (radius > 0).then(|| {
+                ways::wide_marks(
+                    cell,
+                    end,
+                    radius,
+                    line && start_floor == goal,
+                    |at| free(at, heights.on_floor(at, start_floor)),
+                    |at| heights.floor_change(at, start_floor).is_some(),
+                )
+            });
             let wide = |place: &((i32, i32), Floored)| {
-                let (cell, (at, ..)) = *place;
+                let (cell, (_, place_floor, _)) = *place;
                 marks.as_ref().is_none_or(|marks| {
                     marks.contains(&cell)
-                        || ways::wide_passes(cell, radius, |other| open(other, at))
+                        || ways::wide_passes(cell, radius, |other| {
+                            free(other, heights.on_floor(other, place_floor))
+                        })
                 })
             };
             let neighbours = |place| {
@@ -609,11 +620,13 @@ pub fn walk(
                     !passes && crowd.stops(cell, at, entity, false)
                 })
             };
-            let lane = |cell, at| {
+            let lane = |cell, (at, place_floor, _): Floored| {
                 if radius == 0 {
                     free(cell, at)
                 } else {
-                    ways::square_passes(cell, radius, |other| free(other, at))
+                    ways::square_passes(cell, radius, |other| {
+                        free(other, heights.on_floor(other, place_floor))
+                    })
                 }
             };
             // Not followed (#6155): 0x4F8AF0 and 0x4F9410 ask 0x4F8560 first so an NPC ordered to
@@ -624,20 +637,13 @@ pub fn walk(
                 leg,
                 Some(goal),
                 line,
-                |cell, (at, ..)| lane(cell, at),
+                lane,
                 neighbours,
                 |(_, floor, _)| floor,
             )
             .map(|course| paths::Planned::new(leg, leg, course, here));
             match old {
-                Some(old) => old.again(
-                    found,
-                    here,
-                    start,
-                    |cell, (at, ..)| lane(cell, at),
-                    neighbours,
-                    |(_, floor, _)| floor,
-                ),
+                Some(old) => old.again(found, here, start, lane, neighbours, |(_, floor, _)| floor),
                 None => found,
             }
         };

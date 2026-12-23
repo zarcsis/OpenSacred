@@ -864,3 +864,74 @@ fn tracked_come_on_and_backwards_walk_evaluate_live_target_distance() {
         .length();
     assert!(final_d > 90.0 && final_d < 150.0, "{final_d}");
 }
+
+#[test]
+fn wide_walker_avoids_corner_offset_creature_outside_marks() {
+    // #6132: `npcs::walk`'s `wide` filter uses `free` (not `open`), so a creature standing at a
+    // corner offset of a wide walker's candidate cell outside the 5×5 / line marks blocks that
+    // gap and routes the troll (type 49, radius 1) through the alternate open 3-cell gap.
+    let mut sector = grass(0, 0);
+    for y in 9..=11 {
+        for x in 0..SIDE {
+            if !(12..=14).contains(&x) && !(18..=20).contains(&x) {
+                sector.cells[y * SIDE + x].ground = 0x41;
+            }
+        }
+    }
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let run_troll = |with_bystander: bool| {
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let mut app = walking(heights);
+        if with_bystander {
+            let bystander = app.world_mut().spawn_empty().id();
+            app.world_mut().resource_mut::<crowd::Crowd>().add(
+                (12, 11),
+                bystander,
+                crowd::InTheWay::of(0, 0, None),
+            );
+        }
+        let start = point((6, 6));
+        let target = point((6, 14));
+        let troll_mind = ai::Mind::new(start, 0x1, (true, false), None, [70.0, 140.0], (49, 2));
+        let troll = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                Walk::run(target, None, 140.0),
+                buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crowd::InTheWay::of(0, 0, None),
+                walker(),
+                troll_mind,
+            ))
+            .id();
+        app.update();
+        app.update();
+        let walk = app.world().get::<Walk>(troll).expect("troll walk");
+        match &walk.course.as_ref().expect("planned course").course {
+            paths::Course::Way(way, _) => way.iter().map(|&(cell, _)| cell).collect::<Vec<_>>(),
+            other => panic!("expected searched Course::Way, got {other:?}"),
+        }
+    };
+    let open_path = run_troll(false);
+    assert!(
+        open_path.contains(&(13, 10)),
+        "expected path through closer gap (13, 10), got {open_path:?}"
+    );
+    let blocked_path = run_troll(true);
+    assert!(
+        !blocked_path.contains(&(13, 10)),
+        "expected corner bystander at (12, 11) to block (13, 10), got {blocked_path:?}"
+    );
+    assert!(
+        blocked_path.contains(&(19, 10)),
+        "expected detour through open gap (19, 10), got {blocked_path:?}"
+    );
+}
