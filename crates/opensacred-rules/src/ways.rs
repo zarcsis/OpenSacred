@@ -10,7 +10,7 @@
 //! `opensacred-game` (`paths`, `crowd`) keeps the world's points, the cells that the creatures
 //! stand on and the systems that walk them; this module is the rules alone.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashSet;
 use std::hash::Hash;
 
 use crate::Cell;
@@ -18,6 +18,8 @@ use crate::Cell;
 /// The side of the window the search covers, in cells, around the start's cell (`0x421B90`): from
 /// half of it before the start's cell to one less after it along each axis.
 pub const WINDOW: i32 = 64;
+/// [`WINDOW`] as an array dimension for the search's fixed-window head table.
+const WINDOW_SIDE: usize = 64;
 /// The steps to a neighbour: the four sides, then the four corners.
 pub const STEPS: [(i32, i32); 8] = [
     (1, 0),
@@ -81,43 +83,69 @@ pub fn path_beside<L: Copy + Eq + Hash>(
 /// The places from `from` to the first place in a cell that `ends` takes on a layer that `arrives`
 /// takes, of the fewest steps, within the window around `from`'s cell; `None` where `to` lies
 /// outside the window or none is reached.
-fn search<L: Copy + Eq + Hash>(
+fn search<L: Copy + Eq>(
     from: (Cell, L),
     to: Cell,
     ends: impl Fn(Cell) -> bool,
     arrives: impl Fn(L) -> bool,
     neighbours: impl Fn((Cell, L)) -> Vec<(Cell, L)>,
 ) -> Option<Vec<(Cell, L)>> {
-    let inside = |cell: Cell| {
-        let (x, y) = (
-            cell.0 - from.0.0 + WINDOW / 2,
-            cell.1 - from.0.1 + WINDOW / 2,
-        );
-        (0..WINDOW).contains(&x) && (0..WINDOW).contains(&y)
+    const NONE: usize = usize::MAX;
+    let slot = |cell: Cell| -> Option<usize> {
+        let x = cell.0 - from.0.0 + WINDOW / 2;
+        let y = cell.1 - from.0.1 + WINDOW / 2;
+        if (0..WINDOW).contains(&x) && (0..WINDOW).contains(&y) {
+            let x = usize::try_from(x).ok()?;
+            let y = usize::try_from(y).ok()?;
+            Some(y * WINDOW_SIDE + x)
+        } else {
+            None
+        }
     };
-    if !inside(to) {
-        return None;
-    }
-    // Where each reached place was reached from.
-    let mut came = HashMap::from([(from, from)]);
-    let mut queue = VecDeque::from([from]);
-    while let Some(place) = queue.pop_front() {
+    slot(to)?;
+    // Head index into `nodes` for each cell in the window, chaining distinct layers at the same
+    // cell through each node's previous-layer index.
+    let mut heads = [NONE; WINDOW_SIDE * WINDOW_SIDE];
+    // Flat FIFO queue of visited `(place, parent_index, prev_layer_index)` entries.
+    let mut nodes: Vec<((Cell, L), usize, usize)> = Vec::new();
+    let start = slot(from.0)?;
+    heads[start] = 0;
+    nodes.push((from, NONE, NONE));
+    let mut head = 0;
+    while head < nodes.len() {
+        let place = nodes[head].0;
         if ends(place.0) && arrives(place.1) {
-            let mut way = vec![place];
-            let mut at = place;
-            while at != from {
-                at = *came.get(&at)?;
-                way.push(at);
+            let mut way = Vec::new();
+            let mut at = head;
+            while at != NONE {
+                let (step, parent, _) = nodes[at];
+                way.push(step);
+                at = parent;
             }
             way.reverse();
             return Some(way);
         }
         for next in neighbours(place) {
-            if inside(next.0) && !came.contains_key(&next) {
-                came.insert(next, place);
-                queue.push_back(next);
+            let Some(index) = slot(next.0) else {
+                continue;
+            };
+            let mut seen = false;
+            let mut cursor = heads[index];
+            while cursor != NONE {
+                if nodes[cursor].0.1 == next.1 {
+                    seen = true;
+                    break;
+                }
+                cursor = nodes[cursor].2;
+            }
+            if !seen {
+                let id = nodes.len();
+                let prev = heads[index];
+                heads[index] = id;
+                nodes.push((next, head, prev));
             }
         }
+        head += 1;
     }
     None
 }
@@ -1441,5 +1469,79 @@ mod tests {
         let one_side = |cell: Cell, on_floor: bool| !on_floor && cell == (10, 11);
         let points = DoorPoints::of((10, 10), (1.0, 0.0), one_side);
         assert_eq!(points.near((10.5, 6.0), false), Some((10, 11)));
+    }
+
+    #[test]
+    fn revisiting_a_cell_on_another_layer_keeps_each_layers_first_parent() {
+        use std::cell::RefCell;
+        use std::collections::HashMap;
+        // Cell (1, 0) is visited on layers 0, 1 and 2, then revisited on layers 0 and 1 via
+        // longer routes; each layer keeps its first parent and is expanded at most once.
+        let counts: RefCell<HashMap<(Cell, u8), usize>> = RefCell::new(HashMap::new());
+        let neighbours = |place: (Cell, u8)| -> Vec<(Cell, u8)> {
+            *counts.borrow_mut().entry(place).or_default() += 1;
+            match place {
+                ((0, 0), 0) => vec![((1, 0), 0), ((0, 1), 0)],
+                ((1, 0), 0) => vec![((0, 0), 0), ((1, 0), 1)],
+                ((0, 1), 0) => vec![((1, 1), 1), ((1, 0), 0)],
+                ((1, 0), 1) => vec![((2, 0), 1), ((1, 0), 2)],
+                ((1, 1), 1) => vec![((1, 0), 1), ((1, 0), 0)],
+                ((1, 0), 2) => vec![((2, 0), 2), ((1, 0), 0), ((1, 0), 1)],
+                _ => Vec::new(),
+            }
+        };
+        let to_one = path_onto(((0, 0), 0), (2, 0), |layer| layer == 1, neighbours);
+        assert_eq!(
+            to_one,
+            Some(vec![((0, 0), 0), ((1, 0), 0), ((1, 0), 1), ((2, 0), 1)])
+        );
+        let to_two = path_onto(((0, 0), 0), (2, 0), |layer| layer == 2, neighbours);
+        assert_eq!(
+            to_two,
+            Some(vec![
+                ((0, 0), 0),
+                ((1, 0), 0),
+                ((1, 0), 1),
+                ((1, 0), 2),
+                ((2, 0), 2),
+            ])
+        );
+        // Unreachable target exhausts the graph; every reachable `(cell, layer)` is expanded once.
+        counts.borrow_mut().clear();
+        assert_eq!(path_onto(((0, 0), 0), (3, 0), |_| true, neighbours), None);
+        let counts = counts.borrow();
+        assert_eq!(counts.get(&((0, 0), 0)), Some(&1));
+        assert_eq!(counts.get(&((1, 0), 0)), Some(&1));
+        assert_eq!(counts.get(&((1, 0), 1)), Some(&1));
+        assert_eq!(counts.get(&((1, 0), 2)), Some(&1));
+    }
+
+    #[test]
+    fn search_window_bounds_accept_edges_and_reject_outside_steps() {
+        let open = |(cell, ()): (Cell, ())| {
+            STEPS
+                .iter()
+                .map(|&(dx, dy)| ((cell.0 + dx, cell.1 + dy), ()))
+                .collect()
+        };
+        let start = (10, 20);
+        // All four edges of the 64 × 64 window around `start` (`-32..=31`) are reachable.
+        for target in [(-22, 20), (41, 20), (10, -12), (10, 51), (-22, -12)] {
+            let way = path((start, ()), target, open).expect("edge cell inside window");
+            assert_eq!(way.first(), Some(&(start, ())));
+            assert_eq!(way.last(), Some(&(target, ())));
+        }
+        // One cell past each edge lies outside the window.
+        for outside in [(-23, 20), (42, 20), (10, -13), (10, 52)] {
+            assert_eq!(path((start, ()), outside, open), None, "{outside:?}");
+        }
+        // A target inside the window whose only route steps out of the window is unreachable.
+        let bridge_outside = |(cell, ()): (Cell, ())| match cell {
+            (10, 20) => vec![((10, 51), ())],
+            (10, 51) => vec![((10, 52), ())],
+            (10, 52) => vec![((11, 51), ())],
+            _ => Vec::new(),
+        };
+        assert_eq!(path((start, ()), (11, 51), bridge_outside), None);
     }
 }
