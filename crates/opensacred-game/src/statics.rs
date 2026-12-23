@@ -615,18 +615,24 @@ pub(crate) fn sprite_file(width: usize, height: usize, rgba: &[u8]) -> Vec<u8> {
 type Placed = HashMap<u32, (usize, usize, usize)>;
 
 /// A page of a sector's sprites: their images side by side in rows, each at multiples of
-/// [`SPRITE_ALIGN`], and its levels, each half the one before, of the sprites' own levels
-/// (#839). The shader keeps its samples within each sprite's rectangle.
+/// [`SPRITE_ALIGN`], and its [`SPRITE_LEVELS`] mip levels packed back to back in [`Self::pixels`],
+/// each half the one before, of the sprites' own levels (#839). The shader keeps its samples
+/// within each sprite's rectangle.
 struct Page {
     width: usize,
     height: usize,
-    levels: Vec<Vec<u8>>,
+    pixels: Vec<u8>,
 }
 
+#[cfg(test)]
 impl Page {
-    /// Its levels one after another, as the GPU's texture takes them.
-    fn pixels(&self) -> Vec<u8> {
-        self.levels.concat()
+    /// The texels of mip level `n` inside [`Self::pixels`].
+    fn level(&self, n: usize) -> &[u8] {
+        let offset: usize = (0..n)
+            .map(|k| 4 * (self.width >> k) * (self.height >> k))
+            .sum();
+        let len = 4 * (self.width >> n) * (self.height >> n);
+        &self.pixels[offset..offset + len]
     }
 }
 
@@ -669,25 +675,30 @@ fn pack(sprites: &BTreeMap<u32, Assembled>, spread: Spread) -> (Vec<Page>, Place
         |(height, on)| {
             // A whole multiple of the alignment tall, so that each level halves the one before.
             let height = height.max(1).next_multiple_of(SPRITE_ALIGN);
-            let mut levels: Vec<Vec<u8>> = (0..SPRITE_LEVELS)
-                .map(|n| vec![0; 4 * (PAGE >> n) * (height >> n)])
-                .collect();
+            let mut offsets = [0usize; SPRITE_LEVELS];
+            let mut total = 0usize;
+            for (n, offset) in offsets.iter_mut().enumerate() {
+                *offset = total;
+                total += 4 * (PAGE >> n) * (height >> n);
+            }
+            let mut pixels = vec![0; total];
             for (id, x, y) in on {
                 let sprite = &sprites[&id];
-                for (n, (level, image)) in levels.iter_mut().zip(&sprite.levels).enumerate() {
+                for (n, (&offset, image)) in offsets.iter().zip(&sprite.levels).enumerate() {
                     let (width, rows) = (sprite.stride.0 >> n, sprite.stride.1 >> n);
                     let (x, y) = (x >> n, y >> n);
+                    let page_width = PAGE >> n;
                     for row in 0..rows {
                         let from = 4 * row * width;
-                        let at = 4 * ((y + row) * (PAGE >> n) + x);
-                        level[at..at + 4 * width].copy_from_slice(&image[from..from + 4 * width]);
+                        let at = offset + 4 * ((y + row) * page_width + x);
+                        pixels[at..at + 4 * width].copy_from_slice(&image[from..from + 4 * width]);
                     }
                 }
             }
             Page {
                 width: PAGE,
                 height,
-                levels,
+                pixels,
             }
         },
     );
@@ -1362,17 +1373,15 @@ pub fn build(
                 height: u32::try_from(page.height)?,
                 depth_or_array_layers: 1,
             };
-            let first = page.levels.first().cloned().unwrap_or_default();
-            let mut image = Image::new(
+            let mut image = Image::new_uninit(
                 size,
                 TextureDimension::D2,
-                first,
                 TextureFormat::Rgba8UnormSrgb,
                 RenderAssetUsages::RENDER_WORLD,
             );
             // The page's levels, which the shader takes by the zoom (#839).
-            image.texture_descriptor.mip_level_count = u32::try_from(page.levels.len())?;
-            image.data = Some(page.pixels());
+            image.texture_descriptor.mip_level_count = u32::try_from(SPRITE_LEVELS)?;
+            image.data = Some(page.pixels);
             Ok(Staged::Waiting(image))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -2484,21 +2493,23 @@ pub(crate) mod tests {
         assert_eq!(pages.len(), 1);
         let page = &pages[0];
         assert_eq!((page.width, page.height), (PAGE, SPRITE_ALIGN));
-        assert_eq!(page.levels.len(), SPRITE_LEVELS);
-        for (n, level) in page.levels.iter().enumerate() {
-            assert_eq!(level.len(), 4 * (page.width >> n) * (page.height >> n));
+        let expected_bytes: usize = (0..SPRITE_LEVELS)
+            .map(|n| 4 * (page.width >> n) * (page.height >> n))
+            .sum();
+        assert_eq!(page.pixels.len(), expected_bytes);
+        for n in 0..SPRITE_LEVELS {
+            assert_eq!(
+                page.level(n).len(),
+                4 * (page.width >> n) * (page.height >> n)
+            );
         }
-        assert_eq!(
-            page.pixels().len(),
-            page.levels.iter().map(Vec::len).sum::<usize>()
-        );
         let (_, x1, y1) = placed[&1];
         let (_, x2, y2) = placed[&2];
         assert!([x1, y1, x2, y2].iter().all(|v| v % SPRITE_ALIGN == 0));
         assert!(x1 + 16 <= x2 || x2 + 8 <= x1 || y1 != y2);
         let at = |n: usize, x: usize, y: usize| {
             let at = 4 * (y * (page.width >> n) + x);
-            &page.levels[n][at..at + 4]
+            &page.level(n)[at..at + 4]
         };
         for n in 0..SPRITE_LEVELS {
             assert_eq!(at(n, (x1 + 15) >> n, (y1 + 7) >> n), red, "level {n}");
