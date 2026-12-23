@@ -342,6 +342,16 @@ impl Mind {
         self.foe = None;
     }
 
+    /// Stops the creature where it stands (`0x54E6D0`, [`minds::Mind::stopped`]), dropping its
+    /// door, house-entry, trader-visit and foe targets.
+    pub fn stop(&mut self) {
+        self.thinks.stopped();
+        self.opening = None;
+        self.entering = None;
+        self.visiting = None;
+        self.foe = None;
+    }
+
     /// A queued `Wait` sets or clears `deaf` and stops any non-zero AI state
     /// ([`minds::Mind::waits`]), dropping its door, house-entry, trader-visit and foe targets when
     /// it stops a busy state.

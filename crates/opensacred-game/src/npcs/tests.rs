@@ -18,6 +18,7 @@ mod queue_wait_attack;
 mod regrouping;
 mod restating;
 mod saves;
+mod spawns_and_orders;
 mod standing;
 mod teleport_morph;
 mod walking;
@@ -3944,7 +3945,7 @@ fn the_start_places_the_npcs_of_the_quests_sections_it_ran() {
     let named = positions(records.iter().copied());
     assert_eq!(position(ops, &named), Some(((3370, 2524, 0), 0)));
     let targets = goto_targets(&records);
-    assert_eq!(targets["res:17095"], (3237, 2514, 0));
+    assert_eq!(targets["res:17095"], ((3237, 2514, 0), false));
     // A record of two names sends the creature of its last (`0x49E210`, #3240).
     let twice = Record {
         kind: NPC_GOTO,
@@ -3966,7 +3967,7 @@ fn the_start_places_the_npcs_of_the_quests_sections_it_ran() {
     let targets = goto_targets(&[&twice]);
     assert_eq!(
         (targets.get("anducar"), targets.get("hero")),
-        (Some(&(10, 20, 0)), None)
+        (Some(&((10, 20, 0), false)), None)
     );
 }
 

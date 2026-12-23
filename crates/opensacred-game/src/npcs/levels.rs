@@ -591,16 +591,29 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
         let rules = &npcs.fight;
         let mut creatures = world.query::<(
             &Transform,
-            (&mut ai::Mind, &mut fight::Health, &mut fight::Combat),
+            (
+                Option<&mut ai::Mind>,
+                Option<&mut Stashed>,
+                Option<&mut Corpse>,
+                Has<Dies>,
+            ),
+            (&mut fight::Health, &mut fight::Combat),
             (&Arms, &mut Npc),
             (&mut fight::Ranked, Option<&crate::effects::Effects>),
         )>();
         let Ok((
             transform,
-            (mut mind, mut health, mut combat),
+            (mind, stashed, corpse, dead),
+            (mut health, mut combat),
             (arms, mut npc),
             (mut ranked, effects),
         )) = creatures.get_mut(world, entity)
+        else {
+            return;
+        };
+        let Some(mind) = mind
+            .map(bevy::prelude::Mut::into_inner)
+            .or_else(|| stashed.map(|s| &mut s.into_inner().mind))
         else {
             return;
         };
@@ -637,13 +650,19 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
         let regenerates = relevel(
             grade,
             rank,
-            (&mut *mind, &mut *health, &mut *combat, &mut *npc),
+            (mind, &mut *health, &mut *combat, &mut *npc),
             arms,
             rules,
             &effects
                 .map(crate::effects::Effects::list)
                 .unwrap_or_default(),
         );
+        if dead {
+            health.current = 0;
+            if let Some(mut corpse) = corpse {
+                corpse.flags = mind.flags;
+            }
+        }
         let (creature, big) = (mind.creature, mind.big);
         let mut made = world.entity_mut(entity);
         made.insert(regenerates);

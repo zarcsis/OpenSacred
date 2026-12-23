@@ -492,15 +492,13 @@ pub(super) fn spawn(
             } else {
                 level
             };
-            entity.insert(
-                Walk::to(
-                    iso::ground(tx as f32 + 0.5, ty as f32 + 0.5),
-                    level,
-                    speed * pace,
-                )
-                .onto(onto)
-                .idle(),
-            );
+            let to = iso::ground(tx as f32 + 0.5, ty as f32 + 0.5);
+            let walk = if placement.walk_strolls {
+                Walk::to(to, level, speed * pace)
+            } else {
+                Walk::run(to, level, speed * pace)
+            };
+            entity.insert(walk.onto(onto).idle());
         }
     }
     let id = entity.id();

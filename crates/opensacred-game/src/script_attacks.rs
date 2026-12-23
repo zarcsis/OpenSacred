@@ -130,11 +130,13 @@ enum Target {
     Creature(Entity),
 }
 
-/// Carries out the scripts' `Attack`s.
+/// Carries out the scripts' `Attack`s (`0x4A2B40`): group paths empty the attacker's and
+/// target's script queues before sending them into combat.
 fn attack(
+    mut commands: Commands,
     mut attacks: ResMut<ScriptAttacks>,
     mut dice: ResMut<Dice>,
-    heroes: Query<(), With<Body>>,
+    heroes: Query<Entity, With<Body>>,
     mut creatures: Creatures,
 ) {
     if attacks.0.is_empty() {
@@ -160,16 +162,16 @@ fn attack(
         };
         let attackers = party(&attack.attacker);
         let members = party(&attack.target);
-        // Not followed (#6055): unqueued group Attack empties attacker/target queues (0x4A2B40),
-        // queued artless Attack stops the creature (0x4FE81B), and 0x67 accepts all spells < 1000
-        // and weapon arts > 1000 (0x53027B).
+        let hero = heroes.iter().next();
+        let has_group =
+            matches!(attack.attacker, Party::Group(_)) || matches!(attack.target, Party::Group(_));
         let groups = matches!(
             (&attack.attacker, &attack.target),
             (Party::Group(_), Party::Group(_))
         );
         for attacker in attackers {
             let target = match &attack.target {
-                Party::Hero if !heroes.is_empty() => Target::Hero,
+                Party::Hero if hero.is_some() => Target::Hero,
                 Party::Hero => continue,
                 Party::Named(_) => match members.first() {
                     Some(&member) => Target::Creature(member),
@@ -188,6 +190,21 @@ fn attack(
             };
             if Target::Creature(attacker) == target {
                 continue;
+            }
+            if has_group {
+                commands
+                    .entity(attacker)
+                    .remove::<crate::npcs::ScriptQueue>();
+                match target {
+                    Target::Creature(entity) => {
+                        commands.entity(entity).remove::<crate::npcs::ScriptQueue>();
+                    }
+                    Target::Hero => {
+                        if let Some(hero) = hero {
+                            commands.entity(hero).remove::<crate::npcs::ScriptQueue>();
+                        }
+                    }
+                }
             }
             send(attacker, target, groups, &mut creatures);
         }
@@ -759,6 +776,55 @@ mod tests {
             (left - spells::TELEPORT_TIME / 2.0).abs() < 1e-5,
             "expected {}, got {left}",
             spells::TELEPORT_TIME / 2.0
+        );
+    }
+
+    #[test]
+    fn group_attack_empties_attacker_and_target_script_queues() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ScriptAttacks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, attack);
+        let attacker = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, true),
+                    Some(SCRIPT_GROUP | 10),
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                crate::npcs::ScriptQueue::default(),
+            ))
+            .id();
+        let target = app
+            .world_mut()
+            .spawn((
+                ScriptName("target".into()),
+                Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 3)),
+                crate::npcs::ScriptQueue::default(),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<ScriptAttacks>()
+            .0
+            .push(crate::npcs::ScriptAttack {
+                attacker: Party::Group(10),
+                target: Party::Named("target".into()),
+            });
+        app.update();
+        assert!(
+            app.world()
+                .get::<crate::npcs::ScriptQueue>(attacker)
+                .is_none()
+        );
+        assert!(
+            app.world()
+                .get::<crate::npcs::ScriptQueue>(target)
+                .is_none()
         );
     }
 }

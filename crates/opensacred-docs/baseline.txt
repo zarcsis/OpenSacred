@@ -79,7 +79,7 @@ address crates/opensacred-game/src/npcs/objects.rs 1
 address crates/opensacred-game/src/npcs/placing.rs 1
 address crates/opensacred-game/src/npcs/queue.rs 5
 address crates/opensacred-game/src/npcs/reading.rs 1
-address crates/opensacred-game/src/npcs/records.rs 5
+address crates/opensacred-game/src/npcs/records.rs 4
 address crates/opensacred-game/src/npcs/running.rs 1
 address crates/opensacred-game/src/npcs/states.rs 4
 address crates/opensacred-game/src/npcs/walking.rs 2

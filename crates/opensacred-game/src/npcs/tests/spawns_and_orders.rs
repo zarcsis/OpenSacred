@@ -1,0 +1,448 @@
+//! Tests of dead-member `SetGroupState` (`#6040`), `CreateNPC`/`CreateObj` duplicate-name
+//! handling, creature 86 layer-2 hostility clearing and `Enter` `DETAILLEVEL` gating (`#6050`),
+//! queued artless `Attack` stop and all-spell `cast_by` (`#6055`), and unqueued / start-time
+//! `NPC_Goto` run-by-default vs `0x66` walk (`#6060`).
+
+use std::collections::VecDeque;
+
+use bevy::asset::AssetApp;
+
+use super::*;
+
+fn script_app(npcs: Npcs) -> App {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<Heights>()
+        .init_resource::<AreaChanges>()
+        .init_resource::<Morphs>()
+        .init_resource::<ScriptAttacks>()
+        .init_resource::<crate::creature_casts::PendingCasts>()
+        .init_resource::<fight::Experience>()
+        .init_resource::<crate::scripts::WorldRecords>()
+        .add_message::<crate::scripts::ScriptLine>()
+        .add_message::<crate::scripts::Partikel>()
+        .add_message::<crate::cast_sights::ScriptSights>()
+        .add_message::<crate::pickup::Taken>()
+        .add_message::<sfx::Play>()
+        .insert_resource(Streamer::empty(std::sync::Arc::new(
+            crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world: opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                shadows: None,
+            },
+        )))
+        .insert_resource(npcs)
+        .add_systems(Update, script_records);
+    app
+}
+
+fn test_item(slot: u32, kind: u8, name: &str) -> Item {
+    Item {
+        slot,
+        kind,
+        class: 0,
+        subclass: 0,
+        name: name.to_owned(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0; 8],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    }
+}
+
+#[test]
+fn set_group_state_outside_0x51_updates_dead_in_world_members() {
+    let op = |tag, value| Operand { tag, value };
+    let mut npcs = bare_npcs();
+    npcs.dialogues = vec![String::new(), "dlg_after".into()];
+    let mut app = script_app(npcs);
+
+    let mut mind = ai::Mind::new(
+        Vec3::ZERO,
+        0,
+        (false, true),
+        Some(SCRIPT_GROUP | 77),
+        [70.0, 180.0],
+        (76, 3),
+    );
+    mind.side = 3;
+    let dead = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(iso::ground(10.5, 10.5)),
+            Dies {
+                played: true,
+                ..Dies::default()
+            },
+            Stashed {
+                mind,
+                way: crowd::InTheWay::of(0, 0, None),
+                lain: 1.0,
+            },
+            Corpse {
+                creature: 76,
+                class: 3,
+                dialogue: false,
+                level: None,
+                hostile: false,
+                flags: 0,
+                spell: 0,
+            },
+        ))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<crate::scripts::WorldRecords>()
+        .0
+        .push(Record {
+            kind: SET_GROUP_STATE,
+            body: Body::Operands(vec![
+                op(GROUP, Value::I32(77)),
+                op(0x08, Value::Marker),
+                op(DIALOGUE, Value::Str("dlg_after".into())),
+                op(ON_DEATH, Value::Str("tot_dead".into())),
+                op(RISES, Value::I32(1)),
+                op(0x01, Value::Str("res:19999".into())),
+            ]),
+        });
+    app.update();
+
+    let world = app.world();
+    let stashed = world.get::<Stashed>(dead).unwrap();
+    assert!(stashed.mind.hostile());
+    assert!(stashed.mind.dialogue);
+    let corpse = world.get::<Corpse>(dead).unwrap();
+    assert!(corpse.hostile);
+    assert!(corpse.dialogue);
+    assert_eq!(
+        world.get::<Talk>(dead).map(|t| t.0.as_str()),
+        Some("dlg_after")
+    );
+    assert!(world.get::<RisesAgain>(dead).is_some());
+    assert_eq!(world.get::<Called>(dead).map(|c| c.0), Some(19999));
+    let mut expected = DeathFunctions::default();
+    expected.add("tot_dead");
+    assert_eq!(world.get::<OnDeath>(dead).map(|d| &d.0), Some(&expected));
+}
+
+#[test]
+fn create_npc_duplicate_teleports_and_create_obj_duplicate_destroys_older() {
+    let op = |tag, value| Operand { tag, value };
+    let mut npcs = bare_npcs();
+    npcs.makers.items.insert(76, test_item(76, 2, "NPC"));
+    npcs.makers.items.insert(500, test_item(500, 34, "BOX"));
+    npcs.makers
+        .models
+        .insert("NPC".to_owned(), "npc.glb".to_owned());
+    npcs.makers
+        .models
+        .insert("BOX".to_owned(), "box.glb".to_owned());
+    npcs.slots
+        .insert("npc.glb".to_owned(), motions::Slots::default());
+    npcs.slots
+        .insert("box.glb".to_owned(), motions::Slots::default());
+    npcs.spawned.insert((0, 0));
+    let mut app = script_app(npcs);
+
+    let existing_npc = app
+        .world_mut()
+        .spawn((
+            ScriptName("giver".into()),
+            Transform::from_translation(iso::ground(5.5, 5.5)),
+            ai::Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 3)),
+        ))
+        .id();
+    let older_obj = app
+        .world_mut()
+        .spawn((
+            ObjectName("barrel".into()),
+            Transform::from_translation(iso::ground(6.5, 6.5)),
+        ))
+        .id();
+
+    app.world_mut()
+        .resource_mut::<crate::scripts::WorldRecords>()
+        .0
+        .extend([
+            Record {
+                kind: CREATE_NPC,
+                body: Body::Operands(vec![
+                    op(0x01, Value::Str("giver".into())),
+                    op(0x02, Value::I32(76)),
+                    op(0x04, Value::I32x3([30, 40, 0])),
+                ]),
+            },
+            Record {
+                kind: CREATE_OBJ,
+                body: Body::Operands(vec![
+                    op(0x01, Value::Str("barrel".into())),
+                    op(0x02, Value::I32(500)),
+                    op(0x04, Value::I32x3([35, 45, 0])),
+                ]),
+            },
+        ]);
+    app.update();
+
+    let world = app.world();
+    let pos = world.get::<Transform>(existing_npc).unwrap().translation;
+    assert_eq!(crate::paths::cell_of(pos.x, pos.z), (30, 40));
+    assert!(world.get_entity(older_obj).is_err());
+    let npcs = world.resource::<Npcs>();
+    // Duplicate `CreateNPC` added no second placement; only the replacement `CreateObj` was added.
+    assert_eq!(npcs.placements.len(), 1);
+    assert!(npcs.placements[0].object);
+    assert_eq!(npcs.placements[0].cell, (35, 45));
+}
+
+#[test]
+fn create_npc_clears_hostility_on_creature_86_at_3275_4108_layer_2() {
+    let op = |tag, value| Operand { tag, value };
+    let mut npcs = bare_npcs();
+    npcs.makers.items.insert(86, test_item(86, 2, "GUARD86"));
+    npcs.makers
+        .models
+        .insert("GUARD86".to_owned(), "g86.glb".to_owned());
+    npcs.makers.classes.insert(86, 3);
+    npcs.slots
+        .insert("g86.glb".to_owned(), motions::Slots::default());
+
+    let mut make = |cell: [i32; 3]| {
+        let rec = Record {
+            kind: CREATE_NPC,
+            body: Body::Operands(vec![
+                op(0x02, Value::I32(86)),
+                op(0x04, Value::I32x3(cell)),
+                op(0x08, Value::Marker),
+            ]),
+        };
+        let Body::Operands(ops) = &rec.body else {
+            unreachable!();
+        };
+        npcs.makers
+            .placement(
+                &rec,
+                ops,
+                Origin::default(),
+                (&Places::default(), &HashMap::new()),
+                &mut npcs.slots,
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let cleared = make([3275, 4108, 2]);
+    assert!(!minds::hostile_to_heroes(cleared.side, 86));
+    let other_layer = make([3275, 4108, 0]);
+    assert!(minds::hostile_to_heroes(other_layer.side, 86));
+}
+
+#[test]
+fn enter_unnamed_non_hostile_creature_skipped_at_detail_zero() {
+    let make_npcs = || {
+        let mut npcs = bare_npcs();
+        npcs.placements.push(Placement {
+            creature: (76, 0, 0x1),
+            side: 3, // peaceful
+            made: (true, true),
+            name: None,
+            cell: (10, 10),
+            ..Placement::default()
+        });
+        npcs.placements.push(Placement {
+            creature: (76, 0, 0x1),
+            side: 2, // hostile
+            made: (true, true),
+            name: None,
+            cell: (11, 10),
+            ..Placement::default()
+        });
+        npcs.placements.push(Placement {
+            creature: (76, 0, 0x1),
+            side: 3, // peaceful, named
+            made: (true, true),
+            name: Some("named_enter".into()),
+            cell: (12, 10),
+            ..Placement::default()
+        });
+        npcs.pending = vec![0, 1, 2];
+        npcs
+    };
+
+    let run = |detail: u8| -> usize {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<Gltf>()
+        .init_asset::<AnimationClip>()
+        .init_asset::<Image>()
+        .init_asset::<StandardMaterial>()
+        .init_resource::<Heights>()
+        .init_resource::<buildings::Buildings>()
+        .init_resource::<daynight::Dungeons>()
+        .init_resource::<fight::Experience>()
+        .init_resource::<drops::Survival>()
+        .insert_resource({
+            let mut settings = crate::settings::Settings::default();
+            settings.graphics.detail = detail;
+            settings
+        })
+        .insert_resource(Streamer::empty(std::sync::Arc::new(
+            crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world: opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                shadows: None,
+            },
+        )))
+        .insert_resource(make_npcs())
+        .add_systems(Update, place);
+        app.update();
+        app.world_mut()
+            .query::<&PlacementIndex>()
+            .iter(app.world())
+            .count()
+    };
+    assert_eq!(run(0), 2);
+    assert_eq!(run(2), 3);
+}
+
+#[test]
+fn queued_artless_attack_stops_creature_and_cast_by_accepts_all_spells() {
+    let op = |tag, value| Operand { tag, value };
+    let places = Places::default();
+    assert_eq!(
+        cast_by(
+            &[
+                op(0x01, Value::Str("res:10".into())),
+                op(ART, Value::Str("ECS_ICEBULLETS".into())),
+            ],
+            &places,
+        ),
+        Some(("res:10".into(), 34, CastAt::Hero))
+    );
+    assert_eq!(
+        cast_by(
+            &[
+                op(0x01, Value::Str("res:10".into())),
+                op(ART, Value::Str("ECS_BIGSUMMON 76".into())),
+            ],
+            &places,
+        ),
+        Some(("res:10".into(), 3, CastAt::Hero))
+    );
+    assert_eq!(
+        cast_by(
+            &[
+                op(0x01, Value::Str("res:10".into())),
+                op(ART, Value::Str("ECS_TELEPORT".into())),
+            ],
+            &places,
+        ),
+        None
+    );
+
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<WorldTick>()
+        .init_resource::<Heights>()
+        .add_message::<sfx::Play>()
+        .add_message::<crate::scripts::Partikel>()
+        .add_message::<crate::cast_sights::ScriptSights>()
+        .add_systems(Update, take_steps);
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.05);
+
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+    assert!(mind.send_at_hero());
+    assert!(mind.fighting());
+    let fighter = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(Vec3::ZERO),
+            mind,
+            Walk::run(Vec3::new(100.0, 0.0, 0.0), None, 180.0),
+            ScriptQueue(VecDeque::from([Queued::Other(ATTACK)])),
+        ))
+        .id();
+    app.update();
+
+    let world = app.world();
+    assert!(world.get::<Walk>(fighter).is_none());
+    assert!(!world.get::<ai::Mind>(fighter).unwrap().fighting());
+    assert!(world.get::<ScriptQueue>(fighter).is_none());
+}
+
+#[test]
+fn unqueued_and_start_npc_goto_run_by_default_and_walk_with_0x66() {
+    let op = |tag, value| Operand { tag, value };
+    let run_rec = Record {
+        kind: NPC_GOTO,
+        body: Body::Operands(vec![
+            op(0x01, Value::Str("runner".into())),
+            op(0x04, Value::I32x3([20, 20, 0])),
+        ]),
+    };
+    let stroll_rec = Record {
+        kind: NPC_GOTO,
+        body: Body::Operands(vec![
+            op(0x01, Value::Str("walker".into())),
+            op(0x04, Value::I32x3([20, 20, 0])),
+            op(STROLLS, Value::Marker),
+        ]),
+    };
+    let targets = goto_targets(&[&run_rec, &stroll_rec]);
+    assert_eq!(targets["runner"], ((20, 20, 0), false));
+    assert_eq!(targets["walker"], ((20, 20, 0), true));
+
+    let mut app = script_app(bare_npcs());
+    let runner = app
+        .world_mut()
+        .spawn((
+            ScriptName("runner".into()),
+            Transform::from_translation(iso::ground(1.5, 1.5)),
+            ai::Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 3)),
+        ))
+        .id();
+    let walker = app
+        .world_mut()
+        .spawn((
+            ScriptName("walker".into()),
+            Transform::from_translation(iso::ground(1.5, 1.5)),
+            ai::Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 3)),
+        ))
+        .id();
+    app.world_mut()
+        .resource_mut::<crate::scripts::WorldRecords>()
+        .0
+        .extend([run_rec, stroll_rec]);
+    app.update();
+
+    let world = app.world();
+    let run_walk = world.get::<Walk>(runner).unwrap();
+    assert!(run_walk.runs);
+    assert!((run_walk.speed - 180.0).abs() < 1e-3);
+    let stroll_walk = world.get::<Walk>(walker).unwrap();
+    assert!(!stroll_walk.runs);
+    assert!((stroll_walk.speed - 70.0).abs() < 1e-3);
+}
