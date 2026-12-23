@@ -23,6 +23,9 @@ pub(super) fn raised(spot: Vec2, height: f32) -> Vec3 {
     )
 }
 
+/// Horse class rows from `Balance.bin` tail table 4 (`HorseData:`), each `(class_id, [7 words])`.
+pub(super) type HorseRows = [(u32, [u32; 7])];
+
 /// Spawns the NPC or the object of `placement`: its model on its cell and level, an object's at
 /// its drawn position (`model_position`), turned to its heading, with its texture, its items, its
 /// shadow, its clips, its walk and its place in the others' way. An object that has no model (an
@@ -34,9 +37,9 @@ pub(super) fn spawn(
     heights: &Heights,
     states: &buildings::Buildings,
     assets: &AssetServer,
-    // The creature's level, the balance's values of its fight, and the templates of the items'
-    // values.
-    (grade, rules, templates): (u32, &fight::Rules, &fight::Templates),
+    // The creature's level, the balance's values of its fight, the templates of the items'
+    // values, and the horse data rows (`Balance.bin` tail table 4, #6143).
+    (grade, rules, templates, horses): (u32, &fight::Rules, &fight::Templates, &HorseRows),
 ) -> Entity {
     let (x, y) = placement.cell;
     let mut position = iso::ground(x as f32 + 0.5, y as f32 + 0.5);
@@ -358,6 +361,13 @@ pub(super) fn spawn(
         } else {
             grade
         };
+        let horse_pace = (placement.class == HORSES_CLASS)
+            .then(|| {
+                let class = opensacred_rules::horses::class(placement.horse_class);
+                opensacred_rules::horses::Row::of(horses, class)
+            })
+            .filter(|row| row.pace > 0)
+            .map(|row| row.pace_factor());
         let arms = Arms {
             base,
             plain: placement.plain,
@@ -390,6 +400,7 @@ pub(super) fn spawn(
                 })
                 .collect(),
             mounted: placement.rides,
+            horse_pace,
         };
         for (held, values) in &arms.holding {
             if let Some(values) = values {
@@ -418,8 +429,9 @@ pub(super) fn spawn(
             entity.insert(Dies::unkilled());
         }
         let (values, hits) = arms.fight(grade, rules);
-        // Its walk and run by its pace (`0x4F75F0`, #599).
-        let pace = values.0.pace_factor();
+        // Its walk and run by its pace (`0x4F75F0`, #599; horse-class pace from `Balance.bin`
+        // for horses, #6143).
+        let pace = arms.pace_of(&values);
         mind.speed = placement.speed[0] * pace;
         mind.run = placement.speed[1] * pace;
         mind.fly = minds::FLIES_AT * pace;
@@ -458,6 +470,7 @@ pub(super) fn spawn(
                 instrument: None,
                 hits,
                 pace,
+                time: 1.0,
                 stilled: None,
             },
             crowd::InTheWay::of(record_flags, word, level),

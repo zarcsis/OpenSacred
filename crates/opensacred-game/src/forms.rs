@@ -356,8 +356,11 @@ fn change(
             most,
             level,
         };
-        hero.pace = combat.pace_factor();
-        hero.speeds = form.speeds.map(|s| f32::from(s) * hero.pace * speed.0);
+        hero.set_speeds(
+            form.speeds,
+            speed.0,
+            combat.pace_factor_for(base.id, &list, &rules),
+        );
     }
 }
 

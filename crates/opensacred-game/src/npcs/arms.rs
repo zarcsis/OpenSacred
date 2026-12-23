@@ -22,9 +22,21 @@ pub struct Arms {
     /// Whether it rides a horse, a fill's rider seated as it is made (`npcs::seat_rider`), whose
     /// riding skill weighs its `A` multiplier (`0x552660`, #2385).
     pub(super) mounted: bool,
+    /// For a horse whose `Balance.bin` horse-class row specifies a non-zero pace (`0x5796A0`,
+    /// #6143), that class's pace factor (`Row::pace_factor`), preserved across [`refit`] and
+    /// [`rearm`].
+    pub(super) horse_pace: Option<f32>,
 }
 
 impl Arms {
+    /// Its movement pace factor: for a horse with a `Balance.bin` horse-class pace, that pace
+    /// factor (unless stilled to 0); otherwise `values.0.pace_factor()` (#6143).
+    pub(super) fn pace_of(&self, values: &fight::Combat) -> f32 {
+        if values.0.pace <= f32::EPSILON {
+            return 0.0;
+        }
+        self.horse_pace.unwrap_or_else(|| values.0.pace_factor())
+    }
     /// The class of what it holds (`motions::class`, `0x546F80`).
     pub fn class(&self) -> u8 {
         let in_hands: Vec<InHand> = self.holding.iter().map(|&(held, _)| held).collect();
@@ -113,6 +125,7 @@ impl Arms {
             holding: Vec::new(),
             worn: vec![(0, 0, Some(values))],
             mounted: false,
+            horse_pace: None,
         }
     }
 
@@ -130,6 +143,7 @@ impl Arms {
                 .collect(),
             worn: Vec::new(),
             mounted: false,
+            horse_pace: None,
         }
     }
 
@@ -147,6 +161,7 @@ impl Arms {
                 .collect(),
             worn: Vec::new(),
             mounted: false,
+            horse_pace: None,
         }
     }
 
@@ -840,7 +855,11 @@ pub(super) fn rearm(
         &mut Npc,
         &mut ai::Mind,
         &mut fight::Combat,
-        (Option<&mut Equipment>, Option<&WorldInstance>),
+        (
+            Option<&mut Equipment>,
+            Option<&WorldInstance>,
+            Option<&crate::effects::Effects>,
+        ),
         &Transform,
     )>,
     wielded: Query<(Entity, &Wielded, &models::OrderedWith)>,
@@ -853,7 +872,7 @@ pub(super) fn rearm(
         mut npc,
         mut mind,
         mut combat,
-        (equipment, instance),
+        (equipment, instance, effects),
         transform,
     ) in &mut armed
     {
@@ -944,9 +963,14 @@ pub(super) fn rearm(
             }
             None => {}
         }
-        let (values, hits) = arms.fight(grade, &npcs.fight);
-        // Its pace by what it holds now, and its walk and run by it.
-        repace(&mut mind, &mut npc, values.0.pace_factor());
+        let list = effects
+            .map(crate::effects::Effects::list)
+            .unwrap_or_default();
+        let (values, hits) = arms.fight_with(grade, &npcs.fight, &list);
+        // Its pace by what it holds now and its active effects (`0x5796A0`, `0x537160`, #6151).
+        let pace = arms.pace_of(&values);
+        let time = opensacred_rules::fight::time_factor(&list);
+        repace(&mut mind, &mut npc, pace, time);
         *combat = values;
         // A disarmed one keeps a share of them (`0x4E9900`, #2298).
         if rearms.disarmed {

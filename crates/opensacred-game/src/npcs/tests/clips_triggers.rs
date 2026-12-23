@@ -134,6 +134,7 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
                         share: 1.0,
                     },
                     pace: 1.0,
+                    time: 1.0,
                     stilled: None,
                 },
                 combat,

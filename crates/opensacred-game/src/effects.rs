@@ -682,7 +682,7 @@ fn refit_hero(
         regenerates.value = regeneration_with(base, level, &skills, &list, &rules);
         // Its walk and run at its pace's factor, which the effects 28, 30, 52 and 58 change.
         if let Some(hero) = hero.as_mut() {
-            hero.pace = combat.pace_factor();
+            hero.set_pace(combat.pace_factor_for(base.id, &list, &rules));
         }
     }
 }
@@ -1294,5 +1294,88 @@ mod tests {
         assert!(effects.poison_step(0.3, true).is_empty());
         assert!(effects.wear(0.01).went);
         assert!(!effects.holds(30));
+    }
+
+    #[test]
+    fn refit_hero_recomputes_speeds_on_pace_change_and_daemon_battle_form_brake() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let balance = opensacred_data::tables::Balance {
+            variables: vec![opensacred_data::tables::BalanceVariable {
+                name: "Kampfdaemonbremse".to_owned(),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::F32(0.75),
+            }],
+            ..Default::default()
+        };
+        let rules = opensacred_rules::fight::Rules::of(Some(&balance));
+        let mut hero = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero.creature = 9;
+        hero.set_speeds([70, 180], 1.25, 1.30);
+        assert!((hero.speeds[1] - 180.0 * 1.25 * 1.30).abs() < 1e-4);
+
+        let base = Base(opensacred_rules::fight::Base {
+            id: 9,
+            ..Default::default()
+        });
+        let initial = opensacred_rules::fight::combat(
+            &base.0,
+            1,
+            opensacred_rules::fight::Holds::default(),
+            &[],
+            &rules,
+        );
+
+        app.insert_resource(Rules(rules))
+            .insert_resource(Experience::default())
+            .insert_resource(hero)
+            .add_systems(Update, refit_hero);
+
+        let mut effects = Effects::default();
+        // Effect 28 scales pace by 1.2 (130 * 1.2 = 156, pace_factor 1.56).
+        effects.add(Effect::new(28, 1.2), 30.0);
+        let entity = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                effects,
+                base,
+                Combat(initial),
+                Regenerates::new(0.0),
+                Holding(opensacred_rules::fight::Holds::default()),
+            ))
+            .id();
+
+        app.update();
+        let hero = app.world().resource::<crate::hero::Hero>();
+        assert!((hero.pace - 1.56).abs() < 1e-6, "pace={}", hero.pace);
+        assert!(
+            (hero.speeds[1] - 180.0 * 1.25 * 1.56).abs() < 1e-3,
+            "speeds={:?}",
+            hero.speeds
+        );
+
+        // Replace with Daemon Battle Form 1097 (`0x449`): pace 130 * 0.75 = 97.5 -> trunc 97 -> 0.97.
+        let mut form_effects = Effects::default();
+        form_effects.add(
+            Effect {
+                art: u32::from(opensacred_rules::arts::BATTLE_FORM),
+                ..Effect::new(50, 0.0)
+            },
+            30.0,
+        );
+        app.world_mut().entity_mut(entity).insert(form_effects);
+        app.update();
+        let hero = app.world().resource::<crate::hero::Hero>();
+        assert!((hero.pace - 0.97).abs() < 1e-6, "braked pace={}", hero.pace);
+        assert!(
+            (hero.speeds[1] - 180.0 * 1.25 * 0.97).abs() < 1e-3,
+            "braked speeds={:?}",
+            hero.speeds
+        );
     }
 }

@@ -777,8 +777,13 @@ fn load(
         values.resistance,
         values.speed
     );
-    // Its walk and run, and their clips' rate, by its pace (`0x4F75F0`, #599).
-    hero.pace = values.pace_factor();
+    // Its walk and run, and their clips' rate, by its pace (`0x4F75F0`, #599; kept as floats,
+    // docs/decisions/movement.md, "Walk and run speeds kept as floats").
+    hero.set_speeds(
+        record.speed,
+        speed,
+        values.pace_factor_for(base.id, &[], &rules),
+    );
     hero.combat = Some(fight::Combat(values));
     // Full, with its items' bonuses to the attributes (#1365), as a new creature starts.
     let most = fight::hero_health_held(&base, fight::HERO_LEVEL, &holding.0, &skills, &rules);
@@ -806,9 +811,6 @@ fn load(
     hero.hit = clips.hit;
     hero.talk = clips.talk;
     hero.soaring = clips.soaring;
-    // Kept as floating-point world units a second (docs/decisions/movement.md, "Walk and run
-    // speeds kept as floats").
-    hero.speeds = record.speed.map(|s| f32::from(s) * hero.pace * speed);
     if game.walking {
         hero.walking = true;
         hero.gait = hero::Gait::Walk;

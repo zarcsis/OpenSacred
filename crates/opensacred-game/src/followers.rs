@@ -1574,13 +1574,13 @@ fn paces(
         let time = effects.map_or(1.0, |effects| {
             opensacred_rules::fight::time_factor(&effects.list())
         });
-        let pace = hero.pace * time;
-        if (npc.pace() - pace).abs() > PACE_DIFFERS {
+        let pace = hero.pace;
+        if (npc.pace() - pace).abs() > PACE_DIFFERS || (npc.time() - time).abs() > PACE_DIFFERS {
             debug!(
-                "followers: {} keeps its master's pace {pace:.2}",
+                "followers: {} keeps its master's pace {pace:.2} (time {time:.2})",
                 mind.creature
             );
-            crate::npcs::repace(&mut mind, &mut npc, pace);
+            crate::npcs::repace(&mut mind, &mut npc, pace, time);
         }
     }
 }

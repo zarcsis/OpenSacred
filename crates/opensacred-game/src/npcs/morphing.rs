@@ -232,14 +232,29 @@ pub(super) fn dismount_ridden(world: &mut bevy::prelude::World, horse: Entity) {
             .map(|mind| mind.creature)
             .zip(world.get_resource::<Npcs>())
             .map(|(creature, npcs)| npcs.speeds_of(creature).map(f32::from));
+        let scale = world
+            .get::<Npc>(rider)
+            .map_or(1.0, |npc| npc.pace * npc.time);
         if let Ok(mut rider_entity) = world.get_entity_mut(rider) {
             rider_entity.remove::<crate::riding::Seat>();
             if let Some(mut mind) = rider_entity.get_mut::<ai::Mind>() {
                 mind.thinks.rides = false;
                 if let Some(speeds) = own_speeds {
-                    mind.thinks.speed = speeds[0];
-                    mind.thinks.run = speeds[1];
+                    if scale <= f32::EPSILON {
+                        mind.thinks.speed = 0.0;
+                        mind.thinks.run = 0.0;
+                    } else {
+                        mind.thinks.speed = speeds[0] * scale;
+                        mind.thinks.run = speeds[1] * scale;
+                    }
                 }
+            }
+            if let Some(speeds) = own_speeds
+                && scale <= f32::EPSILON
+                && let Some(mut npc) = rider_entity.get_mut::<Npc>()
+                && let Some((before, ref mut stilled)) = npc.stilled
+            {
+                *stilled = [speeds[0] * before, speeds[1] * before, stilled[2]];
             }
             if let (Some(at), Some(mut transform)) = (horse_at, rider_entity.get_mut::<Transform>())
             {
@@ -402,7 +417,7 @@ pub(super) fn morph(
                 &heights,
                 &states,
                 &assets,
-                (level, &npcs.fight, &npcs.items),
+                (level, &npcs.fight, &npcs.items, &npcs.horses),
             );
             if morphed.level == Morphed::Kept {
                 commands

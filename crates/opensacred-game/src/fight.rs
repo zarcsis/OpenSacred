@@ -3604,7 +3604,7 @@ pub(crate) fn level_up(
         regenerates.value =
             opensacred_rules::fight::regeneration_with(base, level, &skills, &list, &rules);
         if let Some(pace) = pace.as_deref_mut() {
-            pace.pace = values.pace_factor();
+            pace.set_pace(values.pace_factor_for(base.id, &list, &rules));
         }
         if let Some(arts) = arts.as_deref_mut() {
             arts.refit(base, level, &holds, &list);

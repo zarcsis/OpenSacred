@@ -1013,7 +1013,7 @@ fn refit(
         regenerates.value = regeneration_with(base, level, &skills, &list, &rules);
         holding.0 = holds;
         if let Some(hero) = hero.as_mut() {
-            hero.pace = combat.pace_factor();
+            hero.set_pace(combat.pace_factor_for(base.id, &list, &rules));
         }
         info!(
             "equipment: the hero wears {} items: attack {:.2}, defence {:.2}, resistances {:?}",

@@ -13,6 +13,7 @@ mod cpos;
 mod health;
 mod horses;
 mod hunting;
+mod pace;
 mod posing;
 mod preload;
 mod queue_wait_attack;
@@ -149,6 +150,7 @@ fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
                         share: 1.0,
                     },
                     pace: 1.0,
+                    time: 1.0,
                     stilled: None,
                 },
                 Dies::default(),
@@ -355,7 +357,7 @@ fn a_stargate_and_an_element_stone_stand_at_their_records_height_not_on_the_grou
             &heights,
             &buildings::Buildings::default(),
             &assets,
-            (1, &rules, &templates),
+            (1, &rules, &templates, &[]),
         );
         state.apply(world);
         let at = world.get::<Transform>(made).map(|t| t.translation);
@@ -2192,6 +2194,7 @@ fn a_save_keeps_a_follower_lying_to_rise_with_the_time_it_has_lain() {
             holding: Vec::new(),
             worn: Vec::new(),
             mounted: false,
+            horse_pace: None,
         };
         let at = Transform::from_xyz(1_000.0, 0.0, 1_000.0);
         let entity = world
@@ -3507,6 +3510,7 @@ fn a_disarmed_creature_throws_down_its_right_hands_weapon_first() {
         holding: vec![held(3001, Hand::Left), held(3002, Hand::Right)],
         worn: Vec::new(),
         mounted: false,
+        horse_pace: None,
     };
     let mut world = bevy::prelude::World::new();
     let living = world.spawn((arms(), GlobalTransform::default())).id();
@@ -3563,6 +3567,7 @@ fn a_skeleton_warrior_lets_its_lost_arms_item_go_and_keeps_the_others() {
                 holding: vec![held(3001, Hand::Left), held(3002, Hand::Right)],
                 worn: Vec::new(),
                 mounted: false,
+                horse_pace: None,
             },
             GlobalTransform::default(),
             Dies::default(),
@@ -3609,6 +3614,7 @@ fn an_undead_made_again_wears_what_it_wore_and_none_of_its_types() {
         holding: Vec::new(),
         worn,
         mounted: false,
+        horse_pace: None,
     };
     let mut world = bevy::prelude::World::new();
     let old = world
@@ -3804,6 +3810,7 @@ fn a_search_sets_the_standing_clip_in_play_to_its_pace_once_its_blend_is_over() 
                 share: 1.0,
             },
             pace: 1.3,
+            time: 1.0,
             stilled: None,
         })
         .id();
@@ -3850,6 +3857,7 @@ fn a_creature_stilled_by_a_pace_of_0_walks_again_as_its_pace_comes_back() {
             share: 1.0,
         },
         pace: 1.0,
+        time: 1.0,
         stilled: None,
     };
     let near = |mind: &ai::Mind, want: [f32; 3]| {
@@ -3858,15 +3866,15 @@ fn a_creature_stilled_by_a_pace_of_0_walks_again_as_its_pace_comes_back() {
             .zip(want)
             .all(|(speed, want)| (speed - want).abs() < 1e-3)
     };
-    repace(&mut mind, &mut npc, 1.3);
+    repace(&mut mind, &mut npc, 1.3, 1.0);
     assert!(near(&mind, [91.0, 234.0, 117.0]));
     // The effect 58's pace of 0, given again at each refit while it lasts (#4113).
-    repace(&mut mind, &mut npc, 0.0);
-    repace(&mut mind, &mut npc, 0.0);
+    repace(&mut mind, &mut npc, 0.0, 1.0);
+    repace(&mut mind, &mut npc, 0.0, 1.0);
     assert!(near(&mind, [0.0; 3]));
-    repace(&mut mind, &mut npc, 1.3);
+    repace(&mut mind, &mut npc, 1.3, 1.0);
     assert!(near(&mind, [91.0, 234.0, 117.0]));
-    repace(&mut mind, &mut npc, 1.0);
+    repace(&mut mind, &mut npc, 1.0, 1.0);
     assert!(near(&mind, [70.0, 180.0, 90.0]));
 }
 
@@ -4908,6 +4916,7 @@ fn ranked(world: &mut bevy::prelude::World, rank: fight::Rank, unfought: Option<
             holding: Vec::new(),
             worn: Vec::new(),
             mounted: false,
+            horse_pace: None,
         },
         Npc {
             gltf: Handle::default(),
@@ -4922,6 +4931,7 @@ fn ranked(world: &mut bevy::prelude::World, rank: fight::Rank, unfought: Option<
                 share: 1.0,
             },
             pace: 1.0,
+            time: 1.0,
             stilled: None,
         },
         fight::Points(5),

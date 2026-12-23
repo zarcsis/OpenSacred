@@ -48,6 +48,7 @@ fn idle_after_a_tenth(halted: bool) -> (Option<f32>, bool) {
                 share: 1.0,
             },
             pace: 1.0,
+            time: 1.0,
             stilled: None,
         })
         .id();
@@ -153,6 +154,7 @@ fn a_knocked_creature_takes_its_standing_clip_at_once_and_keeps_one_in_play() {
                 share: 1.0,
             },
             pace: 1.0,
+            time: 1.0,
             stilled: None,
         };
         let knock = crate::making::Knocked {
@@ -234,6 +236,7 @@ fn a_held_creatures_walk_stands_till_its_first_step_and_one_underway_walks_on() 
                     share: 1.0,
                 },
                 pace: 1.0,
+                time: 1.0,
                 stilled: None,
             },
             Walk::to(Vec3::new(500.0, 0.0, 0.0), None, 70.0),
@@ -319,6 +322,7 @@ fn a_creatures_cast_acts_only_once_its_clip_has_blended_in() {
                     share: 1.0,
                 },
                 pace: 1.0,
+                time: 1.0,
                 stilled: None,
             },
             script_clip,
@@ -638,6 +642,7 @@ fn dead_shaddar_keeps_dies_on_unqueued_play_anim_and_leaps_across_multi_loop_spa
                     share: 1.0,
                 },
                 pace: 1.0,
+                time: 1.0,
                 stilled: None,
             },
             Dies::default(),

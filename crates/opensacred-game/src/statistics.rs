@@ -2285,7 +2285,7 @@ pub(crate) fn refit(
     health.most = most;
     health.current = health.current.min(most);
     if let Some(hero) = hero {
-        hero.pace = combat.pace_factor();
+        hero.set_pace(combat.pace_factor_for(base.id, &list, rules));
     }
     if let Some(arts) = arts {
         arts.refit(base, level, &holds, &list);

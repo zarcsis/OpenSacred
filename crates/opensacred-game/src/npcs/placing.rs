@@ -322,7 +322,7 @@ pub fn spawn_creatures(
             &heights,
             &states,
             &assets,
-            (level, &npcs.fight, &npcs.items),
+            (level, &npcs.fight, &npcs.items, &npcs.horses),
         );
         if request.immortal {
             commands.entity(entity).insert(fight::Immortal);
@@ -598,7 +598,7 @@ pub(super) fn place_index(
                 heights,
                 states,
                 assets,
-                (level, &npcs.fight, &npcs.items),
+                (level, &npcs.fight, &npcs.items, &npcs.horses),
             )
         }
         Again::AtStood(stood) => respawn(
@@ -606,7 +606,7 @@ pub(super) fn place_index(
             placement,
             stood,
             (heights, states, assets),
-            (&npcs.fight, &npcs.items),
+            (&npcs.fight, &npcs.items, &npcs.horses),
         ),
     };
     // A slave of Shaddar's lives while its sector is in the world, made again only by a load of
@@ -932,7 +932,7 @@ fn spawn_fill_run(
             heights,
             states,
             assets,
-            (level, &npcs.fight, &npcs.items),
+            (level, &npcs.fight, &npcs.items, &npcs.horses),
         );
         let cell = placement.cell;
         let heading = placement.heading;
@@ -1157,7 +1157,7 @@ pub fn place(
                 &placement,
                 stood,
                 (&heights, &states, &assets),
-                (&npcs.fight, &npcs.items),
+                (&npcs.fight, &npcs.items, &npcs.horses),
             );
             let placed = Placed {
                 at,
@@ -1332,7 +1332,7 @@ pub(super) fn swimmers(
             heights,
             states,
             assets,
-            (PLAIN_LEVEL, &npcs.fight, &npcs.items),
+            (PLAIN_LEVEL, &npcs.fight, &npcs.items, &npcs.horses),
         );
         // Not kept as it goes, lacking the fills' mark (`+0x2B8` bit `0x80`): made again at the
         // next coming in where none comes back.

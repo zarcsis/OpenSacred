@@ -135,6 +135,28 @@ impl Combat {
     pub fn pace_factor(&self) -> f32 {
         self.pace / 100.0
     }
+
+    /// [`Self::pace_factor`] with `Kampfdaemonbremse` (`brake`) applied after `bounded` and
+    /// truncated with `__ftol` (`0x585070` at `0x585181`–`0x5851CD`; docs/re/movement.md, "The
+    /// speed").
+    pub fn pace_factor_braked(&self, brake: Option<f32>) -> f32 {
+        let pace = match brake {
+            Some(factor) => (self.pace * factor).trunc(),
+            None => self.pace,
+        };
+        pace / 100.0
+    }
+
+    /// [`Self::pace_factor_braked`] for creature type `kind`, active `effects`, and `rules`:
+    /// applies `Kampfdaemonbremse` when the Daemon (type 9) holds an effect keyed by Battle Form
+    /// 1097 (`0x449`, `0x585070` at `0x585181`–`0x5851CD`).
+    pub fn pace_factor_for(&self, kind: u32, effects: &[Effect], rules: &Rules) -> f32 {
+        let holds_form = effects
+            .iter()
+            .any(|effect| effect.art == u32::from(crate::arts::BATTLE_FORM));
+        let brake = crate::arts::daemon_brake(kind, holds_form, rules.daemon_brake());
+        self.pace_factor_braked(brake)
+    }
 }
 
 /// The effect 15: a player's creature it holds still (`0x5834AD`), any other takes its value for
