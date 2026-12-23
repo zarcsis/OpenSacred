@@ -19,10 +19,10 @@
 //! own values, the list that the header did not choose, and four fills; the hero's own portrait
 //! its values so. A click on the gold's line drops gold (#1665).
 //!
-//! The player's statistics' records are kept here too: the last foe the hero struck
-//! ([`LastFoe`]), whose panel the window shows; what the quest book's statistics tab shows, the
-//! counters ([`Tally`], #1611), the kills ([`Kills`], #1612) and the game's history ([`History`],
-//! #1613); and the wins of each difficulty ([`Wins`], #2464).
+//! The player's statistics' records are kept here too: the counters ([`Tally`], #1611), the kills
+//! ([`Kills`], #1612), whose latest record the window's last foe panel and the quest book's
+//! statistics tab both read, the game's history ([`History`], #1613) and the wins of each
+//! difficulty ([`Wins`], #2464).
 //!
 //! A follower's points of the levels it reaches are not shown (docs/decisions/interface.md, "A
 //! follower's points not shown").
@@ -101,12 +101,6 @@ const PORTRAIT: Rect = Rect {
     max: Vec2::new(188.0, 304.0),
 };
 
-/// The last foe the hero struck (the player's statistics' record, `0x424700`; **hypothesis**:
-/// the foe the hero struck last): its defence gives the window's hit chance, its type the
-/// portrait, and the whole the foe's panel.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct LastFoe(pub Option<Foe>);
-
 /// The player's statistics' counters that the quest book's statistics tab shows (the statistics
 /// object's `+0x56F0` to `+0x5700`, #1611): the foes the hero defeated, one more at each kill's
 /// record (`0x424250`); its resurrections (`0x4246D0`); and the seconds played, which the render
@@ -154,10 +148,10 @@ impl Tally {
     }
 }
 
-/// The kills' records that the quest book's statistics tab shows (the statistics object's
-/// `+0x30A4` and its counts by type from `+0`, `0x424250`, #1612): the latest foes, the newest
-/// last, and by each type below 768 the kills, the highest level killed and the two hit chances
-/// at its first kill of that level.
+/// The kills' records that the quest book's statistics tab and the statistics window's last foe
+/// panel show (the statistics object's `+0x30A4` and its counts by type from `+0`, `0x424250`,
+/// #1612): the latest foes, the newest last, and by each type below 768 the kills, the highest
+/// level killed and the two hit chances at its first kill of that level.
 #[derive(Resource, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the regions' kills (`opensacred_rules::regions::Kills`), which the saves'
 // layouts trace by name (#4097); RON writes no names.
@@ -208,6 +202,17 @@ impl Kills {
                 };
             }
         }
+    }
+
+    /// The latest killed foe whose creature type is not 0 (`0x6A7390`, `0x424700`;
+    /// docs/re/character.md, "The hovered lines and their panels"), which the statistics window's
+    /// hit chance, portrait and last foe's panel show.
+    pub(crate) fn last_foe(&self) -> Option<Foe> {
+        self.latest
+            .iter()
+            .rev()
+            .find(|foe| foe.creature != 0)
+            .copied()
     }
 
     /// The latest foes the tab lists, the newest first (`0x6DDCC0`, the records 15 down to 6).
@@ -1522,11 +1527,11 @@ fn show(
         Res<Assets<Font>>,
         Option<Res<Texts>>,
     ),
-    (experience, arts, pack, foe, played): (
+    (experience, arts, pack, kills, played): (
         Res<Experience>,
         Option<Res<HeroArts>>,
         Res<Pack>,
-        Res<LastFoe>,
+        Res<Kills>,
         Res<crate::drops::Survival>,
     ),
     (attributes, learning, portraits, rules, selected, clips, tables, sets): (
@@ -1564,6 +1569,7 @@ fn show(
     let entries = entries.as_deref().map_or(&[][..], |entries| &entries.0[..]);
     let portrait = bar::column_point(&pointer, &ui_scale, &screens)
         .and_then(|at| bar::entry_under(at, entries.len() + 1));
+    let last_foe = kills.last_foe();
     // A follower's: its own values, the player's last foe and none of the hero's own (#1546).
     let follower = portrait
         .and_then(|k| entries.get(k.checked_sub(1)?))
@@ -1587,7 +1593,7 @@ fn show(
                 (&experience, rules.offered()),
                 (&base, combat, health),
                 (&pack, &opensacred_rules::fight::Holds::default()),
-                (foe.0, 0),
+                (last_foe, 0),
                 (attributes.0, false, false),
             );
             sheet.art = art_values([[0.0; 2]; 4], 0.0);
@@ -1615,7 +1621,7 @@ fn show(
                         (&experience.0, rules.offered()),
                         (base, combat, health),
                         (&pack, &holds),
-                        (foe.0, played.minutes()),
+                        (last_foe, played.minutes()),
                         (attributes.0, learning.0, true),
                     );
                     sheet.shield = shield;
@@ -2682,7 +2688,6 @@ impl Plugin for StatisticsPlugin {
         app.init_resource::<Attributes>()
             .init_resource::<Learning>()
             .init_resource::<Scroll>()
-            .init_resource::<LastFoe>()
             .init_resource::<Tally>()
             .init_resource::<Kills>()
             .init_resource::<History>()
@@ -3125,6 +3130,42 @@ mod tests {
         // No counts for the types from 768 on.
         kills.record(foe(800, 1), (50, 50));
         assert!(!kills.types.contains_key(&800));
+    }
+
+    #[test]
+    fn the_last_foe_is_the_latest_non_zero_kill_and_clears_on_a_new_game() {
+        let foe = |creature, level| Foe {
+            creature,
+            level,
+            ..Foe::default()
+        };
+        let mut kills = Kills::default();
+        assert_eq!(kills.last_foe(), None);
+        // Type 0 is skipped (`0x6A7390`).
+        kills.record(foe(0, 1), (50, 50));
+        assert_eq!(kills.last_foe(), None);
+        let goblin = foe(76, 2);
+        kills.record(goblin, (70, 27));
+        assert_eq!(kills.last_foe(), Some(goblin));
+        // A later type-0 record leaves the last non-zero kill standing.
+        kills.record(foe(0, 5), (50, 50));
+        assert_eq!(kills.last_foe(), Some(goblin));
+        let orc = foe(40, 4);
+        kills.record(orc, (60, 40));
+        assert_eq!(kills.last_foe(), Some(orc));
+        // Starting a new game clears the kills, and with them the last foe.
+        let mut world = World::new();
+        world.insert_resource(Tally {
+            kills: 2,
+            rises: 1,
+            played: 12.0,
+        });
+        world.insert_resource(kills);
+        world.init_resource::<History>();
+        world.init_resource::<Wins>();
+        world.run_system_cached(start).unwrap();
+        assert_eq!(world.resource::<Kills>().last_foe(), None);
+        assert_eq!(world.resource::<Tally>().kills, 0);
     }
 
     #[test]

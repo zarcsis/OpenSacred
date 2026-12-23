@@ -2809,8 +2809,15 @@ pub(crate) mod tests {
                 world.resource::<History>().clone(),
             )
         };
-        assert_eq!(put(Some(99)), (kills, history));
+        assert_eq!(put(Some(99)), (kills.clone(), history));
         assert_eq!(put(None), (Kills::default(), History::default()));
+        // Loading a character with no kills replaces a prior character's kills and last foe.
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(kills);
+        assert!(world.resource::<Kills>().last_foe().is_some());
+        let entity = world.spawn_empty().id();
+        put_character(&mut world, entity, &character(), Some(99));
+        assert_eq!(world.resource::<Kills>().last_foe(), None);
     }
 
     #[test]

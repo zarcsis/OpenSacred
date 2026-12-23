@@ -794,8 +794,6 @@ pub(crate) struct Signs<'w> {
 /// The player's statistics that the hero's and its followers' kills make.
 #[derive(SystemParam)]
 pub(crate) struct Statistics<'w> {
-    /// The statistics window's last foe.
-    last_foe: Option<ResMut<'w, crate::statistics::LastFoe>>,
     /// The kills' counter.
     tally: Option<ResMut<'w, crate::statistics::Tally>>,
     /// The kills' records.
@@ -2609,17 +2607,15 @@ fn death(
         heros_follower.map(|(combat, ..)| combat.0)
     };
     if let Some(hero_combat) = recorder {
-        let foe = crate::statistics::Foe::of(
-            struck.mind.map_or(0, |mind| mind.creature),
-            health,
-            &struck.combat.0,
-            rules.getters(rank_of),
-        );
-        if let Some(last_foe) = statistics.last_foe.as_deref_mut() {
-            last_foe.0 = Some(foe);
-        }
-        // The kills' records, the hero's chances of the kill's moment (#1612).
+        // The kills' records, which also supply the last foe, with the hero's chances of the
+        // kill's moment (#1612).
         if let Some(records) = statistics.records.as_deref_mut() {
+            let foe = crate::statistics::Foe::of(
+                struck.mind.map_or(0, |mind| mind.creature),
+                health,
+                &struck.combat.0,
+                rules.getters(rank_of),
+            );
             let chances = (
                 crate::statistics::chance(hero_combat.attack, foe.defence),
                 crate::statistics::chance(foe.attack, hero_combat.defence),
