@@ -46,6 +46,7 @@ impl Npcs {
         let mut made: HashMap<*const Record, usize> = HashMap::new();
         let mut changes = Vec::new();
         let mut into_pack = Vec::new();
+        let mut applied_obj_states: Vec<(String, Option<bool>, Option<bool>)> = Vec::new();
         for &record in &records {
             let Body::Operands(ops) = &record.body else {
                 continue;
@@ -101,7 +102,10 @@ impl Npcs {
             if record.kind == CREATE_OBJ
                 && let (Some(name), Some(trigger)) = (name_of(ops), placement.trigger.clone())
             {
-                self.named.insert(name, trigger);
+                self.named.insert(name.clone(), trigger.clone());
+                if let Some((barred, open)) = self.pending_obj_states.remove(&name) {
+                    applied_obj_states.push((trigger, barred, open));
+                }
             }
             self.by_sector.entry(at).or_default().push(index);
             if placement.to_pack && placement.lies {
@@ -126,7 +130,26 @@ impl Npcs {
                     .map(|&index| (position, index))
             })
             .collect();
-        let triggers = self.add_triggers(&records, side);
+        let mut triggers = self.add_triggers(&records, side);
+        for (trigger, barred, open) in applied_obj_states {
+            match barred {
+                Some(true) => {
+                    self.locked.insert(trigger.clone());
+                }
+                Some(false) => {
+                    self.locked.remove(&trigger);
+                }
+                None => {}
+            }
+            if let Some(open) = open {
+                if open {
+                    self.opened.insert(trigger.clone());
+                } else {
+                    self.opened.remove(&trigger);
+                }
+                triggers.push((trigger, open));
+            }
+        }
         Ok(Added {
             equipped,
             placed: made.len(),
@@ -200,8 +223,8 @@ impl Npcs {
                 }
             };
             reicon(&self.dialogues, &mut self.icons, set_icons(records));
-            self.restate(records);
-            self.revalue(records);
+            self.restate(records, &born);
+            self.revalue(records, &born);
             self.regroup(records, &born);
             self.moves(records, 0.0);
         }
@@ -443,11 +466,16 @@ impl Npcs {
 
     /// What the play's `SetCV`s give the creatures made before them (`0x48DF30`, #3873), not
     /// those of the same records before them ([`set_states`]): each record's name, the base
-    /// attribute's index and its value, given to the placements of that name here, and to the
-    /// creatures in the world by [`script_records`] ([`set_values`]). One of the hero's name
-    /// changes nothing (docs/decisions/netscript.md, "Hero's attributes unchanged by SetCV").
-    pub(super) fn revalue(&mut self, records: &[Record]) -> Vec<(String, usize, u8)> {
-        let values = revalued(records, &mut self.placements);
+    /// attribute's index and its value, given to the placements of that name here (excluding
+    /// placements born in this batch, `born`), and to the creatures in the world by
+    /// [`script_records`] ([`set_values`]). One of the hero's name changes nothing
+    /// (docs/decisions/netscript.md, "Hero's attributes unchanged by SetCV").
+    pub(super) fn revalue(
+        &mut self,
+        records: &[Record],
+        born: &[(usize, usize)],
+    ) -> Vec<(String, usize, u8)> {
+        let values = revalued(records, born, &mut self.placements);
         self.forget_left(|name| values.iter().any(|(valued, ..)| valued == name));
         values
     }
@@ -466,31 +494,37 @@ impl Npcs {
     }
 
     /// What the play's `SetNPCState`s give the creatures made before them (#656, #658, #657):
-    /// each record's name and its state, given to the placements of that name here, and to the
-    /// creatures in the world by [`script_records`] ([`State::restates`]).
-    pub(super) fn restate(&mut self, records: &[Record]) -> Vec<(String, State)> {
-        let made: HashSet<String> = records
-            .iter()
-            .filter(|record| record.kind == CREATE_NPC)
-            .filter_map(|record| match &record.body {
-                Body::Operands(ops) => name_of(ops),
-                _ => None,
-            })
-            .collect();
+    /// each record's name and its state, given to the placements of that name here (excluding
+    /// placements born in this batch, `born`, and records whose name was created earlier in
+    /// `records`), and to the creatures in the world by [`script_records`] ([`State::restates`]).
+    pub(super) fn restate(
+        &mut self,
+        records: &[Record],
+        born: &[(usize, usize)],
+    ) -> Vec<(String, State)> {
+        let batch: HashSet<usize> = born.iter().map(|&(_, index)| index).collect();
+        let mut made: HashSet<String> = HashSet::new();
         let mut stated = Vec::new();
-        for record in records.iter().filter(|record| record.kind == SET_NPC_STATE) {
+        for record in records {
             let Body::Operands(ops) = &record.body else {
                 continue;
             };
-            let Some(name) = name_of(ops).filter(|name| !made.contains(name)) else {
+            let Some(name) = name_of(ops) else {
                 continue;
             };
+            if record.kind == CREATE_NPC {
+                made.insert(name);
+                continue;
+            }
+            if record.kind != SET_NPC_STATE || made.contains(&name) {
+                continue;
+            }
             let state = State::of(ops, &self.dialogues);
             if !state.restates() {
                 continue;
             }
-            for placement in &mut self.placements {
-                if placement.name.as_ref() == Some(&name) {
+            for (index, placement) in self.placements.iter_mut().enumerate() {
+                if !batch.contains(&index) && placement.name.as_ref() == Some(&name) {
                     state.restate_flags(placement);
                     state.restate_placement(placement);
                 }
@@ -740,12 +774,16 @@ impl Npcs {
     }
 
     /// The scripts' groups that hold a creature living away from the world
-    /// ([`Self::lives_away`]), as `GroupIsDead` asks of each member (`0x48C860`).
+    /// ([`Self::lives_away`]), excluding raised dead (`0x2000000`), as `GroupIsDead` asks of each
+    /// member (`0x48C860`).
     pub fn living_groups(&self) -> HashSet<u32> {
         self.placements
             .iter()
             .enumerate()
             .filter_map(|(index, placement)| {
+                if placement.creature.2 & crate::followers::RAISED != 0 {
+                    return None;
+                }
                 let group = placement.group?;
                 self.lives_away(index, placement).map(|_| group)
             })

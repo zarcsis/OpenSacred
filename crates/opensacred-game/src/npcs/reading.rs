@@ -424,6 +424,7 @@ impl Npcs {
             marked: HashSet::new(),
             locked,
             named,
+            pending_obj_states: HashMap::new(),
             makers,
             horses: balance
                 .iter()

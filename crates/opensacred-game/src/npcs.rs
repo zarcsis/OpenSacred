@@ -298,6 +298,10 @@ struct Placement {
     /// Whether its `CreateNPC` or a `SetNPCState` that names it marks it a vision ([`VISION`]),
     /// which it stays: its type is drawn and ends as the visions' types are ([`Vision`]).
     vision: bool,
+    /// Seconds of white butterflies from a `SetNPCState` `0x7F` applied before spawn
+    /// (`0x462180`, #6018); none for none. Not saved: one-shot visual.
+    #[serde(skip)]
+    butterflies: Option<u32>,
     /// The text a fill's creature is called by, its rule's name ([`called_of`], [`Called`]).
     called: Option<u32>,
     /// An NPC's walk and run speeds in world units a second, before the game's speed, and its
@@ -341,6 +345,10 @@ struct Placement {
     /// The cell whose centre an NPC goes home to, where a `SetNPCState` gives one, else where it
     /// was made (`0x4D`, `+0x2B9`; [`set_states`]).
     home: Option<(u32, u32)>,
+    /// The floor byte of [`Self::home`] (`0x4D`'s third number, `+0x2B9`). Not saved: fills have
+    /// no home of their own and script placements are made again of their records.
+    #[serde(skip)]
+    home_layer: u8,
     /// Where an NPC walks from the start (`NPC_Goto`), the global cell, and its speed in world
     /// units a second, before the game's speed: its walk speed, or its run speed where its walk
     /// is a run.
@@ -474,6 +482,11 @@ pub struct Npcs {
     /// The trigger of each object that the scripts name (`CreateObj`'s `0x01` and `0x29`), by
     /// the object's name lower-cased, which `SetObjState` sets (#952).
     named: HashMap<String, String>,
+    /// Pending `SetObjState` states (`(barred, open)`) for object names not yet in
+    /// [`Self::named`], first kept per lower-cased object name (`0x48AE90`, `this+0x7520`;
+    /// docs/re/netscript.md, "Order traps"), applied and removed when a play-time `CreateObj`
+    /// registers the object's trigger (`0x486BAD`–`0x486CB2`).
+    pending_obj_states: HashMap<String, (Option<bool>, Option<bool>)>,
     /// What the scripts' records are placed with.
     makers: Makers,
     /// The horse data's rows, each its class and its seven words (`Balance.bin`'s tail table 4,

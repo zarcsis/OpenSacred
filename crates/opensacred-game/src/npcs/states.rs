@@ -15,11 +15,6 @@ use super::*;
 pub(super) struct State {
     /// Its level tag ([`LEVEL`]), the last; 0 for none.
     pub(super) level: u32,
-    /// Whether it gives the creature a dialogue or takes its dialogue away: the last of a
-    /// dialogue's name (`0x09`) found in the dialogues' table at an index above 0, or not, and
-    /// of a dialogue's number (`0x0A`), which always takes it away, the table's entries keeping
-    /// none (`0x476A05`).
-    pub(super) dialogue: Option<bool>,
     /// The flags word that its operand-less tags make (`ways::state_word`), 0 for none.
     pub(super) word: u32,
     /// The last of `0x08` (hostile) and `0x0E` (peaceful).
@@ -28,10 +23,12 @@ pub(super) struct State {
     /// whether `0x64` stamps its trader's dialogue.
     pub(super) trades: u32,
     pub(super) stamped: bool,
-    /// Its home (`0x4D`, `+0x2B9`): the cell whose centre it goes home to.
-    pub(super) home: Option<(u32, u32)>,
-    /// The dialogue it gives the creature, by its name, or none where it takes its dialogue away
-    /// ([`Self::dialogue`]; #1028).
+    /// Its home (`0x4D`, `+0x2B9`): the cell `(x, y)` whose centre it goes home to and its floor
+    /// byte.
+    pub(super) home: Option<(u32, u32, u8)>,
+    /// The dialogue it gives the creature, by its name, or none where it takes its dialogue away:
+    /// the last of a dialogue's name (`0x09`) found in the dialogues' table at an index above 0,
+    /// or not, and of a dialogue's number (`0x0A`), which always takes it away (`0x476A05`; #1028).
     pub(super) talk: Option<Option<String>>,
     /// Its death's and sight functions, in their order: each `0x05`'s (`true`), which replaces
     /// those the creature has, and `0x60`'s, which adds a sight function (`0x461FBC`, `0x46204B`;
@@ -91,11 +88,9 @@ impl State {
                 (DIALOGUE, Value::Str(name)) => {
                     let index = dialogues.iter().position(|d| d.eq_ignore_ascii_case(name));
                     let found = index.filter(|&i| i > 0).and_then(|i| dialogues.get(i));
-                    state.dialogue = Some(found.is_some());
                     state.talk = Some(found.cloned());
                 }
                 (DIALOGUE_NUMBER, _) => {
-                    state.dialogue = Some(false);
                     state.talk = Some(None);
                 }
                 (0x08, Value::Marker) => state.hostile = Some(true),
@@ -104,9 +99,9 @@ impl State {
                     state.trades |= trade(tag);
                     state.stamped |= tag == STAMPED;
                 }
-                (HOME, Value::I32x3([x, y, _])) => {
+                (HOME, Value::I32x3([x, y, floor])) => {
                     if let (Ok(x), Ok(y)) = (u32::try_from(*x), u32::try_from(*y)) {
-                        state.home = Some((x, y));
+                        state.home = Some((x, y, u8::try_from(*floor).unwrap_or(0)));
                     }
                 }
                 (ON_DEATH, Value::Str(name)) => state.deaths.push((true, name.clone())),
@@ -122,12 +117,16 @@ impl State {
         state
     }
 
-    /// Whether it gives a creature made before what the game follows on one (#656, #658): its
-    /// flags word (#2426), its hostility, its death's functions, its heading, its group, a
-    /// trader's stock, a dialogue (#1028), a hire (#657), its rise (#2459) or a vision's mark
-    /// (#3064).
+    /// Whether it gives a creature made before what the game follows on one (`0x461540`): its
+    /// level (`0x1F`), flags word, trades (`0x23`–`0x25`, `0x64`), home (`0x4D`), hostility,
+    /// death's functions, heading, group, a trader's stock, a dialogue, a hire, its rise, a
+    /// vision's mark, body release (`0x80`) or butterflies (`0x7F`).
     pub(super) fn restates(&self) -> bool {
-        self.word != 0
+        self.level > 0
+            || self.word != 0
+            || self.trades != 0
+            || self.stamped
+            || self.home.is_some()
             || !self.deaths.is_empty()
             || self.hostile.is_some()
             || self.heading.is_some()
@@ -173,43 +172,59 @@ impl State {
         }
     }
 
-    /// Gives `placement` its death's functions, its heading, its group, its stock's trader, its
-    /// dialogue (none for one joining a stock), its hire, its sight function's bit, its rise and
-    /// a vision's mark ([`Self::restates`]).
+    /// Gives `placement` its home, heading, dialogue, rise, death's functions, sight function's
+    /// bit, level, butterflies (`0x7F`), release (`0x80`), trades (`0x23`–`0x25`, `0x64`), stock,
+    /// group, vision mark and hire in the order of `0x461540` ([`Self::restates`]).
     pub(super) fn restate_placement(&self, placement: &mut Placement) {
-        self.restate(&mut placement.on_death);
+        if let Some((x, y, floor)) = self.home {
+            placement.home = Some((x, y));
+            placement.home_layer = floor;
+        }
         if let Some(heading) = self.heading {
             placement.heading = heading;
         }
-        if self.group.is_some() {
-            placement.group = self.group;
+        placement.talk = self.talk_of(placement.talk.take());
+        if let Some(talk) = &self.talk {
+            placement.dialogue = talk.is_some() && !self.stocked;
         }
+        if let Some(rises) = self.rises {
+            placement.rises = rises;
+        }
+        self.restate(&mut placement.on_death);
+        // A sight function sets its bit with its entry (`0x4620EA`, #2475).
+        if self.sights() {
+            placement.creature.2 |= minds::SIGHT;
+        }
+        if self.level > 0 {
+            placement.tag = self.level;
+            if self.level == fight::BOSS_TAG {
+                placement.rank = fight::Rank::Boss;
+            }
+        }
+        if let Some(seconds) = self.butterflies {
+            placement.butterflies = Some(seconds);
+        }
+        // `0x80` clears `LIES_ON` and takes the dialogue away (`0x462180`–`0x4622B6`).
+        if self.releases {
+            placement.creature.2 &= !opensacred_rules::undead::LIES_ON;
+            placement.dialogue = false;
+            placement.talk = None;
+            placement.butterflies = None;
+        }
+        placement.trades |= self.trades;
+        placement.dialogue |= self.stamped;
         if self.stocked {
             placement.dialogue = false;
         }
         if self.stock.is_some() {
             placement.stock.clone_from(&self.stock);
         }
-        placement.talk = self.talk_of(placement.talk.take());
-        if let Some(talk) = &self.talk {
-            placement.dialogue = talk.is_some() && !self.stocked;
-        }
-        if self.hire.is_some() {
-            placement.hire = self.hire;
-        }
-        // A sight function sets its bit with its entry (`0x4620EA`, #2475).
-        if self.sights() {
-            placement.creature.2 |= minds::SIGHT;
-        }
-        if let Some(rises) = self.rises {
-            placement.rises = rises;
+        if self.group.is_some() {
+            placement.group = self.group;
         }
         placement.vision |= self.vision;
-        // `0x80` clears `LIES_ON` and takes the dialogue away (`0x462180`–`0x4622B6`).
-        if self.releases {
-            placement.creature.2 &= !opensacred_rules::undead::LIES_ON;
-            placement.dialogue = false;
-            placement.talk = None;
+        if self.hire.is_some() {
+            placement.hire = self.hire;
         }
     }
 
@@ -230,33 +245,11 @@ impl State {
         }
     }
 
-    /// Applies it to `placement`, in the order of `0x461540`: the flags word, which takes a
-    /// trader's trade away with the mode `0x800`; the home; the side by the hostility; the
-    /// dialogue; the level, 1000 a boss; the trades, `0x64`'s dialogue last.
+    /// Applies it to `placement`, in the order of `0x461540`: flags word and hostility
+    /// ([`Self::restate_flags`]), then home, dialogue, level, butterflies/release, trades, stock,
+    /// group, vision and hire ([`Self::restate_placement`]).
     pub(super) fn apply(&self, placement: &mut Placement) {
-        let (creature, _, word) = &mut placement.creature;
-        let (flags, stated, untrades) = self.flags_of(*word, placement.trades);
-        *word = flags;
-        if untrades {
-            placement.trades = 0;
-        }
-        if self.home.is_some() {
-            placement.home = self.home;
-        }
-        if let Some(hostile) = self.hostile {
-            placement.side = minds::stated_side(placement.side, *creature, stated, hostile);
-        }
-        if let Some(dialogue) = self.dialogue {
-            placement.dialogue = dialogue;
-        }
-        if self.level > 0 {
-            placement.tag = self.level;
-            if self.level == fight::BOSS_TAG {
-                placement.rank = fight::Rank::Boss;
-            }
-        }
-        placement.trades |= self.trades;
-        placement.dialogue |= self.stamped;
+        self.restate_flags(placement);
         self.restate_placement(placement);
     }
 }
@@ -1004,32 +997,37 @@ pub(super) fn set_value(ops: &[opensacred_data::netscript::Operand]) -> Option<(
     Some((attribute, value))
 }
 
-/// [`Npcs::revalue`] over the placements `placements`.
+/// [`Npcs::revalue`] over the placements `placements`, skipping placements created in the same
+/// batch (`born`) and any `SetCV` whose name was created earlier in `records` (which
+/// [`set_states`] already applied).
 pub(super) fn revalued(
     records: &[Record],
+    born: &[(usize, usize)],
     placements: &mut [Placement],
 ) -> Vec<(String, usize, u8)> {
-    let made: HashSet<String> = records
-        .iter()
-        .filter(|record| record.kind == CREATE_NPC)
-        .filter_map(|record| match &record.body {
-            Body::Operands(ops) => name_of(ops),
-            _ => None,
-        })
-        .collect();
+    let batch: HashSet<usize> = born.iter().map(|&(_, index)| index).collect();
+    let mut made: HashSet<String> = HashSet::new();
     let mut values = Vec::new();
-    for record in records.iter().filter(|record| record.kind == SET_CV) {
+    for record in records {
         let Body::Operands(ops) = &record.body else {
             continue;
         };
-        let (Some(name), Some((attribute, value))) = (
-            name_of(ops).filter(|name| !made.contains(name)),
-            set_value(ops),
-        ) else {
+        let Some(name) = name_of(ops) else {
             continue;
         };
-        for placement in placements.iter_mut() {
-            if placement.name.as_ref() == Some(&name)
+        if record.kind == CREATE_NPC {
+            made.insert(name);
+            continue;
+        }
+        if record.kind != SET_CV || made.contains(&name) {
+            continue;
+        }
+        let Some((attribute, value)) = set_value(ops) else {
+            continue;
+        };
+        for (index, placement) in placements.iter_mut().enumerate() {
+            if !batch.contains(&index)
+                && placement.name.as_ref() == Some(&name)
                 && let Some(slot) = placement.base.0.attributes.get_mut(attribute)
             {
                 *slot = value;

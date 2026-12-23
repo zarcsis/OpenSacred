@@ -503,7 +503,13 @@ pub(super) fn spawn(
             );
         }
     }
-    entity.id()
+    let id = entity.id();
+    if !placement.object
+        && let Some(seconds) = placement.butterflies
+    {
+        crate::knockouts::white(commands, id, seconds);
+    }
+    id
 }
 
 /// The most health of a creature of `placement` at the level `grade`, by its base, hardened where
