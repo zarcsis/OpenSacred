@@ -511,3 +511,135 @@ fn raw_world_0x20_coordinates_work_for_npc_goto_teleport_and_attack() {
         ))
     );
 }
+
+#[test]
+fn entities_spawn_lifts_non_fx_objects_and_skips_fx_range_and_bit3_cells() {
+    // docs/re/movement.md, "Changing layers" (`0x5FCCB0`): ground building-mass lift applies to
+    // objects outside FX types `0x300..=0x39C`, lifts door-flagged mass cells, and ignores bit-3
+    // non-mass cells.
+    use bevy::ecs::system::SystemState;
+    use opensacred_data::world::{Building, Cell, Layer, LayerCell, Sector};
+    let cell = |ground, flags, offsets| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets,
+        flags,
+        ground,
+    };
+    let mut cells = vec![cell(0x40, 0, [0, 0]); SIDE * SIDE];
+    // Building anchored at (4, 4) with floor 1 over (4..=6, 4..=5):
+    // (4, 4): bit 3 + nibble 0 (not mass -> no lift)
+    // (5, 4): bit 2 + nibble 1 (mass -> lifts)
+    // (5, 5): nibble 1 ordinary mass -> lifts
+    cells[4 * SIDE + 4] = cell(0xD0, 0x1 | 0x8, [0, 0]);
+    cells[4 * SIDE + 5] = cell(0xD1, 0x1 | 0x4, [-1, 0]);
+    cells[5 * SIDE + 5] = cell(0xD1, 0x1, [-1, -1]);
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: vec![Layer {
+            x: 4,
+            y: 4,
+            width: 3,
+            height: 2,
+            cells: vec![
+                LayerCell {
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0xD0,
+                };
+                6
+            ],
+        }],
+        buildings: vec![Building {
+            cell: u16::try_from(4 * SIDE + 4).unwrap(),
+            floors: vec![1],
+            heights: vec![0],
+            open: false,
+        }],
+    });
+    let floor1 = Some((0, 0, 1));
+    let mut app = App::new();
+    app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()));
+    let world = app.world_mut();
+    let (rules, templates) = (fight::Rules::default(), fight::Templates::default());
+    let spawn_one = |world: &mut bevy::prelude::World, placement: &Placement| {
+        let mut state = SystemState::<(Commands, Res<AssetServer>)>::new(world);
+        let (mut commands, assets) = state.get_mut(world).expect("the spawn's state");
+        let made = spawn(
+            &mut commands,
+            placement,
+            &heights,
+            &buildings::Buildings::default(),
+            &assets,
+            (1, &rules, &templates, &[]),
+        );
+        state.apply(world);
+        made
+    };
+    // Non-FX object (chest 5200) on building mass (5, 5) lifts onto floor 1.
+    let chest = spawn_one(
+        world,
+        &Placement {
+            cell: (5, 5),
+            object: true,
+            creature: (5200, 0, 0),
+            ..Placement::default()
+        },
+    );
+    assert_eq!(world.get::<Object>(chest).map(|o| o.level), Some(floor1));
+    assert_eq!(
+        world.get::<buildings::Layered>(chest).map(|l| l.layer),
+        Some(1)
+    );
+    // FX object inside `0x300..=0x39C` (800) on building mass (5, 5) stays on ground.
+    let fx = spawn_one(
+        world,
+        &Placement {
+            cell: (5, 5),
+            object: true,
+            creature: (0x320, 0, 0),
+            ..Placement::default()
+        },
+    );
+    assert_eq!(world.get::<Object>(fx).map(|o| o.level), Some(None));
+    assert_eq!(
+        world.get::<buildings::Layered>(fx).map(|l| l.layer),
+        Some(0)
+    );
+    // Creature on bit-3 nibble-0 building cell (4, 4) stays on ground; on bit-2 nibble-1 (5, 4)
+    // lifts onto floor 1.
+    let bit3 = spawn_one(
+        world,
+        &Placement {
+            cell: (4, 4),
+            creature: (76, 0, 0),
+            ..Placement::default()
+        },
+    );
+    assert_eq!(
+        world.get::<crowd::InTheWay>(bit3).map(|w| w.level),
+        Some(None)
+    );
+    let door_mass = spawn_one(
+        world,
+        &Placement {
+            cell: (5, 4),
+            creature: (76, 0, 0),
+            ..Placement::default()
+        },
+    );
+    assert_eq!(
+        world.get::<crowd::InTheWay>(door_mass).map(|w| w.level),
+        Some(floor1)
+    );
+}

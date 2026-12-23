@@ -4496,3 +4496,56 @@ fn the_mortar_resolves_its_shells_level_from_its_target_and_landing_cell() {
         floor
     );
 }
+
+#[test]
+fn vampiress_dash_preserves_floor_two_and_marks_intermediate_transition_cells() {
+    let floor2 = Some((0, 0, 2));
+    let cell_center = |cx: f32, cy: f32| crate::iso::ground(cx + 0.5, cy + 0.5);
+    let dash_art = weapon_art(1028, [400.0, 25.0], [0.0, 0.0], ([0; 2], [0; 2]));
+
+    // (1) Dash on floor 2 of `two_floors()` from (4, 5) to (6, 5) keeps floor 2.
+    let mut stage = Stage::new(6, dash_art.clone());
+    stage
+        .app
+        .insert_resource(crate::terrain::tests::two_floors());
+    let from = cell_center(4.0, 5.0);
+    let to = cell_center(6.0, 5.0);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(stage.hero)
+        .insert((Transform::from_translation(from), Body::standing_on(floor2)));
+    stage.play(Playing {
+        style: Style::Dash,
+        point: to,
+        figures: vec![[cell_center(5.0, 5.0).x, cell_center(5.0, 5.0).z]],
+        ..Playing::stand_in(stage.hero)
+    });
+    stage.run(0.3, true);
+    let body = stage.app.world().get::<Body>(stage.hero).unwrap();
+    assert_eq!(body.level(), floor2);
+    assert!(!body.just_placed());
+
+    // (2) Dash on ground across entrance (5, 6) at a 30th step onto ordinary ground (5, 8)
+    // lands on ground with `just_placed == true`.
+    let mut stage = Stage::new(6, dash_art);
+    stage
+        .app
+        .insert_resource(crate::terrain::tests::two_floors());
+    let entrance = cell_center(5.0, 6.0);
+    let outside = cell_center(5.0, 8.0);
+    stage.app.world_mut().entity_mut(stage.hero).insert((
+        Transform::from_translation(cell_center(5.0, 9.0)),
+        Body::standing(),
+    ));
+    stage.play(Playing {
+        style: Style::Dash,
+        point: outside,
+        figures: vec![[entrance.x, entrance.z]],
+        ..Playing::stand_in(stage.hero)
+    });
+    stage.run(0.3, true);
+    let body = stage.app.world().get::<Body>(stage.hero).unwrap();
+    assert_eq!(body.level(), None);
+    assert!(body.just_placed());
+}

@@ -1288,3 +1288,151 @@ fn barred_to_riders_blocks_only_teleports_and_stairs_on_ground_and_floors() {
     assert!(house.barred_to_riders((5, 4), floor2));
     assert!(!house.barred_to_riders((4, 4), floor2));
 }
+
+#[test]
+fn building_mass_lift_uses_ground_nibbles_and_switches_adjacent_buildings() {
+    // docs/re/movement.md, "Changing layers" (`0x5FCCB0`, `0x5FCEAE`–`0x5FCFE6`):
+    // - ground building-mass lift matches low nibbles 1 and 2 (ignoring bit-3 non-mass cells and
+    //   including door-flagged mass cells);
+    // - moving off a building drops to ground; moving from building A onto adjacent building B
+    //   switches to B's matching floor or drops to ground when B lacks that floor.
+    use opensacred_data::world::{Building, Layer};
+    let cell = |ground, flags, offsets| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets,
+        flags,
+        ground,
+    };
+    let mut cells = vec![cell(0x40, 0, [0, 0]); SIDE * SIDE];
+    // Building A anchored at (4, 4), 2 floors, ground footprint (4..=6, 4..=5):
+    // - (4, 4): bit 3 + nibble 0 (unwalkable, NOT a mass cell -> must not lift)
+    // - (5, 4): bit 2 (DOOR) + nibble 1 (walkable mass -> must lift)
+    // - (6, 4): bit 2 (DOOR) + nibble 2 (walkable flown-over mass -> must lift)
+    // - (4..=6, 5): nibble 1 ordinary mass
+    cells[4 * SIDE + 4] = cell(0xD0, 0x1 | 0x8, [0, 0]);
+    cells[4 * SIDE + 5] = cell(0xD1, 0x1 | 0x4, [-1, 0]);
+    cells[4 * SIDE + 6] = cell(0xD2, 0x1 | 0x4, [-2, 0]);
+    for x in 4..=6_i8 {
+        cells[5 * SIDE + usize::try_from(x).unwrap()] = cell(0xD1, 0x1, [4 - x, -1]);
+    }
+    // Adjacent building B anchored at (7, 4), 1 floor only, ground footprint (7..=8, 4..=5).
+    for y in 4..=5_i8 {
+        for x in 7..=8_i8 {
+            cells[usize::try_from(y).unwrap() * SIDE + usize::try_from(x).unwrap()] =
+                cell(0xD1, 0x1, [7 - x, 4 - y]);
+        }
+    }
+    // Adjacent building C anchored at (9, 4), 2 floors, ground footprint (9..=10, 4..=5).
+    for y in 4..=5_i8 {
+        for x in 9..=10_i8 {
+            cells[usize::try_from(y).unwrap() * SIDE + usize::try_from(x).unwrap()] =
+                cell(0xD1, 0x1, [9 - x, 4 - y]);
+        }
+    }
+    let open_layer = |x, y, width, height| Layer {
+        x,
+        y,
+        width,
+        height,
+        cells: vec![
+            LayerCell {
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0xD0,
+            };
+            usize::try_from(width * height).unwrap()
+        ],
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: vec![
+            open_layer(4, 4, 3, 2), // A floor 1 -> (0, 0, 1)
+            open_layer(4, 4, 3, 2), // A floor 2 -> (0, 0, 2)
+            open_layer(7, 4, 2, 2), // B floor 1 -> (0, 0, 3)
+            open_layer(9, 4, 2, 2), // C floor 1 -> (0, 0, 4)
+            open_layer(9, 4, 2, 2), // C floor 2 -> (0, 0, 5)
+        ],
+        buildings: vec![
+            Building {
+                cell: u16::try_from(4 * SIDE + 4).unwrap(),
+                floors: vec![1, 2],
+                heights: vec![0, 112],
+                open: false,
+            },
+            Building {
+                cell: u16::try_from(4 * SIDE + 7).unwrap(),
+                floors: vec![3],
+                heights: vec![0],
+                open: false,
+            },
+            Building {
+                cell: u16::try_from(4 * SIDE + 9).unwrap(),
+                floors: vec![4, 5],
+                heights: vec![0, 112],
+                open: false,
+            },
+        ],
+    });
+    let (a1, a2) = (Some((0, 0, 1)), Some((0, 0, 2)));
+    let b1 = Some((0, 0, 3));
+    let (c1, c2) = (Some((0, 0, 4)), Some((0, 0, 5)));
+    // Bit-3 nibble-0 does not lift; door-flagged nibble 1 and nibble 2 lift onto floor 1.
+    assert_eq!(heights.lifted_onto((4, 4)), None);
+    assert_eq!(heights.flown_level((4, 4), None), None);
+    assert_eq!(heights.lifted_onto((5, 4)), a1);
+    assert_eq!(heights.lifted_onto((6, 4)), a1);
+    // Moving off building drops to ground.
+    assert_eq!(heights.flown_level((3, 5), a1), None);
+    assert_eq!(heights.flown_level((3, 5), a2), None);
+    // Moving from A onto adjacent B switches floor 1 -> B floor 1 and drops floor 2 -> ground.
+    assert_eq!(heights.flown_level((7, 5), a1), b1);
+    assert_eq!(heights.flown_level((7, 5), a2), None);
+    // Moving from A onto C (2 floors) switches floor 1 -> C1 and floor 2 -> C2.
+    assert_eq!(heights.flown_level((9, 5), a1), c1);
+    assert_eq!(heights.flown_level((9, 5), a2), c2);
+}
+
+#[test]
+fn put_at_preserves_upper_floor_and_marks_transitions_stairs_and_teleports() {
+    let heights = two_floors();
+    let (floor1, floor2) = (Some((0, 0, 1)), Some((0, 0, 2)));
+    // Floor 2 -> another floor-2 cell over building keeps floor 2 without marking just_placed.
+    let same = heights.put_at((5, 5), floor2, false);
+    assert_eq!(
+        (same.cell, same.level, same.just_placed),
+        ((5, 5), floor2, false)
+    );
+    // Floor 1 -> exit cell (5, 7) transitions to ground and marks just_placed.
+    let exit = heights.put_at((5, 7), floor1, false);
+    assert_eq!(
+        (exit.cell, exit.level, exit.just_placed),
+        ((5, 7), None, true)
+    );
+    // Ground -> entrance cell (5, 6) enters floor 1 and marks just_placed.
+    let enter = heights.put_at((5, 6), None, false);
+    assert_eq!(
+        (enter.cell, enter.level, enter.just_placed),
+        ((5, 6), floor1, true)
+    );
+    // Floor 1 -> stair up (6, 5) climbs to (5, 4) on floor 2 and marks just_placed.
+    let climb = heights.put_at((6, 5), floor1, false);
+    assert_eq!(
+        (climb.cell, climb.level, climb.climbed, climb.just_placed),
+        ((5, 4), floor2, true, true)
+    );
+    // Ground -> nibble 3 (teleport cell) marks just_placed.
+    let tp_heights = Heights::row(&[0x40, 0x43]);
+    let tp = tp_heights.put_at((1, 0), None, false);
+    assert_eq!((tp.level, tp.just_placed), (None, true));
+}

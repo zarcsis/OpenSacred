@@ -503,3 +503,81 @@ fn unreachable_walk_avoids_per_frame_research_and_aim_preserves_unchanged_course
         }
     }
 }
+
+#[test]
+fn npc_walk_drops_off_building_without_exit_and_switches_adjacent_buildings() {
+    use opensacred_data::world::{Building, Layer, LayerCell};
+    let mut sector = grass(0, 0);
+    // Building A at (4..=5, 5) with 2 floors (no nibble-10 exit).
+    sector.cells[5 * SIDE + 4].ground = 0xD1;
+    sector.cells[5 * SIDE + 4].flags = 0x1;
+    sector.cells[5 * SIDE + 5].ground = 0xD1;
+    sector.cells[5 * SIDE + 5].flags = 0x1;
+    sector.cells[5 * SIDE + 5].offsets = [-1, 0];
+    // Adjacent building B at (6..=7, 5) with 1 floor only.
+    sector.cells[5 * SIDE + 6].ground = 0xD1;
+    sector.cells[5 * SIDE + 6].flags = 0x1;
+    sector.cells[5 * SIDE + 7].ground = 0xD1;
+    sector.cells[5 * SIDE + 7].flags = 0x1;
+    sector.cells[5 * SIDE + 7].offsets = [-1, 0];
+    let open = |x| Layer {
+        x,
+        y: 5,
+        width: 2,
+        height: 1,
+        cells: vec![
+            LayerCell {
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0xD0,
+            };
+            2
+        ],
+    };
+    sector.layers = vec![open(4), open(4), open(6)];
+    sector.buildings = vec![
+        Building {
+            cell: u16::try_from(5 * SIDE + 4).unwrap(),
+            floors: vec![1, 2],
+            heights: vec![0, 112],
+            open: false,
+        },
+        Building {
+            cell: u16::try_from(5 * SIDE + 6).unwrap(),
+            floors: vec![3],
+            heights: vec![0],
+            open: false,
+        },
+    ];
+    let (a1, a2, b1) = (Some((0, 0, 1)), Some((0, 0, 2)), Some((0, 0, 3)));
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let resolve = |start_cell, start_level| {
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let at = point(start_cell);
+        let layered = buildings::Layered::at(&heights, at.x, at.z, start_level);
+        let mut app = walking(heights);
+        let npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at),
+                Walk::run(at, start_level, 200.0),
+                layered,
+                crowd::InTheWay::of(0, 0, start_level),
+                walker(),
+            ))
+            .id();
+        app.update();
+        app.world().get::<crowd::InTheWay>(npc).unwrap().level
+    };
+    // Standing on floor 1 over non-building cell (3, 5) with no exit drops to ground.
+    assert_eq!(resolve((3, 5), a1), None);
+    // Standing on A floor 1 over adjacent building B (6, 5) switches to B floor 1.
+    assert_eq!(resolve((6, 5), a1), b1);
+    // Standing on A floor 2 over adjacent building B (6, 5) drops to ground (B has 1 floor).
+    assert_eq!(resolve((6, 5), a2), None);
+}

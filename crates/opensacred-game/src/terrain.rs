@@ -217,12 +217,31 @@ impl LoadedLayer {
 
 /// A cell's flag of a door.
 const DOOR: u8 = 0x4;
+/// The low nibble of a teleport cell (`0x5FD99F`, docs/re/movement.md, "Changing layers").
+const TELEPORT: u8 = 3;
 /// The low nibbles of the ground byte that move an object between the ground and a building's
 /// inside as it steps onto the cell (`0x5FCCB0`, docs/re/movement.md): an entrance, on a
 /// building's cell of the ground, takes it onto the building's inside layer; an exit, on an
 /// inside layer, takes it out onto the ground.
 const ENTRANCE: u8 = 9;
 const EXIT: u8 = 10;
+
+/// Outcome of placing a creature on foot at a cell through `0x5FCCB0` (docs/re/movement.md,
+/// "Changing layers", "The first step after a placement"): its resolved cell (shifted to a stair
+/// landing when climbed), its resolved level, whether it climbed a stair, and whether `0x5FCCB0`
+/// set `+0x14` bit `0x40000000` (nibble 3, stairs 5 to 8, entrance 9 into a building, or exit 10
+/// out of one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Put {
+    /// The global cell the creature lands on, shifted by stair offsets if it climbed.
+    pub cell: (i32, i32),
+    /// The resolved level (`None` on ground, `Some` on an inside layer).
+    pub level: Level,
+    /// Whether the creature is marked as having climbed a stair (`+0x14` bit `0x100`).
+    pub climbed: bool,
+    /// Whether `0x5FCCB0` set the placement guard (`+0x14` bit `0x40000000`).
+    pub just_placed: bool,
+}
 /// The low nibbles of the ground byte of the cells onto which a walker's first step after a
 /// placement is refused (`0x593DC9`, docs/re/movement.md, "The first step after a placement"): a
 /// building's mass or a wall, a teleport, and the stairs.
@@ -929,21 +948,36 @@ impl Heights {
         self.stair(cell, level).is_some()
     }
 
-    /// Whether a walker's first step after a placement is refused onto a cell of a level by the
-    /// cell's kind ([`REFUSED_AFTER_PLACEMENT`], `0x593DC9`): none where the cell is not loaded.
-    pub fn refuses_placed(&self, (cx, cy): (i32, i32), level: Level) -> bool {
-        let kind = match level {
+    /// Whether the ground cell at global `(cx, cy)` belongs to a loaded sector.
+    pub fn loaded(&self, (cx, cy): (i32, i32)) -> bool {
+        u32::try_from(cx)
+            .ok()
+            .zip(u32::try_from(cy).ok())
+            .is_some_and(|key| self.cells.contains_key(&key))
+    }
+
+    /// Low nibble of the ground byte (`+0x1F`) of global `(cx, cy)` on `level`; `None` where
+    /// the cell or layer spot is not loaded.
+    pub fn nibble(&self, (cx, cy): (i32, i32), level: Level) -> Option<u8> {
+        match level {
             Some(key) => self
                 .layers
                 .get(&key)
                 .and_then(|layer| layer.spot((cx, cy)))
                 .map(|spot| spot.kind),
-            None => match (u32::try_from(cx), u32::try_from(cy)) {
-                (Ok(x), Ok(y)) => self.cells.get(&(x, y)).map(|cell| cell.ground & 0xF),
-                _ => None,
-            },
-        };
-        kind.is_some_and(|kind| REFUSED_AFTER_PLACEMENT.contains(&kind))
+            None => u32::try_from(cx)
+                .ok()
+                .zip(u32::try_from(cy).ok())
+                .and_then(|key| self.cells.get(&key))
+                .map(|cell| cell.ground & 0xF),
+        }
+    }
+
+    /// Whether a walker's first step after a placement is refused onto a cell of a level by the
+    /// cell's kind ([`REFUSED_AFTER_PLACEMENT`], `0x593DC9`): none where the cell is not loaded.
+    pub fn refuses_placed(&self, cell: (i32, i32), level: Level) -> bool {
+        self.nibble(cell, level)
+            .is_some_and(|kind| REFUSED_AFTER_PLACEMENT.contains(&kind))
     }
 
     /// Whether the cursor shows the hand over a cell of a level (`0x616AD0`'s cell, docs/re/cursor.md,
@@ -1083,34 +1117,61 @@ impl Heights {
         }
     }
 
-    /// The level that an arrow at `level` takes as it reaches `cell` (the objects' move `0x5FCCB0`
-    /// from the arrow's `0x5BB76E`; docs/re/fight.md, "Across a building's levels"): a
-    /// building's layer it keeps over that building's cells (`0x634EC0`) and leaves for the
-    /// ground off them; from the ground it goes onto the building's inside layer
-    /// ([`Self::level_of`]) at a cell of its mass, the low nibble 1 or 2 of the ground byte,
-    /// where that layer may be walked on, and else stays on the ground.
+    /// The level that an object or creature at `level` takes upon moving onto `cell` before
+    /// entrance, exit and stair transitions (`0x5FCCB0`, `0x5FCEAE`–`0x5FCFE6`; docs/re/movement.md,
+    /// "Changing layers"; docs/re/fight.md, "Across a building's levels"):
+    /// - on a building's floor, keeps its layer within the same building (`0x5FCFC7`), drops to
+    ///   ground off any building (`0x5FCF5E`), and switches to another building's matching floor
+    ///   (or ground if that building has fewer floors, `0x5FCF81`–`0x5FCFE6`);
+    /// - on the ground, lifts onto floor 1 of the building there on a ground mass cell (low nibble
+    ///   1 or 2) where floor 1 is walkable ([`Self::lifted_onto`]), and stays on ground otherwise.
     pub fn flown_level(&self, cell: (i32, i32), level: Level) -> Level {
-        let here = self.building_at(cell);
         match level {
             Some(_) => {
-                let own = self.floor(level).map(|(building, _)| building);
-                here.filter(|&here| own.is_none_or(|own| own == here))
-                    .and(level)
-            }
-            None => {
-                let mass = match (u32::try_from(cell.0), u32::try_from(cell.1)) {
-                    (Ok(cx), Ok(cy)) => self
-                        .cells
-                        .get(&(cx, cy))
-                        .is_some_and(|c| matches!(c.ground & 0xF, 1 | FLOWN_OVER)),
-                    _ => false,
-                };
-                if here.is_some() && mass {
-                    self.level_of(cell)
-                } else {
-                    None
+                let here = self.building_at(cell)?;
+                match self.floor(level) {
+                    Some((own, _)) if own == here => level,
+                    Some((_, floor)) => self.floor_level(here, usize::from(floor)),
+                    None => level,
                 }
             }
+            None => self.lifted_onto(cell),
+        }
+    }
+
+    /// Resolves a creature's placement on foot at `cell` from `level` through `0x5FCCB0`:
+    /// floor/building resolution ([`Self::flown_level`]), teleport nibble 3 (`0x5FD99F`),
+    /// entrance/exit transitions ([`Self::transition`]), and stair climbs ([`Self::climb`]).
+    /// Leaves `level` and `climbed` unchanged when `cell` is not loaded.
+    pub fn put_at(&self, cell: (i32, i32), level: Level, climbed: bool) -> Put {
+        if !self.loaded(cell) {
+            return Put {
+                cell,
+                level,
+                climbed,
+                just_placed: false,
+            };
+        }
+        let resolved = self.flown_level(cell, level);
+        let mut just_placed = self.nibble(cell, resolved) == Some(TELEPORT);
+        let transitioned = self.transition(cell, resolved);
+        if transitioned != resolved {
+            just_placed = true;
+        }
+        let mut out_cell = cell;
+        let mut out_level = transitioned;
+        let mut out_climbed = climbed && self.on_stairs(cell, out_level);
+        if !out_climbed && let Some((to, next)) = self.climb(cell, out_level) {
+            out_cell = to;
+            out_level = next;
+            out_climbed = true;
+            just_placed = true;
+        }
+        Put {
+            cell: out_cell,
+            level: out_level,
+            climbed: out_climbed,
+            just_placed,
         }
     }
 
@@ -1126,14 +1187,21 @@ impl Heights {
         }
     }
 
-    /// The inside layer that a creature or the hero on the ground at a cell it may not walk on
-    /// goes onto ([`Self::level_of`]), only where the ground's cell belongs to a building: the
-    /// object manager's move keeps an object on a layer above the ground only over a building's
-    /// cells and drops it to the ground anywhere else (`0x5FCCB0`, `0x634EC0`; docs/re/drawing.md,
-    /// "Buildings: masks and layers", #3847), so that a creature in a garden that a floor's grid
-    /// covers stands on the ground there.
+    /// The inside layer that a ground object or creature on a building's mass cell (ground low
+    /// nibble 1 or 2, `0x5FCCB0`; docs/re/movement.md, "Changing layers") goes onto
+    /// ([`Self::level_of`]), only where the ground cell belongs to a building (`0x634EC0`;
+    /// docs/re/drawing.md, "Buildings: masks and layers"): a bit-3 non-mass cell stays on the
+    /// ground, and a door-flagged mass cell still lifts.
     pub fn lifted_onto(&self, cell: (i32, i32)) -> Level {
         self.building_at(cell)?;
+        let mass = u32::try_from(cell.0)
+            .ok()
+            .zip(u32::try_from(cell.1).ok())
+            .and_then(|key| self.cells.get(&key))
+            .is_some_and(|c| matches!(c.ground & 0xF, 1 | FLOWN_OVER));
+        if !mass {
+            return None;
+        }
         self.level_of(cell)
     }
 

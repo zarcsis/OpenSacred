@@ -215,7 +215,12 @@ fn ends(
         {
             debug!("daemon: her form ends off the ground, she is put on {dry:?}");
             let centre = paths::centre(dry);
-            body.teleport(&mut transform, Vec3::new(centre.x, at.y, centre.y));
+            body.teleport_at(
+                &mut transform,
+                Vec3::new(centre.x, at.y, centre.y),
+                None,
+                &heights,
+            );
             effects.remove(DROWNS);
             continue;
         }
