@@ -1034,15 +1034,25 @@ fn a_count_runs_its_function_once_done_and_starts_again_when_set_again() {
     kills.set(190, 5, Some("ok_10253"));
     kills.set(190, 0, None);
     assert_eq!(kills.count(190), None);
-    // A creature's type counts the item of its drop.
+    // A creature's type matches every active `SetDrop` item without overwriting its stored type.
     let mut collecting = Counts::default();
-    collecting.set(38, 1, Some("oc_10250"));
-    collecting.retype(|kind| (kind == 38).then_some(6005));
-    assert_eq!(collecting.count(38), None);
+    collecting.set(38, 2, Some("oc_10250"));
+    assert_eq!(collecting.entries().collect::<Vec<_>>(), [(38, 2)]);
+    let drops_of = |kind: u32, item: u32| kind == 38 && matches!(item, 6005 | 6006);
+    assert_eq!(collecting.count_matching(|kind| drops_of(kind, 38)), None);
     assert_eq!(
-        collecting.count(6005),
+        collecting.count_matching(|kind| drops_of(kind, 6005)),
+        Some(Counted::Goes {
+            counted: 1,
+            asked: 2
+        })
+    );
+    assert_eq!(collecting.entries().collect::<Vec<_>>(), [(38, 1)]);
+    assert_eq!(
+        collecting.count_matching(|kind| drops_of(kind, 6006)),
         Some(Counted::Done("oc_10250".into()))
     );
+    assert!(collecting.entries().next().is_none());
 }
 
 #[test]

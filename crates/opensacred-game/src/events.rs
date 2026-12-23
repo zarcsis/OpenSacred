@@ -742,7 +742,7 @@ fn items(
 ) {
     let time = now(&time);
     let category = |item: u32| tables.as_deref().map(|tables| tables.category(item));
-    for &Taken(item, _) in taken.read() {
+    for &Taken(item) in taken.read() {
         events.push(
             Kind::Item,
             "picked",

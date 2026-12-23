@@ -245,3 +245,26 @@ fn the_heros_chapters_take_its_class_and_its_arts_kinds() {
     assert!(magic(1) && magic(1019));
     assert!(!magic(51) && !magic(57) && !magic(1000));
 }
+
+#[test]
+fn unnamed_quest_items_keyed_minus_one_resolve_type_title_and_description() {
+    use opensacred_data::text::message;
+    let ftl = format!(
+        "{} = Water Flask\n{} = A quest flask.\n",
+        message("6048"),
+        message("9123"),
+    );
+    let texts = Texts::of(&ftl);
+    let items = [book_record(6048, 9123, 0)];
+    let quest_items = [(6048, "-1".to_owned())];
+    let reader = Reader {
+        creature: 2,
+        arts: None,
+        quest_items: &quest_items,
+        books: &[],
+    };
+    let [heros, _] = other_books(&reader, (Some(&texts), &items, None));
+    assert_eq!(heros[4].leaves.len(), 1);
+    assert_eq!(heros[4].leaves[0].title, "Water Flask");
+    assert_eq!(heros[4].leaves[0].text, "A quest flask.");
+}
