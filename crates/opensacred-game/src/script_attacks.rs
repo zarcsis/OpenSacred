@@ -268,7 +268,12 @@ fn send(attacker: Entity, target: Target, groups: bool, creatures: &mut Creature
 )]
 fn phase(
     mut commands: Commands,
-    (time, heights, arts): (Res<Time>, Res<Heights>, Option<Res<crate::arts::HeroArts>>),
+    (time, heights, arts, rules): (
+        Res<Time>,
+        Res<Heights>,
+        Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::fight::Rules>>,
+    ),
     (children, drawn): (Query<&Children>, Query<&ViewVisibility>),
     mut phasing: Query<
         (
@@ -276,6 +281,7 @@ fn phase(
             &mut Phase,
             &mut Transform,
             Option<&Mind>,
+            Option<&crate::fight::Ranked>,
             Option<&mut crowd::InTheWay>,
             Option<&mut buildings::Layered>,
         ),
@@ -292,7 +298,7 @@ fn phase(
     ),
 ) {
     let arrived: Vec<Entity> = arrives.read().map(|arrives| arrives.0).collect();
-    for (entity, mut phase, mut transform, mind, way, layered) in &mut phasing {
+    for (entity, mut phase, mut transform, mind, ranked, way, layered) in &mut phasing {
         let here = transform.translation;
         match phase.left {
             None => {
@@ -305,10 +311,20 @@ fn phase(
                         at: Some(entity),
                         rate: (0.5, Roll::None),
                     });
-                    // Its end as it casts, on its own level, where the arrival's sight stands.
+                    // Its end as it casts, on its own level, where the arrival's sight stands; a
+                    // boss or champion takes its rank's spell factor (`0x580A10`, #5846).
                     if !phase.direct {
                         let level = way.as_ref().and_then(|way| way.level);
-                        let spell_level = mind.map_or(1, |mind| mind.level / 5 + 1);
+                        let rank = ranked.map_or(opensacred_rules::fight::Rank::Common, |r| r.0);
+                        let spell_level = mind.map_or(1, |mind| {
+                            rules.as_deref().map_or_else(
+                                || {
+                                    opensacred_rules::fight::Rules::of(None)
+                                        .creature_spell_level(mind.level, rank)
+                                },
+                                |rules| rules.creature_spell_level(mind.level, rank),
+                            )
+                        });
                         let points = arts
                             .as_ref()
                             .and_then(|arts| {
@@ -622,5 +638,72 @@ mod tests {
         let phase = Phase::to_cell((3252, 2583, 0), &heights).unwrap();
         assert!(!phase.direct && phase.left.is_none());
         assert_eq!(phase.to, iso::ground(3252.5, 2583.5));
+    }
+
+    #[test]
+    fn a_boss_or_champion_phasing_by_script_takes_its_ranks_teleport_reach() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[0x40; 10]))
+            .insert_resource(crate::fight::Rules::default())
+            .insert_resource(crate::arts::HeroArts {
+                tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: vec![opensacred_data::tables::Spell {
+                        id: spells::TELEPORT,
+                        name: 0,
+                        description: 0,
+                        short_description: 0,
+                        icon: String::new(),
+                        sprites: [0; 3],
+                        launch: 0,
+                        regeneration: [0, 0],
+                        effects: [[0, 0]; 13],
+                        values: [[2, 1], [0, 0], [0, 0]],
+                        caps: [0; 3],
+                        element: 0,
+                        classes: 0,
+                        flags: 0,
+                    }],
+                    weapon_arts: Vec::new(),
+                }),
+                ..default()
+            })
+            .add_message::<Play>()
+            .add_message::<crate::teleports::Arrives>()
+            .add_systems(Update, phase);
+        let here = iso::ground(0.5, 0.5);
+        let target = here + Vec3::X * 500.0;
+        let spawn = |app: &mut App, rank: Option<opensacred_rules::fight::Rank>| {
+            let mut mind = Mind::new(here, 0, (false, true), None, [0.0; 2], (76, 0));
+            mind.level = 45;
+            let mut entity = app.world_mut().spawn((
+                Transform::from_translation(here),
+                Phase {
+                    to: target,
+                    level: None,
+                    direct: false,
+                    left: None,
+                },
+                mind,
+            ));
+            if let Some(rank) = rank {
+                entity.insert(crate::fight::Ranked(rank));
+            }
+            entity.with_child(ViewVisibility::VISIBLE).id()
+        };
+        let common = spawn(&mut app, None);
+        let champion = spawn(&mut app, Some(opensacred_rules::fight::Rank::Champion));
+        let boss = spawn(&mut app, Some(opensacred_rules::fight::Rank::Boss));
+        app.update();
+        let reach = |entity| (app.world().get::<Phase>(entity).unwrap().to - here).length();
+        // Level 45: base spell level 10 (points 12 -> 110 u); champion (1.2x -> 12, 14 -> 130);
+        // boss (1.4_f32 * 10 = 13.99999976 -> 13, 15 -> 140).
+        assert!((reach(common) - 110.0).abs() < 1e-3, "{}", reach(common));
+        assert!(
+            (reach(champion) - 130.0).abs() < 1e-3,
+            "{}",
+            reach(champion)
+        );
+        assert!((reach(boss) - 140.0).abs() < 1e-3, "{}", reach(boss));
     }
 }

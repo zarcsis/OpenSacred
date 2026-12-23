@@ -3748,11 +3748,11 @@ fn age(mut commands: Commands, time: Res<Time<Real>>, mut numbers: Query<(Entity
     }
 }
 
-/// Shows each damage's number over its place, rising and fading ([`age`] takes its time). The
-/// numbers are laid out anew at each frame, older first, by the labels' search
-/// (`0x60E8A0`, `cLabelLayout`, #4240): a number where one before it stands moves to the search's
-/// first free place, the second of two at one place 14 pixels up, and one of no free place is
-/// not drawn.
+/// Shows each damage's number over its place, rising and fading ([`age`] takes its time), and
+/// gathers its desired box into [`crate::lines::Floating`] so [`crate::lines::lay_out`] lays
+/// damage numbers and creature lines out together, older first, by the labels' search (`0x60E8A0`,
+/// `cLabelLayout`, #4240, #5838): a label where one before it stands moves to the search's first
+/// free place, and one of no free place is not drawn.
 fn rise(
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -3760,6 +3760,7 @@ fn rise(
     ui_scale: Res<UiScale>,
     mut numbers: Query<&mut Number>,
     mut labels: NumberLabels,
+    mut floating: Option<ResMut<crate::lines::Floating>>,
 ) {
     let Some((camera, view, projection)) = cameras.iter().next() else {
         return;
@@ -3818,28 +3819,27 @@ fn rise(
             Rect::from_corners(corner, corner + size),
         ));
     }
-    // Older first, as the engine's texts take their slots in turn (**hypothesis** where a newer
-    // one takes a slot an older one freed).
-    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let corners: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.min).collect();
-    let sizes: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.size()).collect();
-    let order: Vec<usize> = (0..wanted.len()).collect();
-    let laid = crate::labels::lay_out_in(&order, &corners, &sizes);
-    for ((_, label, _), laid) in wanted.iter().zip(laid) {
-        let Ok((mut node, _, mut visibility, _)) = labels.get_mut(*label) else {
-            continue;
-        };
-        match laid {
-            Some(rect) => {
-                // The text within its box's margin of a pixel.
-                node.left = Val::Px(rect.min.x + 1.0);
-                node.top = Val::Px(rect.min.y);
-                visibility.set_if_neq(Visibility::Inherited);
-            }
-            None => {
-                visibility.set_if_neq(Visibility::Hidden);
-            }
+    if let Some(floating) = floating.as_deref_mut() {
+        for (left, label, rect) in wanted {
+            floating.push(left, label, rect);
         }
+    } else {
+        crate::lines::place_labels(&mut wanted, |label, laid| {
+            let Ok((mut node, _, mut visibility, _)) = labels.get_mut(label) else {
+                return;
+            };
+            match laid {
+                Some(rect) => {
+                    // The text within its box's margin of a pixel.
+                    node.left = Val::Px(rect.min.x + 1.0);
+                    node.top = Val::Px(rect.min.y);
+                    visibility.set_if_neq(Visibility::Inherited);
+                }
+                None => {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
+            }
+        });
     }
 }
 
@@ -4075,7 +4075,7 @@ impl Plugin for FightPlugin {
                     level_up,
                     keep_health,
                     age,
-                    rise,
+                    rise.before(crate::lines::lay_out),
                 )
                     .chain(),
             )

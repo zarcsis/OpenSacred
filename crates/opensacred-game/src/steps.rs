@@ -451,13 +451,10 @@ fn step(
                     breath: false,
                 });
             }
-            // Its footprint, on the ground and of a type that lays them, but the Big Demon's, whose
-            // steps leave fires (`0x639080`, `0x426480`, #3066).
-            if !aloft
-                && kind != BIG_DEMON
-                && way.is_none_or(|way| way.level.is_none())
-                && printing.0.contains(&kind)
-            {
+            // Its footprint, on the ground or a building's floor (`0x639080`, `0x426480`,
+            // docs/re/drawing.md, "The footprints", #3066, #5854), but the Big Demon's, whose
+            // steps leave fires.
+            if lays_print(aloft, kind, &printing) {
                 prints.write(crate::footprints::Step {
                     at: at.translation(),
                     facing: at.rotation() * Vec3::X,
@@ -489,6 +486,13 @@ fn step(
             });
         }
     }
+}
+
+/// Whether a stepping creature of the type `kind` leaves a footprint on a ground or floor cell
+/// (`0x639080`, `0x426480`, docs/re/drawing.md, "The footprints", #3066, #5854): not aloft, not a
+/// Big Demon (whose steps leave fires), and of a type that lays them.
+fn lays_print(aloft: bool, kind: u32, printing: &Printing) -> bool {
+    !aloft && kind != BIG_DEMON && printing.0.contains(&kind)
 }
 
 /// The footsteps of the creatures other than the hero.
@@ -647,5 +651,16 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn a_grounded_printing_creature_lays_prints_without_a_floor_exclusion() {
+        let mut printing = Printing::default();
+        printing.0.insert(76);
+        printing.0.insert(BIG_DEMON);
+        assert!(lays_print(false, 76, &printing));
+        assert!(!lays_print(true, 76, &printing));
+        assert!(!lays_print(false, BIG_DEMON, &printing));
+        assert!(!lays_print(false, 99, &printing));
     }
 }

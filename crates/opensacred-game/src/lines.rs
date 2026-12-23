@@ -258,10 +258,73 @@ fn run(shown: f32) -> (f32, f32) {
     (RISES * shown, (1.0 - shown / SHOWS).clamp(0.0, 1.0))
 }
 
+/// The floating labels gathered in a frame by [`show`] and `fight::rise`, laid out
+/// together in one screen layout by [`lay_out`] (`0x60E8A0`, `cLabelLayout`, #5838).
+#[derive(Resource, Default)]
+pub(crate) struct Floating {
+    /// Each measured label's remaining seconds, its UI node entity and its desired box in UI
+    /// pixels.
+    wanted: Vec<(f32, Entity, Rect)>,
+}
+
+impl Floating {
+    /// Adds a measured label with `left` seconds remaining and its desired UI box `rect`.
+    pub(crate) fn push(&mut self, left: f32, label: Entity, rect: Rect) {
+        self.wanted.push((left, label, rect));
+    }
+}
+
+/// Lays `wanted` out together, older first (least time remaining), through
+/// [`crate::labels::lay_out_in`] (`0x60E8A0`, `cLabelLayout`), reporting each label's placed box
+/// (or none where no free place is found) to `place`.
+pub(crate) fn place_labels(
+    wanted: &mut [(f32, Entity, Rect)],
+    mut place: impl FnMut(Entity, Option<Rect>),
+) {
+    if wanted.is_empty() {
+        return;
+    }
+    // Older first, as the engine's texts take their slots in turn.
+    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let corners: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.min).collect();
+    let sizes: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.size()).collect();
+    let order: Vec<usize> = (0..wanted.len()).collect();
+    let laid = crate::labels::lay_out_in(&order, &corners, &sizes);
+    for (&(_, label, _), laid) in wanted.iter().zip(laid) {
+        place(label, laid);
+    }
+}
+
+/// Lays every floating line and damage number gathered in [`Floating`] out together in one pass
+/// (`0x60E8A0`, `cLabelLayout`, #5838).
+pub(crate) fn lay_out(
+    mut floating: ResMut<Floating>,
+    mut nodes: Query<(&mut Node, &mut Visibility)>,
+) {
+    let mut wanted = std::mem::take(&mut floating.wanted);
+    place_labels(&mut wanted, |label, laid| {
+        let Ok((mut node, mut visibility)) = nodes.get_mut(label) else {
+            return;
+        };
+        match laid {
+            Some(rect) => {
+                // The text within its box's margin of a pixel.
+                node.left = Val::Px(rect.min.x + 1.0);
+                node.top = Val::Px(rect.min.y);
+                visibility.set_if_neq(Visibility::Inherited);
+            }
+            None => {
+                visibility.set_if_neq(Visibility::Hidden);
+            }
+        }
+    });
+}
+
 /// Shows each creature's lines over it, following it on the screen, each rising and fading until
 /// its time is out, on the real time, the world paused or not (`0x41E520`): each at its own start,
-/// laid out anew at each frame by the labels' search, older first (`0x60E8A0`, `0x6620F0`), a
-/// line hidden until its text is measured and where the search finds no place for it.
+/// gathered into [`Floating`] so [`lay_out`] lays lines and damage numbers out together by the
+/// labels' search, older first (`0x60E8A0`, `0x6620F0`, #5838), a line hidden until its text is
+/// measured and where the search finds no place for it.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -275,6 +338,7 @@ fn show(
     ui_scale: Res<UiScale>,
     mut speakers: Query<(Entity, &GlobalTransform, &mut Says)>,
     mut nodes: Query<(&mut Node, &mut TextColor, &mut Visibility, &ComputedNode)>,
+    mut floating: Option<ResMut<Floating>>,
 ) {
     let Some((camera, view)) = cameras.iter().next() else {
         return;
@@ -343,28 +407,25 @@ fn show(
             wanted.push((said.left, label, Rect::from_corners(corner, corner + size)));
         }
     }
-    // Not followed (#5838): the original lays the lines and the damage's numbers out together.
-    // Older first, as the engine's texts take their slots in turn.
-    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let corners: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.min).collect();
-    let sizes: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.size()).collect();
-    let order: Vec<usize> = (0..wanted.len()).collect();
-    let laid = crate::labels::lay_out_in(&order, &corners, &sizes);
-    for ((_, label, _), laid) in wanted.iter().zip(laid) {
-        let Ok((mut node, _, mut visibility, _)) = nodes.get_mut(*label) else {
-            continue;
-        };
-        match laid {
-            Some(rect) => {
-                // The text within its box's margin of a pixel.
-                node.left = Val::Px(rect.min.x + 1.0);
-                node.top = Val::Px(rect.min.y);
-                visibility.set_if_neq(Visibility::Inherited);
+    if let Some(floating) = floating.as_deref_mut() {
+        floating.wanted.extend(wanted);
+    } else {
+        place_labels(&mut wanted, |label, laid| {
+            let Ok((mut node, _, mut visibility, _)) = nodes.get_mut(label) else {
+                return;
+            };
+            match laid {
+                Some(rect) => {
+                    // The text within its box's margin of a pixel.
+                    node.left = Val::Px(rect.min.x + 1.0);
+                    node.top = Val::Px(rect.min.y);
+                    visibility.set_if_neq(Visibility::Inherited);
+                }
+                None => {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
             }
-            None => {
-                visibility.set_if_neq(Visibility::Hidden);
-            }
-        }
+        });
     }
 }
 
@@ -402,7 +463,8 @@ pub struct LinesPlugin;
 
 impl Plugin for LinesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, show.in_set(Step::Npcs))
+        app.init_resource::<Floating>()
+            .add_systems(Update, (show.in_set(Step::Npcs), lay_out.after(Step::Npcs)))
             .add_observer(replaced);
     }
 }
@@ -476,5 +538,41 @@ mod tests {
             .id();
         let pickable = world.get::<Pickable>(line).copied();
         assert!(pickable.is_some_and(|p| !p.is_hoverable && !p.should_block_lower));
+    }
+
+    #[test]
+    fn a_line_and_a_damage_number_gathered_together_are_laid_out_without_overlapping() {
+        let mut app = App::new();
+        app.init_resource::<Floating>().add_systems(Update, lay_out);
+        let size = Vec2::new(60.0, CAP) + 2.0;
+        let rect = Rect::from_corners(Vec2::new(400.0, 260.0), Vec2::new(400.0, 260.0) + size);
+        let older = app
+            .world_mut()
+            .spawn((Node::default(), Visibility::Hidden))
+            .id();
+        let newer = app
+            .world_mut()
+            .spawn((Node::default(), Visibility::Hidden))
+            .id();
+        {
+            let mut floating = app.world_mut().resource_mut::<Floating>();
+            floating.push(2.5, newer, rect);
+            floating.push(1.5, older, rect);
+        }
+        app.update();
+        let placed = |entity| {
+            let node = app.world().get::<Node>(entity).unwrap();
+            let vis = *app.world().get::<Visibility>(entity).unwrap();
+            let (Val::Px(x), Val::Px(y)) = (node.left, node.top) else {
+                panic!("expected pixel coordinates");
+            };
+            assert_eq!(vis, Visibility::Inherited);
+            Rect::from_corners(Vec2::new(x - 1.0, y), Vec2::new(x - 1.0, y) + size)
+        };
+        let older_rect = placed(older);
+        let newer_rect = placed(newer);
+        assert_eq!(older_rect, rect);
+        assert!(older_rect.intersect(newer_rect).is_empty());
+        assert!(app.world().resource::<Floating>().wanted.is_empty());
     }
 }
