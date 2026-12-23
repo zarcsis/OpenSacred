@@ -1924,6 +1924,7 @@ mod tests {
                     level: None,
                     hostile: false,
                     flags: 0,
+                    spell: 0,
                 },
             ));
             if let Some(talk) = talk {

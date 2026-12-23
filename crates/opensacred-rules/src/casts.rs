@@ -900,13 +900,21 @@ const SUMMON_STARTS_ROUND: u16 = 360;
 )]
 const SUMMON_PI: f32 = 3.1415;
 
+/// The mark of the prince's guards (`187`, `205..=208`, `253..=255`, `330..=332`; `0x43C540`),
+/// which cast the plant cage and do not part (`0x5454E5`–`0x545B2A`).
+pub const PRINCES_GUARDS_MARK: u16 = 0x218;
+
 /// Whether a dead creature may be raised (`0x523220`): hostile to the hero, not of the black
-/// magicians 263 and 264, not of the mark 8, not of `Creature.pak`'s class 10 (the dragons); a
-/// priest (312) raises none.
-pub fn raisable(caster: u32, (creature, class): (u32, u8), hostile: bool) -> bool {
-    // Not followed (#5418): the dead taken has no scripts' spell 43 (`+0x2B6`;
-    // `0x523252`–`0x5232ED`).
-    caster != 312 && hostile && !matches!(creature, 263 | 264) && !mark_8(creature) && class != 10
+/// magicians 263 and 264, not of the mark 8, not of `Creature.pak`'s class 10 (the dragons), and
+/// without the script's raising spell [`RAISING`] (`+0x2B6`, `0x523252`–`0x5232ED`); a priest
+/// (312) raises none.
+pub fn raisable(caster: u32, (creature, class): (u32, u8), hostile: bool, spell: u8) -> bool {
+    caster != 312
+        && hostile
+        && !matches!(creature, 263 | 264)
+        && !mark_8(creature)
+        && class != 10
+        && u16::from(spell) != RAISING
 }
 
 /// Anducar's demon's rings of flames (`0x528B72`): their radii and counts about the target's
@@ -2254,10 +2262,13 @@ mod tests {
 
     #[test]
     fn a_raising_stands_up_a_hostile_monster_of_no_magician_nor_dragon() {
-        assert!(raisable(263, (36, 5), true));
-        assert!(!raisable(263, (36, 5), false));
-        assert!(!raisable(263, (264, 2), true) && !raisable(263, (266, 2), true));
-        assert!(!raisable(263, (52, 10), true) && !raisable(312, (36, 5), true));
+        assert!(raisable(263, (36, 5), true, 0));
+        assert!(raisable(263, (36, 5), true, 42));
+        assert!(raisable(263, (36, 5), true, 44));
+        assert!(!raisable(263, (36, 5), true, 43));
+        assert!(!raisable(263, (36, 5), false, 0));
+        assert!(!raisable(263, (264, 2), true, 0) && !raisable(263, (266, 2), true, 0));
+        assert!(!raisable(263, (52, 10), true, 0) && !raisable(312, (36, 5), true, 0));
         assert!(sprinter(211) && sprinter(349) && !sprinter(212));
     }
 

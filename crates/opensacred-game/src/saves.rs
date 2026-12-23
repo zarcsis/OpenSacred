@@ -6,7 +6,9 @@
 //! text that a player can read and edit;
 //! written into a file beside it and renamed over it once whole ([`write_parts`]). A load
 //! refuses a save only where a part does not read, naming the file, the part and RON's error,
-//! not for its version ([`VERSION`]). The saves lie in `saves/` beside the settings' file.
+//! not for its version ([`VERSION`]); a save or exported hero written by a layout newer than
+//! [`VERSION`] is named in a confirmation dialog before loading (`saves_window::pressed`,
+//! `choice::start`). The saves lie in `saves/` beside the settings' file.
 //!
 //! The saves of an older layout keep loading (#4097): a field added to a saved structure is an
 //! `Option`, or takes `#[serde(default)]` where its type's default is the state that an older save
@@ -210,8 +212,15 @@ use crate::{arts, drops, making};
 /// current dialogue (#5903); the version 142 a knocked hero's sender (#5369); the version 143 the
 /// scripts' unused dialogues' table (#5486) and a shoo's timer (#5514) left out; the version 144 a
 /// combo step's level in 16 bits (#5886); the version 145 a fire spiral flame's stop at a
-/// blocking cell (#5417).
-pub const VERSION: u32 = 145;
+/// blocking cell (#5417); the version 146 a corpse's script spell (#5418) and a character's layout
+/// version (#5639).
+pub const VERSION: u32 = 146;
+
+/// Whether a save or exported hero written by layout `version` is newer than this game's
+/// ([`VERSION`]; docs/13 §4).
+pub fn is_newer_layout(version: u32) -> bool {
+    version > VERSION
+}
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -255,6 +264,9 @@ pub struct Header {
 /// carried into a new game stands at full health, as the original's loader makes it (`0x6058A0`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Character {
+    /// The layout version that wrote this character ([`VERSION`]; 0 for older exports without it).
+    #[serde(default)]
+    pub version: u32,
     pub name: String,
     pub class: Class,
     pub experience: Experience,
@@ -1187,6 +1199,7 @@ pub(crate) fn gather(
         .clone()
         .unwrap_or_else(|| class.name().to_owned());
     let character = Character {
+        version: VERSION,
         name: hero_name.clone(),
         class,
         experience: experience.0,
@@ -1552,6 +1565,12 @@ pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
         world: mut kept,
         live,
     } = read(&file(&dir, stem)?)?;
+    if is_newer_layout(header.version) {
+        warn!(
+            "saves: {stem} was written by a newer layout ({} > {VERSION})",
+            header.version
+        );
+    }
     let shows = world
         .get_resource::<crate::game::Shows>()
         .copied()
@@ -2601,6 +2620,7 @@ pub(crate) mod tests {
 
     pub(crate) fn character() -> Character {
         Character {
+            version: VERSION,
             name: "Elda".to_owned(),
             class: Class::Seraphim,
             experience: Experience::default(),

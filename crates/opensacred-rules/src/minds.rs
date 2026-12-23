@@ -3427,15 +3427,15 @@ impl Mind {
                 return Some(Pursues::Casts { spell, variant: 0 });
             }
             // The medium spider shoots at each decision of its melee where it has no group, else
-            // in one of three, and strikes hand to hand at the others (`0x4D4E50`'s mark 4, its
-            // branch `0x4D5BD9`; docs/re/ai.md, "Its melee is its shot", #3697).
-            // Not followed (#5558): a medium spider of a group that misses the roll turns its
-            // mark from 4 to `0x400`, and the goblins' case turns it back.
-            if !comes_on
-                && self.creature == crate::undead::MEDIUM_SPIDER
-                && (self.group.is_none() || rng.below(3) == casts::SPIDER_SHOOTS_ON)
-            {
-                return (!self.placed(sight)).then_some(Pursues::Casts { spell, variant: 0 });
+            // in one of three; in a group, missing the roll turns its mark from 4 to `0x400` and
+            // fights hand to hand (`0x4D4E50`'s mark 4, its branch `0x4D5BD9`; docs/re/ai.md,
+            // "Its melee is its shot").
+            if !comes_on && self.creature == crate::undead::MEDIUM_SPIDER {
+                if self.group.is_none() || rng.below(3) == casts::SPIDER_SHOOTS_ON {
+                    return (!self.placed(sight)).then_some(Pursues::Casts { spell, variant: 0 });
+                }
+                self.phase = Some(casts::GOBLINS_MARK);
+                return None;
             }
             // The giant spider and the crab queen spit at each decision of their melee by a roll
             // `rand() % 3` of 2 whatever the distance, else within their special's band as a dragon
@@ -3485,8 +3485,15 @@ impl Mind {
             return decided;
         }
         // A goblin of the mark `0x400` runs round the second other member of its group that
-        // strikes, at a random angle, else fights hand to hand (`0x4DB4B7`–`0x4DB65A`, #4666).
+        // strikes, at a random angle, else fights hand to hand (`0x4DB4B7`–`0x4DB65A`, #4666); a
+        // medium spider reaching this case turns its mark back to 4 at a member not striking or
+        // without a group (`0x4DB55C`, `0x4DB65F`).
         if goblin {
+            if self.creature == crate::undead::MEDIUM_SPIDER
+                && (self.group.is_none() || cast.group_non_striker)
+            {
+                self.phase = Some(casts::MARK_4);
+            }
             let (at, size) = cast.striker?;
             let round = (casts::GOBLINS_ROUND * reach_f32(self.size(), size)).floor();
             let degrees = f32::from(u16::try_from(rng.below(361)).unwrap_or(0)).to_radians();
@@ -5091,34 +5098,34 @@ impl Mind {
         self.takes_bow
     }
 
-    /// Where it parts to at this tick of the world, standing at `here`, `crowded` by the cell's
-    /// test (`0x544890`, `0x54FCB0`): unless it stays (`CreateNPC`'s tag `0x74`), has a dialogue,
-    /// is a trader or fights, in one tick of 6, to a point by [`parting`]. The parting wakes it: the
+    /// Where it parts to at this tick of the world, standing at `here`, given [`Parting`]
+    /// (`0x544890`, `0x54FCB0`, `0x5454E5`–`0x545B2A`): unless it stays (`CreateNPC`'s tag `0x74`),
+    /// has a dialogue, is a trader, fights, holds `+0x200` bit `0x10` (deaf or casting/making), is
+    /// ridden, is the black horse ([`BLACK_HORSE`]), is one of the prince's guards
+    /// ([`casts::PRINCES_GUARDS_MARK`]), or the local hero is in the AI's state 1 or 10 (going to a
+    /// target or talking), in one tick of 6, to a point by [`parting`]. The parting wakes it: the
     /// AI's sub-state 1 written with its walk (`0x545CD2`–`0x545D0D`), it takes its awake part at
     /// its next tick as at any wake, its timer's count kept. A type that flies takes its flight to
     /// part where it stands `on_ground`, on no building's floor (`0x545D36`, #2569). A script's
     /// hold keeps none from parting (docs/decisions/ai.md, "A script's hold keeps none from
     /// parting").
-    pub fn parts(
-        &mut self,
-        here: Spot,
-        (crowded, on_ground): (bool, bool),
-        rng: &mut impl Dice,
-    ) -> Option<Spot> {
-        // Not followed (#5830): the original refuses a ridden creature, the type 261, the mark
-        // `0x218`, and every creature while the local hero is in the AI's state 1 or 10
-        // (`0x5454E5`–`0x545B2A`).
-        let to = (crowded
+    pub fn parts(&mut self, here: Spot, around: Parting, rng: &mut impl Dice) -> Option<Spot> {
+        let to = (around.crowded
             && self.flags & STAYS == 0
             && !self.dialogue
             && !self.trader
             && !self.fighting
             && !self.deaf
+            && !around.busy
+            && !around.ridden
+            && self.creature != BLACK_HORSE
+            && self.mark() != casts::PRINCES_GUARDS_MARK
+            && !around.hero_busy
             && rng.below(PARTS) == 0)
             .then(|| parting(self.home, here, rng));
         if to.is_some() {
             self.awake = true;
-            if self.flies && on_ground {
+            if self.flies && around.on_ground {
                 self.flying = true;
             }
         }
@@ -5762,6 +5769,9 @@ pub struct CastSight {
     /// The place and the size of the second of the other members of its group whose action is
     /// the strike (3), none where fewer strike (`0x4DB4B7`–`0x4DB65A`, #4666).
     pub striker: Option<(Spot, u32)>,
+    /// Whether the walk of its group's list for `0x400` (`0x4DB4B7`) meets a member not striking
+    /// (action other than 3), at which a medium spider turns its mark back to 4 (`0x4DB55C`).
+    pub group_non_striker: bool,
     /// Whether its right hand holds an item (slot 13, `0x4EB870(13)`), which a minimummy throws
     /// (#2575).
     pub armed: bool,
@@ -5774,6 +5784,21 @@ pub struct CastSight {
     pub target_led: bool,
     /// Whether its target fights nothing (`0x4EB890` of 0).
     pub target_idle: bool,
+}
+
+/// What the world tells [`Mind::parts`] about a standing creature (`0x5454E5`–`0x545B2A`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Parting {
+    /// Whether its cell is crowded (`0x54FCB0`).
+    pub crowded: bool,
+    /// Whether it stands on the ground, on no building's floor (`0x545D36`).
+    pub on_ground: bool,
+    /// Whether another creature rides it (`+0x1EC` not 0).
+    pub ridden: bool,
+    /// Whether it holds `+0x200` bit `0x10` in the world (casting or making an art that bars walks).
+    pub busy: bool,
+    /// Whether the local hero is in the AI's state 1 (going to a target) or 10 (talking).
+    pub hero_busy: bool,
 }
 
 /// A hornet's flank (`0x4D89F2`, #2562): the point `50·((id & 3) + 8)` from the hero at `hero`

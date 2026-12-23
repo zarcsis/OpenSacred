@@ -31,6 +31,7 @@ fn a_raised_dead_stands_up_as_itself_of_its_rank_and_most_health_its_items_its_o
                     level: None,
                     hostile: true,
                     flags: 0,
+                    spell: 0,
                 },
                 Transform::from_translation(cell(x)),
                 crate::fight::Health {
@@ -65,11 +66,20 @@ fn a_raised_dead_stands_up_as_itself_of_its_rank_and_most_health_its_items_its_o
     assert_eq!(remade.most(), Some(900));
     let items = remade.carried.as_ref().map(crate::npcs::KeptItems::items);
     assert_eq!(items, Some(vec![1234]));
+    // A corpse whose script's spell is 43 (`casts::RAISING`) is not raised (`0x523252`–`0x5232ED`).
+    world
+        .query::<&mut crate::npcs::Corpse>()
+        .iter_mut(&mut world)
+        .for_each(|mut corpse| {
+            corpse.spell = 43;
+        });
+    assert!(raising(&mut world, 263, cell(0.5)).is_none());
     // A black magician raises none of its own kind.
     world
         .query::<&mut crate::npcs::Corpse>()
         .iter_mut(&mut world)
         .for_each(|mut corpse| {
+            corpse.spell = 0;
             corpse.creature = 264;
         });
     assert!(raising(&mut world, 263, cell(0.5)).is_none());
@@ -813,6 +823,7 @@ fn collect(mut hits: MessageReader<crate::fight::Hit>, mut struck: ResMut<Struck
 fn a_goblin_mages_ball_strikes_the_hero_and_her_follower_not_its_friends() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40; 8]))
         .init_resource::<Struck>()
         .add_message::<crate::fight::Hit>()
         .add_systems(Update, (throw, collect).chain());
@@ -867,6 +878,7 @@ fn a_goblin_mages_ball_strikes_the_hero_and_her_follower_not_its_friends() {
 fn a_peaceful_goblin_mages_ball_heals_the_hero_by_it() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40; 8]))
         .init_resource::<Struck>()
         .add_message::<crate::fight::Hit>()
         .add_systems(Update, (throw, collect).chain());
@@ -1134,12 +1146,72 @@ fn demon_fire_50_and_fan_of_flames_71_do_not_act_when_their_target_is_gone() {
             .next()
             .is_none()
     );
-    // With a living target present in the world, both act normally.
+    // With a living target present in the world, both act normally; 71 plays 2095 and 2064 at its
+    // caster.
     let target = world.spawn(GlobalTransform::from_translation(point)).id();
     spawn_caster(world, casts::DEMON_FIRE, 134, target);
-    spawn_caster(world, casts::FAN_OF_FLAMES, 140, target);
+    let fan_caster = spawn_caster(world, casts::FAN_OF_FLAMES, 140, target);
     app.update();
     let world = app.world_mut();
     assert_eq!(world.query::<&HomingFire>().iter(world).count(), 1);
     assert!(world.query::<&Flame>().iter(world).count() > 0);
+    let fan_sounds: Vec<u32> = world
+        .resource_mut::<Messages<crate::sfx::Play>>()
+        .drain()
+        .filter(|play| play.at == Some(fan_caster))
+        .filter_map(|play| match play.sound {
+            crate::sfx::Of::Id(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fan_sounds, vec![2095, 2064]);
+}
+
+#[test]
+fn a_goblin_mages_ball_breaks_at_a_cell_that_may_not_be_passed() {
+    // docs/re/arts.md, "The creatures' own spells" (#5419): cell 2 is blocked (neither walkable
+    // nor kind 2), so the ball breaks in flight without landing, striking, or summoning.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40, 0x40, 0x41, 0x40, 0x40]))
+        .init_resource::<Struck>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (throw, collect).chain());
+    let from = crate::iso::ground(0.5, 0.5);
+    let to = crate::iso::ground(4.5, 0.5);
+    let caster = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(from),
+            Mind::new(from, 0x1, (false, false), None, [10.0, 20.0], (127, 10)),
+        ))
+        .id();
+    let ball = app
+        .world_mut()
+        .spawn((
+            Ball {
+                caster,
+                from,
+                to,
+                flown: 0.49,
+                damages: [10.0; 4],
+                level: None,
+                heal: None,
+            },
+            Transform::from_translation(from),
+        ))
+        .id();
+    // Advance one fixed delta so `flown` reaches ~0.50, right over blocked cell 2.
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_secs_f32(0.01));
+    app.update();
+    assert!(app.world().get_entity(ball).is_err());
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    let summons = app
+        .world_mut()
+        .query::<&Summoning>()
+        .iter(app.world())
+        .count();
+    assert_eq!(summons, 0);
 }

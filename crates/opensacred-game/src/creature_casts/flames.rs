@@ -7,12 +7,16 @@ use super::*;
 /// The demon prince's fan of flames as its cast acts ([`Flame`]).
 pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts {
-        commands, heights, ..
+        commands,
+        heights,
+        sounds,
+        ..
     } = acts;
     let Caster {
         entity, mind, way, ..
     } = *caster;
     let Spelled {
+        spell,
         damages,
         here,
         target,
@@ -23,8 +27,14 @@ pub(super) fn fan_of_flames(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
         return;
     }
     // Its rows along the line to the target, each flame where it may be walked on,
-    // bursting as the wave from the prince comes to it.
-    // Not followed (#5420): the fan's act plays 2095 and 2064.
+    // bursting as the wave from the prince comes to it; its act plays 2095 and 2064.
+    for &id in crate::art_sounds::act(spell) {
+        sounds.write(crate::sfx::Play {
+            sound: crate::sfx::Of::Id(id),
+            at: Some(entity),
+            rate: (0.5, crate::sfx::Roll::None),
+        });
+    }
     let damages = casts::fan_damages(mind.creature, damages);
     for fanned in casts::fan_flames() {
         let turned = Vec2::from_angle(fanned.turn).rotate(direction);

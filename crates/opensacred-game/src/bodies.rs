@@ -507,6 +507,7 @@ mod tests {
             level: None,
             hostile: true,
             flags,
+            spell: 0,
         }
     }
 

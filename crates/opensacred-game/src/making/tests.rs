@@ -4302,6 +4302,7 @@ fn her_awakening_stands_its_dead_up_as_her_follower_for_twice_its_factor_in_seco
                         level: None,
                         hostile: true,
                         flags: 0,
+                        spell: 0,
                     },
                     crate::npcs::Stashed {
                         mind,

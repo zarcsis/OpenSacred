@@ -325,6 +325,7 @@ struct Saved {
     level: u32,
     highest: usize,
     slot: u8,
+    version: u32,
 }
 
 /// The highest difficulty that a saved hero won (`0x6F4F20`): the last of its summary's bytes
@@ -817,6 +818,7 @@ fn read_figures(
                 highest: highest_won(&won),
                 slot,
                 name: character.name,
+                version: character.version,
             };
             (slot, character.class, saved, equipment)
         })
@@ -1322,6 +1324,7 @@ struct Question;
 enum Answer {
     Erase(u8),
     Overwrite(u8),
+    LoadNewer,
     Cancel,
 }
 
@@ -1445,6 +1448,17 @@ fn chosen_slot(choice: &Choice) -> Option<u8> {
         .map(|saved| saved.slot)
 }
 
+/// The launch resources that [`answered`] uses when a newer-layout hero is confirmed.
+#[derive(bevy::ecs::system::SystemParam)]
+struct LaunchParams<'w> {
+    /// The game start request filled when launching the chosen hero.
+    request: Option<ResMut<'w, Request>>,
+    /// The command-line launch overrides, if present.
+    launch: Option<Res<'w, Launch>>,
+    /// The application state transitioned to [`AppState::Loading`].
+    state: Option<ResMut<'w, NextState<AppState>>>,
+}
+
 /// A question answered: the erase's OK erases the hero's file (`0x720FDC`, `0x7F0CB0`) and
 /// fills the pedestals again, the screen made anew; the overwrite's exports the hero over the
 /// slot's (`0x70EE60`'s answer 2); either answer closes the question.
@@ -1453,6 +1467,7 @@ fn answered(
     mut commands: Commands,
     questions: Query<Entity, With<Question>>,
     (choice, settings): (Res<Choice>, Option<Res<crate::settings::SettingsFile>>),
+    launching: LaunchParams,
     screen: Option<ResMut<NextState<Screen>>>,
     export: Option<ResMut<NextState<Exporting>>>,
 ) {
@@ -1461,6 +1476,16 @@ fn answered(
     }
     match answer {
         Answer::Cancel => {}
+        Answer::LoadNewer => {
+            if let (Some(mut request), Some(mut state)) = (launching.request, launching.state) {
+                launch_chosen(
+                    &choice,
+                    &mut request,
+                    launching.launch.as_deref(),
+                    &mut state,
+                );
+            }
+        }
         Answer::Overwrite(slot) => {
             commands.queue(move |world: &mut World| write_export(world, slot));
         }
@@ -2416,12 +2441,51 @@ fn checked(
 /// or a saved hero's, the Underworld campaign's in its class's tree of the add-on, whose start
 /// script places it (`IMPORT_DO`, `0x70DC20`; docs/re/underworld.md), the import's in the class's
 /// own tree of the Ancaria campaign (#2552); a saved hero gives the game's hero its whole
-/// character (`saves::Chosen`, #2552, #4193). The game begins from what the command line asked
-/// for, whatever a game loaded before left in the request (#2712).
+/// character (`saves::Chosen`, #2552, #4193). A saved hero written by a layout newer than
+/// `saves::VERSION` is named in the busy dialog before starting (docs/13 §4).
 fn start(
+    mut commands: Commands,
     choice: Res<Choice>,
     (mut request, launch): (ResMut<Request>, Option<Res<Launch>>),
     mut state: ResMut<NextState<AppState>>,
+    (images, assets): (Option<Res<Images>>, Option<Res<AssetServer>>),
+    texts: Option<Res<crate::lines::Texts>>,
+    questions: Query<(), With<Question>>,
+) {
+    if !questions.is_empty() {
+        return;
+    }
+    let Some(stand) = choice.chosen.and_then(|pedestal| choice.stand(pedestal)) else {
+        return;
+    };
+    if stand
+        .saved
+        .as_ref()
+        .is_some_and(|saved| crate::saves::is_newer_layout(saved.version))
+    {
+        if let (Some(images), Some(assets), Some(scope)) = (images, assets, choice.scope) {
+            ask(
+                &mut commands,
+                (&images, &assets, texts.as_deref()),
+                scope,
+                (
+                    ("", "A newer version wrote this hero. Load anyway?"),
+                    Answer::LoadNewer,
+                ),
+            );
+        }
+        return;
+    }
+    launch_chosen(&choice, &mut request, launch.as_deref(), &mut state);
+}
+
+/// Fills [`Request`] from the chosen pedestal and enters [`AppState::Loading`], starting from what
+/// the command line asked for, whatever a game loaded before left in the request (#2712).
+fn launch_chosen(
+    choice: &Choice,
+    request: &mut Request,
+    launch: Option<&Launch>,
+    state: &mut NextState<AppState>,
 ) {
     let Some(stand) = choice.chosen.and_then(|pedestal| choice.stand(pedestal)) else {
         return;

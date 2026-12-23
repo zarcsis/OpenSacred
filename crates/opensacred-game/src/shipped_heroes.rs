@@ -102,6 +102,7 @@ pub fn character(
     )]
     let survival = statistics.survival as f32;
     Ok(Character {
+        version: crate::saves::VERSION,
         name: saved.name.clone(),
         class,
         experience,

@@ -545,6 +545,7 @@ fn cast_sight() -> CastSight {
         stare: None,
         group_strike: None,
         striker: None,
+        group_non_striker: false,
         armed: false,
         leap: None,
         group: GroupSight::default(),

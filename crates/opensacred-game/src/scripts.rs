@@ -3341,13 +3341,12 @@ pub(crate) fn count_line(key: &str, texts: &crate::lines::Texts) -> Option<Strin
 
 /// The scripts' groups that hold a living creature, wherever it stands (`GroupIsDead`,
 /// `0x48C860`): the world's creatures alive, but the raised dead (`+0x1F4` bit `0x2000000`), and
-/// those that live away from it (`npcs::Npcs::living_groups`).
+/// those that live away from it (`npcs::Npcs::living_groups`); `groups::prune` trims each asked
+/// group's list and clears the removed members' group (`0x48CAE8`, `0x48CB10`).
 fn living_groups<'a>(
     npcs: Option<&npcs::Npcs>,
     minds: impl Iterator<Item = &'a Mind>,
 ) -> HashSet<u32> {
-    // Not followed (#5554): `GroupIsDead` takes the members ahead of the first living one out of
-    // the group's list and sets their group to 0.
     let mut living = npcs.map(npcs::Npcs::living_groups).unwrap_or_default();
     living.extend(
         minds

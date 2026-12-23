@@ -530,6 +530,7 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
             level,
             hostile: mind.hostile(),
             flags: mind.flags,
+            spell: mind.spell,
         });
         saved.push(SavedBody {
             made: made_of((placed, named), mind, ranked),
