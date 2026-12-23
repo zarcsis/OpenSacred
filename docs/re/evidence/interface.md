@@ -227,3 +227,11 @@ The claims it bears: docs/re/interface.md, "The bar's controls" and "The portrai
 - With the inventory's windows shown it listed the same, the belt's ten buttons and the two clips among them.
 
 The claims it bears: docs/re/interface.md, "The bar's controls".
+
+## The label of a hired follower
+
+**Seen** 2026-12-23 for #6103 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze at her start, the nearby novice (id 694, type 679, at cell 3238,2518 floor 1) hired with `hire 694`, the cursor moved to (200, 200) and Alt held.
+- After hiring, `creatures 15` listed id 694 with `flags 0x100` and `master 1`, and `ui` listed `portrait1` at (941, 166) 64 × 74 under `UI_WND_MERC`.
+- In the frame with Alt held, the novice's portrait appeared in the followers' column below the hero's, and the label above the novice showed the novice's own name in white on a dark panel rather than the hero's name.
+
+The claims it bears: docs/re/interface.md, "The labels on Alt (`cWorldView_drawOverheadLabels`, `0x627180`)".

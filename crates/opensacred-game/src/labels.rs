@@ -7,7 +7,7 @@
 //!   type's name;
 //! - the hero its name, white; a creature its script's name or its type's, light red where
 //!   hostile, grey once dead, else white, but those of a type of the items table's bit 26
-//!   (`0x43F5F0`: the animals, the horses, the doors), and a follower its master's;
+//!   (`0x43F5F0`: the animals, the horses, the doors);
 //! - a container not emptied its type's name in its records' colour (`0xFFEFEFEF`);
 //! - a special (the signposts, `npcs::Special`) its script's name or its type's, in the same.
 //!
@@ -193,8 +193,8 @@ pub(crate) fn lay_out_in(order: &[usize], corners: &[Vec2], sizes: &[Vec2]) -> V
     laid
 }
 
-/// The creatures that may take a label: their place, their mind, their script's name, their
-/// master where they follow one, and whether they die.
+/// The creatures that may take a label: their place, their mind, their script's name, and whether
+/// they die.
 type Creatures<'w, 's> = Query<
     'w,
     's,
@@ -206,7 +206,6 @@ type Creatures<'w, 's> = Query<
             Option<&'static ScriptName>,
             Option<&'static crate::npcs::Called>,
         ),
-        Option<&'static crate::followers::Follower>,
         Has<crate::npcs::Dies>,
     ),
     Without<crate::hero::Body>,
@@ -379,11 +378,11 @@ fn label(
                 })
         };
         let class = arts.as_deref().map_or(1, |arts| arts.kind);
-        let hero = heroes.iter().next();
-        let hero_text = hero_name(texts, request.as_deref(), class);
-        if let (Some((entity, at)), Some(text)) = (hero, hero_text.clone())
-            && let Some((entity, corner)) = mount(entity)
-                .or_else(|| tall(at.translation(), class).map(|corner| (entity, corner)))
+        if let (Some((entity, at)), Some(text)) = (
+            heroes.iter().next(),
+            hero_name(texts, request.as_deref(), class),
+        ) && let Some((entity, corner)) =
+            mount(entity).or_else(|| tall(at.translation(), class).map(|corner| (entity, corner)))
         {
             wanted.push(Wanted {
                 entity,
@@ -397,7 +396,7 @@ fn label(
             .iter()
             .next()
             .is_some_and(|holding| holding.0.sets.knows_enemies());
-        for (entity, at, mind, keys, follower, dies) in &creatures {
+        for (entity, at, mind, keys, dies) in &creatures {
             if skipped.contains(&mind.creature) {
                 continue;
             }
@@ -415,25 +414,17 @@ fn label(
             let Some(corner) = corner else {
                 continue;
             };
-            // A follower's label is its master's, the hero's (its `+0x1EC`, `0x627303`).
-            let master_is_hero = follower
-                .is_some_and(|follower| hero.is_some_and(|(hero, _)| hero == follower.master));
-            let (text, colour) = if master_is_hero {
-                (hero_text.clone(), WHITE)
-            } else {
-                let text =
-                    crate::npcs::name_of_creature(texts, keys, mind.creature).map(str::to_owned);
-                let colour = if dies {
-                    DEAD
-                } else if mind.hostile() {
-                    HOSTILE
-                } else {
-                    WHITE
-                };
-                (text, colour)
-            };
-            let Some(mut text) = text else {
+            let Some(mut text) =
+                crate::npcs::name_of_creature(texts, keys, mind.creature).map(str::to_owned)
+            else {
                 continue;
+            };
+            let colour = if dies {
+                DEAD
+            } else if mind.hostile() {
+                HOSTILE
+            } else {
+                WHITE
             };
             // The living foe that the cursor picks, while the hero's sets know the enemies, tells
             // its values under its name (`0x62737F`, `0x6279E8`).
@@ -725,5 +716,117 @@ mod tests {
         assert_eq!(shown.last_under(Vec2::new(70.0, 20.0)), None);
         // Where two lie, the last (`0x6270A0`).
         assert_eq!(shown.last_under(Vec2::new(20.0, 28.0)), Some(creature));
+    }
+
+    #[test]
+    fn a_follower_shows_its_own_name_and_colour_under_alt() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!(
+            "id-{} = Escort\nid-{} = Guard\n",
+            hash("ESCORT"),
+            hash("279"),
+        );
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .insert_resource(crate::game::Request(crate::game::NewGame {
+            name: Some("Borsch".into()),
+            ..default()
+        }))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+            ))
+            .id();
+        let living = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(100.0, 0.0, 0.0),
+                    0x100,
+                    (false, true),
+                    None,
+                    [1.0, 1.0],
+                    (679, 0),
+                ),
+                ScriptName("ESCORT".into()),
+                crate::followers::Follower::of(hero),
+                GlobalTransform::from_xyz(100.0, 0.0, 0.0),
+            ))
+            .id();
+        let dying = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(-100.0, 0.0, 0.0),
+                    0x100,
+                    (false, true),
+                    None,
+                    [1.0, 1.0],
+                    (279, 0),
+                ),
+                crate::followers::Follower::of(hero),
+                crate::npcs::Dies::default(),
+                GlobalTransform::from_xyz(-100.0, 0.0, 0.0),
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+
+        let mut query = app.world_mut().query::<(&Label, &Text, &TextColor)>();
+        let by_entity: HashMap<Entity, (String, Color)> = query
+            .iter(app.world())
+            .map(|(label, text, colour)| (label.0, (text.0.clone(), colour.0)))
+            .collect();
+        assert_eq!(
+            by_entity.get(&hero),
+            Some(&("Borsch".to_owned(), crate::tooltip::argb(WHITE)))
+        );
+        assert_eq!(
+            by_entity.get(&living),
+            Some(&("Escort".to_owned(), crate::tooltip::argb(WHITE)))
+        );
+        assert_eq!(
+            by_entity.get(&dying),
+            Some(&("Guard".to_owned(), crate::tooltip::argb(DEAD)))
+        );
     }
 }
