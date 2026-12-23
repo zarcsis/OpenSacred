@@ -26,7 +26,7 @@ use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraUpdateSystems, ClearColorConfig, RenderTarget, ScalingMode};
 use bevy::core_pipeline::FullscreenShader;
-use bevy::core_pipeline::core_3d::main_transparent_pass_3d;
+use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::pbr::MeshPipelineKey;
@@ -380,7 +380,7 @@ fn prepare(
 }
 
 /// Copies the frame, as the world camera and its night's pass left it, into the [`Behind`] view's
-/// [`Kept`] texture before the view draws.
+/// [`Kept`] texture after any pre-main-pass writeback and before the view draws.
 fn keep(view: ViewQuery<(&ViewTarget, &Kept), With<Behind>>, mut ctx: RenderContext) {
     let (target, kept) = view.into_inner();
     let main = target.main_texture();
@@ -424,6 +424,22 @@ fn lay_back(
     pass.draw(0..3, 0..1);
 }
 
+/// Adds [`keep`] and [`lay_back`] to `Core3d` on `render_app`.
+fn add_core_3d(render_app: &mut SubApp) {
+    render_app.add_systems(
+        Core3d,
+        (
+            // Inside `MainPass`, after `msaa_writeback` (which runs `.before(MainPass)` and
+            // flips the view target), and before the view's own opaque and transparent draws.
+            keep.in_set(Core3dSystems::MainPass)
+                .before(main_opaque_pass_3d),
+            lay_back
+                .after(main_transparent_pass_3d)
+                .before(Core3dSystems::PostProcess),
+        ),
+    );
+}
+
 /// The veil over the effects.
 pub struct VeilPlugin;
 
@@ -444,16 +460,8 @@ impl Plugin for VeilPlugin {
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app
                 .add_systems(RenderStartup, init)
-                .add_systems(Render, prepare.in_set(RenderSystems::PrepareBindGroups))
-                .add_systems(
-                    Core3d,
-                    (
-                        keep.before(Core3dSystems::MainPass),
-                        lay_back
-                            .after(main_transparent_pass_3d)
-                            .before(Core3dSystems::PostProcess),
-                    ),
-                );
+                .add_systems(Render, prepare.in_set(RenderSystems::PrepareBindGroups));
+            add_core_3d(render_app);
         }
     }
 }
@@ -549,5 +557,92 @@ mod tests {
             image.data.as_ref().map(|data| data[..8].to_vec()),
             Some(vec![0x00, 0xF8, 0x00, 0xF8, 0x00, 0xF8, 0x00, 0x3C])
         );
+    }
+
+    #[test]
+    fn keep_runs_after_pre_main_pass_writeback_and_before_the_main_pass() {
+        use std::collections::{HashMap, HashSet, VecDeque};
+
+        use bevy::ecs::schedule::{NodeId, SystemKey};
+
+        fn writeback() {}
+
+        let mut render_app = SubApp::new();
+        render_app.init_schedule(Core3d);
+        render_app.add_systems(
+            Core3d,
+            (
+                writeback.before(Core3dSystems::MainPass),
+                (main_opaque_pass_3d, main_transparent_pass_3d)
+                    .chain()
+                    .in_set(Core3dSystems::MainPass),
+            ),
+        );
+        add_core_3d(&mut render_app);
+        render_app
+            .world_mut()
+            .schedule_scope(Core3d, |world, schedule| {
+                schedule.initialize(world).unwrap();
+                let find = |needle: &str| -> SystemKey {
+                    schedule
+                        .systems()
+                        .unwrap()
+                        .find_map(|(key, system)| {
+                            system.name().as_string().contains(needle).then_some(key)
+                        })
+                        .unwrap_or_else(|| panic!("no system matching {needle}"))
+                };
+                let graph = schedule.graph();
+                let members = |root: NodeId| -> Vec<SystemKey> {
+                    let mut out = Vec::new();
+                    let mut seen = HashSet::from([root]);
+                    let mut queue = VecDeque::from([root]);
+                    while let Some(node) = queue.pop_front() {
+                        match node {
+                            NodeId::System(key) => out.push(key),
+                            NodeId::Set(_) => {
+                                for child in graph.hierarchy().neighbors(node) {
+                                    if seen.insert(child) {
+                                        queue.push_back(child);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    out
+                };
+                let mut edges: HashMap<SystemKey, Vec<SystemKey>> = HashMap::new();
+                for (from, to) in graph.dependency().all_edges() {
+                    let targets = members(to);
+                    for src in members(from) {
+                        edges.entry(src).or_default().extend(&targets);
+                    }
+                }
+                let reaches = |from: SystemKey, target: SystemKey| -> bool {
+                    let mut seen = HashSet::from([from]);
+                    let mut queue = VecDeque::from([from]);
+                    while let Some(node) = queue.pop_front() {
+                        if node == target {
+                            return true;
+                        }
+                        if let Some(nexts) = edges.get(&node) {
+                            for &next in nexts {
+                                if seen.insert(next) {
+                                    queue.push_back(next);
+                                }
+                            }
+                        }
+                    }
+                    false
+                };
+                let writeback_id = find("writeback");
+                let keep_id = find("veil::keep");
+                let opaque_id = find("main_opaque_pass_3d");
+                let transparent_id = find("main_transparent_pass_3d");
+                let lay_back_id = find("veil::lay_back");
+                assert!(reaches(writeback_id, keep_id));
+                assert!(reaches(keep_id, opaque_id));
+                assert!(reaches(transparent_id, lay_back_id));
+            });
     }
 }
