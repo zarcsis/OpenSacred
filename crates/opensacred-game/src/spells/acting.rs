@@ -71,10 +71,11 @@ pub(super) fn act(
     places: Query<&GlobalTransform>,
     sent: Query<(&GlobalTransform, &crate::crowd::InTheWay, Option<&Combat>)>,
     mut targets: Query<(&mut Health, Option<&ai::Mind>, Option<&fight::Ranked>)>,
-    (mut launches, mut sounds, mut points): (
+    (mut launches, mut sounds, mut points, mut cell_triggers): (
         MessageWriter<crate::bolts::Launch>,
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::sfx::PlayAt>,
+        Option<MessageWriter<crate::scripts::CellTrigger>>,
     ),
     (mut hits, mut dice, heights, animals): (
         MessageWriter<fight::Hit>,
@@ -362,18 +363,31 @@ pub(super) fn act(
                     continue;
                 }
                 // Along the line to the point, the last point where he may stand, some 3.35 s
-                // over the cast's rate later (`0x522742`).
-                // Not followed (#5416): for the local hero each point sends `0x45`, running its
-                // cell's triggers.
+                // over the cast's rate later (`0x522742`); for the local hero each point tested
+                // runs its cell's base triggers (`0x45`).
                 let level = body.level();
+                let layer = heights.floor(level).map_or(0, |(_, floor)| floor);
                 let (passes, stands) = crate::script_attacks::teleport_tests(&heights, level);
+                let visited = std::cell::RefCell::new(Vec::new());
                 let [x, z] = spells::teleport(
                     [here.x, here.z],
                     [act.point.x, act.point.z],
                     spells::value(record, 0, act.level),
                     passes,
-                    stands,
+                    |point| {
+                        let cell = crate::paths::cell_of(point[0], point[1]);
+                        let mut cells = visited.borrow_mut();
+                        if cells.last() != Some(&cell) {
+                            cells.push(cell);
+                        }
+                        stands(point)
+                    },
                 );
+                if let Some(triggers) = cell_triggers.as_mut() {
+                    for cell in visited.into_inner() {
+                        triggers.write(crate::scripts::CellTrigger { cell, layer });
+                    }
+                }
                 let rate = opensacred_rules::arts::cast_rate(
                     combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
                 );
@@ -852,26 +866,17 @@ pub(super) fn act(
             }
             HOLY_SHIELD => given.push(spells::holy_shield(record, act.level)),
             IRRITATION | CONVERSION => {
-                // On a hostile creature alive; a boss or a champion (`+0x2B8` bit `0x40`), or one
-                // of a big type for the conversion, is refused the action 7's effect (`0x524196`,
-                // `0x5242D3`).
-                // Not followed (#5414): the irritation's and the conversion's objects follow a
-                // boss or a champion too; only the action 7's effect is withheld.
+                // On a hostile creature alive; conversion (`0x5242D3`) refuses a big type whole,
+                // while a boss or a champion (`+0x2B8` bit `0x40`) still gets the object's sight
+                // (`0x524196`, `0x5242D3`) and only the action 7's effect is withheld.
                 let Ok((health, Some(mind), rank)) = targets.get(act.target) else {
                     continue;
                 };
-                let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
                 let alive = health.current > 0;
-                if !spells::holds_target(act.spell, (mind.hostile(), alive), rank, mind.big) {
+                if !mind.hostile() || !alive || (act.spell == CONVERSION && mind.big) {
                     info!("spells: {} does not hold {}", act.spell, act.target);
                     continue;
                 }
-                given.extend(spells::holding(
-                    record,
-                    act.level,
-                    experience.level,
-                    health.level,
-                ));
                 // Its sight for the hold's seconds untruncated (816, 806; `holding_sights`).
                 let seconds =
                     spells::holding_sight(record, act.level, experience.level, health.level);
@@ -879,6 +884,17 @@ pub(super) fn act(
                     crate::holding_sights::burn(&mut commands, act.target, seconds);
                 } else {
                     crate::holding_sights::convert(&mut commands, act.target, seconds);
+                }
+                let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
+                if spells::holds_target(act.spell, (mind.hostile(), alive), rank, mind.big) {
+                    given.extend(spells::holding(
+                        record,
+                        act.level,
+                        experience.level,
+                        health.level,
+                    ));
+                } else {
+                    info!("spells: {} does not hold {}", act.spell, act.target);
                 }
             }
             CRUSADERS_STRENGTH => {

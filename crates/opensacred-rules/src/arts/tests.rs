@@ -1345,8 +1345,30 @@ fn the_dwarfs_frenzy_quickens_his_attack() {
     assert!((frenzy_falls(20.0, 5.0, 0.5, true) - 19.5).abs() < 1e-5);
     assert!((frenzy_falls(20.0, 5.0, 0.5, false) - 17.5).abs() < 1e-5);
     assert_eq!(frenzy_falls(1.0, 5.0, 0.5, false), 0.0);
-    assert_eq!(quickened(140.0, 25.7), 165.0);
-    assert_eq!(quickened(210.0, 25.7), 220.0);
+    assert_eq!(quickened(140.0, 25.7, None), 165.0);
+    assert_eq!(quickened(210.0, 25.7, None), 220.0);
+    // Kampfdaemonbremse (`Balance.bin +0x1270`, `0x584FE0`): applies only to the Daemon (type 9)
+    // while an effect keyed by 1097 (`0x449`) holds, multiplying the truncated speed before the
+    // 220 cap.
+    assert_eq!(daemon_brake(9, true, 0.5), Some(0.5));
+    assert_eq!(daemon_brake(9, false, 0.5), None);
+    assert_eq!(daemon_brake(8, true, 0.5), None);
+    assert_eq!(daemon_brake(10, true, 0.5), None);
+    assert_eq!(quickened(260.0, 0.0, daemon_brake(9, true, 0.5)), 130.0);
+    assert_eq!(quickened(260.0, 0.0, daemon_brake(9, false, 0.5)), 220.0);
+    assert_eq!(quickened(140.5, 0.0, Some(0.5)), 70.0);
+    assert_eq!(quickened(150.0, 0.0, Some(2.0)), 220.0);
+    // `Balance.bin` key `Kampfdaemonbremse` flows into `fight::Rules::daemon_brake`.
+    assert_eq!(crate::fight::Rules::default().daemon_brake(), 1.0);
+    let balance = opensacred_data::tables::Balance {
+        variables: vec![opensacred_data::tables::BalanceVariable {
+            name: "Kampfdaemonbremse".to_owned(),
+            offset: 0,
+            value: opensacred_data::tables::BalanceValue::F32(0.5),
+        }],
+        ..opensacred_data::tables::Balance::default()
+    };
+    assert_eq!(crate::fight::Rules::of(Some(&balance)).daemon_brake(), 0.5);
 }
 
 #[test]

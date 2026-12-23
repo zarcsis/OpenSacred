@@ -576,7 +576,7 @@ fn engage(
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
     ),
-    (difficulty, arts, the_hero, under, nearest, arsenal, combo): (
+    (difficulty, arts, the_hero, under, nearest, arsenal, combo, rules): (
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::hero::Hero>>,
@@ -584,6 +584,7 @@ fn engage(
         Res<crate::crowd::Nearest>,
         Option<Res<crate::arsenal::Arsenal>>,
         Option<Res<crate::combos::ComboRun>>,
+        Option<Res<fight::Rules>>,
     ),
     sight: GunSight,
 ) {
@@ -699,10 +700,10 @@ fn engage(
             continue;
         };
         // At its attack speed (`0x4E4CF0`): its strikes' `+0x210` stays 1, held or clicked (#704).
-        // Quickened by the Dwarf's frenzy (`0x584FE0`).
-        let attack_speed = combat.map_or(100.0, |combat| {
-            opensacred_rules::arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0))
-        }) / 100.0;
+        // Quickened by the Dwarf's frenzy and braked by `Kampfdaemonbremse` (`0x584FE0`).
+        let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
+        let attack_speed =
+            fight::attack_speed(combat, frenzy, (kind, effects, rules.as_deref())) / 100.0;
         // A shot at its attack speed times its chain, a gun's at its type's factor in place of
         // the chain (`0x4DCB80`, `0x4DCD0F`; [`ShotChain`], #3568), the gun in its right hand.
         let gun = holding.is_some_and(|holding| holding.0.gun);

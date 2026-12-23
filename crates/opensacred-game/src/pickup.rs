@@ -1246,10 +1246,12 @@ pub(crate) fn take(
         Option<Res<crate::settings::Settings>>,
         Option<Res<crate::crowd::Crowd>>,
     ),
-    (clips, speed, animations): (
+    (clips, speed, animations, the_hero, rules): (
         Option<Res<hero::Clips>>,
         Res<hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
+        Option<Res<hero::Hero>>,
+        Option<Res<fight::Rules>>,
     ),
     places: Query<&GlobalTransform, With<Lying>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -1260,9 +1262,11 @@ pub(crate) fn take(
         &Picks,
         Option<&fight::Combat>,
         Option<&fight::Frenzy>,
+        Option<&crate::effects::Effects>,
     )>,
 ) {
-    for (hero, mut transform, body, picks, combat, frenzy) in &mut heroes {
+    let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
+    for (hero, mut transform, body, picks, combat, frenzy, effects) in &mut heroes {
         // Its order to the item taken at a tick of the world first (`hero::take_orders`).
         if body.target().is_some() || body.ordered() {
             continue;
@@ -1289,7 +1293,7 @@ pub(crate) fn take(
         // (`0x44DD90`, `0x53A170`'s sub-state 3), at its attack speed, quickened by the
         // Dwarf's frenzy (`0x584FE0`).
         transform.rotation = hero::facing((at - here).with_y(0.0));
-        let rate = hero_rate(combat, frenzy);
+        let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
         let clips = clips.as_deref().filter(|_| animated(settings.as_deref()));
         if let Some((node, length)) = play_pickup(clips, &mut players, &animations, (speed.0, rate))
         {
@@ -1305,12 +1309,14 @@ pub(crate) fn take(
     }
 }
 
-/// The rate of the hero's pick-up's clip, by its attack speed quickened by the Dwarf's frenzy
-/// (`0x584FE0`).
-fn hero_rate(combat: Option<&fight::Combat>, frenzy: Option<&fight::Frenzy>) -> f32 {
-    rate(combat.map_or(100.0, |combat| {
-        opensacred_rules::arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0))
-    }))
+/// The rate of the hero's pick-up's clip, by its attack speed quickened by the Dwarf's frenzy and
+/// braked by `Kampfdaemonbremse` (`0x584FE0`).
+fn hero_rate(
+    combat: Option<&fight::Combat>,
+    frenzy: Option<&fight::Frenzy>,
+    daemon: (u32, Option<&crate::effects::Effects>, Option<&fight::Rules>),
+) -> f32 {
+    rate(fight::attack_speed(combat, frenzy, daemon))
 }
 
 /// Whether the hero plays its pick-up, mount and dismount: the options' atmospheric animation
@@ -1356,10 +1362,12 @@ pub(crate) struct Kneels;
 )]
 pub(crate) fn kneel(
     mut commands: Commands,
-    (clips, speed, animations): (
+    (clips, speed, animations, the_hero, rules): (
         Option<Res<hero::Clips>>,
         Res<hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
+        Option<Res<hero::Hero>>,
+        Option<Res<fight::Rules>>,
     ),
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     mut heroes: Query<
@@ -1368,14 +1376,16 @@ pub(crate) fn kneel(
             &mut Body,
             Option<&fight::Combat>,
             Option<&fight::Frenzy>,
+            Option<&crate::effects::Effects>,
         ),
         (With<Kneels>, Without<Picking>),
     >,
 ) {
-    for (hero, mut body, combat, frenzy) in &mut heroes {
+    let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
+    for (hero, mut body, combat, frenzy, effects) in &mut heroes {
         commands.entity(hero).remove::<Kneels>();
         body.stop();
-        let rate = hero_rate(combat, frenzy);
+        let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
         if let Some((node, length)) =
             play_pickup(clips.as_deref(), &mut players, &animations, (speed.0, rate))
         {
@@ -1529,10 +1539,12 @@ pub fn start_collecting(world: &mut World) -> Result<String, String> {
 pub(crate) fn collect(
     mut taking: Taking,
     (heights, settings): (Res<Heights>, Option<Res<crate::settings::Settings>>),
-    (clips, speed, animations): (
+    (clips, speed, animations, the_hero, rules): (
         Option<Res<hero::Clips>>,
         Res<hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
+        Option<Res<hero::Hero>>,
+        Option<Res<fight::Rules>>,
     ),
     lying: Query<(Entity, &GlobalTransform, Option<&Flying>), With<Lying>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -1544,9 +1556,11 @@ pub(crate) fn collect(
         &mut Collects,
         Option<&fight::Combat>,
         Option<&fight::Frenzy>,
+        Option<&crate::effects::Effects>,
     )>,
 ) {
-    for (hero, transform, mut body, mut collects, combat, frenzy) in &mut heroes {
+    let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
+    for (hero, transform, mut body, mut collects, combat, frenzy, effects) in &mut heroes {
         if busy.contains(hero) {
             taking.commands.entity(hero).remove::<Collects>();
             continue;
@@ -1561,7 +1575,7 @@ pub(crate) fn collect(
                 .map(|(item, at, _)| (item, at))
                 .collect::<Vec<_>>()
         };
-        let rate = hero_rate(combat, frenzy);
+        let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
         match collects.0 {
             Collecting::Seeking => match next_item(
                 here,

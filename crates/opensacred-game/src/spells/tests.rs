@@ -3236,3 +3236,303 @@ fn a_hellfire_strikes_none_with_no_hostile_near_the_hero() {
         .collect();
     assert!(hits.is_empty());
 }
+
+#[test]
+fn irritation_and_conversion_show_their_sight_on_bosses_and_champions_without_holding_them() {
+    // docs/re/arts.md, "The Seraphim's spells" (`0x524196`, `0x5242D3`): irritation (18) and
+    // conversion (19) spawn their sights on bosses and champions while withholding the action 7
+    // effect; conversion refuses big creatures whole.
+    use opensacred_rules::arts::DOMINATED;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![
+                    spell_record(IRRITATION, [[14, 1], [0, 0], [0, 0]]),
+                    spell_record(CONVERSION, [[14, 1], [0, 0], [0, 0]]),
+                ],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        })
+        .init_resource::<fight::Rules>()
+        .init_resource::<fight::Experience>()
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .insert_resource(crate::terrain::Heights::row(&[0x40; 4]))
+        .add_message::<Acts>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<fight::Hit>()
+        .add_systems(Update, act);
+    let world = app.world_mut();
+    let caster = world.spawn((Transform::default(), Body::standing())).id();
+    let boss = world
+        .spawn((
+            foe_of_level(Vec3::X * 50.0, 5),
+            fight::Ranked(fight::Rank::Boss),
+        ))
+        .id();
+    let champion = world
+        .spawn((
+            foe_of_level(Vec3::X * 60.0, 5),
+            fight::Ranked(fight::Rank::Champion),
+        ))
+        .id();
+    let big = world.spawn(foe_of_level(Vec3::X * 70.0, 5)).id();
+    world.get_mut::<ai::Mind>(big).unwrap().big = true;
+    let common = world.spawn(foe_of_level(Vec3::X * 80.0, 5)).id();
+    for (spell, target) in [
+        (IRRITATION, boss),
+        (CONVERSION, champion),
+        (CONVERSION, big),
+        (IRRITATION, common),
+    ] {
+        world.write_message(Acts {
+            caster,
+            target,
+            spell,
+            level: 1,
+            point: Vec3::ZERO,
+        });
+    }
+    app.update();
+    // Boss gets burning sight (816) for v0 * f = 15 / (5 - 1) = 3.75 s and no effect 13.
+    assert!(timed_of(&app, boss, DOMINATED).is_empty());
+    // Champion gets conversion sight (806) for 15 s and no effect 14.
+    assert!(timed_of(&app, champion, spells::CONVERTED).is_empty());
+    // Big creature gets neither sight nor effect 14 from conversion.
+    assert!(timed_of(&app, big, spells::CONVERTED).is_empty());
+    // Common hostile gets both sight and effect 13.
+    assert!(!timed_of(&app, common, DOMINATED).is_empty());
+    let sights = crate::holding_sights::unmade(app.world_mut());
+    assert!(sights.iter().any(|&(burning, target, secs)| {
+        burning && target == boss && (secs - 3.75).abs() < 1e-5
+    }));
+    assert!(sights.iter().any(|&(burning, target, secs)| {
+        !burning && target == champion && (secs - 15.0).abs() < 1e-5
+    }));
+    assert!(!sights.iter().any(|&(_, target, _)| target == big));
+    assert!(
+        sights
+            .iter()
+            .any(|&(burning, target, _)| burning && target == common)
+    );
+}
+
+#[test]
+fn frost_and_fog_zones_skip_creatures_off_the_timer() {
+    // docs/re/arts.md, "The Mage's other spells" / "The Dark Elf's": a creature off the timer in
+    // an idle sector takes no zone effect from ring of frost or fog.
+    use opensacred_rules::arts::DOMINATED;
+    use opensacred_rules::fight::TIME;
+    let mut app = tenths();
+    app.add_systems(Update, (frost, fogs));
+    let world = app.world_mut();
+    world.spawn(Frosting {
+        cell: (10, 10),
+        level: None,
+        spell: 2,
+        left: spells::FROST_LIFE,
+    });
+    world.spawn(Fog {
+        cell: (10, 10),
+        level: None,
+        spell_level: 2,
+        left: 30.0,
+    });
+    let idle = world
+        .spawn((
+            foe_of_level(cell_middle(10.0, 10.0), 5),
+            crate::sectors::OffTimer,
+        ))
+        .id();
+    let active = world.spawn(foe_of_level(cell_middle(10.0, 10.0), 5)).id();
+    app.update();
+    assert!(timed_of(&app, idle, TIME).is_empty());
+    assert!(timed_of(&app, idle, DOMINATED).is_empty());
+    assert!(!timed_of(&app, active, TIME).is_empty());
+    assert!(!timed_of(&app, active, DOMINATED).is_empty());
+}
+
+#[test]
+fn the_teleport_emits_base_triggers_for_cells_along_its_line() {
+    // docs/re/arts.md, "The Mage's other spells" (`0x522742`, message `0x45`): for the local hero
+    // each point tested along the teleport line triggers its cell's base triggers.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![spell_record(spells::TELEPORT, [[80, 10], [0, 0], [0, 0]])],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        })
+        .init_resource::<fight::Rules>()
+        .init_resource::<fight::Experience>()
+        .insert_resource(Dice(crate::seed::dice(1)))
+        .insert_resource(crate::terrain::Heights::row(&[0x40; 8]))
+        .add_message::<Acts>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<fight::Hit>()
+        .add_message::<crate::scripts::CellTrigger>()
+        .add_systems(Update, act);
+    let world = app.world_mut();
+    let start = cell_middle(1.0, 0.0);
+    let end = cell_middle(5.0, 0.0);
+    let hero = world
+        .spawn((Transform::from_translation(start), Body::standing()))
+        .id();
+    world.write_message(Acts {
+        caster: hero,
+        target: hero,
+        spell: spells::TELEPORT,
+        level: 1,
+        point: end,
+    });
+    app.update();
+    let triggered: Vec<(i32, i32)> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::scripts::CellTrigger>>()
+        .drain()
+        .map(|trigger| trigger.cell)
+        .collect();
+    assert!(triggered.contains(&(1, 0)), "{triggered:?}");
+    assert!(triggered.contains(&(3, 0)), "{triggered:?}");
+    assert!(triggered.contains(&(5, 0)), "{triggered:?}");
+}
+
+#[test]
+fn a_fire_spiral_flame_stops_at_a_stair_and_turns_on_over_water() {
+    // docs/re/arts.md, "The Mage's other spells" (`0x636D70`, `0x636D20`, `0x775A70`): a flame
+    // carried onto a cell of ground `0x46` strikes that frame's creature and then no more, its
+    // place fixed; one over `0x42` turns on.
+    use crate::fire_skins::Look;
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let make_heights = |ground: u8| {
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground,
+        };
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let run = |ground: u8| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                250,
+            )))
+            .insert_resource(make_heights(ground))
+            .add_message::<fight::Hit>()
+            .add_systems(Update, spiral);
+        let centre = cell_middle(10.0, 10.0);
+        let caster = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(centre),
+                Body::standing(),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id();
+        let flame = app
+            .world_mut()
+            .spawn((
+                Flame {
+                    caster,
+                    centre,
+                    index: 0,
+                    angle: 0.0,
+                    grows: 0.0,
+                    damages: [10.0, 0.0, 0.0, 0.0],
+                    level: None,
+                    left: 10.0,
+                    cooldown: 0.0,
+                    stopped: false,
+                },
+                Transform::from_translation(centre),
+                Look::Spiral { creature: false },
+            ))
+            .id();
+        // Frame 0 (MinimalPlugins dt = 0) places the flame at `centre`; put one hostile right
+        // there to catch tick 0's strike before the cell check stops it on `0x46`.
+        app.world_mut().spawn(foe_of_level(centre, 1));
+        app.update();
+        let first_hits = app
+            .world_mut()
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .count();
+        let pos_after_first = app.world().get::<Transform>(flame).unwrap().translation;
+        let look_after_first = app.world().get::<Look>(flame).is_some();
+        // One step later (0.25 s < FIRE_CIRCLE_LIVES): a stopped flame stays alive at its fixed
+        // place while its last particles burn out; an unstopped one moves on.
+        app.update();
+        let pos_after_step = app.world().get::<Transform>(flame).unwrap().translation;
+        let mut later_hits = app
+            .world_mut()
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .count();
+        // Advance 2 more seconds (past BEAT and FIRE_CIRCLE_LIVES).
+        for _ in 0..8 {
+            app.update();
+            later_hits += app
+                .world_mut()
+                .resource_mut::<Messages<fight::Hit>>()
+                .drain()
+                .count();
+        }
+        let pos_after_later = app
+            .world()
+            .get::<Transform>(flame)
+            .map(|transform| transform.translation);
+        (
+            first_hits,
+            look_after_first,
+            pos_after_first,
+            pos_after_step,
+            later_hits,
+            pos_after_later,
+        )
+    };
+    // On `0x46` (stair): strikes on the frame it lands, loses `Look`, stays fixed while burning
+    // out, strikes no more, and despawns after `FIRE_CIRCLE_LIVES`.
+    let (stair_hits, stair_look, stair_pos, stair_step_pos, stair_later_hits, stair_later_pos) =
+        run(0x46);
+    assert_eq!(stair_hits, 1);
+    assert!(!stair_look);
+    assert_eq!(stair_step_pos, stair_pos);
+    assert_eq!(stair_later_hits, 0);
+    assert!(stair_later_pos.is_none());
+    // On `0x42` (water): keeps `Look`, keeps turning to a new position, and stays alive.
+    let (water_hits, water_look, water_pos, water_step_pos, _water_later_hits, water_later_pos) =
+        run(0x42);
+    assert_eq!(water_hits, 1);
+    assert!(water_look);
+    assert!((water_step_pos - water_pos).length() > 1.0);
+    let water_later_pos = water_later_pos.expect("water flame stays alive");
+    assert!((water_later_pos - water_pos).length() > 1.0);
+}

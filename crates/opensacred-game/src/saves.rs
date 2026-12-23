@@ -209,8 +209,9 @@ use crate::{arts, drops, making};
 /// version 140 a follower's own items that came off it (#5557); the version 141 a follower's
 /// current dialogue (#5903); the version 142 a knocked hero's sender (#5369); the version 143 the
 /// scripts' unused dialogues' table (#5486) and a shoo's timer (#5514) left out; the version 144 a
-/// combo step's level in 16 bits (#5886).
-pub const VERSION: u32 = 144;
+/// combo step's level in 16 bits (#5886); the version 145 a fire spiral flame's stop at a
+/// blocking cell (#5417).
+pub const VERSION: u32 = 145;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
