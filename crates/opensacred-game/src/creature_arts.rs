@@ -590,10 +590,11 @@ struct KickDice(crate::spawning::Rng);
 fn kick(
     mut commands: Commands,
     makers: Query<(Entity, &Makes), With<npcs::ClipActs>>,
-    targets: Query<(
+    mut targets: Query<(
         Option<&Health>,
         Option<&Mind>,
         Has<crate::fight::Pushed>,
+        Option<&mut crate::fight::Downed>,
         Has<crate::npcs::Dies>,
     )>,
     ranks: Query<&fight::Ranked>,
@@ -614,7 +615,7 @@ fn kick(
             continue;
         }
         commands.entity(entity).remove::<(npcs::ClipActs, Makes)>();
-        let Ok((health, mind, pushed, dying)) = targets.get(makes.target) else {
+        let Ok((health, mind, pushed, downed, dying)) = targets.get_mut(makes.target) else {
             continue;
         };
         let (bursts, strikes) = crate::making::kicked(health, dying);
@@ -680,17 +681,27 @@ fn kick(
                         });
                 }
             }
-            // Its distance −1 (`0x507C49`) ends a slide the hero is in (`0x594D59`).
-            // Not followed (#5407): a passed roll ends the hero's knock-down's slide too, not only
-            // his push.
-            None if knocked && pushed => {
-                debug!(
-                    "creature_arts: {entity}'s kick ends {}'s slide",
-                    makes.target
-                );
-                commands
-                    .entity(makes.target)
-                    .remove::<crate::fight::Pushed>();
+            // Its distance −1 (`0x507C49`) ends a slide the hero is in (`0x594D59`, `0x594EFC`),
+            // whether from a push or a knock-down's throw.
+            None if knocked => {
+                if pushed {
+                    debug!(
+                        "creature_arts: {entity}'s kick ends {}'s slide",
+                        makes.target
+                    );
+                    commands
+                        .entity(makes.target)
+                        .remove::<crate::fight::Pushed>();
+                }
+                if let Some(mut downed) = downed
+                    && downed.thrown < opensacred_rules::fight::KNOCKED_BACK
+                {
+                    debug!(
+                        "creature_arts: {entity}'s kick ends {}'s knock-down slide",
+                        makes.target
+                    );
+                    downed.thrown = opensacred_rules::fight::KNOCKED_BACK;
+                }
             }
             _ => {}
         }
@@ -2228,6 +2239,75 @@ mod tests {
         // The hero is knocked by no creature's kick; the roll passed ends its slide.
         assert!(app.world().get::<crate::making::Knocked>(hero).is_none());
         assert!(app.world().get::<crate::fight::Pushed>(hero).is_none());
+    }
+
+    #[test]
+    fn a_creatures_passed_kick_ends_the_heros_knock_down_slide_and_leaves_him_down() {
+        // docs/re/arts.md, "The other classes' kicks" (`0x507C49`, `0x594D59`): a passed roll ends
+        // the hero's knock-down's throw slide while keeping him down for his 5 s; a missed roll
+        // leaves the slide running.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<fight::Rules>()
+            .insert_resource(KickDice(crate::spawning::Rng::of(1, 2, 3)))
+            .add_message::<fight::Hit>()
+            .add_message::<crate::hit_sparks::Spark>()
+            .add_systems(Update, kick);
+        let hero_hit = app
+            .world_mut()
+            .spawn((
+                Health {
+                    current: 80,
+                    most: 80,
+                    level: 1,
+                },
+                crate::fight::Downed {
+                    left: 5.0,
+                    from: Vec3::new(-50.0, 0.0, 0.0),
+                    thrown: 0.0,
+                },
+            ))
+            .id();
+        let hero_missed = app
+            .world_mut()
+            .spawn((
+                Health {
+                    current: 80,
+                    most: 80,
+                    level: 1,
+                },
+                crate::fight::Downed {
+                    left: 5.0,
+                    from: Vec3::new(-50.0, 0.0, 0.0),
+                    thrown: 0.0,
+                },
+            ))
+            .id();
+        // Level 5 kick against level 1 hero has chance > 100 (always passes); level 0 has chance 0.
+        for (target, level) in [(hero_hit, 5), (hero_missed, 0)] {
+            app.world_mut().spawn((
+                Makes {
+                    target,
+                    art: 1068,
+                    style: Style::Kick,
+                    level,
+                    factor: 1.0,
+                    boon: None,
+                },
+                GlobalTransform::default(),
+                npcs::ClipActs,
+            ));
+        }
+        app.update();
+        let stopped = app.world().get::<crate::fight::Downed>(hero_hit).unwrap();
+        assert_eq!(stopped.thrown, opensacred_rules::fight::KNOCKED_BACK);
+        assert_eq!(stopped.left, 5.0);
+        let sliding = app
+            .world()
+            .get::<crate::fight::Downed>(hero_missed)
+            .unwrap();
+        assert_eq!(sliding.thrown, 0.0);
+        assert_eq!(sliding.left, 5.0);
     }
 
     #[test]
