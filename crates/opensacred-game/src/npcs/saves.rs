@@ -865,7 +865,7 @@ pub(super) fn respawn_following(
         &placement,
         stood,
         (&heights, &states, &assets),
-        (&npcs.fight, &npcs.items),
+        (&npcs.fight, &npcs.items, &npcs.horses),
     );
     let mut creature = commands.entity(entity);
     creature.insert(bevy::prelude::DespawnOnExit(crate::game::AppState::InGame));
@@ -930,7 +930,7 @@ pub fn place_again(
         &heights,
         &states,
         &assets,
-        (0, &npcs.fight, &npcs.items),
+        (0, &npcs.fight, &npcs.items, &npcs.horses),
     );
     let mut made = commands.entity(entity);
     made.insert(Named(Id::Placed(index)));

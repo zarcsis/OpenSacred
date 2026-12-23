@@ -716,10 +716,16 @@ pub struct Npc {
     /// How its strike's hits fall by what it holds ([`Hits`]).
     hits: Hits,
     /// The factor of its walk and run speeds and of their clips' rate, its pace's
-    /// (`opensacred_rules::fight::Combat::pace_factor`, #599).
+    /// (`opensacred_rules::fight::Combat::pace_factor`, #599), excluding effect 15's time factor
+    /// so `npc_time::slow` does not double-scale clips (#6120).
     pace: f32,
-    /// Its pace and its walk, run and flight speeds before a pace of 0 stilled them (the effect
-    /// 58's), from which [`repace`] makes them anew as the pace comes back (#4113).
+    /// Effect 15's time factor (`opensacred_rules::fight::time_factor`, `0x537160`, 1.0 without
+    /// effect 15), combined with [`Self::pace`] in [`repace`] for world travel speed while
+    /// `npc_time::slow` applies it once to playing clips (#6120).
+    time: f32,
+    /// Its effective movement scale (`pace * time`) and its walk, run and flight speeds before a
+    /// zero scale stilled them (effect 58 or 15), from which [`repace`] makes them anew as the
+    /// scale comes back (#4113).
     stilled: Option<(f32, [f32; 3])>,
 }
 
@@ -786,6 +792,7 @@ impl Npc {
                 share: 1.0,
             },
             pace: 1.0,
+            time: 1.0,
             stilled: None,
         }
     }
@@ -840,9 +847,15 @@ impl Npc {
         !self.names.unfallen
     }
 
-    /// The factor of its walk and run speeds and of their clips' rate ([`repace`]).
+    /// The factor of its walk and run speeds and of their clips' rate ([`repace`]), without effect
+    /// 15's time factor (#6120).
     pub fn pace(&self) -> f32 {
         self.pace
+    }
+
+    /// Its effect 15 time factor (`0x537160`, 1.0 without effect 15; [`repace`], #6120).
+    pub(crate) fn time(&self) -> f32 {
+        self.time
     }
 
     /// The slot of its parry, where its model has its defending clip (#2487).

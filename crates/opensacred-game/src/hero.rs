@@ -107,6 +107,11 @@ pub struct Hero {
     /// times [`GameSpeed`] (`0x4F75F0`, docs/re/movement.md, "The speed"; kept as floats,
     /// docs/decisions/movement.md, "Walk and run speeds kept as floats").
     pub speeds: [f32; 2],
+    /// The form's base walk and run speeds from `Creature.pak` (`+0x26`, `+0x28`), kept so
+    /// [`Self::set_pace`] recomputes [`Self::speeds`] whenever [`Self::pace`] changes (#6119).
+    base_speeds: [u16; 2],
+    /// `Balance.bin`'s `GameSpeed` factor applied alongside [`Self::pace`] in [`Self::speeds`].
+    game_speed: f32,
     /// The factor of its walk and run speeds and of their clips' rate, its pace's
     /// (`opensacred_rules::fight::Combat::pace_factor`): 1.32 for the Seraphim with her blade.
     pub pace: f32,
@@ -196,6 +201,8 @@ impl Hero {
     pub fn new(model: String, [idle, walk, run]: [String; 3], position: Vec3) -> Self {
         Self {
             speeds: [70.0, 180.0],
+            base_speeds: [70, 180],
+            game_speed: 1.0,
             pace: 1.0,
             model,
             idle,
@@ -301,6 +308,24 @@ impl Hero {
     fn equip(&self, assets: &AssetServer) -> Option<crate::npcs::Equipment> {
         let shown = self.shown();
         (!shown.is_empty()).then(|| crate::npcs::equipment(assets, &shown))
+    }
+
+    /// Sets the hero's base walk/run speeds, `GameSpeed`, and `pace`, updating [`Self::speeds`]
+    /// (`0x4F75F0`; docs/decisions/movement.md, "Walk and run speeds kept as floats").
+    pub(crate) fn set_speeds(&mut self, base_speeds: [u16; 2], game_speed: f32, pace: f32) {
+        self.base_speeds = base_speeds;
+        self.game_speed = game_speed;
+        self.pace = pace;
+        self.speeds = base_speeds.map(|s| f32::from(s) * pace * game_speed);
+    }
+
+    /// Updates [`Self::pace`] and recomputes [`Self::speeds`] from the stored base speeds and
+    /// `GameSpeed` (`0x4F75F0`, #6119, #6118).
+    pub(crate) fn set_pace(&mut self, pace: f32) {
+        self.pace = pace;
+        self.speeds = self
+            .base_speeds
+            .map(|s| f32::from(s) * pace * self.game_speed);
     }
 
     /// The handle of the hero's glTF asset once loading, for on-demand script clips.

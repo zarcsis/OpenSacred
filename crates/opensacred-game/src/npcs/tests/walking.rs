@@ -92,6 +92,7 @@ fn walker() -> Npc {
             share: 1.0,
         },
         pace: 1.0,
+        time: 1.0,
         stilled: None,
     }
 }

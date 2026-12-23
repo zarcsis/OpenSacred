@@ -714,28 +714,32 @@ pub(super) fn relevel(
     fight::Regenerates::new(refit(arms, grade, rules, effects, (mind, combat, npc)))
 }
 
-/// Gives an NPC the pace `pace`, its walk, run and flight speeds by it, as the gait's speed follows
-/// the stats' pace at each update (docs/re/movement.md, "The speed"): scaled by the new pace over
-/// the old; a pace of 0 keeps the speeds before it, from which a pace again makes them, so that a
-/// creature that the effect 58 stilled walks again as it ends (#4113).
-pub(crate) fn repace(mind: &mut ai::Mind, npc: &mut Npc, pace: f32) {
+/// Gives an NPC the pace `pace` and effect 15 time factor `time`, scaling its walk, run and flight
+/// speeds by `pace * time` (`0x4F75F0`, `0x537160`; docs/re/movement.md, "The speed"): a zero
+/// effective scale keeps the speeds before it, from which a non-zero scale makes them anew
+/// (#4113). `npc.pace` keeps `pace` alone so gait clips scaled by `npc.pace` are slowed only once
+/// by `npc_time::slow` (#6120).
+pub(crate) fn repace(mind: &mut ai::Mind, npc: &mut Npc, pace: f32, time: f32) {
+    let old = npc.pace * npc.time;
+    let new = pace * time;
     let (before, speeds) = match npc.stilled {
-        Some(stilled) if npc.pace <= f32::EPSILON => stilled,
-        _ => (npc.pace, [mind.speed, mind.run, mind.fly]),
+        Some(stilled) if old <= f32::EPSILON => stilled,
+        _ => (old, [mind.speed, mind.run, mind.fly]),
     };
-    if pace <= f32::EPSILON {
+    if new <= f32::EPSILON {
         npc.stilled = Some((before, speeds));
         [mind.speed, mind.run, mind.fly] = [0.0; 3];
     } else {
         npc.stilled = None;
-        let ratio = pace / before.max(f32::EPSILON);
+        let ratio = new / before.max(f32::EPSILON);
         [mind.speed, mind.run, mind.fly] = speeds.map(|speed| speed * ratio);
     }
     npc.pace = pace;
+    npc.time = time;
 }
 
 /// Makes an NPC's attack, defence, damage, resistances and pace anew at its level `grade` with
-/// its effects `effects` (#763), its walk and run by its new pace, as
+/// its effects `effects` (#763), its walk and run by its new pace and time factor, as
 /// [`rearm`] makes them with its weapons, and its hits' share; returns its regeneration's value
 /// with them.
 pub(crate) fn refit(
@@ -746,9 +750,11 @@ pub(crate) fn refit(
     (mind, combat, npc): (&mut ai::Mind, &mut fight::Combat, &mut Npc),
 ) -> f32 {
     let (values, hits) = arms.fight_with(grade, rules, effects);
-    // Its pace times its time's factor, the effect 15's (`0x537160`).
-    let pace = values.0.pace_factor() * opensacred_rules::fight::time_factor(effects);
-    repace(mind, npc, pace);
+    // Keep pure pace (preserving horse-class pace, #6143) separate from effect 15's time factor
+    // (`0x537160`) so `npc_time::slow` does not double-scale gait clips (#6120).
+    let pace = arms.pace_of(&values);
+    let time = opensacred_rules::fight::time_factor(effects);
+    repace(mind, npc, pace, time);
     npc.hits = hits;
     *combat = values;
     let skills = fight::skills(&arms.base, grade, arms.plain);

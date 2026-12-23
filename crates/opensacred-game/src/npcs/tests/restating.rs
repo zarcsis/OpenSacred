@@ -402,6 +402,7 @@ fn script_records_applies_play_time_level_home_and_trades_to_in_world_entity() {
                 holding: Vec::new(),
                 worn: Vec::new(),
                 mounted: false,
+                horse_pace: None,
             },
             Npc {
                 gltf: Handle::default(),
@@ -416,6 +417,7 @@ fn script_records_applies_play_time_level_home_and_trades_to_in_world_entity() {
                     share: 1.0,
                 },
                 pace: 1.0,
+                time: 1.0,
                 stilled: None,
             },
         ))

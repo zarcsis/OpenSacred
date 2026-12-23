@@ -344,6 +344,7 @@ fn set_npc_state_updates_follower_sides_spell_0x67_and_refits_stats() {
         holding: Vec::new(),
         worn: Vec::new(),
         mounted: false,
+        horse_pace: None,
     };
     let npc = Npc {
         gltf: Handle::default(),
@@ -358,6 +359,7 @@ fn set_npc_state_updates_follower_sides_spell_0x67_and_refits_stats() {
             share: 1.0,
         },
         pace: 1.0,
+        time: 1.0,
         stilled: None,
     };
     let mut stale_combat = arms.fight(1, &fight::Rules::default()).0;

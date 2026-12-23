@@ -501,6 +501,7 @@ fn set_cv_caps_sector_highest_horse_250_and_spares_big_boss() {
                     holding: Vec::new(),
                     worn: Vec::new(),
                     mounted: false,
+                    horse_pace: None,
                 },
                 Npc {
                     gltf: Handle::default(),
@@ -515,6 +516,7 @@ fn set_cv_caps_sector_highest_horse_250_and_spares_big_boss() {
                         share: 1.0,
                     },
                     pace: 1.0,
+                    time: 1.0,
                     stilled: None,
                 },
                 fight::Ranked(rank),

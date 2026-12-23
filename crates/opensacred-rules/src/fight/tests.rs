@@ -5073,3 +5073,38 @@ fn the_adder_holds_some_ids_alone_renewed_or_refused() {
     assert!(!refused_first(effects::KEPT, 1.0));
     assert!(!refused_first(TIME, 0.5));
 }
+
+#[test]
+fn daemon_battle_form_brakes_movement_pace_after_bounded_and_truncates() {
+    // `0x585070` (`0x585181`-`0x5851CD`, #6176): Kampfdaemonbremse scales and truncates the
+    // Daemon's bounded pace under Battle Form 1097 (`0x449`) without clamping back up to 100.
+    let mut rules = Rules {
+        daemon_brake: 0.75,
+        ..Rules::default()
+    };
+    let form = Effect {
+        art: u32::from(crate::arts::BATTLE_FORM),
+        ..Effect::new(50, 0.0)
+    };
+    let other_art = Effect {
+        art: 1094,
+        ..Effect::new(50, 0.0)
+    };
+    let daemon = Combat {
+        pace: 130.0,
+        ..combat(&a_wolf(), 1, Holds::default(), &[], &rules)
+    };
+    // 130 * 0.75 = 97.5 -> trunc 97.0 -> 0.97 (below 100, not clamped back up).
+    assert!((daemon.pace_factor_for(9, &[form], &rules) - 0.97).abs() < 1e-6);
+    // Non-integer truncation check with brake = 0.5 on odd pace 131: 131 * 0.5 = 65.5 -> 0.65.
+    rules.daemon_brake = 0.5;
+    let odd = Combat {
+        pace: 131.0,
+        ..daemon
+    };
+    assert!((odd.pace_factor_for(9, &[form], &rules) - 0.65).abs() < 1e-6);
+    // Without Battle Form 1097, or for another hero class, pace stays unbraked.
+    assert!((daemon.pace_factor_for(9, &[], &rules) - 1.30).abs() < 1e-6);
+    assert!((daemon.pace_factor_for(9, &[other_art], &rules) - 1.30).abs() < 1e-6);
+    assert!((daemon.pace_factor_for(1, &[form], &rules) - 1.30).abs() < 1e-6);
+}
