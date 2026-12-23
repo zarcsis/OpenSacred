@@ -787,7 +787,25 @@ pub(super) fn take_steps(
                     true
                 }
             }
-            Some(Queued::Other(_) | Queued::Land { .. }) => true,
+            // A queued artless `Attack` orders weapon art 65535 (`0x59E568`), which AI state 11
+            // refuses above 5000 and stops the creature (`0x4FE81B`, `0x54E6D0(1, 0)`) unless
+            // deaf (`0x52FDFE`) or dead.
+            Some(Queued::Other(kind)) => {
+                if *kind == ATTACK && !deaf && !dead {
+                    commands.entity(entity).remove::<(Walk, Strikes)>();
+                    if mind.is_some() {
+                        commands.entity(entity).queue(
+                            |mut creature: bevy::ecs::world::EntityWorldMut| {
+                                if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
+                                    mind.stop();
+                                }
+                            },
+                        );
+                    }
+                }
+                true
+            }
+            Some(Queued::Land { .. }) => true,
             Some(&mut Queued::Sound(id)) => {
                 sounds.write(queued_sound(id));
                 true
@@ -1038,16 +1056,6 @@ pub(super) fn attack_finds(name: &str) -> bool {
     key.cast_signed() > 0
 }
 
-/// The spells that the scripts' `Attack`s name by their arts (#1871): `ECS_FIRESTRIKE` the
-/// fireball, `ECS_WINDSTRIKE` the whirlwind, `ECS_METEOR` the meteors and `ECS_FLASH` the chain
-/// lightning (#1844's count of the 20 trees: 16, 9, 161 and 4 records).
-pub(super) const SCRIPT_SPELLS: [(&str, u16); 4] = [
-    ("ecs_firestrike", 5),
-    ("ecs_windstrike", 29),
-    ("ecs_meteor", 26),
-    ("ecs_flash", 33),
-];
-
 /// Whom or where a script's cast is at (#1871): the hero, a creature of the name, a member of the
 /// group, or a place.
 #[derive(Clone, Debug, PartialEq)]
@@ -1059,18 +1067,22 @@ pub(super) enum CastAt {
 }
 
 /// The creature that an `Attack` of the operands `ops` orders to cast (`0x4A2B40`, the event
-/// `0x105`; #1871), its first name, the spell of its art, and its target: the next name (the hero
-/// for `HERO`), else a group (`0x11`), else a place (`0x04`: a cell, a `DefPos` of `places` or a
-/// creature's place), else the hero; none for another art or none, or for the hero as the caster.
+/// `0x105` -> `0x53027B`; #1871): its first name, any non-teleport spell parsed by tag `0x67`
+/// (`script_spell`, `0x473257`), and its target: the next name (the hero for `HERO`), else a
+/// group (`0x11`), else a place (`0x04`: a cell, a `DefPos` of `places` or a creature's place),
+/// else the hero; none for `ECS_TELEPORT` ([`phased`]), `ECS_NOSPELL`, an unknown art name, or
+/// the hero as the caster.
 pub(super) fn cast_by(
     ops: &[opensacred_data::netscript::Operand],
     places: &Places,
 ) -> Option<(String, u16, CastAt)> {
     let spell = ops.iter().find_map(|o| match (o.tag, &o.value) {
-        (ART, Value::Str(art)) => SCRIPT_SPELLS
-            .iter()
-            .find(|(name, _)| art.eq_ignore_ascii_case(name))
-            .map(|&(_, spell)| spell),
+        (ART, Value::Str(art)) => {
+            let id = script_spell(art);
+            (id > 1 && id < i32::from(UNKNOWN_SPELL))
+                .then(|| u16::try_from(id).ok())
+                .flatten()
+        }
         _ => None,
     })?;
     let mut names = ops.iter().filter_map(|o| match (o.tag, &o.value) {

@@ -238,27 +238,71 @@ impl Npcs {
         let targets = goto_targets(&records);
         // The NPCs' models' clips by their slots, each model read once.
         let mut model_slots: HashMap<String, motions::Slots> = HashMap::new();
-        let mut placements = Vec::new();
+        let mut placements: Vec<Placement> = Vec::new();
         // The placement that each record made, by the record.
         let mut made: HashMap<*const Record, usize> = HashMap::new();
-        for record in records
-            .iter()
-            .filter(|r| r.kind == CREATE_NPC || r.kind == CREATE_OBJ)
-        {
+        // Active named non-`Enter` NPCs and objects in record order: a duplicate `CreateNPC`
+        // teleports the existing creature (`0x4830E4`) and a duplicate `CreateObj` destroys the
+        // older object (`0x4860E7`), while `DelNPC` clears the name.
+        let mut active_npcs: HashMap<String, usize> = HashMap::new();
+        let mut active_objs: HashMap<String, usize> = HashMap::new();
+        for record in &records {
             let Body::Operands(ops) = &record.body else {
                 continue;
             };
+            if record.kind == DEL_NPC {
+                if let Some((name, _)) = deleted(ops) {
+                    active_npcs.remove(&name);
+                    active_objs.remove(&name);
+                }
+                continue;
+            }
+            if record.kind != CREATE_NPC && record.kind != CREATE_OBJ {
+                continue;
+            }
             let origin = Origin {
                 enter: enter.contains(&std::ptr::from_ref(*record)),
                 started: !in_sectors.contains(&std::ptr::from_ref(*record)),
                 region: regions.get(&std::ptr::from_ref(*record)).copied(),
             };
-            if let Some(placement) =
+            let Some(placement) =
                 makers.placement(record, ops, origin, (&places, &targets), &mut model_slots)?
+            else {
+                continue;
+            };
+            if record.kind == CREATE_NPC
+                && !origin.enter
+                && let Some(ref name) = placement.name
+                && let Some(&prev) = active_npcs.get(name)
             {
-                placements.push(placement);
-                made.insert(std::ptr::from_ref(*record), placements.len() - 1);
+                bevy::log::warn!(
+                    "npcs: CreateNPC duplicate name {name}, teleporting existing placement to {:?}",
+                    placement.cell
+                );
+                placements[prev].cell = placement.cell;
+                placements[prev].layer = placement.layer;
+                made.insert(std::ptr::from_ref(*record), prev);
+                continue;
             }
+            let index = placements.len();
+            if record.kind == CREATE_OBJ
+                && !origin.enter
+                && let Some(ref name) = placement.name
+                && let Some(prev) = active_objs.insert(name.clone(), index)
+            {
+                bevy::log::warn!(
+                    "npcs: CreateObj duplicate name {name}, destroying older placement"
+                );
+                placements[prev].ended = true;
+            }
+            if record.kind == CREATE_NPC
+                && !origin.enter
+                && let Some(ref name) = placement.name
+            {
+                active_npcs.insert(name.clone(), index);
+            }
+            placements.push(placement);
+            made.insert(std::ptr::from_ref(*record), index);
         }
         let equips = set_states(&records, &made, &mut placements, &dialogues);
         makers.equip(equips, &mut placements, &mut model_slots)?;

@@ -8,10 +8,9 @@
 //! object (a barrel, a chest, a book stand, a signpost) stands, and a chest, a barrel or a book
 //! stand takes its cell, which the creatures go round (`terrain::Heights::occupy`,
 //! docs/re/movement.md, "The objects in the way"). An NPC
-//! that a quest sends somewhere at the start (`NPC_Goto`) walks there from where it was made,
-//! along the hero's way, with its walk clip at its creature's walk speed, or its run's where its
-//! model has no walk, then stands (docs/decisions/netscript.md, "NPCs sent by scripts walk the
-//! hero's way").
+//! that a quest sends somewhere at the start (`NPC_Goto`) runs there from where it was made,
+//! along the hero's way, at its creature's run speed, or walks at its walk speed with tag `0x66`,
+//! then stands (docs/decisions/netscript.md, "NPCs sent by scripts walk the hero's way").
 //!
 //! What the operands mean is read off the data (**hypothesis**, docs/02 §7.3): the first `0x02`
 //! is the creature, which is also the `items.pak` slot of its model (`SOLDIER.GRN`, `HORSE.GRN`),
@@ -358,6 +357,10 @@ struct Placement {
     /// fills' creatures', which walk nowhere, and the scripts' are made again of their records.
     #[serde(skip)]
     walk_floor: usize,
+    /// Whether its start `NPC_Goto` carries tag `0x66` (`0x49E210`), walking instead of running.
+    /// Not saved: fills walk nowhere and the scripts' placements are made again of their records.
+    #[serde(skip)]
+    walk_strolls: bool,
     /// Whether the object maker alone made it (`0x5FBA40`), a crab or a fish of the waters, which
     /// no level's setter raises: its skills its two slots' at level 1, as its stats are made
     /// (`0x586C00`), and its most health the stats' 100 (seen in the original, #575).

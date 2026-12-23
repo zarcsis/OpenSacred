@@ -41,6 +41,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         home_layer: 0,
         walk: None,
         walk_floor: 0,
+        walk_strolls: false,
         speed: kind.speed,
         class: kind.class,
         base: kind.base,
@@ -436,7 +437,7 @@ pub(super) fn place_index(
         &AssetServer,
         Option<&crowd::Crowd>,
     ),
-    (hero, time, area_types): (u32, fight::Played, Option<&quests::AreaTypes>),
+    (hero, time, area_types, detail): (u32, fight::Played, Option<&quests::AreaTypes>, u8),
     (armoury, made): (Option<Armoury>, Option<Laying>),
     streamer: &mut Streamer,
 ) {
@@ -528,6 +529,16 @@ pub(super) fn place_index(
         None => turned,
     };
     let placement = turned.as_ref().unwrap_or(&npcs.placements[index]);
+    // During an `Enter`, an unnamed non-hostile creature spawns only when `DETAILLEVEL != 0`
+    // (`0x482DF0`, `0x182EE78`).
+    if detail == 0
+        && !placement.object
+        && placement.made.0
+        && placement.name.is_none()
+        && !minds::hostile_to_heroes(placement.side, placement.creature.0)
+    {
+        return;
+    }
     // The start's and the `Init`s' creatures persist; the `Enter`s' are made again.
     let kept = !placement.object && !placement.made.0;
     let again = if kept {
@@ -860,7 +871,7 @@ pub fn place(
             npcs,
             (index, (x / side, y / side)),
             (&heights, &states, &assets, crowd),
-            (hero, time, area_types),
+            (hero, time, area_types, detail),
             (armoury, made),
             &mut streamer,
         );
@@ -894,7 +905,7 @@ pub fn place(
                 npcs,
                 (index, at),
                 (&heights, &states, &assets, crowd),
-                (hero, time, area_types),
+                (hero, time, area_types, detail),
                 (armoury, made),
                 &mut streamer,
             );

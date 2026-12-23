@@ -1070,17 +1070,18 @@ pub(super) fn revalued(
     born: &[(usize, usize)],
     placements: &mut [Placement],
 ) -> Vec<(String, usize, u8)> {
+    let created_at: HashSet<usize> = born.iter().map(|&(pos, _)| pos).collect();
     let batch: HashSet<usize> = born.iter().map(|&(_, index)| index).collect();
     let mut made: HashSet<String> = HashSet::new();
     let mut values = Vec::new();
-    for record in records {
+    for (pos, record) in records.iter().enumerate() {
         let Body::Operands(ops) = &record.body else {
             continue;
         };
         let Some(name) = name_of(ops) else {
             continue;
         };
-        if record.kind == CREATE_NPC {
+        if record.kind == CREATE_NPC && created_at.contains(&pos) {
             made.insert(name);
             continue;
         }
@@ -1228,10 +1229,11 @@ pub(super) fn set_states(
     equips
 }
 
-/// Where the records' `NPC_Goto`s send the NPCs they name, by name: the global cell and the
-/// layer of the last that names each (`0x49E210`, which orders the creature to walk there), the
-/// creature of a record's last name ([`mover`], #3240).
-pub(super) fn goto_targets(records: &[&Record]) -> HashMap<String, (i32, i32, i32)> {
+/// Where the records' `NPC_Goto`s send the NPCs they name, by name: the global cell, the layer
+/// and whether tag `0x66` (`strolls`) holds of the last that names each (`0x49E210`, which orders
+/// the creature to run there by default and walk only with `0x66`), the creature of a record's
+/// last name ([`mover`], #3240).
+pub(super) fn goto_targets(records: &[&Record]) -> HashMap<String, ((i32, i32, i32), bool)> {
     records
         .iter()
         .filter(|r| r.kind == NPC_GOTO)
@@ -1243,7 +1245,8 @@ pub(super) fn goto_targets(records: &[&Record]) -> HashMap<String, (i32, i32, i3
                 (0x04, Value::I32x3([x, y, layer])) => Some((*x, *y, *layer)),
                 _ => None,
             })?;
-            Some((mover(NPC_GOTO, ops, true)?, target))
+            let strolls = ops.iter().any(|o| o.tag == STROLLS);
+            Some((mover(NPC_GOTO, ops, true)?, (target, strolls)))
         })
         .collect()
 }

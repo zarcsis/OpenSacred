@@ -108,7 +108,21 @@ pub struct Added {
     /// ([`Npcs::add_triggers`], #3867), whose cells the play's run opens or closes at once, as a
     /// load's sectors close them as they come in.
     pub triggers: Vec<(String, bool)>,
+    /// Existing in-world creatures teleported by a duplicate-name `CreateNPC` (`0x4830E4`):
+    /// each creature's lower-cased script name, target cell and target layer.
+    pub teleported: Vec<(String, (u32, u32), i32)>,
+    /// Lower-cased script names whose older in-world `CreateObj` objects must be destroyed
+    /// (`0x4860E7`) before the replacement spawns.
+    pub replaced_objects: Vec<String>,
 }
+
+/// The creature type whose `0x08` hostility `CreateNPC` clears at [`PEACEFUL_CREATURE_CELL`] on
+/// [`PEACEFUL_CREATURE_LAYER`] (`0x482DA2`).
+const PEACEFUL_CREATURE_TYPE: u32 = 86;
+/// The global cell of the creature whose `0x08` hostility `CreateNPC` clears (`0x482DA2`).
+const PEACEFUL_CREATURE_CELL: (u32, u32) = (3275, 4108);
+/// The layer of the creature whose `0x08` hostility `CreateNPC` clears (`0x482DA2`).
+const PEACEFUL_CREATURE_LAYER: i32 = 2;
 
 /// A placement's index and the items its creature held before a run's `EquipNPC`s and after them
 /// ([`Npcs::equip_made`], #2756).
@@ -163,7 +177,7 @@ impl Makers {
         record: &Record,
         ops: &[opensacred_data::netscript::Operand],
         origin: Origin,
-        (named, targets): (&Places, &HashMap<String, Spot>),
+        (named, targets): (&Places, &HashMap<String, (Spot, bool)>),
         model_slots: &mut HashMap<String, motions::Slots>,
     ) -> Result<Option<Placement>> {
         let mut items_named = ops.iter().filter_map(|o| match (o.tag, &o.value) {
@@ -177,12 +191,12 @@ impl Makers {
             Vec::new()
         };
         let arming = self.arming(&items, creature.unwrap_or(0));
-        // An NPC sent somewhere at the start walks there from where it was made.
+        // An NPC sent somewhere at the start runs or walks there from where it was made.
         let target = name_of(ops).and_then(|name| targets.get(&name).copied());
         let (cell, spread) = match position(ops, named) {
             Some((cell, radius)) => (Some(cell), radius),
             None => (
-                target.or_else(|| {
+                target.map(|(spot, _)| spot).or_else(|| {
                     (record.kind == CREATE_OBJ)
                         .then(|| world_cell(ops))
                         .flatten()
@@ -303,14 +317,15 @@ impl Makers {
         } else {
             (ClipNames::default(), None)
         };
-        let walk_floor = target.map_or(0, |(.., layer)| usize::try_from(layer).unwrap_or(0));
+        let walk_floor = target.map_or(0, |((.., layer), _)| usize::try_from(layer).unwrap_or(0));
+        let walk_strolls = target.is_some_and(|(_, strolls)| strolls);
         let walk = target
             .filter(|_| record.kind == CREATE_NPC)
-            .and_then(|(tx, ty, _)| Some((u32::try_from(tx).ok()?, u32::try_from(ty).ok()?)))
+            .and_then(|((tx, ty, _), _)| Some((u32::try_from(tx).ok()?, u32::try_from(ty).ok()?)))
             .filter(|&to| to != (x, y))
             .map(|to| {
                 let [walking, running] = self.speeds.get(&creature).copied().unwrap_or_default();
-                let speed = if gait == Some(motions::Action::Run) {
+                let speed = if !walk_strolls || gait == Some(motions::Action::Run) {
                     running
                 } else {
                     walking
@@ -334,7 +349,16 @@ impl Makers {
         let sights = record.kind == CREATE_NPC && ops.iter().any(|op| op.tag == ON_SIGHT);
         let word = crowd::flags_word(markers()) | if sights { minds::SIGHT } else { 0 };
         let class = self.classes.get(&creature).copied().unwrap_or_default();
-        let hostility = minds::created_hostility(markers());
+        let mut hostility = minds::created_hostility(markers());
+        // `CreateNPC` clears `0x08` on creature 86 at `(3275, 4108)` on layer 2 (`0x482DA2`).
+        if record.kind == CREATE_NPC
+            && creature == PEACEFUL_CREATURE_TYPE
+            && (x, y) == PEACEFUL_CREATURE_CELL
+            && layer == PEACEFUL_CREATURE_LAYER
+            && hostility == Some(true)
+        {
+            hostility = None;
+        }
         let side = minds::created_side(class, creature, word, hostility);
         let trades = if record.kind == CREATE_NPC {
             markers().fold(0, |trades, tag| trades | trade(tag))
@@ -373,6 +397,7 @@ impl Makers {
             butterflies: None,
             walk,
             walk_floor,
+            walk_strolls,
             speed: [walking, running].map(f32::from),
             class,
             base: self.bases.get(&creature).copied().unwrap_or_default(),

@@ -39,6 +39,19 @@ impl Npcs {
         records: &[Record],
         area: impl Fn((u32, u32)) -> Option<u8>,
     ) -> Result<Added> {
+        self.add_with(records, area, &HashMap::new())
+    }
+
+    /// As [`Self::add`], also seeing the living named creatures currently in the world
+    /// (`living`, mapping lower-cased script name to group) so a duplicate-name `CreateNPC`
+    /// teleports an existing living creature (`0x4830E4`) instead of spawning a second copy, and
+    /// a duplicate-name `CreateObj` marks older objects for destruction (`0x4860E7`).
+    pub(super) fn add_with(
+        &mut self,
+        records: &[Record],
+        area: impl Fn((u32, u32)) -> Option<u8>,
+        living: &HashMap<String, Option<u32>>,
+    ) -> Result<Added> {
         let records: Vec<&Record> = records.iter().collect();
         define_positions(&mut self.places, records.iter().copied());
         let targets = goto_targets(&records);
@@ -47,6 +60,11 @@ impl Npcs {
         let mut changes = Vec::new();
         let mut into_pack = Vec::new();
         let mut applied_obj_states: Vec<(String, Option<bool>, Option<bool>)> = Vec::new();
+        let mut teleported: Vec<(String, (u32, u32), i32)> = Vec::new();
+        let mut replaced_objects: Vec<String> = Vec::new();
+        let mut deleted_names: HashSet<String> = HashSet::new();
+        let mut removed_groups: HashSet<u32> = HashSet::new();
+        let mut batch_npcs: HashMap<String, usize> = HashMap::new();
         for &record in &records {
             let Body::Operands(ops) = &record.body else {
                 continue;
@@ -58,10 +76,23 @@ impl Npcs {
                 changes.push(change);
                 continue;
             }
-            // Not followed (#6050): CreateNPC teleports an existing named creature (0x4830E4),
-            // gates unnamed non-hostile Enter spawns on DETAILLEVEL != 0 (0x482DF0), and clears
-            // 0x08 on creature 86 at (3275, 4108) layer 2 (0x482DA2); CreateObj destroys an older
-            // object of the same name (0x4860E7).
+            if record.kind == DEL_NPC {
+                if let Some((name, _)) = deleted(ops) {
+                    deleted_names.insert(name.clone());
+                    batch_npcs.remove(&name);
+                }
+                continue;
+            }
+            if record.kind == SET_GROUP_STATE {
+                let state = GroupState::of(ops, &self.dialogues);
+                if state.removes
+                    && let Some(group) = state.group
+                {
+                    removed_groups.insert(group);
+                    batch_npcs.retain(|_, &mut idx| self.placements[idx].group != Some(group));
+                }
+                continue;
+            }
             if record.kind != CREATE_NPC && record.kind != CREATE_OBJ {
                 continue;
             }
@@ -77,6 +108,97 @@ impl Npcs {
             };
             let (x, y) = placement.cell;
             let at = (x / side, y / side);
+            if record.kind == CREATE_NPC
+                && let Some(ref name) = placement.name
+            {
+                // `CreateNPC` teleports an existing living creature of the same name instead of
+                // spawning a duplicate (`0x4830E4`).
+                if let Some(&prev) = batch_npcs.get(name) {
+                    bevy::log::warn!(
+                        "npcs: CreateNPC duplicate name {name}, teleporting placement to {:?}",
+                        placement.cell
+                    );
+                    self.placements[prev].cell = placement.cell;
+                    self.placements[prev].layer = placement.layer;
+                    self.file_under(prev, at);
+                    if self.spawned.contains(&at) {
+                        if !self.pending.contains(&prev) {
+                            self.pending.push(prev);
+                        }
+                    } else {
+                        self.pending.retain(|&i| i != prev);
+                    }
+                    continue;
+                }
+                if !deleted_names.contains(name) {
+                    if let Some(&group) = living.get(name)
+                        && !group.is_some_and(|g| removed_groups.contains(&g))
+                    {
+                        bevy::log::warn!(
+                            "npcs: CreateNPC duplicate name {name}, teleporting living creature \
+                             to {:?}",
+                            placement.cell
+                        );
+                        teleported.push((name.clone(), placement.cell, placement.layer));
+                        continue;
+                    }
+                    let away_existing = (0..self.placements.len()).find(|&idx| {
+                        let p = &self.placements[idx];
+                        !p.object
+                            && !p.ended
+                            && !self.removed.contains(&idx)
+                            && p.name.as_deref() == Some(name.as_str())
+                            && !p.group.is_some_and(|g| removed_groups.contains(&g))
+                            && (self.lives_away(idx, p).is_some() || self.pending.contains(&idx))
+                    });
+                    if let Some(prev) = away_existing {
+                        bevy::log::warn!(
+                            "npcs: CreateNPC duplicate name {name}, teleporting away placement to \
+                             {:?}",
+                            placement.cell
+                        );
+                        self.placements[prev].cell = placement.cell;
+                        self.placements[prev].layer = placement.layer;
+                        if let Some(Some(stood)) = self.kept.went.get_mut(&prev) {
+                            stood.cell = placement.cell;
+                            stood.layer = placement.layer;
+                        }
+                        self.left.remove(&prev);
+                        self.file_under(prev, at);
+                        if self.spawned.contains(&at) && !self.kept.out.contains(&prev) {
+                            if !self.pending.contains(&prev) {
+                                self.pending.push(prev);
+                            }
+                        } else {
+                            self.pending.retain(|&i| i != prev);
+                        }
+                        continue;
+                    }
+                }
+            }
+            if record.kind == CREATE_OBJ
+                && let Some(ref name) = placement.name
+            {
+                // `CreateObj` destroys any older object of the same name (`0x4860E7`).
+                for prev in 0..self.placements.len() {
+                    let p = &self.placements[prev];
+                    if p.object
+                        && !p.ended
+                        && !self.removed.contains(&prev)
+                        && p.name.as_deref() == Some(name.as_str())
+                    {
+                        bevy::log::warn!(
+                            "npcs: CreateObj duplicate name {name}, destroying older object"
+                        );
+                        self.placements[prev].ended = true;
+                        self.removed.insert(prev);
+                        self.pending.retain(|&i| i != prev);
+                    }
+                }
+                if !replaced_objects.contains(name) {
+                    replaced_objects.push(name.clone());
+                }
+            }
             let placement = match area(at).filter(|_| placement.turns()) {
                 Some(area) => match area_turn(ops, area) {
                     Some(turn) => match self.makers.retype(&placement, turn, &mut self.slots)? {
@@ -99,6 +221,11 @@ impl Npcs {
                 );
             }
             let index = self.placements.len();
+            if record.kind == CREATE_NPC
+                && let Some(ref name) = placement.name
+            {
+                batch_npcs.insert(name.clone(), index);
+            }
             if record.kind == CREATE_OBJ
                 && let (Some(name), Some(trigger)) = (name_of(ops), placement.trigger.clone())
             {
@@ -157,6 +284,8 @@ impl Npcs {
             born,
             into_pack,
             triggers,
+            teleported,
+            replaced_objects,
         })
     }
 
@@ -510,17 +639,18 @@ impl Npcs {
         records: &[Record],
         born: &[(usize, usize)],
     ) -> Vec<(String, State)> {
+        let created_at: HashSet<usize> = born.iter().map(|&(pos, _)| pos).collect();
         let batch: HashSet<usize> = born.iter().map(|&(_, index)| index).collect();
         let mut made: HashSet<String> = HashSet::new();
         let mut stated = Vec::new();
-        for record in records {
+        for (pos, record) in records.iter().enumerate() {
             let Body::Operands(ops) = &record.body else {
                 continue;
             };
             let Some(name) = name_of(ops) else {
                 continue;
             };
-            if record.kind == CREATE_NPC {
+            if record.kind == CREATE_NPC && created_at.contains(&pos) {
                 made.insert(name);
                 continue;
             }
@@ -564,7 +694,7 @@ impl Npcs {
             let Some(name) = name_of(ops) else {
                 continue;
             };
-            if record.kind == CREATE_NPC {
+            if record.kind == CREATE_NPC && made.contains_key(&std::ptr::from_ref(*record)) {
                 named.insert(name);
                 continue;
             }
