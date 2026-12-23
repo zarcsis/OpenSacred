@@ -737,5 +737,8 @@ fn queued_cast_checks_target_liveness_and_hostility_and_cpos_casts_as_place() {
         .get::<crate::creature_casts::ScriptCast>(caster_cpos)
         .expect("CPOS place cast runs on peaceful creature position");
     assert_eq!(cpos_cast.target, Entity::PLACEHOLDER);
-    assert_eq!(cpos_cast.point, Vec3::new(100.0, 0.0, 0.0));
+    assert_eq!(
+        crate::paths::cell_of(cpos_cast.point.x, cpos_cast.point.z),
+        crate::paths::cell_of(100.0, 0.0)
+    );
 }

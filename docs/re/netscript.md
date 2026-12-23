@@ -281,7 +281,10 @@ What the tags mean in each type is told where the type is read, in the sections 
 - `DecVar` (76, `0x49CEC0`) subtracts the last `0x0B` or a named variable's value (default 1), clamping below 0 to 0, and creates a missing variable at 0 (**confirmed** by code).
 - All four of `SetVar` (`0x49B441`), `IncVar` (`0x49CAB8`, `0x49CAC1`), `DecVar` (`0x49D04E`) and `RndVar` (`0x49D64D`) invert their `_strnicmp(name, "atmo_rg", 7)` branch (**confirmed** by code).
   Names starting with `atmo_rg` skip `+0x7750`, while every other name parses `atoi(name + 7)` clamped to `0..149` and writes or updates one of the 150 counters at `+0x7750`.
-- The `IF` operands: `0x48` holds where the variable exists and equals the number (a name starting with `LOC_RG` looked up in another table, `+0x334`), `0x49` where the bit is set and `0x4A` where it is clear, both false for a missing variable.
+- The `IF` operands (`0x4987B0`): `0x48` holds where the variable exists and equals the number, `0x49` where the bit is set and `0x4A` where it is clear, both false for a missing variable.
+  For `0x48` alone, a name starting with `LOC_RG` (6 bytes, case aside, `0x85AA60` at `0x49911E`) scans `+0x334` (`DefPos`, `+0x00` equal to 0, exact-length case-insensitive match at `+0x04`) and compares only `+0x44` (`x`) against the number (`0x4991BD`–`0x4991DB`).
+  When that `LOC_RG` name is absent from `+0x334`, `0x48` answers true (`0x49914F`, `0x4991B8`).
+  `0x47`, `0x49`, `0x4A`, `0x6D` and `0x6E` have no `LOC_RG` branch and scan `+0x7550` directly (`0x498CD3`, `0x4992A3`, `0x4993A0`, `0x498F6A`, `0x499045`).
 - The groups of creatures are one map of the global interpreter (`0xAACF80`, `+0x7510`), keyed by the group's number alone, each a list of object ids: no quest, area or function enters the key.
   `CreateNPC`'s `0x11` adds the creature to its number's group (`0x4A9EF0`) and keeps the number in the creature (`+0x249`); a destroyed creature leaves its group (`0x463A70`).
   During an `Enter`, creatures of some types also join a group keyed `0xFFFF0000` with the creature's word `+0x18` (**hypothesis**: its sector), which never meets the scripts' numbers.
@@ -976,7 +979,11 @@ To check in the original: 2411's cave entered before the quest and the trigger 5
   With a `0x41` it then runs that function (the name kept behind the prefix `Take:`), unless it runs inside that very function, where it skips `addMainQuestItem` and makes the object in the world instead (`0x48680B`); with `0x8E` it makes the object in the world, marked as a quest item (`+0x14` bit `0x800`).
   Inside a function whose quest is finished or not set up it does nothing (the running function's index `0x94E07C`, which `0x46BA90` sets and resets).
 - `0xA0` (`0x4987B0`) holds in a game of one player and `0x91` in a network game (`0x182EBEC`); the start scripts play the intro under `0xA0`.
-- `0x3A` (`0x4987B0`) holds where the hero's list holds the named key, where the name maps to an existing object whose type is in the list or any entry of the list has the key 0 (`0x498860`, `0x4988B4`), or where the creature's 256 slots hold an object of that key.
+- `0x3A` (`0x4987B0`) holds where the hero's list holds the named key, where the name maps to an existing object whose type is in the list or any entry of the list has the key 0 (`0x498860`, `0x4988B4`), or where the creature carries it.
+  For the creature, it checks the 19 equipped slots by resolved name (`0x5493C0`, `0x498933`) and then the 256 backpack slots by key (`0x498949`–`0x4989B6`).
+  Multiple `0x3A` operands in one `IF` or `ELSEIF` are tested in order and must all hold (`0x4987E4`–`0x4997DB`).
+  For a non-`HERO` creature (`0x4988E7`, `0x464BD0`), the 256-slot scan passes `(u16)creature+0xC` to `0x5DEC90` and calls `0x5DA2D0` without a null check (`0x498949`–`0x498966`), crashing when `(u16)creature+0xC >= 0x20`.
+  Across the 20 trees, 0 of the 426 `0x3A` operands name a non-`HERO` creature, and 22 `ELSEIF` records in quest 9007 carry two `0x3A` pairs.
 - **10260 (The Riddle in the Desert)**: `CreateVasen_10260` makes six vases; the right one's function `fillchest_chestQJ_03` gives the item 4609 with `0x61` and no `0x01`, so the entry (4609, 0) enters the hero's list.
   The other five lose the quest, so the entry comes with the win alone (a chest's `0x41` runs as it is opened, **confirmed** by code; docs/re/containers.md).
   From then on no quest item of any quest reaches the list, the community's "the log stops recording quest items".

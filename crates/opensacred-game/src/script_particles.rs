@@ -128,7 +128,7 @@ fn at_place(variant: u8, colour: u32, count: usize, dice: &mut Rng) -> Option<pa
     }
 }
 
-/// The creatures that a `Partikel` names, with their floors, and the creatures' sizes.
+/// The creatures and objects that a `Partikel` names, with their floors, and the creatures' sizes.
 type Named<'w, 's> = (
     Query<
         'w,
@@ -136,6 +136,17 @@ type Named<'w, 's> = (
         (
             Entity,
             &'static ScriptName,
+            &'static Transform,
+            Option<&'static Layered>,
+        ),
+        Without<Body>,
+    >,
+    Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static crate::npcs::ObjectName,
             &'static Transform,
             Option<&'static Layered>,
         ),
@@ -151,7 +162,7 @@ fn make(
     (heights, mut dice): (Res<Heights>, ResMut<Dice>),
     heroes: Query<(Entity, &Transform, Option<&Layered>), With<Body>>,
     (shapes, meshes): (crate::vertices::ModelPoints, Res<Assets<Mesh>>),
-    (creatures, sizes): Named,
+    (creatures, objects, sizes): Named,
     mut sounds: MessageWriter<Play>,
 ) {
     for partikel in made.read() {
@@ -178,15 +189,27 @@ fn make(
             continue;
         }
         let creature = |name: &str| {
-            creatures.iter().find(|(_, named, ..)| named.0 == name).map(
-                |(creature, _, at, layered)| {
+            creatures
+                .iter()
+                .find(|(_, named, ..)| named.0 == name)
+                .map(|(creature, _, at, layered)| {
                     (
                         at.translation,
                         On::LayerOf(creature),
                         Some((creature, layered.copied())),
                     )
-                },
-            )
+                })
+                .or_else(|| {
+                    objects.iter().find(|(_, named, ..)| named.0 == name).map(
+                        |(object, _, at, layered)| {
+                            (
+                                at.translation,
+                                On::LayerOf(object),
+                                Some((object, layered.copied())),
+                            )
+                        },
+                    )
+                })
         };
         // Not followed (#6058): Partikel's fifth 0x0B (n4, 0x4A8BB0) and CreateNPC/CreateObj tag
         // 0x79 place cell effects on their floor instead of ground.
