@@ -156,6 +156,9 @@ pub struct Hero {
     /// Its hit clip, the slot 175, laid over the clip in play as a blow strikes it
     /// (`forms::Clips::hit`, `hit_clips`, #3637).
     pub hit: Option<String>,
+    /// Its talk clip, the slot 177 (`*_TALK_A`, `0x52AB70`), played on foot while talking
+    /// (`forms::Clips::talk`).
+    pub talk: Option<String>,
     /// The Daemon's clips in the form of 1094 (`forms::Clips::soaring`, #3887).
     pub soaring: Option<crate::forms::Soaring>,
     pub position: Vec3,
@@ -214,6 +217,7 @@ impl Hero {
             knocked: None,
             defend: None,
             hit: None,
+            talk: None,
             soaring: None,
             position,
             floor: None,
@@ -251,6 +255,7 @@ impl Hero {
         self.knocked.clone_from(&form.clips.knocked);
         self.defend.clone_from(&form.clips.defend);
         self.hit.clone_from(&form.clips.hit);
+        self.talk.clone_from(&form.clips.talk);
         self.soaring.clone_from(&form.clips.soaring);
         self.gltf = Some(assets.load_tracked(self.model.clone()));
         self.bare = !form.armed;
@@ -320,6 +325,8 @@ pub struct Size(pub u32);
 /// (docs/re/effects.md, "The arts' streaks"); the largest count here, which no play reaches,
 /// telling it from the queued stance and the gaits of 10,000 loops, played for ever.
 pub const STOP_LOOPS: u32 = u32::MAX;
+/// Blend duration in seconds when entering the hero's slot 177 (`*_TALK_A`) clip (`0x52AB70`).
+const TALK_BLEND: f32 = 0.25;
 
 /// The root of the hero's model and where it goes.
 #[derive(Component)]
@@ -657,6 +664,8 @@ pub struct Clips {
     pub defend: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The hit clip's nodes and clip, laid over the clip in play (`hit_clips`, #3637).
     pub(crate) hit: Option<crate::hit_clips::HitNodes>,
+    /// The talk clip's node and clip (`*_TALK_A`, slot 177, `0x52AB70`).
+    pub talk: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The Daemon's clips in the form of 1094, where the model has them (#3887).
     pub soaring: Option<Soaring>,
     /// The clip that an art played as the clips were made anew for the same model, where they
@@ -688,6 +697,7 @@ impl Clips {
             knocked: None,
             defend: None,
             hit: None,
+            talk: None,
             soaring: None,
             carried: None,
             player: Some(player),
@@ -1014,6 +1024,10 @@ pub fn spawn(
         let hit = hero.hit.clone().and_then(|name| clip(&name));
         let hit_at = clips.len();
         clips.extend(hit.iter().cloned());
+        // The talk clip, slot 177 (`*_TALK_A`, `0x52AB70`), after it.
+        let talk = hero.talk.clone().and_then(|name| clip(&name));
+        let talk_at = clips.len();
+        clips.extend(talk.iter().cloned());
         // The Daemon's form's clips, after it (#3887).
         let soaring = hero.soaring.clone().and_then(|form| {
             Some((
@@ -1048,6 +1062,7 @@ pub fn spawn(
         let defend = defend.and_then(|clip| Some((*nodes.get(defend_at)?, clip)));
         let hit =
             hit.and_then(|clip| Some(crate::hit_clips::HitNodes::new(*nodes.get(hit_at)?, clip)));
+        let talk = talk.and_then(|clip| Some((*nodes.get(talk_at)?, clip)));
         let soaring = soaring.and_then(|(_, (moving, moving_name), strike, fractions)| {
             Some(Soaring {
                 stand: *nodes.get(soaring_at)?,
@@ -1105,6 +1120,7 @@ pub fn spawn(
             knocked,
             defend,
             hit,
+            talk,
             soaring,
             carried: carried.and_then(|clip| Some((*nodes.get(carried_at)?, clip))),
             player: None,
@@ -1556,6 +1572,7 @@ pub fn run(
             Has<crate::attack::Striking>,
             Option<&crate::hero_defence::Defending>,
             Has<crate::ai::Shoos>,
+            Option<&crate::talk::Talking>,
         ),
         (
             Has<crate::making::Playing>,
@@ -1594,7 +1611,7 @@ pub fn run(
         me,
         mut transform,
         mut body,
-        (striking, defending, shooed),
+        (striking, defending, shooed, talking),
         (making, picking, collects, (held, seat, (downed, pushed, knock_held, leaping))),
         dying,
         flies,
@@ -1977,6 +1994,30 @@ pub fn run(
         // Arrived, it runs in place until its moving action ends (#640).
         if moving.is_none() && body.stopping.is_some() {
             moving = body.moving;
+        }
+        // Hero action 7 plays slot 177 (`*_TALK_A`, blend 0.25 s) on foot while a talk is open
+        // (`0x52AB70`), falling back to the standing clip when mounted or lacking slot 177.
+        if moving.is_none()
+            && !riding
+            && talking.is_some_and(|talk| talk.listener().is_some())
+            && let Some((talk_node, _)) = clips.talk
+        {
+            if let Some((mut player, mut transitions)) =
+                clips.player.and_then(|e| players.get_mut(e).ok())
+            {
+                if transitions.get_main_animation() != Some(talk_node) {
+                    transitions
+                        .play(&mut player, talk_node, Duration::from_secs_f32(TALK_BLEND))
+                        .repeat()
+                        .set_speed(speed.0);
+                } else if let Some(active) = player.animation_mut(talk_node) {
+                    active.set_speed(speed.0);
+                }
+            }
+            body.moving = None;
+            body.reversed = false;
+            body.halted = false;
+            continue;
         }
         let node = clips.node(
             moving,
@@ -2638,6 +2679,7 @@ mod tests {
                 knocked: None,
                 defend: None,
                 hit: None,
+                talk: None,
                 soaring: None,
                 carried: None,
                 player: None,
@@ -2764,6 +2806,7 @@ mod tests {
             knocked: None,
             defend: None,
             hit: None,
+            talk: None,
             soaring: None,
             carried: None,
             player: None,
@@ -2811,6 +2854,7 @@ mod tests {
             knocked: None,
             defend: None,
             hit: None,
+            talk: None,
             soaring: Some(Soaring {
                 stand: node(5),
                 moving: (node(6), Handle::default()),

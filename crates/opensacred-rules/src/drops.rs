@@ -3023,8 +3023,9 @@ fn single(value: f64) -> f32 {
     value as f32
 }
 
-/// The element stones (`Elementstein01.grn`, `0x428680`), which every mode collects.
-const ELEMENT_STONES: std::ops::RangeInclusive<u32> = 6008..=6017;
+/// The element stones (`Elementstein01.grn`, `0x428680`), which every mode collects and
+/// `cCreature::pickupItem` (`0x558080`) routes into the main quest items list even without `0x8E`.
+pub const ELEMENT_STONES: std::ops::RangeInclusive<u32> = 6008..=6017;
 /// The potions' and the runes' categories (`items.pak +0x2E`, `0x426220`).
 const POTION_CATEGORY: u8 = 9;
 const RUNE_CATEGORY: u8 = 28;

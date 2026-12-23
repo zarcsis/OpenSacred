@@ -55,6 +55,8 @@ pub struct Clips {
     pub defend: Option<String>,
     /// The hit clip, the slot 175, where the model has it (`hit_clips`, #3637).
     pub hit: Option<String>,
+    /// The talk clip, the slot 177 (`*_TALK_A`, `0x52AB70`), where the model has it.
+    pub talk: Option<String>,
     /// The Daemon's clips in the form of 1094, where the model has them (#3887).
     pub soaring: Option<Soaring>,
 }

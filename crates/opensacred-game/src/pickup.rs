@@ -469,7 +469,7 @@ pub struct Spent(pub u32);
 pub struct TakenForQuest {
     pub item: u32,
     pub take: Option<String>,
-    pub index: usize,
+    pub index: Option<usize>,
     /// Its script name, by whose key it enters the hero's list of the main quest's items
     /// (#1257).
     pub name: Option<String>,
@@ -1030,6 +1030,7 @@ impl Taking<'_, '_> {
             .map_or((1, 1), |tables| tables.size(lying.dropped.item));
         lying.dropped.kind == Kind::Gold
             || quest.is_some()
+            || opensacred_rules::drops::ELEMENT_STONES.contains(&lying.dropped.item)
             || wanted
             || self.pack.grid.first_fit(size).is_some()
     }
@@ -1096,18 +1097,25 @@ impl Taking<'_, '_> {
         // Branch 2 sets `+0x14` bit `0x4000` before testing `0x8E` or room, so an item left on the
         // ground when the backpack is full never triggers `SetOnCollect` on a later pickup.
         self.commands.entity(item).insert(Counted);
-        // Not followed (#6049): cCreature::pickupItem (0x558080) sends types passing 0x428680
-        // (element stones 6008–6017) into the main quest items list even without 0x8E.
-        if let Some(quest) = quest {
+        // `cCreature::pickupItem` (`0x558080`) routes `0x8E` quest items and element stones
+        // passing `0x428680` (`6008..=6017`) straight into the main quest items list.
+        if quest.is_some() || opensacred_rules::drops::ELEMENT_STONES.contains(&lying.dropped.item)
+        {
             // Its line before it goes into the list (`0x5591D4`).
             if let Some((picker, says)) = self.line(picker, name.as_deref(), LISTED_LINE) {
                 crate::lines::Says::add(&mut self.commands, picker, says);
             }
             self.for_quest.write(TakenForQuest {
                 item: lying.dropped.item,
-                take: quest.take.clone(),
-                index: quest.index,
-                name: quest.name.clone(),
+                take: quest
+                    .and_then(|q| q.take.clone())
+                    .or_else(|| script_item.and_then(|s| s.take.clone())),
+                index: quest
+                    .map(|q| q.index)
+                    .or_else(|| script_item.map(|s| s.index)),
+                name: quest
+                    .and_then(|q| q.name.clone())
+                    .or_else(|| lying.dropped.script.clone()),
             });
             self.sounds.write(sfx::Play {
                 sound: sfx::Of::Id(QUESTS_ITEM),
@@ -1116,6 +1124,8 @@ impl Taking<'_, '_> {
             });
             self.pack.quest.push(lying.dropped.clone());
             self.taken.write(Taken(lying.dropped.item));
+            self.commands.entity(item).despawn();
+            return;
         } else if !self.formed()
             && put_on(
                 (&mut self.pack, self.sets.as_deref_mut()),
@@ -2696,5 +2706,79 @@ mod tests {
         app.update();
         assert_ne!(app.world().resource_ref::<Pack>().last_changed(), owed);
         assert_eq!(app.world().resource::<Pack>().gold_sounds, 0);
+    }
+
+    #[test]
+    fn element_stones_without_0x8e_route_into_main_quest_items_bypassing_full_backpack() {
+        fn take_all(
+            mut taking: Taking,
+            items: Query<Entity, With<Lying>>,
+            heroes: Query<Entity, With<Body>>,
+        ) {
+            let Some(hero) = heroes.iter().next() else {
+                return;
+            };
+            for item in &items {
+                assert!(taking.carries(item));
+                taking.take(item, (hero, None));
+            }
+        }
+        let mut pack = Pack::default();
+        // Fill the backpack completely so a normal item cannot fit.
+        while pack.take(dropped(Kind::Other, 100, 1), (1, 1)) {}
+        let mut app = App::new();
+        app.insert_resource(pack)
+            .init_resource::<Wanted>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .add_message::<Taken>()
+            .add_message::<sfx::Play>()
+            .add_message::<TakenPlaced>()
+            .add_message::<TakenToRun>()
+            .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::Jump>()
+            .add_systems(Update, take_all);
+        app.world_mut().spawn(Body::standing());
+        let mut stone = dropped(Kind::Other, 6008, 1);
+        stone.script = Some("res:stone_fire".into());
+        let stone_ent = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: stone,
+                    resting: true,
+                },
+                crate::npcs::ScriptItem {
+                    index: 42,
+                    uses: None,
+                    take: Some("take_stone".into()),
+                },
+            ))
+            .id();
+        app.update();
+
+        assert!(app.world().get_entity(stone_ent).is_err());
+        let pack = app.world().resource::<Pack>();
+        assert_eq!(pack.quest.len(), 1);
+        assert_eq!(pack.quest[0].item, 6008);
+        let for_quest: Vec<TakenForQuest> = app
+            .world_mut()
+            .resource_mut::<Messages<TakenForQuest>>()
+            .drain()
+            .collect();
+        assert_eq!(for_quest.len(), 1);
+        assert_eq!(for_quest[0].item, 6008);
+        assert_eq!(for_quest[0].index, Some(42));
+        assert_eq!(for_quest[0].take.as_deref(), Some("take_stone"));
+        assert_eq!(for_quest[0].name.as_deref(), Some("res:stone_fire"));
+        // `ScriptItem.take` must not be dispatched a second time via `TakenToRun`.
+        let to_run: Vec<TakenToRun> = app
+            .world_mut()
+            .resource_mut::<Messages<TakenToRun>>()
+            .drain()
+            .collect();
+        assert!(to_run.is_empty());
     }
 }

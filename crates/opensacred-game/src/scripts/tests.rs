@@ -766,13 +766,13 @@ fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
     app.world_mut().write_message(crate::pickup::TakenForQuest {
         item: 6048,
         take: None,
-        index: 0,
+        index: Some(0),
         name: None,
     });
     app.world_mut().write_message(crate::pickup::TakenForQuest {
         item: 6049,
         take: None,
-        index: 1,
+        index: Some(1),
         name: Some("res:6049".into()),
     });
     app.update();

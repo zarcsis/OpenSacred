@@ -13019,3 +13019,15 @@ fn queue_goes_on_and_waits_clear_ai_states_1_2_4_and_8() {
     wait_active.waits(true, false);
     assert!(wait_active.idle() && !wait_active.deaf());
 }
+
+#[test]
+fn awaited_for_talk_stops_mind_and_backs_off_timer_by_five_seconds() {
+    let mut mind = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    assert!(mind.sent_at());
+    assert!(mind.fighting());
+    mind.to_door = true;
+    let before = mind.clock;
+    mind.awaited_for_talk();
+    assert!(!mind.fighting() && mind.idle() && !mind.to_door);
+    assert!((mind.clock - (before - TALK_BACKOFF)).abs() < 1e-6);
+}

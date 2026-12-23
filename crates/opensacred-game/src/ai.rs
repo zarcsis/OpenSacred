@@ -352,6 +352,16 @@ impl Mind {
         self.foe = None;
     }
 
+    /// Stops the creature and backs off its AI timer by 5 s when a hero starts walking to speak
+    /// to it (`0x529C60`, `0x54E6D0`, [`minds::Mind::awaited_for_talk`]).
+    pub fn stop_for_talk(&mut self) {
+        self.thinks.awaited_for_talk();
+        self.opening = None;
+        self.entering = None;
+        self.visiting = None;
+        self.foe = None;
+    }
+
     /// A queued `Wait` sets or clears `deaf` and stops any non-zero AI state
     /// ([`minds::Mind::waits`]), dropping its door, house-entry, trader-visit and foe targets when
     /// it stops a busy state.

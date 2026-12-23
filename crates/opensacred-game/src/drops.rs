@@ -17,15 +17,11 @@
 //! merchants and the smith read too.
 
 use std::collections::HashMap;
-use std::path::Path;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
-use opensacred_data::tables::{
-    ARMOUR_SWITCHES, ITEM_SETS, ItemSet, RUNES, WEAPON_MODIFIERS, WeaponModifier,
-};
 use opensacred_rules::drops::{
     self, Catalogue, Dead, Death, Dropped, Flight, Hero, Kill, Kind, Rules,
 };
@@ -38,7 +34,7 @@ use crate::hero::Body;
 use crate::lines::Texts;
 use crate::npcs::{Dies, Retexture};
 use crate::terrain::{Heights, Level};
-use crate::{ai, crowd, fight, files, iso, models, npcs, sectors};
+use crate::{ai, crowd, fight, iso, models, npcs, sectors};
 
 /// What the drops read: the balance's values, the item types to choose from, the templates that
 /// make the items, each item type's model and texture, relative to the asset directory, its size
@@ -147,14 +143,6 @@ pub struct Pose {
     pub offsets: [f32; 2],
 }
 
-/// A table of `tables/`.
-fn table<T: serde::de::DeserializeOwned>(assets: &Path, file: &str) -> Result<T> {
-    let path = assets.join("tables").join(file);
-    let text =
-        files::read_to_string(&path).map_err(|e| anyhow!("reading {}: {e}", path.display()))?;
-    ron::from_str(&text).map_err(|e| anyhow!("parsing {}: {e}", path.display()))
-}
-
 impl Tables {
     /// Tables of no files but the types `items`, each of its category and the art that it names
     /// as a rune (none for 0), for the other modules' tests.
@@ -210,8 +198,8 @@ impl Tables {
         let assets = &shared.assets;
         let items = shared.tables.items()?;
         let weapons = shared.tables.weapons()?;
-        let sets: Vec<ItemSet> = table(assets, ITEM_SETS)?;
-        let modifiers: Vec<WeaponModifier> = table(assets, WEAPON_MODIFIERS)?;
+        let sets = shared.tables.item_sets()?;
+        let modifiers = shared.tables.weapon_modifiers()?;
         let balance = shared.tables.balance().ok();
         let worths = opensacred_rules::trade::worth::Prices::of(balance);
         let weapon_lists = balance
@@ -223,13 +211,17 @@ impl Tables {
                     .collect()
             })
             .unwrap_or_default();
-        let templates = fight::Templates::new(&modifiers, weapons).with_balance(balance);
+        let templates = fight::Templates::new(modifiers, weapons).with_balance(balance);
         // The runes that the drops draw from (#1183), none from assets made before them.
-        let runes: Vec<u32> = table(assets, RUNES).unwrap_or_else(|e| {
-            warn!("drops: {e}; no runes drop");
-            Vec::new()
-        });
-        let catalogue = Catalogue::new(items, weapons, &sets, &templates).with_runes(runes);
+        let runes: Vec<u32> = shared
+            .tables
+            .runes()
+            .map(<[u32]>::to_vec)
+            .unwrap_or_else(|e| {
+                warn!("drops: {e}; no runes drop");
+                Vec::new()
+            });
+        let catalogue = Catalogue::new(items, weapons, sets, &templates).with_runes(runes);
         let set_names = sets
             .iter()
             .flat_map(|set| {
@@ -240,10 +232,14 @@ impl Tables {
             })
             .collect();
         // The classes' variants (#1516), none from assets made before them.
-        let switches: Vec<Vec<[u32; 2]>> = table(assets, ARMOUR_SWITCHES).unwrap_or_else(|e| {
-            warn!("drops: {e}; no item has a class's variant");
-            Vec::new()
-        });
+        let switches: Vec<Vec<[u32; 2]>> = shared
+            .tables
+            .armour_switches()
+            .map(<[Vec<[u32; 2]>]>::to_vec)
+            .unwrap_or_else(|e| {
+                warn!("drops: {e}; no item has a class's variant");
+                Vec::new()
+            });
         let switch_of: HashMap<u32, u16> = switches
             .iter()
             .enumerate()
@@ -424,14 +420,8 @@ impl Tables {
             .collect();
         Ok(Self {
             // The bosses' drops by their type (#2269), none from assets converted before them.
-            rules: Rules::of(balance).with_bosses(
-                &table::<Vec<opensacred_data::tables::BossDrop>>(
-                    assets,
-                    opensacred_data::tables::BOSS_DROPS,
-                )
-                .unwrap_or_default(),
-                balance,
-            ),
+            rules: Rules::of(balance)
+                .with_bosses(shared.tables.boss_drops().unwrap_or_default(), balance),
             catalogue,
             templates,
             looks,
@@ -2348,7 +2338,7 @@ mod tests {
         words[0] = item;
         words[5] = 1;
         words[6] = scale;
-        let modifiers = [WeaponModifier {
+        let modifiers = [opensacred_data::tables::WeaponModifier {
             words,
             entries: Vec::new(),
         }];
