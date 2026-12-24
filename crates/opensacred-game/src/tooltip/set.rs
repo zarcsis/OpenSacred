@@ -194,6 +194,9 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
             "{}: {per_cent}%",
             words.of(opensacred_data::text::SET_POTIONS)
         )),
+        // Set 23's fiery steps at 6, which no text of the game tells: the project's own words that
+        // the converter adds (docs/decisions/interface.md, "Set list of what the code applies").
+        Told::FierySteps => white(words.of(opensacred_data::text::SET_FIERY_STEPS)),
         // The original's own line of set 26 at 7 (`0x571710`), the Dark Elf's stealth.
         Told::Unseen => white(n(783)),
         // Set 3's line at 4 (`0x571710`'s `{K:UI_KNOW_ENEMY}`), the foes' values on their labels.
@@ -506,6 +509,7 @@ mod tests {
         assert_eq!(told(Told::Flight(0.536)), ["+53% <UI_SET_FLIEGEN>"]);
         assert_eq!(told(Told::Binds(30)), ["30% <UI_SET_ROOTEN>"]);
         assert_eq!(told(Told::Potions(10.0)), ["<OPENSACRED_SET_POTIONS>: 10%"]);
+        assert_eq!(told(Told::FierySteps), ["<OPENSACRED_SET_FIERY_STEPS>"]);
         assert_eq!(
             told(Told::Bonus(Bonus::Multiplier(
                 Array::Spells,
