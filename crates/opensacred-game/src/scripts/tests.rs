@@ -687,11 +687,14 @@ fn the_kills_and_the_items_collected_run_their_functions_once_counted() {
     // count tells its line, the last the text 17631 before the function's own.
     let first = live.kill(691);
     assert!(first.healths.is_empty());
-    assert_eq!(first.infos, [(3, "count:691:1:2".to_owned())]);
+    assert_eq!(first.infos, [(COUNT_MODE, "count:691:1:2".to_owned())]);
     assert!(live.kill(190).infos.is_empty());
     let last = live.kill(691);
     assert_eq!(last.healths.len(), 1);
-    assert_eq!(last.infos.first(), Some(&(3, "res:17631".to_owned())));
+    assert_eq!(
+        last.infos.first(),
+        Some(&(COUNT_MODE, "res:17631".to_owned()))
+    );
     assert!(live.kill(691).healths.is_empty());
     // Both `SetDrop` items of creature 38 satisfy creature-typed `SetOnCollect`; another item
     // does not.
@@ -699,10 +702,16 @@ fn the_kills_and_the_items_collected_run_their_functions_once_counted() {
     assert!(live.collect(1).is_none());
     let first_item = live.collect(6005).expect("6005 is counted");
     assert!(first_item.healths.is_empty());
-    assert_eq!(first_item.infos, [(3, "count:6005:1:2".to_owned())]);
+    assert_eq!(
+        first_item.infos,
+        [(COUNT_MODE, "count:6005:1:2".to_owned())]
+    );
     let collected = live.collect(6006).expect("6006 is counted");
     assert_eq!(collected.healths.len(), 1);
-    assert_eq!(collected.infos.first(), Some(&(3, "res:17643".to_owned())));
+    assert_eq!(
+        collected.infos.first(),
+        Some(&(COUNT_MODE, "res:17643".to_owned()))
+    );
     assert!(live.collect(6005).is_none());
     assert!(live.collect(6006).is_none());
 }

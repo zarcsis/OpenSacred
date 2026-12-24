@@ -3881,11 +3881,13 @@ impl Queues<'_> {
 }
 
 /// The info lines of the counts of `SetOnKill` and `SetOnCollect` (`0x4AA630`, `0x4AAAE0`;
-/// docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`", #3448): an
-/// `InfoPlayer`'s of the mode 3 (the engine's event `0xB` of `+0xC` `0x80000003`, its string
-/// itself; `(0xB, 0x10, 3)` at the end), the end's of the text 17631 for the kills and 17643 for
-/// the items, and the key by which a count that goes on asks its line ([`count_line`]).
-const COUNT_MODE: i32 = 3;
+/// docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`", #3448):
+/// pushed to [`Infos`] under a negative synthetic mode ([`COUNT_MODE`]) because no `InfoPlayer`
+/// uses a negative mode and the original's event `0xB` of `+0xC` `0x80000003` / `(0xB, 0x10, 3)`
+/// shows the text silently without playing `UI_CLICK01`; the end's of the text 17631 for the kills
+/// and 17643 for the items, and the key by which a count that goes on asks its line
+/// ([`count_line`]).
+pub(crate) const COUNT_MODE: i32 = -3;
 const KILLS_DONE: &str = "res:17631";
 const ITEMS_DONE: &str = "res:17643";
 const COUNT_KEY: &str = "count:";

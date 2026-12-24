@@ -113,8 +113,9 @@ const EDGE_ACROSS: u32 = 21;
 const EDGE_DOWN: u32 = 34;
 const CORNER: u32 = 55;
 /// The modes of an `InfoPlayer` that show its text (`0x4AE350`): 0 and 1, 2 with the music
-/// `0x1B61` once, which has no file, and [`CLICKS`].
-const SHOWS: [i32; 4] = [0, 1, 2, 3];
+/// `0x1B61` once, which has no file, [`CLICKS`], and [`scripts::COUNT_MODE`] for silent
+/// `SetOnKill` and `SetOnCollect` count notices (`0x4AA630`, `0x4AAAE0`).
+const SHOWS: [i32; 5] = [0, 1, 2, 3, scripts::COUNT_MODE];
 /// The mode of an `InfoPlayer` that plays `UI_CLICK01` (7000) in the middle with its text or
 /// without, as the add-on's side quest 7618 asks for (#2891).
 const CLICKS: i32 = 3;
@@ -2008,13 +2009,25 @@ mod tests {
     #[test]
     fn an_infoplayer_of_the_mode_3_clicks_and_the_others_do_not() {
         let mut app = App::new();
+        let message = opensacred_data::text::message;
         app.init_resource::<scripts::Infos>()
             .init_resource::<crate::info_lines::Shown>()
+            .insert_resource(Texts::of(&format!(
+                "{} = Goblin\n{} = of\n{} = Kills done\n{} = Items done\n{} = Side quest tip\n",
+                message("691"),
+                message("COUNT_MIDDLE"),
+                message("17631"),
+                message("17643"),
+                message("NQ_7618_INFOPLAYER"),
+            )))
             .add_message::<crate::sfx::Play>()
             .add_systems(Update, notices);
         app.world_mut().resource_mut::<scripts::Infos>().0 = vec![
             (0, "res:17643".into()),
             (CLICKS, "res:NQ_7618_INFOPLAYER".into()),
+            (scripts::COUNT_MODE, "count:691:1:2".into()),
+            (scripts::COUNT_MODE, "res:17631".into()),
+            (scripts::COUNT_MODE, "res:17643".into()),
             (2, "res:17643".into()),
             (9, "res:17643".into()),
         ];
@@ -2029,6 +2042,17 @@ mod tests {
             })
             .collect();
         assert_eq!(played, [crate::inventory::CLICK]);
+        assert_eq!(
+            app.world().resource::<crate::info_lines::Shown>().0,
+            [
+                "Items done",
+                "Side quest tip",
+                "Goblin:1 of 2",
+                "Kills done",
+                "Items done",
+                "Items done",
+            ]
+        );
         assert!(app.world().resource::<scripts::Infos>().0.is_empty());
     }
 

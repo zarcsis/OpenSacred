@@ -314,13 +314,6 @@ pub fn placed_by(x: i32, y: i32, listener: Listener, factor: f32) -> (f32, f32) 
     (volume, (pan * 2.0 - 1.0).clamp(-1.0, 1.0))
 }
 
-/// The volume's factor and the panning of a sample of `playSFX` with no object, placed in the
-/// middle (`0x693510`; docs/re/sound.md, "The effects' volume"): the volume at the listener and
-/// 0.25, 1 at the zoom 1.
-pub fn in_the_middle(listener: Listener) -> (f32, f32) {
-    (listener.0 + 0.25, 0.0)
-}
-
 /// The volume's factor and the panning of a sound at `at`, by the listener's place, the hero's:
 /// its offset in the original's screen pixels, `48 (cx − cy)` right and `24 (cx + cy)` down.
 pub fn placed_at(at: Vec3, listener: Option<Vec3>, volume: Listener) -> (f32, f32) {
@@ -590,10 +583,27 @@ fn forget(mut placed: ResMut<Placed>, sfx: Option<ResMut<Sfx>>) {
     }
 }
 
-/// The volume's factor and the panning of a line by name (`0x693FE0`; docs/re/sound.md, "The
-/// speech's volume"): in the middle at the speech's level alone, whoever speaks and wherever, the
-/// zoom no matter, so that it never plays past its samples' full scale (#4009).
+/// The volume's factor and the panning of an unplaced sound (`0x693510` with object −1;
+/// docs/re/sound.md, "The effects' volume") or a line by name (`0x693FE0`; docs/re/sound.md, "The
+/// speech's volume"): in the middle at full factor, whoever speaks and wherever, the camera zoom
+/// no matter, so that it never plays past its samples' full scale (#4009).
 pub const IN_THE_MIDDLE: (f32, f32) = (1.0, 0.0);
+
+/// The volume's factor and the panning of a sound queued for [`plays`]: placed sounds fall off
+/// and pan from the listener at `factor` (`0x678260`; docs/decisions/sound.md, "Placed sounds'
+/// non-1.0 factor applied from start"), while unplaced sounds (`0x693510` with object −1;
+/// docs/re/sound.md, "The effects' volume") play at [`IN_THE_MIDDLE`] independent of camera zoom.
+fn volume_of(
+    place: Option<Vec3>,
+    listener: Option<Vec3>,
+    volume: Listener,
+    factor: f32,
+) -> (f32, f32) {
+    match place {
+        Some(at) => placed_at_by(at, listener, volume, factor),
+        None => IN_THE_MIDDLE,
+    }
+}
 
 /// A level or a volume's factor as Miles plays it, in decibels: a channel's level is its 5/3
 /// power (`AIL_set_sample_volume_pan`, `0x2112AD60`; docs/re/sound.md, "From the manager's level
@@ -719,7 +729,7 @@ pub fn door_profile(door: u32) -> Option<u32> {
 
 /// A sound of the world that a module asks for (#1166, #1167): a variant of a profile's group or
 /// a sound, at an object or a creature, by its place's volume and pan, or in the middle (the
-/// original's creature −1, [`in_the_middle`]), at a rate of its sample's of `playSFX`'s factor
+/// original's creature −1, [`IN_THE_MIDDLE`]), at a rate of its sample's of `playSFX`'s factor
 /// plus 0.5 (`0x693510`).
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Play {
@@ -1055,12 +1065,7 @@ fn plays(
         .collect();
     let most = most(levels.as_deref());
     for (sound, place, rate, factor) in asked {
-        // Non-1.0 place factors apply from frame 0 (docs/decisions/sound.md, "Placed sounds'
-        // non-1.0 factor applied from start").
-        let (volume, pan) = match place {
-            Some((_, at)) => placed_at_by(at, listener, *volume, factor),
-            None => in_the_middle(*volume),
-        };
+        let (volume, pan) = volume_of(place.map(|(_, at)| at), listener, *volume, factor);
         let volume = volume.min(most);
         // A placed one silent where it lies beyond its hearing, but within the records' reach.
         if place.is_some_and(|(_, at)| !within_reach(at, listener)) {
@@ -1306,6 +1311,17 @@ mod tests {
         assert!((near - 1.0).abs() < 1e-5);
         assert_eq!(placed_by(700, 0, Listener::of_zoom(0.5), 1.0).0, 0.0);
         assert!(placed_by(700, 0, Listener::of_zoom(2.0), 1.0).0 > 0.0);
+    }
+
+    #[test]
+    fn unplaced_sounds_stay_in_the_middle_at_every_zoom() {
+        for zoom in [0.5, 1.0, 2.0] {
+            assert_eq!(
+                volume_of(None, Some(Vec3::ZERO), Listener::of_zoom(zoom), 1.0),
+                IN_THE_MIDDLE,
+                "zoom {zoom}"
+            );
+        }
     }
 
     #[test]
