@@ -417,3 +417,15 @@ fn mask(in: Flattened) -> Shade {
     out.depth = plane_depth(in.position.y, in.anchor, in.ground, in.sunk);
     return out;
 }
+
+/// Writes only the dry shadow's plane depth into `shadows::FRINGE_DEPTH` (`Depth32Float`) so
+/// `sprites.wesl`'s `Pass::Fringe` can darken translucent sprite edges that lie behind a shadow
+/// (#6198). Discards expanded soft-edge skirt fragments with zero `Rg8Unorm` coverage so a nearer
+/// shadow's skirt cannot supply a nearer depth for a further shadow behind an intervening fringe.
+@fragment
+fn depth_only(in: Flattened) -> @builtin(frag_depth) f32 {
+    if soft.x > 0.5 && coverage(in.position.xy, plane_of(in)) < 0.5 / 255.0 {
+        discard;
+    }
+    return plane_depth(in.position.y, in.anchor, in.ground, in.sunk);
+}
