@@ -85,20 +85,30 @@ fn ftol(x: f64) -> i64 {
     x.trunc() as i64
 }
 
-/// The list's text of the entries `list`, the rare effects' chances of `chances`: a line each,
-/// coloured by the tags of the game's texts, none of an entry against a class of opponents that
-/// counts nowhere (`opensacred_rules::fight::counts_against_class`; docs/decisions/interface.md,
-/// "Bonus lines of what the code applies").
-pub(crate) fn text(list: &[Listed], words: &Words, chances: &[EffectChance]) -> String {
+/// The list's text of the entries `list`, the difficulty's life leech factor `leech`
+/// (`Difficulty::leech`), and the rare effects' chances of `chances`: a line each, coloured by the
+/// tags of the game's texts, omitting entries against an unread opponent class
+/// (`opensacred_rules::fight::counts_against_class`), dead open wounds (857), and unmarked alchemy
+/// (868), and scaling life leech (841) by `leech` (docs/decisions/interface.md, "Bonus lines of
+/// what the code applies").
+pub(crate) fn text(list: &[Listed], leech: f32, words: &Words, chances: &[EffectChance]) -> String {
+    let marked = list
+        .iter()
+        .any(|listed| fight::marks(listed.effect & 0xFFFF));
     list.iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
-        .filter_map(|listed| line(listed, words, chances))
+        .filter_map(|listed| line(listed, (leech, marked), words, chances))
         .collect::<Vec<_>>()
         .join("<n>")
 }
 
 /// The line of the entry `listed`, none of an effect of no text.
-fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<String> {
+fn line(
+    listed: &Listed,
+    (leech, marked): (f32, bool),
+    words: &Words,
+    chances: &[EffectChance],
+) -> Option<String> {
     let c = u32::from(listed.condition);
     let mut e = listed.effect & 0xFFFF;
     if e == 54 {
@@ -181,7 +191,13 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         819 => named(1094),
         820 => named(1095),
         840 => format!("{}: {v:+} ({:+}%)", words.n(1124), v * 100),
-        841 => per_cent_of(1125),
+        // Scaled by the difficulty's life leech factor (docs/decisions/interface.md, "Bonus lines
+        // of what the code applies").
+        841 => format!(
+            "{}: {}",
+            words.n(1125),
+            per_cent(f64::from(listed.value.trunc()) * f64::from(leech))
+        ),
         842 => per_cent_of(1127),
         843 => per_cent_of(1128),
         844 => named(1138),
@@ -194,7 +210,9 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         851 => per_cent_of(1142),
         853 => named(1130),
         856 => per_cent_of(1143),
-        857 => per_cent_of(1151),
+        // Open wounds on worn items do nothing (docs/decisions/interface.md, "Bonus lines of what
+        // the code applies").
+        857 => return None,
         // The magic defence's chance is its caster's (M17, #1727): the value alone.
         858 => format!("{}: {v:+}", words.of("UI_RARE_MAGIEABWEHR")),
         859 => odds(words.n(1132), fight::CRITICAL_FACES),
@@ -209,7 +227,14 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         865 => per_cent_of(1133),
         866 => per_cent_of(1134),
         867 => per_cent_of(1135),
-        868 => odds(words.of("UI_RARE_ALCHEMIE"), fight::ALCHEMY_FACES),
+        // Alchemy requires a marking effect on worn items (docs/decisions/interface.md, "Bonus
+        // lines of what the code applies").
+        868 => {
+            if !marked {
+                return None;
+            }
+            odds(words.of("UI_RARE_ALCHEMIE"), fight::ALCHEMY_FACES)
+        }
         // The trap of the flyers: the chance that a swooping flyer's pass at the hero cages it, of
         // the faces of the roll's 101 below the value (docs/decisions/interface.md, "Bonus lines
         // of what the code applies").
@@ -324,7 +349,7 @@ mod tests {
             listed(0x000B, 805, 15.0),
             listed(0, 852, 3.0),
         ];
-        let text = text(&list, &words(), &chances);
+        let text = text(&list, 1.0, &words(), &chances);
         let lines: Vec<&str> = text.split("<n>").collect();
         assert_eq!(
             lines,
@@ -343,6 +368,46 @@ mod tests {
                 "<colorl=FFFFFFA0>[1161] [1188] [1078] [1076]: +15%",
                 "<colorl=FFD8AB30>[SCHRECKEN_NEU]",
             ]
+        );
+    }
+
+    #[test]
+    fn bonus_list_scales_leech_omits_open_wounds_gates_alchemy_and_keeps_flat_resistance() {
+        // Silver leech 0.8 scales +10 to +8%; Gold 0.7 scales +5 to +3.5%.
+        assert_eq!(
+            text(&[listed(0, 841, 10.0)], 0.8, &words(), &[]),
+            "<colorl=FFD8AB30>[1125]: +8%"
+        );
+        assert_eq!(
+            text(&[listed(0, 841, 5.0)], 0.7, &words(), &[]),
+            "<colorl=FFD8AB30>[1125]: +3.5%"
+        );
+        // Open wounds (857) is omitted, and alchemy (868) alone is omitted.
+        assert_eq!(text(&[listed(0, 857, 10.0)], 1.0, &words(), &[]), "");
+        assert_eq!(text(&[listed(0, 868, 5.0)], 1.0, &words(), &[]), "");
+        // Open wounds (857) still marks alchemy (868) since `fight::marks(857)` holds.
+        assert_eq!(
+            text(
+                &[listed(0, 857, 10.0), listed(0, 868, 10.0)],
+                1.0,
+                &words(),
+                &[],
+            ),
+            "<colorl=FFD8AB30>[UI_RARE_ALCHEMIE]: +10 (+10%)"
+        );
+        // Unscaled 801–804 resistance is flat (no `%`), matching `tooltip::lines`.
+        assert_eq!(
+            text(
+                &[
+                    listed(0x8000, 801, 12.0),
+                    listed(0x8000, 801 | (1 << 16), 12.0)
+                ],
+                1.0,
+                &words(),
+                &[],
+            ),
+            "<colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12 <n>\
+             <colorl=FFFFFFA0>[INVENTAR_RES_PHYSICAL]: +12% [1090]"
         );
     }
 }

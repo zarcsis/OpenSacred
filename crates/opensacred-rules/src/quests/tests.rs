@@ -1206,3 +1206,49 @@ fn an_older_saves_word_is_the_bits_0_to_31_of_its_difficulty() {
     assert_eq!(bits.0.iter().filter(|set| **set != [0; 5]).count(), 1);
     assert_eq!(QuestBits::of_word(5, u32::MAX), QuestBits::default());
 }
+
+#[test]
+fn compass_cell_zero_zero_clears_the_marker_without_firing_sonar() {
+    let mut quests = Quests::default();
+    quests.set_up(1, &mut |_| true);
+    quests.trigger(1, &mut |_| true);
+    // Fresh (0, 0) hides the marker and does not flag fresh.
+    quests.set_compass(
+        Some(1),
+        Compass {
+            target: Target::Cell(0, 0),
+            radius: COMPASS_RADIUS,
+        },
+    );
+    assert_eq!(quests.marker(Marker::Main), None);
+    assert_eq!(quests.marked(Marker::Main), None);
+    assert!(!quests.take_fresh());
+
+    // Non-zero cells on either axis keep the marker active and set fresh.
+    for (x, y) in [(0, 1), (1, 0), (100, 200)] {
+        quests.set_compass(
+            Some(1),
+            Compass {
+                target: Target::Cell(x, y),
+                radius: COMPASS_RADIUS,
+            },
+        );
+        assert_eq!(
+            quests.marked(Marker::Main).map(|(q, c)| (q, &c.target)),
+            Some((1, &Target::Cell(x, y)))
+        );
+        assert!(quests.take_fresh());
+    }
+
+    // Overwriting an active compass with (0, 0) clears the marker without firing fresh.
+    quests.set_compass(
+        Some(1),
+        Compass {
+            target: Target::Cell(0, 0),
+            radius: COMPASS_RADIUS,
+        },
+    );
+    assert_eq!(quests.marker(Marker::Main), None);
+    assert_eq!(quests.marked(Marker::Main), None);
+    assert!(!quests.take_fresh());
+}

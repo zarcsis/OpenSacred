@@ -920,7 +920,7 @@ mod tests {
                 portraits: 467,
                 figures: 8,
                 runes: 123,
-                ui_images: 1_824,
+                ui_images: 1_887,
                 type_names: 5_624,
             }
         );
@@ -953,7 +953,15 @@ mod tests {
                 .any(|n| n.kind == 5_650 && n.name == "TYPE_OBJECT_DOOR_HOF01_A")
         );
         let ui_images: Vec<UiImage> = ron::from_str(&read(UI_IMAGES)).unwrap();
-        assert_eq!(ui_images.len(), 1_824);
+        assert_eq!(ui_images.len(), 1_887);
+        for entry in &portraits.column {
+            assert!(
+                usize::try_from(entry.image).unwrap() < ui_images.len(),
+                "column portrait {} for creature {} missing from ui_images",
+                entry.image,
+                entry.creature,
+            );
+        }
         assert_eq!(ui_images[0].rect, [0, 0, 0, 0]);
         assert_eq!(
             (

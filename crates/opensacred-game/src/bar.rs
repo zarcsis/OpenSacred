@@ -257,8 +257,12 @@ const ART_NIGHT: u32 = 569;
 const RING_SELECTED: u32 = 103;
 const RING: u32 = 102;
 /// The rings' layer among the bar's pieces: over a weapon set's halves' glow (`sets`, at 1) and
-/// under its items' models (at 3), as `0x6E29E0` draws them in turn.
+/// under its items' models ([`MODELS_Z`]), as `0x6E29E0` draws them in turn.
 pub(crate) const RING_Z: i32 = 2;
+/// The weapon sets' 3D item models layer (`sets::show`), above [`RING_Z`].
+pub(crate) const MODELS_Z: i32 = RING_Z + 1;
+/// The weapon sets' damage icons draw over slot rings and weapon models (`0x6E29E0`, `0x6E3D10`).
+const DAMAGE_ICON_Z: i32 = MODELS_Z + 1;
 /// The potions' belt draws over the compass (step 8 after step 7's needle/pins at 2 and sonars at
 /// 3, `0x6E3D10`).
 const BELT_Z: i32 = 4;
@@ -675,7 +679,7 @@ pub(crate) fn spawn(
             let child = commands
                 .spawn((
                     image(index, Vec2::ZERO, BAR.min),
-                    ZIndex(2),
+                    ZIndex(DAMAGE_ICON_Z),
                     Visibility::Hidden,
                     DamageIcon { set, kind },
                 ))
@@ -1913,5 +1917,42 @@ mod tests {
         assert!((ratio(1, 4) - 0.25).abs() < 1e-6);
         assert!((ratio(5, 4) - 1.0).abs() < 1e-6);
         assert!((ratio(1_000_000, 4_000_000) - 0.25).abs() < 1e-3);
+    }
+
+    #[test]
+    fn weapon_set_damage_icons_draw_over_slot_rings_and_weapon_models() {
+        let mut experience = Experience::default();
+        experience.0.level = 2;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .insert_resource(UiImages::for_test_with_sonar())
+            .init_resource::<Portraits>()
+            .insert_resource(experience)
+            .insert_resource(Shown(0))
+            .init_resource::<crate::sets::WeaponSets>()
+            .add_systems(Startup, (spawn, rebuild).chain());
+        app.update();
+
+        let world = app.world_mut();
+        let icons: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<DamageIcon>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        let rings: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<SetRing>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        assert!(!icons.is_empty());
+        assert!(!rings.is_empty());
+        let max_ring = rings.into_iter().max().unwrap();
+        for z in icons {
+            assert!(
+                z > max_ring && z > MODELS_Z,
+                "DamageIcon ZIndex({z}) must sit above SetRing ({max_ring}) and MODELS_Z ({MODELS_Z})"
+            );
+        }
     }
 }

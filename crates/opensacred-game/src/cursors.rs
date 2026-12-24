@@ -485,12 +485,13 @@ fn choose(
         Query<&crate::stashes::Stash>,
         Query<(&crate::npcs::Corpse, Option<&Talk>)>,
     ),
-    (heights, buildings, data, dungeons, ways): (
+    (heights, buildings, data, dungeons, ways, ridden): (
         Option<Res<Heights>>,
         Option<Res<Buildings>>,
         Option<Res<crate::game::Data>>,
         Option<Res<crate::daynight::Dungeons>>,
         Query<&crate::crowd::InTheWay>,
+        Query<&crate::riding::Ridden>,
     ),
     heroes: Query<(
         Option<&Holding>,
@@ -530,9 +531,17 @@ fn choose(
             let by_night = forms.as_deref().is_some_and(Forms::by_night);
             let hero = heroes.iter().next();
             let holding = hero.and_then(|(holding, ..)| holding);
-            // A living creature that the cursor picks: a foe as `attack::aim` takes one, alive,
-            // hostile and of no dialogue, else its own look.
-            let creature = picked.and_then(|entity| {
+            // A living creature that the cursor picks: a ridden horse whose rider is not the hero
+            // redirects to its rider (`0x611E70`; docs/re/cursor.md), so picking a mounted foe's
+            // horse or Alt label sets `Foe` on the rider.
+            let target = picked.map(|entity| {
+                ridden
+                    .get(entity)
+                    .ok()
+                    .filter(|ridden| !hero_ids.contains(ridden.rider))
+                    .map_or(entity, |ridden| ridden.rider)
+            });
+            let creature = target.and_then(|entity| {
                 let (_, _, mind, health, talk, trades) = creatures.get(entity).ok()?;
                 (health.current > 0).then_some((entity, mind, talk, trades))
             });
@@ -1220,5 +1229,90 @@ mod tests {
             .0 = Some(normal);
         app.update();
         assert_eq!(app.world().resource::<Shown>().0, Look::Talk);
+    }
+
+    #[test]
+    fn picking_a_ridden_hostile_horse_targets_the_rider_as_foe_and_leaves_hero_mount_alone() {
+        use bevy::camera::CameraProjection as _;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let alive = || Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        };
+        let hero = world
+            .spawn((
+                Body::standing(),
+                Transform::default(),
+                GlobalTransform::default(),
+                alive(),
+            ))
+            .id();
+        let hero_horse = world
+            .spawn((
+                GlobalTransform::default(),
+                alive(),
+                Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+                crate::riding::Ridden::by(hero, None),
+            ))
+            .id();
+        let mut hostile_mind =
+            Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (279, 0));
+        hostile_mind.provoked = true;
+        let hostile_rider = world
+            .spawn((GlobalTransform::default(), alive(), hostile_mind))
+            .id();
+        let foe_horse = world
+            .spawn((
+                GlobalTransform::default(),
+                alive(),
+                Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+                crate::riding::Ridden::by(hostile_rider, None),
+            ))
+            .id();
+
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(foe_horse);
+        app.update();
+        assert_eq!(app.world().resource::<Foe>().0, Some(hostile_rider));
+        assert_eq!(app.world().resource::<Shown>().0, Look::Sword);
+
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(hero_horse);
+        app.update();
+        assert_eq!(app.world().resource::<Foe>().0, None);
     }
 }
