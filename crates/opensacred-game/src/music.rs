@@ -88,8 +88,8 @@ const SIEGE_UNDEAD: u32 = 0x1998;
 const SPOTS: [u32; 3] = [0x1968, 0x196C, 0x196D];
 /// The scripts' variables of the sieges and of the world's change, found case aside
 /// (`0x6263B0`).
-const SIEGES: &str = "RegionChange";
-const CHANGES: &str = "Globalchange1";
+pub(crate) const SIEGES: &str = "RegionChange";
+pub(crate) const CHANGES: &str = "Globalchange1";
 /// The crossfade of the peace stream (`0x69C4BB`).
 const FADE: Duration = Duration::from_secs(7);
 /// The channel of the music, apart from the effects.
@@ -293,6 +293,17 @@ impl Music {
             && self.stream.plays() == Some(Phase::Ambient)
     }
 
+    /// Whether a fight's music is cutting in immediately on this frame (`atmosphere::choose`).
+    pub fn cutting(&self) -> bool {
+        self.cut && self.fighting.is_some()
+    }
+
+    /// The resolved region music (`+0x692`, siege overrides applied) of the hero's last sector of
+    /// music (`ambience::idle`).
+    pub fn region(&self) -> Option<u32> {
+        self.region
+    }
+
     /// A jingle of the profile `profile`'s group `group` once on the once-stream: a slot of 8
     /// at random, the group's variants repeating over them (`0x4261D0`).
     fn jingle(
@@ -398,7 +409,7 @@ impl Music {
 /// the military siege's in the regions 8 to 10 and `0x6F`, and with the change's bit 1 in the
 /// regions 2, 4 to 10, 12 to 17, `0x6E` and `0x6F`; any music the undead siege's in a region
 /// whose bit the sieges hold, the bit 11 for the region `0x6E`.
-fn music_of(id: u32, area: u8, sieges: u32, changes: u32) -> u32 {
+pub(crate) fn music_of(id: u32, area: u8, sieges: u32, changes: u32) -> u32 {
     let region = opensacred_rules::quests::region(area);
     let mut music = id;
     if id == VILLAGE || id == MASCARELL {
@@ -427,15 +438,16 @@ pub fn sector_of(x: f32, z: f32) -> (u32, u32) {
     ((x / side).max(0.0) as u32, (z / side).max(0.0) as u32)
 }
 
-/// What the music's channel plays where the hero stands: a fight's music cut in, else the
-/// scripts' music, else a sector's spot loop, held whatever the phase, else in the music's phase
-/// the sector's music, none without one.
+/// What the music's channel plays where the hero stands: the scripts' music (`PlayMusic`
+/// overrides running fight music until an uncontrolled fight transition clears it, `0x4ADAA0`),
+/// else a fight's music cut in, else a sector's spot loop, held whatever the phase, else in the
+/// music's phase the sector's music, none without one.
 fn wanted(music: &Music, id: Option<u32>) -> Option<u32> {
-    if music.fighting.is_some() {
-        return music.fighting;
-    }
     if music.scripted.is_some() {
         return music.scripted;
+    }
+    if music.fighting.is_some() {
+        return music.fighting;
     }
     let id = id?;
     let spot = SPOTS.contains(&id);
@@ -447,9 +459,9 @@ fn wanted(music: &Music, id: Option<u32>) -> Option<u32> {
 
 /// The music's level as the options set it (`volumes::Levels`, the setter `0x677750`): at
 /// [`SILENT`] or below nothing plays once, and a level set there turns a stream begun to the
-/// ambient loop where the place has one, unless a crossfade runs, the loop taking the place of a
-/// fight's music, which goes on unended (`0x697710` returning at once at that level), and of the
-/// scripts' music.
+/// ambient loop where the place has one, unless a crossfade runs or the scripts hold the stream
+/// (`0x694616`), the loop taking the place of a fight's music, which goes on unended (`0x697710`
+/// returning at once at that level), and of the scripts' music.
 pub fn level(
     mut music: ResMut<Music>,
     levels: Option<Res<crate::volumes::Levels>>,
@@ -466,6 +478,7 @@ pub fn level(
         daynight::Phase::Dusk | daynight::Phase::Night
     );
     if music.silent
+        && !music.stream.controlled()
         && time.elapsed() >= music.fading
         && music.stream.phase().is_some()
         && music.place_loop(dark).is_some()
@@ -482,7 +495,8 @@ pub fn level(
 /// stream; their jingles once over it, a jingle but the fanfares turning the music's phase to the
 /// ambient loop (`0x6952B8`); and a side quest's fanfare, `JINGLE_FANFARE01` two times in three
 /// and `02` the third (`0x67E3D5`), not while the scripts hold the stream. The control taken and a
-/// jingle but the fanfares end a fight's music first, outside the indoor arena ([`end_fight`]).
+/// jingle but the fanfares end a fight's music first, outside the indoor arena and while music is
+/// audible ([`end_fight`]).
 pub fn scripted(
     mut music: ResMut<Music>,
     mut sounds: MessageReader<ScriptSound>,
@@ -516,7 +530,8 @@ pub fn scripted(
                     debug!("music: the scripts' jingle {name} is no sound");
                     continue;
                 };
-                if !FANFARES.contains(&id) {
+                let refused = music.region == Some(ARENA_INDOOR) || music.silent;
+                if !refused && !FANFARES.contains(&id) {
                     end_fight(&mut music);
                     music.stream.now();
                 }
@@ -537,13 +552,13 @@ pub fn scripted(
     }
 }
 
-/// Ends a fight's music that plays, as the scripts' control taken and their jingles but the
-/// fanfares end it outside the indoor arena (`0x697710`; docs/re/sound.md, "Scripts and notices",
-/// #2912): the stream's timer as a fight's end leaves it, which the control's request for the
-/// ambient loop then sets; no closing jingle (**hypothesis**: whether the original's plays under
-/// the control is not read).
+/// Ends a fight's music that plays, as the scripts' control taken, their jingles but the
+/// fanfares, and the hero's death end it outside the indoor arena and while music is not silent
+/// (`0x697710`, `0x697736`; docs/re/sound.md, "Scripts and notices", #2912): the stream's timer
+/// as a fight's end leaves it, which the control's request for the ambient loop then sets; no
+/// closing jingle (**hypothesis**: whether the original's plays under the control is not read).
 fn end_fight(music: &mut Music) {
-    if music.region == Some(ARENA_INDOOR) || !music.fight.end() {
+    if music.region == Some(ARENA_INDOOR) || music.silent || !music.fight.end() {
         return;
     }
     debug!("music: the scripts end the fight's music");
@@ -551,12 +566,13 @@ fn end_fight(music: &mut Music) {
     music.stream.after_fight();
 }
 
-/// Turns the peace stream at each frame (`0x69B770`'s head): its first phase rolled as the hero
-/// first stands in the world, the dusk and the night asking for the ambient loop, and so in the
-/// music's phase the region's music that cannot open (none before the first sector of music), the
-/// timer counting by day and dawn and switching past 180 s, held in a spot loop's sector; and the
-/// hero's death playing its music once over it, asking for the ambient loop. At a silent music
-/// the first phase and a region's event take the ambient loop (`0x6822CE`).
+/// Turns the peace stream at each frame (`0x69B770`'s head): its first phase rolled on the first
+/// sector with music (`0x6822E5`), the dusk and the night asking for the ambient loop, and so in
+/// the music's phase the region's music that cannot open (none before the first sector of music),
+/// the timer counting by day and dawn and switching past 180 s, held in a spot loop's sector; and
+/// the hero's death playing its music once over it, ending fight music and asking for the ambient
+/// loop (skipped at lowest sound quality, `0x6852E2`). At a silent music the first phase and a
+/// region's event take the ambient loop (`0x6822CE`).
 pub fn alternate(
     mut music: ResMut<Music>,
     (time, clock): (Res<Time>, Res<Clock>),
@@ -567,29 +583,12 @@ pub fn alternate(
         Res<AssetServer>,
         Option<NonSend<crate::scripts::Live>>,
     ),
-    played: Res<Played>,
+    (played, settings): (Res<Played>, Option<Res<crate::settings::Settings>>),
 ) {
     let Some(hero) = bodies.iter().next() else {
         return;
     };
     let now = time.elapsed();
-    if music.stream.phase().is_none() {
-        // `rand() & 1` at the first region's event, of the run's rolls, unrolled at a silent
-        // music, which takes the ambient loop (`0x6822FA`).
-        let roll = if music.silent { 1 } else { music.dice.below(2) };
-        let phase = music.stream.begin(roll);
-        debug!("music: the peace stream begins with {phase:?}");
-    }
-    // The hero's death (`0x6852B0`, `0x694FE0(MUSIC_DEATH, 1, 0)`): the death's music once at
-    // the music's volume, unfaded, over the stream, which turns to the ambient loop; under the
-    // scripts' control, the turn alone.
-    if !falling.is_empty() {
-        if !music.stream.controlled() {
-            debug!("music: the hero's death");
-            music.once(DEATH, (&once, &played), &assets);
-        }
-        music.stream.now();
-    }
     let bits = |name: &str| {
         let value = scripts.as_ref().map_or(0, |scripts| scripts.variable(name));
         u32::from_le_bytes(value.to_le_bytes())
@@ -600,10 +599,33 @@ pub fn alternate(
         .sectors
         .get(&sector)
         .map(|&(id, area, nature)| (music_of(id, area, bits(SIEGES), bits(CHANGES)), nature));
+    if music.stream.phase().is_none() && here.is_some() {
+        // `rand() & 1` at the first region's event, of the run's rolls, unrolled at a silent
+        // music, which takes the ambient loop (`0x6822FA`).
+        let roll = if music.silent { 1 } else { music.dice.below(2) };
+        let phase = music.stream.begin(roll);
+        debug!("music: the peace stream begins with {phase:?}");
+    }
+    // The hero's death (`0x6852B0`, `0x6852E2`, `0x6853F2`, `0x694FE0(MUSIC_DEATH, 1, 0)`):
+    // skipped at lowest sound quality; otherwise ends fight music and plays death music once
+    // unless under script control, and always asks for the ambient loop.
+    if !falling.is_empty() && !crate::settings::low_sound(settings.as_deref()) {
+        if !music.stream.controlled() {
+            debug!("music: the hero's death");
+            end_fight(&mut music);
+            music.once(DEATH, (&once, &played), &assets);
+        }
+        music.stream.now();
+    }
     // A region's event at a silent music takes the ambient phase, but under a fight's music
     // (`0x6822A2`).
     if music.stand(sector, here) && music.silent && !music.fight.playing() {
         music.stream.hush();
+    }
+    let day_phase = clock.phase();
+    if music.stream.phase().is_none() {
+        music.day_phase = Some(day_phase);
+        return;
     }
     let has_music = !music.spot
         && music
@@ -611,7 +633,6 @@ pub fn alternate(
             .is_some_and(|id| music.tracks.contains_key(&id));
     // The dusk's and the night's events ask for the ambient loop (`0x691310`), and a music that
     // cannot open does in its phase; where the place has no loop, the music plays on.
-    let day_phase = clock.phase();
     let dark = matches!(day_phase, daynight::Phase::Dusk | daynight::Phase::Night);
     let has_loop = music.place_loop(dark).is_some();
     if (dark && music.day_phase != Some(day_phase)) || (!has_music && !music.spot) {
@@ -671,9 +692,14 @@ pub fn play(
     if music.playing.as_ref().map(|p| &p.file) == file.as_ref() {
         return;
     }
-    // A fight's music cuts in at once, the track before stopped (`playMusic(id, 1, 0)`).
+    // A fight's music cuts in at once, the track before stopped (`playMusic(id, 1, 0)`), clearing
+    // any running crossfade.
     let cut = std::mem::take(&mut music.cut) && music.fighting.is_some();
-    music.fading = time.elapsed() + FADE;
+    music.fading = if cut {
+        Duration::ZERO
+    } else {
+        time.elapsed() + FADE
+    };
     let fade = if cut {
         AudioTween::default()
     } else {
@@ -842,23 +868,31 @@ pub fn fight(
     for cue in cues {
         match cue {
             Cue::Jingle(jingle, profile) => {
-                debug!("music: the fight's jingle {jingle:?} of the profile {profile}");
-                music.jingle(
-                    (u32::from(profile), jingle.group()),
-                    (&once, &played),
-                    &assets,
-                );
+                if !music.stream.controlled() {
+                    debug!("music: the fight's jingle {jingle:?} of the profile {profile}");
+                    music.jingle(
+                        (u32::from(profile), jingle.group()),
+                        (&once, &played),
+                        &assets,
+                    );
+                }
             }
             Cue::Fight(kind) => {
                 let region = music.region.unwrap_or(0);
                 let (roll6, roll9) = (music.dice.below(6), music.dice.below(9));
                 let track = opensacred_rules::music::fight_track(kind, region, roll6, roll9);
                 debug!("music: a fight's music of the kind {kind}, {track}");
+                if !music.stream.controlled() {
+                    music.scripted = None;
+                }
                 music.fighting = Some(track);
                 music.cut = true;
             }
             Cue::WrongLevel => {
                 debug!("music: the foes stand far above the hero");
+                if !music.stream.controlled() {
+                    music.scripted = None;
+                }
                 music.fighting = Some(opensacred_rules::music::WRONG_LEVEL_MUSIC);
                 music.cut = false;
             }
@@ -867,6 +901,9 @@ pub fn fight(
             Cue::End => {
                 debug!("music: the fight's music ends");
                 music.fighting = None;
+                if !music.stream.controlled() {
+                    music.scripted = None;
+                }
                 music.stream.after_fight();
                 // `0x697710` checks `+0xA34 != 2` (Night alone): at Dusk it restores region music
                 // and entering Night later asks for the ambient loop (`(3, 3)`).
@@ -878,7 +915,7 @@ pub fn fight(
                 } else if night && !music.stream.controlled() && music.place_loop(true).is_some() {
                     music.stream.hush();
                 }
-                if !back && music.dice.below(2) == 1 {
+                if !back && !music.stream.controlled() && music.dice.below(2) == 1 {
                     music.jingle((1, FIGHT_OVER), (&once, &played), &assets);
                 }
             }
@@ -1208,5 +1245,317 @@ mod tests {
             app.world().resource::<Music>().stream.plays(),
             Some(Phase::Ambient)
         );
+    }
+
+    #[test]
+    fn cut_in_clears_running_crossfade_while_non_cut_sets_fade() {
+        use bevy::asset::AssetApp;
+        let mut music = music();
+        music.stream.begin(0);
+        music.tracks.insert(6530, "sound/fight.ogg".into());
+        music.tracks.insert(0x1980, "sound/music_wood01.ogg".into());
+        music.fighting = Some(6530);
+        music.cut = true;
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Channel>::default())
+        .init_resource::<Played>()
+        .insert_resource(music)
+        .add_systems(Update, play);
+        app.world_mut().spawn(hero::Body::standing());
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(10));
+        let now = app.world().resource::<Time>().elapsed();
+        app.world_mut().resource_mut::<Music>().fading = now + FADE;
+        // Cut-in cancels prior crossfade (`fading <= elapsed`).
+        app.world_mut().run_system_cached(play).unwrap();
+        assert!(app.world().resource::<Music>().fading <= now);
+        // Non-cut track switch sets a 7 s crossfade from `elapsed`.
+        {
+            let mut m = app.world_mut().resource_mut::<Music>();
+            m.fighting = None;
+            m.region = Some(0x1980);
+            m.cut = false;
+        }
+        app.world_mut().run_system_cached(play).unwrap();
+        assert_eq!(app.world().resource::<Music>().fading, now + FADE);
+    }
+
+    #[test]
+    fn script_control_and_silent_or_indoor_arena_guard_jingles_and_level() {
+        use bevy::asset::AssetApp;
+        let mut music = music();
+        music
+            .tracks
+            .insert(6515, "sound/atmo_wood_night.ogg".into());
+        music.tracks.insert(6530, "sound/fight.ogg".into());
+        music.tracks.insert(0x198D, "sound/fanfare.ogg".into());
+        music.tracks.insert(0x1981, "sound/jingle.ogg".into());
+        music.ids.insert("sound_fx_jingle".into(), 0x1981);
+        music.jingles.insert(1, vec![vec![]; 7]);
+        music.jingles.get_mut(&1).unwrap()[6] = vec![0x1981];
+        music.jingles.get_mut(&1).unwrap()[1] = vec![0x1981];
+        music.jingles.insert(2, music.jingles[&1].clone());
+        music.stream.begin(0);
+        music.stand((50, 39), Some((0x1980, 0x40)));
+        music.stream.control(true);
+        music.scripted = Some(0x1954);
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Once>::default())
+        .init_resource::<Played>()
+        .insert_resource(music)
+        .insert_resource(Clock::at(12, 0))
+        .insert_resource(crate::volumes::Levels {
+            music: 0.0,
+            ..crate::volumes::Levels::default()
+        })
+        .add_message::<ScriptSound>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (level, scripted, fight).chain());
+        app.world_mut().spawn((
+            hero::Body::standing(),
+            GlobalTransform::default(),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        // `level(0.0)` under script control keeps `scripted` and phase intact.
+        app.world_mut().run_system_cached(level).unwrap();
+        assert_eq!(app.world().resource::<Music>().scripted, Some(0x1954));
+        assert_eq!(
+            app.world().resource::<Music>().stream.plays(),
+            Some(Phase::Music)
+        );
+        // Fight jingle under script control plays nothing (`once.is_none()`).
+        app.world_mut().resource_mut::<Music>().silent = false;
+        {
+            let mut m = app.world_mut().resource_mut::<Music>();
+            let mut dice = opensacred_rules::spawning::Rng::of(0, 0, 1);
+            let scene = opensacred_rules::music::Scene {
+                foes: &[],
+                hero: 1,
+                engaged: 0,
+                phase: Phase::Ambient,
+                once: false,
+                siege: false,
+                difficulty: 0,
+                calm: false,
+                silent: false,
+            };
+            m.fight.update(61.0, &scene, false, &mut dice);
+        }
+        app.world_mut().insert_resource(crate::voices::Engaged(1));
+        app.world_mut().run_system_cached(fight).unwrap();
+        assert!(app.world().resource::<Music>().once.is_none());
+
+        // `ScriptSound::Jingle` and `end_fight` under `silent` or `ARENA_INDOOR` leave `fighting`
+        // and `stream.timer()` untouched.
+        for (silent, region) in [(true, 0x1980), (false, ARENA_INDOOR)] {
+            {
+                let mut m = app.world_mut().resource_mut::<Music>();
+                m.stream = Stream::default();
+                m.stream.begin(0);
+                m.region = Some(region);
+                m.silent = silent;
+                m.fighting = Some(6530);
+                m.once = None;
+                let mut dice = opensacred_rules::spawning::Rng::of(0, 0, 1);
+                let foes = [opensacred_rules::music::Foe {
+                    distance: 100,
+                    level: 1,
+                    strikes: 100,
+                    ..opensacred_rules::music::Foe::default()
+                }; 9];
+                let scene = opensacred_rules::music::Scene {
+                    foes: &foes,
+                    hero: 1,
+                    engaged: 9,
+                    phase: Phase::Music,
+                    once: false,
+                    siege: false,
+                    difficulty: 0,
+                    calm: false,
+                    silent: false,
+                };
+                m.fight.update(1.1, &scene, false, &mut dice);
+                assert!(m.fight.playing());
+            }
+            app.world_mut()
+                .write_message(ScriptSound::Jingle("jingle".into()));
+            app.world_mut().run_system_cached(scripted).unwrap();
+            let m = app.world().resource::<Music>();
+            assert_eq!(m.fighting, Some(6530));
+            assert_eq!(m.stream.timer(), 0.0);
+            assert!(m.once.is_none());
+        }
+    }
+
+    #[test]
+    fn alternate_defers_stream_begin_until_entering_sector_with_music() {
+        use bevy::asset::AssetApp;
+        let mut music = music();
+        music.sectors.insert((50, 39), (0x1980, 1, 0x40));
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Once>::default())
+        .init_resource::<Played>()
+        .insert_resource(music)
+        .insert_resource(Clock::at(12, 0));
+        // Sector (1, 1) has no music (`music == 0`).
+        let no_music = iso::ground(64.0 + 10.0, 64.0 + 10.0);
+        let hero = app
+            .world_mut()
+            .spawn((
+                hero::Body::standing(),
+                Transform::from_translation(no_music),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(5));
+        app.world_mut().run_system_cached(alternate).unwrap();
+        assert_eq!(app.world().resource::<Music>().stream.phase(), None);
+        assert_eq!(app.world().resource::<Music>().stream.timer(), 0.0);
+        // Move into sector (50, 39) with music: stream begins.
+        let with_music = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = with_music;
+        app.world_mut().run_system_cached(alternate).unwrap();
+        assert!(app.world().resource::<Music>().stream.phase().is_some());
+    }
+
+    #[test]
+    fn play_music_overrides_fight_and_hero_death_respects_sound_quality() {
+        use bevy::asset::AssetApp;
+        // `wanted` prefers `scripted` over `fighting`.
+        let mut m = music();
+        m.stream.begin(0);
+        m.fighting = Some(6530);
+        m.scripted = Some(0x1954);
+        assert_eq!(wanted(&m, Some(0x1980)), Some(0x1954));
+
+        // Uncontrolled `Cue::Fight` clears prior unguarded `scripted` and plays fight music.
+        let make_app = |quality: u8| {
+            let mut music = music();
+            music.sectors.insert((50, 39), (0x1980, 1, 0x40));
+            music.tracks.insert(DEATH, "sound/death.ogg".into());
+            music.tracks.insert(6530, "sound/fight.ogg".into());
+            music.stream.begin(0);
+            music.stand((50, 39), Some((0x1980, 0x40)));
+            music.scripted = Some(0x1954);
+            let mut settings = crate::settings::Settings::default();
+            settings.sound.quality = quality;
+            let mut app = App::new();
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+            ))
+            .init_asset::<AudioSource>()
+            .insert_resource(AudioChannel::<Once>::default())
+            .init_resource::<Played>()
+            .insert_resource(music)
+            .insert_resource(settings)
+            .insert_resource(Clock::at(12, 0))
+            .add_message::<crate::fight::Hit>();
+            let start = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+            let hero = app
+                .world_mut()
+                .spawn((
+                    hero::Body::standing(),
+                    Transform::from_translation(start),
+                    GlobalTransform::from_translation(start),
+                    crate::fight::Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            (app, hero)
+        };
+
+        // 1. Uncontrolled `Cue::Fight` clears `scripted`, then hero death at quality 1 ends fight,
+        // plays `MUSIC_DEATH`, and turns the peace stream via `now()`.
+        let (mut app, hero) = make_app(1);
+        for _ in 0..9 {
+            let start = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+            app.world_mut().spawn((
+                GlobalTransform::from_translation(start),
+                crate::ai::Mind::new(start, 0, (false, false), None, [100.0, 200.0], (33, 8)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+        }
+        app.world_mut().insert_resource(crate::voices::Engaged(9));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(2));
+        app.world_mut().run_system_cached(fight).unwrap();
+        assert_eq!(app.world().resource::<Music>().scripted, None);
+        assert!(app.world().resource::<Music>().fighting.is_some());
+        assert!(app.world().resource::<Music>().fight.playing());
+        // Hero dies: fight ends, death music plays, stream asks for ambient (`timer == 200.0`).
+        app.world_mut().entity_mut(hero).insert(Dies::default());
+        app.world_mut().run_system_cached(alternate).unwrap();
+        let m = app.world().resource::<Music>();
+        assert_eq!(m.fighting, None);
+        assert!(!m.fight.playing());
+        assert!(m.once.is_some());
+        assert!(m.stream.timer() >= 199.0);
+
+        // 2. Hero death at lowest sound quality (`sound.quality == 0`) skips death music, fight
+        // end, and stream turn.
+        let (mut app, hero) = make_app(0);
+        {
+            let mut m = app.world_mut().resource_mut::<Music>();
+            m.fighting = Some(6530);
+            let mut dice = opensacred_rules::spawning::Rng::of(0, 0, 1);
+            let foes = [opensacred_rules::music::Foe {
+                distance: 100,
+                level: 1,
+                strikes: 100,
+                ..opensacred_rules::music::Foe::default()
+            }; 9];
+            let scene = opensacred_rules::music::Scene {
+                foes: &foes,
+                hero: 1,
+                engaged: 9,
+                phase: Phase::Music,
+                once: false,
+                siege: false,
+                difficulty: 0,
+                calm: false,
+                silent: false,
+            };
+            m.fight.update(1.1, &scene, false, &mut dice);
+        }
+        app.world_mut().entity_mut(hero).insert(Dies::default());
+        app.world_mut().run_system_cached(alternate).unwrap();
+        let m = app.world().resource::<Music>();
+        assert!(m.once.is_none());
+        assert_eq!(m.fighting, Some(6530));
+        assert_eq!(m.stream.timer(), 0.0);
     }
 }
