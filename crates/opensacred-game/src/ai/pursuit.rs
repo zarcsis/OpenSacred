@@ -637,7 +637,7 @@ pub(super) fn pursue(
                 // A dryad of `0x20E` near its target, the point it may leap to (#2566).
                 leap: dryads_leap(
                     (entity, &mind),
-                    (here, target, target_size),
+                    (aimed, here, target, target_size),
                     (way.level, &heights, &crowd, dungeon),
                     &mut minds.rng,
                 ),
@@ -1807,7 +1807,7 @@ pub(super) fn hiding_place(
 /// where blocked.
 pub(super) fn dryads_leap(
     (entity, mind): (Entity, &Mind),
-    (here, target, target_size): (Vec3, Vec3, u32),
+    (aimed, here, target, target_size): (Entity, Vec3, Vec3, u32),
     (level, heights, crowd, dungeon): (Level, &Heights, &Crowd, bool),
     rng: &mut Rng,
 ) -> Option<Spot> {
@@ -1818,7 +1818,6 @@ pub(super) fn dryads_leap(
     {
         return None;
     }
-    let target_cell = paths::cell_of(target.x, target.z);
     // Its leap's line flown over the water and the fences, its way back walked (`0x4D87E8`,
     // #3358); the flown line tests only the point the search picks (`0x4FD0F0` flag 1).
     let flown = |cell| {
@@ -1832,7 +1831,7 @@ pub(super) fn dryads_leap(
             && !paths::straight(at, here.xz(), |cell| {
                 heights.straight_level(cell, level).is_some_and(|at_level| {
                     heights.walkable_on(cell, at_level)
-                        && (cell == target_cell || !crowd.stops(cell, at_level, entity, false))
+                        && !crowd.stops_but(cell, at_level, (entity, false), aimed)
                 })
             })
             && way_to(point(to, here.y), level, spot(target), heights)

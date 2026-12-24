@@ -1482,3 +1482,59 @@ fn trigger_patches_override_static_walls_and_unpatched_door_walls_stay_closed() 
     heights.free((200, 200), None);
     assert!(!heights.walkable_on((200, 200), None));
 }
+
+#[test]
+fn beckons_matches_teleports_and_stairs_on_building_floors() {
+    // #6152 (`0x616AD0`, docs/re/cursor.md): `Heights::beckons` returns true for teleport (nibble
+    // 3) and stair (nibbles 5–8) cells on building inside layers as well as on the ground.
+    use opensacred_data::world::{Building, Layer};
+    let cell = |ground| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground,
+    };
+    let layer_cells: Vec<LayerCell> = (0..=10_u8)
+        .map(|nibble| LayerCell {
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0xD0 | nibble,
+        })
+        .collect();
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell(0x40); SIDE * SIDE],
+        statics: Vec::new(),
+        layers: vec![Layer {
+            x: 4,
+            y: 4,
+            width: 11,
+            height: 1,
+            cells: layer_cells,
+        }],
+        buildings: vec![Building {
+            cell: u16::try_from(4 * SIDE + 4).unwrap(),
+            floors: vec![1],
+            heights: vec![0],
+            open: false,
+        }],
+    });
+    let floor1 = Some((0, 0, 1));
+    for nibble in 0..=10_i32 {
+        assert_eq!(
+            heights.beckons((4 + nibble, 4), floor1),
+            matches!(nibble, 3 | 5..=8),
+            "inside-layer nibble {nibble}"
+        );
+    }
+    assert!(!heights.beckons((100, 100), floor1));
+}

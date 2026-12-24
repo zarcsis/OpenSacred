@@ -937,7 +937,7 @@ pub fn off_timer(
     let before = last.replace(here).filter(|&before| before != here);
     let made: HashSet<(i64, i64)> = creatures
         .iter()
-        .filter(|&(_, _, ref npc, _, follows, phases)| npc.is_added() && !follows && !phases)
+        .filter(|(_, _, npc, ..)| npc.is_added())
         .map(|(_, at, ..)| sector_of(at.translation))
         .filter(|&sector| !near_hero(here, sector))
         .collect();
@@ -1689,5 +1689,69 @@ mod tests {
                 .all(|&(x, y)| { near_hero(here, (i64::from(x), i64::from(y))) })
         );
         assert!(warmed[9..].contains(&(51, 39)));
+    }
+
+    #[test]
+    fn spawning_follower_or_phase_in_idle_sector_takes_other_npcs_off_timer() {
+        // #6146: `0x5FBB8A` puts the whole idle sector off the timer whenever any creature is
+        // created there; `0x54D6E0` keeps only the follower or phasing creature itself running.
+        let side = SIDE as f32;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, off_timer);
+        let hero_pos = iso::ground(10.9 * side, 10.5 * side);
+        let idle_a = iso::ground(12.1 * side, 10.5 * side);
+        let idle_b = iso::ground(12.1 * side, 11.1 * side);
+        assert!((idle_a - hero_pos).xz().length() < f32::from(opensacred_rules::timers::RUNS_TO));
+        assert!((idle_b - hero_pos).xz().length() < f32::from(opensacred_rules::timers::RUNS_TO));
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(hero_pos), Body::standing()))
+            .id();
+        let npc_a = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(idle_a),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        let npc_b = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(idle_b),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        // Tick 1 consumes `is_added()` for the two existing NPCs; then put them back on the timer
+        // as ticking creatures that walked into their idle sectors.
+        app.update();
+        app.world_mut().entity_mut(npc_a).remove::<OffTimer>();
+        app.world_mut().entity_mut(npc_b).remove::<OffTimer>();
+        app.update();
+        assert!(app.world().get::<OffTimer>(npc_a).is_none());
+        assert!(app.world().get::<OffTimer>(npc_b).is_none());
+        // Spawning a Follower in idle_a and a Phase creature in idle_b must take npc_a and npc_b
+        // off the timer while leaving the Follower and Phase creatures themselves on the timer.
+        let follower = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(idle_a),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+                crate::followers::Follower::of(hero),
+            ))
+            .id();
+        let phaser = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(idle_b),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+                crate::script_attacks::Phase::to(idle_b, None),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<OffTimer>(npc_a).is_some());
+        assert!(app.world().get::<OffTimer>(npc_b).is_some());
+        assert!(app.world().get::<OffTimer>(follower).is_none());
+        assert!(app.world().get::<OffTimer>(phaser).is_none());
     }
 }

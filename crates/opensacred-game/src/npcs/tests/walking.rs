@@ -1094,3 +1094,67 @@ fn npc_ordered_to_closed_cell_paths_beside_and_stops_when_adjacent() {
         final_pos
     );
 }
+
+#[test]
+fn walk_steer_preserves_searched_window_mode_and_recomputes_leg() {
+    // #6148: `Walk::steer()` clears `course` so `paths::leg` recomputes toward a far target,
+    // while preserving `Planned::searched()` so a 3+-cell course forces window search
+    // (`Course::Way`, never `Course::Straight`) even on clear open ground.
+    let mut app = App::new();
+    app.add_plugins(bevy::MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(16),
+        ))
+        .insert_resource(Heights::row(&[0x40; 64]))
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<crate::frame::WorldTick>()
+        .add_systems(Update, walk);
+    let start = iso::ground(5.5, 5.5);
+    let old_leg = iso::ground(20.5, 5.5);
+    let far_target = iso::ground(50.5, 5.5);
+    let s = (None, 0, false);
+    let searched = paths::Planned::new(
+        old_leg,
+        old_leg,
+        paths::Course::Way(vec![((5, 5), s), ((6, 5), s), ((7, 5), s)], None),
+        start,
+    );
+    assert!(searched.searched());
+    let mut w = Walk::run(far_target, None, 140.0).with_course(searched);
+    w.steer();
+    assert!(w.course.is_none());
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            w,
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let planned = app
+        .world()
+        .get::<Walk>(npc)
+        .unwrap()
+        .course
+        .as_ref()
+        .expect("replanned course");
+    assert!(
+        matches!(planned.course, paths::Course::Way(..)),
+        "expected window search Course::Way after steering a searched course, got {:?}",
+        planned.course
+    );
+    assert!(
+        (planned.sought - old_leg).xz().length() > iso::CELL,
+        "expected paths::leg to recompute beyond old_leg {old_leg:?}, got {:?}",
+        planned.sought
+    );
+}

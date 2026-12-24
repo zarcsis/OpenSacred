@@ -1518,11 +1518,19 @@ fn keep(
                         &heights,
                     )
                 };
-                // One of the flag 4 tries its ten points 220 off at random, and where it reaches
-                // none stands, or flees in danger, its flight's order left (`0x4FCC80`).
+                // One of the flag 4 tries its ten points 220 off at random, testing each by the
+                // straight way on its own floor (`0x4EF613`, `0x4FCC80` with own id and flag 0),
+                // and where it reaches none stands, or flees in danger, its flight's order left.
+                let straight = |&(to, _): &(minds::Spot, u8)| {
+                    crate::paths::straight(here.xz(), Vec2::new(to.x, to.y), |cell| {
+                        heights
+                            .line_level(cell, usize::from(on_floor))
+                            .is_some_and(|at| heights.walkable_on(cell, at))
+                    })
+                };
                 let (to, on) = if follower.escorted {
                     let points = minds::escort_stepping_off(spot(master), on_floor, &mut dice.0);
-                    match points.iter().copied().find(reaches) {
+                    match points.iter().copied().find(straight) {
                         Some(point) => point,
                         None => {
                             if flees {
@@ -3098,5 +3106,106 @@ mod tests {
         );
         app.update();
         assert!(app.world().get::<Walk>(other_floor).is_none());
+    }
+
+    #[test]
+    fn escorted_follower_step_off_requires_straight_way_not_bfs_detour() {
+        // #6149 (`0x4EF613`): flag-4 escorted follower step-off tests candidate points with
+        // `paths::straight` (`0x4FCC80`) on the follower's own floor, not `ai::way_onto` (BFS).
+        // A 2-cell-thick horizontal corridor (`y = 30`, walled at `y = 28..=29`, `y = 31..=32`,
+        // and `x = 28..=29`, opening east past `x = 37`) blocks every straight line except due
+        // east while leaving all exterior points reachable by BFS around the east mouth.
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let grass = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let wall = Cell {
+            ground: 0x41,
+            ..grass.clone()
+        };
+        let mut cells = vec![grass; SIDE * SIDE];
+        for x in 25..=37_usize {
+            for y in [28_usize, 29, 31, 32] {
+                cells[y * SIDE + x] = wall.clone();
+            }
+        }
+        for y in 28..=32_usize {
+            for x in [28_usize, 29] {
+                cells[y * SIDE + x] = wall.clone();
+            }
+        }
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let center = {
+            let p = crate::paths::centre((30, 30));
+            Vec3::new(p.x, 0.0, p.y)
+        };
+        let escort_pos = center + Vec3::X * 20.0;
+        let straight = |to: minds::Spot| {
+            crate::paths::straight(escort_pos.xz(), Vec2::new(to.x, to.y), |c| {
+                heights
+                    .line_level(c, 0)
+                    .is_some_and(|at| heights.walkable_on(c, at))
+            })
+        };
+        let seed = (0_u32..500)
+            .find(|&s| {
+                let candidates = minds::escort_stepping_off(spot(center), 0, &mut Rng::of(s, 2, 3));
+                candidates.iter().any(|&(to, _)| {
+                    crate::ai::way_onto(escort_pos, None, (to, Some(None)), &heights)
+                }) && candidates.iter().all(|&(to, _)| !straight(to))
+            })
+            .expect("seed with BFS-reachable but straight-blocked step-off candidates");
+        let mut app = App::new();
+        app.add_plugins(bevy::prelude::MinimalPlugins)
+            .insert_resource(Dice(Rng::of(seed, 2, 3)))
+            .insert_resource(heights)
+            .init_resource::<Nearest>()
+            .init_resource::<List>()
+            .add_systems(Update, keep);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(center), Body::standing()))
+            .id();
+        let escort = app
+            .world_mut()
+            .spawn((
+                Mind::new(
+                    center,
+                    minds::ESCORTED,
+                    (false, false),
+                    None,
+                    [70.0, 200.0],
+                    (76, 2),
+                ),
+                Follower {
+                    escorted: true,
+                    ..Follower::of(hero)
+                },
+                Transform::from_translation(escort_pos),
+                InTheWay::of(0, 0, None),
+            ))
+            .id();
+        app.update();
+        assert!(
+            app.world().get::<Walk>(escort).is_none(),
+            "escorted follower must not step off when only a BFS detour exists"
+        );
     }
 }
