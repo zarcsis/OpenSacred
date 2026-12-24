@@ -3556,3 +3556,35 @@ fn dlgnpc_speaker_persists_across_talk_and_answer_and_resolves_morph() {
     let no_speaker = live.talk_as("dlg_morph", None).unwrap();
     assert_eq!(morph_name(&no_speaker.records).as_deref(), Some(""));
 }
+
+#[test]
+fn has_trigger_and_has_due_timer_gate_quiet_ticks() {
+    let mut live = live_of(&[(
+        "gate.luau",
+        "local F = {}\n\
+         F[\"setup\"] = function()\n\
+           set_base_trigger { _01 = \"tr_a\", _0C = { 10, 20, 0 }, _0D = { 11, 21, 0 } }\n\
+           set_timer { _01 = \"later\", _0B = 1, _38 = 5 }\n\
+           return true\n\
+         end\n\
+         F[\"OMO-1tr_a\"] = function()\n\
+           return true\n\
+         end\n\
+         F[\"later\"] = function()\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    assert!(!live.has_trigger((10, 20), 0));
+    assert!(!live.has_due_timer(100));
+
+    live.clock(10);
+    live.run_named("setup");
+    assert!(live.has_trigger((10, 20), 0));
+    assert!(live.has_trigger((11, 21), 0));
+    assert!(!live.has_trigger((12, 20), 0));
+    assert!(!live.has_trigger((10, 20), 2));
+    assert!(!live.has_due_timer(10));
+    assert!(!live.has_due_timer(14));
+    assert!(live.has_due_timer(15));
+}

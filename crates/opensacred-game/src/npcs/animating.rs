@@ -350,11 +350,17 @@ pub fn posed(
     }
 }
 
+/// Marks an [`AnimationPlayer`] whose owning glTF holds no animation clips so [`animate`] and
+/// [`door_clips`] do not walk its ancestor chain on later frames.
+#[derive(Component)]
+pub struct StaticPlayer;
+
 /// Gives each NPC's animation player its clips (`ClipNames`): the one it stands in, else its
 /// model's first, its walk and run clips, which play while the NPC walks or runs, and its
 /// flight, stance, talk, fun, attack and dying clips, each where its model has it (`Clips`).
 #[expect(
     clippy::too_many_arguments,
+    clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 pub fn animate(
@@ -363,7 +369,10 @@ pub fn animate(
     mut npcs: Query<(&mut Npc, Option<&Walk>, Option<&Lay>)>,
     (gltfs, clip_assets): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    mut players: Query<(Entity, &mut AnimationPlayer), Without<AnimationGraphHandle>>,
+    mut players: Query<
+        (Entity, &mut AnimationPlayer),
+        (Without<AnimationGraphHandle>, Without<StaticPlayer>),
+    >,
     parents: Query<&ChildOf>,
     speed: Res<hero::GameSpeed>,
 ) {
@@ -395,6 +404,7 @@ pub fn animate(
                 .or_else(|| gltf.animations.first())
                 .cloned()
             else {
+                commands.entity(entity).insert(StaticPlayer);
                 continue;
             };
             let mut graph = AnimationGraph::new();

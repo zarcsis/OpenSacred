@@ -184,10 +184,19 @@ fn regenerate(
     // Not while the effect 57 holds, a brain-footer's stare's (`0x562730`, #2567).
     let frozen =
         effects.is_some_and(|effects| effects.holds(opensacred_rules::casts::FREEZES_REGENERATION));
-    let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
-    let (magic, physical) = opensacred_rules::fight::regenerations(base, experience.level, &holds);
+    let empty = opensacred_rules::fight::Holds::default();
+    let holds = holding.map_or(&empty, |holding| &holding.0);
+    let (magic, physical) = opensacred_rules::fight::regenerations(base, experience.level, holds);
     // Every combo's speed, ready or not
-    // (docs/decisions/arts.md, "Combo's time by the hero's regeneration of the moment").
+    // (docs/decisions/arts.md, "Combo's time by the hero's regeneration of the moment"); avoid
+    // mutably dereferencing `ResMut<HeroCombos>` when all speeds match and no combo regenerates.
+    let changes = combos
+        .0
+        .iter()
+        .any(|combo| combo.speed != combo.speed_of(magic, physical) || (!combo.ready() && !frozen));
+    if !changes {
+        return;
+    }
     for combo in &mut combos.0 {
         let speed = combo.speed_of(magic, physical);
         if combo.speed != speed {

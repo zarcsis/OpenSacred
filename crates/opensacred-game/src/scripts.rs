@@ -58,9 +58,10 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    Added, App, Commands, DetectChangesMut, Entity, IntoScheduleConfigs, Message, MessageReader,
-    MessageWriter, NonSendMut, OnEnter, OnExit, Plugin, PostUpdate, PreUpdate, Query, Res, ResMut,
-    Resource, Transform, Update, With, Without, World,
+    Added, App, Changed, Commands, DetectChanges, DetectChangesMut, Entity, IntoScheduleConfigs,
+    Local, Message, MessageReader, MessageWriter, NonSendMut, OnEnter, OnExit, Or, Plugin,
+    PostUpdate, PreUpdate, Query, RemovedComponents, Res, ResMut, Resource, Transform, Update,
+    Vec3, With, Without, World,
 };
 use opensacred_data::luau::{BYTECODE, CALLS, INDEX, Index, Lead, calls, differing_calls};
 use opensacred_data::netscript::{self, Function, Record, Tree, Value};
@@ -883,8 +884,11 @@ pub struct Live {
     carried: HashSet<String>,
     /// The world cells and floors of `"hero"`, named creatures (`ScriptName`), and named
     /// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`),
-    /// taken at each frame and before direct world runs.
+    /// taken on demand before each script run.
     spots: HashMap<String, (i32, i32, i32)>,
+    /// Whether `SetOnCollect` / `SetDrop` state may have changed since [`wanted`] last synced
+    /// `pickup::Wanted`.
+    wanted_dirty: bool,
     /// Whether a talk's dialogue function runs ([`Self::talk_as`]).
     talking: bool,
     /// The script name (lower-cased) of the creature whose talk opened last (`+0x75C0`,
@@ -943,6 +947,7 @@ impl Live {
             party: HashSet::new(),
             carried: HashSet::new(),
             spots: HashMap::new(),
+            wanted_dirty: true,
             talking: false,
             dlgnpc: None,
             mode: started.mode,
@@ -1291,13 +1296,15 @@ impl Live {
             collecting, drops, ..
         } = &mut self.state;
         let creatures = &self.creatures;
-        match collecting.count_matching(|kind| {
+        let counted = collecting.count_matching(|kind| {
             if creatures.contains(&kind) {
                 drops.of(kind).any(|(drop, _)| drop == item)
             } else {
                 kind == item
             }
-        })? {
+        })?;
+        self.wanted_dirty = true;
+        match counted {
             Counted::Done(function) => {
                 bevy::log::info!("scripts: the items {item} are collected and run {function}");
                 let mut effects = Effects::default();
@@ -1380,6 +1387,7 @@ impl Live {
         }
         self.mode = recorder.mode;
         self.flags.extend(recorder.flags);
+        self.wanted_dirty = true;
         let effects = Effects {
             teleports: recorder.teleports,
             states: recorder.states,
@@ -1426,6 +1434,33 @@ impl Live {
             ran.push(through);
         }
         effects
+    }
+
+    /// Whether advancing the clock to `now` will fire at least one due timer (`0x416F00`),
+    /// letting [`timers`] skip building `living_groups` and `CPOS` maps on quiet minute ticks.
+    pub fn has_due_timer(&self, now: u16) -> bool {
+        let Some(last) = self.minute else {
+            return false;
+        };
+        let passed = (now + DAY - last % DAY) % DAY;
+        if passed == 0 {
+            return false;
+        }
+        let Some(latest) = (1..=passed)
+            .rev()
+            .find(|&minute| (last + minute) % DAY != 0)
+            .map(|minute| {
+                self.state
+                    .timers
+                    .minutes()
+                    .saturating_add(u64::from(minute))
+            })
+        else {
+            return false;
+        };
+        self.state.timers.list().iter().any(|timer| {
+            u64::try_from(timer.time).is_ok_and(|time| timer.set.saturating_add(time) <= latest)
+        })
     }
 
     /// The game's clock at the minute `now` of its day (`0x416F00`): each minute completed since
@@ -1476,6 +1511,17 @@ impl Live {
             }
         }
         effects
+    }
+
+    /// Whether stepping onto `(cell, layer)` matches a base trigger with at least one bound
+    /// function, letting [`step_on`] skip building `living_groups` and `CPOS` maps on ordinary
+    /// cell crossings.
+    pub fn has_trigger(&self, cell: (i32, i32), layer: u8) -> bool {
+        self.state.triggers.at(cell, layer).is_some_and(|trigger| {
+            self.triggered
+                .get(&trigger.to_lowercase())
+                .is_some_and(|functions| !functions.is_empty())
+        })
     }
 
     /// The hero steps onto the global cell `cell` on the layer `layer` (`0x5941A0`, at
@@ -3352,23 +3398,29 @@ pub struct CellTrigger {
 /// Also runs base triggers sent for cells tested along a local hero's teleport (`CellTrigger`).
 fn step_on(
     live: Option<NonSendMut<Live>>,
-    heights: Option<Res<Heights>>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
     cell_triggers: Option<bevy::prelude::MessageReader<CellTrigger>>,
 ) {
-    let (Some(mut live), Some(heights)) = (live, heights) else {
+    let (Some(mut live), Some(heights)) = (live, spots.heights.as_deref()) else {
         return;
     };
-    let Ok((mut transform, mut body)) = heroes.single_mut() else {
+    let Ok((hero_entity, mut transform, mut body)) = heroes.single_mut() else {
         return;
     };
     if let Some(mut triggers) = cell_triggers {
         let queued: Vec<CellTrigger> = triggers.read().copied().collect();
-        if !queued.is_empty() {
+        if queued
+            .iter()
+            .any(|trigger| live.has_trigger(trigger.cell, trigger.layer))
+        {
             live.living = living_groups(npcs.as_deref(), minds.iter());
+            live.spots = spots.gather(Some((hero_entity, transform.translation, body.level())));
             for CellTrigger { cell, layer } in queued {
+                if !live.has_trigger(cell, layer) {
+                    continue;
+                }
                 let effects = live.step_on(cell, layer);
                 put(&mut live, &effects.teleports, &mut transform, &mut body);
                 queues.hand(effects);
@@ -3383,7 +3435,11 @@ fn step_on(
         return;
     }
     let layer = heights.floor(body.level()).map_or(0, |(_, floor)| floor);
+    if !live.has_trigger(cell, layer) {
+        return;
+    }
     live.living = living_groups(npcs.as_deref(), minds.iter());
+    live.spots = spots.gather(Some((hero_entity, transform.translation, body.level())));
     let effects = live.step_on(cell, layer);
     put(&mut live, &effects.teleports, &mut transform, &mut body);
     // Everything else its functions did, their `Popup`s and `InfoPlayer`s among it (#2421).
@@ -3395,14 +3451,14 @@ fn step_on(
 fn walk(
     live: Option<NonSendMut<Live>>,
     streamer: Res<crate::sectors::Streamer>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     let Some(mut live) = live else {
         return;
     };
-    let Ok((mut transform, mut body)) = heroes.single_mut() else {
+    let Ok((hero_entity, mut transform, mut body)) = heroes.single_mut() else {
         return;
     };
     let sector = crate::music::sector_of(transform.translation.x, transform.translation.z);
@@ -3410,7 +3466,10 @@ fn walk(
         return;
     }
     let region = quests::region(streamer.area(sector).unwrap_or(0));
-    live.living = living_groups(npcs.as_deref(), minds.iter());
+    if !(live.sector.is_none() && live.resumed) {
+        live.living = living_groups(npcs.as_deref(), minds.iter());
+        live.spots = spots.gather(Some((hero_entity, transform.translation, body.level())));
+    }
     let effects = live.walk(sector, region);
     put(&mut live, &effects.teleports, &mut transform, &mut body);
     queues.hand(effects);
@@ -3421,18 +3480,27 @@ fn walk(
 fn timers(
     live: Option<NonSendMut<Live>>,
     clock: Option<Res<Clock>>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     let (Some(mut live), Some(clock)) = (live, clock) else {
         return;
     };
-    if live.minute != Some(clock.minute()) {
-        live.living = living_groups(npcs.as_deref(), minds.iter());
+    let minute = clock.minute();
+    if live.minute == Some(minute) {
+        return;
     }
-    let effects = live.clock(clock.minute());
-    if let Ok((mut transform, mut body)) = heroes.single_mut() {
+    if live.has_due_timer(minute) {
+        live.living = living_groups(npcs.as_deref(), minds.iter());
+        let hero = heroes
+            .iter()
+            .next()
+            .map(|(entity, at, body)| (entity, at.translation, body.level()));
+        live.spots = spots.gather(hero);
+    }
+    let effects = live.clock(minute);
+    if let Ok((_, mut transform, mut body)) = heroes.single_mut() {
         put(&mut live, &effects.teleports, &mut transform, &mut body);
     }
     // Everything else their functions did, their `Popup`s and `InfoPlayer`s among it (#2421).
@@ -3871,18 +3939,48 @@ fn party_of<'a>(
         .collect()
 }
 
-/// Takes the hero's followers and horse for the scripts' `0x40` at each frame, before any of
-/// them runs ([`party_of`]).
+/// Takes the hero's followers and horse for the scripts' `0x40` when followers, their names,
+/// deaths, or owned horse change ([`party_of`]).
+#[expect(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "a Bevy system takes its change-detection queries and removal readers as arguments"
+)]
 fn party(
     live: Option<NonSendMut<Live>>,
     heroes: Query<Entity, With<Body>>,
     followers: Query<(&crate::followers::Follower, &ScriptName), Without<Dies>>,
     names: Query<&ScriptName>,
     owned: Option<Res<crate::riding::Owned>>,
+    changed: Query<
+        (),
+        Or<(
+            Changed<crate::followers::Follower>,
+            Changed<ScriptName>,
+            Added<Dies>,
+        )>,
+    >,
+    (mut dropped_followers, mut dropped_names, mut dropped_dies): (
+        RemovedComponents<crate::followers::Follower>,
+        RemovedComponents<ScriptName>,
+        RemovedComponents<Dies>,
+    ),
+    mut seen_hero: Local<Option<Entity>>,
 ) {
     let (Some(mut live), Ok(hero)) = (live, heroes.single()) else {
+        *seen_hero = None;
         return;
     };
+    let dirty = *seen_hero != Some(hero)
+        || !changed.is_empty()
+        || dropped_followers.read().next().is_some()
+        || dropped_names.read().next().is_some()
+        || dropped_dies.read().next().is_some()
+        || owned.as_ref().is_some_and(|owned| owned.is_changed());
+    if !dirty {
+        return;
+    }
+    *seen_hero = Some(hero);
     let horse = owned
         .and_then(|owned| owned.0)
         .and_then(|horse| names.get(horse).ok());
@@ -3898,113 +3996,134 @@ fn party(
     }
 }
 
-/// Takes the script names of the items that the hero carries for the scripts' `0x3A` at each
-/// frame, before any of them runs, in the pack and in the weapon sets
-/// (`pickup::Pack::carried_names`, #3147, #3217).
+/// Takes the script names of the items that the hero carries for the scripts' `0x3A` whenever
+/// the pack or weapon sets change (`pickup::Pack::carried_names`, #3147, #3217).
 fn carried(
     live: Option<NonSendMut<Live>>,
     pack: Option<Res<crate::pickup::Pack>>,
     sets: Option<Res<crate::sets::WeaponSets>>,
+    mut initialized: Local<bool>,
 ) {
     let (Some(mut live), Some(pack)) = (live, pack) else {
+        *initialized = false;
         return;
     };
+    if *initialized && !pack.is_changed() && !sets.as_ref().is_some_and(|sets| sets.is_changed()) {
+        return;
+    }
+    *initialized = true;
     let carried = pack.carried_names(sets.as_deref());
     if live.carried != carried {
         live.carried = carried;
     }
 }
 
-/// Takes the cells and floors of `"hero"`, named creatures, and named non-creature objects for
-/// `CPOS:<name>` operands (`0x474222`, `0x474295`) at each frame, before scripts run.
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system's queries carry their components"
-)]
-fn cpos(
-    live: Option<NonSendMut<Live>>,
-    (heights, crowd, passes): (
-        Option<Res<Heights>>,
-        Option<Res<crate::crowd::Crowd>>,
-        crate::hero::HeroPasses,
-    ),
-    heroes: Query<(Entity, &Transform, &Body)>,
-    creatures: Query<(
-        &ScriptName,
-        &Transform,
-        Option<&crate::crowd::InTheWay>,
-        Option<&crate::buildings::Layered>,
-    )>,
-    objects: Query<(
-        &npcs::ObjectName,
-        Option<&Transform>,
-        Option<&npcs::Object>,
-        Option<&crate::buildings::Layered>,
-    )>,
-) {
-    let Some(mut live) = live else {
-        return;
-    };
-    let floor_of = |level| {
-        heights
-            .as_deref()
-            .and_then(|heights| heights.floor(level))
-            .map_or(0, |(_, floor)| i32::from(floor))
-    };
-    let mut next = HashMap::new();
-    if let Some((entity, at, body)) = heroes.iter().next() {
-        let spot = match heights.as_deref() {
-            Some(heights) => {
-                let ((x, y), floor) = crate::paths::about_hero(
-                    (passes.of(entity), at.translation, body.level()),
-                    (heights, crowd.as_deref()),
-                    true,
-                );
-                (x, y, floor)
-            }
-            None => {
-                let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
-                (x, y, 0)
-            }
+/// Gathers the cells and floors of `"hero"`, named creatures (`ScriptName`), and named
+/// non-creature objects (`ObjectName`) for `CPOS:<name>` operands (`0x474222`, `0x474295`) on
+/// demand right before a script runs, instead of rebuilding the map every frame in `PreUpdate`.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Spots<'w, 's> {
+    heights: Option<Res<'w, Heights>>,
+    crowd: Option<Res<'w, crate::crowd::Crowd>>,
+    passes: crate::hero::HeroPasses<'w, 's>,
+    #[expect(
+        clippy::type_complexity,
+        reason = "a SystemParam query carries its component tuple and disjoint filter"
+    )]
+    creatures: Query<
+        'w,
+        's,
+        (
+            &'static ScriptName,
+            &'static Transform,
+            Option<&'static crate::crowd::InTheWay>,
+            Option<&'static crate::buildings::Layered>,
+        ),
+        Without<Body>,
+    >,
+    #[expect(
+        clippy::type_complexity,
+        reason = "a SystemParam query carries its component tuple and disjoint filter"
+    )]
+    objects: Query<
+        'w,
+        's,
+        (
+            &'static npcs::ObjectName,
+            Option<&'static Transform>,
+            Option<&'static npcs::Object>,
+            Option<&'static crate::buildings::Layered>,
+        ),
+        Without<Body>,
+    >,
+}
+
+impl Spots<'_, '_> {
+    /// Collects the live `CPOS:<name>` table for a script invocation.
+    fn gather(
+        &self,
+        hero: Option<(Entity, Vec3, crate::terrain::Level)>,
+    ) -> HashMap<String, (i32, i32, i32)> {
+        let floor_of = |level| {
+            self.heights
+                .as_deref()
+                .and_then(|heights| heights.floor(level))
+                .map_or(0, |(_, floor)| i32::from(floor))
         };
-        next.insert("hero".to_owned(), spot);
-    }
-    for (name, at, way, layered) in &creatures {
-        let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
-        let floor = layered
-            .map(|layered| layered.layer)
-            .unwrap_or_else(|| floor_of(way.and_then(|way| way.level)));
-        next.entry(name.0.to_ascii_lowercase())
-            .or_insert((x, y, floor));
-    }
-    for (name, at, object, layered) in &objects {
-        let Some(pos) = at
-            .map(|at| at.translation)
-            .or_else(|| object.map(|object| object.at))
-        else {
-            continue;
-        };
-        let (x, y) = paths::cell_of(pos.x, pos.z);
-        let floor = layered
-            .map(|layered| layered.layer)
-            .unwrap_or_else(|| floor_of(object.and_then(|object| object.level)));
-        next.entry(name.0.to_ascii_lowercase())
-            .or_insert((x, y, floor));
-    }
-    if live.spots != next {
-        live.spots = next;
+        let mut next = HashMap::new();
+        if let Some((entity, translation, level)) = hero {
+            let spot = match self.heights.as_deref() {
+                Some(heights) => {
+                    let ((x, y), floor) = crate::paths::about_hero(
+                        (self.passes.of(entity), translation, level),
+                        (heights, self.crowd.as_deref()),
+                        true,
+                    );
+                    (x, y, floor)
+                }
+                None => {
+                    let (x, y) = paths::cell_of(translation.x, translation.z);
+                    (x, y, 0)
+                }
+            };
+            next.insert("hero".to_owned(), spot);
+        }
+        for (name, at, way, layered) in &self.creatures {
+            let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
+            let floor = layered
+                .map(|layered| layered.layer)
+                .unwrap_or_else(|| floor_of(way.and_then(|way| way.level)));
+            next.entry(name.0.to_ascii_lowercase())
+                .or_insert((x, y, floor));
+        }
+        for (name, at, object, layered) in &self.objects {
+            let Some(pos) = at
+                .map(|at| at.translation)
+                .or_else(|| object.map(|object| object.at))
+            else {
+                continue;
+            };
+            let (x, y) = paths::cell_of(pos.x, pos.z);
+            let floor = layered
+                .map(|layered| layered.layer)
+                .unwrap_or_else(|| floor_of(object.and_then(|object| object.level)));
+            next.entry(name.0.to_ascii_lowercase())
+                .or_insert((x, y, floor));
+        }
+        next
     }
 }
 
 /// Syncs the active `SetOnCollect` targets to `pickup::Wanted` before `Step::HeroMove` picks
-/// items up.
-fn wanted(
-    live: Option<bevy::prelude::NonSend<Live>>,
-    wanted: Option<ResMut<crate::pickup::Wanted>>,
-) {
-    let (Some(live), Some(mut wanted)) = (live, wanted) else {
+/// items up, only when script runs or collection counts have dirtied the wanted list.
+fn wanted(live: Option<NonSendMut<Live>>, wanted: Option<ResMut<crate::pickup::Wanted>>) {
+    let (Some(mut live), Some(mut wanted)) = (live, wanted) else {
         return;
     };
+    if !live.wanted_dirty {
+        return;
+    }
+    live.wanted_dirty = false;
     let next = live.wanted_collect();
     if wanted.0 != next {
         wanted.0 = next;
@@ -4037,24 +4156,29 @@ fn deaths(
             Option<&Mind>,
             Option<&mut crate::effects::Effects>,
         ),
-        Added<Dies>,
+        (Added<Dies>, Without<Body>),
     >,
-    mut heroes: Query<(&mut Transform, &mut Body), With<Body>>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body), With<Body>>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     let Some(mut live) = live else {
         return;
     };
     let mut taken = false;
     for (entity, on_death, name, mut health, dies, mind, creature_effects) in &mut dying {
-        if !taken {
-            live.living = living_groups(npcs.as_deref(), minds.iter());
-            taken = true;
-        }
         // A body put back lying (#2457) died before.
         if dies.fallen {
             continue;
+        }
+        if !taken {
+            live.living = living_groups(npcs.as_deref(), minds.iter());
+            let hero = heroes
+                .iter()
+                .next()
+                .map(|(entity, at, body)| (entity, at.translation, body.level()));
+            live.spots = spots.gather(hero);
+            taken = true;
         }
         // `SetOnKill` runs before the death function (`0x534795`, `0x52F453`) whenever the
         // creature was killed and is not a class-5 rising undead (`0x5337AB`), even if the death
@@ -4103,7 +4227,7 @@ fn deaths(
             }
             effects.extend(death);
         }
-        if let Ok((mut transform, mut body)) = heroes.single_mut() {
+        if let Ok((_, mut transform, mut body)) = heroes.single_mut() {
             put(&mut live, &effects.teleports, &mut transform, &mut body);
         }
         queues.hand(effects);
@@ -4117,15 +4241,20 @@ fn collect(
     mut live: Option<NonSendMut<Live>>,
     mut taken: MessageReader<crate::pickup::TakenForCollect>,
     mut wanted: Option<ResMut<crate::pickup::Wanted>>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     for crate::pickup::TakenForCollect { item, name, take } in taken.read() {
         let Some(live) = live.as_mut() else {
             continue;
         };
         live.living = living_groups(npcs.as_deref(), minds.iter());
+        let hero = heroes
+            .iter()
+            .next()
+            .map(|(entity, at, body)| (entity, at.translation, body.level()));
+        live.spots = spots.gather(hero);
         let mut effects = live.collect(*item).unwrap_or_default();
         // Into the list by its script name's key, else `"-1"` so `quest_book` resolves its type's
         // name and description without triggering key 0's lockup (`QuestItems::add`, `0x5D8280`).
@@ -4140,8 +4269,9 @@ fn collect(
         }
         if let Some(wanted) = wanted.as_deref_mut() {
             wanted.0 = live.wanted_collect();
+            live.wanted_dirty = false;
         }
-        if let Ok((mut transform, mut body)) = heroes.single_mut() {
+        if let Ok((_, mut transform, mut body)) = heroes.single_mut() {
             put(live, &effects.teleports, &mut transform, &mut body);
         }
         queues.hand(effects);
@@ -4155,9 +4285,9 @@ fn take_for_quest(
     mut live: Option<NonSendMut<Live>>,
     mut taken: MessageReader<crate::pickup::TakenForQuest>,
     mut wanted: Option<ResMut<crate::pickup::Wanted>>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     for crate::pickup::TakenForQuest {
         item, take, name, ..
@@ -4172,6 +4302,11 @@ fn take_for_quest(
         let added = live.state.items.add(*item, key);
         bevy::log::debug!("scripts: {item} of the key {key} into the hero's list: {added}");
         live.living = living_groups(npcs.as_deref(), minds.iter());
+        let hero = heroes
+            .iter()
+            .next()
+            .map(|(entity, at, body)| (entity, at.translation, body.level()));
+        live.spots = spots.gather(hero);
         let mut effects = Effects::default();
         if let Some(counted) = live.collect(*item) {
             effects.extend(counted);
@@ -4182,8 +4317,9 @@ fn take_for_quest(
         }
         if let Some(wanted) = wanted.as_deref_mut() {
             wanted.0 = live.wanted_collect();
+            live.wanted_dirty = false;
         }
-        if let Ok((mut transform, mut body)) = heroes.single_mut() {
+        if let Ok((_, mut transform, mut body)) = heroes.single_mut() {
             put(live, &effects.teleports, &mut transform, &mut body);
         }
         queues.hand(effects);
@@ -4196,9 +4332,9 @@ fn take_for_quest(
 fn take_items(
     mut live: Option<NonSendMut<Live>>,
     mut taken: MessageReader<crate::pickup::TakenToRun>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     for crate::pickup::TakenToRun(take) in taken.read() {
         let Some(live) = live.as_mut() else {
@@ -4206,8 +4342,13 @@ fn take_items(
         };
         bevy::log::info!("scripts: the hero takes an item and runs {take}");
         live.living = living_groups(npcs.as_deref(), minds.iter());
+        let hero = heroes
+            .iter()
+            .next()
+            .map(|(entity, at, body)| (entity, at.translation, body.level()));
+        live.spots = spots.gather(hero);
         let effects = live.run_named(take);
-        if let Ok((mut transform, mut body)) = heroes.single_mut() {
+        if let Ok((_, mut transform, mut body)) = heroes.single_mut() {
             put(live, &effects.teleports, &mut transform, &mut body);
         }
         queues.hand(effects);
@@ -4219,9 +4360,9 @@ fn take_items(
 fn use_items(
     mut live: Option<NonSendMut<Live>>,
     mut used: MessageReader<crate::runes::Used>,
-    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body)>,
     mut queues: Queues,
-    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+    (npcs, minds, spots): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>, Spots),
 ) {
     for crate::runes::Used(function) in used.read() {
         let Some(live) = live.as_mut() else {
@@ -4229,8 +4370,13 @@ fn use_items(
         };
         bevy::log::info!("scripts: the hero uses an item, which runs {function}");
         live.living = living_groups(npcs.as_deref(), minds.iter());
+        let hero = heroes
+            .iter()
+            .next()
+            .map(|(entity, at, body)| (entity, at.translation, body.level()));
+        live.spots = spots.gather(hero);
         let effects = live.run_named(function);
-        if let Ok((mut transform, mut body)) = heroes.single_mut() {
+        if let Ok((_, mut transform, mut body)) = heroes.single_mut() {
             put(live, &effects.teleports, &mut transform, &mut body);
         }
         queues.hand(effects);
@@ -4308,7 +4454,7 @@ impl Plugin for ScriptsPlugin {
             .add_message::<CinemaFlag>()
             .configure_sets(Update, crate::frame::OnWorld.run_if(no_cinema))
             .add_systems(PostUpdate, hold_mode)
-            .add_systems(PreUpdate, (party, carried, cpos, wanted))
+            .add_systems(PreUpdate, (party, carried, wanted))
             .add_systems(
                 Update,
                 run_due

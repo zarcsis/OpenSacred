@@ -116,6 +116,11 @@ pub struct WornBy(pub Entity);
 #[derive(Component)]
 pub struct Bound;
 
+/// Marks a worn piece whose scene has spawned and whose skinned meshes are all bound to its
+/// wearer's skeleton, so [`bind_worn`] skips walking its descendants on later frames.
+#[derive(Component)]
+pub struct PieceBound;
+
 /// The model of an item that a creature carries on its back (`equip`, [`Mount::Back`]).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Shouldered;
@@ -130,18 +135,28 @@ pub type Carried = Or<(With<Wielded>, With<Shouldered>, With<WornBy>)>;
 /// its name where the wearer has one, not a bone of the items it holds or wears.
 pub fn bind_worn(
     mut commands: Commands,
-    worn: Query<(Entity, &WornBy)>,
+    worn: Query<(Entity, &WornBy, Has<models::Spawned>), Without<PieceBound>>,
     children: Query<&Children>,
     names: Query<&Name>,
     items: Query<(), Carried>,
     mut meshes: Query<&mut SkinnedMesh, Without<Bound>>,
 ) {
-    for (piece, by) in &worn {
+    let any_unbound = !meshes.is_empty();
+    for (piece, by, spawned) in &worn {
+        if !any_unbound {
+            if spawned {
+                commands.entity(piece).insert(PieceBound);
+            }
+            continue;
+        }
         let skinned: Vec<Entity> = children
             .iter_descendants(piece)
             .filter(|&entity| meshes.contains(entity))
             .collect();
         if skinned.is_empty() {
+            if spawned {
+                commands.entity(piece).insert(PieceBound);
+            }
             continue;
         }
         let mut bones: HashMap<&str, Entity> = HashMap::new();
@@ -170,6 +185,9 @@ pub fn bind_worn(
                 }
             }
             commands.entity(entity).insert((Bound, NoFrustumCulling));
+        }
+        if spawned {
+            commands.entity(piece).insert(PieceBound);
         }
     }
 }

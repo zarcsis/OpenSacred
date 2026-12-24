@@ -32,7 +32,6 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
-use opensacred_rules::drops::Dropped;
 use opensacred_rules::equipment::{
     Glow, LEFT_HAND, RIGHT_HAND, Refusal, Wearer, frames, glow, refusal, slot_for, takes,
 };
@@ -66,9 +65,10 @@ const WORN: usize = 12;
 #[derive(Component)]
 pub(crate) struct SlotFrame(u8, Rect);
 
-/// The container of the worn items' sockets' icons, over their picture ([`lay_icons`]).
-#[derive(Component)]
-struct WornIcons;
+/// The container of the worn items' sockets' icons, over their picture ([`lay_icons`]); remembers
+/// the icons last laid out so unrelated `Pack` mutations (such as gold pickups) skip rebuilding.
+#[derive(Component, Default)]
+struct WornIcons(Option<Vec<(u32, Vec2)>>);
 
 /// The hero as the use's test of an item weighs it (`0x54ABE0`, #2410): its type, its level, its
 /// attributes with its items' bonuses and its skills' levels with theirs.
@@ -78,6 +78,7 @@ pub(crate) struct Wearing<'w, 's> {
     experience: Res<'w, Experience>,
     arts: Option<Res<'w, crate::arts::HeroArts>>,
     combats: Query<'w, 's, &'static Combat, With<Body>>,
+    changed_combats: Query<'w, 's, (), (With<Body>, Changed<Combat>)>,
 }
 
 impl Wearing<'_, '_> {
@@ -90,6 +91,14 @@ impl Wearing<'_, '_> {
             self.combats.iter().next(),
             self.arts.as_deref(),
         ))
+    }
+
+    /// Whether any input to [`Self::wearer`] changed this frame.
+    pub(crate) fn is_changed(&self) -> bool {
+        self.hero.as_ref().is_some_and(|hero| hero.is_changed())
+            || self.experience.is_changed()
+            || self.arts.as_ref().is_some_and(|arts| arts.is_changed())
+            || !self.changed_combats.is_empty()
     }
 }
 
@@ -276,7 +285,11 @@ fn show(
             .id();
         commands.entity(equipment).add_child(picture);
         let icons = commands
-            .spawn((WornIcons, bar::placed(Vec2::ZERO, size), Pickable::IGNORE))
+            .spawn((
+                WornIcons::default(),
+                bar::placed(Vec2::ZERO, size),
+                Pickable::IGNORE,
+            ))
             .id();
         commands.entity(equipment).add_child(icons);
         commands.spawn((
@@ -377,16 +390,16 @@ fn lay_icons(
     pack: Res<Pack>,
     (tables, images, assets): (Option<Res<Tables>>, Res<UiImages>, Res<AssetServer>),
     frames: Query<&SlotFrame>,
-    icons: Query<(Entity, Ref<WornIcons>)>,
+    mut icons: Query<(Entity, &mut WornIcons)>,
 ) {
     let Some(tables) = tables else {
         return;
     };
-    for (container, made) in &icons {
-        if !(made.is_added() || pack.is_changed()) {
+    for (container, mut state) in &mut icons {
+        if !(state.is_added() || pack.is_changed()) {
             continue;
         }
-        commands.entity(container).despawn_children();
+        let mut next = Vec::new();
         for (slot, worn) in (0_u8..).zip(&pack.worn) {
             let Some((_, dropped)) = worn else {
                 continue;
@@ -394,13 +407,25 @@ fn lay_icons(
             let Some(frame) = frames.iter().find(|frame| frame.0 == slot) else {
                 continue;
             };
-            backpack::spawn_item_icons(
-                &mut commands,
-                (&tables, &images, &assets),
-                (dropped, frame.1),
-                container,
-            );
+            let kinds = tables.own_values(dropped).sockets;
+            next.extend(backpack::item_icons(dropped, kinds, frame.1, |index| {
+                images.size(index)
+            }));
         }
+        if state.0.as_deref() == Some(next.as_slice()) {
+            continue;
+        }
+        commands.entity(container).despawn_children();
+        for &(index, at) in &next {
+            let icon = commands
+                .spawn((
+                    crate::bar::piece(&images, &assets, index, at, Vec2::ZERO),
+                    Pickable::IGNORE,
+                ))
+                .id();
+            commands.entity(container).add_child(icon);
+        }
+        state.0 = Some(next);
     }
 }
 
@@ -887,7 +912,12 @@ fn refit(
         ),
         With<Body>,
     >,
-    (bridles, mut seen): (Query<&crate::riding::Bridle>, Local<Vec<(u32, usize)>>),
+    (bridles, mut seen, mut carried, mut scratch): (
+        Query<&crate::riding::Bridle>,
+        Local<Vec<(u32, usize)>>,
+        Local<Vec<u32>>,
+        Local<Vec<(u32, usize)>>,
+    ),
 ) {
     let Some(tables) = tables else {
         return;
@@ -904,41 +934,41 @@ fn refit(
     });
     let bridle = ridden
         .and_then(|horse| bridles.get(horse).ok())
-        .map(|bridle| bridle.0.clone());
+        .map(|bridle| &bridle.0);
     // The items in the hands, the selected weapon set's halves, whose sets count (#1727).
-    let hands: Vec<Dropped> = weapon_sets
-        .as_deref()
-        .and_then(|sets| sets.halves.get(sets.selected))
-        .map(|halves| halves.iter().flatten().cloned().collect())
-        .unwrap_or_default();
+    let hands_iter = || {
+        weapon_sets
+            .as_deref()
+            .and_then(|sets| sets.halves.get(sets.selected))
+            .into_iter()
+            .flat_map(|halves| halves.iter().flatten())
+    };
     // Set 23's statues carried in the pack, each once (`0x57AD5B`, #1808).
-    let mut carried: Vec<u32> = pack
-        .items
-        .iter()
-        .map(|(_, d)| d.item)
-        .chain(pack.quest.iter().map(|d| d.item))
-        .filter(|item| set_bonuses::CARRIED.contains(item))
-        .collect();
+    carried.clear();
+    carried.extend(
+        pack.items
+            .iter()
+            .map(|(_, d)| d.item)
+            .chain(pack.quest.iter().map(|d| d.item))
+            .filter(|item| set_bonuses::CARRIED.contains(item)),
+    );
     carried.sort_unstable();
     carried.dedup();
     // The worn items by their keys and their sockets filled, the hands' items, the statues
     // carried, the ridden horse's bridle and the ride itself, which a change of any makes anew.
-    let worn: Vec<(u32, usize)> = pack
-        .worn
-        .iter()
-        .flatten()
-        .map(|(key, d)| (*key, d.socketed.len()))
-        .chain(
-            hands
-                .iter()
-                .map(|d| (d.item, usize::MAX - d.socketed.len())),
-        )
-        .chain(carried.iter().map(|&item| (item, usize::MAX - 1)))
-        .chain(bridle.iter().map(|d| (d.item, usize::MAX - 2)))
-        .chain(ridden.map(|_| (0, usize::MAX - 3)))
-        .chain(night.then_some((0, usize::MAX - 4)))
-        .collect();
-    if *seen == worn {
+    scratch.clear();
+    scratch.extend(
+        pack.worn
+            .iter()
+            .flatten()
+            .map(|(key, d)| (*key, d.socketed.len()))
+            .chain(hands_iter().map(|d| (d.item, usize::MAX - d.socketed.len())))
+            .chain(carried.iter().map(|&item| (item, usize::MAX - 1)))
+            .chain(bridle.iter().map(|d| (d.item, usize::MAX - 2)))
+            .chain(ridden.map(|_| (0, usize::MAX - 3)))
+            .chain(night.then_some((0, usize::MAX - 4))),
+    );
+    if *seen == *scratch {
         return;
     }
     // What the sets of the pieces worn and held give the hero, the items in their sockets pieces
@@ -946,9 +976,9 @@ fn refit(
     // `0x571710`; #2813).
     let set_of = |item: u32| tables.set_of(item).unwrap_or(0);
     let items = bridle
-        .iter()
+        .into_iter()
         .chain(pack.worn.iter().flatten().map(|(_, d)| d))
-        .chain(hands.iter())
+        .chain(hands_iter())
         .map(|d| {
             let sockets: Vec<(u32, u8)> = d
                 .socketed
@@ -967,9 +997,9 @@ fn refit(
     // The dominance bonus of the items themselves (`0x57A1A7`, #2931): the ridden horse's bridle,
     // the worn ones and those in the hands, each with what its sockets' items add to it.
     let own: Vec<fight::ItemValues> = bridle
-        .iter()
+        .into_iter()
         .chain(pack.worn.iter().flatten().map(|(_, d)| d))
-        .chain(hands.iter())
+        .chain(hands_iter())
         .map(|d| tables.values(d))
         .collect();
     set_stats.dominance = set_bonuses::dominance(&own);
@@ -980,7 +1010,7 @@ fn refit(
         // Each item's level its tooltip's, its own raised to its sockets', by which the speeds
         // fall; its sockets' bonus slots of none (#3080).
         let (values, levels): (Vec<fight::ItemValues>, Vec<u32>) = bridle
-            .iter()
+            .into_iter()
             .chain(pack.worn.iter().flatten().map(|(_, d)| d))
             .flat_map(|d| {
                 std::iter::once((tables.values(d), tables.item_level(d, &rules.0)))
@@ -1017,13 +1047,13 @@ fn refit(
         }
         info!(
             "equipment: the hero wears {} items: attack {:.2}, defence {:.2}, resistances {:?}",
-            worn.len(),
+            scratch.len(),
             combat.attack,
             combat.defence,
             combat.resistance
         );
     }
-    *seen = worn;
+    seen.clone_from(&scratch);
 }
 
 /// Whether the hero shows the item worn in the slot `slot` of its equipment (#1307): those of
@@ -1122,8 +1152,8 @@ mod tests {
         assert!(!(8..=13).any(shows) && !shows(18));
     }
 
-    fn plain(item: u32) -> Dropped {
-        Dropped {
+    fn plain(item: u32) -> opensacred_rules::drops::Dropped {
+        opensacred_rules::drops::Dropped {
             kind: opensacred_rules::drops::Kind::Other,
             item,
             level: 0,

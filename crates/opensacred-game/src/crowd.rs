@@ -59,15 +59,37 @@ struct Standing {
     spares: Option<Entity>,
 }
 
+/// Sentinel index terminating an intrusive [`Crowd`] cell chain.
+const NONE: usize = usize::MAX;
+
 /// The creatures standing in each cell at each level, this frame.
+///
+/// Occupants are stored in a flat vector (`entries`) chained per `(Cell, Level)` through `heads`
+/// so clearing every frame reuses backing memory without per-cell `Vec` reallocations.
 #[derive(Resource, Default)]
 pub struct Crowd {
-    cells: HashMap<(Cell, Level), Vec<Standing>>,
+    /// Head index into [`Self::entries`] for each occupied `(Cell, Level)`.
+    heads: HashMap<(Cell, Level), usize>,
+    /// Flat backing storage of `(standing, next_index)` pairs reused across frames.
+    entries: Vec<(Standing, usize)>,
     /// Each gathered creature's own cell, spared by `0x4F7E10` (`stops`/`stops_but`).
     own: HashMap<Entity, Cell>,
 }
 
 impl Crowd {
+    /// Iterates every [`Standing`] occupant at `(cell, level)`.
+    fn at(&self, cell: Cell, level: Level) -> impl Iterator<Item = &Standing> {
+        let mut cursor = self.heads.get(&(cell, level)).copied().unwrap_or(NONE);
+        std::iter::from_fn(move || {
+            if cursor == NONE {
+                return None;
+            }
+            let (standing, next) = &self.entries[cursor];
+            cursor = *next;
+            Some(standing)
+        })
+    }
+
     /// Core `0x4F7E10` cell-occupancy check: spares the stepper's own cell (`self.own`), the
     /// stepper itself, an optional `goal`, and (when `spares_followers`) the stepper's
     /// non-blocking followers (omitted for a mounted hero, whose horse's `+0x39C` has none).
@@ -83,13 +105,11 @@ impl Crowd {
         if self.own.get(&stepper) == Some(&cell) {
             return false;
         }
-        self.cells.get(&(cell, level)).is_some_and(|here| {
-            here.iter().any(|standing| {
-                standing.entity != stepper
-                    && Some(standing.entity) != goal
-                    && (!spares_followers || standing.spares != Some(stepper))
-                    && standing.way.stops_step(hero)
-            })
+        self.at(cell, level).any(|standing| {
+            standing.entity != stepper
+                && Some(standing.entity) != goal
+                && (!spares_followers || standing.spares != Some(stepper))
+                && standing.way.stops_step(hero)
         })
     }
 
@@ -155,15 +175,11 @@ impl Crowd {
             std::iter::once((0, 0))
                 .chain(steps.iter().copied())
                 .any(|(dx, dy)| {
-                    self.cells
-                        .get(&((cell.0 + dx, cell.1 + dy), level))
-                        .is_some_and(|here| {
-                            here.iter().any(|standing| {
-                                standing.entity != entity
-                                    && Some(standing.entity) != link
-                                    && standing.way.creature
-                            })
-                        })
+                    self.at((cell.0 + dx, cell.1 + dy), level).any(|standing| {
+                        standing.entity != entity
+                            && Some(standing.entity) != link
+                            && standing.way.creature
+                    })
                 })
         };
         about(level, wide) || (floor_one && about(None, true))
@@ -183,14 +199,16 @@ impl Crowd {
         master: Option<Entity>,
     ) {
         self.own.insert(entity, cell);
-        self.cells
-            .entry((cell, way.level))
-            .or_default()
-            .push(Standing {
+        let index = self.entries.len();
+        let prev = self.heads.insert((cell, way.level), index).unwrap_or(NONE);
+        self.entries.push((
+            Standing {
                 entity,
                 way,
                 spares: master,
-            });
+            },
+            prev,
+        ));
     }
 }
 
@@ -220,7 +238,8 @@ pub fn gather(
 ) {
     // Not followed (#6157): a creature taking itself off the timer past 6,900 is unlinked from its
     // cell's chain (0x5FC8B0) until its first active update (0x44BA20-0x44BBA9).
-    crowd.cells.clear();
+    crowd.heads.clear();
+    crowd.entries.clear();
     crowd.own.clear();
     for (entity, transform, way, body, object, follower) in &creatures {
         let mut way = *way;
@@ -627,5 +646,50 @@ mod tests {
         assert!(crowd.stops_hero((7, 5), None, hero, true));
         assert!(crowd.stops_hero_but((7, 5), None, (hero, true), other));
         assert!(!crowd.stops_hero_but((7, 5), None, (hero, true), follower));
+    }
+
+    #[test]
+    fn gather_reuses_flat_entries_and_preserves_multi_occupant_cells() {
+        let mut app = App::new();
+        app.init_resource::<Crowd>().add_systems(Update, gather);
+        let hero = app.world_mut().spawn_empty().id();
+        let other = app.world_mut().spawn_empty().id();
+        let guard = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+                InTheWay::of(0, flags_word([0x0E, 0x46]), None),
+            ))
+            .id();
+        let captain = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+                InTheWay::of(0, flags_word([0x0E, 0x46, 0x13]), None),
+            ))
+            .id();
+        app.update();
+        let cap_before = {
+            let crowd = app.world().resource::<Crowd>();
+            // Both occupants of `(5, 5)` are linked: hostile captain stops hero while friendly
+            // guard still stops another NPC even when captain is spared.
+            assert!(crowd.stops((5, 5), None, hero, true));
+            assert!(!crowd.stops_but((5, 5), None, (guard, false), captain));
+            assert!(crowd.stops_but((5, 5), None, (other, false), captain));
+            assert!(crowd.stops_but((5, 5), None, (other, false), guard));
+            crowd.entries.capacity()
+        };
+        assert!(cap_before >= 2);
+
+        // Move captain to `(7, 5)` and verify flat storage is reused without reallocation.
+        app.world_mut()
+            .get_mut::<Transform>(captain)
+            .unwrap()
+            .translation = crate::iso::ground(7.5, 5.5);
+        app.update();
+        let crowd = app.world().resource::<Crowd>();
+        assert!(!crowd.stops((5, 5), None, hero, true));
+        assert!(crowd.stops((7, 5), None, hero, true));
+        assert_eq!(crowd.entries.capacity(), cap_before);
     }
 }
