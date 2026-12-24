@@ -3149,3 +3149,60 @@ fn blow_target_reflects_zeroed_damage_from_shaddar_ward_and_knock_down() {
         "{normal:?}"
     );
 }
+
+#[test]
+fn bare_handed_blow_target_truncates_physical_damage_at_one() {
+    let resolve_fixed = |physical: f32, fire: f32| -> (crate::sfx::Blow, f32) {
+        let mut app = resolving();
+        let hero = hero_in(app.world_mut());
+        let foe = creatures_of(app.world_mut(), 5, 1)[0];
+        app.world_mut().get_mut::<Combat>(foe).unwrap().0.resistance = [0.0; 4];
+        app.world_mut()
+            .write_message(hit_of(hero, foe, Some([physical, fire, 0.0, 0.0])));
+        app.update();
+        let blows: Vec<crate::sfx::Blow> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Blow>>()
+            .drain()
+            .collect();
+        let struck: Vec<Struck> = app
+            .world_mut()
+            .resource_mut::<Messages<Struck>>()
+            .drain()
+            .collect();
+        assert_eq!(blows.len(), 1, "{blows:?}");
+        let through = struck[0].through.expect("landed strike")[0];
+        (blows[0], through)
+    };
+
+    // Physical < 1.0 (0.9999 after `weight` on 1.0 vs 0 resistance) truncates `+0x0C` to 0
+    // while fire damage still makes the hit land (`damage > 0`).
+    let (sub_unit, sub_through) = resolve_fixed(1.0, 5.0);
+    assert!(sub_through > 0.0 && sub_through < 1.0, "{sub_through}");
+    assert!(
+        matches!(
+            sub_unit,
+            crate::sfx::Blow::Target {
+                landed: true,
+                physical: false,
+                ..
+            }
+        ),
+        "{sub_unit:?}"
+    );
+
+    // Physical >= 1.0 (`2.0` -> `1.9998` after `weight`) sets `physical: true`.
+    let (whole_unit, whole_through) = resolve_fixed(2.0, 5.0);
+    assert!(whole_through >= 1.0, "{whole_through}");
+    assert!(
+        matches!(
+            whole_unit,
+            crate::sfx::Blow::Target {
+                landed: true,
+                physical: true,
+                ..
+            }
+        ),
+        "{whole_unit:?}"
+    );
+}

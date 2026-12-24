@@ -1099,14 +1099,15 @@ pub(crate) fn resolve(
             (&mut signs.piles, &mut signs.sounds),
         );
         // The weapon hit or parry sound at the target (`0x5320B2`) reflects the final damage after
-        // Shaddar's ward (`damage_of`) and knock-down immunity (`0x56E38D`, `rare_effects`).
+        // Shaddar's ward (`damage_of`) and knock-down immunity (`0x56E38D`, `rare_effects`);
+        // `0x56DF95` truncates the physical part via `floor(c_0)` before `0x5320E0` tests `> 0`.
         if !hit.object {
             signs.blows.write(crate::sfx::Blow::Target {
                 striker: hit.attacker,
                 target: hit.target,
                 weapon: hit.weapon,
                 landed: damage > 0,
-                physical: landed.through[0] > 0.0,
+                physical: landed.through[0] >= 1.0,
             });
         }
         let damage = take_health(

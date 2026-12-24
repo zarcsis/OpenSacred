@@ -1051,3 +1051,91 @@ fn npc_melee_swing_and_hit_suppressed_for_dead_or_other_floor_target() {
         (0, 0)
     );
 }
+
+#[test]
+fn npc_gun_fires_immediate_hit_without_blow_shot_or_arrow() {
+    let (mut app, graph, node, clip) = strike_app();
+    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    let gun_arms = Arms {
+        base: fight::Base::default(),
+        plain: false,
+        model: String::new(),
+        holding: vec![(
+            InHand {
+                hand: Hand::Right,
+                item: 7999,
+                category: WEAPON,
+                kind: Some(GUNS[0]),
+            },
+            None,
+        )],
+        worn: Vec::new(),
+        mounted: false,
+        horse_pace: None,
+    };
+    let (gun_npc, gun_player) = striking_npc(
+        &mut app,
+        graph,
+        node,
+        clip,
+        Strikes::shot(target, 0, 1.0),
+        Some(gun_arms),
+        None,
+    );
+
+    // Clip start emits Gunfire and an immediate ranged Hit (`0x4DD331`), with no arrow release.
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    let fires: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::Gunfire>>()
+        .drain()
+        .collect();
+    assert_eq!(fires.len(), 1);
+    assert_eq!(fires[0].shooter, gun_npc);
+    let hits: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].attacker, gun_npc);
+    assert_eq!(hits[0].target, target);
+    assert!(hits[0].ranged);
+    assert!(
+        app.world()
+            .get::<Strikes>(gun_npc)
+            .unwrap()
+            .release
+            .is_none()
+    );
+
+    // Advance past clip release fraction 0.5: neither Blow::Shot nor arrows::Loose is emitted.
+    if let Some(active) = app
+        .world_mut()
+        .get_mut::<AnimationPlayer>(gun_player)
+        .unwrap()
+        .animation_mut(node)
+    {
+        active.seek_to(0.6);
+    }
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    let blows: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::Blow>>()
+        .drain()
+        .collect();
+    assert!(
+        !blows
+            .iter()
+            .any(|b| matches!(*b, crate::sfx::Blow::Shot { .. })),
+        "{blows:?}"
+    );
+    let shots: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<arrows::Loose>>()
+        .drain()
+        .collect();
+    assert!(shots.is_empty(), "{shots:?}");
+}

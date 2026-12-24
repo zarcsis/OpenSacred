@@ -77,6 +77,12 @@ const FANFARES: [u32; 3] = [0x198D, 0x198E, 0x198F];
 /// start sector that `0x6263B0` overrides to it.
 const ARENA_INDOOR: u32 = 0x196C;
 const ARENA_INDOOR_SECTOR: (u32, u32) = (59, 5);
+/// `ATMOSPOT_ARENA_OUTDOOR` (`0x196D`), where a once-stream call with a listed type 689
+/// (`TYPE_NPC_WARRIOR_BLOND`) cuts in `SOUND_FX_MUSIC_ARENA01` (`6538`) instead (`0x695080`–
+/// `0x69523F`).
+const ARENA_OUTDOOR: u32 = 0x196D;
+const ARENA_BLOND: u32 = 689;
+const ARENA_FIGHT: u32 = 6538;
 /// The prefix of the sounds' names, which the scripts may leave out (`0x4ADAA0`).
 const PREFIX: &str = "SOUND_FX_";
 /// `MUSIC_VILLAGE01` and `MUSIC_MASCARELL`, and the sieges' music that takes their place,
@@ -311,6 +317,7 @@ impl Music {
     fn jingle(
         &mut self,
         (profile, group): (u32, u8),
+        arena_blond: bool,
         once: (&AudioChannel<Once>, &Played),
         assets: &AssetServer,
     ) {
@@ -324,7 +331,7 @@ impl Music {
         };
         let slot = usize::try_from(self.dice.below(8)).unwrap_or(0);
         let id = variants[slot % variants.len()];
-        self.once(id, once, assets);
+        self.once(id, arena_blond, once, assets);
     }
 
     /// The hero in `sector`, whose music, its overrides applied, and nature are `here`, none for a
@@ -386,13 +393,28 @@ impl Music {
 
     /// Plays the music `id` once on the once-stream, at once, stopping what plays there
     /// (`0x694FE0`): nothing in a sector of the indoor arena's music, at a silent music
-    /// (`0x69520D`), nor for a music of no track.
+    /// (`0x69520D`), nor for a music of no track. In [`ARENA_OUTDOOR`] with a first-list creature
+    /// of type [`ARENA_BLOND`] (`arena_blond`, `0x695080`–`0x69523F`), cuts in [`ARENA_FIGHT`] as
+    /// fight music (honoring `0x695E70`'s guards) instead of playing the once-stream.
     fn once(
         &mut self,
         id: u32,
+        arena_blond: bool,
         (once, played): (&AudioChannel<Once>, &Played),
         assets: &AssetServer,
     ) {
+        if self.region == Some(ARENA_OUTDOOR) && arena_blond {
+            let refused =
+                self.region == Some(ARENA_INDOOR) || self.stream.controlled() || self.silent;
+            if !refused {
+                debug!("music: outdoor arena near type {ARENA_BLOND} cuts in {ARENA_FIGHT}");
+                self.scripted = None;
+                self.fighting = Some(ARENA_FIGHT);
+                self.cut = true;
+                self.fight.start_playing();
+            }
+            return;
+        }
         let refused = self.region == Some(ARENA_INDOOR) || self.silent;
         let Some(file) = self.tracks.get(&id).filter(|_| !refused).cloned() else {
             return;
@@ -404,6 +426,22 @@ impl Music {
             .miles(self.factor(id), 0.0);
         self.once = Some(track);
     }
+}
+
+/// Whether a first-list creature of type [`ARENA_BLOND`] stands within [`HEARD_WITHIN`] of `hero`
+/// (`0x695080`–`0x6950BA`).
+fn has_arena_blond<'a>(
+    hero: Option<bevy::prelude::Vec3>,
+    creatures: impl Iterator<Item = (&'a GlobalTransform, &'a crate::ai::Mind)>,
+) -> bool {
+    let Some(hero) = hero else {
+        return false;
+    };
+    creatures.into_iter().any(|(place, mind)| {
+        mind.hostile()
+            && mind.creature == ARENA_BLOND
+            && crate::sfx::screen_distance(place.translation(), hero) < HEARD_WITHIN
+    })
 }
 
 /// The sector's raw music before `0x67A7A0`'s siege overrides (`0x6263B0`; docs/re/sound.md, "The
@@ -513,8 +551,14 @@ pub fn level(
 pub fn scripted(
     mut music: ResMut<Music>,
     mut sounds: MessageReader<ScriptSound>,
+    heroes: Query<&Transform, With<hero::Body>>,
+    creatures: Query<(&GlobalTransform, &crate::ai::Mind), Without<Dies>>,
     (once, assets, played): (Res<AudioChannel<Once>>, Res<AssetServer>, Res<Played>),
 ) {
+    let arena_blond = has_arena_blond(
+        heroes.iter().next().map(|hero| hero.translation),
+        creatures.iter(),
+    );
     for sound in sounds.read() {
         match sound {
             ScriptSound::Control(on) => {
@@ -543,12 +587,13 @@ pub fn scripted(
                     debug!("music: the scripts' jingle {name} is no sound");
                     continue;
                 };
-                let refused = music.region == Some(ARENA_INDOOR) || music.silent;
+                let outdoor_arena = music.region == Some(ARENA_OUTDOOR) && arena_blond;
+                let refused = music.region == Some(ARENA_INDOOR) || music.silent || outdoor_arena;
                 if !refused && !FANFARES.contains(&id) {
                     end_fight(&mut music);
                     music.stream.now();
                 }
-                music.once(id, (&once, &played), &assets);
+                music.once(id, arena_blond, (&once, &played), &assets);
             }
             ScriptSound::Fanfare => {
                 if music.stream.controlled() {
@@ -559,7 +604,7 @@ pub fn scripted(
                 } else {
                     FANFARES[1]
                 };
-                music.once(id, (&once, &played), &assets);
+                music.once(id, arena_blond, (&once, &played), &assets);
             }
         }
     }
@@ -591,6 +636,7 @@ pub fn alternate(
     (time, clock): (Res<Time>, Res<Clock>),
     bodies: Query<&Transform, With<hero::Body>>,
     falling: Query<(), (With<hero::Body>, Added<Dies>)>,
+    creatures: Query<(&GlobalTransform, &crate::ai::Mind), Without<Dies>>,
     (once, assets, scripts): (
         Res<AudioChannel<Once>>,
         Res<AssetServer>,
@@ -622,12 +668,18 @@ pub fn alternate(
     // skipped at lowest sound quality; otherwise ends fight music and plays death music once
     // unless under script control, and always asks for the ambient loop.
     if !falling.is_empty() && !crate::settings::low_sound(settings.as_deref()) {
+        let arena_blond = has_arena_blond(Some(hero.translation), creatures.iter());
+        let outdoor_arena = music.region == Some(ARENA_OUTDOOR) && arena_blond;
         if !music.stream.controlled() {
             debug!("music: the hero's death");
-            end_fight(&mut music);
-            music.once(DEATH, (&once, &played), &assets);
+            if !outdoor_arena {
+                end_fight(&mut music);
+            }
+            music.once(DEATH, arena_blond, (&once, &played), &assets);
         }
-        music.stream.now();
+        if !outdoor_arena {
+            music.stream.now();
+        }
     }
     // A region's event at a silent music takes the ambient phase, but under a fight's music
     // (`0x6822A2`).
@@ -874,6 +926,10 @@ pub fn fight(
     };
     // A fight's music is refused in the indoor arena, under the scripts' control and at a
     // silent music (`0x695E70`).
+    let arena_blond = has_arena_blond(
+        Some(hero_at),
+        creatures.iter().map(|(place, mind, ..)| (place, mind)),
+    );
     let refused = music.region == Some(ARENA_INDOOR) || music.stream.controlled() || music.silent;
     let seconds = f64::from(time.delta_secs());
     let mut dice = music.dice.clone();
@@ -886,6 +942,7 @@ pub fn fight(
                     debug!("music: the fight's jingle {jingle:?} of the profile {profile}");
                     music.jingle(
                         (u32::from(profile), jingle.group()),
+                        arena_blond,
                         (&once, &played),
                         &assets,
                     );
@@ -930,7 +987,7 @@ pub fn fight(
                     music.stream.hush();
                 }
                 if !back && !music.stream.controlled() && music.dice.below(2) == 1 {
-                    music.jingle((1, FIGHT_OVER), (&once, &played), &assets);
+                    music.jingle((1, FIGHT_OVER), arena_blond, (&once, &played), &assets);
                 }
             }
         }
@@ -1605,5 +1662,75 @@ mod tests {
         app.world_mut().entity_mut(hero).insert(Dies::default());
         app.world_mut().run_system_cached(alternate).unwrap();
         assert!(app.world().resource::<Music>().once.is_none());
+    }
+
+    #[test]
+    fn outdoor_arena_near_type_689_cuts_in_arena_music_instead_of_once_stream() {
+        use bevy::asset::AssetApp;
+        let run_case = |region: u32,
+                        creature: Option<u32>,
+                        controlled: bool,
+                        silent: bool|
+         -> (Option<u32>, bool, bool, bool) {
+            let mut m = music();
+            m.region = Some(region);
+            m.silent = silent;
+            m.stream.begin(0);
+            m.stream.control(controlled);
+            m.tracks.insert(FANFARES[0], "sound/fanfare.ogg".into());
+            m.tracks.insert(DEATH, "sound/death.ogg".into());
+            m.tracks.insert(ARENA_FIGHT, "sound/arena01.ogg".into());
+            m.ids.insert("sound_fx_jingle".into(), FANFARES[0]);
+            let mut app = App::new();
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+            ))
+            .init_asset::<AudioSource>()
+            .insert_resource(AudioChannel::<Once>::default())
+            .init_resource::<Played>()
+            .insert_resource(m)
+            .add_message::<ScriptSound>();
+            let start = bevy::prelude::Vec3::ZERO;
+            app.world_mut()
+                .spawn((hero::Body::standing(), Transform::from_translation(start)));
+            if let Some(kind) = creature {
+                app.world_mut().spawn((
+                    GlobalTransform::from_translation(start),
+                    crate::ai::Mind::new(start, 0, (false, false), None, [100.0, 200.0], (kind, 8)),
+                ));
+            }
+            app.world_mut()
+                .write_message(ScriptSound::Jingle("jingle".into()));
+            app.world_mut().run_system_cached(scripted).unwrap();
+            let m = app.world().resource::<Music>();
+            (m.fighting, m.cut, m.fight.playing(), m.once.is_some())
+        };
+
+        // Positive: ARENA_OUTDOOR + listed type 689 cuts in ARENA_FIGHT, marks fight playing,
+        // and leaves once-stream empty.
+        assert_eq!(
+            run_case(ARENA_OUTDOOR, Some(ARENA_BLOND), false, false),
+            (Some(ARENA_FIGHT), true, true, false)
+        );
+        // Negative: no type 689 plays once-stream normally.
+        assert_eq!(
+            run_case(ARENA_OUTDOOR, Some(76), false, false),
+            (None, false, false, true)
+        );
+        // Negative: other region plays once-stream normally.
+        assert_eq!(
+            run_case(0x1980, Some(ARENA_BLOND), false, false),
+            (None, false, false, true)
+        );
+        // Negative: controlled or silent obeys 0x695E70's guards and plays neither.
+        assert_eq!(
+            run_case(ARENA_OUTDOOR, Some(ARENA_BLOND), true, false),
+            (None, false, false, false)
+        );
+        assert_eq!(
+            run_case(ARENA_OUTDOOR, Some(ARENA_BLOND), false, true),
+            (None, false, false, false)
+        );
     }
 }
