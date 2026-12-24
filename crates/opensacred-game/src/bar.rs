@@ -364,6 +364,31 @@ impl UiImages {
         })
     }
 
+    /// A minimal table for tests with a single image at `index` of pixel `size` (`[w, h]`).
+    #[cfg(test)]
+    pub(crate) fn for_test_entry(index: usize, size: [u16; 2]) -> Self {
+        let mut images = vec![
+            UiImage {
+                texture: String::new(),
+                rect: [0; 4],
+                turned: [false; 2],
+                anchors: [0; 4],
+            };
+            index + 1
+        ];
+        images[index] = UiImage {
+            texture: "gui".to_owned(),
+            rect: [0, 0, size[0], size[1]],
+            turned: [false; 2],
+            anchors: [0; 4],
+        };
+        Self {
+            images,
+            files: HashMap::from([("gui".to_owned(), "gui.png".to_owned())]),
+            rail_texels: None,
+        }
+    }
+
     /// A minimal table for tests that spawns the bar and the compass sonar rings without game
     /// files on disk.
     #[cfg(test)]

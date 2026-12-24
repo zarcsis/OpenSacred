@@ -920,6 +920,41 @@ pub struct Teleport {
 }
 
 impl Live {
+    /// Minimal [`Live`] backed by an empty script runtime and pre-populated quests, for unit
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn for_test_quests(quests: quests::Quests) -> Self {
+        let state = quests::Scripts {
+            quests,
+            ..quests::Scripts::default()
+        };
+        Self {
+            runtime: Runtime::new("test", Index::default(), |_| None)
+                .expect("empty script runtime starts"),
+            tree: "test".to_owned(),
+            state,
+            rng: Rng::of(0, 0, 0),
+            triggered: HashMap::new(),
+            at: None,
+            sector: None,
+            resumed: false,
+            minute: None,
+            creatures: HashSet::new(),
+            living: HashSet::new(),
+            party: HashSet::new(),
+            carried: HashSet::new(),
+            spots: HashMap::new(),
+            wanted_dirty: false,
+            talking: false,
+            dlgnpc: None,
+            mode: Mode::default(),
+            flags: Vec::new(),
+            ways: std::cell::RefCell::default(),
+            loaded: Vec::new(),
+            ran: Vec::new(),
+        }
+    }
+
     /// The scripts of `runtime` taking on the state `started` left.
     fn new(runtime: Runtime, started: Started) -> Self {
         runtime.mark_done(started.done);

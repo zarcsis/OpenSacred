@@ -149,6 +149,17 @@ impl Forms {
         self.by_night
     }
 
+    /// Minimal day/night [`Forms`] for unit tests that only inspect [`Self::by_night`].
+    #[cfg(test)]
+    pub(crate) fn for_test(by_night: bool) -> Self {
+        Self {
+            day: tests::form(rules::VAMPIRESS_BY_DAY),
+            night: tests::form(rules::VAMPIRESS_BY_NIGHT),
+            by_night,
+            steps: Footsteps::silent(),
+        }
+    }
+
     /// The form that the hero wears, its day's arms made anew as `day` (`arsenal::rearm`, #2532):
     /// its day's form takes them, which its change back by day puts on, and by night it keeps its
     /// night's, whose claws fight whatever it holds.
@@ -564,7 +575,7 @@ mod tests {
     }
 
     /// A form of the type `creature`, of no model's file and no clip.
-    fn form(creature: u32) -> Form {
+    pub(super) fn form(creature: u32) -> Form {
         Form {
             creature,
             model: "form.glb".to_owned(),

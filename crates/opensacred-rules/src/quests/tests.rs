@@ -1252,3 +1252,74 @@ fn compass_cell_zero_zero_clears_the_marker_without_firing_sonar() {
     assert_eq!(quests.marked(Marker::Main), None);
     assert!(!quests.take_fresh());
 }
+
+#[test]
+fn quest_zero_is_neither_a_main_nor_a_trackable_side_quest() {
+    assert!(!pinned(0));
+    assert!(!pinned(1));
+    assert!(!pinned(SIDE_FROM - 1));
+    assert!(pinned(SIDE_FROM));
+    assert!(pinned(SIDE_FROM + 1));
+    assert!(pinned(8999));
+    assert!(!pinned(9000));
+    assert!(!pinned(9499));
+    assert!(pinned(9500));
+
+    let mut quests = Quests::default();
+    let main_compass = Compass {
+        target: Target::Cell(10, 20),
+        radius: COMPASS_RADIUS,
+    };
+    quests.set_up(1, &mut |_| true);
+    quests.trigger(1, &mut |_| true);
+    quests.set_compass(Some(1), main_compass.clone());
+    assert!(quests.take_fresh());
+
+    // Enter quest 0 and set a compass on it: main marker stays quest 1's, side marker stays None,
+    // quest 0 is neither tracked nor trackable, and does not trigger sonar (`take_fresh`).
+    quests.set_up(0, &mut |_| true);
+    quests.trigger(0, &mut |_| true);
+    assert!(
+        quests
+            .book()
+            .iter()
+            .find(|entry| entry.quest == 0)
+            .is_some_and(|entry| !entry.main())
+    );
+    quests.set_compass(
+        Some(0),
+        Compass {
+            target: Target::Cell(30, 40),
+            radius: COMPASS_RADIUS,
+        },
+    );
+    assert_eq!(quests.marker(Marker::Main), Some(&main_compass));
+    assert_eq!(quests.marker(Marker::Side), None);
+    assert_eq!(quests.tracked(), None);
+    assert!(!quests.track(0));
+    assert!(!quests.take_fresh());
+
+    // Updating an older main quest's compass still sets fresh (distinguishing main vs newest side).
+    quests.set_up(2, &mut |_| true);
+    quests.trigger(2, &mut |_| true);
+    quests.set_compass(
+        Some(1),
+        Compass {
+            target: Target::Cell(11, 21),
+            radius: COMPASS_RADIUS,
+        },
+    );
+    assert!(quests.take_fresh());
+
+    // Updating a 9000..9499 side quest's compass does not set fresh either.
+    quests.set_up(9000, &mut |_| true);
+    quests.trigger(9000, &mut |_| true);
+    quests.set_compass(
+        Some(9000),
+        Compass {
+            target: Target::Cell(50, 60),
+            radius: COMPASS_RADIUS,
+        },
+    );
+    assert!(!quests.take_fresh());
+}

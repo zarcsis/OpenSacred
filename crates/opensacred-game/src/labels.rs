@@ -43,13 +43,14 @@ use crate::lines::Texts;
 use crate::npcs::{ScriptName, TextName};
 
 /// The labels' panel (`0xCF303030`), their text's size and line and the panel's margin about it,
-/// in the original's pixels (**estimate**, seen 2026-10-29: a potion's name 167 pixels wide on a
-/// panel 18 high, the labels of items on one spot 22 pixels apart).
+/// in the original's pixels: panel and layout height are Font 1's `tmHeight` (`20` px, `0x651780`,
+/// `0x627180`; docs/re/interface.md, "The labels on Alt (`cWorldView_drawOverheadLabels`,
+/// `0x627180`)").
 const PANEL: Color = Color::srgba_u8(0x30, 0x30, 0x30, 0xCF);
 const SIZE: f32 = 18.0;
-const LINE: f32 = 16.0;
+const LINE: f32 = 18.0;
 const MARGIN: Vec2 = Vec2::new(3.0, 1.0);
-/// A label's height, its line and the panel's margins, the font's `A` (`0x627600`).
+/// A label's height, its line and the panel's margins, Font 1's `tmHeight` (`0x651780`, `0x627600`).
 const HEIGHT: f32 = LINE + 2.0 * MARGIN.y;
 /// The width of a character of a label not yet laid out, before its text is measured
 /// (**estimate**).
@@ -293,7 +294,15 @@ fn label(
     )>,
     (creatures, heroes, containers, specials): (
         Creatures,
-        Query<(Entity, &GlobalTransform, Option<&InheritedVisibility>), With<crate::hero::Body>>,
+        Query<
+            (
+                Entity,
+                &GlobalTransform,
+                Has<crate::npcs::Dies>,
+                Option<&InheritedVisibility>,
+            ),
+            With<crate::hero::Body>,
+        >,
         Query<(
             Entity,
             &GlobalTransform,
@@ -406,18 +415,24 @@ fn label(
                 })
         };
         let class = arts.as_deref().map_or(1, |arts| arts.kind);
-        if let (Some((entity, at, visible)), Some(text)) = (
+        if let (Some((entity, at, dies, visible)), Some(text)) = (
             heroes.iter().next(),
             hero_name(texts, request.as_deref(), class),
         ) && visible_in_world(visible)
-            && let Some((entity, corner)) = mount(entity)
-                .or_else(|| tall(at.translation(), class).map(|corner| (entity, corner)))
+            && let Some((entity, corner)) = mount(entity).or_else(|| {
+                let corner = if dies {
+                    modelled(entity, at.translation()).or_else(|| tall(at.translation(), class))
+                } else {
+                    tall(at.translation(), class)
+                }?;
+                Some((entity, corner))
+            })
         {
             wanted.push(Wanted {
                 entity,
                 corner,
                 text,
-                colour: WHITE,
+                colour: if dies { DEAD } else { WHITE },
                 item: false,
             });
         }
@@ -706,6 +721,7 @@ mod tests {
 
     #[test]
     fn labels_of_one_spot_stand_in_a_column_up_and_down_and_others_stay_where_they_are() {
+        assert_eq!(HEIGHT, 20.0);
         let size = Vec2::new(100.0, HEIGHT);
         let spot = Vec2::new(500.0, 300.0);
         let corners = [spot, spot, spot, spot, spot, Vec2::new(200.0, 300.0)];
@@ -713,10 +729,10 @@ mod tests {
             .into_iter()
             .map(|rect| rect.expect("a free place"))
             .collect();
-        // The first keeps its place; the others go 22 up, 22 down, 42 up and 42 down, their
-        // left edges together, as the original's search takes them (#1425).
+        // With 20 px height (`0x651780`) and inclusive overlap (`0x6620F0`), five labels at one
+        // spot stack at 0, −22, +22, −46 and +46 (`±42` touches `±22`).
         let tops: Vec<f32> = rects[..5].iter().map(|rect| rect.min.y - spot.y).collect();
-        assert_eq!(tops, [0.0, -22.0, 22.0, -42.0, 42.0]);
+        assert_eq!(tops, [0.0, -22.0, 22.0, -46.0, 46.0]);
         assert!(rects[..5].iter().all(|rect| rect.min.x == spot.x));
         // One far off keeps its place.
         assert_eq!(rects[5].min, corners[5]);
@@ -981,5 +997,70 @@ mod tests {
         assert!(!labelled.contains(&hidden_item));
         assert!(!labelled.contains(&hidden_npc));
         assert!(labelled.contains(&visible_npc));
+    }
+
+    #[test]
+    fn dying_hero_gets_dead_grey_alt_label() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!("id-{} = Seraphim\n", hash("1"));
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let hero = world
+            .spawn((
+                crate::hero::Body::standing(),
+                crate::npcs::Dies::default(),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+
+        let colour = app
+            .world_mut()
+            .query::<(&Label, &TextColor)>()
+            .iter(app.world())
+            .find_map(|(label, colour)| (label.0 == hero).then_some(colour.0));
+        assert_eq!(colour, Some(crate::tooltip::argb(DEAD)));
     }
 }

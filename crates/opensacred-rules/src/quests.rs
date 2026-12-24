@@ -109,10 +109,10 @@ pub enum Marker {
 /// The lines of a quest log entry (`+0x28`, ten).
 pub const LINES: usize = 10;
 
-/// Whether the compass's inner pin may follow the side quest `quest`: all but 9000 to 9499,
-/// which the markers' resolver gives none (`sdk_MARKER_RESOLVE`, `0x4A5980`).
+/// Whether the compass's inner pin may follow the side quest `quest`: `quest >= SIDE_FROM`
+/// outside 9000 to 9499, which the markers' resolver gives none (`sdk_MARKER_RESOLVE`, `0x4A5980`).
 pub fn pinned(quest: u32) -> bool {
-    !(9000..9500).contains(&quest)
+    quest >= SIDE_FROM && !(9000..9500).contains(&quest)
 }
 
 /// How a quest log entry stands (`+4`): entered (2, `0x46C160`), won (100) or lost (101), as
@@ -267,9 +267,9 @@ impl Quests {
                     });
                 }
                 *self.flags.entry(quest).or_default() |= ENTERED;
-                // The newest main or side quest, and the compass that waited for it, a main
-                // quest's a new marker.
-                let main = quest < SIDE_FROM;
+                // The newest main (`1..SIDE_FROM`, `0x46C160`) or side quest, and the compass that
+                // waited for it, a main quest's a new marker.
+                let main = (1..SIDE_FROM).contains(&quest);
                 self.newest[usize::from(!main)] = Some(quest);
                 if let Some(compass) = self.pending.take() {
                     self.compasses.insert(quest, compass);
@@ -336,7 +336,8 @@ impl Quests {
             self.pending = Some(compass);
             return;
         };
-        let shown = quest < SIDE_FROM || self.newest.contains(&Some(quest));
+        let shown =
+            (1..SIDE_FROM).contains(&quest) || (pinned(quest) && self.newest[1] == Some(quest));
         let changed = self.compasses.get(&quest).map(|old| &old.target) != Some(&compass.target);
         self.fresh |= shown && changed && !compass.target.is_empty();
         self.compasses.insert(quest, compass);

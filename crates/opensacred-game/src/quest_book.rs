@@ -1488,14 +1488,17 @@ fn click(
             else {
                 return;
             };
-            // A side quest that runs tracked, the book built again (`0x49DAB0`).
-            let tracks = book.tab == 0 && !main && standing == Standing::Entered;
-            if tracks && let Some(live) = live.as_deref_mut() {
-                live.track(quest);
+            // A trackable running side quest is tracked and dirties the book (`0x49DAB0`,
+            // `0x4A5980`; docs/decisions/interface.md, "Quest book tracks what the pin follows").
+            let tracked = book.tab == 0
+                && !main
+                && standing == Standing::Entered
+                && live.as_deref_mut().is_some_and(|live| live.track(quest));
+            if tracked {
                 info!("quest book: the side quest {quest} tracked");
                 book.stale = true;
             }
-            if (left && beside) || tracks {
+            if (left && beside) || tracked {
                 let page = book.page;
                 book.selected.insert(page, i);
                 book.text_page = 0;
