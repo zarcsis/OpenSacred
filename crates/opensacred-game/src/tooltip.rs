@@ -1283,7 +1283,7 @@ pub(crate) fn line_row(
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 padding: UiRect::right(Val::Px(
-                    SPACE * f32::from(u16::try_from(left_out).unwrap_or(u16::MAX)),
+                    font_space(size) * f32::from(u16::try_from(left_out).unwrap_or(u16::MAX)),
                 )),
                 ..default()
             },
@@ -1650,8 +1650,7 @@ fn add_tip_text(
 ) -> f32 {
     // A run of spaces draws as one, as the original's padded numbers show ("0/ 300" of
     // `%6d/%6d`), while the panel keeps the width of the text as written, each space left out
-    // widening it by the original's space (**hypothesis** and **estimate** by the frames of the
-    // health's and the experience's tooltips).
+    // widening it by the font's space width (`tmHeight >> 2`, `0x64DEF5`–`0x64DF05`).
     let (drawn, left_out) = one_space(text);
     let runs = coloured(&drawn);
     let (line_height, size) = tooltip_metrics(runs_chars(&runs), shrink);
@@ -1679,7 +1678,7 @@ fn add_tip_text(
         })
         .id();
     commands.entity(body).add_child(text_node);
-    INSET + SPACE * f32::from(u16::try_from(left_out).unwrap_or(u16::MAX))
+    INSET + font_space(size) * f32::from(u16::try_from(left_out).unwrap_or(u16::MAX))
 }
 
 /// [`spawn_tip_in`] returning a [`LiveTip`] that can be refreshed in place via
@@ -1837,8 +1836,17 @@ pub(crate) fn update_live_lines_tip(
     add_line_rows(commands, (images, assets), tip.body, lines, false);
 }
 
-/// The width that the original's tooltip measures a space at (**estimate**).
-const SPACE: f32 = 6.5;
+/// Space width (`tmHeight >> 2`, `0x64DEF5`–`0x64DF05`, `0x651810`): 5 px for font 1
+/// (`tmHeight` 20), 6 for font 3 (25), 7 for font 6 (28), and 3 for font 7 (13).
+fn font_space(size: f32) -> f32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "font pixel height is a small positive integer (13..=28)"
+    )]
+    let height = size.round().max(0.0) as u32;
+    f32::from(u16::try_from(height >> 2).unwrap_or(u16::MAX))
+}
 
 /// The pieces of `line` with each run of spaces as one, across its texts, an image ending a run,
 /// and how many spaces it left out.
@@ -2612,6 +2620,82 @@ mod tests {
         assert_eq!(
             font_size_of(app.world_mut()),
             ("a".repeat(701), FontSize::Px(SMALL_FONT_SIZE))
+        );
+    }
+
+    #[test]
+    fn collapsed_space_padding_uses_font_space_width() {
+        assert_eq!(font_space(FONT_SIZE), 5.0);
+        assert_eq!(font_space(SMALL_FONT_SIZE), 3.0);
+        assert_eq!(font_space(25.0), 6.0);
+        assert_eq!(font_space(28.0), 7.0);
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        app.init_asset::<Font>();
+        let images = UiImages::default();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let font = assets.load_tracked(FONT);
+
+        // `spawn_tip_in` (font 1): 7 collapsed spaces -> INSET + 7 * 5.0 = 39.0.
+        let panel_f1 = {
+            let mut commands = app.world_mut().commands();
+            spawn_tip_in(
+                &mut commands,
+                &assets,
+                ("Experience:      0/   300", Vec2::ZERO),
+                Frame::Column,
+            )
+        };
+        // `spawn_live_tip_in` over 700 chars (font 7): 2 collapsed spaces -> INSET + 2 * 3.0 = 10.0.
+        let long = format!("{}   x", "a".repeat(700));
+        let tip_f7 = {
+            let mut commands = app.world_mut().commands();
+            spawn_live_tip_in(
+                &mut commands,
+                &assets,
+                (&long, Vec2::ZERO),
+                Frame::Screen,
+                true,
+            )
+        };
+        // `line_row` for font 1 (size 20) and blacksmith-style font 7 (size 13, taller row height).
+        let line = Line::of("a   b", WHITE); // 2 collapsed spaces.
+        let (row_f1, row_f7) = {
+            let mut commands = app.world_mut().commands();
+            let f1 = line_row(
+                &mut commands,
+                (&images, &assets),
+                &font,
+                &line,
+                (LINE, FONT_SIZE),
+            );
+            let f7 = line_row(
+                &mut commands,
+                (&images, &assets),
+                &font,
+                &line,
+                (20.0, SMALL_FONT_SIZE),
+            );
+            (f1, f7)
+        };
+        app.world_mut().flush();
+
+        assert_eq!(
+            app.world().get::<Node>(panel_f1).unwrap().padding.right,
+            Val::Px(INSET + 7.0 * 5.0)
+        );
+        assert_eq!(
+            app.world().get::<Node>(tip_f7.panel).unwrap().padding.right,
+            Val::Px(INSET + 2.0 * 3.0)
+        );
+        assert_eq!(
+            app.world().get::<Node>(row_f1).unwrap().padding.right,
+            Val::Px(2.0 * 5.0)
+        );
+        assert_eq!(
+            app.world().get::<Node>(row_f7).unwrap().padding.right,
+            Val::Px(2.0 * 3.0)
         );
     }
 }

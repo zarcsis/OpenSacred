@@ -198,7 +198,6 @@ phrasing crates/opensacred-game/src/foe_panel.rs 1
 phrasing crates/opensacred-game/src/hud.rs 1
 phrasing crates/opensacred-game/src/icons.rs 1
 phrasing crates/opensacred-game/src/knock_down.rs 1
-phrasing crates/opensacred-game/src/labels.rs 1
 phrasing crates/opensacred-game/src/liquids.rs 1
 phrasing crates/opensacred-game/src/making/order.rs 1
 phrasing crates/opensacred-game/src/remarks.rs 1

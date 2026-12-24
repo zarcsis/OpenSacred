@@ -330,3 +330,110 @@ fn page_arrows_emit_questbook_turn_sound_without_click() {
         );
     }
 }
+
+#[test]
+fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
+    use opensacred_data::text::message;
+    use opensacred_rules::quests::{Compass, Quests, Target};
+
+    let ftl = format!(
+        "{} = Side 154\n{} = Side 9000\n",
+        message("154"),
+        message("9000")
+    );
+    let texts = Texts::of(&ftl);
+
+    let mut quests = Quests::default();
+    for (quest, cell) in [(154_u32, (10, 10)), (9000_u32, (20, 20))] {
+        quests.set_up(quest, &mut |_| true);
+        quests.trigger(quest, &mut |_| true);
+        quests.write(quest, 0, quest);
+        quests.set_chapter(quest, 1);
+        quests.set_compass(
+            Some(quest),
+            Compass {
+                target: Target::Cell(cell.0, cell.1),
+                radius: 0,
+            },
+        );
+    }
+    assert_eq!(quests.tracked(), None);
+
+    let entries = quests.book().to_vec();
+    let book = Book {
+        shown: true,
+        tab: 0,
+        chapter: 0,
+        entries,
+        stale: false,
+        ..Book::default()
+    };
+    let model = Model::of(&book, Some(&texts), &Measures::default());
+    let row_of = |quest: u32| {
+        model
+            .rows
+            .iter()
+            .enumerate()
+            .find_map(|(i, &(y, row, _))| match row {
+                Row::Entry(index) if book.entries[index].quest == quest => Some((i, y)),
+                _ => None,
+            })
+            .expect("row present")
+    };
+    let (row_154, y_154) = row_of(154);
+    let (row_9000, y_9000) = row_of(9000);
+
+    let mut world = World::new();
+    world.insert_resource(book);
+    world.insert_non_send(crate::scripts::Live::for_test_quests(quests));
+    world.insert_resource(texts);
+    world.insert_resource(Measures::default());
+    world.insert_resource(UiScale(1.0));
+    world.insert_resource(Pointer(None));
+    world.insert_resource(ButtonInput::<MouseButton>::default());
+    world.init_resource::<Messages<sfx::Play>>();
+    world.spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    // Right-clicking (or icon-clicking) untrackable quest 9000 leaves stale, selection and tracked unchanged.
+    for (button, x) in [
+        (MouseButton::Right, LIST.x + BESIDE_ICON + 10.0),
+        (MouseButton::Left, LIST.x + 4.0),
+    ] {
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(button);
+        world.insert_resource(buttons);
+        world.insert_resource(Pointer(Some(Vec2::new(x, y_9000 + 4.0))));
+        world.run_system_cached(click).unwrap();
+        let book = world.resource::<Book>();
+        assert!(!book.stale, "9000 must not dirty the book");
+        assert_eq!(
+            book.selected.get(&0),
+            None,
+            "9000 must not select row {row_9000}"
+        );
+        assert_eq!(
+            world.non_send::<crate::scripts::Live>().quests().tracked(),
+            None
+        );
+    }
+
+    // Right-clicking trackable quest 154 tracks it, dirties the book, and selects its row.
+    let mut buttons = ButtonInput::<MouseButton>::default();
+    buttons.press(MouseButton::Right);
+    world.insert_resource(buttons);
+    world.insert_resource(Pointer(Some(Vec2::new(
+        LIST.x + BESIDE_ICON + 10.0,
+        y_154 + 4.0,
+    ))));
+    world.run_system_cached(click).unwrap();
+    let book = world.resource::<Book>();
+    assert!(book.stale);
+    assert_eq!(book.selected.get(&0), Some(&row_154));
+    assert_eq!(
+        world.non_send::<crate::scripts::Live>().quests().tracked(),
+        Some(154)
+    );
+}

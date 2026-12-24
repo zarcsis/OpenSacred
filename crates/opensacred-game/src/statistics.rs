@@ -1132,13 +1132,22 @@ fn effects_small(lines: usize, widest: Option<f32>) -> Option<bool> {
 }
 
 /// The effects panel's line step and font size: font 7 ([`SMALL_ROW`], [`SMALL_FONT_SIZE`]) where
-/// `small` holds, else font 1 ([`ROW`], [`FONT_SIZE`]).
+/// `small` holds, else font 1 ([`FONT_1_HEIGHT`], [`FONT_SIZE`], `0x651780`).
 fn effects_lettering(small: bool) -> (f32, f32) {
     if small {
         (SMALL_ROW, SMALL_FONT_SIZE)
     } else {
-        (ROW, FONT_SIZE)
+        (FONT_1_HEIGHT, FONT_SIZE)
     }
+}
+
+/// The body rectangle of a skill/attribute description below its title line (`0x6ABDC6`,
+/// `0x6AC14E`), stepped down by font 1's `tmHeight` ([`FONT_1_HEIGHT`]).
+fn description_body_rect() -> Rect {
+    Rect::from_corners(
+        DESCRIPTION.min + Vec2::new(0.0, FONT_1_HEIGHT),
+        DESCRIPTION.max,
+    )
 }
 
 /// The widest line of `lines` in `font` at `size` pixels an em, unkerned as Bevy's shaper lays
@@ -2087,6 +2096,7 @@ fn show(
             DESCRIPTION.width(),
             (DESCRIPTION_NAME, left),
         );
+        let body = description_body_rect();
         let block = commands
             .spawn((
                 Text::new(text.clone()),
@@ -2095,15 +2105,12 @@ fn show(
                     font_size: FontSize::Px(FONT_SIZE),
                     ..default()
                 },
-                bevy::text::LineHeight::Px(ROW),
+                bevy::text::LineHeight::Px(FONT_1_HEIGHT),
                 // Wrapped and justified by Bevy's glyphs (docs/decisions/interface.md, "Wrapped
                 // lines by Bevy's glyphs").
                 TextLayout::new(bevy::text::Justify::Justified, LineBreak::WordBoundary),
                 TextColor(argb(WHITE)),
-                bar::placed(
-                    DESCRIPTION.min + Vec2::new(0.0, ROW),
-                    DESCRIPTION.size() - Vec2::new(0.0, ROW),
-                ),
+                bar::placed(body.min, body.size()),
                 Pickable::IGNORE,
             ))
             .id();
@@ -3326,10 +3333,14 @@ mod tests {
 
     #[test]
     fn the_effects_panel_takes_font_7_when_height_or_width_exceeds_the_panel() {
-        // Up to 7 lines and at most the lower panel's width stay in font 1.
+        // Up to 7 lines and at most the lower panel's width stay in font 1 (`FONT_1_HEIGHT = 20`).
         assert_eq!(effects_small(4, Some(200.0)), Some(false));
         assert_eq!(effects_small(7, Some(EFFECTS_MAX_WIDTH)), Some(false));
-        assert_eq!(effects_lettering(false), (ROW, FONT_SIZE));
+        assert_eq!(effects_lettering(false), (FONT_1_HEIGHT, FONT_SIZE));
+        assert_eq!(effects_lettering(false), (20.0, 20.0));
+        let body = description_body_rect();
+        assert_eq!(body.min.y, DESCRIPTION.min.y + FONT_1_HEIGHT);
+        assert_eq!(body.height(), DESCRIPTION.height() - FONT_1_HEIGHT);
         // A wide short panel (such as Disarming's 4 lines) switches to font 7.
         assert_eq!(effects_small(4, Some(EFFECTS_MAX_WIDTH + 0.5)), Some(true));
         // Eight lines exceed the lower panel's height in font 1 even before width is known.
