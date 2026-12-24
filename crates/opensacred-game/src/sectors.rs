@@ -958,12 +958,13 @@ pub fn off_timer(
     }
 }
 
-/// Reads into [`Heights`] on the spot the cells of each sector that the window of a walking
-/// creature's way's search meets ([`reached`]) and that it does not hold, for the walkers in the
-/// active sectors, which step: the original's ways read any sector's cells through its sector
-/// cache, from the sector's file where they are not in memory (`0x634340`; docs/re/movement.md,
-/// "The way's reach and its sectors"), so that a creature that walks out of the 3 × 3 finds its
-/// way onto the first cell of the idle sector beyond, where it stops (`npcs::walk`).
+/// Reads into [`Heights`] on the spot the cells of each sector that the window of a ticking
+/// creature's way search or straight-way query meets ([`reached`]) and that it does not hold,
+/// re-applying recorded `TriggerPatch` flags (`npcs::apply_trigger_patches`, `0x637AF0`,
+/// `0x493440`): the original's ways and pre-walk queries read any sector's cells through its
+/// sector cache, from the sector's file where they are not in memory (`0x634340`;
+/// docs/re/movement.md, "The way's reach and its sectors"), so that a creature in the 3 × 3 (or
+/// a follower/phasing creature beyond it) finds its way and straight lines into idle sectors.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -971,10 +972,25 @@ pub fn off_timer(
 pub fn walkers_cells(
     mut streamer: ResMut<Streamer>,
     mut heights: ResMut<Heights>,
+    npcs: Option<Res<crate::npcs::Npcs>>,
     (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
     walkers: Query<
-        (&Transform, Option<&crate::ai::Mind>),
-        (With<crate::npcs::Walk>, Without<OffTimer>, Without<Body>),
+        (
+            &Transform,
+            Option<&crate::ai::Mind>,
+            Has<crate::followers::Follower>,
+            Has<crate::script_attacks::Phase>,
+        ),
+        (
+            Or<(
+                With<crate::npcs::Walk>,
+                With<crate::ai::Mind>,
+                With<crate::followers::Follower>,
+                With<crate::script_attacks::Phase>,
+            )>,
+            Without<OffTimer>,
+            Without<Body>,
+        ),
     >,
 ) {
     let Some(point) = hero_point(bodies.iter().map(|at| at.translation), hero.as_deref()) else {
@@ -982,8 +998,8 @@ pub fn walkers_cells(
     };
     let wanted: HashSet<(u32, u32)> = walkers
         .iter()
-        .filter(|(at, _)| active(point, at.translation))
-        .flat_map(|(at, mind)| {
+        .filter(|(at, _, follows, phases)| *follows || *phases || active(point, at.translation))
+        .flat_map(|(at, mind, ..)| {
             let radius = mind.map_or(0, |mind| opensacred_rules::ways::radius(mind.creature));
             reached(at.translation, radius)
         })
@@ -993,10 +1009,10 @@ pub fn walkers_cells(
         match terrain::read_sector(&streamer.shared.assets, &streamer.shared.world, at) {
             Ok(Some(sector)) => {
                 debug!("sectors: {},{}: its cells read for a walker", at.0, at.1);
-                // Not followed (#6153): 0x637AF0/0x493440 re-applies TriggerPatch flags on every
-                // sector read, and 0x634340 loads sectors for pre-walk way_to/straight queries
-                // too.
                 heights.add(&sector);
+                if let Some(npcs) = npcs.as_deref() {
+                    crate::npcs::apply_trigger_patches(npcs, &mut heights, at);
+                }
             }
             Ok(None) => {
                 streamer.missing.insert(at);
@@ -1039,18 +1055,41 @@ fn first_cell((x, y): (u32, u32)) -> (i32, i32) {
 /// that comes back brings its cells again. The original reads the sectors' cells through a cache
 /// of 96 sectors, which frees the others (`0x634340`; docs/re/movement.md, "Which cells may be
 /// walked on").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 pub fn forget_cells(
     mut heights: ResMut<Heights>,
     (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
+    far_walkers: Query<
+        (&Transform, Option<&crate::ai::Mind>),
+        (
+            Or<(
+                With<crate::followers::Follower>,
+                With<crate::script_attacks::Phase>,
+            )>,
+            Without<OffTimer>,
+            Without<Body>,
+        ),
+    >,
 ) {
     let Some(point) = hero_point(bodies.iter().map(|at| at.translation), hero.as_deref()) else {
         return;
     };
     let (hx, hy) = sector_of(point);
+    let kept_by_walkers: HashSet<(u32, u32)> = far_walkers
+        .iter()
+        .flat_map(|(at, mind)| {
+            let radius = mind.map_or(0, |mind| opensacred_rules::ways::radius(mind.creature));
+            reached(at.translation, radius)
+        })
+        .collect();
     let far: Vec<(u32, u32)> = heights
         .sectors()
-        .filter(|&(x, y)| {
-            (i64::from(x) - hx).abs() > CELLS_RADIUS || (i64::from(y) - hy).abs() > CELLS_RADIUS
+        .filter(|&at @ (x, y)| {
+            ((i64::from(x) - hx).abs() > CELLS_RADIUS || (i64::from(y) - hy).abs() > CELLS_RADIUS)
+                && !kept_by_walkers.contains(&at)
         })
         .collect();
     for at in far {

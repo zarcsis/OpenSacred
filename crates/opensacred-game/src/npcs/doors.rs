@@ -138,6 +138,22 @@ pub(super) fn spot_levels(heights: &Heights, (x, y, floor): Spot) -> Vec<((i32, 
     levels
 }
 
+/// Applies the `TriggerPatch`es recorded for sector `at` (`StartCode`'s and script updates,
+/// `0x463F50`, `0x637AF0`, `0x493440`) onto `heights`: opened triggers record an explicit open
+/// override (`Heights::free`), closed ones mark their cells closed (`Heights::occupy`).
+pub fn apply_trigger_patches(npcs: &Npcs, heights: &mut Heights, at: (u32, u32)) {
+    for (name, spot) in npcs.closed.get(&at).map(Vec::as_slice).unwrap_or_default() {
+        let open = npcs.opened.contains(name);
+        for (cell, level) in spot_levels(heights, *spot) {
+            if open {
+                heights.free(cell, level);
+            } else {
+                heights.occupy(cell, level);
+            }
+        }
+    }
+}
+
 /// Gives each door's animation player its clips of opening and closing, the opening's played to
 /// its end at once for a door that stands open already ([`Swing::placed_open`]).
 pub(super) fn door_clips(

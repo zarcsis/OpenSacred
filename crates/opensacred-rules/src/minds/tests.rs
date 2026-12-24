@@ -6618,13 +6618,13 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
     let mut warrior = goblin();
     warrior.active = true;
     warrior.mid_strike_4 = true;
-    assert!(warrior.ends_strike(&mut Script::new(vec![0])));
+    assert!(warrior.ends_strike(true, &mut Script::new(vec![0])));
     assert!(warrior.active && warrior.mid_strike_4);
     assert_eq!(warrior.takes_up(), TakeUp::Acts);
     for roll in 1..4 {
         warrior.active = true;
         warrior.mid_strike_4 = true;
-        assert!(!warrior.ends_strike(&mut Script::new(vec![roll])));
+        assert!(!warrior.ends_strike(true, &mut Script::new(vec![roll])));
         assert!(!warrior.active && !warrior.mid_strike_4);
         assert!(warrior.sixth && !warrior.deciding);
         assert_eq!(
@@ -6632,6 +6632,23 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
             [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
         );
     }
+    // #6156 (`0x4DB8A0`): without a straight way, neither marked nor unmarked NPCs chain, taking
+    // the 2-tick pause in sub-state 0 (`deciding`, not `sixth`) without consuming `rng`.
+    let mut blocked_marked = goblin();
+    blocked_marked.active = true;
+    blocked_marked.mid_strike_4 = true;
+    assert!(!blocked_marked.ends_strike(false, &mut Script::new(vec![0])));
+    assert!(!blocked_marked.active && !blocked_marked.mid_strike_4);
+    assert!(!blocked_marked.sixth && blocked_marked.deciding);
+    assert_eq!(
+        [(); 3].map(|()| blocked_marked.takes_up()),
+        [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
+    );
+    let mut blocked_unmarked = goblin();
+    blocked_unmarked.creature = 77;
+    blocked_unmarked.active = true;
+    assert!(!blocked_unmarked.ends_strike(false, &mut Script::new(vec![1])));
+    assert!(!blocked_unmarked.active && !blocked_unmarked.sixth && blocked_unmarked.deciding);
     let band = listed(at(-120.0, 0.0), 0, at(-120.0, 0.0));
     assert!(matches!(
         warrior.pursue(&band, || true, &mut rng),
@@ -6641,7 +6658,7 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
     let mut done = goblin();
     done.fighting = false;
     done.active = true;
-    assert!(!done.ends_strike(&mut Script::new(vec![1])));
+    assert!(!done.ends_strike(true, &mut Script::new(vec![1])));
     assert!(!done.active);
     assert_eq!(done.takes_up(), TakeUp::Acts);
     // An unmarked NPC chains in four cases of five (`rand() % 5 != 0`, #5910); on 0 it stops in
@@ -6650,12 +6667,12 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
     unmarked.creature = 77;
     for roll in 1..5 {
         unmarked.active = true;
-        assert!(unmarked.ends_strike(&mut Script::new(vec![roll])));
+        assert!(unmarked.ends_strike(true, &mut Script::new(vec![roll])));
         assert!(unmarked.active);
         assert_eq!(unmarked.takes_up(), TakeUp::Acts);
     }
     unmarked.active = true;
-    assert!(!unmarked.ends_strike(&mut Script::new(vec![0])));
+    assert!(!unmarked.ends_strike(true, &mut Script::new(vec![0])));
     assert!(!unmarked.active && !unmarked.sixth && unmarked.deciding);
     assert_eq!(
         [(); 3].map(|()| unmarked.takes_up()),
@@ -6667,7 +6684,7 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
         human.creature = creature;
         human.class = 1;
         human.active = true;
-        assert!(!human.ends_strike(&mut Script::new(vec![0])));
+        assert!(!human.ends_strike(true, &mut Script::new(vec![0])));
         assert!(!human.active && human.sixth && !human.deciding);
         assert_eq!(human.takes_up(), TakeUp::Waits);
     }
@@ -6676,8 +6693,8 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
     // end and its chain", #5910).
     let mut raised = goblin();
     raised.raised();
-    assert!((1..5).all(|roll| raised.ends_strike(&mut Script::new(vec![roll]))));
-    assert!(!raised.ends_strike(&mut Script::new(vec![0])));
+    assert!((1..5).all(|roll| raised.ends_strike(true, &mut Script::new(vec![roll]))));
+    assert!(!raised.ends_strike(true, &mut Script::new(vec![0])));
     assert!(!raised.sixth && raised.deciding);
 }
 
@@ -9682,7 +9699,7 @@ fn a_call_to_fight_in_mid_shot_raises_the_chain_once_until_the_next_update() {
     assert!(mind.called_mid_shot(4));
     assert!((mind.chain() - 1.2).abs() < 1e-6);
     // A strike's end sets it back.
-    mind.ends_strike(&mut crate::spawning::Script::new(vec![0]));
+    mind.ends_strike(true, &mut crate::spawning::Script::new(vec![0]));
     assert_eq!(mind.chain(), 1.0);
 }
 

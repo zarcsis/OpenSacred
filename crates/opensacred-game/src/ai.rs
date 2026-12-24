@@ -1103,26 +1103,33 @@ pub(crate) fn way_onto_wide(
     {
         return true;
     }
-    // Not followed (#6155): 0x4F8AF0 and 0x4F9410 ask 0x4F8560 first so an NPC ordered to a closed
-    // cell paths beside it or stops when already adjacent.
-    paths::path_onto(
-        (from, (level, false)),
-        to,
-        |(at, _)| onto.is_none_or(|onto| at == onto),
-        |place| {
-            let mut next = heights.neighbours(place);
-            if let Some(marks) = &marks {
-                next.retain(|&(cell, (at, _))| {
-                    marks.contains(&cell)
-                        || opensacred_rules::ways::wide_passes(cell, radius, |other| {
-                            heights.walkable_on(other, at_floor(other, at))
-                        })
-                });
-            }
-            next
-        },
-    )
-    .is_some()
+    let end_level = heights.on_floor(to, floor);
+    let arrives = |(at, _): (Level, bool)| onto.is_none_or(|onto| at == onto);
+    let neighbours = |place| {
+        let mut next = heights.neighbours(place);
+        if let Some(marks) = &marks {
+            next.retain(|&(cell, (at, _))| {
+                marks.contains(&cell)
+                    || opensacred_rules::ways::wide_passes(cell, radius, |other| {
+                        heights.walkable_on(other, at_floor(other, at))
+                    })
+            });
+        }
+        next
+    };
+    // `0x4F8560`: a closed target cell paths beside it (`Goal::Around`) or succeeds immediately
+    // when already adjacent on the same floor (`Goal::Beside`).
+    match paths::goal(from, to, start_floor == goal, |cell| {
+        heights.walkable_on(cell, end_level)
+    }) {
+        paths::Goal::Cell(_) => {
+            paths::path_onto((from, (level, false)), to, arrives, neighbours).is_some()
+        }
+        paths::Goal::Around(_) => {
+            paths::path_beside((from, (level, false)), to, arrives, neighbours).is_some()
+        }
+        paths::Goal::Beside => arrives((level, false)),
+    }
 }
 
 /// A creature whose cast (`cast`) or weapon art the launch test refused: it stops and leaves its

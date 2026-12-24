@@ -1094,16 +1094,7 @@ pub fn place(
         // for 1 and above, and floor-1 static bit-2 entrance cells for floor 0 (`0x463F50`,
         // `0x636C10`). Opened triggers record an explicit open override so nibble-1/2 quest gates
         // opened before the sector loaded become walkable on entry.
-        for (name, spot) in npcs.closed.get(&at).map(Vec::as_slice).unwrap_or_default() {
-            let open = npcs.opened.contains(name);
-            for (cell, level) in spot_levels(&heights, *spot) {
-                if open {
-                    heights.free(cell, level);
-                } else {
-                    heights.occupy(cell, level);
-                }
-            }
-        }
+        apply_trigger_patches(npcs, &mut heights, at);
         let indices = npcs.by_sector.get(&at).cloned().unwrap_or_default();
         for index in indices {
             place_index(
