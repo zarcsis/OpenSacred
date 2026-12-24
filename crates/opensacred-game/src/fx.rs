@@ -2089,6 +2089,7 @@ fn scorch(
                 word: crate::fight::Word::None,
                 ward: false,
                 object: true,
+                weapon: None,
             });
             struck = true;
         }

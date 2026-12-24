@@ -249,6 +249,7 @@ fn a_gargoyle_turned_aloft_on_the_hero_may_fall_by_her_blow_and_a_held_one_never
             word: crate::fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
         app.world_mut().write_message(crate::fight::Struck {
             target,
@@ -397,6 +398,7 @@ fn a_struck_guard_runs_off_from_the_living_foe_it_fights_and_the_others_stand() 
             word: crate::fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
     }
     app.update();
@@ -450,6 +452,7 @@ fn the_heros_follower_struck_by_a_goblin_turns_on_it_and_not_on_the_hero() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     };
     let struck = follower(&mut app, hero);
     let by_the_hero = follower(&mut app, hero);
@@ -514,6 +517,7 @@ fn a_struck_goblin_takes_bit_0_unless_it_holds_the_bit_0x10_and_turns_on_a_turne
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     };
     for (attacker, target) in [
         (kin, by_kin),
@@ -588,6 +592,7 @@ fn an_archers_shot_struck_by_a_mark_of_the_bit_0x80_turns_at_its_attacker_and_ra
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     };
     let state = |app: &App| {
         (
@@ -644,6 +649,7 @@ fn a_dormant_goblin_struck_by_the_hero_turns_on_it() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     let mind = app.world().get::<Mind>(goblin).unwrap();
@@ -855,6 +861,7 @@ fn a_struck_member_raises_its_alarm_after_its_turn_in_one_strike_of_three_and_at
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     };
     // The strike's event, then its resolution, which comes after it (`fight::resolve`).
     let strike = |app: &mut App, target, health| {
@@ -984,6 +991,7 @@ fn a_groups_alarm_leaves_a_follower_its_foe() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     // The fellow comes at the hero; the archer, of no group, keeps its foe.
@@ -1036,6 +1044,7 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     // The event goes on to the rider, which fights the skeleton's foe; the horse fights not.
@@ -1063,6 +1072,7 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     assert!(!app.world().get::<Mind>(hero).unwrap().fighting());
@@ -1158,6 +1168,7 @@ fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     };
     app.world_mut().write_message(hit(fights));
     app.update();
@@ -1291,6 +1302,7 @@ fn an_archer_struck_after_its_shot_decides_at_its_next_update() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     assert!(app.world().get::<crate::npcs::ShotEnded>(archer).is_none());
@@ -2958,6 +2970,7 @@ fn a_creature_making_an_art_of_the_bit_0x10_is_spared_strike_reactions() {
             word: crate::fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
             share: 1.0,
             ranged: false,
             art: None,
@@ -3248,6 +3261,7 @@ fn a_member_moved_to_another_group_still_answers_its_old_groups_alarm() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
         share: 1.0,
         ranged: false,
         art: None,
@@ -3761,6 +3775,7 @@ fn a_peaceful_horse_trader_with_a_stabled_horse_stays_when_struck() {
             word: crate::fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
     }
     app.update();

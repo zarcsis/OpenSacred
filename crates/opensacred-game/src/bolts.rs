@@ -954,6 +954,7 @@ fn fly(
                         word: fight::Word::None,
                         ward: true,
                         object: true,
+                        weapon: None,
                     });
                 }
             }
@@ -1087,6 +1088,7 @@ fn fly(
                     word: fight::Word::None,
                     ward: warded(course.look),
                     object: true,
+                    weapon: None,
                 });
             }
             match course.strikes {

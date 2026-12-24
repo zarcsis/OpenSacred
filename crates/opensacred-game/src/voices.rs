@@ -1262,6 +1262,26 @@ impl Motions {
         self.step(facing);
     }
 
+    /// Whether this record is in the dying state (`6`, `0x678F80`).
+    pub(crate) fn is_dying(&self) -> bool {
+        self.state == DYING
+    }
+
+    /// Whether this record is in an active fight state (`1` striking, `3` coming, `4` following;
+    /// `0x678F80`).
+    pub(crate) fn is_active_fight(&self) -> bool {
+        matches!(self.state, STRIKING | COMING | FOLLOWING)
+    }
+
+    /// A synthetic record with `state` set, for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_state(state: u8) -> Self {
+        Self {
+            state,
+            ..Self::default()
+        }
+    }
+
     /// Updates the record's 2:1 screen-pixel facing direction from the creature's world facing
     /// (`0x5941A0`, `0x683BB9`).
     fn step(&mut self, facing: Vec3) {

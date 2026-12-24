@@ -72,6 +72,7 @@ pub(super) fn eye_lasers(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
             word: crate::fight::Word::None,
             ward: true,
             object: false,
+            weapon: None,
         });
         // Its impact at the target, the object 909 (`0x7A68A0`, #3152).
         let on = cast.target;

@@ -169,6 +169,7 @@ pub(super) fn spiral(
                     word: fight::Word::None,
                     ward: true,
                     object: true,
+                    weapon: None,
                 });
             }
             if !struck.is_empty() {

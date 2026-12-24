@@ -308,6 +308,7 @@ pub(super) fn disk(
                         word: fight::Word::None,
                         ward: true,
                         object: true,
+                        weapon: None,
                     });
                     disk.cooldown = BEAT;
                 }
@@ -466,6 +467,7 @@ pub(super) fn disk(
                 word: fight::Word::None,
                 ward: true,
                 object: true,
+                weapon: None,
             });
         }
         disk.cooldown = BEAT;

@@ -100,6 +100,7 @@ pub(super) fn blades(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
+                weapon: None,
                 attacker: hero,
                 target: entity,
                 share: playing.factor,

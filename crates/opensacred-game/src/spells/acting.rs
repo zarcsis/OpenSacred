@@ -970,6 +970,7 @@ pub(super) fn act(
                     word: fight::Word::None,
                     ward: true,
                     object: true,
+                    weapon: None,
                 });
                 crate::lightning_strikes::strike(
                     &mut commands,

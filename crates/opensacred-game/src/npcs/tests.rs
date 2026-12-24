@@ -4955,6 +4955,7 @@ fn hit(attacker: Entity, target: Entity) -> fight::Hit {
         word: fight::Word::None,
         ward: false,
         object: false,
+        weapon: None,
     }
 }
 

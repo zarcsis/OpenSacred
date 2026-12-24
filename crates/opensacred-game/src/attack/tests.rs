@@ -131,6 +131,7 @@ fn a_guns_shot_strikes_its_target_in_its_line_of_sight_where_its_model_has_the_m
             word: fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         }
     );
     // A target beyond the wall, a model without the muzzle's bone, or a shot at no creature,
@@ -335,6 +336,7 @@ fn a_strike_hits_once_at_the_first_tick_past_its_fraction_within_1_5_times_its_b
             word: fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         }]
     );
     // One hit a swing of one weapon.

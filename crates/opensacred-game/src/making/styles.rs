@@ -279,6 +279,7 @@ impl Parts<'_, '_> {
             word: fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
             attacker: hero,
             target,
             share: playing.factor,

@@ -272,6 +272,7 @@ pub(super) fn knock(
                     word: fight::Word::None,
                     ward: false,
                     object: false,
+                    weapon: None,
                 });
                 // Its dying clip at the rate 1.0 (`0x44DFE0`'s blows, #3141).
                 commands.entity(other).queue(stop).insert((
