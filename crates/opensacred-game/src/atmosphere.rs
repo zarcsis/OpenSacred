@@ -68,6 +68,22 @@ fn leave_loop(
     }
 }
 
+/// The fade-out duration when leaving the ambient loop: instant (`Duration::ZERO`) on a
+/// fight-music cut-in (`0x695E70`), else the peace stream's 7 s crossfade (`0x694510`).
+fn stop_fade_duration(cutting: bool) -> Duration {
+    if cutting { Duration::ZERO } else { FADE }
+}
+
+/// The stop tween when leaving the ambient loop ([`stop_fade_duration`]).
+fn stop_fade(cutting: bool) -> AudioTween {
+    let duration = stop_fade_duration(cutting);
+    if duration.is_zero() {
+        AudioTween::default()
+    } else {
+        AudioTween::linear(duration)
+    }
+}
+
 /// Plays the place's loop in the stream's ambient phase, where it was last left in calm, and lets
 /// it fall in the other (docs/decisions/sound.md, "Music crossfades use Kira's linear tween").
 pub fn choose(
@@ -81,7 +97,8 @@ pub fn choose(
     ),
     clock: Res<Clock>,
 ) {
-    // The music's phase or a spot loop: the loop falls.
+    // The music's phase, a fight's music, or a spot loop: the loop falls (at once on cut-ins).
+    let cutting = music.as_deref().is_some_and(crate::music::Music::cutting);
     let Some(music) = music.as_deref_mut().filter(|music| music.ambient()) else {
         if atmosphere.playing.take().is_some() {
             leave_loop(
@@ -89,7 +106,7 @@ pub fn choose(
                 music.as_deref_mut(),
                 (&instances, &sources),
             );
-            channel.stop().fade_out(AudioTween::linear(FADE));
+            channel.stop().fade_out(stop_fade(cutting));
         }
         return;
     };
@@ -183,7 +200,8 @@ impl Plugin for AtmospherePlugin {
             .add_systems(
                 Update,
                 choose
-                    .after(crate::music::alternate)
+                    .after(crate::music::fight)
+                    .before(crate::music::play)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(resource_exists::<Atmosphere>),
@@ -222,5 +240,138 @@ mod tests {
         assert!(atmo.loaded.is_empty());
         assert!(atmo.playing.is_none());
         assert!(atmo.heard.is_none());
+    }
+
+    #[test]
+    fn stop_fade_is_instant_on_cut_in_and_choose_runs_between_fight_and_play() {
+        use bevy::asset::AssetApp;
+        use bevy::state::app::AppExtStates;
+        use opensacred_data::sound::{Music as Track, Sound, SoundName};
+        use opensacred_data::world::{SectorEntry, World};
+        assert_eq!(stop_fade_duration(true), Duration::ZERO);
+        assert_eq!(stop_fade_duration(false), FADE);
+
+        // Verify schedule ordering: in a single frame where `music::fight` starts a cut-in
+        // (`fighting = Some(..), cut = true`), `atmosphere::choose` runs after `music::fight` and
+        // before `music::play`, observing `music.cutting() == true` and clearing `playing`/`heard`.
+        #[derive(Resource, Default)]
+        struct Observed(Option<bool>);
+
+        let names = [
+            (0x1980, "MUSIC_WOOD01"),
+            (6514, "ATMO_WOOD_DAY"),
+            (6530, "MUSIC_FIGHT01"),
+            (6531, "MUSIC_FIGHT02"),
+            (6532, "MUSIC_FIGHT03"),
+            (6533, "MUSIC_FIGHT04"),
+            (6534, "MUSIC_FIGHT05"),
+            (6535, "MUSIC_FIGHT06"),
+            (6536, "MUSIC_FIGHT07"),
+            (6537, "MUSIC_FIGHT08"),
+            (6538, "MUSIC_FIGHT09"),
+        ];
+        let sound = Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: names
+                .iter()
+                .map(|&(id, name)| Track {
+                    id: Some(id),
+                    name: name.to_owned(),
+                })
+                .collect(),
+            names: names
+                .iter()
+                .map(|&(id, name)| SoundName {
+                    id,
+                    name: format!("SOUND_FX_{name}"),
+                })
+                .collect(),
+        };
+        let world = World {
+            sectors: vec![SectorEntry {
+                x: 50,
+                y: 39,
+                id: 1,
+                file: String::new(),
+                area: 1,
+                music: 0x1980,
+                dungeon: false,
+                weather: Vec::new(),
+                nature: 0x40,
+                reach: None,
+            }],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let music = crate::music::Music::new(&world, &sound);
+        // Put the hero in a sector with music and ambient phase, with an active ambient loop.
+        let start = crate::iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .init_asset::<AudioSource>()
+        .insert_state(AppState::InGame)
+        .insert_state(crate::pause::Play::Running)
+        .add_plugins((crate::music::MusicPlugin, AtmospherePlugin))
+        .insert_resource(music)
+        .insert_resource(Atmosphere {
+            playing: Some("sound/atmo_wood_day.ogg".into()),
+            heard: Some((6514, Handle::default(), Handle::default())),
+            ..Atmosphere::default()
+        })
+        .insert_resource(Clock::at(12, 0))
+        .insert_resource(crate::voices::Engaged(9))
+        .init_resource::<Observed>()
+        .add_message::<crate::scripts::ScriptSound>()
+        .add_message::<crate::fight::Hit>()
+        .add_systems(
+            Update,
+            (|music: Res<crate::music::Music>, mut seen: ResMut<Observed>| {
+                seen.0 = Some(music.cutting());
+            })
+            .after(crate::music::fight)
+            .before(choose),
+        );
+        app.world_mut().spawn((
+            crate::hero::Body::standing(),
+            bevy::prelude::Transform::from_translation(start),
+            bevy::prelude::GlobalTransform::from_translation(start),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        for _ in 0..9 {
+            app.world_mut().spawn((
+                bevy::prelude::GlobalTransform::from_translation(start),
+                crate::ai::Mind::new(start, 0, (false, false), None, [100.0, 200.0], (33, 8)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+        }
+        // Frame 1 starts the peace stream; advance > 1 s so `fight` weighs and cuts in on frame 2.
+        // Run `Update` directly so `bevy_kira_audio`'s `PostUpdate` audio-output system is skipped
+        // in headless tests while exercising the exact `MusicPlugin` + `AtmospherePlugin` ordering.
+        app.world_mut().run_schedule(Update);
+        app.world_mut()
+            .resource_mut::<bevy::prelude::Time>()
+            .advance_by(Duration::from_secs(2));
+        app.world_mut().run_schedule(Update);
+        assert_eq!(app.world().resource::<Observed>().0, Some(true));
+        let atmo = app.world().resource::<Atmosphere>();
+        assert!(atmo.playing.is_none());
+        assert!(atmo.heard.is_none());
+        // `music::play` ran after `choose` and consumed `cut`.
+        assert!(!app.world().resource::<crate::music::Music>().cutting());
     }
 }

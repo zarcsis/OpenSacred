@@ -72,7 +72,7 @@ struct WaterCache {
 #[derive(Resource)]
 struct Ambience {
     since: f32,
-    sectors: HashMap<(u32, u32), u32>,
+    sectors: HashMap<(u32, u32), (u32, u8)>,
     region: u32,
     waits: HashMap<u32, f64>,
     dice: Rng,
@@ -93,7 +93,7 @@ impl Ambience {
                 .sectors
                 .iter()
                 .filter(|sector| sector.music != 0)
-                .map(|sector| ((sector.x, sector.y), sector.music))
+                .map(|sector| ((sector.x, sector.y), (sector.music, sector.area)))
                 .collect(),
             region: 0,
             waits: HashMap::new(),
@@ -167,13 +167,11 @@ fn water_volumes(d: f32) -> [Option<f32>; 3] {
 
 /// Plays the idle effects at each tick of 0.5 s.
 fn idle(
-    time: Res<Time>,
-    mut ambience: ResMut<Ambience>,
-    mut sfx: ResMut<Sfx>,
-    clock: Option<Res<Clock>>,
-    heroes: Query<&Transform, With<Body>>,
-    assets: Res<AssetServer>,
-    (audio, played): (Res<bevy_kira_audio::Audio>, Res<Played>),
+    (time, heroes): (Res<Time>, Query<&Transform, With<Body>>),
+    (mut ambience, mut sfx): (ResMut<Ambience>, ResMut<Sfx>),
+    (clock, music): (Option<Res<Clock>>, Option<Res<music::Music>>),
+    scripts: Option<NonSend<crate::scripts::Live>>,
+    (assets, audio, played): (Res<AssetServer>, Res<bevy_kira_audio::Audio>, Res<Played>),
 ) {
     let ambience = &mut *ambience;
     ambience.since += time.delta_secs();
@@ -183,13 +181,25 @@ fn idle(
     ambience.since = 0.0;
     let now = time.elapsed_secs_f64();
     ambience.waits.retain(|_, until| *until > now);
-    // The region's music, the last sector's of a music of its own (`+0x692`, which a sector
-    // without music leaves, `0x626915`).
-    if let Some(at) = heroes.iter().next()
-        && let Some(&id) = ambience
+    // The region's music, siege overrides applied (`+0x692`, which a sector without music leaves,
+    // `0x626915`, `0x67A7A0`).
+    let resolved = music.as_deref().and_then(music::Music::region).or_else(|| {
+        let at = heroes.iter().next()?;
+        let &(id, area) = ambience
             .sectors
-            .get(&music::sector_of(at.translation.x, at.translation.z))
-    {
+            .get(&music::sector_of(at.translation.x, at.translation.z))?;
+        let bits = |name: &str| {
+            let value = scripts.as_ref().map_or(0, |scripts| scripts.variable(name));
+            u32::from_le_bytes(value.to_le_bytes())
+        };
+        Some(music::music_of(
+            id,
+            area,
+            bits(music::SIEGES),
+            bits(music::CHANGES),
+        ))
+    });
+    if let Some(id) = resolved {
         if ambience.region != id {
             debug!("ambience: the region's music {id}");
         }
@@ -423,7 +433,7 @@ impl Plugin for AmbiencePlugin {
             .add_systems(OnExit(AppState::InGame), leave)
             .add_systems(
                 Update,
-                (idle, water)
+                (idle.after(music::alternate), water)
                     .run_if(resource_exists::<Ambience>)
                     .in_set(Playing)
                     .in_set(Unpaused),
@@ -457,5 +467,73 @@ mod tests {
         assert_eq!(water_volumes(20.0), [None, None, None]);
         let [tiny, normal, big] = water_volumes(1_500.0);
         assert_eq!((tiny, normal, big), (Some(0.4), Some(0.4), Some(1.0)));
+    }
+
+    #[test]
+    fn idle_applies_siege_overrides_to_region_music() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::Sound;
+        use opensacred_data::world::{SectorEntry, World};
+        let world = World {
+            sectors: vec![SectorEntry {
+                x: 50,
+                y: 39,
+                id: 1,
+                file: String::new(),
+                // Area 2 maps to region 2 (eligible for both military and undead siege overrides).
+                area: 2,
+                music: 0x1996,
+                dungeon: false,
+                weather: Vec::new(),
+                nature: 0x40,
+                reach: None,
+            }],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let sound = Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        };
+        let run = |lua: &str| {
+            let mut app = App::new();
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+            ))
+            .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+            .insert_resource(bevy_kira_audio::Audio::default())
+            .insert_resource(Sfx::new(&sound))
+            .insert_resource(Ambience::new(&world))
+            .insert_resource(Clock::at(12, 0))
+            .init_resource::<Played>()
+            .insert_non_send(crate::scripts::live_of(&[("global.luau", lua)]));
+            app.world_mut()
+                .non_send_mut::<crate::scripts::Live>()
+                .run_named("setup");
+            let start = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+            app.world_mut()
+                .spawn((Body::standing(), Transform::from_translation(start)));
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs(1));
+            app.world_mut().run_system_cached(idle).unwrap();
+            app.world().resource::<Ambience>().region
+        };
+        // Undead siege on region 2 (`RegionChange` bit 2 -> 6552, no regional effect).
+        let undead = run(
+            "local F = {}\nF[\"setup\"] = function()\n  set_var { _01 = \"RegionChange\", _0B = 4 }\nend\nreturn F",
+        );
+        assert_eq!(undead, 6552);
+        assert_eq!(regional(undead, Phase::Day, |_| 0), None);
+        // Military siege (`Globalchange1` bit 1 -> 6551, town regional effect).
+        let military = run(
+            "local F = {}\nF[\"setup\"] = function()\n  set_var { _01 = \"Globalchange1\", _0B = 2 }\nend\nreturn F",
+        );
+        assert_eq!(military, 6551);
+        assert_eq!(regional(military, Phase::Day, |_| 0), Some(16_200));
     }
 }
