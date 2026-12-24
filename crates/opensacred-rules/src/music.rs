@@ -432,6 +432,13 @@ impl Fight {
         self.mark = MARKED;
     }
 
+    /// Marks a fight's music as playing (`+0xAF4A = 1`, `0x695E70` called from `0x694FE0` in
+    /// `ATMOSPOT_ARENA_OUTDOOR` near type 689), so that leaving the fight (`Cue::End`) later ends
+    /// it.
+    pub fn start_playing(&mut self) {
+        self.playing = true;
+    }
+
     /// The end of its music that the scripts ask (`0x697710`: a `SetScriptSoundControle` of 1 and a
     /// jingle but the fanfares, outside the indoor arena; docs/re/sound.md, "Scripts and notices",
     /// #2912): whether one played, which no longer plays, the next held off as at its own end.
@@ -1519,5 +1526,15 @@ mod tests {
         let mut dice = Script::new(Vec::new());
         let mut fight = Fight::default();
         assert_eq!(second(&mut fight, &high, &mut dice), [Cue::WrongLevel]);
+    }
+
+    #[test]
+    fn start_playing_marks_fight_active_for_later_end() {
+        let mut fight = Fight::default();
+        assert!(!fight.playing());
+        fight.start_playing();
+        assert!(fight.playing());
+        assert!(fight.end());
+        assert!(!fight.playing());
     }
 }

@@ -656,7 +656,14 @@ fn last(
                 - crate::bodies::PutBack::of(put_back),
         );
         if corpse.creature == undead::FIRE_GHOUL {
-            commands.entity(entity).insert((BurnsAfterClip, destroyed));
+            // A fire ghoul kept by `LIES_ON` (`0x2000`, `0x53ECA0`, `0x542A14`) lies on without
+            // burning away.
+            if corpse.flags & LIES_ON != 0 {
+                commands.entity(entity).insert(destroyed);
+                debug!("undead: {entity}, a fire ghoul, lies on");
+            } else {
+                commands.entity(entity).insert((BurnsAfterClip, destroyed));
+            }
             continue;
         }
         if corpse.class != undead::CLASS {
@@ -1289,5 +1296,62 @@ mod tests {
         assert!(world.get::<Corpse>(plain).is_none());
         assert_eq!(world.get::<Visibility>(plain), Some(&Visibility::Hidden));
         assert_eq!(world.get::<Destroyed>(plain).map(|d| d.0), Some(0.0));
+    }
+
+    #[test]
+    fn fire_ghoul_with_lies_on_flag_does_not_burn_after_clip() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Messages<Play>>();
+        world.init_resource::<Messages<crate::body_parts::Burst>>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>();
+        world.insert_resource(Dice(crate::seed::dice(0)));
+        let corpse = |flags| Corpse {
+            creature: undead::FIRE_GHOUL,
+            class: 2,
+            dialogue: false,
+            level: None,
+            hostile: true,
+            flags,
+            spell: 0,
+        };
+        let clipless = || {
+            let mut dies = Dies::default();
+            dies.clipless = true;
+            dies
+        };
+        let kept = world
+            .spawn((
+                corpse(LIES_ON),
+                clipless(),
+                GlobalTransform::default(),
+                Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        let burns = world
+            .spawn((
+                corpse(0),
+                clipless(),
+                GlobalTransform::default(),
+                Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        world.run_system_once(last).expect("last deaths run");
+        assert!(world.get::<BurnsAfterClip>(kept).is_none());
+        assert!(world.get::<Destroyed>(kept).is_some());
+        assert!(world.get::<BurnsAfterClip>(burns).is_some());
+
+        world
+            .run_system_once(burn_after_clip)
+            .expect("burn_after_clip runs");
+        let played: Vec<_> = world
+            .resource_mut::<Messages<Play>>()
+            .drain()
+            .map(|p| (p.sound, p.at))
+            .collect();
+        assert_eq!(played, [(Of::Id(DIES_IN_FLAMES), Some(burns))]);
+        assert!(world.get::<Corpse>(kept).is_some());
+        assert!(world.get::<Corpse>(burns).is_none());
     }
 }

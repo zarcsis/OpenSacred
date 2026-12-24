@@ -4810,3 +4810,36 @@ fn flamer_burns_across_low_fences_and_outside_dungeon_triggers_via_flown_onto() 
     assert!(run_flamer(false, true, false));
     assert!(!run_flamer(false, true, true));
 }
+
+#[test]
+fn adrenaline_hum_includes_particle_fade_duration() {
+    // #6271 (`0x7946A0`, `0x761A20`, `0x794CE0`): Dark Elf 1047/1048's object 864 fades alpha
+    // at -800/s (255/800 = 0.31875 s) past the boon's seconds while `DELF_ADRENALIN_LOOP` loops.
+    let record = weapon_art(1047, [0.0; 2], [0.0; 2], ([30, 1], [1, 0]));
+    let mut stage = Stage::new(4, record);
+    let hero = stage.hero;
+    stage.play(Playing {
+        style: Style::Boon,
+        points: vec![0.1],
+        level: 1,
+        ..Playing::stand_in(hero)
+    });
+    stage.run(0.5, true);
+    let mut query = stage
+        .app
+        .world_mut()
+        .query::<(&crate::hums::Hum, &crate::spells::Fades, &ChildOf)>();
+    let fades: Vec<f32> = query
+        .iter(stage.app.world())
+        .filter(|(hum, _, parent)| hum.0 == ADRENALINE_LOOP && parent.parent() == hero)
+        .map(|(_, fades, _)| fades.0)
+        .collect();
+    assert_eq!(fades.len(), 2, "{fades:?}");
+    let expected = 31.0 + 255.0 / 800.0;
+    for duration in fades {
+        assert!(
+            (duration - expected).abs() < 1e-5,
+            "{duration} vs {expected}"
+        );
+    }
+}

@@ -578,8 +578,8 @@ pub(super) fn strike(
             // Blended in over its blend over its rate, its motion's own factor not in it, at most
             // 0.2 s (`0x593320`): a shot's, a gun's none as no creature takes the stance's bit;
             // a strike's, the first of its attack's or a chained one's.
+            let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
             let wanted = if strikes.shot.is_some() {
-                let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
                 opensacred_rules::minds::shot_blend(strikes.bolt, gun, false)
             } else {
                 opensacred_rules::minds::strike_blend(strikes.opens)
@@ -591,11 +591,30 @@ pub(super) fn strike(
             strikes.playing = Some((node, length.max(0.01), fractions));
             strikes.release = releases
                 .of(&clip)
-                .filter(|_| strikes.shot.is_some() && strikes.bolt.is_none());
-            // A shot's clip that starts fires a gun held (`0x4DD1FE`, `0x4DF442`; #1963); one of
-            // bolts fires none.
+                .filter(|_| strikes.shot.is_some() && !gun && strikes.bolt.is_none());
+            // A shot's clip that starts fires a gun held (`0x4DD1FE`, `0x4DF442`; #1963), which
+            // strikes at once (`0x4DD331`, `0x4EA6FD`); one of bolts fires none.
             if strikes.shot.is_some() && strikes.bolt.is_none() && !strikes.resumed {
                 fires.write(crate::sfx::Gunfire { shooter: entity });
+                if gun {
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: entity,
+                        air: None,
+                    });
+                    hits.write(fight::Hit {
+                        fixed: None,
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
+                        ward: false,
+                        object: false,
+                        weapon: None,
+                        attacker: entity,
+                        target: strikes.target,
+                        share: npc.hits.share,
+                        ranged: true,
+                        art: None,
+                    });
+                }
             }
             strikes.resumed = false;
             continue;
@@ -641,6 +660,7 @@ pub(super) fn strike(
             .unwrap_or_else(|| opensacred_rules::minds::loose_at(fractions[0]));
         let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
         let looses = strikes.shot.is_some()
+            && !gun
             && strikes.bolt.is_none()
             && !strikes.loosed
             && (due || done >= release);
@@ -649,12 +669,10 @@ pub(super) fn strike(
             blows.write(crate::sfx::Blow::Shot { shooter: entity });
             // Every bow or crossbow arrow release speaks `ATTACK` (`0x4DF06C` in `0x4DCB80`);
             // guns and bolts speak none.
-            if !gun {
-                lines.write(crate::voices::Speak {
-                    speaker: entity,
-                    group: crate::voices::ATTACK,
-                });
-            }
+            lines.write(crate::voices::Speak {
+                speaker: entity,
+                group: crate::voices::ATTACK,
+            });
             shots.write(arrows::Loose {
                 shooter: entity,
                 target: strikes.target,

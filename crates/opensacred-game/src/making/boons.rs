@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// Alpha fade duration (`255 / 800 = 0.31875 s`) of Dark Elf object 864 past the boon's seconds,
+/// during which `DELF_ADRENALIN_LOOP` continues looping (`0x7946A0`, `0x761A20`, `0x794CE0`).
+const ADRENALINE_FADE: f32 = 255.0 / 800.0;
+
 /// A boon, the frenzy, the bolts, the glance, a ward or a form: its effects on the hero at its
 /// point, and its regeneration (`0x506770`).
 pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
@@ -166,7 +170,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 for hand in ["Bip01 L Finger3", "Bip01 R Finger3"] {
                     commands.entity(hero).with_child((
                         crate::hums::Hum(ADRENALINE_LOOP),
-                        crate::spells::Fades(seconds),
+                        crate::spells::Fades(seconds + ADRENALINE_FADE),
                         Transform::default(),
                     ));
                     commands.spawn(crate::dark_sights::sight(crate::dark_sights::Sight {

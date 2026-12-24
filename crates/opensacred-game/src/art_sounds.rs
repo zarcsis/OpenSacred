@@ -80,6 +80,16 @@ pub fn act(spell: u16) -> &'static [u32] {
     }
 }
 
+/// The rate factor of the act sound of the spell `spell` (`0x522480`): spell 50 (`VAMP_SPRUNG_HIT`,
+/// 2084) plays at `0.49 + 0.02·u` (`0x527751`–`0x527788`), every other spell at fixed `0.5`.
+pub fn act_rate(spell: u16) -> (f32, Roll) {
+    if spell == 50 {
+        (0.49, Roll::Share(0.02))
+    } else {
+        (0.5, Roll::None)
+    }
+}
+
 /// The own cry of the art `art` as it starts, one of the sounds at even odds (`0x6828E0`, posted
 /// by `0x4FD0F0` at `0x4FD87A`, `0x4FDE34`, `0x4FE630`): the jump into the pack, the neck
 /// breakers, the hand of god for a maker of the type `maker` 2, the Gladiator, and the aura for
@@ -208,8 +218,13 @@ fn starts(
 /// The sounds of the spells as they act, at their casters.
 fn acts(mut acts: MessageReader<Acts>, mut sounds: MessageWriter<Play>) {
     for act in acts.read() {
+        let rate = act_rate(act.spell);
         for &id in self::act(act.spell) {
-            play(&mut sounds, id, act.caster);
+            sounds.write(Play {
+                sound: Of::Id(id),
+                at: Some(act.caster),
+                rate,
+            });
         }
     }
 }
@@ -236,6 +251,32 @@ mod tests {
         assert_eq!(act(13), [2041]);
         assert_eq!(act(71), [2095, 2064]);
         assert!(act(5).is_empty());
+        assert_eq!(act_rate(50), (0.49, Roll::Share(0.02)));
+        assert_eq!(act_rate(13), (0.5, Roll::None));
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Acts>()
+            .add_message::<Play>()
+            .add_systems(Update, acts);
+        let caster = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(Acts {
+            caster,
+            spell: 50,
+            level: 1,
+            target: caster,
+            point: Vec3::ZERO,
+        });
+        app.update();
+        let played: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<Play>>()
+            .drain()
+            .collect();
+        assert_eq!(played.len(), 1);
+        assert_eq!(played[0].sound, Of::Id(2084));
+        assert_eq!(played[0].at, Some(caster));
+        assert_eq!(played[0].rate, (0.49, Roll::Share(0.02)));
     }
 
     #[test]
