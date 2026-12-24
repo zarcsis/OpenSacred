@@ -688,7 +688,11 @@ fn choose(
                     .as_deref()
                     .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
                 // The line of the straight way's test with the flyer's flag (`0x51D840`, #3358).
-                let flown = |cell| heights.flown_onto(cell, level, dungeon);
+                let flown = |cell| {
+                    heights
+                        .straight_level(cell, level)
+                        .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
+                };
                 if !mortar {
                     return crate::making::point_reached(
                         (here, level),

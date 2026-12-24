@@ -1950,7 +1950,11 @@ fn fly(
                         hero.translation.xz(),
                         transform.translation.xz(),
                         |cell| pass.open(&heights, cell, hero_level),
-                        |cell| pass.passes(&heights, crowd.as_deref(), cell, hero_level),
+                        |cell| {
+                            heights
+                                .straight_level(cell, hero_level)
+                                .is_some_and(|at| pass.passes(&heights, crowd.as_deref(), cell, at))
+                        },
                     )
                 }
             {

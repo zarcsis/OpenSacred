@@ -836,7 +836,8 @@ pub const PASS_CAGES: u32 = 10;
 pub const DASHER: u32 = 56;
 /// Its dash's decision: one tick in [`DASH_ONE_IN`] (`rand() % 11` of 0, `0x4D5B77`), its target
 /// farther than [`DASH_FROM`] and nearer than [`DASH_TO`] (`0x5370B0`), with a straight way to it
-/// that the creatures on it block ([`Pursuit::way`]).
+/// tested against terrain and triggers with own id (skipping creatures, `0x4D5B20`,
+/// [`Pursuit::way`]).
 const DASH_ONE_IN: u32 = 11;
 pub const DASH_FROM: f32 = 150.0;
 pub const DASH_TO: f32 = 700.0;
@@ -5647,8 +5648,9 @@ pub struct Pursuit {
     /// the melee's decision strikes it only so, and else comes on, its way through the door
     /// (docs/re/fight.md, "Across a building's levels", #3852).
     pub levels_meet: bool,
-    /// Whether a straight way leads to its target that the creatures on it block but the target
-    /// (`0x4FCC80`, its flag 0), which the dash's type alone asks ([`DASHER`], #4133).
+    /// Whether a straight way leads to its target tested with own id and flag 0 (terrain and
+    /// triggers only, skipping creatures, `0x4D5B20`, `0x4FCC80`), which the dash's type alone
+    /// asks ([`DASHER`], #4133).
     pub way: bool,
     /// Where its target is a player's hero held by a knock-back (`+0x200` bit `0x40000`), the
     /// chance in 1,000 at a tick that it stands off from it (`SleepIdleSetIdleChance`,

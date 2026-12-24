@@ -553,6 +553,11 @@ fn radius(item: &Item) -> u16 {
 pub struct Dungeons(HashSet<(u32, u32)>);
 
 impl Dungeons {
+    #[cfg(test)]
+    pub(crate) fn with_sectors(sectors: impl IntoIterator<Item = (u32, u32)>) -> Self {
+        Self(sectors.into_iter().collect())
+    }
+
     pub fn of(world: &World) -> Self {
         Self(
             world

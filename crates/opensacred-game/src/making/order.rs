@@ -142,7 +142,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     {
         let level = body.level();
         let walkable = |cell| heights.walkable_on(cell, level);
-        let flown = |cell| heights.flown_onto(cell, level, dungeon);
+        let flown = |cell| {
+            heights
+                .straight_level(cell, level)
+                .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
+        };
         if !point_reached((here, level), (point, level), (flown, walkable)) {
             info!(
                 "making: no straight way leads to {}'s point, or it may not be stood on",
@@ -274,7 +278,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         };
         let at = at.translation();
         if (at - here).xz().length() > arts::RAISES_WITHIN
-            || !crate::paths::clear(here.xz(), at.xz(), |cell| heights.walkable_on(cell, level))
+            || !crate::paths::straight(here.xz(), at.xz(), |cell| {
+                heights
+                    .straight_level(cell, level)
+                    .is_some_and(|at| heights.walkable_on(cell, at))
+            })
         {
             info!(
                 "making: {}'s dead creature lies too far or out of the way",
@@ -296,7 +304,9 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         let point = aimed.or_else(|| making.point.map(|point| (point, level)));
         let reaches = point.is_some_and(|point| {
             mortar_reaches((here, level), point, dungeon, |cell| {
-                heights.flown_onto(cell, level, dungeon)
+                heights
+                    .straight_level(cell, level)
+                    .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
             })
         });
         if !reaches {
@@ -429,8 +439,10 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                     .map(|[x, z]| Vec3::new(x, here.y, z))
                     .find(|point| {
                         heights.walkable_on(crate::paths::cell_of(point.x, point.z), floor)
-                            && crate::paths::clear(here.xz(), point.xz(), |cell| {
-                                heights.walkable_on(cell, floor)
+                            && crate::paths::straight(here.xz(), point.xz(), |cell| {
+                                heights
+                                    .straight_level(cell, floor)
+                                    .is_some_and(|at| heights.walkable_on(cell, at))
                             })
                     });
                 match point {
@@ -863,9 +875,13 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // along its longer axis, where she may stand, else at its point (`0x50F6AD`).
         let aimed = making.point.unwrap_or(point);
         let floor = body.level();
-        let walkable = |cell| heights.walkable_on(cell, floor);
-        let stands = |at: Vec3| walkable(crate::paths::cell_of(at.x, at.z));
-        if !stands(aimed) || !crate::paths::clear(here.xz(), aimed.xz(), walkable) {
+        let stands = |at: Vec3| heights.walkable_on(crate::paths::cell_of(at.x, at.z), floor);
+        let straight_walkable = |cell| {
+            heights
+                .straight_level(cell, floor)
+                .is_some_and(|at| heights.walkable_on(cell, at))
+        };
+        if !stands(aimed) || !crate::paths::straight(here.xz(), aimed.xz(), straight_walkable) {
             info!(
                 "making: the dash's point {:?} from {:?} has no straight way or may not \
                  be stood on",
@@ -888,7 +904,11 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         // `0x51B65D`, #3173).
         let level = body.level();
         let walkable = |cell| heights.walkable_on(cell, level);
-        let flown = |cell| heights.flown_onto(cell, level, dungeon);
+        let flown = |cell| {
+            heights
+                .straight_level(cell, level)
+                .is_some_and(|at| heights.flown_onto(cell, at, dungeon))
+        };
         if !point_reached((here, level), (point, level), (flown, walkable)) {
             info!("making: no straight way for the jump or the charge to its target");
             // Ended, it still reaches its executor's switch, which streaks its weapons

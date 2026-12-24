@@ -367,7 +367,11 @@ fn search(
         let reached = reaches(
             transform.translation.xz(),
             event_point(cell, stash.boxed),
-            |cell| heights.walkable_on(cell, level),
+            |cell| {
+                heights
+                    .straight_level(cell, level)
+                    .is_some_and(|at| heights.walkable_on(cell, at))
+            },
         );
         commands.queue(move |world: &mut World| {
             let anywhere = world.get_non_send::<Live>().is_some_and(|live| {

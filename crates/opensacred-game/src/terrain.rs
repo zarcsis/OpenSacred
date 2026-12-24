@@ -1142,6 +1142,17 @@ impl Heights {
         }
     }
 
+    /// Resolves `cell` for a straight-line test (`0x4FCC80` through `0x4F7DD0` and `0x6354D0`)
+    /// starting at `level`: uses [`Self::line_level`] when `level` belongs to a loaded building
+    /// floor, and preserves `level` directly otherwise (on the ground or on synthetic test layers
+    /// without building floor metadata).
+    pub fn straight_level(&self, cell: (i32, i32), level: Level) -> Option<Level> {
+        match self.floor(level) {
+            Some((_, floor)) => self.line_level(cell, usize::from(floor)),
+            None => Some(level),
+        }
+    }
+
     /// The floor of a level, from 1, 0 for the ground.
     pub fn floor_number(&self, level: Level) -> usize {
         self.floor(level).map_or(0, |(_, floor)| usize::from(floor))

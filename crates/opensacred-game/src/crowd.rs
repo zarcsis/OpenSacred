@@ -133,16 +133,6 @@ impl Crowd {
         self.stops_inner(cell, level, (hero, !riding, !riding), Some(goal))
     }
 
-    /// Whether any creature other than `spared` stops a creature's step into `cell` at `level`
-    /// (`0x4D9995`, docs/re/ai.md, "The hornets and the larvae"): every creature that stops an
-    /// NPC stops the line, including the caller itself, sparing only `spared`.
-    pub fn stops_except(&self, cell: Cell, level: Level, spared: Entity) -> bool {
-        self.cells.get(&(cell, level)).is_some_and(|here| {
-            here.iter()
-                .any(|standing| standing.entity != spared && standing.way.stops_step(false))
-        })
-    }
-
     /// Whether another creature than `entity` stands in `cell` at `level`, the hero among them: a
     /// place free of the creatures, as the places about the hero and the fills' ask it.
     pub fn crowded(&self, cell: Cell, level: Level, entity: Entity) -> bool {

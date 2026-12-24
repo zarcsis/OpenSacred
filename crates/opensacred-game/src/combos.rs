@@ -547,7 +547,11 @@ fn steps(
     let floor = body.level();
     let reaches = |to: Vec3| {
         heights.as_deref().is_some_and(|heights| {
-            crate::paths::straight(here.xz(), to.xz(), |cell| heights.walkable_on(cell, floor))
+            crate::paths::straight(here.xz(), to.xz(), |cell| {
+                heights
+                    .straight_level(cell, floor)
+                    .is_some_and(|at| heights.walkable_on(cell, at))
+            })
         })
     };
     let hero_level = experience

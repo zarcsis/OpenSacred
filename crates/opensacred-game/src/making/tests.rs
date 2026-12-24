@@ -4549,3 +4549,250 @@ fn vampiress_dash_preserves_floor_two_and_marks_intermediate_transition_cells() 
     assert_eq!(body.level(), None);
     assert!(body.just_placed());
 }
+
+#[test]
+fn straight_line_from_building_floor_one_reaches_ground_outside_via_line_level() {
+    // #6137: `paths::straight` callers starting on a building floor resolve each cell through
+    // `Heights::straight_level` (`Heights::line_level`), so a line from floor 1 of
+    // `Heights::built_house()` out through the open doorway onto the ground passes, while a line
+    // from floor 2 onto ground resolves to ground and onto a 1-floor building closes.
+    let house = crate::terrain::Heights::built_house();
+    let floor1 = Some((0, 0, 1));
+    let inside = crate::iso::ground(5.5, 5.5);
+    let outside = crate::iso::ground(5.5, 9.5);
+    assert!(in_sight(inside, outside, floor1, (&house, false)));
+    assert!(first_run_way(
+        (inside, floor1),
+        outside,
+        false,
+        (&house, false),
+        |cell, level| house.walkable_on(cell, level),
+    ));
+    let two = crate::terrain::tests::two_floors();
+    let floor2 = Some((0, 0, 2));
+    assert_eq!(two.straight_level((5, 5), floor2), Some(floor2));
+    assert_eq!(two.straight_level((5, 9), floor2), Some(None));
+}
+
+#[test]
+fn awakening_and_dash_step_around_single_closed_cell_via_straight() {
+    // #6140: `making/order.rs` uses `paths::straight` (`0x4FCC80`) for awakening (1034) and
+    // Vampiress dash (1028), stepping around a single isolated closed cell with open neighbours
+    // while still rejecting a 3-cell wall.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let make_heights = |full_wall: bool| {
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ];
+        cells[5 * SIDE + 5].ground = 0x41;
+        if full_wall {
+            cells[4 * SIDE + 5].ground = 0x41;
+            cells[6 * SIDE + 5].ground = 0x41;
+        }
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let here = crate::iso::ground(3.5, 5.5);
+    let target_pt = crate::iso::ground(7.5, 5.5);
+
+    // 1. Awakening (1034, Style::Raise)
+    let check_raise = |full_wall: bool| {
+        let mut stage = Stage::new(arts::VAMPIRESS_BY_DAY, plain_weapon_art(1034));
+        stage.app.insert_resource(make_heights(full_wall));
+        let mut clips = Clips::played_by(stage.player);
+        clips.arts.push(crate::hero::ArtNode {
+            style: Style::Raise,
+            node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+            clip: Some(
+                stage
+                    .app
+                    .world_mut()
+                    .resource_mut::<Assets<AnimationClip>>()
+                    .add(AnimationClip::default()),
+            ),
+            points: vec![0.5],
+            rate: 1.0,
+            fixed: false,
+            cast: false,
+            halved: false,
+            blend: 0.0,
+        });
+        stage.app.insert_resource(clips);
+        stage
+            .app
+            .world_mut()
+            .entity_mut(stage.hero)
+            .insert(Transform::from_translation(here));
+        let corpse = stage
+            .app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(target_pt),
+                crate::npcs::Corpse {
+                    creature: 76,
+                    class: 2,
+                    dialogue: false,
+                    level: None,
+                    hostile: true,
+                    flags: 0,
+                    spell: 0,
+                },
+            ))
+            .id();
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art: 1034,
+            target: corpse,
+            point: None,
+            level: None,
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        stage.playing().is_some()
+    };
+    assert!(check_raise(false));
+    assert!(!check_raise(true));
+
+    // 2. Vampiress Dash (1028, Style::Dash)
+    let check_dash = |full_wall: bool| {
+        let mut stage = Stage::new(
+            arts::VAMPIRESS_BY_DAY,
+            weapon_art(1028, [400.0, 25.0], [0.0, 0.0], ([0; 2], [0; 2])),
+        );
+        stage.app.insert_resource(make_heights(full_wall));
+        let mut clips = Clips::played_by(stage.player);
+        clips.arts.push(crate::hero::ArtNode {
+            style: Style::Dash,
+            node: Some(AnimationNodeIndex::new(STAGE_NODE)),
+            clip: Some(
+                stage
+                    .app
+                    .world_mut()
+                    .resource_mut::<Assets<AnimationClip>>()
+                    .add(AnimationClip::default()),
+            ),
+            points: vec![0.5],
+            rate: 1.0,
+            fixed: false,
+            cast: false,
+            halved: false,
+            blend: 0.0,
+        });
+        stage.app.insert_resource(clips);
+        stage
+            .app
+            .world_mut()
+            .entity_mut(stage.hero)
+            .insert(Transform::from_translation(here));
+        let hero = stage.hero;
+        stage.app.world_mut().entity_mut(hero).insert(Making {
+            art: 1028,
+            target: hero,
+            point: Some(target_pt),
+            level: None,
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        stage.playing().is_some()
+    };
+    assert!(check_dash(false));
+    assert!(!check_dash(true));
+}
+
+#[test]
+fn flamer_burns_across_low_fences_and_outside_dungeon_triggers_via_flown_onto() {
+    // #6141 (`0x517027`): Dwarf flamethrower target gathering uses `flown_onto` (flag 1), so
+    // flames burn hostiles behind 2 consecutive low-fence cells (`0x42`, heights < 2) and behind
+    // 2 consecutive closed ground triggers outside a dungeon, while closed triggers block inside
+    // a dungeon.
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let run_flamer = |low_fence: bool, closed_triggers: bool, in_dungeon: bool| {
+        let record = weapon_art(1085, [0.0; 2], [9.0, 13.5], ([3, 0], [1, 0]));
+        let mut stage = Stage::new(8, record);
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ];
+        if low_fence {
+            cells[5 * SIDE + 4].ground = 0x42;
+            cells[5 * SIDE + 5].ground = 0x42;
+        }
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        if closed_triggers {
+            heights.occupy((4, 5), None);
+            heights.occupy((5, 5), None);
+        }
+        stage.app.insert_resource(heights);
+        stage.app.insert_resource(if in_dungeon {
+            crate::daynight::Dungeons::with_sectors([(0, 0)])
+        } else {
+            crate::daynight::Dungeons::default()
+        });
+        let here = crate::iso::ground(2.5, 5.5);
+        let foe_at = crate::iso::ground(6.5, 5.5);
+        let hero = stage.hero;
+        stage
+            .app
+            .world_mut()
+            .entity_mut(hero)
+            .insert(Transform::from_translation(here));
+        let foe = stage.creature(foe_at, true, 40);
+        stage.app.world_mut().entity_mut(foe).insert((
+            crate::crowd::InTheWay::of(0, 0, None),
+            crate::arrows::Size(20.0),
+        ));
+        stage.play(Playing {
+            style: Style::Flamer,
+            points: vec![0.1],
+            level: 1,
+            ..Playing::stand_in(hero)
+        });
+        stage.run(0.5, true);
+        stage
+            .app
+            .world()
+            .get::<crate::burns::Burns>(hero)
+            .is_some_and(|burns| burns.burning().iter().any(|&(on, _)| on == foe))
+    };
+    assert!(run_flamer(true, false, false));
+    assert!(run_flamer(false, true, false));
+    assert!(!run_flamer(false, true, true));
+}
