@@ -118,8 +118,9 @@ pub struct Music {
     places: Places,
     /// Until when the stream's crossfade runs, in the game's time.
     fading: Duration,
-    /// Whether the last frame was of the dusk or the night.
-    dark: bool,
+    /// The phase of the day at the last frame, so both Dusk (`(3, 2)`) and Night (`(3, 3)`) ask
+    /// for the ambient loop once on entry (`0x691310`).
+    day_phase: Option<daynight::Phase>,
     /// Whether the hero stands in a sector of a spot loop.
     spot: bool,
     /// The sector the hero stood in at the last frame.
@@ -205,7 +206,7 @@ impl Music {
             stream: Stream::default(),
             places: Places::default(),
             fading: Duration::ZERO,
-            dark: false,
+            day_phase: None,
             spot: false,
             sector: None,
             scripted: None,
@@ -610,15 +611,13 @@ pub fn alternate(
             .is_some_and(|id| music.tracks.contains_key(&id));
     // The dusk's and the night's events ask for the ambient loop (`0x691310`), and a music that
     // cannot open does in its phase; where the place has no loop, the music plays on.
-    let dark = matches!(
-        clock.phase(),
-        daynight::Phase::Dusk | daynight::Phase::Night
-    );
+    let day_phase = clock.phase();
+    let dark = matches!(day_phase, daynight::Phase::Dusk | daynight::Phase::Night);
     let has_loop = music.place_loop(dark).is_some();
-    if (dark && !music.dark) || (!has_music && !music.spot) {
+    if (dark && music.day_phase != Some(day_phase)) || (!has_music && !music.spot) {
         music.stream.now();
     }
-    music.dark = dark;
+    music.day_phase = Some(day_phase);
     let crossfading = now < music.fading;
     let seconds = f64::from(time.delta_secs());
     // A fight's music holds the cycle, its timer counting on (`+0xAF28`).
@@ -867,14 +866,15 @@ pub fn fight(
                 debug!("music: the fight's music ends");
                 music.fighting = None;
                 music.stream.after_fight();
-                let dark = matches!(
-                    clock.phase(),
-                    daynight::Phase::Dusk | daynight::Phase::Night
-                );
-                let back = music.stream.phase() == Some(Phase::Music) && !dark;
+                // `0x697710` checks `+0xA34 != 2` (Night alone): at Dusk it restores region music
+                // and entering Night later asks for the ambient loop (`(3, 3)`).
+                let night = clock.phase() == daynight::Phase::Night;
+                let back = music.stream.phase() == Some(Phase::Music) && !night;
                 if back {
                     // Not followed (#6240): fall back to a random PEACE variant (0x4261D0(1, 0), 0x697730) when a fight ends by day in Phase::Music with no region music.
                     music.stream.music_opens();
+                } else if night && !music.stream.controlled() && music.place_loop(true).is_some() {
+                    music.stream.hush();
                 }
                 if !back && music.dice.below(2) == 1 {
                     music.jingle((1, FIGHT_OVER), (&once, &played), &assets);
@@ -1053,5 +1053,158 @@ mod tests {
         assert_eq!(sector_of(start.x, start.z), (50, 39));
         let corner = iso::ground(51.0 * 64.0, 40.0 * 64.0);
         assert_eq!(sector_of(corner.x + 0.01, corner.z + 0.01), (51, 40));
+    }
+
+    #[test]
+    fn fight_ending_at_night_switches_from_music_phase_to_ambient_loop() {
+        use bevy::asset::AssetApp;
+        let mut music = music();
+        // Sector (50, 39) with MUSIC_WOOD01 (0x1980) and nature 0x40 (has night ambient loop).
+        music.sectors.insert((50, 39), (0x1980, 1, 0x40));
+        music.tracks.insert(0x1980, "sound/music_wood01.ogg".into());
+        music
+            .tracks
+            .insert(6515, "sound/atmo_wood_night.ogg".into());
+        music.stream.begin(0);
+        music.stand((50, 39), Some((0x1980, 0x40)));
+        assert_eq!(music.stream.plays(), Some(Phase::Music));
+        // Fight begins by day, then night falls while fighting, and the fight ends at night.
+        music.fighting = Some(6530);
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Once>::default())
+        .init_resource::<Played>()
+        .insert_resource(music)
+        .insert_resource(Clock::at(23, 0))
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (alternate, fight).chain());
+        let start = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+        app.world_mut().spawn((
+            hero::Body::standing(),
+            Transform::from_translation(start),
+            GlobalTransform::from_translation(start),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        // Put Fight into playing state via 9 striking foes so calm ends it with Cue::End.
+        {
+            let mut m = app.world_mut().resource_mut::<Music>();
+            let mut dice = opensacred_rules::spawning::Rng::of(0, 0, 1);
+            let foes = [opensacred_rules::music::Foe {
+                distance: 100,
+                level: 1,
+                strikes: 100,
+                ..opensacred_rules::music::Foe::default()
+            }; 9];
+            let scene = opensacred_rules::music::Scene {
+                foes: &foes,
+                hero: 1,
+                engaged: 9,
+                phase: Phase::Music,
+                once: false,
+                siege: false,
+                difficulty: 0,
+                calm: false,
+                silent: false,
+            };
+            let cues = m.fight.update(1.1, &scene, false, &mut dice);
+            assert!(cues.iter().any(|c| matches!(c, Cue::Fight(..))), "{cues:?}");
+            assert!(m.fight.playing());
+        }
+        // Advance at night with no foes: Cue::End fires and must switch stream to Phase::Ambient.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(2));
+        app.update();
+        assert_eq!(app.world().resource::<Music>().fighting, None);
+        assert_eq!(
+            app.world().resource::<Music>().stream.plays(),
+            Some(Phase::Ambient)
+        );
+    }
+
+    #[test]
+    fn fight_ending_at_dusk_restores_music_and_entering_night_switches_to_ambient() {
+        use bevy::asset::AssetApp;
+        let mut music = music();
+        music.sectors.insert((50, 39), (0x1980, 1, 0x40));
+        music.tracks.insert(0x1980, "sound/music_wood01.ogg".into());
+        music
+            .tracks
+            .insert(6515, "sound/atmo_wood_night.ogg".into());
+        music.stream.begin(0);
+        music.stand((50, 39), Some((0x1980, 0x40)));
+        music.fighting = Some(6530);
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Once>::default())
+        .init_resource::<Played>()
+        .insert_resource(music)
+        // 19:00 is Dusk (`daynight::Phase::Dusk`).
+        .insert_resource(Clock::at(19, 0))
+        .add_message::<crate::fight::Hit>()
+        .add_systems(Update, (alternate, fight).chain());
+        let start = iso::ground(50.0 * 64.0 + 10.0, 39.0 * 64.0 + 10.0);
+        app.world_mut().spawn((
+            hero::Body::standing(),
+            Transform::from_translation(start),
+            GlobalTransform::from_translation(start),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        {
+            let mut m = app.world_mut().resource_mut::<Music>();
+            let mut dice = opensacred_rules::spawning::Rng::of(0, 0, 1);
+            let foes = [opensacred_rules::music::Foe {
+                distance: 100,
+                level: 1,
+                strikes: 100,
+                ..opensacred_rules::music::Foe::default()
+            }; 9];
+            let scene = opensacred_rules::music::Scene {
+                foes: &foes,
+                hero: 1,
+                engaged: 9,
+                phase: Phase::Music,
+                once: false,
+                siege: false,
+                difficulty: 0,
+                calm: false,
+                silent: false,
+            };
+            let cues = m.fight.update(1.1, &scene, false, &mut dice);
+            assert!(cues.iter().any(|c| matches!(c, Cue::Fight(..))));
+        }
+        // At Dusk, Cue::End restores Phase::Music (`0x697710`: `+0xA34 != 2`).
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(2));
+        app.update();
+        assert_eq!(app.world().resource::<Music>().fighting, None);
+        assert_eq!(
+            app.world().resource::<Music>().stream.plays(),
+            Some(Phase::Music)
+        );
+        // Entering Night from Dusk fires `stream.now()` (`(3, 3)`) and switches to Phase::Ambient.
+        *app.world_mut().resource_mut::<Clock>() = Clock::at(23, 0);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Music>().stream.plays(),
+            Some(Phase::Ambient)
+        );
     }
 }

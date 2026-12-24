@@ -80,7 +80,7 @@ pub(super) fn ball(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     sounds.write(crate::sfx::Play {
         sound: crate::sfx::Of::Id(BALL_SOUND),
         at: Some(entity),
-        rate: (1.0, crate::sfx::Roll::None),
+        rate: (0.5, crate::sfx::Roll::None),
     });
 }
 

@@ -1215,3 +1215,69 @@ fn a_goblin_mages_ball_breaks_at_a_cell_that_may_not_be_passed() {
         .count();
     assert_eq!(summons, 0);
 }
+
+#[test]
+fn goblin_mage_ball_plays_wurfcast_at_unity_rate_factor() {
+    let spell = opensacred_data::tables::Spell {
+        id: BALL,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[10, 0]; 3],
+        caps: [0; 3],
+        element: 1,
+        classes: 0,
+        flags: 0,
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![spell],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        })
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::spits::Spat>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_systems(Update, act);
+    let here = crate::iso::ground(1.5, 0.5);
+    let point = crate::iso::ground(4.5, 0.5);
+    let target = app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(point))
+        .id();
+    let caster = app
+        .world_mut()
+        .spawn((
+            Casting::new(BALL, 0, target, point),
+            ClipActs,
+            Transform::from_translation(here),
+            Mind::new(here, 0, (true, false), None, [70.0, 180.0], (127, 10)),
+            InTheWay::of(2, 0, None),
+        ))
+        .id();
+    app.update();
+    let plays: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::Play>>()
+        .drain()
+        .collect();
+    assert_eq!(plays.len(), 1);
+    assert_eq!(plays[0].sound, crate::sfx::Of::Id(balls::BALL_SOUND));
+    assert_eq!(plays[0].at, Some(caster));
+    assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
+}

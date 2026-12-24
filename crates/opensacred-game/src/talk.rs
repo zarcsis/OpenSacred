@@ -1060,7 +1060,7 @@ fn effect_at(world: &mut World, sound: &str, speaker: Option<Entity>) {
     world.write_message(crate::sfx::Play {
         sound: crate::sfx::Of::Id(id),
         at: speaker,
-        rate: (1.0, crate::sfx::Roll::None),
+        rate: (0.5, crate::sfx::Roll::None),
     });
 }
 
@@ -2955,5 +2955,31 @@ mod tests {
         assert_eq!(pieces[5].2.top, Val::Px(-11.0));
         assert_eq!(pieces[6].2.bottom, Val::Px(-10.0));
         assert_eq!(pieces[7].2.bottom, Val::Px(-10.0));
+    }
+
+    #[test]
+    fn effect_at_plays_sfx_lines_at_unity_rate_factor() {
+        use opensacred_data::sound::{Sound, SoundName};
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.insert_resource(Sfx::new(&Sound {
+            samples: vec![9001],
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: vec![SoundName {
+                id: 9001,
+                name: "SOUND_FX_BELL_SFX".into(),
+            }],
+        }));
+        let speaker = world.spawn_empty().id();
+        effect_at(&mut world, "BELL_SFX", Some(speaker));
+        let plays: Vec<_> = world
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .drain()
+            .collect();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].sound, crate::sfx::Of::Id(9001));
+        assert_eq!(plays[0].at, Some(speaker));
+        assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
     }
 }

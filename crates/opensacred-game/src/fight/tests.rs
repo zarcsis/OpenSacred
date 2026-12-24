@@ -2664,6 +2664,63 @@ fn the_multi_shot_lowers_every_hit_of_its_bearer_with_a_bow_in_hand_once() {
 }
 
 #[test]
+fn lethal_and_non_lethal_hits_emit_speak_hit_using_pre_hit_health() {
+    let run = |current: u32, most: u32, dmg: f32| -> Vec<crate::voices::Speak> {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = world
+            .spawn((
+                fighter(200.0, 10.0, 20.0),
+                Holding::default(),
+                Body::standing(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 8),
+        );
+        mind.side = 8;
+        let target = world
+            .spawn((
+                fighter(10.0, 10.0, 20.0),
+                Health {
+                    current,
+                    most,
+                    level: 1,
+                },
+                mind,
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.write_message(Hit {
+            ..hit_of(hero, target, Some([dmg, 0.0, 0.0, 0.0]))
+        });
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<crate::voices::Speak>>()
+            .drain()
+            .collect()
+    };
+    // 5/10 -> 0/10 (50% pre-hit): lethal hit still emits NORMAL_HIT (Sharifa, docs/re/sound.md).
+    let lethal_normal = run(5, 10, 50.0);
+    assert_eq!(lethal_normal.len(), 1);
+    assert_eq!(lethal_normal[0].group, crate::voices::NORMAL_HIT);
+    // 30/100 -> 20/100 (30% pre-hit, 20% post-hit): uses pre-hit 30% -> NORMAL_HIT.
+    let non_lethal = run(30, 100, 10.0);
+    assert_eq!(non_lethal.len(), 1);
+    assert_eq!(non_lethal[0].group, crate::voices::NORMAL_HIT);
+    // 25/100 -> 0/100 (25% pre-hit < 26%): lethal hit emits CRITICAL_HIT.
+    let lethal_crit = run(25, 100, 50.0);
+    assert_eq!(lethal_crit.len(), 1);
+    assert_eq!(lethal_crit[0].group, crate::voices::CRITICAL_HIT);
+}
+
+#[test]
 fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_goblin_nothing() {
     // docs/re/fight.md, "The hero's levels" (seen): on bronze a flying lizard 35 of level 4 that
     // killed the hero of level 1 earned 1,466; a goblin warrior 76 of level 4 nothing.

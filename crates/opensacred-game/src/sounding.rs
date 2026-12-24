@@ -105,6 +105,12 @@ impl Sounding {
             .is_some_and(|line| line.channel == TypeId::of::<T>())
     }
 
+    /// The playback rate kept for `instance` under the fixed step, for tests.
+    #[cfg(test)]
+    pub(crate) fn rate_of(&self, instance: &Handle<AudioInstance>) -> Option<f64> {
+        self.lines.get(&instance.id()).map(|line| line.rate)
+    }
+
     /// Forgets the lines that ended by the game's time `now`, `began + length / rate` (seconds),
     /// and those whose sample failed to load, each sample told by `sample`.
     fn forget_ended(&mut self, now: f64, sample: impl Fn(&Handle<AudioSource>) -> Sample) {
