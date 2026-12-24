@@ -400,10 +400,11 @@ pub(crate) fn generic(talk: Option<&Talk>, mind: &Mind) -> bool {
 }
 
 /// The regions' atmospheres, of the scripts' variables `atmo_rg<n>` (the interpreter's
-/// `+0x7750`, which `IncVar`, `DecVar`, `SetVar` and `RndVar` of such a variable keep,
-/// `0x49CAB8`), by which the generic lines go (#2887); copied from the scripts at each frame. No
-/// tree names such a variable (the add-on's keep theirs in `atmos_rg<n>`), so they stand at 0, as
-/// the original's.
+/// `+0x7750`, where the original's inverted `_strnicmp(name, "atmo_rg", 7)` at `0x49CAB8` also
+/// lets `Addon/NetScript`'s `eisrune61` touch slot 61; docs/decisions/sound.md, "Underworld
+/// atmospheres keep to atmo_rg alone"), by which the generic lines go (#2887); copied from the
+/// scripts at each frame. No tree names `atmo_rg<n>` (the add-on's keep theirs in `atmos_rg<n>`),
+/// so they stand at 0.
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
 pub(crate) struct Atmospheres(Vec<i32>);
 

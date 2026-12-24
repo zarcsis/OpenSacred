@@ -310,6 +310,7 @@ Seen 2026-10-29 with the driver of #448 (#1410: the Seraphim's new game, its win
   They stand in a golden letter, the one under the cursor lit, as the main menu's.
   Save Game stands red while the interface allows no save (`0x75ADB0`; **seen** 2026-11-18, #2880, under the first window of a new game: its letters (255, 51, 51) on the frame, the other items' (230, 214, 170)).
 - Options opens `UI_WND_OPTIONS`, Save Game `UI_WND_SAVEGAME` (both through the window's events, `0x6BBBD0`; the options' window below), Export the game's choice of the hero in its export mode, the menu hidden (docs/re/underworld.md, "When the original writes one"), Continue closes the menu, and Quit asks first in `DEFAULT_BUSYDLG` (`cUI_BusyDlg`, the text `UI_BUSY_2MAINMENU`).
+  Opening the window plays `UI_CLICK01` (7000) once (`0x6BB70D`), while closing by Esc or clicking any of its five `cUI_StaticText64` entries (`0x754390`) plays no `7000` click (**confirmed**; **seen**, docs/re/evidence/sound.md, "All five Esc menu entries play no click").
 - That dialog darkens the whole screen (`UI_STATIC_BG`, 1024 × 768), lays its dark box (288, 288)–(736, 480) with the same frame about (320, 320)–(704, 448), its question in white in the middle, and two buttons of the choice of the hero's kind under it, OK (the text 1024) and Cancel (1025): OK leaves the game for the main menu, and Cancel closes the dialog alone, the menu staying (**seen**).
 
 ## The busy dialog (`DEFAULT_BUSYDLG`)
@@ -542,7 +543,8 @@ Every place above is **confirmed** in `0x718CA0` and agrees with the frame (the 
 - No control writes `SCREEN_QUAKE`, `SHOW_ENEMYINFO`, `WARNING_LEVEL` or the other keys of the file: `0x717C20` writes the fifteen above alone (**confirmed**).
 - `DEFAULT_SKILLS` (`0x81F5F0`, 1) is one of those keys, read as a game starts from the main menu alone; at 0 a new hero starts with no skill and two to learn (docs/re/character.md, "The setting `DEFAULT_SKILLS`").
 - The window's own sounds: every `cUI_Button2` (the ticks, the choices, OK and Cancel) plays `UI_CLICK01` as pressed; (**seen**: a sample started at a tick's press and at Cancel's, none at a slider's);
-  the sound quality's choices play a second `UI_CLICK01` from the window (`0x7172F0`): low and medium where the sound system's byte `+0x80` is 1, 3D where it is 0 (**confirmed**; **hypothesis**: `+0x80` is the 3D provider's use, docs/re/sound.md, so the second click marks a change of the mode).
+  The sound quality's choices play a second `UI_CLICK01` from the window (`0x7172F0`, at `0x717466`, `0x7174D7` and `0x717547`): low and medium where the sound manager's 3D-active byte `+0x80` (updated on OK by `0x717C20` → `0x6780C0` → `0x6928B0`) is 1, and 3D where it is 0 (**confirmed**).
+  **Seen**: in 2D mode (`+0x80` 0), clicking low and all-effects quality each played `7000` once (docs/re/evidence/sound.md, "Options sound quality clicks in 2D mode").
 
 ### What the settings change in play
 

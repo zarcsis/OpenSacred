@@ -335,7 +335,7 @@ impl Quests {
 
     /// The compass that the marker `marker` shows (`sdk_MARKER_RESOLVE`, `0x4A5980`): the newest
     /// main quest's, or the newest side quest's but those of 9000 to 9499; none for a quest out of
-    /// the log or finished (**hypothesis**: the entry's `+0x4` from 100), or without a compass.
+    /// the log or finished (the entry's `+0x4` from 100), or without a compass.
     pub fn marker(&self, marker: Marker) -> Option<&Compass> {
         let quest = match marker {
             Marker::Main => self.newest[0],
@@ -528,8 +528,9 @@ fn line(group: &str, dice: &mut impl Dice) -> String {
 }
 
 /// The generic line that a townsperson of the kind `kind` in the region `region` of the
-/// Underworld says, of the regions' atmospheres `atmosphere` (the interpreter's `+0x7750`, which
-/// `IncVar`, `DecVar`, `SetVar` and `RndVar` of a variable `atmo_rg<n>` keep, `0x49CAB8`), drawn
+/// Underworld says, of the regions' atmospheres `atmosphere` (the interpreter's `+0x7750`, kept
+/// strictly for `atmo_rg<n>` rather than the original's inverted `_strnicmp` at `0x49CAB8`:
+/// docs/decisions/sound.md, "Underworld atmospheres keep to atmo_rg alone"), drawn
 /// by `dice`, which the original seeds with the creature's id at each query so that it says the
 /// same line while the atmospheres stand (`0x549920`, docs/re/netscript.md, "Dialogues"): none
 /// outside the regions 50 to 69. In a case of 3 a line of the chapter, the first of the regions

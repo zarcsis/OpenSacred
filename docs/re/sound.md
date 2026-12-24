@@ -38,14 +38,15 @@ A creature speaks through `0x6852B0` (`this` the sound manager `0x6770E0()`; the
 - The heroes take one of two profiles at random at each call: the Seraphim 1008 or 1009, the Gladiator 1002/1003, the Mage 1006/1007, the Dark Elf 1000/1001, the Wood Elf 1004/1005, the Vampiress 1010/1011 (her case names 1012 too, for her night form, below), the Dwarf 1013/1014, the Daemon 1015/1016; one in four, 10 s.
   Their profiles fill the groups 1 to 3 alone.
 - **Seen**: each of the 118 cases returns the same profile, roll (one in 1 to 7, with `DEATH` forced in every speaking case), wait (1, 1.5, 2, 3, 4, 5, 10 or 20 s) and special fixed ids (23 types) across all its types (docs/re/evidence/sound.md, "The voice function checked for every creature type").
-- The start's creatures: the goblin warrior 76 2031 (one in four, the death always, 5 s), the thief 313 2023 (`ATTACK` one in seven, the others one in five, the death always, 10 s), the black magician 271 2033 (one in four, 10 s, cast lines), the novice 677 2055 (one in four, 10 s) and the boss 689 2026 (one in four, 10 s).
+- The start's creatures: the goblin warrior 76 2031 (one in four, the death always, 5 s), the thief 313 2023 (`ATTACK` one in seven, the others one in five, the death always, 10 s), the black magician 271 2033 (one in four, 10 s), the novice 677 2055 (one in four, 10 s) and the boss 689 2026 (one in four, 10 s).
+  Case `0x53` (`0x68B24A`–`0x68B29F`, types 269–271) clears the sound id to 0 on special 1 (`0x68B28E`) and returns silently at `0x68A768` without cast lines.
   Among animals, the bears 536–538, 591 and 600 take 2009 (one in two, 1 s), the wolves 512, 567–571, 573–588 and 599 take 2014 (one in two, 1 s) and the boars 543 and 545 take 2004 (always, 1 s); the rabbits 516, 592 and 593, the pigs, chickens, cows and horses have none.
 
 The groups are passed by eight calls:
 
 | Group | When | Where |
 |---|---|---|
-| 1 `ATTACK` | a melee strike's start, the attack action's sub-state 0; a shot | `0x4E52D1`, `0x4DF06C` |
+| 1 `ATTACK` | a melee strike's start, the attack action's sub-state 0; every bow or crossbow arrow release (`0x4DCB80` case 1, including held or chained shots; never guns or bolts) | `0x4E52D1`, `0x4DF06C` |
 | 2 `NORMALHIT` | a hit that did damage, the event 5's handler after `0x56B130` | `0x532161` |
 | 3 `CRITICALHIT` | such a hit when the target's sound record's `+0x2C` is below 26 (its health in per cent, "The hero's comments" below) | `0x532161` |
 | 7 `DEATH` | death, without the roll, stopping the creature's line | `0x536389`, `0x533504` |
@@ -130,9 +131,13 @@ It uses 28 channels and sets `AIL_set_3D_sample_distances` (100 and 10.1, then b
   Each of the five calls is `playSFX(id, 0, 0.5, 0.5, 1, the target, 1.0, 0, 0)` (the pushes at `0x5320E6`–`0x532107` and `0x532113`–`0x532136` for the hit, `0x532856`–`0x53287D` and `0x532899`–`0x5328B3` for the parade, `0x53299C`–`0x5329C2` for the animals' miss): the sample at its own rate, at the target's place's volume.
   The strike's record, the event's `+0x14` (**confirmed**; **seen** in docs/re/evidence/sound.md, "Target hit and parade sounds by strike record"): `+0x00` weapon type, `+0x04` object id, `+0x08` attacker id, and `+0x0C` to `+0x12` the four kinds' fixed damages.
   Resolution overwrites `+0x0C` to `+0x12` with post-resistance blow parts (`0x56DF81`–`0x56DFAF`, docs/re/fight.md, "A strike's resolution"), so `+0x0C` holds the physical part.
-  The weapon whose sounds play is the one that `0x56B130` answers through its second argument (`0x56B5F8`–`0x56B602`, the handler's `[esp + 0x48]`, 0 before the call): the type of the record's `+0x04` object where that is a weapon (`cWeapon`, `0x56B32F`), else of the attacker's item of the slot 13, else of 12 (`0x556F50`), else none.
+  Total damage returned by `0x56B130` rounds via `floor(T + 0.5)` (`0x56DAA1`–`0x56DAB5`), whereas `0x56DF95`–`0x56DFA6` truncates each part `c_k` via `floor(c_k)` without `+ 0.5`.
+  The weapon whose sounds play is the one that `0x56B130` answers through its second argument (`0x56B5F8`–`0x56B602`, the handler's `[esp + 0x48]`, 0 before the call): the type of the record's `+0x04` object where that is a `cWeapon3D` (`0x9558F0`, `0x56B32F`–`0x56B362`), else of the attacker's item of slot 13 (`0x56B368`), else of 12 (`0x556F50`), else none.
+  Hurled weapons (`cWeapon3D::update` at `0x44DFE0`, `0x44F0F5`–`0x44F106`) and arrows (`0x4DE7A0`–`0x4DE7F5`, `cArrow3D + 0x214` at `0x5BD2D0`, copied at `0x5BBE8F`) store the thrown or fired weapon's object id in `+0x04`, so both sound as that weapon even when the hand empties or swaps mid-flight.
+  **Seen**: Gladiator's hurled sword 7900 (`1013`) and a mid-flight swapped bow 7902 each sounded as the thrown or fired weapon at impact (docs/re/evidence/sound.md, "Hurled weapon and mid-flight bow swap impact sounds").
   Where the record's type is one of the category 12, an effect's object (`0x4280B0`, `items.pak +0x2E`), neither branch plays a sound, and the hit that did damage calls no voice either (`0x5320D2`, `0x532745`): the strikes of the spells' objects, whose damage event names the object itself, its type and its id (`0x5ABD80` at `0x5ABE3F`–`0x5ABE5D`; docs/re/arts.md, "The objects' hits").
   Else a hit of no weapon plays the fist's `HIT` where the blow's physical part (`+0x0C`) is above 0 (`0x5320E0`), and where it is 0 the type 0's, which `0x425EC0` answers 0 for, and `playSFX` plays nothing for the sound 0 (`0x69357F`); a strike of no weapon that did nothing plays the fist's `PARADE` whatever its parts (`0x532856`).
+  A bare-handed strike whose physical damage lies in `[0.5, 1.0)` (or in `(0.0, 1.0)` with elemental damage totaling at least 0.5) thus deals at least 1 damage while truncating `+0x0C` to 0 and stays silent, whereas pure bare-handed physical damage in `(0.0, 0.5)` rounds to 0 and plays `FIST_MISS` (`PARADE`).
   **Seen**: docs/re/evidence/sound.md, "Target hit and parade sounds by strike record".
   The starting weapons sound as their parents (**confirmed**): the items' table loader (`0x4257A0`, at `0x425A1A`–`0x425AB3`) copies each `Weapon.pak` type's parent entry of `items.pak` onto the type's, keeping `+0x18` and `+0x20`, so the type inherits its parent's sound profile `+0x24` and no derived type on file has a slot of its own.
   Thus the Seraphim's 7901 (parent 1724), Gladiator's 7900, Dark Elf's 7903 and Vampiress's 7906 play sword profile 500 (`SWORD_HIT01` to `08` on damage, `SWORD_PARADE01` to `08` on none).
@@ -159,7 +164,8 @@ It uses 28 channels and sets `AIL_set_3D_sample_distances` (100 and 10.1, then b
   It never plays after the Gladiator's 1012, nor for an art started after the hero walked to its reach, nor while a line by name of the hero still plays ("Spells and arts" below, "The battle cry");
 - `ENEMYKILLME_nn_<class>` (6 a class) at the hero's `DEATH`, with `MUSIC_DEATH` (6505, `0x694FE0`).
 
-The lines by name are one at a time (`+0xB7E0`), the dialogues' voice-overs among them (`PlaySound`, docs/re/netscript.md, "Dialogues"): each stops the one that plays, and `0x693FB0` stops it, at the hero's critical-hit cry and as a dialogue's window closes; the hero's breath gives way to one, and `FOE_ON_THE_RUN`/`ENEMYFLEES` wait for silence.
+The lines by name are one at a time (`+0xB7E0`), the dialogues' voice-overs among them (`PlaySound`, docs/re/netscript.md, "Dialogues"): each stops the one that plays, and `0x693FB0` stops it, at the hero's critical-hit cry and as a dialogue's window closes.
+An active hero breath stops on a hero-spoken line by name (`+0xB7E2` == `+0xAF40`, `0x68D58E`), and `FOE_ON_THE_RUN`/`ENEMYFLEES` wait for silence.
 The Vampiress's case of the voice function (5, at `0x689AD4`) takes one of her profiles 1010 and 1011 at even odds by day, and 1012 `realvamp` while the manager's `+0xAF48` holds her night form's flag, which the event (9, `0x49`) sets as her form changes (**confirmed**).
 `realvamp` holds the groups 1 to 3 alone (`ATTACK`, `NORMALHIT`, `CRITICALHIT`), so that in her night form her attack's and her hits' cries are its own and she has no other voice of the profile.
 The flag is the manager's, not the speaker's: a creature of her case speaks so while the local hero wears the night form (**hypothesis**: only the heroes take that case).
@@ -195,7 +201,7 @@ It answers nothing for an object of which the manager holds no record.
   So beyond 1,200 pixels an object's sound is not placed at all, whatever its factor: it keeps the volume it had, 0 where it started there.
   An effect's object reports itself only once its particle system has started: its report wants the bit of the value 2 of its `+0x48`, which the object's event handler sets after it has started the system (`0x5A3840`: the start `0x7CC040` at `0x5A3C00`, the bit at `0x5A3C40`), and that start is what plays the object's sound (**confirmed**).
   So such a sample starts with no record, at volume 0, unless a record of an earlier object of its id is left, and is heard from the first update after its object's first report (**hypothesis**: a silence of a world's tick at most at the sample's head, none if the kernel updates the new object in the tick that made it).
-- **The factors passed** (**confirmed**): every placed call passes 1.0 except the gun's fire, 5.0 (`0x7C3C19`, "Spells and arts" below), the fires' loop, 0.3, 0.4 or 0.6 by the fire's type and 0.25 for a type not listed (`0x690587`, "Ambience" below), and the torch's loop, 0.4 (`0x7753CB`, `TORCHFIRE_LOOP` 219 of the object 787).
+- **The factors passed** (**confirmed**): every placed call passes 1.0 except the gun's fire, 5.0 (`0x7C3C19`, "Spells and arts" below), the fires' loop, 0.3, 0.4 or 0.6 by the fire's type and an unreachable 0.25 default (`0x690529`, `0x690587`, "Ambience" below), and the torch's loop, 0.4 (`0x7753CB`, `TORCHFIRE_LOOP` 219 of the object 787).
   A factor below 1 leaves the sound as loud as any sample at its object and makes it fall sooner; one above 1 makes it rise with the distance.
   At the zoom 1, in pixels, before the effects' level and the hold at 1:
 
@@ -226,13 +232,13 @@ The sound manager's update (`0x69B770`) and its event handler (`0x67A7A0`) drive
 - **The tick.** The update runs at the world's tick (**seen**: a call every 0.1 to 0.13 s, its time as the argument), and its idle noises' block when the time it gathers is above 0.05 s, so at each tick.
 - **The first list**, within `+0xB790` (1,200 pixels) by the integer distance of `0x678260` (above): `rand() % 20` gives 0, the record's state `+0xDBC` is neither 2 nor 6, and the creature does not speak (`0x678AF0`).
   The state gives the group: 0 → 0, 1 → 1, 3 → 4, 4 → 5, 5 → 6 (`APPROACH`, `ATTACK`, `FOLLOW`, `FOLLOW_HEROFLEE`, `FLEE`).
-  The type selects a case via the byte table at `0x6A03C8` (types `0x20` to `0x2CA`) and jump table at `0x6A0240`: a roll of one in 2 to 5 or none, a profile (or, for types 164–166, sound ids 7015–7016), a wait of 0 to 60 s, and a volume added.
+  The type selects a case via the byte table at `0x6A03C8` (types `0x20` to `0x2CA`) and jump table at `0x6A0240`: a roll of one in 2 to 5 or none, a profile (or, for types 164–166, sound ids 7015–7016), a wait of 0 to 60 s, and a rate offset.
   A record of the flag 4 or 8 takes another path by the type's name (not read).
   `0x68BEA0` keeps the state from the record's counters (`+0xDFE` to `+0xE08`, the shares in per cent of the stand, the walk, the run, the defence, the strike and the cast among its motions of the last 16 updates, "The hero's comments" below) and its moves against the hero's ("The states" below); a new record is in the state 0.
 - **The states** (`0x68BEA0`, at each update right after each record's shares are made anew, "The motions' classes" below; **confirmed**; **seen** in docs/re/evidence/sound.md, "First-list states traced at sector 51,39"), at a record's offsets (at `+0xDA4 + 0x88·i` of the manager):
-  - **The move against the hero** (`+0x1E`, `0x68C6FF` to `0x68C765`): the record's direction `d` (`+0x20` to `+0x28`, normalised) is the step posted by the creature's last walk or run via sound event (6, 3) (`0x5943C9` in `0x5941A0`, three values times 0.0001 at `0x683BB9`), kept while standing.
-    `u` is the unit vector from the hero's record place to the record's (`+0x0C`, `+0x10`), or for the hero's own record from the nearest other record's.
-    By their `x` and `y` alone: 0, towards the hero, where `d + u` lies within 0.2 of 0 on both axes; else 1, away from the hero, where `d − u` lies within 0.2 of 0 on both; else 2, aside, or a record with no step yet.
+  - **The move against the hero** (`+0x1E`, `0x68C6FF` to `0x68C765`): on every `0x5941A0` tick, `0x594391`–`0x5943D4` transforms the creature's facing vector (`+0x70`–`+0x78`, `0x44DEC0`, updated by walking, turning, aiming and combat) via `0x622620` (world to 2:1 screen pixels) times 10,000 into sound event (6, 3) (`0x5943C9`), stored times 0.0001 at `+0x20`–`+0x28` (`0x683BB9`).
+    `d` is that screen-space vector normalised, and `u` is the unit vector from the hero's record's screen-pixel place to the record's (`+0x0C`, `+0x10`, also transformed via `0x622620` at `0x594326`), or for the hero's own record from the nearest other record's.
+    By their screen `x` and `y` alone: 0, towards the hero, where `d + u` lies within 0.2 of 0 on both axes; else 1, away from the hero, where `d − u` lies within 0.2 of 0 on both; else 2, aside, or a record with no direction yet.
   - **The state** (`+0x18`, `0x68C773` to `0x68C82F`), by the record's shares (the stand `+0x5A`, the walk `+0x5C`, the run `+0x5E`, the strike `+0x62`, the cast `+0x64`; the defence's `+0x60` is read by none), the first rule that holds:
     - the cast's share 2 or more (one cast among the 16): 2;
     - else the strike's 31 or more: 1;
@@ -242,9 +248,9 @@ The sound manager's update (`0x69B770`) and its event handler (`0x67A7A0`) drive
   - So a state lasts until a rule gives another: a creature that stops walking at the hero stays in 3 until its stand's share passes 50, and one that walks aside keeps the state it had.
   - The idle noises' groups by the states (above): 0 `APPROACH`, 1 `ATTACK`, 3 `FOLLOW` (the group 4), 4 `FOLLOW_HEROFLEE` (5), 5 `FLEE` (6); the states 2 and 6 roll none.
   - **Seen**: docs/re/evidence/sound.md, "First-list states traced at sector 51,39".
-- **The second list**, within `+0xB790` × (1.5 − `+0x84`) (900 pixels): `rand() % 70` gives 0, the state is 0 (which nothing changes in this list), the creature does not speak and its own sample does not play (`+0x1ED8`, `0x678E40`); the type a case through a switch: a roll, a variant of a profile's group 0 or a sound id of a run at random, a wait of 0 to 10 s, a volume added.
+- **The second list**, within `+0xB790` × (1.5 − `+0x84`) (900 pixels): `rand() % 70` gives 0, the state is 0 (which nothing changes in this list), the creature does not speak and its own sample does not play (`+0x1ED8`, `0x678E40`); the type a case through a switch: a roll, a variant of a profile's group 0 or a sound id of a run at random, a wait of 0 to 10 s, a rate offset.
   The townsfolk's murmurs (the runs from 13,450, 13,600 and 16,050) also wait for the flag 2 to be clear; the types 702 to 705 take one run while the manager's `+0x8C` is 1 and another while it is not (`+0x8C` not read); 52, 74, 88 and 100 to 103 ask `0x678DA0` for the group.
-- **The noise** plays as a voice: unless its id waits (`0x679170`), at a factor of the rate of 0.45 + (`rand() % 10`) / 90 plus the case's value (−0.2 to 0.7; **hypothesis** that it acts as the voices' factor does), the id then waiting the case's seconds (`0x679120`; the second list only for a wait that is not 0), one sample a creature (`0x678930`, `0x678980`).
+- **The noise** plays as a voice: unless its id waits (`0x679170`), at a factor of the rate of 0.45 + (`rand() % 10`) / 90 plus the case's value (−0.2 to 0.7, pushed at `0x69EB8B` and `0x69F790` as `playSFX`'s third argument), the id then waiting the case's seconds (`0x679120`; the second list only for a wait that is not 0), one sample a creature (`0x678930`, `0x678980`).
   A roll of the first list that fails leaves the profile of the record before it, at first 0, which picks nothing.
 - **The cases** (311 types of the first list, 241 of the second): the first's profiles are the creatures' voices' (wolves 2014 one in two, bears 2009 and boars 2004 one in three, goblins 2031 one in three with 30 s wait, thieves 2023 one in three with 60 s wait, boss 2026 one in five with 5 s wait).
   The second list's cases add the animals' (pigs 2011; rabbits none), the novices 2055, the townsfolk's murmurs and the children's.
@@ -264,7 +270,7 @@ A function around `0x68EDDA` plays a footstep: it switches on the nature (`natur
 | `WATERA`, `WATERB` | 2 `FOOTSTEP_WATER` |
 | `IND-WOOD` | 7 `FOOTSTEP_WOOD` |
 
-Before the switch it skips three values of a word in `esi` (`0x22D`, `0x22E`, `0x48`: the types 557 and 558, horses, and 72, the unicorn) to a path that checks for water (`0x68EE24`) (**hypothesis**: the horses' branch that "The other creatures' footsteps" below reads, the horse's profile 105 by the ground).
+Before the ground switch, the hero branch skips all 11 mount types 261, 550–558 and 72 (`0x22D`, `0x22E`, `0x48`, types 557, 558 and 72 at the tail of `0x68EDDA`) to `0x68EE24`, which plays the horse profile 105 by the ground ("The other creatures' footsteps" below).
 
 A creature's step (`0x639080`) calls the footstep with the nature of the ground's cell under it, except `BRIDGE` (`0x70`) on a `WATERA` or `WATERB` cell whose second corner heights (`+0x18`, left, top, right, bottom) differ from its first and lie above 0 at the right or bottom corner, or at both left and top.
 On a bridge over the water the steps are stone's, as the creature stands on the bridge's deck (docs/re/movement.md, "The height").
@@ -276,7 +282,9 @@ The same step makes the footprint, a decal that the ground's nature chooses (`0x
 A function around `0x6392AE` loads a footprint texture by the nature of the cell (`nature − 0x10` up to `0x90`, byte table `0x639AB0`, jump table `0x639A9C`): `DESERT` `FOOTSTEPDESERT.TGA`, `ARCTIC` `FOOTSTEPSNOW.TGA`, `SUMPF` `FOOTSTEPSWAMP.TGA`, `WATERA` and `WATERB` the ripples `footstepWaterA_01.tga` to `05`; the other natures leave none.
 On the two waters it then compares the cell's second corner heights (`+0x18`) with the first (`+0x10`), as for the footsteps above, and reads the cell's liquid material, the byte `+0xF8` of the sector's record (the sector's `+0x17C`, docs/re/daynight.md) on a bridge over the water and on `WATERB`, else the one at `+0xF7`.
 Where the material is 13 and the building at global cell (3563, 1336) has state 2, the drained basin of sector 55,20 and its dungeon's pools, the step leaves neither ripple nor footprint and sounds as on `BRIDGE`, the stone group (`0x63968C` to `0x6397C3`; **seen** tracing `0x68EB90`: `0xA0` before draining, `0x70` after, on one cell; docs/re/drawing.md, "The liquid cells").
-The two bytes choose nothing else: both waters take the `A` ripples, the `footstepWaterB` series of `texture.pak` is named nowhere in `Sacred.exe`, and the bridge's test changes the sound's nature alone, the ripple laid all the same.
+The two bytes choose nothing else: both waters take the `A` ripples, the `footstepWaterB` series of `texture.pak` is named nowhere in `Sacred.exe`, and `0x639687` switches the sound's nature to `BRIDGE` (`0x70`) without clearing the five ripple textures, falling straight into `+0xF8` at `0x63968C` (bypassing `0x639749`'s `WATERA` `+0xF7` branch).
+Across all 6,050 sectors, no sector has a bridge over a material-13 `WATERA` cell (`liquids[0]` 13), while sector 55,20 (`liquids` 0 and 13) has 235 bridges over `WATERA` and 1 over `WATERB` whose ripples the dam's state 2 clears via `+0xF8` (**confirmed** on the data).
+**Seen**: walking across a bridge over `WATERA` in sector 52,40 switched the sound nature to `BRIDGE` (`0x70`) while keeping all five ripple textures populated at `0x6397C7` (docs/re/evidence/sound.md, "Water ripples kept on a bridge over WATERA").
 No pak holds `FOOTSTEPSWAMP.TGA`, and the world's draw passes over the swamp's cells, so a step on `SUMPF` shows nothing (**confirmed** on the files and code).
 What a footprint is, which creatures lay one, where it lies, how it is drawn and how long it stands: docs/re/drawing.md, "The footprints".
 
@@ -344,6 +352,7 @@ Profile 10 (`atmospot_waterfall`) is picked by `0x425EC0` for event 13, naming a
 The scripts' variables `atmos_rg<N>` drive no sound (**confirmed**): the campaign's functions set them (`bekannter1` does `IncVar atmos_rg1`; 163 records of the Seraphim's tree, every one `atmos_rg`).
 `SetVar` (`0x49B2B0`, `0x49B441`), `IncVar` (`0x49C930`, `0x49CAC1`), `DecVar` (`0x49CEC0`, `0x49D04E`) and `RndVar` (`0x49D450`, `0x49D64D`) invert their `_strnicmp(name, "atmo_rg", 7)` test (`0x94F4FC`, `0x85AA60`), updating the 150-slot array `+0x7750` at `atoi(name + 7)` clamped to `0..149` for every variable not starting with `atmo_rg`.
 `+0x7750` is read only by Underworld generic townsperson lines (`0x549610`–`0x549800`, slots `50..=69`, docs/re/netscript.md, "Other records"), the reset (`0x4613EA`) and saves (`0x467415`, `0x46A547`), never by any sound code (in the Underworld campaign no variable parses to `50..=69`; only `eisrune61` in Ancaria and `Addon/NetScript` parses to 61).
+In `Addon/NetScript`, killing the Ancaria Ice Dragon runs `IncVar eisrune61 1`, incrementing `+0x7750[61]` to 1 and shifting Underworld region 61's generic townsfolk lines (`0x549920`) from `k = 1` to `k = 2` (**confirmed** on the data).
 So these variables play no ambient loop: they stay the scripts' own, which their tests read.
 
 ## The music profile
@@ -357,7 +366,7 @@ Its conditions are read below, with the region's music.
 `0x694FE0(id, force, p4)`, a method of the sound manager, plays a music once on the music's stream, `+0x60C`: `MUSIC_DEATH` at the hero's death (`0x6852B0`, `0x694FE0(0x1969, 1, 0)`), the jingles of the `music` profile's groups.
 
 - **When it plays nothing:** with the sound or music off (globals `0x17E9FA0` and `0xA1CD68`, manager `+0x11` and `+0x89`), `+0x69C` 1, `+0x6B1` set unless `p4` (which forces it), while the music is `ATMOSPOT_ARENA_INDOOR` (`0x196C`), or with music volume `+0x7C` of 0.001 or less or bit 0 of `+0x64` clear.
-  While the music is `0x196D` and one of the records followed (`+0xAF34` of them from `+0xDA4`, `0x88` bytes each) holds 689 (`0x2B1`) at `+8` (**hypothesis**: a creature's type), it plays `0x198A` through `0x695E70` instead.
+  While the music is `0x196D` and one of the first-list records (`+0xAF34` of them from `+0xDA4`, `0x88` bytes each) holds creature type 689 (`0x2B1`, `TYPE_NPC_WARRIOR_BLOND`) at `+8` (`0x695080`–`0x6950BA`, `0x69523F`), it calls `0x695E70(0, 0x198A)` (`SOUND_FX_MUSIC_ARENA01`, 6538) instead and returns 0 without playing the once-stream.
   `+0x69C` is set while the application is inactive ("The volumes" below) and `+0x89` is not read; `+0x6B1` is the scripts' control ("Scripts and notices" below).
 - **The track playing:** unless a track holds the stream (`0x679260`: Miles' `AIL_stream_status` 4, playing) and `force` is 0, the stream is paused (`AIL_pause_stream`), waited for up to 250 polls of a millisecond to report it stopped or done (`0x692790`: statuses 8 and 2), closed and forgotten (`0x678100`): the track stops at once, with no fade.
 - **In peace or with `+0xAF4A` set** it plays only when forced; then, with `force` 1 and a music other than `0x198D`–`0x198F`, it calls `0x697710` first when `+0xAF4A` is 1, and in peace (`+0x698` 3) sets the double at `+0xB7B8` to 200.
@@ -382,7 +391,7 @@ A few sectors instead name ambient loops: `ATMOSPOT_CEMETERY` in the 15 sectors 
 - **The handler** (`0x67A7A0`, type 2, subtype 0) keeps the music at `+0x692` (the one before at `+0x694`, when the state at `+0x698` is 3) and the area's region at `+0xA40` (`0x602250`, the table of 69 bytes at `0x95CBFC`).
   It overrides the music: `MUSIC_VILLAGE01` (`0x1996`) and `MUSIC_MASCARELL` (`0x1990`) become `MUSIC_VILLAGE_SIEGE_MILITARY` (`0x1997`) in the regions 8–10 and `0x6F`, and, with bit 1 of `+0xA38`, in the regions 2, 4–10, 12–17, `0x6E` and `0x6F`; a region whose bit is set in `+0xA3C` (bit 11 for the region `0x6E`) takes `MUSIC_VILLAGE_SIEGE_UNDEAD` (`0x1998`).
   Then, in peace (`+0x698` 3) and when nothing else holds the music (`0x679260`), it plays `+0x692` at once (`cMSS::playMusic`, `0x694510`); `0x1968`, `0x196D` and `0x196C` take their own ways (`0x691310`, `0x695400`).
-- **When a fight ends** (`0x697710`, ending the fight's music, not a track, as the peace stream's tracks loop): with a music at `+0x692`, in the music's phase and not at night (`+0xA34` other than 2) it crossfades to it, or with none to a variant of `PEACE`.
+- **When a fight ends** (`0x697710`, ending the fight's music, not a track, as the peace stream's tracks loop): with a music at `+0x692`, in the music's phase and not at night (`+0xA34` other than 2, so at dusk, `+0xA34` 1, it crossfades back to region music) it crossfades to it, or with none to a variant of `PEACE`.
   Otherwise it plays a jingle of group 6 (`JINGLE_FIGHT_OVER`, profile `rand() & 1`, whose 0 names none: **hypothesis**, silent half of the time) and crossfades to the ambient loop (`0x696A90`).
 
 **The regions.**
@@ -402,7 +411,7 @@ In the campaign's trees (`NetScriptCamp`, the heroes' `type_npc_*`):
 
 The variables `atmos_rg<N>` (above, the atmosphere) are others.
 So the sieges' and the world changes' music follows the campaign's quests.
-**Hypothesis**: the pass posts the music at each of its runs, so that a quest's siege changes the music of the sector the hero stands in at once.
+The pass `0x6263B0` runs only on save load (`0x6288F0`) and on the single frame the camera changes sector (`0x62A5C0` at `0x62AC0E`), so a siege variable changed while standing inside one sector takes effect at the next sector crossing or load.
 
 ### The peace stream's alternation
 
@@ -410,6 +419,7 @@ So the sieges' and the world changes' music follows the campaign's quests.
   Music and ambient loop never sound together except in a crossfade, while the once-stream sounds over either.
   `+0x698` is the stream's phase: 3 the music, 2 the ambient loop, 0 not started (1 and 4 skip the cycle; **hypothesis**: 1 a pause, set and undone by the event (12, 1, v)).
   The reset `0x676E00` sets `+0xAF28` to 1, the phase to 2 and the timer `+0xB7B8` to 0.
+  Event (12, 5) at game start and load (`0x68462D`–`0x6846BC`) calls `0x676E00` and immediately zeroes `+0x698` (`0x6846A7`) and `+0x69A` (`0x6846AE`) with `+0x64` set to 3, enabling the first (2, 0) phase roll at `0x6822E5`.
 - **`+0xAF28`** is 1 but from the start of a fight's music (`0x695E70` at `0x696036`) to the first crossfade after it (every frame of a crossfade of the peace stream, `0x69C66C`, and the end of a fade-out of both streams, `0x69C490`, set it back) (**hypothesis**: "no fight's music holds the stream").
   With it set, a crossfade back to the music before the one before swaps the two streams, so that the fading track comes back (`0x69C8A6`).
 - **The timer.** `+0xB7B8` (a double, seconds) gains each frame's time unless the phase of the day `+0xA34` is 1 (the dusk) or 2 (the night).
@@ -420,10 +430,14 @@ So the sieges' and the world changes' music follows the campaign's quests.
   Past 180 s while a crossfade runs, 20 s (`0x896220`) are taken off the timer, and a timer still past 180 s switches at once (`0x69BD71`–`0x69BD9A`): a switch due from the timer's own count waits 20 s more, one asked for at 200 s goes through within the crossfade.
   No roll enters the durations.
 - **The first phase** is rolled at the first region's event (2, 0) with the phase 0 (`0x6822E5`): `rand() & 1`, odd the ambient loop, even the music; a music volume of 0.001 or less makes it the ambient loop at any phase.
-- **A region's change** keeps the timer: in the music's phase it crossfades to the new music unless the once-stream plays; in the ambient phase, and in a crossfade, it only chooses the loop again; with a fight's music (`+0xAF4A`) it only keeps the music and the nature.
+- **A region's change** keeps the timer: in the music's phase (`0x6824E6`–`0x682530`) it crossfades to the new music unless the once-stream plays (`0x679260`) or a crossfade runs (`+0x64` bit 2), in which case it does nothing and leaves the previous track playing until the next border crossing or turn.
+  In the ambient phase it chooses the loop again even during a crossfade, and with a fight's music (`+0xAF4A`) it only keeps the music and the nature.
+  **Seen**: crossing from Porto Vallum into Silver Creek 0.8 s into a crossfade reached `0x6824E6` with `+0x698` 3 and `+0x64` `0x7` and called neither `0x694510` nor `0x696A90` (docs/re/evidence/sound.md, "Crossing a music border during a crossfade").
 - **Requests to switch now** (`0x691310`) set the timer to 200 s: dusk and night events (3, 2) and (3, 3) request the night column's ambient loop of `0x696A90`, so by dusk and night music yields within a crossfade and the timer pauses until dawn (3, 4).
   Music returns 180 s into dawn or day; the region's handler also requests the switch at the cemetery and outdoor arena.
-  So do the death's music forced in the music's phase (`0x694FE0`), the hero's death (`0x6853F7`), and the danger and fight jingles of `0x68BEA0` played in the music's phase (the `music` profile's groups 3, 4, 5 and 7 on the once-stream): the music gives way to the ambient loop as they play.
+  So do the death's music forced in the music's phase (`0x694FE0`) and the hero's death (`0x6853F2` calling `0x697710` on `+0xAF4A` 1, `0x6853F7` writing `+0xB7B8` to 200 directly even under `+0x6B1` 1, and `0x68541B` calling `0x694FE0(0x1969, 1, 0)`).
+  The danger-jingle branches of `0x68BEA0` in the music's phase (`0x68D025`–`0x68D058`, `0x68D28A`–`0x68D2BD`, groups 3, 4, 5 and 7 on the once-stream) write `+0xB7B8` to 200 while `+0x698` is still 3 and call `0x694FE0(id, 0, 0)`.
+  Because `0x694FE0` refuses non-forced jingles in peace, no danger jingle sounds in the music's phase, while the next-frame switch to the ambient loop, the watch and the timer still take effect.
   After the danger jingle (group 3) in the music's phase, every 10 s (`+0xAF78`) the test of the fight's end (`0x678F80`) is asked, and once out of the fight, in the ambient phase, the timer is set to 200 s: the music comes back.
   A crossfade that fails to open in the music's phase sets 200 s too, unless the track it leaves is `ATMO_WOOD`, `_VULCANO`, `_ICE` or `_DESERT` and still plays (then it keeps it).
 - **The dungeons** have no rule of their own: their music alternates with their loop; `0x696A90` takes the nature `DUNGEON` (`0x80`) to `ATMO_DUNGEON` by day and `ATMO_WOOD_NIGHT` by dusk and night, and only a nature outside its table takes the dungeons' musics (6520–6523, 6508) to `ATMO_DUNGEON` or `ATMO_DUNGEON_NIGHT`.
@@ -468,7 +482,7 @@ The sound manager's update weighs the fight about the hero at each tick (`0x68BE
 
 - **Its values.** Over the records within 700 of the place's pixels but the hero's: their highest level (`+0xD50`) and their mean level (`+0xD40`); the measure `m` is that mean less the hero's level (0 without such records).
   The foes engaged `n` (`+0xD96`) are the most of the last five updates' counts, counted as for `FOE_ON_THE_RUN` ("Comments", below).
-  A record's motions are its shares of the last 16 updates in per cent (`0x679040`): standing (`+0x5A`), walking (`+0x5C`), running (`+0x5E`) and striking (`+0x62`); its flags' bit 0 marks it hostile and alive (**hypothesis**, as for the fight's end).
+  A record's motions are its shares of the last 16 updates in per cent (`0x679040`): standing (`+0x5A`), walking (`+0x5C`), running (`+0x5E`) and striking (`+0x62`); its flags' bit 0 marks an active listed record (`0x684182`, `0x684284`) and bit 1 marks a hired follower (`+0x1F4` bit `0x100`, `0x5943EF`).
 - **Its timers**, seconds that fall by each frame's time while above 0 (`0x69BC16`): the danger's and the easy fight's jingle `+0xAF58`, the normal fight's `+0xAF60`, the hard fight's `+0xAF68`, and the fight's music held off `+0xAF70`; the quiet `+0xB7C0` counts the time with no foe engaged.
 - **The calm** `+0xAF24`: 1 at the reset (`0x676EC4`) and at the end of every update out of the fight (`0x678F80`), which also ends a fight's music that plays (`0x697710`); 0 at the sound event (1, 2), the one event of the type 1 that the handler takes (`0x68224A`).
   The engine posts that event as it takes its own event (`0x20`, 16) of the value 1, a strike's, unless its mark of the strikes holds (`0x613210`: bit `0x40000000` of the engine's `+0x54`, which it then sets; **confirmed**).
@@ -479,7 +493,7 @@ The sound manager's update weighs the fight about the hero at each tick (`0x68BE
   So the calm is lost at a strike that comes with the mark clear, the first of a fight, or one more than 5 s after the last strike and the last of the stance, and is back at the next update that finds the hero out of the fight; a strike under the mark leaves a calm that came back meanwhile.
   What else reads the engine's two marks was not looked for.
 - **A jingle** is a variant of its group in the profile 1 (`music`) or 2 (`jingle_extension`, eight more of each), rolled at even odds at each update (`1 + (rand() & 1)`), played once on the once-stream (`0x694FE0(id, 0, 0)`), and none while one plays there (`0x679260`).
-  Where the stream is in the music's phase it first sets the alternation's timer to 200 s, the music giving way to the ambient loop.
+  In the music's phase, both danger-jingle branches (`0x68D025`–`0x68D058`, `0x68D28A`–`0x68D2BD`) first set `+0xB7B8` to 200 s while `+0x698` is still 3 and then call `0x694FE0(id, 0, 0)`, which returns 0 in peace without playing the jingle, leaving only the next-frame switch to the ambient loop, the watch and the timer to take effect.
 - **After a quiet minute**: as foes engage after more than 60 s without any, in the ambient phase, without a fight's music, and unless the region's music is `MUSIC_VILLAGE_SIEGE_MILITARY`: one foe plays the easy fight's jingle (its timer 30 s), two or three the normal (45 s), more the hard (60 s); the quiet starts again at each update with foes engaged.
 - **Once a second** (`+0xD68`), without a fight's music:
   - Where the highest level is at least the hero's plus 4, with foes engaged, each hostile record within 700 of that level: walking or standing above 50, in the ambient phase, its timer out and calm, plays the danger jingle (45 s).
@@ -489,7 +503,7 @@ The sound manager's update weighs the fight about the hero at each tick (`0x68BE
   - Three to five with `m` above 2 and at most 10: kind 1 for an odd roll, else the normal fight's jingle just above; six or seven with `m` at most 10: kind 1 for an even roll, else in the ambient phase the hard jingle at its timer (60 s), or kind 2 with the hold-off cleared.
     More than seven: kind 2; three to seven with `m` above 10: the level's test.
   - **The level's test**: the hold-off cleared, and where the foes' mean level stands above the hero's by more than the difficulty allows (bronze 10, silver 15, gold 20, platinum 25, niobium 30; `0x182EE44`), `MUSIC_WRONGLEVEL` (6569) by a crossfade (`playMusic(6569, 0, 0)`), which counts as a fight's music where it opens; within, the kind 2.
-    With the manager's `+0x8A` set (by the engine's sound event (12, 7) at `0x60EBB9`, its moment not read) the kind 2 at once.
+    With the manager's `+0x8A` set (at `0x6846D7` by sound event (12, 7) from `0x60EBB9` in multiplayer alone, where `0x182EBEC` is non-zero and `active_class + 0x37F8` is 1) the kind 2 at once.
 - **The watch** (`+0xAF80`): after a danger jingle in the music's phase, every 10 s (`+0xAF78`) the test of the fight's end, and once out of the fight, in the ambient phase, the alternation's timer to 200 s, so that the music comes back.
 - **A fight's music of a kind** (`0x695E70(kind, 0)`): `MUSIC_FIGHT_NUKNUK` in `MUSIC_NUKNUK`'s sectors and `MUSIC_FIGHT_KARIBIK` in `MUSIC_KARIBIK`'s, in `MUSIC_DESERT01`'s one of `MUSIC_FIGHT05` to `10` by `rand() % 6`, else by the kind and the parity of `rand() % 9` (the table at `0x9DF15C`): the kind 0 `MUSIC_FIGHT01` odd and `05` even, 1 `04` and `06`, 2 `02` and `03`.
   It cuts in at once at the music's level (`playMusic(id, 1, 0)`), taking the place of the region's music and the ambient loop, and refuses as "The peace stream's alternation" above tells.
@@ -508,6 +522,8 @@ The options window's side is in docs/re/menus.md, "The options window".
 - It needs the samples' permission (`+0x64` bit 1); it shifts every one of the 28 channels' samples playing, but the line by name's (`+0xB7E0`), by the change, `level + (new − old)` held to 0…1, and stores `+0x78` (**confirmed**).
 - It sets the playing streams whose name past `SOUND_FX_` starts with `ATMO` (the current and the previous peace streams and the spot loop's `+0x628`) to their factor times the new level (**confirmed**; the previous stream's factor is looked up by the current one's id, a slip).
 - `playSFX` (`0x693510`) starts every sample at `+0x78` times its place's volume: `+0x78` in the middle, `(+0x84 + 0.25) × +0x78` placed in the middle (1.0 × `+0x78` at the default listener's 0.75), the place's volume at the factor 1 times `+0x78` at a creature or another object, 0 where the manager holds no record of it (**confirmed**; "A sound's place" above).
+  UI clicks (`0x72B560`, `0x7172F0`, `0x6847A4`), pickups and inventory (`0x67A8DE`–`0x67AEDE`, `0x5D8000`), potions (`0x5CAA60`), level-up, `InfoPlayer` mode 3 (`0x4AE671`), weapon-art own cries (`0x6828D6`–`0x682A7A`) and queued `PlaySound` (`0x59ED61`) all pass placing flag 0, playing at zoom-independent `+0x78`.
+  **Seen**: at zooms 0.5 and 2.0 with `SFXVOLUME` 64, UI inventory sounds, healing potion and `PlaySound` passed placing flag 0 and set Miles volume 0.5 identically, while footsteps scaled with zoom (docs/re/evidence/sound.md, "UI, potion, and PlaySound volumes across zooms 0.5 and 2.0").
 - The update re-places every positional channel at its place, by the channel's factor, times `+0x78` (`0x6A0035`); the rain's loop and the idle effects (`0x6772D0`), the water's loops (`0x6906C0`), the ambient loops' start (`0x6945C9`) and their crossfades (`0x69C1B2`–`0x69C9C5`) read it too (**confirmed**).
 - Its kind: interface sounds, weapons, footsteps, doors and items, creature voices and idle noises (heroes' grunts and critical-hit cry included), hero's breath, spells', arts' and objects' sounds and loops (**confirmed**).
   It also scales idle ambience, rain and thunder, water loops, ambient and spot loops (`ATMO_*`, `ATMOSPOT_*`) at their factor, scripts' queued `PlaySound`, and lines by name holding `_SFX`.
@@ -516,7 +532,7 @@ The options window's side is in docs/re/menus.md, "The options window".
 
 - It needs the samples' permission, stores `+0x74` and sets the line by name that plays to it (**confirmed**).
 - Its one reader is the lines by name (`0x693FE0`), which play in the middle at `+0x74`, each stopping the one before: the hero's comments and battle cries, `ENEMYKILLME`, the hirelings' clicks and remarks, the foes' flight's comment, the dialogues' voice-overs and the scripts' `PlaySound` outside the anim mode (`0x4A9730`), and the choice of the hero's introductions (`0x67E466`).
-  A name holding `_SFX` plays at the speaker at the effects' volume instead and is not the line by name (**confirmed**).
+  A name holding `_SFX` starts with placing flag 1 and object = speaker id without updating `+0xB7E0`, is overwritten on frame 0 in 2D to `+0x78` held to 0…1 at pan 0.5 (`0x694446`–`0x694497`), and is then re-placed at the speaker on the next 0.05 s tick (`0x6A0035`) whenever the manager holds a record for it (**confirmed**).
 
 ### The music's volume (`0x677750`)
 
@@ -524,13 +540,14 @@ The options window's side is in docs/re/menus.md, "The options window".
 - At 0.001 or below, unless a crossfade runs (`+0x64` bit 2): the setter turns a stream begun to the place's ambient loop (`0x696A90`, the phase 2 where the loop opens) and calls the fight's end (`0x697710`), which at that level returns at once after its roll, so that a fight's music cut in before goes on unheard, its flag `+0xAF4A` held until an end at a level above it (**confirmed**).
 - At that level the music played once (`0x694FE0` at `0x69520D`) and the jingles play nothing, a fight's music is refused (`0x695E70` at `0x695EDB`), the fight's end does nothing (`0x697736`), and the weighing leaves the foes engaged alone (`0x68D108`, every branch of "Once a second" but the strongest foes').
   The first phase and every region's event, except under a fight's music, take the ambient loop with no roll (`0x6822CE`, phase 2 at any phase); the ambient phase's switch takes the loop again, which plays on while phase turns to 3 (`0x69BDBE`), keeping the stream on the loop (**confirmed**).
+  The threshold compares strictly below 0.001 at `0x6822F2` and `0x69BDBE`, and at or below 0.001 at `0x6822CE`, `0x69520D`, `0x695EDB` and `0x697736`.
 - Its kind: the regions' and the fights' music, `MUSIC_WRONGLEVEL`, the scripts' `PlayMusic` of a name not `ATMO`, the pub's and the undead siege's music as loops, the music played once (`MUSIC_DEATH`, the jingles, the fanfares, `PlayJingle`) and the menus' `MENU_ADDON` (**confirmed**).
 
 ### The factors
 
 - `0x69AA80` fills a table of an id and a factor at `+0x6B4` once, 1 for an id it does not hold (**confirmed**): the ambient loops 1 except the desert's 0.9 and 0.85 by night, the outdoor arena's spot 0.7 and the cemetery's 0.6.
   By region music: `MUSIC_WOOD01` 0.85; `MUSIC_WOOD03`, `MUSIC_VILLAGE01` and `MUSIC_DESERT01` 0.7; `MUSIC_PILZWALD`, `MUSIC_HAUPTSTADT` and `MUSIC_DRYADEN` 0.8; `MUSIC_NUKNUK`, `MUSIC_WAYTOHELL` and `MUSIC_HELL` 0.6; the Caribbean's, the dungeons' of Nuknuk and the Caribbean, and `MUSIC_PUB` 0.5; `MUSIC_PIRATENPUB` 0.35.
-  For fights and jingles: fights' music 0.65 to 0.8, giant spider's 0.5, `MUSIC_WRONGLEVEL` 0.8, `JINGLE_DANGER01` 0.75, and `JINGLE_FIGHT_OVER01`–`16` 0.7.
+  For fights and jingles: `MUSIC_FIGHT01` 0.8, `02` 0.7, `03`–`04` 0.65, `06`–`10` 0.8, `NUKNUK` and `KARIBIK` 0.7 (`MUSIC_FIGHT05`, `0x1986`, is omitted and defaults to 1), giant spider's 0.5, `MUSIC_WRONGLEVEL` 0.8, `JINGLE_DANGER01` 0.75, and `JINGLE_FIGHT_OVER01`–`16` 0.7.
 - At the defaults (64, 0.5) the manager hands Miles half the volume of the highest for the effects and the speech, and half their factor for the music and the ambient loops (**confirmed**); Miles plays a volume of 0.5 in the middle at 0.256 of a sample's amplitude, −11.84 dB ("From the manager's level to the sound card" below).
 
 ### The switch (`SOUND`)
@@ -545,7 +562,8 @@ The options window's side is in docs/re/menus.md, "The options window".
 
 - `0x6780C0(quality)` keeps the quality in the manager's word `+0x82` and turns the 3D sound on for 2 alone (`0x6928B0(1)`, else `0x6928B0(0)`) (**confirmed**).
 - Ten places of the manager's code test `+0x82` and do nothing at the quality 0, the options' low (**confirmed**):
-  - The creatures' voices, with the hero's comments in the fight and its critical hit's cry (`0x6852B0`, at `0x6852E2`).
+  - The creatures' voices, with the hero's comments in the fight, its critical hit's cry, and hero death's `MUSIC_DEATH`, `ENEMYKILLME`, fight-music end and peace-stream turn (`0x6852B0`, at `0x6852E2`).
+    **Seen**: Gladiator death in Bellevue at `SOUNDQUALITY` 0 hit `0x6852E2` with 0 and called neither `0x694FE0` nor `0x693FE0` (docs/re/evidence/sound.md, "Hero death silent at SOUNDQUALITY 0").
   - The idle noises of both lists (the update, at `0x69CB23`).
   - The footsteps (`0x68EB90`, at `0x68EBBF`).
   - The objects' opening and closing (`0x695800`, at `0x695865`).
@@ -554,7 +572,7 @@ The options window's side is in docs/re/menus.md, "The options window".
   - The quake's rumble (`0x697220`, at `0x697264`).
   - The hero's breath and its comment on the foes' flight (`0x68BEA0`, at `0x68D571`).
   - `REJECTNQ` (`0x696060`, at `0x6960A4`).
-- No other test of `+0x82` exists in the manager's code (`0x676000` to `0x6A1000`), so the weapons', spells', arts', items' and interface sounds, the lines by name of the world and the music play at every quality (**hypothesis**: a test outside that range would not show).
+- No other test of `+0x82` exists in the manager's code (`0x676000` to `0x6A1000`), so the weapons', spells', arts', items' and interface sounds, the lines by name of the world and the music other than hero death's `MUSIC_DEATH` play at every quality (**hypothesis**: a test outside that range would not show).
 
 ### From the manager's level to the sound card
 
@@ -567,7 +585,7 @@ The sound library is `mss32.dll` (Miles Sound System 6.6g; **seen** in docs/re/e
   Miles mixes every voice in software and hands DirectSound the mix: its buffer (`AIL_get_DirectSound_info`) is the primary 44,100 Hz 16-bit stereo buffer without volume control (capabilities `0x19`, `GetVolume` refused).
   No DirectSound `SetVolume`, `SetPan` or `SetFrequency` is called in `mss32.dll` (**confirmed**; **seen**, docs/re/evidence/sound.md, "Miles mixer and volume trace setup"; **hypothesis** that secondary buffers share the primary's methods).
 - **The game's side.** A level reaches Miles as `AIL_set_sample_volume_pan(sample, v, pan)` or `AIL_set_stream_volume_pan(stream, v, pan)`, `v` from 0 to 1, the game holding it there, and the pan from 0, left, to 1, right (**confirmed**; **seen**, docs/re/evidence/sound.md, "Miles mixer levels and peak amplitudes").
-  The line by name starts its sample through `playSFX` at the volume 0 (`0x693EFF`) and sets it in the same call to the speech's `+0x74`, held to 0…1, at the pan 0.5 (`0x694437`; a name holding `_SFX` to the effects' `+0x78` at `0x694497`).
+  The line by name starts its sample through `playSFX` at the volume 0 (`0x693EFF`) and sets it in the same call to the speech's `+0x74`, held to 0…1, at the pan 0.5 (`0x694437`; a name holding `_SFX` to the effects' `+0x78` at `0x694497`, then re-placed at its speaker on the next 0.05 s tick by `0x6A0035` because it carries placing flag 1).
   `playSFX` sets a sample to its place's volume times `+0x78` (`0x693E40`), and the update sets it so again at each tick (`0x6A009E`) ("A sound's place" above); a stream gets its factor times the music's or the effects' level ("The factors" above).
 - **Miles' law** (`AIL_set_sample_volume_pan` at `0x211150D0`, its body `0x2112AD60`; **confirmed**): Miles keeps `v` and the pan, and makes the levels of the two channels `left = v^(5/3) · (1 − pan)^0.3` and `right = v^(5/3) · pan^0.3`.
   At the pan 0.5 exactly it makes both `v^(5/3) · 0.8122522`, which is 0.5^0.3; the constants are 1.6666666 (`0x2114C020`), 0.3 (`0x2114C010`) and 0.8122522 (`0x2114C018`), the powers taken by the C library's `pow`.
@@ -703,7 +721,7 @@ Only `0x25`, `0x26`, `0x30`, `0x35`, `0x3F`, `0x40`, `0x42`, `0x44`, `0x46`, `0x
 - **(9, 5) and (9, 1)**, an item by its category: 6, 18, 19, 21, 23, 24 `UI_INV_PUTCLOTHES01` (7116); 8 `UI_INV_PUTRING01` (7007); 9 `UI_INV_POTION01` (7019); 13 `UI_INV_PUTSHIELD01` (7115); 14 `UI_INV_PUTKEYS01` (7114); 16 `UI_QUESTBOOK_TURN02` (7107); 17 `UI_INV_PUTHELMET01` (7113); 20, 28 `UI_INV_PUTAMULET01` (7020).
   The rest play `UI_INV_PUTMETAL01` (7005) at `0.45 + 0.1·rand() / 32767`, the others at 0.4 to 0.6.
   (9, 2) plays `UI_INV_PUTFAILED01` (7004), posted by the backpack's grid on a left press with an art or combo on the cursor (`0x6C092B`, doing nothing else) and by the players' trade grid (`0x6EA79C`); (9, 3) plays 7005.
-- **A rune's drop** (`0x559BF0`, the drop's call, docs/re/items.md): when the roll makes a rune of the 123 at `0x9565A0` and the dying creature is not 516, 592 or 593, `DROPRUNE` (7028) plays at the dying creature, rate factor 0.5.
+- **A rune's drop** (`0x559BF0` at `0x55A4BD`, the drop's call, docs/re/items.md): only inside the random drop branch (`param_2` 0, never on forced `SetDrop` category-28 runes), when the roll makes a rune of the 123 at `0x9565A0`, the dying creature is not 516, 592 or 593 and `0x43AF10` is non-zero, `DROPRUNE` (7028) plays at the dying creature, rate factor 0.5.
 - **The level-up** (`addExperience`, `0x57E160`, at `0x57EE84`): (9, `0x10`): `LEVELUP01` (7002) in the middle, 0.5.
 - **A potion** (`0x5CAA60`, a `cItem` virtual): `DRINK_POTION01`, `02` or `03` (7003, 7001, 7008) by `rand() % 3` in the middle, then `0x5D8000`, the item used up, `UI_INV_USEITEM01` (7006).
 - **A rune read** (`cItemUpgrade`, `0x5CD100`, at `0x5CD47F`): (7, 2) `UPGRADE_MOVE01` (7010), with the log's `cItemUpgrade::receive_event() creature %s can't learn %s`, the rune kept.
@@ -733,7 +751,7 @@ The cast (`0x51E110`) switches on the spell (1–72) by the jump table `0x521C34
 | 62 to 65, 67 | `DEMON_CAST` 2122 |
 | the others | none in the case |
 
-The act (`0x522480`, jump table `0x52947C` by spell less 1): 8 and 13 `SERA_HIMMELSFEUER` 2041; 16 `SPELL_BANNKREIS` 2029; 33 `MAGE_BLITZSCHLAG` 2011; 34 `MAGE_ICEBULLETS` 2026; 35 `SPELL_FROSTRING` 2052; 39, 40 `HELF_PFLANZENKONTROLLE` 2061; 42 `HELF_GENESUNG` 2060; 50 `VAMP_SPRUNG_HIT` 2084.
+The act (`0x522480`, jump table `0x52947C` by spell less 1): 8 and 13 `SERA_HIMMELSFEUER` 2041; 16 `SPELL_BANNKREIS` 2029; 33 `MAGE_BLITZSCHLAG` 2011; 34 `MAGE_ICEBULLETS` 2026; 35 `SPELL_FROSTRING` 2052; 39, 40 `HELF_PFLANZENKONTROLLE` 2061; 42 `HELF_GENESUNG` 2060; 50 `VAMP_SPRUNG_HIT` 2084 (rate factor `0.49 + 0.02·u` at `0x527751`–`0x527788`).
 For addon spells: 55 `DWARF_GIER` 2106; 57 `DWARF_EINGRABEN` 2112; 58 `DWARF_PANZER` 2108; 59 `DWARF_STAHL` 2109; 67 `DEMON_SCHREI` 2117; 71 `SPELL_PENTAGRAMMKILLER02` 2095 and `HELF_VERWANDLUNG_HIT` 2064.
 
 The arts' own cries are played by the handler for event (5, 1) (`0x6828E0`, bytes `0x6851F0`, cases `0x6851D8` by art less 1003; posted by `0x4FD0F0` at `0x4FD87A`, `0x4FDE34`, `0x4FE630`).
@@ -869,7 +887,8 @@ War cry 1023 (`0x518ADC`) plays `DWARF_KRIEGSSCHREI` (2105, `0x7B856A`), and gre
   Its makers: the shot (`0x4DCB80`) of any shooter with a gun (the weapon kinds 13 and 14) in its right hand, one as the shot's clip starts (`0x4DD1FE`) and one at each shot repeated (`0x4DF442`, `0x4DFE85`); the Dwarf's executor, his 1078 at each of its clip's hit points (`0x515E27`), his 1079 at its point (`0x515298`) and his 1080 at each point, at any distance (`0x514E8F`).
 The Dark Elf's testosterone (1047, `GUI_MOVE_TESTOSTERON`) and adrenaline (1048, `GUI_MOVE_ADRENALIN`) (**confirmed**): executor `0x506770` makes object 865 (`dark_sm_cast`) at him in the first run as its clip starts (switch `0x50A5E1`, makers `0x50A996` and `0x50AA5A`, docs/re/effects.md).
 Object 865 plays `DELF_CAST` (2066) once for those two variants (`0x794418`), while Rundum, Hardhit and Attacke (1065–1067) make it empty-handed and silent.
-At the art's point, once the clip has less than 0.3 (1047) or 0.2 (1048) left, it makes two objects 864 (`dark_sm_hit`) at him (`0x5080F0`, `0x5081CB`; `0x508396`, `0x508471`), each looping `DELF_ADRENALIN_LOOP` (2053) from start (`0x79503D`) for event `+0x2C` (`29 + L` s) and particle fade; other makers of 864 (1042, 1065–1068) pass silent variants.
+At the art's point, once the clip has less than 0.3 (1047) or 0.2 (1048) left, it makes two objects 864 (`dark_sm_hit`) at him (`0x5080F0`, `0x5081CB`; `0x508396`, `0x508471`), each looping `DELF_ADRENALIN_LOOP` (2053) from start (`0x79503D`) for event `+0x2C` (`29 + L` s) plus the 0.31875 s particle fade (alpha decay −800/s at `0x7946A0`, stopped in `0x761A20`).
+Other makers of 864 (1042, 1065–1068) pass silent variants.
 The Wood Elf's changeling (36, 845, `cParticleSystem_changeling`, `0x795E20`) plays `HELF_VERWANDLUNG_HIT` (2064) once as its object starts, at the creature it changes.
 The fireball's system (`cParticleSystem_firestrike`, object 778; **confirmed**): its start plays `MAGE_FEUERBALL_CAST` (2000) at its object (`0x76BE80`) beside the cast's at the caster, and its hit (`+0x74` flag 2) plays `MAGE_FEUERBALL_HIT` (2001) as its explosion begins (`0x76BBD0`), both at volume 1 and sample rate; a timed-out ball fades silently.
 The Seraphim's bolts and the Mage's whirlwind (**confirmed**): the shot that makes her two railgun objects plays `SERA_PLASMASHOT` (2072) once after the first object (`0x4DDE12` after `0x4DDD2A`); the BFG's system plays `SERA_PLASMASHOT_BIG` (2073) at start (`cParticleSystem_bfg`, `0x77F520`), each at its object at volume 1 and sample rate.
@@ -902,8 +921,10 @@ In single-player `+0x39` holds the local player's id for every shooter, so creat
 `0x68EB90(creature, nature, flying)`, from a creature's step (`0x639080`), plays only for a creature that the manager follows (its first list, else its second; so within the hearing), at the creature, at a rate factor of 0.4 to 0.6:
 
 - flying (the third argument 1) or of type 54: by its type name (the strings at `0x9DED9C`–`0x9DEDEC`), the small wings (1194, 1199) for a name holding `CROW`, `BAT`, `CHICKEN`, `EISVOGEL`, `PAPAGEI` or `VAMPBAT`, the big wings (1197, 1198) for `DRAGON`, `FLIGHT_LIZARD` or `FLIGHT_DEMON`, else the wings (1195, 1196), at even odds;
+  That maps aloft bats (514, 515, 594–596), chickens (560–566), 589 and 590 to small wings, and aloft dragons (52, 74, 88, 100–103), flight lizards (35, 57–59, 96–98) and 54 to big wings.
 - the hero (`+0xAF40`): 102, or 103 for types 1, 6, 7 and 9, by the ground's group as docs/re/sound.md gives it; the Daemon (type 9) under `+0xAF49` (1094's form) plays 1195 or 1196 at even odds (`0x68ECF6`) for steps arriving with flying 0 (which her moving steps do not, "The steps" below).
-  For types 261, 550–558 and 72 (**hypothesis**: mounted, its record taking the mount's type): horse 105, group 2 on water and swamp (`0x90`, `0xA0`, `0x50`), 5 on `0xB0`–`0xD0`, else 1;
+  The Wood Elf (type 5) takes profile 102 (`footsteps_hero_male`); **seen**: Wood Elf steps invoked `0x4261D0(102, 6)` returning 1030 or 1032 (docs/re/evidence/sound.md, "Wood Elf steps play male profile 102").
+  In the hero branch, `0x68EDDA` checks all 11 mount types 261, 550–558 and 72 for horse profile 105, group 2 on water and swamp (`0x90`, `0xA0`, `0x50`), 5 on `0xB0`–`0xD0`, else 1 (unmounted NPC 261 matches no rule in the NPC name cascade below);
 - another creature whose type is in the manager's first sorted table (`+0xBCF4`–`+0xBCF8`): `footsteps_otherhuman` 104 by the ground as the hero's; in the second (`+0xBD00`–`+0xBD04`): `footsteps_otheranimals` 106, group 1; "The two tables" below tells how they are filled;
 - else types 33–36, 47, 50, 57–59, 69, 70, 73, 93, 95–98, 106, 107, 119–124, 189, 192, 197, 204, 210, 213, 329, 334, 339–343, 346, 350, 711, 712: 103 group 4.
   Types 37, 39–43, 45, 49, 51, 60–62, 68, 77, 84, 89–92, 137, 187, 196, 202, 205–208, 253, 254, 330–332, 344, 359, 360, 365–367: `footsteps_bigone` 107, group 2 on water and swamp, else 1;
@@ -960,15 +981,17 @@ Its steps are the generic `footsteps_giant spider` 114 above.
   The loop (`0x6934E0(208, 0, 0.5, 0.5, 1, key, 1.0)`) plays at the sample's own rate and the volume 1, as a plain sample (not a 3D one) whose pan the manager sets by the static's place.
   **Seen**: docs/re/evidence/sound.md, "Waterfall loop start, stop and pan at sector 51,28".
   1,125 statics of the seven types (six `WAFA_*` names, two sharing the fifth) stand in the world.
-- **The fires** (`0x690420`): an object of the second list of the types 812, 813, 876 (`FX_FI_SMOKE_*`), 878 (`FX_SMALLFIRE`), 884–886 (`FX_FIRE_L`), 904 (`FX_FIRE_MAGIC`) within 300 and without its flag 1 loops `INDOORFIRE_LOOP` (210) at its place, at the place's factor 0.3 (812, 886), 0.4 (813, 885, 904) or 0.6 (876, 878, 884), at most four at once; beyond 300 it stops.
-  The factor is picked by the type less 812 in the byte table `0x690630` (`0x6904F2`–`0x690504`), of the switch's cases `0x69050B` (0.3), `0x690515` (0.4), `0x69051F` (0.6) and `0x690529` (0.25, for a type the table does not name).
+- **The fires** (`0x690420`): an object of the second list of the eight types 812, 813, 876 (`FX_FI_SMOKE_*`), 878 (`FX_SMALLFIRE`), 884–886 (`FX_FIRE_L`) and 904 (`FX_FIRE_MAGIC`) within 300 loops `INDOORFIRE_LOOP` (210) at its place, at factor 0.3 (812, 886), 0.4 (813, 885, 904) or 0.6 (876, 878, 884), at most four at once; beyond 300 it stops.
+  A fire qualifies only while its playing flag (`+0x34` of its second-list record, `+0x1ED8`, set to 1 by `0x678E40` at `0x69CB1E` while channel `+0x1EDC` plays) is not 1.
+  The factor is picked by the type less 812 in the byte table `0x690630` (`0x6904F2`–`0x690504`), of the switch's cases `0x69050B` (0.3), `0x690515` (0.4), `0x69051F` (0.6) and `0x690529` (0.25, unreachable because the outer guard accepts only those eight types).
   The value is `playSFX`'s seventh argument, the factor of the place and not a share of the volume ("A sound's place" above): the loop is as loud as any sample at its fire and silent from 270, 360 or 540 pixels at the zoom 1.
-  At each frame, while fewer than four channels play 210, it starts one more at the first such fire in the list within 300 (`0x6934E0`, looping, rate factor 0.5, positional at the fire, place factor its type's) without asking whether that fire has one already.
-  Thus four loops play as soon as a fire comes within 300, a playing loop stops when its fire goes or lies beyond 300, and any other listed type takes factor 0.25.
+  At each 0.05 s tick (`0x69FAF3`, after `0x678E40` at `0x69CB1E`), while fewer than four channels play 210, it starts one loop (`0x6934E0`, looping, rate factor 0.5, positional at the fire, place factor its type's) on each fire within 300 with `+0x1ED8` not 1 and stores its channel at `+0x1EDC` (`0x69058C`).
+  Thus at most one loop plays per fire (up to four distinct fires simultaneously), and a playing loop stops when its fire goes or lies beyond 300.
 - **The element stones and the stargates** (`0x69F9EF`–`0x69FAB0`): `FX_ELEMENTSTONE01`–`05` (827–830, 841) loop `ELEMENT_LOOP` (213), `06` (939) `HEART_GOLD_LOOP` (214), `07` (768) `HEART_ROTTEN_LOOP` (215), `FX_STARGATE` (802) and `FX_STARGATE_UW` (1180) `SPELL_TELEPORTER` (2087), each within 1,150 (not at the distance 0), stopped beyond.
   They are the objects of the manager's second list (`+0x1EB8`, records of `0x88` bytes from `+0x1EAC`, the count `+0xAF38`), each its type (`−0xC`), its distance from the listener (`+0x00`) and its channel (`+0x24`, −1 for none); `0x6934E0` with the volume 1, `0x697410` to stop.
   **Seen**: docs/re/evidence/sound.md, "Stargate loop start and restart at the combat master".
 - **The crows and bats** (`0x41F1B0`, the fliers over the camera, docs/re/weather.md, "The butterflies and the birds"): at each of the flier's timers, the crows (513, 589, 590) `ANIMAL_CROW01` (126), the bat (514) `ANIMAL_BAT04` or `05` at even odds, in the middle.
+  Types 589 and 590 are dead branches in `0x41F1B0`, as the weather flier spawner `0x637060`'s sole caller (`0x6260D1`) spawns only 513 and 514.
 - **The music's alternation** (`0x69B770`'s head): by day the peace music and the ambient loop take turns of 180 s on one stream, by dusk and by night the ambient loop alone ("The peace stream's alternation" above).
 
 #### The hero's comments
@@ -987,7 +1010,8 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
     - More than 15 s on, one in 20, one of 6 (classes lacking a sixth replay their fifth): `ENEMYTOOWEAK` on a hit of a creature at least 2 levels below the hero at 71 % or more health; `ENEMYTOOSTRONG` on an `ATTACK` of one at least 2 levels above the hero at 29 % or less health.
   - A comment plays in the middle at the voices' volume and stops the line by name that plays, whoever speaks it; only `FOE_ON_THE_RUN` and `ENEMYFLEES` wait for silence.
   - `ENEMYTYPE`'s kinds are tested in this order on the type's name (`0x686254`–`0x686CFE`, by substrings of `0x43CED0`'s names): `ORC` (`TYPE_NPC_ORC_`), `THIEF` (`TYPE_NPC_THIEF_`), `DARKELF` (`TYPE_NPC_DARKELVE`), `DEMON` (`BIG_DEMON`, `FLIGHT_DEMON`, `GARGOYLE_LESSERDEMON`, `ANDUCAR_DEMON`, `SPIDER_M2_DEMON`, `GIGANT_SPIDER_DEMON`), `DEMORDREY` (`SOLDIER01` to `05`, `14` and `23`).
-    Next: `DESERTED` (any other `TYPE_NPC_SOLDIER` whose shown name holds the German `desertiert`; without it the search ends with no line), `DRAGON` (`TYPE_NPC_DRAGON`), `GIANT` (exact `TYPE_NPC_RIESE` or `TYPE_NPC_BAUMBART`), `MAGE` (`TYPE_NPC_BLACK_MAGICIAN`).
+    Next: `DESERTED` (any other `TYPE_NPC_SOLDIER`, for Dwarf and Daemon alone at `0x68699C`–`0x6869A9`: `0x686938`, in `0x686934`–`0x686946`, passes the record's runtime object id `+0xDA8` instead of its name text id to `0x672C90` and searches the lowercased text for German `desertiert` at `0x9DE5D0`, which has 0 matches in English `global.res`; on failure the search ends with no line).
+    Then `DRAGON` (`TYPE_NPC_DRAGON`), `GIANT` (exact `TYPE_NPC_RIESE` or `TYPE_NPC_BAUMBART`), `MAGE` (`TYPE_NPC_BLACK_MAGICIAN`).
     Then: `MONSTER` (`TYPE_NPC_` and `GHUL`, `MINOTAUR`, `GARGOYLE`, `TATZELANNOY`, `TROLL`, `HARPIEN`, `FLIGHT_L`, `FEUER`, `GLORBFRESSER`, `FETZER`, `BLUTSCHRECKE`, `STACHERALB` or `SCHLEIMWURM`), `UNDEAD` (`GOBLIN_UNDEAD`, `GOBLIN_MAGIC_UNDEAD`, `UPIRATE`, `ZOMBIE`) and `GOBLIN` (`TYPE_NPC_GOBLIN`).
     A kind without lines for the class (`SOUND_FX_ENEMYTYPE_<KIND>nn_<CLASS>`, five each; `ORC` and `THIEF` for every class, the others for Dwarf and Daemon) passes to the next record.
   - The first list keeps its records in the order they came in, and nothing sorts it (**confirmed**):
@@ -1000,6 +1024,7 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
     Where fleeing exceeds 0.6 of the most engaged over the last five updates, > 20 s after the last comment, one in five, `rand() % 15` picks `FOE_ON_THE_RUN01`–`10` or `ENEMYFLEES01`–`05` (none for Dwarf or Daemon), playing while no line by name plays and its id does not wait, resetting `+0xB7E8` and waiting 60 s.
   - **`BREATHING`** (`0x68BEA0`): after > 20 s of walking or running without a break, rested, the hero plays a gait breath (walking `01`–`05`, running `06`–`10`, Vampiress `08`, `09`, `08`, `09`, `10`) by `rand() % 5`, looped with count 2 (dropping to 1 as it stops); after > 15 s of standing, `01`–`05` once.
     It plays at the hero by sound id at rate factor `0.4 + 0.2·rand() / 32767`; a finished breath rests 10 s, while a hero's line by name stops it at once without the rest.
+    Only stopping an active breath tests `+0xB7E0` != −1 and `+0xB7E2` == `+0xAF40` (`0x68D58E`–`0x68D5C8`), whereas starting a new breath (`0x68D721`, `0x68E03C`) does not check `+0xB7E0`.
     The breath and the flight's comment want a `SOUNDQUALITY` above 0 (the manager's `+0x82`, `0x68D571`; "The quality" above).
   - **The motions' classes** (the weighing's head, `0x68C04E`–`0x68C465`; **confirmed**): each update takes each first-list record's motion slot (`+0x1C`, reported by animation step from `+0x64`) and classifies its name in `0x8E870C` (36 bytes/name, `0x414870`).
     Past `MOTION_`, it switches on the 8th character (byte table `0x68EA80`, jump table `0x68EA5C`): `IDLE`/`FIDLE` 0, `WALK`/`FWALK` 1, `RUN` 2, `DEFEND` 3, `ATTACK` 4, `CAST` 5.
@@ -1017,7 +1042,8 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
 - **In the world**:
   - The lines by name go through `0x693FE0`: `SOUND_FX_` taken off and the name found (`0x676170`), an unknown one logged (`getSndType: Unknown sndtype`) and silent; a known one stops the line by name that plays and plays in the middle at the voices' volume (`+0x74`) and the sample's own rate (`playSFX`'s factor 0.5), becoming the line by name; it neither tests nor sets the clock `+0xB7E8`.
   - The sound manager keeps a timer for each of these comments (`+0x14`, a map by the event's sub-command), which gains each frame's seconds at the head of its update (`0x69B890`–`0x69B8B3`); `0x691700(key, limit, default, reset)` makes one at `default`, and answers whether it is past `limit`, setting it to 0 when `reset`.
-  - Out of the fight (`0x678F80`): no foe engaged at the last update (`+0xD96`), and no record of the manager's first list but the hero's with its flags' bit 0 set and bit 1 clear that lies within 800 and is not in its state 6, or is in its state 1, 3 or 4 at any distance (**hypothesis**: hostile and alive; fighting).
+  - Out of the fight (`0x678F80`): no foe engaged at the last update (`+0xD96` 0), and no record of the manager's first list but the hero's with flags bit 0 set and bit 1 clear that lies strictly under 800 pixels and is not in state 6 (dead), or is in state 1 (striking), 3 (following) or 4 (following fleeing hero) at any distance.
+    Bit 0 marks an active listed record (`0x684182`, `0x684284`) and bit 1 marks a hired follower (`+0x1F4` bit `0x100`, `0x5943EF`).
   - `REGIONTOOSTRONG`/`WEAK` (9, `0x30`): posted by `0x6263B0` as the view's centre sector changes in single play where the old and new areas (`+0xD7`, `0x622D50`) differ.
     With each sector's level `(lowest + highest) / 2` of `SpawnValues` (`+0xD3`, `+0xD5`, `0x622D70`; 0 without) and hero level `L`: old `< L + 5` and new `> L + 5` posts 1 (too strong), else old `> L − 3` and new `< L − 3` posts 2 (too weak), at every border crossing.
     Its case (`0x67C32B`): the timer `0x30`, made at 41 s, past 40 s, then 0; no fight's test, no wait; `rand() % 6` over `REGIONTOOSTRONG_0n_<CLASS>` or `REGIONTOOWEAK_0n_<CLASS>`; the Gladiator's too weak roll 0 plays its too strong `01` (`0x67C9F6`), and the Dwarf's too weak `06` is in no table (silent).
@@ -1033,13 +1059,15 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
     A teleport tests no step (`sdk_ENGINE_TP`, `0x54D9D0`, calls no `0x593CE0`), so its landing posts nothing; it ends the walker's action and its AI's state (`+0x150`, `+0x152`, `+0xFC` and `+0xFE` set to 0), so the walk that stepped onto a teleporting trigger does not go on at the landing.
     The next test is at the first step of the walker's next walk, from the landing cell: a landing on a settlement's cell posts no `COMEINTO*` 1, the next step's comparison starting from that cell, and `APPROACHQLOC` is tested at that step's place, unless the step is refused as above.
     At a skipped step neither the latch of `APPROACHQLOC` (`0xAD4400`) nor anything of `COMEINTO*` is written: `COMEINTO*` keeps no state, each test comparing the walker's cell at the call (`+0x18`, which a refused step leaves as it was) with the step's cell, so the next step compares from the cell the walker stands in.
-    `APPROACHQLOC`: posted once when within ±1,500 world units on both axes of the compass cell of the newest main quest (else newest side quest) until near neither (latch `0xAD4400`; entry 0 posts every step).
+    `APPROACHQLOC`: posted once when strictly within 1,500 world units (`< 1500`, `0x59413B`–`0x594160`) on both axes of the compass cell of the newest main quest (else newest side quest) until near neither (latch `0xAD4400`; entry 0 posts every step, including sub-cell steps where the cell does not change).
+    **Seen**: walking one cell near main quest 1 (log index 0) invoked `0x67D1D0` on 16 consecutive frames of sub-cell movement (docs/re/evidence/sound.md, "APPROACHQLOC posts on every sub-cell step for log entry 0").
     Its case (`0x67D1D0`): out of the fight (in a fight the post is lost and the timer kept), timer past 180 s (every such post resets it to 0), then one in four, `rand() % 6` over `APPROACHQLOC0n_<CLASS>`, waiting for silence (`+0xB7E0` −1) and for the id, then resetting the clock to 0 and waiting 60 s on the id.
     The compass cell is the log entry's cell (`+0x18`, `+0x1C`, read by `0x497540`: its centre, (cell + 0.5) · 53.66563 on each axis, truncated) of the local player's newest main quest, else of its newest side quest (`0x49DA80`, `0x49DA50`) (**confirmed**).
     For a compass of `QuestKompassObj` that cell follows its object (**confirmed**): the taskbar's compass resolves these two entries' markers at each frame it draws (`0x6E3F70` from `0x6E3D10`), and the resolve writes the object's cell into the entry at each call (`0x4A5E4D`; docs/re/interface.md, "The markers (`sdk_MARKER_RESOLVE`, `0x4A5980`)").
     So the step measures from the object's cell of the last frame drawn.
     Where the object stands in a hidden sector and the hero outside, the cell is the way in's instead (`0x4A61A1`), as for the map's icons; where no frame resolves the entry, the cell stays as last written, at first the object's cell as `QuestKompassObj` or the quest's entry resolved it (`0x4A6450`).
-    The step does not ask the entry's state: a newest entry of a state from 100, which the markers no longer resolve (**hypothesis**: a quest finished), keeps posting at its last cell.
+    Once the hero is inside the target's hidden sector, `0x4A6132` jumps to `0x4A61D8` and resolves the target's actual cell rather than the way in (an outside target seen from inside leaves `+0x18`/`+0x1C` unchanged).
+    The step (`0x59407C`–`0x594174`) calls `0x49DA80`/`0x49DA50` and `0x497540` without testing the entry's finished state (`+0x04` at least 100, which the markers no longer resolve) or excluding side quests 9000–9499, so a finished or 9000–9499 newest entry keeps posting at its last cell.
     `COMEINTO*`: entering a cell of the settlement's flag (`+0x1E` bit 1, docs/02 §5.2) from one without posts 1, leaving one 0, nothing in a sector of the kind 4 (`0x622E20`: a dungeon, docs/re/daynight.md, "The light"); a town is not told from a village.
     Its case (`0x67F779`): out of the fight; `0x691700(0xCC, 300, 41, 1)`; then only the value 1: `rand() % 12` over the six `COMEINTOTOWN_0n_<CLASS>` and the six `COMEINTOVILLAGE_0n_<CLASS>` (the Wood Elf, without `VILLAGE_05`, says `04` for the rolls 9 and 10), waiting for silence and for the id, the clock to 0, the id waiting 60 s.
   - `GETNQ` (9, `0x40`): quest entry (`0x46C160`) posts it after the log entry and before flag 4 and `QIS_OnEnter`, only with the local hero in AI state 10 (talk) and quest > 1 (value 1 main quest, 2 side quest ≥ 100, with hero type).
@@ -1078,7 +1106,10 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
   Another key says nothing.
   The line plays only while no line by name plays (`+0xB7E0` −1), by its sound's name (`0x6761C0`, then `0x693FE0`, at the hero as the other comments), and sets the comments' clock `+0xB7E8` and `+0xB7EC` to 0.
   The switch of the event 8 has the cases 1 to 4 and `0x10` alone, so a hireling's refusal (8, `0x11`) plays nothing, and no code names a `*_EQUIPINVALID*` line (**hypothesis**: unused).
-  Click lines `(9, 0x5C)` (`0x67E645`, posted by mouse handler `0x6172C0`; docs/re/items.md) return at once while a line by name plays (`0x67E691`), before the roll of one in four, and check creature type first: 361 `GARGADUKNQ`, 368 `PRUTUKNQ` and 224 `VILYANQ` (`SOUND_FX_<stem>_HIRELING_ONCLICK01` to `04`).
+  Click lines `(9, 0x5C)` (`0x67E645`–`0x67E91A`, posted by mouse handler `0x6172C0`; docs/re/items.md) return at once while a line by name plays (`0x67E691`).
+  Next, if `0x6781D0` finds a sound record for the clicked object id (`0x67E6C2`), it requires state not 6 (`+0x18`), health in per cent above 0 (`+0x2C`) and record flag bit 1 (`+0x00` & 2, set by `(6, 4)` for followers with `+0x1F4` bit `0x100` at `0x5943EF`).
+  It then rolls a single `rand() % 4` (`0x67E6DD`–`0x67E6F0`) to pick one of the four lines with no separate chance gate, checking creature type first: 361 `GARGADUKNQ`, 368 `PRUTUKNQ` and 224 `VILYANQ` (`SOUND_FX_<stem>_HIRELING_ONCLICK01` to `04`).
+  **Seen**: six consecutive silent left clicks on a hired type 361 played a click line every time (6 of 6, docs/re/evidence/sound.md, "Companion click lines play on every silent click").
   Else they compare the creature's name (`0x672BA0`) against nine prefixes via `basic_string::compare(0, n, name)` (`0x691460`, from `0x67E83F`: lengths 14, 8, 7, 10, 6, 6, 9, 11 and 6, **confirmed**), so longer names sharing a prefix speak too (keys 17443 and 17459).
   Lines are `SOUND_FX_SFX_CLICKMYSH<stem>_1` to `_4` (Wilbur's first is `SFX_CLICKMYSH_WILBUR_1`, unmatched by sample `SFX_CLICKMYSHWILBUR_1`, silent).
   Two of the nine names are German, "Novizin" and "Prinz Valor", and match no text of the English `global.res`.
@@ -1099,12 +1130,13 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
 - **`PlayMusic`** (127, `0x4ADAA0`): its first name (`0x01`) gets `SOUND_FX_` put before it unless its first eight characters are `SOUND_FX` (`0x85AA60`), and is found in the client's sound table case aside (`0x676170`, `_stricmp`); an unknown name plays nothing (the log's `getSndType: Unknown sndtype`).
   Of its numbers (`0x0B`) the first goes to a register that nothing reads and the second, 0 when there is none, would choose `cMSS::playMusic`'s second argument (`0x4ADD24`), so that every `PlayMusic` of the release, each of one number, crossfades: `playMusic(id, 0, 1)`.
   The crossfade is the alternation's ("The peace stream's alternation" above): over 7 s on the pair of streams, looping, at the effects' volume for an `ATMO` name and the music's for the rest, the same id already playing left alone, the stream's phase `+0x698` unchanged; the third argument 1 passes the scripts' control.
+  Because it writes straight to the shared stream pair (`+0x5D4`/`+0x5F0`), `PlayMusic` replaces any active fight music without clearing `+0xAF4A`.
   The second argument 1 would stop the current track at once and start the new one at its level, looping, never resumed, the path of the fights' music (`0x696027`).
 - **`PlayJingle`** (128, `0x4ADD60`): the same name, its numbers not read, played once on the once-stream, `0x694FE0(id, 1, 1)`: forced, and passing the control.
   It stops whatever plays on the once-stream at once (another jingle, the death's music, a fanfare) and plays at the music's volume, once; it never lowers nor pauses the peace stream, and nothing follows its end (`0x679260` only tells whether it plays).
   In the music's phase or under a fight's music, a jingle other than the fanfares `0x198D`–`0x198F` first ends the fight's music (`0x697710`) and, in the music's phase, sets the alternation's timer to 200 s (`0x6952B8`–`0x695318`), so that the stream crossfades to the ambient loop at the next frame and the music comes back 180 s later by day; in the ambient phase it plays over the loop.
-- **`SetScriptSoundControle`** (129, `0x6791C0`) takes its last number (0 without one), whose low 16 bits other than 0 set the control `+0x6B1`, and always sets the control's lapse `+0xB7C8` to 300 s.
-  With 1, unless the region's music is `ATMOSPOT_ARENA_INDOOR`, it ends a fight's music (`+0xAF4A`, `0x697710`) and, in the music's phase, sets the alternation's timer to 200 s.
+- **`SetScriptSoundControle`** (129, `0x6791C0`) takes its last number (0 without one), whose low 16 bits other than 0 set the control `+0x6B1`, and always sets the control's lapse `+0xB7C8` to 300 s, even in `ATMOSPOT_ARENA_INDOOR` (`0x196C`, where only the stream-switch body is skipped).
+  With 1, unless the region's music is `ATMOSPOT_ARENA_INDOOR`, it stores `+0x6B1` = 1 before calling `0x697710` on `+0xAF4A` (so `0x697710`'s inner peace crossfade is refused under `+0x6B1` 1 unless `+0x6B0` is 1, leaving `+0xAF4A` set) and, in the music's phase, sets the alternation's timer to 200 s.
   With 0, unless the indoor arena, it gives the stream back: a crossfade to the region's music `+0x692` in the music's phase, else to the place's ambient loop (`0x696A90`); either nothing where it plays already.
   While the control holds, `playMusic` refuses every call without its third argument (`0x694616`: region music, both alternation switches, `0x696A90` ambient loops, fight end, fight music), `0x694FE0` refuses calls without its own (`0x695045`: death music, fight jingles, quest fanfare), and fight music does not start (`0x695EEF`).
   Meanwhile the region's event still keeps its music in `+0x692` and starts the spot loops (`0x6824AF`).
@@ -1125,16 +1157,23 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
   The hero's lines by name call the same pair (`0x69428C`, `0x693460`, `0x693480`).
 - `InfoPlayer` (`0x4AE350`): the modes 0 and 1 post (9, `0xC8`) and (9, `0xC9`), which play nothing; the mode 2 also plays 7009 through the music once (`0x694FE0(0x1B61, 0, 0)`), an id without a music file (**hypothesis**: silent).
   The mode 3 plays `UI_CLICK01` (7000) in the middle (`playSFX(7000, 1, 0.5, …)`), with or without a text; in the campaign trees only the add-on's side quest 7618 has the mode 3, as it is entered.
+  `SetOnKill` (`0x4AA630`) and `SetOnCollect` (`0x4AAAE0`) post `(0xB, 0x10, 0x80000003 / 3)` directly to `0x6194CE` without calling `playSFX(7000)`, so their count and completion notices are silent.
+  **Seen**: completing quest 10252's `SetOnKill` ran `0x4AA630` with zero `playSFX(7000)` calls (docs/re/evidence/sound.md, "SetOnKill completion notice is silent").
 
 #### The interface
 
 (14, 2) when the manager's state (`+0x698`) is not 0, 1 or 4: the window 1 `UI_INV_OPEN01` or `CLOSE01` (7111, 7112) by its value 1 or 0; 2, 3, 4, 11, 16, 24, 64 `UI_CLICK01`; 8 `UI_QUESTBOOK_CLOSE01` (7104); 9, 10 `UI_QUESTBOOK_TURN01` (7106); 30 the smith's (7108); 31 the trader's (7109); 32–34 the combo master's (7110); all in the middle.
 The buttons' class `0x72B560` plays its own sound (`+0x18`), `0x7172F0` `UI_CLICK01`; (9, `0x46`) `UI_COMPASSPOINTER` (7027) in the game's states 2 and 3.
+In `cUI_Options` (`0x7172F0`), each sound-quality radio plays one `UI_CLICK01` as a `cUI_Button2`, and `0x7172F0` plays a second `7000` only when switching across the active 2D/3D mode (`+0x80` 1 for low or medium at `0x717466`/`0x7174D7`, 0 for 3D at `0x717547`).
+**Seen**: in 2D mode (`+0x80` 0), clicking low and all-effects quality each played `7000` once (docs/re/evidence/sound.md, "Options sound quality clicks in 2D mode").
 (14, 1), which the main menu's credits post with the value 1 as they show and 0 as they end (`0x711DA0`, `0x7125B0`, `0x7128D0`), plays nothing: the handler's kind 14 acts on the sub-kind 2 alone (`0x67A7A0`; docs/re/menus.md, "The credits").
 The posts with their window number as an immediate (`push N; push 2; push 0xE; call 0x67A7A0` on singleton `0x6770E0()`): 1 items page show (`0x6C00F0`, value 0), 2 spells page (`0x6C1E60`, value 1), 3 combos page (`0x6BF3F0`, value 0), 8, 9 and 10 quest book, 16 menu over a game (`cUI_EscMenu`, `0x6BB6C0`), 24 town stash (`cUI_Chest`, `0x6ACD80`).
 Also posted: 30 smith (`0x6A41F0`), 31 merchant (docs/re/trade.md), 32 combat master (`0x6D1360`), 33 its COMBO page (`0x6D24A0`, non-immediate) and 34 its exchange page (`cUI_MasterLotto`); no immediate posts 4, 11 or 64.
 **Seen**: opening the inventory emits `(1, 0), (2, 1), (3, 0), (1, 0), (1, 0)` — `[7112, 7000, 7000, 7112, 7112]` in one frame (after the bar button's `7000` if clicked), while hiding it is silent; tabs emit `7112` (items) or `7000` (spells, combos) (docs/re/evidence/sound.md, "Interface window and taskbar sounds at the Seraphim's start").
 **Seen**: taskbar buttons emit `7000` (keys none), the Esc menu emits `7000` on show alone, the town stash emits `7000` on open and close, the quest book emits `7104` and two `7106` on show and `7104` on hide, and the world map is silent (docs/re/evidence/sound.md, "Interface window and taskbar sounds at the Seraphim's start").
+`cUI_EscMenu::show` (`0x6BB6C0`) posts `(14, 2, 16, shown)` (`0x6BB70D`) before posting pause `(12, 1, 1)` (`0x6BB8C9`, setting `+0x698` to 1) or unpause `(12, 1, 0)` (`0x6BBA46`), and `0x6847B9` drops `(14, 2)` whenever `+0x698` is 0, 1 or 4.
+All five entries (`UI_ESC_OPTIONS`, `UI_ESC_SAVE`, `UI_ESC_EXPORT`, `UI_ESC_QUIT`, `UI_ESC_CONTINUE`) are `cUI_StaticText64` controls whose `0x754390` plays no sound, so opening plays `7000` once while closing by Esc or clicking any of the five entries plays no `7000` (`Export` plays `7017` `UI_MENUBURN` alone).
+**Seen**: opening the Esc menu played `7000` once each time, whereas Esc to close and all five entries played zero `7000` clicks (docs/re/evidence/sound.md, "All five Esc menu entries play no click").
 The smith's show selects the items page as well (event `0x32` of `UI_TABSHEET_INVENTORY`), whose 7112 comes before 7108, and its work plays 7108 again (**seen**, docs/re/blacksmith.md, "Who opens it").
 The merchant's show (`0x6DAC77`) sends the tab sheet nothing; the tab sheet's name is pushed by the smith's show (`0x6A424D`), `0x6C64F7`, four sites in the combat master (`0x6D24F5` to `0x6D2CBA`), and `0x6D5699` in the exchange page's show beside `(14, 2, 0x22)`.
 The buttons' own sounds (**confirmed**): a `cUI_Button2`'s sound `+0x18` is the first of the control's sounds (`0x731C90` sets `+0x18 + 4n`), set to `UI_CLICK01` by both makers (`0x72A95C`, `0x72AA63`) and changed by no other call or store, so a button whose window routes clicks to `cUI_Button2::input` (`0x72B560`, flag 4) clicks on left press.
