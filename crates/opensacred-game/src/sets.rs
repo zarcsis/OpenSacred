@@ -187,7 +187,7 @@ fn show(
             MaterialNode(layers.add(Layer {
                 figures: target.clone(),
             })),
-            ZIndex(bar::RING_Z + 1),
+            ZIndex(bar::MODELS_Z),
             Pickable::IGNORE,
         ))
         .id();

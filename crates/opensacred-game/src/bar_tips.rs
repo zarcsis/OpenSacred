@@ -178,11 +178,12 @@ fn tips(
     (entries, experience, keys): (Option<Res<bar::Entries>>, Res<Experience>, Keys),
     bars: Query<(), With<bar::BarRoot>>,
     (heroes, healths): (Query<&Health, With<Body>>, Query<&Health>),
-    (holding, arts, data, rules): (
+    (holding, arts, data, rules, difficulty): (
         Query<&crate::fight::Holding, With<Body>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::game::Data>>,
         Option<Res<crate::fight::Rules>>,
+        Option<Res<crate::game::Difficulty>>,
     ),
     (owned, sheet): (Option<Res<crate::riding::Owned>>, crate::riding::HorseSheet),
     tips: Query<Entity, With<TipRoot>>,
@@ -331,7 +332,8 @@ fn tips(
                 .as_deref()
                 .and_then(|data| data.0.tables.balance().ok());
             let chances = balance.map_or(&[][..], |balance| &balance.effect_chances[..]);
-            let list = crate::bonus_list::text(&list, &words, chances);
+            let leech = difficulty.as_deref().map_or(1.0, |d| d.0.leech());
+            let list = crate::bonus_list::text(&list, leech, &words, chances);
             if list.is_empty() {
                 return;
             }

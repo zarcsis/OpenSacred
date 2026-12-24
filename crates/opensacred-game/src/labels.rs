@@ -193,8 +193,8 @@ pub(crate) fn lay_out_in(order: &[usize], corners: &[Vec2], sizes: &[Vec2]) -> V
     laid
 }
 
-/// The creatures that may take a label: their place, their mind, their script's name, and whether
-/// they die.
+/// The creatures that may take a label: their place, their mind, their script's name, whether
+/// they die, and their visibility.
 type Creatures<'w, 's> = Query<
     'w,
     's,
@@ -207,9 +207,16 @@ type Creatures<'w, 's> = Query<
             Option<&'static crate::npcs::Called>,
         ),
         Has<crate::npcs::Dies>,
+        Option<&'static InheritedVisibility>,
     ),
     Without<crate::hero::Body>,
 >;
+
+/// Whether an entity is currently visible (skipping entities hidden on unseen building floors,
+/// `0x627180`).
+fn visible_in_world(visible: Option<&InheritedVisibility>) -> bool {
+    visible.is_none_or(|v| v.get())
+}
 
 /// The values that a foe's label tells under its name while the hero's sets know the enemies
 /// (`0x627180`, its format `0x95FBA4`): its health; its attack and defence times their factors
@@ -277,16 +284,28 @@ fn label(
     ),
     (assets, ui_scale, pointer): (Res<AssetServer>, Res<UiScale>, Res<crate::hud::Pointer>),
     camera: Single<(&Camera, &GlobalTransform, &Projection), crate::iso::Eye<With<Camera>>>,
-    items: Query<(Entity, &GlobalTransform, &Lying, Option<&TextName>)>,
+    items: Query<(
+        Entity,
+        &GlobalTransform,
+        &Lying,
+        Option<&TextName>,
+        Option<&InheritedVisibility>,
+    )>,
     (creatures, heroes, containers, specials): (
         Creatures,
-        Query<(Entity, &GlobalTransform), With<crate::hero::Body>>,
-        Query<(Entity, &GlobalTransform, &crate::containers::Container)>,
+        Query<(Entity, &GlobalTransform, Option<&InheritedVisibility>), With<crate::hero::Body>>,
+        Query<(
+            Entity,
+            &GlobalTransform,
+            &crate::containers::Container,
+            Option<&InheritedVisibility>,
+        )>,
         Query<(
             Entity,
             &GlobalTransform,
             &crate::npcs::Special,
             Option<&TextName>,
+            Option<&InheritedVisibility>,
         )>,
     ),
     (points, meshes, corpses): (
@@ -298,6 +317,7 @@ fn label(
                 &GlobalTransform,
                 &crate::npcs::Corpse,
                 (Option<&ScriptName>, Option<&crate::npcs::Called>),
+                Option<&InheritedVisibility>,
             ),
             Without<crate::ai::Mind>,
         >,
@@ -321,6 +341,7 @@ fn label(
             &GlobalTransform,
             &crate::riding::Ridden,
             &crate::ai::Mind,
+            Option<&InheritedVisibility>,
         )>,
     ),
     mut labels: Query<(
@@ -346,7 +367,10 @@ fn label(
                 .map(corner_of)
         };
         let chest = |at: Vec3| view.chest(at).map(corner_of);
-        for (item, at, lying, name) in &items {
+        for (item, at, lying, name, visible) in &items {
+            if !visible_in_world(visible) {
+                continue;
+            }
             let Some(corner) = small(at.translation()) else {
                 continue;
             };
@@ -371,8 +395,10 @@ fn label(
         let mount = |rider: Entity| {
             horses
                 .iter()
-                .find(|(_, _, ridden, _)| ridden.rider == rider)
-                .and_then(|(horse, at, _, mind)| {
+                .find(|(_, _, ridden, _, visible)| {
+                    ridden.rider == rider && visible_in_world(*visible)
+                })
+                .and_then(|(horse, at, _, mind, _)| {
                     let corner = view
                         .creature(at.translation(), mind.creature, true)
                         .map(corner_of)?;
@@ -380,11 +406,12 @@ fn label(
                 })
         };
         let class = arts.as_deref().map_or(1, |arts| arts.kind);
-        if let (Some((entity, at)), Some(text)) = (
+        if let (Some((entity, at, visible)), Some(text)) = (
             heroes.iter().next(),
             hero_name(texts, request.as_deref(), class),
-        ) && let Some((entity, corner)) =
-            mount(entity).or_else(|| tall(at.translation(), class).map(|corner| (entity, corner)))
+        ) && visible_in_world(visible)
+            && let Some((entity, corner)) = mount(entity)
+                .or_else(|| tall(at.translation(), class).map(|corner| (entity, corner)))
         {
             wanted.push(Wanted {
                 entity,
@@ -398,8 +425,8 @@ fn label(
             .iter()
             .next()
             .is_some_and(|holding| holding.0.sets.knows_enemies());
-        for (entity, at, mind, keys, dies) in &creatures {
-            if skipped.contains(&mind.creature) {
+        for (entity, at, mind, keys, dies, visible) in &creatures {
+            if !visible_in_world(visible) || skipped.contains(&mind.creature) {
                 continue;
             }
             // A dead creature's box of its model as it falls and lies (`+0xB0` bit 2, which its
@@ -453,8 +480,11 @@ fn label(
                 item: false,
             });
         }
-        for (entity, at, container) in &containers {
-            if container.emptied || skipped.contains(&container.kind()) {
+        for (entity, at, container, visible) in &containers {
+            if !visible_in_world(visible)
+                || container.emptied
+                || skipped.contains(&container.kind())
+            {
                 continue;
             }
             let Some(corner) =
@@ -474,8 +504,8 @@ fn label(
             });
         }
         // The dead lying, their minds gone (`npcs::die`), grey about their models as they lie.
-        for (entity, at, corpse, keys) in &corpses {
-            if skipped.contains(&corpse.creature) {
+        for (entity, at, corpse, keys, visible) in &corpses {
+            if !visible_in_world(visible) || skipped.contains(&corpse.creature) {
                 continue;
             }
             let corner = modelled(entity, at.translation())
@@ -497,8 +527,8 @@ fn label(
         }
         // The specials, the signposts: their script's name or their type's, in the records'
         // colour, about their models (`0x451300`, `0x5C13C0`).
-        for (entity, at, special, name) in &specials {
-            if skipped.contains(&special.0) {
+        for (entity, at, special, name, visible) in &specials {
+            if !visible_in_world(visible) || skipped.contains(&special.0) {
                 continue;
             }
             let Some(corner) = modelled(entity, at.translation()) else {
@@ -841,5 +871,115 @@ mod tests {
             by_entity.get(&dying),
             Some(&("Guard".to_owned(), crate::tooltip::argb(DEAD)))
         );
+    }
+
+    #[test]
+    fn hidden_entities_on_unseen_floors_show_no_alt_labels() {
+        use bevy::camera::CameraProjection as _;
+        let hash = |name: &str| opensacred_data::text::sacred_hash(name.as_bytes());
+        let ftl = format!("id-{} = Guard\nid-{} = Dagger\n", hash("279"), hash("1711"),);
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_state(AppState::InGame)
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Texts::of(&ftl))
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<crate::cursors::Foe>()
+        .init_resource::<crate::fight::Rules>()
+        .init_resource::<Shown>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Update, label);
+
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let world = app.world_mut();
+        world.spawn((
+            camera,
+            Projection::Orthographic(projection),
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let hidden_item = world
+            .spawn((
+                Lying {
+                    dropped: opensacred_rules::drops::Dropped {
+                        kind: opensacred_rules::drops::Kind::Weapon,
+                        item: 1711,
+                        level: 1,
+                        key: 0,
+                        quality: 0,
+                        amount: 1,
+                        values: None,
+                        named: None,
+                        socketed: Vec::new(),
+                        name_key: 0,
+                        script: None,
+                    },
+                    resting: true,
+                },
+                GlobalTransform::from_xyz(50.0, 0.0, 0.0),
+                InheritedVisibility::HIDDEN,
+            ))
+            .id();
+        let hidden_npc = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(-50.0, 0.0, 0.0),
+                    0x100,
+                    (false, true),
+                    None,
+                    [1.0, 1.0],
+                    (279, 0),
+                ),
+                GlobalTransform::from_xyz(-50.0, 0.0, 0.0),
+                InheritedVisibility::HIDDEN,
+            ))
+            .id();
+        let visible_npc = world
+            .spawn((
+                crate::ai::Mind::new(
+                    Vec3::new(0.0, 0.0, 0.0),
+                    0x100,
+                    (false, true),
+                    None,
+                    [1.0, 1.0],
+                    (279, 0),
+                ),
+                GlobalTransform::from_xyz(0.0, 0.0, 0.0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+
+        app.update();
+
+        let labelled: Vec<Entity> = app
+            .world_mut()
+            .query::<&Label>()
+            .iter(app.world())
+            .map(|label| label.0)
+            .collect();
+        assert!(!labelled.contains(&hidden_item));
+        assert!(!labelled.contains(&hidden_npc));
+        assert!(labelled.contains(&visible_npc));
     }
 }

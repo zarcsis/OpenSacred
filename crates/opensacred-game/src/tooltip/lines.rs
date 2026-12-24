@@ -695,11 +695,15 @@ fn bonus_line(bonus: &Bonus, leech: f32, words: &Words) -> Option<Line> {
                 words.of(KIND_TEXTS[kind(801)])
             )
         }
-        801..=804 => format!(
-            "{}: {v:+}% {}",
-            words.of(RESISTANCE_KEYS[kind(801)]),
-            attribute.unwrap_or_default()
-        ),
+        801..=804 => {
+            // Unscaled 801–804 adds flat resistance, not a percentage (`fight::combat`,
+            // `fight::items`; docs/decisions/interface.md, "Bonus lines of what the code applies").
+            let (sign, name) = attribute.as_deref().map_or(("", ""), |name| ("%", name));
+            format!(
+                "{}: {v:+}{sign} {name}",
+                words.of(RESISTANCE_KEYS[kind(801)])
+            )
+        }
         805..=808 if c & 0x8000 != 0 => {
             format!("{}: {v:+}%", words.of(RESISTANCE_KEYS[kind(805)]))
         }
@@ -1007,6 +1011,26 @@ mod tests {
             ..hero(&[])
         };
         assert_eq!(shown(&ring(&[(841, 5)]), &gold), ["<1125>: +3.5%"]);
+        // Unscaled 801–804 with `0x8000` adds flat resistance (no `%`), while attribute-scaled
+        // adds a percentage of that attribute.
+        let mut flat_res = ring(&[]);
+        flat_res.values.bonuses[0] = Bonus {
+            condition: 0x8000,
+            effect: 801,
+            value: 12,
+        };
+        flat_res.values.bonuses[1] = Bonus {
+            condition: 0x8000,
+            effect: 801 | (1 << 16),
+            value: 12,
+        };
+        assert_eq!(
+            shown(&flat_res, &hero(&[])),
+            [
+                "<INVENTAR_RES_PHYSICAL>: +12 ",
+                "<INVENTAR_RES_PHYSICAL>: +12% <1090>"
+            ]
+        );
     }
 
     fn hero(skills: &[(u8, u32)]) -> Hero<'_> {

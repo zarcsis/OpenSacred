@@ -81,6 +81,14 @@ pub enum Target {
     Named(String),
 }
 
+impl Target {
+    /// Whether this target clears the marker (`(0, 0)` hides the marker in `sdk_MARKER_RESOLVE`,
+    /// `0x4A5980`).
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Cell(0, 0))
+    }
+}
+
 /// A quest's compass: its target and its radius (`+0x20`), of which the resolver makes the side
 /// quest's pin's alpha, a colour that the compass's draw never reads (`0x4A5980`; docs/re/
 /// interface.md, "The compass", #3535).
@@ -330,13 +338,13 @@ impl Quests {
         };
         let shown = quest < SIDE_FROM || self.newest.contains(&Some(quest));
         let changed = self.compasses.get(&quest).map(|old| &old.target) != Some(&compass.target);
-        self.fresh |= shown && changed;
+        self.fresh |= shown && changed && !compass.target.is_empty();
         self.compasses.insert(quest, compass);
     }
 
     /// The compass that the marker `marker` shows (`sdk_MARKER_RESOLVE`, `0x4A5980`): the newest
     /// main quest's, or the newest side quest's but those of 9000 to 9499; none for a quest out of
-    /// the log or finished (the entry's `+0x4` from 100), or without a compass.
+    /// the log or finished (the entry's `+0x4` from 100), without a compass, or with `(0, 0)`.
     pub fn marker(&self, marker: Marker) -> Option<&Compass> {
         let quest = match marker {
             Marker::Main => self.newest[0],
@@ -345,6 +353,7 @@ impl Quests {
         (self.log.contains(&quest) && self.flags(quest) & FINISHED == 0)
             .then(|| self.compasses.get(&quest))
             .flatten()
+            .filter(|compass| !compass.target.is_empty())
     }
 
     /// The quest of the marker `marker` with its compass, as [`Quests::marker`] gives it.

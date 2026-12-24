@@ -65,11 +65,19 @@ pub(crate) struct GroupAsked {
     pub dead: bool,
 }
 
+/// Which creature the marker 3 tracks: a kept placement by index in [`crate::npcs::Npcs`] (so
+/// sector unloads do not drop the pin), or a world entity for unkept spawns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BlinkTarget {
+    World(Entity),
+    Kept(usize),
+}
+
 /// The marker 3 (`+0x7704`, `+0x7708`, `+0x7718`, `+0x771C`): the creature that `GroupIsDead`
 /// found the nearest living member of its group, and the real time in seconds until which it
 /// shows; a group found dead clears it.
 #[derive(Resource, Default)]
-struct Blinking(Option<(Entity, f64)>);
+struct Blinking(Option<(BlinkTarget, f64)>);
 
 /// How long the marker 3 stays, in seconds of the real time, how far its member is sought, and
 /// how long each of its two pins shows (`0x48CA63`–`0x48CA8B`, `0x6E3F70`).
@@ -209,10 +217,12 @@ impl Seek<'_, '_> {
         Some((paths::centre(cell), false))
     }
 
-    /// Where a compass's target stands on the ground (`x`, `z`): a cell's centre, or the named
-    /// creature's place ([`Self::creature`]).
+    /// Where a compass's target stands on the ground (`x`, `z`): a cell's centre (none for
+    /// `(0, 0)`, which clears the marker in `0x4A5980`), or the named creature's place
+    /// ([`Self::creature`]).
     pub(crate) fn target_of(&self, compass: &Compass) -> Option<Vec2> {
         match &compass.target {
+            Target::Cell(0, 0) => None,
             Target::Cell(x, y) => Some(paths::centre((*x, *y))),
             Target::Named(name) => self.creature(name).map(|(at, _)| at),
         }
@@ -293,6 +303,7 @@ impl Aim {
     /// `live` giving its way ([`Seek::aim`]).
     fn of(quest: u32, compass: &Compass, seek: &Seek, way: Option<(&scripts::Live, Vec2)>) -> Self {
         let (cell, name, away) = match &compass.target {
+            Target::Cell(0, 0) => (None, None, false),
             Target::Cell(x, y) => (Some((*x, *y)), None, false),
             Target::Named(name) => {
                 let found = seek.creature(name);
@@ -402,7 +413,12 @@ fn point(
 }
 
 /// Keeps the marker 3 by what `GroupIsDead` found (`0x48C860`): of a group alive, its member
-/// nearest the hero within 25,000 for 60 s of the real time from now; a group dead clears it.
+/// nearest the hero within 25,000 (spawned in the world or stashed away in [`crate::npcs::Npcs`])
+/// for 60 s of the real time from now; a group dead clears it.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy query carries its components and filters"
+)]
 fn group_asked(
     mut asked: MessageReader<GroupAsked>,
     time: Res<Time<Real>>,
@@ -414,9 +430,11 @@ fn group_asked(
             &GlobalTransform,
             &crate::ai::Mind,
             &crate::fight::Health,
+            Option<&crate::npcs::Placed>,
         ),
         Without<crate::npcs::Dies>,
     >,
+    npcs: Option<Res<crate::npcs::Npcs>>,
 ) {
     let hero = heroes.iter().next().map(GlobalTransform::translation);
     for asked in asked.read() {
@@ -427,14 +445,29 @@ fn group_asked(
         let Some(hero) = hero else {
             continue;
         };
-        let nearest = members
+        let spawned = members
             .iter()
-            .filter(|(_, _, mind, health)| {
+            .filter(|(_, _, mind, health, _)| {
                 mind.group == Some(asked.group)
                     && mind.flags & crate::followers::RAISED == 0
                     && health.current > 0
             })
-            .map(|(entity, at, ..)| (entity, (at.translation() - hero).xz().length()))
+            .map(|(entity, at, _, _, placed)| {
+                let target = placed
+                    .and_then(crate::npcs::Placed::kept)
+                    .map_or(BlinkTarget::World(entity), BlinkTarget::Kept);
+                (target, (at.translation() - hero).xz().length())
+            });
+        let away = npcs.as_deref().into_iter().flat_map(|npcs| {
+            npcs.living_in_group_away(asked.group)
+                .filter_map(move |(index, (x, y))| {
+                    let cell = (i32::try_from(x).ok()?, i32::try_from(y).ok()?);
+                    let at = paths::centre(cell);
+                    Some((BlinkTarget::Kept(index), (at - hero.xz()).length()))
+                })
+        });
+        let nearest = spawned
+            .chain(away)
             .filter(|&(_, d)| d <= MEMBER_WITHIN)
             .min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((member, _)) = nearest {
@@ -452,11 +485,19 @@ fn outer_phase(ms: u128) -> bool {
 /// The marker 3's pins: while it stands, toward its creature, the outer pin on its ellipse at an
 /// even 300 ms of the real time and the inner one at an odd, each turned by its angle; gone at
 /// its 60 s or with its creature.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its resources and queries"
+)]
 fn point_group(
     time: Res<Time<Real>>,
     mut blinking: ResMut<Blinking>,
     heroes: Query<&GlobalTransform, With<Body>>,
-    places: Query<&GlobalTransform, Without<crate::npcs::Dies>>,
+    places: Query<
+        (Entity, &GlobalTransform, Option<&crate::npcs::Placed>),
+        Without<crate::npcs::Dies>,
+    >,
+    npcs: Option<Res<crate::npcs::Npcs>>,
     (live, seek): (Option<NonSend<scripts::Live>>, Seek),
     images: Res<UiImages>,
     mut pins: Query<(&GroupPin, &mut Node, &mut UiTransform, &mut Visibility)>,
@@ -466,16 +507,27 @@ fn point_group(
         blinking.0 = None;
     }
     let hero = heroes.iter().next().map(GlobalTransform::translation);
-    let phi = blinking
-        .0
-        .and_then(|(member, _)| places.get(member).ok())
-        .zip(hero)
-        .map(|(at, hero)| {
-            // Resolves independent of the quest log (docs/decisions/interface.md, "Map and
-            // blinking pins independent of the quest log").
-            let target = seek.aim_at(live.as_deref(), (hero.xz(), at.translation().xz()), None);
-            angle(direction(hero.xz(), target))
-        });
+    let place = blinking.0.and_then(|(member, _)| match member {
+        BlinkTarget::World(entity) => places
+            .get(entity)
+            .ok()
+            .map(|(_, at, _)| at.translation().xz()),
+        BlinkTarget::Kept(index) => places
+            .iter()
+            .find(|(_, _, placed)| placed.and_then(crate::npcs::Placed::kept) == Some(index))
+            .map(|(_, at, _)| at.translation().xz())
+            .or_else(|| {
+                let (x, y) = npcs.as_deref()?.away_cell(index)?;
+                let cell = (i32::try_from(x).ok()?, i32::try_from(y).ok()?);
+                Some(paths::centre(cell))
+            }),
+    });
+    let phi = place.zip(hero).map(|(at, hero)| {
+        // Resolves independent of the quest log (docs/decisions/interface.md, "Map and
+        // blinking pins independent of the quest log").
+        let target = seek.aim_at(live.as_deref(), (hero.xz(), at), None);
+        angle(direction(hero.xz(), target))
+    });
     let outer = outer_phase(time.elapsed().as_millis());
     for (pin, mut node, mut transform, mut visibility) in &mut pins {
         let Some(phi) = phi.filter(|_| pin.0 == outer) else {
@@ -716,5 +768,154 @@ mod tests {
                 "belt flask ZIndex({z}) must be above compass max ZIndex({compass_max})"
             );
         }
+    }
+
+    #[test]
+    fn quest_compass_cell_zero_zero_hides_target_shown_at_and_aim() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Targets>()
+            .insert_non_send(scripts::live_of(&[
+                (
+                    "start.luau",
+                    "local F = {}\n\
+                     F[\"StartCode\"] = function()\n\
+                       set_up_quest { _0B = 1 }\n\
+                       trigger_quest { _0B = 1 }\n\
+                       quest_compass_pos { _0B = 1, _0D = { 0, 0 } }\n\
+                       return true\n\
+                     end\n\
+                     return F",
+                ),
+                (
+                    "quests/1.luau",
+                    "local F = {}\n\
+                     F[\"QIS_Trigger1\"] = function() return true end\n\
+                     F[\"QIS_OnEnter1\"] = function() return true end\n\
+                     return F",
+                ),
+            ]))
+            .add_systems(Update, aim);
+        app.update();
+        assert_eq!(app.world().resource::<Targets>().main, None);
+
+        use bevy::ecs::system::RunSystemOnce as _;
+        let (zero_target, zero_shown, nonzero_target) = app
+            .world_mut()
+            .run_system_once(|seek: Seek, live: NonSend<scripts::Live>| {
+                let zero = Compass {
+                    target: Target::Cell(0, 0),
+                    radius: opensacred_rules::quests::COMPASS_RADIUS,
+                };
+                let nonzero = Compass {
+                    target: Target::Cell(10, 20),
+                    radius: opensacred_rules::quests::COMPASS_RADIUS,
+                };
+                (
+                    seek.target_of(&zero),
+                    seek.shown_at(&live, 1, &zero),
+                    seek.target_of(&nonzero),
+                )
+            })
+            .unwrap();
+        assert_eq!(zero_target, None);
+        assert_eq!(zero_shown, None);
+        assert!(nonzero_target.is_some());
+    }
+
+    #[test]
+    fn group_blinking_pin_finds_away_members_and_survives_sector_unload() {
+        // An away living member at cell (200, 0) (~12,800 units from hero at origin, within 25,000).
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Blinking>()
+            .init_resource::<UiImages>()
+            .add_message::<GroupAsked>()
+            .insert_resource(crate::npcs::Npcs::test_group_away(77, (200, 0), 0))
+            .add_systems(Update, (group_asked, point_group).chain());
+
+        let world = app.world_mut();
+        world.spawn((Body::standing(), GlobalTransform::default()));
+        world.spawn((
+            GroupPin(true),
+            Node::default(),
+            UiTransform::IDENTITY,
+            Visibility::Hidden,
+        ));
+        world.spawn((
+            GroupPin(false),
+            Node::default(),
+            UiTransform::IDENTITY,
+            Visibility::Hidden,
+        ));
+
+        // 1) Away member found by GroupAsked and shown by point_group.
+        world.write_message(GroupAsked {
+            group: 77,
+            dead: false,
+        });
+        app.update();
+        let any_shown = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<&Visibility, With<GroupPin>>()
+                .iter(app.world())
+                .any(|v| *v == Visibility::Inherited)
+        };
+        assert!(any_shown(&mut app), "away group member should show pin");
+
+        // 2) Raised dead away members are ignored.
+        app.world_mut().resource_mut::<Blinking>().0 = None;
+        app.world_mut()
+            .insert_resource(crate::npcs::Npcs::test_group_away(
+                77,
+                (200, 0),
+                crate::followers::RAISED,
+            ));
+        app.world_mut().write_message(GroupAsked {
+            group: 77,
+            dead: false,
+        });
+        app.update();
+        assert!(
+            !any_shown(&mut app),
+            "RAISED away group member must be ignored"
+        );
+
+        // 3) A spawned kept placement that despawns (sector unload) keeps blinking via Npcs::away_cell.
+        app.world_mut()
+            .insert_resource(crate::npcs::Npcs::test_group_away(77, (200, 0), 0));
+        let spawned = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(100.0, 0.0, 0.0),
+                crate::ai::Mind::new(
+                    Vec3::new(100.0, 0.0, 0.0),
+                    0,
+                    (true, false),
+                    Some(77),
+                    [70.0, 180.0],
+                    (76, 2),
+                ),
+                crate::fight::Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                crate::npcs::Placed::test_kept(),
+            ))
+            .id();
+        app.world_mut().write_message(GroupAsked {
+            group: 77,
+            dead: false,
+        });
+        app.update();
+        assert!(any_shown(&mut app));
+        // Simulate sector unload: entity despawns while placement remains living in Npcs.
+        app.world_mut().despawn(spawned);
+        app.update();
+        assert!(
+            any_shown(&mut app),
+            "blinking pin must survive entity unload while kept placement lives away"
+        );
     }
 }

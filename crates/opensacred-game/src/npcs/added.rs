@@ -953,6 +953,47 @@ impl Npcs {
             .collect()
     }
 
+    /// Placements in `group` living away from the world ([`Self::lives_away`]), excluding raised
+    /// dead (`0x2000000`), with their placement index and cell (`0x48C860`).
+    pub fn living_in_group_away(
+        &self,
+        group: u32,
+    ) -> impl Iterator<Item = (usize, (u32, u32))> + '_ {
+        self.placements
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, placement)| {
+                if placement.group != Some(group)
+                    || placement.creature.2 & crate::followers::RAISED != 0
+                {
+                    return None;
+                }
+                self.lives_away(index, placement).map(|cell| (index, cell))
+            })
+    }
+
+    /// The cell where kept placement `index` currently lives away from the world, or `None` if
+    /// killed, spawned in the world, or missing.
+    pub fn away_cell(&self, index: usize) -> Option<(u32, u32)> {
+        let placement = self.placements.get(index)?;
+        self.lives_away(index, placement)
+    }
+
+    /// A minimal [`Npcs`] for tests holding one started placement (index 0) in `group` at `cell`
+    /// with creature flags `flags`.
+    #[cfg(test)]
+    pub(crate) fn test_group_away(group: u32, cell: (u32, u32), flags: u32) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.placements.push(Placement {
+            group: Some(group),
+            cell,
+            creature: (76, 0, flags),
+            started: true,
+            ..Placement::default()
+        });
+        npcs
+    }
+
     /// The cell where the creature of the script name `name`, case aside, lives away from the
     /// world ([`Self::lives_away`]) or its body lies away from it (#2457), the first placement of
     /// that name that does, which a compass's marker points at as the original's finds the object
