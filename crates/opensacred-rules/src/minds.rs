@@ -1868,20 +1868,22 @@ impl Mind {
     }
 
     /// As its strike in melee ends, whether the next one chains (`0x4E4CF0`, the attack action's
-    /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one whose mark (`+0x25F`,
-    /// [`Self::mark`]) is set chains in one case of four (`rand() % 4 == 0`), and an unmarked NPC
-    /// (`+0x25F == 0`, including one whose raising cleared its mark, [`Self::raised`]) chains in
-    /// four cases of five (`rand() % 5 != 0`, `0x4E7494`–`0x4E775A`, #5910). Every non-chaining
-    /// exit unconditionally overwrites `+0xFC`/`+0xFE`, clearing any mid-strike state 2.0
-    /// (`self.active`, #5909); when fighting, a marked NPC (or class 1) takes sub-state 6
-    /// (`0x4E81EB`–`0x4E81FA`), while an unmarked NPC takes sub-state 0 (`0x4E7B36`–`0x4E7B9F`,
+    /// sub-state 2, #466): one of class 1 never chains (`0x426650`), nor does one whose straight
+    /// way to the target or the target's group (`0x4DB8A0`, `straight_way`) fails; otherwise one
+    /// whose mark (`+0x25F`, [`Self::mark`]) is set chains in one case of four (`rand() % 4 == 0`),
+    /// and an unmarked NPC (`+0x25F == 0`, including one whose raising cleared its mark,
+    /// [`Self::raised`]) chains in four cases of five (`rand() % 5 != 0`, `0x4E7494`–`0x4E775A`,
+    /// #5910). Every non-chaining exit unconditionally overwrites `+0xFC`/`+0xFE`, clearing any
+    /// mid-strike state 2.0 (`self.active`, #5909); when fighting, a marked NPC (or class 1) with
+    /// `straight_way` takes sub-state 6 (`0x4E81EB`–`0x4E81FA`), while an unmarked NPC or any NPC
+    /// whose `straight_way` fails takes sub-state 0 (`0x4E7B36`–`0x4E7B9F`, `0x4E8505`–`0x4E8513`,
     /// #5910), standing through [`Self::takes_up`] for the two ticks (`0x4E09D7`; docs/re/fight.md,
     /// "The decision's tick", #4308). A chaining exit leaves `self.active` and `self.deciding`
     /// untouched across chained strikes. Whether it chains.
-    pub fn ends_strike(&mut self, rng: &mut impl Dice) -> bool {
+    pub fn ends_strike(&mut self, straight_way: bool, rng: &mut impl Dice) -> bool {
         self.shots.reset();
         let unmarked_npc = self.class != HEROES && self.mark() == 0;
-        let chains = if self.class == HEROES {
+        let chains = if !straight_way || self.class == HEROES {
             false
         } else if unmarked_npc {
             rng.below(5) != 0
@@ -1893,8 +1895,8 @@ impl Mind {
             self.mid_strike_4 = false;
             if self.fighting {
                 self.taking_up = DECIDES_IN;
-                self.sixth = !unmarked_npc;
-                self.deciding = unmarked_npc;
+                self.sixth = straight_way && !unmarked_npc;
+                self.deciding = !straight_way || unmarked_npc;
             }
         }
         chains

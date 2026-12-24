@@ -569,6 +569,7 @@ pub fn walk(
         let floor = heights.floor_number(onto.unwrap_or(level));
         // Its place on its way, at its level and its floor number.
         let start = (level, heights.floor_number(level), false);
+        let tracks = walk.tracks;
         // Searched again, for the point that `old` was searched for, `old` kept where the search
         // finds one alike (`paths::Planned::again`).
         let plan = |here: Vec3, target: Vec3, old: Option<paths::Planned<Floored>>| {
@@ -588,7 +589,8 @@ pub fn walk(
             // The goal's floor of the search over floor numbers, that of the level the leg's end
             // is at, as the hero's (`hero::run`; docs/decisions/movement.md, "The search's goal on
             // the ground").
-            let goal = heights.floor_number(heights.on_floor(end, floor));
+            let end_level = heights.on_floor(end, floor);
+            let goal = heights.floor_number(end_level);
             let start_floor = start.1;
             let marks = (radius > 0).then(|| {
                 ways::wide_marks(
@@ -629,19 +631,47 @@ pub fn walk(
                     })
                 }
             };
-            // Not followed (#6155): 0x4F8AF0 and 0x4F9410 ask 0x4F8560 first so an NPC ordered to
-            // a closed cell paths beside it or stops when already adjacent.
-            let found = paths::course(
-                here,
-                start,
-                leg,
-                Some(goal),
-                line,
-                lane,
-                neighbours,
-                |(_, floor, _)| floor,
-            )
-            .map(|course| paths::Planned::new(leg, leg, course, here));
+            // `0x4F8560`: an NPC ordered to a closed cell paths beside it (`Goal::Around`), or
+            // stops in place when already adjacent on the same floor (`Goal::Beside`), sparing its
+            // tracked target entity when chasing (`walk.tracks`).
+            let goal_open = |c| {
+                open(c, end_level)
+                    && (passes
+                        || match tracks {
+                            Some(tracked) => {
+                                !crowd.stops_but(c, end_level, (entity, false), tracked)
+                            }
+                            None => !crowd.stops(c, end_level, entity, false),
+                        })
+            };
+            let found = match paths::goal(cell, end, start_floor == goal, goal_open) {
+                paths::Goal::Cell(_) => paths::course(
+                    here,
+                    start,
+                    leg,
+                    Some(goal),
+                    line,
+                    lane,
+                    neighbours,
+                    |(_, floor, _)| floor,
+                )
+                .map(|course| paths::Planned::new(leg, leg, course, here)),
+                paths::Goal::Around(_) => paths::course_beside(
+                    here,
+                    start,
+                    leg,
+                    Some(goal),
+                    neighbours,
+                    |(_, floor, _)| floor,
+                )
+                .map(|(beside, course)| paths::Planned::new(leg, beside, course, here)),
+                paths::Goal::Beside => Some(paths::Planned::new(
+                    leg,
+                    here,
+                    paths::Course::Way(vec![(cell, start)], None),
+                    here,
+                )),
+            };
             match old {
                 Some(old) => old.again(found, here, start, lane, neighbours, |(_, floor, _)| floor),
                 None => found,
@@ -663,7 +693,7 @@ pub fn walk(
             planned.as_ref().is_some_and(|planned| {
                 !planned.fallback
                     && (planned.leg - here).with_y(0.0).length() <= AT_LEG
-                    && (planned.leg - target).length() > 0.0
+                    && (planned.sought - target).length() > 0.0
             })
         };
         // No way to its target: a non-flying walker heads for the last cell of the narrow
@@ -775,18 +805,45 @@ pub fn walk(
         };
         let to = (toward - here).with_y(0.0);
         let distance = to.length();
-        let left = (target - here).with_y(0.0).length();
+        let stop_at = walk
+            .course
+            .as_ref()
+            .filter(|planned| !planned.fallback && planned.sought == target)
+            .map_or(target, |planned| planned.leg);
+        let left = (stop_at - here).with_y(0.0).length();
         // Frame delta is capped globally at 0.25 s and speeds stay floating-point
         // (docs/decisions/movement.md, "Frame delta capped globally at 0.25 s", "Walk and run
         // speeds kept as floats").
-        // Not followed (#6154): 0x5961F5 walks every cell of a diagonal or >1-cell frame step with
-        // 0x4F7DD0 and stops at the centre of any teleport or floor-change cell (0x596340).
         let mut position =
             paths::advance(from, toward, here, walk.speed * speed.0 * time.delta_secs());
-        let into = paths::cell_of(position.x, position.z);
+        let mut into = paths::cell_of(position.x, position.z);
         // Any step into a closed cell ends the walk regardless of direction
-        // (docs/decisions/movement.md, "Walk ends at any step into a closed cell").
-        let blocked = into != cell && !free(into, walk.level);
+        // (docs/decisions/movement.md, "Walk ends at any step into a closed cell"); diagonal and
+        // >1-cell steps walk every intermediate cell (`0x5961F5`, `0x4F7DD0`) and stop at the
+        // centre of any teleport or floor-change cell (`0x596340`).
+        let step_level = |c| {
+            heights
+                .floor(walk.level)
+                .map_or(Some(walk.level), |(_, f)| {
+                    heights.line_level(c, usize::from(f))
+                })
+        };
+        let step_check = ways::step_cells(
+            cell,
+            into,
+            |c| step_level(c).is_some_and(|at| free(c, at)),
+            |c| {
+                step_level(c)
+                    .and_then(|at| heights.nibble(c, at))
+                    .is_some_and(|n| matches!(n, 3 | 5..=10))
+            },
+        );
+        if let ways::StepCheck::StopAt(stop) = step_check {
+            let p = paths::centre(stop);
+            position = Vec3::new(p.x, here.y, p.y);
+            into = stop;
+        }
+        let blocked = matches!(step_check, ways::StepCheck::Blocked(_));
         // Within its target's reach, on the level it walks onto unless its way found none.
         // Mode 15 (`walk.tracks`, `0x5987E8`–`0x598915`) and a follower's walk to its master
         // measure the live distance to the tracked entity: forward stops nearer than `within`

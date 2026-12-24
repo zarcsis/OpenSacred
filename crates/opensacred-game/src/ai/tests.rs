@@ -4705,3 +4705,153 @@ fn way_onto_uses_target_floor_for_long_leg_and_respects_wide_radius() {
     assert!(way_onto_wide(from, None, (across, None), 0, &heights));
     assert!(!way_onto_wide(from, None, (across, None), 1, &heights));
 }
+
+#[test]
+fn way_onto_succeeds_for_closed_target_with_open_neighbour_and_adjacent() {
+    // #6155 (`0x4F8560`): `ai::way_onto` / `way_to` asks `paths::goal`, so a closed cell with a
+    // reachable open neighbour (or already adjacent on the same floor) returns `true`, while a
+    // closed cell sealed off from every neighbour returns `false`.
+    let mut heights = open_field();
+    heights.occupy((6, 5), None);
+    assert!(way_to(
+        at_cell(2.0, 5.0),
+        None,
+        spot(at_cell(6.0, 5.0)),
+        &heights
+    ));
+    assert!(way_to(
+        at_cell(5.0, 5.0),
+        None,
+        spot(at_cell(6.0, 5.0)),
+        &heights
+    ));
+    let walled = walled();
+    assert!(!way_to(
+        at_cell(10.0, 4.0),
+        None,
+        spot(at_cell(10.0, 15.0)),
+        &walled
+    ));
+}
+
+#[test]
+fn strike_chain_requires_straight_way_to_target_or_targets_group() {
+    // #6156 (`0x4DB8A0`): melee strike chaining tests a straight way (`0x4FCC80`, own id, flag 0)
+    // to the target (`0x4DB946`) or else to a living member of the target's group (`0x4DBA7C`).
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let walkable = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let wall = Cell {
+        ground: 0x01,
+        ..walkable.clone()
+    };
+    let mut cells = vec![walkable; SIDE * SIDE];
+    for y in 16..=24 {
+        cells[y * SIDE + 12] = wall.clone();
+    }
+    let make_heights = || {
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: cells.clone(),
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    };
+    let seed = (0_u32..1000)
+        .find(|&s| Rng::of(s, 0, 0).below(4) == 0)
+        .expect("seed rolling 0 mod 4");
+    let run_case = |with_group_mate: bool| {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::groups::GroupsPlugin))
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(Minds {
+                rng: Rng::of(seed, 0, 0),
+                ..Default::default()
+            })
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(make_heights())
+            .add_systems(Update, pursue.in_set(Thinks).in_set(Step::Crowd));
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        let hero_at = at_cell(14.0, 20.0);
+        app.world_mut()
+            .spawn((Transform::from_translation(hero_at), Body::standing()));
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let striker_at = crate::iso::ground(11.7, 20.5);
+        let mut foe_mind = Mind::new(striker_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+        foe_mind.side = 1;
+        foe_mind.group = Some(7);
+        let mut striker_mind =
+            Mind::new(striker_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+        striker_mind.side = 2;
+        assert!(striker_mind.send_at_hero());
+        let reach = minds::reach_f32(striker_mind.size(), foe_mind.size());
+        let foe_at = striker_at + Vec3::X * reach;
+        assert_eq!(paths::cell_of(striker_at.x, striker_at.z), (11, 20));
+        assert!(paths::cell_of(foe_at.x, foe_at.z).0 > 12);
+        let foe = app
+            .world_mut()
+            .spawn((
+                foe_mind,
+                crate::groups::Listed::default(),
+                Transform::from_translation(foe_at),
+                InTheWay::of(0, 0, None),
+                layered,
+            ))
+            .id();
+        if with_group_mate {
+            let mate_at = crate::iso::ground(10.5, 20.5);
+            let mut mate_mind =
+                Mind::new(mate_at, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+            mate_mind.side = 1;
+            mate_mind.group = Some(7);
+            app.world_mut().spawn((
+                mate_mind,
+                crate::groups::Listed::default(),
+                Transform::from_translation(mate_at),
+                InTheWay::of(0, 0, None),
+                layered,
+            ));
+        }
+        striker_mind.foe = Some(foe);
+        let striker = app
+            .world_mut()
+            .spawn((
+                striker_mind,
+                Transform::from_translation(striker_at),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::npcs::StrikeEnded,
+            ))
+            .id();
+        app.update();
+        app.world().get::<Strikes>(striker).is_some()
+    };
+    assert!(!run_case(false));
+    assert!(run_case(true));
+}

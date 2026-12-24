@@ -2090,7 +2090,6 @@ pub fn run(
                 let free = |cell, at| {
                     open(cell, at) && !(!through && crowd.stops_hero(cell, at, me, riding))
                 };
-                let walkable = |cell| free(cell, level);
                 // Round what blocks the way and through the doors, on the course found as it took
                 // its order, found anew off it (a stair's landing); straight on toward a target
                 // that cannot be reached, up to what blocks it.
@@ -2294,21 +2293,48 @@ pub fn run(
                 } else {
                     // Frame delta is capped globally at 0.25 s by Bevy's virtual clock
                     // (docs/decisions/movement.md, "Frame delta capped globally at 0.25 s").
-                    // Not followed (#6154): 0x5961F5 walks every cell of a diagonal or >1-cell
-                    // frame step with 0x4F7DD0 and stops at the centre of any teleport or
-                    // floor-change cell (0x596340).
                     let mut position = paths::advance(from, toward, here, pace * time.delta_secs());
-                    // A step into a cell it may not walk on is not taken: it stands this frame as
-                    // its way is searched again, and stops where it was searched in this frame
-                    // already (`0x596394`).
-                    let (from, into) = (
+                    // A step along one axis tests the destination cell alone (`0x593CE0`); a
+                    // diagonal or >1-cell step walks every cell along its line (`0x5961F5`,
+                    // `0x4F7DD0`), stopping at the centre of any teleport or floor-change cell
+                    // (`0x596340`) and never stepping across closed cells or doors (`0x596394`).
+                    let (from, mut into) = (
                         paths::cell_of(here.x, here.z),
                         paths::cell_of(position.x, position.z),
                     );
-                    let door = (into != from)
-                        .then(|| doors.at(into, body.level))
-                        .flatten()
-                        .filter(|_| !riding);
+                    let cell_level = |c| {
+                        heights
+                            .floor(body.level)
+                            .map_or(Some(body.level), |(_, f)| {
+                                heights.line_level(c, usize::from(f))
+                            })
+                    };
+                    let step_check = opensacred_rules::ways::step_cells(
+                        from,
+                        into,
+                        |c| {
+                            cell_level(c).is_some_and(|at| {
+                                free(c, at) && (riding || doors.at(c, at).is_none())
+                            })
+                        },
+                        |c| {
+                            cell_level(c)
+                                .and_then(|at| heights.nibble(c, at))
+                                .is_some_and(|n| matches!(n, 3 | 5..=10))
+                        },
+                    );
+                    if let opensacred_rules::ways::StepCheck::StopAt(stop) = step_check {
+                        let p = paths::centre(stop);
+                        position = Vec3::new(p.x, here.y, p.y);
+                        into = stop;
+                    }
+                    let blocked_at = match step_check {
+                        opensacred_rules::ways::StepCheck::Blocked(hit) => Some(hit),
+                        _ => None,
+                    };
+                    let door = blocked_at
+                        .filter(|_| !riding)
+                        .and_then(|hit| cell_level(hit).and_then(|at| doors.at(hit, at)));
                     if let Some(door) = door {
                         // A closed door on its way: it stands this frame and opens it as a hero,
                         // and goes on once its cells are free (docs/decisions/movement.md, "Hero
@@ -2317,7 +2343,7 @@ pub fn run(
                             .entity(door)
                             .insert(crate::npcs::Swing::by_hero(true));
                         moving = body.moving;
-                    } else if into != from && !walkable(into) {
+                    } else if blocked_at.is_some() {
                         if searched {
                             body.arrives();
                         } else {
@@ -4211,5 +4237,53 @@ mod tests {
             .seconds = Some(0.1);
         app.update();
         assert!(app.world().get::<Body>(hero).unwrap().ordered());
+    }
+
+    #[test]
+    fn fast_multi_cell_step_blocks_at_wall_and_stops_at_transition_centre() {
+        // #6154 (`0x5961F5`, `0x596340`): a multi-cell frame step neither jumps over a 1-cell
+        // wall nor skips past a teleport/floor-change cell, stopping at the transition's centre.
+        use bevy::ecs::system::RunSystemOnce;
+
+        let run_step = |row: &[u8]| {
+            let heights = Heights::row(row);
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(std::time::Duration::from_millis(250));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            let mut hero_res = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero_res.speeds = [1_000.0, 1_000.0];
+            world.insert_resource(hero_res);
+            world.insert_resource(heights);
+            world.init_resource::<crate::crowd::Crowd>();
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(1.0));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let start = iso::ground(0.5, 0.5);
+            let goal = iso::ground(4.5, 0.5);
+            let mut body = Body::standing();
+            body.unplaced = false;
+            body.target = Some(goal);
+            body.course = Some(paths::Planned::new(
+                goal,
+                goal,
+                paths::Course::Straight(start.xz()),
+                start,
+            ));
+            let hero = world.spawn((Transform::from_translation(start), body)).id();
+            world.run_system_once(run).unwrap();
+            world.get::<Transform>(hero).unwrap().translation
+        };
+
+        // 1-cell wall at (2, 0) blocks a >2-cell step toward (4, 0).
+        let blocked = run_step(&[0x40, 0x40, 0x41, 0x40, 0x40]);
+        assert_eq!(paths::cell_of(blocked.x, blocked.z), (0, 0));
+
+        // Teleport nibble 3 at (2, 0) stops the step at (2, 0)'s centre instead of jumping past it.
+        let stopped = run_step(&[0x40, 0x40, 0x43, 0x40, 0x40]);
+        assert_eq!(paths::cell_of(stopped.x, stopped.z), (2, 0));
+        let centre = paths::centre((2, 0));
+        assert!((stopped.xz() - centre).length() < 0.01, "{stopped:?}");
     }
 }

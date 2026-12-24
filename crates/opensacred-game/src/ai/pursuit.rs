@@ -284,6 +284,13 @@ pub(super) fn pursue(
             })
         })
         .collect();
+    // Living creatures' positions and groups for `0x4DB8A0`'s strike-chain straight-way check
+    // against a target's group (`+0x249`, `0x4DBA7C`).
+    let alive_at: std::collections::HashMap<Entity, (Vec3, Option<u32>)> = creatures
+        .iter()
+        .filter(|(_, _, _, _, _, _, health, ..)| health.is_none_or(|h| h.current > 0))
+        .map(|(entity, transform, _, mind, ..)| (entity, (transform.translation, mind.group)))
+        .collect();
     // The hero's hostiles of the marks 8 and `0x200` themselves that fight hand to hand (the AI's
     // state 4: fighting with no ranged weapon), which a caster's deadline and its holds' roll
     // count (`0x4D4670`, #2944).
@@ -324,9 +331,35 @@ pub(super) fn pursue(
         // dormant after its shot, which a wake while the shot still plays loses.
         let woken = mind.woken_after_shot();
         if ended {
-            // Not followed (#6156): 0x4DB8A0 tests a straight way (0x4FCC80, own id, flag 0) to
-            // the target or its group (+0x249) before chaining a strike.
-            if mind.ends_strike(&mut minds.rng) {
+            let floor = heights.floor_number(way.level);
+            let straight_to = |to: Vec3| {
+                paths::straight(transform.translation.xz(), to.xz(), |cell| {
+                    line_passes(&heights, floor, cell, |cell, at| {
+                        heights.walkable_on(cell, at)
+                    })
+                })
+            };
+            let target_pos = mind
+                .foe()
+                .and_then(|foe| foes.get(&foe).map(|&(at, ..)| at))
+                .unwrap_or(hero);
+            // `0x4DB8A0` tests a straight way (`0x4FCC80`, own id, flag 0) to the target
+            // (`0x4DB946`), or else to any living member of the target's group (`+0x249`,
+            // `0x4DBA7C`).
+            let straight_way = straight_to(target_pos)
+                || mind
+                    .foe()
+                    .and_then(|foe| alive_at.get(&foe).and_then(|&(_, group)| group))
+                    .zip(lists.as_deref())
+                    .is_some_and(|(group, lists)| {
+                        lists.members(group).iter().any(|&member| {
+                            member != entity
+                                && alive_at
+                                    .get(&member)
+                                    .is_some_and(|&(at, _)| straight_to(at))
+                        })
+                    });
+            if mind.ends_strike(straight_way, &mut minds.rng) {
                 mind.chains = true;
             }
             commands.entity(entity).remove::<crate::npcs::StrikeEnded>();

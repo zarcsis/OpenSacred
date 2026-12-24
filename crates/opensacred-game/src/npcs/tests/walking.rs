@@ -935,3 +935,162 @@ fn wide_walker_avoids_corner_offset_creature_outside_marks() {
         "expected detour through open gap (19, 10), got {blocked_path:?}"
     );
 }
+
+#[test]
+fn walkers_cells_loads_for_pre_walk_mind_and_far_follower_and_applies_trigger_patches() {
+    // #6153: `walkers_cells` loads idle sectors for ticking pre-walk `Mind`s and far `Follower`s,
+    // applies `StartCode` / `npcs.closed` `TriggerPatch`es on every loaded sector, and
+    // `forget_cells` preserves sectors reached by far followers.
+    let dir = std::env::temp_dir().join(format!(
+        "opensacred-walkers-cells-6153-{}",
+        std::process::id()
+    ));
+    let streamer = streamer_of(&dir, &[(1, 0), (2, 0), (3, 0), (5, 0)]);
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let mut heights = Heights::default();
+    heights.add(&grass(1, 0));
+    heights.add(&grass(2, 0));
+    let mut npcs = Npcs::bare(&[]);
+    npcs.closed
+        .entry((3, 0))
+        .or_default()
+        .push(("chest_trigger".into(), (195, 30, 0)));
+    let mut app = walking(heights);
+    app.insert_resource(streamer)
+        .insert_resource(npcs)
+        .add_systems(
+            Update,
+            (crate::sectors::walkers_cells, crate::sectors::forget_cells).chain(),
+        );
+    let hero = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(point((100, 30))),
+            hero::Body::standing(),
+        ))
+        .id();
+    // Pre-walk `Mind` (no `Walk`) near the border of sector (2, 0) reaching into idle sector (3, 0).
+    let mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 140.0], (76, 2));
+    app.world_mut()
+        .spawn((Transform::from_translation(point((180, 30))), mind));
+    // Far `Follower` in sector (5, 0) outside both 3×3 and `CELLS_RADIUS`.
+    app.world_mut().spawn((
+        Transform::from_translation(point((350, 30))),
+        crate::followers::Follower::of(hero),
+    ));
+    app.update();
+    let heights = app.world().resource::<Heights>();
+    assert!(heights.holds((192, 30)), "sector (3, 0) loaded for Mind");
+    assert!(
+        !heights.walkable_on((195, 30), None),
+        "closed TriggerPatch applied on sector (3, 0)"
+    );
+    assert!(
+        heights.holds((350, 30)),
+        "sector (5, 0) loaded for far Follower and kept by forget_cells"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fast_npc_step_blocks_at_wall_and_stops_at_transition_centre() {
+    // #6154 (`0x5961F5`, `0x596340`): a fast NPC step cannot jump a 1-cell wall and stops at the
+    // centre of a teleport/floor-change cell along a multi-cell step.
+    let run_step = |row: &[u8]| {
+        let mut app = App::new();
+        app.add_plugins(bevy::prelude::MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(250),
+            ))
+            .insert_resource(Heights::row(row))
+            .init_resource::<crowd::Crowd>()
+            .init_resource::<hero::GameSpeed>()
+            .init_resource::<WorldTick>()
+            .add_systems(Update, walk);
+        let start = iso::ground(0.5, 0.5);
+        let goal = iso::ground(4.5, 0.5);
+        let mut order = Walk::run(goal, None, 1_000.0);
+        order.course = Some(paths::Planned::new(
+            goal,
+            goal,
+            paths::Course::Straight(start.xz()),
+            start,
+        ));
+        let npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                order,
+                buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+                crowd::InTheWay::of(0, 0, None),
+                walker(),
+            ))
+            .id();
+        app.update();
+        app.update();
+        app.world().get::<Transform>(npc).unwrap().translation
+    };
+    let blocked = run_step(&[0x40, 0x40, 0x41, 0x40, 0x40]);
+    assert_eq!(paths::cell_of(blocked.x, blocked.z), (0, 0));
+    let stopped = run_step(&[0x40, 0x40, 0x43, 0x40, 0x40]);
+    assert_eq!(paths::cell_of(stopped.x, stopped.z), (2, 0));
+    assert!((stopped.xz() - paths::centre((2, 0))).length() < 0.01);
+}
+
+#[test]
+fn npc_ordered_to_closed_cell_paths_beside_and_stops_when_adjacent() {
+    // #6155 (`0x4F8560`): an NPC ordered to a closed cell walks to a neighbouring open cell's
+    // centre and stops cleanly; ordered again while already adjacent it stops without moving.
+    let mut sector = grass(0, 0);
+    sector.cells[5 * SIDE + 6].ground = 0x41;
+    let mut heights = Heights::default();
+    heights.add(&sector);
+    let mut app = walking(heights);
+    let start = iso::ground(2.5, 5.5);
+    let closed_target = iso::ground(6.5, 5.5);
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            Walk::run(closed_target, None, 180.0),
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    for _ in 0..200 {
+        app.update();
+        if app.world().get::<Walk>(npc).is_none() {
+            break;
+        }
+    }
+    assert!(app.world().get::<Walk>(npc).is_none());
+    let final_pos = app.world().get::<Transform>(npc).unwrap().translation;
+    let beside_centre = iso::ground(5.5, 5.5);
+    assert!(
+        (final_pos - beside_centre).xz().length() <= hero::ARRIVED,
+        "expected NPC beside closed cell at {beside_centre:?}, got {final_pos:?}"
+    );
+    // Ordering again while already adjacent stops immediately without stepping.
+    app.world_mut()
+        .entity_mut(npc)
+        .insert(Walk::run(closed_target, None, 180.0));
+    app.update();
+    app.update();
+    assert!(app.world().get::<Walk>(npc).is_none());
+    assert_eq!(
+        app.world().get::<Transform>(npc).unwrap().translation,
+        final_pos
+    );
+}

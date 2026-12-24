@@ -326,6 +326,55 @@ impl Line {
 /// steps ends the line as it reaches 15, untested).
 pub const NO_WAY_STEPS: u8 = 14;
 
+/// Result of testing every cell crossed by a single frame's step (`0x5961F5`, `0x596340`;
+/// docs/re/movement.md, "The walk's step into a closed cell").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepCheck {
+    /// Every cell along the frame's step passed without hitting a stop cell.
+    Clear,
+    /// A passable teleport or floor-change cell (nibbles 3 or 5–10, `0x596340`) along a diagonal
+    /// or multi-cell step ends the frame's step at that cell's centre.
+    StopAt(Cell),
+    /// A cell along the step failed the walker's step test (`0x4F7DD0`).
+    Blocked(Cell),
+}
+
+/// Tests the cells of one frame's step from `from` to `to` (`0x5961F5`, `0x596340`):
+/// - same cell (`from == to`): [`StepCheck::Clear`];
+/// - single-cell cardinal step (`|dx| + |dy| == 1`): tests `to` alone (`0x593CE0`);
+/// - diagonal or multi-cell step (`|dx| + |dy| > 1`): walks [`Line`] from `from` through `to`,
+///   returning [`StepCheck::Blocked`] at the first cell failing `passes` (`0x4F7DD0`) and
+///   [`StepCheck::StopAt`] at the first passing cell where `stop_at` holds (`0x596340`).
+pub fn step_cells(
+    from: Cell,
+    to: Cell,
+    passes: impl Fn(Cell) -> bool,
+    stop_at: impl Fn(Cell) -> bool,
+) -> StepCheck {
+    let span = (to.0 - from.0).abs() + (to.1 - from.1).abs();
+    if span == 0 {
+        return StepCheck::Clear;
+    }
+    if span == 1 {
+        return if passes(to) {
+            StepCheck::Clear
+        } else {
+            StepCheck::Blocked(to)
+        };
+    }
+    let mut line = Line::new(from, to);
+    while line.at != to {
+        let next = line.advance();
+        if !passes(next) {
+            return StepCheck::Blocked(next);
+        }
+        if stop_at(next) {
+            return StepCheck::StopAt(next);
+        }
+    }
+    StepCheck::Clear
+}
+
 /// Where a walker in cell `from` heads for when no way leads to cell `to` (`0x4FB44A`, after
 /// `0x4FABE0`'s search fails): along the line by whole cells ([`Line`]) toward `to`, up to
 /// [`NO_WAY_STEPS`] cells, while each passes `passes` (`0x4FAA60` on the walker's floor), the last
@@ -1161,6 +1210,64 @@ mod tests {
         assert!(forced.contains(&(3, 3)));
         assert!(forced.contains(&(5, 9)));
         assert!(!forced.contains(&(5, 10)));
+    }
+
+    #[test]
+    fn step_cells_walks_diagonal_and_multi_cell_frame_steps_and_stops_at_transitions() {
+        // #6154 (`0x5961F5`, `0x596340`): same cell is always Clear; 1-cell cardinal step tests
+        // destination alone without stopping at transition cells; diagonal and >1-cell steps walk
+        // every cell along `Line`, returning Blocked on closed cells and StopAt on passable
+        // teleport/floor-change cells.
+        assert_eq!(
+            step_cells((5, 5), (5, 5), |_| false, |_| true),
+            StepCheck::Clear
+        );
+        // 1-cell cardinal steps along x and y.
+        assert_eq!(
+            step_cells((5, 5), (6, 5), |_| true, |_| true),
+            StepCheck::Clear
+        );
+        assert_eq!(
+            step_cells((5, 5), (5, 6), |_| true, |_| true),
+            StepCheck::Clear
+        );
+        assert_eq!(
+            step_cells((5, 5), (4, 5), |_| false, |_| false),
+            StepCheck::Blocked((4, 5))
+        );
+        // 1-cell diagonal step stops at a transition cell or blocks if closed.
+        assert_eq!(
+            step_cells((5, 5), (6, 6), |_| true, |c| c == (6, 6)),
+            StepCheck::StopAt((6, 6))
+        );
+        assert_eq!(
+            step_cells((5, 5), (6, 6), |_| true, |_| false),
+            StepCheck::Clear
+        );
+        assert_eq!(
+            step_cells((5, 5), (6, 6), |c| c != (6, 6), |_| true),
+            StepCheck::Blocked((6, 6))
+        );
+        // Multi-cell step blocks at intermediate closed cell even when destination is open.
+        assert_eq!(
+            step_cells((5, 5), (8, 5), |c| c != (6, 5), |_| false),
+            StepCheck::Blocked((6, 5))
+        );
+        // Multi-cell step stops at intermediate transition cell before a later closed cell.
+        assert_eq!(
+            step_cells((5, 5), (8, 5), |c| c != (7, 5), |c| c == (6, 5)),
+            StepCheck::StopAt((6, 5))
+        );
+        // Closed transition cell returns Blocked rather than StopAt.
+        assert_eq!(
+            step_cells((5, 5), (8, 5), |c| c != (6, 5), |c| c == (6, 5)),
+            StepCheck::Blocked((6, 5))
+        );
+        // Open multi-cell step with no transition cells returns Clear.
+        assert_eq!(
+            step_cells((5, 5), (8, 5), |_| true, |_| false),
+            StepCheck::Clear
+        );
     }
 
     #[test]
