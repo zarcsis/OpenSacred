@@ -218,11 +218,12 @@ struct Corner(Vec2);
     reason = "a Bevy system takes its resources one by one"
 )]
 pub(crate) fn choose(
-    (covers, listing, draft, busy): (
+    (covers, listing, draft, busy, exporting): (
         Query<(), With<crate::esc_menu::Window>>,
         Option<Res<crate::saves_window::Listing>>,
         Option<Res<crate::options::Draft>>,
         Option<Res<crate::pause::Busy>>,
+        Option<Res<State<crate::pause::Exporting>>>,
     ),
     (map, master, merchant, smith, inventory): (
         Option<Res<crate::world_map::Map>>,
@@ -234,12 +235,12 @@ pub(crate) fn choose(
     (mut mode, mut help): (ResMut<Mode>, ResMut<Help>),
     mut was: Local<(bool, bool)>,
 ) {
-    // Not followed (#6306): help mode hides while in-game cUI_Character (+0xD0, pause::Exporting::Shown) shows (0x758ED0).
     let open = Open {
         covered: !covers.is_empty()
             || listing.is_some()
             || draft.is_some()
-            || busy.is_some_and(|busy| busy.0),
+            || busy.is_some_and(|busy| busy.0)
+            || exporting.is_some_and(|state| *state.get() == crate::pause::Exporting::Shown),
         world_map: map.is_some_and(|map| map.shown),
         master: master.map(|master| master.exchanging()),
         merchant: merchant.is_some(),
@@ -460,5 +461,32 @@ mod tests {
             own.contains("right click puts it into the backpack"),
             "{own}"
         );
+    }
+
+    #[test]
+    fn choose_hides_help_mode_while_export_window_is_shown() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .insert_state(AppState::InGame)
+            .add_sub_state::<crate::pause::Exporting>()
+            .init_resource::<Mode>()
+            .insert_resource(Help { shown: true })
+            .add_systems(Update, choose);
+        app.update();
+        assert_eq!(*app.world().resource::<Mode>(), Mode::World);
+
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Exporting>>()
+            .set(crate::pause::Exporting::Shown);
+        app.update();
+        assert_eq!(*app.world().resource::<Mode>(), Mode::Hidden);
+        // Opening Export hides the mode without clearing `help.shown` (`0x758ED0`).
+        assert!(app.world().resource::<Help>().shown);
+
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Exporting>>()
+            .set(crate::pause::Exporting::Hidden);
+        app.update();
+        assert_eq!(*app.world().resource::<Mode>(), Mode::World);
     }
 }

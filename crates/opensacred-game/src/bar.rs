@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
@@ -316,17 +316,13 @@ pub struct UiImages {
 }
 
 impl UiImages {
-    /// Reads `tables/ui_images.ron` of `assets` and finds its textures; none without the table
-    /// (assets converted before it).
-    pub fn read(assets: &Path) -> Result<Self> {
-        let path = assets.join("tables").join(UI_IMAGES);
-        if !files::exists(&path) {
+    /// Reads `tables/ui_images.ron` through `tables` and finds its textures in `assets`; none
+    /// without the table (assets converted before it).
+    pub fn read(tables: &crate::tables::Tables, assets: &Path) -> Result<Self> {
+        if !files::exists(tables.path(UI_IMAGES)) {
             return Ok(Self::default());
         }
-        let text =
-            files::read_to_string(&path).map_err(|e| anyhow!("reading {}: {e}", path.display()))?;
-        let images: Vec<UiImage> =
-            ron::from_str(&text).map_err(|e| anyhow!("parsing {}: {e}", path.display()))?;
+        let images = tables.ui_images()?.to_vec();
         let tiles = crate::world_map::tiles();
         let mut names: Vec<&str> = images
             .iter()

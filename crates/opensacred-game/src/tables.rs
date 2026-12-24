@@ -2,7 +2,7 @@
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
 //! `mercenaries.ron`, `stairs.ron`, `item_sets.ron`, `weapon_modifiers.ron`, `runes.ron`,
 //! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`, `voices.ron`,
-//! `idle_noises.ron`), and the rules' own table of `rules/` (`hero.ron`, the game's defaults where
+//! `idle_noises.ron`, `ui_images.ron`), and the rules' own table of `rules/` (`hero.ron`, the game's defaults where
 //! the assets hold none; docs/13 §2.2): each read and parsed once, when first asked for, and
 //! shared through `sectors::Shared` (#830, #6062).
 
@@ -14,8 +14,8 @@ use anyhow::{Result, anyhow};
 use opensacred_data::tables::{
     ARMOUR_SWITCHES, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature, IDLE_NOISES,
     ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES, MOTIONS, Mercenary, Motion,
-    PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName, VOICES, Voices,
-    WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, Weapon, WeaponModifier,
+    PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName, UI_IMAGES, UiImage, VOICES,
+    Voices, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, Weapon, WeaponModifier,
 };
 use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
@@ -52,6 +52,7 @@ pub struct Tables {
     boss_drops: Parsed<Vec<BossDrop>>,
     voices: Parsed<Voices>,
     idle_noises: Parsed<IdleNoises>,
+    ui_images: Parsed<Vec<UiImage>>,
     /// `stairs.ron` by its cells and floors.
     stairs_by_cell: OnceLock<HashMap<(u16, u16, u8), [u16; 2]>>,
 }
@@ -80,6 +81,7 @@ impl Tables {
             boss_drops: OnceLock::new(),
             voices: OnceLock::new(),
             idle_noises: OnceLock::new(),
+            ui_images: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
         }
     }
@@ -174,6 +176,11 @@ impl Tables {
     /// noises").
     pub fn idle_noises(&self) -> Result<&IdleNoises> {
         self.parsed(&self.idle_noises, IDLE_NOISES)
+    }
+
+    /// `ui_images.ron`, the interface's images (`0x9ECEB0`, docs/re/interface.md).
+    pub fn ui_images(&self) -> Result<&[UiImage]> {
+        self.parsed(&self.ui_images, UI_IMAGES).map(Vec::as_slice)
     }
 
     /// The cell that a click on the global cell `cell` of the floor `floor` (0 the ground, `n` a
@@ -350,6 +357,19 @@ mod tests {
             "(hostile: [], peaceful: [])",
         )
         .unwrap();
+        std::fs::write(
+            dir.join("tables").join(UI_IMAGES),
+            "[(texture: \"gui\", rect: (0, 0, 16, 16), turned: (false, false), anchors: (0, 0, 0, 0))]",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("textures").join("texture")).unwrap();
+        std::fs::write(
+            dir.join("textures")
+                .join("texture")
+                .join(format!("0-gui.{}", opensacred_data::texture::EXTENSION)),
+            [],
+        )
+        .unwrap();
         let tables = Tables::new(&dir);
         let sets = tables.item_sets().unwrap();
         let mods = tables.weapon_modifiers().unwrap();
@@ -360,15 +380,21 @@ mod tests {
         let bosses = tables.boss_drops().unwrap();
         let voices = tables.voices().unwrap();
         let idle_noises = tables.idle_noises().unwrap();
+        let ui_images = tables.ui_images().unwrap();
         assert_eq!(runes, &[100, 200]);
         assert_eq!(switches, &[vec![[1, 2]]]);
         assert_eq!(groups, &[vec![10, 20]]);
         assert_eq!(portraits.default.texture, "p");
         assert_eq!(voices.voices.len(), 1);
         assert!(idle_noises.hostile.is_empty());
-        // `Voices::read` loads both tables through `Tables` and still works after files vanish.
+        assert_eq!(ui_images.len(), 1);
+        assert_eq!(ui_images[0].texture, "gui");
+        // `Voices::read` and `bar::UiImages::read` load through `Tables` and still work after
+        // files vanish, while a directory without `ui_images.ron` falls back to an empty table.
         let loaded = crate::voices::Voices::read(&tables).unwrap();
         assert!(loaded.has_voice(76));
+        let bar_images = crate::bar::UiImages::read(&tables, &dir).unwrap();
+        assert_eq!(bar_images.size(0), bevy::math::Vec2::new(16.0, 16.0));
         // Files removed: every cached table still returns the identical slice/reference.
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(std::ptr::eq(sets, tables.item_sets().unwrap()));
@@ -380,5 +406,9 @@ mod tests {
         assert!(std::ptr::eq(bosses, tables.boss_drops().unwrap()));
         assert!(std::ptr::eq(voices, tables.voices().unwrap()));
         assert!(std::ptr::eq(idle_noises, tables.idle_noises().unwrap()));
+        assert!(std::ptr::eq(ui_images, tables.ui_images().unwrap()));
+        // Missing `tables/ui_images.ron` yields an empty table without error.
+        let empty = crate::bar::UiImages::read(&Tables::new(&dir), &dir).unwrap();
+        assert_eq!(empty.size(0), bevy::math::Vec2::ZERO);
     }
 }
