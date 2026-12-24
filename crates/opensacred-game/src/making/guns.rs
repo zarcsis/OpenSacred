@@ -53,6 +53,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         bones,
         worn,
         hits,
+        blows,
         ranks,
         sizes,
         ways,
@@ -358,6 +359,12 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     gun,
                     entity == playing.target,
                 );
+                if alive {
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: hero,
+                        air: None,
+                    });
+                }
                 hits.write(fight::Hit {
                     attacker: hero,
                     target: entity,

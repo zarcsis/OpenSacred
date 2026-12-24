@@ -20,6 +20,7 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
         children,
         bones,
         hits,
+        blows,
         ranks,
         ways,
         heights,
@@ -110,6 +111,12 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
             making.art, playing.target
         );
         crate::backbreaker::throw(commands, playing.target, hand, flight);
+        if creatures.contains(playing.target) {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
+        }
         hits.write(hit(playing.target, playing));
         sparks.write(Spark {
             art: making.art,
@@ -318,6 +325,7 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         creatures,
         dying,
         hits,
+        blows,
         ..
     } = around;
     let Parts {
@@ -394,6 +402,12 @@ pub(super) fn hurl(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             },
             crate::npcs::ScriptClip::fall(arts::HIT_CLIP),
         ));
+        if alive {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
+        }
         hits.write(fight::Hit {
             share: arts::hurl_factor(record, playing.level),
             ..hit(playing.target, playing)
@@ -486,6 +500,7 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         creatures,
         dying,
         hits,
+        blows,
         ranks,
         sparks,
         ..
@@ -520,6 +535,10 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             });
         }
         if let Some((_, _, mind, _)) = living.filter(|_| strikes) {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(hit(playing.target, playing));
             let knocks = knocks_back(
                 &mut dice.0,

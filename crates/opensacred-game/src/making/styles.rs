@@ -128,6 +128,8 @@ pub(super) struct Around<'w, 's> {
     pub(super) bones: Query<'w, 's, (&'static Name, &'static GlobalTransform)>,
     /// The strikes sent.
     pub(super) hits: MessageWriter<'w, fight::Hit>,
+    /// The weapon swings heard at hits within reach (`0x4EA6FD` in `0x4EA3F0`).
+    pub(super) blows: MessageWriter<'w, crate::sfx::Blow>,
     /// The hero's battle cries.
     pub(super) cries: MessageWriter<'w, crate::voices::BattleCry>,
     /// The arts made, as their clips begin, which the events' channel tells.
@@ -271,7 +273,6 @@ impl Parts<'_, '_> {
 
     /// The hero's strike of its art in play on a target, at the art's factor and level.
     pub(super) fn hit(&self) -> impl Fn(Entity, &Playing) -> fight::Hit + use<> {
-        // Not followed (#6238): emit Blow::Swing (0x4EA6FD in 0x4EA3F0) for combat arts' and creature special strikes' hits within reach.
         let hero = self.hero;
         move |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,

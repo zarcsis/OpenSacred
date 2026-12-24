@@ -37,9 +37,8 @@
 
 use crate::sfx::PlayMiles;
 use std::collections::HashMap;
-use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bevy::log::debug;
 use bevy::prelude::{
     Added, App, AssetServer, Assets, Commands, Component, Entity, GlobalTransform, Handle, Has,
@@ -526,28 +525,22 @@ pub struct Voices {
 }
 
 impl Voices {
-    /// Reads `tables/voices.ron`; without it (assets converted before it), no creature speaks.
-    pub fn read(assets: &Path) -> Result<Self> {
-        let path = assets.join("tables").join(VOICES);
-        let voices = if files::exists(&path) {
-            let text = files::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?;
-            let table: opensacred_data::tables::Voices =
-                ron::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-            table
+    /// Reads `tables/voices.ron` and `tables/idle_noises.ron` through `tables`; without them
+    /// (assets converted before they existed), no creature speaks or makes an idle noise.
+    pub fn read(tables: &crate::tables::Tables) -> Result<Self> {
+        let voices = if files::exists(tables.path(VOICES)) {
+            tables
+                .voices()?
                 .voices
-                .into_iter()
-                .map(|v| (u32::from(v.creature), v))
+                .iter()
+                .map(|v| (u32::from(v.creature), v.clone()))
                 .collect()
         } else {
             HashMap::new()
         };
         // Without `tables/idle_noises.ron` (assets converted before it), no creature makes one.
-        let path = assets.join("tables").join(IDLE_NOISES);
-        let idle = if files::exists(&path) {
-            let text = files::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?;
-            ron::from_str(&text).with_context(|| format!("parsing {}", path.display()))?
+        let idle = if files::exists(tables.path(IDLE_NOISES)) {
+            tables.idle_noises()?.clone()
         } else {
             IdleNoises {
                 hostile: Vec::new(),
@@ -573,6 +566,12 @@ impl Voices {
     /// Whether the sound id `id` still waits at `now` (`0x679170`).
     pub(crate) fn waiting(&self, id: u32, now: f64) -> bool {
         self.waits.get(&id).is_some_and(|&until| until > now)
+    }
+
+    /// Whether `creature` has a voice entry loaded from `tables/voices.ron`.
+    #[cfg(test)]
+    pub(crate) fn has_voice(&self, creature: u32) -> bool {
+        self.voices.contains_key(&creature)
     }
 
     /// The seconds at `now` since the last comment (the clock `+0xB7E8`), starting at 0.

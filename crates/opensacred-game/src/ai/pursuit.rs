@@ -115,10 +115,11 @@ pub(super) fn pursue(
         Query<&crate::npcs::Arms>,
         Query<&crate::effects::Effects>,
     ),
-    (mut hits, mut passes, mut decisions): (
+    (mut hits, mut passes, mut decisions, mut blows): (
         MessageWriter<crate::fight::Hit>,
         MessageWriter<SwoopPassed>,
         MessageWriter<crate::fight::DecidesAtRange>,
+        MessageWriter<crate::sfx::Blow>,
     ),
 ) {
     let Some((
@@ -795,6 +796,10 @@ pub(super) fn pursue(
                 // event 5 that it sends itself from the hero (`0x4E1157`).
                 debug!("ai: {entity} would flee, struck down by the hero's set 58");
                 commands.entity(entity).remove::<(Walk, Strikes)>();
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: the_hero,
+                    air: None,
+                });
                 hits.write(crate::fight::Hit {
                     attacker: the_hero,
                     target: entity,
@@ -899,6 +904,10 @@ pub(super) fn pursue(
                 // A plain strike with no clip, and the 842's sparks at its target, their light
                 // there (`0x4E2FE6`–`0x4E308D`, [`PASS_SPARKS`]).
                 commands.queue(move |world: &mut World| {
+                    world.write_message(crate::sfx::Blow::Swing {
+                        striker: entity,
+                        air: None,
+                    });
                     world.write_message(crate::fight::Hit {
                         attacker: entity,
                         target: aimed,
@@ -941,6 +950,10 @@ pub(super) fn pursue(
                     commands.queue(move |world: &mut World| {
                         world
                             .write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
+                    });
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: entity,
+                        air: None,
                     });
                     hits.write(crate::fight::Hit {
                         attacker: entity,
@@ -1348,6 +1361,10 @@ pub(super) fn pursue(
             Pursues::DashStrikes => {
                 transform.rotation = crate::hero::facing(hero - here);
                 debug!("ai: {entity} dashes into {aimed}");
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: entity,
+                    air: None,
+                });
                 hits.write(crate::fight::Hit {
                     attacker: entity,
                     target: aimed,

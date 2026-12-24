@@ -185,15 +185,14 @@ fn idle(
     // `0x626915`, `0x67A7A0`).
     let resolved = music.as_deref().and_then(music::Music::region).or_else(|| {
         let at = heroes.iter().next()?;
-        let &(id, area) = ambience
-            .sectors
-            .get(&music::sector_of(at.translation.x, at.translation.z))?;
+        let sector = music::sector_of(at.translation.x, at.translation.z);
+        let &(id, area) = ambience.sectors.get(&sector)?;
         let bits = |name: &str| {
             let value = scripts.as_ref().map_or(0, |scripts| scripts.variable(name));
             u32::from_le_bytes(value.to_le_bytes())
         };
         Some(music::music_of(
-            id,
+            music::sector_music(sector, id),
             area,
             bits(music::SIEGES),
             bits(music::CHANGES),

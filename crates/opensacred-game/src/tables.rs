@@ -1,10 +1,10 @@
 //! The tables of `tables/` that the start and every game's load read (`items.ron`,
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
 //! `mercenaries.ron`, `stairs.ron`, `item_sets.ron`, `weapon_modifiers.ron`, `runes.ron`,
-//! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`), and the rules'
-//! own table of `rules/` (`hero.ron`, the game's defaults where the assets hold none; docs/13
-//! §2.2): each read and parsed once, when first asked for, and shared through `sectors::Shared`
-//! (#830, #6062).
+//! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`, `voices.ron`,
+//! `idle_noises.ron`), and the rules' own table of `rules/` (`hero.ron`, the game's defaults where
+//! the assets hold none; docs/13 §2.2): each read and parsed once, when first asked for, and
+//! shared through `sectors::Shared` (#830, #6062).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,9 +12,10 @@ use std::sync::OnceLock;
 
 use anyhow::{Result, anyhow};
 use opensacred_data::tables::{
-    ARMOUR_SWITCHES, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature, ITEM_SETS, ITEMS,
-    Item, ItemSet, MERCENARIES, MOTIONS, Mercenary, Motion, PORTRAITS, Portraits, RUNES, STAIRS,
-    Stair, TYPE_NAMES, TypeName, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, Weapon, WeaponModifier,
+    ARMOUR_SWITCHES, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature, IDLE_NOISES,
+    ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES, MOTIONS, Mercenary, Motion,
+    PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName, VOICES, Voices,
+    WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, Weapon, WeaponModifier,
 };
 use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
@@ -49,6 +50,8 @@ pub struct Tables {
     weapon_groups: Parsed<Vec<Vec<u32>>>,
     portraits: Parsed<Portraits>,
     boss_drops: Parsed<Vec<BossDrop>>,
+    voices: Parsed<Voices>,
+    idle_noises: Parsed<IdleNoises>,
     /// `stairs.ron` by its cells and floors.
     stairs_by_cell: OnceLock<HashMap<(u16, u16, u8), [u16; 2]>>,
 }
@@ -75,6 +78,8 @@ impl Tables {
             weapon_groups: OnceLock::new(),
             portraits: OnceLock::new(),
             boss_drops: OnceLock::new(),
+            voices: OnceLock::new(),
+            idle_noises: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
         }
     }
@@ -158,6 +163,17 @@ impl Tables {
     /// `boss_drops.ron`, the bosses' drops by their creature type (#2269).
     pub fn boss_drops(&self) -> Result<&[BossDrop]> {
         self.parsed(&self.boss_drops, BOSS_DROPS).map(Vec::as_slice)
+    }
+
+    /// `voices.ron`, the creatures' voices (`0x6852B0`, docs/re/sound.md, "The fight's sounds").
+    pub fn voices(&self) -> Result<&Voices> {
+        self.parsed(&self.voices, VOICES)
+    }
+
+    /// `idle_noises.ron`, the creatures' idle noises (`0x69B770`, docs/re/sound.md, "The idle
+    /// noises").
+    pub fn idle_noises(&self) -> Result<&IdleNoises> {
+        self.parsed(&self.idle_noises, IDLE_NOISES)
     }
 
     /// The cell that a click on the global cell `cell` of the floor `floor` (0 the ground, `n` a
@@ -324,6 +340,16 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("tables").join(BOSS_DROPS), "[]").unwrap();
+        std::fs::write(
+            dir.join("tables").join(VOICES),
+            "(voices: [(creature: 76, profiles: [1020], rolls: (1, 1, 1, 1), wait: 2.0, casts: [], faints: [])])",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("tables").join(IDLE_NOISES),
+            "(hostile: [], peaceful: [])",
+        )
+        .unwrap();
         let tables = Tables::new(&dir);
         let sets = tables.item_sets().unwrap();
         let mods = tables.weapon_modifiers().unwrap();
@@ -332,10 +358,17 @@ mod tests {
         let groups = tables.weapon_groups().unwrap();
         let portraits = tables.portraits().unwrap();
         let bosses = tables.boss_drops().unwrap();
+        let voices = tables.voices().unwrap();
+        let idle_noises = tables.idle_noises().unwrap();
         assert_eq!(runes, &[100, 200]);
         assert_eq!(switches, &[vec![[1, 2]]]);
         assert_eq!(groups, &[vec![10, 20]]);
         assert_eq!(portraits.default.texture, "p");
+        assert_eq!(voices.voices.len(), 1);
+        assert!(idle_noises.hostile.is_empty());
+        // `Voices::read` loads both tables through `Tables` and still works after files vanish.
+        let loaded = crate::voices::Voices::read(&tables).unwrap();
+        assert!(loaded.has_voice(76));
         // Files removed: every cached table still returns the identical slice/reference.
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(std::ptr::eq(sets, tables.item_sets().unwrap()));
@@ -345,5 +378,7 @@ mod tests {
         assert!(std::ptr::eq(groups, tables.weapon_groups().unwrap()));
         assert!(std::ptr::eq(portraits, tables.portraits().unwrap()));
         assert!(std::ptr::eq(bosses, tables.boss_drops().unwrap()));
+        assert!(std::ptr::eq(voices, tables.voices().unwrap()));
+        assert!(std::ptr::eq(idle_noises, tables.idle_noises().unwrap()));
     }
 }

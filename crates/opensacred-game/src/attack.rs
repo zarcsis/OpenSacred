@@ -965,6 +965,10 @@ fn engage(
                             &sight,
                         )
                     {
+                        blows.write(crate::sfx::Blow::Swing {
+                            striker: hero,
+                            air: None,
+                        });
                         hits.write(hit);
                     }
                 }
@@ -1243,6 +1247,10 @@ fn engage(
                     &sight,
                 )
             {
+                blows.write(crate::sfx::Blow::Swing {
+                    striker: hero,
+                    air: None,
+                });
                 hits.write(hit);
             }
         }

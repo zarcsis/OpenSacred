@@ -73,8 +73,10 @@ const DEATH: u32 = 0x1969;
 /// `JINGLE_FANFARE01` and `02`, the fanfares of the side quests' ends, and the third, which none
 /// plays (`0x67E3D5`).
 const FANFARES: [u32; 3] = [0x198D, 0x198E, 0x198F];
-/// `ATMOSPOT_ARENA_INDOOR`, whose sectors play nothing once (`0x694FE0`).
+/// `ATMOSPOT_ARENA_INDOOR`, whose sectors play nothing once (`0x694FE0`), and the Gladiator's
+/// start sector that `0x6263B0` overrides to it.
 const ARENA_INDOOR: u32 = 0x196C;
+const ARENA_INDOOR_SECTOR: (u32, u32) = (59, 5);
 /// The prefix of the sounds' names, which the scripts may leave out (`0x4ADAA0`).
 const PREFIX: &str = "SOUND_FX_";
 /// `MUSIC_VILLAGE01` and `MUSIC_MASCARELL`, and the sieges' music that takes their place,
@@ -404,6 +406,17 @@ impl Music {
     }
 }
 
+/// The sector's raw music before `0x67A7A0`'s siege overrides (`0x6263B0`; docs/re/sound.md, "The
+/// region's music"): sector `(59, 5)` (the Gladiator's start) overrides its `sectors.keyx` music
+/// to [`ARENA_INDOOR`].
+pub(crate) fn sector_music(sector: (u32, u32), id: u32) -> u32 {
+    if sector == ARENA_INDOOR_SECTOR {
+        ARENA_INDOOR
+    } else {
+        id
+    }
+}
+
 /// The music that a sector of the music `id` in the area `area` plays while the scripts' sieges
 /// are `sieges` and their world's change `changes` (`0x67A7A0`): the villages' and Mascarell's
 /// the military siege's in the regions 8 to 10 and `0x6F`, and with the change's bit 1 in the
@@ -594,11 +607,10 @@ pub fn alternate(
         u32::from_le_bytes(value.to_le_bytes())
     };
     let sector = sector_of(hero.translation.x, hero.translation.z);
-    // Not followed (#6241): override sector (59, 5) to ATMOSPOT_ARENA_INDOOR (0x196C, 0x6263B0).
-    let here = music
-        .sectors
-        .get(&sector)
-        .map(|&(id, area, nature)| (music_of(id, area, bits(SIEGES), bits(CHANGES)), nature));
+    let here = music.sectors.get(&sector).map(|&(id, area, nature)| {
+        let id = sector_music(sector, id);
+        (music_of(id, area, bits(SIEGES), bits(CHANGES)), nature)
+    });
     if music.stream.phase().is_none() && here.is_some() {
         // `rand() & 1` at the first region's event, of the run's rolls, unrolled at a silent
         // music, which takes the ambient loop (`0x6822FA`).
@@ -1559,5 +1571,39 @@ mod tests {
         assert!(m.once.is_none());
         assert_eq!(m.fighting, Some(6530));
         assert_eq!(m.stream.timer(), 0.0);
+    }
+
+    #[test]
+    fn sector_59_5_overrides_to_arena_indoor() {
+        use bevy::asset::AssetApp;
+        assert_eq!(sector_music((59, 5), SIEGE_MILITARY), ARENA_INDOOR);
+        assert_eq!(sector_music((59, 6), SIEGE_MILITARY), SIEGE_MILITARY);
+
+        let mut m = music();
+        m.sectors.insert((59, 5), (SIEGE_MILITARY, 1, 0xB0));
+        m.tracks.insert(DEATH, "sound/death.ogg".into());
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Once>::default())
+        .init_resource::<Played>()
+        .insert_resource(m)
+        .insert_resource(Clock::at(12, 0));
+        let start = iso::ground(59.0 * 64.0 + 10.0, 5.0 * 64.0 + 10.0);
+        let hero = app
+            .world_mut()
+            .spawn((hero::Body::standing(), Transform::from_translation(start)))
+            .id();
+        app.world_mut().run_system_cached(alternate).unwrap();
+        let m = app.world().resource::<Music>();
+        assert_eq!(m.region, Some(ARENA_INDOOR));
+        assert!(m.spot);
+        // Once-stream (e.g. hero death) is refused inside ARENA_INDOOR (`0x694FE0`).
+        app.world_mut().entity_mut(hero).insert(Dies::default());
+        app.world_mut().run_system_cached(alternate).unwrap();
+        assert!(app.world().resource::<Music>().once.is_none());
     }
 }

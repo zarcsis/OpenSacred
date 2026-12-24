@@ -113,6 +113,7 @@ fn the_hurled_blades_strike_nothing_before_their_clip_has_blended_in() {
         .init_resource::<WorldTick>()
         .init_resource::<Struck>()
         .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
         .add_message::<Spark>()
         .add_systems(Update, (blades, struck).chain());
     app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
@@ -172,6 +173,7 @@ fn the_hurled_blades_strike_only_creatures_on_her_floor() {
         .init_resource::<WorldTick>()
         .init_resource::<Struck>()
         .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
         .add_message::<Spark>()
         .add_systems(Update, (blades, struck).chain());
     app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
@@ -1688,6 +1690,7 @@ impl Stage {
             .init_resource::<crate::terrain::Heights>()
             .insert_resource(arts)
             .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
             .add_message::<crate::voices::BattleCry>()
             .add_message::<crate::events::Made>()
             .add_message::<crate::bolts::Launch>()
@@ -3839,6 +3842,7 @@ fn the_hurled_blades_strike_the_nearest_hostile_they_touch_at_the_ticks_each_unt
     app.add_plugins(MinimalPlugins)
         .init_resource::<WorldTick>()
         .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
         .add_message::<Spark>()
         .add_systems(Update, blades);
     let target = app.world_mut().spawn_empty().id();
@@ -3902,6 +3906,15 @@ fn the_hurled_blades_strike_the_nearest_hostile_they_touch_at_the_ticks_each_unt
             .drain()
             .map(|hit| (hit.target, hit.share, hit.art))
             .collect();
+        let swings: Vec<crate::sfx::Blow> = world
+            .resource_mut::<Messages<crate::sfx::Blow>>()
+            .drain()
+            .collect();
+        assert_eq!(swings.len(), hits.len());
+        assert!(swings.iter().all(|s| matches!(
+            *s,
+            crate::sfx::Blow::Swing { striker, air: None } if striker == hero
+        )));
         assert_eq!(
             sparks,
             hits.iter()
@@ -3996,6 +4009,7 @@ fn art_in_play(
         .init_resource::<crate::crowd::Crowd>()
         .insert_resource(crate::terrain::Heights::row(&[]))
         .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Blow>()
         .add_message::<crate::voices::BattleCry>()
         .add_message::<crate::events::Made>()
         .add_message::<crate::bolts::Launch>()
