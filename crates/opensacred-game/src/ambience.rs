@@ -284,7 +284,8 @@ type WaterChannels<'w> = (
     Res<'w, AudioChannel<Big>>,
 );
 
-/// Plays the water's loops by the liquid cells on the screen.
+/// Plays the water's loops by the liquid cells on the screen, at every detail level (`0x62DD00`;
+/// docs/decisions/sound.md, "Water loops update at every detail level").
 fn water(
     mut ambience: ResMut<Ambience>,
     mut sfx: ResMut<Sfx>,
