@@ -1158,3 +1158,229 @@ fn walk_steer_preserves_searched_window_mode_and_recomputes_leg() {
         planned.sought
     );
 }
+
+#[test]
+fn no_way_fallback_at_own_cell_caches_unreachable_and_balks_without_ending_walk() {
+    // #6194: when a non-fighting NPC finds no way and `ways::no_way_end` stops at the NPC's own
+    // cell, `no_way_fallback` must keep `walk.target` intact and cache `Course::Unreachable`
+    // rather than overwriting `walk.target` with the NPC's own cell (which ended `Walk` on the
+    // same frame and caused a 10 Hz failed-BFS loop).
+    let mut sector = grass(0, 0);
+    for x in 0..SIDE {
+        sector.cells[10 * SIDE + x].ground = 0x41;
+    }
+    let mut heights = Heights::default();
+    heights.add(&sector);
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    // Stand right at the north edge of cell (10, 9), directly facing the solid wall row y = 10.
+    let edge = point((10, 9)).lerp(point((10, 10)), 0.49);
+    let target = point((10, 15));
+    let layered = buildings::Layered::at(&heights, edge.x, edge.z, None);
+    let mut app = walking(heights);
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(edge),
+            Walk::to(target, None, 120.0).onto(None),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    // Frame 1 (`dt = 0` in ManualDuration) searches once and caches `Course::Unreachable`; frame 2
+    // steps into the wall and balks for `OTHERS_AGAIN` without removing `Walk`.
+    app.update();
+    app.update();
+    let walk = app
+        .world()
+        .get::<Walk>(npc)
+        .expect("Walk stays held instead of ending on the same frame");
+    assert_eq!(walk.target(), target);
+    assert!(
+        walk.course
+            .as_ref()
+            .is_some_and(paths::Planned::is_unreachable),
+        "expected Course::Unreachable when narrow fallback ends at own cell"
+    );
+    assert!(
+        (walk.balked - paths::OTHERS_AGAIN).abs() < 1e-3,
+        "expected unreachable balk to hold for OTHERS_AGAIN, got {}",
+        walk.balked
+    );
+    // Subsequent frames while balked do not remove `Walk` or re-search.
+    for _ in 0..10 {
+        app.update();
+        let mut walk = app.world_mut().get_mut::<Walk>(npc).expect("still balked");
+        assert!(!walk.take_searched());
+    }
+}
+
+#[test]
+fn swing_runs_before_walk_in_npcs_plugin_and_opens_floor_one_exit_for_goes_out() {
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    use bevy::ecs::schedule::{NodeId, SystemKey};
+    use bevy::state::app::AppExtStates;
+
+    // 1. Verify `swing` is scheduled before `walk` inside `NpcsPlugin`'s `Update` schedule (#6194).
+    let mut schedule_app = App::new();
+    schedule_app
+        .add_plugins(bevy::MinimalPlugins)
+        .add_plugins(bevy::state::app::StatesPlugin)
+        .init_state::<crate::game::AppState>()
+        .add_plugins(crate::npcs::NpcsPlugin);
+    schedule_app
+        .world_mut()
+        .schedule_scope(Update, |world, schedule| {
+            schedule.initialize(world).unwrap();
+            let find = |needle: &str| -> SystemKey {
+                schedule
+                    .systems()
+                    .unwrap()
+                    .find_map(|(key, system)| {
+                        system.name().as_string().ends_with(needle).then_some(key)
+                    })
+                    .unwrap_or_else(|| panic!("no system ending with {needle}"))
+            };
+            let graph = schedule.graph();
+            let members = |root: NodeId| -> Vec<SystemKey> {
+                let mut out = Vec::new();
+                let mut seen = HashSet::from([root]);
+                let mut queue = VecDeque::from([root]);
+                while let Some(node) = queue.pop_front() {
+                    match node {
+                        NodeId::System(key) => out.push(key),
+                        NodeId::Set(_) => {
+                            for child in graph.hierarchy().neighbors(node) {
+                                if seen.insert(child) {
+                                    queue.push_back(child);
+                                }
+                            }
+                        }
+                    }
+                }
+                out
+            };
+            let mut edges: HashMap<SystemKey, Vec<SystemKey>> = HashMap::new();
+            for (from, to) in graph.dependency().all_edges() {
+                let targets = members(to);
+                for src in members(from) {
+                    edges.entry(src).or_default().extend(&targets);
+                }
+            }
+            let reaches = |from: SystemKey, target: SystemKey| -> bool {
+                let mut seen = HashSet::from([from]);
+                let mut queue = VecDeque::from([from]);
+                while let Some(node) = queue.pop_front() {
+                    if node == target {
+                        return true;
+                    }
+                    if let Some(nexts) = edges.get(&node) {
+                        for &next in nexts {
+                            if seen.insert(next) {
+                                queue.push_back(next);
+                            }
+                        }
+                    }
+                }
+                false
+            };
+            let swing_id = find("::doors::swing");
+            let walk_id = find("::walking::walk");
+            assert!(
+                reaches(swing_id, walk_id),
+                "swing must run before walk in Step::Npcs"
+            );
+        });
+
+    // 2. Verify an indoor townsperson given `Swing::to(true)` + `Walk::to(outdoors).onto(None)`
+    // in the same tick opens the floor-1 static door cell and plans a way outside instead of
+    // failing BFS against the closed door.
+    let mut heights = Heights::built_house();
+    let floor1 = Some((0, 0, 1));
+    let mut npcs_res = tests::bare_npcs();
+    npcs_res
+        .triggers
+        .insert("house_door".into(), vec![(5, 6, 0)]);
+    npcs_res
+        .closed
+        .insert((0, 0), vec![("house_door".into(), (5, 6, 0))]);
+    apply_trigger_patches(&npcs_res, &mut heights, (0, 0));
+    assert!(!heights.walkable_on((5, 6), floor1));
+
+    let point = |cell| {
+        let p = paths::centre(cell);
+        Vec3::new(p.x, 0.0, p.y)
+    };
+    let indoors = point((5, 5));
+    let outdoors = point((5, 10));
+    let mut app = App::new();
+    app.add_plugins(bevy::MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(16),
+        ))
+        .insert_resource(heights)
+        .insert_resource(npcs_res)
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<crate::frame::WorldTick>()
+        .add_message::<sfx::Play>()
+        .add_systems(Update, ((stand_open, swing).chain(), walk).chain());
+
+    let player = app
+        .world_mut()
+        .spawn((AnimationPlayer::default(), AnimationTransitions::new()))
+        .id();
+    let door = app
+        .world_mut()
+        .spawn((
+            Door {
+                kind: 5700,
+                gltf: Handle::default(),
+                clips: None,
+                player: Some(player),
+                open: false,
+                trigger: Some("house_door".into()),
+                along: Vec2::X,
+            },
+            Swing::to(true),
+        ))
+        .id();
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(indoors),
+            Walk::to(outdoors, floor1, 120.0).onto(None),
+            buildings::Layered {
+                building: Some((4, 4)),
+                layer: 1,
+                open: false,
+            },
+            crowd::InTheWay::of(0, 0, floor1),
+            walker(),
+        ))
+        .id();
+
+    app.update();
+    assert!(app.world().get::<Door>(door).unwrap().open);
+    assert!(
+        app.world()
+            .resource::<Heights>()
+            .walkable_on((5, 6), floor1)
+    );
+    let walk = app
+        .world()
+        .get::<Walk>(npc)
+        .expect("indoor townsperson keeps its GoesOut walk after door opens");
+    assert_eq!(walk.target(), outdoors);
+    assert!(
+        walk.course
+            .as_ref()
+            .is_some_and(|planned| !planned.fallback && !planned.is_unreachable()),
+        "expected a valid exit path through the opened floor-1 door, got {:?}",
+        walk.course
+    );
+}
