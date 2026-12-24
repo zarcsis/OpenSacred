@@ -811,6 +811,12 @@ fn engage(
                 striking.struck = 1;
                 striking.after = ticked.then_some(0);
                 blows.write(crate::sfx::Blow::Shot { shooter: hero });
+                // Every bow or crossbow arrow release speaks `ATTACK` right after `SHOOT`
+                // (`0x4DF06C` in `0x4DCB80`); guns and bolts speak none.
+                lines.write(crate::voices::Speak {
+                    speaker: hero,
+                    group: crate::voices::ATTACK,
+                });
                 shots.write(crate::arrows::Loose {
                     shooter: hero,
                     target: attack.target.unwrap_or(Entity::PLACEHOLDER),
@@ -836,11 +842,13 @@ fn engage(
                         });
                     }
                 } else if !ranged
+                    && levels_meet
                     && let (Some(entity), Some(at)) = (attack.target, target)
                     && minds::hit_lands((at - here).with_y(0.0).length(), reach, true, false)
                 {
-                    // The swing at a hit within reach (`0x4EA6FD`, #712); a gun's shot counts
-                    // its hits alone, its strike struck as its clip began, near or far.
+                    // The swing at a hit within reach on the same floor (`0x4EA3F0`, `0x4EA6FD`,
+                    // #712); a gun's shot counts its hits alone, its strike struck as its clip
+                    // began, near or far.
                     blows.write(crate::sfx::Blow::Swing {
                         striker: hero,
                         air: None,
@@ -1201,21 +1209,24 @@ fn engage(
         }
         attack.asked = false;
         attack.phase = Phase::Deciding;
-        // The attack's first strike speaks (`0x4E52D1`, the action's sub-state 0); the strikes it
-        // chains do not (#711). A strike in the air swings there, once, by its attack speed
-        // (`0x4E52B7`, #3346); a shot at a point sounds as its arrow leaves, as any shot's.
+        // A melee attack's first strike speaks (`0x4E52D1`, the action's sub-state 0); chained
+        // melee strikes do not (#711), while bows speak on every arrow release (`0x4DF06C`) and
+        // guns and bolts speak none. A melee strike in the air swings there, once, by its attack
+        // speed (`0x4E52B7`, #3346); a shot at a point sounds as its arrow leaves, as any shot's.
         if !attack.spoke {
             attack.spoke = true;
-            if attack.target.is_none() && !ranged {
-                blows.write(crate::sfx::Blow::Swing {
-                    striker: hero,
-                    air: Some(attack_speed * 100.0),
+            if !ranged {
+                if attack.target.is_none() {
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: hero,
+                        air: Some(attack_speed * 100.0),
+                    });
+                }
+                lines.write(crate::voices::Speak {
+                    speaker: hero,
+                    group: crate::voices::ATTACK,
                 });
             }
-            lines.write(crate::voices::Speak {
-                speaker: hero,
-                group: crate::voices::ATTACK,
-            });
         }
         // A shot's clip that starts fires a gun held (`0x4DD1FE`, `0x4DF442`; #1963), which
         // strikes at once (#3960).

@@ -268,3 +268,65 @@ fn unnamed_quest_items_keyed_minus_one_resolve_type_title_and_description() {
     assert_eq!(heros[4].leaves[0].title, "Water Flask");
     assert_eq!(heros[4].leaves[0].text, "A quest flask.");
 }
+
+#[test]
+fn page_arrows_emit_questbook_turn_sound_without_click() {
+    use opensacred_data::text::message;
+    let body_text = "Long quest journal line for multi-page wrapping.";
+    let mut ftl = String::new();
+    for id in 1..=40_u32 {
+        ftl.push_str(&format!("{} = Quest {id}\n", message(&id.to_string())));
+    }
+    ftl.push_str(&format!("{} = {body_text}\n", message("900")));
+    let texts = Texts::of(&ftl);
+
+    let mut book = Book {
+        shown: true,
+        chapter: 0,
+        ..Book::default()
+    };
+    for id in 1..=40_u32 {
+        book.entries.push(Entry {
+            quest: id,
+            title: Some(id),
+            lines: vec![900],
+            chapter: 1,
+            ..Entry::default()
+        });
+    }
+
+    let mut measures = Measures::default();
+    measures.0.insert((Style::Body, "900".to_owned()), 80);
+
+    let mut world = World::new();
+    world.insert_resource(book);
+    world.insert_resource(texts);
+    world.insert_resource(measures);
+    world.insert_resource(UiScale(1.0));
+    world.insert_resource(Pointer(None));
+    world.insert_resource(ButtonInput::<MouseButton>::default());
+    world.init_resource::<Messages<sfx::Play>>();
+    world.spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    // Click next list page (1), previous list page (0), next text page (3), previous text page (2).
+    for arrow in [1_usize, 0, 3, 2] {
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        world.insert_resource(buttons);
+        world.insert_resource(Pointer(Some(ARROWS[arrow] + Vec2::splat(1.0))));
+        world.run_system_cached(click).unwrap();
+        let played: Vec<_> = world
+            .resource_mut::<Messages<sfx::Play>>()
+            .drain()
+            .map(|p| (p.sound, p.at, p.rate))
+            .collect();
+        assert_eq!(
+            played,
+            [(sfx::Of::Id(TURNS), None, (0.5, sfx::Roll::None))],
+            "arrow {arrow}"
+        );
+    }
+}

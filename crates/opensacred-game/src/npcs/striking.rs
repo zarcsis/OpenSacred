@@ -430,7 +430,11 @@ pub(super) fn strike(
             Has<Walk>,
             &GlobalTransform,
             Option<&fight::Combat>,
-            (Option<&crate::ai::Mind>, Option<&Arms>),
+            (
+                Option<&crate::ai::Mind>,
+                Option<&Arms>,
+                Option<&crate::crowd::InTheWay>,
+            ),
         ),
         (
             Without<Dies>,
@@ -443,6 +447,12 @@ pub(super) fn strike(
         &GlobalTransform,
         Option<&hero::Size>,
         Option<&crate::ai::Mind>,
+        (
+            Option<&fight::Health>,
+            Has<Dies>,
+            Option<&crate::crowd::InTheWay>,
+            Option<&hero::Body>,
+        ),
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     (clips, gltfs, mut graphs, data): (
@@ -461,12 +471,13 @@ pub(super) fn strike(
         MessageWriter<arrows::Loose>,
         MessageWriter<crate::bolts::Fire>,
     ),
-    (mut blows, mut fires): (
+    (mut blows, mut fires, mut lines): (
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
+        MessageWriter<crate::voices::Speak>,
     ),
 ) {
-    for (entity, mut npc, mut strikes, walking, at, combat, (mind, arms)) in &mut strikers {
+    for (entity, mut npc, mut strikes, walking, at, combat, (mind, arms, way)) in &mut strikers {
         // A shot of bolts takes its bolt's clip, its stand-in or none ([`BoltClip`]).
         let bolt_clip = match (strikes.playing, strikes.bolt) {
             (None, Some(bolt)) => Some(bolt_clip(&mut npc, bolt, &data, (&gltfs, &mut graphs))),
@@ -628,6 +639,7 @@ pub(super) fn strike(
         let release = strikes
             .release
             .unwrap_or_else(|| opensacred_rules::minds::loose_at(fractions[0]));
+        let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
         let looses = strikes.shot.is_some()
             && strikes.bolt.is_none()
             && !strikes.loosed
@@ -635,6 +647,14 @@ pub(super) fn strike(
         if looses {
             strikes.loosed = true;
             blows.write(crate::sfx::Blow::Shot { shooter: entity });
+            // Every bow or crossbow arrow release speaks `ATTACK` (`0x4DF06C` in `0x4DCB80`);
+            // guns and bolts speak none.
+            if !gun {
+                lines.write(crate::voices::Speak {
+                    speaker: entity,
+                    group: crate::voices::ATTACK,
+                });
+            }
             shots.write(arrows::Loose {
                 shooter: entity,
                 target: strikes.target,
@@ -663,9 +683,20 @@ pub(super) fn strike(
         } else if due {
             strikes.struck += 1;
             let size = mind.map_or(minds::SIZE, |mind| mind.size());
-            let reaches = places
-                .get(strikes.target)
-                .is_ok_and(|(target, hero, other)| {
+            let attacker_level = way.and_then(|way| way.level);
+            // Skip both swing sound and hit if the target is dead or on another floor
+            // (`0x4EA3F0`, `0x4EA48A`, `0x4EA6FD`).
+            let reaches = places.get(strikes.target).is_ok_and(
+                |(target, hero, other, (health, dead, target_way, body))| {
+                    if dead || health.is_some_and(|health| health.current == 0) {
+                        return false;
+                    }
+                    let target_level = body
+                        .map(hero::Body::level)
+                        .unwrap_or_else(|| target_way.and_then(|way| way.level));
+                    if target_level != attacker_level {
+                        return false;
+                    }
                     let other = hero
                         .map(|hero| hero.0)
                         .or_else(|| other.map(|mind| mind.size()))
@@ -679,7 +710,8 @@ pub(super) fn strike(
                         false,
                         mind.is_some_and(|mind| mind.big),
                     )
-                });
+                },
+            );
             if reaches {
                 // The swing within reach (`0x4EA6FD`, #712).
                 blows.write(crate::sfx::Blow::Swing {

@@ -1122,11 +1122,6 @@ pub(super) fn pursue(
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} shoots at {aimed} from {d:.0}, its chain {chain:.1}");
                 transform.rotation = crate::hero::facing(hero - here);
-                // A shot speaks (`0x4DF06C`, #711).
-                lines.write(crate::voices::Speak {
-                    speaker: entity,
-                    group: crate::voices::ATTACK,
-                });
                 // Its bolts under the Seraphim's effect 16, else 17, in place of its arrow
                 // (`0x4DCB80`, #2899): the clip the effect 16's where it holds it, the bolts the
                 // effect 17's where it holds it, else the effect 16's while its staff is in its

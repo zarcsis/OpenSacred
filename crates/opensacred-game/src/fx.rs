@@ -2287,11 +2287,10 @@ type CrackleLoop = (
 #[derive(Resource, Default)]
 struct Crackles(Vec<CrackleLoop>);
 
-/// The fires' loop near the hero (`0x690420`): at each frame, while fewer than four play, one
-/// more starts at the nearest fire within 300 pixels, looping at the sample's rate, without
-/// asking whether that fire has one already, so that four play at one fire as the original's do;
-/// each plays at its fire's place by its factor ([`volume_of`]), and stops when its fire goes or is
-/// further than 300.
+/// The fires' loop near the hero (`0x690420`, `0x678E40`): at each frame, while fewer than four
+/// play, one more starts at the nearest untracked fire within 300 pixels (at most one loop per
+/// fire), looping at the sample's rate; each plays at its fire's place by its factor
+/// ([`volume_of`]), and stops when its fire goes or is further than 300.
 /// Places the fire loops at every frame (docs/decisions/sound.md, "Placed sounds placed again at
 /// every frame"), picking the nearest qualifying fire within [`NEAR`] (docs/decisions/sound.md,
 /// "Fire loops pick the nearest fire within 300").
@@ -2339,10 +2338,16 @@ fn crackle(
         }
         keep
     });
+    // At most one loop per fire (`0x690420`, `0x678E40`), picking the nearest untracked fire
+    // within `NEAR` (docs/decisions/sound.md, "Fire loops pick the nearest fire within 300").
     if crackles.0.len() < LOOPS
         && let Some((fire, _)) = fires
             .iter()
-            .filter(|(_, burning, at)| volume_of(*burning).is_some() && near(at))
+            .filter(|(fire, burning, at)| {
+                !crackles.0.iter().any(|(playing, ..)| playing == fire)
+                    && volume_of(*burning).is_some()
+                    && near(at)
+            })
             .map(|(fire, _, at)| (fire, crate::sfx::screen_distance(at.translation(), hero)))
             .min_by_key(|&(_, d)| d)
         && let Some((id, file)) = sfx.with_id(FIRE_LOOP)

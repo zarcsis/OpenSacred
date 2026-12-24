@@ -673,3 +673,101 @@ fn a_combat_arts_shot_ends_with_the_combos_runners_call_and_an_attack_without() 
     assert!(called(shooter) && !called(striker));
     assert!(world.get::<Attack>(shooter).is_none() && world.get::<Attack>(striker).is_none());
 }
+
+#[test]
+fn bow_speaks_attack_on_every_arrow_release_while_guns_and_bolts_speak_none() {
+    // Bow: no ATTACK voice at shot clip start; speaks on every arrow release, including chained.
+    let (mut app, hero, _, player) = ordered_at(reach());
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            gun: false,
+            ..Default::default()
+        }));
+    app.world_mut().get_mut::<Attack>(hero).unwrap().held = true;
+    let mut start_speaks = Vec::new();
+    for _ in 0..3 {
+        start_speaks.extend(frame::<crate::voices::Speak>(&mut app, true));
+    }
+    assert!(app.world().get::<Striking>(hero).is_some());
+    assert!(start_speaks.is_empty(), "{start_speaks:?}");
+
+    // First arrow release emits ATTACK and Blow::Shot.
+    seek(&mut app, player, 0.6);
+    let speaks = frame::<crate::voices::Speak>(&mut app, true);
+    assert_eq!(
+        speaks,
+        [crate::voices::Speak {
+            speaker: hero,
+            group: crate::voices::ATTACK,
+        }]
+    );
+    // Advance past shot end ticks to chain second held bow shot.
+    seek(&mut app, player, 0.99);
+    for _ in 0..3 {
+        assert!(frame::<crate::voices::Speak>(&mut app, true).is_empty());
+    }
+    // Second chained bow release speaks ATTACK again.
+    seek(&mut app, player, 0.6);
+    let chained = frame::<crate::voices::Speak>(&mut app, true);
+    assert_eq!(
+        chained,
+        [crate::voices::Speak {
+            speaker: hero,
+            group: crate::voices::ATTACK,
+        }]
+    );
+
+    // Gun: never speaks ATTACK at start or across clip fraction.
+    let (mut app, hero, _, player) = ordered_at(reach());
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+            weapon: true,
+            ranged: true,
+            gun: true,
+            ..Default::default()
+        }));
+    for _ in 0..3 {
+        assert!(frame::<crate::voices::Speak>(&mut app, true).is_empty());
+    }
+    seek(&mut app, player, 0.6);
+    assert!(frame::<crate::voices::Speak>(&mut app, true).is_empty());
+
+    // Bolts: never speaks ATTACK at start or bolt launch.
+    let (mut app, _, player, main) = shooting_at(300.0, &[RAILGUN]);
+    assert!(frame::<crate::voices::Speak>(&mut app, false).is_empty());
+    app.world_mut()
+        .get_mut::<AnimationPlayer>(player)
+        .unwrap()
+        .animation_mut(main)
+        .unwrap()
+        .seek_to(0.35);
+    assert!(frame::<crate::voices::Speak>(&mut app, true).is_empty());
+}
+
+#[test]
+fn melee_swing_and_hit_suppressed_when_target_changes_floor_mid_swing() {
+    let (mut app, _, foe, player) = striking_at(reach(), false);
+    // Target moves to another floor mid-swing before the hit fraction.
+    app.world_mut()
+        .entity_mut(foe)
+        .insert(crate::crowd::InTheWay::of(0, 0, Some((0, 0, 1))));
+    seek(&mut app, player, 0.6);
+    let world = app.world_mut();
+    world.resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+    let world = app.world_mut();
+    let blows: Vec<crate::sfx::Blow> = world
+        .resource_mut::<Messages<crate::sfx::Blow>>()
+        .drain()
+        .collect();
+    let hits: Vec<fight::Hit> = world
+        .resource_mut::<Messages<fight::Hit>>()
+        .drain()
+        .collect();
+    assert!(blows.is_empty(), "{blows:?}");
+    assert!(hits.is_empty(), "{hits:?}");
+}
