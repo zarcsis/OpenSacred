@@ -347,6 +347,7 @@ pub(super) fn holy_shield(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Caster { entity, .. } = *caster;
     let Spelled { record, level, .. } = *spelled;
     let (effect, seconds) = spells::holy_shield(record, level);
+    // Not followed (#6244): attach hums::Hum(2040) (SERA_LICHTSCHILD_LOOP, 0x785DE0) to creature-cast holy shield.
     crate::shields::show(commands, crate::shields::Kind::Holy, entity, seconds);
     commands
         .entity(entity)

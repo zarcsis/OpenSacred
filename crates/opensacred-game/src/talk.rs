@@ -1029,6 +1029,8 @@ fn voice(world: &mut World, sounds: &[String], speaker: Entity) {
         ) else {
             return;
         };
+        // Music keeps its level under lines by name (docs/decisions/sound.md, "Music kept under
+        // lines by name").
         let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
         let instance = speech
             .play_noted(sample.clone(), played)
@@ -1098,6 +1100,7 @@ fn line_sample(
 }
 
 /// Plays the scripts' sounds of a `PlaySound` outside a dialogue's window, each the line by name
+/// (music kept at its level, docs/decisions/sound.md, "Music kept under lines by name")
 /// that stops the one before (`0x693FE0`; #1826), as a window's voice-over plays.
 fn lines(
     mut lines: MessageReader<scripts::ScriptLine>,
@@ -1132,6 +1135,8 @@ fn lines(
         info!("talk: the scripts play {sound}");
         // An `_SFX` name, which names no speaker here, plays in the middle at the effects'
         // volume and is not the line by name (`0x694446`).
+        // Music keeps its level under lines by name (docs/decisions/sound.md, "Music kept under
+        // lines by name").
         let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
         if effect_line(sound) {
             audio.play_noted(sample, &played).miles(volume, pan);

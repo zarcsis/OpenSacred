@@ -725,8 +725,9 @@ pub fn enters_first(from: (i32, i32), to: (i32, i32)) -> Option<bool> {
 /// The entries of the areas' table (`0x61D450`, 256 of 24 bytes) that stand pacified, `+2` above
 /// `+3` (`0x61DB10`): those that the scripts' `RegionFrei` (124, `0x475C70`) set to 100
 /// (`0x61D540(N, 1, 100.0, 1)`), by their number, which the hero's remark at an area's border
-/// looks up by the sector's area (docs/re/sound.md, "The hero's comments"; **hypothesis**: `+3`,
-/// which nothing is found to write, is 0).
+/// looks up by the sector's region (docs/decisions/sound.md, "Pacified land told by its region";
+/// docs/re/sound.md, "The hero's comments"; **hypothesis**: `+3`, which nothing is found to write,
+/// is 0).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pacified(BTreeSet<u8>);
 

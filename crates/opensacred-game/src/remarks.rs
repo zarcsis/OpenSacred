@@ -707,7 +707,8 @@ fn remark(
         {
             continue;
         }
-        // A line by name in the middle, at the speech's level alone (#4009).
+        // A line by name in the middle, at the speech's level alone (#4009; music kept at its
+        // level, docs/decisions/sound.md, "Music kept under lines by name").
         let (volume, pan) = sfx::IN_THE_MIDDLE;
         debug!(
             "remarks: {post:?} says {}",

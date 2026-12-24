@@ -1508,8 +1508,8 @@ impl Heights {
     }
 
     /// The nature a creature's step on the cell at world `(x, z)` sounds by, as the client's
-    /// `0x639080` gives it to the footstep: `BRIDGE` on a bridge over a liquid ([`bridged`]),
-    /// else the cell's own.
+    /// `0x639080` gives it to the footstep: `BRIDGE` on a bridge over a liquid ([`bridged`]) or on
+    /// a drained material-13 liquid cell (`dry`), else the cell's own.
     pub fn step_nature(&self, x: f32, z: f32) -> Option<u8> {
         let (cx, cy) = crate::paths::cell_of(x, z);
         let dry = u32::try_from(cx)

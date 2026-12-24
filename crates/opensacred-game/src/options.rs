@@ -791,7 +791,8 @@ fn slider_pieces(
                 if moved != position {
                     *slider.slot(&mut draft.settings) = moved;
                 }
-                // Heard at once, as a press moves it (docs/decisions/sound.md).
+                // Heard at once, as a press moves it (docs/decisions/sound.md, "Volumes' wheel
+                // heard at once").
                 if let (Some(kind), Some(mut levels)) = (slider.kind(), levels) {
                     levels.moved(kind, moved);
                 }

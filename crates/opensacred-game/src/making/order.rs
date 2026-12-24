@@ -1023,8 +1023,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         making.art
     );
     // The hero's battle cry (`0x67A7A0`'s event 5, `0x693FE0`, #713, #3938), after a walk
-    // to the art's distance too, where the original's post finds no maker (#3947;
-    // docs/decisions/sound.md, "Battle cry after a walk to the art's distance").
+    // to the art's distance too, where the original's post finds an unused record of the type 0
+    // (#3947; docs/decisions/sound.md, "Battle cry after a walk to the art's distance").
     if let Some(cry) = crate::art_sounds::battle_cry(making.art, arts.kind) {
         cries.write(crate::voices::BattleCry {
             hero,

@@ -3,8 +3,8 @@
 //!
 //! Every 0.5 s (`0x69B770`, `+0xB7D0`) a roll of `rand() % 10`: on 1 one of the ten
 //! `IDLEFX_GLOBAL`, on 2 and a `rand() % 3` of 0 one of the region's by its music and the phase
-//! of the day; each unless its id waits, in the middle at a pan, a rate and a volume of their own
-//! rolls, the id then waiting 5 s (60 s for `IDLEFX_TOWN03`, 120 s for `IDLEFX_WOOD10`).
+//! of the day; each unless its id waits, at a pan, a rate and a volume of their own rolls, the
+//! id then waiting 5 s (60 s for `IDLEFX_TOWN03`, 120 s for `IDLEFX_WOOD10`).
 //!
 //! The water (`0x6906C0`): the count `c` of the liquid cells on the screen, any material, while
 //! one of them is of a clear water, makes `d = c + 2c·((v + 0.5)³ − 1)` at the listener's volume

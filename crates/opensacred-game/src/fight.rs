@@ -223,7 +223,7 @@ impl Dice {
 const DWARF: u32 = 8;
 /// The sound of the hero's level-up (`LEVELUP01`).
 const LEVEL_UP_SOUND: u32 = 7002;
-/// The sound of a life leech, at the struck one (`SPELL_LASER`, `0x570BB7`).
+/// The sound of a life leech, at the struck one (`SPELL_LASER`, `0x570BC3`).
 const LEECH_SOUND: u32 = 2074;
 /// The magic lore (`MK…`), the skill by which a caster's level weighs against a magic defence.
 const MAGIC_LORE: u8 = 14;
@@ -2888,8 +2888,8 @@ fn refuses_poison(
 
 /// Takes each strike from nobody ([`Burn`], `0x56B130` for the attacker's id 0;
 /// `opensacred_rules::fight::nobodys_strike`): its damage, through the target's resistances, takes
-/// its health down, shows over it and makes it speak, its poison poisons it, and at 0 it dies at
-/// nobody's hands, no kill and no experience (`npcs::Dies::unkilled`); it makes no foe of anyone.
+/// its health down and shows over it, its poison poisons it, and at 0 it dies at nobody's hands,
+/// no kill and no experience (`npcs::Dies::unkilled`); it makes no foe of anyone.
 /// An immortal target takes none, and a player's hero held, by a knock-back or lying knocked down,
 /// takes 0 (`0x56E38D`, #4373).
 #[expect(

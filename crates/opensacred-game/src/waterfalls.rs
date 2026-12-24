@@ -1,11 +1,12 @@
-//! The waterfalls' loop (#1170; docs/re/sound.md, "The sources"): a static of the six types
-//! that the sound manager's list of drawn statics names (`0x69F883`, by `0x6A0B30`'s comparison
-//! of the type's name) loops `WATERFALL_LOOP` (208) while it stands within 1,150 of the listener
-//! in the original's screen pixels, and stops beyond (`0x697410`); the loop plays at the sample's
-//! own rate, at the volume 1, panned and fading by the static's place (`0x6934E0`, seen panned
-//! to the waterfall's side). The list holds at most 16 statics (`0x6843CC`), so at most 16 loops.
+//! The waterfalls' loop (#1170; docs/re/sound.md, "Ambience"): a static of the seven types
+//! (six `WAFA_*` names, two sharing the fifth) that the sound manager's list of drawn statics
+//! names (`0x69F883`, by `0x6A0B30`'s comparison of the type's name) loops `WATERFALL_LOOP` (208)
+//! while it stands within 1,150 of the listener in the original's screen pixels, and stops
+//! beyond (`0x697410`); the loop plays at the sample's own rate, at the volume 1, panned and
+//! fading by the static's place (`0x6934E0`, seen panned to the waterfall's side). The list holds
+//! at most 16 statics (`0x6843CC`), so at most 16 loops.
 //!
-//! The list takes the six looping types' statics alone, drawn or not (docs/decisions/sound.md,
+//! The list takes the seven looping types' statics alone, drawn or not (docs/decisions/sound.md,
 //! "Waterfalls' and effects' loops by distance alone").
 
 use std::collections::HashSet;
@@ -85,7 +86,8 @@ type RoarLoop = (
 struct Roars(Vec<RoarLoop>);
 
 /// Each waterfall within [`NEAR`] of the hero loops, up to [`PLACES`]; a loop stops when its
-/// waterfall goes or lies further; each plays at its waterfall's place.
+/// waterfall goes or lies further; each plays at its waterfall's place, updated every frame
+/// (docs/decisions/sound.md, "Placed sounds placed again at every frame").
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"

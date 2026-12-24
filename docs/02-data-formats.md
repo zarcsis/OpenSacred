@@ -1324,7 +1324,7 @@ The original (`cMSS`) holds a single `FILE*` and reads samples on demand (accord
 - **Link to the profiles** (§10.1): of the 2,355 profile ids, 2,253 are in the pak, all of them WAV; of the 102 missing, 88 are the music files of `mp3/` (§10.3) that the profiles `music`, `jingle_extension` and `atmospot_waterfall` name, and 14 of `soldier_snd` (`SOUND_FX_THIEF_FLEE*`, `…FOLLOW*`) have no sound at all (the original apparently skips them silently; hypothesis).
   The profiles reference none of the 3,404 MP3s (ids 16,300…21,616) and none of 941 WAVs.
   Hypothesis: the MP3s are dialog and quest voice-over triggered by scripts; this would also explain the string `stereo mp3 on 3d channel!` in `playSFX`.
-  **Confirmed** by code 2026-10-23 for some (#709): the heroes' lines of the fight, `HITENEMY_nn_<class>` (11 a class), `BATTLECRY_nn_<class>` (10) and `ENEMYKILLME_nn_<class>` (6), which the client plays by name (`0x693FE0`, docs/re/sound.md, "The fight's sounds").
+  **Confirmed** by code for some: the heroes' lines by name of the fight, `HITENEMY_nn_<class>` (11 a class, MP3s), `BATTLECRY_nn_<class>` (10, WAVs) and `ENEMYKILLME_nn_<class>` (6, WAVs), which the client plays by name (`0x693FE0`, docs/re/sound.md, "The fight's sounds").
 
 - **Names**: `Sacred.exe` names the sound ids in a table in `.data` at VA `0x964870` (file offset `0x564870` in GOG 2.28): 6,869 records of 68 B `{u32 id; char name[64]}`, ASCII and zeros after the name, from id 0 `SOUND_FX_INVALID` to the last whose name starts with `SOUND_FX_`; the ids are not sorted, every name is distinct, and two ids have two names each (13,024 and 13,402).
   Every sample of the pak and every profile id is named (`SOUND_FX_ANIMAL_BAT01`, `SOUND_FX_FOOTSTEP_…`, `SOUND_FX_MUSIC_WOOD01`).

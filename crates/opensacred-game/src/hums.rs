@@ -37,8 +37,9 @@ type HumLoop = (
 #[derive(Resource, Default)]
 struct Hums(Vec<HumLoop>);
 
-/// Starts each new hum's loop, keeps each at its entity's place, and stops a loop whose entity
-/// goes or no longer carries it.
+/// Starts each new hum's loop, keeps each at its entity's place at every frame
+/// (docs/decisions/sound.md, "Placed sounds placed again at every frame"), and stops a loop whose
+/// entity goes or no longer carries it.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,

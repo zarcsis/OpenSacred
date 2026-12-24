@@ -334,8 +334,8 @@ pub fn again(world: &mut World, (arrows, stuck): (Vec<SavedArrow>, Vec<SavedStuc
     );
 }
 
-/// The spider arrow's `HELF_SPINNENPFEIL` at the creature it hits, at half its rate (`0x5BBF1A`,
-/// a hero's arrow alone, docs/re/sound.md).
+/// The spider arrow's `HELF_SPINNENPFEIL` at the creature it hits, at a rate factor of 0.5
+/// (`0x5BBF1A`, docs/re/sound.md).
 const SPIDER_ARROW_SOUND: u32 = 2070;
 const SPIDER_ARROW_RATE: f32 = 0.5;
 /// The explosive arrow and the club arrow, whose hits show their sights (#3129).

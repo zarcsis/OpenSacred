@@ -1,4 +1,4 @@
-//! The element stones' and the stargates' loops (#1170; docs/re/sound.md, "The sources"): the
+//! The element stones' and the stargates' loops (#1170; docs/re/sound.md, "Ambience"): the
 //! scripts' FX objects `FX_ELEMENTSTONE01` to `05` (827 to 830, 841) loop `ELEMENT_LOOP` (213),
 //! `06` (939) `HEART_GOLD_LOOP` (214), `07` (768) `HEART_ROTTEN_LOOP` (215), and `FX_STARGATE`
 //! (802) and `FX_STARGATE_UW` (1180) `SPELL_TELEPORTER` (2087), each while it stands within 1,150
@@ -46,7 +46,8 @@ type ActiveLoop = (
 struct Loops(Vec<ActiveLoop>);
 
 /// Each such object within [`NEAR`] of the hero and not at its very place loops; a loop stops when
-/// its object goes or lies further; each plays at its object's place.
+/// its object goes or lies further; each plays at its object's place, updated every frame
+/// (docs/decisions/sound.md, "Placed sounds placed again at every frame").
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"

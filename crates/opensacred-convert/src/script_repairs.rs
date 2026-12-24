@@ -15,9 +15,10 @@
 //! - The sounds that the records name wrongly, which the original never plays (#2652,
 //!   docs/decisions/sound.md, "Scripts' misnamed sounds named right"): [`rename_sounds`], and
 //!   with it the companions' location lines by the companion that their branch tests (#2684,
-//!   "Companions' location lines named right"), heard whole before the hero's ([`companion_waits`],
-//!   #2688), and the hero's line that the desert bridge's announcement calls with Vilya, an
-//!   [`Edit`] ("Desert bridge's hero's line with Vilya").
+//!   docs/decisions/sound.md, "Companions' location lines named right"), heard whole before the
+//!   hero's ([`companion_waits`], #2688), and the hero's line that the desert bridge's
+//!   announcement calls with Vilya, an [`Edit`] (docs/decisions/sound.md, "Desert bridge's hero's
+//!   line with Vilya").
 //! - The underworld's statues of the power-up 1 (#5824, docs/decisions/netscript.md,
 //!   "Underworld's statues of power-up 1 open their own dialogue"): an [`Edit`].
 
@@ -312,8 +313,9 @@ const GLUBBA: &str = "res:18308";
 /// companion with the hero, play `SFX_Loc<N>_SH`, which no sound matches, where the companion's
 /// sample is `SFX_LOC<NN>_SH<COMPANION>`, so that the original never plays these 23. Each the wrong
 /// name, the companion's key that the test before it names and the sound meant, each the same in
-/// the 20 trees. Two names lack the location's number too, which the hero's line that the same
-/// branch calls gives: Vilya's 3 (`sprich_3`) and Glubba's 43 (`sprich_2.13`). Prince Valor's
+/// the 20 trees. One name lacks the location's number (`SFX_Loc_SH`, Glubba's 43 `sprich_2.13`)
+/// and one places it after `_SH` (`SFX_Loc_SH3`, Vilya's 3 `sprich_3`), both given by the hero's
+/// line that the same branch calls. Prince Valor's
 /// `SFX_Loc36_SH` is left out, as no sample is his line of the location 36.
 pub const COMPANION_SOUNDS: [CompanionLine; 23] = [
     line("SFX_Loc_SH3", VILYA, "SOUND_FX_SFX_LOC03_SHVILYA", 395),
@@ -1559,7 +1561,8 @@ fn ghosts_apart(records: &mut [Record]) -> Result<(), String> {
 /// The desert bridge's announcement (the location 67, the bit 21 of `audiomeldungen_2`) calls the
 /// hero's line of the location 2 (`sprich_2`) in its branch that tests Vilya with the hero, after
 /// her line of the location 67, where its other branch, and both branches of every other
-/// announcement, call the location's own (`sprich_2.21`): the branch calls it too (#2684).
+/// announcement, call the location's own (`sprich_2.21`): the branch calls it too (#2684;
+/// docs/decisions/sound.md, "Desert bridge's hero's line with Vilya").
 fn desert_bridge(records: &mut [Record]) -> Result<(), String> {
     the(
         records,

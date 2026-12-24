@@ -271,6 +271,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                 making.art,
                 fan.len()
             );
+            // Not followed (#6246): play second DEMON_CAST (2122, 0x51B262) for Daemon's 1103 when bolt count > 9, placed at its objects.
             for &id in crate::art_sounds::objects(making.art).1 {
                 points.write(crate::sfx::PlayAt {
                     sound: crate::sfx::Of::Id(id),

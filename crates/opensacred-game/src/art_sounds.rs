@@ -84,7 +84,8 @@ pub fn act(spell: u16) -> &'static [u32] {
 /// by `0x4FD0F0` at `0x4FD87A`, `0x4FDE34`, `0x4FE630`): the jump into the pack, the neck
 /// breakers, the hand of god for a maker of the type `maker` 2, the Gladiator, and the aura for
 /// another, the hurled weapon, and the auras; after a walk to the art's distance by the maker's
-/// own type too, where the original's post finds a maker of the type 0 (#3947).
+/// own type too, where the original's post finds an unused record of the type 0 (#3947;
+/// docs/decisions/sound.md, "Battle cry after a walk to the art's distance").
 pub fn own_cry(art: u16, maker: u32) -> &'static [u32] {
     match art {
         1003 => &[2098],
@@ -109,7 +110,8 @@ pub enum Cry {
 /// (docs/re/sound.md, "The battle cry"): surely after the own cries of the jump into the pack,
 /// the neck breakers and the hurled weapon; none after the Gladiator's hand of god, whose own cry
 /// ends the handler's case; else by the roll, the auras' too. After a walk to the art's distance
-/// as at its order, where the original's post finds no maker and plays none (#3947).
+/// as at its order, where the original's post finds an unused record of the type 0 and plays
+/// none (#3947; docs/decisions/sound.md, "Battle cry after a walk to the art's distance").
 pub fn battle_cry(art: u16, maker: u32) -> Option<Cry> {
     match art {
         1003 | 1009..=1011 | 1013 => Some(Cry::Sure),
