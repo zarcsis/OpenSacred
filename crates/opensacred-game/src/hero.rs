@@ -484,6 +484,16 @@ impl Body {
         }
     }
 
+    /// A body moving at `gait`, for the tests.
+    #[cfg(test)]
+    pub(crate) fn moving_with(gait: Gait) -> Self {
+        Body {
+            moving: Some(gait),
+            gait: Some(gait),
+            ..Self::standing()
+        }
+    }
+
     /// A body arrived where it walked, its walk's clip playing on through its stopping ticks, for
     /// the tests.
     #[cfg(test)]

@@ -666,7 +666,10 @@ fn close_stash(
     mut containers: Query<&mut Container>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     (mut npcs, mut heights, speed): (ResMut<Npcs>, ResMut<Heights>, Res<hero::GameSpeed>),
-    mut sounds: MessageWriter<sfx::Play>,
+    (mut sounds, settings): (
+        MessageWriter<sfx::Play>,
+        Option<Res<crate::settings::Settings>>,
+    ),
 ) {
     let Some(stash) = opened.0.filter(|_| !shown.0) else {
         return;
@@ -684,11 +687,13 @@ fn close_stash(
             .play(&mut player, clip, Duration::ZERO)
             .set_speed(speed.0);
     }
-    sounds.write(sfx::Play {
-        sound: sfx::Of::Profile(605, sfx::CLOSE),
-        at: Some(stash),
-        rate: (0.45, sfx::Roll::Tenths),
-    });
+    if !crate::settings::low_sound(settings.as_deref()) {
+        sounds.write(sfx::Play {
+            sound: sfx::Of::Profile(605, sfx::CLOSE),
+            at: Some(stash),
+            rate: (0.45, sfx::Roll::Tenths),
+        });
+    }
     if let Some(trigger) = &container.trigger {
         crate::npcs::close_container_trigger(&mut npcs, &mut heights, trigger);
     }
@@ -911,5 +916,46 @@ mod tests {
         assert!(opens_chest(Setup::TramplingPeaceful));
         assert!(!opens_chest(Setup::FootWater));
         assert!(opens_chest(Setup::DaemonWadingWater));
+    }
+
+    #[test]
+    fn closing_town_stash_at_low_sound_quality_clicks_without_profile_605() {
+        let run = |sound_quality: u8| {
+            let mut app = App::new();
+            let stash = app
+                .world_mut()
+                .spawn(Container::new(
+                    5209,
+                    Handle::default(),
+                    (None, None),
+                    0,
+                    true,
+                ))
+                .id();
+            let mut settings = crate::settings::Settings::default();
+            settings.sound.quality = sound_quality;
+            app.insert_resource(Shown(false))
+                .insert_resource(crate::town_stash::Opened(Some(stash)))
+                .insert_resource(Npcs::bare(&[]))
+                .init_resource::<Heights>()
+                .init_resource::<hero::GameSpeed>()
+                .insert_resource(settings)
+                .add_message::<sfx::Play>()
+                .add_systems(Update, close_stash);
+            app.update();
+            app.world_mut()
+                .resource_mut::<bevy::prelude::Messages<sfx::Play>>()
+                .drain()
+                .map(|play| play.sound)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run(0), [sfx::Of::Id(crate::inventory::CLICK)]);
+        assert_eq!(
+            run(1),
+            [
+                sfx::Of::Id(crate::inventory::CLICK),
+                sfx::Of::Profile(605, sfx::CLOSE),
+            ]
+        );
     }
 }

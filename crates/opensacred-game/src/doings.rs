@@ -557,6 +557,7 @@ pub const DERIVED: &[&str] = &[
     "opensacred_game::npcs::RisesAgain",
     "opensacred_game::steps::Stepped",
     "opensacred_game::voices::Speaking",
+    "opensacred_game::voices::IdleSpeaking",
     "opensacred_game::creature_arts::Bolted",
     "opensacred_game::creature_casts::DruidThorns",
     "opensacred_game::spells::Banished",
