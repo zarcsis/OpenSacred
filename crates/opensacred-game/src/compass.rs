@@ -660,4 +660,61 @@ mod tests {
         assert_eq!(plays[0].sound, crate::sfx::Of::Id(SOUND));
         assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
     }
+
+    #[test]
+    fn belt_flasks_draw_over_compass_pointers_pins_and_sonars() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Sonar>()
+            .insert_resource(UiImages::for_test_with_sonar())
+            .init_resource::<crate::talk::Portraits>()
+            .add_systems(Startup, (bar::spawn, spawn).chain());
+        app.update();
+
+        let world = app.world_mut();
+        let flasks: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<crate::belt::Flask>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        let pointers: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<Pointer>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        let group_pins: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<GroupPin>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        let outer_pins: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<OuterPin>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        let rings: Vec<i32> = world
+            .query_filtered::<&ZIndex, With<Ring>>()
+            .iter(world)
+            .map(|z| z.0)
+            .collect();
+        assert!(!flasks.is_empty());
+        assert!(!pointers.is_empty());
+        assert!(!group_pins.is_empty());
+        assert!(!outer_pins.is_empty());
+        assert!(!rings.is_empty());
+        let compass_max = pointers
+            .into_iter()
+            .chain(group_pins)
+            .chain(outer_pins)
+            .chain(rings)
+            .max()
+            .unwrap();
+        for z in flasks {
+            assert!(
+                z > compass_max,
+                "belt flask ZIndex({z}) must be above compass max ZIndex({compass_max})"
+            );
+        }
+    }
 }

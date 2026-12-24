@@ -218,10 +218,11 @@ struct Corner(Vec2);
     reason = "a Bevy system takes its resources one by one"
 )]
 pub(crate) fn choose(
-    (covers, listing, draft): (
+    (covers, listing, draft, busy): (
         Query<(), With<crate::esc_menu::Window>>,
         Option<Res<crate::saves_window::Listing>>,
         Option<Res<crate::options::Draft>>,
+        Option<Res<crate::pause::Busy>>,
     ),
     (map, master, merchant, smith, inventory): (
         Option<Res<crate::world_map::Map>>,
@@ -235,7 +236,10 @@ pub(crate) fn choose(
 ) {
     // Not followed (#6306): help mode hides while in-game cUI_Character (+0xD0, pause::Exporting::Shown) shows (0x758ED0).
     let open = Open {
-        covered: !covers.is_empty() || listing.is_some() || draft.is_some(),
+        covered: !covers.is_empty()
+            || listing.is_some()
+            || draft.is_some()
+            || busy.is_some_and(|busy| busy.0),
         world_map: map.is_some_and(|map| map.shown),
         master: master.map(|master| master.exchanging()),
         merchant: merchant.is_some(),

@@ -259,6 +259,9 @@ const RING: u32 = 102;
 /// The rings' layer among the bar's pieces: over a weapon set's halves' glow (`sets`, at 1) and
 /// under its items' models (at 3), as `0x6E29E0` draws them in turn.
 pub(crate) const RING_Z: i32 = 2;
+/// The potions' belt draws over the compass (step 8 after step 7's needle/pins at 2 and sonars at
+/// 3, `0x6E3D10`).
+const BELT_Z: i32 = 4;
 /// The column's pieces: the health's ring, red and grey, the clasp's rows always grey, the
 /// portrait, the bonuses' "+", and the experience's frame and fill.
 const HEALTH_RED: u32 = 41;
@@ -359,6 +362,25 @@ impl UiImages {
             files,
             rail_texels,
         })
+    }
+
+    /// A minimal table for tests that spawns the bar and the compass sonar rings without game
+    /// files on disk.
+    #[cfg(test)]
+    pub(crate) fn for_test_with_sonar() -> Self {
+        Self {
+            images: vec![UiImage {
+                texture: "gui".to_owned(),
+                rect: [0, 0, 16, 16],
+                turned: [false; 2],
+                anchors: [0; 4],
+            }],
+            files: HashMap::from([
+                ("gui".to_owned(), "gui.png".to_owned()),
+                (crate::low_health::SONAR.to_owned(), "sonar.png".to_owned()),
+            ]),
+            rail_texels: None,
+        }
     }
 
     /// The file of the texture `name`, one of those found beside the images'.
@@ -667,7 +689,7 @@ pub(crate) fn spawn(
             .spawn((
                 crate::belt::Flask::new(kind),
                 image(EMPTY_FLASK, at, BAR.min),
-                ZIndex(2),
+                ZIndex(BELT_Z),
                 crate::control_glow::Glows,
             ))
             .id();

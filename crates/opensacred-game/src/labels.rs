@@ -602,7 +602,8 @@ fn label(
             },
             bevy::text::LineHeight::Px(LINE),
             TextColor(colour),
-            GlobalZIndex(9),
+            // Below every interface window (-1 and up) and above the weather layer (`skies::LAYER_Z`).
+            GlobalZIndex(-2),
             Pickable::IGNORE,
             DespawnOnExit(AppState::InGame),
         ));
@@ -811,10 +812,20 @@ mod tests {
 
         app.update();
 
-        let mut query = app.world_mut().query::<(&Label, &Text, &TextColor)>();
+        let mut query = app
+            .world_mut()
+            .query::<(&Label, &Text, &TextColor, &GlobalZIndex)>();
         let by_entity: HashMap<Entity, (String, Color)> = query
             .iter(app.world())
-            .map(|(label, text, colour)| (label.0, (text.0.clone(), colour.0)))
+            .map(|(label, text, colour, z)| {
+                assert!(
+                    z.0 < -1 && z.0 > crate::skies::LAYER_Z,
+                    "overhead label GlobalZIndex({}) must sit below interface windows (-1) and above weather ({})",
+                    z.0,
+                    crate::skies::LAYER_Z,
+                );
+                (label.0, (text.0.clone(), colour.0))
+            })
             .collect();
         assert_eq!(
             by_entity.get(&hero),

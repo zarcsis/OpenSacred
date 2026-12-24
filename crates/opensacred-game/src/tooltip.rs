@@ -1633,9 +1633,11 @@ fn one_space(text: &str) -> (String, usize) {
     (drawn, left_out)
 }
 
-/// A text of `global.res` as its colours' tags paint it: `<colorw=AARRGGBB>` the word after it,
-/// `<color=…>` and `<colorl=…>` the rest of its line, white else; `<n>` a line's break, the other
-/// tags left out.
+/// A text of `global.res` as its colours' tags paint it (`0x673AD0`, `0x64E9C0`): `<color=…>`
+/// sets the persistent base colour across line breaks until another `<color=…>`, `<colorl=…>`
+/// overrides until `<n>` and restores the base colour, `<colorw=AARRGGBB>` overrides the next
+/// word and restores the active colour, white initially; `<n>` is a line break and other tags are
+/// left out.
 pub(crate) fn coloured(text: &str) -> Vec<(String, u32)> {
     let mut runs: Vec<(String, u32)> = Vec::new();
     let mut push = |words: &str, colour: u32| {
@@ -1647,7 +1649,7 @@ pub(crate) fn coloured(text: &str) -> Vec<(String, u32)> {
             _ => runs.push((words.to_owned(), colour)),
         }
     };
-    let (mut word, mut line) = (None, None);
+    let (mut base, mut line, mut word) = (WHITE, None::<u32>, None::<u32>);
     let mut rest = text;
     while !rest.is_empty() {
         let open = rest.find('<').unwrap_or(rest.len());
@@ -1657,7 +1659,7 @@ pub(crate) fn coloured(text: &str) -> Vec<(String, u32)> {
             push(&words[..end], colour);
             words = &words[end..];
         }
-        push(words, line.unwrap_or(WHITE));
+        push(words, line.unwrap_or(base));
         let Some(close) = rest[open..].find('>') else {
             break;
         };
@@ -1668,12 +1670,15 @@ pub(crate) fn coloured(text: &str) -> Vec<(String, u32)> {
                 .and_then(|hex| u32::from_str_radix(hex, 16).ok())
         };
         if tag == "n" {
-            push("\n", WHITE);
             line = None;
+            push("\n", base);
         } else if let Some(colour) = colour("colorw=") {
             word = Some(colour);
-        } else if let Some(colour) = colour("colorl=").or_else(|| colour("color=")) {
+        } else if let Some(colour) = colour("colorl=") {
             line = Some(colour);
+        } else if let Some(colour) = colour("color=") {
+            base = colour;
+            line = None;
         }
     }
     runs
@@ -1827,8 +1832,10 @@ mod tests {
     }
 
     #[test]
-    fn a_texts_tags_colour_a_word_or_the_rest_of_its_line() {
+    fn a_texts_tags_colour_a_word_a_line_or_persist_across_line_breaks() {
         const YELLOW: u32 = 0xFFFF_FF80;
+        const GREEN: u32 = 0xFF00_FF00;
+        const RED: u32 = 0xFFFF_0000;
         assert_eq!(
             coloured("<colorw=FFFFFF80>Inventory [I]"),
             [("Inventory".to_owned(), YELLOW), (" [I]".to_owned(), WHITE)]
@@ -1844,7 +1851,21 @@ mod tests {
         );
         assert_eq!(
             coloured("<color=FFFFFF80> Day<n>Night <unknown>x"),
+            [(" Day\nNight x".to_owned(), YELLOW)]
+        );
+        assert_eq!(
+            coloured("<colorl=FFFFFF80> Day<n>Night <unknown>x"),
             [(" Day".to_owned(), YELLOW), ("\nNight x".to_owned(), WHITE)]
+        );
+        assert_eq!(
+            coloured("<color=FFFFFF80>a<n>b <colorw=FF00FF00>c d<n><colorl=FFFF0000>e<n>f"),
+            [
+                ("a\nb ".to_owned(), YELLOW),
+                ("c".to_owned(), GREEN),
+                (" d\n".to_owned(), YELLOW),
+                ("e".to_owned(), RED),
+                ("\nf".to_owned(), YELLOW),
+            ]
         );
         assert_eq!(coloured("plain"), [("plain".to_owned(), WHITE)]);
         assert_eq!(
