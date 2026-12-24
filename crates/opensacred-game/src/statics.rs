@@ -180,6 +180,14 @@ pub struct SpriteMaterial {
     /// What the sprites of the types of bit [`FADES`] fade about ([`Fade`]), shared.
     #[storage(2, read_only)]
     pub fade: Handle<ShaderBuffer>,
+    /// Resolved per-pixel dry shadow coverage (`shadows::FRINGE_COVERAGE`, `Rg8Unorm`), read by
+    /// [`Pass::Fringe`] in [`Layer::Objects`] (#6198).
+    #[texture(3, filterable = false)]
+    pub shadow_coverage: Handle<Image>,
+    /// Single-sampled `Depth32Float` depth of the nearest dry shadow (`shadows::FRINGE_DEPTH`),
+    /// compared against each [`Pass::Fringe`] fragment's depth (#6198).
+    #[texture(4, sample_type = "depth")]
+    pub shadow_depth: Handle<Image>,
     pub pass: Pass,
     /// Whether the texels go through the original's alpha test first: a sprite's do, a
     /// miniature's do not (docs/re/drawing.md, "Blending").
@@ -210,6 +218,7 @@ pub enum Pass {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpriteKey {
     fringe: bool,
+    fringe_shadow: bool,
     veil: bool,
     alpha_test: bool,
     on_floor: bool,
@@ -220,6 +229,8 @@ impl From<&SpriteMaterial> for SpriteKey {
     fn from(material: &SpriteMaterial) -> Self {
         Self {
             fringe: matches!(material.pass, Pass::Fringe(_)),
+            fringe_shadow: matches!(material.pass, Pass::Fringe(Layer::Objects))
+                && !material.shadow,
             veil: material.pass == Pass::Veil,
             alpha_test: material.alpha_test,
             on_floor: material.on_floor,
@@ -278,6 +289,7 @@ impl Material for SpriteMaterial {
         descriptor.primitive.cull_mode = None;
         let SpriteKey {
             fringe,
+            fringe_shadow,
             veil,
             alpha_test,
             on_floor,
@@ -293,6 +305,9 @@ impl Material for SpriteMaterial {
             }
             if fringe {
                 fragment.shader_defs.push("FRINGE".into());
+            }
+            if fringe_shadow {
+                fragment.shader_defs.push("FRINGE_SHADOW".into());
             }
             // Writing the depth turns the early depth test off: only for the sprites that need it.
             let entry = if veil {
@@ -1844,14 +1859,17 @@ pub struct StaticShadows {
     pub on_floors: Handle<SpriteMaterial>,
 }
 
-/// Makes the shadows' materials, when the converted textures have the shadow atlas.
+/// Makes the shadows' materials, when the converted textures have the shadow atlas, and ensures
+/// the fringe-shadow placeholder images exist even in scenes without `ShadowsPlugin` (#6198).
 fn make_shadows(
     mut commands: Commands,
     atlas: Option<Res<ShadowAtlas>>,
     assets: Res<AssetServer>,
     fade: Res<Fade>,
+    mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<SpriteMaterial>>,
 ) {
+    crate::shadows::ensure_fringe_images(&mut images);
     let Some(atlas) = atlas else {
         return;
     };
@@ -1861,6 +1879,8 @@ fn make_shadows(
             atlas: texture.clone(),
             tint: Vec4::ONE,
             fade: fade.buffer.clone(),
+            shadow_coverage: crate::shadows::FRINGE_COVERAGE,
+            shadow_depth: crate::shadows::FRINGE_DEPTH,
             pass: Pass::Fringe(layer),
             alpha_test: false,
             on_floor,
@@ -2082,6 +2102,8 @@ fn veil_pass(
         atlas,
         tint: Vec4::ONE,
         fade: fade.buffer.clone(),
+        shadow_coverage: crate::shadows::FRINGE_COVERAGE,
+        shadow_depth: crate::shadows::FRINGE_DEPTH,
         pass: Pass::Veil,
         alpha_test,
         on_floor,
@@ -2105,6 +2127,8 @@ fn sprite_passes(
                 atlas: atlas.clone(),
                 tint: Vec4::ONE,
                 fade: fade.buffer.clone(),
+                shadow_coverage: crate::shadows::FRINGE_COVERAGE,
+                shadow_depth: crate::shadows::FRINGE_DEPTH,
                 pass,
                 alpha_test,
                 on_floor,
@@ -3469,5 +3493,35 @@ pub(crate) mod tests {
             right,
         );
         assert!(earlier_row < left_key && right_key < later_row);
+    }
+
+    #[test]
+    fn fringe_shadow_applies_only_to_non_shadow_object_fringes() {
+        let make = |pass, shadow| {
+            SpriteKey::from(&SpriteMaterial {
+                atlas: Handle::default(),
+                tint: Vec4::ONE,
+                fade: Handle::default(),
+                shadow_coverage: crate::shadows::FRINGE_COVERAGE,
+                shadow_depth: crate::shadows::FRINGE_DEPTH,
+                pass,
+                alpha_test: true,
+                on_floor: false,
+                shadow,
+            })
+        };
+        assert!(make(Pass::Fringe(Layer::Objects), false).fringe_shadow);
+        assert!(!make(Pass::Fringe(Layer::Objects), true).fringe_shadow);
+        assert!(!make(Pass::Body, false).fringe_shadow);
+        assert!(!make(Pass::Veil, false).fringe_shadow);
+        for layer in [
+            Layer::UnderLiquids,
+            Layer::Underlays,
+            Layer::StaticShadows,
+            Layer::LateUnderlays,
+            Layer::Shadows,
+        ] {
+            assert!(!make(Pass::Fringe(layer), false).fringe_shadow, "{layer:?}");
+        }
     }
 }
