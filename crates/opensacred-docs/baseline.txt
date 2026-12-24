@@ -239,9 +239,9 @@ phrasing docs/re/drawing.md 75
 phrasing docs/re/equipment.md 18
 phrasing docs/re/horses.md 41
 phrasing docs/re/inventory.md 71
-phrasing docs/re/items.md 99
+phrasing docs/re/items.md 98
 phrasing docs/re/liquids.md 6
-phrasing docs/re/maps.md 36
+phrasing docs/re/maps.md 34
 phrasing docs/re/menus.md 39
 phrasing docs/re/motions.md 49
 phrasing docs/re/movies.md 1
@@ -405,7 +405,7 @@ seen docs/re/effects.md 27
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 22
 seen docs/re/inventory.md 35
-seen docs/re/items.md 29
+seen docs/re/items.md 28
 seen docs/re/maps.md 23
 seen docs/re/menus.md 35
 seen docs/re/motions.md 26

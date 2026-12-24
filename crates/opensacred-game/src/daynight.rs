@@ -587,8 +587,9 @@ impl Dungeons {
             .is_some_and(|at| self.sector(at))
     }
 
-    /// Whether sector `at` is hidden (`0x6238C0`, `opensacred_rules::explored::hidden`): a
-    /// dungeon's outside the two blocks of them that are not.
+    /// Whether sector `at` is hidden (`0x6238C0`, `opensacred_rules::explored::hidden`;
+    /// docs/decisions/interface.md, "Compass points at the way out of a dungeon"): a dungeon's
+    /// outside the two blocks of them that are not; a missing sector counts as outside.
     pub fn hides(&self, (x, y): (i32, i32)) -> bool {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
             return false;

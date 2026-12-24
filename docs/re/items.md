@@ -545,7 +545,7 @@ At rest, an item lies until it is taken, wherever the hero goes: no timer takes 
 **Seen** 2026-11-21 in the running original (#2871): a healing potion and a weapon thrown at the Seraphim's start by the driver's `item` lay on, the same objects, as she went to 53,39, three sectors off, so that their sector left the 3 × 3, and came back, and 25 minutes after in place, and another pair 25 minutes in place with no trip, no creature taking them; a first pair, of a Seraphim of level 1, was gone after some 15 minutes while thieves and bandits of the start fought her over them, which was not traced ("Open").
 
 Holding Alt (`GetAsyncKeyState` of `VK_MENU`, the world view's flag `0x4000`) shows a label over each item in view (`0x627180`): its name, or for gold the amount and a word, laid out by a label layout so that labels do not overlap (`cLabelLayout`, up to 1,024), on a dark translucent panel (`0xCF303030`), in a colour that the item gives (its query 2, `0x5C13C0`; docs/re/interface.md, "The labels on Alt"), and the label under the cursor highlighted.
-**Seen** 2026-10-29 in the original (the Seraphim's start, five items made by the driver's `item` at her feet, Alt held by the driver): the items' labels stacked downward 22 pixels apart, their left edges together, the gold's beside them as "17" and its word, the panels 18 high.
+**Seen** in the original: items' labels under Alt take font 1's `tmHeight` of 20 pixels high (`0x651780`) and stack with at least 22 pixels between tops (`0, −22, +22, −46, +46` at one spot, left edges together; gold as amount and name; docs/re/evidence/interface.md, "Font glyph UV insets and overhead label height").
 
 A creature takes an item off the ground as "Picking up" below tells (`cCreature::pickupItem`, `0x558080`).
 

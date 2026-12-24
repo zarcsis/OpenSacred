@@ -520,12 +520,13 @@ fn refused(
         .map(|why| why == opensacred_rules::equipment::Refusal::Level)
 }
 
-/// A left click on a set's slot while the inventory shows (its edit mode, `0x6E14C0`, seen): the
-/// cursor empty, the item of the half under the click, else of the other, onto the cursor, the
-/// left hand's weapon moving into the right hand where the right's goes (`0x6E0E30`); an item
-/// held, put into the half under the click, else the other, by the rule (`0x6E09C0`), the item it
-/// replaced onto the cursor, or refused by the hero's line. Either way the set is chosen with the
-/// sound `(9, 3)`. Whether anything moved.
+/// A left click on a set's slot while the inventory shows (its edit mode, `0x6E14C0`): the cursor
+/// empty, the item of the half under the click, else of the other, onto the cursor, the left
+/// hand's weapon moving into the right hand where the right's goes (`0x6E0E30`); an item held,
+/// put into the half under the click, else the other, by the rule (`0x6E09C0`), the item it
+/// replaced onto the cursor, or refused by the hero's line. Success plays `(9, 3)` and selects
+/// the set; refusal or an empty click plays no `(9, 3)` while `0x6E1BC0` (`0x6E1E94`) still
+/// selects the clicked set. Returns whether anything moved.
 #[expect(
     clippy::too_many_arguments,
     reason = "the click's set and place, the sets, the pack and what the rule and the use's test ask"

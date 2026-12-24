@@ -31,7 +31,9 @@ use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source};
 use swash::zeno::Format;
 
-/// The font 3, AntiquaSSK 16, at the size the overview writes it (`overview`).
+/// The font 3, AntiquaSSK 16, rasterised at 24 px without `0x64E1D0`'s UV stretch
+/// (docs/decisions/interface.md, "Place names and info lines rasterised at 24 px without UV
+/// stretch").
 pub const SIZE: f32 = 24.0;
 /// The font 3's line and its glyphs' cells' height, in the original's pixels: its `tmHeight`
 /// (`0x651780`, GDI's font of `−MulDiv(16, 96, 72)`), the info lines measured 25 apart

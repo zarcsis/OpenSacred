@@ -254,3 +254,15 @@ The claims it bears: docs/re/interface.md, "The labels on Alt (`cWorldView_drawO
 Against GDI's rendering of the face, the overview's difficulty's name and the first words of its region's line fit the 21-pixel glyphs scaled by 1.09 to 1.12 (a correlation of 0.97), and no unscaled size from 21 to 24 pixels as well (0.86 at most); so the glyphs show at about 23 pixels an em, the line stepping 25 (**hypothesis** for where the scale comes from: not read).
 
 The claims it bears: docs/re/interface.md, "The info lines (`cUI_TextLines`)".
+
+## Font glyph UV insets and overhead label height
+
+**Seen** 2026-12-24 for #6313 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze at her start (3236,2511) with five items of type 1711 made at her feet (`item 1711`).
+Alt was held (`key Alt --hold 60`) with a trace at `0x6622D2` (`int@esi,int@edi,hex@ebp,int@esp+0x1c,int@esp+0x20`), followed by `script QIS_OnEnter9` with a trace at `0x650472` (`u16@edi+8,u16@edi+10,float@edi+12,float@edi+16,float@edi+20,float@edi+24`) and screenshots of both.
+
+- At `0x650472`, font 1 glyph records of size `(10, 22)` carried exact UVs `(0.001953125, 0.001953125, 0.037109375, 0.078125)` = `(0.5, 0.5, 9.5, 20.0) / 256`, confirming the `+0.5`, `-0.5`, and `-2.0` texel insets of `0x64E1D0` (`19.5` texels mapped over `22` vertical pixels).
+- On the plain orange info line frame of `QIS_OnEnter9` (`y = 170`, font 3), capitals spanned rows `176` (antialiased) through `192` (`16` full rows, `17` with top AA row) and descenders reached `196`.
+- At `0x6622D2`, every laid overhead label (chest, all five items, Seraphim, novice) passed height `0x14` (`20` pixels).
+- On the Alt screenshot, the Seraphim's `0xCF303030` panel (`y = 237`) covered exactly 20 rows (`237`–`256`), her font 1 capital spanned rows `240`–`253` (14 rows), and overlapping item labels displaced to `y = 316` (`-46` from `362`) and `y = 415` (`+50` from `365`, skipping `+46 = 411` where `391 + 20 = 411` touched under `<=`).
+
+The claims it bears: docs/re/interface.md, "The labels on Alt (`cWorldView_drawOverheadLabels`, `0x627180`)" and "The info lines (`cUI_TextLines`)"; docs/re/menus.md, "The buttons' words (`cUI_Button2`)"; docs/re/items.md, "On the ground".
