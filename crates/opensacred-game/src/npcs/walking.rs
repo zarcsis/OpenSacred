@@ -724,6 +724,12 @@ pub fn walk(
             }
             let to = paths::cell_of(target.x, target.z);
             let end = ways::no_way_end(cell, to, |c| free(c, heights.on_floor(c, start.1)));
+            // `0x4F8AF0` / `0x4F9F20` returns a fallback way only for more than one step
+            // (`end != cell`): stopping on the walker's own cell leaves `walk.target` intact and
+            // caches `Course::Unreachable` instead of ending the walk immediately (#6194).
+            if end == cell {
+                return paths::Planned::unreachable(*target, here);
+            }
             let end_level = heights.on_floor(end, start.1);
             let fallback_goal = heights.floor_number(end_level);
             let point = paths::centre(end);
@@ -904,7 +910,7 @@ pub fn walk(
                     mind.stop();
                 }
             } else {
-                walk.balked = BALKS;
+                walk.balked = if unreachable { every } else { BALKS };
             }
             // A flyer comes down in its flight's clip (`flight`, `stance`).
             if !flies {
@@ -919,7 +925,7 @@ pub fn walk(
         transform.translation = position;
         // Backwards, it faces away from its way (`0x5958DE`–`0x5958F4`).
         transform.rotation = hero::facing(if walk.backwards { -to } else { to });
-        walk.moved = true;
+        walk.moved |= position.xz() != here.xz();
     }
 }
 
