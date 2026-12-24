@@ -93,13 +93,15 @@ impl Crowd {
     /// Core `0x4F7E10` cell-occupancy check: spares the stepper's own cell (`self.own`), the
     /// stepper itself, an optional `goal`, and (when `spares_followers`) the stepper's
     /// non-blocking followers (omitted for a mounted hero, whose horse's `+0x39C` has none).
+    /// When `hero` and `popup_stamped` (`+0x245 > 0`, `0x5498F0`), every live non-big non-critter
+    /// creature blocks the hero while category-4 objects still do not (`InTheWay::stops_hero_step`).
     /// Checks every occupant on the stepper's own `(cell, level)` alone
     /// (docs/decisions/movement.md, "Step collision isolated per level on building cells").
     fn stops_inner(
         &self,
         cell: Cell,
         level: Level,
-        (stepper, hero, spares_followers): (Entity, bool, bool),
+        (stepper, hero, spares_followers, popup_stamped): (Entity, bool, bool, bool),
         goal: Option<Entity>,
     ) -> bool {
         if self.own.get(&stepper) == Some(&cell) {
@@ -109,7 +111,11 @@ impl Crowd {
             standing.entity != stepper
                 && Some(standing.entity) != goal
                 && (!spares_followers || standing.spares != Some(stepper))
-                && standing.way.stops_step(hero)
+                && if hero {
+                    standing.way.stops_hero_step(popup_stamped)
+                } else {
+                    standing.way.stops_step(false)
+                }
         })
     }
 
@@ -117,7 +123,7 @@ impl Crowd {
     /// a hostile one; for another, any that stops the others; never the stepper itself, its own
     /// cell (`0x4F7E10`), nor its followers but those that stop it all the same.
     pub fn stops(&self, cell: Cell, level: Level, stepper: Entity, hero: bool) -> bool {
-        self.stops_inner(cell, level, (stepper, hero, true), None)
+        self.stops_inner(cell, level, (stepper, hero, true, false), None)
     }
 
     /// [`Self::stops`] but for the creature `goal` that the straight way's test names, its
@@ -130,7 +136,15 @@ impl Crowd {
         (stepper, hero): (Entity, bool),
         goal: Entity,
     ) -> bool {
-        self.stops_inner(cell, level, (stepper, hero, true), Some(goal))
+        self.stops_inner(cell, level, (stepper, hero, true, false), Some(goal))
+    }
+
+    /// Whether an unpatched category-4 object in `cell` at `level` stops an NPC's own-id
+    /// straight-way test (`0x4F7E10`, `0x4F823D`–`0x4F824D`; docs/re/movement.md, "The straight
+    /// way (`0x4FCC80`)"): creatures are skipped, category-4 objects still stop.
+    pub fn stops_object(&self, cell: Cell, level: Level) -> bool {
+        self.at(cell, level)
+            .any(|standing| standing.way.stops_object())
     }
 
     /// Whether a creature stops the hero `hero` into `cell` at `level`, mounted when `riding`
@@ -138,11 +152,29 @@ impl Crowd {
     /// hostile creatures (sparing own followers); mounted, every creature including the hero's
     /// own followers (since the horse's `+0x39C` has none), while still sparing `hero`
     /// itself and its own cell.
+    #[cfg(test)]
     pub fn stops_hero(&self, cell: Cell, level: Level, hero: Entity, riding: bool) -> bool {
-        self.stops_inner(cell, level, (hero, !riding, !riding), None)
+        self.stops_hero_stamped(cell, level, hero, (riding, false))
     }
 
-    /// [`Self::stops_hero`] sparing `goal` (`0x4FCC80` with target id at `+0x259`).
+    /// Whether a creature stops the hero `hero` into `cell` at `level`, mounted when `riding`
+    /// (`0x4F7E10`; docs/decisions/movement.md, "Riding hero steers its horse"), also applying the
+    /// stamped `Popup` dialogue gate (`+0x245 > 0`, `0x5498F0`; docs/re/movement.md, "The objects
+    /// in the way"): on foot with `popup_stamped`, every live non-big non-critter creature stops
+    /// the hero while category-4 objects still do not.
+    pub fn stops_hero_stamped(
+        &self,
+        cell: Cell,
+        level: Level,
+        hero: Entity,
+        (riding, popup_stamped): (bool, bool),
+    ) -> bool {
+        self.stops_inner(cell, level, (hero, !riding, !riding, popup_stamped), None)
+    }
+
+    /// [`Self::stops_hero_but_stamped`] without a stamped `Popup` dialogue (`0x4FCC80` with target
+    /// id at `+0x259`).
+    #[cfg(test)]
     pub fn stops_hero_but(
         &self,
         cell: Cell,
@@ -150,7 +182,23 @@ impl Crowd {
         (hero, riding): (Entity, bool),
         goal: Entity,
     ) -> bool {
-        self.stops_inner(cell, level, (hero, !riding, !riding), Some(goal))
+        self.stops_hero_but_stamped(cell, level, (hero, riding, false), goal)
+    }
+
+    /// [`Self::stops_hero_stamped`] sparing `goal` (`0x4FCC80` with target id at `+0x259`).
+    pub fn stops_hero_but_stamped(
+        &self,
+        cell: Cell,
+        level: Level,
+        (hero, riding, popup_stamped): (Entity, bool, bool),
+        goal: Entity,
+    ) -> bool {
+        self.stops_inner(
+            cell,
+            level,
+            (hero, !riding, !riding, popup_stamped),
+            Some(goal),
+        )
     }
 
     /// Whether another creature than `entity` stands in `cell` at `level`, the hero among them: a
@@ -720,5 +768,40 @@ mod tests {
                 .resource::<Crowd>()
                 .stops((5, 5), None, hero, true)
         );
+    }
+
+    #[test]
+    fn stops_object_checks_only_category_4_objects_and_popup_hero_blocks_only_creatures() {
+        let mut world = World::new();
+        let (hero, guard, troll, rabbit, barrel) = (
+            world.spawn_empty().id(),
+            world.spawn_empty().id(),
+            world.spawn_empty().id(),
+            world.spawn_empty().id(),
+            world.spawn_empty().id(),
+        );
+        let mut crowd = Crowd::default();
+        crowd.add(
+            (1, 1),
+            guard,
+            InTheWay::of(0, flags_word([0x0E, 0x46]), None),
+        );
+        crowd.add((2, 1), troll, InTheWay::of(BIG, 0, None));
+        crowd.add((3, 1), rabbit, InTheWay::of(0, ways::CRITTER, None));
+        crowd.add((4, 1), barrel, InTheWay::object(None));
+
+        // Own-id NPC straight-way check skips creatures and stops only at category-4 objects.
+        assert!(!crowd.stops_object((1, 1), None));
+        assert!(!crowd.stops_object((2, 1), None));
+        assert!(crowd.stops_object((4, 1), None));
+
+        // Without Popup stamp, peaceful guard does not block hero; with Popup stamp (+0x245 > 0),
+        // peaceful live non-big non-critter guard blocks hero while big, critter and category-4
+        // objects still do not.
+        assert!(!crowd.stops_hero_stamped((1, 1), None, hero, (false, false)));
+        assert!(crowd.stops_hero_stamped((1, 1), None, hero, (false, true)));
+        assert!(!crowd.stops_hero_stamped((2, 1), None, hero, (false, true)));
+        assert!(!crowd.stops_hero_stamped((3, 1), None, hero, (false, true)));
+        assert!(!crowd.stops_hero_stamped((4, 1), None, hero, (false, true)));
     }
 }

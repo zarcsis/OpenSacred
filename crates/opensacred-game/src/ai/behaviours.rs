@@ -516,7 +516,7 @@ pub(super) fn behave(
                 // its tick (`0x4F00B4`), standing with its partner kept (or fleeing a player
                 // partner in danger).
                 Why::StepsOff | Why::StepsOffThenMeets => {
-                    let reached = |to: Spot| reaches(here, way.level, to, &heights);
+                    let reached = |to: Spot| reaches(here, way.level, to, &heights, Some(&crowd));
                     if let Some(target) = steps_off(spot(at), &mut minds.rng, reached) {
                         let floor = heights.floor(way.level);
                         let on = step_off_floor(floor.map_or(0, |(_, f)| f), &mut minds.rng);

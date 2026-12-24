@@ -11,10 +11,11 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use bevy::animation::graph::AnimationNodeType;
 use bevy::gltf::Gltf;
 use bevy::prelude::{
-    AnimationClip, App, AssetEvent, AssetId, Assets, First, MessageReader, Plugin, Res, ResMut,
-    Resource,
+    AnimationClip, AnimationGraph, AnimationNodeIndex, App, AssetEvent, AssetId, Assets, First,
+    Handle, MessageReader, Plugin, Res, ResMut, Resource,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -50,6 +51,29 @@ impl Factors {
     /// The factor of the clip `clip`'s speed, its motion's own where it applies, else 1.
     pub fn of(&self, clip: impl Into<AssetId<AnimationClip>>) -> f32 {
         self.by_clip.get(&clip.into()).copied().unwrap_or(1.0)
+    }
+
+    /// The factor of `node`'s clip in `graph` (`0x413610`, `[0.8, 5)`), else `1.0`.
+    pub fn of_node(
+        &self,
+        graphs: Option<&Assets<AnimationGraph>>,
+        graph: &Handle<AnimationGraph>,
+        node: AnimationNodeIndex,
+    ) -> f32 {
+        let Some(graph) = graphs.and_then(|graphs| graphs.get(graph)) else {
+            return 1.0;
+        };
+        let Some(AnimationNodeType::Clip(clip)) = graph.get(node).map(|node| &node.node_type)
+        else {
+            return 1.0;
+        };
+        self.of(clip)
+    }
+
+    /// Registers a motion factor for `clip`, for tests of clip speed setters.
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&mut self, clip: AssetId<AnimationClip>, factor: f32) {
+        self.by_clip.insert(clip, factor);
     }
 }
 
