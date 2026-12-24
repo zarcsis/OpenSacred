@@ -111,9 +111,6 @@ pub struct Added {
     /// Existing in-world creatures teleported by a duplicate-name `CreateNPC` (`0x4830E4`):
     /// each creature's lower-cased script name, target cell and target layer.
     pub teleported: Vec<(String, (u32, u32), i32)>,
-    /// Lower-cased script names whose older in-world `CreateObj` objects must be destroyed
-    /// (`0x4860E7`) before the replacement spawns.
-    pub replaced_objects: Vec<String>,
 }
 
 /// The creature type whose `0x08` hostility `CreateNPC` clears at [`PEACEFUL_CREATURE_CELL`] on
@@ -158,11 +155,13 @@ pub struct Saved {
 }
 
 /// Where a record ran: in a sector's `Enter`, whose creatures and objects are made again at each
-/// coming, in the start, whose creatures take their levels as the game starts, and in a region's
-/// `Init`, whose creatures take theirs as the region first comes near ([`Placement::region`]).
+/// coming, in a sector's `Init` (`+0x13`, `0x4830EC`), in the start, whose creatures take their
+/// levels as the game starts, and in a region's `Init`, whose creatures take theirs as the region
+/// first comes near ([`Placement::region`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Origin {
     pub(super) enter: bool,
+    pub(super) sector_init: bool,
     pub(super) started: bool,
     pub(super) region: Option<u16>,
 }
@@ -192,7 +191,7 @@ impl Makers {
         };
         let arming = self.arming(&items, creature.unwrap_or(0));
         // An NPC sent somewhere at the start runs or walks there from where it was made.
-        let target = name_of(ops).and_then(|name| targets.get(&name).copied());
+        let target = unique_name_of(ops).and_then(|name| targets.get(&name).copied());
         let (cell, spread) = match position(ops, named) {
             Some((cell, radius)) => (Some(cell), radius),
             None => (
@@ -481,7 +480,7 @@ impl Makers {
             tag,
             clips,
             plain: false,
-            name: name_of(ops),
+            name: unique_name_of(ops),
             health_share: None,
             talk: (record.kind == CREATE_NPC)
                 .then(|| {
@@ -496,7 +495,9 @@ impl Makers {
             } else {
                 DeathFunctions::default()
             },
-            key: (record.kind == CREATE_OBJ).then(|| name_of(ops)).flatten(),
+            key: (record.kind == CREATE_OBJ)
+                .then(|| unique_name_of(ops))
+                .flatten(),
             lies: record.kind == CREATE_OBJ
                 && takeable(item)
                 && !ops.iter().any(|o| o.tag == QUEST_ITEM),

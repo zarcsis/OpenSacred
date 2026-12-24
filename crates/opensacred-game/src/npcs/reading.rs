@@ -191,33 +191,6 @@ impl Npcs {
             let all = all_records(tree);
             dialogue_table(&all)
         };
-        // The records of the sectors' and the regions' functions, which the start does not run,
-        // and those of the sectors' `Enter` functions, whose creatures step otherwise.
-        let in_sectors: HashSet<*const Record> = tree
-            .functions
-            .iter()
-            .filter(|f| of_sectors(&f.name))
-            .flat_map(|f| &f.records)
-            .map(std::ptr::from_ref)
-            .collect();
-        let enter: HashSet<*const Record> = tree
-            .functions
-            .iter()
-            .filter(|f| f.name.ends_with("Enter") && sector_function(&f.name).is_some())
-            .flat_map(|f| &f.records)
-            .map(std::ptr::from_ref)
-            .collect();
-        // The records of the regions' `Init`s, by their regions.
-        let regions: HashMap<*const Record, u16> = tree
-            .functions
-            .iter()
-            .filter_map(|f| Some((region_init(&f.name)?, f)))
-            .flat_map(|(region, f)| {
-                f.records
-                    .iter()
-                    .map(move |r| (std::ptr::from_ref(r), region))
-            })
-            .collect();
         // `loaded` holds every `StartCode` + `FunkCode` `DefPos` from the tree's load (`0x46F9B0`);
         // overlay executed `StartCode` `DefPos`es alone (not unexecuted `Sector*`/`Region*`
         // functions). When `loaded` is empty (a direct `Tree` without an `Index`), preload from
@@ -230,72 +203,13 @@ impl Npcs {
         let targets = goto_targets(&records);
         // The NPCs' models' clips by their slots, each model read once.
         let mut model_slots: HashMap<String, motions::Slots> = HashMap::new();
-        let mut placements: Vec<Placement> = Vec::new();
-        // The placement that each record made, by the record.
-        let mut made: HashMap<*const Record, usize> = HashMap::new();
-        // Active named non-`Enter` NPCs and objects in record order: a duplicate `CreateNPC`
-        // teleports the existing creature (`0x4830E4`) and a duplicate `CreateObj` destroys the
-        // older object (`0x4860E7`), while `DelNPC` clears the name.
-        let mut active_npcs: HashMap<String, usize> = HashMap::new();
-        let mut active_objs: HashMap<String, usize> = HashMap::new();
-        for record in &records {
-            let Body::Operands(ops) = &record.body else {
-                continue;
-            };
-            if record.kind == DEL_NPC {
-                if let Some((name, _)) = deleted(ops) {
-                    active_npcs.remove(&name);
-                    active_objs.remove(&name);
-                }
-                continue;
-            }
-            if record.kind != CREATE_NPC && record.kind != CREATE_OBJ {
-                continue;
-            }
-            let origin = Origin {
-                enter: enter.contains(&std::ptr::from_ref(*record)),
-                started: !in_sectors.contains(&std::ptr::from_ref(*record)),
-                region: regions.get(&std::ptr::from_ref(*record)).copied(),
-            };
-            let Some(placement) =
-                makers.placement(record, ops, origin, (&places, &targets), &mut model_slots)?
-            else {
-                continue;
-            };
-            if record.kind == CREATE_NPC
-                && !origin.enter
-                && let Some(ref name) = placement.name
-                && let Some(&prev) = active_npcs.get(name)
-            {
-                bevy::log::warn!(
-                    "npcs: CreateNPC duplicate name {name}, teleporting existing placement to {:?}",
-                    placement.cell
-                );
-                placements[prev].cell = placement.cell;
-                placements[prev].layer = placement.layer;
-                made.insert(std::ptr::from_ref(*record), prev);
-                continue;
-            }
-            let index = placements.len();
-            if record.kind == CREATE_OBJ
-                && !origin.enter
-                && let Some(ref name) = placement.name
-                && let Some(prev) = active_objs.insert(name.clone(), index)
-            {
-                bevy::log::warn!(
-                    "npcs: CreateObj duplicate name {name}, destroying older placement"
-                );
-                placements[prev].ended = true;
-            }
-            if record.kind == CREATE_NPC
-                && !origin.enter
-                && let Some(ref name) = placement.name
-            {
-                active_npcs.insert(name.clone(), index);
-            }
-            placements.push(placement);
-            made.insert(std::ptr::from_ref(*record), index);
-        }
+        let (mut placements, made) = read_placements(
+            tree,
+            &records,
+            (&places, &targets),
+            &makers,
+            &mut model_slots,
+        )?;
         let equips = set_states(&records, &made, &mut placements, &dialogues);
         makers.equip(equips, &mut placements, &mut model_slots)?;
         // The start's objects outside the 3 × 3 about its `StartPosition`, the sectors that no
@@ -445,8 +359,8 @@ impl Npcs {
             .filter(|(_, (open, _))| *open)
             .map(|(name, _)| name.clone())
             .collect();
-        // The objects' names and their triggers, the last object of a name's (`0x485C10`
-        // destroys the older object of a name made again).
+        // The objects' names and their triggers, the last object of a name's (`0x48813B`
+        // overwrites the map of names entry with the new object).
         let named: HashMap<String, String> = records
             .iter()
             .filter(|r| r.kind == CREATE_OBJ)
@@ -456,7 +370,7 @@ impl Npcs {
                         (TRIGGER, Value::Str(name)) => Some(name.to_ascii_lowercase()),
                         _ => None,
                     })?;
-                    Some((name_of(ops)?, trigger))
+                    Some((unique_name_of(ops)?, trigger))
                 }
                 _ => None,
             })
@@ -874,4 +788,112 @@ impl Npcs {
             .count();
         (self.placements.len() - objects, objects, closed)
     }
+}
+
+/// Builds the start-time `CreateNPC` and `CreateObj` placements from `records` of `tree`.
+///
+/// Outside `Sector*Init` (`+0x13 == 0`, `0x4830EC`) and `Sector*Enter`, a duplicate named
+/// `CreateNPC` teleports the existing placement (`0x4830E4`) rather than spawning a second copy;
+/// `Sector*Init` records skip duplicate reuse (`0x4830EC`) while still registering their name,
+/// and `CreateObj` keeps all placements without destroying older objects (`0x485ED3`–`0x4860E7`).
+pub(super) fn read_placements(
+    tree: &Tree,
+    records: &[&Record],
+    (places, targets): (&Places, &HashMap<String, (Spot, bool)>),
+    makers: &Makers,
+    model_slots: &mut HashMap<String, motions::Slots>,
+) -> Result<(Vec<Placement>, HashMap<*const Record, usize>)> {
+    // The records of the sectors' and the regions' functions, which the start does not run,
+    // and those of the sectors' `Enter` functions, whose creatures step otherwise.
+    let in_sectors: HashSet<*const Record> = tree
+        .functions
+        .iter()
+        .filter(|f| of_sectors(&f.name))
+        .flat_map(|f| &f.records)
+        .map(std::ptr::from_ref)
+        .collect();
+    let enter: HashSet<*const Record> = tree
+        .functions
+        .iter()
+        .filter(|f| f.name.ends_with("Enter") && sector_function(&f.name).is_some())
+        .flat_map(|f| &f.records)
+        .map(std::ptr::from_ref)
+        .collect();
+    // The records of the sectors' `Init` functions (`+0x13`, `0x4830EC`), which skip
+    // duplicate-name `CreateNPC` reuse; regions' `Init`s run with `+0x13 == 0`.
+    let sector_init: HashSet<*const Record> = tree
+        .functions
+        .iter()
+        .filter(|f| f.name.ends_with("Init") && sector_function(&f.name).is_some())
+        .flat_map(|f| &f.records)
+        .map(std::ptr::from_ref)
+        .collect();
+    // The records of the regions' `Init`s, by their regions.
+    let regions: HashMap<*const Record, u16> = tree
+        .functions
+        .iter()
+        .filter_map(|f| Some((region_init(&f.name)?, f)))
+        .flat_map(|(region, f)| {
+            f.records
+                .iter()
+                .map(move |r| (std::ptr::from_ref(r), region))
+        })
+        .collect();
+    let mut placements: Vec<Placement> = Vec::new();
+    // The placement that each record made, by the record.
+    let mut made: HashMap<*const Record, usize> = HashMap::new();
+    // Active named non-`Enter` NPCs in record order: a duplicate `CreateNPC` outside
+    // `Sector*Init` (`+0x13 == 0`) teleports the existing creature (`0x4830E4`, `0x4830EC`),
+    // while `DelNPC` clears the name.
+    let mut active_npcs: HashMap<String, usize> = HashMap::new();
+    for record in records {
+        let Body::Operands(ops) = &record.body else {
+            continue;
+        };
+        if record.kind == DEL_NPC {
+            if let Some((name, _)) = deleted(ops) {
+                active_npcs.remove(&name);
+            }
+            continue;
+        }
+        if record.kind != CREATE_NPC && record.kind != CREATE_OBJ {
+            continue;
+        }
+        let origin = Origin {
+            enter: enter.contains(&std::ptr::from_ref(*record)),
+            sector_init: sector_init.contains(&std::ptr::from_ref(*record)),
+            started: !in_sectors.contains(&std::ptr::from_ref(*record)),
+            region: regions.get(&std::ptr::from_ref(*record)).copied(),
+        };
+        let Some(placement) =
+            makers.placement(record, ops, origin, (places, targets), model_slots)?
+        else {
+            continue;
+        };
+        if record.kind == CREATE_NPC
+            && !origin.enter
+            && !origin.sector_init
+            && let Some(ref name) = placement.name
+            && let Some(&prev) = active_npcs.get(name)
+        {
+            bevy::log::warn!(
+                "npcs: CreateNPC duplicate name {name}, teleporting existing placement to {:?}",
+                placement.cell
+            );
+            placements[prev].cell = placement.cell;
+            placements[prev].layer = placement.layer;
+            made.insert(std::ptr::from_ref(*record), prev);
+            continue;
+        }
+        let index = placements.len();
+        if record.kind == CREATE_NPC
+            && !origin.enter
+            && let Some(ref name) = placement.name
+        {
+            active_npcs.insert(name.clone(), index);
+        }
+        placements.push(placement);
+        made.insert(std::ptr::from_ref(*record), index);
+    }
+    Ok((placements, made))
 }

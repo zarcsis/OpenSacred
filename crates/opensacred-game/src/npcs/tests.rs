@@ -1389,8 +1389,7 @@ fn a_create_npc_of_a_turned_area_makes_the_lists_type() {
                 &ops,
                 Origin {
                     enter: true,
-                    started: false,
-                    region: None,
+                    ..Origin::default()
                 },
                 (&Places::default(), &HashMap::new()),
                 &mut slots.clone(),

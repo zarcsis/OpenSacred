@@ -540,6 +540,10 @@ pub(crate) fn sector_function(name: &str) -> Option<(u32, u32)> {
     Some((x.parse().ok()?, y.parse().ok()?))
 }
 
+/// The sentinel `0x01` name (`0x94E228`) that `CreateNPC` (`0x482D9D`), `CreateObj` (`0x4869F3`)
+/// and `sdk_RESOLVE_CONTENT` (`0x4650BD`) treat as unnamed (`res_key = -1`).
+pub(super) const NON_UNIQUE: &str = "non_unique";
+
 /// A record's name (`0x01`), lower case: an NPC's, which `CreateNPC` gives it and `NPC_Goto`
 /// names it by.
 pub(super) fn name_of(ops: &[opensacred_data::netscript::Operand]) -> Option<String> {
@@ -547,6 +551,13 @@ pub(super) fn name_of(ops: &[opensacred_data::netscript::Operand]) -> Option<Str
         (0x01, Value::Str(name)) => Some(name.to_ascii_lowercase()),
         _ => None,
     })
+}
+
+/// A `CreateNPC` or `CreateObj` record's unique script name (`0x01`), lower case: `None` when
+/// absent, empty, [`NON_UNIQUE`], or [`HERO`], matching `sdk_RESOLVE_CONTENT` (`0x4650A7`,
+/// `0x4650BD`), `CreateNPC` (`0x482D9D`) and `CreateObj` (`0x4869F3`).
+pub(super) fn unique_name_of(ops: &[opensacred_data::netscript::Operand]) -> Option<String> {
+    name_of(ops).filter(|name| !name.is_empty() && name != NON_UNIQUE && name != HERO)
 }
 
 /// The name that a `DelNPC` of the operands `ops` removes ([`name_of`]), and whether its tag

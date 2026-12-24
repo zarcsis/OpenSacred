@@ -139,7 +139,7 @@ fn set_group_state_outside_0x51_updates_dead_in_world_members() {
 }
 
 #[test]
-fn create_npc_duplicate_teleports_and_create_obj_duplicate_destroys_older() {
+fn create_npc_duplicate_teleports_and_create_obj_keeps_same_name_objects() {
     let op = |tag, value| Operand { tag, value };
     let mut npcs = bare_npcs();
     npcs.makers.items.insert(76, test_item(76, 2, "NPC"));
@@ -168,7 +168,7 @@ fn create_npc_duplicate_teleports_and_create_obj_duplicate_destroys_older() {
     let older_obj = app
         .world_mut()
         .spawn((
-            ObjectName("barrel".into()),
+            ObjectName("barriere_dem_tut".into()),
             Transform::from_translation(iso::ground(6.5, 6.5)),
         ))
         .id();
@@ -188,9 +188,17 @@ fn create_npc_duplicate_teleports_and_create_obj_duplicate_destroys_older() {
             Record {
                 kind: CREATE_OBJ,
                 body: Body::Operands(vec![
-                    op(0x01, Value::Str("barrel".into())),
+                    op(0x01, Value::Str("barriere_dem_tut".into())),
                     op(0x02, Value::I32(500)),
                     op(0x04, Value::I32x3([35, 45, 0])),
+                ]),
+            },
+            Record {
+                kind: CREATE_OBJ,
+                body: Body::Operands(vec![
+                    op(0x01, Value::Str("barriere_dem_tut".into())),
+                    op(0x02, Value::I32(500)),
+                    op(0x04, Value::I32x3([36, 45, 0])),
                 ]),
             },
         ]);
@@ -199,12 +207,199 @@ fn create_npc_duplicate_teleports_and_create_obj_duplicate_destroys_older() {
     let world = app.world();
     let pos = world.get::<Transform>(existing_npc).unwrap().translation;
     assert_eq!(crate::paths::cell_of(pos.x, pos.z), (30, 40));
-    assert!(world.get_entity(older_obj).is_err());
+    // Older in-world object stays intact, and both same-name `CreateObj` records place
+    // separately (`0x485ED3`–`0x4860E7`: `barriere_dem_tut`, `gitter3_10`, `barriere_11103_e`).
+    assert!(world.get_entity(older_obj).is_ok());
     let npcs = world.resource::<Npcs>();
-    // Duplicate `CreateNPC` added no second placement; only the replacement `CreateObj` was added.
-    assert_eq!(npcs.placements.len(), 1);
-    assert!(npcs.placements[0].object);
+    assert_eq!(npcs.placements.len(), 2);
+    assert!(npcs.placements.iter().all(|p| p.object && !p.ended));
     assert_eq!(npcs.placements[0].cell, (35, 45));
+    assert_eq!(npcs.placements[1].cell, (36, 45));
+}
+
+#[test]
+fn non_unique_and_hero_names_are_treated_as_unnamed_and_never_deduplicated() {
+    let op = |tag, value| Operand { tag, value };
+    let mut npcs = bare_npcs();
+    npcs.makers.items.insert(76, test_item(76, 2, "NPC"));
+    npcs.makers.items.insert(500, test_item(500, 34, "BOX"));
+    npcs.makers
+        .models
+        .insert("NPC".to_owned(), "npc.glb".to_owned());
+    npcs.makers
+        .models
+        .insert("BOX".to_owned(), "box.glb".to_owned());
+    npcs.slots
+        .insert("npc.glb".to_owned(), motions::Slots::default());
+    npcs.slots
+        .insert("box.glb".to_owned(), motions::Slots::default());
+    npcs.spawned.insert((0, 0));
+
+    let records = vec![
+        Record {
+            kind: CREATE_NPC,
+            body: Body::Operands(vec![
+                op(0x01, Value::Str("NON_UNIQUE".into())),
+                op(0x02, Value::I32(76)),
+                op(0x04, Value::I32x3([10, 10, 0])),
+            ]),
+        },
+        Record {
+            kind: CREATE_NPC,
+            body: Body::Operands(vec![
+                op(0x01, Value::Str("non_unique".into())),
+                op(0x02, Value::I32(76)),
+                op(0x04, Value::I32x3([20, 20, 0])),
+            ]),
+        },
+        Record {
+            kind: CREATE_NPC,
+            body: Body::Operands(vec![
+                op(0x01, Value::Str("HERO".into())),
+                op(0x02, Value::I32(76)),
+                op(0x04, Value::I32x3([25, 25, 0])),
+            ]),
+        },
+        Record {
+            kind: CREATE_OBJ,
+            body: Body::Operands(vec![
+                op(0x01, Value::Str("NON_UNIQUE".into())),
+                op(0x02, Value::I32(500)),
+                op(0x04, Value::I32x3([30, 30, 0])),
+            ]),
+        },
+        Record {
+            kind: CREATE_OBJ,
+            body: Body::Operands(vec![
+                op(0x01, Value::Str("NON_UNIQUE".into())),
+                op(0x02, Value::I32(500)),
+                op(0x04, Value::I32x3([31, 30, 0])),
+            ]),
+        },
+    ];
+    let added = npcs.add(&records, |_| None).unwrap();
+    assert_eq!(added.placed, 5);
+    assert!(added.teleported.is_empty());
+    assert_eq!(npcs.placements.len(), 5);
+    assert!(npcs.placements.iter().all(|p| p.name.is_none() && !p.ended));
+    assert_eq!(npcs.placements[0].cell, (10, 10));
+    assert_eq!(npcs.placements[1].cell, (20, 20));
+    assert_eq!(npcs.placements[2].cell, (25, 25));
+}
+
+#[test]
+fn read_placements_skips_sector_init_reuse_and_keeps_non_unique_and_objects() {
+    use opensacred_data::netscript::{Function, Tree};
+
+    let op = |tag, value| Operand { tag, value };
+    let npc = |name: &str, x: i32, y: i32| Record {
+        kind: CREATE_NPC,
+        body: Body::Operands(vec![
+            op(0x01, Value::Str(name.into())),
+            op(0x02, Value::I32(76)),
+            op(0x04, Value::I32x3([x, y, 0])),
+        ]),
+    };
+    let obj = |name: &str, x: i32, y: i32| Record {
+        kind: CREATE_OBJ,
+        body: Body::Operands(vec![
+            op(0x01, Value::Str(name.into())),
+            op(0x02, Value::I32(500)),
+            op(0x04, Value::I32x3([x, y, 0])),
+        ]),
+    };
+
+    let tree = Tree {
+        start: vec![
+            // Duplicate named `CreateNPC` in `StartCode` (`+0x13 == 0`) teleports existing.
+            npc("res:17571", 10, 10),
+            npc("res:17571", 12, 14),
+            // Same-name `CreateObj` records keep all objects.
+            obj("NON_UNIQUE", 20, 20),
+            obj("NON_UNIQUE", 21, 20),
+        ],
+        quest: Vec::new(),
+        functions: vec![
+            Function {
+                name: "Sector14074Init".into(),
+                quest: -1,
+                region: 0,
+                records: vec![
+                    // `Sector*Init` (`+0x13 != 0`, `0x4830EC`) skips duplicate reuse for named NPCs
+                    // like `Res:R25_DRACHENGARDE` and keeps `NON_UNIQUE` unnamed.
+                    npc("Res:R25_DRACHENGARDE", 951, 4750),
+                    npc("Res:R25_DRACHENGARDE", 915, 4788),
+                    npc("NON_UNIQUE", 100, 200),
+                    npc("NON_UNIQUE", 105, 205),
+                ],
+            },
+            Function {
+                name: "Region25Init".into(),
+                quest: -1,
+                region: 0,
+                records: vec![
+                    // `Region*Init` runs with `+0x13 == 0` (`0x4830EC`), so duplicate named
+                    // `CreateNPC`s teleport the existing placement.
+                    npc("res:99999", 500, 600),
+                    npc("res:99999", 505, 605),
+                ],
+            },
+            Function {
+                name: "Sector50040Enter".into(),
+                quest: -1,
+                region: 0,
+                records: vec![
+                    // `NON_UNIQUE` in `Sector*Enter` becomes `name: None` (so `detail == 0` skips
+                    // non-hostile entries, `0x482D9D`, `0x482DF0`).
+                    npc("NON_UNIQUE", 3200, 2560),
+                ],
+            },
+        ],
+        quests: Vec::new(),
+        regions: Vec::new(),
+    };
+
+    let mut npcs = bare_npcs();
+    npcs.makers.items.insert(76, test_item(76, 2, "NPC"));
+    npcs.makers.items.insert(500, test_item(500, 34, "BOX"));
+    npcs.makers
+        .models
+        .insert("NPC".to_owned(), "npc.glb".to_owned());
+    npcs.makers
+        .models
+        .insert("BOX".to_owned(), "box.glb".to_owned());
+    npcs.slots
+        .insert("npc.glb".to_owned(), motions::Slots::default());
+    npcs.slots
+        .insert("box.glb".to_owned(), motions::Slots::default());
+
+    let records = start_records(&tree);
+    let (placements, _) = reading::read_placements(
+        &tree,
+        &records,
+        (&Places::default(), &HashMap::new()),
+        &npcs.makers,
+        &mut npcs.slots,
+    )
+    .unwrap();
+
+    // 1 teleported `res:17571` + 2 `NON_UNIQUE` objects + 2 `Res:R25_DRACHENGARDE` +
+    // 2 `NON_UNIQUE` Sector*Init NPCs + 1 teleported `Region25Init` `res:99999` +
+    // 1 `NON_UNIQUE` Sector*Enter NPC = 9 placements.
+    assert_eq!(placements.len(), 9);
+    assert_eq!(placements[0].name.as_deref(), Some("res:17571"));
+    assert_eq!(placements[0].cell, (12, 14));
+    assert!(placements[1].object && placements[1].name.is_none());
+    assert!(placements[2].object && placements[2].name.is_none());
+    assert_eq!(placements[3].name.as_deref(), Some("res:r25_drachengarde"));
+    assert_eq!(placements[3].cell, (951, 4750));
+    assert_eq!(placements[4].name.as_deref(), Some("res:r25_drachengarde"));
+    assert_eq!(placements[4].cell, (915, 4788));
+    assert!(placements[5].name.is_none() && placements[5].cell == (100, 200));
+    assert!(placements[6].name.is_none() && placements[6].cell == (105, 205));
+    assert_eq!(placements[7].name.as_deref(), Some("res:99999"));
+    assert_eq!(placements[7].cell, (505, 605));
+    assert!(placements[8].name.is_none() && placements[8].made == (true, true));
 }
 
 #[test]

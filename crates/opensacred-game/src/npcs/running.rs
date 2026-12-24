@@ -269,14 +269,6 @@ pub(crate) fn script_records(
                     commands.entity(entity).remove::<Walk>().insert(JustPlaced);
                 }
             }
-            // Older in-world objects destroyed by a duplicate-name `CreateObj` (`0x4860E7`).
-            for name in &added.replaced_objects {
-                for (object, ..) in objects.iter().filter(|(_, named, ..)| &named.0 == name) {
-                    if gone.insert(object) {
-                        commands.entity(object).despawn();
-                    }
-                }
-            }
             (added.born, added.equipped, added.into_pack)
         }
         Err(e) => {
