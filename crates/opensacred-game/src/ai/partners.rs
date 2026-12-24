@@ -392,14 +392,19 @@ pub(super) fn reaim(
 
 /// Whether a follower at `here` on `level` reaches its step-off's point `to`
 /// (`0x4EF5CC`–`0x4EF613`): a straight way asked with its own id and the flag 0, a walk's line
-/// of cells that no creature stops, the point's own cell passing closed (`0x4FCC80`).
-pub(super) fn reaches(here: Vec3, level: Level, to: Spot, heights: &Heights) -> bool {
+/// of cells that skips creatures while still stopping at unpatched category-4 objects (`0x4F7E10`,
+/// `0x4F823D`–`0x4F824D`), the point's own cell passing closed (`0x4FCC80`).
+pub(super) fn reaches(
+    here: Vec3,
+    level: Level,
+    to: Spot,
+    heights: &Heights,
+    crowd: Option<&Crowd>,
+) -> bool {
     let floor = heights.floor_number(level);
-    // Not followed (#6165): own-id 0x4FCC80 for NPCs (id > 16) skips creatures but still stops at
-    // unpatched category-4 objects (0x4F7E10).
     paths::straight(here.xz(), Vec2::new(to.x, to.y), |cell| {
         line_passes(heights, floor, cell, |cell, at| {
-            heights.walkable_on(cell, at)
+            heights.walkable_on(cell, at) && crowd.is_none_or(|crowd| !crowd.stops_object(cell, at))
         })
     })
 }

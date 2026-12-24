@@ -327,17 +327,20 @@ pub(super) fn loop_share(
 pub struct SearchesWay;
 
 /// Sets each searching creature's standing clip in play to its pace's rate, the game's speed
-/// times its pace, keeping its place in its loop, where the blend that started it is over
-/// (`0x4F75F0` through `0x413610`; `opensacred_rules::minds::search_paces`; docs/re/motions.md,
-/// "The rate of the clip in play", #3562): until its next clip starts, as the ice druid's stance
-/// loops in 0.5046 s after some of its shots. Before the blend's end the clip blending out takes
-/// the rate, which shows nothing, and the standing clip plays on at 1.0; a clip that is no
-/// standing one, which a decision started, keeps its own.
+/// times its pace times the clip's own motion factor in `[0.8, 5)`, keeping its place in its loop,
+/// where the blend that started it is over (`0x4F75F0` through `0x413610`;
+/// `opensacred_rules::minds::search_paces`; docs/re/motions.md, "The rate of the clip in play",
+/// #3562): until its next clip starts, as the ice druid's stance loops in 0.5046 s after some of
+/// its shots, or any non-standing factored clip already in play past its blend. Before the
+/// blend's end the clip blending out takes the rate, which shows nothing, and the clip coming in
+/// plays on at its own rate.
 pub(super) fn paced(
     mut commands: Commands,
     searching: Query<(Entity, &Npc), With<SearchesWay>>,
     mut players: Query<(&mut AnimationPlayer, &AnimationTransitions)>,
     speed: Res<hero::GameSpeed>,
+    graphs: Option<Res<Assets<AnimationGraph>>>,
+    factors: Option<Res<crate::motions::Factors>>,
 ) {
     for (entity, npc) in &searching {
         commands.entity(entity).remove::<SearchesWay>();
@@ -347,19 +350,17 @@ pub(super) fn paced(
         let Ok((mut player, transitions)) = players.get_mut(player) else {
             continue;
         };
-        let Some(main) = transitions
-            .get_main_animation()
-            .filter(|&main| graph.again(main).is_some())
-        else {
+        let Some(main) = transitions.get_main_animation() else {
             continue;
         };
         if let Some(active) = player.animation_mut(main)
             && minds::search_paces(active.elapsed())
         {
-            // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion
-            // factor in [0.8, 5), including a search finding a factored clip in play.
-            bevy::log::debug!("npcs: {entity}'s search sets its standing clip to its pace's rate");
-            active.set_speed(speed.0 * npc.pace);
+            let factor = factors.as_deref().map_or(1.0, |factors| {
+                factors.of_node(graphs.as_deref(), &graph.graph, main)
+            });
+            bevy::log::debug!("npcs: {entity}'s search sets its clip in play to its pace's rate");
+            active.set_speed(speed.0 * npc.pace * factor);
         }
     }
 }

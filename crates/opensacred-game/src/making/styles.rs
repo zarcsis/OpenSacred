@@ -400,11 +400,12 @@ pub(super) fn make(
             .is_some_and(|horse| around.tramplers.contains(horse));
         let activity =
             crate::ai::hero_activity(striking, attack, Some(making), playing.is_some(), talking);
+        let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(hero));
         let pass = crate::hero::HeroPass::of(
             hero,
             around.hero.as_deref().map(|hero| hero.creature),
             (seat, charging, effects),
-            (unseen, holding, activity),
+            (unseen, holding, activity, popup_stamped),
         );
         let mut parts = Parts {
             hero,

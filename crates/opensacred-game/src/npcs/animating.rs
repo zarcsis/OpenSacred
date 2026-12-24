@@ -374,7 +374,7 @@ pub fn animate(
         (Without<AnimationGraphHandle>, Without<StaticPlayer>),
     >,
     parents: Query<&ChildOf>,
-    speed: Res<hero::GameSpeed>,
+    (speed, factors): (Res<hero::GameSpeed>, Option<Res<crate::motions::Factors>>),
 ) {
     for (entity, mut player) in &mut players {
         // The NPC this player belongs to: the nearest ancestor with `Npc`.
@@ -471,10 +471,12 @@ pub fn animate(
             let moving = walk.and_then(|walk| clips.moving(walk));
             let node = moving.unwrap_or(clips.idle);
             // The clips change through transitions, which blend them (`stance`); a walk's and a
-            // run's play at its pace too (`0x413610`, #599).
-            // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion
-            // factor in [0.8, 5), including a search finding a factored clip in play.
+            // run's play at its pace too (`0x413610`, #599), scaled by the motion's own factor in
+            // `[0.8, 5)`.
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
+            let factor = factors.as_deref().map_or(1.0, |factors| {
+                factors.of_node(Some(&graphs), &clips.graph, node)
+            });
             // A risen undead starts from the last pose of the dying clip it lay by ([`rise_from`]).
             let lying = lay.and_then(|Lay(slot)| {
                 let node = clips.dying.iter().find(|&&(s, _)| s == slot)?.1;
@@ -487,8 +489,8 @@ pub fn animate(
                 Some((node, length))
             });
             let transitions = match lying {
-                Some(lying) => rise_from(&mut player, lying, node, speed.0 * rate),
-                None => first_clip(&mut player, node, speed.0 * rate),
+                Some(lying) => rise_from(&mut player, lying, node, speed.0 * rate * factor),
+                None => first_clip(&mut player, node, speed.0 * rate * factor),
             };
             if lay.is_some() {
                 commands.entity(ancestor).remove::<Lay>();

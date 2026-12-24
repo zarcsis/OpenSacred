@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 The cell record is in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `ai/partners`, `buildings`, `crowd`, `effects`, `fight`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/kept`, `npcs/levels`, `npcs/states`, `npcs/tests/spawns_and_orders`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `scripts`, `sectors`, `spells/teleporting`, `terrain`) and `opensacred-rules` (`fight/combat`, `minds`, `timers`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `ai/partners`, `buildings`, `crowd`, `effects`, `fight`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/kept`, `npcs/levels`, `npcs/states`, `npcs/tests/spawns_and_orders`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `scripts`, `sectors`, `spells/teleporting`, `talk`, `terrain`) and `opensacred-rules` (`fight/combat`, `minds`, `timers`, `ways`) (generated from the code's citations of this note).
 
 ## Which cells may be walked on
 

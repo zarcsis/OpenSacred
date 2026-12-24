@@ -1466,3 +1466,397 @@ fn failed_order_search_retries_once_within_fifty_in_ai_state_2() {
         "expected ±50 retry on failed order search to reach the open rim"
     );
 }
+
+#[test]
+fn order_refuses_unwalkable_start_and_stops_far_townsfolk_unless_follower_or_owned() {
+    // `0x4F7710`: non-follower unowned NPC on unwalkable cell is refused; hero's follower and
+    // owned horse are exempt. Non-follower townsfolk (`+0x1F4 & 0x408`) ordered past 1,300 are
+    // stopped (`0x54E6D0(1, 0)`); hero's follower is exempt.
+    const SIDE: usize = 64;
+    let mut cells = vec![
+        opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        SIDE * SIDE
+    ];
+    cells[5 * SIDE + 5].ground = 0x01; // closed start cell (5, 5)
+    let mut heights = Heights::default();
+    heights.add(&opensacred_data::world::Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let closed_pos = iso::ground(5.5, 5.5);
+    let open_pos = iso::ground(10.5, 5.5);
+    let near_target = iso::ground(14.5, 5.5);
+    let far_target = iso::ground(50.5, 5.5); // > 1,300 units from (10.5, 5.5)
+
+    let mut app = walking(heights);
+    let hero = app
+        .world_mut()
+        .spawn((
+            hero::Body::standing(),
+            Transform::from_translation(open_pos),
+        ))
+        .id();
+    let layer = || buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+
+    let unowned_closed = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(closed_pos),
+            Walk::to(near_target, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    let follower_closed = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(closed_pos),
+            Walk::to(near_target, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::followers::Follower::of(hero),
+        ))
+        .id();
+    let owned_horse = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(closed_pos),
+            Walk::to(near_target, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::riding::Horse { class: 1 },
+        ))
+        .id();
+    app.world_mut()
+        .insert_resource(crate::riding::Owned(Some(owned_horse)));
+
+    let townsperson_far = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(open_pos),
+            Walk::to(far_target, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::ai::Mind::new(open_pos, 0x8, (false, false), None, [70.0, 180.0], (200, 3)),
+        ))
+        .id();
+    let townsperson_follower_far = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(open_pos),
+            Walk::to(far_target, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::ai::Mind::new(
+                open_pos,
+                0x400,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (200, 3),
+            ),
+            crate::followers::Follower::of(hero),
+        ))
+        .id();
+
+    app.update();
+    assert!(app.world().get::<Walk>(unowned_closed).is_none());
+    assert!(app.world().get::<Walk>(follower_closed).is_some());
+    assert!(app.world().get::<Walk>(owned_horse).is_some());
+    assert!(app.world().get::<Walk>(townsperson_far).is_none());
+    assert!(app.world().get::<Walk>(townsperson_follower_far).is_some());
+}
+
+#[test]
+fn horses_mounted_npcs_and_0xf0_animals_are_barred_from_stairs_and_horse_skips_floor_transition() {
+    // `0x4F7E10` bars NPC horses, mounted NPCs, and `+0x1F4 & 0xF0` creatures from teleport (3)
+    // and stair (5–8) cells, and `0x5FCCB0` skips floor transitions for horses.
+    const SIDE: usize = 64;
+    let mut cells = vec![
+        opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        SIDE * SIDE
+    ];
+    // Barrier of stair cells (nibble 5) across column 10.
+    for y in 0..SIDE {
+        cells[y * SIDE + 10].ground = 0x45;
+    }
+    let mut heights = Heights::default();
+    heights.add(&opensacred_data::world::Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let from = iso::ground(8.5, 10.5);
+    let across = iso::ground(12.5, 10.5);
+    let layer = || buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+
+    let mut app = walking(heights);
+    let foot_npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::to(across, None, 200.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    let horse_npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::to(across, None, 200.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::riding::Horse { class: 1 },
+        ))
+        .id();
+    let animal_0xf0 = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::to(across, None, 200.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::ai::Mind::new(from, 0x40, (false, false), None, [70.0, 180.0], (10, 6)),
+        ))
+        .id();
+
+    for _ in 0..120 {
+        app.update();
+    }
+    assert!(
+        paths::cell_of(
+            app.world()
+                .get::<Transform>(foot_npc)
+                .unwrap()
+                .translation
+                .x,
+            app.world()
+                .get::<Transform>(foot_npc)
+                .unwrap()
+                .translation
+                .z,
+        )
+        .0 >= 12
+    );
+    assert!(
+        paths::cell_of(
+            app.world()
+                .get::<Transform>(horse_npc)
+                .unwrap()
+                .translation
+                .x,
+            app.world()
+                .get::<Transform>(horse_npc)
+                .unwrap()
+                .translation
+                .z,
+        )
+        .0 < 10
+    );
+    assert!(
+        paths::cell_of(
+            app.world()
+                .get::<Transform>(animal_0xf0)
+                .unwrap()
+                .translation
+                .x,
+            app.world()
+                .get::<Transform>(animal_0xf0)
+                .unwrap()
+                .translation
+                .z,
+        )
+        .0 < 10
+    );
+
+    // Horse standing on a house entrance stays on ground (`None`), while an ordinary NPC enters
+    // floor 1 (`0x5FCCB0`).
+    let house = Heights::house();
+    let entrance = iso::ground(5.5, 6.5);
+    let outside = iso::ground(5.5, 9.5);
+    let mut house_app = walking(house);
+    let horse_at_door = house_app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(entrance),
+            Walk::to(outside, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::riding::Horse { class: 1 },
+        ))
+        .id();
+    let walker_at_door = house_app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(entrance),
+            Walk::to(outside, None, 120.0),
+            layer(),
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+        ))
+        .id();
+    house_app.update();
+    assert_eq!(
+        house_app
+            .world()
+            .get::<crowd::InTheWay>(horse_at_door)
+            .unwrap()
+            .level,
+        None
+    );
+    assert!(
+        house_app
+            .world()
+            .get::<crowd::InTheWay>(walker_at_door)
+            .unwrap()
+            .level
+            .is_some()
+    );
+}
+
+#[test]
+fn search_paces_non_standing_factored_clip_by_motion_factor_as_well() {
+    // `0x4F75F0` -> `0x413610`: pacing applies to any clip in play past its blend (including
+    // non-standing attack clips) and multiplies by the clip's `motions::Factors` entry.
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(60),
+    ))
+    .insert_resource(hero::GameSpeed(1.25))
+    .init_resource::<crate::motions::Factors>()
+    .add_systems(Update, paced);
+    let mut idle_clip = AnimationClip::default();
+    idle_clip.set_duration(1.0);
+    let mut attack_clip = AnimationClip::default();
+    attack_clip.set_duration(1.0);
+    let (idle_handle, attack_handle) = {
+        let mut assets = app.world_mut().resource_mut::<Assets<AnimationClip>>();
+        (assets.add(idle_clip), assets.add(attack_clip))
+    };
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(attack_handle.id(), 1.4);
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let idle = graph.add_clip(idle_handle.clone(), 1.0, root);
+    let idle_again = graph.add_clip(idle_handle, 1.0, root);
+    let attack = graph.add_clip(attack_handle.clone(), 1.0, root);
+    let graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions
+        .play(&mut player, attack, Duration::ZERO)
+        .repeat()
+        .set_speed(1.0);
+    let player = app
+        .world_mut()
+        .spawn((player, transitions, AnimationGraphHandle(graph.clone())))
+        .id();
+    let clips = Clips {
+        graph,
+        idle,
+        walk: None,
+        run: None,
+        fly: None,
+        stance: None,
+        idle_again,
+        stance_again: None,
+        talk: None,
+        fun: [None; 4],
+        attacks: vec![(attack, attack_handle, [0.5, 0.0])],
+        dying: Vec::new(),
+        scripted: HashMap::new(),
+        layered: None,
+    };
+    let npc = app
+        .world_mut()
+        .spawn(Npc {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: Some(clips),
+            player: Some(player),
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.3,
+            time: 1.0,
+            stilled: None,
+        })
+        .id();
+    // Advance past `SHOT_END_BLEND` (0.2 s) so `search_paces` holds.
+    for _ in 0..5 {
+        app.update();
+    }
+    app.world_mut().entity_mut(npc).insert(SearchesWay);
+    app.update();
+    let speed = app
+        .world()
+        .get::<AnimationPlayer>(player)
+        .and_then(|player| player.animation(attack))
+        .map(bevy::animation::ActiveAnimation::speed)
+        .unwrap_or_default();
+    let expected = 1.25 * 1.3 * 1.4;
+    assert!(
+        (speed - expected).abs() < 1e-5,
+        "expected {expected}, got {speed}"
+    );
+}

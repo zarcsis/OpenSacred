@@ -405,7 +405,11 @@ impl Walk {
 pub fn walk(
     mut commands: Commands,
     (time, tick): (Res<Time>, Res<WorldTick>),
-    (heights, dungeons): (Res<Heights>, Option<Res<crate::daynight::Dungeons>>),
+    (heights, dungeons, owned_horse): (
+        Res<Heights>,
+        Option<Res<crate::daynight::Dungeons>>,
+        Option<Res<crate::riding::Owned>>,
+    ),
     // Who stands in the way, and who stays where it is made; the riders' seats and the horses
     // that charge (#2338).
     (crowd, still, seats, tramplers): (
@@ -414,12 +418,14 @@ pub fn walk(
         Query<&crate::riding::Seat>,
         Query<(), With<crate::trample::Trampling>>,
     ),
-    // The game's speed, where the hero stands (whose 3 × 3 sectors its walkers step in), and the
-    // PRNG for the ±50 order-search retry jitter (`0x4F562E`).
-    (speed, hero, mut retry_rng): (
+    // The game's speed, where the hero stands (whose 3 × 3 sectors its walkers step in), the
+    // PRNG for the ±50 order-search retry jitter (`0x4F562E`), and clip motion factors.
+    (speed, hero, mut retry_rng, graphs, factors): (
         Res<hero::GameSpeed>,
         Option<Res<hero::Hero>>,
         bevy::prelude::Local<Option<opensacred_rules::spawning::Rng>>,
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
     ),
     mut transforms: bevy::ecs::system::ParamSet<(
         Query<
@@ -429,7 +435,12 @@ pub fn walk(
                 &mut Walk,
                 &mut buildings::Layered,
                 &mut crowd::InTheWay,
-                (&Npc, Option<&mut crate::ai::Mind>, Has<JustPlaced>),
+                (
+                    &Npc,
+                    Option<&mut crate::ai::Mind>,
+                    Has<JustPlaced>,
+                    Has<crate::riding::Horse>,
+                ),
                 Option<&crate::followers::Follower>,
             ),
             (Without<crate::sectors::OffTimer>, Without<hero::Body>),
@@ -465,11 +476,17 @@ pub fn walk(
         mut walk,
         mut layered,
         mut way,
-        (npc, mut mind, marked),
+        (npc, mut mind, marked, horse),
         follower,
     ) in &mut transforms.p0()
     {
         let hero_follower = follower.is_some_and(|f| hero_ids.contains(&f.master));
+        let owned = owned_horse.as_deref().and_then(|owned| owned.0) == Some(entity);
+        let is_horse = horse || mind.as_deref().is_some_and(|mind| mind.class == 4);
+        let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
+        let mounted = ridden.is_some();
+        let flags = mind.as_deref().map_or(0, |mind| mind.flags);
+        let barred_from_stairs = ways::barred_from_stairs(is_horse, mounted, flags);
         if still.contains(entity) {
             commands.entity(entity).remove::<Walk>();
             continue;
@@ -495,7 +512,13 @@ pub fn walk(
             if let Some(mind) = mind.as_deref_mut() {
                 mind.stop();
             }
-            stand(npc, &mut players, speed.0);
+            stand(
+                npc,
+                &mut players,
+                speed.0,
+                graphs.as_deref(),
+                factors.as_deref(),
+            );
             continue;
         }
         let mut here = transform.translation;
@@ -504,26 +527,31 @@ pub fn walk(
             walk.level = heights.flown_level(cell, walk.level);
         }
         // Taken in or out by an entrance or an exit, or up or down a stair, it was put there
-        // (`0x5FCCB0`), its next step tested, in this frame or a later one.
-        let lifted = walk.level;
-        walk.level = heights.transition(cell, walk.level);
-        let mut placed = marked || walk.level != lifted;
-        // Up or down a stair it stepped onto from off the stairs (`0x5FCCB0`).
-        if !heights.on_stairs(cell, walk.level) {
-            walk.climbed = false;
-        }
-        if !walk.climbed
-            && let Some((to, level)) = heights.climb(cell, walk.level)
-        {
-            here += iso::ground((to.0 - cell.0) as f32, (to.1 - cell.1) as f32).with_y(0.0);
-            if let Some(y) = heights.standing(here.x, here.z, level) {
-                here.y = y;
+        // (`0x5FCCB0`), its next step tested, in this frame or a later one; horses and mounted
+        // creatures never transition between floors (`0x5FCCB0`; docs/re/horses.md, "The cells
+        // and the buildings").
+        let mut placed = marked;
+        if !(is_horse || mounted) {
+            let lifted = walk.level;
+            walk.level = heights.transition(cell, walk.level);
+            placed |= walk.level != lifted;
+            // Up or down a stair it stepped onto from off the stairs (`0x5FCCB0`).
+            if !heights.on_stairs(cell, walk.level) {
+                walk.climbed = false;
             }
-            transform.translation = here;
-            walk.level = level;
-            walk.climbed = true;
-            walk.moved = true;
-            placed = true;
+            if !walk.climbed
+                && let Some((to, level)) = heights.climb(cell, walk.level)
+            {
+                here += iso::ground((to.0 - cell.0) as f32, (to.1 - cell.1) as f32).with_y(0.0);
+                if let Some(y) = heights.standing(here.x, here.z, level) {
+                    here.y = y;
+                }
+                transform.translation = here;
+                walk.level = level;
+                walk.climbed = true;
+                walk.moved = true;
+                placed = true;
+            }
         }
         if placed && !marked {
             commands.entity(entity).insert(JustPlaced);
@@ -535,11 +563,14 @@ pub fn walk(
         let mut target = walk.target;
         // The level it walks onto, as it will stand on it: on the ground of an entrance, the
         // building's inside, and on an exit, the ground, which the cell takes it onto as it
-        // steps there (`0x5FCCB0`). Sent onto the ground of the chapel's door, the novice had
-        // stepped onto it, inside, and gone back out through the exit before it, round at every
-        // frame (#1438).
+        // steps there (`0x5FCCB0`); horses and mounted creatures never transition floors. Sent
+        // onto the ground of the chapel's door, the novice had stepped onto it, inside, and gone
+        // back out through the exit before it, round at every frame (#1438).
         let target_cell = paths::cell_of(target.x, target.z);
         let mut onto = walk.onto.map(|onto| {
+            if is_horse || mounted {
+                return onto;
+            }
             let at = heights.transition(target_cell, onto);
             if heights.floor(at).is_some() {
                 heights.on_floor(target_cell, heights.floor_number(at))
@@ -554,22 +585,57 @@ pub fn walk(
         let dungeon = dungeons.as_deref().is_some_and(|dungeons| {
             dungeons.holds(transform.translation.x, transform.translation.z)
         });
-        // Not followed (#6166): 0x4F7E10 refuses teleport (3) and stair (5-8) cells to NPC horses,
-        // mounted NPCs, and creatures with +0x1F4 bits 0xF0.
-        let open = |cell: (i32, i32), at: Level| {
+        let cell_passable = |cell: (i32, i32), at: Level| {
             if flies {
                 heights.flown_onto(cell, at, dungeon)
             } else {
                 heights.walkable_on(cell, at)
             }
         };
+        // `0x4F7E10` refuses teleport (3) and stair (5–8) cells to NPC horses, mounted NPCs, and
+        // creatures with `+0x1F4 & 0xF0` (docs/re/movement.md, "The objects in the way").
+        let open = |cell: (i32, i32), at: Level| {
+            cell_passable(cell, at)
+                && !(!flies && barred_from_stairs && heights.barred_to_riders(cell, at))
+        };
+        // `0x4F7710`: stops a non-follower townsperson (`+0x1F4 & 0x408`) ordered beyond 1,300
+        // (`0x54E6D0(1, 0)`), and refuses orders for non-follower unowned NPCs whose own cell
+        // fails `0x4EBCA0` (docs/re/movement.md, "Searching again (`0x4F4770`)").
+        if walk.course.is_none() {
+            if ways::townsperson_order_too_far(flags, hero_follower, (target - here).xz().length())
+            {
+                commands.entity(entity).remove::<Walk>();
+                if let Some(mind) = mind.as_deref_mut() {
+                    mind.stop();
+                }
+                if !flies {
+                    stand(
+                        npc,
+                        &mut players,
+                        speed.0,
+                        graphs.as_deref(),
+                        factors.as_deref(),
+                    );
+                }
+                continue;
+            }
+            if !hero_follower && !owned && !cell_passable(cell, level) {
+                commands.entity(entity).remove::<Walk>();
+                if !flies {
+                    stand(
+                        npc,
+                        &mut players,
+                        speed.0,
+                        graphs.as_deref(),
+                        factors.as_deref(),
+                    );
+                }
+                continue;
+            }
+        }
         // A rider whose horse charges, the effect 24 on it, is stopped by no living creature, as
         // the hero's trampling horse is (`0x4F803E`, `0x4F82AE`, #2338).
-        let charging = seats
-            .get(entity)
-            .ok()
-            .and_then(crate::riding::Seat::ridden)
-            .is_some_and(|horse| tramplers.contains(horse));
+        let charging = ridden.is_some_and(|horse| tramplers.contains(horse));
         let passes = flies || charging;
         let free = |cell, at| open(cell, at) && (passes || !crowd.stops(cell, at, entity, false));
         // A wide walker's radius by its type: its line along a lane of its square, its search
@@ -593,12 +659,16 @@ pub fn walk(
                     target: Vec3,
                     old: Option<paths::Planned<Floored>>,
                     force_window: bool| {
-            // Not followed (#6163): 0x4F7710 refuses orders for non-follower unowned NPCs whose
-            // own cell fails 0x4EBCA0 and stops non-follower townsfolk (+0x1F4 & 0x408) sent
-            // beyond 1,300.
             let from_cell = paths::cell_of(here.x, here.z);
             let target_cell = paths::cell_of(target.x, target.z);
             if !ways::in_world(from_cell) || !ways::in_world(target_cell) {
+                return None;
+            }
+            if !hero_follower && !owned && !cell_passable(from_cell, level) {
+                return None;
+            }
+            if ways::townsperson_order_too_far(flags, hero_follower, (target - here).xz().length())
+            {
                 return None;
             }
             let leg = old.as_ref().map_or_else(
@@ -944,7 +1014,13 @@ pub fn walk(
             }
             // A flyer comes down in its flight's clip (`flight`, `stance`).
             if !flies {
-                stand(npc, &mut players, speed.0);
+                stand(
+                    npc,
+                    &mut players,
+                    speed.0,
+                    graphs.as_deref(),
+                    factors.as_deref(),
+                );
             }
             continue;
         }
@@ -959,23 +1035,26 @@ pub fn walk(
     }
 }
 
-/// Puts `npc` in its idle clip at the game's speed `speed`, blending over [`BLEND`], as its walk
-/// ends.
+/// Puts `npc` in its idle clip at the game's speed `speed` times the clip's own motion factor in
+/// `[0.8, 5)` (`0x413610`), blending over [`BLEND`], as its walk ends.
 fn stand(
     npc: &Npc,
     players: &mut Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     speed: f32,
+    graphs: Option<&Assets<AnimationGraph>>,
+    factors: Option<&crate::motions::Factors>,
 ) {
     if let Some(clips) = &npc.graph
         && let Some((mut player, mut transitions)) =
             npc.player.and_then(|p| players.get_mut(p).ok())
     {
-        // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion factor
-        // in [0.8, 5), including a search finding a factored clip in play.
+        let factor = factors.map_or(1.0, |factors| {
+            factors.of_node(graphs, &clips.graph, clips.idle)
+        });
         transitions
             .play(&mut player, clips.idle, BLEND)
             .repeat()
-            .set_speed(speed);
+            .set_speed(speed * factor);
     }
 }
 
@@ -1045,7 +1124,11 @@ pub fn stance(
         (Without<Strikes>, Without<Dies>, Without<ScriptClip>),
     >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
-    speed: Res<hero::GameSpeed>,
+    (speed, graphs, factors): (
+        Res<hero::GameSpeed>,
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
+    ),
 ) {
     let fight = nearest.distance < STANCE_WITHIN;
     for (entity, npc, walk, talks, plays, (aloft, steered, halted, clip_ended, knocked)) in &npcs {
@@ -1061,13 +1144,18 @@ pub fn stance(
         let Ok((mut player, mut transitions)) = players.get_mut(player) else {
             continue;
         };
+        let clip_factor = |node| {
+            factors.as_deref().map_or(1.0, |factors| {
+                factors.of_node(graphs.as_deref(), &clips.graph, node)
+            })
+        };
         // A standing NPC that talks plays its talk once, then stands as before.
         if talks {
             match (walk, clips.talk) {
                 (None, Some(talk)) if transitions.get_main_animation() != Some(talk) => {
                     transitions
                         .play(&mut player, talk, BLEND)
-                        .set_speed(speed.0);
+                        .set_speed(speed.0 * clip_factor(talk));
                     continue;
                 }
                 (None, Some(talk)) if !player.animation(talk).is_some_and(|a| a.is_finished()) => {
@@ -1088,7 +1176,7 @@ pub fn stance(
                     if plays.on {
                         active.repeat();
                     }
-                    active.set_speed(speed.0);
+                    active.set_speed(speed.0 * clip_factor(fun));
                     continue;
                 }
                 (None, Some(fun))
@@ -1147,7 +1235,7 @@ pub fn stance(
             transitions
                 .play(&mut player, wanted, blend)
                 .repeat()
-                .set_speed(speed.0 * rate);
+                .set_speed(speed.0 * rate * clip_factor(wanted));
         }
     }
 }

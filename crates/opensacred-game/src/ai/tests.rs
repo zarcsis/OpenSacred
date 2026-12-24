@@ -1614,8 +1614,20 @@ fn a_follower_takes_its_partners_gait_and_steps_off_to_a_point_in_a_straight_lin
     // Its step-off's point in a straight line on the ground, none beyond it.
     let heights = open_field();
     let here = at_cell(30.0, 20.0);
-    assert!(reaches(here, None, spot(at_cell(40.0, 20.0)), &heights));
-    assert!(!reaches(here, None, spot(at_cell(-40.0, 20.0)), &heights));
+    assert!(reaches(
+        here,
+        None,
+        spot(at_cell(40.0, 20.0)),
+        &heights,
+        None
+    ));
+    assert!(!reaches(
+        here,
+        None,
+        spot(at_cell(-40.0, 20.0)),
+        &heights,
+        None,
+    ));
 }
 
 #[test]
@@ -5118,4 +5130,136 @@ fn riding_partner_is_stopped_unless_spared_and_non_riding_stop_skips_door_substa
     app.world_mut().get_mut::<Mind>(door_walker).unwrap().door = None;
     app.update();
     assert!(app.world().get::<Walk>(door_walker).is_none());
+}
+
+#[test]
+fn own_id_reaches_skips_creatures_but_stops_at_category_4_objects_and_way_onto_gated_enforces_gates()
+ {
+    let heights = open_field();
+    let here = at_cell(30.0, 20.0);
+    let target = spot(at_cell(36.0, 20.0));
+    let mut world = World::new();
+    let guard = world.spawn_empty().id();
+    let mut crowd = Crowd::default();
+    crowd.add((33, 20), guard, InTheWay::of(0, 0, None));
+    assert!(reaches(here, None, target, &heights, Some(&crowd)));
+
+    // Place a 3-cell vertical wall of category-4 objects so the straight-way single-cell detour
+    // cannot step around them (`0x4FCC80` + `0x4F7E10`).
+    for dy in -1..=1 {
+        let obj = world.spawn_empty().id();
+        crowd.add((33, 20 + dy), obj, InTheWay::object(None));
+    }
+    assert!(!reaches(here, None, target, &heights, Some(&crowd)));
+
+    // `way_onto_gated` (`0x4F7710`) enforces unwalkable-start and 1,300-unit townsperson gates.
+    let unowned_gate = WayGate {
+        exempt_start: false,
+        hero_follower: false,
+        flags: 0x8,
+    };
+    let follower_gate = WayGate {
+        exempt_start: true,
+        hero_follower: true,
+        flags: 0x8,
+    };
+    let far_spot = spot(at_cell(60.0, 20.0)); // > 1,300 units from (30, 20)
+    assert!(!way_onto_gated(
+        here,
+        None,
+        (far_spot, None),
+        0,
+        unowned_gate,
+        &heights,
+    ));
+    assert!(way_onto_gated(
+        here,
+        None,
+        (far_spot, None),
+        0,
+        follower_gate,
+        &heights,
+    ));
+    // Unwalkable start cell (outside open_field at cell (-5, -5) vs inside closed cell):
+    let closed_house = Heights::house();
+    let wall_pos = at_cell(4.0, 4.0); // wall cell on ground in Heights::house()
+    let open_goal = spot(at_cell(5.0, 9.0));
+    assert!(!closed_house.walkable_on((4, 4), None));
+    assert!(!way_onto_gated(
+        wall_pos,
+        None,
+        (open_goal, None),
+        0,
+        unowned_gate,
+        &closed_house,
+    ));
+    assert!(way_onto_gated(
+        wall_pos,
+        None,
+        (open_goal, None),
+        0,
+        follower_gate,
+        &closed_house,
+    ));
+}
+
+#[test]
+fn idle_action_stroll_requires_clear_straight_way_before_ordering() {
+    // `0x54EA30` tests `0x4FCC80` at `0x54F261` (own id, flag 0) before ordering an idle stroll:
+    // on open ground a strolling creature gets a `Walk`, while surrounded by closed cells it does
+    // not.
+    let run_stroll = |heights: Heights| -> bool {
+        let mut app = App::new();
+        let mut tick = crate::frame::WorldTick::default();
+        tick.seconds = Some(0.5);
+        let mut nearest = Nearest::default();
+        nearest.looked = true;
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(42),
+                specials_origin: None,
+            })
+            .init_resource::<Crowd>()
+            .insert_resource(nearest)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(heights)
+            .insert_resource(tick)
+            .insert_resource(FightRules::default())
+            .insert_resource(crate::fight::Experience::default())
+            .add_systems(Update, think);
+        let at = at_cell(30.0, 20.0);
+        // Place hero within `RANGE` (1,000) and past the standing wake gate (300) with
+        // `looked = true`, so the hostile creature runs `idle_action` (`0x54EA30`) each tick.
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(45.0, 20.0)),
+            Body::standing(),
+        ));
+        let mind = Mind::new(at, 0x1, (false, false), None, [70.0, 180.0], (76, 2));
+        let creature = app
+            .world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(at),
+                InTheWay::of(0, 0, None),
+                Layered::of(&Heights::default(), None, 0),
+            ))
+            .id();
+        for _ in 0..40 {
+            app.update();
+            if app.world().get::<Walk>(creature).is_some() {
+                return true;
+            }
+        }
+        false
+    };
+    assert!(
+        run_stroll(open_field()),
+        "open ground should allow idle-action strolls"
+    );
+    assert!(
+        !run_stroll(Heights::default()),
+        "unloaded/closed terrain should suppress idle-action strolls via 0x54F261"
+    );
 }

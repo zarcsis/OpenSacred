@@ -1050,17 +1050,6 @@ pub(crate) fn way_to(here: Vec3, level: Level, to: Spot, heights: &Heights) -> b
     way_onto(here, level, (to, None), heights)
 }
 
-/// [`way_to`] for a walker of wide radius `radius` (`ways::radius`, `0x4F9410`).
-pub(crate) fn way_to_wide(
-    here: Vec3,
-    level: Level,
-    to: Spot,
-    radius: i32,
-    heights: &Heights,
-) -> bool {
-    way_onto_wide(here, level, (to, None), radius, heights)
-}
-
 /// [`way_to`], onto the level `onto` where it is given: a follower's step off's floor (#1013).
 pub(crate) fn way_onto(
     here: Vec3,
@@ -1069,6 +1058,42 @@ pub(crate) fn way_onto(
     heights: &Heights,
 ) -> bool {
     way_onto_wide(here, level, (to, onto), 0, heights)
+}
+
+/// Order-time `0x4F7710` gates for an NPC (`id > 16`; docs/re/movement.md, "Searching again
+/// (`0x4F4770`)"): non-follower unowned NPCs whose own cell fails `0x4EBCA0` get no way, and
+/// non-follower townsfolk (`+0x1F4 & 0x408`) ordered beyond 1,300 get no way.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct WayGate {
+    /// Whether the creature is exempt from the unwalkable-start refusal (local player's follower
+    /// or owned creature).
+    pub(crate) exempt_start: bool,
+    /// Whether the creature is a follower of the local player (exempt from the 1,300-unit
+    /// townsperson limit).
+    pub(crate) hero_follower: bool,
+    /// Creature flags word (`+0x1F4`).
+    pub(crate) flags: u32,
+}
+
+/// [`way_onto_wide`] with `0x4F7710`'s NPC unwalkable-start and 1,300-unit townsperson order
+/// gates applied via `gate`.
+pub(crate) fn way_onto_gated(
+    here: Vec3,
+    level: Level,
+    (to, onto): (Spot, Option<Level>),
+    radius: i32,
+    gate: WayGate,
+    heights: &Heights,
+) -> bool {
+    let from = paths::cell_of(here.x, here.z);
+    if !gate.exempt_start && !heights.walkable_on(from, level) {
+        return false;
+    }
+    let distance = (Vec2::new(to.x, to.y) - here.xz()).length();
+    if opensacred_rules::ways::townsperson_order_too_far(gate.flags, gate.hero_follower, distance) {
+        return false;
+    }
+    way_onto_wide(here, level, (to, onto), radius, heights)
 }
 
 /// [`way_onto`] for a walker of wide radius `radius` (`ways::radius`, `0x4FABE0`, `0x4F9410`):
@@ -1289,10 +1314,12 @@ fn think(
     tick: Res<crate::frame::WorldTick>,
     mut minds: ResMut<Minds>,
     nearest: Res<Nearest>,
-    (heights, dungeons, lists): (
+    (heights, dungeons, lists, crowd, owned_horse): (
         Res<Heights>,
         Option<Res<crate::daynight::Dungeons>>,
         Option<Res<crate::groups::Lists>>,
+        Option<Res<Crowd>>,
+        Option<Res<crate::riding::Owned>>,
     ),
     (balance, rules): (Res<FightRules>, Option<Res<crate::fight::Rules>>),
     experience: Res<crate::fight::Experience>,
@@ -1449,7 +1476,7 @@ fn think(
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
     let on_bronze = |level| rules.as_ref().map_or(level, |rules| rules.on_bronze(level));
-    for (entity, transform, way, mut mind, walking, layered, (knocked, flung, _), ranked) in
+    for (entity, transform, way, mut mind, walking, layered, (knocked, flung, follower), ranked) in
         &mut creatures
     {
         // Knocked, it slides; thrown by the Dwarf's 1083 or let go by the backbreaker, it is in a
@@ -1617,7 +1644,15 @@ fn think(
         // A way to its target, round the cells that may not be walked on and through the doors
         // (`0x4F7710` at `0x544217`).
         let radius = opensacred_rules::ways::radius(mind.creature);
-        let reached = |to: Spot| way_to_wide(here, way.level, to, radius, &heights);
+        let hero_follower = follower.is_some_and(|follower| heroes.contains(follower.master));
+        let owned = owned_horse.as_deref().and_then(|owned| owned.0) == Some(entity);
+        let gate = WayGate {
+            exempt_start: hero_follower || owned,
+            hero_follower,
+            flags: mind.flags,
+        };
+        let reached =
+            |to: Spot| way_onto_gated(here, way.level, (to, None), radius, gate, &heights);
         let thought = mind.think(&senses, clear, door, reached, &mut minds.rng);
         if let (true, Some(found)) = (thought.door, found) {
             go_for_door(
@@ -1682,13 +1717,23 @@ fn think(
         if let Some(fidget) = thought.fidget {
             fidgets.push((entity, fidget));
         }
-        // Not followed (#6164): 0x54EA30 tests a straight way (0x4FCC80 at 0x54F261, own id, flag
-        // 0) before ordering an idle stroll.
+        // `0x54EA30` tests a straight way (`0x4FCC80` at `0x54F261`, own id, flag 0) before
+        // ordering an idle stroll (preceding the group stroll `0x54F2AE`).
         if let Some(step) = thought.step {
-            let target = point(step, here.y);
-            match (mind.group, mind.enter) {
-                (Some(group), true) => grouped.push((group, target - here)),
-                _ => steps.push((entity, target)),
+            let clear_stroll = paths::straight(here.xz(), Vec2::new(step.x, step.y), |cell| {
+                line_passes(&heights, floor, cell, |cell, at| {
+                    heights.walkable_on(cell, at)
+                        && crowd
+                            .as_deref()
+                            .is_none_or(|crowd| !crowd.stops_object(cell, at))
+                })
+            });
+            if clear_stroll {
+                let target = point(step, here.y);
+                match (mind.group, mind.enter) {
+                    (Some(group), true) => grouped.push((group, target - here)),
+                    _ => steps.push((entity, target)),
+                }
             }
         }
     }

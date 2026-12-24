@@ -203,6 +203,13 @@ impl Talking {
         self.open.then_some(self.creature)
     }
 
+    /// Whether this talk is the hero's own stamped `Popup` dialogue (`+0x245 > 0`, `0x5498F0`),
+    /// open with `creature == hero`; a click talk with an NPC stamps nothing on the hero
+    /// (docs/re/movement.md, "The objects in the way").
+    pub(crate) fn is_hero_popup(&self, hero: Entity) -> bool {
+        self.open && self.creature == hero
+    }
+
     /// The creature the hero talks with in its talk's first tick, the AI's state 10 and the
     /// action 7, from the next tick its AI's state 0 with `+0x200` bit `0x10` while the dialogue
     /// stands ([`listen`]; docs/re/netscript.md, "The talk's start").

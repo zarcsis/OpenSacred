@@ -529,11 +529,11 @@ pub(super) fn pursue(
         // Each on its floor of the building at each cell (#3852).
         let floor = heights.floor_number(way.level);
         let clear = || {
-            // Not followed (#6165): own-id 0x4FCC80 for NPCs (id > 16) skips creatures but still
-            // stops at unpatched category-4 objects (0x4F7E10).
+            // Own-id `0x4FCC80` for NPCs (`id > 16`) skips creatures while still stopping at
+            // unpatched category-4 objects (`0x4F7E10`, `0x4F823D`–`0x4F824D`).
             paths::straight(here.xz(), hero.xz(), |cell| {
                 line_passes(&heights, floor, cell, |cell, at| {
-                    heights.walkable_on(cell, at)
+                    heights.walkable_on(cell, at) && !crowd.stops_object(cell, at)
                 })
             })
         };
@@ -837,7 +837,15 @@ pub(super) fn pursue(
                 // (`0x4E48F1`, `0x4E4940`).
                 if !mind.ranged && !walked() {
                     let radius = opensacred_rules::ways::radius(mind.creature);
-                    let reaches = |to: Spot| way_to_wide(here, way.level, to, radius, &heights);
+                    let hero_follower = follower.is_some_and(|f| f.master == the_hero);
+                    let gate = WayGate {
+                        exempt_start: hero_follower,
+                        hero_follower,
+                        flags: mind.flags,
+                    };
+                    let reaches = |to: Spot| {
+                        way_onto_gated(here, way.level, (to, None), radius, gate, &heights)
+                    };
                     match mind.blocked(spot(hero), sight.walk.is_none(), reaches) {
                         Blocked::ComesOn => {}
                         Blocked::GivesUp => {

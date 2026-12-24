@@ -911,6 +911,34 @@ pub struct InTheWay {
     pub creature: bool,
 }
 
+/// Flags word bits (`+0x1F4 & 0x408`, modes 8 and `0x400`) of townsfolk stopped by `0x4F7710`
+/// when ordered beyond [`TOWNSFOLK_ORDER_LIMIT`] (docs/re/movement.md, "Searching again
+/// (`0x4F4770`)").
+pub const TOWNSFOLK_ORDER_MASK: u32 = 0x408;
+
+/// Distance in world units beyond which `0x4F7710` stops a non-follower townsperson (`+0x1F4 &
+/// 0x408`) with no way (`0x54E6D0(1, 0)`; docs/re/movement.md, "Searching again (`0x4F4770`)").
+pub const TOWNSFOLK_ORDER_LIMIT: f32 = 1_300.0;
+
+/// Whether `0x4F7710` refuses a way and stops a creature (`0x54E6D0(1, 0)`) because it is a
+/// non-follower townsperson (`+0x1F4 & 0x408`) ordered farther than [`TOWNSFOLK_ORDER_LIMIT`]
+/// (docs/re/movement.md, "Searching again (`0x4F4770`)").
+pub fn townsperson_order_too_far(flags: u32, hero_follower: bool, distance: f32) -> bool {
+    !hero_follower && flags & TOWNSFOLK_ORDER_MASK != 0 && distance > TOWNSFOLK_ORDER_LIMIT
+}
+
+/// Flags word bits (`+0x1F4 & 0xF0`) of animals barred from teleport (3) and stair (5–8) cells
+/// by `0x4F7E10` (docs/re/movement.md, "The objects in the way"; docs/re/horses.md, "The cells
+/// and the buildings").
+pub const BARRED_FROM_STAIRS_FLAGS: u32 = 0xF0;
+
+/// Whether `0x4F7E10` bars a creature from teleport (3) and stair (5–8) cells: a horse
+/// (`class == 4`), a mounted creature, or a creature with `+0x1F4 & 0xF0` (docs/re/movement.md,
+/// "The objects in the way"; docs/re/horses.md, "The cells and the buildings").
+pub fn barred_from_stairs(horse: bool, mounted: bool, flags: u32) -> bool {
+    horse || mounted || flags & BARRED_FROM_STAIRS_FLAGS != 0
+}
+
 impl InTheWay {
     /// An object of category 4 (a chest, a barrel, a vase, a coffin, a cabinet, a book stand, a
     /// shrine), which `0x4F7E10` has stop a creature of id above 16 as a creature does, not the
@@ -936,6 +964,20 @@ impl InTheWay {
     /// hostile, another's whenever it stops the others' at all.
     pub fn stops_step(self, hero: bool) -> bool {
         self.stops && (self.hostile || !hero)
+    }
+
+    /// Whether it stops a hero's step into its cell (`0x4F7E10`): a hostile creature always, and
+    /// every live non-big non-critter creature (`self.creature`) while the hero has a stamped
+    /// `Popup` dialogue (`+0x245 > 0`, `0x5498F0`; docs/re/movement.md, "The objects in the
+    /// way"). Never stops the hero at a category-4 object (`self.creature == false`).
+    pub fn stops_hero_step(self, popup_stamped: bool) -> bool {
+        self.stops && (self.hostile || (popup_stamped && self.creature))
+    }
+
+    /// Whether it is a category-4 object that stops an NPC's own-id straight-way test (`0x4F7E10`,
+    /// `0x4F823D`–`0x4F824D`; docs/re/movement.md, "The straight way (`0x4FCC80`)").
+    pub fn stops_object(self) -> bool {
+        self.stops && !self.creature
     }
 }
 
@@ -1904,5 +1946,55 @@ mod tests {
         assert_eq!(order_retry_offset(50, 50), (0.0, 0.0));
         assert_eq!(order_retry_offset(101, 201), (-50.0, 50.0));
         assert_eq!(order_retry_offset(37, 89), (-13.0, 39.0));
+    }
+
+    #[test]
+    fn townsperson_order_gate_matches_0x408_non_followers_past_1300() {
+        assert!(townsperson_order_too_far(0x8, false, 1_300.1));
+        assert!(townsperson_order_too_far(0x400, false, 1_500.0));
+        assert!(!townsperson_order_too_far(0x8, false, 1_300.0));
+        assert!(!townsperson_order_too_far(0x8, true, 1_500.0));
+        assert!(!townsperson_order_too_far(0x4000, false, 1_500.0));
+        assert!(!townsperson_order_too_far(0, false, 1_500.0));
+    }
+
+    #[test]
+    fn barred_from_stairs_matches_horses_mounted_and_0xf0_flags() {
+        assert!(barred_from_stairs(true, false, 0));
+        assert!(barred_from_stairs(false, true, 0));
+        for bit in [0x10, 0x20, 0x40, 0x80] {
+            assert!(barred_from_stairs(false, false, bit));
+        }
+        assert!(!barred_from_stairs(false, false, 0));
+        assert!(!barred_from_stairs(false, false, 0x408));
+        assert!(!barred_from_stairs(false, false, 0x4000));
+    }
+
+    #[test]
+    fn stops_hero_step_and_stops_object_gate_on_creature_flag() {
+        let peaceful = InTheWay::of(0, 0);
+        let hostile = InTheWay::of(0, HOSTILE);
+        let big = InTheWay::of(BIG, 0);
+        let critter = InTheWay::of(0, CRITTER);
+        let object = InTheWay::object();
+        let non_stopping_object = InTheWay {
+            stops: false,
+            hostile: false,
+            creature: false,
+        };
+
+        assert!(!peaceful.stops_hero_step(false));
+        assert!(peaceful.stops_hero_step(true));
+        assert!(hostile.stops_hero_step(false));
+        assert!(hostile.stops_hero_step(true));
+        assert!(!big.stops_hero_step(true));
+        assert!(!critter.stops_hero_step(true));
+        assert!(!object.stops_hero_step(false));
+        assert!(!object.stops_hero_step(true));
+
+        assert!(object.stops_object());
+        assert!(!non_stopping_object.stops_object());
+        assert!(!peaceful.stops_object());
+        assert!(!hostile.stops_object());
     }
 }

@@ -1707,7 +1707,8 @@ pub fn land(
 }
 
 /// How the hero tests step passability (`0x4F7E10`, `0x4EBCA0`, `0x54A6D0`): whether mounted,
-/// trampling, unseen, and able to wade in Daemon form 1094.
+/// trampling, unseen, able to wade in Daemon form 1094, and holding a stamped `Popup` dialogue
+/// (`+0x245 > 0`, `0x5498F0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HeroPass {
     pub entity: Entity,
@@ -1715,10 +1716,12 @@ pub(crate) struct HeroPass {
     pub charging: bool,
     pub unseen: bool,
     pub wades: bool,
+    pub popup_stamped: bool,
 }
 
 impl HeroPass {
-    /// Default unmounted hero passability (not riding, not trampling, not unseen, not wading).
+    /// Default unmounted hero passability (not riding, not trampling, not unseen, not wading, no
+    /// stamped `Popup` dialogue).
     pub(crate) fn on_foot(entity: Entity) -> Self {
         Self {
             entity,
@@ -1726,6 +1729,7 @@ impl HeroPass {
             charging: false,
             unseen: false,
             wades: false,
+            popup_stamped: false,
         }
     }
 
@@ -1738,10 +1742,11 @@ impl HeroPass {
             bool,
             Option<&crate::effects::Effects>,
         ),
-        (unseen, holding, activity): (
+        (unseen, holding, activity, popup_stamped): (
             Option<&crate::spells::Unseen>,
             Option<&crate::fight::Holding>,
             opensacred_rules::ways::UnseenActivity,
+            bool,
         ),
     ) -> Self {
         let riding = seat.is_some_and(|seat| seat.ridden().is_some());
@@ -1756,6 +1761,7 @@ impl HeroPass {
             charging,
             unseen,
             wades,
+            popup_stamped,
         }
     }
 
@@ -1769,13 +1775,15 @@ impl HeroPass {
         let charging = seat
             .and_then(crate::riding::Seat::ridden)
             .is_some_and(|horse| world.get::<crate::trample::Trampling>(horse).is_some());
+        let talking = hero.get::<crate::talk::Talking>();
         let activity = crate::ai::hero_activity(
             hero.contains::<crate::attack::Striking>(),
             hero.get::<crate::attack::Attack>(),
             hero.get::<crate::making::Making>(),
             hero.contains::<crate::making::Playing>(),
-            hero.get::<crate::talk::Talking>(),
+            talking,
         );
+        let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(entity));
         Self::of(
             entity,
             kind,
@@ -1784,6 +1792,7 @@ impl HeroPass {
                 hero.get::<crate::spells::Unseen>(),
                 hero.get::<crate::fight::Holding>(),
                 activity,
+                popup_stamped,
             ),
         )
     }
@@ -1810,8 +1819,14 @@ impl HeroPass {
     ) -> bool {
         self.open(heights, cell, level)
             && (self.through()
-                || crowd
-                    .is_none_or(|crowd| !crowd.stops_hero(cell, level, self.entity, self.riding)))
+                || crowd.is_none_or(|crowd| {
+                    !crowd.stops_hero_stamped(
+                        cell,
+                        level,
+                        self.entity,
+                        (self.riding, self.popup_stamped),
+                    )
+                }))
     }
 
     /// [`Self::passes`] sparing `goal` (`0x4FCC80` with target id at `+0x259`).
@@ -1826,7 +1841,12 @@ impl HeroPass {
         self.open(heights, cell, level)
             && (self.through()
                 || crowd.is_none_or(|crowd| {
-                    !crowd.stops_hero_but(cell, level, (self.entity, self.riding), goal)
+                    !crowd.stops_hero_but_stamped(
+                        cell,
+                        level,
+                        (self.entity, self.riding, self.popup_stamped),
+                        goal,
+                    )
                 }))
     }
 }
@@ -1874,11 +1894,12 @@ impl HeroPasses<'_, '_> {
             .and_then(crate::riding::Seat::ridden)
             .is_some_and(|horse| self.tramplers.contains(horse));
         let activity = crate::ai::hero_activity(striking, attack, making, playing, talking);
+        let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(entity));
         HeroPass::of(
             entity,
             kind,
             (seat, charging, effects),
-            (unseen, holding, activity),
+            (unseen, holding, activity, popup_stamped),
         )
     }
 }
@@ -1939,11 +1960,13 @@ pub fn run(
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     speed: Res<GameSpeed>,
     tramplers: Query<(), With<crate::trample::Trampling>>,
-    (mut commands, doors, live, mut retry_rng): (
+    (mut commands, doors, live, mut retry_rng, graphs, factors): (
         Commands,
         Res<crate::doors::ClosedDoors>,
         Option<NonSend<crate::scripts::Live>>,
         Local<Option<opensacred_rules::spawning::Rng>>,
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
     ),
 ) {
     let retry_rng = retry_rng.get_or_insert_with(|| crate::seed::dice(0x6162));
@@ -1990,11 +2013,12 @@ pub fn run(
             .and_then(crate::riding::Seat::ridden)
             .is_some_and(|horse| tramplers.contains(horse));
         let activity = crate::ai::hero_activity(striking, attack, ordering, making, talking);
+        let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(me));
         let pass = HeroPass::of(
             me,
             Some(hero.creature),
             (seat, charging, effects),
-            (unseen, holding, activity),
+            (unseen, holding, activity, popup_stamped),
         );
         let through = pass.through();
         let pace = mount.map_or_else(
@@ -2105,10 +2129,10 @@ pub fn run(
                         || (!riding && doors.at(cell, at).is_some()))
                         && !(riding && heights.barred_to_riders(cell, at))
                 };
-                // Not followed (#6167): 0x4F7E10 blocks a hero with +0x245 > 0 (stamped Popup
-                // dialogue, 0x5498F0) by every live non-big non-critter creature.
                 let free = |cell, at| {
-                    open(cell, at) && !(!through && crowd.stops_hero(cell, at, me, riding))
+                    open(cell, at)
+                        && !(!through
+                            && crowd.stops_hero_stamped(cell, at, me, (riding, pass.popup_stamped)))
                 };
                 // Round what blocks the way and through the doors, on the course found as it took
                 // its order, found anew off it (a stair's landing); straight on toward a target
@@ -2171,7 +2195,13 @@ pub fn run(
                     let neighbours = |place| {
                         let mut next = heights.floored_neighbours(place, (start.1, goal), open);
                         next.retain(|&(cell, (at, ..))| {
-                            !(!through && crowd.stops_hero(cell, at, me, riding))
+                            !(!through
+                                && crowd.stops_hero_stamped(
+                                    cell,
+                                    at,
+                                    me,
+                                    (riding, pass.popup_stamped),
+                                ))
                         });
                         next
                     };
@@ -2453,6 +2483,11 @@ pub fn run(
         }
         // Hero action 7 plays slot 177 (`*_TALK_A`, blend 0.25 s) on foot while a talk is open
         // (`0x52AB70`), falling back to the standing clip when mounted or lacking slot 177.
+        let clip_factor = |node| {
+            factors.as_deref().map_or(1.0, |factors| {
+                factors.of_node(graphs.as_deref(), &clips.graph, node)
+            })
+        };
         if moving.is_none()
             && !riding
             && talking.is_some_and(|talk| talk.listener().is_some())
@@ -2461,13 +2496,14 @@ pub fn run(
             if let Some((mut player, mut transitions)) =
                 clips.player.and_then(|e| players.get_mut(e).ok())
             {
+                let talk_speed = speed.0 * clip_factor(talk_node);
                 if transitions.get_main_animation() != Some(talk_node) {
                     transitions
                         .play(&mut player, talk_node, Duration::from_secs_f32(TALK_BLEND))
                         .repeat()
-                        .set_speed(speed.0);
+                        .set_speed(talk_speed);
                 } else if let Some(active) = player.animation_mut(talk_node) {
-                    active.set_speed(speed.0);
+                    active.set_speed(talk_speed);
                 }
             }
             body.moving = None;
@@ -2490,9 +2526,8 @@ pub fn run(
         let playing = moving == body.moving
             && reversed == body.reversed
             && transitions.get_main_animation() == Some(node);
-        // A walk's and a run's clip play at its pace too (`0x413610`, #599).
-        // Not followed (#6168): 0x413610 multiplies every clip speed by the slot's motion factor
-        // in [0.8, 5), including a search finding a factored clip in play.
+        // A walk's and a run's clip play at its pace too (`0x413610`, #599), scaled by the
+        // motion's own factor in `[0.8, 5)`.
         let rate = if moving.is_some() && !riding {
             hero.pace
         } else {
@@ -2504,7 +2539,7 @@ pub fn run(
             (&mut player, &mut transitions),
             node,
             (playing, halted),
-            speed.0 * rate,
+            speed.0 * rate * clip_factor(node),
         );
         body.moving = moving;
         body.reversed = reversed;
@@ -4440,6 +4475,106 @@ mod tests {
             matches!(straight.course, paths::Course::Straight(..)),
             "expected Course::Straight after steering a straight course, got {:?}",
             straight.course
+        );
+    }
+
+    #[test]
+    fn popup_stamped_hero_is_blocked_by_peaceful_creatures_only_and_clip_speed_takes_motion_factor()
+    {
+        // `0x4F7E10`: hero with open own-dialogue `Talking` (`Popup`, `creature == hero`, `+0x245 > 0`)
+        // is blocked by peaceful live non-big non-critter creatures, still not by category-4
+        // objects, while a click talk (`creature != hero`) leaves peaceful creatures passable.
+        let mut world = World::new();
+        let npc = world.spawn_empty().id();
+        let guard = world.spawn_empty().id();
+        let barrel = world.spawn_empty().id();
+        let hero = world.spawn(Body::standing()).id();
+        let mut crowd = crate::crowd::Crowd::default();
+        crowd.add((1, 1), guard, crate::crowd::InTheWay::of(0, 0, None));
+        crowd.add((2, 1), barrel, crate::crowd::InTheWay::object(None));
+        let heights = Heights::house();
+        let open_cell = (5, 9);
+        crowd.add(open_cell, guard, crate::crowd::InTheWay::of(0, 0, None));
+        crowd.add((6, 9), barrel, crate::crowd::InTheWay::object(None));
+
+        // Click talk on an NPC does not stamp `+0x245` on the hero.
+        world
+            .entity_mut(hero)
+            .insert(crate::talk::Talking::with(npc, true));
+        let click_pass = HeroPass::from_world(&world, hero);
+        assert!(!click_pass.popup_stamped);
+        assert!(click_pass.passes(&heights, Some(&crowd), open_cell, None));
+
+        // Open hero `Popup` (`creature == hero`) stamps `+0x245` on the hero.
+        world
+            .entity_mut(hero)
+            .insert(crate::talk::Talking::with(hero, true));
+        let popup_pass = HeroPass::from_world(&world, hero);
+        assert!(popup_pass.popup_stamped);
+        assert!(!popup_pass.passes(&heights, Some(&crowd), open_cell, None));
+        assert!(popup_pass.passes(&heights, Some(&crowd), (6, 9), None));
+
+        // `0x413610`: `hero::run` multiplies clip speed by `motions::Factors`.
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::animation::AnimationPlugin,
+        ))
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(16),
+        ))
+        .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+        .insert_resource(Heights::house())
+        .init_resource::<crate::crowd::Crowd>()
+        .init_resource::<crate::crowd::Nearest>()
+        .insert_resource(GameSpeed(1.25))
+        .init_resource::<crate::doors::ClosedDoors>()
+        .init_resource::<crate::frame::WorldTick>()
+        .init_resource::<crate::motions::Factors>()
+        .add_systems(Update, run);
+        let mut idle_clip = AnimationClip::default();
+        idle_clip.set_duration(1.0);
+        let idle_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(idle_clip);
+        app.world_mut()
+            .resource_mut::<crate::motions::Factors>()
+            .insert_for_test(idle_handle.id(), 1.2);
+        let mut graph = AnimationGraph::new();
+        let root = graph.root;
+        let idle_node = graph.add_clip(idle_handle.clone(), 1.0, root);
+        let graph_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationGraph>>()
+            .add(graph);
+        let player = app
+            .world_mut()
+            .spawn((
+                AnimationPlayer::default(),
+                AnimationTransitions::new(),
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id();
+        let mut clips = Clips::played_by(player);
+        clips.graph = graph_handle;
+        clips.idle = idle_node;
+        app.insert_resource(clips);
+        let mut body = Body::standing();
+        body.unplaced = false;
+        app.world_mut()
+            .spawn((Transform::from_translation(iso::ground(5.5, 9.5)), body));
+        app.update();
+        let played_speed = app
+            .world()
+            .get::<AnimationPlayer>(player)
+            .and_then(|p| p.animation(idle_node))
+            .map(bevy::animation::ActiveAnimation::speed)
+            .unwrap_or_default();
+        assert!(
+            (played_speed - 1.5).abs() < 1e-5,
+            "expected 1.25 * 1.2 = 1.5, got {played_speed}"
         );
     }
 }
