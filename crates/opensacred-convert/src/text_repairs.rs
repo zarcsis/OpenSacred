@@ -106,9 +106,9 @@ pub struct Added {
 /// docs/decisions/text.md, "Quest log's missing lines written"). The runner makes the fish without
 /// a script (docs/re/spawning.md, "The waters' crabs and fish"), where the scripts give every
 /// creature of the other such types that they make a name of its own. Then the label of set 22's
-/// potions in the list of the sets, which no string tells (#1823), set 58's line there, whose key
-/// names no string (#2559).
-pub const ADDED: [Added; 8] = [
+/// potions in the list of the sets, which no string tells (#1823), set 23's fiery steps line
+/// (#6312), and set 58's line there, whose key names no string (#2559).
+pub const ADDED: [Added; 9] = [
     // `fisc_01.grn`: three small fish and a middle-sized one.
     Added {
         name: "164",
@@ -147,6 +147,13 @@ pub const ADDED: [Added; 8] = [
     Added {
         name: opensacred_data::text::SET_POTIONS,
         text: "Chance of a potion in a slain foe's drop",
+    },
+    // Set 23's fiery steps at 6 pieces: the wearer's steps leave small fires that burn foes
+    // (`opensacred_rules::set_bonuses::Told::FierySteps`; docs/decisions/interface.md, "Set list
+    // of what the code applies").
+    Added {
+        name: opensacred_data::text::SET_FIERY_STEPS,
+        text: "Steps leave small fires",
     },
     // Set 58's line at 6 pieces, which the original's list names by a key of no string
     // (`0x571710`'s `{K:UI_SET_FLUCHT}`): a wounded foe that would flee the wearer is struck

@@ -117,7 +117,8 @@ const CORNER: u32 = 55;
 /// `SetOnKill` and `SetOnCollect` count notices (`0x4AA630`, `0x4AAAE0`).
 const SHOWS: [i32; 5] = [0, 1, 2, 3, scripts::COUNT_MODE];
 /// The mode of an `InfoPlayer` that plays `UI_CLICK01` (7000) in the middle with its text or
-/// without, as the add-on's side quest 7618 asks for (#2891).
+/// without, as the add-on's side quest 7618 asks for (#2891; docs/decisions/interface.md,
+/// "InfoPlayer mode 3 shown as an info line").
 const CLICKS: i32 = 3;
 
 /// What a talk opens (`0x52AB70`): the creature's dialogue by its function's name, or, for a
@@ -1622,7 +1623,8 @@ fn veil(
 }
 
 /// Shows the scripts' `InfoPlayer`s' texts (#1033): of a mode that shows one, each, as lines
-/// under those that show (`info_lines`, #2499), the mode 3 with its click (#2891); of the other
+/// under those that show (`info_lines`, #2499), the mode 3 with its click (#2891;
+/// docs/decisions/interface.md, "InfoPlayer mode 3 shown as an info line"); of the other
 /// modes `fades`, `movies`, `pictures` and `statistics` take theirs before it, and the rest
 /// change nothing: the sound events of the modes 0 to 2 play nothing, and the modes' bit of 23 to
 /// 25 holds in a game of one player always (`0x4AE350`; docs/re/netscript.md, "Dialogues").
