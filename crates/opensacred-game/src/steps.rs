@@ -14,8 +14,8 @@
 //! The types' sounds are the original's cascade worked out over its types' names
 //! (`0x8EC328`): the two tables of name prefixes that `0x697860` fills, the lists of types, and the
 //! names' parts. A flyer aloft (`flight::Aloft`, the original's `+0x1F4` bit `0x200000`) and the
-//! type 54 step with the wings by the type's name; on the ground the cascade gives the flying
-//! types no step (#3247).
+//! type 54 step with the wings by the type's name; on the ground each type follows the cascade's
+//! own matches (#3247).
 
 use std::collections::HashMap;
 
@@ -75,8 +75,8 @@ pub enum Ground {
 }
 
 /// The sound of the steps of a creature of the type `kind`, `aloft` or on the ground
-/// (`0x68EB90`): the wings aloft and for the type 54, else the cascade's, none for a type that
-/// makes none (the heroes' types and the flying types on the ground among them).
+/// (`0x68EB90`): the wings aloft and for the type 54, else the cascade's match, or none for a
+/// type the cascade leaves unmatched.
 pub fn sound(kind: u32, aloft: bool) -> Option<Sound> {
     if aloft || kind == BIG_WINGED {
         return Some(Sound::Wings(wings(kind)));
@@ -373,6 +373,8 @@ fn step(
         MessageWriter<crate::footprints::Step>,
     ),
 ) {
+    // Steps fire as the moving clip's own place passes its moments (docs/decisions/sound.md,
+    // "Steps at their clip's own place").
     for (entity, npc, (walk, steered), at, (mind, aloft), (stepped, way)) in &mut walkers {
         let moving = match (walk, steered) {
             (Some(walk), _) => npc.walking(walk),

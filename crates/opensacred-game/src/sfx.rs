@@ -15,7 +15,8 @@
 //! The volume falls and the pan follows the place from the hero as the original's `0x678260`
 //! gives them (docs/re/sound.md, "A sound's place", #731), by the volume at the listener that the
 //! camera's zoom sets ([`Listener`], #1181); a placed sound is placed again at every frame as it
-//! plays, following its entity and the hero ([`Placed`], #3334).
+//! plays, following its entity and the hero ([`Placed`], #3334; docs/decisions/sound.md, "Placed
+//! sounds placed again at every frame").
 
 use std::collections::{HashMap, HashSet};
 
@@ -269,6 +270,7 @@ fn distance(x: i32, y: i32) -> i32 {
     reason = "a distance in pixels, far below 2^24"
 )]
 pub fn placed_by(x: i32, y: i32, listener: Listener, factor: f32) -> (f32, f32) {
+    // Not followed (#3989): 3D sound placement path for SOUNDQUALITY 2 (0x6785A0, 0x69381D, 0x6A00A5).
     let at_listener = listener.0;
     let hearing = HEARING * (1.5 - at_listener) * factor;
     let near = distance(x, y) as f32;
@@ -403,7 +405,7 @@ fn listen(
 /// A placed sound as it plays, which [`replace`] places again at every frame by its entity's
 /// place, or its point, and the listener's, as the original's update places each placed channel
 /// again at each of the world's ticks (`0x6A0035`, `0x678260` at `0x6A006E`; docs/re/sound.md, "A
-/// sound's place", #3334).
+/// sound's place", #3334; docs/decisions/sound.md, "Placed sounds placed again at every frame").
 #[derive(Clone, Debug)]
 pub struct Following {
     handle: Handle<AudioInstance>,
@@ -479,7 +481,8 @@ fn again(at: Vec3, listener: Vec3, gone: bool) -> Again {
 /// Whether a sound at `at` lies within the sound manager's records' reach of the listener at
 /// `listener`, 1,200 pixels whatever its factor (`+0xB790`, `0x68407F`), so that it starts, at
 /// the volume 0 where it lies beyond its hearing, and is placed again as it plays (`0x693D8C`,
-/// `0x6A0035`; #3344); with no listener, always.
+/// `0x6A0035`; #3344; docs/decisions/sound.md, "No sound started beyond the records' reach");
+/// with no listener, always.
 pub fn within_reach(at: Vec3, listener: Option<Vec3>) -> bool {
     listener.is_none_or(|listener| f64::from(screen_distance(at, listener)) <= f64::from(HEARING))
 }
@@ -659,8 +662,8 @@ pub fn update_miles(
 }
 
 /// The swing's profile of the class of what a striker holds (`0x546F80`; the switch at
-/// `0x4EA6FD`): 0 and 5 the knife's, 1, 2 and 8 the sword's, 3 the axe's, 4 the staff's, 6 the
-/// thrown knife's, 9 and 10 the long staff's; none for the rest.
+/// `0x68266C`–`0x6828DB`, jump table `0x6851AC`): 0 and 5 the knife's, 1, 2 and 8 the sword's, 3
+/// the axe's, 4 the staff's, 6 the thrown knife's, 9 and 10 the long staff's; none for the rest.
 pub fn swing_profile(class: u8) -> Option<u32> {
     match class {
         0 | 5 => Some(503),
@@ -716,8 +719,8 @@ pub fn door_profile(door: u32) -> Option<u32> {
 
 /// A sound of the world that a module asks for (#1166, #1167): a variant of a profile's group or
 /// a sound, at an object or a creature, by its place's volume and pan, or in the middle (the
-/// original's creature −1), at the volume 1 and a rate of its sample's of `playSFX`'s factor plus
-/// 0.5 (`0x693510`).
+/// original's creature −1, [`in_the_middle`]), at a rate of its sample's of `playSFX`'s factor
+/// plus 0.5 (`0x693510`).
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Play {
     pub sound: Of,
@@ -760,9 +763,9 @@ pub enum Roll {
 }
 
 /// What a striker holds, for its weapons' sounds: the class of it (`motions::class`), and the
-/// sound profile of its weapon, `items.pak +0x24` of the weapon's type or of its parent where it
-/// has no slot of its own (the heroes' starting weapons, #2488), 0 for one without (the types of
-/// #2496, silent), none for bare hands.
+/// sound profile of its weapon, `items.pak +0x24` of the weapon's type, its parent (#2488), or a
+/// weapon of its family (#2496, `npcs::holding::by_family`), 0 if none is found (silent), none
+/// for bare hands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Armed {
     pub class: u8,
@@ -824,9 +827,9 @@ const PISTOLS: [u32; 2] = [1855, 1857];
 
 /// The gun's fire's sound (1172 `gunfire`, its start `0x7C3AC0`): its sample by the gun at the
 /// shooter, the rate's factor 0.4 and up to 0.2 more (`rand()` / 32767 · 0.2), so 0.9 to 1.1
-/// times the sample's; at the place's factor 5.0 ([`GUNFIRE_FACTOR`]), louder with its distance and
-/// heard to 1,200 pixels, taken from its start where the original's update takes it from its
-/// first tick (a sample once placed is not placed again, #3334).
+/// times the sample's; at the place's factor 5.0 ([`GUNFIRE_FACTOR`]), louder with its distance
+/// and heard to 1,200 pixels, taken from its start where the original's update takes it from its
+/// first tick (docs/decisions/sound.md, "Placed sounds' non-1.0 factor applied from start").
 fn gun_sample(kind: Option<u32>) -> u32 {
     if kind.is_some_and(|kind| PISTOLS.contains(&kind)) {
         PISTOL
@@ -1052,6 +1055,8 @@ fn plays(
         .collect();
     let most = most(levels.as_deref());
     for (sound, place, rate, factor) in asked {
+        // Non-1.0 place factors apply from frame 0 (docs/decisions/sound.md, "Placed sounds'
+        // non-1.0 factor applied from start").
         let (volume, pan) = match place {
             Some((_, at)) => placed_at_by(at, listener, *volume, factor),
             None => in_the_middle(*volume),
@@ -1328,7 +1333,7 @@ mod tests {
             gun: false,
         };
         assert_eq!(sword.at_target(), 500);
-        // A weapon of no profile, its parent's none either, is silent at the target (#2496).
+        // Profile 0 stays silent at the target.
         let starting = Armed {
             class: 1,
             weapon: Some(0),

@@ -9,10 +9,9 @@
 //! the last sector of one, as the original posts it no region's event (`0x626915`), and the
 //! stream goes on with it; entering a sector of another music in the music's phase crossfades to
 //! it. The spot loops of the cemetery and the arenas (`ATMOSPOT_*`) take the stream while the
-//! hero stands in their sectors, the cycle held (**hypothesis** for what plays there: the
-//! original plays the arenas' on a stream of their own and asks for the ambient loop at the
-//! cemetery). Only the tracks playing are loaded: `bevy_kira_audio` decodes a whole file into
-//! memory, some 85 MB for a track of four minutes, as it does not stream.
+//! hero stands in their sectors, the cycle held (docs/decisions/sound.md, "Peace stream's
+//! ambient and spot loops"). Only the tracks playing are loaded: `bevy_kira_audio` decodes a
+//! whole file into memory, some 85 MB for a track of four minutes, as it does not stream.
 //!
 //! The campaign's sieges and its world's change override a sector's music (`0x67A7A0`, #55,
 //! [`music_of`]): the scripts' variables `RegionChange`, a bit for each sieged region, and
@@ -37,9 +36,10 @@
 //!
 //! At a music's level of 0.001 or below (`volumes`, `opensacred_rules::music::SILENT`; #2348)
 //! the stream keeps to the ambient loop: the level set there turns it to the loop, a region's
-//! event at it does, the first phase is the loop, and the switch of the ambient phase takes the
-//! loop again; the music played once, the fights' music and the weighing of the foes engaged are
-//! refused, and a fight's music cut in before goes on unheard until the level rises.
+//! event at it does (unless a fight's music plays), the first phase is the loop, and the switch
+//! of the ambient phase takes the loop again; the music played once, the fights' music and the
+//! weighing of the foes engaged are refused, and the ambient loop replaces a running fight's
+//! music while `fight.playing()` stays true until the fight ends or the level rises.
 
 use crate::sfx::PlayMiles;
 use std::collections::{HashMap, HashSet};
@@ -594,6 +594,7 @@ pub fn alternate(
         u32::from_le_bytes(value.to_le_bytes())
     };
     let sector = sector_of(hero.translation.x, hero.translation.z);
+    // Not followed (#6241): override sector (59, 5) to ATMOSPOT_ARENA_INDOOR (0x196C, 0x6263B0).
     let here = music
         .sectors
         .get(&sector)
@@ -640,11 +641,12 @@ pub fn alternate(
 }
 
 /// Plays on the music's channel what the stream asks of it ([`wanted`]): a track that changes
-/// crossfades over 7 s, the one before falling as the new one rises, both linear, but a fight's
-/// music, which cuts in at once; the tracks loop. The track left keeps its place in calm, and a
-/// crossfade opens the new one where it was so left (`0x69498E`, `0x694F28`; #3067); a cut opens
-/// it at its beginning. While the scripts hold the stream, only their music and the spot loops
-/// change it.
+/// crossfades over 7 s using Kira's linear tween (docs/decisions/sound.md, "Music crossfades use
+/// Kira's linear tween"), the one before falling as the new one rises, both linear, but a fight's
+/// music, which cuts in at once; the tracks loop. The track left keeps its place in calm (spot
+/// loops too, docs/decisions/sound.md, "Peace stream's ambient and spot loops"), and a crossfade
+/// opens the new one where it was so left (`0x69498E`, `0x694F28`; #3067); a cut opens it at its
+/// beginning. While the scripts hold the stream, only their music and the spot loops change it.
 pub fn play(
     mut music: ResMut<Music>,
     (audio, played): (Res<AudioChannel<Channel>>, Res<Played>),
@@ -733,9 +735,8 @@ const FIGHT_OVER: u8 = 6;
 /// The fights' calm, by which a track left keeps its place (#3067; docs/re/sound.md, "The
 /// calm"): each hit sent, a strike or a shot reaching its target (the creatures' event 5,
 /// `0x531EE6`), marks the strikes for 5 s and takes the calm where the mark was clear, and each
-/// look of the hero's fight stance with a hostile listed holds the mark (`0x613290`); the
-/// hits' senders send them only at foes within their reach, so that the original's tests of the
-/// attacker's hostility and of 1,500 units ask nothing more.
+/// look of the hero's fight stance with a hostile listed holds the mark (`0x613290`);
+/// `fight::enters` filters hits for hostility and reach.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their \
@@ -872,6 +873,7 @@ pub fn fight(
                 );
                 let back = music.stream.phase() == Some(Phase::Music) && !dark;
                 if back {
+                    // Not followed (#6240): fall back to a random PEACE variant (0x4261D0(1, 0), 0x697730) when a fight ends by day in Phase::Music with no region music.
                     music.stream.music_opens();
                 }
                 if !back && music.dice.below(2) == 1 {
@@ -1009,7 +1011,7 @@ mod tests {
 
     #[test]
     fn the_sieges_and_the_worlds_change_take_the_villages_music() {
-        // The start's area 1 is the region 1; the area 8 the region 9, the area 24 `0x6E`.
+        // The start's area 1 is the region 1; the area 8 the region 8, the area 24 `0x6E`.
         assert_eq!(music_of(0x1980, 1, 0, 0), 0x1980);
         assert_eq!(music_of(VILLAGE, 1, 0, 0), VILLAGE);
         assert_eq!(music_of(VILLAGE, 8, 0, 0), SIEGE_MILITARY);

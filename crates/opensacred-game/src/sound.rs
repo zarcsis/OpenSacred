@@ -6,15 +6,16 @@
 //! The moments of the footsteps are the first two parameters of the clip's motion in
 //! `MOTIONS.PAK` (`tables/motions.ron`): fractions of the clip about half a cycle apart for the
 //! run and walk clips, such as 0.5 and 0.0 for `SERA_RUN_1H` and 0.63 and 0.06 for
-//! `SERA_WALK_1H` (**hypothesis**, docs/02 §4.1). The group of the profile follows the nature
-//! of the cell under the hero (docs/02 §5.2), `BRIDGE` on a bridge over a liquid as the client's
-//! step gives it (`0x639080`, `terrain::Heights::step_nature`), as the client's switch at
-//! `0x68EDDA` maps them (docs/re/sound.md). The Daemon's steps in her form of 1094 are the sounds
-//! 1195 or 1196 at random, whatever the ground (`0x68ECF6`, the sound manager's byte `+0xAF49`;
-//! **hypothesis**: wing beats), timed by her form's moving clip, 148 or 149, at its motion's
-//! moments as every creature's (`steps::Moments`, `0x5941A0`), its hands' two with its feet's
-//! (#3928); they never reach the step of the ground (`0x691260`), so that she leaves no footprint
-//! nor fire there.
+//! `SERA_WALK_1H` (docs/02 §4.1; timed by the clip's own place, docs/decisions/sound.md, "Steps
+//! at their clip's own place"). The group of the profile follows the nature of the cell under
+//! the hero (docs/02 §5.2), `BRIDGE` on a bridge over a liquid as the client's step gives it
+//! (`0x639080`, `terrain::Heights::step_nature`), as the client's switch at `0x68EDDA` maps them
+//! (docs/re/sound.md). The Daemon's steps in her form of 1094 are the wing beats 1195 or 1196 at
+//! random, whatever the ground (`0x691260`, `0x68EB90`, the sound manager's byte `+0xAF49`),
+//! timed by her form's moving clip alone (docs/decisions/sound.md, "Daemon's wing beats from her
+//! moving clip alone"), 148 or 149, at its motion's moments as every creature's
+//! (`steps::Moments`, `0x5941A0`), its hands' two with its feet's (#3928); they never reach the
+//! step of the ground (`0x691260`), so that she leaves no footprint nor fire there.
 //!
 //! The sound index, `sound/sound.ron`, is parsed once at the start ([`Index`], #827): the weapons'
 //! sounds (`sfx`), the footsteps, the music and the ambient loops take their samples from it.
@@ -53,7 +54,7 @@ const STONE: usize = 5;
 const SAND: usize = 6;
 const WOOD: usize = 7;
 const GROUPS: usize = 8;
-/// The sounds of the Daemon's steps in her form of 1094 (`0x68ECF6`).
+/// The sounds of the Daemon's wing beats in her form of 1094 (`0x691260`, `0x68EB90`).
 const WINGS: [u32; 2] = [1195, 1196];
 
 /// The footstep group of a cell's nature, as the client's switch at `0x68EDDA` maps them:
@@ -258,6 +259,8 @@ pub fn step(
     settings: Option<Res<crate::settings::Settings>>,
 ) {
     let Some((hero, gait, at, formed, backwards)) =
+        // Daemon's wing beats come from her moving clip alone (docs/decisions/sound.md, "Daemon's
+        // wing beats from her moving clip alone").
         bodies.iter().find_map(|(hero, body, transform, effects)| {
             body.moving().map(|gait| {
                 let soaring = crate::hero::soaring(effects);
@@ -268,7 +271,8 @@ pub fn step(
         footsteps.last = None;
         return;
     };
-    // The clip in play, where it is now in its loop, and its steps' moments.
+    // The clip in play, where it is now in its loop, and its steps' moments
+    // (docs/decisions/sound.md, "Steps at their clip's own place").
     let playing = clips.as_ref().and_then(|clips| {
         let player = players.get(clips.player?).ok()?;
         let (clip, node, name) = clips.moving(gait, formed);

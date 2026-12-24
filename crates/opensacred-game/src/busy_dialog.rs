@@ -159,8 +159,9 @@ pub(crate) fn spawn<B: Component + Copy>(
 }
 
 /// A button's own click as the left button presses it: each of the dialog's buttons is a
-/// `cUI_Button2`, whose sound (`+0x18`) its makers set to `UI_CLICK01` (`0x72A932`, `0x731C90`)
-/// and whose input plays it (`0x72B560`; seen, the pause's OK and the quit's Cancel, #1671).
+/// `cUI_Button2`, whose sound (`+0x18`) its makers set to `UI_CLICK01` (`0x72A95C`, `0x72AA63`,
+/// `0x731C90`) and whose input plays it (`0x72B560`; seen, the pause's OK and the quit's Cancel,
+/// #1671).
 fn click(click: On<PointerClick>, mut sounds: MessageWriter<crate::sfx::Play>) {
     if click.button == PointerButton::Primary {
         crate::inventory::play(&mut sounds, crate::inventory::CLICK);

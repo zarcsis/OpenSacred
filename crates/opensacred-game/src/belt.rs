@@ -247,7 +247,7 @@ fn drink(
     }
 }
 
-/// Plays the sound `id` at the listener.
+/// Plays the sound `id` in the middle (`at: None`).
 fn play(sounds: &mut MessageWriter<sfx::Play>, id: u32) {
     sounds.write(sfx::Play {
         sound: sfx::Of::Id(id),

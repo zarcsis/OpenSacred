@@ -7,18 +7,19 @@
 //! line still playing but at a normal hit, which stops that line, and at a death; it records the
 //! wait of its id. One line a creature.
 //!
-//! The hero speaks lines of its own too, MP3 samples by name (`0x693FE0`, #713), one at a time
+//! The hero speaks lines of its own too, samples by name (`0x693FE0`, #713), one at a time
 //! with the dialogues' voice-overs ([`NamedLine`], #1238): a battle cry at a combat art started
-//! at its order, one in three, one in two for the Gladiator and the Vampiress, surely after some
-//! arts' own cries (`art_sounds::battle_cry`), giving way to a line by name of the hero's own
-//! (#3938); its death's line; its refusal of an item it may not use ([`NotMine`], #1289); and its
-//! comments in the fight on one clock, which each comment that plays sets back to 0 (`+0xB7E8`,
-//! #1175; docs/re/sound.md, "The hero's comments"): a taunt at a boss's or a champion's hit while
-//! the hero's own grunt still sounds, the kind of the foe near it as it attacks, its kill and its
-//! hit, the hero hit near its death, a foe too weak or too strong for it, and the foes on the run
-//! ([`flight`], by the creatures' motions of their last 16 updates, [`Motions`], which the
-//! fights' music weighs too with the foes engaged, [`Engaged`]). The hero breathes, by its sound
-//! id, after a long walk, run or stand ([`breathe`]).
+//! at its order or after a walk to its distance (docs/decisions/sound.md, "Battle cry after a
+//! walk to the art's distance"), one in three, one in two for the Gladiator and the Vampiress,
+//! surely after some arts' own cries (`art_sounds::battle_cry`), giving way to a line by name of
+//! the hero's own (#3938); its death's line; its refusal of an item it may not use ([`NotMine`],
+//! #1289); and its comments in the fight on one clock, which each comment that plays sets back
+//! to 0 (`+0xB7E8`, #1175; docs/re/sound.md, "The hero's comments"): a taunt at a boss's or a
+//! champion's hit while the hero's own grunt still sounds, the kind of the foe near it as it
+//! attacks, its kill and its hit, the hero hit near its death, a foe too weak or too strong for
+//! it, and the foes on the run ([`flight`], by the creatures' motions of their last 16 updates,
+//! [`Motions`], which the fights' music weighs too with the foes engaged, [`Engaged`]). The hero
+//! breathes, by its sound id, after a long walk, run or stand ([`breathe`]).
 //!
 //! A voice plays at the volume of its place, lowered with the distance from the hero and panned
 //! by its side as the original places it (`sfx::placed_by`, `0x678260`); a line by name, the hero's,
@@ -72,7 +73,7 @@ pub const FAINTS: u8 = 0xFE;
 const FAINTS_WAIT_LONGER: [u32; 3] = [224, 361, 368];
 
 /// The share of its most health under which a hit's line is `CRITICALHIT` (`0x532161`: the
-/// record's `+0x2C` below 26, **hypothesis**: its health in per cent).
+/// record's `+0x2C`, health in per cent, below 26).
 const CRITICAL: u32 = 26;
 
 /// The Vampiress's profiles by day, one of the two at random, and her night form's, which the
@@ -283,8 +284,8 @@ const CRIES_ONE_IN_TWO: [u32; 3] = [2, 6, 7];
 /// The hero's cries at a critical hit (`SOUND_FX_HERO_CRITICALHIT01`, `02`).
 const HERO_CRIES: [u32; 2] = [16301, 16302];
 
-/// The hero makes a combat art: its battle cry, one in three, one in two for the Gladiator, or
-/// surely after the art's own cry (`0x4FD0F0`, `art_sounds`).
+/// The hero makes a combat art: its battle cry, one in three, one in two for the Gladiator and
+/// the Vampiress, or surely after the art's own cry (`0x4FD0F0`, `art_sounds`).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BattleCry {
     pub hero: Entity,
@@ -443,8 +444,8 @@ impl Speak {
     }
 }
 
-/// The line a creature speaks, while it plays, and whether it is a hero's line by name (the
-/// original's MP3 lines, `0x693FE0`).
+/// The line a creature speaks, while it plays, and whether it is a hero's line by name
+/// (`0x693FE0`).
 #[derive(Component)]
 pub(crate) struct Speaking(pub(crate) Handle<AudioInstance>, pub(crate) bool);
 
@@ -597,7 +598,8 @@ impl Voices {
     }
 
     /// The idle noise of `creature` at this tick, if the rolls give one, of its profile's group
-    /// `group`: the sound id, its file, its wait and what it adds to the rate's factor.
+    /// `group`: the sound id, its file, its wait and what it adds to the rate's factor; a failed
+    /// roll stays silent (docs/decisions/sound.md, "Idle noise of a failed roll silent").
     fn idle_noise(
         &mut self,
         sfx: &mut Sfx,
@@ -1077,7 +1079,8 @@ fn speak(
             continue;
         }
         let rate = rate(sfx.roll(10), 0.0);
-        // A line by name in the middle at the speech's level alone (#4009), the others placed at
+        // A line by name in the middle at the speech's level alone (#4009; music kept at its
+        // level, docs/decisions/sound.md, "Music kept under lines by name"), the others placed at
         // their speaker.
         let (volume, pan) = if line.named {
             sfx::IN_THE_MIDDLE
@@ -1159,7 +1162,8 @@ pub(crate) struct Motions {
 }
 
 /// The most records the first list holds (`+0xDA4`, its count `+0xAF34`): a foe that comes within
-/// the reach while it is full is not listed (`0x684253`).
+/// the reach while it is full is not listed (`0x684253`; idle noises themselves are rolled
+/// without list limits, docs/decisions/sound.md, "Idle noises' lists unlimited").
 const RECORDS: usize = 32;
 
 /// The motions' classes (`0x679040`).
@@ -1453,7 +1457,8 @@ fn flight(
     let now = time.elapsed_secs_f64();
     let hero_at = at.translation();
     // A rider's class is its horse's stand, walk or run, whatever it does (the case of a slot
-    // named `MOTION_H`, `0x68C1A6`, #3332).
+    // named `MOTION_H`, `0x68C1A6`, #3332), for the hero alone (docs/decisions/sound.md, "Riding
+    // motion substitution for the hero alone").
     let class = match (striking && !rides, body.moving()) {
         (true, _) => STRIKES,
         (false, Some(hero::Gait::Walk)) => WALKS,
@@ -1474,7 +1479,7 @@ fn flight(
         }
         let place = at.translation();
         // A record within the reach alone, dropped beyond it and made anew as it comes back
-        // (`0x69CB23`).
+        // (`0x683964`–`0x683B65`).
         if !sfx::within_reach(place, Some(hero_at)) {
             if motions.is_some() {
                 commands.entity(creature).remove::<Motions>();
@@ -1772,7 +1777,8 @@ fn play_breath(
 /// The creatures near the hero make their idle noises at the world's tick, after their records'
 /// states are kept ([`flight`]): those not hostile to it of their profile's group 0, those hostile
 /// of their state's group, none while they cast or die ([`idle_group`]; a creature of no record
-/// yet at rest); the noise plays as the voices do, at the volume of its place and its own rate.
+/// yet at rest), rolled without list limits (docs/decisions/sound.md, "Idle noises' lists
+/// unlimited"); the noise plays as the voices do, at the volume of its place and its own rate.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -1823,6 +1829,7 @@ fn idle(
         let group = if hostile {
             idle_group(record.map_or(AT_REST, Motions::state))
         } else {
+            // Not followed (#6239): second-list murmurs wait for flag 2 clear, types 702–705 switch run on +0x8C == 1, and types 52/74/88/100–103 pick group via 0x678DA0.
             Some(IDLE)
         };
         let Some(group) = group.filter(|_| !speaks) else {

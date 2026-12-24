@@ -2292,6 +2292,9 @@ struct Crackles(Vec<CrackleLoop>);
 /// asking whether that fire has one already, so that four play at one fire as the original's do;
 /// each plays at its fire's place by its factor ([`volume_of`]), and stops when its fire goes or is
 /// further than 300.
+/// Places the fire loops at every frame (docs/decisions/sound.md, "Placed sounds placed again at
+/// every frame"), picking the nearest qualifying fire within [`NEAR`] (docs/decisions/sound.md,
+/// "Fire loops pick the nearest fire within 300").
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,

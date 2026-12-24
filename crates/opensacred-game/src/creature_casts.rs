@@ -217,6 +217,8 @@ fn begin(
             continue;
         }
         let slot = casts::clip(cast.spell, mind.creature, casts::dragon(mind.creature));
+        // Not followed (#6237): play creature cast lines from Voice::casts (0x51D438, 0x6852B0 special 1, ignoring id waits at 0x68B811).
+        // Not followed (#6243): play 0x51E110 cast sounds and 0x522480 act sounds for creature-cast spells.
         // Its cast's sights in its hands (`0x51E110`; `cast_sights`), on its clip's rate.
         sights.write(crate::cast_sights::CreatureCast {
             caster: entity,
@@ -312,6 +314,7 @@ fn act(
         } else if cast.spell == casts::DRAGON_FIRE {
             dragon_fire(&mut acts, &caster);
         } else if let Some(spelled) = spell_of(&acts, &caster) {
+            // Not followed (#6243): play 0x51E110 cast sounds and 0x522480 act sounds for creature-cast spells.
             match spelled.spell {
                 spells::FIREBALL => fireball(&mut acts, &caster, &spelled),
                 spells::WHIRLWIND | spells::SPLINTERS => fan(&mut acts, &caster, &spelled),

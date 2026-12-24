@@ -192,6 +192,7 @@ fn make(
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
     for (entity, unmade, resumed) in &unmade {
+        // Not followed (#6245): play 0x790CE0 object sounds (2065 for 1018, 2071 for 1019) when creatures spawn sera_sights.
         let Ok(at) = places.get(unmade.bearer) else {
             commands.entity(entity).despawn();
             continue;

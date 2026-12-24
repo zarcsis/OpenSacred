@@ -26,6 +26,8 @@ pub(super) struct Flame {
     pub(super) stopped: bool,
 }
 
+/// The fire spiral's `MAGE_FIRECIRCLE_LOOP` while it lives, which the first of its five flames
+/// alone starts (`cParticleSystem_fireCircle`, 790, `0x775DF0`, the event's `+0x38` 0).
 pub(super) const FIRE_CIRCLE_LOOP: u32 = 2019;
 /// Makes the fire spiral's [`spells::SPIRAL_FLAMES`] flames about `centre` on the level `on`
 /// (`0x523EDA`), the Mage's (`hero`) or a creature's (#4760), burning for the record's value 0 at

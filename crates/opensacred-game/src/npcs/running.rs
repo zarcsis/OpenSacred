@@ -1579,6 +1579,7 @@ pub(super) fn script_states(
             }
         }
         if !turned {
+            // Not followed (#6242): play container open/close sound (0x695800) and clip on scripted SetObjState/SetTriggerState.
             open_trigger(&mut npcs, &mut heights, &trigger, open);
         }
     }

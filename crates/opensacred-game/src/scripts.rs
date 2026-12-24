@@ -2709,7 +2709,8 @@ impl Host for Recorder<'_> {
                 Handled::Done
             }
             // A music by its name, crossfaded onto the peace stream or played once (`0x4ADAA0`,
-            // `0x4ADD60`); `PlayMusic`'s number is never read.
+            // `0x4ADD60`); `PlayMusic`'s first `0x0B` is unread and a second `0x0B` (absent in
+            // release trees) sets `playMusic`'s cut flag (`0x4ADD24`).
             "play_music" | "play_jingle" => {
                 if let Some(&music) = tags.texts("_01").first() {
                     let music = music.to_owned();

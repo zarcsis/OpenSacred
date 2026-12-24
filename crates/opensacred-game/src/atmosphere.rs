@@ -6,7 +6,7 @@
 //! docs/re/daynight.md). Where the choice gives none, the loop that plays stays. It plays on a
 //! channel of its own, rising as the music falls and falling as it rises, over the stream's
 //! crossfade of 7 s; in its phase the loop changes as soon as the place calls for another
-//! (**hypothesis**: the original chooses it again at each region's event). A loop left keeps its
+//! (docs/decisions/sound.md, "Peace stream's ambient and spot loops"). A loop left keeps its
 //! place in the fights' calm and comes back there, in the music's table of places, as the
 //! region's music does (`music::Music::leave`; docs/re/sound.md, "The tracks' places"; #3067).
 
@@ -69,7 +69,7 @@ fn leave_loop(
 }
 
 /// Plays the place's loop in the stream's ambient phase, where it was last left in calm, and lets
-/// it fall in the other.
+/// it fall in the other (docs/decisions/sound.md, "Music crossfades use Kira's linear tween").
 pub fn choose(
     mut atmosphere: ResMut<Atmosphere>,
     mut music: Option<ResMut<crate::music::Music>>,

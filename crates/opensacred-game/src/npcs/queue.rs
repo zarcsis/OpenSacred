@@ -1282,8 +1282,8 @@ pub(super) fn act_on(object: &str, open: bool) -> crate::scripts::ObjState {
 }
 
 /// A queued `PlaySound`'s sound of the id (the step `0x59ED41`): `playSFX` (`0x693510`) in the
-/// middle (the creature −1), at the rate's factor 0.5, its sample's own rate, and the volume 1,
-/// not the line by name (#1826).
+/// middle (the creature −1, `sfx::in_the_middle`), at the rate's factor 0.5, its sample's own
+/// rate, not the line by name (#1826).
 pub(super) fn queued_sound(id: u32) -> sfx::Play {
     sfx::Play {
         sound: sfx::Of::Id(id),

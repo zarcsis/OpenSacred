@@ -18,8 +18,9 @@
 //! whose blow lands; a whirlwind's bolt's before its own strike, whose blow the hold makes 0.
 //!
 //! The fall's voice line of one that falls unconscious (`0x6770E0`, `0x6852B0`) is not spoken,
-//! no hero's voice holding one (a companion's is `followers::faint`'s, #3087). Its butterflies are `knockouts`' (the
-//! object 874, #3023). It lies turned to its attacker, and its terror fells no creature
+//! no hero's voice holding one (docs/decisions/fight.md, "A knock-down's unconscious line and
+//! +0x2B7 bit 8"; a companion's is `followers::faint`'s, #3087). Its butterflies are `knockouts`'
+//! (the object 874, #3023). It lies turned to its attacker, and its terror fells no creature
 //! meanwhile (`fight::terrify`, #3079).
 
 use bevy::prelude::*;

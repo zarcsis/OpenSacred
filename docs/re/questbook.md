@@ -177,6 +177,7 @@ Since #3609 each picture fades as "Per vertex" above tells (`minimap::blacks`, `
 ## Sounds and keys
 
 - Every show and hide plays `UI_QUESTBOOK_CLOSE01` (`(14, 2, 8)`, 7104); a tab's or a chapter's selection `UI_QUESTBOOK_TURN01` (`(14, 2, 9)` and `(14, 2, 10)`, 7106), so a show plays both, and a tab's click `TURN01` twice.
+  Page arrows play `UI_QUESTBOOK_TURN01` (`7106`) with no button click (`7000`) of their own (**seen**, docs/re/evidence/sound.md, "Button clicks in game and in the menus").
 - L (`0x757840`) shows and hides it, unless the world map or another of the manager's windows shows; the taskbar's `UI_TB_BOOK` (594, 705) too.
 - Esc closes the world map first, else the book, else the inventory, else the other windows, else opens the menu over the game (`0x7572C0`).
 - The book's show hides the inventory; the inventory's show hides the book (docs/re/inventory.md).

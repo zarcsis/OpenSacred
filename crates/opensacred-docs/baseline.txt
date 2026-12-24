@@ -7,7 +7,6 @@ row docs/decisions/drawing.md 11
 row docs/decisions/interface.md 19
 row docs/decisions/items.md 3
 row docs/decisions/models.md 11
-row docs/decisions/sound.md 12
 row docs/decisions/spawning.md 3
 address crates/opensacred-convert/src/idle_noises.rs 2
 address crates/opensacred-convert/src/netscript.rs 1
@@ -28,7 +27,6 @@ address crates/opensacred-game/src/bodies.rs 6
 address crates/opensacred-game/src/bolts.rs 4
 address crates/opensacred-game/src/bonus_list.rs 2
 address crates/opensacred-game/src/breath.rs 2
-address crates/opensacred-game/src/busy_dialog.rs 1
 address crates/opensacred-game/src/carried.rs 1
 address crates/opensacred-game/src/choice.rs 1
 address crates/opensacred-game/src/cinema.rs 4
@@ -45,7 +43,7 @@ address crates/opensacred-game/src/dwarf_greeds.rs 1
 address crates/opensacred-game/src/effects.rs 1
 address crates/opensacred-game/src/elf_sights.rs 2
 address crates/opensacred-game/src/fade_points.rs 1
-address crates/opensacred-game/src/fight.rs 5
+address crates/opensacred-game/src/fight.rs 4
 address crates/opensacred-game/src/foe_panel.rs 4
 address crates/opensacred-game/src/followers.rs 2
 address crates/opensacred-game/src/forge.rs 2
@@ -257,7 +255,6 @@ phrasing docs/re/objects.md 12
 phrasing docs/re/questbook.md 34
 phrasing docs/re/saves.md 35
 phrasing docs/re/sets.md 23
-phrasing docs/re/sound.md 135
 phrasing docs/re/spawning.md 36
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 11
@@ -395,7 +392,6 @@ line docs/re/objects.md 8
 line docs/re/questbook.md 39
 line docs/re/saves.md 35
 line docs/re/sets.md 26
-line docs/re/sound.md 140
 line docs/re/spawning.md 22
 line docs/re/traces.md 1
 line docs/re/trade.md 8
@@ -425,7 +421,7 @@ seen docs/re/objects.md 2
 seen docs/re/questbook.md 23
 seen docs/re/saves.md 19
 seen docs/re/sets.md 6
-seen docs/re/sound.md 41
+seen docs/re/sound.md 5
 seen docs/re/spawning.md 6
 seen docs/re/traces.md 1
 seen docs/re/trade.md 10

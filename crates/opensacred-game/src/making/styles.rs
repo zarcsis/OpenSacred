@@ -271,6 +271,7 @@ impl Parts<'_, '_> {
 
     /// The hero's strike of its art in play on a target, at the art's factor and level.
     pub(super) fn hit(&self) -> impl Fn(Entity, &Playing) -> fight::Hit + use<> {
+        // Not followed (#6238): emit Blow::Swing (0x4EA6FD in 0x4EA3F0) for combat arts' and creature special strikes' hits within reach.
         let hero = self.hero;
         move |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,
