@@ -641,7 +641,9 @@ pub fn alternate(
 
 /// Plays on the music's channel what the stream asks of it ([`wanted`]): a track that changes
 /// crossfades over 7 s using Kira's linear tween (docs/decisions/sound.md, "Music crossfades use
-/// Kira's linear tween"), the one before falling as the new one rises, both linear, but a fight's
+/// Kira's linear tween"), following sector crossings even during a running crossfade or jingle
+/// (docs/decisions/sound.md, "Peace track follows sector crossings during crossfades and
+/// jingles"), the one before falling as the new one rises, both linear, but a fight's
 /// music, which cuts in at once; the tracks loop. The track left keeps its place in calm (spot
 /// loops too, docs/decisions/sound.md, "Peace stream's ambient and spot loops"), and a crossfade
 /// opens the new one where it was so left (`0x69498E`, `0x694F28`; #3067); a cut opens it at its

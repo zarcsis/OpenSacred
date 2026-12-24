@@ -228,3 +228,118 @@ The claims it bears: docs/re/sound.md, "The interface".
 Out of a game, seen the same way: the options window's Cancel clicks; the main menu's entries, the choice of the hero's Back and its difficulty's drop-down button play nothing of their own.
 
 The claims it bears: docs/re/sound.md, "The interface".
+
+## Hurled weapon and mid-flight bow swap impact sounds
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Gladiator's new game of the Ancaria campaign on bronze at 3295,2529 and 3296,2550 (Bellevue, `god on`).
+
+- Traced: `0x56B35C` (`eax`, resolved `cWeapon3D*`), `0x56B5F8` (`eax`), `0x5320D0` (`[esp+0x48]`, resolved weapon type), `0x532737` (`[esp+0x48]`) and `playSFX` (`0x693510`).
+- **Hurled weapon (1013)**: with only starting sword type 7900 (id 18) in slot 13 and slot 12 empty, `arts learn 1013 1`, `arts ready` and `arts make 1013` threw id 18 (leaving slot 13 empty).
+  At impact (frame 61541), `0x56B35C` returned non-null `0x2B313C00`, `0x5320D0` received weapon type 7900, and `0x693510` played 603 (`SOUND_FX_SWORD_HIT04`) at the struck goblin.
+- **Mid-flight bow swap**: with bow type 7902 (id 1513) in slot 12, clicking an immortal level-1 skeleton at +7,+0 fired an arrow (`playSFX` 504 `SOUND_FX_BOW_SHOOT02` at frame 53148); 0.28 s later `wear 7900` equipped sword id 1516 into slot 13 while the arrow was still flying.
+  At impact (frame 53168), `0x5320D0` received weapon type 7902 (object id 1513) and `0x693510` played 500 (`SOUND_FX_BOW_HIT01`) at the target, not a sword hit.
+
+The claims it bears: docs/re/sound.md, "The fight's sounds".
+
+## Water ripples kept on a bridge over WATERA
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3358,2566 (sector 52,40, `liquids = (1, 3)`, walkable `WATERA` `0x90` bridge cell with heights 15,15,15,15 and standing 2,3,3,2).
+
+- Traced: `0x639687` (`ebx`, `[esp+0x1c]`, `[esp+0x20]`, creature id `[esp+0x1ac]`) and `0x6397C7` (same slots after the bridge and drained-basin checks).
+- Walking across 3358,2566 to 3360,2566 and back reached `0x639687` three times for the hero (id 1) with nature `0x90` and a 20-byte (5-entry) ripple texture vector (`0x2AF18E08..0x2AF18E1C`, `0x1C4DDDF8..0x1C4DDE0C`, `0x2515FA08..0x2515FA1C`).
+- Immediately after at `0x6397C7`, `ebx` was `0x70` (`BRIDGE`) while `[esp+0x1c]..[esp+0x20]` still held the exact same 5-entry ripple vector (20 bytes), entering `0x639822` with ripples non-empty.
+
+The claims it bears: docs/re/sound.md, "Footprints"; docs/re/drawing.md, "The footprints".
+
+## Crossing a music border during a crossfade
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze (day, music phase `+0x698` = 3).
+
+- Traced: `0x6824E6` (`i16` at `ebp+0x698`, `hex` at `ebp+0x64`), `0x694510` (`playMusic`), `0x696A90` and `0x694FE0`.
+- Teleporting to Bellevue (3296,2528, frame 24509) reached `0x6824E6` with `(+0x698 = 3, +0x64 = 0x3)` and called `0x694510`.
+- Teleporting 0.8 s later to Porto Vallum (2200,3200, frame 24553) reached `0x6824E6` with `(3, 0x3)` and called `0x694510`, starting a 7 s crossfade (`+0x64 = 0x7`, bit 2 set).
+- Teleporting 0.8 s later to Silver Creek (3440,2703, frame 24598) reached `0x6824E6` with `(3, 0x7)` and called neither `0x694510` nor `0x696A90`, leaving the previous track playing.
+
+The claims it bears: docs/re/sound.md, "The peace stream's alternation".
+
+## UI, potion, and PlaySound volumes across zooms 0.5 and 2.0
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3443,2703 (`SFXVOLUME : 64`, `+0x78` = 0.5).
+
+- Traced: `0x693510` (`playSFX`, all 9 arguments) and `mss32.dll!_AIL_set_sample_volume_pan@12` (`sample, volume, pan`).
+- At `zoom 0.50` (`+0x84` = 0.5, where `(+0x84 + 0.25) × +0x78` = 0.375):
+  - `ui press UI_WND_TASKBAR UI_TB_INVENTORY` (open and close): `playSFX` passed `placed = 0, object = -1` for 7000 and 7112; `AIL_set_sample_volume_pan` received `(0.5, 0.5)` on every call.
+  - Drinking a healing potion (`Space`): `playSFX` passed `placed = 0, object = -1` for 7001; `AIL_set_sample_volume_pan` received `(0.5, 0.5)`.
+  - `script D1Dorf_Soundkommt2` (`PlaySound`): `playSFX` passed `placed = 0, object = -1` for 19354; `AIL_set_sample_volume_pan` received `(0.5, 0.5)`.
+  - Walking 2 cells (`placed = 1, object = 1`, footsteps 1030/1032): `AIL_set_sample_volume_pan` received zoom-scaled 0.45917 / 0.46000.
+- At `zoom 2.00`: `UI_TB_INVENTORY` (7000, 7112), healing potion (7001) and `D1Dorf_Soundkommt2` (19354) all passed `placed = 0, object = -1` and called `AIL_set_sample_volume_pan` with the same `(0.5, 0.5)`.
+
+The claims it bears: docs/re/sound.md, "The effects' volume (`0x677A60`)".
+
+## Hero death silent at SOUNDQUALITY 0
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Gladiator's new game of the Ancaria campaign on bronze at 3295,2529 (Bellevue, sector 51,39, outside the indoor arena), after setting low sound quality (`SOUNDQUALITY : 0`) in Options and pressing OK.
+
+- Traced: `0x6852B0`, `0x6852E2` (`i16` at `esi+0x82`), `0x694FE0` and `0x693FE0`.
+- With `god off`, `heal --to 1` and a level-60 hostile skeleton (`spawn 32 --at +1,+0 --hostile --level 60`), the Gladiator died at frame 53542 (health 0/147): `0x6852E2` logged `(0)` (`+0x82 == 0`) immediately before `0x6852B0(..., 2, 1, 7)` (Gladiator, hero id 1, group 7 `DEATH`).
+- Neither `0x694FE0` (`MUSIC_DEATH`, 6505) nor `0x693FE0` (`ENEMYKILLME`) was called.
+
+The claims it bears: docs/re/sound.md, "The quality (`SOUNDQUALITY`)".
+
+## Wood Elf steps play male profile 102
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3440,2703.
+
+- Traced: `0x68EB90` (`playFootstep`) and `0x4261D0` (`pickSound`, with return value).
+- Walking 3 cells (`go +3,+0`) called `0x68EB90` for the hero (id 1) four times (frames 10372, 10372, 10382, 10398); each call invoked `0x4261D0(102, 6)` returning 1030 or 1032 (`footsteps_hero_male`, sand/kies group 6), never profile 103 (`footsteps_hero_female`).
+
+The claims it bears: docs/re/sound.md, "The other creatures' footsteps".
+
+## Companion click lines play on every silent click
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3440,2703.
+
+- Traced: `0x67E645` (`+0xB7E0`, type `[esp+0xe0]`, object id `[esp+0xe8]`), `0x67E6F1` (`edi` = `rand() % 4`, type) and `0x693FE0` (line name).
+- Spawned peaceful type 361 (id 1377) at +3,+0, hired it (`hire 1377`) and held it still (`hold 1377 on --seconds 120`).
+- Six consecutive left clicks on 1377 (spaced 3.9 s apart so `+0xB7E0 == -1`) reached `0x67E645: (-1, 361, 1377)` and played a line 6 out of 6 times (`0x67E6F1` rolls 3, 2, 2, 3, 3, 2 → `SOUND_FX_GARGADUKNQ_HIRELING_ONCLICK04`, `03`, `03`, `04`, `04`, `03`), ruling out a 1-in-4 chance gate (`(1/4)^6 = 1/4096`).
+
+The claims it bears: docs/re/sound.md, "The hero's comments".
+
+## APPROACHQLOC posts on every sub-cell step for log entry 0
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3434,2702 (near main quest 1's compass target at log index 0).
+
+- Traced: `0x67D1D0` (`APPROACHQLOC` case in `0x67A7A0`).
+- Walking a single cell (`go +1,+0`, 3434,2702 → 3435,2702) invoked `0x67D1D0` on 16 consecutive frames (frames 32055 through 32070) during sub-cell movement within the step, confirming both that `0x593CE0` tests `APPROACHQLOC` on sub-cell steps and that log index 0 never latches `0xAD4400`.
+
+The claims it bears: docs/re/sound.md, "The hero's comments".
+
+## SetOnKill completion notice is silent
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3440,2703.
+
+- Traced: `0x4AA630` (`SetOnKill` handler) and `playSFX` (`0x693510`).
+- Ran `script btn_accept_10252_start` (registering `SetOnKill` for type 691, count 1), spawned hostile type 691 (`spawn 691 --at +2,+0 --hostile`, id 1019) and killed it (`kill 6`).
+- At frame 24773, `0x4AA630(0xAACF80, 691, ...)` ran and triggered `ok_10252` with zero `playSFX(7000)` calls.
+
+The claims it bears: docs/re/sound.md, "Scripts and notices"; docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`".
+
+## Options sound quality clicks in 2D mode
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in `UI_WND_OPTIONS` opened from the main menu (`SOUNDQUALITY : 1`, 2D active `+0x80 == 0`, 3D radio hidden with no 3D provider).
+
+- Traced: `playSFX` (`0x693510`) and `0x6780C0`.
+- Clicking the low-quality radio at (912, 348) (frame 7514) played 7000 (`UI_CLICK01`) once; clicking the medium-quality radio at (912, 385) (frame 7532) played 7000 once; clicking Cancel at (648, 664) (frame 7549) played 7000 once and returned to the main menu.
+
+The claims it bears: docs/re/menus.md, "The options window (`UI_WND_OPTIONS`, `cUI_Options`)"; docs/re/sound.md, "The interface".
+
+## All five Esc menu entries play no click
+
+**Seen** 2026-12-24 for #6206 under the driver (`--mute`, docs/03 §3.8), in a Wood Elf's new game of the Ancaria campaign on bronze at 3443,2703.
+
+- Traced: `playSFX` (`0x693510`), `cUI_EscMenu::show` (`0x6BB6C0`) and `0x6847B9` (`i16` at `ebp+0x698`, window id `[esp+0xe0]`, shown `[esp+0xe4]`).
+- Pressing Escape to open `UI_WND_ESCMENU` reached `0x6847B9: (2, 16, 1)` (`+0x698` = 2) and played 7000 (`UI_CLICK01`) once on every opening (frames 10503, 10607, 10726, 10857, 10987, 14815, 14899).
+- Pressing `UI_ESC_CONTINUE` (frame 14860) and pressing Escape to close (frame 14924) each reached `0x6847B9: (1, 16, 0)` (`+0x698` = 1) and played zero 7000 clicks.
+- Pressing `UI_ESC_OPTIONS`, `UI_ESC_SAVE`, `UI_ESC_EXPORT` and `UI_ESC_QUIT` each played zero 7000 clicks (`UI_ESC_EXPORT` played only 7017 `UI_MENUBURN` on frame 10909 as `UI_CHARACTER` opened).
+
+The claims it bears: docs/re/sound.md, "The interface"; docs/re/menus.md, "The menu over a game (Esc)".

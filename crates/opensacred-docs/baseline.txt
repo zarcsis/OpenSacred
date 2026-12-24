@@ -87,7 +87,7 @@ address crates/opensacred-game/src/plant_healings.rs 1
 address crates/opensacred-game/src/purchase.rs 2
 address crates/opensacred-game/src/quest_book.rs 4
 address crates/opensacred-game/src/rank_symbols.rs 3
-address crates/opensacred-game/src/remarks.rs 5
+address crates/opensacred-game/src/remarks.rs 4
 address crates/opensacred-game/src/rewards.rs 1
 address crates/opensacred-game/src/riding.rs 3
 address crates/opensacred-game/src/ripples.rs 3
@@ -107,7 +107,7 @@ address crates/opensacred-game/src/stables.rs 4
 address crates/opensacred-game/src/stashes.rs 1
 address crates/opensacred-game/src/statistics.rs 11
 address crates/opensacred-game/src/tables.rs 1
-address crates/opensacred-game/src/talk.rs 3
+address crates/opensacred-game/src/talk.rs 1
 address crates/opensacred-game/src/tooltip/lines.rs 1
 address crates/opensacred-game/src/town_stash.rs 1
 address crates/opensacred-game/src/trade_frame.rs 1

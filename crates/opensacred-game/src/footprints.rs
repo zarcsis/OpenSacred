@@ -113,6 +113,8 @@ fn lay(
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
     for step in steps.read() {
+        // Bridges over water read as `BRIDGE` and lay no ripples (docs/decisions/sound.md,
+        // "No water ripples on bridges over water").
         let Some(print) = heights
             .step_nature(step.at.x, step.at.z)
             .and_then(Print::of)

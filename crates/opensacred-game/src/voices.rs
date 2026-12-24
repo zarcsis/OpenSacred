@@ -163,8 +163,8 @@ const MONSTERS: [&str; 13] = [
 
 /// What the type's name `name` makes of a creature for `ENEMYTYPE` (`0x686254`, the names of
 /// `0x43CED0` searched for parts, in this order): a soldier of none of Demordrey's types is a
-/// deserter only by a shown name that holds the German `desertiert`, which the English text never
-/// does (**hypothesis**), and the search ends at it with no line.
+/// deserter only by a shown name that holds the German `desertiert` (`0x686938`), which the
+/// English text never does, and the search ends at it with no line.
 fn named(name: &str) -> Option<Named> {
     let has = |parts: &[&str]| parts.iter().any(|part| name.contains(part));
     let foe = if has(&["TYPE_NPC_ORC_"]) {

@@ -491,6 +491,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
     Then the function, found by its name case aside (`0x460590`), runs through the runner (`0x46BA90`, a quest's only while it is set up) and the entry is taken out.
   A network game's branch counts alike and shows the line of the end alone.
   **Seen**: partial `SetOnKill` kills show stacked count info lines and a final kill shows text 17631 alone (docs/re/evidence/netscript.md, "SetOnKill info lines for partial and final kills").
+  Unlike `InfoPlayer` mode 3, neither `0x4AA630`, `0x4AAAE0` nor `0x6194CE` plays `UI_CLICK01` (7000) (**confirmed** by code; **seen**, docs/re/evidence/sound.md, "SetOnKill completion notice is silent").
 - A pickup counts the item's type (`0x4AAAE0`, from `cCreature::pickupItem` at `0x558175`), but an item of `+0x14` bit `0x4000`: first every entry whose type is a creature's takes the item of that creature's `SetDrop` (`+0x762C`).
   Then the item's entry counts down as a kill's does, and an item counted is kept among the main quest's items and destroyed (docs/re/items.md, "What becomes of the item").
 - The Seraphim's tree has 13 `SetOnKill`s and 17 `SetOnCollect`s.
@@ -646,6 +647,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
   The regions' atmospheres are the interpreter's array `+0x7750`, updated on an inverted `atmo_rg` test by `SetVar` (`0x49B441`), `IncVar` (`0x49CAB8`, `0x49CAC1`), `DecVar` (`0x49D04E`) and `RndVar` (`0x49D64D`) (**confirmed** by code).
   Every variable not starting with `atmo_rg` updates slot `atoi(name + 7)` clamped to `0..149` (the add-on's `atmos_rg<n>` variables parse from byte 7, while no variable in the nine Underworld campaign trees parses to `50..=69`; only `eisrune61` in Ancaria's trees and `Addon/NetScript` parses to 61).
   So in the Underworld campaign every slot in `50..=69` stays 0, keeping chapter 1 and `k` at 1 (**confirmed** on the data).
+  In `Addon/NetScript`, killing the Ancaria Ice Dragon runs `IncVar eisrune61 1`, incrementing `+0x7750[61]` to 1 and shifting Underworld region 61's `k` from 1 to 2 (**confirmed** on the data).
 
 ### The talks' binds and `SelfTriggerQuest<n>`
 

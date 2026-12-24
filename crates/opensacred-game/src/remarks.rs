@@ -524,8 +524,9 @@ fn land(
         .filter(|&(before, placed)| before != cell && placed == body.placed())
         .map(|(before, _)| before);
     // The newest quests' places (`0x593CE0`): the main quest's, else the side quest's, within
-    // 1,500 on both axes; posted while the latch holds no entry, which the log's first entry
-    // leaves so.
+    // 1,500 on both axes, skipping finished and unpinned quests (docs/decisions/sound.md, "Quest
+    // approach remarks skip finished and unpinned quests"); posted while the latch holds no entry,
+    // which the log's first entry leaves so.
     if stepped.is_some() {
         let near = scripts.as_ref().and_then(|live| {
             [Marker::Main, Marker::Side].into_iter().find_map(|marker| {
