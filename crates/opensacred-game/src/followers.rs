@@ -1644,7 +1644,7 @@ fn faint(
     fallen: Query<(Entity, &Follower, &Dies), (Added<Dies>, With<RisesAgain>)>,
 ) {
     for (entity, follower, dies) in &fallen {
-        if dies.fallen || !heroes.contains(follower.master) {
+        if dies.fallen || dies.sudden || !heroes.contains(follower.master) {
             continue;
         }
         debug!("followers: {entity} falls unconscious");
@@ -3206,6 +3206,35 @@ mod tests {
         assert!(
             app.world().get::<Walk>(escort).is_none(),
             "escorted follower must not step off when only a BFS detour exists"
+        );
+    }
+
+    #[test]
+    fn sudden_death_of_rising_follower_plays_no_faint_or_butterflies() {
+        let mut app = App::new();
+        app.add_message::<crate::voices::Speak>()
+            .add_systems(Update, faint);
+        let hero = app.world_mut().spawn(Body::standing()).id();
+        let mut dies = Dies::default();
+        dies.sudden = true;
+        let sudden = app
+            .world_mut()
+            .spawn((Follower::of(hero), RisesAgain, dies))
+            .id();
+        app.update();
+        let spoken: Vec<_> = app
+            .world_mut()
+            .resource_mut::<bevy::prelude::Messages<crate::voices::Speak>>()
+            .drain()
+            .collect();
+        assert!(spoken.is_empty(), "sudden death spoke: {spoken:?}");
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::knockouts::Unmade>()
+                .iter(app.world())
+                .count(),
+            0,
+            "sudden death spawned knockout butterflies for {sudden}"
         );
     }
 }

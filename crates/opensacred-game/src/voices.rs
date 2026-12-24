@@ -44,7 +44,7 @@ use bevy::log::debug;
 use bevy::prelude::{
     Added, App, AssetServer, Assets, Commands, Component, Entity, GlobalTransform, Handle, Has,
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, Mut, Plugin, Query, Res, ResMut,
-    Resource, Time, Update, Vec3, With, Without, World,
+    Resource, Time, Update, Vec2, Vec3, With, Without, World,
 };
 use bevy_kira_audio::MainTrack;
 use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioInstance, AudioTween};
@@ -445,9 +445,16 @@ impl Speak {
 }
 
 /// The profile voice line a creature speaks (`+0x34`, `MainTrack`), while it plays; lines by name
-/// (`+0xB7E0`, `Speech`) are held independently by [`NamedLine`].
+/// (`+0xB7E0`, `Speech`) are held independently by [`NamedLine`]. Kept only for first-list
+/// creatures (the hero and hostile creatures, `0x678980`, `0x678AF0`).
 #[derive(Component)]
 pub(crate) struct Speaking(pub(crate) Handle<AudioInstance>);
+
+/// The idle noise a peaceful creature of the second list plays (`+0x1ED8`, `MainTrack`), kept
+/// separate from [`Speaking`] so peaceful creatures' fight voices (`voices::speak`) and second-list
+/// idle noises (`voices::idle`) do not block or interrupt each other (`0x678E40`).
+#[derive(Component)]
+pub(crate) struct IdleSpeaking(pub(crate) Handle<AudioInstance>);
 
 /// The line by name that plays: the sound manager's one at a time (`0x693FE0`, `+0xB7E0`), which
 /// the hero's lines by name and the dialogues' voice-overs (`talk`) share, so that each stops the
@@ -860,10 +867,10 @@ fn speak(
     ),
     settings: Option<Res<crate::settings::Settings>>,
 ) {
-    // At the lowest sound quality no creature's voice and no fight comment (`0x6852E2`).
+    // At the lowest sound quality no creature's voice and no fight comment (`0x6852E2`); hero
+    // battle cries (`0x6828E0`) do not check `SOUNDQUALITY`.
     if crate::settings::low_sound(settings.as_deref()) {
         lines.clear();
-        cries.clear();
     }
     let now = time.elapsed_secs_f64();
     let the_hero = heroes.iter().next();
@@ -991,7 +998,14 @@ fn speak(
             continue;
         };
         let waiting = voices.waits.get(&id).is_some_and(|&until| until > now);
-        let play = play(line.group, playing(&sounding, speaking), waiting);
+        // Only first-list creatures (the hero and hostile creatures) count as speaking in
+        // `0x6852B0` (`0x678980`, `0x678AF0`); peaceful creatures never give way or interrupt.
+        let first_list = is_hero || mind.is_some_and(|m| m.hostile());
+        let play = play(
+            line.group,
+            first_list && playing(&sounding, speaking),
+            waiting,
+        );
         if play != Play::GivesWay {
             said.push(Said {
                 speaker: line.speaker,
@@ -1049,20 +1063,25 @@ fn speak(
     }
     let mut started: HashMap<Entity, Handle<AudioInstance>> = HashMap::new();
     for line in said {
-        let Ok((at, _, _, speaking, _)) = speakers.get(line.speaker) else {
+        let Ok((at, mind, is_hero, speaking, _)) = speakers.get(line.speaker) else {
             continue;
         };
+        let first_list = is_hero || mind.is_some_and(|m| m.hostile());
         if !line.named {
-            let current = started
-                .get(&line.speaker)
-                .or_else(|| speaking.map(|s| &s.0));
             match line.play {
                 Play::GivesWay => continue,
-                Play::Plays if current.is_some_and(|handle| sounding.sounds(handle, &*audio)) => {
-                    continue;
+                Play::Plays if first_list => {
+                    let current = started
+                        .get(&line.speaker)
+                        .or_else(|| speaking.map(|s| &s.0));
+                    if current.is_some_and(|handle| sounding.sounds(handle, &*audio)) {
+                        continue;
+                    }
                 }
-                Play::Plays | Play::Over => {}
-                Play::Interrupts => {
+                Play::Interrupts if first_list => {
+                    let current = started
+                        .get(&line.speaker)
+                        .or_else(|| speaking.map(|s| &s.0));
                     if let Some(handle) = current {
                         sounding.stop(handle);
                         if let Some(mut old) = instances.get_mut(handle) {
@@ -1070,6 +1089,7 @@ fn speak(
                         }
                     }
                 }
+                Play::Plays | Play::Over | Play::Interrupts => {}
             }
         }
         // Silent where it lies beyond its hearing, but within the records' reach (#3344).
@@ -1116,10 +1136,11 @@ fn speak(
             line.speaker, line.id
         );
         // A line by name stops the one that plays, a dialogue's voice-over too, without touching
-        // the creature's profile voice channel (`Speaking`, `+0x34`).
+        // the creature's profile voice channel (`Speaking`, `+0x34`). Only first-list creatures
+        // record `+0x34` (`0x678980`).
         if line.named {
             named_line.name((&mut instances, &mut sounding), Some(instance), true);
-        } else {
+        } else if first_list {
             started.insert(line.speaker, instance.clone());
             commands.entity(line.speaker).insert(Speaking(instance));
         }
@@ -1143,23 +1164,32 @@ fn rate(roll: f32, higher: f32) -> f32 {
 /// while it stands within the records' reach of the hero, 1,200 pixels (`sfx::within_reach`): its
 /// motions over its last 16 updates (`0x679040`), by its motion's class, the stand, the walk, the
 /// run, the defence, the strike and the cast (`MOTION_IDLE` 0, `WALK` 1, `RUN` 2, `DEFEND` 3,
-/// `ATTACK` 4, `CAST` 5), at first the stand's; where it stood at the last, the direction of its last step, and its state
-/// ([`Motions::state`]).
+/// `ATTACK` 4, `CAST` 5), at first the stand's; its facing projected into 2:1 screen pixels; and
+/// its state ([`Motions::state`]).
 #[derive(Component, Default)]
 pub(crate) struct Motions {
     classes: [u8; 16],
     at: usize,
-    last: Option<Vec3>,
-    /// Its move since the last update, along the ground.
-    moved: Vec3,
-    /// The direction of its last step along the ground, kept while it stands (`+0x20`, the sound
-    /// event (6, 3) of each step).
-    heading: Vec3,
+    /// The creature's facing projected into 2:1 screen pixels (`+0x20`–`+0x28`, updated on every
+    /// tick by sound event `(6, 3)`, `0x5941A0`, `0x683BB9`).
+    heading: Vec2,
     /// Its state (`+0x18`, [`next_state`]), 0 for a new record.
     state: u8,
     /// Its coming into the list, counted: the list keeps its records in the order they came, a
     /// new one at its end (`0x684253`–`0x6842A3`), which no sort changes.
     arrived: u64,
+}
+
+/// Projects a ground vector onto the original's 2:1 screen-pixel axes (`48·(x − z)` right,
+/// `24·(x + z)` down) as a unit vector, or zero when the ground vector is zero.
+fn screen_dir(world: Vec3) -> Vec2 {
+    Vec2::new(48.0 * (world.x - world.z), 24.0 * (world.x + world.z)).normalize_or_zero()
+}
+
+/// The ground facing vector of an entity's `GlobalTransform`: models face `+X` in their bind pose
+/// (`hero::facing`).
+fn facing_of(at: &GlobalTransform) -> Vec3 {
+    at.right().as_vec3().with_y(0.0)
 }
 
 /// The most records the first list holds (`+0xDA4`, its count `+0xAF34`): a foe that comes within
@@ -1225,35 +1255,35 @@ const HERO_RUNS_ABOVE: usize = 70;
 const DIES_BELOW: u64 = 1;
 
 impl Motions {
-    /// Keeps the class of this update and the move from the last ([`Self::step`]).
-    fn push(&mut self, class: u8, at: Vec3) {
+    /// Keeps the class of this update and the creature's facing ([`Self::step`]).
+    fn push(&mut self, class: u8, facing: Vec3) {
         self.classes[self.at] = class;
         self.at = (self.at + 1) % self.classes.len();
-        self.step(at);
+        self.step(facing);
     }
 
-    /// Keeps the move from the last update to `at`, and the direction of the move where it moved.
-    fn step(&mut self, at: Vec3) {
-        self.moved = self.last.map_or(Vec3::ZERO, |last| (at - last).with_y(0.0));
-        self.last = Some(at);
-        if self.moved != Vec3::ZERO {
-            self.heading = self.moved.normalize_or_zero();
+    /// Updates the record's 2:1 screen-pixel facing direction from the creature's world facing
+    /// (`0x5941A0`, `0x683BB9`).
+    fn step(&mut self, facing: Vec3) {
+        let dir = screen_dir(facing);
+        if dir != Vec2::ZERO {
+            self.heading = dir;
         }
     }
 
-    /// Keeps this update's class `class` at `at`, none for a slot of no class, then its state
-    /// ([`next_state`]) by its move against the hero at `hero`, the hero's run's share
-    /// `hero_runs` and its `health`.
+    /// Keeps this update's class `class` at `at` facing `facing`, none for a slot of no class,
+    /// then its state ([`next_state`]) by its move against the hero at `hero`, the hero's run's
+    /// share `hero_runs` and its `health`.
     fn keep(
         &mut self,
         class: Option<u8>,
-        (at, hero): (Vec3, Vec3),
+        (at, facing, hero): (Vec3, Vec3, Vec3),
         hero_runs: usize,
         health: &crate::fight::Health,
     ) {
         match class {
-            Some(class) => self.push(class, at),
-            None => self.step(at),
+            Some(class) => self.push(class, facing),
+            None => self.step(facing),
         }
         let moved = (self.move_against(at, hero), sfx::screen_distance(at, hero));
         let dies = u64::from(health.current) * 100 < DIES_BELOW * u64::from(health.most);
@@ -1265,13 +1295,14 @@ impl Motions {
         self.state
     }
 
-    /// The move of the record at `at` against the hero at `hero` (`+0x1E`): its last step's
-    /// direction `d` against the unit vector `u` from the hero to it, by the ground's two axes,
-    /// toward it where `d + u` lies within [`ALONG`] of 0 on both, else away where `d − u` does.
+    /// The move of the record at `at` against the hero at `hero` (`+0x1E`, `0x68C6FF`–`0x68C765`):
+    /// its 2:1 screen-pixel facing `d` against the unit vector `u` from the hero to it in 2:1
+    /// screen pixels, toward where `|d + u| < ALONG` on both axes, else away where `|d − u| <
+    /// ALONG` on both.
     fn move_against(&self, at: Vec3, hero: Vec3) -> Move {
-        let u = (at - hero).with_y(0.0).normalize_or_zero();
-        let near = |v: Vec3| v.x.abs() <= ALONG && v.z.abs() <= ALONG;
-        if self.heading == Vec3::ZERO || u == Vec3::ZERO {
+        let u = screen_dir(at - hero);
+        let near = |v: Vec2| v.x.abs() < ALONG && v.y.abs() < ALONG;
+        if self.heading == Vec2::ZERO || u == Vec2::ZERO {
             Move::Aside
         } else if near(self.heading + u) {
             Move::Toward
@@ -1305,11 +1336,16 @@ const FLEES_WITHIN: i32 = 500;
 #[derive(Resource, Default)]
 pub(crate) struct Engaged(pub(crate) usize);
 
-/// The hero's fight as its comments on the foes on the run see it (`0x68BEA0`): its motions, the
-/// counts of the foes engaged over the last five updates (`+0xD96`, `+0xD98`).
+/// The hero's own 16-tick motion shares (`0x68BEA0`), shared between [`flight`] and [`breathe`]
+/// so the breathing clocks track the hero's 100 % walk, run, and stand shares (`0x68CA34`–
+/// `0x68CA6D`).
+#[derive(Resource, Default)]
+struct HeroMotions(Motions);
+
+/// The hero's fight as its comments on the foes on the run see it (`0x68BEA0`): the counts of the
+/// foes engaged over the last five updates (`+0xD96`, `+0xD98`).
 #[derive(Default)]
 struct Flight {
-    hero: Motions,
     engaged: [usize; 5],
     at: usize,
     /// The records that have come into the first list, counted ([`Motions::arrived`]).
@@ -1375,19 +1411,12 @@ fn engages(motions: &Motions) -> bool {
     motions.share(STRIKES) > 20 || motions.share(RUNS) > 30 || motions.share(WALKS) > 50
 }
 
-/// Whether a creature of `motions` at `at` flees from the hero at `hero` of `hero_motions` (the
-/// record's state 5): it neither strikes (a share below 31) nor casts, walks or runs (a share of
-/// 51 or more), moves away from the hero, its move's direction within 0.2 of the hero's to it,
-/// nearer than [`FLEES_WITHIN`], while the hero runs less than 71 % of the time.
-fn flees(motions: &Motions, at: Vec3, (hero, hero_motions): (Vec3, &Motions)) -> bool {
-    let away = (at - hero).with_y(0.0).normalize_or_zero();
-    let moving = motions.moved.normalize_or_zero();
-    motions.share(STRIKES) < 31
-        && (motions.share(WALKS) >= 51 || motions.share(RUNS) >= 51)
-        && hero_motions.share(RUNS) < 71
-        && moving != Vec3::ZERO
-        && (moving - away).length() <= 0.2
-        && sfx::screen_distance(at, hero) < FLEES_WITHIN
+/// Whether a creature's record is in the fleeing state (`+0x18 == 5`, `0x68BEA0`): set by
+/// [`next_state`] when it neither casts nor strikes, walks or runs above 50 %, faces away from
+/// the hero within 0.2 per axis in 2:1 screen pixels and nearer than [`FLEES_WITHIN`] while the
+/// hero runs 70 % or less, and kept across brief pauses until another state rule supersedes it.
+fn flees(motions: &Motions) -> bool {
+    motions.state() == FLEEING
 }
 
 /// The hero sees its foes run (`0x68BEA0`, `FOE_ON_THE_RUN` and `ENEMYFLEES`): at each update, the
@@ -1406,7 +1435,7 @@ fn flees(motions: &Motions, at: Vec3, (hero, hero_motions): (Vec3, &Motions)) ->
 )]
 fn flight(
     mut commands: Commands,
-    mut state: bevy::prelude::Local<Flight>,
+    (mut state, mut hero_motions): (bevy::prelude::Local<Flight>, ResMut<HeroMotions>),
     (hero, mut voices, mut sfx, settings): (
         Option<Res<hero::Hero>>,
         ResMut<Voices>,
@@ -1418,7 +1447,11 @@ fn flight(
             &Body,
             &GlobalTransform,
             &crate::fight::Health,
-            (Has<crate::attack::Striking>, Has<crate::riding::Saddle>),
+            (
+                Has<crate::attack::Striking>,
+                Has<crate::making::Playing>,
+                Has<crate::riding::Saddle>,
+            ),
         ),
         Without<Dies>,
     >,
@@ -1450,7 +1483,8 @@ fn flight(
     ),
     (time, mut most_engaged): (Res<Time>, ResMut<Engaged>),
 ) {
-    let (Some(hero), Ok((body, at, health, (striking, rides)))) = (hero, heroes.single()) else {
+    let (Some(hero), Ok((body, at, health, (striking, acting, rides)))) = (hero, heroes.single())
+    else {
         return;
     };
     let now = time.elapsed_secs_f64();
@@ -1458,13 +1492,14 @@ fn flight(
     // A rider's class is its horse's stand, walk or run, whatever it does (the case of a slot
     // named `MOTION_H`, `0x68C1A6`, #3332), for the hero alone (docs/decisions/sound.md, "Riding
     // motion substitution for the hero alone").
-    let class = match (striking && !rides, body.moving()) {
-        (true, _) => STRIKES,
-        (false, Some(hero::Gait::Walk)) => WALKS,
-        (false, Some(hero::Gait::Run)) => RUNS,
-        (false, None) => STANDS,
+    let class = match ((acting && !rides, striking && !rides), body.moving()) {
+        ((true, _), _) => CASTS,
+        ((false, true), _) => STRIKES,
+        ((false, false), Some(hero::Gait::Walk)) => WALKS,
+        ((false, false), Some(hero::Gait::Run)) => RUNS,
+        ((false, false), None) => STANDS,
     };
-    state.hero.push(class, hero_at);
+    hero_motions.0.push(class, facing_of(at));
     let mut listed = creatures
         .iter()
         .filter(|(.., motions)| motions.is_some())
@@ -1496,28 +1531,38 @@ fn flight(
             (Some(_), None) => Some(WALKS),
             (None, None) => Some(STANDS),
         };
-        let hero_runs = state.hero.share(RUNS);
-        let Some(mut motions) = motions else {
-            if listed >= RECORDS {
-                continue;
+        let hero_runs = hero_motions.0.share(RUNS);
+        let facing = facing_of(at);
+        let (record_engaged, record_fleeing) = match motions {
+            Some(mut motions) => {
+                let was = motions.state;
+                motions.keep(class, (place, facing, hero_at), hero_runs, of);
+                if motions.state != was {
+                    debug!(
+                        "voices: {creature}'s record goes from the state {was} to {}",
+                        motions.state
+                    );
+                }
+                (engages(&motions), flees(&motions))
             }
-            listed += 1;
-            let mut motions = Motions {
-                arrived: state.arrivals,
-                ..Motions::default()
-            };
-            state.arrivals += 1;
-            motions.keep(class, (place, hero_at), hero_runs, of);
-            commands.entity(creature).insert(motions);
-            continue;
+            None => {
+                if listed >= RECORDS {
+                    continue;
+                }
+                listed += 1;
+                let mut motions = Motions {
+                    arrived: state.arrivals,
+                    ..Motions::default()
+                };
+                state.arrivals += 1;
+                motions.keep(class, (place, facing, hero_at), hero_runs, of);
+                let counts = (engages(&motions), flees(&motions));
+                commands.entity(creature).insert(motions);
+                counts
+            }
         };
-        let was = motions.state;
-        motions.keep(class, (place, hero_at), hero_runs, of);
-        if motions.state != was {
-            debug!(
-                "voices: {creature}'s record goes from the state {was} to {}",
-                motions.state
-            );
+        if record_fleeing {
+            fleeing += 1;
         }
         let marked = ranked.is_some_and(|r| {
             matches!(
@@ -1525,14 +1570,11 @@ fn flight(
                 opensacred_rules::fight::Rank::Boss | opensacred_rules::fight::Rank::Champion
             )
         });
-        if !marked && !engages(&motions) {
+        if !marked && !record_engaged {
             continue;
         }
         if sfx::screen_distance(place, hero_at) < ENGAGED_WITHIN && of.level + 2 >= health.level {
             engaged += 1;
-        }
-        if flees(&motions, place, (hero_at, &state.hero)) {
-            fleeing += 1;
         }
     }
     let at_now = state.at;
@@ -1594,7 +1636,7 @@ const BREATH_RESTS: f32 = 10.0;
 /// The hero's breath (`0x68BEA0`, `BREATHING`): the seconds it has walked or run (`+0xD70`) and
 /// stood (`+0xD80`) without a break, the rest still to run (`+0xD78`), and the breath playing
 /// (`+0xD94`) with the times it may still play, for the hero it keeps.
-#[derive(Default)]
+#[derive(Resource, Default)]
 struct Breath {
     hero: Option<Entity>,
     moved: f32,
@@ -1616,33 +1658,23 @@ fn breath(creature: u32, gait: Option<hero::Gait>, n: u32) -> u32 {
     }
 }
 
-/// The hero breathes (`0x68BEA0`): after more than 20 s of walking or running without a break,
-/// rested, a breath of its gait twice in a row, but once only if it stops; after more than 15 s
-/// of standing without a break, a breath of the walk once; at the hero, at a rate of 0.9 to 1.1
-/// of its sample, by its sound id (`SOUND_FX_BREATHINGnn_<CLASS>`). A breath that ends rests the
-/// next 10 s; a hero's line by name stops it at once, without the rest. A strike or an art's
-/// action breaks both runs, as the original's motions' shares of their last 16 updates do
-/// (**hypothesis** for their span, a frame each). A rider breathes hard never, the hard breath
-/// asking for the hero's own walking or running slot, which a rider never holds, and its standing
-/// run counts while its horse stands, whatever it does from the saddle (`0x68C1A6`, `0x68D677`,
-/// `0x68D73F`, #3332).
+/// The hero breathes (`0x68BEA0`): after more than 20 s at 100 % walk or run share without a
+/// break (`0x68CA34`–`0x68CA6D`), rested, a breath of its gait twice in a row, but once only if
+/// it stops; after more than 15 s at 100 % stand share without a break, a breath of the walk once;
+/// at the hero, at a rate of 0.9 to 1.1 of its sample, by its sound id
+/// (`SOUND_FX_BREATHINGnn_<CLASS>`). A breath that ends rests the next 10 s; a hero's line by name
+/// stops an active breath at once and clears the rest timer, falling through to the start checks,
+/// which do not block on speech. A rider breathes hard never, the hard breath asking for the
+/// hero's own walking or running slot (`0x68C1A6`, `0x68D677`, `0x68D73F`, #3332), while its
+/// standing run counts while its horse stands.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
 fn breathe(
-    mut breath_of: bevy::prelude::Local<Breath>,
-    hero: Option<Res<hero::Hero>>,
-    heroes: Query<
-        (
-            Entity,
-            &Body,
-            &GlobalTransform,
-            Has<crate::attack::Striking>,
-            (Has<crate::making::Playing>, Has<crate::riding::Saddle>),
-        ),
-        Without<Dies>,
-    >,
+    mut breath_of: ResMut<Breath>,
+    (hero, hero_motions): (Option<Res<hero::Hero>>, Option<Res<HeroMotions>>),
+    heroes: Query<(Entity, &Body, &GlobalTransform, Has<crate::riding::Saddle>), Without<Dies>>,
     (mut sfx, named_line, mut placed): (ResMut<Sfx>, Res<NamedLine>, ResMut<sfx::Placed>),
     (heard, mut sounding): (Res<sfx::Listener>, ResMut<Sounding>),
     (assets, (audio, played), mut instances): (
@@ -1660,8 +1692,7 @@ fn breathe(
     if crate::settings::low_sound(settings.as_deref()) {
         return;
     }
-    let (Some(hero), Ok((entity, body, at, striking, (acting, rides)))) = (hero, heroes.single())
-    else {
+    let (Some(hero), Ok((entity, body, at, rides))) = (hero, heroes.single()) else {
         return;
     };
     let state = &mut *breath_of;
@@ -1673,34 +1704,31 @@ fn breathe(
     }
     let dt = time.delta_secs();
     let gait = body.moving();
-    let busy = (striking || acting) && !rides;
-    state.moved = if gait.is_some() && !busy && !rides {
-        state.moved + dt
-    } else {
-        0.0
-    };
-    state.stood = if gait.is_none() && !busy {
-        state.stood + dt
-    } else {
-        0.0
-    };
+    // Moving clock ticks while walk or run share is 100 % and resets on walk↔run switches or any
+    // other motion; standing clock ticks while stand share is 100 % (`0x68CA34`–`0x68CA6D`).
+    let (moving_100, standing_100) = hero_motions.as_deref().map_or((false, true), |hm| {
+        (
+            hm.0.share(WALKS) == 100 || hm.0.share(RUNS) == 100,
+            hm.0.share(STANDS) == 100,
+        )
+    });
+    state.moved = if moving_100 { state.moved + dt } else { 0.0 };
+    state.stood = if standing_100 { state.stood + dt } else { 0.0 };
     state.rests -= dt;
     let now = time.elapsed_secs_f64();
-    let named = named_line.plays(&sounding, &speech);
+    let hero_named = named_line.hero_plays(&sounding, &speech);
     if let Some((handle, plays, sound)) = state.playing.take() {
-        if named {
+        if hero_named {
             sounding.stop(&handle);
             if let Some(mut instance) = instances.get_mut(&handle) {
                 instance.stop(AudioTween::default());
             }
-            return;
-        }
-        if sounding.sounds(&handle, &*audio) {
+            state.rests = 0.0;
+        } else if sounding.sounds(&handle, &*audio) {
             state.playing = Some((handle, plays, sound));
             return;
-        }
-        // Looped twice while the hero moves on, once when it stops.
-        if plays > 1 && gait.is_some() {
+        } else if plays > 1 && gait.is_some() {
+            // Looped twice while the hero moves on, once when it stops.
             let again = play_breath(
                 &mut sfx,
                 sound.clone(),
@@ -1711,21 +1739,20 @@ fn breathe(
             );
             state.playing = again.map(|handle| (handle, plays - 1, sound));
             return;
+        } else {
+            state.rests = BREATH_RESTS;
+            return;
         }
-        state.rests = BREATH_RESTS;
-        return;
     }
-    if named {
-        return;
-    }
-    let (number, plays) = if state.moved > BREATHES_MOVING && state.rests <= 0.0 {
-        (breath(hero.creature, gait, sfx.dice.below(5)), 2)
-    } else if state.stood > BREATHES_STANDING {
-        state.stood = 0.0;
-        (breath(hero.creature, None, sfx.dice.below(5)), 1)
-    } else {
-        return;
-    };
+    let (number, plays) =
+        if state.moved > BREATHES_MOVING && state.rests <= 0.0 && !rides && gait.is_some() {
+            (breath(hero.creature, gait, sfx.dice.below(5)), 2)
+        } else if state.stood > BREATHES_STANDING {
+            state.stood = 0.0;
+            (breath(hero.creature, None, sfx.dice.below(5)), 1)
+        } else {
+            return;
+        };
     let Some(sound) = HeroLine::Breathing
         .name(hero.creature, number - 1)
         .and_then(|name| sfx.named(&name))
@@ -1790,7 +1817,7 @@ fn idle(
             Entity,
             &GlobalTransform,
             &crate::ai::Mind,
-            Option<&Speaking>,
+            (Option<&Speaking>, Option<&IdleSpeaking>),
             Option<&Motions>,
         ),
         Without<Dies>,
@@ -1809,7 +1836,7 @@ fn idle(
         return;
     };
     let now = time.elapsed_secs_f64();
-    for (creature, at, mind, speaking, record) in &creatures {
+    for (creature, at, mind, (speaking, idle_speaking), record) in &creatures {
         let (near, pan) = sfx::placed_at(at.translation(), Some(listener), *heard);
         let hostile = mind.thinks.hostile();
         // The first list's, the hostile, within the records' reach, silent beyond the hearing;
@@ -1822,7 +1849,11 @@ fn idle(
         if !listed {
             continue;
         }
-        let speaks = speaking.is_some_and(|s| sounding.sounds(&s.0, &*audio));
+        let speaks = if hostile {
+            speaking.is_some_and(|s| sounding.sounds(&s.0, &*audio))
+        } else {
+            idle_speaking.is_some_and(|s| sounding.sounds(&s.0, &*audio))
+        };
         let group = if hostile {
             idle_group(record.map_or(AT_REST, Motions::state))
         } else {
@@ -1858,14 +1889,25 @@ fn idle(
             "voices: {creature} makes the idle noise {id} of the group {group}, at {near:.2}, \
              panned {pan:.2}, at a rate of {rate:.2}"
         );
-        commands.entity(creature).insert(Speaking(instance));
+        if hostile {
+            commands.entity(creature).insert(Speaking(instance));
+        } else {
+            commands.entity(creature).insert(IdleSpeaking(instance));
+        }
     }
 }
 
-/// Resets the hero's comments clock (`+0xB7E8`) to 0 whenever a game begins.
-fn reset_clock(mut voices: Option<ResMut<Voices>>, time: Res<Time>) {
+/// Resets the hero's comments clock (`+0xB7E8`) and motion shares whenever a game begins.
+fn reset_clock(
+    mut voices: Option<ResMut<Voices>>,
+    mut hero_motions: Option<ResMut<HeroMotions>>,
+    time: Res<Time>,
+) {
     if let Some(voices) = voices.as_deref_mut() {
         voices.clock_back(time.elapsed_secs_f64());
+    }
+    if let Some(hero_motions) = hero_motions.as_deref_mut() {
+        *hero_motions = HeroMotions::default();
     }
 }
 
@@ -1899,6 +1941,8 @@ impl Plugin for VoicesPlugin {
             )
             .add_systems(Update, (dies, speak).chain().in_set(Unpaused))
             .init_resource::<Engaged>()
+            .init_resource::<HeroMotions>()
+            .init_resource::<Breath>()
             .add_systems(
                 Update,
                 (flight, idle)
@@ -1907,7 +1951,7 @@ impl Plugin for VoicesPlugin {
                     .in_set(Unpaused)
                     .run_if(crate::frame::ticked),
             )
-            .add_systems(Update, breathe.after(speak).in_set(Unpaused));
+            .add_systems(Update, breathe.after(speak).after(flight).in_set(Unpaused));
     }
 }
 
@@ -2074,33 +2118,80 @@ mod tests {
         );
     }
 
+    /// Converts a 2:1 screen-pixel direction `(sx, sy)` back into a world ground vector so
+    /// `screen_dir(world_from_screen(sx, sy)) == Vec2::new(sx, sy).normalize()`.
+    fn world_from_screen(sx: f32, sy: f32) -> Vec3 {
+        Vec3::new((sx + 2.0 * sy) / 96.0, 0.0, (2.0 * sy - sx) / 96.0)
+    }
+
     #[test]
     fn a_foe_flees_running_away_from_the_hero() {
-        let hero = Motions::default();
+        let health = crate::fight::Health {
+            current: 50,
+            most: 100,
+            level: 1,
+        };
         let mut foe = Motions::default();
-        // Sixteen updates running east, the hero to the west of it.
-        for x in 0..16 {
-            foe.push(RUNS, Vec3::new(100.0 + 10.0 * x as f32, 0.0, 0.0));
+        // Sixteen updates running east, facing east, the hero to the west of it.
+        for _ in 0..16 {
+            foe.keep(
+                Some(RUNS),
+                (Vec3::new(250.0, 0.0, 0.0), Vec3::X, Vec3::ZERO),
+                0,
+                &health,
+            );
         }
         assert_eq!(foe.share(RUNS), 100);
         assert!(engages(&foe));
-        assert!(flees(&foe, Vec3::new(250.0, 0.0, 0.0), (Vec3::ZERO, &hero)));
-        // Running toward the hero, or far off, it does not flee.
-        foe.push(RUNS, Vec3::new(240.0, 0.0, 0.0));
-        assert!(!flees(
-            &foe,
-            Vec3::new(240.0, 0.0, 0.0),
-            (Vec3::ZERO, &hero)
-        ));
-        let mut far = Motions::default();
-        for x in 0..16 {
-            far.push(RUNS, Vec3::new(5_000.0 + 10.0 * x as f32, 0.0, 0.0));
+        assert!(flees(&foe));
+        // A fleeing foe paused for one tick keeps FLEEING (state 5).
+        foe.keep(
+            Some(STANDS),
+            (Vec3::new(250.0, 0.0, 0.0), Vec3::X, Vec3::ZERO),
+            0,
+            &health,
+        );
+        assert!(flees(&foe));
+        // One cast among the 16 (`share(CASTS) >= 2`) leaves FLEEING for CASTING.
+        foe.keep(
+            Some(CASTS),
+            (Vec3::new(250.0, 0.0, 0.0), Vec3::X, Vec3::ZERO),
+            0,
+            &health,
+        );
+        assert!(!flees(&foe));
+        // Axis-wise `< 0.2` in 2:1 screen pixels matches unit vectors at 37.7° and 52.3°
+        // (`(|dx|, |dy|) ≈ (0.18, 0.18)`, Euclidean `0.254 > 0.2`).
+        let mut angled = Motions::default();
+        let a = 37.7_f32.to_radians();
+        let b = 52.3_f32.to_radians();
+        let at = world_from_screen(a.cos(), a.sin()) * 200.0;
+        let facing = world_from_screen(b.cos(), b.sin());
+        for _ in 0..16 {
+            angled.keep(Some(RUNS), (at, facing, Vec3::ZERO), 0, &health);
         }
-        assert!(!flees(
-            &far,
-            Vec3::new(5_150.0, 0.0, 0.0),
-            (Vec3::ZERO, &hero)
-        ));
+        assert!(flees(&angled));
+        // Running toward the hero, or far off, it does not flee.
+        let mut toward = Motions::default();
+        for _ in 0..16 {
+            toward.keep(
+                Some(RUNS),
+                (Vec3::new(240.0, 0.0, 0.0), -Vec3::X, Vec3::ZERO),
+                0,
+                &health,
+            );
+        }
+        assert!(!flees(&toward));
+        let mut far = Motions::default();
+        for _ in 0..16 {
+            far.keep(
+                Some(RUNS),
+                (Vec3::new(5_150.0, 0.0, 0.0), Vec3::X, Vec3::ZERO),
+                0,
+                &health,
+            );
+        }
+        assert!(!flees(&far));
         // A creature that stands does not engage.
         assert!(!engages(&Motions::default()));
     }
@@ -2162,38 +2253,36 @@ mod tests {
     }
 
     #[test]
-    fn a_records_move_is_its_last_steps_against_the_line_to_the_hero() {
+    fn a_records_move_is_its_facing_in_screen_pixels_against_the_line_to_the_hero() {
         let hero = Vec3::ZERO;
         let mut motions = Motions::default();
         assert_eq!(motions.move_against(Vec3::X * 100.0, hero), Move::Aside);
-        // Walking west toward the hero, then standing: the step's direction is kept.
-        motions.push(WALKS, Vec3::new(110.0, 0.0, 0.0));
-        motions.push(WALKS, Vec3::new(100.0, 0.0, 0.0));
-        assert_eq!(
-            motions.move_against(Vec3::new(100.0, 0.0, 0.0), hero),
-            Move::Toward
-        );
-        motions.push(STANDS, Vec3::new(100.0, 0.0, 0.0));
-        assert_eq!(
-            motions.move_against(Vec3::new(100.0, 0.0, 0.0), hero),
-            Move::Toward
-        );
-        // East, away; a step of 0.3 off the line, aside.
-        motions.push(WALKS, Vec3::new(110.0, 0.0, 0.0));
-        assert_eq!(
-            motions.move_against(Vec3::new(110.0, 0.0, 0.0), hero),
-            Move::Away
-        );
-        motions.push(WALKS, Vec3::new(120.0, 0.0, 3.0));
-        assert_eq!(
-            motions.move_against(Vec3::new(120.0, 0.0, 3.0), hero),
-            Move::Aside
-        );
-        motions.push(WALKS, Vec3::new(130.0, 0.0, 4.0));
-        assert_eq!(
-            motions.move_against(Vec3::new(130.0, 0.0, 4.0), hero),
-            Move::Away
-        );
+        // Turning in place without displacement updates heading immediately.
+        let at = Vec3::new(100.0, 0.0, 0.0);
+        motions.push(STANDS, -Vec3::X);
+        assert_eq!(motions.move_against(at, hero), Move::Toward);
+        motions.push(STANDS, Vec3::X);
+        assert_eq!(motions.move_against(at, hero), Move::Away);
+        // `facing_of` matches `hero::facing` (+X bind pose).
+        let turned = GlobalTransform::from(bevy::prelude::Transform::from_rotation(hero::facing(
+            -Vec3::X,
+        )));
+        motions.step(facing_of(&turned));
+        assert_eq!(motions.move_against(at, hero), Move::Toward);
+        // 2:1 screen-pixel anisotropy: at `(100, 0, 100)` (`u = (0, 1)` on screen), facing
+        // `(120, 0, 80)` is only 11.3° off in world XZ (`|dx|, |dz| < 0.2`) yet 0.371 off along
+        // screen X, so it classifies as Aside.
+        let vertical = Vec3::new(100.0, 0.0, 100.0);
+        motions.step(Vec3::new(120.0, 0.0, 80.0));
+        assert_eq!(motions.move_against(vertical, hero), Move::Aside);
+        // Along screen horizontal `(100, 0, -100)` (`u = (1, 0)`), the same 11.3° world tilt
+        // `(120, 0, -80)` shrinks in screen Y to `0.10 < 0.2`, so it classifies as Away.
+        let horizontal = Vec3::new(100.0, 0.0, -100.0);
+        motions.step(Vec3::new(120.0, 0.0, -80.0));
+        assert_eq!(motions.move_against(horizontal, hero), Move::Away);
+        // Exact `0.2` axis boundary uses strict `< ALONG` (`Move::Aside`).
+        motions.step(world_from_screen((1.0_f32 - 0.04).sqrt(), 0.2));
+        assert_eq!(motions.move_against(horizontal, hero), Move::Aside);
     }
 
     #[test]
@@ -2215,7 +2304,7 @@ mod tests {
         assert_eq!(motions.share(STANDS), 100);
         for x in 0..9 {
             let at = Vec3::new(300.0 - 10.0 * x as f32, 0.0, 0.0);
-            motions.keep(Some(RUNS), (at, Vec3::ZERO), 0, &health);
+            motions.keep(Some(RUNS), (at, -Vec3::X, Vec3::ZERO), 0, &health);
         }
         assert_eq!(motions.state(), COMING);
         let dying = crate::fight::Health {
@@ -2225,14 +2314,19 @@ mod tests {
         };
         motions.keep(
             Some(RUNS),
-            (Vec3::new(200.0, 0.0, 0.0), Vec3::ZERO),
+            (Vec3::new(200.0, 0.0, 0.0), -Vec3::X, Vec3::ZERO),
             0,
             &dying,
         );
         assert_eq!(motions.state(), DYING);
         // A slot of no class pushes nothing: the shares stay.
         let runs = motions.share(RUNS);
-        motions.keep(None, (Vec3::new(200.0, 0.0, 0.0), Vec3::ZERO), 0, &health);
+        motions.keep(
+            None,
+            (Vec3::new(200.0, 0.0, 0.0), -Vec3::X, Vec3::ZERO),
+            0,
+            &health,
+        );
         assert_eq!(motions.share(RUNS), runs);
     }
 
@@ -2628,5 +2722,514 @@ mod tests {
                 .resource::<Sounding>()
                 .sounds(&grunt, app.world().resource::<AudioChannel<MainTrack>>())
         );
+    }
+
+    #[test]
+    fn peaceful_creatures_do_not_count_as_speaking_and_keep_idle_separate() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::{Profile, Sound};
+        let sound = Sound {
+            samples: vec![201, 202, 203, 204],
+            profiles: vec![Profile {
+                slot: 2000,
+                name: "peaceful".into(),
+                groups: vec![vec![204], vec![201], vec![202], vec![203]],
+            }],
+            music: Vec::new(),
+            names: Vec::new(),
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+        .insert_resource(AudioChannel::<MainTrack>::default())
+        .insert_resource(AudioChannel::<Speech>::default())
+        .insert_resource(Sfx::new(&sound))
+        .insert_resource(sfx::Listener::default())
+        .init_resource::<sfx::Placed>()
+        .init_resource::<NamedLine>()
+        .insert_resource(Sounding::new(true))
+        .init_resource::<Played>()
+        .insert_resource(Voices {
+            voices: HashMap::from([(
+                697,
+                Voice {
+                    creature: 697,
+                    profiles: vec![2000],
+                    rolls: [1, 1, 1, 1],
+                    wait: 0.0,
+                    casts: Vec::new(),
+                    faints: Vec::new(),
+                },
+            )]),
+            waits: HashMap::new(),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::from([(
+                697,
+                IdleNoise {
+                    creature: 697,
+                    roll: 1,
+                    sound: IdleSound::Profile(2000),
+                    wait: 0.0,
+                    rate: 0.0,
+                },
+            )]),
+            dice: Rng::of(0, 0, 1),
+        })
+        .add_message::<Speak>()
+        .add_message::<BattleCry>()
+        .add_message::<NotMine>()
+        .add_message::<sfx::Play>()
+        .add_systems(Update, (speak, idle).chain());
+        app.world_mut()
+            .spawn((Body::standing(), GlobalTransform::default()));
+        let peaceful = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(10.0, 0.0, 0.0),
+                crate::ai::Mind::new(
+                    Vec3::new(10.0, 0.0, 0.0),
+                    0,
+                    (false, false),
+                    None,
+                    [100.0, 200.0],
+                    (697, 1),
+                ),
+            ))
+            .id();
+        // Trigger NORMAL_HIT, then ATTACK, CRITICAL_HIT, and a second NORMAL_HIT on a peaceful
+        // creature: none sets `Speaking`, none gives way, and none stops the first.
+        for group in [NORMAL_HIT, ATTACK, CRITICAL_HIT, NORMAL_HIT] {
+            app.world_mut().write_message(Speak {
+                speaker: peaceful,
+                group,
+            });
+            app.update();
+            assert!(app.world().get::<Speaking>(peaceful).is_none());
+        }
+        assert_eq!(app.world().resource::<Played>().count(), 4);
+        // Second-list idle noise uses `IdleSpeaking`, never `Speaking`, and blocks a second idle
+        // noise without blocking `speak`.
+        let mut played_idle = false;
+        for _ in 0..500 {
+            app.update();
+            if app.world().get::<IdleSpeaking>(peaceful).is_some() {
+                played_idle = true;
+                break;
+            }
+        }
+        assert!(played_idle);
+        assert!(app.world().get::<Speaking>(peaceful).is_none());
+        let before = app.world().resource::<Played>().count();
+        app.world_mut().write_message(Speak {
+            speaker: peaceful,
+            group: ATTACK,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Played>().count(), before + 1);
+    }
+
+    #[test]
+    fn low_sound_quality_silences_voice_lines_but_keeps_battle_cries() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::{Profile, Sound, SoundName};
+        let mut names = Vec::new();
+        let mut samples = vec![101];
+        for i in 1..=10u32 {
+            let id = 1100 + i;
+            samples.push(id);
+            names.push(SoundName {
+                id,
+                name: format!("SOUND_FX_BATTLECRY_{i:02}_SERA"),
+            });
+        }
+        let sound = Sound {
+            samples,
+            profiles: vec![Profile {
+                slot: 1000,
+                name: "hero".into(),
+                groups: vec![vec![], vec![101]],
+            }],
+            music: Vec::new(),
+            names,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+        .insert_resource(AudioChannel::<MainTrack>::default())
+        .insert_resource(AudioChannel::<Speech>::default())
+        .insert_resource(Sfx::new(&sound))
+        .insert_resource(sfx::Listener::default())
+        .init_resource::<sfx::Placed>()
+        .init_resource::<NamedLine>()
+        .insert_resource(Sounding::new(true))
+        .init_resource::<Played>()
+        .insert_resource({
+            let mut settings = crate::settings::Settings::default();
+            settings.sound.quality = 0;
+            settings
+        })
+        .insert_resource({
+            let mut hero = hero::Hero::new(
+                String::new(),
+                [String::new(), String::new(), String::new()],
+                Vec3::ZERO,
+            );
+            hero.creature = 1;
+            hero
+        })
+        .insert_resource(Voices {
+            voices: HashMap::from([(
+                1,
+                Voice {
+                    creature: 1,
+                    profiles: vec![1000],
+                    rolls: [1, 1, 1, 1],
+                    wait: 0.0,
+                    casts: Vec::new(),
+                    faints: Vec::new(),
+                },
+            )]),
+            waits: HashMap::new(),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::new(),
+            dice: Rng::of(0, 0, 1),
+        })
+        .add_message::<Speak>()
+        .add_message::<BattleCry>()
+        .add_message::<NotMine>()
+        .add_message::<sfx::Play>()
+        .add_systems(Update, speak);
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                GlobalTransform::default(),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+            ))
+            .id();
+        app.world_mut().write_message(Speak {
+            speaker: hero,
+            group: ATTACK,
+        });
+        app.world_mut()
+            .write_message(BattleCry { hero, sure: true });
+        app.update();
+        assert!(app.world().get::<Speaking>(hero).is_none());
+        assert!(app.world().resource::<NamedLine>().hero_plays(
+            app.world().resource::<Sounding>(),
+            app.world().resource::<AudioChannel<Speech>>(),
+        ));
+    }
+
+    #[test]
+    fn newly_listed_boss_counts_as_engaged_on_first_flight_tick() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::Sound;
+        let sound = Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+        .insert_resource(AudioChannel::<Speech>::default())
+        .insert_resource(Sfx::new(&sound))
+        .init_resource::<NamedLine>()
+        .insert_resource(Sounding::new(true))
+        .init_resource::<Played>()
+        .init_resource::<Engaged>()
+        .init_resource::<HeroMotions>()
+        .insert_resource({
+            let mut hero = hero::Hero::new(
+                String::new(),
+                [String::new(), String::new(), String::new()],
+                Vec3::ZERO,
+            );
+            hero.creature = 1;
+            hero
+        })
+        .insert_resource(Voices {
+            voices: HashMap::new(),
+            waits: HashMap::new(),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::new(),
+            dice: Rng::of(0, 0, 1),
+        })
+        .add_systems(Update, flight);
+        app.world_mut().spawn((
+            Body::standing(),
+            GlobalTransform::default(),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 10,
+            },
+        ));
+        let boss = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(100.0, 0.0, 0.0),
+                crate::ai::Mind::new(
+                    Vec3::new(100.0, 0.0, 0.0),
+                    0,
+                    (false, false),
+                    None,
+                    [100.0, 200.0],
+                    (33, 8),
+                ),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+                crate::fight::Ranked(opensacred_rules::fight::Rank::Boss),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Motions>(boss).is_some());
+        assert_eq!(app.world().resource::<Engaged>().0, 1);
+    }
+
+    #[test]
+    fn hero_breathing_waits_for_full_share_resets_on_gait_switch_and_follows_speech_rules() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::{Sound, SoundName};
+        use std::time::Duration;
+        let mut names = Vec::new();
+        let mut samples = Vec::new();
+        for i in 1..=10u32 {
+            let id = 2000 + i;
+            samples.push(id);
+            names.push(SoundName {
+                id,
+                name: format!("SOUND_FX_BREATHING{i:02}_SERA"),
+            });
+        }
+        let sound = Sound {
+            samples,
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names,
+        };
+        let make_world = || {
+            let mut app = App::new();
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+            ))
+            .init_asset::<AudioInstance>()
+            .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+            .insert_resource(AudioChannel::<MainTrack>::default())
+            .insert_resource(AudioChannel::<Speech>::default())
+            .insert_resource(Sfx::new(&sound))
+            .insert_resource(sfx::Listener::default())
+            .init_resource::<sfx::Placed>()
+            .init_resource::<NamedLine>()
+            .insert_resource(Sounding::new(true))
+            .init_resource::<Played>()
+            .init_resource::<Engaged>()
+            .init_resource::<HeroMotions>()
+            .init_resource::<Breath>()
+            .insert_resource(Time::<()>::default())
+            .insert_resource({
+                let mut hero = hero::Hero::new(
+                    String::new(),
+                    [String::new(), String::new(), String::new()],
+                    Vec3::ZERO,
+                );
+                hero.creature = 1;
+                hero
+            })
+            .insert_resource(Voices {
+                voices: HashMap::new(),
+                waits: HashMap::new(),
+                commented: 0.0,
+                hostile_idle: HashMap::new(),
+                peaceful_idle: HashMap::new(),
+                dice: Rng::of(0, 0, 1),
+            });
+            app.world_mut().spawn((
+                Body::standing(),
+                GlobalTransform::default(),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+            ));
+            app
+        };
+        let tick = |app: &mut App, ms: u64| {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(ms));
+            app.world_mut().run_system_cached(flight).unwrap();
+            app.world_mut().run_system_cached(breathe).unwrap();
+        };
+        let played = |app: &App| app.world().resource::<Played>().count();
+
+        // 1. Walking from standstill for 20.1 s (16 ticks = 1.6 s to reach 100 % walk share):
+        // no breath at 20.1 s, then starts once 20 s at 100 % pass.
+        let mut app = make_world();
+        let hero = app
+            .world_mut()
+            .query_filtered::<Entity, With<Body>>()
+            .single(app.world())
+            .unwrap();
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::moving_with(hero::Gait::Walk);
+        for _ in 0..201 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 0);
+        for _ in 0..16 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 1);
+
+        // 2. Switching walk -> run at 15 s resets moving clock to 0 (share drops below 100 %).
+        let mut app = make_world();
+        let hero = app
+            .world_mut()
+            .query_filtered::<Entity, With<Body>>()
+            .single(app.world())
+            .unwrap();
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::moving_with(hero::Gait::Walk);
+        for _ in 0..166 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 0);
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::moving_with(hero::Gait::Run);
+        for _ in 0..200 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 0);
+        for _ in 0..17 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 1);
+
+        // 3. Standing after moving waits 16 ticks for 100 % stand share (silent at 15.1 s).
+        let mut app = make_world();
+        let hero = app
+            .world_mut()
+            .query_filtered::<Entity, With<Body>>()
+            .single(app.world())
+            .unwrap();
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::moving_with(hero::Gait::Walk);
+        for _ in 0..16 {
+            tick(&mut app, 100);
+        }
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::standing();
+        for _ in 0..151 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 0);
+        for _ in 0..16 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 1);
+
+        // 4. Non-hero named line leaves an active breath playing; hero named line stops it,
+        // clears `rests = 0.0`, and does not block a due breath from starting during speech.
+        let mut app = make_world();
+        let hero = app
+            .world_mut()
+            .query_filtered::<Entity, With<Body>>()
+            .single(app.world())
+            .unwrap();
+        // Stand 15.1 s from default 100 % STANDS to trigger a standing breath.
+        for _ in 0..151 {
+            tick(&mut app, 100);
+        }
+        assert_eq!(played(&app), 1);
+        let breath_handle = app
+            .world()
+            .resource::<Breath>()
+            .playing
+            .as_ref()
+            .unwrap()
+            .0
+            .clone();
+        assert!(app.world().resource::<Sounding>().sounds(
+            &breath_handle,
+            app.world().resource::<AudioChannel<MainTrack>>(),
+        ));
+        // Non-hero speech keeps the active breath playing.
+        let npc_speech = Handle::<AudioInstance>::default();
+        let dummy_sample = Handle::<bevy_kira_audio::prelude::AudioSource>::default();
+        let now = app.world().resource::<Time>().elapsed_secs_f64();
+        app.world_mut().resource_mut::<Sounding>().keep::<Speech>(
+            &npc_speech,
+            &dummy_sample,
+            1.0,
+            now,
+        );
+        app.world_mut().resource_mut::<NamedLine>().0 = Some(npc_speech);
+        app.world_mut().resource_mut::<NamedLine>().1 = false;
+        tick(&mut app, 100);
+        assert!(app.world().resource::<Breath>().playing.is_some());
+        assert!(app.world().resource::<Sounding>().sounds(
+            &breath_handle,
+            app.world().resource::<AudioChannel<MainTrack>>(),
+        ));
+        // Seed a non-zero rest timer, then play a hero named line: stops active breath and
+        // explicitly clears `rests = 0.0`.
+        app.world_mut().resource_mut::<Breath>().rests = 5.0;
+        let hero_speech = app
+            .world_mut()
+            .resource_mut::<Assets<AudioInstance>>()
+            .reserve_handle();
+        let now = app.world().resource::<Time>().elapsed_secs_f64();
+        app.world_mut().resource_mut::<Sounding>().keep::<Speech>(
+            &hero_speech,
+            &dummy_sample,
+            1.0,
+            now,
+        );
+        app.world_mut().resource_mut::<NamedLine>().0 = Some(hero_speech.clone());
+        app.world_mut().resource_mut::<NamedLine>().1 = true;
+        tick(&mut app, 100);
+        assert!(app.world().resource::<Breath>().playing.is_none());
+        assert_eq!(app.world().resource::<Breath>().rests, 0.0);
+        assert!(!app.world().resource::<Sounding>().sounds(
+            &breath_handle,
+            app.world().resource::<AudioChannel<MainTrack>>(),
+        ));
+        // While hero speech is still active, walking 21.7 s still starts a new breath during
+        // speech (no speech block).
+        *app.world_mut().get_mut::<Body>(hero).unwrap() = Body::moving_with(hero::Gait::Walk);
+        let before = played(&app);
+        for _ in 0..217 {
+            let now = app.world().resource::<Time>().elapsed_secs_f64();
+            app.world_mut().resource_mut::<Sounding>().keep::<Speech>(
+                &hero_speech,
+                &dummy_sample,
+                1.0,
+                now,
+            );
+            tick(&mut app, 100);
+        }
+        assert!(played(&app) > before);
     }
 }

@@ -871,6 +871,12 @@ impl Played {
         }
     }
 
+    /// How many samples have been noted since the last take, for the tests.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.0.lock().map_or(0, |played| played.len())
+    }
+
     /// The samples noted since the last take, in their order.
     fn take(&self) -> Vec<AssetId<bevy_kira_audio::AudioSource>> {
         self.0
