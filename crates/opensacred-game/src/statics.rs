@@ -94,9 +94,13 @@ struct Batch {
     anchors: Vec<[f32; 4]>,
     sources: Vec<[f32; 4]>,
     screens: Vec<[f32; 2]>,
-    fades: Vec<f32>,
+    /// Per-vertex fade mode (`.x`: 0 none, 1 stitched ground line, 2 draw order) and ground-line
+    /// screen `y` (`.y`, `foot_y`).
+    fades: Vec<[f32; 2]>,
     floors: Vec<[f32; 4]>,
     footprints: Vec<[f32; 2]>,
+    /// Per-vertex stitched fade group anchor ([`ATTRIBUTE_FADE_ANCHOR`]).
+    fade_anchors: Vec<[f32; 4]>,
     /// Whether a quad of the batch stands on an upper storey's floor ([`Standing`]).
     on_floor: bool,
     /// Each quad's [`nearness`], first vertex and whether its sprite is of a fading type, until
@@ -140,10 +144,11 @@ pub const ATTRIBUTE_SCREEN: MeshVertexAttribute = MeshVertexAttribute::new(
     VertexFormat::Float32x2,
 );
 
-/// Whether a vertex's sprite fades about the hero, 1 or 0: a sprite of a type of bit [`FADES`]
-/// (`sprites.wesl`, [`Fade`]).
+/// Fade mode in `.x` (0 none, 1 stitched ground-line `foot_y`, 2 draw order) and the sprite's
+/// ground-line screen `y` at zoom 1 in `.y` (`sprites.wesl`, [`Fade`]; docs/decisions/drawing.md,
+/// "Walls and trees faded by stitched ground line").
 pub const ATTRIBUTE_FADE: MeshVertexAttribute =
-    MeshVertexAttribute::new("SpriteFade", 0x5350_5249_5445_4644, VertexFormat::Float32);
+    MeshVertexAttribute::new("SpriteFade", 0x5350_5249_5445_4644, VertexFormat::Float32x2);
 
 /// For a sprite standing on an upper storey's floor ([`Standing`]), the place of the floor's
 /// plane at the vertex's point, brought a little forward: the sprite lies no further back than
@@ -161,6 +166,16 @@ pub const ATTRIBUTE_FOOTPRINT: MeshVertexAttribute = MeshVertexAttribute::new(
     "SpriteFootprint",
     0x5350_5249_5445_4650,
     VertexFormat::Float32x2,
+);
+
+/// The stitched fade group's earliest anchor (`sprites.wesl`), so edge-abutting tiles of one wall
+/// or building share the same deeper-fade (`k`) tier without altering their own depth-buffer
+/// [`ATTRIBUTE_ANCHOR`] (docs/decisions/drawing.md, "Walls and trees faded by stitched ground
+/// line").
+pub const ATTRIBUTE_FADE_ANCHOR: MeshVertexAttribute = MeshVertexAttribute::new(
+    "SpriteFadeAnchor",
+    0x5350_5249_5445_4641,
+    VertexFormat::Float32x4,
 );
 
 /// The shader of [`SpriteMaterial`], embedded in the binary.
@@ -285,6 +300,7 @@ impl Material for SpriteMaterial {
             ATTRIBUTE_FADE.at_shader_location(5),
             ATTRIBUTE_FLOOR.at_shader_location(6),
             ATTRIBUTE_FOOTPRINT.at_shader_location(7),
+            ATTRIBUTE_FADE_ANCHOR.at_shader_location(8),
         ])?];
         descriptor.primitive.cull_mode = None;
         let SpriteKey {
@@ -670,20 +686,139 @@ struct Quad {
     fades: bool,
 }
 
+/// Opaque (`alpha > ALPHA_CUTOFF`) masks along a sprite's four exact boundary edges, used to
+/// detect edge-abutting multi-tile wall and building seams without matching narrow tree tips
+/// (docs/decisions/drawing.md, "Walls and trees faded by stitched ground line").
+struct SpriteEdges {
+    /// Top row (`y = 0`), length `width`.
+    top: Vec<bool>,
+    /// Bottom row (`y = height - 1`), length `width`.
+    bottom: Vec<bool>,
+    /// Left column (`x = 0`), length `height`.
+    left: Vec<bool>,
+    /// Right column (`x = width - 1`), length `height`.
+    right: Vec<bool>,
+}
+
+/// The original's sprite alpha test cutoff (`ALPHAREF` 64, `0x643190`): pixels with alpha strictly
+/// above this pass the test and count toward a sprite's ground-contact profile and boundary seams.
+const ALPHA_CUTOFF: u8 = 64;
+
+/// Columns over which a sprite's lower-edge rise is measured when distinguishing a ground-contact
+/// isometric wall slope from an overhanging awning, roof eave or tree canopy.
+const OVERHANG_WIN: usize = 32;
+
+/// Upward rise in screen pixels over [`OVERHANG_WIN`] columns above which a sprite's lower edge is
+/// treated as an overhang rather than ground contact, holding its nearest ground-edge `y`.
+const OVERHANG_MAX_RISE: f32 = 44.0;
+
+/// Minimum matching opaque pixels along a touching tile boundary to virtually stitch two abutting
+/// fading sprites into one ground-line profile and fade group.
+const SEAM_MIN_CONTACT: usize = 12;
+
+/// Maximum vertical deviation in pixels from a single line before a fading sprite's quad is
+/// subdivided horizontally to follow a curved or bent ground-line profile.
+const STRIP_LINEAR_TOLERANCE: f32 = 2.0;
+
+/// Target width in pixels of each horizontal strip when a fading sprite's ground-line profile is
+/// non-linear, bounded by [`MAX_STRIPS`].
+const STRIP_TARGET_WIDTH: usize = 32;
+
+/// Maximum horizontal strips emitted for a single fading sprite.
+const MAX_STRIPS: usize = 8;
+
+/// Cells from a sector edge whose fading sprites may abut tiles placed in a neighbouring sector.
+const BORDER_MARGIN: usize = 8;
+
+/// Maximum screen-pixel distance from a sector's own border fading sprites within which a
+/// neighbouring sector's border fading sprites are loaded for cross-sector virtual stitching
+/// (catching transitive multi-tile walls such as `MARKT4_3`/`4`/`5` across sectors 51,42 and
+/// 51,43).
+const BORDER_REACH: i32 = 512;
+
+/// Minimum vertical height (in pixels) by which an unstitched sprite's bottom must sit above its
+/// own cell's ground screen `y` to be treated as a floating overhead roof or arch.
+const FLOATING_CLEARANCE: f32 = 48.0;
+
+/// Computes each column's lowest opaque row (`u16::MAX` if transparent) and the four exact
+/// boundary edge masks from mip level 0 (`rgba` of row stride `stride_w` texels).
+fn sprite_footprint(
+    rgba: &[u8],
+    width: usize,
+    height: usize,
+    stride_w: usize,
+) -> (Vec<u16>, SpriteEdges) {
+    let mut foot_rows = vec![u16::MAX; width];
+    let mut top = vec![false; width];
+    let mut bottom = vec![false; width];
+    let mut left = vec![false; height];
+    let mut right = vec![false; height];
+    if width == 0 || height == 0 {
+        return (
+            foot_rows,
+            SpriteEdges {
+                top,
+                bottom,
+                left,
+                right,
+            },
+        );
+    }
+    let last_row = height - 1;
+    let last_col = width - 1;
+    for y in 0..height {
+        let row_u16 = u16::try_from(y).unwrap_or(u16::MAX - 1);
+        let row_start = y * stride_w;
+        for x in 0..width {
+            let alpha = rgba.get(4 * (row_start + x) + 3).copied().unwrap_or(0);
+            if alpha > ALPHA_CUTOFF {
+                foot_rows[x] = row_u16;
+                if y == 0 {
+                    top[x] = true;
+                }
+                if y == last_row {
+                    bottom[x] = true;
+                }
+                if x == 0 {
+                    left[y] = true;
+                }
+                if x == last_col {
+                    right[y] = true;
+                }
+            }
+        }
+    }
+    (
+        foot_rows,
+        SpriteEdges {
+            top,
+            bottom,
+            left,
+            right,
+        },
+    )
+}
+
 /// A sprite's image over its rectangle, which the converter assembled from its pieces one to one
 /// (`world/sprites/<record>.ktx2`, #838): so that filtering blends the texels on either side of a
 /// piece's edge as it does inside a piece. The rectangle is the sprite's size from its pieces'
 /// smallest corner (docs/02 §3.3, #35). The image's edge texels go on at its right and bottom to
 /// whole multiples of [`SPRITE_ALIGN`], its stride, and it has [`SPRITE_LEVELS`] levels (#839).
 struct Assembled {
-    /// The rectangle in the sprite's pixels: `x0, y0, x1, y1`.
+    /// The sprite's screen rectangle relative to its object's position: `x0, y0, x1, y1`.
     rect: [i32; 4],
+    /// Width of the sprite in texels.
     width: usize,
+    /// Height of the sprite in texels.
     height: usize,
     /// The image's size, the rectangle's to whole multiples of [`SPRITE_ALIGN`].
     stride: (usize, usize),
     /// The image's levels, the largest first, each half the one before.
     levels: Vec<Vec<u8>>,
+    /// Lowest opaque (`alpha > ALPHA_CUTOFF`) row index per column (`u16::MAX` if empty).
+    foot_rows: Vec<u16>,
+    /// Opaque masks along the four exact boundary edges, for virtual stitching.
+    edges: SpriteEdges,
 }
 
 /// The image of sprite `id` of the world directory `dir`, as large as its rectangle to whole
@@ -711,12 +846,28 @@ fn read_sprite(dir: &Path, id: u32, sprite: &Sprite) -> Result<Assembled> {
         first.1,
         levels.len()
     );
+    let (foot_rows, edges) = levels.first().map_or_else(
+        || {
+            (
+                vec![u16::MAX; width],
+                SpriteEdges {
+                    top: vec![false; width],
+                    bottom: vec![false; width],
+                    left: vec![false; height],
+                    right: vec![false; height],
+                },
+            )
+        },
+        |level| sprite_footprint(&level.pixels, width, height, stride.0),
+    );
     Ok(Assembled {
         rect,
         width,
         height,
         stride,
         levels: levels.into_iter().map(|level| level.pixels).collect(),
+        foot_rows,
+        edges,
     })
 }
 
@@ -1166,17 +1317,245 @@ impl Spot {
     }
 }
 
+/// How a [`Pending`] sprite fades about nearby fade points (`sprites.wesl`;
+/// docs/decisions/drawing.md, "Walls and trees faded by stitched ground line").
+enum FadePlan {
+    /// Not a fading type.
+    None,
+    /// Upper-storey floor or miniature: fades by draw order (`order > point_order`).
+    Order,
+    /// Ground-standing wall, building tile or tree: fades smoothly by its virtually stitched
+    /// ground-contact `foot_y(x)` profile and shares `group_anchor` with abutting tiles of one
+    /// wall or building for the deeper-fade (`k`) tier.
+    Foot {
+        /// Earliest [`nearness`] of the stitched fade group.
+        group_near: f64,
+        /// Earliest draw-order anchor of the stitched fade group.
+        group_anchor: [f32; 4],
+        /// Piecewise-linear `(local_x, foot_y)` knots spanning `0.0..=width` in screen pixels.
+        strips: Vec<(f32, f32)>,
+    },
+}
+
 /// A quad of an object on its way to its batch `key` (of `texture`, `size` texels across and
 /// down), at `spot`, once the floors that the quads of its building's part stand on are known
-/// ([`stand_on_floors`]).
+/// ([`stand_on_floors`]) and fading tiles are virtually stitched ([`stitch_fading`]).
 struct Pending {
+    /// Batch key: texture, optional building part, and blend layer.
     key: BatchKey,
+    /// Material texture identity for the batch.
     texture: BatchTexture,
+    /// Dimensions of the batch texture in texels.
     size: (f32, f32),
+    /// Sprite quad geometry and atlas source rectangle.
     quad: Quad,
-    /// The object's position.
+    /// The object's screen position in pixels.
     position: Vec2,
+    /// Exact integer screen position `[x, y]` of the object, for abutting-seam detection.
+    origin: [i32; 2],
+    /// Local sector cell index (`row * SIDE + col`), for border-stitching checks.
+    cell: u16,
+    /// Mean terrain height of [`Self::cell`] in screen pixels, used to derive ground screen `y`.
+    cell_elev: f32,
+    /// Sprite table id for page-backed sprites; `None` for miniatures and shadows.
+    sprite_id: Option<u32>,
+    /// Draw-order anchor and upper-storey floor state.
     spot: Spot,
+    /// Fade behaviour populated by [`stitch_fading`] before [`add_quad`].
+    fade_plan: FadePlan,
+}
+
+/// One border fading sprite from a neighbouring sector, kept solely as context for
+/// [`stitch_fading`] so multi-tile walls and stalls straddling a sector boundary share one
+/// ground-line profile and fade group without emitting duplicate geometry.
+struct NeighborFading {
+    /// Sprite table id in `assembled` or `extra`.
+    sprite_id: u32,
+    /// Building part mask, if any.
+    part: Option<(buildings::Anchor, u8)>,
+    /// Exact screen rectangle `[x0, y0, x1, y1]` in zoom-1 pixels.
+    rect: [i32; 4],
+    /// Draw-order [`nearness`].
+    near: f64,
+    /// Draw-order anchor.
+    anchor: [f32; 4],
+    /// Whether this sprite belongs to `list 4` (`OVERLAY`).
+    overlay: bool,
+    /// Ground screen `y` of this sprite's cell centre (accounting for terrain elevation).
+    cell_y: f32,
+}
+
+/// Collects border fading sprites from neighbouring sectors adjacent to any stitchable fading
+/// sprite near `sector`'s edges, reading only the few neighbour sprite images not already in
+/// `assembled`.
+fn collect_neighbor_fading(
+    assets: &Path,
+    dir: &Path,
+    world: &World,
+    sprites: &Sprites,
+    sector: &Sector,
+    pending: &[Pending],
+    assembled: &BTreeMap<u32, Assembled>,
+) -> (Vec<NeighborFading>, BTreeMap<u32, Assembled>) {
+    let mut border_rects: Vec<[i32; 4]> = Vec::new();
+    let mut offsets: Vec<(i32, i32)> = Vec::new();
+    let mut push_offset = |dx: i32, dy: i32| {
+        if !offsets.contains(&(dx, dy)) {
+            offsets.push((dx, dy));
+        }
+    };
+    for item in pending {
+        if !item.quad.fades || item.spot.floor.is_some() {
+            continue;
+        }
+        let Some(sprite_id) = item.sprite_id else {
+            continue;
+        };
+        let Some(sprite) = assembled.get(&sprite_id) else {
+            continue;
+        };
+        let row = usize::from(item.cell) / SIDE;
+        let col = usize::from(item.cell) % SIDE;
+        let near_w = col < BORDER_MARGIN;
+        let near_e = col + BORDER_MARGIN >= SIDE;
+        let near_n = row < BORDER_MARGIN;
+        let near_s = row + BORDER_MARGIN >= SIDE;
+        if !(near_w || near_e || near_n || near_s) {
+            continue;
+        }
+        border_rects.push([
+            item.origin[0] + sprite.rect[0],
+            item.origin[1] + sprite.rect[1],
+            item.origin[0] + sprite.rect[2],
+            item.origin[1] + sprite.rect[3],
+        ]);
+        if near_w {
+            push_offset(-1, 0);
+            if near_n {
+                push_offset(-1, -1);
+            }
+            if near_s {
+                push_offset(-1, 1);
+            }
+        }
+        if near_e {
+            push_offset(1, 0);
+            if near_n {
+                push_offset(1, -1);
+            }
+            if near_s {
+                push_offset(1, 1);
+            }
+        }
+        if near_n {
+            push_offset(0, -1);
+        }
+        if near_s {
+            push_offset(0, 1);
+        }
+    }
+    if offsets.is_empty() {
+        return (Vec::new(), BTreeMap::new());
+    }
+
+    let mut neighbors = Vec::new();
+    let mut needed: BTreeMap<u32, &Sprite> = BTreeMap::new();
+    for (dx, dy) in offsets {
+        let Some(nx) = sector.x.checked_add_signed(dx) else {
+            continue;
+        };
+        let Some(ny) = sector.y.checked_add_signed(dy) else {
+            continue;
+        };
+        let Ok(Some(neighbor)) = crate::terrain::read_sector(assets, world, (nx, ny)) else {
+            continue;
+        };
+        let mut objects = Vec::new();
+        flatten(&neighbor.statics, &mut objects);
+        let mut chains: HashMap<u16, u16> = HashMap::new();
+        for object in &objects {
+            if object.flags & HIDDEN != 0 {
+                continue;
+            }
+            let drawn_mini = object.flags & MINIATURE != 0 && object.miniature.is_some();
+            let drawn_sprite = sprite_of(object, sprites);
+            if !drawn_mini && drawn_sprite.is_none() {
+                continue;
+            }
+            let place = chains.entry(object.cell).or_default();
+            let chain = f32::from(*place);
+            *place = place.saturating_add(1);
+            let Some((id, sprite)) = drawn_sprite else {
+                continue;
+            };
+            if object.type_flags & FADES == 0 || object.floor.is_some() {
+                continue;
+            }
+            let row = usize::from(object.cell) / SIDE;
+            let col = usize::from(object.cell) % SIDE;
+            let in_band = (dx != -1 || col + BORDER_MARGIN >= SIDE)
+                && (dx != 1 || col < BORDER_MARGIN)
+                && (dy != -1 || row + BORDER_MARGIN >= SIDE)
+                && (dy != 1 || row < BORDER_MARGIN);
+            if !in_band {
+                continue;
+            }
+            let srect = sprite.rect.map(i32::from);
+            let rect = [
+                object.x + srect[0],
+                object.y + srect[1],
+                object.x + srect[2],
+                object.y + srect[3],
+            ];
+            let near_border = border_rects.iter().any(|b| {
+                rect[0] <= b[2] + BORDER_REACH
+                    && rect[2] >= b[0] - BORDER_REACH
+                    && rect[1] <= b[3] + BORDER_REACH
+                    && rect[3] >= b[1] - BORDER_REACH
+            });
+            if !near_border {
+                continue;
+            }
+            let cx = (neighbor.x as usize * SIDE + col) as f32 + 0.5;
+            let cy = (neighbor.y as usize * SIDE + row) as f32 + 0.5;
+            let back = if object.type_flags & OVERLAY != 0 {
+                -LIST_4_FORWARD
+            } else if object.type_flags & UNDERLAY != 0 {
+                if object.mask == 1 {
+                    LIST_0_BACK
+                } else {
+                    LIST_2_BACK
+                }
+            } else {
+                0.0
+            };
+            let spot = Spot::new(cx, cy, back, chain);
+            let anchor = spot.placed();
+            let cell = &neighbor.cells[usize::from(object.cell)];
+            let cell_elev =
+                f32::from(cell.heights.iter().map(|&h| i16::from(h)).sum::<i16>()) * 0.25;
+            if !assembled.contains_key(&id) {
+                needed.insert(id, sprite);
+            }
+            neighbors.push(NeighborFading {
+                sprite_id: id,
+                part: part_of(object, &neighbor),
+                rect,
+                near: nearness(anchor),
+                anchor,
+                overlay: back < 0.0,
+                cell_y: spot.screen.y - cell_elev,
+            });
+        }
+    }
+
+    let mut extra = BTreeMap::new();
+    for (id, sprite) in needed {
+        if let Ok(img) = read_sprite(dir, id, sprite) {
+            extra.insert(id, img);
+        }
+    }
+    (neighbors, extra)
 }
 
 /// Stands the quads of each building's part on its first upper storey's floor in the order of
@@ -1244,7 +1623,403 @@ fn stand_on_floors(pending: &mut [Pending]) -> Vec<Floor> {
     floors
 }
 
-/// Adds the quad of `pending` to its batch.
+/// Builds a continuous ground-contact `foot_y(x)` profile from raw per-column lowest opaque
+/// screen `y` values (`f32::NEG_INFINITY` for transparent columns), filling transparent columns
+/// from the nearest valid neighbour and holding ground height across overhanging awnings, roof
+/// eaves and tree canopies whose lower edge rises faster than [`OVERHANG_MAX_RISE`] over
+/// [`OVERHANG_WIN`] columns.
+fn clean_foot_profile(raw: &[f32], fallback: f32) -> Vec<f32> {
+    let w = raw.len();
+    if w == 0 {
+        return Vec::new();
+    }
+    let Some(first_valid) = raw.iter().position(|v| v.is_finite()) else {
+        return vec![fallback; w];
+    };
+    let last_valid = raw
+        .iter()
+        .rposition(|v| v.is_finite())
+        .unwrap_or(first_valid);
+    let mut filled = vec![0.0; w];
+    filled[..first_valid].fill(raw[first_valid]);
+    let mut last = raw[first_valid];
+    for x in first_valid..=last_valid {
+        if raw[x].is_finite() {
+            last = raw[x];
+        }
+        filled[x] = last;
+    }
+    filled[last_valid + 1..].fill(raw[last_valid]);
+
+    let sweep = |forward: bool| -> Vec<f32> {
+        let mut out = vec![0.0; w];
+        let mut cur = if forward { filled[0] } else { filled[w - 1] };
+        let mut overhang = false;
+        for step in 0..w {
+            let idx = if forward { step } else { w - 1 - step };
+            let v = filled[idx];
+            if overhang {
+                if v >= cur - OVERHANG_MAX_RISE {
+                    cur = v;
+                    overhang = false;
+                }
+            } else {
+                let ref_step = step.saturating_sub(OVERHANG_WIN);
+                let ref_idx = if forward { ref_step } else { w - 1 - ref_step };
+                let ref_y = if step > 0 { out[ref_idx] } else { cur };
+                if v < cur - OVERHANG_MAX_RISE
+                    || (step >= OVERHANG_WIN && v < ref_y - OVERHANG_MAX_RISE)
+                {
+                    cur = cur.max(ref_y);
+                    // Backfill the steep rise leading into the overhang so no notch remains beside
+                    // a tree trunk or awning corner.
+                    for back_step in ref_step..step {
+                        let back_idx = if forward {
+                            back_step
+                        } else {
+                            w - 1 - back_step
+                        };
+                        out[back_idx] = out[back_idx].max(cur);
+                    }
+                    overhang = true;
+                } else {
+                    cur = v;
+                }
+            }
+            out[idx] = cur;
+        }
+        out
+    };
+
+    let fwd = sweep(true);
+    let bwd = sweep(false);
+    fwd.into_iter().zip(bwd).map(|(a, b)| a.max(b)).collect()
+}
+
+/// Samples a cleaned per-column `foot_y(x)` profile into piecewise-linear `(local_x, foot_y)`
+/// strip knots spanning `0.0..=width` in exact pixel boundaries: one linear segment when the
+/// profile stays within [`STRIP_LINEAR_TOLERANCE`] of a line, else up to [`MAX_STRIPS`] uniform
+/// vertical strips.
+fn sample_strips(profile: &[f32]) -> Vec<(f32, f32)> {
+    let w = profile.len();
+    if w == 0 {
+        return vec![(0.0, 0.0), (0.0, 0.0)];
+    }
+    let width_f = f32::from(u16::try_from(w).unwrap_or(u16::MAX));
+    let y0 = profile[0];
+    let y1 = profile[w - 1];
+    let denom = f32::from(u16::try_from((w - 1).max(1)).unwrap_or(u16::MAX));
+    let linear = w <= 2
+        || profile.iter().enumerate().all(|(col, &y)| {
+            let t = f32::from(u16::try_from(col).unwrap_or(u16::MAX)) / denom;
+            let expected = y0 + (y1 - y0) * t;
+            (y - expected).abs() <= STRIP_LINEAR_TOLERANCE
+        });
+    if linear {
+        return vec![(0.0, y0), (width_f, y1)];
+    }
+    let strips = (w / STRIP_TARGET_WIDTH).clamp(2, MAX_STRIPS);
+    (0..=strips)
+        .map(|k| {
+            let x_px = (k * w) / strips;
+            let col = if k == strips { w - 1 } else { x_px.min(w - 1) };
+            let x_f = f32::from(u16::try_from(x_px).unwrap_or(u16::MAX));
+            (x_f, profile[col])
+        })
+        .collect()
+}
+
+/// Virtually stitches edge-abutting fading sprites of one sector (and neighbouring border
+/// sprites collected by [`collect_neighbor_fading`]) into continuous ground-line `foot_y(x)`
+/// profiles and shared deeper-fade groups without merging their textures or altering their
+/// depth-buffer anchors (docs/decisions/drawing.md, "Walls and trees faded by stitched ground
+/// line").
+fn stitch_fading(
+    pending: &mut [Pending],
+    assembled: &BTreeMap<u32, Assembled>,
+    extra: &BTreeMap<u32, Assembled>,
+    neighbors: Vec<NeighborFading>,
+) {
+    /// One fading page sprite eligible for ground-line stitching.
+    struct Item {
+        /// Index in `pending`, or `None` for a context-only sprite from a neighbouring sector.
+        pending_idx: Option<usize>,
+        /// Sprite table id in `assembled` or `extra`.
+        sprite_id: u32,
+        /// Building part mask, if any (sprites only stitch within the same part).
+        part: Option<(buildings::Anchor, u8)>,
+        /// Exact screen rectangle `[x0, y0, x1, y1]` in zoom-1 pixels.
+        rect: [i32; 4],
+        /// Own draw-order [`nearness`].
+        near: f64,
+        /// Own draw-order anchor.
+        anchor: [f32; 4],
+        /// Whether this sprite belongs to `list 4` (`OVERLAY`, `back < 0`).
+        overlay: bool,
+        /// Ground screen `y` of this sprite's cell centre, fallback floor for floating pieces.
+        cell_y: f32,
+    }
+
+    let sprite_for = |id: u32| assembled.get(&id).or_else(|| extra.get(&id));
+
+    let mut items = Vec::new();
+    for (pending_idx, item) in pending.iter_mut().enumerate() {
+        if !item.quad.fades {
+            item.fade_plan = FadePlan::None;
+            continue;
+        }
+        let Some(sprite_id) = item.sprite_id else {
+            item.fade_plan = FadePlan::Order;
+            continue;
+        };
+        if item.spot.floor.is_some() {
+            item.fade_plan = FadePlan::Order;
+            continue;
+        }
+        let Some(sprite) = sprite_for(sprite_id) else {
+            item.fade_plan = FadePlan::Order;
+            continue;
+        };
+        let rect = [
+            item.origin[0] + sprite.rect[0],
+            item.origin[1] + sprite.rect[1],
+            item.origin[0] + sprite.rect[2],
+            item.origin[1] + sprite.rect[3],
+        ];
+        let anchor = item.spot.placed();
+        items.push(Item {
+            pending_idx: Some(pending_idx),
+            sprite_id,
+            part: item.key.1,
+            rect,
+            near: nearness(anchor),
+            anchor,
+            overlay: item.spot.back < 0.0,
+            cell_y: item.spot.screen.y - item.cell_elev,
+        });
+    }
+    for n in neighbors {
+        if sprite_for(n.sprite_id).is_some() {
+            items.push(Item {
+                pending_idx: None,
+                sprite_id: n.sprite_id,
+                part: n.part,
+                rect: n.rect,
+                near: n.near,
+                anchor: n.anchor,
+                overlay: n.overlay,
+                cell_y: n.cell_y,
+            });
+        }
+    }
+    let count = items.len();
+    if count == 0 {
+        return;
+    }
+
+    let mut parent: Vec<usize> = (0..count).collect();
+    let find = |parent: &mut [usize], mut i: usize| -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    };
+    let union = |parent: &mut [usize], a: usize, b: usize| {
+        let ra = find(parent, a);
+        let rb = find(parent, b);
+        if ra != rb {
+            parent[rb] = ra;
+        }
+    };
+
+    let mut vert_below: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut horiz_pairs: Vec<(usize, usize)> = Vec::new();
+    let mut horiz_touched = vec![false; count];
+    for i in 0..count {
+        let a = &items[i];
+        let Some(sa) = sprite_for(a.sprite_id) else {
+            continue;
+        };
+        for (j, b) in items.iter().enumerate() {
+            if i == j || a.part != b.part {
+                continue;
+            }
+            // Vertical abutment: `a` directly above `b`.
+            if (a.rect[3] - b.rect[1]).abs() <= 1 {
+                let ox0 = a.rect[0].max(b.rect[0]);
+                let ox1 = a.rect[2].min(b.rect[2]);
+                if ox1 - ox0 >= i32::try_from(SEAM_MIN_CONTACT).unwrap_or(i32::MAX)
+                    && let Some(sb) = sprite_for(b.sprite_id)
+                {
+                    let a_off = usize::try_from(ox0 - a.rect[0]).unwrap_or(0);
+                    let b_off = usize::try_from(ox0 - b.rect[0]).unwrap_or(0);
+                    let span = usize::try_from(ox1 - ox0).unwrap_or(0);
+                    let contact = (0..span)
+                        .filter(|&k| {
+                            sa.edges.bottom.get(a_off + k).copied().unwrap_or(false)
+                                && sb.edges.top.get(b_off + k).copied().unwrap_or(false)
+                        })
+                        .count();
+                    if contact >= SEAM_MIN_CONTACT {
+                        vert_below[i].push(j);
+                        union(&mut parent, i, j);
+                    }
+                }
+            }
+            // Horizontal abutment: `a` directly left of `b`.
+            if (a.rect[2] - b.rect[0]).abs() <= 1 {
+                let oy0 = a.rect[1].max(b.rect[1]);
+                let oy1 = a.rect[3].min(b.rect[3]);
+                if oy1 - oy0 >= i32::try_from(SEAM_MIN_CONTACT).unwrap_or(i32::MAX)
+                    && let Some(sb) = sprite_for(b.sprite_id)
+                {
+                    let a_off = usize::try_from(oy0 - a.rect[1]).unwrap_or(0);
+                    let b_off = usize::try_from(oy0 - b.rect[1]).unwrap_or(0);
+                    let span = usize::try_from(oy1 - oy0).unwrap_or(0);
+                    let contact = (0..span)
+                        .filter(|&k| {
+                            sa.edges.right.get(a_off + k).copied().unwrap_or(false)
+                                && sb.edges.left.get(b_off + k).copied().unwrap_or(false)
+                        })
+                        .count();
+                    if contact >= SEAM_MIN_CONTACT {
+                        horiz_pairs.push((i, j));
+                        horiz_touched[i] = true;
+                        horiz_touched[j] = true;
+                        union(&mut parent, i, j);
+                    }
+                }
+            }
+        }
+    }
+
+    // Propagate ground-contact `foot_y(x)` bottom-to-top across vertically stacked building tiles.
+    let mut order: Vec<usize> = (0..count).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(items[i].rect[3]), items[i].rect[0]));
+    let mut profiles: Vec<Vec<f32>> = vec![Vec::new(); count];
+    for &i in &order {
+        let item = &items[i];
+        let Some(sprite) = sprite_for(item.sprite_id) else {
+            continue;
+        };
+        let top_y = item.rect[1] as f32;
+        let mut raw: Vec<f32> = sprite
+            .foot_rows
+            .iter()
+            .map(|&row| {
+                if row == u16::MAX {
+                    f32::NEG_INFINITY
+                } else {
+                    top_y + f32::from(row)
+                }
+            })
+            .collect();
+        for &low in &vert_below[i] {
+            let lo = &items[low];
+            let ox0 = item.rect[0].max(lo.rect[0]);
+            let ox1 = item.rect[2].min(lo.rect[2]);
+            for sx in ox0..ox1 {
+                let up_col = usize::try_from(sx - item.rect[0]).unwrap_or(0);
+                let lo_col = usize::try_from(sx - lo.rect[0]).unwrap_or(0);
+                if let (Some(dst), Some(&src)) = (raw.get_mut(up_col), profiles[low].get(lo_col)) {
+                    *dst = dst.max(src);
+                }
+            }
+        }
+        profiles[i] = clean_foot_profile(&raw, item.rect[3] as f32);
+    }
+
+    // Match endpoints and propagate ground height into overhanging wing/awning tiles across
+    // horizontal seams (multi-pass so multi-tile overhangs receive the wall's ground height).
+    for _ in 0..4 {
+        let mut changed = false;
+        for &(a, b) in &horiz_pairs {
+            let (Some(&ya), Some(&yb)) = (profiles[a].last(), profiles[b].first()) else {
+                continue;
+            };
+            if (ya - yb).abs() <= OVERHANG_MAX_RISE {
+                let mid = 0.5 * (ya + yb);
+                if (ya - mid).abs() > 1e-3 || (yb - mid).abs() > 1e-3 {
+                    if let Some(last) = profiles[a].last_mut() {
+                        *last = mid;
+                    }
+                    if let Some(first) = profiles[b].first_mut() {
+                        *first = mid;
+                    }
+                    changed = true;
+                }
+            } else if ya > yb {
+                for y in &mut profiles[b] {
+                    if *y < ya - OVERHANG_MAX_RISE {
+                        *y = ya;
+                        changed = true;
+                    }
+                }
+            } else {
+                for y in &mut profiles[a] {
+                    if *y < yb - OVERHANG_MAX_RISE {
+                        *y = yb;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // A standalone floating overhead piece (e.g., an unstitched `list 4` arch or high roof whose
+    // bottom sits well above its cell's ground) keeps at least its cell's ground screen `y`.
+    for (i, item) in items.iter().enumerate() {
+        if vert_below[i].is_empty() && (!horiz_touched[i] || item.overlay) {
+            let max_y = profiles[i]
+                .iter()
+                .copied()
+                .fold(f32::NEG_INFINITY, f32::max);
+            if item.overlay || max_y < item.cell_y - FLOATING_CLEARANCE {
+                for y in &mut profiles[i] {
+                    *y = y.max(item.cell_y);
+                }
+            }
+        }
+    }
+
+    // Each stitched group shares its earliest member's anchor for the deeper-fade (`k`) tier.
+    let mut group_min: HashMap<usize, (f64, [f32; 4])> = HashMap::new();
+    for (i, item) in items.iter().enumerate() {
+        let root = find(&mut parent, i);
+        group_min
+            .entry(root)
+            .and_modify(|best| {
+                if item.near < best.0 {
+                    *best = (item.near, item.anchor);
+                }
+            })
+            .or_insert((item.near, item.anchor));
+    }
+
+    for (i, item) in items.iter().enumerate() {
+        let Some(pending_idx) = item.pending_idx else {
+            continue;
+        };
+        let root = find(&mut parent, i);
+        let (group_near, group_anchor) = group_min
+            .get(&root)
+            .copied()
+            .unwrap_or((item.near, item.anchor));
+        let strips = sample_strips(&profiles[i]);
+        pending[pending_idx].fade_plan = FadePlan::Foot {
+            group_near,
+            group_anchor,
+            strips,
+        };
+    }
+}
+
+/// Adds the quad (or horizontal strip quads for a non-linear fading ground profile) of `pending`
+/// to its batch.
 fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result<()> {
     let Pending {
         key,
@@ -1252,7 +2027,12 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
         size,
         quad,
         position,
+        origin: _,
+        cell: _,
+        cell_elev: _,
+        sprite_id: _,
         spot,
+        fade_plan,
     } = pending;
     let (_, part, layer) = key;
     let batch = batches.entry(key).or_insert(Batch {
@@ -1267,6 +2047,7 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
         fades: Vec::new(),
         floors: Vec::new(),
         footprints: Vec::new(),
+        fade_anchors: Vec::new(),
         on_floor: false,
         quads: Vec::new(),
         indices: Vec::new(),
@@ -1277,51 +2058,120 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
     // The texels map onto the quad one to one; the shader samples only the texels whose centres
     // lie within the quad's source, where filtering would blend in the texels around them.
     let [u0, v0, u1, v1] = quad.source;
-    let first = u32::try_from(batch.positions.len())?;
-    let screens = quad.corners.map(|corner| position + corner);
-    batch
-        .positions
-        .extend(screens.map(|screen| spot.at(screen)));
-    // Whole pixels for a sprite, exact in an `f32` across the world's 307,200 of them.
-    batch
-        .screens
-        .extend(screens.map(|screen| screen.to_array()));
-    batch.fades.extend([f32::from(u8::from(quad.fades)); 4]);
-    let placed = spot.placed();
-    batch
-        .anchors
-        .extend(screens.map(|screen| spot.anchor_at(screen)));
-    for screen in screens {
-        let (floor, footprint) = spot.floor_at(screen);
-        batch.floors.push(floor);
-        batch.footprints.push(footprint);
-    }
-    batch.on_floor |= spot.standing.is_some();
     let (w, h) = size;
-    batch.uvs.extend([
-        [u0 / w, v0 / h],
-        [u1 / w, v0 / h],
-        [u1 / w, v1 / h],
-        [u0 / w, v1 / h],
-    ]);
     let texels = [
         (u0 + 0.5).floor(),
         (v0 + 0.5).floor(),
         (u1 - 0.5).floor(),
         (v1 - 0.5).floor(),
     ];
-    batch.sources.extend([texels; 4]);
-    batch.quads.push((nearness(placed), first, quad.fades));
-    // A fading sprite at the place the shader takes, its first corner's.
-    if quad.fades && matches!(quad.texture, Texture::Page(_)) {
-        let anchor = spot.anchor_at(screens[0]);
-        let low = screens.into_iter().reduce(Vec2::min).unwrap_or_default();
-        let high = screens.into_iter().reduce(Vec2::max).unwrap_or_default();
-        batch.fading.push(Faded {
-            near: nearness(anchor),
-            anchor,
-            rect: [low.x, low.y, high.x, high.y],
-        });
+    let placed = spot.placed();
+    let near = nearness(placed);
+    batch.on_floor |= spot.standing.is_some();
+
+    match fade_plan {
+        FadePlan::Foot {
+            group_near,
+            group_anchor,
+            strips,
+        } if strips.len() >= 2 => {
+            let x0 = position.x + quad.corners[0].x;
+            let y0 = position.y + quad.corners[0].y;
+            let x1 = position.x + quad.corners[2].x;
+            let y1 = position.y + quad.corners[2].y;
+            for pair in strips.windows(2) {
+                let [(lx0, fy0), (lx1, fy1)] = *pair else {
+                    continue;
+                };
+                let first = u32::try_from(batch.positions.len())?;
+                let sx0 = x0 + lx0;
+                let sx1 = x0 + lx1;
+                let screens = [
+                    Vec2::new(sx0, y0),
+                    Vec2::new(sx1, y0),
+                    Vec2::new(sx1, y1),
+                    Vec2::new(sx0, y1),
+                ];
+                batch
+                    .positions
+                    .extend(screens.map(|screen| spot.at(screen)));
+                batch
+                    .screens
+                    .extend(screens.map(|screen| screen.to_array()));
+                batch
+                    .fades
+                    .extend([[1.0, fy0], [1.0, fy1], [1.0, fy1], [1.0, fy0]]);
+                batch
+                    .anchors
+                    .extend(screens.map(|screen| spot.anchor_at(screen)));
+                batch.fade_anchors.extend([group_anchor; 4]);
+                for screen in screens {
+                    let (floor, footprint) = spot.floor_at(screen);
+                    batch.floors.push(floor);
+                    batch.footprints.push(footprint);
+                }
+                let su0 = u0 + lx0;
+                let su1 = u0 + lx1;
+                batch.uvs.extend([
+                    [su0 / w, v0 / h],
+                    [su1 / w, v0 / h],
+                    [su1 / w, v1 / h],
+                    [su0 / w, v1 / h],
+                ]);
+                batch.sources.extend([texels; 4]);
+                batch.quads.push((near, first, true));
+            }
+            batch.fading.push(Faded {
+                near: group_near,
+                anchor: group_anchor,
+                rect: [x0, y0, x1, y1],
+                foot_knots: Some(strips),
+            });
+        }
+        other => {
+            let mode = match other {
+                FadePlan::None => 0.0,
+                FadePlan::Order | FadePlan::Foot { .. } => 2.0,
+            };
+            let first = u32::try_from(batch.positions.len())?;
+            let screens = quad.corners.map(|corner| position + corner);
+            batch
+                .positions
+                .extend(screens.map(|screen| spot.at(screen)));
+            // Whole pixels for a sprite, exact in an `f32` across the world's 307,200 of them.
+            batch
+                .screens
+                .extend(screens.map(|screen| screen.to_array()));
+            batch.fades.extend([[mode, 0.0]; 4]);
+            let anchors = screens.map(|screen| spot.anchor_at(screen));
+            batch.anchors.extend(anchors);
+            batch.fade_anchors.extend(anchors);
+            for screen in screens {
+                let (floor, footprint) = spot.floor_at(screen);
+                batch.floors.push(floor);
+                batch.footprints.push(footprint);
+            }
+            batch.uvs.extend([
+                [u0 / w, v0 / h],
+                [u1 / w, v0 / h],
+                [u1 / w, v1 / h],
+                [u0 / w, v1 / h],
+            ]);
+            batch.sources.extend([texels; 4]);
+            batch.quads.push((near, first, quad.fades));
+            // A fading sprite at the place the shader takes, its first corner's.
+            if quad.fades && matches!(quad.texture, Texture::Page(_)) {
+                let anchor = anchors[0];
+                let low = screens.into_iter().reduce(Vec2::min).unwrap_or_default();
+                let high = screens.into_iter().reduce(Vec2::max).unwrap_or_default();
+                batch.fading.push(Faded {
+                    near: nearness(anchor),
+                    anchor,
+                    rect: [low.x, low.y, high.x, high.y],
+                    foot_knots: None,
+                });
+            }
+        }
     }
     Ok(())
 }
@@ -1428,6 +2278,7 @@ pub fn build(
             (0.0, Layer::Objects)
         };
         let position = Vec2::new(object.x as f32, object.y as f32);
+        let cell_elev = f32::from(cell.heights.iter().map(|&h| i16::from(h)).sum::<i16>()) * 0.25;
         let part = part_of(object, sector);
         // The shadow: list 1's under list 2, or one drawn right before its sprite in the sprite's
         // list and with its building's part, half a place behind it (`0x62FF60`).
@@ -1447,7 +2298,12 @@ pub fn build(
                 size,
                 quad: shadow,
                 position,
+                origin: [object.x, object.y],
+                cell: object.cell,
+                cell_elev,
+                sprite_id: None,
                 spot,
+                fade_plan: FadePlan::None,
             });
         }
         let Some(quad) = quad else {
@@ -1483,17 +2339,26 @@ pub fn build(
             glow.indices
                 .extend([first, first + 2, first + 1, first, first + 3, first + 2]);
         }
+        let sprite_id = matches!(quad.texture, Texture::Page(_)).then_some(object.sprite);
         pending.push(Pending {
             key: (quad.texture, part, layer),
             texture: source,
             size,
             quad,
             position,
+            origin: [object.x, object.y],
+            cell: object.cell,
+            cell_elev,
+            sprite_id,
             spot,
+            fade_plan: FadePlan::None,
         });
         drawn += 1;
     }
     let floors = stand_on_floors(&mut pending);
+    let (neighbors, extra) =
+        collect_neighbor_fading(assets, &dir, world, sprites, sector, &pending, &assembled);
+    stitch_fading(&mut pending, &assembled, &extra, neighbors);
     for quad in pending {
         add_quad(&mut batches, quad)?;
     }
@@ -1682,14 +2547,49 @@ pub const FADE_DEEPER: f32 = 0.8;
 #[cfg(test)]
 const FADE_EDGE: f32 = 64.0;
 
-/// A fading sprite of a batch ([`Fading`]): its [`nearness`], its anchor as the shader takes it
-/// (its first corner's), and its rectangle on the original's screen in its pixels at zoom 1,
-/// `x0, y0, x1, y1`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Screen pixels at zoom 1 below a creature's feet over which a fading sprite ramps smoothly from
+/// opaque to full fade (`sprites.wesl`'s `DEPTH_RAMP`; docs/decisions/drawing.md, "Walls and
+/// trees faded by stitched ground line"), for the tests.
+#[cfg(test)]
+const FADE_DEPTH_RAMP: f32 = 36.0;
+
+/// A fading sprite of a batch ([`Fading`]): its stitched group's [`nearness`] and anchor as the
+/// shader takes it, its rectangle on the original's screen in pixels at zoom 1 (`x0, y0, x1, y1`),
+/// and its ground-line strip knots `(local_x, foot_y)` (or `None` for upper-storey floors and
+/// miniatures that fade by draw order).
+#[derive(Clone, Debug, PartialEq)]
 pub struct Faded {
+    /// Stitched fade group's earliest [`nearness`].
     near: f64,
+    /// Stitched fade group's earliest draw-order anchor.
     anchor: [f32; 4],
+    /// Screen bounding rectangle `[x0, y0, x1, y1]` at zoom 1.
     rect: [f32; 4],
+    /// Piecewise-linear `(local_x, foot_y)` knots over `0..=(x1 - x0)` for ground-line fading, or
+    /// `None` to compare draw order (`near > after`).
+    foot_knots: Option<Vec<(f32, f32)>>,
+}
+
+/// Maximum interpolated `foot_y` of `knots` over the sprite-local horizontal span `[lo, hi]`.
+fn max_foot_in_span(knots: &[(f32, f32)], lo: f32, hi: f32) -> f32 {
+    let mut best = f32::NEG_INFINITY;
+    for pair in knots.windows(2) {
+        let [(x0, y0), (x1, y1)] = *pair else {
+            continue;
+        };
+        if x1 < lo || x0 > hi {
+            continue;
+        }
+        let span = x1 - x0;
+        if span <= 0.0 {
+            best = best.max(y0).max(y1);
+            continue;
+        }
+        let t0 = ((lo.max(x0) - x0) / span).clamp(0.0, 1.0);
+        let t1 = ((hi.min(x1) - x0) / span).clamp(0.0, 1.0);
+        best = best.max(y0 + (y1 - y0) * t0).max(y0 + (y1 - y0) * t1);
+    }
+    best
 }
 
 /// The sprites of a fading type of a batch of a sector's sprites in their order of drawing, and
@@ -1716,14 +2616,15 @@ impl Fading {
     }
 }
 
-/// The first sprite of a fading type drawn after a point at the place `after` in the order whose
-/// rectangle meets the box of `radius` across and down about the point at `point` on the
-/// original's screen, among `batches`: its anchor, its place in the cell raised by half a place,
-/// so that the shader fades it and those drawn before it to `TransValu` about the point and those
-/// after it to a fifth of it (`0x6307BB`, `0x6309B5`; docs/decisions/drawing.md, "Trees' deeper
-/// fade from the second on").
+/// The first fading sprite group affecting a point at draw-order place `after`, feet screen `y`
+/// `feet_y`, and fade centre `point` within `radius` across and down, among `batches`: returns
+/// that group's anchor with its chain raised by `0.5`, so the shader fades that group to
+/// `TransValu` and every later overlapping group to a fifth of it (`0x6307BB`, `0x6309B5`;
+/// docs/decisions/drawing.md, "Trees' deeper fade from the second on", "Walls and trees faded by
+/// stitched ground line").
 pub fn first_fading<'a>(
     after: f64,
+    feet_y: f32,
     point: Vec2,
     radius: f32,
     batches: impl IntoIterator<Item = &'a Fading>,
@@ -1739,12 +2640,23 @@ pub fn first_fading<'a>(
         if !meets(batch.bounds) {
             continue;
         }
-        let start = batch.sprites.partition_point(|sprite| sprite.near <= after);
-        for sprite in &batch.sprites[start..] {
+        for sprite in &batch.sprites {
             if first.is_some_and(|first| sprite.near >= first.near) {
                 break;
             }
-            if meets(sprite.rect) {
+            if !meets(sprite.rect) {
+                continue;
+            }
+            let in_front = match sprite.foot_knots.as_deref() {
+                Some(knots) => {
+                    let lo = (point.x - radius - sprite.rect[0]).max(0.0);
+                    let hi =
+                        (point.x + radius - sprite.rect[0]).min(sprite.rect[2] - sprite.rect[0]);
+                    max_foot_in_span(knots, lo, hi) > feet_y
+                }
+                None => sprite.near > after,
+            };
+            if in_front {
                 first = Some(sprite);
                 break;
             }
@@ -1754,6 +2666,20 @@ pub fn first_fading<'a>(
         let [x, y, z, chain] = sprite.anchor;
         [x, y, z, chain + 0.5]
     })
+}
+
+/// One creature's fade point packed into [`Fade`] (`fade_points`, `sprites.wesl`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FadePoint {
+    /// Centre of the creature's screen rectangle at zoom 1 (`0x44CF20`).
+    pub point: Vec2,
+    /// Screen `y` of the creature's feet at zoom 1, compared against each sprite's `foot_y`.
+    pub feet_y: f32,
+    /// The creature's draw-order anchor (`models::place_of`), used for order-mode fading.
+    pub place: Vec4,
+    /// Anchor of the first fading sprite group affecting this point, chain raised by `0.5`
+    /// ([`first_fading`]).
+    pub first: Option<[f32; 4]>,
 }
 
 /// How many points the sprites fade about at most (`0x62FF60`'s list at `+0x96B3C`, whose count
@@ -1793,17 +2719,17 @@ impl FromWorld for Fade {
 }
 
 impl Fade {
-    /// The buffer's data of `size` and `points`, each a point on the original's screen, its
-    /// place and its first fading sprite's, up to [`FADE_POINTS`] of them.
-    fn data(size: TreeFade, points: &[(Vec2, Vec4, Option<[f32; 4]>)]) -> Vec<[f32; 4]> {
+    /// The buffer's data of `size` and `points`, each a [`FadePoint`] on the original's screen,
+    /// up to [`FADE_POINTS`] of them.
+    fn data(size: TreeFade, points: &[FadePoint]) -> Vec<[f32; 4]> {
         let points = &points[..points.len().min(FADE_POINTS)];
         let count = u16::try_from(points.len()).map_or(0.0, f32::from);
         let mut data = vec![[size.radius, size.alpha, count, FADE_DEEPER]];
-        for (point, place, first) in points {
-            let has_first = if first.is_some() { 1.0 } else { 0.0 };
-            data.push([point.x, point.y, has_first, 0.0]);
-            data.push(place.to_array());
-            data.push(first.unwrap_or_default());
+        for p in points {
+            let has_first = if p.first.is_some() { 1.0 } else { 0.0 };
+            data.push([p.point.x, p.point.y, has_first, p.feet_y]);
+            data.push(p.place.to_array());
+            data.push(p.first.unwrap_or_default());
         }
         data
     }
@@ -1822,7 +2748,7 @@ impl Fade {
     pub fn keep(
         &mut self,
         size: TreeFade,
-        points: &[(Vec2, Vec4, Option<[f32; 4]>)],
+        points: &[FadePoint],
         buffers: &mut Assets<ShaderBuffer>,
     ) {
         let data = Self::data(size, points);
@@ -2035,6 +2961,7 @@ fn batch_mesh(batch: &Batch, indices: Vec<u32>) -> Mesh {
     .with_inserted_attribute(ATTRIBUTE_FADE, batch.fades.clone())
     .with_inserted_attribute(ATTRIBUTE_FLOOR, batch.floors.clone())
     .with_inserted_attribute(ATTRIBUTE_FOOTPRINT, batch.footprints.clone())
+    .with_inserted_attribute(ATTRIBUTE_FADE_ANCHOR, batch.fade_anchors.clone())
     .with_inserted_indices(Indices::U32(indices))
 }
 
@@ -2064,10 +2991,6 @@ fn sprite_mesh(batch: &Batch, firsts: &[u32]) -> Mesh {
             .filter_map(|&i| values.get(i).copied())
             .collect()
     };
-    let fades: Vec<f32> = vertices
-        .iter()
-        .filter_map(|&i| batch.fades.get(i).copied())
-        .collect();
     let indices: Vec<u32> = (0..u32::try_from(firsts.len()).unwrap_or(0))
         .flat_map(|quad| {
             let first = quad * 4;
@@ -2083,9 +3006,10 @@ fn sprite_mesh(batch: &Batch, firsts: &[u32]) -> Mesh {
     .with_inserted_attribute(ATTRIBUTE_ANCHOR, anchors)
     .with_inserted_attribute(ATTRIBUTE_SOURCE, take(&batch.sources))
     .with_inserted_attribute(ATTRIBUTE_SCREEN, pick2(&batch.screens))
-    .with_inserted_attribute(ATTRIBUTE_FADE, fades)
+    .with_inserted_attribute(ATTRIBUTE_FADE, pick2(&batch.fades))
     .with_inserted_attribute(ATTRIBUTE_FLOOR, take(&batch.floors))
     .with_inserted_attribute(ATTRIBUTE_FOOTPRINT, pick2(&batch.footprints))
+    .with_inserted_attribute(ATTRIBUTE_FADE_ANCHOR, take(&batch.fade_anchors))
     .with_inserted_indices(Indices::U32(indices))
 }
 
@@ -2646,6 +3570,13 @@ pub(crate) mod tests {
             levels: (0..SPRITE_LEVELS)
                 .map(|n| vec![7; 4 * (8 >> n) * (8 >> n)])
                 .collect(),
+            foot_rows: vec![2; 3],
+            edges: SpriteEdges {
+                top: vec![false; 3],
+                bottom: vec![false; 3],
+                left: vec![false; 3],
+                right: vec![false; 3],
+            },
         };
         let sprites = BTreeMap::from([(1, image), (2, grey)]);
         let (pages, placed) = pack(&sprites, Spread::Wide);
@@ -3049,6 +3980,10 @@ pub(crate) mod tests {
             FADE_EDGE,
             shader_constant(include_str!("sprites.wesl"), "FADE_EDGE")
         );
+        assert_eq!(
+            FADE_DEPTH_RAMP,
+            shader_constant(include_str!("sprites.wesl"), "DEPTH_RAMP")
+        );
     }
 
     #[test]
@@ -3115,31 +4050,38 @@ pub(crate) mod tests {
         let deeper = |order: f64| (size.about(&[first], order, Vec2::ZERO) * 255.0).round();
         assert_eq!((deeper(0.5), deeper(1.1), deeper(1.5)), (255.0, 50.0, 10.0));
         // The buffer's layout: the radius, the alpha, the count and the deeper fade's k, then
-        // each point with whether it has a first sprite, its place and its first sprite's place.
+        // each point with whether it has a first sprite and its feet's screen `y`, its place and
+        // its first sprite group's place.
         let place = Vec4::new(1.0, 2.0, 3.0, 4.0);
+        let fp = |point: Vec2, feet_y: f32, first: Option<[f32; 4]>| FadePoint {
+            point,
+            feet_y,
+            place,
+            first,
+        };
         let data = Fade::data(
             size,
             &[
-                (Vec2::new(5.0, 6.0), place, None),
-                (Vec2::new(7.0, 8.0), place, Some([9.0, 10.0, 11.0, 12.5])),
+                fp(Vec2::new(5.0, 6.0), 40.0, None),
+                fp(Vec2::new(7.0, 8.0), 55.0, Some([9.0, 10.0, 11.0, 12.5])),
             ],
         );
         assert_eq!(
             data,
             vec![
                 [190.0, 50.0, 2.0, FADE_DEEPER],
-                [5.0, 6.0, 0.0, 0.0],
+                [5.0, 6.0, 0.0, 40.0],
                 [1.0, 2.0, 3.0, 4.0],
                 [0.0; 4],
-                [7.0, 8.0, 1.0, 0.0],
+                [7.0, 8.0, 1.0, 55.0],
                 [1.0, 2.0, 3.0, 4.0],
                 [9.0, 10.0, 11.0, 12.5]
             ]
         );
-        let many = vec![(Vec2::ZERO, place, None); FADE_POINTS + 5];
+        let many = vec![fp(Vec2::ZERO, 0.0, None); FADE_POINTS + 5];
         assert_eq!(Fade::data(size, &many).len(), 1 + 3 * FADE_POINTS);
         // A sprite fades, for the veil, where some point has a first fading sprite.
-        let fade = |points: &[(Vec2, Vec4, Option<[f32; 4]>)]| Fade {
+        let fade = |points: &[FadePoint]| Fade {
             buffer: Handle::default(),
             last: Fade::data(size, points),
         };
@@ -3147,8 +4089,8 @@ pub(crate) mod tests {
         assert!(!fade(&many).fades());
         assert!(
             fade(&[
-                (Vec2::ZERO, place, None),
-                (Vec2::ONE, place, Some([0.0; 4]))
+                fp(Vec2::ZERO, 0.0, None),
+                fp(Vec2::ONE, 0.0, Some([0.0; 4]))
             ])
             .fades()
         );
@@ -3164,12 +4106,13 @@ pub(crate) mod tests {
             near,
             anchor: [x, 0.0, 0.0, 3.0],
             rect: [x, -50.0, x + 100.0, 50.0],
+            foot_knots: None,
         };
         // Two batches of sprites in their order, far right and near the point.
         let one = Fading::of(vec![sprite(1.0, 0.0), sprite(3.0, 0.0), sprite(5.0, 400.0)]).unwrap();
         let two = Fading::of(vec![sprite(2.0, 400.0), sprite(4.0, -150.0)]).unwrap();
         assert_eq!(one.bounds, [0.0, -50.0, 500.0, 50.0]);
-        let first = |after: f64| first_fading(after, Vec2::ZERO, 190.0, [&one, &two]);
+        let first = |after: f64| first_fading(after, 0.0, Vec2::ZERO, 190.0, [&one, &two]);
         // The earliest after the point whose rectangle meets the box, its place raised a half.
         assert_eq!(first(0.5), Some([0.0, 0.0, 0.0, 3.5]));
         assert_eq!(first(1.0), Some([0.0, 0.0, 0.0, 3.5]));
@@ -3177,13 +4120,297 @@ pub(crate) mod tests {
         // None after the last that meets it, and none whose rectangle stays out of the box.
         assert_eq!(first(4.0), None);
         assert_eq!(
-            first_fading(0.0, Vec2::new(0.0, 300.0), 190.0, [&one, &two]),
+            first_fading(0.0, 0.0, Vec2::new(0.0, 300.0), 190.0, [&one, &two]),
             None
         );
         // A rectangle's edge on the box's edge does not meet it.
         let edge = Fading::of(vec![sprite(1.0, 190.0)]).unwrap();
-        assert_eq!(first_fading(0.0, Vec2::ZERO, 190.0, [&edge]), None);
+        assert_eq!(first_fading(0.0, 0.0, Vec2::ZERO, 190.0, [&edge]), None);
         assert!(Fading::of(Vec::new()).is_none());
+
+        // A ground-line sprite only affects a point when its interpolated `foot_y` exceeds
+        // `feet_y` inside the point's horizontal fade span.
+        let wall = Fading::of(vec![Faded {
+            near: 1.0,
+            anchor: [10.0, 0.0, 0.0, 2.0],
+            rect: [0.0, -200.0, 200.0, 100.0],
+            foot_knots: Some(vec![(0.0, 0.0), (200.0, 100.0)]),
+        }])
+        .unwrap();
+        // Hero at x = -150 sees only sprite columns [0..40], where foot_y is in [0..20].
+        assert_eq!(
+            first_fading(10.0, 25.0, Vec2::new(-150.0, 0.0), 190.0, [&wall]),
+            None
+        );
+        assert_eq!(
+            first_fading(10.0, 15.0, Vec2::new(-150.0, 0.0), 190.0, [&wall]),
+            Some([10.0, 0.0, 0.0, 2.5])
+        );
+    }
+
+    #[test]
+    fn clean_foot_profile_holds_tree_canopies_and_wall_awnings() {
+        // Tree canopy overhanging high on both sides of a central trunk at y = 400.
+        let mut tree = vec![0.0f32; 200];
+        for (x, slot) in tree.iter_mut().enumerate() {
+            let d = (x as f32 - 100.0).abs();
+            *slot = if d <= 15.0 { 400.0 } else { 400.0 - d * 2.2 };
+        }
+        let cleaned_tree = clean_foot_profile(&tree, 400.0);
+        assert!(
+            cleaned_tree.iter().all(|&y| (y - 400.0).abs() < 1e-3),
+            "tree canopy should inherit trunk y: min={} max={}",
+            cleaned_tree.iter().copied().fold(f32::INFINITY, f32::min),
+            cleaned_tree
+                .iter()
+                .copied()
+                .fold(f32::NEG_INFINITY, f32::max),
+        );
+
+        // Diagonal wall sloping at +0.5 px/px on [0..60] with an awning overhang on [60..100].
+        let mut wall = vec![0.0f32; 100];
+        for (x, slot) in wall.iter_mut().enumerate() {
+            *slot = if x < 60 {
+                300.0 + 0.5 * x as f32
+            } else {
+                160.0
+            };
+        }
+        let cleaned_wall = clean_foot_profile(&wall, 330.0);
+        assert!((cleaned_wall[0] - 300.0).abs() < 1e-3);
+        assert!((cleaned_wall[59] - 329.5).abs() < 1e-3);
+        assert!(
+            cleaned_wall[60..].iter().all(|&y| (y - 329.5).abs() < 1e-3),
+            "awning overhang should hold wall end height: {:?}",
+            &cleaned_wall[58..64]
+        );
+    }
+
+    #[test]
+    fn abutting_fading_tiles_stitch_vertically_and_horizontally() {
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-game-stitch-{}", std::process::id()));
+        fs::create_dir_all(dir.join("world").join(opensacred_data::world::SPRITES_DIR)).unwrap();
+        // Two horizontally abutting 32x32 sloped wall tiles and one upper 32x32 tile resting
+        // directly atop the right half, plus an unrelated overlapping tree.
+        let solid = vec![255u8; 32 * 32 * 4];
+        for id in [1u32, 2, 3] {
+            fs::write(
+                dir.join("world").join(sprite_image(id, texture::EXTENSION)),
+                sprite_file(32, 32, &solid),
+            )
+            .unwrap();
+        }
+        let world = World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let rect = [0, 0, 32, 32];
+        let sprites = Sprites {
+            sprites: vec![
+                None,
+                Some(Sprite {
+                    width: 32,
+                    height: 32,
+                    rect,
+                }),
+                Some(Sprite {
+                    width: 32,
+                    height: 32,
+                    rect,
+                }),
+                Some(Sprite {
+                    width: 32,
+                    height: 32,
+                    rect,
+                }),
+            ],
+        };
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [0; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0,
+        };
+        let obj = |col: u16, row: u16, x: i32, y: i32, sprite: u32| StaticObject {
+            cell: row * u16::try_from(SIDE).unwrap() + col,
+            kind: 1,
+            flags: 0,
+            x,
+            y,
+            record: 0,
+            type_flags: FADES,
+            mask: 1,
+            sprite,
+            miniature: None,
+            shadow: None,
+            floor: None,
+            children: Vec::new(),
+        };
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: vec![
+                // Left lower wall tile (diag 10) at x=100..132, y=200..232.
+                obj(5, 5, 100, 200, 1),
+                // Right lower wall tile (diag 11) abutting horizontally at x=132..164, y=200..232.
+                obj(6, 5, 132, 200, 2),
+                // Upper wall tile (diag 8, earlier!) abutting vertically above right tile at y=168..200.
+                obj(4, 4, 132, 168, 3),
+            ],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let statics = build(&dir, &world, &sprites, None, &sector, Spread::Alone).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let batch = &statics.batches[0];
+        assert_eq!(batch.fading.len(), 3);
+        // All three stitched tiles share the earliest member's group anchor (upper tile at diag 8).
+        let group = batch.fading[0].anchor;
+        assert!(batch.fading.iter().all(|f| f.anchor == group));
+        // The upper tile (y=168..200) inherits the lower tile's bottom foot_y (231.0), not 199.0.
+        let upper = batch
+            .fading
+            .iter()
+            .find(|f| (f.rect[1] - 168.0).abs() < 1e-3)
+            .unwrap();
+        let knots = upper.foot_knots.as_ref().unwrap();
+        assert!(
+            knots.iter().all(|&(_, fy)| (fy - 231.0).abs() < 1e-3),
+            "upper tile should inherit lower tile foot_y 231.0: {knots:?}"
+        );
+    }
+
+    #[test]
+    fn cross_sector_floating_awning_inherits_neighbour_foot_y_and_group() {
+        let dir = std::env::temp_dir().join(format!("opensacred-game-xsec-{}", std::process::id()));
+        fs::create_dir_all(dir.join("world").join(opensacred_data::world::SPRITES_DIR)).unwrap();
+        fs::create_dir_all(dir.join("world").join("sectors")).unwrap();
+        // Ground-touching wall (32x160) in South sector (1, 2) and floating awning (32x40) in
+        // North sector (1, 1) abutting along x = 132 (like MARKT4_4 and MARKT4_5 across 51,43
+        // and 51,42).
+        let wall_px = vec![255u8; 32 * 160 * 4];
+        let awning_px = vec![255u8; 32 * 40 * 4];
+        fs::write(
+            dir.join("world").join(sprite_image(1, texture::EXTENSION)),
+            sprite_file(32, 160, &wall_px),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("world").join(sprite_image(2, texture::EXTENSION)),
+            sprite_file(32, 40, &awning_px),
+        )
+        .unwrap();
+        let sprites = Sprites {
+            sprites: vec![
+                None,
+                Some(Sprite {
+                    width: 32,
+                    height: 160,
+                    rect: [0, 0, 32, 160],
+                }),
+                Some(Sprite {
+                    width: 32,
+                    height: 40,
+                    rect: [0, 0, 32, 40],
+                }),
+            ],
+        };
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [0; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0,
+        };
+        let obj = |col: u16, row: u16, x: i32, y: i32, sprite: u32| StaticObject {
+            cell: row * u16::try_from(SIDE).unwrap() + col,
+            kind: 1,
+            flags: 0,
+            x,
+            y,
+            record: 0,
+            type_flags: FADES,
+            mask: 1,
+            sprite,
+            miniature: None,
+            shadow: None,
+            floor: None,
+            children: Vec::new(),
+        };
+        let north = Sector {
+            x: 1,
+            y: 1,
+            id: 1,
+            liquids: [0; 2],
+            cells: vec![cell.clone(); SIDE * SIDE],
+            statics: vec![obj(10, 62, 132, 200, 2)],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let south = Sector {
+            x: 1,
+            y: 2,
+            id: 2,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: vec![obj(10, 0, 100, 200, 1)],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        fs::write(
+            dir.join("world").join("sectors").join("1-1.sector"),
+            north.encode().unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("world").join("sectors").join("1-2.sector"),
+            south.encode().unwrap(),
+        )
+        .unwrap();
+        let entry = |x: u32, y: u32, id: u32| opensacred_data::world::SectorEntry {
+            x,
+            y,
+            id,
+            file: format!("sectors/{x}-{y}.sector"),
+            music: 0,
+            area: 0,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let world = World {
+            sectors: vec![entry(1, 1, 1), entry(1, 2, 2)],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let built_north = build(&dir, &world, &sprites, None, &north, Spread::Alone).unwrap();
+        let built_south = build(&dir, &world, &sprites, None, &south, Spread::Alone).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let awning = &built_north.batches[0].fading[0];
+        let wall = &built_south.batches[0].fading[0];
+        // Both sectors compute the identical stitched group anchor (the earlier north tile).
+        assert_eq!(awning.anchor, wall.anchor);
+        // The floating awning (own bottom y=239) inherits the south wall's ground foot_y (359.0).
+        let knots = awning.foot_knots.as_ref().unwrap();
+        assert!(
+            knots.iter().all(|&(_, fy)| (fy - 359.0).abs() < 1e-3),
+            "floating awning should inherit cross-sector wall foot_y 359.0: {knots:?}"
+        );
     }
 
     #[test]

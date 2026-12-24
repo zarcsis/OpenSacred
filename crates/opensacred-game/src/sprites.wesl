@@ -21,8 +21,8 @@ import package::{order, post::post_process, veil};
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> tint: vec4<f32>;
 /// What the sprites of the fading types fade about (`statics::Fade`): the radius, the alpha at a
 /// point, the count of the points and the deeper fade's `k`; then each point on the original's
-/// screen with 1 where it has a first fading sprite, its place in the order and that sprite's
-/// place, in their order of drawing (`fade_points`).
+/// screen with 1 where it has a first fading sprite and its feet's screen `y`, its place in the
+/// order and that sprite group's place, in their order of drawing (`fade_points`).
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<storage, read> fade: array<vec4<f32>>;
 /// Resolved per-pixel dry shadow coverage (`shadows::FRINGE_COVERAGE`, `Rg8Unorm`, dry in `.r`),
 /// read by `Pass::Fringe` in `Layer::Objects` (`FRINGE_SHADOW`, #6198).
@@ -41,14 +41,18 @@ struct Vertex {
     @location(3) source: vec4<f32>,
     /// The vertex on the original's screen, in its pixels at zoom 1.
     @location(4) screen: vec2<f32>,
-    /// 1 for a sprite of a type that fades about the points.
-    @location(5) fades: f32,
+    /// Fade mode in `.x` (0: none, 1: stitched ground-line `foot_y`, 2: draw order) and the
+    /// sprite's ground-line screen `y` at this vertex in `.y` (`statics::ATTRIBUTE_FADE`).
+    @location(5) fades: vec2<f32>,
     /// For a sprite standing on an upper storey's floor, the place of the floor's plane at the
     /// vertex's point, a little in front of it; the anchor for any other.
     @location(6) floor: vec4<f32>,
     /// Where the ground point under the floor's point lies in the cells of the floor's part, 0 to
     /// 1 along each axis inside them; −1 for a sprite on no floor.
     @location(7) footprint: vec2<f32>,
+    /// The stitched fade group's earliest anchor (`statics::ATTRIBUTE_FADE_ANCHOR`), used so
+    /// abutting tiles of one wall share the same deeper-fade (`k`) tier.
+    @location(8) fade_anchor: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -57,15 +61,20 @@ struct VertexOutput {
     @location(1) @interpolate(flat) source: vec4<f32>,
     /// The point on the original's screen.
     @location(2) screen: vec2<f32>,
-    /// 1 where the sprite is of a fading type.
+    /// Fade mode: 0 none, 1 stitched ground-line `foot_y`, 2 draw order.
     @location(3) @interpolate(flat) fades: f32,
     /// The depth of the floor's plane brought forward, which the sprite lies no further back
     /// than over the floor's part (`fragment_on_floor`); a plane, linear across the screen.
     @location(4) floor: f32,
     @location(5) footprint: vec2<f32>,
-    /// The sprite's place in the order toward the camera (`order::toward`), which the points'
-    /// places are tested against.
+    /// The sprite's place in the order toward the camera (`order::toward`), tested against the
+    /// points' places in draw-order fade mode.
     @location(6) @interpolate(flat) order: f32,
+    /// The stitched fade group's place toward the camera (`order::toward`), tested against each
+    /// point's first fading sprite group so abutting wall tiles keep one `k`.
+    @location(7) @interpolate(flat) group_order: f32,
+    /// Interpolated ground-line screen `y` of this sprite column at zoom 1 (`foot_y`).
+    @location(8) foot_y: f32,
 };
 
 /// What `fragment_on_floor` writes: the colour and the depth.
@@ -126,8 +135,10 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     out.screen = vertex.screen;
     out.floor = order::depth(vertex.floor, 0.0);
     out.footprint = vertex.footprint;
-    out.fades = vertex.fades;
+    out.fades = vertex.fades.x;
     out.order = order::toward(vertex.anchor, 0.0);
+    out.group_order = order::toward(vertex.fade_anchor, 0.0);
+    out.foot_y = vertex.fades.y;
     return out;
 }
 
@@ -201,19 +212,25 @@ fn sampled(uv: vec2<f32>, source: vec4<i32>, alpha: f32, level: f32) -> vec4<f32
 
 /// The pixels of the box's edge over which a point's `k` fades out (`statics::FADE_EDGE`).
 const FADE_EDGE: f32 = 64.0;
+/// Screen pixels at zoom 1 below a creature's feet over which a fading sprite ramps smoothly from
+/// opaque to full fade (`statics::FADE_DEPTH_RAMP`; docs/decisions/drawing.md, "Walls and trees
+/// faded by stitched ground line").
+const DEPTH_RAMP: f32 = 36.0;
 
-/// The alpha out of 1 of the point at `screen` of a fading sprite whose place lies at `place`
-/// in the order (`order::toward`) (`0x62FF60`): the least of the points drawn before the sprite
-/// whose radius holds it across and down, each `G·(1 − k) + (255 − G)·t` out of 255, `t` the
-/// distance over the radius held at 1, `k` 0 up to the point's first fading sprite and the deeper
-/// fade's after it, its part fading out over the box's outermost [`FADE_EDGE`] pixels; else 1.
-/// Per point here, where the original gives each corner of its sprites' pieces of 64 pixels this
-/// alpha and lets the rasterizer blend it between them; `k` at once where the original's rises
-/// sprite by sprite; and the least where the original takes the last point's in the order, which
-/// cuts the hole about an earlier point off along the later one's box (docs/decisions/drawing.md,
-/// "Trees' fade per pixel", "Trees' deeper fade from the second on", "Trees' fade holes merged").
-/// The same as `statics::TreeFade::about`.
-fn faded(screen: vec2<f32>, place: f32) -> f32 {
+/// The alpha out of 1 of the point at `screen` of a fading sprite (`0x62FF60`): the least of the
+/// points whose box holds `screen` and behind whose feet the sprite's ground line `foot_y` lies
+/// (mode 1, ramping smoothly over [`DEPTH_RAMP`]) or after whose place the sprite draws (mode 2,
+/// upper-storey floors and miniatures), each `G·(1 − k) + (255 − G)·t` out of 255, `t` the
+/// distance over the radius held at 1, `k` 0 up to the point's first fading sprite group and the
+/// deeper fade's after it (`group_order`), its part fading out over the box's outermost
+/// [`FADE_EDGE`] pixels; else 1. Per point here, where the original gives each corner of its
+/// sprites' pieces of 64 pixels this alpha and lets the rasterizer blend it between them; `k` at
+/// once where the original's rises sprite by sprite; the least where the original takes the last
+/// point's in the order; and by stitched ground-line depth across abutting tiles where the
+/// original compares single-cell draw order (docs/decisions/drawing.md, "Trees' fade per pixel",
+/// "Trees' deeper fade from the second on", "Trees' fade holes merged", "Walls and trees faded by
+/// stitched ground line"). The same as `statics::TreeFade::about`.
+fn faded(screen: vec2<f32>, place: f32, group_order: f32, foot_y: f32, mode: f32) -> f32 {
     let radius = fade[0].x;
     var alpha = 1.0;
     if radius <= 0.0 {
@@ -226,15 +243,25 @@ fn faded(screen: vec2<f32>, place: f32) -> f32 {
         if abs(offset.x) >= radius || abs(offset.y) >= radius {
             continue;
         }
-        // Drawn after the point: nearer than its place.
-        if place <= order::toward(fade[2u + 3u * i], 0.0) {
-            continue;
+        var depth_w = 1.0;
+        if mode > 1.5 {
+            // Drawn after the point: nearer than its place.
+            if place <= order::toward(fade[2u + 3u * i], 0.0) {
+                continue;
+            }
+        } else {
+            let dy = foot_y - point.w;
+            if dy <= 0.0 {
+                continue;
+            }
+            depth_w = smoothstep(0.0, DEPTH_RAMP, dy);
         }
-        let deeper = point.z > 0.5 && place > order::toward(fade[3u + 3u * i], 0.0);
+        let deeper = point.z > 0.5 && group_order > order::toward(fade[3u + 3u * i], 0.0);
         let k = select(0.0, fade[0].w, deeper);
         let t = min(length(offset) / radius, 1.0);
         let edge = clamp((radius - max(abs(offset.x), abs(offset.y))) / FADE_EDGE, 0.0, 1.0);
-        alpha = min(alpha, (fade[0].y * (1.0 - k * edge) + (255.0 - fade[0].y) * t) / 255.0);
+        let full = (fade[0].y * (1.0 - k * edge) + (255.0 - fade[0].y) * t) / 255.0;
+        alpha = min(alpha, mix(1.0, full, depth_w));
     }
     return alpha;
 }
@@ -268,7 +295,11 @@ fn fragment_on_floor(in: VertexOutput) -> OnFloor {
 fn fragment_veil(in: VertexOutput) -> @location(0) vec4<f32> {
     // Before any branch, as a derivative must be.
     let level = level_of(in.uv);
-    let fade = select(1.0, faded(in.screen, in.order), in.fades > 0.5);
+    let fade = select(
+        1.0,
+        faded(in.screen, in.order, in.group_order, in.foot_y, in.fades),
+        in.fades > 0.5,
+    );
     if fade >= 1.0 {
         discard;
     }
@@ -307,7 +338,11 @@ fn shadow_factor(pixel: vec2<f32>, depth: f32) -> f32 {
 fn shade(in: VertexOutput, depth: f32) -> vec4<f32> {
     // Before any branch, as a derivative must be.
     let level = level_of(in.uv);
-    let alpha = select(1.0, faded(in.screen, in.order), in.fades > 0.5);
+    let alpha = select(
+        1.0,
+        faded(in.screen, in.order, in.group_order, in.foot_y, in.fades),
+        in.fades > 0.5,
+    );
     let weighted = sampled(in.uv, vec4<i32>(in.source), alpha, level);
     var colour = vec4(weighted.rgb / max(weighted.a, 0.0001), weighted.a) * tint;
 @if(FRINGE) {

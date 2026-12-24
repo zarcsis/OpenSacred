@@ -14,7 +14,7 @@ use opensacred_rules::pick;
 
 use crate::frame::Step;
 use crate::iso;
-use crate::statics::{FADE_POINTS, Fade, Fading, TreeFade, first_fading};
+use crate::statics::{FADE_POINTS, Fade, FadePoint, Fading, TreeFade, first_fading};
 
 /// Where world point `at` shows on the original's screen in its pixels at zoom 1, right and down.
 fn on_screen(at: Vec3) -> Vec2 {
@@ -137,11 +137,16 @@ fn gather(
             points.len() - 1
         );
     }
-    let mut placed: Vec<(f64, Vec2, Vec4)> = points
+    let mut placed: Vec<(f64, Vec2, f32, Vec4)> = points
         .into_iter()
         .map(|(_, at, point)| {
             let place = crate::models::place_of(at);
-            (crate::statics::nearness(place.to_array()), point, place)
+            (
+                crate::statics::nearness(place.to_array()),
+                point,
+                on_screen(at).y,
+                place,
+            )
         })
         .collect();
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -150,11 +155,16 @@ fn gather(
         .filter(|(_, shown)| shown.is_none_or(|shown| shown.get()))
         .map(|(fading, _)| fading)
         .collect();
-    let placed: Vec<(Vec2, Vec4, Option<[f32; 4]>)> = placed
+    let placed: Vec<FadePoint> = placed
         .into_iter()
-        .map(|(after, point, place)| {
-            let first = first_fading(after, point, size.radius, shown.iter().copied());
-            (point, place, first)
+        .map(|(after, point, feet_y, place)| {
+            let first = first_fading(after, feet_y, point, size.radius, shown.iter().copied());
+            FadePoint {
+                point,
+                feet_y,
+                place,
+                first,
+            }
         })
         .collect();
     fade.keep(*size, &placed, &mut buffers);
