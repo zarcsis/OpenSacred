@@ -182,10 +182,11 @@ fn begin(
         Res<crate::fight::Rules>,
         Option<Res<crate::npcs::Npcs>>,
     ),
-    (mut sights, mut made, mut sounds): (
+    (mut sights, mut made, mut sounds, mut speak): (
         MessageWriter<crate::cast_sights::CreatureCast>,
         MessageWriter<crate::events::Made>,
         MessageWriter<crate::sfx::Play>,
+        MessageWriter<crate::voices::Speak>,
     ),
 ) {
     for (entity, mut cast, mind, combat, rank, npc) in &mut casting {
@@ -218,7 +219,11 @@ fn begin(
             continue;
         }
         let slot = casts::clip(cast.spell, mind.creature, casts::dragon(mind.creature));
-        // Not followed (#6237): play creature cast lines from Voice::casts (0x51D438, 0x6852B0 special 1, ignoring id waits at 0x68B811).
+        // The caster's fixed cast line, if its type has one (`0x51D438`, `0x6852B0` special 1).
+        speak.write(crate::voices::Speak {
+            speaker: entity,
+            group: crate::voices::CAST,
+        });
         // The spell's cast sound (`0x51E110`; docs/re/sound.md, "Spells and arts"), placed at
         // the target for healing and at the caster for every other spell.
         let cast_at = if cast.spell == casts::HEAL {

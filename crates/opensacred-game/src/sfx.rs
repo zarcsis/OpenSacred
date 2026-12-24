@@ -711,19 +711,22 @@ fn swing(class: u8, air: Option<f32>, w: f32) -> Option<(u32, f32)> {
 pub const OPEN: u8 = 1;
 pub const CLOSE: u8 = 3;
 
-/// The profile of a door of the type `door`, an object of category 10, as `0x695800` chooses it:
-/// the grid 603, the barn's 604, the dungeon's and the gate's 606, the prison's 607, the fence's
-/// 608, any other whose type's name holds `TYPE_OBJECT_DOOR` the wooden door 602; the secret door
-/// 5221 (`TYPE_OBJECT_S_DOOR`), the only door whose name does not, none.
-pub fn door_profile(door: u32) -> Option<u32> {
+/// The profile of a door of the type `door`, an object of category 10, as `0x695800` chooses it
+/// (`0x6958E4`, `0x695B00`): the grid 603, the barn's 604, the dungeon's and the gate's 606, the
+/// prison's 607, the fence's 608, the remaining types in `5650..=5758` the wooden door 602, and
+/// any other type whose name in `tables/type_names.ron` holds `TYPE_OBJECT_DOOR` the wooden door
+/// 602; the secret door 5221 (`TYPE_OBJECT_S_DOOR`) and any other non-door type, none.
+pub fn door_profile(door: u32, name: Option<&str>) -> Option<u32> {
     match door {
-        5221 => None,
         5674 => Some(603),
         5673 | 5749 => Some(604),
         5700..=5709 | 5740 | 5741 => Some(606),
         5720..=5729 => Some(607),
         5743 | 5745 => Some(608),
-        _ => Some(602),
+        5650..=5758 => Some(602),
+        _ => name
+            .is_some_and(|name| name.contains("TYPE_OBJECT_DOOR"))
+            .then_some(602),
     }
 }
 
@@ -1340,17 +1343,28 @@ mod tests {
 
     #[test]
     fn a_door_sounds_by_its_type() {
-        assert_eq!(door_profile(5650), Some(602));
-        assert_eq!(door_profile(5674), Some(603));
-        assert_eq!(door_profile(5749), Some(604));
-        assert_eq!(door_profile(5709), Some(606));
-        assert_eq!(door_profile(5741), Some(606));
-        assert_eq!(door_profile(5720), Some(607));
-        assert_eq!(door_profile(5745), Some(608));
-        // The addon's dwarves' doors and the second desert gate by their names.
-        assert_eq!(door_profile(5766), Some(602));
-        assert_eq!(door_profile(5783), Some(602));
-        assert_eq!(door_profile(5221), None);
+        assert_eq!(door_profile(5650, None), Some(602));
+        assert_eq!(door_profile(5674, None), Some(603));
+        assert_eq!(door_profile(5749, None), Some(604));
+        assert_eq!(door_profile(5709, None), Some(606));
+        assert_eq!(door_profile(5741, None), Some(606));
+        assert_eq!(door_profile(5720, None), Some(607));
+        assert_eq!(door_profile(5745, None), Some(608));
+        // Addon dwarves' doors and the second desert gate match via `TYPE_OBJECT_DOOR` in
+        // `tables/type_names.ron`; types without that substring (secret door 5221 or non-doors)
+        // stay silent.
+        assert_eq!(
+            door_profile(5766, Some("TYPE_OBJECT_DOOR2_DWARF")),
+            Some(602)
+        );
+        assert_eq!(
+            door_profile(5783, Some("TYPE_OBJECT_DOOR_DESERT_GATE")),
+            Some(602)
+        );
+        assert_eq!(door_profile(5766, None), None);
+        assert_eq!(door_profile(5221, Some("TYPE_OBJECT_S_DOOR")), None);
+        assert_eq!(door_profile(5221, None), None);
+        assert_eq!(door_profile(9999, Some("TYPE_OBJECT_CHEST")), None);
     }
 
     #[test]

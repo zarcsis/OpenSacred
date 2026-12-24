@@ -1504,6 +1504,10 @@ pub(crate) fn script_records(
 /// with its sector, and the next object made under that name takes it
 /// (docs/decisions/netscript.md, "Object states kept for a gone object's name"). A state of
 /// the tag `0x3C` signals the FX objects of the name (`0x48B8C4`; `forge_elements`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its resources, queries and message writers as arguments"
+)]
 pub(super) fn script_states(
     mut commands: Commands,
     states: Option<ResMut<crate::scripts::ObjStates>>,
@@ -1511,6 +1515,14 @@ pub(super) fn script_states(
     mut npcs: ResMut<Npcs>,
     mut heights: ResMut<Heights>,
     doors: Query<(Entity, &Door)>,
+    containers: Query<(Entity, &crate::containers::Container)>,
+    mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+    speed: Option<Res<hero::GameSpeed>>,
+    (mut sounds, settings, mut dice): (
+        MessageWriter<sfx::Play>,
+        Option<Res<crate::settings::Settings>>,
+        bevy::prelude::Local<Option<crate::spawning::Rng>>,
+    ),
 ) {
     let Some(mut states) = states else {
         return;
@@ -1579,7 +1591,33 @@ pub(super) fn script_states(
             }
         }
         if !turned {
-            // Not followed (#6242): play container open/close sound (0x695800) and clip on scripted SetObjState/SetTriggerState.
+            // Scripted `SetObjState` / `SetTriggerState` on a container plays its open or close
+            // clip and `0x695800` sound (`0x48AE90`, `0x48B278`, `0x4968A0`).
+            let quiet = crate::settings::low_sound(settings.as_deref());
+            let play_speed = speed.as_deref().map_or(1.0, |speed| speed.0);
+            let rng = dice.get_or_insert_with(|| crate::seed::dice(0x6958));
+            for (entity, container) in &containers {
+                if container.trigger() != Some(trigger.as_str()) {
+                    continue;
+                }
+                if let Some((clip, player)) = container.clip(open)
+                    && let Ok((mut player, mut transitions)) = players.get_mut(player)
+                {
+                    transitions
+                        .play(&mut player, clip, Duration::ZERO)
+                        .set_speed(play_speed);
+                }
+                if !quiet
+                    && let Some(sound) =
+                        crate::containers::sound(container.kind(), open, rng.below(2) == 0)
+                {
+                    sounds.write(sfx::Play {
+                        sound,
+                        at: Some(entity),
+                        rate: (0.45, sfx::Roll::Tenths),
+                    });
+                }
+            }
             open_trigger(&mut npcs, &mut heights, &trigger, open);
         }
     }

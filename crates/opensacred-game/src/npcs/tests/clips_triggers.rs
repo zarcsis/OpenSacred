@@ -271,6 +271,7 @@ fn set_trigger_state_ignores_unregistered_and_updates_patchless_and_obj_triggers
         .init_resource::<Heights>()
         .init_resource::<crate::scripts::ObjStates>()
         .add_message::<crate::forge_elements::Signal>()
+        .add_message::<sfx::Play>()
         .insert_resource(bare_npcs())
         .add_systems(Update, script_states);
 
@@ -413,4 +414,96 @@ fn npc_queued_walk_drops_to_walk_speed_after_first_research_while_hero_keeps_run
     assert!(!w3.runs() && (w3.speed - 70.0).abs() < 1e-4);
     assert_eq!(app.world().resource::<hero::Hero>().gait, hero::Gait::Run);
     assert!(app.world().get::<ScriptQueue>(hero_ent).is_some());
+}
+
+#[test]
+fn script_states_plays_container_open_and_close_sounds_and_obeys_low_sound() {
+    let mut npcs = bare_npcs();
+    npcs.registered.insert("chest_tr".into());
+    npcs.named.insert("chest_obj".into(), "chest_tr".into());
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Heights>()
+        .init_resource::<crate::scripts::ObjStates>()
+        .add_message::<crate::forge_elements::Signal>()
+        .add_message::<sfx::Play>()
+        .insert_resource(npcs)
+        .add_systems(Update, script_states);
+    let chest = app
+        .world_mut()
+        .spawn(crate::containers::Container::new(
+            5200,
+            Handle::default(),
+            (None, Some("chest_tr".into())),
+            0,
+            false,
+        ))
+        .id();
+
+    // `SetObjState` open -> profile 605 group `OPEN`, then `SetTriggerState` close -> group `CLOSE`.
+    app.world_mut()
+        .resource_mut::<crate::scripts::ObjStates>()
+        .0
+        .extend([
+            crate::scripts::ObjState {
+                name: "chest_obj".into(),
+                barred: None,
+                open: Some(true),
+                signal: false,
+                trigger: false,
+            },
+            crate::scripts::ObjState {
+                name: "chest_tr".into(),
+                barred: None,
+                open: Some(false),
+                signal: false,
+                trigger: true,
+            },
+        ]);
+    app.update();
+    let played: Vec<_> = app
+        .world_mut()
+        .resource_mut::<bevy::prelude::Messages<sfx::Play>>()
+        .drain()
+        .map(|p| (p.sound, p.at, p.rate))
+        .collect();
+    assert_eq!(
+        played,
+        vec![
+            (
+                sfx::Of::Profile(605, sfx::OPEN),
+                Some(chest),
+                (0.45, sfx::Roll::Tenths),
+            ),
+            (
+                sfx::Of::Profile(605, sfx::CLOSE),
+                Some(chest),
+                (0.45, sfx::Roll::Tenths),
+            ),
+        ]
+    );
+
+    // At `SOUNDQUALITY == 0` (`low_sound`), no sound plays (`0x695865`).
+    let mut settings = crate::settings::Settings::default();
+    settings.sound.quality = 0;
+    app.insert_resource(settings);
+    app.world_mut()
+        .resource_mut::<crate::scripts::ObjStates>()
+        .0
+        .push(crate::scripts::ObjState {
+            name: "chest_tr".into(),
+            barred: None,
+            open: Some(true),
+            signal: false,
+            trigger: true,
+        });
+    app.update();
+    assert!(
+        app.world_mut()
+            .resource_mut::<bevy::prelude::Messages<sfx::Play>>()
+            .drain()
+            .next()
+            .is_none()
+    );
 }

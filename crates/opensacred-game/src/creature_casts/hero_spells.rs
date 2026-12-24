@@ -342,13 +342,20 @@ pub(super) fn strikes_about(acts: &mut Acts, caster: &Caster, spelled: &Spelled)
     }
 }
 
+/// `SERA_LICHTSCHILD_LOOP`, the holy shield's object loop (`0x785DE0`, `819`).
+const HOLY_SHIELD_LOOP: u32 = 2040;
+
 /// A holy shield on its caster as a creature's cast acts.
 pub(super) fn holy_shield(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
     let Acts { commands, .. } = acts;
     let Caster { entity, .. } = *caster;
     let Spelled { record, level, .. } = *spelled;
     let (effect, seconds) = spells::holy_shield(record, level);
-    // Not followed (#6244): attach hums::Hum(2040) (SERA_LICHTSCHILD_LOOP, 0x785DE0) to creature-cast holy shield.
+    commands.entity(entity).with_child((
+        crate::hums::Hum(HOLY_SHIELD_LOOP),
+        crate::spells::Fades(seconds),
+        Transform::default(),
+    ));
     crate::shields::show(commands, crate::shields::Kind::Holy, entity, seconds);
     commands
         .entity(entity)

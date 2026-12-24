@@ -2704,6 +2704,30 @@ fn the_daemons_emperor_fans_its_bolts_and_her_breath_leaves_her_at_her_acts_part
     assert_eq!(sounds, [Some(2122)]);
     assert!(stage.regenerating());
 
+    // Daemon's 1103 calls `DEMON_CAST` (2122) a second time when the fan count exceeds 9
+    // (`0x51B262`; 9 bolts at `n = 4` plays once, 11 bolts at `n = 5` plays twice).
+    for (n_base, expected_bolts, expected_plays) in [(4, 9, 1), (5, 11, 2)] {
+        let record = weapon_art(1103, [0.0, 0.0], [10.0, 10.0], ([n_base, 0], [1, 0]));
+        let mut stage = Stage::new(9, record);
+        let goblin = stage.creature(Vec3::X * 200.0, true, 40);
+        stage.play(Playing {
+            style: Style::Fan,
+            level: 1,
+            ..Playing::stand_in(goblin)
+        });
+        stage.run(1.05 - arts::DAEMON_ACTS, true);
+        assert_eq!(stage.drain::<crate::bolts::Launch>().len(), expected_bolts);
+        let sounds: Vec<_> = stage
+            .drain::<crate::sfx::PlayAt>()
+            .into_iter()
+            .filter_map(|play| match play.sound {
+                crate::sfx::Of::Id(id) => Some(id),
+                crate::sfx::Of::Profile(..) => None,
+            })
+            .collect();
+        assert_eq!(sounds, vec![2122; expected_plays]);
+    }
+
     let record = weapon_art(1102, [10.0, 10.0], [0.0; 2], ([3, 0], [1, 0]));
     let mut stage = Stage::new(9, record);
     let hero = stage.hero;
