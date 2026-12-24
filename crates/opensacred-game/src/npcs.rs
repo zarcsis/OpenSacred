@@ -822,6 +822,41 @@ impl Npc {
         }
     }
 
+    /// An NPC of no model whose moving clips `walk` and `run` `player` plays, for the tests of
+    /// other modules.
+    #[cfg(test)]
+    pub(crate) fn moving_by(
+        player: Entity,
+        graph: Handle<AnimationGraph>,
+        (walk, walk_name): (AnimationNodeIndex, &str),
+        (run, run_name): (AnimationNodeIndex, &str),
+    ) -> Self {
+        Self {
+            names: ClipNames {
+                walk: Some(walk_name.to_owned()),
+                run: Some(run_name.to_owned()),
+                ..ClipNames::default()
+            },
+            graph: Some(Clips {
+                graph,
+                idle: walk,
+                walk: Some(walk),
+                run: Some(run),
+                fly: None,
+                stance: None,
+                idle_again: walk,
+                stance_again: None,
+                talk: None,
+                fun: [None; 4],
+                attacks: Vec::new(),
+                dying: Vec::new(),
+                scripted: HashMap::new(),
+                layered: None,
+            }),
+            ..Self::with_player(player)
+        }
+    }
+
     /// Its model's glTF, whose load a script's `wait ready` waits for (`drawn`, #3909).
     pub(crate) fn gltf_id(&self) -> AssetId<Gltf> {
         self.gltf.id()

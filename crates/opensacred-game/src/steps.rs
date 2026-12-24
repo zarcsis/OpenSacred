@@ -295,9 +295,9 @@ pub(crate) fn steps_made(
 #[derive(Resource, Default)]
 struct Printing(std::collections::HashSet<u32>);
 
-/// Where a walking creature's clip was at the last frame, of its loop.
+/// Where a walking creature's clip was at the last frame, of its loop, and which clip node played.
 #[derive(Component)]
-struct Stepped(f32);
+struct Stepped(AnimationNodeIndex, f32);
 
 fn begin(mut commands: Commands, data: Option<Res<Data>>) {
     let mut moments = Moments::default();
@@ -382,13 +382,22 @@ fn step(
             (None, None) => None,
         };
         let Some((player, node, name, _)) = moving else {
+            if stepped.is_some() {
+                commands.entity(entity).remove::<Stepped>();
+            }
             continue;
         };
         let at_moments = moments.of(name);
         if at_moments.is_empty() {
+            if stepped.is_some() {
+                commands.entity(entity).remove::<Stepped>();
+            }
             continue;
         }
         let Ok((player, graph)) = players.get(player) else {
+            if stepped.is_some() {
+                commands.entity(entity).remove::<Stepped>();
+            }
             continue;
         };
         let duration = graphs
@@ -400,20 +409,30 @@ fn step(
             })
             .map_or(0.0, AnimationClip::duration);
         let Some(active) = player.animation(node) else {
+            if stepped.is_some() {
+                commands.entity(entity).remove::<Stepped>();
+            }
             continue;
         };
         if duration <= 0.0 {
+            if stepped.is_some() {
+                commands.entity(entity).remove::<Stepped>();
+            }
             continue;
         }
         let now = (active.seek_time() / duration).rem_euclid(1.0);
         let last = match stepped {
-            Some(mut stepped) => {
-                let last = stepped.0;
-                stepped.0 = now;
+            Some(mut stepped) if stepped.0 == node => {
+                let last = stepped.1;
+                stepped.1 = now;
                 last
             }
+            Some(mut stepped) => {
+                *stepped = Stepped(node, now);
+                continue;
+            }
             None => {
-                commands.entity(entity).insert(Stepped(now));
+                commands.entity(entity).insert(Stepped(node, now));
                 continue;
             }
         };
@@ -671,5 +690,142 @@ mod tests {
         assert!(!lays_print(true, 76, &printing));
         assert!(!lays_print(false, BIG_DEMON, &printing));
         assert!(!lays_print(false, 99, &printing));
+    }
+
+    #[test]
+    fn stepped_clears_on_stop_and_resets_on_clip_switch() {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AnimationGraph>()
+        .init_asset::<AnimationClip>()
+        .insert_resource(Heights::default())
+        .insert_resource(sfx::Sfx::new(&opensacred_data::sound::Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        }))
+        .add_message::<sfx::Play>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_message::<crate::footprints::Step>();
+
+        let mut clip = AnimationClip::default();
+        clip.set_duration(1.0);
+        let clip_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(clip);
+        let mut graph = AnimationGraph::new();
+        let walk_node = graph.add_clip(clip_handle.clone(), 1.0, graph.root);
+        let run_node = graph.add_clip(clip_handle, 1.0, graph.root);
+        let graph_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationGraph>>()
+            .add(graph);
+
+        let mut moments = Moments::default();
+        moments.0.insert("WALK".into(), vec![0.4, 0.9]);
+        moments.0.insert("RUN".into(), vec![0.9]);
+        app.world_mut().insert_resource(moments);
+        let mut printing = Printing::default();
+        printing.0.insert(76);
+        app.world_mut().insert_resource(printing);
+
+        let mut player = AnimationPlayer::default();
+        player.play(walk_node).seek_to(0.8);
+        let player_entity = app
+            .world_mut()
+            .spawn((player, AnimationGraphHandle(graph_handle.clone())))
+            .id();
+        let foot = app
+            .world_mut()
+            .spawn((
+                Name::new("Bip01 R Foot"),
+                GlobalTransform::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+            ))
+            .id();
+        let mind =
+            crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 1));
+        let walker = app
+            .world_mut()
+            .spawn((
+                Npc::moving_by(
+                    player_entity,
+                    graph_handle,
+                    (walk_node, "WALK"),
+                    (run_node, "RUN"),
+                ),
+                crate::npcs::Steered(Some(false)),
+                GlobalTransform::default(),
+                mind,
+            ))
+            .add_child(foot)
+            .id();
+
+        let run_step = |app: &mut App| -> usize {
+            app.world_mut().run_system_cached(step).unwrap();
+            app.world_mut()
+                .resource_mut::<Messages<crate::footprints::Step>>()
+                .drain()
+                .count()
+        };
+
+        // Frame 1 at 0.8 records Stepped without firing.
+        assert_eq!(run_step(&mut app), 0);
+        assert!(app.world().get::<Stepped>(walker).is_some());
+
+        // Stop moving: Stepped is removed.
+        app.world_mut()
+            .get_mut::<crate::npcs::Steered>(walker)
+            .unwrap()
+            .0 = None;
+        assert_eq!(run_step(&mut app), 0);
+        assert!(app.world().get::<Stepped>(walker).is_none());
+
+        // Restart walk at 0.05: must not falsely wrap from stale 0.8 across moment 0.9.
+        app.world_mut()
+            .get_mut::<crate::npcs::Steered>(walker)
+            .unwrap()
+            .0 = Some(false);
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player_entity)
+            .unwrap()
+            .animation_mut(walk_node)
+            .unwrap()
+            .seek_to(0.05);
+        assert_eq!(run_step(&mut app), 0);
+
+        // Advance walk 0.05 -> 0.8 passes moment 0.4 and fires 1 step.
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player_entity)
+            .unwrap()
+            .animation_mut(walk_node)
+            .unwrap()
+            .seek_to(0.8);
+        assert_eq!(run_step(&mut app), 1);
+
+        // Switch directly from walk (0.8) to run (0.05) without stopping: no false wrap across 0.9.
+        app.world_mut()
+            .get_mut::<crate::npcs::Steered>(walker)
+            .unwrap()
+            .0 = Some(true);
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player_entity)
+            .unwrap()
+            .play(run_node)
+            .seek_to(0.05);
+        assert_eq!(run_step(&mut app), 0);
+
+        // Advance run 0.05 -> 0.95 passes moment 0.9 and fires 1 step.
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player_entity)
+            .unwrap()
+            .animation_mut(run_node)
+            .unwrap()
+            .seek_to(0.95);
+        assert_eq!(run_step(&mut app), 1);
     }
 }

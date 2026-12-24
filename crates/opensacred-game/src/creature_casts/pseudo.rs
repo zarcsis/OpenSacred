@@ -172,10 +172,14 @@ pub(super) fn spider_shot(acts: &mut Acts, caster: &Caster) {
         .xz()
         .try_normalize()
         .unwrap_or_else(|| (at.rotation * Vec3::X).xz().normalize_or(Vec2::X));
+    // The medium spider's shot plays its own footsteps sound below, not Seraphim's
+    // `SERA_PLASMASHOT` (`0x4DDE12`, `0x4E3513`).
+    let mut course = crate::bolts::Course::of(opensacred_rules::arts::Bolt::Railgun);
+    course.sounds.start = None;
     launches.write(crate::bolts::Launch {
         shooter: entity,
         direction,
-        course: crate::bolts::Course::of(opensacred_rules::arts::Bolt::Railgun),
+        course,
         damages: [0.0; 4],
         wait: 0.0,
     });

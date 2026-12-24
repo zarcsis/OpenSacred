@@ -1464,6 +1464,9 @@ fn click(
             if arrow < 2 {
                 book.text_page = 0;
             }
+            // Turning the list or text page plays `UI_QUESTBOOK_TURN01` (7106; docs/re/sound.md,
+            // "The interface").
+            play(&mut sounds, TURNS);
         }
         (Over::Row(i, beside), _) => {
             if let Some((_, Row::Leaf(_), _)) = model.rows.get(i).copied() {

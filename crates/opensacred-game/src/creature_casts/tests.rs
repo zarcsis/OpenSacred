@@ -1281,3 +1281,61 @@ fn goblin_mage_ball_plays_wurfcast_at_unity_rate_factor() {
     assert_eq!(plays[0].at, Some(caster));
     assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
 }
+
+#[test]
+fn medium_spider_shot_omits_sera_plasmashot_start_sound() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::spits::Spat>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_systems(Update, act);
+    let here = crate::iso::ground(1.5, 0.5);
+    let point = crate::iso::ground(4.5, 0.5);
+    let target = app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(point))
+        .id();
+    let mut spider_sounds = Vec::new();
+    for seed in 0..8 {
+        app.world_mut()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(seed)));
+        app.world_mut().spawn((
+            Casting::new(casts::SPIDER_SHOT, 0, target, point),
+            ClipActs,
+            Transform::from_translation(here),
+            Mind::new(here, 0, (true, false), None, [70.0, 180.0], (75, 10)),
+            InTheWay::of(2, 0, None),
+        ));
+        app.update();
+        let launches: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::bolts::Launch>>()
+            .drain()
+            .collect();
+        assert_eq!(launches.len(), 1);
+        assert_eq!(launches[0].course.sounds.start, None);
+        for play in app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .drain()
+        {
+            assert_ne!(play.sound, crate::sfx::Of::Id(2072));
+            spider_sounds.push(play.sound);
+        }
+    }
+    assert!(
+        !spider_sounds.is_empty()
+            && spider_sounds
+                .iter()
+                .all(|s| matches!(s, crate::sfx::Of::Id(1242 | 1243 | 1248 | 1249))),
+        "{spider_sounds:?}"
+    );
+}

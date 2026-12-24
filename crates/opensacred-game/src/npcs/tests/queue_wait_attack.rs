@@ -3,7 +3,8 @@
 //! `SetCV` sector/horse/big level caps (`#6065`), and queued `Attack` art target liveness/hostility
 //! and `CPOS:` place-target handling (`#6076`).
 
-use bevy::prelude::{AssetPlugin, MinimalPlugins};
+use bevy::asset::AssetApp;
+use bevy::prelude::{AssetPlugin, Messages, MinimalPlugins, World};
 
 use super::*;
 
@@ -742,5 +743,311 @@ fn queued_cast_checks_target_liveness_and_hostility_and_cpos_casts_as_place() {
     assert_eq!(
         crate::paths::cell_of(cpos_cast.point.x, cpos_cast.point.z),
         crate::paths::cell_of(100.0, 0.0)
+    );
+}
+
+fn strike_app() -> (
+    App,
+    Handle<AnimationGraph>,
+    AnimationNodeIndex,
+    Handle<AnimationClip>,
+) {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<AnimationClip>()
+        .init_asset::<AnimationGraph>()
+        .init_asset::<Gltf>()
+        .insert_resource(WorldTick::default())
+        .insert_resource(hero::GameSpeed(1.0))
+        .insert_resource(crate::motions::Factors::default())
+        .insert_resource(crate::motions::Releases::default())
+        .insert_resource(Npcs::bare(&[]))
+        .add_message::<fight::Hit>()
+        .add_message::<arrows::Loose>()
+        .add_message::<crate::bolts::Fire>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::sfx::Gunfire>()
+        .add_message::<crate::voices::Speak>();
+    let mut clip = AnimationClip::default();
+    clip.set_duration(1.0);
+    let clip_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(clip);
+    let mut graph = AnimationGraph::new();
+    let attack_node = graph.add_clip(clip_handle.clone(), 1.0, graph.root);
+    let graph_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    (app, graph_handle, attack_node, clip_handle)
+}
+
+fn striking_npc(
+    app: &mut App,
+    graph: Handle<AnimationGraph>,
+    node: AnimationNodeIndex,
+    clip: Handle<AnimationClip>,
+    strikes: Strikes,
+    arms: Option<Arms>,
+    level: crate::terrain::Level,
+) -> (Entity, Entity) {
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions.play(&mut player, node, Duration::ZERO);
+    let player_entity = app
+        .world_mut()
+        .spawn((player, transitions, AnimationGraphHandle(graph.clone())))
+        .id();
+    let npc = Npc {
+        graph: Some(Clips {
+            graph,
+            idle: node,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again: node,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: vec![(node, clip, [0.5, 0.0])],
+            dying: Vec::new(),
+            scripted: HashMap::new(),
+            layered: None,
+        }),
+        ..Npc::with_player(player_entity)
+    };
+    let mut entity = app.world_mut().spawn((
+        npc,
+        strikes,
+        GlobalTransform::default(),
+        crowd::InTheWay::of(0, 0, level),
+        ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 1),
+        ),
+    ));
+    if let Some(arms) = arms {
+        entity.insert(arms);
+    }
+    (entity.id(), player_entity)
+}
+
+#[test]
+fn npc_bow_speaks_attack_on_arrow_release_while_gun_and_bolt_speak_none() {
+    let (mut app, graph, node, clip) = strike_app();
+    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    let gun_arms = Arms {
+        base: fight::Base::default(),
+        plain: false,
+        model: String::new(),
+        holding: vec![(
+            InHand {
+                hand: Hand::Right,
+                item: 7999,
+                category: WEAPON,
+                kind: Some(GUNS[0]),
+            },
+            None,
+        )],
+        worn: Vec::new(),
+        mounted: false,
+        horse_pace: None,
+    };
+
+    let (bow_npc, bow_player) = striking_npc(
+        &mut app,
+        graph.clone(),
+        node,
+        clip.clone(),
+        Strikes::shot(target, 0, 1.0),
+        Some(Arms::holding_bow(1234)),
+        None,
+    );
+    let (_, gun_player) = striking_npc(
+        &mut app,
+        graph.clone(),
+        node,
+        clip.clone(),
+        Strikes::shot(target, 0, 1.0),
+        Some(gun_arms),
+        None,
+    );
+    let (_, bolt_player) = striking_npc(
+        &mut app,
+        graph,
+        node,
+        clip,
+        Strikes::shot(target, 0, 1.0)
+            .bolts(Some(opensacred_rules::arts::Bolt::Railgun))
+            .firing(Some(opensacred_rules::arts::Bolt::Railgun)),
+        None,
+        None,
+    );
+
+    // First frame begins clips; no ATTACK voice yet.
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    let speaks: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::voices::Speak>>()
+        .drain()
+        .collect();
+    assert!(speaks.is_empty(), "{speaks:?}");
+
+    // Advance all three past release fraction 0.5: only the bow NPC speaks ATTACK.
+    for player in [bow_player, gun_player, bolt_player] {
+        if let Some(active) = app
+            .world_mut()
+            .get_mut::<AnimationPlayer>(player)
+            .unwrap()
+            .animation_mut(node)
+        {
+            active.seek_to(0.6);
+        }
+    }
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.world_mut().run_system_cached(striking::strike).unwrap();
+    let speaks: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::voices::Speak>>()
+        .drain()
+        .collect();
+    assert_eq!(
+        speaks,
+        [crate::voices::Speak {
+            speaker: bow_npc,
+            group: crate::voices::ATTACK,
+        }]
+    );
+}
+
+#[test]
+fn npc_melee_swing_and_hit_suppressed_for_dead_or_other_floor_target() {
+    let run_case = |spawn_target: fn(&mut World) -> Entity| -> (usize, usize) {
+        let (mut app, graph, node, clip) = strike_app();
+        let target = spawn_target(app.world_mut());
+        let (_, player) = striking_npc(
+            &mut app,
+            graph,
+            node,
+            clip,
+            Strikes::at(target, 0),
+            None,
+            None,
+        );
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        app.world_mut().run_system_cached(striking::strike).unwrap();
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player)
+            .unwrap()
+            .animation_mut(node)
+            .unwrap()
+            .seek_to(0.6);
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        app.world_mut().run_system_cached(striking::strike).unwrap();
+        let blows = app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Blow>>()
+            .drain()
+            .count();
+        let hits = app
+            .world_mut()
+            .resource_mut::<Messages<fight::Hit>>()
+            .drain()
+            .count();
+        (blows, hits)
+    };
+
+    // Living target on same floor gets both Blow::Swing and fight::Hit.
+    assert_eq!(
+        run_case(|world| {
+            world
+                .spawn((
+                    GlobalTransform::default(),
+                    fight::Health {
+                        current: 50,
+                        most: 50,
+                        level: 1,
+                    },
+                    crowd::InTheWay::of(0, 0, None),
+                ))
+                .id()
+        }),
+        (1, 1)
+    );
+    // Target with `Dies` emits neither.
+    assert_eq!(
+        run_case(|world| {
+            world
+                .spawn((
+                    GlobalTransform::default(),
+                    fight::Health {
+                        current: 50,
+                        most: 50,
+                        level: 1,
+                    },
+                    Dies::default(),
+                    crowd::InTheWay::of(0, 0, None),
+                ))
+                .id()
+        }),
+        (0, 0)
+    );
+    // Target with zero health emits neither.
+    assert_eq!(
+        run_case(|world| {
+            world
+                .spawn((
+                    GlobalTransform::default(),
+                    fight::Health {
+                        current: 0,
+                        most: 50,
+                        level: 1,
+                    },
+                    crowd::InTheWay::of(0, 0, None),
+                ))
+                .id()
+        }),
+        (0, 0)
+    );
+    // Target on another floor emits neither.
+    assert_eq!(
+        run_case(|world| {
+            world
+                .spawn((
+                    GlobalTransform::default(),
+                    fight::Health {
+                        current: 50,
+                        most: 50,
+                        level: 1,
+                    },
+                    crowd::InTheWay::of(0, 0, Some((0, 0, 1))),
+                ))
+                .id()
+        }),
+        (0, 0)
+    );
+    // Hero target on another floor emits neither.
+    assert_eq!(
+        run_case(|world| {
+            world
+                .spawn((
+                    GlobalTransform::default(),
+                    fight::Health {
+                        current: 50,
+                        most: 50,
+                        level: 1,
+                    },
+                    hero::Body::standing_on(Some((0, 0, 1))),
+                ))
+                .id()
+        }),
+        (0, 0)
     );
 }
