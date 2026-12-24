@@ -43,6 +43,10 @@ pub struct Walk {
     /// The leg it heads for and its course there, found as it set out on the leg and again as it
     /// moves (`paths::Planned`, `0x4F7710`, `0x4F4770`, #2175).
     pub(super) course: Option<paths::Planned<Floored>>,
+    /// Whether [`Self::steer`] cleared a searched course (`>= 3` cells) so the next leg search
+    /// forces window search (`0x4FABE0` last argument 1) instead of retrying a straight line. A
+    /// save keeps it not.
+    pub(super) steered_searched: bool,
     /// The level it walks onto, where it is given (`0x4F7710`'s position's floor): a follower's
     /// step off's (#1013); else any its way reaches the target's cell on.
     pub(super) onto: Option<Level>,
@@ -125,6 +129,7 @@ impl crate::doings::Saves for Walk {
             comes_on: saved.comes_on,
             idle: saved.idle,
             course: None,
+            steered_searched: false,
             onto: saved.onto,
             backwards: false,
             steps_off: saved.steps_off,
@@ -159,12 +164,13 @@ impl Walk {
     /// short of its target: a queue's walk sets its target again at each tick of the world while
     /// it moves, which its moving action takes for a new one and searches again (`0x59A885`,
     /// `0x4F5EFF`; docs/re/movement.md, "Searching again"), so that the leg moves on with it.
+    /// Preserves [`paths::Planned::searched`] so a 3+-cell course keeps forcing window search
+    /// (`0x4FABE0` last argument 1).
     pub fn steer(&mut self) {
-        if self
-            .course
-            .as_ref()
-            .is_some_and(|planned| planned.leg != self.target)
+        if let Some(planned) = self.course.as_ref()
+            && planned.leg != self.target
         {
+            self.steered_searched |= planned.searched();
             self.course = None;
         }
     }
@@ -185,6 +191,7 @@ impl Walk {
             comes_on: false,
             idle: false,
             course: None,
+            steered_searched: false,
             onto: None,
             backwards: false,
             steps_off: false,
@@ -310,6 +317,7 @@ impl Walk {
         self.within = within;
         if onto_changed {
             self.course = None;
+            self.steered_searched = false;
         } else if target_changed {
             self.steer();
         }
@@ -572,7 +580,10 @@ pub fn walk(
         let tracks = walk.tracks;
         // Searched again, for the point that `old` was searched for, `old` kept where the search
         // finds one alike (`paths::Planned::again`).
-        let plan = |here: Vec3, target: Vec3, old: Option<paths::Planned<Floored>>| {
+        let plan = |here: Vec3,
+                    target: Vec3,
+                    old: Option<paths::Planned<Floored>>,
+                    force_window: bool| {
             // Not followed (#6163): 0x4F7710 refuses orders for non-follower unowned NPCs whose
             // own cell fails 0x4EBCA0 and stops non-follower townsfolk (+0x1F4 & 0x408) sent
             // beyond 1,300.
@@ -584,7 +595,7 @@ pub fn walk(
                 },
                 |old| old.sought,
             );
-            let line = old.as_ref().is_none_or(|old| !old.searched());
+            let line = !force_window && old.as_ref().is_none_or(|old| !old.searched());
             let end = paths::cell_of(leg.x, leg.z);
             // The goal's floor of the search over floor numbers, that of the level the leg's end
             // is at, as the hero's (`hero::run`; docs/decisions/movement.md, "The search's goal on
@@ -756,12 +767,13 @@ pub fn walk(
         };
         let research = at_leg(&walk.course, target);
         if walk.course.is_none() || research {
+            let force_window = std::mem::take(&mut walk.steered_searched);
             if research || walk.moved {
                 walk.searched = true;
             }
             // Not followed (#6161): on search failure at an order in AI states 2 and 4, 0x4F562E
             // retries once with the target moved by rand() % 101 - 50 along each axis.
-            let found = plan(here, target, None);
+            let found = plan(here, target, None, force_window);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );
@@ -771,7 +783,7 @@ pub fn walk(
             let fallback = planned.fallback;
             walk.searched = true;
             let old = (!fallback).then(|| walk.course.take()).flatten();
-            let found = plan(here, target, old);
+            let found = plan(here, target, old, false);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );
@@ -784,7 +796,7 @@ pub fn walk(
                 .is_some_and(|planned| !planned.is_unreachable())
         {
             walk.searched = true;
-            let found = plan(here, target, None);
+            let found = plan(here, target, None, false);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );

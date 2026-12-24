@@ -3033,6 +3033,7 @@ fn a_dryad_whose_first_leap_point_has_a_blocked_flown_line_does_not_leap() {
     };
     let mut world = World::new();
     let dryad = world.spawn_empty().id();
+    let aimed = world.spawn_empty().id();
     let blocker = world.spawn_empty().id();
     let mind = Mind::new(here, 0x1, (false, false), None, [70.0, 180.0], (218, 2));
     // A closed ring of creatures 2 cells around `here` blocks the walked line back from every
@@ -3054,7 +3055,7 @@ fn a_dryad_whose_first_leap_point_has_a_blocked_flown_line_does_not_leap() {
     }));
     let blocked = pursuit::dryads_leap(
         (dryad, &mind),
-        (here, target, 100),
+        (aimed, here, target, 100),
         (None, &walled, &crowd, false),
         &mut Rng::of(0, 0, 0),
     );
@@ -3062,11 +3063,75 @@ fn a_dryad_whose_first_leap_point_has_a_blocked_flown_line_does_not_leap() {
     // Without the wall on `first`'s flown line, `first` succeeds.
     let clear = pursuit::dryads_leap(
         (dryad, &mind),
-        (here, target, 100),
+        (aimed, here, target, 100),
         (None, &build_heights(false), &crowd, false),
         &mut Rng::of(0, 0, 0),
     );
     assert_eq!(clear, Some(first));
+}
+
+#[test]
+fn dryads_leap_spares_only_target_entity_not_co_located_creature() {
+    // #6150: `pursuit::dryads_leap` uses `crowd.stops_but(..., aimed)` so a third creature
+    // sharing `target_cell` blocks the walked line back (allowing the leap), while `aimed` alone
+    // in `target_cell` is spared (so the line stays open and no leap is taken).
+    let heights = open_field();
+    let here = at_cell(20.5, 20.5);
+    let first = opensacred_rules::casts::leap_point(spot(here), &mut Rng::of(0, 0, 0), |_| true)
+        .expect("first leap candidate");
+    let first_v = Vec2::new(first.x, first.y);
+    let step = (first_v - here.xz()).normalize() * crate::iso::CELL;
+    let target_v = here.xz() + step;
+    let target = Vec3::new(target_v.x, 0.0, target_v.y);
+    let target_cell = paths::cell_of(target.x, target.z);
+    // Confirm the straight line from `first` back to `here` crosses `target_cell` cleanly once
+    // `target_cell` is blocked (even with 0x4FCC80's 1-cell detour, put wall flanking if needed;
+    // test with a 2-cell barrier in `target_cell`? No, check directly whether `target_cell` +
+    // flanking blockers or `target_cell` itself blocks).
+    let mut world = World::new();
+    let dryad = world.spawn_empty().id();
+    let aimed = world.spawn_empty().id();
+    let bystander = world.spawn_empty().id();
+    let flank = world.spawn_empty().id();
+    let mind = Mind::new(here, 0x1, (false, false), None, [70.0, 180.0], (218, 2));
+    // Place flanking creatures beside `target_cell` (perpendicular to the line) so `0x4FCC80`'s
+    // 1-cell detour cannot step around `target_cell`: then the line back is open iff `target_cell`
+    // itself is passable.
+    let perp = Vec2::new(-step.y, step.x).normalize() * crate::iso::CELL;
+    let left_cell = paths::cell_of(target.x + perp.x, target.z + perp.y);
+    let right_cell = paths::cell_of(target.x - perp.x, target.z - perp.y);
+    let mut crowd = Crowd::default();
+    for c in [left_cell, right_cell] {
+        if c != target_cell && c != paths::cell_of(here.x, here.z) {
+            crowd.add(c, flank, InTheWay::of(0, 0x1, None));
+        }
+    }
+    crowd.add(target_cell, aimed, InTheWay::of(0, 0x1, None));
+    assert!(
+        paths::straight(first_v, here.xz(), |c| {
+            heights.walkable_on(c, None) && !crowd.stops_but(c, None, (dryad, false), aimed)
+        }),
+        "target alone in target_cell must leave straight way back open"
+    );
+    // With only `aimed` in `target_cell`, `first` has an open straight line back (and no other
+    // candidate hits the small barrier), so `dryads_leap` skips `first`.
+    let only_target = pursuit::dryads_leap(
+        (dryad, &mind),
+        (aimed, here, target, 100),
+        (None, &heights, &crowd, false),
+        &mut Rng::of(0, 0, 0),
+    );
+    assert_ne!(only_target, Some(first));
+    // Adding a third creature in `target_cell` blocks the line back from `first`, so `dryads_leap`
+    // immediately selects `first`.
+    crowd.add(target_cell, bystander, InTheWay::of(0, 0x1, None));
+    let with_bystander = pursuit::dryads_leap(
+        (dryad, &mind),
+        (aimed, here, target, 100),
+        (None, &heights, &crowd, false),
+        &mut Rng::of(0, 0, 0),
+    );
+    assert_eq!(with_bystander, Some(first));
 }
 
 #[test]

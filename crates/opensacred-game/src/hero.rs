@@ -395,6 +395,9 @@ pub struct Body {
     /// leg's end short of its target, and again as it moves (`paths::Planned`, `0x4F7710`,
     /// `0x4FABE0`, `0x4F4770`).
     course: Option<paths::Planned<Floored>>,
+    /// Whether [`Self::steer`] cleared a searched course (`>= 3` cells) so the next leg search
+    /// forces window search (`0x4FABE0` last argument 1) instead of retrying a straight line.
+    steered_searched: bool,
     /// Whether it walks backwards where it goes, facing away from its way and its gait's clip
     /// played backwards: an art's step back from a target too near (`+0x200` bit `0x800`,
     /// `0x5958DE`–`0x5958F4`, `0x59579D`–`0x5958DC`; docs/re/movement.md, "The walk backwards").
@@ -453,6 +456,7 @@ impl Body {
             landing: None,
             pinned: None,
             course: None,
+            steered_searched: false,
             backwards: false,
             reversed: false,
             halted: false,
@@ -573,12 +577,13 @@ impl Body {
     /// short of its target: a queue's walk sets its target again at each tick of the world while
     /// it moves, which its moving action takes for a new one and searches again (`0x59A885`,
     /// `0x4F5EFF`; docs/re/movement.md, "Searching again"), so that the leg moves on with it.
+    /// Preserves [`paths::Planned::searched`] so a 3+-cell course keeps forcing window search
+    /// (`0x4FABE0` last argument 1).
     pub fn steer(&mut self) {
-        if self
-            .course
-            .as_ref()
-            .is_some_and(|planned| Some(planned.leg) != self.target)
+        if let Some(planned) = self.course.as_ref()
+            && Some(planned.leg) != self.target
         {
+            self.steered_searched |= planned.searched();
             self.course = None;
         }
     }
@@ -590,6 +595,7 @@ impl Body {
         self.onto = None;
         self.stopping = None;
         self.course = None;
+        self.steered_searched = false;
         self.backwards = false;
     }
 
@@ -605,6 +611,7 @@ impl Body {
     fn arrives(&mut self) {
         self.target = None;
         self.course = None;
+        self.steered_searched = false;
         if self.moving.is_some() {
             self.stopping = Some(STOPS);
         }
@@ -621,6 +628,7 @@ impl Body {
         self.onto = None;
         self.stopping = None;
         self.course = None;
+        self.steered_searched = false;
         self.level = None;
         self.climbed = false;
         self.unplaced = true;
@@ -1291,6 +1299,7 @@ pub fn spawn(
             }),
             pinned: None,
             course: None,
+            steered_searched: false,
             backwards: false,
             reversed: false,
             halted: false,
@@ -1591,6 +1600,7 @@ pub fn take_orders(mut bodies: Query<&mut Body>) {
             body.stopping = None;
             // The way of the order is found as it is taken (`0x4F7710`), at the next frame.
             body.course = None;
+            body.steered_searched = false;
         } else if let Some(left) = body.stopping {
             body.stopping = left.checked_sub(1).filter(|&left| left > 0);
         }
@@ -2069,6 +2079,7 @@ pub fn run(
                     body.target = Some(Vec3::new(point.x, here.y, point.y));
                     body.onto = None;
                     body.course = None;
+                    body.steered_searched = false;
                     // Its step out is the landing's own, which no first step's test refuses.
                     body.just_placed = false;
                 }
@@ -2125,12 +2136,14 @@ pub fn run(
                 // again, for the point that `old` was searched for, `old` kept where the search
                 // finds one alike (`paths::Planned::again`; docs/decisions/movement.md, "Walking
                 // the way by straight lines").
-                let plan = |here: Vec3, old: Option<paths::Planned<Floored>>| {
+                let plan = |here: Vec3,
+                            old: Option<paths::Planned<Floored>>,
+                            force_window: bool| {
                     let leg = old.as_ref().map_or_else(
                         || paths::leg(here, target, |cell| open(cell, level_at(cell))),
                         |old| old.sought,
                     );
-                    let line = old.as_ref().is_none_or(|old| !old.searched());
+                    let line = !force_window && old.as_ref().is_none_or(|old| !old.searched());
                     let end = paths::cell_of(leg.x, leg.z);
                     // The level it heads for at the leg's end, and the floor number that level
                     // is, the goal's floor of the search over floor numbers: a target's cell on
@@ -2214,11 +2227,12 @@ pub fn run(
                 // again at the world's ticks as it moves (`0x4F4770`, #2175).
                 let mut searched = true;
                 if body.course.is_none() || at_leg(&body.course) {
+                    let force_window = std::mem::take(&mut body.steered_searched);
                     // Not followed (#6161): on search failure at an order in AI states 2 and 4,
                     // 0x4F562E retries once with the target moved by rand() % 101 - 50 along each
                     // axis.
                     body.course = Some(
-                        plan(here, None)
+                        plan(here, None, force_window)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                 } else if let (Some(seconds), Some(planned)) = (tick.seconds, body.course.as_mut())
@@ -2229,7 +2243,7 @@ pub fn run(
                     )
                 {
                     body.course = Some(
-                        plan(here, body.course.take())
+                        plan(here, body.course.take(), false)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                 } else {
@@ -2243,7 +2257,7 @@ pub fn run(
                         .is_some_and(|planned| !planned.is_unreachable())
                 {
                     body.course = Some(
-                        plan(here, None)
+                        plan(here, None, false)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                     searched = true;
@@ -2254,7 +2268,7 @@ pub fn run(
                 // "Walking the way by straight lines").
                 if matches!(step, Some(paths::Step::Blocked)) && !searched {
                     body.course = Some(
-                        plan(here, body.course.take())
+                        plan(here, body.course.take(), false)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                     searched = true;
@@ -2347,7 +2361,7 @@ pub fn run(
                         if searched {
                             body.arrives();
                         } else {
-                            body.course = plan(here, body.course.take());
+                            body.course = plan(here, body.course.take(), false);
                             moving = body.moving;
                         }
                     } else if position.xz() != here.xz()
@@ -4285,5 +4299,111 @@ mod tests {
         assert_eq!(paths::cell_of(stopped.x, stopped.z), (2, 0));
         let centre = paths::centre((2, 0));
         assert!((stopped.xz() - centre).length() < 0.01, "{stopped:?}");
+    }
+
+    #[test]
+    fn steer_preserves_searched_window_mode_and_recomputes_leg() {
+        // #6148: `Body::steer()` clears `course` so `paths::leg` recomputes toward a far target,
+        // while preserving `Planned::searched()` so a 3+-cell course forces window search
+        // (`Course::Way`, never `Course::Straight`) even on clear open ground.
+        let mut heights = Heights::default();
+        heights.add(&opensacred_data::world::Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![
+                opensacred_data::world::Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                opensacred_data::world::SIDE * opensacred_data::world::SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(16),
+            ))
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .insert_resource(heights)
+            .init_resource::<crate::crowd::Crowd>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(GameSpeed(1.0))
+            .init_resource::<crate::doors::ClosedDoors>()
+            .init_resource::<crate::frame::WorldTick>()
+            .add_systems(Update, run);
+        let start = iso::ground(5.5, 5.5);
+        let old_leg = iso::ground(20.5, 5.5);
+        let far_target = iso::ground(50.5, 5.5);
+        let s = (None, 0, false);
+        let searched = paths::Planned::new(
+            old_leg,
+            old_leg,
+            paths::Course::Way(vec![((5, 5), s), ((6, 5), s), ((7, 5), s)], None),
+            start,
+        );
+        assert!(searched.searched());
+        let mut body = Body::standing();
+        body.unplaced = false;
+        body.target = Some(far_target);
+        body.course = Some(searched);
+        body.steer();
+        assert!(body.course.is_none());
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(start), body))
+            .id();
+        app.update();
+        let planned = app
+            .world()
+            .get::<Body>(hero)
+            .unwrap()
+            .course
+            .as_ref()
+            .expect("replanned course");
+        assert!(
+            matches!(planned.course, paths::Course::Way(..)),
+            "expected window search Course::Way after steering a searched course, got {:?}",
+            planned.course
+        );
+        assert!(
+            (planned.sought - old_leg).xz().length() > iso::CELL,
+            "expected paths::leg to recompute beyond old_leg {old_leg:?}, got {:?}",
+            planned.sought
+        );
+        // Steering a straight course keeps `line = true` and yields `Course::Straight`.
+        {
+            let mut body = app.world_mut().get_mut::<Body>(hero).unwrap();
+            body.course = Some(paths::Planned::new(
+                old_leg,
+                old_leg,
+                paths::Course::Straight(start.xz()),
+                start,
+            ));
+            body.steer();
+        }
+        app.update();
+        let straight = app
+            .world()
+            .get::<Body>(hero)
+            .unwrap()
+            .course
+            .as_ref()
+            .expect("straight course");
+        assert!(
+            matches!(straight.course, paths::Course::Straight(..)),
+            "expected Course::Straight after steering a straight course, got {:?}",
+            straight.course
+        );
     }
 }
