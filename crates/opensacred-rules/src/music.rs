@@ -544,7 +544,8 @@ impl Fight {
     }
 
     /// The danger's jingle in the music's phase: the alternation asked for the ambient loop, the
-    /// danger's timer `timer` and the watch.
+    /// danger's jingle (`0x68BEA0`; docs/decisions/sound.md, "Danger jingle plays during music
+    /// phase"), the danger's timer `timer` and the watch.
     fn warn(&mut self, cues: &mut Vec<Cue>, timer: f64, profile: u8) {
         cues.push(Cue::Now);
         cues.push(Cue::Jingle(Jingle::Danger, profile));

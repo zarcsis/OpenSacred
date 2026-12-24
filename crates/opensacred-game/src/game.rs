@@ -173,6 +173,8 @@ impl Class {
                 ["MAGE_IDLE_BH", "MAGE_WALK_BH", "MAGE_RUN_1H"],
                 MALE,
             ),
+            // Wood Elf uses female footsteps (docs/decisions/sound.md, "Wood Elf uses female
+            // footsteps").
             Class::WoodElf => (
                 "ELVE_SORCERESS.GRN",
                 ["ELFF_IDLE_BH", "ELFF_WALK_1H", "ELFF_RUN_1H"],
