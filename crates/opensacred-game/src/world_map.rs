@@ -285,8 +285,9 @@ fn cell_pixel(cell: (i32, i32)) -> Vec2 {
 }
 
 /// The places' names written, by their text, cell and arc and the scale of their images: the box
-/// on the map and the image, kept from one show of the map to the next.
-#[derive(Default)]
+/// on the map and the image, kept from one show of the map to the next and cleared when leaving a
+/// game.
+#[derive(Resource, Default)]
 struct Names {
     written: Vec<(crate::place_names::Key, Rect, Handle<Image>)>,
     font: Option<Vec<u8>>,
@@ -318,7 +319,7 @@ fn show_layers(
     data: Option<Res<crate::game::Data>>,
     scrolled: Query<Entity, Added<Scrolled>>,
     (texts, mut pictures, ui_scale, windows): Writing,
-    mut names: Local<Names>,
+    mut names: ResMut<Names>,
 ) {
     let Ok(container) = scrolled.single() else {
         return;
@@ -1736,6 +1737,11 @@ fn reset(mut map: ResMut<Map>) {
     *map = Map::default();
 }
 
+/// Drops cached world-map place-name images on leaving a game.
+fn clear_names(mut names: ResMut<Names>) {
+    names.written.clear();
+}
+
 /// The world map.
 pub struct WorldMapPlugin;
 
@@ -1743,8 +1749,10 @@ impl Plugin for WorldMapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Map>()
             .init_resource::<Lens>()
+            .init_resource::<Names>()
             .hold_control(hidden)
             .add_systems(OnEnter(AppState::InGame), reset)
+            .add_systems(OnExit(AppState::InGame), clear_names)
             .add_systems(
                 PreUpdate,
                 toggle

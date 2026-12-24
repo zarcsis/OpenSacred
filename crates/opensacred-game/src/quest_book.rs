@@ -2946,6 +2946,11 @@ fn reset(mut commands: Commands, game: Option<Res<crate::seed::Game>>) {
     commands.insert_resource(Book::rolled(&mut seed.dice(1560)));
 }
 
+/// Drops cached quest-book text-line measurements on leaving a game.
+fn clear_measures(mut measures: ResMut<Measures>) {
+    measures.0.clear();
+}
+
 /// The quest book.
 pub struct QuestBookPlugin;
 
@@ -2957,6 +2962,7 @@ impl Plugin for QuestBookPlugin {
             .init_resource::<Pointed>()
             .hold_clicks(off_the_book)
             .add_systems(OnEnter(AppState::InGame), reset)
+            .add_systems(OnExit(AppState::InGame), clear_measures)
             .add_systems(
                 PreUpdate,
                 toggle

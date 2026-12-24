@@ -36,6 +36,10 @@ const FADE: Duration = Duration::from_secs(7);
 #[derive(Resource)]
 pub struct Channel;
 
+/// Maximum number of decoded ambient loops kept strongly referenced in [`Atmosphere::loaded`]:
+/// each uncompressed stereo PCM loop can occupy tens of megabytes in RAM.
+const MAX_LOADED_LOOPS: usize = 4;
+
 #[derive(Resource, Default)]
 pub struct Atmosphere {
     /// The loop file playing, relative to the asset directory, and whether it is a music that the
@@ -44,9 +48,11 @@ pub struct Atmosphere {
     music: bool,
     /// The loop playing: its sound id, its instance and its source.
     heard: Option<(u32, Handle<AudioInstance>, Handle<AudioSource>)>,
-    /// Every loop played so far, kept loaded: `bevy_kira_audio` decodes a whole file, and the
-    /// loops are a score.
-    loaded: HashMap<String, Handle<AudioSource>>,
+    /// Recently played ambient loops (`(last_use, handle)`), capped at [`MAX_LOADED_LOOPS`] and
+    /// cleared when leaving `AppState::InGame`.
+    loaded: HashMap<String, (u64, Handle<AudioSource>)>,
+    /// Monotonic counter used for LRU eviction in `loaded`.
+    load_tick: u64,
 }
 
 /// The loop playing left as its fade-out begins, its place kept in calm (`music::Music::leave`).
@@ -99,11 +105,7 @@ pub fn choose(
         return;
     }
     debug!("atmosphere: {file}");
-    let track = atmosphere
-        .loaded
-        .entry(file.to_owned())
-        .or_insert_with(|| assets.load_tracked(file.to_owned()))
-        .clone();
+    let track = atmosphere.cache_loop(file, || assets.load_tracked(file.to_owned()));
     // At its factor, at the effects' volume; a music that the choice takes for a loop (the
     // pub's, the undead siege's) at the music's (`volumes`).
     let volume = music.factor(id);
@@ -131,11 +133,44 @@ impl Atmosphere {
     pub fn plays_music(&self) -> bool {
         self.playing.is_some() && self.music
     }
+
+    /// Returns a cached ambient loop handle or loads it, evicting the least-recently-used
+    /// non-playing entry past [`MAX_LOADED_LOOPS`].
+    fn cache_loop(
+        &mut self,
+        file: &str,
+        load: impl FnOnce() -> Handle<AudioSource>,
+    ) -> Handle<AudioSource> {
+        self.load_tick = self.load_tick.wrapping_add(1);
+        let tick = self.load_tick;
+        if let Some((used, handle)) = self.loaded.get_mut(file) {
+            *used = tick;
+            return handle.clone();
+        }
+        let handle = load();
+        if self.loaded.len() >= MAX_LOADED_LOOPS
+            && let Some(oldest) = self
+                .loaded
+                .iter()
+                .filter(|(key, _)| self.playing.as_deref() != Some(key.as_str()))
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(key, _)| key.clone())
+        {
+            self.loaded.remove(&oldest);
+        }
+        self.loaded.insert(file.to_owned(), (tick, handle.clone()));
+        handle
+    }
 }
 
-/// Stops the ambient loop of the game left, at once.
-pub fn leave(channel: Res<AudioChannel<Channel>>) {
+/// Stops the ambient loop of the game left and releases its cached audio handles.
+pub fn leave(channel: Res<AudioChannel<Channel>>, atmosphere: Option<ResMut<Atmosphere>>) {
     channel.stop();
+    if let Some(mut atmosphere) = atmosphere {
+        atmosphere.playing = None;
+        atmosphere.heard = None;
+        atmosphere.loaded.clear();
+    }
 }
 
 /// The ambient loops, in a game whose music is on (`game`).
@@ -154,5 +189,38 @@ impl Plugin for AtmospherePlugin {
                     .run_if(resource_exists::<Atmosphere>),
             )
             .add_systems(OnExit(AppState::InGame), leave);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loaded_loops_evict_lru_past_cap_and_clear_on_leave() {
+        let mut atmo = Atmosphere::default();
+        for idx in 0..MAX_LOADED_LOOPS {
+            atmo.cache_loop(&format!("loop_{idx}.ogg"), Handle::default);
+        }
+        assert_eq!(atmo.loaded.len(), MAX_LOADED_LOOPS);
+        // Protect loop_0 as active and refresh loop_1 so loop_2 is evicted next.
+        atmo.playing = Some("loop_0.ogg".into());
+        atmo.cache_loop("loop_1.ogg", Handle::default);
+        atmo.cache_loop("loop_new.ogg", Handle::default);
+        assert_eq!(atmo.loaded.len(), MAX_LOADED_LOOPS);
+        assert!(atmo.loaded.contains_key("loop_0.ogg"));
+        assert!(atmo.loaded.contains_key("loop_1.ogg"));
+        assert!(!atmo.loaded.contains_key("loop_2.ogg"));
+        assert!(atmo.loaded.contains_key("loop_new.ogg"));
+
+        let mut app = App::new();
+        app.init_resource::<AudioChannel<Channel>>()
+            .insert_resource(atmo)
+            .add_systems(Update, leave);
+        app.update();
+        let atmo = app.world().resource::<Atmosphere>();
+        assert!(atmo.loaded.is_empty());
+        assert!(atmo.playing.is_none());
+        assert!(atmo.heard.is_none());
     }
 }

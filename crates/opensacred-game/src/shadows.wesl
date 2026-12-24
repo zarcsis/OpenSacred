@@ -219,8 +219,9 @@ fn caster_of(texel: vec4<f32>) -> u32 {
 
 /// Whether the shadow of `caster` in the pixel row `row` is of the shadow `own`'s mask: one for
 /// its own silhouette or a nearer or equal-depth shadow's (such as a mounted rider and horse,
-/// #5905), none for a shadow strictly behind its plane, or for 0, none.
-fn counts(caster: u32, row: f32, own: Plane) -> f32 {
+/// #5905), none for a shadow strictly behind its plane, or for 0, none. `ours` is the precomputed
+/// `plane_depth` of `own` on `row`.
+fn counts(caster: u32, row: f32, own: Plane, ours: f32) -> f32 {
     if caster == 0u {
         return 0.0;
     }
@@ -229,7 +230,6 @@ fn counts(caster: u32, row: f32, own: Plane) -> f32 {
     }
     let tag = caster - 1u;
     let theirs = plane_depth(row, anchors[tag], grounds[tag].y, floors[tag].z);
-    let ours = plane_depth(row, own.anchor, own.ground, own.sunk);
     return select(0.0, 1.0, theirs >= ours);
 }
 
@@ -248,12 +248,30 @@ fn covered(at: vec2<f32>, own: Plane) -> f32 {
     let corner = vec2<i32>(floor(place));
     let part = place - floor(place);
     var share = 0.0;
+    var has_ours = false;
+    var ours = 0.0;
     for (var k = 0; k < 4; k++) {
         let offset = vec2(k & 1, k >> 1u);
-        let pixel = clamp(corner + offset, vec2(0), size - 1);
         let across = select(1.0 - part.x, part.x, offset.x == 1);
         let down = select(1.0 - part.y, part.y, offset.y == 1);
-        share += across * down * counts(caster_of(textureLoad(shadow_mask, pixel, 0)), row, own);
+        let weight = across * down;
+        if weight <= 1e-6 {
+            continue;
+        }
+        let pixel = clamp(corner + offset, vec2(0), size - 1);
+        let caster = caster_of(textureLoad(shadow_mask, pixel, 0));
+        if caster == 0u {
+            continue;
+        }
+        if caster == own.caster {
+            share += weight;
+        } else {
+            if !has_ours {
+                ours = plane_depth(row, own.anchor, own.ground, own.sunk);
+                has_ours = true;
+            }
+            share += weight * counts(caster, row, own, ours);
+        }
     }
     return share;
 }
@@ -272,14 +290,42 @@ fn covered_on(at: vec2<f32>, own: Plane, level: u32) -> f32 {
     let corner = vec2<i32>(floor(place));
     let part = place - floor(place);
     var share = 0.0;
+    var has_ours = false;
+    var ours = 0.0;
     for (var k = 0; k < 4; k++) {
         let offset = vec2(k & 1, k >> 1u);
-        let block = clamp(corner + offset, vec2(0), size - 1);
         let across = select(1.0 - part.x, part.x, offset.x == 1);
         let down = select(1.0 - part.y, part.y, offset.y == 1);
+        let weight = across * down;
+        if weight <= 1e-6 {
+            continue;
+        }
+        let block = clamp(corner + offset, vec2(0), size - 1);
         let texel = textureLoad(shadow_level, block, 0);
-        let mine = f32(texel.z) * counts(texel.x, row, own) + f32(texel.w) * counts(texel.y, row, own);
-        share += across * down * mine / WHOLE;
+        var mine = 0.0;
+        if texel.x != 0u {
+            if texel.x == own.caster {
+                mine += f32(texel.z);
+            } else {
+                if !has_ours {
+                    ours = plane_depth(row, own.anchor, own.ground, own.sunk);
+                    has_ours = true;
+                }
+                mine += f32(texel.z) * counts(texel.x, row, own, ours);
+            }
+        }
+        if texel.y != 0u {
+            if texel.y == own.caster {
+                mine += f32(texel.w);
+            } else {
+                if !has_ours {
+                    ours = plane_depth(row, own.anchor, own.ground, own.sunk);
+                    has_ours = true;
+                }
+                mine += f32(texel.w) * counts(texel.y, row, own, ours);
+            }
+        }
+        share += weight * mine / WHOLE;
     }
     return share;
 }
@@ -310,13 +356,16 @@ fn coverage(pixel: vec2<f32>, own: Plane) -> f32 {
         reach = min(i32(ceil(4.0 * step / apart)), MOST_SAMPLES);
     }
     let far = 2.0 * spread * texel;
-    var probes = 0.0;
-    for (var i = -1; i <= 1; i++) {
+    var inside = true;
+    for (var i = -1; i <= 1 && inside; i++) {
         for (var j = -1; j <= 1; j++) {
-            probes += covered_on(at + vec2(f32(i), f32(j)) * far, own, level);
+            if covered_on(at + vec2(f32(i), f32(j)) * far, own, level) < 0.999 {
+                inside = false;
+                break;
+            }
         }
     }
-    if probes >= 8.999 {
+    if inside {
         return 1.0;
     }
     // A block's share spreads a part of the mask over the block, and the weighing between the
@@ -324,13 +373,16 @@ fn coverage(pixel: vec2<f32>, own: Plane) -> f32 {
     // squared, which the mask's own pixels add too.
     let block = f32(1u << level);
     let variance = 4.0 * step * step + 0.25 * (1.0 - block * block);
+    let inv_2var = -0.5 / variance;
     var sum = 0.0;
     var weights = 0.0;
     for (var i = -reach; i <= reach; i++) {
+        let ox = f32(i) * apart;
+        let wx = exp(inv_2var * ox * ox);
         for (var j = -reach; j <= reach; j++) {
-            let offset = vec2(f32(i), f32(j)) * apart;
-            let weight = exp(-0.5 * dot(offset, offset) / variance);
-            sum += weight * covered_on(at + offset * texel, own, level);
+            let oy = f32(j) * apart;
+            let weight = wx * exp(inv_2var * oy * oy);
+            sum += weight * covered_on(at + vec2(ox, oy) * texel, own, level);
             weights += weight;
         }
     }

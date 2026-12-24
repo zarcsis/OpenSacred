@@ -303,12 +303,19 @@ fn fade(
     }
 }
 
+/// Drops cached faded sector minimap copies on leaving a game.
+fn clear_faded(mut made: ResMut<Faded>) {
+    made.0.clear();
+}
+
 /// The lens's faded pictures.
 pub struct MinimapPlugin;
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Faded>().add_systems(Update, fade);
+        app.init_resource::<Faded>()
+            .add_systems(OnExit(crate::game::AppState::InGame), clear_faded)
+            .add_systems(Update, fade);
     }
 }
 
