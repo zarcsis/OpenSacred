@@ -441,7 +441,8 @@ const POINT_TAG: u8 = 0x20;
 /// Where a function of the records `records` leads, where its first is a `Teleport`: its last
 /// operand of a cell, a place's name or a place in world units, in the record's order, as the
 /// markers' way in reads it (`0x472BC0`, `0x4A5938`; docs/re/interface.md, "The markers
-/// (`sdk_MARKER_RESOLVE`, `0x4A5980`)", #3419).
+/// (`sdk_MARKER_RESOLVE`, `0x4A5980`)"; docs/decisions/interface.md, "Compass points at the way
+/// out of a dungeon"). A `Teleport` without a destination operand yields `None`.
 fn lead(records: &[Record]) -> Option<Lead> {
     let first = records.first().filter(|r| r.kind == TELEPORT)?;
     let Body::Operands(operands) = &first.body else {

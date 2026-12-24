@@ -567,7 +567,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
   - `<colorw=…>` paints up to the next space between words, a wrap or a line break;
   - a line break and the end of a `<colorw=…>`'s word bring the base back, and the code `\r` brings back the draw's own colour and makes it the base;
   - the draw's flag `0x10` makes `<colorl=…>` and `<colorw=…>` do nothing.
-  The base is a local of the draw that only `\d` and `\r` write (`[esp+0x74]`), so what a line break or a word's end brings back before either is not read.
+  The base (`[esp+0x74]`) is initialized to the draw's own colour (`param_4`, `0x64E9EE`, white `0xFFFFFFFF` for dialogue body text) and updated only by `\d` (`0x6500DF`) and `\r` (`0x650109`).
   **Seen**: `<color=…>` persists across paragraphs until reset by another colour tag (docs/re/evidence/netscript.md, "Colour tag persistence on the first window").
   About the window stand eight `UI_STATIC_BORDER`s (`cUI_Static2`, `0x727B30`, **confirmed** by code): image 21 (`gui_main_03`'s 32 × 6 at (224, 0)) stretched `W − 4` wide at `(4, −4)` on top and turned upside down at `(4, H − 3)` along the bottom (3 below).
   Image 34 (6 × 32 at (120, 112)) stretches `H` high at `x = −4` (4 left) and `x = W` (6 right), and image 55 (`gui_main_02`'s 38 × 18 at (114, 180)) stands at the corners, 13 left and 14 right, 11 above (`y = −11`) and 10 below (`y = H − 8`), stored as top right and turned about across, along or both at the others.
@@ -679,7 +679,7 @@ The start sets quest 45 up and its `TriggerQuest` enters it at once (`0x48F030`,
   Else `0` (an empty table, or an index at or past the table's length, the Underworld generic line's `54,321` among them, no tree exceeding 2,053 entries).
   Across the 20 trees `+0x48` takes only `-1` (`0xFFFFFFFF`), `0`, `1`, `3`, `4`, `8`, `10`, `11`, `13`, `14`, `15`, `18`, `126` and the popups' images `1024` to `1111` (`0x400` to `0x457`), never `0xFFFF` (which `0x4E984B`, `0x52E679`, `0x52F723` and `0x541434` test `0x499E90` against).
 - `0x4090D0` draws nothing for 8, 13 and 126, and else picks the image by a switch: 0, 1, 4 and 5 `NPC_DIALOG_01`, `02`, `05` and `07`, tinted `0xFFFFFF00`, and 10, 11, 14 and 15 the same, tinted `0xFF3F3F3F`.
-  `0x20` to `0x23` take `npc_dialog_smith`, `trader`, `combo` and `trader`, the townsfolk's `sim_*` from `0x40` to `0x5A` and `0x80` to `0x83`, and any other `NPC_DIALOG_02` tinted `0xFFFF0000`.
+  `0x20` to `0x23` take `npc_dialog_smith`, `trader`, `combo` and `trader` tinted `0xFFFFFF00`, the townsfolk's `sim_*` from `0x40` to `0x5A` and `0x80` to `0x83` untinted (`0xFFFFFFFF`), and any other `NPC_DIALOG_02` tinted `0xFFFF0000`.
   It draws a square from −10 to 10 across and from 20 to 40 up, in the models' units, in the frame of the display's matrix (`+0x250`) at the creature's bone `Bip01 Head`, twice: the image with the tint, then the image again, added in a grey of `(sin(t · 0.005) + 1) · 127` at `t` milliseconds and 100 more for each of the creature's ids.
 - The tints show, unlit by the day's light and the dark places (**seen**: docs/re/evidence/netscript.md, "Overhead dialogue icon tints and pulse pixels").
 

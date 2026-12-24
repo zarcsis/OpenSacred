@@ -365,7 +365,9 @@ fn label(
             });
         }
         // A rider's label is laid about its horse's halved box and names the horse, the horse's
-        // link giving the rider's text (`0x627303`, `0x6276D9`, #2927).
+        // link giving the rider's text (`0x627303`, `0x6276D9`); unmounted horses and riding
+        // heroes reserve no invisible layout box (docs/decisions/interface.md, "No invisible
+        // layout box for unlabelled mounts or riders").
         let mount = |rider: Entity| {
             horses
                 .iter()

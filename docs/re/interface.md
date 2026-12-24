@@ -12,10 +12,9 @@ Nothing writes its name, whose bytes are the heap's (docs/re/window.md, "The int
 
 ## The images' table at run time
 
-`0x761580` prepares every entry once, after the textures load (**confirmed**):
+`0x761580` prepares all 1,887 entries (`0..=1886`, `0x9ECEB0` to `0xA139DC`, stride `0x54`) once after the textures load, walking fixed end addresses (`0xA13A14`, `0xA13A08`) without checking `+0x00` (**confirmed**):
 
-- It adds 1 to the right and bottom edges (so they become exclusive), loads the TGA named at `+0x08` and keeps its handle at `+0x28`.
-  So the name is 32 characters (`+0x08` to `+0x27`), not 36.
+- It adds 1 to the right and bottom edges (so they become exclusive), loads the TGA named in `char[32]` at `+0x08` to `+0x27` (`0x761592`), and keeps its 4-byte runtime texture handle at `+0x28` (`0x7615AF`, read at `0x65015D`).
 - `+0x4C` and `+0x50` become the width and height, `right − left + 1` and `bottom − top + 1` of the table's numbers.
 - The rectangle becomes texture coordinates over a 256-pixel atlas: left/256, top/256, (right + 1)/256 + 1/512, (bottom + 1)/256 + 1/512.
 - `+0x3C`, `+0x40`, `+0x44`, `+0x48` are two anchor points in atlas pixels; each value not 0 is made relative to the rectangle's left or top.
@@ -57,9 +56,9 @@ The bar checks the level whenever the mouse is tested against it (`0x6DFD60`) an
 
 Slot and belt image details:
 - Weapon slot backgrounds are 515 (`GUI_spell03` (192, 192)–(255, 255), pink orb) selected and 635 (`GUI_spell10` (192, 192)–(255, 255), beige orb) unselected; rings are 103 (`GUI_main_01` (83, 169)–(146, 232), gold) selected and 102 ((19, 169)–(82, 232), dark iron) unselected.
-  While an item is dragged over a weapon slot, halves 531 and 532 (`GUI_spell04` (192–223 and 224–255, 192–255), green) show when selected or 549 and 550 (`GUI_spell05`, pale green) when unselected.
+  While the cursor holds an item in edit mode, halves 531 and 532 (`GUI_spell04` (192–223 and 224–255, 192–255), green) show when selected or 549 and 550 (`GUI_spell05`, pale green) when unselected for every accepting hand, wherever the pointer is (`0x6E29E0`, `0x6E09C0`).
 - Weapon set damage icons draw plain images (`0x6E2918`, last argument 0; direction flag 1 at `0x6E299E`), each white at alpha equal to the sum of the two items' bytes for that kind, wrapping past 255 (`0x6E338A`); a kind of 0 is omitted and takes no space.
-  An item's byte is its kind's least and most over all its kinds', times 255 and truncated, or 0 for all where it deals nothing (`0x5C8D70`, floats 255 and `FLT_EPSILON`).
+  An item's byte is its kind's integer least plus most (`i16` bounds at `+0x134`–`+0x142`) over all four kinds' sum, times `255.0f` (`0x890908`) and truncated, or 0 for all where the total does not exceed `FLT_EPSILON` (`0x890C9C`, `0x5C8D70`).
   They draw only while `Settings.cfg`'s `TASKBAR_ICONS` is not 0 (`0x81F7A0`, which writes 1 when missing and answers no on that call; the installation holds 1, and no options control writes it).
 - Art slots without an art draw 479 (`GUI_spell01` (192, 192)–(255, 255), pale blue) selected or 635 unselected, and 533 (`GUI_spell04`, green) while the cursor holds a spell or a weapon art in edit mode wherever it is (`0x6E3430`; **seen**, docs/re/evidence/interface.md, "The art slots and the weapon sets").
   For the Vampiress at night (`+0x14` bit `0x2000`, tested last), they draw 569 (`GUI_spell06`, purple).
@@ -144,6 +143,7 @@ The status of this part: **confirmed** (`0x6E4DF0`) and **seen**, the names, rec
     Its triggers are tried in list order (below), and each whose function begins with word 46 sets the way to its destination and updates best distance (`0x4A570E`–`0x4A57BC`), so the sector's last such trigger wins.
     The destination is read by the script operand reader (`0x472BC0`, from byte 4), taking the last tag that yields one (jump table `0x4A5938`, bytes `0x4A5944`): `0x04`/`0x0C`/`0x0D` resolved cell or `DefPos` x, y (docs/re/netscript.md, "`DefPos` as a record's cell", third number dropped); `0x20` world point over 53.66563 + 0.5 truncated (`0x4A576A`, `0x890670`); other tags none.
     A `Teleport` that gives no cell leaves the way as it was and still sets the best.
+    Across the 20 trees no non-zero `QuestKompassPos` lands in a missing sector, and none of the 7,790 functions beginning with `Teleport` lacks a destination operand (`0x04`, `0x0C`, `0x0D` or `0x20`).
     In the Seraphim's data (`StartCode.bin`, `FunkCode.bin`, `Vectoren.bin`), target (4313, 76) resolves to (1783, 1883), the destination of trigger `tpraus11b.1` in sector 67,1 (28 cells from the target), matching the original (**confirmed**; **seen**, docs/re/evidence/interface.md, "The way into the dungeon of quest 1111").
   - The hero's sector hidden and the target's shown and not hidden (`0x4A4E20`): walks sectors by number as `0x4A5420` does, using distance from the hero's cell (world point over 53.66563 truncated, `0x4A4EDA`–`0x4A4EFD`) under the same bounds, starting the way as the target's cell.
     Each trigger in list order whose function begins with word 46 is taken when the current way cell lies in no dungeon sector (`0x63D1C0`, dungeon flag of `0x622E20`, including the two blocks): the way becomes the box's lower corner (`+0`, `+2`) and best distance becomes the sector's (`0x4A514E`–`0x4A5195`).
@@ -182,6 +182,7 @@ The status of this part: **confirmed** (`0x6E4DF0`) and **seen**, the names, rec
 
 - A name `rad:N` is the radius, 1,200 world units without one.
 - `QuestKompassPos`: a name is a `DefPos` (`+0x334`, entries of 100 bytes) and a second one a variable whose value is the quest's number; its numbers are the cell's x and y where no name gave them, then the quest's number; raw coordinates (`0x20`) the cell; a cell of a negative coordinate is refused.
+  A cell of `(0, 0)` is accepted by `0x49A4B0`, leaves `+0x18` and `+0x1C` unchanged in `0x4A6450`, and clears the marker in `0x4A5980` (`0x4A5B5F`, `0x4A5CF0`, `0x4A5B06`, `0x4A5AA6`), as 55 release records pass `(0, 0)` directly (`sam1_ok`–`sam3_ok`, `od_11104`, `Ziel202`).
 - `QuestKompassObj`: its name is the object's, and its quest the number.
 - Without a quest's number, either takes the running function's quest (the manager's `+0x18`, read at `0x49A4D8` and `0x49ACA7`).
 - On a quest in the log, the entry takes the compass, and where the quest is a main one, or the player's newest main or side quest, and its target changed, the taskbar gets the message `0x34`, the sonar.
@@ -218,6 +219,7 @@ The status of this part: **confirmed** (`0x6E4DF0`) and **seen**, the names, rec
 ### The buttons (`cUI_Button2`, `0x72B700` draw, `0x72B560` input)
 
 - The taskbar's buttons are toggles: a left click inside plays the button's sound (its `+0x18`), sets the flag `0x10` and runs its first command (show the window, the UI event `0x11`), or clears it and runs the second (hide, `0x12`).
+  The points' "+" (`+0x18C`, built by `0x72A8F0` at `0x6DF5E4`) keeps `UI_CLICK01` (7000) at its `+0x18`, which `0x6E1BC0` plays through `cUI_Button2::input` (`0x6E1ECE`, `0x72B560`) before posting `UI_WND_INVENTORY` event `0x11`.
 - Without `0x10` the button draws its `+0x64` image (first row of `GUI_main_01`, lit); with it the `+0x54` image (second row, darker, pressed in), so a button stays down while its window is open (**seen**, docs/re/evidence/interface.md, "The bar's buttons pressed").
 - No hover image; hover shows the tooltip, and controls with flag `0x8000000` glow while the pointer is over them: `cUI_Button2` (`0x72C446`) and `cUI_Static2` (`0x753A4B`) end their draws with `0x731F00`, which calls `0x732220(0.3)` (each copy at `⌊12.75 · 0.3⌋/255`) while the hit test holds the cursor.
   Controls taking flag `0x8000000` at their makers:
@@ -502,7 +504,8 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
   So the hero, NPCs, hostile creatures, unemptied containers and specials take labels; the 46 creature types with bit 26 (crabs, fishes, crows, bats, rabbits, pigs, cows, deer, bulls, sheep, horses, chickens), the 119 doors, arrows and chests 1338–1341 never do (**derived** from the tables).
 - **The link** (`0x627303`, `0x6276D9`): where the object's query `0x43` (`0x55D260` at `0x55D9ED`) names an object, that object gives the text and the colour, and the label is drawn only where its type lacks the bit 26.
   For a creature, query `0x43` returns equipment slot 18 (`+0x1EC`, a rider's mount or a mount's rider, docs/re/horses.md, "The types and the links"), not a follower's master (`+0x251`).
-  Thus a ridden horse shows its rider's name, a riding hero's own label is laid out and not drawn, and a follower on foot takes its own text and colour (**seen**, docs/re/evidence/interface.md, "The labels of a rider and a horse" and "The label of a hired follower").
+  Thus a ridden horse shows its rider's name, and a follower on foot takes its own text and colour (**seen**, docs/re/evidence/interface.md, "The labels of a rider and a horse" and "The label of a hired follower").
+  Both a riding hero (swapping to its horse) and an unmounted horse (admitted by `0x4266F0` with no rider) still insert rectangles into `cLabelLayout` (`0x627610`) that can displace nearby labels before Loop 2 (`0x62771E`) skips drawing them because their type holds bit 26.
 - **The text** (`0x44A250`, `0x44A200`): the text of the object's key `+0x3C` (the hero's player name, an NPC's script name, an item's made name), else of its type number; gold `"%d %s"`, its amount and its name; nothing more.
 - **The colour** (its query 2, `0x627964`): a creature `0xFFA0A0A0` dead, `0xFFFFA0A0` hostile either way to the local player, else `0xFFFFFFFF`; an item, a container or a special its item's colour (`0x5C13C0`; `0xFFEFEFEF` for the container 1335, **derived**); under the cursor `0xFFFFFF80`, where its point lies within the text's rectangle, edges included.
 - **The box** (`0x44CF20`): a living creature takes its type's `W`, `H` and lift `c` (`0x428850`; 20, 170 and 0 by default, heroes included) about its point, spanning `x ± W` across and `[y − (H + c), y + H/6 − c]` along the ground (docs/re/cursor.md, "The chooser's tests, in order").
@@ -516,7 +519,8 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
   - `50, 80`: giant fly (335 with lift 60), hornet hunter, wolves (512, 567–570), pigs (520–522), wild boars (543–545); `15, 50`: dummy (1249); every other `20, 170`.
   Wolf 512 (`50, 80`) gives 91 left and 71 up vs default 38 and 150 (**seen**, docs/re/evidence/interface.md, "The labels at the smith of 50,44" and "The labels at the Seraphim's start").
 - **The layout** (`cLabelLayout`, `0x6620F0`): in the list's order, up to 128 tries of the wanted place moved by table `0x963A2C` (`(−4, 0)`, `(4, 0)`, `(0, −2)`, `(0, 2)`) at try `k mod 4` times `⌊k/2⌋`: 2 up, 2 down, 8 left, 8 right, 6 up and on.
-  A place touching a laid label is not free, a label with no free place is not drawn, and there is no screen clamp; five labels at one place stack at 0, 22 up, 22 down, 42 up and 42 down, left edges aligned (**derived**).
+  A place touching a laid label is not free, a label with no free place is not drawn, and there is no screen clamp.
+  Five labels at one place with font 1's height of 20 (`0x651780`) so stack at 0, 22 up, 22 down, 46 up and 46 down, left edges aligned (`0x6620F0`, where ±42 touches ±22 under `<=`; **seen**, docs/re/evidence/interface.md, "Font glyph UV insets and overhead label height").
 - **The panel** is the laid rectangle in `0xCF303030`, the text at its top left moved 2 right and 2 up, for every kind.
 - **The pick**: each laid label's place is written into its entry's second rectangle, which the mouse's pick reads where no object's own rectangle is picked and Alt is held (`0x6270A0`, docs/re/cursor.md, "The chooser's tests, in order"), so that a labelled item, creature or container is picked by its label.
 - **A foe's values**: when the local hero holds `+0x4F0` bit `0x80000000` (set 3 at 4 pieces, `UI_KNOW_ENEMY`, docs/re/sets.md), the label of a picked hostile creature (`0x549000`, `cMouse +0x6C`) uses format `0x95FBA4` for layout width (`0x62737F`) and draw (`0x6279E8`).
@@ -524,7 +528,7 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
   Each kind's mean damage is `(l·F + m·F)·0.5` (`+0x96`, `+0xA6`, `0x563FD0`, `0x564070`, `0x564110`, `0x5641B0`, halved for weapon class 8 or 0 with a right-hand item; docs/re/character.md, "The window"; **seen**, docs/re/evidence/interface.md, "The labels at the smith of 50,44").
 - **Not drawn here**: the townsfolk's activity icons, which `cCreature_render` draws under Alt itself (`0x599F4D`, the table `0x959830` by `+0x261`); and in a network game with `SHOW_HEROINFO`, without Alt, the players' heroes' names centred 35 above their boxes in their classes' colours (`0x627D30`).
 - **The doings' icons**: `cCreature_render` (`0x599F4D`–`0x599FC9`) reads `GetAsyncKeyState(VK_MENU)` for each creature showing no dialogue icon, with flags matching `0x1006DCF8` (`+0x1F4`: townsfolk 8, `0x400`, `0x8000`; guards `0x4000`; standers `0x800`, `0x1000`; jugglers `0x10000000`; animal bits) and class ≠ 6 (`Creature.pak`).
-  Where doing `+0x261` maps via `0x959830` to `1..=0x5A`, it draws the icon untinted via `0x4090D0` (same square, pulse and phase as dialogue icons); later label panels cover it.
+  Where doing `+0x261` maps via `0x959830` to `1..=0x5A`, it draws the icon via `0x4090D0` (same square, pulse and phase as dialogue icons), untinted (`0xFFFFFFFF`) for `0x40`–`0x5A` and tinted yellow (`0xFFFFFF00`) for doing 37 (`0x21`); later label panels cover it.
   The table's 38 entries: 0 none, 1 `sim_follow`, 2 `sim_talk`, 3 `sim_listen`, 4 `sim_fight`, 5 `sim_guard`, 6 `sim_quest`, 7 `sim_sleep`, 8 `sim_panic`, 9 `sim_door_where`, 10 `sim_door_panic`, 11, 12, 14, 22–25 and 27 `sim_walk`, 13 `sim_nervous`, 15 `sim_romance`.
   Entries 16–37: 16 `sim_animal_where`, 17 and 26 `sim_visit`, 18 `sim_going_home`, 19 `sim_bbq`, 20 `sim_door_locked`, 21 `sim_door_wrong`, 28 and 29 `sim_farm`, 30–36 talk topics (`0x41`–`0x47`), 37 trader icon `0x21`.
   Townsfolk behaviour (`0x4EF150`) and meetings (`0x4FC490`) write `+0x261` as a creature takes one up, cleared only by the next: 0 when roll stops (`0x4F31E5`) or meeting starts; 1 following partner (`0x4EF188`); talker 2 (or `30 + rand() % 7` at even odds) and partner 3 (`0x4FC618`–`0x4FC650`); slapper 35 and slapped 30 (`0x4FC75E`, docs/re/ai.md, "Partners").
@@ -551,6 +555,8 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
 ## The info lines (`cUI_TextLines`)
 
 - `InfoPlayer` modes 0–2 post engine event class 6, kind `0x20` (`+4` `0xB`, `+8` `0x10`, `+0xC` 3, `+0x10` text id; `0x4AE490`–`0x4AE4FF`); `cEngine_receiveEvent` (`0x618090` case `0xB`) resolves the string (`0x6725E0`, `0x672C90`) and passes it via `0x75A770` (kind `0x10`, 3, string, colour) to `UI_WND_TEXTLINES` (`+0x14C`, `cUI_TextLines`, vtable `0x897180`, made `0x722D80`, 1024 × 768).
+  An `InfoPlayer` of mode 3 plays `UI_CLICK01` (7000) and, where it carries a text, posts kind 1 with font 3 (`0x4AE350`), appending white (`0xFFFFFFFF`) lines to the top-left log list (`+0x15C`, `0x7237D0`).
+  `0x723020` draws those lines at (10, 10) over `0x7F3F3F3F` up to `CHAT_LINES` (`0x81BE40`, default 8, max 32) in single player too; across the 20 trees only `QIS_OnEnter7618` (`res:NQ_7618_INFOPLAYER`, 11 trees) uses mode 3.
   `cUI_TextLines::add` (`0x7237D0`) has only three callers (`0x75A770`, `0x75A7A0` and `0x75C790`), serving multiplayer trade (`0x6E9590`, `0x6EC130`, `0x6EC3D0`, `0x75C790`), chat (`0x6EE6D0`, `0x6F8930`, `0x7ED4A0`) and `cEngine_receiveEvent` case `0xB` from `InfoPlayer` (`0x4AE350`), `SetOnCollect` (`0x4AAAE0`), `SetOnKill` (`0x4AA630`) and region pacification (`0x423CB0`).
   Picking up a non-quest item (`0x558080`, `0x4EC560`) never pushes to `UI_WND_TEXTLINES` (docs/re/items.md, "Picking up").
 - Add (`0x7237D0`): font 3 (AntiquaSSK 16), text wrapped at width 1024, each line appended as a `0x1C`-byte entry to `+0x168` (font, alpha `a = 1`, age `p = 0`, unread colour, string); kind `0x10` ignores caller colour; kinds 1–4 are top-left chat/log lines (`+0x15C`); no cap.
@@ -564,7 +570,9 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
   Lines hide while world map (`UI_WND_MEGAMAP`, `+0x94`), saves (`+0xAC`), options (`+0xBC`) or hero export (`+0xD0`, `cUI_Character`, made `0x70C1D0`; docs/re/menus.md, "The choice of the hero") shows, their clocks running on.
 - Font heights: each table font is created by GDI (`0x64DCB0`, `CreateFontIndirectA`) at `−MulDiv(size, 96, 72)`, weight 400, antialiased with `FONTAA`, and virtual `+0x28` (`0x651780`) returns `tmHeight` (`+0x200C6`), also used by the overview (`0x6C6E8D`).
   Font 3 (AntiquaSSK 16) is 21 pixels an em and its line 25 (25.05 from 953 ascent + 240 descent of 1,000 units in `font/ANTQS__.TTF`, **estimate** for GDI rounding; overview lines **measured** 25 apart, docs/re/maps.md, "The overview map (`UI_WND_OVERVIEWMAP`, `cUI_OverviewMap`, #1562)").
-  Font 3 glyphs show at about 23 pixels an em, line stepping 25 (**hypothesis** for where the scale comes from: not read; **seen**, docs/re/evidence/interface.md, "Info lines' pitch and font 3 scale measured on frames").
+  Each glyph is uploaded (`0x64E1D0`, `0x64E4D8`–`0x64E794`) into a `(cx + 2) × (cy + 2)` cell with texture coordinates inset by `+0.5/256` at left and top (`0x8906F0`), `−0.5/256` at right, and `−2.0/256` (`0x8906F8`) at bottom, then drawn across a full `(cx + 2) × (cy + 2)` quad with bilinear filtering (`0x650449`–`0x6504DC`, `0x64F8C7`).
+  That stretches `(cx + 1) × (cy − 0.5)` texels over `(cx + 2) × (cy + 2)` pixels: vertically `(cy + 2)/(cy − 0.5)` (`22/19.5 ≈ 1.128×` for font 1, `27/24.5 ≈ 1.102×` for font 3) and horizontally `(cx + 2)/(cx + 1)` (`1.07–1.12×` for typical widths).
+  This UV stretch accounts for the ~23 px apparent em size, 16–17 px capitals and 1.09–1.12 scale at 25 px line stepping (**seen**, docs/re/evidence/interface.md, "Info lines' pitch and font 3 scale measured on frames" and "Font glyph UV insets and overhead label height").
 
 ## The fonts' pen and the kerning (`cFontTTF2`)
 
@@ -596,6 +604,7 @@ Functions: `0x627180`–`0x6280E5`, `0x6620B0`–`0x66232C`, `0x44CF20`–`0x44D
   A first word wider than the rectangle takes its own line and widens the working width to word + space (`0x64F03A`), unless flag `8` breaks mid-word.
 - **The drawing's breaks** (`0x64FC32`–`0x64FEE0`): at each inter-word space the pen measures the next word; multi-line justified text breaks by its layout records (space count), while other wrapped text breaks only when pen + next word > width (`FCOMPP` at `0x64FED7`), keeping a word that reaches width exactly.
 - **Justified**, wrapped lines distribute free room evenly across spaces (`(width − words_width) / spaces`, `FIDIV` at `0x64F0ED`, float pen `+0x1C`); a paragraph's last line and break-ended lines step by the font's space.
-- Quest book right page (font 1, width 300, flags `0x2500`, space 5; task line + 3 paragraphs, 96 words), book list (width 284, fonts 1/5, `0x100`/`0x300`), title (width 316, font 6, `0x101`/`0x301`), and dialogue/statue window (font 3, width 624, flags `0x500`, space 6) match these rules (**seen**, docs/re/evidence/interface.md, "The wrapped lines of the quest book and a dialogue").
+- Quest book right page (font 1, width 300, flags `0x2500`, space 5; 96 words: its 4-word task line and three body paragraphs of 92 words) matches these rules (**seen**, docs/re/evidence/interface.md, "The wrapped lines of the quest book and a dialogue").
+  Book list (width 284, fonts 1/5, `0x100`/`0x300`), title (width 316, font 6, `0x101`/`0x301`), and dialogue/statue window (font 3, width 624, flags `0x500`, space 6) match likewise.
 
 The faces' `hdmx` tables hold the whole advances at 9 to 24 pixels, the sizes of every font but the font 4, and the `tmHeight` comes from their Windows ascent and descent (docs/02 §11); the font 4's 27 pixels have no record (**hypothesis**: GDI hints the advances there).

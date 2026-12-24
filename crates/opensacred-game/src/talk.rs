@@ -937,11 +937,10 @@ pub(crate) fn shown_text(text: &str) -> String {
     out
 }
 
-/// A text of `global.res` as the window paints it (#2420; docs/decisions/interface.md, "Dialogue
-/// colour parser starts with white as base"): its runs, each a stretch of
-/// [`shown_text`]'s words and its colour, white at first; `<color=AARRGGBB>` the words after it
-/// until another colour's tag, across the line breaks (seen: the new game's first window, its
-/// title white and every paragraph after the tag `0xFFFFFF80` in the original), `<colorl=…>` the
+/// A text of `global.res` as the window paints it: its runs, each a stretch of
+/// [`shown_text`]'s words and its colour, white at first (`0x64E9EE` initializes the base to
+/// `param_4`, white for dialogue body text); `<color=AARRGGBB>` the words after it
+/// until another colour's tag, across the line breaks, `<colorl=…>` the
 /// rest of its line and `<colorw=…>` the word after it (the tags' three kinds, `0x673AD0`). The
 /// texts reset a colour with a tag of white (`<color=FFFFFFFF>` before a key's name, as the
 /// bar's), which a colour of a line would not need.
