@@ -1384,3 +1384,85 @@ fn swing_runs_before_walk_in_npcs_plugin_and_opens_floor_one_exit_for_goes_out()
         walk.course
     );
 }
+
+#[test]
+fn failed_order_search_retries_once_within_fifty_in_ai_state_2() {
+    // Surround `(12, 10)` with a 3x3 closed wall so searching `(12, 10)` fails `Goal::Around`,
+    // while shifting the target near its west edge `(12.05, 10.5)` by `rand() % 101 - 50` reaches
+    // `(11, 10)`, whose open neighbour `(10, 10)` allows `Goal::Around` to succeed on retry.
+    let mut cells = vec![
+        opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        SIDE * SIDE
+    ];
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let x = usize::try_from(12 + dx).unwrap();
+            let y = usize::try_from(10 + dy).unwrap();
+            cells[y * SIDE + x].ground = 0x01;
+        }
+    }
+    let mut heights = Heights::default();
+    heights.add(&opensacred_data::world::Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let start = iso::ground(8.5, 10.5);
+    let pocket_west_edge = iso::ground(12.05, 10.5);
+    let mut app = App::new();
+    app.add_plugins(bevy::MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(16),
+        ))
+        .insert_resource(heights)
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<crate::frame::WorldTick>()
+        .add_systems(Update, walk);
+    let npcs: Vec<Entity> = (0..12)
+        .map(|_| {
+            app.world_mut()
+                .spawn((
+                    Transform::from_translation(start),
+                    Walk::to(pocket_west_edge, None, 120.0),
+                    buildings::Layered {
+                        building: None,
+                        layer: 0,
+                        open: false,
+                    },
+                    crowd::InTheWay::of(0, 0, None),
+                    walker(),
+                ))
+                .id()
+        })
+        .collect();
+    app.update();
+    let retried = npcs.iter().any(|&npc| {
+        app.world().get::<Walk>(npc).is_some_and(|w| {
+            w.target() != pocket_west_edge
+                && (w.target().x - pocket_west_edge.x).abs() <= 50.0
+                && (w.target().z - pocket_west_edge.z).abs() <= 50.0
+                && w.course
+                    .as_ref()
+                    .is_some_and(|planned| !planned.fallback && !planned.is_unreachable())
+        })
+    });
+    assert!(
+        retried,
+        "expected ±50 retry on failed order search to reach the open rim"
+    );
+}

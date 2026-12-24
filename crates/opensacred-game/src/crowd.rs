@@ -233,11 +233,10 @@ pub fn gather(
         (
             Without<crate::carried::Carried>,
             Without<crate::backbreaker::TakenUp>,
+            Without<crate::sectors::Unlinked>,
         ),
     >,
 ) {
-    // Not followed (#6157): a creature taking itself off the timer past 6,900 is unlinked from its
-    // cell's chain (0x5FC8B0) until its first active update (0x44BA20-0x44BBA9).
     crowd.heads.clear();
     crowd.entries.clear();
     crowd.own.clear();
@@ -691,5 +690,35 @@ mod tests {
         assert!(!crowd.stops((5, 5), None, hero, true));
         assert!(crowd.stops((7, 5), None, hero, true));
         assert_eq!(crowd.entries.capacity(), cap_before);
+    }
+
+    #[test]
+    fn unlinked_creatures_are_omitted_until_relinked() {
+        let mut app = App::new();
+        app.init_resource::<Crowd>().add_systems(Update, gather);
+        let hero = app.world_mut().spawn_empty().id();
+        let hostile = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+                InTheWay::of(0, flags_word([0x08, 0x12]), None),
+                crate::sectors::Unlinked,
+            ))
+            .id();
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<Crowd>()
+                .stops((5, 5), None, hero, true)
+        );
+        app.world_mut()
+            .entity_mut(hostile)
+            .remove::<crate::sectors::Unlinked>();
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Crowd>()
+                .stops((5, 5), None, hero, true)
+        );
     }
 }

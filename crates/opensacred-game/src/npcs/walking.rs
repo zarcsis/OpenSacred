@@ -264,16 +264,19 @@ impl Walk {
         }
     }
 
-    /// Its level (test helper).
-    #[cfg(test)]
+    /// Its level.
     pub(crate) fn level(&self) -> Level {
         self.level
     }
 
-    /// The level it walks onto (test helper).
-    #[cfg(test)]
+    /// The level it walks onto.
     pub(crate) fn onto_level(&self) -> Option<Level> {
         self.onto
+    }
+
+    /// Its target stop distance (`+0x176`).
+    pub(crate) fn stop_within(&self) -> f32 {
+        self.within
     }
 
     /// Whether it runs.
@@ -411,8 +414,13 @@ pub fn walk(
         Query<&crate::riding::Seat>,
         Query<(), With<crate::trample::Trampling>>,
     ),
-    // The game's speed, and where the hero stands, whose 3 × 3 sectors its walkers step in.
-    (speed, hero): (Res<hero::GameSpeed>, Option<Res<hero::Hero>>),
+    // The game's speed, where the hero stands (whose 3 × 3 sectors its walkers step in), and the
+    // PRNG for the ±50 order-search retry jitter (`0x4F562E`).
+    (speed, hero, mut retry_rng): (
+        Res<hero::GameSpeed>,
+        Option<Res<hero::Hero>>,
+        bevy::prelude::Local<Option<opensacred_rules::spawning::Rng>>,
+    ),
     mut transforms: bevy::ecs::system::ParamSet<(
         Query<
             (
@@ -431,6 +439,7 @@ pub fn walk(
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
+    let retry_rng = retry_rng.get_or_insert_with(|| crate::seed::dice(0x6161));
     let point = {
         let heroes = transforms.p1();
         crate::sectors::hero_point(heroes.iter().map(|(_, at)| at.translation), hero.as_deref())
@@ -587,6 +596,11 @@ pub fn walk(
             // Not followed (#6163): 0x4F7710 refuses orders for non-follower unowned NPCs whose
             // own cell fails 0x4EBCA0 and stops non-follower townsfolk (+0x1F4 & 0x408) sent
             // beyond 1,300.
+            let from_cell = paths::cell_of(here.x, here.z);
+            let target_cell = paths::cell_of(target.x, target.z);
+            if !ways::in_world(from_cell) || !ways::in_world(target_cell) {
+                return None;
+            }
             let leg = old.as_ref().map_or_else(
                 || {
                     paths::leg(here, target, |cell| {
@@ -623,11 +637,14 @@ pub fn walk(
                 })
             };
             let neighbours = |place| {
-                // Not followed (#6159): 0x4F9410 keeps floor changes away from target open,
-                // charges cost 200 on ground fire-spiral flames (type 790, 0x4F8A60), and under
-                // 0xAD2510 forces window search on re-search near live 0xAD2530 zones (kinds 2-4)
-                // and scales wide-search costs in Ring of Frost (kind 3).
-                let mut next = heights.floored_neighbours(place, (start.1, goal), open);
+                // `0x4F9410` keeps away-from-target floor changes open for wide walkers; fire-spiral
+                // cost 200, Ring of Frost scaling and `0xAD2510`/`0xAD2530` zone avoidance are
+                // omitted (docs/decisions/movement.md, "Way searched by the fewest steps").
+                let mut next = if radius > 0 {
+                    heights.floored_neighbours_wide(place, (start.1, goal), open)
+                } else {
+                    heights.floored_neighbours(place, (start.1, goal), open)
+                };
                 next.retain(|place| wide(place));
                 paths::passable(next, end, |cell, (at, ..)| {
                     !passes && crowd.stops(cell, at, entity, false)
@@ -777,9 +794,22 @@ pub fn walk(
             if research || walk.moved {
                 walk.searched = true;
             }
-            // Not followed (#6161): on search failure at an order in AI states 2 and 4, 0x4F562E
-            // retries once with the target moved by rand() % 101 - 50 along each axis.
-            let found = plan(here, target, None, force_window);
+            let mut found = plan(here, target, None, force_window);
+            // `0x4F562E`: on initial order search failure in AI states 2 and 4, retry once with
+            // the target moved by `rand() % 101 - 50` along each axis.
+            let retry_eligible = !research
+                && mind
+                    .as_deref()
+                    .is_none_or(|m| !m.is_opening_door() && (!m.fighting() || !m.thinks.ranged));
+            if found.is_none() && retry_eligible {
+                let (dx, dz) = ways::order_retry_offset(retry_rng.below(101), retry_rng.below(101));
+                let jittered = Vec3::new(target.x + dx, target.y, target.z + dz);
+                if let Some(retried) = plan(here, jittered, None, force_window) {
+                    walk.target = jittered;
+                    target = jittered;
+                    found = Some(retried);
+                }
+            }
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );

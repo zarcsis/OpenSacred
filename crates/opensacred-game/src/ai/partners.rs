@@ -210,27 +210,50 @@ impl Partner {
 /// ([`Walk::steps_off`]), fights (the AI's states 4 and 8), comes on nor rides, its partner
 /// found (docs/decisions/ai.md, "A townsperson forgets a gone, dead or off-timer partner"); so
 /// that it stops by where its partner then stands, for its next run's meeting (docs/re/ai.md,
-/// "Partners", "The walk", "The gait"). The hero's followers keep by their master (`followers`),
-/// and one whose script's queue runs walks by its queue.
+/// "Partners", "The walk", "The gait"). Also enforces the moving action's linked-partner stop
+/// (`0x4F5CFF`–`0x4F5E62`; docs/re/movement.md, "Searching again (`0x4F4770`)"): when a riding
+/// partner is nearer than `+0x176` to the walker's point, the walk ends and stops that partner
+/// unless its AI state is 1, 4, 8 or 12; when non-riding, the walk ends nearer than `+0x176` to
+/// the partner on its target floor unless the walker is in AI sub-state 2 or 3. The hero's
+/// followers keep by their master (`followers`), and one whose script's queue runs walks by its
+/// queue.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
 pub(super) fn reaim(
+    mut commands: Commands,
     nearest: Res<Nearest>,
-    hero: Query<(Entity, &Transform, &Body)>,
+    mut hero: Query<(
+        Entity,
+        &Transform,
+        &mut Body,
+        Option<&crate::riding::Seat>,
+        (
+            Has<crate::doors::Opens>,
+            Has<crate::containers::Opens>,
+            Has<crate::pickup::Collects>,
+            Option<&crate::attack::Attack>,
+        ),
+    )>,
     mut queries: ParamSet<(
         Query<
-            (&Transform, &InTheWay, Option<&Walk>, Has<Ran>),
             (
-                With<Mind>,
+                &Transform,
+                &InTheWay,
+                &Mind,
+                Option<&Walk>,
+                Has<Ran>,
+                Option<&crate::riding::Seat>,
+            ),
+            (
                 Without<Body>,
                 Without<crate::npcs::Dies>,
                 Without<crate::sectors::OffTimer>,
             ),
         >,
         Query<
-            (&Transform, &Mind, &mut Walk),
+            (Entity, &Transform, &Mind, &mut Walk),
             (
                 Without<Body>,
                 Without<crate::followers::Follower>,
@@ -238,67 +261,107 @@ pub(super) fn reaim(
                 Without<crate::riding::Seat>,
             ),
         >,
+        Query<&mut Mind, Without<Body>>,
     )>,
 ) {
-    let hero = hero.iter().next().map(|(entity, at, body)| {
-        (
-            entity,
-            at.translation,
-            body.level(),
-            body.gait() == Some(crate::hero::Gait::Run),
-        )
-    });
+    let hero_info = hero.iter().next().map(
+        |(entity, at, body, seat, (door, container, collects, attack))| {
+            let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+            // AI states 1 (door/container), 4 or 8 (attack with target), 12 (collects).
+            let spared =
+                door || container || collects || attack.is_some_and(|a| a.target().is_some());
+            (
+                entity,
+                at.translation,
+                body.level(),
+                body.gait() == Some(crate::hero::Gait::Run),
+                riding,
+                spared,
+            )
+        },
+    );
     let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
     let wanted: Vec<Entity> = queries
         .p1()
         .iter()
-        .filter_map(|(_, mind, walk)| {
+        .filter_map(|(_, _, mind, _)| {
             let partner = mind.partner?;
-            if walk.steps_off() || walk.comes_on() || mind.fighting() {
-                return None;
-            }
-            if hero.is_some_and(|(the_hero, ..)| the_hero == partner) {
+            if hero_info.is_some_and(|(the_hero, ..)| the_hero == partner) {
                 return None;
             }
             Some(partner)
         })
         .collect();
-    let looked: std::collections::HashMap<Entity, (Vec3, Level, bool)> = {
+    let looked: std::collections::HashMap<Entity, (Vec3, Level, bool, bool, bool)> = {
         let partners = queries.p0();
         wanted
             .into_iter()
             .filter_map(|partner| {
-                let (at, way, pwalk, ran) = partners.get(partner).ok()?;
+                let (at, way, pmind, pwalk, ran, seat) = partners.get(partner).ok()?;
                 let runs = pwalk.map_or(ran, Walk::runs);
+                let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+                let spared = pmind.is_opening_door() || pmind.fighting();
                 Some((
                     partner,
-                    (at.translation, way.level, runs && pwalk.is_some()),
+                    (
+                        at.translation,
+                        way.level,
+                        runs && pwalk.is_some(),
+                        riding,
+                        spared,
+                    ),
                 ))
             })
             .collect()
     };
-    // Not followed (#6162): 0x4F5CFF-0x4F5E62 stops a riding linked partner (unless AI state 1, 4,
-    // 8 or 12) when the walk ends nearer than +0x176, and skips the non-riding stop in AI
-    // sub-states 2 and 3.
-    for (transform, mind, mut walk) in &mut queries.p1() {
+    let mut stop_hero = false;
+    let mut stop_npcs: Vec<Entity> = Vec::new();
+    for (entity, transform, mind, mut walk) in &mut queries.p1() {
         let Some(partner) = mind.partner else {
             continue;
         };
+        let found = match hero_info {
+            Some((the_hero, at, level, runs, riding, spared)) if the_hero == partner => {
+                Some((at, level, true, runs, riding, spared))
+            }
+            _ => looked
+                .get(&partner)
+                .map(|&(at, level, run_after, riding, spared)| {
+                    (at, level, false, run_after, riding, spared)
+                }),
+        };
+        let Some((at, level, player, run_after, riding, spared)) = found else {
+            continue;
+        };
+        // `0x4F5CFF`–`0x4F5E62`: linked-partner stop in any AI state when `+0x176` (`within`)
+        // is non-zero.
+        let within = walk.stop_within();
+        if within > 0.0 {
+            if riding {
+                if (walk.target() - transform.translation).xz().length() < within {
+                    commands.entity(entity).remove::<Walk>();
+                    if !spared {
+                        if player {
+                            stop_hero = true;
+                        } else {
+                            stop_npcs.push(partner);
+                        }
+                    }
+                    continue;
+                }
+            } else if !mind.in_door_substate()
+                && !mind.thinks.melee_substate_2_or_3()
+                && (at - transform.translation).xz().length() < within
+                && walk.onto_level().is_none_or(|onto| onto == walk.level())
+            {
+                commands.entity(entity).remove::<Walk>();
+                continue;
+            }
+        }
         if walk.steps_off() || walk.comes_on() || mind.fighting() {
             continue;
         }
         let searched = walk.take_searched();
-        let found = match hero {
-            Some((the_hero, at, level, runs)) if the_hero == partner => {
-                Some((at, level, true, runs))
-            }
-            _ => looked
-                .get(&partner)
-                .map(|&(at, level, run_after)| (at, level, false, run_after)),
-        };
-        let Some((at, level, player, run_after)) = found else {
-            continue;
-        };
         let aim = minds::partner_reaimed(
             spot(transform.translation),
             spot(at),
@@ -311,6 +374,18 @@ pub(super) fn reaim(
         if aim || searched {
             let speed = if run_after { mind.run } else { mind.speed };
             walk.set_gait(run_after, speed);
+        }
+    }
+    if stop_hero && let Some((_, _, mut body, ..)) = hero.iter_mut().next() {
+        body.stop();
+    }
+    if !stop_npcs.is_empty() {
+        let mut minds = queries.p2();
+        for partner in stop_npcs {
+            commands.entity(partner).remove::<Walk>();
+            if let Ok(mut pmind) = minds.get_mut(partner) {
+                pmind.stop();
+            }
         }
     }
 }

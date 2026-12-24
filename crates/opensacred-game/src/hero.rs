@@ -1921,6 +1921,8 @@ pub fn run(
                     Has<crate::fight::Pushed>,
                     Has<crate::knock_down::KnockHeld>,
                     Has<crate::making::Leap>,
+                    Has<crate::doors::Opens>,
+                    Has<crate::containers::Opens>,
                 ),
             ),
         ),
@@ -1937,18 +1939,25 @@ pub fn run(
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     speed: Res<GameSpeed>,
     tramplers: Query<(), With<crate::trample::Trampling>>,
-    (mut commands, doors, live): (
+    (mut commands, doors, live, mut retry_rng): (
         Commands,
         Res<crate::doors::ClosedDoors>,
         Option<NonSend<crate::scripts::Live>>,
+        Local<Option<opensacred_rules::spawning::Rng>>,
     ),
 ) {
+    let retry_rng = retry_rng.get_or_insert_with(|| crate::seed::dice(0x6162));
     for (
         me,
         mut transform,
         mut body,
         (striking, defending, shooed, talking, script_clip),
-        (making, picking, collects, (held, seat, (downed, pushed, knock_held, leaping))),
+        (
+            making,
+            picking,
+            collects,
+            (held, seat, (downed, pushed, knock_held, leaping, opens_door, opens_container)),
+        ),
         dying,
         flies,
         (effects, holding, unseen, attack, ordering),
@@ -2085,7 +2094,7 @@ pub fn run(
                 }
             }
             let level = body.level;
-            if let Some(target) = body.target {
+            if let Some(mut target) = body.target {
                 // A cell it may step into: walkable, or one the Daemon wades over in her form, or
                 // on foot a closed door's that it opens as it comes (`doors::ClosedDoors`;
                 // docs/decisions/movement.md, "Hero opens the doors on its way"), no object and no
@@ -2137,8 +2146,16 @@ pub fn run(
                 // finds one alike (`paths::Planned::again`; docs/decisions/movement.md, "Walking
                 // the way by straight lines").
                 let plan = |here: Vec3,
+                            target: Vec3,
                             old: Option<paths::Planned<Floored>>,
                             force_window: bool| {
+                    let here_cell = paths::cell_of(here.x, here.z);
+                    let to_cell = paths::cell_of(target.x, target.z);
+                    if !opensacred_rules::ways::in_world(here_cell)
+                        || !opensacred_rules::ways::in_world(to_cell)
+                    {
+                        return None;
+                    }
                     let leg = old.as_ref().map_or_else(
                         || paths::leg(here, target, |cell| open(cell, level_at(cell))),
                         |old| old.sought,
@@ -2162,7 +2179,6 @@ pub fn run(
                     // goes round what is between them to the first cell beside it that its way
                     // reaches (`0x4F8560`, `0x4F8AF0`, #1877); beside it already on the target's
                     // floor, it stops where it stands (`0x4F8560`, `0x4FB3B0`).
-                    let here_cell = paths::cell_of(here.x, here.z);
                     let found =
                         match paths::goal(here_cell, end, start.1 == goal, |cell| free(cell, at)) {
                             paths::Goal::Cell(_) => paths::course(
@@ -2216,7 +2232,7 @@ pub fn run(
                         )
                     })
                 };
-                let at_leg = |planned: &Option<paths::Planned<Floored>>| {
+                let at_leg = |planned: &Option<paths::Planned<Floored>>, target: Vec3| {
                     planned.as_ref().is_some_and(|planned| {
                         !planned.fallback
                             && planned.sought != target
@@ -2226,15 +2242,35 @@ pub fn run(
                 // Searched as it takes its order and at a leg's end short of its target, and
                 // again at the world's ticks as it moves (`0x4F4770`, #2175).
                 let mut searched = true;
-                if body.course.is_none() || at_leg(&body.course) {
+                let leg_end = at_leg(&body.course, target);
+                if body.course.is_none() || leg_end {
                     let force_window = std::mem::take(&mut body.steered_searched);
-                    // Not followed (#6161): on search failure at an order in AI states 2 and 4,
-                    // 0x4F562E retries once with the target moved by rand() % 101 - 50 along each
-                    // axis.
-                    body.course = Some(
-                        plan(here, None, force_window)
-                            .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
-                    );
+                    let mut found = plan(here, target, None, force_window);
+                    // `0x4F562E`: on initial order search failure in AI states 2 and 4 (ground
+                    // click / queued walk or melee attack, excluding state 1/8/10/12), retry once
+                    // with the target moved by `rand() % 101 - 50` along each axis.
+                    let ranged_attack = attack.is_some_and(|a| a.target().is_some())
+                        && holding.is_some_and(|h| h.0.ranged);
+                    let retry_eligible = !leg_end
+                        && !opens_door
+                        && !opens_container
+                        && talking.is_none()
+                        && collects.is_none()
+                        && !ranged_attack;
+                    if found.is_none() && retry_eligible {
+                        let (dx, dz) = opensacred_rules::ways::order_retry_offset(
+                            retry_rng.below(101),
+                            retry_rng.below(101),
+                        );
+                        let jittered = Vec3::new(target.x + dx, target.y, target.z + dz);
+                        if let Some(retried) = plan(here, jittered, None, force_window) {
+                            target = jittered;
+                            body.target = Some(jittered);
+                            found = Some(retried);
+                        }
+                    }
+                    body.course =
+                        Some(found.unwrap_or_else(|| paths::Planned::unreachable(target, here)));
                 } else if let (Some(seconds), Some(planned)) = (tick.seconds, body.course.as_mut())
                     && planned.due(
                         paths::cell_of(here.x, here.z),
@@ -2243,7 +2279,7 @@ pub fn run(
                     )
                 {
                     body.course = Some(
-                        plan(here, body.course.take(), false)
+                        plan(here, target, body.course.take(), false)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                 } else {
@@ -2257,7 +2293,7 @@ pub fn run(
                         .is_some_and(|planned| !planned.is_unreachable())
                 {
                     body.course = Some(
-                        plan(here, None, false)
+                        plan(here, target, None, false)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                     searched = true;
@@ -2268,7 +2304,7 @@ pub fn run(
                 // "Walking the way by straight lines").
                 if matches!(step, Some(paths::Step::Blocked)) && !searched {
                     body.course = Some(
-                        plan(here, body.course.take(), false)
+                        plan(here, target, body.course.take(), false)
                             .unwrap_or_else(|| paths::Planned::unreachable(target, here)),
                     );
                     searched = true;
@@ -2361,7 +2397,7 @@ pub fn run(
                         if searched {
                             body.arrives();
                         } else {
-                            body.course = plan(here, body.course.take(), false);
+                            body.course = plan(here, target, body.course.take(), false);
                             moving = body.moving;
                         }
                     } else if position.xz() != here.xz()

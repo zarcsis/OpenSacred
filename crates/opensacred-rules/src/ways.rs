@@ -184,6 +184,45 @@ pub fn change(start: usize, target: usize, from: usize, to: usize) -> Change {
     }
 }
 
+/// As [`change`], for wide walkers (`0x4F9410`; docs/re/movement.md, "The wide walkers
+/// (`+0x399`, `0x4F9410`)"): keeps changes of floor leading away from `target` open instead of
+/// closing them, closing only changes that lead to `from` or back to `start`.
+pub fn change_wide(start: usize, target: usize, from: usize, to: usize) -> Change {
+    if start == target {
+        Change::Ordinary
+    } else if to == from || to == start {
+        Change::Closed
+    } else {
+        Change::Taken
+    }
+}
+
+/// Cells along each axis of the world's 100 × 100 sectors (`0x1900`, `0x4FABE0`;
+/// docs/re/movement.md, "The way's reach and its sectors").
+pub const WORLD_CELLS: i32 = 6_400;
+
+/// Whether `cell` lies within the world's `0..WORLD_CELLS` (`0x1900`) bounds along both axes
+/// (`0x4FABE0`).
+pub fn in_world(cell: Cell) -> bool {
+    (0..WORLD_CELLS).contains(&cell.0) && (0..WORLD_CELLS).contains(&cell.1)
+}
+
+/// Maximum axis jitter in world units for `0x4F562E`'s single order-search retry
+/// (`rand() % 101 - 50`).
+pub const ORDER_RETRY_JITTER: i32 = 50;
+
+/// World-unit `(dx, dy)` offset for `0x4F562E`'s single retry on order search failure in AI
+/// states 2 and 4 (`rand() % 101 - 50` along each axis; docs/re/movement.md, "Searching again
+/// (`0x4F4770`)").
+pub fn order_retry_offset(roll_x: u32, roll_y: u32) -> (f32, f32) {
+    let span = u32::try_from(ORDER_RETRY_JITTER * 2 + 1).unwrap_or(101);
+    let axis = |roll: u32| {
+        let delta = i32::try_from(roll % span).unwrap_or(0) - ORDER_RETRY_JITTER;
+        f32::from(i16::try_from(delta).unwrap_or(0))
+    };
+    (axis(roll_x), axis(roll_y))
+}
+
 /// How far along an axis a creature's way's search takes its target as it is (`0x4FABE0`).
 const NEARER_THAN: i32 = 25;
 /// The steps along the line that the leg is tried at, from the farthest (`0x4FABE0`).
@@ -1826,5 +1865,44 @@ mod tests {
         assert!(!unseen_hero(false, Some(DARK_ELF), true, ordering_art));
         assert!(!unseen_hero(false, Some(DARK_ELF), true, talking));
         assert!(!unseen_hero(false, Some(DARK_ELF), false, idle));
+    }
+
+    #[test]
+    fn change_wide_keeps_away_from_target_floor_changes_open() {
+        // Same start and target floor stays Ordinary for both narrow and wide walkers.
+        assert_eq!(change_wide(1, 1, 1, 2), Change::Ordinary);
+        // Self-loop and return to start floor remain Closed.
+        assert_eq!(change_wide(0, 2, 1, 1), Change::Closed);
+        assert_eq!(change_wide(0, 2, 1, 0), Change::Closed);
+        assert_eq!(change_wide(2, 0, 1, 2), Change::Closed);
+        // Away-from-target floor changes stay Taken for wide walkers (Closed for narrow).
+        assert_eq!(change(0, 2, 1, 0), Change::Closed);
+        assert_eq!(change(3, 1, 2, 3), Change::Closed);
+        assert_eq!(change(0, 1, 2, 3), Change::Closed);
+        assert_eq!(change_wide(0, 1, 2, 3), Change::Taken);
+        assert_eq!(change(3, 2, 1, 0), Change::Closed);
+        assert_eq!(change_wide(3, 2, 1, 0), Change::Taken);
+        // Toward-target changes are Taken for both.
+        assert_eq!(change_wide(0, 2, 0, 1), Change::Taken);
+        assert_eq!(change_wide(2, 0, 2, 1), Change::Taken);
+    }
+
+    #[test]
+    fn in_world_checks_both_axes_against_6400() {
+        assert!(in_world((0, 0)));
+        assert!(in_world((WORLD_CELLS - 1, WORLD_CELLS - 1)));
+        assert!(in_world((3200, 2500)));
+        assert!(!in_world((-1, 0)));
+        assert!(!in_world((0, -1)));
+        assert!(!in_world((WORLD_CELLS, 0)));
+        assert!(!in_world((0, WORLD_CELLS)));
+    }
+
+    #[test]
+    fn order_retry_offset_maps_rolls_mod_101_minus_50() {
+        assert_eq!(order_retry_offset(0, 100), (-50.0, 50.0));
+        assert_eq!(order_retry_offset(50, 50), (0.0, 0.0));
+        assert_eq!(order_retry_offset(101, 201), (-50.0, 50.0));
+        assert_eq!(order_retry_offset(37, 89), (-13.0, 39.0));
     }
 }

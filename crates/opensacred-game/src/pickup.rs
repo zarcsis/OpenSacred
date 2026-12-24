@@ -207,6 +207,12 @@ impl Collects {
     pub fn picks_up(&self) -> bool {
         matches!(self.0, Collecting::Picking { .. })
     }
+
+    /// A seeking collect state (AI state 12) for tests.
+    #[cfg(test)]
+    pub(crate) fn seeking() -> Self {
+        Self(Collecting::Seeking)
+    }
 }
 
 /// Where the collecting stands.

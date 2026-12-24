@@ -374,22 +374,18 @@ pub fn course<L: Copy + Eq + Hash, K: PartialEq>(
     neighbours: impl Fn((Cell, L)) -> Vec<(Cell, L)>,
     level: impl Fn(L) -> K,
 ) -> Option<Course<L>> {
-    // Not followed (#6160): 0x4FABE0 returns no way whenever the walker's or target's cell lies
-    // outside 0..6400 (0x1900) along either axis.
     let (from, to) = (position.xz(), target.xz());
+    let (from_cell, to_cell) = (cell_of(from.x, from.y), cell_of(to.x, to.y));
+    if !ways::in_world(from_cell) || !ways::in_world(to_cell) {
+        return None;
+    }
     let arrives = |at: L| onto.as_ref().is_none_or(|onto| level(at) == *onto);
     let on = |cell| walkable(cell, layer);
-    let centres = (centre(cell_of(from.x, from.y)), centre(cell_of(to.x, to.y)));
+    let centres = (centre(from_cell), centre(to_cell));
     if line && arrives(layer) && clear(from, to, on) && clear(centres.0, centres.1, on) {
         return Some(Course::Straight(from));
     }
-    path_onto(
-        (cell_of(from.x, from.y), layer),
-        cell_of(to.x, to.y),
-        arrives,
-        neighbours,
-    )
-    .map(|way| Course::Way(way, None))
+    path_onto((from_cell, layer), to_cell, arrives, neighbours).map(|way| Course::Way(way, None))
 }
 
 /// The course of a walker at `position` on `layer` ordered to `target`, whose cell it may not
@@ -404,13 +400,13 @@ pub fn course_beside<L: Copy + Eq + Hash, K: PartialEq>(
     neighbours: impl Fn((Cell, L)) -> Vec<(Cell, L)>,
     level: impl Fn(L) -> K,
 ) -> Option<(Vec3, Course<L>)> {
+    let from_cell = cell_of(position.x, position.z);
+    let to_cell = cell_of(target.x, target.z);
+    if !ways::in_world(from_cell) || !ways::in_world(to_cell) {
+        return None;
+    }
     let arrives = |at: L| onto.as_ref().is_none_or(|onto| level(at) == *onto);
-    let way = path_beside(
-        (cell_of(position.x, position.z), layer),
-        cell_of(target.x, target.z),
-        arrives,
-        neighbours,
-    )?;
+    let way = path_beside((from_cell, layer), to_cell, arrives, neighbours)?;
     let end = way.last()?.0;
     let point = centre(end);
     Some((
@@ -1416,5 +1412,23 @@ mod tests {
         assert!(straight(centre((5, 5)), centre((8, 5)), |cell| {
             !crowd.stops(cell, None, hero, true)
         }));
+    }
+
+    #[test]
+    fn out_of_world_cells_return_no_course() {
+        let open = |_, ()| true;
+        let neighbours = |(cell, ())| around(cell, |_| true).map(|c| (c, ())).collect();
+        let inside = Vec3::new(centre((10, 10)).x, 0.0, centre((10, 10)).y);
+        let negative = Vec3::new(centre((-1, 10)).x, 0.0, centre((-1, 10)).y);
+        let past_max = Vec3::new(
+            centre((ways::WORLD_CELLS, 10)).x,
+            0.0,
+            centre((ways::WORLD_CELLS, 10)).y,
+        );
+        assert!(course(inside, (), negative, None, true, open, neighbours, |()| ()).is_none());
+        assert!(course(negative, (), inside, None, true, open, neighbours, |()| ()).is_none());
+        assert!(course(inside, (), past_max, None, true, open, neighbours, |()| ()).is_none());
+        assert!(course_beside(inside, (), negative, None, neighbours, |()| ()).is_none());
+        assert!(course_beside(past_max, (), inside, None, neighbours, |()| ()).is_none());
     }
 }

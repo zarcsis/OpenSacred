@@ -903,13 +903,22 @@ pub fn end_idle(
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct OffTimer;
 
+/// A creature that took itself off the timer past [`opensacred_rules::timers::RUNS_TO`]
+/// (`0x53793C`) and was unlinked from its cell's chain (`0x5FC8B0`; docs/re/movement.md, "The
+/// active sectors"): omitted by [`crate::crowd::gather`] until its first active update after
+/// [`OffTimer`] is removed re-links it (`0x44BA20`–`0x44BBA9`, [`relink`]). Sector-leave
+/// (`0x6262A0`) and newly made idle creatures keep their cell chain link.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Unlinked;
+
 /// Takes each creature off the timer ([`OffTimer`]) or puts it back on, the hero's place taken
 /// as [`stream`] takes it, by `opensacred_rules::timers::stands`: whether its sector lies within
 /// [`LOAD_RADIUS`] of the hero's, whether the hero's move took its sector out of them, whether it
 /// was made outside them (which takes the rest of its sector off with it), and how far it is from
-/// the hero. No follower stands, nor a creature whose teleport is under way
-/// (`script_attacks::Phase`): docs/decisions/spawning.md, "Followers and teleports run on outside
-/// the 3 × 3".
+/// the hero. A creature taking itself off the timer past `RUNS_TO` (neither `left` nor `made`) is
+/// also marked [`Unlinked`] (`0x5FC8B0`) until its first active update ([`relink`]). No follower
+/// stands, nor a creature whose teleport is under way (`script_attacks::Phase`):
+/// docs/decisions/spawning.md, "Followers and teleports run on outside the 3 × 3".
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -945,16 +954,32 @@ pub fn off_timer(
         let sector = sector_of(at.translation);
         let near = follows || phases || near_hero(here, sector);
         let left = before.is_some_and(|before| near_hero(before, sector));
+        let made_here = made.contains(&sector);
         let offset = (at.translation.x - point.x, at.translation.z - point.z);
-        let stands =
-            opensacred_rules::timers::stands(off, near, left, made.contains(&sector), offset);
+        let stands = opensacred_rules::timers::stands(off, near, left, made_here, offset);
         if stands && !off {
             debug!("sectors: {entity} stands off the timer");
-            commands.entity(entity).insert(OffTimer);
+            if !left && !made_here {
+                commands.entity(entity).insert((OffTimer, Unlinked));
+            } else {
+                commands.entity(entity).insert(OffTimer);
+            }
         } else if off && !stands {
             debug!("sectors: {entity} runs on the timer again");
             commands.entity(entity).remove::<OffTimer>();
         }
+    }
+}
+
+/// Re-links creatures that returned to an active sector (`OffTimer` removed) on their first
+/// active update (`0x44BA20`–`0x44BBA9`; docs/re/movement.md, "The active sectors").
+pub fn relink(
+    mut commands: Commands,
+    unlinked: Query<Entity, (With<Unlinked>, Without<OffTimer>)>,
+) {
+    for entity in &unlinked {
+        debug!("sectors: {entity} linked back into its cell chain on first active update");
+        commands.entity(entity).remove::<Unlinked>();
     }
 }
 
@@ -1115,6 +1140,7 @@ impl Plugin for SectorsPlugin {
             )
                 .in_set(Step::Sectors),
         )
+        .add_systems(Update, relink.in_set(Step::Npcs))
         .add_systems(OnExit(AppState::InGame), leave)
         .add_observer(forget)
         .hold_assets("sectors building", |streamer: Option<Res<Streamer>>| {
@@ -1753,5 +1779,64 @@ mod tests {
         assert!(app.world().get::<OffTimer>(npc_b).is_some());
         assert!(app.world().get::<OffTimer>(follower).is_none());
         assert!(app.world().get::<OffTimer>(phaser).is_none());
+    }
+
+    #[test]
+    fn self_off_timer_past_6900_unlinks_until_first_active_update_while_sector_leave_does_not() {
+        let side = SIDE as f32;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, (off_timer, relink).chain());
+        let hero_start = iso::ground(10.5 * side, 10.5 * side);
+        let far_idle = iso::ground(13.0 * side, 10.5 * side);
+        let leaving_sector = iso::ground(11.5 * side, 10.5 * side);
+        assert!(
+            (far_idle - hero_start).xz().length() > f32::from(opensacred_rules::timers::RUNS_TO)
+        );
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(hero_start), Body::standing()))
+            .id();
+        let far_npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(far_idle),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        let leave_npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(leaving_sector),
+                crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
+            ))
+            .id();
+        // Tick 1: `far_npc` is newly added outside 3x3 (`made_here`), so OffTimer without Unlinked.
+        app.update();
+        assert!(app.world().get::<OffTimer>(far_npc).is_some());
+        assert!(app.world().get::<Unlinked>(far_npc).is_none());
+        // Simulate `far_npc` ticking in an idle sector past 6,900 (not newly made, not sector leave).
+        app.world_mut().entity_mut(far_npc).remove::<OffTimer>();
+        app.update();
+        assert!(app.world().get::<OffTimer>(far_npc).is_some());
+        assert!(app.world().get::<Unlinked>(far_npc).is_some());
+        // Move hero west by 1 sector so `leave_npc`'s sector leaves the 3x3 (`0x6262A0`): OffTimer
+        // set without Unlinked.
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = iso::ground(9.5 * side, 10.5 * side);
+        app.update();
+        assert!(app.world().get::<OffTimer>(leave_npc).is_some());
+        assert!(app.world().get::<Unlinked>(leave_npc).is_none());
+        // Bring hero into `far_npc`'s sector: `off_timer` removes `OffTimer`, then `relink` clears
+        // `Unlinked` on its first active update.
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = far_idle;
+        app.update();
+        assert!(app.world().get::<OffTimer>(far_npc).is_none());
+        assert!(app.world().get::<Unlinked>(far_npc).is_none());
     }
 }
