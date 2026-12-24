@@ -182,9 +182,10 @@ fn begin(
         Res<crate::fight::Rules>,
         Option<Res<crate::npcs::Npcs>>,
     ),
-    (mut sights, mut made): (
+    (mut sights, mut made, mut sounds): (
         MessageWriter<crate::cast_sights::CreatureCast>,
         MessageWriter<crate::events::Made>,
+        MessageWriter<crate::sfx::Play>,
     ),
 ) {
     for (entity, mut cast, mind, combat, rank, npc) in &mut casting {
@@ -218,7 +219,20 @@ fn begin(
         }
         let slot = casts::clip(cast.spell, mind.creature, casts::dragon(mind.creature));
         // Not followed (#6237): play creature cast lines from Voice::casts (0x51D438, 0x6852B0 special 1, ignoring id waits at 0x68B811).
-        // Not followed (#6243): play 0x51E110 cast sounds and 0x522480 act sounds for creature-cast spells.
+        // The spell's cast sound (`0x51E110`; docs/re/sound.md, "Spells and arts"), placed at
+        // the target for healing and at the caster for every other spell.
+        let cast_at = if cast.spell == casts::HEAL {
+            cast.target
+        } else {
+            entity
+        };
+        for &id in crate::art_sounds::cast(cast.spell) {
+            sounds.write(crate::sfx::Play {
+                sound: crate::sfx::Of::Id(id),
+                at: Some(cast_at),
+                rate: (0.5, crate::sfx::Roll::None),
+            });
+        }
         // Its cast's sights in its hands (`0x51E110`; `cast_sights`), on its clip's rate.
         sights.write(crate::cast_sights::CreatureCast {
             caster: entity,
@@ -314,7 +328,17 @@ fn act(
         } else if cast.spell == casts::DRAGON_FIRE {
             dragon_fire(&mut acts, &caster);
         } else if let Some(spelled) = spell_of(&acts, &caster) {
-            // Not followed (#6243): play 0x51E110 cast sounds and 0x522480 act sounds for creature-cast spells.
+            // The spell's act sound (`0x522480`; docs/re/sound.md, "Spells and arts");
+            // `FAN_OF_FLAMES` (71) and `DEMON_FIRE` (50) play theirs inside their own handlers.
+            if !matches!(spelled.spell, casts::FAN_OF_FLAMES | casts::DEMON_FIRE) {
+                for &id in crate::art_sounds::act(spelled.spell) {
+                    acts.sounds.write(crate::sfx::Play {
+                        sound: crate::sfx::Of::Id(id),
+                        at: Some(entity),
+                        rate: (0.5, crate::sfx::Roll::None),
+                    });
+                }
+            }
             match spelled.spell {
                 spells::FIREBALL => fireball(&mut acts, &caster, &spelled),
                 spells::WHIRLWIND | spells::SPLINTERS => fan(&mut acts, &caster, &spelled),

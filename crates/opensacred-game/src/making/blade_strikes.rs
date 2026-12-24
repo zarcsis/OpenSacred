@@ -60,7 +60,11 @@ pub(super) fn blades(
         (Without<Dies>, Without<Body>),
     >,
     (children, bones, worn): (Query<&Children>, Query<(&Name, &GlobalTransform)>, Worn),
-    (mut hits, mut sparks): (MessageWriter<fight::Hit>, MessageWriter<Spark>),
+    (mut hits, mut sparks, mut blows): (
+        MessageWriter<fight::Hit>,
+        MessageWriter<Spark>,
+        MessageWriter<crate::sfx::Blow>,
+    ),
 ) {
     if tick.seconds.is_none() {
         return;
@@ -94,6 +98,10 @@ pub(super) fn blades(
         if let Some((entity, true, ..)) = touched
             && Some(entity) != playing.last
         {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(fight::Hit {
                 fixed: None,
                 kind: fight::Kind::Art,

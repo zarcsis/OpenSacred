@@ -16,6 +16,7 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         creatures,
         dying,
         hits,
+        blows,
         corpses,
         ways,
         sparks,
@@ -78,6 +79,12 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             Some((at.translation(), level))
         });
     if let (Some(record), Some((centre, target_level))) = (record, target) {
+        if creatures.contains(playing.target) {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
+        }
         hits.write(hit(playing.target, playing));
         sparks.write(Spark {
             art: making.art,
@@ -102,6 +109,10 @@ pub(super) fn sweep(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             about.len()
         );
         for entity in about {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(fight::Hit {
                 share: part,
                 ..hit(entity, playing)
@@ -141,6 +152,7 @@ pub(super) fn smite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         commands,
         creatures,
         hits,
+        blows,
         nearest,
         sparks,
         ..
@@ -206,6 +218,10 @@ pub(super) fn smite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         info!("making: {} strikes {} creatures", making.art, struck.len());
         for entity in struck {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(hit(entity, playing));
             sparks.write(Spark {
                 art: making.art,
@@ -233,6 +249,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         speed,
         creatures,
         hits,
+        blows,
         fires,
         sparks,
         places,
@@ -304,6 +321,10 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             arts.start(making.art);
         }
         if creatures.contains(playing.target) {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(hit(playing.target, playing));
         }
         if places.contains(playing.target) {
@@ -415,6 +436,10 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if playing.struck == 0 {
         arts.start(making.art);
     }
+    blows.write(crate::sfx::Blow::Swing {
+        striker: hero,
+        air: None,
+    });
     hits.write(hit(chosen, playing));
     sparks.write(Spark {
         art: making.art,
@@ -484,6 +509,7 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         speed,
         creatures,
         hits,
+        blows,
         fires,
         sparks,
         ..
@@ -511,6 +537,10 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             fires.write(crate::sfx::Gunfire { shooter: hero });
         }
         if creatures.get(playing.target).is_ok() {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(hit(playing.target, playing));
             sparks.write(Spark {
                 art: making.art,
@@ -569,6 +599,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         children,
         bones,
         hits,
+        blows,
         ranks,
         fires,
         sparks,
@@ -624,6 +655,10 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             fires.write(crate::sfx::Gunfire { shooter: hero });
             if let Some(whom) = whom {
                 if creatures.contains(whom) {
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: hero,
+                        air: None,
+                    });
                     hits.write(hit(whom, playing));
                 }
                 sparks.write(Spark {
@@ -727,6 +762,10 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .and_then(|id| usize::try_from(id).ok())
             .and_then(|index| found.get(index))
         {
+            blows.write(crate::sfx::Blow::Swing {
+                striker: hero,
+                air: None,
+            });
             hits.write(hit(chosen, playing));
             sparks.write(Spark {
                 art: making.art,

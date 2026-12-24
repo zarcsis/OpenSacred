@@ -59,6 +59,7 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         animations,
         creatures,
         hits,
+        blows,
         leaps,
         nearest,
         sparks,
@@ -146,6 +147,10 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         })
         .filter(|(_, _, mind, _)| mind.hostile());
     if let Some((entity, ..)) = struck {
+        blows.write(crate::sfx::Blow::Swing {
+            striker: hero,
+            air: None,
+        });
         hits.write(hit(entity, playing));
         sparks.write(Spark {
             art: making.art,
@@ -208,6 +213,7 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         dice,
         creatures,
         hits,
+        blows,
         ranks,
         nearest,
         sparks,
@@ -287,6 +293,10 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     if !mind.hostile() || health.current == 0 || distance >= radius {
                         continue;
                     }
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: hero,
+                        air: None,
+                    });
                     hits.write(fight::Hit {
                         fixed: None,
                         word: fight::Word::None,
@@ -340,6 +350,10 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     && mind.hostile()
                     && health.current > 0
                 {
+                    blows.write(crate::sfx::Blow::Swing {
+                        striker: hero,
+                        air: None,
+                    });
                     hits.write(hit(playing.target, playing));
                     sparks.write(Spark {
                         art: making.art,

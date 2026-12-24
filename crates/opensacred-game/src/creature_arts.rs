@@ -488,7 +488,7 @@ fn strike(
         Option<&crate::hero::Size>,
     )>,
     nearest: Res<crate::crowd::Nearest>,
-    mut hits: MessageWriter<fight::Hit>,
+    (mut hits, mut blows): (MessageWriter<fight::Hit>, MessageWriter<crate::sfx::Blow>),
 ) {
     for point in points.read() {
         let Ok((mut makes, transform, at, mind)) = makers.get_mut(point.creature) else {
@@ -556,6 +556,10 @@ fn strike(
                 "creature_arts: {} strikes {} at its art's hit point {}",
                 point.creature, makes.target, point.n
             );
+            blows.write(crate::sfx::Blow::Swing {
+                striker: point.creature,
+                air: None,
+            });
             hits.write(fight::Hit {
                 attacker: point.creature,
                 target: makes.target,
@@ -606,9 +610,10 @@ fn kick(
         Res<fight::Rules>,
     ),
     mut dice: ResMut<KickDice>,
-    (mut hits, mut sparks): (
+    (mut hits, mut sparks, mut blows): (
         MessageWriter<fight::Hit>,
         MessageWriter<crate::hit_sparks::Spark>,
+        MessageWriter<crate::sfx::Blow>,
     ),
 ) {
     for (entity, makes) in &makers {
@@ -707,6 +712,10 @@ fn kick(
             _ => {}
         }
         debug!("creature_arts: {entity} kicks {}", makes.target);
+        blows.write(crate::sfx::Blow::Swing {
+            striker: entity,
+            air: None,
+        });
         hits.write(fight::Hit {
             attacker: entity,
             target: makes.target,
@@ -1723,6 +1732,7 @@ mod tests {
             .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
             .init_resource::<Struck>()
             .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
             .add_message::<crate::events::Made>()
@@ -1916,6 +1926,7 @@ mod tests {
             .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
             .init_resource::<Struck>()
             .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
             .add_message::<crate::events::Made>()
@@ -2028,6 +2039,7 @@ mod tests {
             .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
             .init_resource::<Struck>()
             .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
             .add_message::<crate::events::Made>()
@@ -2125,6 +2137,7 @@ mod tests {
             .init_resource::<Struck>()
             .init_resource::<Sparked>()
             .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
             .add_message::<crate::hit_sparks::Spark>()
             .add_systems(Update, (kick, collect, sparked).chain());
         let creature = |creature, level| {
@@ -2254,6 +2267,7 @@ mod tests {
             .init_resource::<fight::Rules>()
             .insert_resource(KickDice(crate::spawning::Rng::of(1, 2, 3)))
             .add_message::<fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
             .add_message::<crate::hit_sparks::Spark>()
             .add_systems(Update, kick);
         let hero_hit = app
@@ -2302,6 +2316,17 @@ mod tests {
             ));
         }
         app.update();
+        let swings: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Blow>>()
+            .drain()
+            .collect();
+        assert_eq!(swings.len(), 2);
+        assert!(
+            swings
+                .iter()
+                .all(|b| matches!(*b, crate::sfx::Blow::Swing { air: None, .. }))
+        );
         let stopped = app.world().get::<crate::fight::Downed>(hero_hit).unwrap();
         assert_eq!(stopped.thrown, opensacred_rules::fight::KNOCKED_BACK);
         assert_eq!(stopped.left, 5.0);

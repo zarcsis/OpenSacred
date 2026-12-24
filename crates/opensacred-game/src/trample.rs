@@ -280,9 +280,10 @@ fn pass(
         ),
         (Without<Dies>, Without<Body>, Without<Trampling>),
     >,
-    (mut hits, mut sparks): (
+    (mut hits, mut sparks, mut blows): (
         MessageWriter<fight::Hit>,
         MessageWriter<crate::hit_sparks::Spark>,
+        MessageWriter<crate::sfx::Blow>,
     ),
 ) {
     if tick.seconds.is_none() {
@@ -335,6 +336,10 @@ fn pass(
             // A big one's strike carries the kind 1, the others' knocks 0 (`0x597BD8`,
             // `0x597B3C`).
             let stops = horses::stops_trample(foe.big, mind.level, kind.class);
+            blows.write(crate::sfx::Blow::Swing {
+                striker: horse,
+                air: None,
+            });
             hits.write(fight::Hit {
                 attacker: horse,
                 target: creature,

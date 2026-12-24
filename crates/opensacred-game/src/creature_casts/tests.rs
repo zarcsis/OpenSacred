@@ -745,6 +745,7 @@ fn a_flowers_leap_plays_its_clip_at_the_panthers_rate_by_its_reach() {
         .insert_resource(crate::fight::Rules::default())
         .add_message::<crate::cast_sights::CreatureCast>()
         .add_message::<crate::events::Made>()
+        .add_message::<crate::sfx::Play>()
         .add_systems(Update, begin);
     // An eiterblume's reach is 400 + 50·L at its level of the art, ⌊level/5⌋ + 1: 450 below
     // the level 5, 500 from 5, 550 from 10, beyond the rate's 500.
@@ -1338,4 +1339,147 @@ fn medium_spider_shot_omits_sera_plasmashot_start_sound() {
                 .all(|s| matches!(s, crate::sfx::Of::Id(1242 | 1243 | 1248 | 1249))),
         "{spider_sounds:?}"
     );
+}
+
+#[test]
+fn creature_casts_play_cast_and_act_sounds_without_doubling_fan_or_demon_fire() {
+    // 1. Cast sounds (`0x51E110`): spell 5 at caster, spell 7 (HEAL) at target, pseudo-spell none.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::fight::Rules::default())
+        .add_message::<crate::cast_sights::CreatureCast>()
+        .add_message::<crate::events::Made>()
+        .add_message::<crate::sfx::Play>()
+        .add_systems(Update, begin);
+    let target = app.world_mut().spawn_empty().id();
+    let mind = || Mind::new(Vec3::ZERO, 1, (true, false), None, [10.0, 20.0], (48, 10));
+    let fireball = app
+        .world_mut()
+        .spawn((
+            Casting::new(spells::FIREBALL, 0, target, Vec3::ZERO),
+            mind(),
+        ))
+        .id();
+    let _heal = app
+        .world_mut()
+        .spawn((Casting::new(casts::HEAL, 0, target, Vec3::ZERO), mind()))
+        .id();
+    let _spider = app
+        .world_mut()
+        .spawn((
+            Casting::new(casts::SPIDER_SHOT, 0, target, Vec3::ZERO),
+            mind(),
+        ))
+        .id();
+    app.update();
+    let played: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::Play>>()
+        .drain()
+        .map(|p| (p.sound, p.at, p.rate))
+        .collect();
+    assert_eq!(played.len(), 2);
+    assert!(played.contains(&(
+        crate::sfx::Of::Id(2000),
+        Some(fireball),
+        (0.5, crate::sfx::Roll::None)
+    )));
+    assert!(played.contains(&(
+        crate::sfx::Of::Id(2086),
+        Some(target),
+        (0.5, crate::sfx::Roll::None)
+    )));
+
+    // 2. Act sounds (`0x522480`): spell 13 plays 2041 once; spell 71 plays 2095+2064 once (not
+    // doubled); spell 50 plays 2084 once at (0.49, Roll::Share(0.02)) (not doubled).
+    let spell_record = |id: u16| opensacred_data::tables::Spell {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[10, 0]; 3],
+        caps: [0; 3],
+        element: 1,
+        classes: 0,
+        flags: 0,
+    };
+    let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: vec![
+            spell_record(spells::LIGHTNING),
+            spell_record(casts::FAN_OF_FLAMES),
+            spell_record(casts::DEMON_FIRE),
+        ],
+        weapon_arts: Vec::new(),
+    });
+    let mut act_app = App::new();
+    act_app
+        .add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .insert_resource(crate::arts::HeroArts {
+            tables,
+            ..default()
+        })
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::spits::Spat>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_systems(Update, act);
+    let here = crate::iso::ground(1.5, 0.5);
+    let point = crate::iso::ground(4.5, 0.5);
+    let victim = act_app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(point))
+        .id();
+    let spawn_act = |app: &mut App, spell: u16, creature: u32| -> Entity {
+        app.world_mut()
+            .spawn((
+                Casting::new(spell, 0, victim, point),
+                ClipActs,
+                Transform::from_translation(here),
+                Mind::new(here, 0, (true, false), None, [70.0, 180.0], (creature, 10)),
+                InTheWay::of(2, 0, None),
+            ))
+            .id()
+    };
+    let mummy = spawn_act(&mut act_app, spells::LIGHTNING, 66);
+    let prince = spawn_act(&mut act_app, casts::FAN_OF_FLAMES, 367);
+    let demon = spawn_act(&mut act_app, casts::DEMON_FIRE, 53);
+    act_app.update();
+    let act_played: Vec<_> = act_app
+        .world_mut()
+        .resource_mut::<Messages<crate::sfx::Play>>()
+        .drain()
+        .map(|p| (p.sound, p.at, p.rate))
+        .collect();
+    assert_eq!(act_played.len(), 4, "{act_played:?}");
+    assert!(act_played.contains(&(
+        crate::sfx::Of::Id(2041),
+        Some(mummy),
+        (0.5, crate::sfx::Roll::None)
+    )));
+    assert!(act_played.contains(&(
+        crate::sfx::Of::Id(2095),
+        Some(prince),
+        (0.5, crate::sfx::Roll::None)
+    )));
+    assert!(act_played.contains(&(
+        crate::sfx::Of::Id(2064),
+        Some(prince),
+        (0.5, crate::sfx::Roll::None)
+    )));
+    assert!(act_played.contains(&(
+        crate::sfx::Of::Id(2084),
+        Some(demon),
+        (0.49, crate::sfx::Roll::Share(0.02))
+    )));
 }
