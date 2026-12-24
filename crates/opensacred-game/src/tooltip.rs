@@ -35,6 +35,7 @@ mod set;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+use bevy::text::LineHeight;
 use opensacred_rules::drops::Dropped;
 
 use crate::arts::HeroArts;
@@ -58,6 +59,12 @@ pub(crate) const PANEL: Color = Color::linear_rgba(0.0, 0.0, 0.0, 0.5);
 pub(crate) const INSET: f32 = 4.0;
 const LINE: f32 = 20.0;
 pub(crate) const FONT_SIZE: f32 = 20.0;
+/// Font 7 (AntiquaSSK 8, `tmHeight` 13, `0x64DD1C`–`0x64DD38`) used by style bit `0x8000`
+/// (`0x75B390`) when the bonuses list (`0x8009`, `0x6D7B80`) or set list (`0x808B`, `0x6B7F0F`)
+/// exceeds [`SHRINK_OVER`] characters.
+const SMALL_LINE: f32 = 13.0;
+const SMALL_FONT_SIZE: f32 = 13.0;
+const SHRINK_OVER: usize = 700;
 /// The tooltip's place from the item's top right, and how far it keeps within the screen.
 const FROM_ITEM: Vec2 = Vec2::new(16.0, 16.0);
 pub(crate) const MARGIN: f32 = 16.0;
@@ -556,12 +563,21 @@ const FROM_SLOT: Vec2 = Vec2::new(32.0 - 64.0, -128.0);
 const FROM_FRAME: f32 = 8.0;
 
 /// The tooltip shown: what it shows (the grid's item by its key), its place on the original's
-/// screen before it is kept within it.
+/// screen before it is kept within it, and its live content container refreshed when dynamic
+/// lines change while hovered (`0x6E8876`).
 #[derive(Component)]
 struct Panel {
     source: Source,
     key: u32,
     at: Vec2,
+    /// Child column holding the tooltip's line rows, cleared in place when lines change.
+    lines_box: Entity,
+    /// Lines currently drawn in [`Self::lines_box`].
+    lines: Vec<Line>,
+    /// Socket kinds currently drawn below [`Self::lines_box`]; a change rebuilds the panel.
+    kinds: Vec<u8>,
+    /// Socketed item types currently drawn in [`Scene`]; a change rebuilds the panel.
+    socketed: Vec<u32>,
 }
 
 /// The merchant's window's page and its stock, whose items show their tooltips too.
@@ -618,7 +634,7 @@ fn grid(
         &mut Projection,
         &mut Transform,
     )>,
-    (panels, scenes): (Query<(Entity, &Panel)>, Query<Entity, With<Scene>>),
+    (mut panels, scenes): (Query<(Entity, &mut Panel)>, Query<Entity, With<Scene>>),
     (roots, frames): (
         Query<Entity, With<Root>>,
         Query<&crate::equipment::SlotFrame>,
@@ -789,29 +805,24 @@ fn grid(
         .flatten()
         .or_else(held_by_set)
         .or_else(art_in_slot);
-    let current = panels.iter().next();
-    if current.map(|(_, panel)| (panel.source, panel.key))
-        == under.as_ref().map(|(source, key, ..)| (*source, *key))
-    {
-        return;
-    }
-    if let Some((entity, _)) = current {
-        commands.entity(entity).despawn();
-    }
-    for scene in &scenes {
-        commands.entity(scene).despawn();
-    }
+    let current = panels.iter_mut().next();
     let Some((source, key, corner, shows)) = under else {
+        if let Some((entity, _)) = current {
+            commands.entity(entity).despawn();
+        }
+        for scene in &scenes {
+            commands.entity(scene).despawn();
+        }
         return;
     };
-    let root = roots
-        .iter()
-        .next()
-        .unwrap_or_else(|| commands.spawn(root()).id());
+    let same_target = current
+        .as_ref()
+        .is_some_and(|(_, panel)| (panel.source, panel.key) == (source, key));
     let (dropped, view) = match shows {
         Shows::Item(dropped) => (dropped, false),
         Shows::Viewed(dropped) => (dropped, true),
         Shows::Art(_) | Shows::Sets => {
+            let shrink = matches!(shows, Shows::Sets);
             let lines = match shows {
                 Shows::Art(art) => {
                     // From the saddle a slot's art that may not be made on horseback, or its
@@ -841,13 +852,54 @@ fn grid(
                 _ => weighing.set_lines(texts.as_deref()),
             };
             if lines.is_empty() {
+                if let Some((entity, _)) = current {
+                    commands.entity(entity).despawn();
+                }
+                for scene in &scenes {
+                    commands.entity(scene).despawn();
+                }
                 return;
             }
-            let (panel, _) = spawn(&mut commands, (&images, &assets), corner, (&lines, &[]));
+            if let Some((entity, mut panel)) = current {
+                if same_target {
+                    if panel.lines != lines {
+                        commands.entity(panel.lines_box).despawn_children();
+                        add_line_rows(
+                            &mut commands,
+                            (&images, &assets),
+                            panel.lines_box,
+                            &lines,
+                            shrink,
+                        );
+                        panel.lines = lines;
+                        panel.at = corner;
+                    }
+                    return;
+                }
+                commands.entity(entity).despawn();
+            }
+            for scene in &scenes {
+                commands.entity(scene).despawn();
+            }
+            let root = roots
+                .iter()
+                .next()
+                .unwrap_or_else(|| commands.spawn(root()).id());
+            let (panel, lines_box, _) = spawn(
+                &mut commands,
+                (&images, &assets),
+                corner,
+                (&lines, &[]),
+                shrink,
+            );
             commands.entity(panel).insert(Panel {
                 source,
                 key,
                 at: corner,
+                lines_box,
+                lines,
+                kinds: Vec::new(),
+                socketed: Vec::new(),
             });
             commands.entity(root).add_child(panel);
             return;
@@ -892,11 +944,52 @@ fn grid(
                 let count = tables.sockets(&dropped);
                 kinds.into_iter().take(count).collect()
             });
-    let (panel, row) = spawn(&mut commands, (&images, &assets), corner, (&lines, &kinds));
+    let socketed: Vec<u32> = dropped
+        .socketed
+        .iter()
+        .take(kinds.len())
+        .map(|socket| socket.item.item)
+        .collect();
+    if let Some((entity, mut panel)) = current {
+        if same_target && panel.kinds == kinds && panel.socketed == socketed {
+            if panel.lines != lines {
+                commands.entity(panel.lines_box).despawn_children();
+                add_line_rows(
+                    &mut commands,
+                    (&images, &assets),
+                    panel.lines_box,
+                    &lines,
+                    false,
+                );
+                panel.lines = lines;
+                panel.at = corner;
+            }
+            return;
+        }
+        commands.entity(entity).despawn();
+    }
+    for scene in &scenes {
+        commands.entity(scene).despawn();
+    }
+    let root = roots
+        .iter()
+        .next()
+        .unwrap_or_else(|| commands.spawn(root()).id());
+    let (panel, lines_box, row) = spawn(
+        &mut commands,
+        (&images, &assets),
+        corner,
+        (&lines, &kinds),
+        false,
+    );
     commands.entity(panel).insert(Panel {
         source,
         key,
         at: corner,
+        lines_box,
+        lines,
+        kinds: kinds.clone(),
+        socketed,
     });
     commands.entity(root).add_child(panel);
     // The sockets' items' models at their squares' centres, over the squares.
@@ -1016,18 +1109,67 @@ fn root() -> impl Bundle {
     )
 }
 
-/// A tooltip's window of `lines` at `at` of the original's screen: its panel, its lines and its
-/// border; and with the sockets of the kinds `sockets` their row of squares (`0x5C0A70`), the
-/// window [`SOCKETS_ROOM`] higher and at least 40 a socket and 16 wide ([`sockets_least`],
-/// `0x6E7AF0`). The panel, and the row that the sockets' items' models go into.
+/// Line height and font size for a tooltip: font 7 (`SMALL_LINE`, `SMALL_FONT_SIZE`,
+/// `0x64DD1C`–`0x64DD38`) when style bit `0x8000` is enabled (`shrink`) and character count
+/// exceeds [`SHRINK_OVER`] (`0x75B390`, `0x6D7B80`, `0x6B7F0F`), else font 1 (`LINE`, `FONT_SIZE`).
+fn tooltip_metrics(chars: usize, shrink: bool) -> (f32, f32) {
+    if shrink && chars > SHRINK_OVER {
+        (SMALL_LINE, SMALL_FONT_SIZE)
+    } else {
+        (LINE, FONT_SIZE)
+    }
+}
+
+/// Rendered character count of `lines`, including one line break between consecutive lines, for
+/// style bit `0x8000`'s [`SHRINK_OVER`] threshold (`0x6B7F0F`).
+fn lines_chars(lines: &[Line]) -> usize {
+    let text: usize = lines
+        .iter()
+        .flat_map(|line| &line.0)
+        .map(|piece| match piece {
+            Piece::Text(text, _) => text.chars().count(),
+            Piece::Image(..) => 0,
+        })
+        .sum();
+    text + lines.len().saturating_sub(1)
+}
+
+/// Rendered character count of `runs` (from [`coloured`]), for style bit `0x8000`'s
+/// [`SHRINK_OVER`] threshold (`0x6D7B80`).
+fn runs_chars(runs: &[(String, u32)]) -> usize {
+    runs.iter().map(|(words, _)| words.chars().count()).sum()
+}
+
+/// Spawns `lines` as [`line_row`] children inside `container`, shrinking to font 7 when `shrink`
+/// is set and the rendered text exceeds [`SHRINK_OVER`] characters (`0x75B390`, `0x6B7F0F`).
+fn add_line_rows(
+    commands: &mut Commands,
+    (images, assets): (&UiImages, &AssetServer),
+    container: Entity,
+    lines: &[Line],
+    shrink: bool,
+) {
+    let font = assets.load_tracked(FONT);
+    let metrics = tooltip_metrics(lines_chars(lines), shrink);
+    for line in lines {
+        let row = line_row(commands, (images, assets), &font, line, metrics);
+        commands.entity(container).add_child(row);
+    }
+}
+
+/// A tooltip's window of `lines` at `at` of the original's screen: its panel, its lines' column,
+/// and its border; with `shrink` set (style bit `0x8000`, `0x75B390`), text longer than
+/// [`SHRINK_OVER`] characters switches to font 7 (`SMALL_LINE`, `SMALL_FONT_SIZE`); and with the
+/// sockets of the kinds `sockets` their row of squares (`0x5C0A70`), the window [`SOCKETS_ROOM`]
+/// higher and at least 40 a socket and 16 wide ([`sockets_least`], `0x6E7AF0`). Returns the panel,
+/// its replaceable lines container, and the row that the sockets' items' models go into.
 fn spawn(
     commands: &mut Commands,
     (images, assets): (&UiImages, &AssetServer),
     at: Vec2,
     (lines, sockets): (&[Line], &[u8]),
-) -> (Entity, Option<Entity>) {
-    // Not followed (#6305): style bit 0x8000 switches tooltips (bonuses list 0x8009, set list 0x808B) beyond 700 chars to font 7 (0x75B390, 0x6D7B80).
-    let font = assets.load_tracked(FONT);
+    shrink: bool,
+) -> (Entity, Entity, Option<Entity>) {
     let row_size = sockets_size(sockets.len());
     let panel = commands
         .spawn((
@@ -1048,10 +1190,17 @@ fn spawn(
             Pickable::IGNORE,
         ))
         .id();
-    for line in lines {
-        let row = line_row(commands, (images, assets), &font, line, (LINE, FONT_SIZE));
-        commands.entity(panel).add_child(row);
-    }
+    let lines_box = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    add_line_rows(commands, (images, assets), lines_box, lines, shrink);
+    commands.entity(panel).add_child(lines_box);
     let sockets_row = (!sockets.is_empty()).then(|| {
         // The room below the lines, and the row at the panel's bottom left over it: each socket a
         // square of its kind's colour, and the image 171 tinted by it.
@@ -1111,7 +1260,7 @@ fn spawn(
         row_node
     });
     add_border(commands, (images, assets), panel);
-    (panel, sockets_row)
+    (panel, lines_box, sockets_row)
 }
 
 /// A row of `line`'s texts and images, `height` high, its texts in `font` of `size`: an image as
@@ -1346,19 +1495,20 @@ pub(crate) struct Tip(Vec2);
 #[derive(Component)]
 struct TipRight(Vec2);
 
-/// [`spawn_tip_in`] of the style `0x20B`: the text's panel with its top right corner at `corner`.
-pub(crate) fn spawn_tip_right_in(
+/// [`spawn_live_tip_in`] of the style `0x20B`: the text's panel with its top right corner at
+/// `corner`.
+pub(crate) fn spawn_live_tip_right_in(
     commands: &mut Commands,
     assets: &AssetServer,
     (text, corner): (&str, Vec2),
     frame: Frame,
-) -> Entity {
-    let panel = spawn_tip_in(commands, assets, (text, corner), frame);
+) -> LiveTip {
+    let tip = spawn_live_tip_in(commands, assets, (text, corner), frame, false);
     commands
-        .entity(panel)
+        .entity(tip.panel)
         .remove::<Tip>()
         .insert(TipRight(corner));
-    panel
+    tip
 }
 
 /// A control's tooltip of the style `0xB` (the inventory's sort button's, `0x6C63C0`): the top
@@ -1438,6 +1588,27 @@ impl Rest {
         };
         (gone, due)
     }
+
+    /// The control whose tooltip is showing, once [`TIP_AFTER`] has passed and until the pointer
+    /// leaves it (`0x7327B0`, `0x6E8876`).
+    pub(crate) fn showing(&self) -> Option<u32> {
+        match self.0 {
+            Some((control, _, true)) => Some(control),
+            _ => None,
+        }
+    }
+}
+
+/// A control's tooltip spawned with a replaceable body node so callers can refresh live text or
+/// lines in place while hovered (`0x6E8876`, `0x6D7B80`) without hiding or moving the panel.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LiveTip {
+    /// Container [`TipRoot`] despawned when hover leaves.
+    pub(crate) root: Entity,
+    /// Panel holding [`Tip`] (or [`TipRight`]), padding and optional border.
+    pub(crate) panel: Entity,
+    /// Child container holding text or line rows, cleared on refresh.
+    body: Entity,
 }
 
 /// Where a control's tooltip stands: on the original's screen centred along the window, as the
@@ -1465,18 +1636,72 @@ pub(crate) fn spawn_tip_in(
     (text, centre): (&str, Vec2),
     frame: Frame,
 ) -> Entity {
-    // Not followed (#6305): style bit 0x8000 switches tooltips (bonuses list 0x8009, set list 0x808B) beyond 700 chars to font 7 (0x75B390, 0x6D7B80).
-    let font = TextFont {
-        font: assets.load_tracked(FONT).into(),
-        font_size: FontSize::Px(FONT_SIZE),
-        ..default()
-    };
+    spawn_live_tip_in(commands, assets, (text, centre), frame, false).panel
+}
+
+/// Spawns a styled text node for `text` inside `body` and returns the panel's right padding
+/// widened by collapsed consecutive spaces.
+fn add_tip_text(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    body: Entity,
+    text: &str,
+    shrink: bool,
+) -> f32 {
     // A run of spaces draws as one, as the original's padded numbers show ("0/ 300" of
     // `%6d/%6d`), while the panel keeps the width of the text as written, each space left out
     // widening it by the original's space (**hypothesis** and **estimate** by the frames of the
     // health's and the experience's tooltips).
     let (drawn, left_out) = one_space(text);
-    let widened = INSET + SPACE * f32::from(u16::try_from(left_out).unwrap_or(u16::MAX));
+    let runs = coloured(&drawn);
+    let (line_height, size) = tooltip_metrics(runs_chars(&runs), shrink);
+    let font = TextFont {
+        font: assets.load_tracked(FONT).into(),
+        font_size: FontSize::Px(size),
+        ..default()
+    };
+    let text_node = commands
+        .spawn((
+            Text::default(),
+            font.clone(),
+            LineHeight::Px(line_height),
+            TextLayout {
+                linebreak: LineBreak::NoWrap,
+                ..default()
+            },
+            TextColor(argb(WHITE)),
+            Pickable::IGNORE,
+        ))
+        .with_children(|line| {
+            for (words, colour) in runs {
+                line.spawn((TextSpan::new(words), font.clone(), TextColor(argb(colour))));
+            }
+        })
+        .id();
+    commands.entity(body).add_child(text_node);
+    INSET + SPACE * f32::from(u16::try_from(left_out).unwrap_or(u16::MAX))
+}
+
+/// [`spawn_tip_in`] returning a [`LiveTip`] that can be refreshed in place via
+/// [`update_live_tip_text`]; when `shrink` is set (style bit `0x8000`, `0x6D7B80`), text longer
+/// than [`SHRINK_OVER`] characters switches to font 7 (`SMALL_LINE`, `SMALL_FONT_SIZE`).
+pub(crate) fn spawn_live_tip_in(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    (text, centre): (&str, Vec2),
+    frame: Frame,
+    shrink: bool,
+) -> LiveTip {
+    let body = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let widened = add_tip_text(commands, assets, body, text, shrink);
     let panel = commands
         .spawn((
             Tip(centre),
@@ -1497,28 +1722,26 @@ pub(crate) fn spawn_tip_in(
             Visibility::Hidden,
             Pickable::IGNORE,
         ))
-        .with_children(|panel| {
-            panel
-                .spawn((
-                    Text::default(),
-                    font.clone(),
-                    TextLayout {
-                        linebreak: LineBreak::NoWrap,
-                        ..default()
-                    },
-                    TextColor(argb(WHITE)),
-                    Pickable::IGNORE,
-                ))
-                .with_children(|line| {
-                    for (words, colour) in coloured(&drawn) {
-                        line.spawn((TextSpan::new(words), font.clone(), TextColor(argb(colour))));
-                    }
-                });
-        })
         .id();
+    commands.entity(panel).add_child(body);
     let root = tip_root(commands, frame);
     commands.entity(root).add_child(panel);
-    panel
+    LiveTip { root, panel, body }
+}
+
+/// Replaces the text inside an already-shown [`LiveTip`] without hiding or moving its panel
+/// (`0x6E8876`, `0x6D7B80`), updating the panel's right padding and font size.
+pub(crate) fn update_live_tip_text(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    tip: &LiveTip,
+    panel_node: &mut Node,
+    text: &str,
+    shrink: bool,
+) {
+    commands.entity(tip.body).despawn_children();
+    let widened = add_tip_text(commands, assets, tip.body, text, shrink);
+    panel_node.padding.right = Val::Px(widened);
 }
 
 /// The root of a control's tooltip in `frame`: the original's screen, or the column's along the
@@ -1558,8 +1781,27 @@ pub(crate) fn spawn_lines_tip_in(
     (lines, centre): (&[Line], Vec2),
     frame: Frame,
 ) -> Entity {
-    // Not followed (#6305): style bit 0x8000 switches tooltips (bonuses list 0x8009, set list 0x808B) beyond 700 chars to font 7 (0x75B390, 0x6D7B80).
-    let font = assets.load_tracked(FONT);
+    spawn_live_lines_tip_in(commands, (images, assets), (lines, centre), frame).panel
+}
+
+/// [`spawn_lines_tip_in`] returning a [`LiveTip`] whose rows can be refreshed in place via
+/// [`update_live_lines_tip`] while hovered (`0x6E8876`, `0x6D7B80`).
+pub(crate) fn spawn_live_lines_tip_in(
+    commands: &mut Commands,
+    (images, assets): (&UiImages, &AssetServer),
+    (lines, centre): (&[Line], Vec2),
+    frame: Frame,
+) -> LiveTip {
+    let body = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    add_line_rows(commands, (images, assets), body, lines, false);
     let panel = commands
         .spawn((
             Tip(centre),
@@ -1577,13 +1819,22 @@ pub(crate) fn spawn_lines_tip_in(
             Pickable::IGNORE,
         ))
         .id();
-    for line in lines {
-        let row = line_row(commands, (images, assets), &font, line, (LINE, FONT_SIZE));
-        commands.entity(panel).add_child(row);
-    }
+    commands.entity(panel).add_child(body);
     let root = tip_root(commands, frame);
     commands.entity(root).add_child(panel);
-    panel
+    LiveTip { root, panel, body }
+}
+
+/// Replaces the line rows inside an already-shown [`LiveTip`] without hiding or moving its panel
+/// (`0x6E8876`, `0x6D7B80`).
+pub(crate) fn update_live_lines_tip(
+    commands: &mut Commands,
+    (images, assets): (&UiImages, &AssetServer),
+    tip: &LiveTip,
+    lines: &[Line],
+) {
+    commands.entity(tip.body).despawn_children();
+    add_line_rows(commands, (images, assets), tip.body, lines, false);
 }
 
 /// The width that the original's tooltip measures a space at (**estimate**).
@@ -1901,14 +2152,58 @@ mod tests {
     #[test]
     fn a_tooltip_shows_once_after_its_rest() {
         let mut rest = Rest::default();
+        assert_eq!(rest.showing(), None);
         assert_eq!(rest.step(Some(1), 0.0), (true, None));
+        assert_eq!(rest.showing(), None);
         assert_eq!(rest.step(Some(1), 0.2), (false, None));
+        assert_eq!(rest.showing(), None);
         assert_eq!(rest.step(Some(1), 0.4), (false, Some(1)));
+        assert_eq!(rest.showing(), Some(1));
         assert_eq!(rest.step(Some(1), 0.9), (false, None));
+        assert_eq!(rest.showing(), Some(1));
         // Another control's starts its own rest, the one shown going.
         assert_eq!(rest.step(Some(2), 1.0), (true, None));
+        assert_eq!(rest.showing(), None);
         assert_eq!(rest.step(None, 1.1), (true, None));
+        assert_eq!(rest.showing(), None);
         assert_eq!(rest.step(None, 1.2), (false, None));
+    }
+
+    #[test]
+    fn style_bit_8000_switches_to_font_7_strictly_above_700_chars() {
+        assert_eq!(tooltip_metrics(700, true), (LINE, FONT_SIZE));
+        assert_eq!(tooltip_metrics(701, true), (SMALL_LINE, SMALL_FONT_SIZE));
+        assert_eq!(tooltip_metrics(701, false), (LINE, FONT_SIZE));
+        // `lines_chars` counts characters across lines plus line breaks between them.
+        let at_limit = vec![
+            Line::of("a".repeat(350), WHITE),
+            Line::of("b".repeat(349), WHITE),
+        ];
+        assert_eq!(lines_chars(&at_limit), 700);
+        assert_eq!(
+            tooltip_metrics(lines_chars(&at_limit), true),
+            (LINE, FONT_SIZE)
+        );
+        let over_limit = vec![
+            Line::of("a".repeat(350), WHITE),
+            Line::of("b".repeat(350), WHITE),
+        ];
+        assert_eq!(lines_chars(&over_limit), 701);
+        assert_eq!(
+            tooltip_metrics(lines_chars(&over_limit), true),
+            (SMALL_LINE, SMALL_FONT_SIZE)
+        );
+        // `runs_chars` counts rendered characters without markup tags, counting `<n>` as 1.
+        let tagged = format!(
+            "<colorl=FF449BEA>{}<n><colorl=FFD8AB30>{}",
+            "a".repeat(350),
+            "b".repeat(350)
+        );
+        assert_eq!(runs_chars(&coloured(&tagged)), 701);
+        assert_eq!(
+            tooltip_metrics(runs_chars(&coloured(&tagged)), true),
+            (SMALL_LINE, SMALL_FONT_SIZE)
+        );
     }
 
     #[test]
@@ -2219,5 +2514,104 @@ mod tests {
         let pieces = border();
         assert_eq!(pieces[0].2, [false, false]);
         assert_eq!(pieces[1].2, [false, true]);
+    }
+
+    #[test]
+    fn live_tip_updates_text_and_switches_to_font_7_in_place_without_hiding() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        app.init_asset::<Font>();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let mut commands = app.world_mut().commands();
+        let tip = spawn_live_tip_in(
+            &mut commands,
+            &assets,
+            ("Health:  100/ 120", Vec2::new(400.0, 200.0)),
+            Frame::Column,
+            true,
+        );
+        app.world_mut().flush();
+        // Simulate layout completion (`centre_tips` unhiding the panel).
+        *app.world_mut().get_mut::<Visibility>(tip.panel).unwrap() = Visibility::Inherited;
+        let first_span_text = |world: &mut World| -> (String, FontSize, LineHeight) {
+            let text_entity = world.get::<Children>(tip.body).unwrap()[0];
+            let font = world.get::<TextFont>(text_entity).unwrap().font_size;
+            let line = *world.get::<LineHeight>(text_entity).unwrap();
+            let span_entity = world.get::<Children>(text_entity).unwrap()[0];
+            let text = world.get::<TextSpan>(span_entity).unwrap().0.clone();
+            (text, font, line)
+        };
+        assert_eq!(
+            first_span_text(app.world_mut()),
+            (
+                "Health: 100/ 120".to_owned(),
+                FontSize::Px(FONT_SIZE),
+                LineHeight::Px(LINE)
+            )
+        );
+        // Live update in place keeps the panel visible and switches font above 700 chars.
+        let long = "x".repeat(701);
+        let mut panel_node = app.world().get::<Node>(tip.panel).unwrap().clone();
+        let mut commands = app.world_mut().commands();
+        update_live_tip_text(&mut commands, &assets, &tip, &mut panel_node, &long, true);
+        app.world_mut().flush();
+        *app.world_mut().get_mut::<Node>(tip.panel).unwrap() = panel_node;
+        assert_eq!(
+            app.world().get::<Visibility>(tip.panel),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(
+            first_span_text(app.world_mut()),
+            (
+                long,
+                FontSize::Px(SMALL_FONT_SIZE),
+                LineHeight::Px(SMALL_LINE)
+            )
+        );
+    }
+
+    #[test]
+    fn grid_refreshes_art_slot_tooltip_in_place_when_lines_change() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        app.init_asset::<Font>();
+        app.init_asset::<Image>();
+        let images = UiImages::default();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let initial = vec![Line::of("Attack: 10", WHITE)];
+        let (panel, lines_box, _) = {
+            let mut commands = app.world_mut().commands();
+            spawn(
+                &mut commands,
+                (&images, &assets),
+                Vec2::new(500.0, 500.0),
+                (&initial, &[]),
+                true,
+            )
+        };
+        app.world_mut().flush();
+        let font_size_of = |world: &mut World| -> (String, FontSize) {
+            let row = world.get::<Children>(lines_box).unwrap()[0];
+            let text_entity = world.get::<Children>(row).unwrap()[0];
+            let text = world.get::<Text>(text_entity).unwrap().0.clone();
+            let size = world.get::<TextFont>(text_entity).unwrap().font_size;
+            (text, size)
+        };
+        assert_eq!(
+            font_size_of(app.world_mut()),
+            ("Attack: 10".to_owned(), FontSize::Px(FONT_SIZE))
+        );
+        let updated = vec![Line::of("a".repeat(701), WHITE)];
+        {
+            let mut commands = app.world_mut().commands();
+            commands.entity(lines_box).despawn_children();
+            add_line_rows(&mut commands, (&images, &assets), lines_box, &updated, true);
+        }
+        app.world_mut().flush();
+        assert!(app.world().get_entity(panel).is_ok());
+        assert_eq!(
+            font_size_of(app.world_mut()),
+            ("a".repeat(701), FontSize::Px(SMALL_FONT_SIZE))
+        );
     }
 }
