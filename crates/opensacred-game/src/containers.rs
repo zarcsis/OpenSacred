@@ -90,6 +90,16 @@ impl Container {
     pub fn opens(&self) -> bool {
         !self.emptied
     }
+
+    /// The container's trigger name (`CreateObj`'s `0x29`), if any.
+    pub(crate) fn trigger(&self) -> Option<&str> {
+        self.trigger.as_deref()
+    }
+
+    /// The container's open (`open`) or close (`!open`) clip and its animation player entity.
+    pub(crate) fn clip(&self, open: bool) -> Option<(AnimationNodeIndex, Entity)> {
+        if open { self.clip } else { self.closing }.zip(self.player)
+    }
 }
 
 /// How near a container the hero opens it without a walk, in world units (`0x53A856`).
@@ -137,16 +147,18 @@ impl crate::doings::Saves for Opens {
     }
 }
 
-/// What a container of the type `kind` sounds as it opens, by `0x695800`'s choice: the chests'
-/// and the barrels' profile 605 (5200 to 5213 and 5220), the shrines' 609 (5214, 5215), the
-/// vase's 610 (5218), the book stand's 611 (5222), the graves' `GRAVE_OPEN01` or `02` (324, 325)
-/// at even odds by `heads`; none for another type.
-fn opening_sound(kind: u32, heads: bool) -> Option<sfx::Of> {
+/// What a container of the type `kind` sounds as it opens (`open`) or closes (`!open`), by
+/// `0x695800`'s choice: the chests' and the barrels' profile 605 (5200 to 5213 and 5220), the
+/// shrines' 609 (5214, 5215), the vase's 610 (5218), the book stand's 611 (5222), the graves'
+/// `GRAVE_OPEN01` or `02` (324, 325) at even odds by `heads` whatever the group; none for another
+/// type.
+pub(crate) fn sound(kind: u32, open: bool, heads: bool) -> Option<sfx::Of> {
+    let group = if open { sfx::OPEN } else { sfx::CLOSE };
     match kind {
-        5200..=5213 | 5220 => Some(sfx::Of::Profile(605, sfx::OPEN)),
-        5214 | 5215 => Some(sfx::Of::Profile(609, sfx::OPEN)),
-        5218 => Some(sfx::Of::Profile(610, sfx::OPEN)),
-        5222 => Some(sfx::Of::Profile(611, sfx::OPEN)),
+        5200..=5213 | 5220 => Some(sfx::Of::Profile(605, group)),
+        5214 | 5215 => Some(sfx::Of::Profile(609, group)),
+        5218 => Some(sfx::Of::Profile(610, group)),
+        5222 => Some(sfx::Of::Profile(611, group)),
         5216 | 5217 | 5219 | 5223..=5226 => Some(sfx::Of::Id(if heads { 324 } else { 325 })),
         _ => None,
     }
@@ -270,7 +282,7 @@ fn open(
                 .set_speed(speed.0);
         }
         // No sound at the lowest sound quality (`0x695865`).
-        if let Some(sound) = opening_sound(container.kind, dice.0.below(2) == 0)
+        if let Some(sound) = sound(container.kind, true, dice.0.below(2) == 0)
             .filter(|_| !crate::settings::low_sound(settings.as_deref()))
         {
             sounds.write(sfx::Play {
@@ -778,17 +790,18 @@ mod tests {
 
     #[test]
     fn a_container_sounds_by_its_type() {
-        let profile = |kind| match opening_sound(kind, true) {
+        let profile = |kind, open| match sound(kind, open, true) {
             Some(sfx::Of::Profile(profile, group)) => Some((profile, group)),
             _ => None,
         };
-        assert_eq!(profile(5207), Some((605, sfx::OPEN)));
-        assert_eq!(profile(5214), Some((609, sfx::OPEN)));
-        assert_eq!(profile(5218), Some((610, sfx::OPEN)));
-        assert_eq!(profile(5222), Some((611, sfx::OPEN)));
-        assert!(matches!(opening_sound(5216, true), Some(sfx::Of::Id(324))));
-        assert!(matches!(opening_sound(5216, false), Some(sfx::Of::Id(325))));
-        assert!(opening_sound(5195, true).is_none());
+        assert_eq!(profile(5207, true), Some((605, sfx::OPEN)));
+        assert_eq!(profile(5207, false), Some((605, sfx::CLOSE)));
+        assert_eq!(profile(5214, true), Some((609, sfx::OPEN)));
+        assert_eq!(profile(5218, true), Some((610, sfx::OPEN)));
+        assert_eq!(profile(5222, true), Some((611, sfx::OPEN)));
+        assert!(matches!(sound(5216, true, true), Some(sfx::Of::Id(324))));
+        assert!(matches!(sound(5216, false, false), Some(sfx::Of::Id(325))));
+        assert!(sound(5195, true, true).is_none());
     }
 
     #[test]

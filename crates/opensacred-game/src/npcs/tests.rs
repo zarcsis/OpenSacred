@@ -4837,6 +4837,7 @@ pub(super) fn bare_npcs() -> Npcs {
         templates: HashMap::new(),
         types: HashMap::new(),
         classes: HashMap::new(),
+        type_names: HashMap::new(),
         factors: factors(None),
         respawns: respawns(None),
         fight: fight::Rules::default(),

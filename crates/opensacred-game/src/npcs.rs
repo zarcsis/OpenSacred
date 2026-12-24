@@ -552,6 +552,9 @@ pub struct Npcs {
     types: HashMap<u32, Kind>,
     /// Each creature type's `Creature.pak` class, which picks a fill's factor.
     classes: HashMap<u32, u8>,
+    /// The types' names from `tables/type_names.ron`, by type id (`0x8EC328`, `0x43CED0`), used
+    /// for door profile fallback (`sfx::door_profile`).
+    type_names: HashMap<u32, String>,
     factors: spawning::Factors,
     respawns: Respawns,
     /// The balance's values of the creatures' fight, and the templates of the items' values.

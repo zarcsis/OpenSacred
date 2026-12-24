@@ -64,6 +64,9 @@ pub const ATTACK: u8 = 1;
 pub const NORMAL_HIT: u8 = 2;
 pub const CRITICAL_HIT: u8 = 3;
 pub const DEATH: u8 = 7;
+/// The line of one that casts a spell, the special 1 of `0x6852B0` (`Voice::casts`, `0x51D438`,
+/// ignoring id waits at `0x68B811`): no group of the profiles.
+pub const CAST: u8 = 0xFD;
 /// The line of one that falls unconscious, the special 2 of `0x6852B0` (`Voice::faints`, #3087):
 /// no group of the profiles.
 pub const FAINTS: u8 = 0xFE;
@@ -75,19 +78,50 @@ const FAINTS_WAIT_LONGER: [u32; 3] = [224, 361, 368];
 /// record's `+0x2C`, health in per cent, below 26).
 const CRITICAL: u32 = 26;
 
-/// The Vampiress's profiles by day, one of the two at random, and her night form's, which the
-/// voice function takes for her case while the manager's `+0xAF48` holds her form's flag
-/// (`0x6852B0`'s case 5, `0x689AD4`; the event `(9, 0x49)`, #2009).
-const VAMPIRESS_DAY: [u16; 2] = [1010, 1011];
+/// The Vampiress's creature types (on foot and mounted) whose night form uses `realvamp` while the
+/// manager's `+0xAF48` holds her form's flag (`0x6852B0`'s case 5, `0x689AD4`; event `(9, 0x49)`,
+/// #2009).
+const VAMPIRESS: [u32; 2] = [6, 7];
 const REALVAMP: u16 = 1012;
 
-/// The profile of a line of the voice of `profiles`: the Vampiress's `realvamp` in her night
-/// form (`night`), else the profile of the roll `roll` of their count.
-fn profile_of(profiles: &[u16], night: bool, roll: usize) -> Option<u16> {
-    if night && profiles == VAMPIRESS_DAY {
+/// The profile of a line of `creature`'s voice of `profiles`: the Vampiress's `realvamp` in her
+/// night form (`night`), else the profile of the roll `roll` of their count.
+fn profile_of(creature: u32, profiles: &[u16], night: bool, roll: usize) -> Option<u16> {
+    if night && VAMPIRESS.contains(&creature) {
         Some(REALVAMP)
     } else {
         profiles.get(roll).copied()
+    }
+}
+
+/// First sound ids of second-list idle runs gated on the record's flag 2 (`+0x1F4` bit `0x100`,
+/// hired follower, `0x54B2CB`, `0x5943EF`): townsfolk murmurs and children 702–705.
+const FOLLOW_GATED_IDLE_FIRST: [u16; 4] = [13450, 13600, 16050, 16000];
+/// Dragon types whose second-list idle noise asks `0x678DA0` (`0x678BD0`) for its group
+/// (`0x69EFC2`–`0x69F004`, profile 2040).
+const SECOND_LIST_DRAGONS: [u32; 7] = [52, 74, 88, 100, 101, 102, 103];
+
+/// The sound id run `(first, count)` of children 702–705 (`0x69F61D`–`0x69F74A`):
+/// per-type runs when manager `+0x8C == 1` (`LANGUAGE = DE`, `0x81729C`), else `16000..=16013`.
+fn child_idle_ids(creature: u32, german: bool) -> Option<(u16, u16)> {
+    match (creature, german) {
+        (702, true) => Some((16000, 3)),
+        (703, true) => Some((16018, 7)),
+        (704, true) => Some((16003, 15)),
+        (705, true) => Some((16025, 13)),
+        (702..=705, false) => Some((16000, 14)),
+        _ => None,
+    }
+}
+
+/// The profile group of a living second-list creature's idle noise: dragons in
+/// [`SECOND_LIST_DRAGONS`] ask `0x678DA0`/`0x678BD0` (`ATTACK` while in an attack or defend clip,
+/// else `APPROACH` = 0), every other type takes `0` (`IDLE`).
+fn second_list_group(creature: u32, attacking: bool) -> u8 {
+    if SECOND_LIST_DRAGONS.contains(&creature) && attacking {
+        ATTACK
+    } else {
+        IDLE
     }
 }
 
@@ -606,16 +640,31 @@ impl Voices {
     /// The idle noise of `creature` at this tick, if the rolls give one, of its profile's group
     /// `group`: the sound id, its file, its wait and what it adds to the rate's factor; a failed
     /// roll stays silent (docs/decisions/sound.md, "Idle noise of a failed roll silent").
+    /// Second-list townsfolk murmurs and children stay silent while hired (`follows`, flag 2 at
+    /// `0x5943EF`), and children 702–705 switch runs on `german` (`+0x8C == 1`, `0x69F61D`).
     fn idle_noise(
         &mut self,
         sfx: &mut Sfx,
-        (creature, hostile): (u32, bool),
+        (creature, hostile, follows, german): (u32, bool, bool, bool),
         group: u8,
     ) -> Option<(u32, String, f32, f32)> {
+        if !hostile
+            && follows
+            && let Some(noise) = self.peaceful_idle.get(&creature)
+            && let IdleSound::Ids { first, .. } = noise.sound
+            && FOLLOW_GATED_IDLE_FIRST.contains(&first)
+        {
+            return None;
+        }
         let noise = self.idle_roll(creature, hostile)?;
         let (id, file) = match noise.sound {
             IdleSound::Profile(profile) => sfx.pick(u32::from(profile), group)?,
             IdleSound::Ids { first, count } => {
+                let (first, count) = if !hostile {
+                    child_idle_ids(creature, german).unwrap_or((first, count))
+                } else {
+                    (first, count)
+                };
                 sfx.with_id(u32::from(first) + self.dice.below(u32::from(count)))?
             }
         };
@@ -637,9 +686,25 @@ impl Voices {
         }
         let count = u32::try_from(voice.profiles.len()).ok()?;
         let roll = usize::try_from(self.dice.below(count)).ok()?;
-        let profile = profile_of(&voice.profiles, night, roll)?;
+        let profile = profile_of(creature, &voice.profiles, night, roll)?;
         let wait = voice.wait;
         let (id, file) = sfx.pick(u32::from(profile), group)?;
+        Some((id, file, wait))
+    }
+
+    /// The cast line of a creature of type `creature` (`0x6852B0`'s special 1, `0x51D438`): one of
+    /// `Voice::casts` at random, none where it has none; its sound, its file and its wait.
+    fn cast_line(&mut self, sfx: &Sfx, creature: u32) -> Option<(u32, String, f32)> {
+        let voice = self.voices.get(&creature)?;
+        let count = u32::try_from(voice.casts.len()).ok().filter(|&n| n > 0)?;
+        let at = if count == 1 {
+            0
+        } else {
+            self.dice.below(count)
+        };
+        let id = *voice.casts.get(usize::try_from(at).ok()?)?;
+        let wait = voice.wait;
+        let (id, file) = sfx.with_id(u32::from(id))?;
         Some((id, file, wait))
     }
 
@@ -897,6 +962,23 @@ fn speak(
         let Ok((_, mind, is_hero, speaking, (health, ranked))) = speakers.get(line.speaker) else {
             continue;
         };
+        // A creature's cast line (`0x51D438`, `0x6852B0` special 1): no roll and ignores id waits
+        // (`0x68B811`), giving way only while a first-list speaker already speaks (`0x685473`).
+        if line.group == CAST {
+            if let Some((id, file, wait)) =
+                mind.and_then(|mind| voices.cast_line(&sfx, mind.thinks.creature))
+            {
+                said.push(Said {
+                    speaker: line.speaker,
+                    id,
+                    file,
+                    wait: Some(wait),
+                    play: Play::Plays,
+                    named: false,
+                });
+            }
+            continue;
+        }
         // One that falls unconscious, with no roll, but while its id waits (`0x53EAD1`).
         if line.group == FAINTS {
             if let Some((id, file, wait)) = mind
@@ -1838,6 +1920,11 @@ fn idle(
             &crate::ai::Mind,
             (Option<&Speaking>, Option<&IdleSpeaking>),
             Option<&Motions>,
+            (
+                Has<crate::npcs::Strikes>,
+                Option<&crate::npcs::ScriptClip>,
+                Option<&crate::npcs::Npc>,
+            ),
         ),
         Without<Dies>,
     >,
@@ -1855,7 +1942,8 @@ fn idle(
         return;
     };
     let now = time.elapsed_secs_f64();
-    for (creature, at, mind, (speaking, idle_speaking), record) in &creatures {
+    for (creature, at, mind, (speaking, idle_speaking), record, (strikes, clip, npc)) in &creatures
+    {
         let (near, pan) = sfx::placed_at(at.translation(), Some(listener), *heard);
         let hostile = mind.thinks.hostile();
         // The first list's, the hostile, within the records' reach, silent beyond the hearing;
@@ -1876,15 +1964,24 @@ fn idle(
         let group = if hostile {
             idle_group(record.map_or(AT_REST, Motions::state))
         } else {
-            // Not followed (#6239): second-list murmurs wait for flag 2 clear, types 702–705 switch run on +0x8C == 1, and types 52/74/88/100–103 pick group via 0x678DA0.
-            Some(IDLE)
+            let attacking = strikes
+                || clip.is_some_and(|clip| {
+                    matches!(
+                        clip_class(clip, npc.map(crate::npcs::Npc::attack_slot)),
+                        Some(STRIKES | DEFENDS)
+                    )
+                });
+            Some(second_list_group(mind.thinks.creature, attacking))
         };
         let Some(group) = group.filter(|_| !speaks) else {
             continue;
         };
-        let Some((id, file, wait, higher)) =
-            voices.idle_noise(&mut sfx, (mind.thinks.creature, hostile), group)
-        else {
+        let follows = mind.thinks.flags & opensacred_rules::minds::FOLLOWS != 0;
+        let Some((id, file, wait, higher)) = voices.idle_noise(
+            &mut sfx,
+            (mind.thinks.creature, hostile, follows, false),
+            group,
+        ) else {
             continue;
         };
         if voices.waits.get(&id).is_some_and(|&until| until > now) {
@@ -2524,11 +2621,12 @@ mod tests {
 
     #[test]
     fn the_vampiress_speaks_by_realvamp_in_her_night_form() {
-        assert_eq!(profile_of(&VAMPIRESS_DAY, false, 1), Some(1011));
-        assert_eq!(profile_of(&VAMPIRESS_DAY, true, 0), Some(REALVAMP));
-        assert_eq!(profile_of(&VAMPIRESS_DAY, true, 1), Some(REALVAMP));
-        // Another voice keeps its own profiles by night.
-        assert_eq!(profile_of(&[1000, 1001], true, 1), Some(1001));
+        assert_eq!(profile_of(6, &[1010, 1011], false, 1), Some(1011));
+        assert_eq!(profile_of(6, &[1010, 1011], true, 0), Some(REALVAMP));
+        assert_eq!(profile_of(7, &[1010, 1011], true, 1), Some(REALVAMP));
+        // Another creature type keeps its own profiles by night even with identical day profiles.
+        assert_eq!(profile_of(1, &[1010, 1011], true, 1), Some(1011));
+        assert_eq!(profile_of(1, &[1000, 1001], true, 1), Some(1001));
     }
 
     #[test]
@@ -3250,5 +3348,154 @@ mod tests {
             tick(&mut app, 100);
         }
         assert!(played(&app) > before);
+    }
+
+    #[test]
+    fn cast_line_plays_ignoring_id_wait_and_gives_way_to_speaking_first_list() {
+        use bevy::asset::AssetApp;
+        let mut voices = Voices {
+            voices: HashMap::from([(
+                53,
+                Voice {
+                    creature: 53,
+                    profiles: vec![2047],
+                    rolls: [2, 2, 2, 1],
+                    wait: 5.0,
+                    casts: vec![11409],
+                    faints: Vec::new(),
+                },
+            )]),
+            waits: HashMap::from([(11409, 999.0)]),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::new(),
+            dice: Rng::of(0, 0, 1),
+        };
+        let sfx = Sfx::new(&opensacred_data::sound::Sound {
+            samples: vec![11409],
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        });
+        // Direct lookup picks from `Voice::casts`.
+        assert_eq!(
+            voices.cast_line(&sfx, 53).map(|(id, _, wait)| (id, wait)),
+            Some((11409, 5.0))
+        );
+        // Through `speak`: ignores the active id wait (999.0 s) at `0x68B811`, yet still gives
+        // way while a first-list speaker already speaks (`0x685473`).
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+        .init_asset::<AudioInstance>()
+        .insert_resource(AudioChannel::<MainTrack>::default())
+        .insert_resource(AudioChannel::<Speech>::default())
+        .init_resource::<Played>()
+        .insert_resource(Sounding::new(true))
+        .init_resource::<NamedLine>()
+        .init_resource::<sfx::Listener>()
+        .init_resource::<sfx::Placed>()
+        .add_message::<Speak>()
+        .add_message::<BattleCry>()
+        .add_message::<NotMine>()
+        .add_message::<sfx::Play>()
+        .insert_resource(sfx)
+        .insert_resource(voices)
+        .add_systems(Update, speak);
+        let caster = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::default(),
+                crate::ai::Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (53, 8)),
+            ))
+            .id();
+        app.world_mut().write_message(Speak {
+            speaker: caster,
+            group: CAST,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Played>().count(), 1);
+        assert!(app.world().get::<Speaking>(caster).is_some());
+        // While still speaking (`Speaking` active), a second cast line gives way.
+        app.world_mut().write_message(Speak {
+            speaker: caster,
+            group: CAST,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Played>().count(), 1);
+    }
+
+    #[test]
+    fn second_list_idle_rules_gate_followers_language_and_dragons() {
+        // 1. Children `702..=705` switch runs on `+0x8C == 1` (`DE`) vs other languages (`0x69F61D`).
+        assert_eq!(child_idle_ids(702, false), Some((16000, 14)));
+        assert_eq!(child_idle_ids(705, false), Some((16000, 14)));
+        assert_eq!(child_idle_ids(702, true), Some((16000, 3)));
+        assert_eq!(child_idle_ids(703, true), Some((16018, 7)));
+        assert_eq!(child_idle_ids(704, true), Some((16003, 15)));
+        assert_eq!(child_idle_ids(705, true), Some((16025, 13)));
+        assert_eq!(child_idle_ids(220, true), None);
+
+        // 2. Dragons `52, 74, 88, 100..=103` pick group 1 (`ATTACK`) while attacking/defending
+        // and group 0 (`IDLE`) otherwise (`0x678DA0`, `0x678BD0`).
+        assert_eq!(second_list_group(52, false), IDLE);
+        assert_eq!(second_list_group(52, true), ATTACK);
+        assert_eq!(second_list_group(103, true), ATTACK);
+        assert_eq!(second_list_group(220, true), IDLE);
+
+        // 3. Flag 2 (`FOLLOWS`) suppresses townsfolk murmurs (13450/13600/16050) and children
+        // (16000), while leaving non-murmur second-list runs (e.g. 11710) unaffected.
+        let idle_of = |creature, first, count| IdleNoise {
+            creature,
+            roll: 1,
+            sound: IdleSound::Ids { first, count },
+            wait: 2.0,
+            rate: 0.0,
+        };
+        let mut voices = Voices {
+            voices: HashMap::new(),
+            waits: HashMap::new(),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::from([
+                (220, idle_of(220, 13600, 1)),
+                (703, idle_of(703, 16000, 14)),
+                (225, idle_of(225, 11710, 1)),
+            ]),
+            dice: Rng::of(0, 0, 3),
+        };
+        let mut sfx = Sfx::new(&opensacred_data::sound::Sound {
+            samples: vec![
+                13600, 16000, 16018, 16019, 16020, 16021, 16022, 16023, 16024, 11710,
+            ],
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        });
+        // Hired follower (`follows = true`): townsfolk 220 and child 703 stay silent over many
+        // ticks, while guard 225 (11710) still rolls.
+        assert!((0..2000).all(|_| {
+            voices
+                .idle_noise(&mut sfx, (220, false, true, false), IDLE)
+                .is_none()
+        }));
+        assert!((0..2000).all(|_| {
+            voices
+                .idle_noise(&mut sfx, (703, false, true, false), IDLE)
+                .is_none()
+        }));
+        assert!((0..2000).any(|_| {
+            voices
+                .idle_noise(&mut sfx, (225, false, true, false), IDLE)
+                .is_some()
+        }));
+        // Non-follower child 703 with `german = true` rolls within `16018..=16024`.
+        let de = (0..2000)
+            .find_map(|_| voices.idle_noise(&mut sfx, (703, false, false, true), IDLE))
+            .expect("DE child 703 should roll");
+        assert!((16018..=16024).contains(&de.0), "{de:?}");
     }
 }

@@ -746,6 +746,7 @@ fn a_flowers_leap_plays_its_clip_at_the_panthers_rate_by_its_reach() {
         .add_message::<crate::cast_sights::CreatureCast>()
         .add_message::<crate::events::Made>()
         .add_message::<crate::sfx::Play>()
+        .add_message::<crate::voices::Speak>()
         .add_systems(Update, begin);
     // An eiterblume's reach is 400 + 50·L at its level of the art, ⌊level/5⌋ + 1: 450 below
     // the level 5, 500 from 5, 550 from 10, beyond the rate's 500.
@@ -1350,6 +1351,7 @@ fn creature_casts_play_cast_and_act_sounds_without_doubling_fan_or_demon_fire() 
         .add_message::<crate::cast_sights::CreatureCast>()
         .add_message::<crate::events::Made>()
         .add_message::<crate::sfx::Play>()
+        .add_message::<crate::voices::Speak>()
         .add_systems(Update, begin);
     let target = app.world_mut().spawn_empty().id();
     let mind = || Mind::new(Vec3::ZERO, 1, (true, false), None, [10.0, 20.0], (48, 10));
@@ -1482,4 +1484,93 @@ fn creature_casts_play_cast_and_act_sounds_without_doubling_fan_or_demon_fire() 
         Some(demon),
         (0.49, crate::sfx::Roll::Share(0.02))
     )));
+}
+
+#[test]
+fn creature_cast_emits_cast_voice_and_holy_shield_attaches_loop() {
+    // 1. `begin` emits `voices::Speak { group: CAST }` (`0x51D438`).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(crate::fight::Rules::default())
+        .add_message::<crate::cast_sights::CreatureCast>()
+        .add_message::<crate::events::Made>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::voices::Speak>()
+        .add_systems(Update, begin);
+    let caster = app
+        .world_mut()
+        .spawn((
+            Casting::new(spells::FIREBALL, 0, Entity::PLACEHOLDER, Vec3::ZERO),
+            Mind::new(Vec3::ZERO, 1, (true, false), None, [10.0, 20.0], (53, 10)),
+        ))
+        .id();
+    app.update();
+    let spoke: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::voices::Speak>>()
+        .drain()
+        .map(|s| (s.speaker, s.group))
+        .collect();
+    assert_eq!(spoke, vec![(caster, crate::voices::CAST)]);
+
+    // 2. Creature-cast holy shield attaches `Hum(2040)` + `Fades(seconds)` (`0x785DE0`).
+    let mut shield_record = opensacred_data::tables::Spell {
+        id: spells::HOLY_SHIELD,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [0; 2],
+        effects: [[0; 2]; 13],
+        values: [[15, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 1,
+        classes: 0,
+        flags: 0,
+    };
+    shield_record.values[1] = [100, 0];
+    let tables = std::sync::Arc::new(opensacred_data::tables::Arts {
+        spells: vec![shield_record],
+        weapon_arts: Vec::new(),
+    });
+    let mut act_app = App::new();
+    act_app
+        .add_plugins(MinimalPlugins)
+        .insert_resource(Heights::row(&[0x40; 8]))
+        .init_resource::<Assets<AnimationClip>>()
+        .init_resource::<crate::fight::Rules>()
+        .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+        .insert_resource(crate::arts::HeroArts {
+            tables,
+            ..default()
+        })
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_message::<crate::bolts::Launch>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<crate::spits::Spat>()
+        .add_message::<crate::fx::SmallFire>()
+        .add_systems(Update, act);
+    let here = crate::iso::ground(1.5, 0.5);
+    let cleric = act_app
+        .world_mut()
+        .spawn((
+            Casting::new(spells::HOLY_SHIELD, 0, Entity::PLACEHOLDER, here),
+            ClipActs,
+            Transform::from_translation(here),
+            Mind::new(here, 0, (true, false), None, [70.0, 180.0], (250, 10)),
+            InTheWay::of(2, 0, None),
+        ))
+        .id();
+    act_app.update();
+    let hums: Vec<(u32, f32)> = act_app
+        .world_mut()
+        .query::<(&ChildOf, &crate::hums::Hum, &crate::spells::Fades)>()
+        .iter(act_app.world())
+        .filter(|(parent, ..)| parent.parent() == cleric)
+        .map(|(_, hum, fades)| (hum.0, fades.0))
+        .collect();
+    assert_eq!(hums, vec![(2040, 15.0)]);
 }

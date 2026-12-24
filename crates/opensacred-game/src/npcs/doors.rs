@@ -248,11 +248,11 @@ pub(super) fn swing(
 ) {
     // No door's sound at the lowest sound quality (`0x695865`).
     let quiet = crate::settings::low_sound(settings.as_deref());
-    let mut sound = |entity, door: &Door, open: bool| {
+    let mut sound = |entity, door: &Door, open: bool, name: Option<&str>| {
         if door.open == open || quiet {
             return;
         }
-        let Some(profile) = sfx::door_profile(door.kind) else {
+        let Some(profile) = sfx::door_profile(door.kind, name) else {
             return;
         };
         let group = if open { sfx::OPEN } else { sfx::CLOSE };
@@ -280,7 +280,8 @@ pub(super) fn swing(
         let (Some((open, close)), Some(player)) = (door.clips, door.player) else {
             // Its clips not yet given, it waits, unless its model has none.
             if door.player.is_some() {
-                sound(entity, &door, swing.open);
+                let name = npcs.type_names.get(&door.kind).map(String::as_str);
+                sound(entity, &door, swing.open, name);
                 turn_trigger(&mut npcs, &mut heights, &door, swing);
                 door.open = swing.open;
                 commands.entity(entity).remove::<Swing>();
@@ -298,7 +299,8 @@ pub(super) fn swing(
                 .play(&mut player, clip, Duration::ZERO)
                 .set_speed(speed.0);
         }
-        sound(entity, &door, swing.open);
+        let name = npcs.type_names.get(&door.kind).map(String::as_str);
+        sound(entity, &door, swing.open, name);
         turn_trigger(&mut npcs, &mut heights, &door, swing);
         door.open = swing.open;
         commands.entity(entity).remove::<Swing>();

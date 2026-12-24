@@ -153,6 +153,9 @@ pub struct Music {
     cut: bool,
     /// The groups of the jingles' profiles, `music` (1) and `jingle_extension` (2).
     jingles: HashMap<u32, Vec<Vec<u32>>>,
+    /// Fallback `PEACE` track (`0x4261D0(1, 0)`, `0x697730`) picked when a fight ends by day in
+    /// `Phase::Music` before any sector has set [`Self::region`].
+    fallback: Option<u32>,
     /// The music's level as last set (`+0x7C`), none before the first frame, and whether it is
     /// [`SILENT`] or below.
     level: Option<f32>,
@@ -232,6 +235,7 @@ impl Music {
                 .filter(|profile| matches!(profile.slot, 1 | 2))
                 .map(|profile| (profile.slot, profile.groups.clone()))
                 .collect(),
+            fallback: None,
             level: None,
             silent: false,
         }
@@ -312,6 +316,17 @@ impl Music {
         self.region
     }
 
+    /// Picks a variant of `profile`'s `group` at random over 8 slots (`0x4261D0`).
+    fn pick_group(&mut self, profile: u32, group: u8) -> Option<u32> {
+        let variants = self
+            .jingles
+            .get(&profile)
+            .and_then(|groups| groups.get(usize::from(group)))
+            .filter(|variants| !variants.is_empty())?;
+        let slot = usize::try_from(self.dice.below(8)).unwrap_or(0);
+        Some(variants[slot % variants.len()])
+    }
+
     /// A jingle of the profile `profile`'s group `group` once on the once-stream: a slot of 8
     /// at random, the group's variants repeating over them (`0x4261D0`).
     fn jingle(
@@ -321,16 +336,9 @@ impl Music {
         once: (&AudioChannel<Once>, &Played),
         assets: &AssetServer,
     ) {
-        let Some(variants) = self
-            .jingles
-            .get(&profile)
-            .and_then(|groups| groups.get(usize::from(group)))
-            .filter(|variants| !variants.is_empty())
-        else {
+        let Some(id) = self.pick_group(profile, group) else {
             return;
         };
-        let slot = usize::try_from(self.dice.below(8)).unwrap_or(0);
-        let id = variants[slot % variants.len()];
         self.once(id, arena_blond, once, assets);
     }
 
@@ -351,6 +359,7 @@ impl Music {
                 self.stream.music_opens();
             }
             self.region = Some(music);
+            self.fallback = None;
             self.nature = nature;
         }
         self.spot = self.region.is_some_and(|id| SPOTS.contains(&id));
@@ -500,7 +509,7 @@ fn wanted(music: &Music, id: Option<u32>) -> Option<u32> {
     if music.fighting.is_some() {
         return music.fighting;
     }
-    let id = id?;
+    let id = id.or(music.fallback)?;
     let spot = SPOTS.contains(&id);
     if !spot && music.stream.plays() != Some(Phase::Music) {
         return None;
@@ -811,6 +820,8 @@ pub fn play(
 /// The foes that the fights' weighing hears, within the sound manager's first list's reach in
 /// the place's pixels (`+0xB790`).
 const HEARD_WITHIN: i32 = 1200;
+/// The group of `PEACE` tracks in profile 1 (`0x4261D0(1, 0)`, `0x697730`).
+const PEACE: u8 = 0;
 /// The group of the fight's end's jingle, `JINGLE_FIGHT_OVER` (`0x697710`).
 const FIGHT_OVER: u8 = 6;
 
@@ -957,6 +968,7 @@ pub fn fight(
                     music.scripted = None;
                 }
                 music.fighting = Some(track);
+                music.fallback = None;
                 music.cut = true;
             }
             Cue::WrongLevel => {
@@ -965,6 +977,7 @@ pub fn fight(
                     music.scripted = None;
                 }
                 music.fighting = Some(opensacred_rules::music::WRONG_LEVEL_MUSIC);
+                music.fallback = None;
                 music.cut = false;
             }
             Cue::Now => music.stream.now(),
@@ -981,9 +994,12 @@ pub fn fight(
                 let night = clock.phase() == daynight::Phase::Night;
                 let back = music.stream.phase() == Some(Phase::Music) && !night;
                 if back {
-                    // Not followed (#6240): fall back to a random PEACE variant (0x4261D0(1, 0), 0x697730) when a fight ends by day in Phase::Music with no region music.
+                    if music.region.is_none() && !music.stream.controlled() {
+                        music.fallback = music.pick_group(1, PEACE);
+                    }
                     music.stream.music_opens();
                 } else if night && !music.stream.controlled() && music.place_loop(true).is_some() {
+                    music.fallback = None;
                     music.stream.hush();
                 }
                 if !back && !music.stream.controlled() && music.dice.below(2) == 1 {
@@ -1732,5 +1748,62 @@ mod tests {
             run_case(ARENA_OUTDOOR, Some(ARENA_BLOND), false, true),
             (None, false, false, false)
         );
+    }
+
+    #[test]
+    fn fight_end_by_day_in_music_phase_without_region_falls_back_to_peace_variant() {
+        use bevy::asset::AssetApp;
+        let mut m = music();
+        m.tracks.insert(6560, "music/wood01.mp3".into());
+        m.tracks.insert(6561, "music/wood02.mp3".into());
+        m.jingles.insert(
+            1,
+            vec![
+                vec![6560, 6561],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+        );
+        // Enter Phase::Music (`begin(0)`) with no sector/region music, then start a fight.
+        m.stream.begin(0);
+        assert_eq!(m.stream.phase(), Some(Phase::Music));
+        m.region = None;
+        m.fighting = Some(6538);
+        m.fight.start_playing();
+
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .insert_resource(AudioChannel::<Once>::default())
+        .init_resource::<Played>()
+        .insert_resource(Clock::at(12, 0))
+        .insert_resource(m)
+        .add_message::<crate::fight::Hit>();
+        app.world_mut().spawn((
+            hero::Body::standing(),
+            GlobalTransform::default(),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        // Advance time > 0 with no foes so `Fight::update` emits `Cue::End`.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(1));
+        app.world_mut().run_system_cached(fight).unwrap();
+
+        let m = app.world().resource::<Music>();
+        assert_eq!(m.fighting, None);
+        assert!(matches!(m.fallback, Some(6560 | 6561)), "{:?}", m.fallback);
+        assert_eq!(wanted(m, m.region), m.fallback);
     }
 }

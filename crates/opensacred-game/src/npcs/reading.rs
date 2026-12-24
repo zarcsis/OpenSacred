@@ -416,7 +416,9 @@ impl Npcs {
                 .chain(worn)
                 .chain(weapons.iter().map(|w| &w.id)),
         );
+        let mut type_names = HashMap::new();
         for name in tables.type_names()? {
+            type_names.insert(name.kind, name.name.clone());
             if name.name.contains(OGRE)
                 && let Some(gear) = gear.get_mut(&name.kind)
             {
@@ -555,6 +557,7 @@ impl Npcs {
             templates,
             types,
             classes,
+            type_names,
             factors: factors(balance),
             respawns: respawns(balance),
             fight: fight::Rules::at(balance, tables.hero()?, difficulty),

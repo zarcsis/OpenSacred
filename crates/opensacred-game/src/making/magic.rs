@@ -5,6 +5,10 @@
 
 use super::*;
 
+/// The Daemon's 1103 bolt count above which its executor plays a second `DEMON_CAST` (2122) at its
+/// objects (`0x51B262`; docs/re/sound.md, "Spells and arts").
+const DEMON_SECOND_CAST_ABOVE: usize = 9;
+
 /// A spell's cast: once the share of its clip still to play falls below the spell's it acts
 /// once, and it ends with less than 0.3 s of its clip after (`0x521D60`, `0x522480`), or under a
 /// combo with its clip ([`cast_ends`]).
@@ -271,14 +275,18 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
                 making.art,
                 fan.len()
             );
-            // Not followed (#6246): play second DEMON_CAST (2122, 0x51B262) for Daemon's 1103 when bolt count > 9, placed at its objects.
-            for &id in crate::art_sounds::objects(making.art).1 {
-                points.write(crate::sfx::PlayAt {
-                    sound: crate::sfx::Of::Id(id),
-                    point: here,
-                    rate: (0.5, crate::sfx::Roll::None),
-                    factor: 1.0,
-                });
+            // Daemon's 1103 calls `DEMON_CAST` once (`0x51B233`) and a second time when the fan
+            // count exceeds 9 (`0x51B262`; docs/re/sound.md, "Spells and arts").
+            let plays = 1 + usize::from(fan.len() > DEMON_SECOND_CAST_ABOVE);
+            for _ in 0..plays {
+                for &id in crate::art_sounds::objects(making.art).1 {
+                    points.write(crate::sfx::PlayAt {
+                        sound: crate::sfx::Of::Id(id),
+                        point: here,
+                        rate: (0.5, crate::sfx::Roll::None),
+                        factor: 1.0,
+                    });
+                }
             }
             for direction in fan {
                 launches.write(crate::bolts::Launch {

@@ -214,6 +214,7 @@ fn set_obj_state_before_play_time_create_obj_applies_first_state() {
                 trigger: false,
             },
         ]))
+        .add_message::<sfx::Play>()
         .add_systems(Update, script_states);
     app.update();
 
