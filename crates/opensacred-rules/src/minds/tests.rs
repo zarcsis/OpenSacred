@@ -5,6 +5,22 @@ use super::*;
 mod dodging;
 
 #[test]
+fn melee_substate_2_or_3_tracks_stepped_and_in_flight_while_fighting() {
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 2));
+    assert!(!mind.melee_substate_2_or_3());
+    mind.stepped = true;
+    assert!(!mind.melee_substate_2_or_3());
+    mind.fighting = true;
+    assert!(mind.melee_substate_2_or_3());
+    mind.stepped = false;
+    assert!(!mind.melee_substate_2_or_3());
+    mind.in_flight = true;
+    assert!(mind.melee_substate_2_or_3());
+    mind.fighting = false;
+    assert!(!mind.melee_substate_2_or_3());
+}
+
+#[test]
 fn a_heros_attack_is_its_first_four_times_in_five() {
     // One clip or none, no roll.
     for count in [0, 1] {

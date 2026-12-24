@@ -5021,3 +5021,101 @@ fn type_56_dasher_straight_way_is_not_blocked_by_intervening_creatures() {
         "expected type 56 dasher to dash past corridor bystanders, got {after:?} from {dasher_at:?}"
     );
 }
+
+#[test]
+fn way_onto_rejects_out_of_world_target_before_leg() {
+    let heights = open_field();
+    let inside = at_cell(10.0, 10.0);
+    // Far out-of-world negative target (>25 cells away so `nearer` would otherwise pull it onto
+    // an in-world leg): rejected by `0x4FABE0`'s `0..6400` bounds check.
+    let far_negative = Spot::new(-2000.0, 10.0 * crate::iso::CELL);
+    assert!(!way_onto(inside, None, (far_negative, None), &heights));
+    let far_past_max = Spot::new(6500.0 * crate::iso::CELL, 10.0 * crate::iso::CELL);
+    assert!(!way_onto(inside, None, (far_past_max, None), &heights));
+    let near_inside = Spot::new(15.0 * crate::iso::CELL, 10.0 * crate::iso::CELL);
+    assert!(way_onto(inside, None, (near_inside, None), &heights));
+}
+
+#[test]
+fn riding_partner_is_stopped_unless_spared_and_non_riding_stop_skips_door_substates() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<Nearest>()
+        .add_systems(Update, reaim);
+    let at = at_cell(10.0, 10.0);
+    let target = at + Vec3::X * 50.0;
+    let horse = app.world_mut().spawn_empty().id();
+    let seat = crate::riding::Seat::Riding {
+        horse,
+        speeds: [70.0, 180.0],
+        offset: Vec3::ZERO,
+    };
+
+    // Case 1: riding hero partner without state 1/4/8/12 is stopped when follower ends within
+    // `within`.
+    let mut body = Body::standing();
+    body.send_onto(at + Vec3::X * 300.0, None);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::from_translation(at), body, seat))
+        .id();
+    let mut follower_mind = Mind::new(at, 0x400, (false, false), None, [70.0, 180.0], (200, 3));
+    follower_mind.partner = Some(hero);
+    let follower = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at),
+            follower_mind,
+            Walk::to(target, None, 70.0).within(100.0),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<Walk>(follower).is_none());
+    assert!(!app.world().get::<Body>(hero).unwrap().ordered());
+
+    // Case 2: riding hero in AI state 12 (`Collects`) is spared while follower's walk still ends.
+    app.world_mut()
+        .get_mut::<Body>(hero)
+        .unwrap()
+        .send_onto(at + Vec3::X * 300.0, None);
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::pickup::Collects::seeking());
+    app.world_mut()
+        .entity_mut(follower)
+        .insert(Walk::to(target, None, 70.0).within(100.0));
+    app.update();
+    assert!(app.world().get::<Walk>(follower).is_none());
+    assert!(app.world().get::<Body>(hero).unwrap().ordered());
+
+    // Case 3: non-riding NPC partner stop is skipped when the follower is in door sub-state 2/3
+    // (`mind.door.is_some() && mind.entering.is_none()`), and stops once clear of it.
+    let partner_npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at + Vec3::X * 40.0),
+            InTheWay::of(0, 0, None),
+            Mind::new(at, 0x400, (false, false), None, [70.0, 180.0], (200, 3)),
+        ))
+        .id();
+    let door = app.world_mut().spawn_empty().id();
+    let mut door_mind = Mind::new(at, 0x400, (false, false), None, [70.0, 180.0], (200, 3));
+    door_mind.partner = Some(partner_npc);
+    door_mind.door = Some(door);
+    let door_walker = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(at),
+            door_mind,
+            Walk::to(at + Vec3::X * 300.0, None, 70.0).within(100.0),
+        ))
+        .id();
+    app.update();
+    assert!(
+        app.world().get::<Walk>(door_walker).is_some(),
+        "non-riding partner stop must be skipped in AI sub-state 2/3"
+    );
+    app.world_mut().get_mut::<Mind>(door_walker).unwrap().door = None;
+    app.update();
+    assert!(app.world().get::<Walk>(door_walker).is_none());
+}

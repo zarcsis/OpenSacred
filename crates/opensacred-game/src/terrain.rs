@@ -963,9 +963,31 @@ impl Heights {
     /// change, or closed, as [`ways::change`] says.
     pub fn floored_neighbours(
         &self,
+        place: ((i32, i32), Floored),
+        floors: (usize, usize),
+        walkable: impl Fn((i32, i32), Level) -> bool,
+    ) -> Vec<((i32, i32), Floored)> {
+        self.floored_neighbours_with(place, floors, walkable, false)
+    }
+
+    /// As [`Self::floored_neighbours`], for wide walkers (`0x4F9410`; docs/re/movement.md, "The
+    /// wide walkers (`+0x399`, `0x4F9410`)"), keeping away-from-target floor changes open via
+    /// [`ways::change_wide`].
+    pub fn floored_neighbours_wide(
+        &self,
+        place: ((i32, i32), Floored),
+        floors: (usize, usize),
+        walkable: impl Fn((i32, i32), Level) -> bool,
+    ) -> Vec<((i32, i32), Floored)> {
+        self.floored_neighbours_with(place, floors, walkable, true)
+    }
+
+    fn floored_neighbours_with(
+        &self,
         (cell, (_, floor, change)): ((i32, i32), Floored),
         (start, target): (usize, usize),
         walkable: impl Fn((i32, i32), Level) -> bool,
+        wide: bool,
     ) -> Vec<((i32, i32), Floored)> {
         if change {
             return self
@@ -979,7 +1001,12 @@ impl Heights {
                 let Some((_, to)) = self.floor_change(next, floor) else {
                     return Some((next, (at, floor, false)));
                 };
-                match ways::change(start, target, floor, self.floor_number(to)) {
+                let step = if wide {
+                    ways::change_wide(start, target, floor, self.floor_number(to))
+                } else {
+                    ways::change(start, target, floor, self.floor_number(to))
+                };
+                match step {
                     ways::Change::Ordinary => Some((next, (at, floor, false))),
                     ways::Change::Taken => Some((next, (at, floor, true))),
                     ways::Change::Closed => None,

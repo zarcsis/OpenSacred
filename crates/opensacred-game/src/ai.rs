@@ -272,6 +272,17 @@ impl Mind {
         self.foe.filter(|_| self.fighting())
     }
 
+    /// Whether it is currently going to open a door (AI state 1, `0x53A170`).
+    pub(crate) fn is_opening_door(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// Whether it is walking through a door into or out of a building (AI sub-states 2 and 3,
+    /// `0x4F3356` / `0x4F34B9`; docs/re/movement.md, "Searching again (`0x4F4770`)").
+    pub(crate) fn in_door_substate(&self) -> bool {
+        self.door.is_some() && self.entering.is_none()
+    }
+
     /// Its foe `from` handed to `to`, the same creature in another entity (`spells`'
     /// changeling).
     pub(crate) fn hand_foe(&mut self, from: Entity, to: Entity) {
@@ -1071,10 +1082,12 @@ pub(crate) fn way_onto_wide(
     heights: &Heights,
 ) -> bool {
     let from = paths::cell_of(here.x, here.z);
+    let target_cell = paths::cell_of(to.x, to.y);
+    if !opensacred_rules::ways::in_world(from) || !opensacred_rules::ways::in_world(target_cell) {
+        return false;
+    }
     let floor = heights.floor_number(onto.unwrap_or(level));
-    // Not followed (#6160): 0x4FABE0 returns no way whenever the walker's or target's cell lies
-    // outside 0..6400 (0x1900) along either axis.
-    let to = opensacred_rules::ways::nearer(from, paths::cell_of(to.x, to.y), |cell| {
+    let to = opensacred_rules::ways::nearer(from, target_cell, |cell| {
         heights.walkable_on(cell, heights.on_floor(cell, floor))
     });
     let start_floor = heights.floor_number(level);

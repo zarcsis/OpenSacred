@@ -1624,6 +1624,12 @@ impl Mind {
         self.fighting
     }
 
+    /// Whether it is in melee sub-state 2 (stepped back) or 3 (fleeing) (`+0xFE`,
+    /// `0x4F5CFF`–`0x4F5E62`; docs/re/movement.md, "Searching again (`0x4F4770`)").
+    pub fn melee_substate_2_or_3(&self) -> bool {
+        self.fighting && (self.stepped || self.in_flight)
+    }
+
     /// Whether it is hostile to `other` by their sides and types (`0x549000`, [`hostile`]).
     pub fn hostile_to(&self, other: &Self) -> bool {
         hostile(self.side, self.creature, other.side, other.creature)
