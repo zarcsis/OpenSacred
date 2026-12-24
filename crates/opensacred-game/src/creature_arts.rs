@@ -793,7 +793,7 @@ pub(crate) fn stare(
         world.write_message(crate::sfx::PlayAt {
             sound: crate::sfx::Of::Id(casts::STARE_SOUND),
             point: at,
-            rate: (1.0, crate::sfx::Roll::None),
+            rate: (0.5, crate::sfx::Roll::None),
             factor: 1.0,
         });
     }
@@ -2364,5 +2364,25 @@ mod tests {
         };
         assert_eq!(run(hero_size + blade_size), 0);
         assert_eq!(run(hero_size + blade_size - 0.1), 1);
+    }
+
+    #[test]
+    fn brain_footer_stare_plays_laser_at_unity_rate_factor() {
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::sfx::PlayAt>>();
+        let starer = world
+            .spawn(GlobalTransform::from_translation(Vec3::new(
+                10.0, 0.0, 20.0,
+            )))
+            .id();
+        let target = world.spawn_empty().id();
+        stare(&mut world, (starer, target), (203, 5.0), 0);
+        let plays: Vec<_> = world
+            .resource_mut::<Messages<crate::sfx::PlayAt>>()
+            .drain()
+            .collect();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].sound, crate::sfx::Of::Id(casts::STARE_SOUND));
+        assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
     }
 }

@@ -742,7 +742,7 @@ pub struct PlayAt {
 }
 
 /// What a [`Play`] plays.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Of {
     /// A variant of a profile's group ([`Sfx::pick`]).
     Profile(u32, u8),
@@ -751,7 +751,7 @@ pub enum Of {
 }
 
 /// What a roll adds to a rate's factor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Roll {
     None,
     /// `rand() % 10` / 90.

@@ -175,11 +175,9 @@ impl Stream {
         if holds || self.timer <= TURN {
             return None;
         }
-        if crossfading {
+        if crossfading && self.timer - WAITS < TURN {
             self.timer -= WAITS;
-            if self.timer <= TURN {
-                return None;
-            }
+            return None;
         }
         // A switch that the control refuses, tried again at each frame (`0x694616`).
         if self.controlled() {
@@ -1279,26 +1277,52 @@ mod tests {
     fn a_switch_waits_for_a_crossfade_and_a_place_without_music() {
         let mut stream = Stream::default();
         stream.begin(0);
-        stream.now();
-        // A crossfade running: 20 s off, the switch where the timer is still past 180 s.
+        // A timer-driven switch past 180 s during a crossfade loses 20 s and waits.
         assert_eq!(
-            stream.frame(0.0, (true, false), (true, true, true), false),
+            stream.frame(181.0, (true, false), (true, true, true), false),
             None
         );
-        assert!((stream.timer() - (NOW - WAITS)).abs() < 1e-9);
+        assert!((stream.timer() - (181.0 - WAITS)).abs() < 1e-9);
         assert_eq!(
             stream.frame(0.0, (true, false), (false, true, true), false),
             None
         );
         assert_eq!(
-            stream.frame(0.5, (true, false), (false, true, true), false),
+            stream.frame(20.0, (true, false), (false, true, true), false),
+            Some(Phase::Ambient)
+        );
+        // A `now()` switch at 200 s goes through within a crossfade, even at dusk/night
+        // (`counts == false`) with no timer increment.
+        let mut stream = Stream::default();
+        stream.begin(0);
+        stream.now();
+        assert_eq!(
+            stream.frame(0.016, (false, false), (true, true, true), false),
+            Some(Phase::Ambient)
+        );
+        // If control or a missing ambient loop refuses a `now()` switch during a crossfade at
+        // dusk/night, the timer stays at 200 s instead of stalling at 180 s.
+        let mut stream = Stream::default();
+        stream.begin(0);
+        stream.control(true);
+        assert_eq!(
+            stream.frame(0.016, (false, false), (true, true, true), false),
+            None
+        );
+        stream.control(false);
+        assert_eq!(
+            stream.frame(0.016, (false, false), (false, true, true), false),
             Some(Phase::Ambient)
         );
         let mut stream = Stream::default();
         stream.begin(0);
         stream.now();
         assert_eq!(
-            stream.frame(0.5, (true, false), (true, true, true), false),
+            stream.frame(0.016, (false, false), (true, true, false), false),
+            None
+        );
+        assert_eq!(
+            stream.frame(0.016, (false, false), (false, true, true), false),
             Some(Phase::Ambient)
         );
         // No music where the hero stands: the loop stays, tried again at each frame.

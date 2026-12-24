@@ -1,6 +1,6 @@
 //! Footsteps: while the hero walks or runs, each footstep of the clip plays a sample of the
-//! hero's footstep profile, the variants in turn (docs/02 §10.1), through Kira (ADR-07), at the
-//! hero by its place's volume and at a rate's factor of 0.4 to 0.6, as every creature's step
+//! hero's footstep profile, picked at random (`0x4261D0`, `0x68EDDA`), through Kira (ADR-07), at
+//! the hero by its place's volume and at a rate's factor of 0.4 to 0.6, as every creature's step
 //! (`0x68EB90`, #4014).
 //!
 //! The moments of the footsteps are the first two parameters of the clip's motion in
@@ -119,7 +119,6 @@ pub struct Footsteps {
     wing_files: Vec<String>,
     wings: Vec<Handle<AudioSource>>,
     dice: Rng,
-    next: usize,
     /// The node of the clip in play and its fraction at the previous frame.
     last: Option<(AnimationNodeIndex, f32)>,
     /// The last step played and when: a step still queued after `STUCK` means there is no audio
@@ -175,7 +174,6 @@ impl Footsteps {
                 .collect(),
             wings: Vec::new(),
             dice: crate::seed::dice(12),
-            next: 0,
             last: None,
             played: None,
         })
@@ -191,11 +189,16 @@ impl Footsteps {
             wing_files: Vec::new(),
             wings: Vec::new(),
             dice: crate::seed::dice(12),
-            next: 0,
             last: None,
             played: None,
         }
     }
+}
+
+/// Picks a footstep variant index from `len` samples using the original's 8-slot cyclic pick
+/// (`0x4261D0`: `rand() % 8` wrapped over `len`).
+fn pick_step(len: usize, dice: &mut Rng) -> usize {
+    usize::try_from(dice.below(8)).unwrap_or(0) % len
 }
 
 pub fn load(mut footsteps: ResMut<Footsteps>, assets: Res<AssetServer>) {
@@ -353,8 +356,9 @@ pub fn step(
             let roll = usize::try_from(footsteps.dice.below(count)).unwrap_or(0);
             footsteps.wings[roll].clone()
         } else {
-            let samples = &footsteps.samples[group];
-            samples[footsteps.next % samples.len()].clone()
+            let len = footsteps.samples[group].len();
+            let pick = pick_step(len, &mut footsteps.dice);
+            footsteps.samples[group][pick].clone()
         };
         debug!("footstep {index} of the {gait:?} clip, group {group}, wings {winged}");
         // At the hero by its place's volume, at a rate's factor of 0.4 to 0.6 of its sample's and
@@ -368,7 +372,6 @@ pub fn step(
             .with_playback_rate(f64::from(rate))
             .handle();
         footsteps.played = Some((step, time.elapsed()));
-        footsteps.next += 1;
     }
 }
 
@@ -399,5 +402,18 @@ mod tests {
         assert!(passed(0.9, 0.1, 0.000_001));
         assert!(passed(0.9, 0.1, 0.95));
         assert!(!passed(0.9, 0.1, 0.5));
+    }
+
+    #[test]
+    fn hero_footsteps_pick_a_random_8_slot_variant_instead_of_cycling() {
+        let mut dice = Rng::of(0, 0, 12);
+        let mut reference = Rng::of(0, 0, 12);
+        let picks: Vec<usize> = (0..64).map(|_| pick_step(3, &mut dice)).collect();
+        let expected: Vec<usize> = (0..64)
+            .map(|_| usize::try_from(reference.below(8)).unwrap() % 3)
+            .collect();
+        assert_eq!(picks, expected);
+        let sequential: Vec<usize> = (0..64).map(|i| i % 3).collect();
+        assert_ne!(picks, sequential);
     }
 }

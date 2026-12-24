@@ -539,7 +539,7 @@ fn sonar(
         sounds.write(crate::sfx::Play {
             sound: crate::sfx::Of::Id(SOUND),
             at: None,
-            rate: (1.0, crate::sfx::Roll::None),
+            rate: (0.5, crate::sfx::Roll::None),
         });
     }
     for (mut ring, material, mut node, mut visibility) in &mut rings {
@@ -616,5 +616,43 @@ mod tests {
         let novice = step(2.0, 7.0);
         assert!((novice.x / novice.y + 5.0 / 9.0).abs() < 1e-3, "{novice}");
         assert!((angle(novice).to_degrees() + 151.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn sonar_plays_compass_sound_at_unity_rate_factor() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Assets<Sonar>>()
+            .add_message::<crate::sfx::Play>()
+            .insert_non_send(scripts::live_of(&[
+                (
+                    "start.luau",
+                    "local F = {}\n\
+                     F[\"StartCode\"] = function()\n\
+                       quest_compass_obj { _01 = \"TARGET\", _0B = 1 }\n\
+                       set_up_quest { _0B = 1 }\n\
+                       trigger_quest { _0B = 1 }\n\
+                       return true\n\
+                     end\n\
+                     return F",
+                ),
+                (
+                    "quests/1.luau",
+                    "local F = {}\n\
+                     F[\"QIS_Trigger1\"] = function() return true end\n\
+                     F[\"QIS_OnEnter1\"] = function() return true end\n\
+                     return F",
+                ),
+            ]))
+            .add_systems(Update, sonar);
+        app.update();
+        let plays: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .drain()
+            .collect();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].sound, crate::sfx::Of::Id(SOUND));
+        assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
     }
 }

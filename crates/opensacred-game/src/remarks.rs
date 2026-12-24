@@ -49,7 +49,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseButtonInput, MouseWheel};
 use bevy::log::debug;
 use bevy::prelude::{
-    App, AssetServer, Assets, ButtonInput, Commands, CursorMoved, Entity, GlobalTransform,
+    App, AssetServer, Assets, ButtonInput, CursorMoved, Entity, GlobalTransform,
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, MouseButton, NonSend, OnEnter,
     Plugin, Query, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, Without,
 };
@@ -67,7 +67,7 @@ use crate::hero::{self, Body};
 use crate::npcs::{Dies, Npcs};
 use crate::sfx::{self, Sfx};
 use crate::terrain::Heights;
-use crate::voices::{self, NamedLine, Speaking, Voices};
+use crate::voices::{self, NamedLine, Voices};
 use crate::{music, paths, scripts};
 
 /// A remark of the hero's, which a module asks for.
@@ -589,12 +589,11 @@ pub(crate) fn calm<'a>(
     reason = "a Bevy system takes its queries with their filters"
 )]
 fn remark(
-    mut commands: Commands,
     mut posts: MessageReader<Remark>,
     (mut remarks, mut voices, time): (ResMut<Remarks>, Option<ResMut<Voices>>, Res<Time>),
     (hero, mut sfx, played): (Option<Res<hero::Hero>>, ResMut<Sfx>, Res<Played>),
     (heroes, creatures): (
-        Query<(Entity, &GlobalTransform), With<Body>>,
+        Query<&GlobalTransform, With<Body>>,
         Query<(&GlobalTransform, &Mind), (Without<Body>, Without<Dies>)>,
     ),
     (assets, audio, mut instances, (mut named, mut sounding)): (
@@ -615,7 +614,7 @@ fn remark(
         *timer += seconds;
     }
     let now = time.elapsed_secs_f64();
-    let hero_at = heroes.single().ok().map(|(_, at)| at.translation());
+    let hero_at = heroes.single().ok().map(GlobalTransform::translation);
     for &post in posts.read() {
         // `REJECTNQ` none at the lowest sound quality (`0x6960A4`).
         if post == Remark::RejectsQuest && crate::settings::low_sound(settings.as_deref()) {
@@ -655,7 +654,7 @@ fn remark(
         if !first {
             n = remarks.dice.below(post.count());
         }
-        let (Some(hero), Ok((entity, _))) = (hero.as_ref(), heroes.single()) else {
+        let (Some(hero), Ok(_)) = (hero.as_ref(), heroes.single()) else {
             continue;
         };
         let name = match post {
@@ -725,12 +724,7 @@ fn remark(
         }
         // The hero's own, but a companion's click or equipment line.
         let hero = !matches!(post, Remark::Click { .. } | Remark::Equipment { .. });
-        named.name(
-            (&mut instances, &mut sounding),
-            Some(instance.clone()),
-            hero,
-        );
-        commands.entity(entity).insert(Speaking(instance, true));
+        named.name((&mut instances, &mut sounding), Some(instance), hero);
     }
 }
 

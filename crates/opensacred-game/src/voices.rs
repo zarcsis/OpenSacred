@@ -22,10 +22,10 @@
 //! breathes, by its sound id, after a long walk, run or stand ([`breathe`]).
 //!
 //! A voice plays at the volume of its place, lowered with the distance from the hero and panned
-//! by its side as the original places it (`sfx::placed_by`, `0x678260`); a line by name, the hero's,
-//! in the middle at the speech's level alone, as the original's (`sfx::IN_THE_MIDDLE`,
-//! `0x693FE0`, #4009); each at a rate of its sample's times 0.45 + (`rand() % 10`) / 90 + 0.5,
-//! 0.95 to 1.05 (`0x693510`, #1140).
+//! by its side as the original places it (`sfx::placed_by`, `0x678260`), at a rate of its
+//! sample's times 0.45 + (`rand() % 10`) / 90 + 0.5, 0.95 to 1.05 (`0x693510`, #1140); a line by
+//! name, the hero's, plays in the middle at the speech's level alone (`sfx::IN_THE_MIDDLE`,
+//! `0x693FE0`, #4009) and at its sample's own rate (`1.0`, `playSFX` factor `0.5`).
 //!
 //! The creatures make their idle noises (#714; docs/re/sound.md, "The idle noises"), as the sound
 //! manager's update does (`0x69B770`) at each world tick: a creature near the hero that is not
@@ -444,10 +444,10 @@ impl Speak {
     }
 }
 
-/// The line a creature speaks, while it plays, and whether it is a hero's line by name
-/// (`0x693FE0`).
+/// The profile voice line a creature speaks (`+0x34`, `MainTrack`), while it plays; lines by name
+/// (`+0xB7E0`, `Speech`) are held independently by [`NamedLine`].
 #[derive(Component)]
-pub(crate) struct Speaking(pub(crate) Handle<AudioInstance>, pub(crate) bool);
+pub(crate) struct Speaking(pub(crate) Handle<AudioInstance>);
 
 /// The line by name that plays: the sound manager's one at a time (`0x693FE0`, `+0xB7E0`), which
 /// the hero's lines by name and the dialogues' voice-overs (`talk`) share, so that each stops the
@@ -510,8 +510,8 @@ pub struct Voices {
     voices: HashMap<u32, Voice>,
     /// Until when, in the game's seconds, a sound id waits.
     waits: HashMap<u32, f64>,
-    /// When the hero last made a comment (`+0xB7E8` counts the seconds since).
-    commented: Option<f64>,
+    /// When the hero last made a comment (`+0xB7E8` counts the seconds since), reset at game start.
+    commented: f64,
     /// The idle noises of the types hostile to the hero, and of the others.
     hostile_idle: HashMap<u32, IdleNoise>,
     peaceful_idle: HashMap<u32, IdleNoise>,
@@ -556,7 +556,7 @@ impl Voices {
         Ok(Self {
             voices,
             waits: HashMap::new(),
-            commented: None,
+            commented: 0.0,
             hostile_idle: by_type(idle.hostile),
             peaceful_idle: by_type(idle.peaceful),
             dice: crate::seed::dice(3),
@@ -568,20 +568,20 @@ impl Voices {
         self.waits.get(&id).is_some_and(|&until| until > now)
     }
 
-    /// The seconds at `now` since the last comment (the clock `+0xB7E8`), endless before any.
+    /// The seconds at `now` since the last comment (the clock `+0xB7E8`), starting at 0.
     pub(crate) fn since_comment(&self, now: f64) -> f64 {
-        self.commented.map_or(f64::INFINITY, |at| now - at)
+        (now - self.commented).max(0.0)
     }
 
     /// The comments' clock set back at `now` (`+0xB7E8` to 0).
     pub(crate) fn clock_back(&mut self, now: f64) {
-        self.commented = Some(now);
+        self.commented = now;
     }
 
     /// A comment of the sound id `id` said at `now`: the comments' clock set back (`+0xB7E8`)
     /// and the id waiting `wait` seconds (`0x679120`).
     pub(crate) fn commented(&mut self, id: u32, now: f64, wait: f64) {
-        self.commented = Some(now);
+        self.commented = now;
         self.waits.insert(id, now + wait);
     }
 
@@ -677,9 +677,9 @@ impl Voices {
         (heard, hero): (Heard, HeroState),
         now: f64,
     ) -> Option<(u32, String)> {
-        let clock = self.commented.map_or(f64::INFINITY, |at| now - at);
+        let clock = self.since_comment(now);
         let (line, n) = comment(heard, hero, clock, &mut self.dice)?;
-        self.commented = Some(now);
+        self.commented = now;
         let name = line.name(creature, n)?;
         // The sixth line that a class lacks is its fifth again (by its id, `0x689199`).
         sfx.named(&name).or_else(|| {
@@ -883,7 +883,7 @@ fn speak(
         |(_, _, _, speaking, (health, _))| HeroState {
             level: health.map_or(1, |h| h.level),
             health: percent(health),
-            grunts: speaking.is_some_and(|s| !s.1 && playing(&sounding, Some(s))),
+            grunts: playing(&sounding, speaking),
         },
     );
     let mut said = Vec::new();
@@ -918,7 +918,7 @@ fn speak(
                     id,
                     file,
                     wait: None,
-                    play: Play::Interrupts,
+                    play: Play::Over,
                     named: true,
                 });
             }
@@ -960,15 +960,13 @@ fn speak(
                 id,
                 file,
                 wait: None,
-                play: Play::Interrupts,
+                play: Play::Over,
                 named: true,
             });
         }
         // The hero's cry at a critical hit, at the voice's rate's factor, before its line's own
         // test, which stops the line by name that plays, its own or a dialogue's (`0x6852B0` at
         // `0x686F4F`, `0x693FB0`).
-        let mut speaking = speaking;
-        let mut cried = false;
         if is_hero && line.group == CRITICAL_HIT {
             let cry = HERO_CRIES[usize::try_from(sfx.dice.below(2)).unwrap_or(0)];
             sounds.write(sfx::Play {
@@ -977,11 +975,7 @@ fn speak(
                 rate: (0.45, sfx::Roll::Tenths),
             });
             if named_line.plays(&sounding, &speech) {
-                let stopped = named_line.name((&mut instances, &mut sounding), None, false);
-                if speaking.is_some_and(|s| s.1 && stopped.as_ref() == Some(&s.0)) {
-                    speaking = None;
-                    cried = true;
-                }
+                named_line.name((&mut instances, &mut sounding), None, false);
             }
         }
         let creature = match (is_hero, mind) {
@@ -997,11 +991,7 @@ fn speak(
             continue;
         };
         let waiting = voices.waits.get(&id).is_some_and(|&until| until > now);
-        let play = match play(line.group, playing(&sounding, speaking), waiting) {
-            // The line by name that the cry stopped gives way.
-            Play::Plays if cried => Play::Interrupts,
-            play => play,
-        };
+        let play = play(line.group, playing(&sounding, speaking), waiting);
         if play != Play::GivesWay {
             said.push(Said {
                 speaker: line.speaker,
@@ -1052,24 +1042,32 @@ fn speak(
                 id,
                 file,
                 wait: None,
-                play: Play::Interrupts,
+                play: Play::Over,
                 named: true,
             });
         }
     }
+    let mut started: HashMap<Entity, Handle<AudioInstance>> = HashMap::new();
     for line in said {
         let Ok((at, _, _, speaking, _)) = speakers.get(line.speaker) else {
             continue;
         };
-        match line.play {
-            Play::GivesWay => continue,
-            Play::Plays if playing(&sounding, speaking) => continue,
-            Play::Plays | Play::Over => {}
-            Play::Interrupts => {
-                if let Some(speaking) = speaking {
-                    sounding.stop(&speaking.0);
-                    if let Some(mut old) = instances.get_mut(&speaking.0) {
-                        old.stop(AudioTween::default());
+        if !line.named {
+            let current = started
+                .get(&line.speaker)
+                .or_else(|| speaking.map(|s| &s.0));
+            match line.play {
+                Play::GivesWay => continue,
+                Play::Plays if current.is_some_and(|handle| sounding.sounds(handle, &*audio)) => {
+                    continue;
+                }
+                Play::Plays | Play::Over => {}
+                Play::Interrupts => {
+                    if let Some(handle) = current {
+                        sounding.stop(handle);
+                        if let Some(mut old) = instances.get_mut(handle) {
+                            old.stop(AudioTween::default());
+                        }
                     }
                 }
             }
@@ -1078,7 +1076,7 @@ fn speak(
         if !sfx::within_reach(at.translation(), listener) {
             continue;
         }
-        let rate = rate(sfx.roll(10), 0.0);
+        let rate = line_rate(line.named, &mut sfx);
         // A line by name in the middle at the speech's level alone (#4009; music kept at its
         // level, docs/decisions/sound.md, "Music kept under lines by name"), the others placed at
         // their speaker.
@@ -1117,18 +1115,21 @@ fn speak(
             "voices: {} speaks {}, at {volume:.2}, panned {pan:.2}, at a rate of {rate:.2}",
             line.speaker, line.id
         );
-        // A line by name stops the one that plays, a dialogue's voice-over too.
+        // A line by name stops the one that plays, a dialogue's voice-over too, without touching
+        // the creature's profile voice channel (`Speaking`, `+0x34`).
         if line.named {
-            named_line.name(
-                (&mut instances, &mut sounding),
-                Some(instance.clone()),
-                true,
-            );
+            named_line.name((&mut instances, &mut sounding), Some(instance), true);
+        } else {
+            started.insert(line.speaker, instance.clone());
+            commands.entity(line.speaker).insert(Speaking(instance));
         }
-        commands
-            .entity(line.speaker)
-            .insert(Speaking(instance, line.named));
     }
+}
+
+/// The playback rate of a voice line: lines by name (`0x693FE0`) play at `1.0` (`playSFX` factor
+/// `0.5`) without consuming `sfx`'s dice, while profile voices roll `0.95` to `1.05` (`0x693510`).
+fn line_rate(named: bool, sfx: &mut Sfx) -> f32 {
+    if named { 1.0 } else { rate(sfx.roll(10), 0.0) }
 }
 
 /// The rate of a line or an idle noise, of its sample's: `playSFX`'s factor, 0.45 + `roll` / 90
@@ -1414,7 +1415,6 @@ fn flight(
     ),
     heroes: Query<
         (
-            Entity,
             &Body,
             &GlobalTransform,
             &crate::fight::Health,
@@ -1450,8 +1450,7 @@ fn flight(
     ),
     (time, mut most_engaged): (Res<Time>, ResMut<Engaged>),
 ) {
-    let (Some(hero), Ok((entity, body, at, health, (striking, rides)))) = (hero, heroes.single())
-    else {
+    let (Some(hero), Ok((body, at, health, (striking, rides)))) = (hero, heroes.single()) else {
         return;
     };
     let now = time.elapsed_secs_f64();
@@ -1541,7 +1540,7 @@ fn flight(
     state.at = (at_now + 1) % state.engaged.len();
     let most = state.engaged.iter().copied().max().unwrap_or(0);
     most_engaged.0 = most;
-    let clock = voices.commented.map_or(f64::INFINITY, |at| now - at);
+    let clock = voices.since_comment(now);
     // More flee than 0.6 of the most engaged: `fleeing > 0.6·most`, in whole numbers.
     if fleeing == 0 || 10 * fleeing <= 6 * most || clock <= 20.0 || voices.dice.below(5) != 0 {
         return;
@@ -1569,23 +1568,21 @@ fn flight(
     if named || voices.waits.get(&id).is_some_and(|&until| until > now) {
         return;
     }
-    // A line by name in the middle, at the speech's level alone (#4009).
+    // A line by name in the middle, at the speech's level alone (#4009), at its sample's own rate
+    // (`0x693FE0`).
     let (volume, pan) = sfx::IN_THE_MIDDLE;
     debug!("voices: the hero sees {fleeing} of {most} foes flee, {id}");
-    voices.commented = Some(now);
+    voices.commented = now;
     voices.waits.insert(id, now + 60.0);
-    let rate = rate(sfx.roll(10), 0.0);
     let sample = sfx.sample(id, file, &assets);
     let instance = audio
         .play_noted(sample.clone(), &played)
         .miles(volume, pan)
-        .with_playback_rate(f64::from(rate))
         .handle();
-    sounding.keep::<Speech>(&instance, &sample, f64::from(rate), now);
-    // No line by name plays: the slot only takes it, the hero's.
-    named_line.0 = Some(instance.clone());
+    sounding.keep::<Speech>(&instance, &sample, 1.0, now);
+    // No line by name plays: the slot only takes it, the hero's, without touching `Speaking`.
+    named_line.0 = Some(instance);
     named_line.1 = true;
-    commands.entity(entity).insert(Speaking(instance, true));
 }
 
 /// How long the hero walks or runs before it breathes hard, and stands before it breathes, in
@@ -1861,7 +1858,14 @@ fn idle(
             "voices: {creature} makes the idle noise {id} of the group {group}, at {near:.2}, \
              panned {pan:.2}, at a rate of {rate:.2}"
         );
-        commands.entity(creature).insert(Speaking(instance, false));
+        commands.entity(creature).insert(Speaking(instance));
+    }
+}
+
+/// Resets the hero's comments clock (`+0xB7E8`) to 0 whenever a game begins.
+fn reset_clock(mut voices: Option<ResMut<Voices>>, time: Res<Time>) {
+    if let Some(voices) = voices.as_deref_mut() {
+        voices.clock_back(time.elapsed_secs_f64());
     }
 }
 
@@ -1889,7 +1893,10 @@ impl Plugin for VoicesPlugin {
             .add_message::<BattleCry>()
             .add_message::<NotMine>()
             .init_resource::<NamedLine>()
-            .add_systems(bevy::prelude::OnEnter(crate::game::AppState::InGame), names)
+            .add_systems(
+                bevy::prelude::OnEnter(crate::game::AppState::InGame),
+                (names, reset_clock),
+            )
             .add_systems(Update, (dies, speak).chain().in_set(Unpaused))
             .init_resource::<Engaged>()
             .add_systems(
@@ -2336,7 +2343,7 @@ mod tests {
         let mut voices = Voices {
             voices: HashMap::new(),
             waits: HashMap::new(),
-            commented: None,
+            commented: 0.0,
             hostile_idle: HashMap::from([(512, noise(512, 2))]),
             peaceful_idle: HashMap::from([(560, noise(560, 2)), (677, noise(677, 1))]),
             dice: Rng::of(0, 0, 3),
@@ -2375,7 +2382,7 @@ mod tests {
                 (76, voice(76, Vec::new())),
             ]),
             waits: HashMap::new(),
-            commented: None,
+            commented: 0.0,
             hostile_idle: HashMap::new(),
             peaceful_idle: HashMap::new(),
             dice: Rng::of(0, 0, 3),
@@ -2418,5 +2425,208 @@ mod tests {
         assert_eq!(Speak::hit(target, 26, 100).group, NORMAL_HIT);
         assert_eq!(Speak::hit(target, 25, 100).group, CRITICAL_HIT);
         assert_eq!(Speak::hit(target, 10, 52).group, CRITICAL_HIT);
+    }
+
+    #[test]
+    fn named_lines_play_at_unity_rate_without_pitch_jitter() {
+        let mut sfx = Sfx::new(&opensacred_data::sound::Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        });
+        assert_eq!(line_rate(true, &mut sfx), 1.0);
+        for _ in 0..32 {
+            let r = line_rate(false, &mut sfx);
+            assert!((0.95..=1.05).contains(&r), "{r}");
+        }
+    }
+
+    #[test]
+    fn comments_clock_starts_at_zero_and_resets_on_entering_in_game() {
+        let mut voices = Voices {
+            voices: HashMap::new(),
+            waits: HashMap::new(),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::new(),
+            dice: Rng::of(0, 0, 3),
+        };
+        assert_eq!(voices.since_comment(0.0), 0.0);
+        // At t = 0 s, NOARMOR (400 s) and fight comments (> 10 s) do not fire.
+        let sfx = Sfx::new(&opensacred_data::sound::Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        });
+        let heard = Heard {
+            group: NORMAL_HIT,
+            hero: false,
+            kind: 76,
+            marked: true,
+            level: 1,
+            foe: None,
+        };
+        let state = HeroState {
+            level: 1,
+            health: 100,
+            grunts: true,
+        };
+        assert!(voices.comment(&sfx, 1, (heard, state), 0.0).is_none());
+        // Entering InGame at t = 500 s resets the comments clock so menu time does not count.
+        let mut world = World::new();
+        world.insert_resource(voices);
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(500));
+        world.insert_resource(time);
+        world.run_system_cached(reset_clock).unwrap();
+        assert_eq!(world.resource::<Voices>().since_comment(500.0), 0.0);
+    }
+
+    #[test]
+    fn lines_by_name_keep_unity_rate_and_preserve_hero_profile_grunts() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::{Profile, Sound, SoundName};
+        let mut names = Vec::new();
+        let mut samples = vec![101];
+        for i in 1..=11u32 {
+            let id = 1000 + i;
+            samples.push(id);
+            names.push(SoundName {
+                id,
+                name: format!("SOUND_FX_HITENEMY_{i:02}_SERA"),
+            });
+        }
+        for i in 1..=10u32 {
+            let id = 1100 + i;
+            samples.push(id);
+            names.push(SoundName {
+                id,
+                name: format!("SOUND_FX_BATTLECRY_{i:02}_SERA"),
+            });
+        }
+        for i in 1..=6u32 {
+            let id = 1200 + i;
+            samples.push(id);
+            names.push(SoundName {
+                id,
+                name: format!("SOUND_FX_NOTMYITEM{i:02}_SERA"),
+            });
+        }
+        let sound = Sound {
+            samples,
+            profiles: vec![Profile {
+                slot: 1000,
+                name: "hero".into(),
+                groups: vec![vec![], vec![101]],
+            }],
+            music: Vec::new(),
+            names,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioInstance>()
+        .init_asset::<bevy_kira_audio::prelude::AudioSource>()
+        .insert_resource(AudioChannel::<MainTrack>::default())
+        .insert_resource(AudioChannel::<Speech>::default())
+        .insert_resource(Sfx::new(&sound))
+        .insert_resource(sfx::Listener::default())
+        .init_resource::<sfx::Placed>()
+        .init_resource::<NamedLine>()
+        .insert_resource(Sounding::new(true))
+        .init_resource::<Played>()
+        .insert_resource({
+            let mut hero = hero::Hero::new(
+                String::new(),
+                [String::new(), String::new(), String::new()],
+                Vec3::ZERO,
+            );
+            hero.creature = 1;
+            hero
+        })
+        .insert_resource(Voices {
+            voices: HashMap::from([(
+                1,
+                Voice {
+                    creature: 1,
+                    profiles: vec![1000],
+                    rolls: [1, 1, 1, 1],
+                    wait: 0.0,
+                    casts: Vec::new(),
+                    faints: Vec::new(),
+                },
+            )]),
+            waits: HashMap::new(),
+            commented: 0.0,
+            hostile_idle: HashMap::new(),
+            peaceful_idle: HashMap::new(),
+            dice: Rng::of(0, 0, 3),
+        })
+        .add_message::<Speak>()
+        .add_message::<BattleCry>()
+        .add_message::<NotMine>()
+        .add_message::<sfx::Play>()
+        .add_systems(Update, speak);
+        // Advance time past the 10 s HITENEMY comment cooldown.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(30));
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                GlobalTransform::default(),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+            ))
+            .id();
+        // Start a hero profile grunt (ATTACK) on MainTrack.
+        app.world_mut().write_message(Speak {
+            speaker: hero,
+            group: ATTACK,
+        });
+        app.update();
+        let grunt = app.world().get::<Speaking>(hero).unwrap().0.clone();
+        let grunt_rate = app.world().resource::<Sounding>().rate_of(&grunt).unwrap();
+        assert!((0.949..=1.051).contains(&grunt_rate), "{grunt_rate}");
+        assert!(
+            app.world()
+                .resource::<Sounding>()
+                .sounds(&grunt, app.world().resource::<AudioChannel<MainTrack>>())
+        );
+        // Fire BattleCry and NotMine (both named lines on Speech): grunt must remain intact on
+        // Speaking/MainTrack, and each named line must run at 1.0x rate.
+        app.world_mut()
+            .write_message(BattleCry { hero, sure: true });
+        app.update();
+        let cry = app.world().resource::<NamedLine>().0.clone().unwrap();
+        assert_eq!(app.world().resource::<Sounding>().rate_of(&cry), Some(1.0));
+        assert_eq!(app.world().get::<Speaking>(hero).unwrap().0, grunt);
+        assert!(
+            app.world()
+                .resource::<Sounding>()
+                .sounds(&grunt, app.world().resource::<AudioChannel<MainTrack>>())
+        );
+        app.world_mut().write_message(NotMine { level: false });
+        app.update();
+        let refusal = app.world().resource::<NamedLine>().0.clone().unwrap();
+        assert_ne!(refusal, cry);
+        assert_eq!(
+            app.world().resource::<Sounding>().rate_of(&refusal),
+            Some(1.0)
+        );
+        assert_eq!(app.world().get::<Speaking>(hero).unwrap().0, grunt);
+        assert!(
+            app.world()
+                .resource::<Sounding>()
+                .sounds(&grunt, app.world().resource::<AudioChannel<MainTrack>>())
+        );
     }
 }

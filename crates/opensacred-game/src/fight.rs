@@ -1080,6 +1080,7 @@ pub(crate) fn resolve(
             (&around, &mut lusts),
             &mut signs.remarks,
         );
+        let health_before = health.current;
         let rare = rare_of(&strike, attributes.0, &around);
         let damage = rare_effects(
             &mut commands,
@@ -1101,7 +1102,7 @@ pub(crate) fn resolve(
             &mut commands,
             &strike,
             (&landed, damage, rolls),
-            &health,
+            (&health, health_before),
             (&around, &mut dice.0),
             &mut signs,
         );
@@ -2335,13 +2336,14 @@ fn take_health(
 /// which leaves its swing or its walk and stands, held for half a second (`0x56D70A`–`0x56D750`),
 /// the burning light's sparks at its neck the while (816, `0x56D739`; #3081); the Dwarf's frenzy,
 /// which his landed strike raises while his 1082's effect holds (`0x56DC09`); the struck one's
-/// bar; its line, where the hit did damage, unless it falls (`0x532161`, #711) or the hit is an
-/// object's (`0x5320D2`, #3471); and the damage's number over it.
+/// bar; its line, where the hit did damage (even on a killing blow, using pre-hit health for
+/// `CRITICALHIT`, `0x532161`, #711), unless the hit is an object's (`0x5320D2`, #3471); and the
+/// damage's number over it.
 fn show(
     commands: &mut Commands,
     strike: &Strike,
     (landed, damage, rolls): (&opensacred_rules::fight::Landed, u32, WoundRolls),
-    health: &Health,
+    (health, health_before): (&Health, u32),
     (around, dice): (&Around, &mut Rng),
     signs: &mut Signs,
 ) {
@@ -2396,10 +2398,10 @@ fn show(
         shooter: shooter(hit),
         through: Some(landed.through),
     });
-    if damage > 0 && health.current > 0 && !hit.object {
+    if damage > 0 && !hit.object {
         signs.lines.write(crate::voices::Speak::hit(
             hit.target,
-            health.current,
+            health_before,
             health.most,
         ));
     }
