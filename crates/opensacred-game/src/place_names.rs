@@ -15,8 +15,10 @@
 //! pixel, wrapped every 512 pixels, times the glyph's coverage; nothing behind the letters.
 //!
 //! The glyphs are hinted and their advances whole at the font's size, as GDI's cells are; the
-//! arc's angle takes no kerning in the original either. A glyph's cell is its advance across, the
-//! font 3's line of 25 up ([`LINE`], #3422; **hypothesis**: no margin beside the advance).
+//! arc's angle takes no kerning in the original either. The original's glyph cell (`0x64E1D0`) is
+//! its whole-pixel extent plus 2 (stepped `cell − 1` between glyphs, docs/re/interface.md, "The
+//! wrapped texts' lines (`cFontTTF2`)") and font 3's line is 25 up ([`LINE`]); this rasteriser
+//! steps each glyph by its rounded advance across.
 //!
 //! [`line()`] writes a text upright the same way, white and on no arc, for `info_lines` (#2499).
 

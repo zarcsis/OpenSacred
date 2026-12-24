@@ -130,7 +130,8 @@ pub struct Graphics {
     pub detail: u8,
     /// The original's `FSAA_FILTER`, on as the installation's: its client's ground tiles' texture
     /// inset against the anti-aliasing's seams, which the game's ground does not show, so kept
-    /// for the window alone (`0x81C870`; docs/decisions/interface.md).
+    /// for the window alone (`0x81C870`; docs/decisions/interface.md, "Options' FSAA filter and
+    /// data flow change nothing").
     pub fsaa_filter: bool,
     /// Whether the screen quakes and jolts (the weather's kinds 7 and 12, docs/re/weather.md),
     /// the earthquake's sound with them, the original's `SCREEN_QUAKE` of `Settings.cfg`, on as
@@ -199,7 +200,8 @@ pub enum Collect {
 #[serde(default)]
 pub struct Network {
     /// The original's `NETWORK_SPEEDSETTINGS`: 2 for DSL, cable or a LAN, as the installation's,
-    /// and 1 for a modem.
+    /// and 1 for a modem (docs/decisions/interface.md, "Options' FSAA filter and data flow change
+    /// nothing").
     pub speed: NetworkSpeed,
 }
 
@@ -239,8 +241,9 @@ impl Default for Movies {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Gameplay {
-    /// Whether the scripts' `AutoSave`s save the game (`saves`, #1989), the original's `AUTOSAVE`
-    /// of `Settings.cfg`, off as it writes it where the file lacks it (`0x81B6F0`).
+    /// Whether the scripts' `AutoSave`s save the game (`saves`), the original's `AUTOSAVE` of
+    /// `Settings.cfg`, off from the first test as it writes it where the file lacks it
+    /// (`0x81B6F0`; docs/decisions/interface.md, "Autosave off from the first test").
     pub autosave: bool,
     /// Whether the creatures bleed as they die (`blood_fountains`, #1964; their bodies' puddles,
     /// `bodies`, #2516; a burst's body parts, `body_parts`, #1935) and a blow's bleed leaves its

@@ -48,13 +48,14 @@
 //! (#2888); the scripts' traps as they stand, the fields of pills and the fences of lightning
 //! (#3450); and the scripts' gold arrows (#3456).
 //!
-//! The quick save (#1988): F9 and Control+Z save the game as `QUICKSAVE` in the slot 0's file
-//! `GAME00` where the interface allows a save ([`allowed`]), F8 and Control+X load it. The
-//! scripts' autosave (#1989): an `AutoSave` saves the game into the first free slot, named by its
-//! number's text, where `[gameplay] autosave` is on ([`autosave`]). The console's `save NAME`
-//! saves as the window does (#4019): into the slot whose save is named NAME, else the first free
-//! one ([`save`]), and its `load NAME` loads that slot ([`load_named`]). Each takes the save's
-//! picture first and waits for it ([`waited`]).
+//! The quick save: F9 and Control+Z both save the game as `QUICKSAVE` in the slot 0's file
+//! `GAME00` where the interface allows a save ([`allowed`]; docs/decisions/interface.md, "Quick
+//! save named alike by both keys"), F8 and Control+X load it. The scripts' autosave: an `AutoSave`
+//! saves the game into the first free slot, named by its number's text, where `[gameplay]
+//! autosave` is on ([`autosave`]). The console's `save NAME` saves as the window does (#4019):
+//! into the slot whose save is named NAME, else the first free one ([`save`]), and its `load NAME`
+//! loads that slot ([`load_named`]). Each takes the save's picture first and waits for it
+//! ([`waited`]).
 //!
 //! The saves' window (#1990, `saves_window`) lists the slots' files with their pictures
 //! ([`slots`]) and erases one ([`erase`]). The character of a hero of the heroes' folder is put
@@ -2251,8 +2252,8 @@ fn refit(
     }
 }
 
-/// The quick save's name and its file, the slot 0 (`cEngine_receiveEvent`, `0x618E3A`), which F8
-/// loads.
+/// The quick save's name and its file, the slot 0 (`cEngine_receiveEvent`, `0x618E3A`;
+/// docs/decisions/interface.md, "Quick save named alike by both keys"), which F8 loads.
 pub const QUICK_SAVE: &str = "QUICKSAVE";
 const QUICK_FILE: &str = "GAME00";
 
@@ -2271,9 +2272,10 @@ pub(crate) fn free_slot(dir: &Path) -> String {
 pub struct AutoSaves(pub Vec<u32>);
 
 /// Saves the game where the scripts ran an `AutoSave` and the autosave is on (`[gameplay]
-/// autosave`, the original's `AUTOSAVE`, `0x81B6F0`): into the first free slot, named by the text
-/// of its number (`cEngine::save`, `0x619BF0`), whatever windows show, as the record asks the
-/// engine without the autosave's test of the interface (`0x618FA0`).
+/// autosave`, the original's `AUTOSAVE`, `0x81B6F0`; docs/decisions/interface.md, "Autosave off
+/// from the first test"): into the first free slot, named by the text of its number
+/// (`cEngine::save`, `0x619BF0`), whatever windows show, as the record asks the engine without the
+/// autosave's test of the interface (`0x618FA0`).
 fn autosave(world: &mut bevy::prelude::World) {
     let numbers = std::mem::take(&mut world.resource_mut::<AutoSaves>().0);
     let Some(&number) = numbers.last() else {

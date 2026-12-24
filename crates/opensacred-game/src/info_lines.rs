@@ -26,8 +26,9 @@ const SHADER: &str = "embedded://opensacred_game/info_glow.wesl";
 /// How far down the screen the first line's top lies, in the original's pixels (`0x723020`: its
 /// rectangle at 170 of the 1024 × 768 screen, 32 high).
 const TOP: f32 = 170.0;
-/// How long a line holds before it fades, in seconds: `CHAT_DELAY` of `Settings.cfg`, 8 where it
-/// has none (`0x81C1B0`, `0x9E4D30`).
+/// How long a line holds before it fades, in seconds: fixed at 8 s rather than reading `CHAT_DELAY`
+/// from `Settings.cfg` (`0x81C1B0`, `0x9E4D30`; docs/decisions/interface.md, "Info lines held for
+/// 8 seconds").
 const HOLDS: f32 = 8.0;
 /// The glow's colour at its height, of 255 (`0x8971C4`, `0x890F18`, `0x890DC8`), and how far
 /// about the glyphs its copies reach, in pixels (`0x7232E7`–`0x723535`).
@@ -161,6 +162,7 @@ fn add(
             ))
             .id()
     });
+    // Not followed (#6307): cUI_TextLines::add wraps lines wider than 1,024 px into separate entries (0x7237D0).
     for text in texts.iter().flat_map(|text| text.lines()) {
         let Some((size, image)) = crate::place_names::line(font, text.trim(), scale) else {
             continue;
@@ -246,6 +248,7 @@ fn run(
     ),
 ) {
     let dt = real.delta_secs();
+    // Not followed (#6308): info lines also hide while in-game cUI_Character (+0xD0, pause::Exporting::Shown) shows (0x758ED0).
     let hidden = map.is_some_and(|map| map.shown) || listing.is_some() || draft.is_some();
     for mut visibility in &mut columns {
         visibility.set_if_neq(if hidden {

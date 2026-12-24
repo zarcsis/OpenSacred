@@ -653,8 +653,9 @@ pub fn skill_effects(
                     (40 * ftol(y) - 20).to_string(),
                 ),
                 // The share of the smith's price that the Dwarf asks, from the price's own
-                // factor, where the original prints that factor as a per cent, 1.27 % for 127 %
-                // (docs/decisions/interface.md, "Smithing's cost as a share of the price").
+                // factor, where the original prints that factor as a per cent, 1.25% for 125.00%
+                // at level 1 (1.27% for 126.58% at level 0; docs/decisions/interface.md,
+                // "Smithing's cost as a share of the price").
                 EffectLine::Colon(
                     text("UI_TOOLTIP_SCHMIEDEN_COST"),
                     format!("{:5.2}%", 100.0 * crate::smith::dwarf_price_factor(level)),

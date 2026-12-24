@@ -8,12 +8,11 @@
 //! `tooltip::lines::OPPONENTS`), and the effect 852's line is its text `SCHRECKEN_NEU` of the
 //! terror's base per cent by the difficulty, its value and the highest level it fells
 //! (`0x55E5E0` at `0x55F1B6`, `opensacred_rules::fight::Rules::terror_base` and
-//! `terror_threshold`; #3100).
+//! `terror_threshold`).
 //!
 //! A rare effect's per cent is the share of its rolls that hold, as its code rolls them
-//! (`opensacred_rules::fight::rare_odds`, #1796), where the original's list truncates the chance
-//! of the item's whole value, which tells 4 % for a stun that holds in 5 % of the strikes; the
-//! magic defence's (858) has none, its chance being the caster's.
+//! (`opensacred_rules::fight::rare_odds`; docs/decisions/interface.md, "Rare effects' odds in the
+//! bonuses list"); the magic defence's (858) has none, its chance being the caster's.
 
 use opensacred_data::tables::EffectChance;
 use opensacred_rules::fight::{self, Listed};
@@ -88,7 +87,8 @@ fn ftol(x: f64) -> i64 {
 
 /// The list's text of the entries `list`, the rare effects' chances of `chances`: a line each,
 /// coloured by the tags of the game's texts, none of an entry against a class of opponents that
-/// counts nowhere (`opensacred_rules::fight::counts_against_class`, #3485).
+/// counts nowhere (`opensacred_rules::fight::counts_against_class`; docs/decisions/interface.md,
+/// "Bonus lines of what the code applies").
 pub(crate) fn text(list: &[Listed], words: &Words, chances: &[EffectChance]) -> String {
     list.iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
@@ -123,7 +123,8 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         .iter()
         .find(|chance| chance.effect == e)
         .map_or(fight::RARE, |chance| [chance.a, chance.b, chance.most]);
-    // The share of the effect's rolls of `faces` faces that hold, to a tenth.
+    // The share of the effect's rolls of `faces` faces that hold, to a tenth
+    // (docs/decisions/interface.md, "Rare effects' odds in the bonuses list").
     let odds = |name: String, faces: u32| {
         let odds = fight::rare_odds(listed.value, params, faces);
         format!("{name}: {v:+} ({})", per_cent(odds))
@@ -210,7 +211,8 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         867 => per_cent_of(1135),
         868 => odds(words.of("UI_RARE_ALCHEMIE"), fight::ALCHEMY_FACES),
         // The trap of the flyers: the chance that a swooping flyer's pass at the hero cages it, of
-        // the faces of the roll's 101 below the value (#3597).
+        // the faces of the roll's 101 below the value (docs/decisions/interface.md, "Bonus lines
+        // of what the code applies").
         fight::CAGING => format!(
             "{}: {v:+} ({})",
             words.n(1150),

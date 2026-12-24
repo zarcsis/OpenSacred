@@ -305,13 +305,14 @@ const ITEM_LINES: usize = opensacred_rules::quests::LINES;
 const CLOSES: u32 = 7104;
 const TURNS: u32 = 7106;
 
-/// The book's fonts (the table `0xA1CDB4`): 6, Carolingia 18, for the titles and the counts; 5,
-/// Carolingia 16, for a main quest's row; 1, AntiquaSSK 13, for a side quest's row and the text.
-/// Their sizes here, at which their words are about the original's width, their lines, the
-/// height of an 'A' of the original's (**measured**: the text's lines 20 apart, the right page's
-/// one line of title making its text start 8 lower), and how much lower than Bevy sets them the
-/// original sets its letters in their lines (**measured** by the frames of #1560). And 7,
-/// AntiquaSSK 8, for the game history's legend and labels (#1613), at the same scale.
+/// The book's fonts (the table `0xA1CDB4`; docs/decisions/interface.md, "Wrapped lines by Bevy's
+/// glyphs"): 6, Carolingia 18, for the titles and the counts; 5, Carolingia 16, for a main
+/// quest's row; 1, AntiquaSSK 13, for a side quest's row and the text. Their sizes here, at which
+/// their words are about the original's width, their lines, the height of an 'A' of the
+/// original's (**measured**: the text's lines 20 apart, the right page's one line of title making
+/// its text start 8 lower), and how much lower than Bevy sets them the original sets its letters
+/// in their lines. And 7, AntiquaSSK 8, for the game history's legend and labels, at the same
+/// scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Style {
     Title,

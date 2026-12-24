@@ -97,7 +97,8 @@ type Place = (Said, [f32; 3]);
 const OPENS: Said = Original("9900");
 
 /// The boxes of each mode (the places' tables from `0x17EE9D8` to `0x17EEBB8`, the texts' lists
-/// from `0x9EC534` to `0x9EC5C8`), the world's but its first left to the keys' list.
+/// from `0x9EC534` to `0x9EC5C8`), all of the world's (including `9900`) left to the keys' list
+/// (docs/decisions/interface.md, "Help in the world lists every key").
 const INVENTORY: [Place; 9] = [
     (OPENS, [20.0, 80.0, 180.0]),
     (Original("9920"), [215.0, 20.0, 430.0]),
@@ -232,6 +233,7 @@ pub(crate) fn choose(
     (mut mode, mut help): (ResMut<Mode>, ResMut<Help>),
     mut was: Local<(bool, bool)>,
 ) {
+    // Not followed (#6306): help mode hides while in-game cUI_Character (+0xD0, pause::Exporting::Shown) shows (0x758ED0).
     let open = Open {
         covered: !covers.is_empty() || listing.is_some() || draft.is_some(),
         world_map: map.is_some_and(|map| map.shown),
@@ -306,6 +308,8 @@ fn spawn(
                     if let Some((first, _)) = runs.first_mut() {
                         *first = first.trim_start().to_owned();
                     }
+                    // Wrapped and justified by Bevy's glyphs (docs/decisions/interface.md,
+                    // "Wrapped lines by Bevy's glyphs").
                     panel
                         .spawn((
                             Text::default(),

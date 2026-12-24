@@ -7,8 +7,9 @@
 //! 9961 with the experience into the level and the level's span, six wide each, centred 24 left of
 //! the bar's corner (`0x6D7B80`).
 //!
-//! The buttons' and the belt's texts end in the original's fixed key in brackets; since #1980 it
-//! names the action's keys of `controls.toml` instead (`controls::Controls::keyed`).
+//! The buttons' and the belt's texts name the action's keys of `controls.toml` instead of the
+//! original's fixed keys (`controls::Controls::keyed`; docs/decisions/interface.md, "Tooltips name
+//! the keys in force").
 //!
 //! Since #1698 the column's "+" shows the hero's list of bonuses (`bonus_list`).
 //!
@@ -200,6 +201,7 @@ fn tips(
                 column_control(&images, at, entries.len() + 1, horse)
             })
     };
+    // Not followed (#6304): style bit 1 refreshes dynamic tooltips (health, experience, mount, bonuses, art slots) each frame while hovered (0x6E8876, 0x6D7B80).
     let (gone, due) = rest.step(over.map(Control::number), time.elapsed_secs());
     if gone && showing.take().is_some() {
         for tip in &tips {

@@ -122,7 +122,8 @@ const LETTERS: [(Action, u8, bool); 5] = [
 /// the right button on a potion of the grid: the hero drinks the potion (`0x612FA0`, `0x54AA80`).
 /// The right button on a slot of the kinds 1, 2 or 4, or B for the kind 1: its potion, chosen as
 /// for the hero, goes to the hero's follower of the lowest most health among those below 99 % of
-/// their health, who drinks it (#1313). What the drink does goes by the potion's kind (#1353).
+/// their health, who drinks it. What the drink does goes by the potion's kind; the belt is always
+/// shown (docs/decisions/interface.md, "Potions' belt always shown").
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,

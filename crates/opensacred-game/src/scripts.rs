@@ -923,6 +923,7 @@ impl Live {
     /// The scripts of `runtime` taking on the state `started` left.
     fn new(runtime: Runtime, started: Started) -> Self {
         runtime.mark_done(started.done);
+        // Not followed (#6301): 0xAB44AC keeps StartCode type-39 order for multi-function triggers and accepts runtime MoveOver entries (0x4C5DB0, 0x4915A0).
         let mut triggered: HashMap<String, Vec<String>> = HashMap::new();
         for name in runtime.index().functions.keys() {
             if let Some((_, trigger)) = quests::trigger_function(name) {
@@ -1056,7 +1057,8 @@ impl Live {
 
     /// Where the world map's icons and the quest book's picture show the quest `quest`'s target
     /// of the cell `target`: in a hidden sector, the way into it, as the original's markers write
-    /// it into the quest's entry (`0x4A61A1`, #3419); else the target.
+    /// it into the quest's entry (`0x4A61A1`, docs/decisions/interface.md, "Every quest in a
+    /// dungeon shown at its way in"); else the target.
     pub fn shown_at(
         &self,
         target: paths::Cell,

@@ -1026,6 +1026,7 @@ fn spawn(
     at: Vec2,
     (lines, sockets): (&[Line], &[u8]),
 ) -> (Entity, Option<Entity>) {
+    // Not followed (#6305): style bit 0x8000 switches tooltips (bonuses list 0x8009, set list 0x808B) beyond 700 chars to font 7 (0x75B390, 0x6D7B80).
     let font = assets.load_tracked(FONT);
     let row_size = sockets_size(sockets.len());
     let panel = commands
@@ -1464,6 +1465,7 @@ pub(crate) fn spawn_tip_in(
     (text, centre): (&str, Vec2),
     frame: Frame,
 ) -> Entity {
+    // Not followed (#6305): style bit 0x8000 switches tooltips (bonuses list 0x8009, set list 0x808B) beyond 700 chars to font 7 (0x75B390, 0x6D7B80).
     let font = TextFont {
         font: assets.load_tracked(FONT).into(),
         font_size: FontSize::Px(FONT_SIZE),
@@ -1556,6 +1558,7 @@ pub(crate) fn spawn_lines_tip_in(
     (lines, centre): (&[Line], Vec2),
     frame: Frame,
 ) -> Entity {
+    // Not followed (#6305): style bit 0x8000 switches tooltips (bonuses list 0x8009, set list 0x808B) beyond 700 chars to font 7 (0x75B390, 0x6D7B80).
     let font = assets.load_tracked(FONT);
     let panel = commands
         .spawn((

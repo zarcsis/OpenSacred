@@ -142,16 +142,16 @@ pub const ADDED: [Added; 8] = [
         text: "The women are home again, safe in their village.",
     },
     // Set 22's potions at 5 pieces: the share of a slain foe's drops of no type that are a potion
-    // (`opensacred_rules::set_bonuses::Told::Potions`; the maintainer's decision of 2026-11-02,
-    // #1727).
+    // (`opensacred_rules::set_bonuses::Told::Potions`; docs/decisions/interface.md, "Set list of
+    // what the code applies").
     Added {
         name: opensacred_data::text::SET_POTIONS,
         text: "Chance of a potion in a slain foe's drop",
     },
     // Set 58's line at 6 pieces, which the original's list names by a key of no string
     // (`0x571710`'s `{K:UI_SET_FLUCHT}`): a wounded foe that would flee the wearer is struck
-    // down (`opensacred_rules::set_bonuses::Told::StrikesFleeing`; the maintainer's choice of
-    // 2026-11-11, #2559).
+    // down (`opensacred_rules::set_bonuses::Told::StrikesFleeing`; docs/decisions/interface.md,
+    // "Set list of what the code applies").
     Added {
         name: "UI_SET_FLUCHT",
         text: "Strikes down a wounded foe that would flee",

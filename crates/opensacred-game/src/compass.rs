@@ -251,7 +251,8 @@ impl Seek<'_, '_> {
 
     /// Where the world map's icons and the quest book's picture show the quest `quest`'s target
     /// `compass`: its place, or in a hidden sector the centre of the way into it, the entry's
-    /// cell that they read (`scripts::Live::shown_at`, #3419).
+    /// cell that they read (`scripts::Live::shown_at`; docs/decisions/interface.md, "Every quest
+    /// in a dungeon shown at its way in").
     pub(crate) fn shown_at(
         &self,
         live: &scripts::Live,
@@ -470,6 +471,8 @@ fn point_group(
         .and_then(|(member, _)| places.get(member).ok())
         .zip(hero)
         .map(|(at, hero)| {
+            // Resolves independent of the quest log (docs/decisions/interface.md, "Map and
+            // blinking pins independent of the quest log").
             let target = seek.aim_at(live.as_deref(), (hero.xz(), at.translation().xz()), None);
             angle(direction(hero.xz(), target))
         });
@@ -503,6 +506,8 @@ fn point_outer(
 ) {
     let hero = heroes.iter().next().map(GlobalTransform::translation);
     let phi = map.pin_target().zip(hero).map(|(target, hero)| {
+        // Resolves independent of the quest log (docs/decisions/interface.md, "Map and blinking
+        // pins independent of the quest log").
         let target = seek.aim_at(live.as_deref(), (hero.xz(), target), None);
         angle(direction(hero.xz(), target))
     });

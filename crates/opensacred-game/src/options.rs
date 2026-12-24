@@ -896,14 +896,14 @@ fn pick(
 }
 
 /// The pace of a held button's presses: the original's one a drawn frame, at its 60 frames a
-/// second.
+/// second (docs/decisions/interface.md, "Options' held sliders at 60 presses a second").
 const HELD_STEP: f32 = 1.0 / 60.0;
 
 /// The sliders under the cursor pressed at it: once by the press itself and once by its frame's
 /// draw, then, while the left button is held, by every drawn frame at the original's pace, so
 /// that a held "−" or "+" moves a position a frame and a held press on the bar drags the knob
-/// after the cursor (`0x752A60`, `0x716E00`; seen: a click of one frame moves two positions, and
-/// a held one a position every frame).
+/// after the cursor (`0x752A60`, `0x716E00`; docs/decisions/interface.md, "Options' held sliders
+/// at 60 presses a second").
 ///
 /// A volume's slider so pressed sets its volume at once, over 126 (`0x716E00`), which neither
 /// Cancel nor Esc sets back.
