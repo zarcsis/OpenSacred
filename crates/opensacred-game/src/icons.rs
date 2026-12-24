@@ -7,9 +7,9 @@
 //! the Underworld's start yellow, its pixels (255, 255, 16) to (255, 255, 221) as the pulse adds
 //! its grey to the yellow's blue).
 //!
-//! While Alt is held (`labels::held`), a townsperson, a guard, a juggler or one that stands
-//! that shows no such icon shows its doing's (`opensacred_rules::minds::activity_icon`,
-//! `cCreature_render` at `0x599F4D`; #2234), drawn alike.
+//! While Alt is held (`labels::held`), a townsperson, guard, juggler, stander, or farm animal
+//! (`Creature.pak` class != 6 with `BEHAVIOURS_BITS`) that shows no such icon shows its doing's
+//! (`opensacred_rules::minds::activity_icon`, `cCreature_render` at `0x599F4D`), drawn alike.
 
 use std::collections::HashMap;
 use std::path::Path;

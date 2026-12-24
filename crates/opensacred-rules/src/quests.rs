@@ -73,7 +73,8 @@ pub const SIDE_FROM: u32 = 100;
 pub const COMPASS_RADIUS: u32 = 1200;
 
 /// Where a quest's compass points (the log entry's `+0x10` and `+0x14`, docs/re/interface.md,
-/// "The compass"): a cell, or an object of the world by its name, which the game finds.
+/// "The markers (`sdk_MARKER_RESOLVE`, `0x4A5980`)"): a cell, or an object of the world by its
+/// name, which the game finds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
     Cell(i32, i32),

@@ -6485,8 +6485,9 @@ const BEHAVIOURS_BITS: u32 = 0x1006_DCF8;
 /// The flags of the creatures that stand (`CreateNPC`'s tags `0x43` and `0x44`).
 const STANDING: u32 = 0x800 | 0x1000;
 /// The icon over a creature of `mind` while Alt is held (`cCreature_render`, `0x599F4D`): its
-/// doing's of [`ACTIVITY_ICONS`], where its flags are of [`BEHAVIOURS_BITS`], it is no animal and
-/// the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or a trade's.
+/// doing's of [`ACTIVITY_ICONS`], where its flags are of [`BEHAVIOURS_BITS`], its `Creature.pak`
+/// class is not [`ANIMAL_CLASS`] (6, so class 4/5 farm horses and cows with farm flags still show),
+/// and the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or trade's.
 pub fn activity_icon(mind: &Mind) -> Option<i32> {
     if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS {
         return None;

@@ -814,7 +814,8 @@ fn upper_panel(
             more_lines(sheet, sheet.bonuses.0, "1152", write);
         }
         // The selected art's panel (`0x6A82F0`): its total, each kind's least and most raised by
-        // half the survival bonus, `-` for none, all four icons, then the weapon's four lines.
+        // half the survival curve plus set 28's `10·D` whole (`survival_share`), `-` for none,
+        // all four icons, then the weapon's four lines.
         Some(Block::F) => {
             let ends = |value: Option<(i64, i64)>| {
                 value.map_or_else(|| "-".to_owned(), |(least, most)| format!("{least}-{most}"))
@@ -843,6 +844,8 @@ fn upper_panel(
             }
             more_lines(sheet, sheet.bonuses.0, "1152", write);
         }
+        // Resistances' rows use the final per-kind values after their factors
+        // (docs/decisions/interface.md, "Resistances' rows after their factors").
         Some(Block::G) => {
             write(
                 said(sheet, "1077"),
@@ -1139,7 +1142,8 @@ fn effects_lettering(small: bool) -> (f32, f32) {
 }
 
 /// The widest line of `lines` in `font` at `size` pixels an em, unkerned as Bevy's shaper lays
-/// out the game's texts (`kerning`), or none where `font` does not parse.
+/// out the game's texts (`kerning`; docs/decisions/interface.md, "Wrapped lines by Bevy's
+/// glyphs"), or none where `font` does not parse.
 fn widest_line(font: &[u8], lines: &[(String, u32)], size: f32) -> Option<f32> {
     let face = swash::FontRef::from_index(font, 0)?;
     let metrics = face.glyph_metrics(&[]).scale(size);
@@ -1206,7 +1210,7 @@ struct ArtValues {
 /// line's totals each `T·sb·0.01 + T + 0.5` stored as a float, its icons below a raised most of
 /// 10,000 at the alphas of the kinds' mosts; the panel's rows each end `sb·d·0.01 + d`, the
 /// share the fight takes, where the original's line takes the set's part halved and its panel
-/// whole (#1761).
+/// whole (docs/decisions/interface.md, "Art damage's survival share as the fight takes it").
 fn art_values(damage: [[f64; 2]; 4], sb: f64) -> ArtValues {
     let floor = |value: f64| {
         #[expect(
@@ -1275,7 +1279,8 @@ fn art_damage(
 
 /// The share in per cent by which the survival bonus raises the hero's damages after `minutes`
 /// played, its sets' part `set` with it: half the curve (`opensacred_rules::fight::LONGEVITY`,
-/// `survival`) and set 28's `10·D`, as the fight takes it (`fight::survival_raise`, #1761).
+/// `survival`) and set 28's `10·D`, as the fight takes it (`fight::survival_raise`;
+/// docs/decisions/interface.md, "Art damage's survival share as the fight takes it").
 fn survival_share(minutes: u32, set: f32) -> f64 {
     opensacred_rules::fight::LONGEVITY * opensacred_rules::fight::survival(minutes) + f64::from(set)
 }
@@ -1438,13 +1443,16 @@ fn sheet(
         hover: Hover::None,
         foe_panel,
         kinds,
+        // Per-kind resistances after their factors (docs/decisions/interface.md, "Resistances'
+        // rows after their factors").
         resistances: combat.resistance.map(|r| i64::from(whole(r + 0.5))),
         bonuses: (damage_bonus(combat), resistance_bonus(combat)),
         pace: whole(combat.pace),
         speed: whole(combat.speed.min(opensacred_rules::fight::SPEED_MOST)),
-        // The share of the damage that the bonus raises, as the fight takes it, where the
-        // original's line prints the whole curve (#1759; docs/decisions/interface.md, "Survival
-        // bonus at its share of the damage").
+        // The share of the damage that the bonus raises (half the survival curve plus set 28's
+        // `10·D` whole), as the fight takes it, where `0x6AAA6E` prints the whole curve plus set
+        // 28's `10·D` whole (docs/decisions/interface.md, "Survival bonus at its share of the
+        // damage").
         survival: per_cent(sb),
         skill_ids: held.iter().map(|&(id, _)| id).collect(),
         candidate_ids,
@@ -2088,6 +2096,8 @@ fn show(
                     ..default()
                 },
                 bevy::text::LineHeight::Px(ROW),
+                // Wrapped and justified by Bevy's glyphs (docs/decisions/interface.md, "Wrapped
+                // lines by Bevy's glyphs").
                 TextLayout::new(bevy::text::Justify::Justified, LineBreak::WordBoundary),
                 TextColor(argb(WHITE)),
                 bar::placed(

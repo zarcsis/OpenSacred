@@ -29,8 +29,9 @@
 //! pointer and show their tooltips, and the screen's edges their arrows (#2933, `cursors`).
 //!
 //! Under the hero and the quests (#1567): the people's icons of `bin/merc.bin` in the areas
-//! initialised by the sectors seen (`explored::initialised`), the portals of the sectors visited,
-//! the frontier of the land walked, red dots toward the sectors entered, and the pacified areas.
+//! initialised by the sectors seen (`explored::initialised`; docs/decisions/interface.md, "No map
+//! icon for a trader that a script makes"), the portals of the sectors visited, the frontier of
+//! the land walked, red dots toward the sectors entered, and the pacified areas.
 //!
 //! Under them all, the places' names (#1577, `place_names`): each name of the start scripts'
 //! `SetMapIcon`s whose sector has been seen, written on its arc in the ink of
@@ -203,10 +204,11 @@ const PORTALS: [(i32, i32); 13] = [
 ];
 const PORTAL: u32 = 125;
 const ICON: f32 = 32.0;
-/// The people's icons (`0x49A350`, `bin/merc.bin`'s places, `0x46F9B0`): by the kind the trader's,
-/// the smith's, the combat master's and the horse trader's cursor pictures, each whole in a quad
-/// of 32 × 32 about its cell's pixel (the picture, the texture's top left quarter, at half its
-/// size), shown once its area is initialised.
+/// The people's icons (`0x49A350`, `bin/merc.bin`'s places, `0x46F9B0`;
+/// docs/decisions/interface.md, "No map icon for a trader that a script makes"): by the kind the
+/// trader's, the smith's, the combat master's and the horse trader's cursor pictures, each whole
+/// in a quad of 32 × 32 about its cell's pixel (the picture, the texture's top left quarter, at
+/// half its size), shown once its area is initialised.
 pub(crate) const PEOPLE: [&str; 4] = [
     "mouse_trader",
     "mouse_blacksmith",

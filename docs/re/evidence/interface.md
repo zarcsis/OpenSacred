@@ -235,3 +235,22 @@ The claims it bears: docs/re/interface.md, "The bar's controls".
 - In the frame with Alt held, the novice's portrait appeared in the followers' column below the hero's, and the label above the novice showed the novice's own name in white on a dark panel rather than the hero's name.
 
 The claims it bears: docs/re/interface.md, "The labels on Alt (`cWorldView_drawOverheadLabels`, `0x627180`)".
+
+## Hover glow measured on the inventory button and belt
+
+**Measured** 2026-11-01 in the original's frames, the pointer over the Inventory button: its mean red 41 → 72; over the belt's first slot 63 → 98 (the cursor's hand within both).
+
+The claims it bears: docs/re/interface.md, "The buttons (`cUI_Button2`, `0x72B700` draw, `0x72B560` input)".
+
+## Townsfolk doings 19, 20, 21 and 27 probed at the Seraphim's start
+
+The townsfolk's 19, 20, 21 and 27 were not reached in some ten minutes at the Seraphim's start and in the forest east of it (the stores at `0x4F3634`, `0x4F3798`, `0x4F37E4` and `0x4F332F` probed).
+
+The claims it bears: docs/re/interface.md, "The labels on Alt (`cWorldView_drawOverheadLabels`, `0x627180`)".
+
+## Info lines' pitch and font 3 scale measured on frames
+
+**Measured** 2026-11-22 for #3418 on the original's frames: two info lines 25 pixels apart, their capitals' tops on the rows 177 and 202; the capitals 16 pixels high, 17 with their antialiased top row, where GDI's own at 21 pixels an em stand 15.
+Against GDI's rendering of the face, the overview's difficulty's name and the first words of its region's line fit the 21-pixel glyphs scaled by 1.09 to 1.12 (a correlation of 0.97), and no unscaled size from 21 to 24 pixels as well (0.86 at most); so the glyphs show at about 23 pixels an em, the line stepping 25 (**hypothesis** for where the scale comes from: not read).
+
+The claims it bears: docs/re/interface.md, "The info lines (`cUI_TextLines`)".

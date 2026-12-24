@@ -300,10 +300,11 @@ fn slot_at(at: Vec2, count: usize) -> Option<usize> {
 }
 
 /// Chooses a weapon set by a left click on its slot, or by its key while the console is closed
-/// (`0x6E1690`): one of the slots shown alone. While the inventory shows, the click first puts
-/// the cursor's item into the set or takes one out of it ([`edit`]), the sound `(9, 3)` where
-/// one moved. The bar holds the player's control of the world back under the pointer
-/// (`frame::Control`), so the click is taken here.
+/// (`0x6E1690`; docs/decisions/interface.md, "Keys 1 to 5 choose no art slot"): one of the slots
+/// shown alone. While the inventory shows, the click first puts the cursor's item into the set or
+/// takes one out of it ([`edit`]), the sound `(9, 3)` where one moved. The bar holds the player's
+/// control of the world back under the pointer (`frame::Control`), so the click is taken here.
+// Not followed (#6302): taskbar message 9 toggles +0x1162 bit 0 (0x5D8FB0/0x5D8FD0), locking puts into weapon sets and hand syncing.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

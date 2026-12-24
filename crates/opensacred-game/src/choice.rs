@@ -27,8 +27,10 @@
 //! choice of the hero's figures"; #1130).
 //!
 //! The mouse chooses a figure by pointing and clicking and starts its game by a double click,
-//! the arrows choose the next or the one before, a key types the name, Enter starts the game and Esc goes back (`menu`). The cursor
-//! resting on a figure makes it speak its class's introduction (#1128).
+//! the arrows choose the next or the one before, a key types the name, Enter starts the game and
+//! Esc goes back (`menu`); its text is set by Bevy unhinted (docs/decisions/interface.md, "The
+//! choice of the hero's text"). The cursor resting on a figure makes it speak its class's
+//! introduction (#1128).
 //!
 //! Both choices stand their figures on the same eight pedestals, the table's places: the Ancaria
 //! campaign's classes in the table's order, the Underworld campaign's heroes each on the pedestal
@@ -1458,9 +1460,10 @@ struct LaunchParams<'w> {
     state: Option<ResMut<'w, NextState<AppState>>>,
 }
 
-/// A question answered: the erase's OK erases the hero's file (`0x720FDC`, `0x7F0CB0`) and
-/// fills the pedestals again, the screen made anew; the overwrite's exports the hero over the
-/// slot's (`0x70EE60`'s answer 2); either answer closes the question.
+/// A question answered: the erase's OK erases the hero's file (`0x720FDC`, `0x7F0CB0`), clears
+/// the choice (docs/decisions/interface.md, "The choice cleared after a deletion") and fills the
+/// pedestals again, the screen made anew; the overwrite's exports the hero over the slot's
+/// (`0x70EE60`'s answer 2); either answer closes the question.
 fn answered(
     In(answer): In<Answer>,
     mut commands: Commands,
@@ -2301,6 +2304,8 @@ fn controls(
         place(DESCRIPTION),
         Text::default(),
         lettering(font),
+        // Wrapped and justified by Bevy's glyphs (docs/decisions/interface.md, "Wrapped lines by
+        // Bevy's glyphs").
         TextLayout::justify(Justify::Justified),
         TextColor(PLAIN),
     ));

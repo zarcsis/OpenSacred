@@ -691,6 +691,8 @@ fn draw(
                         font_size: FontSize::Px(FONT_SIZE),
                         ..default()
                     },
+                    // Wrapped and justified by Bevy's glyphs (docs/decisions/interface.md,
+                    // "Wrapped lines by Bevy's glyphs").
                     TextLayout::justify(Justify::Justified),
                     TextColor(argb(WHITE)),
                     Pickable::IGNORE,

@@ -76,6 +76,7 @@ pub(crate) const OPTIONS_BUTTON: (u32, Vec2) = (89, Vec2::new(434.0, 729.0));
 pub(crate) const MAP_BUTTON: (u32, Vec2) = (91, Vec2::new(558.0, 729.0));
 /// The book's button (`UI_TB_BOOK`, `quest_book`).
 pub(crate) const BOOK_BUTTON: (u32, Vec2) = (93, Vec2::new(594.0, 705.0));
+// Not followed (#6300): in a network game UI_TB_NETINFO (images 140/141, tooltip 9917) replaces UI_TB_COLLECT (0x6E4DF0).
 pub(crate) const BUTTONS: [(u32, Vec2); 5] = [
     INVENTORY_BUTTON,
     OPTIONS_BUTTON,
@@ -660,6 +661,7 @@ pub(crate) fn spawn(
             commands.entity(bar).add_child(child);
         }
     }
+    // The potions' belt, always shown (docs/decisions/interface.md, "Potions' belt always shown").
     for (kind, at) in (1..).zip(BELT) {
         let child = commands
             .spawn((
@@ -1071,6 +1073,7 @@ pub(crate) fn fill(
         experience.0.points.saturating_sub(start),
         end.saturating_sub(start).max(1),
     );
+    // Not followed (#6303): message (5, 0x29, 2) flashes the creature's experience bar with a glow fading from 1 over 1 s (cUI_Mercenary).
     let width = (EXPERIENCE_WIDTH * into).floor();
     if let (Some((_, f)), Ok((mut image, mut node))) =
         (images.part(EXPERIENCE_FILL.0), fills.single_mut())
@@ -1262,8 +1265,8 @@ fn entry_rings(
 /// (`GUI_spell10` (128, 192), (64, 192), (0, 192); `0x6E359D`).
 const HORSE_SPRITES: [u32; 3] = [630, 631, 632];
 
-/// Each art slot's icon (`0x6E3430`): its art ready, the vivid picture whole; else the top
-/// `⌊(1 − s)·64⌋` rows of its grey picture over the rest of its pale one, `s` the share
+/// Each art slot's icon (`0x6E3430`): its art ready and selected, the vivid picture whole; ready
+/// and not selected, the pale picture whole; else the top `⌊(1 − s)·64⌋` rows of its grey picture over the rest of its pale one, `s` the share
 /// regenerated, a combo's of its three (`combos::sprites`) by its own share (`0x581A20`);
 /// without an art, the empty slot's orb, the selected one's 479, the others' 635, and the green
 /// 533 while the cursor holds a spell, or a weapon art in the edit mode, never a combo, the
@@ -1495,8 +1498,9 @@ pub(crate) fn column_point(
 }
 
 /// The entry of the portraits' column under the point `at` of its frame ([`column_point`]), of
-/// `entries` shown (the hero's first): its ring or its picture (`0x6D65D0`, each entry's control
-/// `+0x158`; **hypothesis** that the control spans both).
+/// `entries` shown (the hero's first): its 96 × 108 ring (`+0x250`/`+0x254`) or its 64 × 74
+/// portrait (`+0x158`), both tested by `0x6D7B80` (docs/re/interface.md, "The portraits' column
+/// (`cUI_Mercenary`)").
 pub(crate) fn entry_under(at: Vec2, entries: usize) -> Option<usize> {
     (0..entries).find(|&k| {
         let step = Vec2::new(0.0, ENTRY_STEP * f32::from(u8::try_from(k).unwrap_or(0)));

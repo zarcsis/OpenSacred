@@ -290,7 +290,8 @@ pub fn untinted() -> impl Bundle {
 pub const ZOOM: std::ops::RangeInclusive<f32> = 0.5..=2.0;
 
 /// Zooms with the mouse wheel within the original's range, by a tenth a notch: the wheel turned
-/// forward brings the world closer.
+/// forward brings the world closer, kept between the original's steps
+/// (docs/decisions/interface.md, "Zoom kept between its steps").
 pub fn zoom(
     scroll: Res<bevy::input::mouse::AccumulatedMouseScroll>,
     mut projections: Query<&mut Projection, (With<Camera>, Without<Apart>)>,
@@ -307,11 +308,11 @@ pub fn zoom(
     }
 }
 
-/// The keypad's zoom (#1596; `cEngine_handleZoomInput`, `0x60DD20`, and `cEngine_receiveEvent`,
+/// The keypad's zoom (`cEngine_handleZoomInput`, `0x60DD20`, and `cEngine_receiveEvent`,
 /// `0x618090`): its `+` held without Shift brings the world closer and its `-` takes it farther,
 /// by 1.5 a second of the game's time, which stands still in a pause; its `*` the zoom back to 1.
 /// The original's zoom then settles on 0.5, 1 or 2, which the game's does not, as its wheel's
-/// does not.
+/// does not (docs/decisions/interface.md, "Zoom kept between its steps").
 pub fn zoom_keys(
     keys: crate::controls::Keys,
     time: Res<Time<Virtual>>,

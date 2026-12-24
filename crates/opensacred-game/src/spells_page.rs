@@ -819,7 +819,8 @@ fn show(
             commands.entity(root).add_child(child);
         }
         // The key's name over the art (`0x6C25A0`'s `F%d`), the first of its action's keys as
-        // `controls.toml` names them (#1980).
+        // `controls.toml` names them (docs/decisions/interface.md, "Tooltips name the keys in
+        // force").
         let name = keys
             .iter()
             .find(|&&(a, _)| a == art)

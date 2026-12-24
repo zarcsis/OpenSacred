@@ -429,6 +429,8 @@ fn arrows(
                 };
                 seek.aim(live, hero, marker)
             }),
+            // Resolves independent of the quest log (docs/decisions/interface.md, "Map and
+            // blinking pins independent of the quest log").
             _ => map
                 .pin_target()
                 .map(|pin| seek.aim_at(live.as_deref(), (hero, pin), None)),

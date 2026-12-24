@@ -1,8 +1,9 @@
-//! The interface's layers (#2636): the pieces of the interface that the original draws at
-//! 1024 × 768 one to one are assembled at the original's pixels, one to one, by cameras of their
-//! own into pictures, and each picture is drawn in the window, scaled and filtered once. Drawn
-//! each on its own, scaled by a fraction and filtered, the pieces left lines at their joins
-//! (#2632, #2636), and the maintainer's rule is to filter only what is assembled (2026-11-12).
+//! The interface's layers (docs/decisions/interface.md, "Interface assembled at the original's
+//! pixels"): the pieces of the interface that the original draws at 1024 × 768 one to one are
+//! assembled at the original's pixels, one to one, by cameras of their own into pictures, and
+//! each picture is drawn in the window, scaled and filtered once. Drawn each on its own, scaled
+//! by a fraction and filtered, the pieces left lines at their joins, so only the assembled
+//! composite is filtered.
 //!
 //! A piece is an image or a background of the interface. The nodes stay where they are: their
 //! layout, their pointer's events, their texts and their colours are the window's, and the

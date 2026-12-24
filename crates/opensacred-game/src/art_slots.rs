@@ -214,7 +214,8 @@ fn choose(
 
 /// The slot that the keys pressed choose: the art slots' keys alone, the weapon sets' choosing
 /// none, as the original's after the first press that writes `COMBINE_SLOTS` 0 where its
-/// `Settings.cfg` lacks it (`0x81CF80`, #1597).
+/// `Settings.cfg` lacks it (`0x81CF80`; docs/decisions/interface.md, "Keys 1 to 5 choose no art
+/// slot").
 fn keyed(pressed: impl Fn(crate::controls::Action) -> bool) -> Option<usize> {
     crate::controls::ART_SLOTS
         .iter()

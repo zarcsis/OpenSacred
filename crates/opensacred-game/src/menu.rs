@@ -8,7 +8,8 @@
 //! open their choices of the hero (`choice`), Load Game the saves' window (`saves_window`, #1990)
 //! and Options the options window (`options`, #2340); a paused game's menu is the original's Esc
 //! menu (`esc_menu`, #1410). The mouse chooses by pointing and clicking, the keyboard with the
-//! arrows and Enter; Esc goes back a screen.
+//! arrows and Enter; Esc goes back a screen (docs/decisions/interface.md, "Menus' scale and
+//! keys").
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -666,8 +667,9 @@ fn ask_to_quit(
 
 /// The arrows move the choice among the items that do anything, Enter does it, Esc goes back from
 /// a submenu or the heroes to the main menu, from the import to the classes, from the credits to
-/// the Extras (`0x7125B0`, seen), and on the main menu asks whether to quit ([`ask_to_quit`]);
-/// while the question shows, the menu takes no key.
+/// the Extras (`0x7125B0`, seen; docs/decisions/interface.md, "Menus' scale and keys"), and on
+/// the main menu asks whether to quit ([`ask_to_quit`]); while the question shows, the menu takes
+/// no key.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
