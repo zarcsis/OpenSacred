@@ -385,8 +385,50 @@ fn places(tree: &Tree) -> BTreeMap<String, Vec<i32>> {
     places
 }
 
-/// The record type `TriggerPatch`.
+/// The record type `TriggerPatch` and `StartCode` base-trigger binding (type 39, `0x4918B0`).
 const TRIGGER_PATCH: u16 = 50;
+const TRIGGER_BIND: u16 = 39;
+
+/// The base triggers' bound functions from `tree.start`'s type-39 records (`0x4918B0`, `0xAB44AC`;
+/// docs/re/netscript.md, "Base triggers"), preserving `StartCode` order: `(lower_cased_trigger,
+/// function_name)`.
+fn triggers(tree: &Tree) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for record in tree
+        .start
+        .iter()
+        .filter(|record| record.kind == TRIGGER_BIND)
+    {
+        let Body::Operands(operands) = &record.body else {
+            continue;
+        };
+        let Some(trigger) =
+            operands
+                .iter()
+                .find_map(|operand| match (operand.tag, &operand.value) {
+                    (0x01, Value::Str(name) | Value::Name(name)) => Some(name.to_lowercase()),
+                    _ => None,
+                })
+        else {
+            continue;
+        };
+        let Some(function) =
+            operands
+                .iter()
+                .find_map(|operand| match (operand.tag, &operand.value) {
+                    (0x0B, Value::I32(index)) => usize::try_from(*index)
+                        .ok()
+                        .and_then(|index| tree.functions.get(index))
+                        .map(|function| function.name.clone()),
+                    _ => None,
+                })
+        else {
+            continue;
+        };
+        out.push((trigger, function));
+    }
+    out
+}
 
 /// The dialogues' table entries (type 40, `Body::Dialog`) of `tree`'s start and then its
 /// functions, in file order (`0x46F9B0`; docs/re/netscript.md, "The tree's load and its tables").
@@ -528,6 +570,7 @@ pub fn translate(source: &str, tree: &Tree) -> Result<(BTreeMap<String, String>,
         quest_names,
         dialogues: dialogues(tree),
         trigger_patches: trigger_patches(tree),
+        triggers: triggers(tree),
         ..Index::default()
     };
     let named = [(START, -1, &tree.start), (QUEST_FLAGS, -1, &tree.quest)]
@@ -1296,5 +1339,50 @@ mod tests {
             vec![("start_dlg".into(), 3), ("fn_dlg".into(), 7)]
         );
         assert_eq!(index.trigger_patches, vec![("tür_x".into(), (100, 200, 1))]);
+
+        // #6301: `Index::triggers` preserves `StartCode` type-39 order for multi-function triggers.
+        let trigger_tree = Tree {
+            start: vec![
+                record(
+                    TRIGGER_BIND,
+                    vec![
+                        op(0x01, Value::Str("GateA".into())),
+                        op(0x0B, Value::I32(1)),
+                    ],
+                ),
+                record(
+                    TRIGGER_BIND,
+                    vec![
+                        op(0x01, Value::Str("gatea".into())),
+                        op(0x0B, Value::I32(0)),
+                    ],
+                ),
+            ],
+            quest: Vec::new(),
+            functions: vec![
+                Function {
+                    name: "OMO-1GateA_alpha".into(),
+                    quest: -1,
+                    region: 0,
+                    records: Vec::new(),
+                },
+                Function {
+                    name: "OMO-1GateA_zeta".into(),
+                    quest: -1,
+                    region: 0,
+                    records: Vec::new(),
+                },
+            ],
+            quests: Vec::new(),
+            regions: Vec::new(),
+        };
+        let (_, trig_index) = translate("bin/TrigTest", &trigger_tree).unwrap();
+        assert_eq!(
+            trig_index.triggers,
+            vec![
+                ("gatea".into(), "OMO-1GateA_zeta".into()),
+                ("gatea".into(), "OMO-1GateA_alpha".into()),
+            ]
+        );
     }
 }

@@ -108,6 +108,19 @@ pub(crate) fn name_colour(tables: &Tables, dropped: &Dropped) -> u32 {
     )
 }
 
+/// The colour of an object of type `item` without a dropped instance (`0x5C13C0`), derived from
+/// its `weapons.ron` / `items.ron` / `item_sets.ron` record ([`lines::name_colour_of`]).
+pub(crate) fn type_colour(tables: &Tables, item: u32) -> u32 {
+    let record = tables.record(item);
+    let quality = u8::try_from((record.word >> 16) & 0xF).unwrap_or(0);
+    lines::name_colour_of(
+        tables.set_name(item).is_some(),
+        tables.category(item),
+        record.word,
+        quality,
+    )
+}
+
 /// A colour of an ARGB word, in the frame's sRGB values (`hud`).
 pub(crate) fn argb(colour: u32) -> Color {
     let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
@@ -2697,5 +2710,18 @@ mod tests {
             app.world().get::<Node>(row_f7).unwrap().padding.right,
             Val::Px(2.0 * 3.0)
         );
+    }
+
+    #[test]
+    fn type_colour_uses_record_quality_and_set_without_dropped_instance() {
+        // Plain container/object with no quality bits -> `PLAIN` (`0xFFEFEFEF`).
+        // Quality 15 (unique) -> `0xFFC19A33`.
+        // Set item -> `SET_PIECE` (`0xFF15FF25`).
+        let tables = Tables::of_items(&[(100, 0, 0), (101, 0, 0), (102, 0, 0)])
+            .with_record_words(&[(100, 0), (101, 15 << 16)])
+            .with_set_items(&[102]);
+        assert_eq!(type_colour(&tables, 100), lines::PLAIN);
+        assert_eq!(type_colour(&tables, 101), 0xFFC1_9A33);
+        assert_eq!(type_colour(&tables, 102), lines::SET_PIECE);
     }
 }

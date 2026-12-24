@@ -417,10 +417,10 @@ fn open_in(world: &mut World, mode: Mode) {
 /// the scroll bar's arrows and the buttons; the rows apart ([`redraw`]).
 fn spawn(
     mut commands: Commands,
-    (images, ui, choices): (Res<Images>, Res<UiImages>, Res<choice::Images>),
+    (images, ui): (Res<Images>, Res<UiImages>),
     (assets, texts, listing): (Res<AssetServer>, Option<Res<Texts>>, Res<Listing>),
 ) {
-    let atlases = Atlases::load(&choices, &assets);
+    let atlases = Atlases::load(&ui, &assets);
     let font: Handle<Font> = assets.load_tracked(FONT);
     let texts = texts.as_deref();
     let mut root = commands.spawn((
@@ -990,7 +990,7 @@ fn pressed(
     In(button): In<Button>,
     mut commands: Commands,
     listing: Res<Listing>,
-    (choices, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
+    (ui, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
     questions: Query<(), With<Question>>,
     (mut screen, play): (ResMut<NextState<Screen>>, Option<ResMut<NextState<Play>>>),
 ) {
@@ -1044,7 +1044,7 @@ fn pressed(
     };
     let buttons = busy_dialog::spawn(
         &mut commands,
-        (&choices, &assets, texts.as_deref()),
+        (&ui, &assets, texts.as_deref()),
         ((Question, DespawnOnExit(Screen::Load)), line),
         &[
             (yes, busy_dialog::OK_BESIDE, ("UI_NET_OK", "OK")),
@@ -1069,11 +1069,11 @@ fn pressed(
 /// its error in the log (#4095).
 fn unreadable(
     mut commands: Commands,
-    (choices, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
+    (ui, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
 ) {
     let buttons = busy_dialog::spawn(
         &mut commands,
-        (&choices, &assets, texts.as_deref()),
+        (&ui, &assets, texts.as_deref()),
         (
             (Question, DespawnOnExit(Screen::Load)),
             (
@@ -1522,7 +1522,7 @@ mod tests {
             .init_asset::<Font>()
             .init_asset::<Image>()
             .init_state::<Screen>()
-            .init_resource::<choice::Images>();
+            .init_resource::<UiImages>();
             let mut save = slot("GAME01");
             save.header.version = version;
             app.insert_resource(Listing {

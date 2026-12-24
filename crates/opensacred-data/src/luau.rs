@@ -53,6 +53,11 @@ pub struct Index {
     /// lower-cased name and `(x, y, floor)` cell. None in an index written before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trigger_patches: Vec<(String, (i32, i32, i32))>,
+    /// The base triggers' bound functions from `StartCode` type-39 records (`0x4918B0`,
+    /// `0xAB44AC`; docs/re/netscript.md, "Base triggers") in `StartCode` order: each trigger's
+    /// lower-cased name and its function's name. None in an index written before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<(String, String)>,
 }
 
 /// Where a `Teleport` leads, as its record names it: its last operand of the tags `0x04`,

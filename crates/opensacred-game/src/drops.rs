@@ -192,6 +192,25 @@ impl Tables {
         self
     }
 
+    /// Sets each `(item, word)`'s flags word (`Weapon.pak +0x84..+0x87`), for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_record_words(mut self, words: &[(u32, u32)]) -> Self {
+        for &(item, word) in words {
+            self.records
+                .insert(item, (word, 0, fight::ItemValues::default()));
+        }
+        self
+    }
+
+    /// Marks each `item` as belonging to a set, for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_set_items(mut self, items: &[u32]) -> Self {
+        for &item in items {
+            self.set_names.insert(item, 1);
+        }
+        self
+    }
+
     /// The tables of `tables/` (the balance's values the original's where `balance.ron` lacks
     /// them) and the models and textures of the converted items.
     fn read(shared: &sectors::Shared) -> Result<Self> {

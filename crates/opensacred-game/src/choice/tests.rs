@@ -358,11 +358,27 @@ fn the_camera_shows_a_figure_where_the_original_does() {
 #[test]
 fn the_frame_lays_its_pieces_where_the_original_does() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
-    let atlases = Atlases {
-        frames: Some(Handle::default()),
-        fields: Some(Handle::default()),
-    };
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>();
+    let ui = UiImages::for_test_entries(&[
+        (294, [173, 1, 32, 17], [false, false]),
+        (296, [152, 19, 32, 17], [false, false]),
+        (297, [185, 19, 32, 17], [false, false]),
+        (310, [148, 223, 41, 32], [false, false]),
+        (311, [190, 178, 32, 44], [false, false]),
+        (312, [150, 223, 24, 32], [true, false]),
+        (313, [190, 180, 32, 30], [false, true]),
+        (314, [223, 178, 32, 44], [false, false]),
+        (315, [225, 178, 30, 44], [true, false]),
+        (316, [223, 180, 32, 42], [false, true]),
+        (317, [225, 180, 30, 42], [true, true]),
+        (318, [148, 178, 41, 44], [false, false]),
+        (319, [150, 178, 39, 44], [true, false]),
+        (320, [148, 180, 41, 42], [false, true]),
+        (321, [150, 180, 39, 42], [true, true]),
+    ]);
+    let assets = app.world().resource::<AssetServer>().clone();
+    let atlases = Atlases::load(&ui, &assets);
     app.world_mut()
         .commands()
         .spawn(Node::default())
@@ -620,7 +636,8 @@ fn a_hero_of_a_newer_layout_is_named_before_it_loads_while_an_older_loads_at_onc
         .init_state::<AppState>()
         .init_state::<Screen>()
         .init_resource::<Request>()
-        .init_resource::<Images>();
+        .init_resource::<Images>()
+        .init_resource::<UiImages>();
         let mut choice = Choice {
             chosen: Some(0),
             scope: Some(Scope::Menu(Screen::Underworld)),
@@ -706,4 +723,38 @@ fn a_hero_of_a_newer_layout_is_named_before_it_loads_while_an_older_loads_at_onc
             .count(),
         0
     );
+}
+
+#[test]
+fn frame_pieces_read_from_ui_images_and_empty_table_does_not_loop() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>();
+    let assets = app.world().resource::<AssetServer>().clone();
+
+    // Empty `UiImages` (no converted assets) produces zero-sized pieces without looping.
+    let empty = UiImages::default();
+    let empty_atlases = Atlases::load(&empty, &assets);
+    assert_eq!(empty_atlases.size(BUTTON_LEFT), Vec2::ZERO);
+    app.world_mut()
+        .commands()
+        .spawn(Node::default())
+        .with_children(|parent| {
+            frame(parent, &empty_atlases);
+            let rect = button_pieces(
+                parent,
+                &empty_atlases,
+                Rect::new(100.0, 200.0, 180.0, 237.0),
+            );
+            assert_eq!(rect, Rect::new(100.0, 200.0, 180.0, 237.0));
+        });
+    app.world_mut().flush();
+
+    // Populated `UiImages` drives `Atlases::piece` rects, sizes, and flip flags.
+    let ui = UiImages::for_test_entry(usize::try_from(BUTTON_LEFT).unwrap(), [45, 37]);
+    let atlases = Atlases::load(&ui, &assets);
+    assert_eq!(atlases.size(BUTTON_LEFT), Vec2::new(45.0, 37.0));
+    let (_, rect, turned) = atlases.piece(BUTTON_LEFT).expect("button piece loaded");
+    assert_eq!(rect, Rect::new(0.0, 0.0, 45.0, 37.0));
+    assert_eq!(turned, [false, false]);
 }
