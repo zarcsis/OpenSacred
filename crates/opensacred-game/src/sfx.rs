@@ -102,6 +102,10 @@ impl Missing {
     }
 }
 
+/// Maximum number of decoded SFX/voice samples kept strongly referenced in [`Sfx::samples`],
+/// preventing unbounded decoded PCM accumulation over long play sessions.
+const MAX_CACHED_SAMPLES: usize = 256;
+
 /// The profiles' sample variants and the samples loaded, and the dice.
 #[derive(Resource)]
 pub struct Sfx {
@@ -111,7 +115,11 @@ pub struct Sfx {
     named: HashMap<String, (u32, String)>,
     /// The sample files by their sound ids.
     files: HashMap<u32, String>,
-    samples: HashMap<u32, Handle<AudioSource>>,
+    /// Recently played samples (`(last_use, handle)`), capped at [`MAX_CACHED_SAMPLES`] and
+    /// cleared on leaving `AppState::InGame`.
+    samples: HashMap<u32, (u64, Handle<AudioSource>)>,
+    /// Monotonic counter used for LRU eviction in `samples`.
+    sample_tick: u64,
     pub(crate) dice: Rng,
 }
 
@@ -152,6 +160,7 @@ impl Sfx {
             named,
             files,
             samples: HashMap::new(),
+            sample_tick: 0,
             dice: crate::seed::dice(4),
         }
     }
@@ -177,12 +186,33 @@ impl Sfx {
         Some((id, self.files.get(&id)?.clone()))
     }
 
-    /// The sample of the sound `id`, loaded from `file` once.
+    /// The sample of the sound `id`, loaded from `file` once while resident in the bounded LRU
+    /// cache.
     pub fn sample(&mut self, id: u32, file: String, assets: &AssetServer) -> Handle<AudioSource> {
-        self.samples
-            .entry(id)
-            .or_insert_with(|| assets.load_tracked(file))
-            .clone()
+        self.cache_sample(id, || assets.load_tracked(file))
+    }
+
+    /// Inserts or refreshes `id` in `self.samples`, evicting the least-recently-used entry past
+    /// [`MAX_CACHED_SAMPLES`].
+    fn cache_sample(
+        &mut self,
+        id: u32,
+        load: impl FnOnce() -> Handle<AudioSource>,
+    ) -> Handle<AudioSource> {
+        self.sample_tick = self.sample_tick.wrapping_add(1);
+        let tick = self.sample_tick;
+        if let Some((used, handle)) = self.samples.get_mut(&id) {
+            *used = tick;
+            return handle.clone();
+        }
+        let handle = load();
+        if self.samples.len() >= MAX_CACHED_SAMPLES
+            && let Some((&oldest, _)) = self.samples.iter().min_by_key(|(_, (used, _))| *used)
+        {
+            self.samples.remove(&oldest);
+        }
+        self.samples.insert(id, (tick, handle.clone()));
+        handle
     }
 
     /// A number of `0..n` at random, as a float.
@@ -549,9 +579,12 @@ fn prune_stopped_audio(
     }
 }
 
-/// Lets go of the placed sounds as the game ends.
-fn forget(mut placed: ResMut<Placed>) {
+/// Lets go of the placed sounds and cached decoded samples as the game ends.
+fn forget(mut placed: ResMut<Placed>, sfx: Option<ResMut<Sfx>>) {
     placed.0.clear();
+    if let Some(mut sfx) = sfx {
+        sfx.samples.clear();
+    }
 }
 
 /// The volume's factor and the panning of a line by name (`0x693FE0`; docs/re/sound.md, "The
@@ -1355,5 +1388,33 @@ mod tests {
             0.25005
         ));
         assert_eq!(cached, Some((0.5, 0.25)));
+    }
+
+    #[test]
+    fn sample_cache_evicts_least_recently_used_and_clears_on_game_exit() {
+        let mut sfx = Sfx::new(&Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            names: Vec::new(),
+            music: Vec::new(),
+        });
+        for id in 0..u32::try_from(MAX_CACHED_SAMPLES).unwrap() {
+            sfx.cache_sample(id, Handle::default);
+        }
+        assert_eq!(sfx.samples.len(), MAX_CACHED_SAMPLES);
+        // Touch id 0 so id 1 becomes the least recently used entry.
+        sfx.cache_sample(0, Handle::default);
+        sfx.cache_sample(999_999, Handle::default);
+        assert_eq!(sfx.samples.len(), MAX_CACHED_SAMPLES);
+        assert!(sfx.samples.contains_key(&0));
+        assert!(!sfx.samples.contains_key(&1));
+        assert!(sfx.samples.contains_key(&999_999));
+
+        let mut app = App::new();
+        app.init_resource::<Placed>()
+            .insert_resource(sfx)
+            .add_systems(Update, forget);
+        app.update();
+        assert!(app.world().resource::<Sfx>().samples.is_empty());
     }
 }

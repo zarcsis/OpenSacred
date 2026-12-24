@@ -438,17 +438,18 @@ fn sort_fading(
         let Some(phase) = phases.get_mut(&view.retained_view_entity) else {
             continue;
         };
-        if !phase
-            .items
-            .values()
-            .any(|item| orders.0.contains_key(&item.main_entity()))
+        if phase.items.len() <= 1
+            || !phase
+                .items
+                .values()
+                .any(|item| orders.0.contains_key(&item.main_entity()))
         {
             continue;
         }
         let cam_pos = view.world_from_view.translation().as_dvec3();
         let back = view.world_from_view.back().as_dvec3();
         let right = view.world_from_view.right().as_dvec3();
-        phase.items.sort_by_key(|_, item| {
+        phase.items.sort_by_cached_key(|_, item| {
             let anchor = orders.0.get(&item.main_entity()).copied();
             SortKey(sort_key(item.sorting_info, anchor, cam_pos, back, right))
         });

@@ -232,6 +232,11 @@ fn age(
     }
 }
 
+/// Clears tracked footprint cells on leaving a game as `DespawnOnExit` despawns their entities.
+fn clear_lying(mut lying: ResMut<Lying>) {
+    lying.0.clear();
+}
+
 /// The footprints.
 pub struct FootprintsPlugin;
 
@@ -240,6 +245,7 @@ impl Plugin for FootprintsPlugin {
         app.add_message::<Step>()
             .init_resource::<Looks>()
             .init_resource::<Lying>()
+            .add_systems(OnExit(AppState::InGame), clear_lying)
             .add_systems(
                 Update,
                 (hero_steps, lay, age)
@@ -254,6 +260,19 @@ impl Plugin for FootprintsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clear_lying_drops_tracked_footprints_on_exit() {
+        let mut app = App::new();
+        app.init_resource::<Lying>()
+            .add_systems(Update, clear_lying);
+        app.world_mut()
+            .resource_mut::<Lying>()
+            .0
+            .push_back(((10, 20), Entity::PLACEHOLDER));
+        app.update();
+        assert!(app.world().resource::<Lying>().0.is_empty());
+    }
 
     #[test]
     fn static_list_0_mesh_plus_shift_matches_per_frame_order() {
