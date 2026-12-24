@@ -176,55 +176,68 @@ fn add(
             },
             picture: image.clone(),
         });
-        let line = commands
-            .spawn((
-                Node {
-                    width: Val::Px(size.x),
-                    height: Val::Px(size.y),
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(column),
-            ))
-            .id();
-        let glow = commands
-            .spawn((
-                MaterialNode(material.clone()),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(-GLOW_REACH),
-                    top: Val::Px(-GLOW_REACH),
-                    width: Val::Px(size.x + 2.0 * GLOW_REACH),
-                    height: Val::Px(size.y + 2.0 * GLOW_REACH),
-                    ..default()
-                },
-                Pickable::IGNORE,
-                ChildOf(line),
-            ))
-            .id();
-        let plain = commands
-            .spawn((
-                ImageNode::new(image).with_color(colour.with_alpha(1.0)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Px(size.x),
-                    height: Val::Px(size.y),
-                    ..default()
-                },
-                Visibility::Hidden,
-                Pickable::IGNORE,
-                ChildOf(line),
-            ))
-            .id();
-        commands.entity(line).insert(Line {
-            age: 0.0,
-            alpha: 1.0,
-            colour,
-            plain,
-            glow,
-            material,
-        });
+        spawn_line(&mut commands, column, size, (image, material), colour);
     }
+}
+
+/// Spawns one info line under `column`: the plain text before the additive glow so the 64 glow
+/// copies add over the orange glyphs between π/6 and π/3 s (`0x723020`).
+fn spawn_line(
+    commands: &mut Commands,
+    column: Entity,
+    size: Vec2,
+    (image, material): (Handle<Image>, Handle<Glow>),
+    colour: Color,
+) -> Entity {
+    let line = commands
+        .spawn((
+            Node {
+                width: Val::Px(size.x),
+                height: Val::Px(size.y),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(column),
+        ))
+        .id();
+    let plain = commands
+        .spawn((
+            ImageNode::new(image).with_color(colour.with_alpha(1.0)),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Px(size.x),
+                height: Val::Px(size.y),
+                ..default()
+            },
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(line),
+        ))
+        .id();
+    let glow = commands
+        .spawn((
+            MaterialNode(material.clone()),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(-GLOW_REACH),
+                top: Val::Px(-GLOW_REACH),
+                width: Val::Px(size.x + 2.0 * GLOW_REACH),
+                height: Val::Px(size.y + 2.0 * GLOW_REACH),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(line),
+        ))
+        .id();
+    commands.entity(line).insert(Line {
+        age: 0.0,
+        alpha: 1.0,
+        colour,
+        plain,
+        glow,
+        material,
+    });
+    line
 }
 
 /// Runs each line on by the real clock (`0x723550`): its glow's colour by its age, its plain text
@@ -314,6 +327,49 @@ impl Plugin for InfoLinesPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_text_spawns_before_additive_glow() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<Glow>>();
+        let image = world.resource_mut::<Assets<Image>>().add(Image::default());
+        let material = world.resource_mut::<Assets<Glow>>().add(Glow {
+            glow: GlowUniform {
+                colour: Vec4::ZERO,
+                scale: Vec4::ONE,
+            },
+            picture: image.clone(),
+        });
+        let column = world.spawn((Lines, Visibility::Inherited)).id();
+        let colour = crate::tooltip::argb(ORANGE);
+        let line_entity = {
+            let mut commands = world.commands();
+            let id = spawn_line(
+                &mut commands,
+                column,
+                Vec2::new(120.0, 25.0),
+                (image, material),
+                colour,
+            );
+            world.flush();
+            id
+        };
+        let line = world.get::<Line>(line_entity).expect("Line component");
+        let children = world.get::<Children>(line_entity).expect("Line children");
+        let plain_pos = children
+            .iter()
+            .position(|child| child == line.plain)
+            .expect("plain child");
+        let glow_pos = children
+            .iter()
+            .position(|child| child == line.glow)
+            .expect("glow child");
+        assert!(
+            plain_pos < glow_pos,
+            "plain child ({plain_pos}) must spawn before additive glow ({glow_pos})"
+        );
+    }
 
     #[test]
     fn a_line_glows_then_shows_plain_and_holds() {

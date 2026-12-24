@@ -322,10 +322,14 @@ fn spawn(
             height: Val::Percent(100.0),
             ..default()
         },
-        GlobalZIndex(-1),
+        GlobalZIndex(LAYER_Z),
         Pickable::IGNORE,
     ));
 }
+
+/// The weather layer's global z-index: below Alt overhead labels (`-2`, `labels`) and every
+/// interface window (`-1` and up).
+pub(crate) const LAYER_Z: i32 = -3;
 
 /// The slant of the rain's drops across per pixel down at the minute `minutes` of the day:
 /// `(2·|t/1439 − 0.5| + 0.2) · cos(2π·t/1440)` (`[+0x74] · [+0x68]`), by which the snow drifts at
