@@ -1105,6 +1105,7 @@ All of it is done: the converter and the IR in M1, the translator, the runtime a
    - `index.ron`, every function's file and key, and where each function whose first record is a `Teleport` leads, its last tag of a cell, a `DefPos` name or a world point (`leads`; #3419, docs/re/interface.md, "The markers (`sdk_MARKER_RESOLVE`, `0x4A5980`)").
      It also holds the places that the tree's `DefPos` records define, as the tree's load keeps them before any record runs (`places`: by each name lower-cased the numbers of its last definition, the start's records first and then the functions' in `FunkCode.bin`'s order; docs/re/netscript.md, "The tree's load and its tables").
      It likewise holds the load-time dialogues (`dialogues`, type-40 entries in file order) and `TriggerPatch` cells (`trigger_patches`, trigger name and `(x, y, floor)` in file order) filled by the same pass.
+     It also records `triggers` (`opensacred_data::luau::Index`), the `StartCode` type-39 `(trigger, function)` pairs in `StartCode` order (trigger name lower-cased, function name resolved from the `0x0B` index; `0x4918B0`, `0xAB44AC`, docs/re/netscript.md, "Base triggers").
      A record of two names gives its first name the second's place as the records before it left it, or nothing where they left none; in the release none is a name's last definition, so that the records of numbers alone make the table.
 
    Each file returns a table of its functions.

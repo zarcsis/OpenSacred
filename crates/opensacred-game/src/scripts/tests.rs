@@ -3597,3 +3597,65 @@ fn has_trigger_and_has_due_timer_gate_quiet_ticks() {
     assert!(!live.has_due_timer(14));
     assert!(live.has_due_timer(15));
 }
+
+#[test]
+fn trigger_bindings_follow_startcode_order_and_runtime_move_over() {
+    let mut index = Index {
+        triggers: vec![
+            ("tr_door".into(), "OMO-1z_first".into()),
+            ("tr_door".into(), "OMO-1a_second".into()),
+        ],
+        ..Index::default()
+    };
+    index
+        .leads
+        .insert("OMO-1z_first".into(), Lead::Cell(100, 200, 0));
+    index
+        .leads
+        .insert("OMO-1a_second".into(), Lead::Cell(300, 400, 0));
+    index
+        .leads
+        .insert("SelfTriggerQuest42".into(), Lead::Cell(500, 600, 0));
+    let runtime = runtime_of(
+        &[
+            (
+                "start.luau",
+                "local F = {}\n\
+                 F[\"StartCode\"] = function()\n\
+                   set_up_quest { _0B = 42 }\n\
+                   return true\n\
+                 end\n\
+                 F[\"OMO-1z_first\"] = function()\n\
+                   return true\n\
+                 end\n\
+                 F[\"OMO-1a_second\"] = function()\n\
+                   return true\n\
+                 end\n\
+                 return F",
+            ),
+            (
+                "quests/42.luau",
+                "local F = {}\n\
+                 F[\"QIS_Trigger42\"] = function()\n\
+                   return true\n\
+                 end\n\
+                 F[\"QIS_OnEnter42\"] = function()\n\
+                   move_over { _01 = \"TR_Runtime\" }\n\
+                   return true\n\
+                 end\n\
+                 F[\"SelfTriggerQuest42\"] = function()\n\
+                   return true\n\
+                 end\n\
+                 return F",
+            ),
+        ],
+        index,
+    );
+    let mut live = live(runtime);
+    // `Index::triggers` keeps `StartCode` order (`z_first` before `a_second`).
+    assert_eq!(live.lead("tr_door"), Some((100, 200)));
+    assert_eq!(live.lead("tr_runtime"), None);
+    // Runtime `MoveOver` (type 39) binds the trigger to `SelfTriggerQuest<quest>`.
+    live.run_named("QIS_OnEnter42");
+    assert_eq!(live.lead("tr_runtime"), Some((500, 600)));
+}

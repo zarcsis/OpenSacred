@@ -621,13 +621,13 @@ impl Default for Questions {
 /// #3421); OK quits, Cancel closes it.
 fn ask_to_quit(
     commands: &mut Commands,
-    (images, assets, texts): (&crate::choice::Images, &AssetServer, Option<&Texts>),
+    (ui, assets, texts): (&crate::bar::UiImages, &AssetServer, Option<&Texts>),
     roll: u32,
 ) {
     let line = format!("UI_BUSY_REALLY_QUIT{}", quit_question(roll));
     let buttons = crate::busy_dialog::spawn(
         commands,
-        (images, assets, texts),
+        (ui, assets, texts),
         (
             (Asking, DespawnOnExit(Screen::Main)),
             (line.as_str(), "Do you really want to quit?"),
@@ -683,8 +683,8 @@ fn keys(
     mut chosen: ResMut<Chosen>,
     items: Query<(&Item, &Place)>,
     asking: Query<(), With<Asking>>,
-    (images, assets, texts, mut questions): (
-        Option<Res<crate::choice::Images>>,
+    (ui, assets, texts, mut questions): (
+        Option<Res<crate::bar::UiImages>>,
         Res<AssetServer>,
         Option<Res<Texts>>,
         ResMut<Questions>,
@@ -698,9 +698,9 @@ fn keys(
             .as_deref()
             .is_some_and(|screen| *screen.get() == Screen::Main)
     {
-        if let Some(images) = images.as_deref() {
+        if let Some(ui) = ui.as_deref() {
             let roll = questions.0.below(32_768);
-            ask_to_quit(&mut commands, (images, &assets, texts.as_deref()), roll);
+            ask_to_quit(&mut commands, (ui, &assets, texts.as_deref()), roll);
         }
         return;
     }

@@ -612,10 +612,10 @@ fn open_in(world: &mut World, mode: Mode) {
 /// the ticks, the round choices, the sliders and the buttons.
 fn spawn(
     mut commands: Commands,
-    (images, ui, choices): (Res<Images>, Res<UiImages>, Res<choice::Images>),
+    (images, ui): (Res<Images>, Res<UiImages>),
     (assets, words, draft): (Res<AssetServer>, Res<Words>, Res<Draft>),
 ) {
-    let atlases = Atlases::load(&choices, &assets);
+    let atlases = Atlases::load(&ui, &assets);
     let font: Handle<Font> = assets.load_tracked(FONT);
     let texts = &*words;
     let mut root = commands.spawn((

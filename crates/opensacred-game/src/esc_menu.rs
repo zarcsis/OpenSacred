@@ -93,7 +93,7 @@ struct Dialog;
 fn show(
     mut commands: Commands,
     (still, busy): (Option<Res<Still>>, Option<Res<Busy>>),
-    (images, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
+    (ui, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
     (mut lit, saves): (ResMut<Lit>, Option<Res<crate::saves_window::Asked>>),
     (options, mut sounds): (
         Option<Res<crate::options::Asked>>,
@@ -113,15 +113,12 @@ fn show(
     // The save's picture as the window opens (`0x6BB795`'s `(0x13, 5, 1)`), of this frame, which
     // the window shows only after (#1991).
     crate::save_picture::take(&mut commands);
-    spawn(&mut commands, (&images, &assets, texts.as_deref()));
+    spawn(&mut commands, (&ui, &assets, texts.as_deref()));
 }
 
 /// The window, hidden for its first frame ([`Unveils`]).
-fn spawn(
-    commands: &mut Commands,
-    (images, assets, texts): (&choice::Images, &AssetServer, Option<&Texts>),
-) {
-    let atlases = Atlases::load(images, assets);
+fn spawn(commands: &mut Commands, (ui, assets, texts): (&UiImages, &AssetServer, Option<&Texts>)) {
+    let atlases = Atlases::load(ui, assets);
     let font: Handle<Font> = assets.load_tracked(menu::MENU_FONT);
     commands
         .spawn((
@@ -240,7 +237,7 @@ fn choose(
         Option<ResMut<NextState<Exporting>>>,
     ),
     (dialogs, windows): (Query<(), With<Dialog>>, Query<Entity, With<Window>>),
-    (images, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
+    (ui, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
     refusing: crate::saves::Refusing,
 ) {
     if !dialogs.is_empty() {
@@ -248,7 +245,7 @@ fn choose(
     }
     match entry {
         Entry::Continue => play.set(Play::Running),
-        Entry::Quit => ask(&mut commands, &images, &assets, texts.as_deref()),
+        Entry::Quit => ask(&mut commands, &ui, &assets, texts.as_deref()),
         // The saves' window in the menu's place, the game still paused (`0x6BBBD0`).
         Entry::SaveGame if crate::saves::allowed(&refusing) => {
             for window in &windows {
@@ -279,15 +276,10 @@ fn choose(
 }
 
 /// The dialog that asks whether to quit the game (`DEFAULT_BUSYDLG`, `UI_BUSY_2MAINMENU`).
-fn ask(
-    commands: &mut Commands,
-    images: &choice::Images,
-    assets: &AssetServer,
-    texts: Option<&Texts>,
-) {
+fn ask(commands: &mut Commands, ui: &UiImages, assets: &AssetServer, texts: Option<&Texts>) {
     let buttons = busy_dialog::spawn(
         commands,
-        (images, assets, texts),
+        (ui, assets, texts),
         (
             Dialog,
             ("UI_BUSY_2MAINMENU", "Do you want to quit the game?"),

@@ -958,14 +958,24 @@ impl Live {
     /// The scripts of `runtime` taking on the state `started` left.
     fn new(runtime: Runtime, started: Started) -> Self {
         runtime.mark_done(started.done);
-        // Not followed (#6301): 0xAB44AC keeps StartCode type-39 order for multi-function triggers and accepts runtime MoveOver entries (0x4C5DB0, 0x4915A0).
         let mut triggered: HashMap<String, Vec<String>> = HashMap::new();
-        for name in runtime.index().functions.keys() {
-            if let Some((_, trigger)) = quests::trigger_function(name) {
+        // `0xAB44AC` keeps `StartCode` type-39 order (`0x4918B0`, `0x4C5DB0`); indices built
+        // before `Index::triggers` fall back to `OMO*` function names.
+        if !runtime.index().triggers.is_empty() {
+            for (trigger, function) in &runtime.index().triggers {
                 triggered
                     .entry(trigger.to_lowercase())
                     .or_default()
-                    .push(name.clone());
+                    .push(function.clone());
+            }
+        } else {
+            for name in runtime.index().functions.keys() {
+                if let Some((_, trigger)) = quests::trigger_function(name) {
+                    triggered
+                        .entry(trigger.to_lowercase())
+                        .or_default()
+                        .push(name.clone());
+                }
             }
         }
         Self {
@@ -1424,6 +1434,12 @@ impl Live {
         }
         self.mode = recorder.mode;
         self.flags.extend(recorder.flags);
+        if !recorder.triggers.is_empty() {
+            for (trigger, function) in recorder.triggers {
+                self.triggered.entry(trigger).or_default().push(function);
+            }
+            *self.ways.borrow_mut() = opensacred_rules::mouths::Ways::default();
+        }
         self.wanted_dirty = true;
         let effects = Effects {
             teleports: recorder.teleports,
@@ -1754,6 +1770,9 @@ struct Recorder<'a> {
     /// The flags its `SetAnimMode`s, `SetCinemaMode`s and `SetPlayMode`s posted to the interface
     /// ([`CinemaFlag`]).
     flags: Vec<bool>,
+    /// Runtime `MoveOver` (record 16, `0x4915A0`) trigger bindings added during the call:
+    /// `(lower_cased_trigger, SelfTriggerQuest<quest>)`.
+    triggers: Vec<(String, String)>,
 }
 
 /// The kind of a `CallFunktion` record (22), which a deferred call hands to the world as
@@ -1814,6 +1833,7 @@ impl<'a> Recorder<'a> {
             active: None,
             mode: Mode::default(),
             flags: Vec::new(),
+            triggers: Vec::new(),
         }
     }
 
@@ -2478,6 +2498,19 @@ impl Host for Recorder<'_> {
                 .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
                 if let Some(name) = tags.texts("_01").first() {
                     self.state.triggers.delete(name, about);
+                }
+                Handled::Done
+            }
+            // `MoveOver` (16, `0x4915A0`): binds `SelfTriggerQuest<quest>` of the running function's
+            // quest under the trigger's name in `0xAB44AC` (docs/re/netscript.md, "The talks' binds
+            // and `SelfTriggerQuest<n>`").
+            "move_over" => {
+                if let (Some(trigger), Some(quest)) = (
+                    tags.texts("_01").first(),
+                    self.running.last().copied().flatten(),
+                ) {
+                    self.triggers
+                        .push((trigger.to_lowercase(), format!("SelfTriggerQuest{quest}")));
                 }
                 Handled::Done
             }

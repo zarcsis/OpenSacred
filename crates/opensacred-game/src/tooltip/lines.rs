@@ -67,7 +67,7 @@ const CLASS_BITS: [(u32, u32); 8] = [
     (23, 9),
 ];
 /// The plain colour of a name and of every class.
-const PLAIN: u32 = 0xFFEF_EFEF;
+pub(crate) const PLAIN: u32 = 0xFFEF_EFEF;
 
 /// What a tooltip tells of an item: its type, its name, its category, its type's record, its
 /// price (its record's, a made item's worth) and whether the hero would buy it (a merchant's), its

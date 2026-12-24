@@ -76,11 +76,11 @@ pub(crate) fn screen() -> Node {
 /// while the game is paused: the buttons and their answers, to observe.
 pub(crate) fn spawn<B: Component + Copy>(
     commands: &mut Commands,
-    (images, assets, texts): (&choice::Images, &AssetServer, Option<&Texts>),
+    (ui, assets, texts): (&bar::UiImages, &AssetServer, Option<&Texts>),
     (marker, line): (impl Bundle, (&str, &str)),
     buttons: &[(B, Rect, (&str, &str))],
 ) -> Vec<(Entity, B)> {
-    let atlases = Atlases::load(images, assets);
+    let atlases = Atlases::load(ui, assets);
     let font: Handle<Font> = assets.load_tracked(FONT);
     let lettering = |size: f32| TextFont {
         font: font.clone().into(),
@@ -227,14 +227,14 @@ fn pause_key(
 fn show(
     mut commands: Commands,
     busy: Res<Busy>,
-    (images, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
+    (ui, assets, texts): (Res<bar::UiImages>, Res<AssetServer>, Option<Res<Texts>>),
 ) {
     if !busy.0 {
         return;
     }
     let buttons = spawn(
         &mut commands,
-        (&images, &assets, texts.as_deref()),
+        (&ui, &assets, texts.as_deref()),
         (PauseWindow, PAUSE),
         &[(GoOn, OK_ALONE, OK)],
     );

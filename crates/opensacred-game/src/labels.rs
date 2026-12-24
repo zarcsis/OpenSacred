@@ -8,7 +8,7 @@
 //! - the hero its name, white; a creature its script's name or its type's, light red where
 //!   hostile, grey once dead, else white, but those of a type of the items table's bit 26
 //!   (`0x43F5F0`: the animals, the horses, the doors);
-//! - a container not emptied its type's name in its records' colour (`0xFFEFEFEF`);
+//! - a container not emptied its type's name in its records' colour (`tooltip::type_colour`);
 //! - a special (the signposts, `npcs::Special`) its script's name or its type's, in the same.
 //!
 //! Each wants its place 3 left and 1 above its box's top left corner, the box the rectangle that
@@ -66,12 +66,11 @@ const STEPS: [Vec2; 4] = [
     Vec2::new(0.0, -2.0),
     Vec2::new(0.0, 2.0),
 ];
-/// The texts' colours: a creature hostile either way to the hero, a dead one, any other, a
-/// container's, and the text under the cursor (`0x55D444`, `0x5C13C0`, `0x62796D`).
+/// The texts' colours: a creature hostile either way to the hero, a dead one, any other, and the
+/// text under the cursor (`0x55D444`, `0x5C13C0`, `0x62796D`).
 const HOSTILE: u32 = 0xFFFF_A0A0;
 const DEAD: u32 = 0xFFA0_A0A0;
 const WHITE: u32 = 0xFFFF_FFFF;
-const CONTAINER: u32 = 0xFFEF_EFEF;
 const UNDER_CURSOR: u32 = 0xFFFF_FF80;
 /// The items table's bit of the types that take no label (`0x43F5F0`, the first word's bit 26).
 const NO_LABEL: u32 = 0x0400_0000;
@@ -510,11 +509,16 @@ fn label(
             let Some(text) = texts.named(&container.kind().to_string()) else {
                 continue;
             };
+            let colour = tables
+                .as_deref()
+                .map_or(crate::tooltip::lines::PLAIN, |tables| {
+                    crate::tooltip::type_colour(tables, container.kind())
+                });
             wanted.push(Wanted {
                 entity,
                 corner,
                 text: text.to_owned(),
-                colour: CONTAINER,
+                colour,
                 item: false,
             });
         }
@@ -556,11 +560,16 @@ fn label(
             let Some(text) = named else {
                 continue;
             };
+            let colour = tables
+                .as_deref()
+                .map_or(crate::tooltip::lines::PLAIN, |tables| {
+                    crate::tooltip::type_colour(tables, special.0)
+                });
             wanted.push(Wanted {
                 entity,
                 corner,
                 text: text.to_owned(),
-                colour: CONTAINER,
+                colour,
                 item: false,
             });
         }

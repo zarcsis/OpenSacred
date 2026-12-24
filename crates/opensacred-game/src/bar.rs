@@ -28,6 +28,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::ui_render::prelude::MaterialNode;
 use opensacred_data::tables::{UI_IMAGES, UiImage};
 use opensacred_data::texture;
 use opensacred_rules::spawning::Rng;
@@ -367,6 +368,13 @@ impl UiImages {
     /// A minimal table for tests with a single image at `index` of pixel `size` (`[w, h]`).
     #[cfg(test)]
     pub(crate) fn for_test_entry(index: usize, size: [u16; 2]) -> Self {
+        Self::for_test_entries(&[(index, [0, 0, size[0], size[1]], [false, false])])
+    }
+
+    /// A minimal table for tests with `(index, [x, y, w, h], turned)` entries on `"gui"`.
+    #[cfg(test)]
+    pub(crate) fn for_test_entries(entries: &[(usize, [u16; 4], [bool; 2])]) -> Self {
+        let len = entries.iter().map(|&(i, ..)| i + 1).max().unwrap_or(0);
         let mut images = vec![
             UiImage {
                 texture: String::new(),
@@ -374,14 +382,16 @@ impl UiImages {
                 turned: [false; 2],
                 anchors: [0; 4],
             };
-            index + 1
+            len
         ];
-        images[index] = UiImage {
-            texture: "gui".to_owned(),
-            rect: [0, 0, size[0], size[1]],
-            turned: [false; 2],
-            anchors: [0; 4],
-        };
+        for &(index, rect, turned) in entries {
+            images[index] = UiImage {
+                texture: "gui".to_owned(),
+                rect,
+                turned,
+                anchors: [0; 4],
+            };
+        }
         Self {
             images,
             files: HashMap::from([("gui".to_owned(), "gui.png".to_owned())]),
@@ -462,6 +472,37 @@ struct DiscPicture;
 /// The parts of the slots and the rail, made again as the slots' count changes.
 #[derive(Component)]
 struct SlotPiece;
+
+/// Experience bar flash state (`cUI_Mercenary`, message `(5, 0x29, 2)`, docs/re/interface.md,
+/// "The portraits' column (`cUI_Mercenary`)"): intensity fades from 1 to 0 over 1 s using the
+/// standard 49-copy additive glow (`0x732220`).
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub(crate) struct ExperienceFlash {
+    /// Remaining flash intensity (`1.0` -> `0.0` over `1.0` s).
+    remaining: f32,
+    /// Last seen hero experience points so gaining experience triggers the flash without firing on
+    /// initial spawn/load.
+    last_points: Option<u64>,
+}
+
+impl ExperienceFlash {
+    /// Starts the 1-second experience bar flash (`(5, 0x29, 2)`).
+    pub(crate) fn trigger(&mut self) {
+        self.remaining = 1.0;
+    }
+
+    /// Glow per-copy alpha at `remaining` (`⌊12.75·a⌋/255`, `0x732220`), none once finished.
+    fn alpha(remaining: f32) -> Option<f32> {
+        let clamped = remaining.clamp(0.0, 1.0);
+        (clamped > 0.0).then(|| (12.75 * clamped).floor() / 255.0)
+    }
+}
+
+/// The hero's experience bar's frame and its flash glow child (`0x732220`).
+#[derive(Component)]
+struct ExperienceFrame;
+#[derive(Component)]
+struct ExperienceGlow;
 
 /// The health's ring's grey part above and red part below.
 #[derive(Component)]
@@ -615,7 +656,9 @@ pub(crate) fn spawn(
     assets: Res<AssetServer>,
     portraits: Res<Portraits>,
     arts: Option<Res<HeroArts>>,
+    mut glows: Option<ResMut<Assets<crate::low_health::Glow>>>,
 ) {
+    commands.insert_resource(ExperienceFlash::default());
     if images.images.is_empty() {
         return;
     }
@@ -762,9 +805,24 @@ pub(crate) fn spawn(
                 crate::control_glow::Glows,
             ))
             .id(),
-        commands
-            .spawn(image(EXPERIENCE_FRAME.0, EXPERIENCE_FRAME.1, COLUMN.min))
-            .id(),
+        {
+            let mut frame = commands.spawn((
+                ExperienceFrame,
+                image(EXPERIENCE_FRAME.0, EXPERIENCE_FRAME.1, COLUMN.min),
+            ));
+            if let Some(glows) = glows.as_deref_mut() {
+                let size = images.size(EXPERIENCE_FRAME.0);
+                let reach = crate::low_health::GLOW_REACH;
+                frame.with_child((
+                    ExperienceGlow,
+                    MaterialNode(glows.add(crate::low_health::Glow::empty())),
+                    placed(Vec2::splat(-reach), size + Vec2::splat(2.0 * reach)),
+                    Visibility::Hidden,
+                    Pickable::IGNORE,
+                ));
+            }
+            frame.id()
+        },
         commands
             .spawn((
                 ExperienceFill,
@@ -1120,7 +1178,6 @@ pub(crate) fn fill(
         experience.0.points.saturating_sub(start),
         end.saturating_sub(start).max(1),
     );
-    // Not followed (#6303): message (5, 0x29, 2) flashes the creature's experience bar with a glow fading from 1 over 1 s (cUI_Mercenary).
     let width = (EXPERIENCE_WIDTH * into).floor();
     if let (Some((_, f)), Ok((mut image, mut node))) =
         (images.part(EXPERIENCE_FILL.0), fills.single_mut())
@@ -1132,6 +1189,55 @@ pub(crate) fn fill(
         let w = Val::Px(width);
         if node.width != w {
             node.width = w;
+        }
+    }
+}
+
+/// Advances the experience bar's 1-second glow flash (`(5, 0x29, 2)`, `0x732220`) whenever the
+/// hero gains experience points or [`ExperienceFlash::trigger`] is called.
+fn experience_flash(
+    time: Res<Time<Real>>,
+    experience: Res<Experience>,
+    mut flash: ResMut<ExperienceFlash>,
+    frames: Query<&ImageNode, With<ExperienceFrame>>,
+    mut glow_nodes: Query<
+        (&MaterialNode<crate::low_health::Glow>, &mut Visibility),
+        With<ExperienceGlow>,
+    >,
+    mut glows: Option<ResMut<Assets<crate::low_health::Glow>>>,
+) {
+    match flash.last_points {
+        Some(prev) if experience.0.points > prev => flash.trigger(),
+        _ => {}
+    }
+    flash.last_points = Some(experience.0.points);
+    let alpha = ExperienceFlash::alpha(flash.remaining);
+    if flash.remaining > 0.0 {
+        flash.remaining = (flash.remaining - time.delta_secs()).max(0.0);
+    }
+    let Some(glows) = glows.as_deref_mut() else {
+        return;
+    };
+    let frame = frames.iter().next();
+    for (material, mut visibility) in &mut glow_nodes {
+        let Some(alpha) = alpha.filter(|&a| a > 0.0) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let Some(part) = frame.and_then(|image| image.rect) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let Some(picture) = frame.map(|image| &image.image) else {
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        if glows
+            .get(&material.0)
+            .is_none_or(|glow| !glow.matches(picture, part, alpha))
+            && let Some(mut glow) = glows.get_mut(&material.0)
+        {
+            glow.of(picture, part, alpha);
         }
     }
 }
@@ -1606,6 +1712,7 @@ impl Plugin for BarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiImages>()
             .init_resource::<CollectDown>()
+            .init_resource::<ExperienceFlash>()
             .hold_clicks(off_the_bar)
             .add_systems(OnEnter(AppState::InGame), spawn)
             .add_systems(
@@ -1615,6 +1722,7 @@ impl Plugin for BarPlugin {
                     set_orbs,
                     turn,
                     fill,
+                    experience_flash,
                     mount_pieces,
                     art_icon,
                     entries.after(crate::followers::keep_list),
@@ -1975,5 +2083,56 @@ mod tests {
                 "DamageIcon ZIndex({z}) must sit above SetRing ({max_ring}) and MODELS_Z ({MODELS_Z})"
             );
         }
+    }
+
+    #[test]
+    fn experience_gain_flashes_bar_glow_fading_from_1_over_1_second() {
+        assert_eq!(ExperienceFlash::alpha(1.0), Some(12.0 / 255.0));
+        assert_eq!(ExperienceFlash::alpha(0.5), Some(6.0 / 255.0));
+        assert_eq!(ExperienceFlash::alpha(0.0), None);
+
+        let mut experience = Experience::default();
+        experience.0.points = 100;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<crate::low_health::Glow>()
+            .insert_resource(UiImages::for_test_entry(
+                usize::try_from(EXPERIENCE_FRAME.0).unwrap(),
+                [73, 10],
+            ))
+            .init_resource::<Portraits>()
+            .insert_resource(experience)
+            .init_resource::<ExperienceFlash>()
+            .add_systems(Startup, spawn)
+            .add_systems(Update, experience_flash);
+
+        // Initial spawn with existing points does not flash.
+        app.update();
+        let glow_vis = |app: &mut App| -> Visibility {
+            *app.world_mut()
+                .query_filtered::<&Visibility, With<ExperienceGlow>>()
+                .single(app.world())
+                .unwrap()
+        };
+        assert_eq!(glow_vis(&mut app), Visibility::Hidden);
+
+        // Gaining experience triggers the glow, fading over 1 second.
+        app.world_mut().resource_mut::<Experience>().0.points = 150;
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f32(0.4),
+        ));
+        app.update();
+        assert_eq!(glow_vis(&mut app), Visibility::Inherited);
+        assert!((app.world().resource::<ExperienceFlash>().remaining - 0.6).abs() < 1e-4);
+
+        // Past 1 second total, the glow hides again.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f32(0.7),
+        ));
+        app.update();
+        assert_eq!(app.world().resource::<ExperienceFlash>().remaining, 0.0);
+        app.update();
+        assert_eq!(glow_vis(&mut app), Visibility::Hidden);
     }
 }
