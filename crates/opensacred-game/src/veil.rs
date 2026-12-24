@@ -200,13 +200,27 @@ fn follow(
             continue;
         };
         let scale = eye.scale.max(f32::EPSILON);
-        *projection = Projection::Orthographic(OrthographicProjection {
-            scaling_mode: ScalingMode::Fixed {
-                width: eye.area.width() / scale,
-                height: eye.area.height() / scale,
-            },
-            ..eye.clone()
-        });
+        let width = eye.area.width() / scale;
+        let height = eye.area.height() / scale;
+        let same = matches!(
+            &*projection,
+            Projection::Orthographic(current)
+                if current.near == eye.near
+                    && current.far == eye.far
+                    && current.viewport_origin == eye.viewport_origin
+                    && matches!(
+                        current.scaling_mode,
+                        ScalingMode::Fixed { width: w, height: h } if w == width && h == height
+                    )
+                    && current.scale == eye.scale
+                    && current.area == eye.area
+        );
+        if !same {
+            *projection = Projection::Orthographic(OrthographicProjection {
+                scaling_mode: ScalingMode::Fixed { width, height },
+                ..eye.clone()
+            });
+        }
     }
 }
 
@@ -221,8 +235,11 @@ fn activate(
     if fades != *faded {
         debug!("veil: {}", if fades { "drawn" } else { "cleared" });
     }
+    let active = fades || *faded;
     for mut camera in &mut cameras {
-        camera.is_active = fades || *faded;
+        if camera.is_active != active {
+            camera.is_active = active;
+        }
     }
     *faded = fades;
 }
@@ -657,5 +674,52 @@ mod tests {
                 assert!(reaches(keep_id, opaque_id));
                 assert!(reaches(transparent_id, lay_back_id));
             });
+    }
+
+    #[test]
+    fn follow_does_not_dirty_projection_when_unchanged() {
+        let mut app = App::new();
+        app.add_systems(Update, follow);
+        let eye_proj = OrthographicProjection {
+            area: Rect::new(-100.0, -50.0, 100.0, 50.0),
+            scale: 2.0,
+            ..OrthographicProjection::default_3d()
+        };
+        let eye = app
+            .world_mut()
+            .spawn((Camera3d::default(), Projection::Orthographic(eye_proj)))
+            .id();
+        let veil = app
+            .world_mut()
+            .spawn((
+                VeilCamera,
+                ChildOf(eye),
+                Projection::Orthographic(OrthographicProjection::default_3d()),
+            ))
+            .id();
+
+        let changed_tick = |world: &mut World| {
+            let mut query = world.query::<Ref<Projection>>();
+            query.get(world, veil).unwrap().last_changed()
+        };
+
+        // First update syncs `ScalingMode::Fixed` and marks `Projection` changed.
+        let before_first = changed_tick(app.world_mut());
+        app.update();
+        let after_first = changed_tick(app.world_mut());
+        assert_ne!(after_first, before_first);
+        // Second update with identical eye projection leaves `Projection` untouched.
+        app.update();
+        let after_second = changed_tick(app.world_mut());
+        assert_eq!(after_second, after_first);
+        // Changing the eye's zoom marks `VeilCamera`'s `Projection` changed again.
+        if let Projection::Orthographic(ortho) =
+            &mut *app.world_mut().get_mut::<Projection>(eye).unwrap()
+        {
+            ortho.scale = 1.0;
+        }
+        app.update();
+        let after_zoom = changed_tick(app.world_mut());
+        assert_ne!(after_zoom, after_second);
     }
 }

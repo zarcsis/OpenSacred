@@ -1075,9 +1075,14 @@ pub(crate) fn fill(
     if let (Some((_, f)), Ok((mut image, mut node))) =
         (images.part(EXPERIENCE_FILL.0), fills.single_mut())
     {
-        let cut = Rect::new(f.min.x, f.min.y, f.min.x + width, f.max.y);
-        image.rect = Some(cut);
-        node.width = Val::Px(width);
+        let cut = Some(Rect::new(f.min.x, f.min.y, f.min.x + width, f.max.y));
+        if image.rect != cut {
+            image.rect = cut;
+        }
+        let w = Val::Px(width);
+        if node.width != w {
+            node.width = w;
+        }
     }
 }
 
@@ -1108,9 +1113,14 @@ fn mount_pieces(
         (images.part(MOUNT_FILL.0), fills.single_mut())
     {
         visibility.set_if_neq(shown);
-        let cut = Rect::new(f.min.x, f.min.y, f.min.x + width, f.max.y);
-        image.rect = Some(cut);
-        node.width = Val::Px(width);
+        let cut = Some(Rect::new(f.min.x, f.min.y, f.min.x + width, f.max.y));
+        if image.rect != cut {
+            image.rect = cut;
+        }
+        let w = Val::Px(width);
+        if node.width != w {
+            node.width = w;
+        }
     }
 }
 
@@ -1134,30 +1144,43 @@ fn cut_ring(
     images: &UiImages,
     (red, top): (bool, f32),
     grey: f32,
-    image: &mut ImageNode,
-    node: &mut Node,
+    image: &mut Mut<ImageNode>,
+    node: &mut Mut<Node>,
 ) {
     let index = if red { HEALTH_RED } else { HEALTH_GREY };
     let Some((_, rect)) = images.part(index) else {
         return;
     };
     if red {
-        image.rect = Some(Rect::new(
+        let cut = Some(Rect::new(
             rect.min.x,
             rect.min.y + grey,
             rect.max.x,
             rect.max.y,
         ));
-        node.top = Val::Px(top + grey);
-        node.height = Val::Px(RING_SIZE.y - grey);
+        if image.rect != cut {
+            image.rect = cut;
+        }
+        let wanted_top = Val::Px(top + grey);
+        let wanted_height = Val::Px(RING_SIZE.y - grey);
+        if node.top != wanted_top || node.height != wanted_height {
+            node.top = wanted_top;
+            node.height = wanted_height;
+        }
     } else {
-        image.rect = Some(Rect::new(
+        let cut = Some(Rect::new(
             rect.min.x,
             rect.min.y,
             rect.max.x,
             rect.min.y + grey,
         ));
-        node.height = Val::Px(grey);
+        if image.rect != cut {
+            image.rect = cut;
+        }
+        let wanted_height = Val::Px(grey);
+        if node.height != wanted_height {
+            node.height = wanted_height;
+        }
     }
 }
 
@@ -1293,7 +1316,7 @@ fn art_icon(
     let takes = held.and_then(|held| held.0).is_some_and(|art| {
         !crate::combos::is_combo(art) && (crate::art_slots::is_spell(art) || editing)
     });
-    let mut set = |image: &mut ImageNode, index: u32, rows: Option<(f32, f32)>| {
+    let mut set = |image: &mut Mut<ImageNode>, index: u32, rows: Option<(f32, f32)>| {
         if let Some((file, rect)) = images.part(index) {
             let rect = match rows {
                 Some((from, to)) => {
@@ -1308,7 +1331,9 @@ fn art_icon(
             if image.image != handle {
                 image.image = handle;
             }
-            image.rect = Some(rect);
+            if image.rect != Some(rect) {
+                image.rect = Some(rect);
+            }
         }
     };
     for (ring, mut image) in &mut rings {
@@ -1345,9 +1370,16 @@ fn art_icon(
             (&mut top, &mut bottom),
             &mut set,
         );
-        top_node.height = Val::Px(grey_rows);
-        bottom_node.top = Val::Px(SLOT_Y - BAR.min.y + grey_rows);
-        bottom_node.height = Val::Px(SLOT_SIDE - grey_rows);
+        let top_h = Val::Px(grey_rows);
+        if top_node.height != top_h {
+            top_node.height = top_h;
+        }
+        let bottom_top = Val::Px(SLOT_Y - BAR.min.y + grey_rows);
+        let bottom_h = Val::Px(SLOT_SIDE - grey_rows);
+        if bottom_node.top != bottom_top || bottom_node.height != bottom_h {
+            bottom_node.top = bottom_top;
+            bottom_node.height = bottom_h;
+        }
     }
 }
 
@@ -1357,7 +1389,7 @@ fn art_icon(
 /// Riding (`horse`, with a bow or a crossbow in hand or not, and the share of the trample's
 /// timer), a combo and an art that may not be made on horseback show the horse's pictures
 /// ([`HORSE_SPRITES`]) by that share (`0x6E3584`, `0x6E369B`).
-fn slot_icon(
+fn slot_icon<I>(
     art: Option<u16>,
     (arts, combos, horse): (
         Option<&HeroArts>,
@@ -1365,8 +1397,8 @@ fn slot_icon(
         Option<(bool, f32)>,
     ),
     (empty, selected): (u32, bool),
-    (top, bottom): (&mut ImageNode, &mut ImageNode),
-    set: &mut impl FnMut(&mut ImageNode, u32, Option<(f32, f32)>),
+    (top, bottom): (&mut I, &mut I),
+    set: &mut impl FnMut(&mut I, u32, Option<(f32, f32)>),
 ) -> f32 {
     let combo = art.zip(combos).and_then(|(art, combos)| {
         let combo = combos.get(art)?;

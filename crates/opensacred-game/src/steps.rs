@@ -342,14 +342,14 @@ fn begin(mut commands: Commands, data: Option<Res<Data>>) {
 fn step(
     mut commands: Commands,
     (moments, printing): (Res<Moments>, Res<Printing>),
-    walkers: Query<
+    mut walkers: Query<
         (
             Entity,
             &Npc,
             (Option<&Walk>, Option<&crate::npcs::Steered>),
             &GlobalTransform,
             (&crate::ai::Mind, Has<crate::flight::Aloft>),
-            (Option<&Stepped>, Option<&crate::crowd::InTheWay>),
+            (Option<&mut Stepped>, Option<&crate::crowd::InTheWay>),
         ),
         Without<Dies>,
     >,
@@ -373,7 +373,7 @@ fn step(
         MessageWriter<crate::footprints::Step>,
     ),
 ) {
-    for (entity, npc, (walk, steered), at, (mind, aloft), (stepped, way)) in &walkers {
+    for (entity, npc, (walk, steered), at, (mind, aloft), (stepped, way)) in &mut walkers {
         let moving = match (walk, steered) {
             (Some(walk), _) => npc.walking(walk),
             (None, Some(steered)) => npc.steered(steered),
@@ -404,9 +404,16 @@ fn step(
             continue;
         }
         let now = (active.seek_time() / duration).rem_euclid(1.0);
-        commands.entity(entity).insert(Stepped(now));
-        let Some(&Stepped(last)) = stepped else {
-            continue;
+        let last = match stepped {
+            Some(mut stepped) => {
+                let last = stepped.0;
+                stepped.0 = now;
+                last
+            }
+            None => {
+                commands.entity(entity).insert(Stepped(now));
+                continue;
+            }
         };
         let kind = mind.thinks.creature;
         // Backwards, its clip's place falls, and passes the moments from above (#3948).

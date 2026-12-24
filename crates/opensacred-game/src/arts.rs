@@ -158,7 +158,22 @@ impl HeroArts {
         holds: &opensacred_rules::fight::Holds,
         effects: &[opensacred_rules::fight::Effect],
     ) {
-        self.speeds = opensacred_rules::fight::arts_speeds_with(base, level, holds, effects);
+        let speeds = opensacred_rules::fight::arts_speeds_with(base, level, holds, effects);
+        self.refit_with(base, level, holds, speeds);
+    }
+
+    /// As [`Self::refit`] using precomputed regeneration `speeds` so [`regenerate`] computes
+    /// `arts_speeds_with` once per tick.
+    fn refit_with(
+        &mut self,
+        base: &Base,
+        level: u32,
+        holds: &opensacred_rules::fight::Holds,
+        speeds: opensacred_rules::arts::Speeds,
+    ) {
+        if self.speeds != speeds {
+            self.speeds = speeds;
+        }
         let skills = crate::fight::hero_skills(base, level, holds);
         let skills_changed = self.skills != skills;
         if skills_changed {
@@ -178,6 +193,30 @@ impl HeroArts {
             list.recompute(&self.context());
             self.arts = list;
         }
+    }
+
+    /// Whether [`Self::refit_with`] would modify any field of `self`, allowing [`regenerate`] to
+    /// skip mutably dereferencing `ResMut<HeroArts>` on idle 10 Hz ticks.
+    fn needs_refit(
+        &self,
+        base: &Base,
+        level: u32,
+        holds: &opensacred_rules::fight::Holds,
+        speeds: opensacred_rules::arts::Speeds,
+    ) -> bool {
+        if self.speeds != speeds {
+            return true;
+        }
+        let skills = crate::fight::hero_skills(base, level, holds);
+        if self.skills != skills {
+            return true;
+        }
+        let bonuses = opensacred_rules::fight::art_bonuses(base, level, holds);
+        let weapon_arts = opensacred_rules::fight::concentration(base, level, holds);
+        let every = u16::try_from(holds.sets.all_arts).unwrap_or(u16::MAX);
+        let mut raised = self.arts.clone();
+        raised.set_bonuses(&bonuses, (weapon_arts, every), self.kind);
+        raised != self.arts
     }
 
     /// A use of `art`, as its executor starts the regeneration at its first strike or its cast
@@ -341,20 +380,23 @@ fn regenerate(
     else {
         return;
     };
-    let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
+    let empty = opensacred_rules::fight::Holds::default();
+    let holds = holding.map_or(&empty, |holding| &holding.0);
     let effects = effects
         .map(crate::effects::Effects::list)
         .unwrap_or_default();
-    let speeds =
-        opensacred_rules::fight::arts_speeds_with(base, experience.level, &holds, &effects);
+    let speeds = opensacred_rules::fight::arts_speeds_with(base, experience.level, holds, &effects);
     // Not while the effect 57 holds, a brain-footer's stare's (`0x562730`, #2567).
     let frozen = effects
         .iter()
         .any(|effect| effect.id == opensacred_rules::casts::FREEZES_REGENERATION);
-    if !frozen {
+    let regenerating = !frozen && arts.arts.entries.iter().any(|entry| entry.remaining > 0.0);
+    if regenerating {
         arts.arts.regenerate(seconds, speeds);
     }
-    arts.refit(base, experience.level, &holds, &effects);
+    if arts.needs_refit(base, experience.level, holds, speeds) {
+        arts.refit_with(base, experience.level, holds, speeds);
+    }
     if timed.as_ref() != Some(&arts.skills) {
         let mut list = std::mem::take(&mut arts.arts);
         list.recompute(&arts.context());
@@ -571,5 +613,59 @@ mod tests {
             world.resource::<crate::combos::HeroCombos>().0[0].regenerated,
             4.0
         );
+    }
+
+    #[test]
+    fn idle_regenerate_does_not_mark_hero_arts_changed() {
+        let template = [HeroArt {
+            table: 2,
+            id: 1071,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 15.0,
+            factor: 1.0,
+            remaining: 0.0,
+        }];
+        let mut app = App::new();
+        app.init_resource::<crate::frame::WorldTick>()
+            .init_resource::<Experience>()
+            .insert_resource(HeroArts::new_game(
+                Path::new("no assets"),
+                1,
+                &template,
+                Vec::new(),
+                None,
+            ))
+            .add_systems(Update, regenerate);
+        app.world_mut().spawn((Base::default(), Body::standing()));
+
+        // First tick syncs initial speeds/skills/bonuses.
+        let before_first = app.world().resource_ref::<HeroArts>().last_changed();
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        let after_first = app.world().resource_ref::<HeroArts>().last_changed();
+        assert_ne!(after_first, before_first);
+
+        // Subsequent idle tick with no art regenerating leaves `HeroArts` unchanged.
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        let after_idle = app.world().resource_ref::<HeroArts>().last_changed();
+        assert_eq!(after_idle, after_first);
+
+        // Starting an art causes the next tick to regenerate and mark `HeroArts` changed.
+        app.world_mut().resource_mut::<HeroArts>().start(1071);
+        let after_start = app.world().resource_ref::<HeroArts>().last_changed();
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.update();
+        let after_regen = app.world().resource_ref::<HeroArts>().last_changed();
+        assert_ne!(after_regen, after_start);
+        assert!(app.world().resource::<HeroArts>().arts.entries[0].remaining < 15.0);
     }
 }

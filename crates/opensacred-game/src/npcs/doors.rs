@@ -154,16 +154,35 @@ pub fn apply_trigger_patches(npcs: &Npcs, heights: &mut Heights, at: (u32, u32))
     }
 }
 
+/// Marks an [`AnimationPlayer`] whose ancestor chain has no [`Door`] so [`door_clips`] does not
+/// walk its ancestors on later frames.
+#[derive(Component)]
+pub(super) struct NotDoorPlayer;
+
 /// Gives each door's animation player its clips of opening and closing, the opening's played to
 /// its end at once for a door that stands open already ([`Swing::placed_open`]).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's query carries its exclusion filters"
+)]
 pub(super) fn door_clips(
     mut commands: Commands,
     mut doors: Query<&mut Door>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    mut players: Query<(Entity, &mut AnimationPlayer), Without<AnimationGraphHandle>>,
+    mut players: Query<
+        (Entity, &mut AnimationPlayer),
+        (
+            Without<AnimationGraphHandle>,
+            Without<StaticPlayer>,
+            Without<NotDoorPlayer>,
+        ),
+    >,
     parents: Query<&ChildOf>,
 ) {
+    if doors.is_empty() {
+        return;
+    }
     for (entity, mut player) in &mut players {
         // The door this player belongs to: the nearest ancestor with `Door`.
         let mut ancestor = entity;
@@ -177,6 +196,9 @@ pub(super) fn door_clips(
             }
         };
         let Some(Ok(mut door)) = door.map(|door| doors.get_mut(door)) else {
+            if ancestor != entity {
+                commands.entity(entity).insert(NotDoorPlayer);
+            }
             continue;
         };
         let Some(gltf) = gltfs.get(&door.gltf) else {

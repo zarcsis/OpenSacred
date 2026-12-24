@@ -307,9 +307,9 @@ type Roots = (With<Node>, Without<ChildOf>, Without<UiTargetCamera>);
 
 /// What the bands read of a text: its glyphs and where its node lies ([`glyphs_area`]).
 type TextData = (
-    &'static TextLayoutInfo,
-    &'static ComputedNode,
-    &'static UiGlobalTransform,
+    Ref<'static, TextLayoutInfo>,
+    Ref<'static, ComputedNode>,
+    Ref<'static, UiGlobalTransform>,
 );
 
 /// What a band's picture's node reads of the node it lies in, and of the piece it lies before.
@@ -784,7 +784,10 @@ fn end(commands: &mut Commands, parts: &Parts) {
 /// Cuts the shown interface's stacking contexts into their bands, makes the parts of the new and
 /// ends those of the gone, keeps the pictures at the window's size, and hands the window's
 /// drawing back the pieces that no band draws any longer.
-#[expect(clippy::too_many_arguments, reason = "a Bevy system's parameters")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system's parameters and local cache"
+)]
 fn bands(
     mut commands: Commands,
     (mut layers, mut hidden): (ResMut<Layers>, ResMut<Hidden>),
@@ -792,7 +795,7 @@ fn bands(
     roots: Query<Entity, Roots>,
     tree: Tree,
     looks: Query<LookData, Own>,
-    (texts, clips): (Query<TextData, Own>, Query<&CalculatedClip, Own>),
+    (texts, clips): (Query<TextData, Own>, Query<Ref<CalculatedClip>, Own>),
     mut cameras: Query<(&mut RenderTarget, Option<&mut Projection>), With<Camera>>,
     (mut pictures, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<Picture>>),
     (settled, composites): (Res<Settled>, Query<(), With<Composite>>),
@@ -800,6 +803,7 @@ fn bands(
         ResMut<Withheld>,
         Query<&mut InheritedVisibility, With<Native>>,
     ),
+    mut glyph_cache: Local<HashMap<Entity, (bool, Option<Rect>)>>,
 ) {
     let Ok(window) = window.single() else {
         return;
@@ -826,15 +830,31 @@ fn bands(
                         look(data, showing, (&native, &pictures))
                     });
                     let clip = clips.get(entity).ok();
+                    let clip_ref = clip.as_deref();
                     let area = looked.map_or(Rect::EMPTY, |(_, computed, transform, ..)| {
                         clipped(
                             Rect::from_center_size(transform.translation, computed.size()),
-                            clip,
+                            clip_ref,
                         )
                     });
+                    let has_clip = clip.is_some();
+                    let clip_changed = clip.as_ref().is_some_and(DetectChanges::is_changed);
                     let glyphs = texts.get(entity).ok().filter(|_| showing).and_then(
                         |(layout, computed, transform)| {
-                            glyphs_area(layout, (computed, transform), clip)
+                            let stale = layout.is_changed()
+                                || computed.is_changed()
+                                || transform.is_changed()
+                                || clip_changed
+                                || glyph_cache
+                                    .get(&entity)
+                                    .is_none_or(|&(cached_clip, _)| cached_clip != has_clip);
+                            if stale {
+                                let area = glyphs_area(&layout, (&computed, &transform), clip_ref);
+                                glyph_cache.insert(entity, (has_clip, area));
+                                area
+                            } else {
+                                glyph_cache.get(&entity).and_then(|&(_, area)| area)
+                            }
                         },
                     );
                     Stacked {
@@ -854,6 +874,7 @@ fn bands(
             );
         }
     }
+    glyph_cache.retain(|&entity, _| texts.contains(entity));
     // The bands gone, their parts spare for the new ones of this frame.
     let wanted: HashSet<(Entity, usize)> = found.iter().map(|(key, ..)| *key).collect();
     let gone: Vec<(Entity, usize)> = layers
@@ -1033,8 +1054,8 @@ fn mirrored_style(node: &Node, text: bool, computed: &ComputedNode) -> Node {
 
 /// What a mirror copies of its original.
 type OriginalData = (
-    &'static Node,
-    &'static ComputedNode,
+    Ref<'static, Node>,
+    Ref<'static, ComputedNode>,
     Has<Text>,
     Option<Ref<'static, ImageNode>>,
     &'static BackgroundColor,
@@ -1115,21 +1136,31 @@ fn mirror_looks(mirrors: &Query<MirrorData, With<Mirror>>, node: Entity) -> Opti
 /// band's ([`retree`]) or else spawned for the new and despawned for the gone, the spare ones no
 /// node takes kept hidden in its pool, their styles, orders, visibility, turns, scrolls and images
 /// the originals', and the colours of the band's pieces alone.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system keeps reusable scratch buffers in a grouped Local"
+)]
 fn mirror(
     mut commands: Commands,
     mut layers: ResMut<Layers>,
     tree: Tree,
     originals: Query<OriginalData, Without<Mirror>>,
     mut mirrors: Query<MirrorData, With<Mirror>>,
+    (mut present, mut matched, mut wanted_children): (
+        Local<HashSet<Entity>>,
+        Local<HashMap<Entity, Entity>>,
+        Local<Vec<Entity>>,
+    ),
 ) {
     for band in layers.0.values_mut() {
         let mut grown = false;
         // Whether anything of the mirror changed: its camera then draws ([`drawing`], #2661).
         let mut changed = false;
-        let mut images = HashSet::new();
-        let mut order = Vec::new();
+        band.parts.images.clear();
+        band.parts.order.clear();
         let nodes = tree.all(band.tree);
-        let present: HashSet<Entity> = nodes.iter().copied().collect();
+        present.clear();
+        present.extend(nodes.iter().copied());
         let bearing = bearing(&nodes, &band.pieces, &tree);
         band.parts.mirrors.retain(|original, mirror| {
             let kept = present.contains(original);
@@ -1141,7 +1172,7 @@ fn mirror(
         });
         // The new nodes of an image first take the spare or pooled nodes that show it as it is: an
         // image put on a node or changed on it shows from its second frame on (#2705).
-        let mut matched: HashMap<Entity, Entity> = HashMap::new();
+        matched.clear();
         for &original in &nodes {
             if band.parts.mirrors.contains_key(&original) {
                 continue;
@@ -1173,16 +1204,19 @@ fn mirror(
                 continue;
             };
             let piece = band.pieces.contains(&original);
-            if let Some(image) = &image {
-                images.insert(image.image.id());
-            }
-            let colour = |colour: Color| if piece { colour } else { Color::NONE };
             let Parts {
                 mirrors: kept,
                 spare,
                 pooled,
+                images,
+                order,
                 ..
             } = &mut band.parts;
+            if let Some(image) = &image {
+                images.insert(image.image.id());
+            }
+            let colour = |colour: Color| if piece { colour } else { Color::NONE };
+            let existing = kept.contains_key(&original);
             // Else a node of an image takes a new node, and a node of none one that shows none,
             // the pool's first, so that the last tree's nodes that this one does not show as they
             // are wait there for a tree that does; else a new one. A node's image changed shows
@@ -1217,7 +1251,6 @@ fn mirror(
             if original != band.tree {
                 order.push(mirror);
             }
-            let style = mirrored_style(style, text, computed);
             let copy = |image: &ImageNode| ImageNode {
                 color: colour(image.color),
                 ..image.clone()
@@ -1225,6 +1258,7 @@ fn mirror(
             let Ok((node, mirror_image, mirror_background, _, shown, order, turned, mut scrolled)) =
                 mirrors.get_mut(mirror)
             else {
+                let style = mirrored_style(&style, text, &computed);
                 let mut entity = commands.entity(mirror);
                 entity.insert((
                     style,
@@ -1239,7 +1273,9 @@ fn mirror(
                 }
                 continue;
             };
-            changed |= keep(node, style);
+            if !existing || style.is_changed() || (text && computed.is_changed()) {
+                changed |= keep(node, mirrored_style(&style, text, &computed));
+            }
             changed |= keep(mirror_background, BackgroundColor(colour(background.0)));
             changed |= keep(shown, *visibility);
             changed |= keep(order, *z);
@@ -1276,30 +1312,31 @@ fn mirror(
             }
         }
         // Each mirror's children in its original's order; the tree's root's mirror stays in
-        // its frame.
+        // its frame. Compare iterators first to avoid allocating `Vec<Entity>` on steady frames.
         for &original in &nodes {
             let Some(&mirror) = band.parts.mirrors.get(&original) else {
                 continue;
             };
-            let wanted: Vec<Entity> = tree
+            let wanted = tree
                 .children
                 .get(original)
-                .map(|children| {
+                .into_iter()
+                .flat_map(|children| {
                     children
                         .iter()
                         .filter(|child| present.contains(child))
                         .filter_map(|child| band.parts.mirrors.get(&child).copied())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let current: Vec<Entity> = mirrors
+                });
+            let current = mirrors
                 .get(mirror)
                 .ok()
                 .and_then(|(_, _, _, children, ..)| children)
-                .map(|children| children.iter().collect())
-                .unwrap_or_default();
-            if current != wanted {
-                commands.entity(mirror).replace_children(&wanted);
+                .into_iter()
+                .flat_map(|children| children.iter());
+            if !current.eq(wanted.clone()) {
+                wanted_children.clear();
+                wanted_children.extend(wanted);
+                commands.entity(mirror).replace_children(&wanted_children);
                 changed = true;
             }
         }
@@ -1319,9 +1356,7 @@ fn mirror(
             }
             changed = true;
         }
-        band.parts.order = order;
         band.parts.grown = grown;
-        band.parts.images = images;
         if grown || changed {
             band.parts.left = FRAMES;
         }

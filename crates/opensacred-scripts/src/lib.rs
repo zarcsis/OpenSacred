@@ -239,19 +239,28 @@ impl Runtime {
         lua.sandbox(true).map_err(failed)?;
         let bridge = lua.create_table().map_err(failed)?;
         let environment = lua.create_table().map_err(failed)?;
+        let cache = lua.create_table().map_err(failed)?;
+        let cache_meta = lua.create_table().map_err(failed)?;
         let globals = lua.globals();
         // A name of the built-ins reads them; any other is a record's call through the bridge.
+        // Cached in the shared `cache` table (attached via `environment.__index`) so repeated calls
+        // resolve in Luau without allocating a closure, while each file's own environment stays
+        // empty and rejects global writes via `__newindex`.
         let reads = {
             let bridge = bridge.clone();
-            lua.create_function(move |lua, (_, name): (Value, String)| {
+            lua.create_function(move |lua, (cache, name): (Table, String)| {
                 if BUILT_INS.contains(&name.as_str()) {
-                    return globals.raw_get::<Value>(name.as_str());
+                    let value: Value = globals.raw_get(name.as_str())?;
+                    cache.raw_set(name, value.clone())?;
+                    return Ok(value);
                 }
                 let bridge = bridge.clone();
+                let key = name.clone();
                 let call = lua.create_function(move |_, args: MultiValue| {
                     let call: Function = bridge.raw_get("call")?;
                     call.call::<Value>((name.clone(), args))
                 })?;
+                cache.raw_set(key, call.clone())?;
                 Ok(Value::Function(call))
             })
             .map_err(failed)?
@@ -261,7 +270,9 @@ impl Runtime {
                 Err(mlua::Error::runtime(format!("a global written: {name:?}")))
             })
             .map_err(failed)?;
-        environment.raw_set("__index", reads).map_err(failed)?;
+        cache_meta.raw_set("__index", reads).map_err(failed)?;
+        cache.set_metatable(Some(cache_meta)).map_err(failed)?;
+        environment.raw_set("__index", cache).map_err(failed)?;
         environment.raw_set("__newindex", writes).map_err(failed)?;
         let steps = Rc::new(Cell::new(0));
         let budget = Rc::new(Cell::new(STEPS));
@@ -1377,5 +1388,55 @@ mod tests {
             Some(Outcome::Done)
         );
         assert_eq!(host.records.len(), 1);
+    }
+
+    #[test]
+    fn record_closures_are_cached_across_calls_while_global_writes_still_fail() {
+        let (runtime, _) = runtime(&[
+            (
+                "a.luau",
+                "local t = {}\n\
+                 local saved\n\
+                 t.First = function()\n\
+                   saved = touch\n\
+                   if touch == saved then ok({}) end\n\
+                   return true\n\
+                 end\n\
+                 t.Second = function()\n\
+                   if touch == saved then ok({}) end\n\
+                   return true\n\
+                 end\n\
+                 t.WriteCached = function()\n\
+                   touch = 1\n\
+                   return true\n\
+                 end\n\
+                 t.WriteBuiltin = function()\n\
+                   var = 1\n\
+                   return true\n\
+                 end\n\
+                 return t",
+            ),
+            (
+                "b.luau",
+                "local t = {}\n\
+                 t.Other = function()\n\
+                   touch({})\n\
+                   return true\n\
+                 end\n\
+                 return t",
+            ),
+        ]);
+        let mut host = Recorder::default();
+        assert_eq!(runtime.call("First", &mut host).ok(), Some(Outcome::Ran));
+        assert_eq!(runtime.call("Second", &mut host).ok(), Some(Outcome::Ran));
+        assert_eq!(runtime.call("Other", &mut host).ok(), Some(Outcome::Ran));
+        let names: Vec<&str> = host.records.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["ok", "ok", "touch"]);
+        for writer in ["WriteCached", "WriteBuiltin"] {
+            let err = runtime
+                .call(writer, &mut host)
+                .expect_err("writing a cached or built-in global still fails");
+            assert!(err.to_string().contains("a global written"), "{err}");
+        }
     }
 }
