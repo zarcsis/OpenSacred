@@ -83,6 +83,7 @@ pub(super) fn lightning(acts: &mut Acts, caster: &Caster, spelled: &Spelled) {
         word: crate::fight::Word::None,
         ward: true,
         object: true,
+        weapon: None,
     });
     crate::lightning_strikes::strike(commands, cast.target, place, false);
 }

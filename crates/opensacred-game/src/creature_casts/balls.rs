@@ -207,6 +207,7 @@ pub(super) fn throw(
                     word: crate::fight::Word::None,
                     ward: true,
                     object: true,
+                    weapon: None,
                 });
             }
         }
@@ -245,6 +246,7 @@ pub(super) fn throw(
                     word: crate::fight::Word::None,
                     ward: true,
                     object: true,
+                    weapon: None,
                 });
                 continue;
             }

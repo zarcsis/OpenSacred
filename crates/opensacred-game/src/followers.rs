@@ -1998,6 +1998,7 @@ mod tests {
             word: crate::fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         };
         world.write_message(hit(goblin, hero));
         world.write_message(hit(goblin, far_master));

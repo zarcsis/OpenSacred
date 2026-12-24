@@ -187,6 +187,7 @@ fn an_immortal_takes_the_hits_but_keeps_its_health() {
                 word: Word::None,
                 ward: false,
                 object: false,
+                weapon: None,
             });
         }
     }
@@ -288,6 +289,7 @@ fn struck_with_bats(
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     let world = app.world();
@@ -405,6 +407,7 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
             word: Word::None,
             ward: false,
             object: true,
+            weapon: None,
         });
     }
     app.update();
@@ -619,6 +622,7 @@ fn a_split_blow_asks_its_flags_overlay_of_its_struck_one_unless_another_is_asked
             word: Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
         app.update();
         app.world()
@@ -717,6 +721,7 @@ fn a_creatures_items_give_its_strikes_their_critical_hit() {
                 word: Word::None,
                 ward: false,
                 object: false,
+                weapon: None,
             });
             app.update();
         }
@@ -800,6 +805,7 @@ fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
             word: Word::None,
             ward: false,
             object,
+            weapon: None,
         });
         app.update();
         let world = app.world();
@@ -886,6 +892,7 @@ fn after_a_hit_with(effect: u32, value: i16, poison: bool) -> (u32, u32) {
         word: if poison { Word::Tick } else { Word::None },
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     let current = |entity| app.world().get::<Health>(entity).unwrap().current;
@@ -1026,6 +1033,7 @@ fn lost_two_hours_in(hurled: bool) -> u32 {
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     1_000 - app.world().get::<Health>(target).unwrap().current
@@ -1116,6 +1124,7 @@ fn a_followers_kill_gives_its_experience_to_the_hero_and_none_to_the_follower() 
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
@@ -1213,6 +1222,7 @@ fn an_undead_rises_at_90_from_a_strike_of_the_kind_0_and_at_45_from_any_other() 
         word: Word::None,
         ward: false,
         object,
+        weapon: None,
     };
     let chance = |hit: Hit| opensacred_rules::undead::chance(!hit.marks(), false);
     assert_eq!(chance(hit(false, false, Kind::Plain, false)), 90);
@@ -1297,6 +1307,7 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
             word: Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
     }
     app.update();
@@ -1387,6 +1398,7 @@ fn a_creature_that_kills_a_raised_one_earns_nothing_and_tells_its_kill() {
             word: Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
         app.update();
         let world = app.world_mut();
@@ -1479,6 +1491,7 @@ fn a_trample_kill_is_the_horses_whose_creatures_kill_drops_and_records_nothing()
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     let world = app.world_mut();
@@ -1558,6 +1571,7 @@ fn lost_to_eight_poison(poison: bool) -> u32 {
         word: if poison { Word::Tick } else { Word::None },
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     1_000 - app.world().get::<Health>(target).unwrap().current
@@ -1653,6 +1667,7 @@ fn lost_to_a_slot_against(side: u8) -> u32 {
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     });
     app.update();
     1_000 - app.world().get::<Health>(goblin).unwrap().current
@@ -1789,6 +1804,7 @@ fn after_ten_spells(ward: bool, value: i16) -> u32 {
             word: Word::None,
             ward,
             object: false,
+            weapon: None,
         });
     }
     app.update();
@@ -1994,6 +2010,7 @@ fn each_kind_of_record_asks_its_own_roll_and_its_own_mark() {
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     };
     // Fixed damages land without a roll, whatever the kind (`0x56B939`); four that come to 0
     // leave the attacker's own strike (`0x56B1B9`).
@@ -2135,6 +2152,7 @@ fn hit_of(attacker: Entity, target: Entity, fixed: Option<[f32; 4]>) -> Hit {
         word: Word::None,
         ward: false,
         object: false,
+        weapon: None,
     }
 }
 
@@ -2795,6 +2813,7 @@ fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_g
             word: Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
         app.update();
         let world = app.world_mut();
@@ -3071,4 +3090,62 @@ fn a_creature_making_an_art_of_the_bit_0x10_is_spared_set_blows() {
         1
     );
     assert_eq!(blows(None), 1);
+}
+
+#[test]
+fn blow_target_reflects_zeroed_damage_from_shaddar_ward_and_knock_down() {
+    let resolve_blow = |setup: fn(&mut World) -> (Entity, Entity)| -> crate::sfx::Blow {
+        let mut app = resolving();
+        let (attacker, target) = setup(app.world_mut());
+        app.world_mut()
+            .write_message(hit_of(attacker, target, Some([50.0, 0.0, 0.0, 0.0])));
+        app.update();
+        let blows: Vec<crate::sfx::Blow> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Blow>>()
+            .drain()
+            .collect();
+        assert_eq!(blows.len(), 1, "{blows:?}");
+        blows[0]
+    };
+
+    // 1. Shaddar's ward zeroes damage from an unmarked attacker -> `landed == false`.
+    let shaddar = resolve_blow(|world| {
+        let hero = hero_in(world);
+        let shaddar = creatures_of(world, 5, 1)[0];
+        world.get_mut::<crate::ai::Mind>(shaddar).unwrap().creature =
+            opensacred_rules::shaddar::SHADDAR;
+        (hero, shaddar)
+    });
+    assert!(
+        matches!(shaddar, crate::sfx::Blow::Target { landed: false, .. }),
+        "{shaddar:?}"
+    );
+
+    // 2. A `Downed` hero takes zero damage -> `landed == false`.
+    let downed = resolve_blow(|world| {
+        let hero = hero_in(world);
+        world.entity_mut(hero).insert(Downed {
+            left: 2.0,
+            from: Vec3::ZERO,
+            thrown: 0.0,
+        });
+        let foe = creatures_of(world, 5, 1)[0];
+        (foe, hero)
+    });
+    assert!(
+        matches!(downed, crate::sfx::Blow::Target { landed: false, .. }),
+        "{downed:?}"
+    );
+
+    // 3. A normal living hero takes positive damage -> `landed == true`.
+    let normal = resolve_blow(|world| {
+        let hero = hero_in(world);
+        let foe = creatures_of(world, 5, 1)[0];
+        (foe, hero)
+    });
+    assert!(
+        matches!(normal, crate::sfx::Blow::Target { landed: true, .. }),
+        "{normal:?}"
+    );
 }

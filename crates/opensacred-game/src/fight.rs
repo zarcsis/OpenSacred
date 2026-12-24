@@ -60,6 +60,10 @@ pub struct Hit {
     /// category 12: it plays no sound at its target and calls no line of the struck one
     /// (`0x5320D2`, `0x532745`; docs/re/sound.md, "The weapons", #3471).
     pub object: bool,
+    /// The weapon item type (`items.pak` slot) carried by a hurled weapon or an arrow from throw
+    /// or shot to impact (`0x56B32F`, `0x5BD2D0`), none for strikes using the striker's current
+    /// weapon in hand.
+    pub weapon: Option<u32>,
 }
 
 /// The kind of a hit's record (`+0x14`; docs/re/fight.md, "The strikes' kinds"), which the
@@ -1036,14 +1040,18 @@ pub(crate) fn resolve(
         let (attacker, defender, blow) =
             weigh(&strike, (striking, defending), &around, pack.as_deref());
         let undead_marked = mark_undead(&mut commands, &strike, around.hero_arts.as_deref());
-        let landed = land(
-            &strike,
-            (&attacker, &defender, blow),
-            &mut dice.0,
-            &mut signs.blows,
-        );
+        let landed = land(&strike, (&attacker, &defender, blow), &mut dice.0);
         let rolls = wound_rolls(&strike, attributes.1, &around);
         let Some(landed) = landed else {
+            if !hit.object {
+                signs.blows.write(crate::sfx::Blow::Target {
+                    striker: hit.attacker,
+                    target: hit.target,
+                    weapon: hit.weapon,
+                    landed: false,
+                    physical: false,
+                });
+            }
             debug!("fight: {} misses {}", hit.attacker, hit.target);
             signs.struck.write(Struck {
                 target: hit.target,
@@ -1090,6 +1098,17 @@ pub(crate) fn resolve(
             (&around, &mut dice.0),
             (&mut signs.piles, &mut signs.sounds),
         );
+        // The weapon hit or parry sound at the target (`0x5320B2`) reflects the final damage after
+        // Shaddar's ward (`damage_of`) and knock-down immunity (`0x56E38D`, `rare_effects`).
+        if !hit.object {
+            signs.blows.write(crate::sfx::Blow::Target {
+                striker: hit.attacker,
+                target: hit.target,
+                weapon: hit.weapon,
+                landed: damage > 0,
+                physical: landed.through[0] > 0.0,
+            });
+        }
         let damage = take_health(
             &mut commands,
             &strike,
@@ -1766,26 +1785,16 @@ fn land(
         opensacred_rules::fight::Blow,
     ),
     dice: &mut Rng,
-    blows: &mut MessageWriter<crate::sfx::Blow>,
 ) -> Option<opensacred_rules::fight::Landed> {
     let hit = strike.hit;
-    let landed = match hit.landing() {
+    match hit.landing() {
         Landing::Sure => Some(sure_landed(attacker, defender, blow, dice)),
         Landing::Art(art) => art_landed(attacker, defender, blow, art, dice),
         Landing::Plain => strike_landed(attacker, defender, blow, dice),
     }
     // After its hit's roll, the struck one of a quest's weapon drops another's strike, the answer
     // 0 (`0x56C30A`–`0x56C4AE`).
-    .filter(|_| !strike.refused);
-    if !hit.object {
-        blows.write(crate::sfx::Blow::Target {
-            striker: hit.attacker,
-            target: hit.target,
-            landed: landed.is_some_and(|landed| landed.damage > 0),
-            physical: landed.is_some_and(|landed| landed.through[0] > 0.0),
-        });
-    }
-    landed
+    .filter(|_| !strike.refused)
 }
 
 /// Whether the struck one of the [`QuestWeapon`] `only` drops a strike of `hit`

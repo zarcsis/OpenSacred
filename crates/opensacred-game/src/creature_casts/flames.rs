@@ -227,6 +227,7 @@ pub(super) fn burn(
                 word: crate::fight::Word::None,
                 ward: false,
                 object: true,
+                weapon: None,
             });
         }
         if !struck.is_empty() {

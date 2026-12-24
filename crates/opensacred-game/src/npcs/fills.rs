@@ -682,4 +682,29 @@ impl Npcs {
             .collect();
         npcs
     }
+
+    /// The tables of no placement and no record of the tests with the items `gear` alone, each
+    /// its type, its category and its sound profile, of no model.
+    pub(crate) fn with_weapon_sounds(gear: &[(u32, u8, u32)]) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.gear = gear
+            .iter()
+            .map(|&(item, category, sound)| {
+                let gear = Gear {
+                    category,
+                    kind: None,
+                    parent: 0,
+                    model: None,
+                    texture: None,
+                    counts: true,
+                    sound,
+                    size: opensacred_rules::arrows::SIZE,
+                    group: 0,
+                    ogre: false,
+                };
+                (item, gear)
+            })
+            .collect();
+        npcs
+    }
 }

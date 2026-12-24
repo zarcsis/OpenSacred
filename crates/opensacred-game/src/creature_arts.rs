@@ -567,6 +567,7 @@ fn strike(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
+                weapon: None,
             });
         }
     }
@@ -717,6 +718,7 @@ fn kick(
             word: fight::Word::None,
             ward: false,
             object: false,
+            weapon: None,
         });
     }
 }
@@ -1283,6 +1285,7 @@ fn daggers(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
+                weapon: None,
             });
         } else if share < 1.0 {
             continue;

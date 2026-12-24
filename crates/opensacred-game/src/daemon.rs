@@ -296,6 +296,7 @@ fn drowning(hero: Entity, whole: i32) -> Hit {
         word: crate::fight::Word::Tick,
         ward: false,
         object: false,
+        weapon: None,
     }
 }
 

@@ -724,6 +724,7 @@ pub(super) fn strike(
                     word: fight::Word::None,
                     ward: false,
                     object: false,
+                    weapon: None,
                     attacker: entity,
                     target: strikes.target,
                     share: npc.hits.share,

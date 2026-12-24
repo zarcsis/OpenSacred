@@ -809,6 +809,9 @@ pub enum Blow {
     Target {
         striker: Entity,
         target: Entity,
+        /// The thrown or fired weapon's item type (`0x56B32F`, `0x5BD2D0`), overriding the
+        /// striker's currently held weapon at impact when it resolves to a weapon.
+        weapon: Option<u32>,
         landed: bool,
         /// Whether the blow's physical part came through the resistance (the record's `+0x0C`),
         /// without which a hit of no weapon plays nothing (`0x5320E0`, #3471).
@@ -954,10 +957,21 @@ fn blows(
             Blow::Target {
                 striker,
                 target,
+                weapon,
                 landed,
                 physical,
             } => {
-                let armed = armed(striker);
+                // A hurled weapon or arrow carries the weapon that threw or shot it (`0x56B32F`,
+                // `0x56B5F8`, `0x5BD2D0`), falling back to the striker's currently held weapon for
+                // plain melee or non-weapon hurled shields (`dynamic_cast<cWeapon3D>`).
+                let armed = match weapon.and_then(|item| npcs.as_deref()?.weapon_sound(item)) {
+                    Some((profile, kind)) => Armed {
+                        weapon: Some(profile),
+                        kind: Some(kind),
+                        ..Armed::default()
+                    },
+                    None => armed(striker),
+                };
                 // A hit of no weapon whose physical part came not through plays the type 0's
                 // sound, none (`0x5320E0`, `0x69357F`).
                 if landed && !physical && armed.weapon.is_none() {
@@ -1437,5 +1451,175 @@ mod tests {
             .add_systems(Update, forget);
         app.update();
         assert!(app.world().resource::<Sfx>().samples.is_empty());
+    }
+
+    #[test]
+    fn blow_target_uses_carried_weapon_profile_and_kind_and_falls_back_for_shields() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::sound::{Profile, Sound};
+        let profile = |slot: u32, hit: u32, miss: u32| Profile {
+            slot,
+            name: format!("p{slot}"),
+            // Group 0 = MISS, group 1 = HIT.
+            groups: vec![vec![miss], vec![hit]],
+        };
+        let sfx = Sfx::new(&Sound {
+            samples: vec![5001, 5003, 5011, 9001],
+            profiles: vec![
+                profile(500, 5001, 5003),
+                profile(501, 5011, 0),
+                profile(FIST, 9001, 0),
+            ],
+            music: Vec::new(),
+            names: Vec::new(),
+        });
+        let missing = Missing::of(&[opensacred_data::tables::TypeName {
+            kind: 7900,
+            name: "TYPE_WEAPON_SHORTSWORD".into(),
+        }]);
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<AudioSource>()
+        .init_resource::<Audio>()
+        .init_resource::<Played>()
+        .init_resource::<Placed>()
+        .insert_resource(Listener::default())
+        .insert_resource(sfx)
+        .insert_resource(missing)
+        // Sword 7900 -> profile 500; bow 7902 -> profile 501; shield 7910 (category 6 != WEAPON 5).
+        .insert_resource(crate::npcs::Npcs::with_weapon_sounds(&[
+            (7900, 5, 500),
+            (7902, 5, 501),
+            (7910, 6, 505),
+        ]))
+        .add_message::<Blow>();
+
+        let hero = app
+            .world_mut()
+            .spawn((Body::standing(), GlobalTransform::default()))
+            .id();
+        let animal = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::default(),
+                crate::ai::Mind::new(
+                    Vec3::ZERO,
+                    0x1,
+                    (false, false),
+                    None,
+                    [70.0, 180.0],
+                    (536, 1),
+                ),
+            ))
+            .id();
+
+        let fire_blow = |app: &mut App, blow: Blow| -> Vec<u32> {
+            app.world_mut().resource_mut::<Sfx>().samples.clear();
+            app.world_mut().write_message(blow);
+            app.world_mut().run_system_cached(blows).unwrap();
+            let mut ids: Vec<u32> = app
+                .world()
+                .resource::<Sfx>()
+                .samples
+                .keys()
+                .copied()
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+
+        let bare_hero = || {
+            hero::Hero::new(
+                String::new(),
+                [String::new(), String::new(), String::new()],
+                Vec3::ZERO,
+            )
+        };
+        // 1. Hurled sword 7900 while hero is unarmed plays sword HIT (5001), not FIST.
+        app.world_mut().insert_resource(bare_hero());
+        assert_eq!(
+            fire_blow(
+                &mut app,
+                Blow::Target {
+                    striker: hero,
+                    target: animal,
+                    weapon: Some(7900),
+                    landed: true,
+                    physical: true,
+                }
+            ),
+            [5001]
+        );
+
+        // 2. Mid-flight arrow from bow 7902 while hero now holds sword 7900 plays bow HIT (5011).
+        let mut armed_hero = bare_hero();
+        armed_hero.armed = Armed {
+            class: 1,
+            weapon: Some(500),
+            kind: Some(7900),
+            gun: false,
+        };
+        app.world_mut().insert_resource(armed_hero);
+        assert_eq!(
+            fire_blow(
+                &mut app,
+                Blow::Target {
+                    striker: hero,
+                    target: animal,
+                    weapon: Some(7902),
+                    landed: true,
+                    physical: true,
+                }
+            ),
+            [5011]
+        );
+
+        // 3. Hurled shield 7910 (non-weapon) while hero is unarmed falls back to FIST (9001).
+        app.world_mut().insert_resource(bare_hero());
+        assert_eq!(
+            fire_blow(
+                &mut app,
+                Blow::Target {
+                    striker: hero,
+                    target: animal,
+                    weapon: Some(7910),
+                    landed: true,
+                    physical: true,
+                }
+            ),
+            [9001]
+        );
+
+        // 4. Animal miss with carried sword 7900 (in Missing) plays sword MISS (5003), while
+        // carried bow 7902 (not in Missing) plays nothing.
+        assert_eq!(
+            fire_blow(
+                &mut app,
+                Blow::Target {
+                    striker: hero,
+                    target: animal,
+                    weapon: Some(7900),
+                    landed: false,
+                    physical: false,
+                }
+            ),
+            [5003]
+        );
+        assert!(
+            fire_blow(
+                &mut app,
+                Blow::Target {
+                    striker: hero,
+                    target: animal,
+                    weapon: Some(7902),
+                    landed: false,
+                    physical: false,
+                }
+            )
+            .is_empty()
+        );
     }
 }

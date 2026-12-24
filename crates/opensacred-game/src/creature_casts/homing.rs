@@ -368,6 +368,7 @@ pub(super) fn home(
                 word: crate::fight::Word::None,
                 ward: false,
                 object: true,
+                weapon: None,
             });
         }
         burst(transform.translation);

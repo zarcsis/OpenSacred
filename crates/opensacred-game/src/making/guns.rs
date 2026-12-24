@@ -369,6 +369,7 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     word: fight::Word::None,
                     ward: false,
                     object: false,
+                    weapon: None,
                 });
                 if alive
                     && !mind.big

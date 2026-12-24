@@ -1584,13 +1584,25 @@ pub struct LastJewel {
 /// `last` is the creature that made the last jewel, which a jewel made here becomes.
 pub fn drops<D: Dice>(
     death: &Death,
-    (rules, catalogue, templates): (&Rules, &Catalogue, &Templates),
+    tables: (&Rules, &Catalogue, &Templates),
     scripted: &[(u32, u32)],
     last: &mut LastJewel,
     dice: &mut D,
 ) -> Vec<Dropped> {
+    drops_with_random_runes(death, tables, scripted, last, dice).0
+}
+
+/// Like [`drops`], and also returns how many runes came from the random rune roll (`0x55A4BD`,
+/// excluding forced `SetDrop` runes).
+pub fn drops_with_random_runes<D: Dice>(
+    death: &Death,
+    (rules, catalogue, templates): (&Rules, &Catalogue, &Templates),
+    scripted: &[(u32, u32)],
+    last: &mut LastJewel,
+    dice: &mut D,
+) -> (Vec<Dropped>, usize) {
     if death.dead.class == HEROES {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let calls = rules.calls(death, dice);
     let mut dropping = Dropping {
@@ -1602,6 +1614,7 @@ pub fn drops<D: Dice>(
     };
     let chance = i64::from(rules.chance(death.dead.rank, death.kill.treasure));
     let mut out = Vec::new();
+    let mut random_runes = 0;
     // A boss's drops of its type, before the ordinary calls (`0x533E2E`, #2269).
     if death.dead.rank == Rank::Boss
         && let Some(case) = rules.boss_of(death.dead.creature)
@@ -1638,7 +1651,12 @@ pub fn drops<D: Dice>(
         let (mut bonus, mut misses, mut p) = (calls.bonus, 0, chance);
         while p > 0 {
             if forced.is_empty() {
-                out.extend(dropping.pass(p, &mut bonus, &mut misses, dice));
+                if let Some(drop) = dropping.pass(p, &mut bonus, &mut misses, dice) {
+                    if drop.kind == Kind::Rune {
+                        random_runes += 1;
+                    }
+                    out.push(drop);
+                }
             } else {
                 for &item in &forced {
                     out.push(dropping.forced(item, &mut bonus, dice));
@@ -1661,7 +1679,7 @@ pub fn drops<D: Dice>(
             }
         }
     }
-    out
+    (out, random_runes)
 }
 
 /// A death's drops in the making: what they read, and the creature that made the last jewel.

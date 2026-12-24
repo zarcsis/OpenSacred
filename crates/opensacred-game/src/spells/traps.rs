@@ -378,6 +378,7 @@ pub(super) fn pentagrams(
                 word: fight::Word::None,
                 ward: false,
                 object: true,
+                weapon: None,
             });
         }
         commands.entity(entity).despawn();

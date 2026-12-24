@@ -1814,7 +1814,7 @@ fn dies(
     let scripted: Vec<(u32, u32)> = scripted
         .map(|scripted| scripted.0.of(mind.creature).collect())
         .unwrap_or_default();
-    let made = drops::drops(
+    let (made, random_runes) = drops::drops_with_random_runes(
         &death,
         (&tables.rules, &tables.catalogue, &tables.templates),
         &scripted,
@@ -1835,8 +1835,9 @@ fn dies(
             listed(&made)
         );
     }
-    // A rune's drop sounds at the creature (`0x559BF0` at `0x55A4BD`; #1167).
-    for _ in made.iter().filter(|drop| drop.kind == Kind::Rune) {
+    // Only randomly rolled runes sound `DROPRUNE` (`0x559BF0` at `0x55A4BD`; #1167), never forced
+    // `SetDrop` runes.
+    for _ in 0..random_runes {
         sounds.write(crate::sfx::Play {
             sound: crate::sfx::Of::Id(DROP_RUNE),
             at: Some(died.entity),

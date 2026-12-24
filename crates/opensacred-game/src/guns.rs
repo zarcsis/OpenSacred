@@ -145,6 +145,7 @@ fn explode(
                     word: fight::Word::None,
                     ward: true,
                     object: false,
+                    weapon: None,
                 });
                 struck = true;
             }
@@ -274,6 +275,7 @@ mod tests {
                 word: fight::Word::None,
                 ward: true,
                 object: false,
+                weapon: None,
             }]
         );
     }

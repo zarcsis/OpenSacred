@@ -590,6 +590,7 @@ fn hit(spitter: Entity, target: Entity, damages: [f32; 4]) -> fight::Hit {
         word: fight::Word::None,
         ward: false,
         object: true,
+        weapon: None,
     }
 }
 

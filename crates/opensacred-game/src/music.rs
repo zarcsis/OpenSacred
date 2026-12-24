@@ -838,11 +838,13 @@ pub fn fight(
         .filter(|foe| foe.distance < HEARD_WITHIN)
         .collect();
     let engaged = engaged.map_or(0, |engaged| engaged.0);
-    let calm = engaged == 0
-        && crate::remarks::calm(
-            hero_at,
-            creatures.iter().map(|(place, mind, ..)| (place, mind)),
-        );
+    let calm = crate::remarks::calm(
+        engaged,
+        hero_at,
+        creatures
+            .iter()
+            .map(|(place, mind, _, motions)| (place, mind, motions)),
+    );
     #[expect(
         clippy::disallowed_methods,
         reason = "the music's own scene, whose dice are the music's own"

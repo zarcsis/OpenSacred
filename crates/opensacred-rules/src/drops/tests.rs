@@ -2428,3 +2428,77 @@ fn a_dropped_item_read_without_its_amount_and_sockets_is_one_with_none() {
     assert!(read.socketed.is_empty());
     assert_eq!(read.item, gold_pile(7).item);
 }
+
+#[test]
+fn forced_setdrop_runes_report_zero_random_runes_while_random_runes_count() {
+    const RUNE: u32 = 5400;
+    let rules = Rules::default();
+    let templates = Templates::default();
+    let mut catalogue = unlisted();
+    catalogue.records.insert(
+        RUNE,
+        Record {
+            limits: None,
+            ..record(0, [1, 1], [0, 0, 0])
+        },
+    );
+    catalogue.categories.insert(RUNE, RUNE_CATEGORY);
+    catalogue.runes.push(RUNE);
+    catalogue.readable.insert(RUNE);
+
+    // 1. HEROES class drops nothing and reports 0 random runes.
+    let hero_death = death(dead(HEROES, 5, Rank::Common), 5);
+    assert_eq!(
+        drops_with_random_runes(
+            &hero_death,
+            (&rules, &catalogue, &templates),
+            &[],
+            &mut LastJewel::default(),
+            &mut Rng::of(1, 2, 3),
+        ),
+        (Vec::new(), 0)
+    );
+
+    // 2. Forced SetDrop category-28 rune drops Kind::Rune with `random_runes == 0`.
+    let normal_death = death(dead(3, 5, Rank::Common), 5);
+    let (forced_made, forced_random) = drops_with_random_runes(
+        &normal_death,
+        (&rules, &catalogue, &templates),
+        &[(RUNE, 100)],
+        &mut LastJewel::default(),
+        &mut Rng::of(1, 2, 3),
+    );
+    assert!(
+        forced_made
+            .iter()
+            .any(|d| d.kind == Kind::Rune && d.item == RUNE)
+    );
+    assert_eq!(forced_random, 0);
+
+    // 3. Random rune roll counts in `random_runes`, while random non-rune drops report 0.
+    let mut saw_random_rune = false;
+    let mut saw_non_rune = false;
+    let mut rng = Rng::of(7, 13, 29);
+    for id in 1..=2000_u64 {
+        let mut d = death(dead(3, 5, Rank::Common), 5);
+        d.dead.id = id;
+        let (made, random_runes) = drops_with_random_runes(
+            &d,
+            (&rules, &catalogue, &templates),
+            &[],
+            &mut LastJewel::default(),
+            &mut rng,
+        );
+        let rune_count = made.iter().filter(|drop| drop.kind == Kind::Rune).count();
+        assert_eq!(random_runes, rune_count);
+        if rune_count > 0 {
+            saw_random_rune = true;
+        } else if !made.is_empty() {
+            saw_non_rune = true;
+        }
+        if saw_random_rune && saw_non_rune {
+            break;
+        }
+    }
+    assert!(saw_random_rune && saw_non_rune);
+}

@@ -806,6 +806,7 @@ pub(super) fn pursue(
                     word: crate::fight::Word::StruckDown,
                     ward: false,
                     object: false,
+                    weapon: None,
                 });
             }
             Pursues::Flees(to) => {
@@ -909,6 +910,7 @@ pub(super) fn pursue(
                         word: crate::fight::Word::None,
                         ward: false,
                         object: false,
+                        weapon: None,
                     });
                     world.write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
                 });
@@ -951,6 +953,7 @@ pub(super) fn pursue(
                         word: crate::fight::Word::None,
                         ward: false,
                         object: false,
+                        weapon: None,
                     });
                 }
                 commands
@@ -1356,6 +1359,7 @@ pub(super) fn pursue(
                     word: crate::fight::Word::None,
                     ward: false,
                     object: false,
+                    weapon: None,
                 });
                 if aimed == the_hero {
                     commands.queue(move |world: &mut World| {

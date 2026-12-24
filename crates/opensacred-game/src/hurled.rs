@@ -415,6 +415,7 @@ fn fly(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
+                weapon: Some(flight.item.item),
             });
             // The object 864 made at it, its light there (`0x44E56A`).
             sparks.write(crate::hit_sparks::Spark::at_struck(HURLED, target));

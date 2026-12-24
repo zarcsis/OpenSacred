@@ -91,6 +91,7 @@ fn burn(
                     word: fight::Word::None,
                     ward: false,
                     object: false,
+                    weapon: None,
                 });
             }
             !burn.over()

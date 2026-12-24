@@ -535,6 +535,7 @@ fn bled(attacker: Entity, target: Entity, damage: u32, ticks: bool) -> fight::Hi
         },
         ward: false,
         object: false,
+        weapon: None,
     }
 }
 
@@ -633,6 +634,7 @@ fn poison(
                 word: fight::Word::Tick,
                 ward: false,
                 object: false,
+                weapon: None,
             });
         }
     }

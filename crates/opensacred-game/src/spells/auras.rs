@@ -361,6 +361,7 @@ pub(super) fn strike(
                     word: fight::Word::None,
                     ward: opensacred_rules::spells::warded(aura.key),
                     object: true,
+                    weapon: None,
                 });
             }
             aura.cooldown = BEAT;
@@ -452,6 +453,7 @@ pub(super) fn strike(
                     word: fight::Word::None,
                     ward: opensacred_rules::spells::warded(aura.key),
                     object: true,
+                    weapon: None,
                 });
             }
             if hero_caster && !aura.gives.is_empty() && !given.contains(&(target, aura.key)) {

@@ -814,6 +814,14 @@ impl Npcs {
         }
     }
 
+    /// The sound profile and item type of `item` when it is a weapon (`items.pak` category
+    /// [`WEAPON`]), none for non-weapons such as hurled shields (`dynamic_cast<cWeapon3D>`,
+    /// `0x56B32F`, `0x56B5F8`).
+    pub(crate) fn weapon_sound(&self, item: u32) -> Option<(u32, u32)> {
+        let gear = self.gear.get(&item)?;
+        (gear.category == WEAPON).then_some((gear.sound, item))
+    }
+
     /// The class of what the hero holds of `worn`, its template's items ([`class_of`]), by which
     /// it picks its clips, and the models of those in its hands (#488) and of those it wears on
     /// its skeleton (#1131).

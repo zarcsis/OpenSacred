@@ -350,6 +350,7 @@ fn pass(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
+                weapon: None,
             });
             let most = fight_f32(amount.min(health.current));
             left -= most;
