@@ -221,8 +221,9 @@ fn short(x: i64) -> i16 {
 
 /// The quality of a fresh made record (`0x42BF40`, before the pass): each bonus slot of an
 /// effect counted, the first only for a ring or an amulet or an effect of 840 to 870, its value
-/// held at its record's cap and weighed as its steps (`v·φ/r₁`, `v·φ/r₄`, or `v·φ/((ℓ + 9)·r₄)`
-/// by its record's branch, at least 1); their sum times one and the sockets' parts gives the
+/// held at its record's cap and weighed as its steps (`max(v·φ/step + 0.5, 1.0)` for `step` of
+/// `r₁`, `r₄`, or `(ℓ + 9)·r₄` by its record's branch, accumulated without per-slot truncation);
+/// their sum times one and the sockets' parts gives the
 /// quality ([`Quality::quality_of`]); the record is fresh, of no sockets yet, which would raise it.
 fn estimate(values: &mut ItemValues, making: &Making, quality: &Quality) -> u8 {
     let ring = making.ring();

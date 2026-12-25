@@ -938,7 +938,9 @@ An entry holds the class (`u32`, the hero's creature type), eight item types (`u
 ### 6.9 The types' names in Sacred.exe
 
 **Confirmed** by code 2026-10-27 (#1171; docs/re/sound.md, "The sources"): entries of 0x44 bytes at VA `0x8EC328`, a type's number (`u32`, an `items.pak` slot) and its name (`char[64]`, `TYPE_NPC_SERAPHIM`), from the type 0 (`TYPE_INVALID`) on, 5,624 of them to the first entry whose name does not start with `TYPE_`; `0x43CED0` gives a type's name by its number through a map built from them.
-The client's code tests the names for parts: the footsteps of the creatures other than the hero (`0x68EB90`: `CROW`, `DRAGON`, `NATURE_HORSE`, `NPC_ORC_`, …), the doors' sounds (`0x695800`: `TYPE_OBJECT_DOOR`) and the right hand's bone (`0x555843`: `_OGRE`, docs/re/equipment.md, "The right hand's bone"); the secret door 5221 is `TYPE_OBJECT_S_DOOR`.
+When a type has no entry in `0x8EC328`, `0x43CED0` falls back to its `items.pak +0x37` model name only if that name contains `.GRN` (`0x949ED0`) or `.grn` (`0x949ED8`), and otherwise returns `Bad_Item` (**confirmed**).
+The client's code tests the names for parts: the footsteps of the creatures other than the hero (`0x68EB90`: `CROW`, `DRAGON`, `NATURE_HORSE`, `NPC_ORC_`, …), the doors' sounds (`0x695800`: `TYPE_OBJECT_DOOR`), and the right hand's bone (`0x555843`: `_OGRE`, docs/re/equipment.md, "The right hand's bone").
+It also tests them for the item maker's fallback classes (`0x440560`) and weapon naming (`0x5C3080`; docs/re/items.md), and the secret door 5221 is `TYPE_OBJECT_S_DOOR`.
 Of the weapons (the category 5), the names of 1800 to 1804 alone hold `_OGRE`, the case counted, and a type without an entry takes its model's name, of which none holds it (**confirmed** on the data: docs/re/evidence/equipment.md, "The right hand's exceptions in the data").
 `opensacred-convert tables` writes them into `tables/type_names.ron` (`opensacred_data::tables::TypeName`), in the table's order.
 
