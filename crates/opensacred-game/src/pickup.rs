@@ -293,6 +293,17 @@ impl Kept {
             .filter_map(|(slot, worn)| worn.as_ref().map(|(_, item)| (slot, item.item)))
             .collect()
     }
+
+    /// Clears any item held on the cursor.
+    pub fn clear_held(&mut self) {
+        self.held = None;
+    }
+
+    /// Whether an item is held on the cursor.
+    #[cfg(test)]
+    pub(crate) fn has_held(&self) -> bool {
+        self.held.is_some()
+    }
 }
 
 impl Pack {

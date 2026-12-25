@@ -94,6 +94,9 @@ pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     if let Some(forms) = world.get_resource::<crate::forms::Forms>() {
         forms.normalize_day(&mut character.base);
     }
+    // Hero export omits any item held on the cursor, leaving the running game's cursor untouched
+    // (`0x604690`; docs/re/underworld.md, "When the original writes one").
+    character.pack.clear_held();
     let path = file(&dir, slot);
     write(&path, &character)?;
     Ok(path)
@@ -385,6 +388,57 @@ mod tests {
         let live = world.get::<crate::fight::Base>(hero_entity).unwrap().0;
         assert_eq!(live.attributes, night_attrs);
         assert!(live.night);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_clears_held_item_without_touching_live_pack() {
+        let dir = scratch("held-item");
+        let (settings_file, _) =
+            crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
+        let mut pack = crate::pickup::Pack::default();
+        let held = crate::pickup::Held {
+            key: 7,
+            dropped: opensacred_rules::drops::Dropped {
+                kind: opensacred_rules::drops::Kind::Weapon,
+                item: 1853,
+                level: 1,
+                key: 7,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            size: (1, 2),
+        };
+        pack.held = Some(held.clone());
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(settings_file);
+        world.insert_resource(crate::fight::Experience::default());
+        world.insert_resource(crate::daynight::Clock::default());
+        world.insert_resource(crate::arts::HeroArts::default());
+        world.insert_resource(pack);
+        world.spawn((
+            crate::hero::Body::standing(),
+            bevy::prelude::Transform::default(),
+            crate::fight::Base(opensacred_rules::fight::Base::default()),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+
+        let path = export(&mut world, 0).unwrap();
+        let exported = read(&path).unwrap();
+        assert!(!exported.pack.has_held());
+
+        // Live pack still holds the cursor item in the running game.
+        assert_eq!(world.resource::<crate::pickup::Pack>().held, Some(held));
 
         let _ = fs::remove_dir_all(&dir);
     }

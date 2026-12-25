@@ -1959,7 +1959,12 @@ fn put_character(
     world.insert_resource(making::Selected(hero.selected));
     world.insert_resource(hero.combos.clone());
     if let Some(mut pack) = world.get_resource_mut::<Pack>() {
-        pack.restore(hero.pack.clone());
+        let mut kept = hero.pack.clone();
+        if health.is_none() {
+            // An imported hero carries no item on the cursor (`crate::exports::export`).
+            kept.clear_held();
+        }
+        pack.restore(kept);
     }
     // The sets as saved: a musket beside a shield, which a save made before the muskets were held
     // in both hands holds, stays until the player changes the set (the maintainer's choice, #5801;
@@ -3938,5 +3943,66 @@ pub(crate) mod tests {
         assert_eq!(read_slim.skills[..8], [12, 25, 4, 0, 0, 0, 0, 7]);
         assert_eq!(read_slim.extras, [3, 4, 5, 6, 7, 8]);
         assert_eq!(read_slim.levels[..8], [2, 1, 3, 0, 0, 0, 0, 5]);
+    }
+
+    #[test]
+    fn put_character_clears_held_item_on_import_and_preserves_it_on_load() {
+        let held = crate::pickup::Held {
+            key: 9,
+            dropped: opensacred_rules::drops::Dropped {
+                kind: opensacred_rules::drops::Kind::Weapon,
+                item: 1853,
+                level: 1,
+                key: 9,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            size: (1, 2),
+        };
+        let mut source_pack = Pack::default();
+        source_pack.held = Some(held.clone());
+        let hero_with_held = Character {
+            pack: source_pack.kept(),
+            ..character()
+        };
+
+        // Import (`health == None`) clears any cursor item even if a hero file carried one.
+        let mut import_world = bevy::prelude::World::new();
+        import_world.insert_resource(Pack::default());
+        let import_hero = import_world
+            .spawn((
+                Body::standing(),
+                crate::fight::Base(opensacred_rules::fight::Base::default()),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        put_character(&mut import_world, import_hero, &hero_with_held, None);
+        assert_eq!(import_world.resource::<Pack>().held, None);
+
+        // Full-save load (`health == Some(_)`) preserves the saved cursor item (#2822).
+        let mut load_world = bevy::prelude::World::new();
+        load_world.insert_resource(Pack::default());
+        let load_hero = load_world
+            .spawn((
+                Body::standing(),
+                crate::fight::Base(opensacred_rules::fight::Base::default()),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        put_character(&mut load_world, load_hero, &hero_with_held, Some(99));
+        assert_eq!(load_world.resource::<Pack>().held, Some(held));
     }
 }
