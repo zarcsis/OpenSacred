@@ -128,7 +128,7 @@ address crates/opensacred-rules/src/arts/vampiress.rs 1
 address crates/opensacred-rules/src/casts.rs 13
 address crates/opensacred-rules/src/containers.rs 11
 address crates/opensacred-rules/src/drops.rs 14
-address crates/opensacred-rules/src/drops/names.rs 2
+address crates/opensacred-rules/src/drops/names.rs 1
 address crates/opensacred-rules/src/drops/quality.rs 5
 address crates/opensacred-rules/src/equipment.rs 2
 address crates/opensacred-rules/src/explored.rs 3
@@ -370,7 +370,7 @@ line docs/re/equipment.md 11
 line docs/re/fight.md 203
 line docs/re/horses.md 28
 line docs/re/inventory.md 59
-line docs/re/items.md 43
+line docs/re/items.md 37
 line docs/re/liquids.md 1
 line docs/re/maps.md 34
 line docs/re/menus.md 35
