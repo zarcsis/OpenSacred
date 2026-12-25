@@ -87,7 +87,13 @@ fn older_file(dir: &Path, slot: u8) -> PathBuf {
 pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     ensure!(slot < SLOTS, "a hero's slot is 0 to {}", SLOTS - 1);
     let dir = directory(world).context("no directory for the heroes")?;
-    let (_, character, _) = saves::gather(world, "export", &mut crate::names::Refs::default())?;
+    let (_, mut character, _) = saves::gather(world, "export", &mut crate::names::Refs::default())?;
+    // A Vampiress exported in night form starts imported games in day form with day base
+    // attributes (`0x6058A0` at `0x605B04`; docs/re/underworld.md, "What the hero's file
+    // carries").
+    if let Some(forms) = world.get_resource::<crate::forms::Forms>() {
+        forms.normalize_day(&mut character.base);
+    }
     let path = file(&dir, slot);
     write(&path, &character)?;
     Ok(path)
@@ -331,6 +337,55 @@ mod tests {
         // The erase takes both away, so that the next read does not bring it back.
         erase(&dir, 5).unwrap();
         assert!(!older.is_file() && list(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_in_night_form_normalizes_vampiress_base_to_day_form() {
+        let dir = scratch("night-vampiress");
+        let (settings_file, _) =
+            crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
+        let day_attrs = [18, 22, 14, 16, 12, 10];
+        let night_attrs = [34, 28, 20, 24, 16, 12];
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(settings_file);
+        world.insert_resource(crate::fight::Experience::default());
+        world.insert_resource(crate::daynight::Clock::default());
+        world.insert_resource(crate::arts::HeroArts::default());
+        world.insert_resource(crate::pickup::Pack::default());
+        world.insert_resource(crate::forms::Forms::for_test_bases(
+            true,
+            day_attrs,
+            night_attrs,
+        ));
+        let night_base = opensacred_rules::fight::Base {
+            attributes: night_attrs,
+            night: true,
+            ..opensacred_rules::fight::Base::default()
+        };
+        let hero_entity = world
+            .spawn((
+                crate::hero::Body::standing(),
+                bevy::prelude::Transform::default(),
+                crate::fight::Base(night_base),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+
+        let path = export(&mut world, 0).unwrap();
+        let exported = read(&path).unwrap();
+        assert_eq!(exported.base.attributes, day_attrs);
+        assert!(!exported.base.night);
+
+        // Live night-form hero stays untouched in the running game.
+        let live = world.get::<crate::fight::Base>(hero_entity).unwrap().0;
+        assert_eq!(live.attributes, night_attrs);
+        assert!(live.night);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }
