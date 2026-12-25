@@ -3291,3 +3291,45 @@ fn bare_handed_blow_target_truncates_physical_damage_at_one() {
         "{whole_unit:?}"
     );
 }
+
+#[test]
+fn turned_killer_and_side_7_spider_set_drop_as_hero_on_hostile_death() {
+    let kill_with = |creature: u32, side: u8, turned: bool| -> (bool, bool, bool) {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let killer = creatures_of(world, 2, 1)[0];
+        let mut mind = world.get_mut::<crate::ai::Mind>(killer).unwrap();
+        mind.creature = creature;
+        mind.side = side;
+        mind.turned = turned;
+        let mut killer_combat = world.get_mut::<Combat>(killer).unwrap();
+        killer_combat.0.attack = 100_000.0;
+        killer_combat.0.attack_base = 100_000.0;
+        let victim = creatures_of(world, 8, 1)[0];
+        world.get_mut::<Health>(victim).unwrap().current = 1;
+        let mut victim_combat = world.get_mut::<Combat>(victim).unwrap();
+        victim_combat.0.defence = 0.0;
+        victim_combat.0.defence_base = 0.0;
+        victim_combat.0.resistance = [0.0; 4];
+        world.write_message(hit_of(killer, victim, Some([50.0, 0.0, 0.0, 0.0])));
+        app.update();
+        let dies = app
+            .world()
+            .get::<crate::npcs::Dies>(victim)
+            .expect("victim died");
+        (dies.by_creature, dies.by_follower, dies.drop_as_hero)
+    };
+
+    // Effect-14-turned creature (`+0x1F4` bit `0x40000`) receives local-hero drop credit.
+    assert_eq!(kill_with(76, 8, true), (true, false, true));
+
+    // Type-71 spider on side 7 receives local-hero drop credit.
+    assert_eq!(
+        kill_with(71, opensacred_rules::minds::SOLDIERS, false),
+        (true, false, true)
+    );
+
+    // Ordinary creature or non-side-7 type-71 spider (on side 13, hostile to all) does not.
+    assert_eq!(kill_with(71, 13, false), (true, false, false));
+    assert_eq!(kill_with(76, 13, false), (true, false, false));
+}

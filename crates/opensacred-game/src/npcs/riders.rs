@@ -73,7 +73,12 @@ pub(super) fn black_rider(
         heights,
         states,
         assets,
-        (level, &npcs.fight, &npcs.items, &npcs.horses),
+        (
+            level,
+            &npcs.fight,
+            (&npcs.items, &npcs.sockets),
+            &npcs.horses,
+        ),
     );
     let placed = Placed {
         at,
@@ -279,7 +284,7 @@ pub(super) fn throw_rider(
         &placement,
         stood,
         (heights, states, assets),
-        (&npcs.fight, &npcs.items, &npcs.horses),
+        (&npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
     );
     commands.entity(entity).insert(Placed {
         at: placed.at,

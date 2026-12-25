@@ -20,6 +20,10 @@ pub struct Dies {
     /// list `+0x39C` (`0x4FC900`): it drops, as no player's kill (`drops`; seen in the original,
     /// #2804).
     pub by_follower: bool,
+    /// Whether a non-player killer counts as the local hero for drop credit (`0x533BA8`;
+    /// docs/re/items.md, "Who drops"): a creature carrying `+0x1F4` bit `0x40000` (effect 14,
+    /// `Mind::turned`) or type 71 on side 7.
+    pub drop_as_hero: bool,
     /// Whether anyone killed it: a `SetHP` of 0, a summoned follower replaced or a lifetime's
     /// end kills nobody's, which the scripts' kills do not count (`0x534F60`, #1021).
     pub killed: bool,
@@ -55,6 +59,7 @@ impl Default for Dies {
             played: false,
             by_creature: false,
             by_follower: false,
+            drop_as_hero: false,
             killed: true,
             sudden: false,
             vanishes: false,

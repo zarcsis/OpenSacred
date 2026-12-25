@@ -357,7 +357,12 @@ fn a_stargate_and_an_element_stone_stand_at_their_records_height_not_on_the_grou
             &heights,
             &buildings::Buildings::default(),
             &assets,
-            (1, &rules, &templates, &[]),
+            (
+                1,
+                &rules,
+                (&templates, &opensacred_rules::drops::Sockets::default()),
+                &[],
+            ),
         );
         state.apply(world);
         let at = world.get::<Transform>(made).map(|t| t.translation);
@@ -4841,6 +4846,7 @@ pub(super) fn bare_npcs() -> Npcs {
         respawns: respawns(None),
         fight: fight::Rules::default(),
         items: fight::Templates::default(),
+        sockets: opensacred_rules::drops::Sockets::default(),
         pools: HashMap::new(),
         rules: HashMap::new(),
         gear: HashMap::new(),

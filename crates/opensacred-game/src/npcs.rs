@@ -187,6 +187,11 @@ struct Placement {
     /// held and worn items before per-creature dungeon/sector/rank levelling (`0x47D34B`).
     #[serde(default)]
     fill_items_level: Option<u32>,
+    /// Whether this `CreateNPC` carried tag `0x7B` ([`KEEP_ITEMS`], `0x482A8C`, `0x484D1F`),
+    /// skipping remaking of its weapons (docs/re/items.md, "A creature's items"). Not saved: only
+    /// fill creatures are serialised as placements, and scripts reconstruct `CreateNPC`s.
+    #[serde(skip)]
+    keep_items: bool,
     /// The texture its item names (`+0x08`), relative to the asset directory.
     texture: Option<String>,
     /// The position's layer: a cell's third number, a `DefPos`'s fourth.
@@ -561,9 +566,11 @@ pub struct Npcs {
     type_names: HashMap<u32, String>,
     factors: spawning::Factors,
     respawns: Respawns,
-    /// The balance's values of the creatures' fight, and the templates of the items' values.
+    /// The balance's values of the creatures' fight, the templates of the items' values, and the
+    /// quality-pass tables used when `CreateNPC` remakes weapons (`0x484DEE`).
     fight: fight::Rules,
     items: fight::Templates,
+    sockets: opensacred_rules::drops::Sockets,
     /// The weapon pools, the sectors' `MakeGroup` rules, what each pool's item and each weapon of
     /// the archers' switch is in a hand, and the templates' models' clips by slot, which give the
     /// fills' creatures their items and the clips of what they hold ([`gear_of`], [`rearm`]).

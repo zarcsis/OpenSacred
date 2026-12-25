@@ -41,9 +41,14 @@ pub(super) fn spawn(
     heights: &Heights,
     states: &buildings::Buildings,
     assets: &AssetServer,
-    // The creature's level, the balance's values of its fight, the templates of the items'
-    // values, and the horse data rows (`Balance.bin` tail table 4, #6143).
-    (grade, rules, templates, horses): (u32, &fight::Rules, &fight::Templates, &HorseRows),
+    // The creature's level, the balance's values of its fight, the templates and quality-pass
+    // tables of the items' values, and the horse data rows (`Balance.bin` tail table 4, #6143).
+    (grade, rules, (templates, sockets), horses): (
+        u32,
+        &fight::Rules,
+        (&fight::Templates, &opensacred_rules::drops::Sockets),
+        &HorseRows,
+    ),
 ) -> Entity {
     let (x, y) = placement.cell;
     let mut position = iso::ground(x as f32 + 0.5, y as f32 + 0.5);
@@ -384,18 +389,46 @@ pub(super) fn spawn(
                 .iter()
                 .enumerate()
                 .map(|(index, &held)| {
-                    let level = placement
-                        .ruled
-                        .held_level(index, (held_grade, rules.on_bronze(grade)));
-                    // Not followed (#6415): CreateNPC remakes only category-5 weapons with a
-                    // random quality key 0–3 via quality::pass, skipped when tag 0x7B sets the
-                    // flag.
-                    let values = templates.make_or_kept(
-                        held.item,
-                        level,
-                        (rules.difficulty(), 0),
-                        &mut dice,
-                    );
+                    // `CreateNPC` (`0x484DEE`, docs/re/items.md, "A creature's items") remakes
+                    // only category-5 weapons with a random quality key 0–3 via `quality::pass`,
+                    // and `BY_RULES` (`0x484908`–`0x484C15`, docs/re/spawning.md) remakes its
+                    // first item at `on_bronze(grade)` with key 0–3, both skipped when tag `0x7B`
+                    // (`keep_items`, `0x482A8C`, `0x484D1F`) is set.
+                    let values = if placement.made.1 {
+                        if placement.ruled.held {
+                            if index == 0 && !placement.keep_items {
+                                let key = dice.below(4);
+                                opensacred_rules::drops::make_with_quality(
+                                    (templates, sockets),
+                                    (held.item, held.category, held.kind),
+                                    (rules.on_bronze(grade), rules.difficulty(), key),
+                                    &mut dice,
+                                )
+                            } else {
+                                templates.make_or_kept(
+                                    held.item,
+                                    spawning::CREATE_NPC_ITEMS_LEVEL,
+                                    (rules.difficulty(), 0),
+                                    &mut dice,
+                                )
+                            }
+                        } else if held.category == WEAPON && !placement.keep_items {
+                            let key = dice.below(4);
+                            opensacred_rules::drops::make_with_quality(
+                                (templates, sockets),
+                                (held.item, held.category, held.kind),
+                                (held_grade, rules.difficulty(), key),
+                                &mut dice,
+                            )
+                        } else {
+                            templates.record(held.item)
+                        }
+                    } else {
+                        let level = placement
+                            .ruled
+                            .held_level(index, (held_grade, rules.on_bronze(grade)));
+                        templates.make_or_kept(held.item, level, (rules.difficulty(), 0), &mut dice)
+                    };
                     (held, values)
                 })
                 .collect(),
@@ -403,9 +436,29 @@ pub(super) fn spawn(
                 .worn
                 .iter()
                 .map(|&(item, category)| {
-                    let level = placement.ruled.worn_level(items_grade);
-                    let values =
-                        templates.make_or_kept(item, level, (rules.difficulty(), 0), &mut dice);
+                    let values = if placement.made.1 {
+                        if placement.ruled.worn {
+                            templates.make_or_kept(
+                                item,
+                                spawning::CREATE_NPC_ITEMS_LEVEL,
+                                (rules.difficulty(), 0),
+                                &mut dice,
+                            )
+                        } else if category == WEAPON && !placement.keep_items {
+                            let key = dice.below(4);
+                            opensacred_rules::drops::make_with_quality(
+                                (templates, sockets),
+                                (item, category, None),
+                                (items_grade, rules.difficulty(), key),
+                                &mut dice,
+                            )
+                        } else {
+                            templates.record(item)
+                        }
+                    } else {
+                        let level = placement.ruled.worn_level(items_grade);
+                        templates.make_or_kept(item, level, (rules.difficulty(), 0), &mut dice)
+                    };
                     (item, category, values)
                 })
                 .collect(),

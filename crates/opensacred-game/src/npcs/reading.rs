@@ -476,6 +476,7 @@ impl Npcs {
             respawns: respawns(balance),
             fight: fight::Rules::at(balance, tables.hero()?, difficulty),
             items: fight::Templates::new(&modifiers, weapons).with_balance(balance),
+            sockets: opensacred_rules::drops::Sockets::of(balance),
             rules: rules(tree),
             pools,
             gear,

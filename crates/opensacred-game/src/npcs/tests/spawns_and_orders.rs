@@ -776,7 +776,12 @@ fn entities_spawn_lifts_non_fx_objects_and_skips_fx_range_and_bit3_cells() {
             &heights,
             &buildings::Buildings::default(),
             &assets,
-            (1, &rules, &templates, &[]),
+            (
+                1,
+                &rules,
+                (&templates, &opensacred_rules::drops::Sockets::default()),
+                &[],
+            ),
         );
         state.apply(world);
         made
@@ -955,7 +960,12 @@ fn non_fx_objects_on_a_buildings_mass_lift_onto_floor_1_and_hide_outside() {
                 &heights,
                 states,
                 &assets,
-                (1, &rules, &templates, &[]),
+                (
+                    1,
+                    &rules,
+                    (&templates, &opensacred_rules::drops::Sockets::default()),
+                    &[],
+                ),
             );
             queue.apply(world);
             entity

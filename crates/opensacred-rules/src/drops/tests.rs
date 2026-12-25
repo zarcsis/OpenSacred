@@ -1443,7 +1443,7 @@ fn a_drop_lies_on_ground_higher_than_its_first_step_at_once() {
 fn the_gold_and_the_runes_stay_upright_and_the_small_spiders_drop_nothing() {
     assert!(upright(5132) && upright(5135) && upright(5375) && upright(5631));
     assert!(!upright(5136) && !upright(DAGGER) && !upright(5171));
-    assert!(never_drops(71) && never_drops(75) && !never_drops(76));
+    assert!(never_drops(71, 2, false) && never_drops(75, 2, false) && !never_drops(76, 2, false));
 }
 
 #[test]
@@ -2596,4 +2596,119 @@ fn forced_setdrop_runes_report_zero_random_runes_while_random_runes_count() {
         }
     }
     assert!(saw_random_rune && saw_non_rune);
+}
+
+#[test]
+fn never_drops_and_counts_as_hero_killer_cover_companions_side_7_and_turned_killers() {
+    // Companions (`follower = true`), side-7 creatures (`SOLDIERS`), and spider types 71/75
+    // never drop (`0x533BA8`).
+    assert!(never_drops(71, 2, false));
+    assert!(never_drops(75, 2, false));
+    assert!(never_drops(76, crate::minds::SOLDIERS, false));
+    assert!(never_drops(76, 2, true));
+    assert!(!never_drops(76, 2, false));
+
+    // Effect-14-turned killers (`+0x1F4` bit `0x40000`) and side-7 type-71 spiders count as the
+    // local hero for drop credit (`0x533BA8`).
+    assert!(counts_as_hero_killer(76, 2, true));
+    assert!(counts_as_hero_killer(71, crate::minds::SOLDIERS, false));
+    assert!(!counts_as_hero_killer(71, 2, false));
+    assert!(!counts_as_hero_killer(76, crate::minds::SOLDIERS, false));
+    assert!(!counts_as_hero_killer(76, 2, false));
+}
+
+#[test]
+fn make_with_quality_runs_sockets_and_quality_pass_and_keeps_untemplated_records() {
+    use opensacred_data::tables::{
+        Balance, BalanceList, BalanceValue, BalanceVariable, Weapon, WeaponModifier,
+    };
+
+    let mut balance = Balance::default();
+    balance.variables.push(BalanceVariable {
+        name: "SlotFeasibility".into(),
+        offset: 0,
+        value: BalanceValue::I32(1000),
+    });
+    balance.variables.push(BalanceVariable {
+        name: "SlotFeasibility2".into(),
+        offset: 0,
+        value: BalanceValue::I32(0),
+    });
+    balance.tail_1.push(BalanceList {
+        key: 0,
+        records: vec![[u32::MAX, u32::MAX, 2], [801, 820, 100], [840, 869, 100]],
+    });
+    // Populate all 74 norm records starting at `+0x9DC` (word `0x9DC / 4`) so every kind succeeds.
+    let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
+    for idx in 0..74 {
+        let norm_off = 0x9DC / 4 + idx * 6;
+        for (i, v) in [0.0_f32, 0.0, 20.0, 10.0, 1.0, 1.0].iter().enumerate() {
+            image[norm_off + i] = v.to_bits();
+        }
+    }
+    balance.image = image;
+    let sockets = Sockets::of(Some(&balance));
+
+    let mut words = vec![0_u32; 53];
+    words[0] = 1712;
+    words[5] = 1;
+    words[6] = 50;
+    words[8..11].copy_from_slice(&[100, 100, 100]);
+    words[38] = 0; // family 0
+    // Static Weapon.pak record for an untemplated armour piece (item 4053) with 25 physical res.
+    let mut static_words = vec![0_u16; 65];
+    static_words[23] = 25; // resistance[0] at +0x32 (word offset 23 in words_84)
+    let templates = Templates::new(
+        &[WeaponModifier {
+            words,
+            entries: Vec::new(),
+        }],
+        &[Weapon {
+            id: 4053,
+            parent: 0,
+            name: String::new(),
+            floats_00: [0.0; 5],
+            bytes_14: [0; 4],
+            float_18: 0.0,
+            bytes_1c: [0; 8],
+            words_84: static_words,
+        }],
+    )
+    .with_balance(Some(&balance));
+
+    let made = make_with_quality(
+        (&templates, &sockets),
+        (1712, 5, Some(1)),
+        (10, Difficulty::Bronze, 3),
+        &mut Rng::of(1, 2, 3),
+    )
+    .expect("templated weapon made");
+    // Socket roll (`SlotFeasibility = 1000`) and `quality::pass` (`key = 3`) ran on made weapon.
+    assert_ne!(made.sockets[0], 0);
+    assert!(made.quality > 0, "quality={}", made.quality);
+    assert!(
+        made.bonuses.iter().any(|b| b.effect != 0),
+        "bonuses={:?}",
+        made.bonuses
+    );
+
+    // An untemplated item falls back to its static `Weapon.pak` record unchanged.
+    let kept = make_with_quality(
+        (&templates, &sockets),
+        (4053, 6, None),
+        (10, Difficulty::Bronze, 3),
+        &mut Rng::of(1, 2, 3),
+    )
+    .expect("static record kept");
+    assert_eq!(kept.resistance[0], 25.0);
+    assert_eq!(kept.sockets, [0; 8]);
+    assert!(
+        make_with_quality(
+            (&templates, &sockets),
+            (9999, 5, None),
+            (10, Difficulty::Bronze, 3),
+            &mut Rng::of(1, 2, 3),
+        )
+        .is_none()
+    );
 }

@@ -1182,17 +1182,18 @@ pub(crate) fn lay_reward(
     Some(line)
 }
 
-/// Why a creature drops nothing as it dies (docs/re/items.md, "Who drops"), or `None` when it
-/// drops: not hostile to the hero, of the types 71 or 75; the hero dead.
-fn kept(mind: &ai::Mind, hero: Option<&Hero>) -> Option<&'static str> {
-    // Not followed (#6416): 0x533BA8 also drops nothing for a player's companion (+0x251 1..=16) or
-    // a creature of side 7 (+0x1F0 == 7).
+/// Why a creature drops nothing as it dies (`0x533BA8`; docs/re/items.md, "Who drops"), or `None`
+/// when it drops: the hero dead, a player's companion (`+0x251` `1..=16`), not hostile to the
+/// hero, side 7 (`+0x1F0 == 7`), or of the types 71 or 75.
+fn kept(mind: &ai::Mind, follower: bool, hero: Option<&Hero>) -> Option<&'static str> {
     if hero.is_none() {
         Some("the hero is dead")
+    } else if follower {
+        Some("a player's companion")
     } else if !mind.hostile() {
         Some("not hostile to the hero")
-    } else if drops::never_drops(mind.creature) {
-        Some("of a type that drops nothing")
+    } else if drops::never_drops(mind.creature, mind.side, follower) {
+        Some("of a type or side that drops nothing")
     } else {
         None
     }
@@ -1269,15 +1270,15 @@ fn alchemy_of(
 type Killer = (u32, (f32, bool), Option<(f32, [f32; 3])>);
 
 /// Whether a player made the kill that `dies` tells, and the killer's values of its drops, of
-/// `heros` the hero's: the hero's own kill; else the kill of the hero's follower, hired or
-/// summoned, which the original drops for (the hero's list `+0x39C`, `0x4FC900`; seen, #2804) as no
-/// player's (no bonus of the survival counter or the luck) and of the follower's values, no greed
-/// and no alchemy, the local hero's set 22 still counted (`0x559CA9`); none where another creature
-/// killed it, which drops nothing (`0x533BA8`, #630).
+/// `heros` the hero's: the hero's own kill, or a non-player killer that counts as the local hero
+/// (`dies.drop_as_hero`, `0x533BA8`: effect 14 `+0x1F4` bit `0x40000` or type 71 on side 7); else
+/// the kill of the hero's follower, hired or summoned, which the original drops for (the hero's
+/// list `+0x39C`, `0x4FC900`; seen, #2804) as no player's (no bonus of the survival counter or the
+/// luck) and of the follower's values, no greed and no alchemy, the local hero's set 22 still
+/// counted (`0x559CA9`); none where another creature killed it, which drops nothing (`0x533BA8`,
+/// #630).
 fn killer(dies: &Dies, heros: Killer) -> Option<(bool, Killer)> {
-    // Not followed (#6417): 0x533BA8 counts a killer with +0x1F4 bit 0x40000 (Mind::turned) or
-    // type 71 with side 7 as the local hero.
-    if !dies.by_creature {
+    if !dies.by_creature || dies.drop_as_hero {
         Some((true, heros))
     } else if dies.by_follower {
         let (_, (_, potions), _) = heros;
@@ -1797,6 +1798,7 @@ fn dies(
         Option<&crowd::InTheWay>,
         &Dies,
         Option<&crate::spells::StandsIn>,
+        Has<crate::followers::Follower>,
     )>,
     heroes: Query<
         (
@@ -1817,7 +1819,7 @@ fn dies(
         Query<&Lying>,
     ),
 ) {
-    let Ok((mind, health, rank, worth, transform, way, dies, stands_in)) =
+    let Ok((mind, health, rank, worth, transform, way, dies, stands_in, follower)) =
         creatures.get(died.entity)
     else {
         return;
@@ -1861,7 +1863,7 @@ fn dies(
         .iter()
         .next()
         .and_then(|(base, health, ..)| hero_of(base, health, experience.level));
-    if let Some(why) = kept(mind, hero.as_ref()) {
+    if let Some(why) = kept(mind, follower, hero.as_ref()) {
         debug!("drops: {} drops nothing: {why}", died.entity);
         return;
     }
@@ -2249,6 +2251,7 @@ fn make_nearest(
             &fight::Worth,
             &Transform,
             Option<&crowd::InTheWay>,
+            Has<crate::followers::Follower>,
         ),
         Without<Dies>,
     >,
@@ -2265,7 +2268,7 @@ fn make_nearest(
     let tables = tables.ok_or("the drops' tables are not read")?;
     let (base, hero_health, at, (holding, combat)) = heroes.iter().next().ok_or("no hero")?;
     let hero = hero_of(base, hero_health, experience.level);
-    let (entity, mind, health, rank, worth, transform, way) = creatures
+    let (entity, mind, health, rank, worth, transform, way, follower) = creatures
         .iter()
         .filter(|(_, mind, ..)| mind.hostile())
         .min_by(|a, b| {
@@ -2273,7 +2276,7 @@ fn make_nearest(
             d(a.5).total_cmp(&d(b.5))
         })
         .ok_or("no hostile creature")?;
-    if let Some(why) = kept(mind, hero.as_ref()) {
+    if let Some(why) = kept(mind, follower, hero.as_ref()) {
         return Ok(format!("creature {} drops nothing: {why}", mind.creature));
     }
     let hero = hero.ok_or("the hero is dead")?;
@@ -2546,16 +2549,29 @@ mod tests {
             level: 1,
             ..Hero::default()
         };
-        assert_eq!(kept(&mind(76, 0x1), Some(&hero)), None);
+        assert_eq!(kept(&mind(76, 0x1), false, Some(&hero)), None);
         assert_eq!(
-            kept(&mind(76, 0), Some(&hero)),
+            kept(&mind(76, 0), false, Some(&hero)),
             Some("not hostile to the hero")
         );
         assert_eq!(
-            kept(&mind(71, 0x1), Some(&hero)),
-            Some("of a type that drops nothing")
+            kept(&mind(71, 0x1), false, Some(&hero)),
+            Some("of a type or side that drops nothing")
         );
-        assert_eq!(kept(&mind(76, 0x1), None), Some("the hero is dead"));
+        // A player's companion (`Follower`) drops nothing even if hostile.
+        assert_eq!(
+            kept(&mind(76, 0x1), true, Some(&hero)),
+            Some("a player's companion")
+        );
+        // A provoked or turned creature on side 7 (guards) drops nothing (`0x533BA8`).
+        let mut guard = mind(274, 0x1);
+        guard.side = opensacred_rules::minds::SOLDIERS;
+        guard.turned = true;
+        assert_eq!(
+            kept(&guard, false, Some(&hero)),
+            Some("of a type or side that drops nothing")
+        );
+        assert_eq!(kept(&mind(76, 0x1), false, None), Some("the hero is dead"));
         // A dead hero is no hero to the drops.
         let base = fight::Base::default();
         let dead = fight::Health {
@@ -2578,6 +2594,10 @@ mod tests {
             killer(&by_follower, heros),
             Some((false, (0, (LUCK, true), None)))
         );
+        // An effect-14-turned killer or side-7 type-71 spider counts as the local hero (`0x533BA8`).
+        let mut as_hero = Dies::by_creature();
+        as_hero.drop_as_hero = true;
+        assert_eq!(killer(&as_hero, heros), Some((true, heros)));
         assert_eq!(killer(&Dies::by_creature(), heros), None);
         assert_eq!(killer(&Dies::unkilled(), heros), None);
     }

@@ -2708,10 +2708,19 @@ fn death(
         .worth
         .filter(|_| gains.earner == Some(Earner::Hero) && gains.worth)
         .map(|worth| (*worth, struck.rank.copied(), (bonus, sets)));
+    let drop_as_hero = !striker.hero
+        && !struck.hero
+        && striker.mind.is_some_and(|mind| {
+            opensacred_rules::drops::counts_as_hero_killer(mind.creature, mind.side, mind.turned)
+        });
     fell(
         commands,
         (experience, rules),
-        (hit.target, (by_creature, heros_follower.is_some()), rises),
+        (
+            hit.target,
+            (by_creature, heros_follower.is_some(), drop_as_hero),
+            rises,
+        ),
         health,
         worth,
     );
@@ -3150,9 +3159,9 @@ type KillWorth = (Worth, Option<Ranked>, (f32, f32));
 fn fell(
     commands: &mut Commands,
     (experience, rules): (&mut Experience, &Rules),
-    (target, (by_creature, by_follower), rises): (
+    (target, (by_creature, by_follower, drop_as_hero), rises): (
         Entity,
-        (bool, bool),
+        (bool, bool, bool),
         Option<crate::undead::Rises>,
     ),
     health: &Health,
@@ -3164,6 +3173,7 @@ fn fell(
         Dies::default()
     };
     dies.by_follower = by_follower;
+    dies.drop_as_hero = drop_as_hero;
     dies.rises = rises.is_some();
     commands.entity(target).insert(dies);
     let Some(rises) = rises else {
@@ -3424,7 +3434,7 @@ impl<'a> Slayer<'a> {
         let earned = fell(
             commands,
             (experience, rules),
-            (entity, (false, false), rises),
+            (entity, (false, false, false), rises),
             health,
             worth,
         );
