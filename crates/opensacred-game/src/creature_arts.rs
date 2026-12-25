@@ -1310,9 +1310,11 @@ fn daggers(
                 volley.more -= 1;
                 volley.wait = casts::DAGGER_THROWN_AFTER;
                 volley.flying = false;
+                // Minimummy volley dagger ninth argument `rand() % 4 + 1` (`0x4FEEC8`).
+                let kind = u8::try_from(dice.0.below(4) + 1).unwrap_or(1);
                 commands
                     .entity(flight.thrower)
-                    .insert(npcs::Rearms::dagger());
+                    .insert(npcs::Rearms::dagger(kind));
             }
         }
     }
@@ -1502,10 +1504,10 @@ mod tests {
         let volley = app.world().get::<Volley>(thrower).unwrap();
         assert!(!volley.flying && volley.more == 0);
         assert!((volley.wait - casts::DAGGER_THROWN_AFTER).abs() < 1e-6);
-        assert_eq!(
-            app.world().get::<npcs::Rearms>(thrower),
-            Some(&npcs::Rearms::dagger())
-        );
+        let rearms = app.world().get::<npcs::Rearms>(thrower).unwrap();
+        let kind = rearms.damage_kind();
+        assert!((1..=4).contains(&kind), "{rearms:?}");
+        assert_eq!(rearms, &npcs::Rearms::dagger(kind));
         // The last flies off past a hero that is gone, and the volley ends at its arc's end.
         app.world_mut().entity_mut(thrower).remove::<npcs::Rearms>();
         app.world_mut().get_mut::<Volley>(thrower).unwrap().flying = true;

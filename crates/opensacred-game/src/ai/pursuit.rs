@@ -1486,9 +1486,11 @@ pub(super) fn pursue(
             }
             Pursues::TakesDagger => {
                 debug!("ai: {entity} takes a dagger");
+                // Minimummy dagger ninth argument `R(1, 4)` (`0x4D9444`).
+                let kind = u8::try_from(minds.rng.below(4) + 1).unwrap_or(1);
                 commands
                     .entity(entity)
-                    .insert(crate::npcs::Rearms::dagger());
+                    .insert(crate::npcs::Rearms::dagger(kind));
             }
             Pursues::ThrowsDaggers { more } => {
                 debug!("ai: {entity} throws its dagger at {aimed} and {more} more");

@@ -6,6 +6,7 @@ use crate::spawning::Rng;
 mod guns;
 mod hero_kills;
 mod multipliers;
+mod templates;
 
 /// The skill slots `first`, the rest empty.
 fn slots<const N: usize>(first: [u8; N]) -> [u8; SLOTS] {

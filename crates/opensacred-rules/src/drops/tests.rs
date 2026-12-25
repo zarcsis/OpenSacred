@@ -24,6 +24,7 @@ fn dead(class: u8, level: u32, rank: Rank) -> Dead {
     Dead {
         id: 0,
         creature: 76,
+        is_player: false,
         class,
         level,
         worth: 0,
@@ -364,12 +365,12 @@ fn a_champion_and_a_boss_make_more_calls_with_a_bonus() {
 fn the_bonus_compounds_by_the_creatures_worth_at_each_pass() {
     let rules = Rules::default();
     // √(40·10)/40 = 0.5 a pass.
-    assert_eq!(rules.compound(35, 76, 10), 17);
-    assert_eq!(rules.compound(17, 76, 10), 8);
+    assert_eq!(rules.compound(35, false, 10), 17);
+    assert_eq!(rules.compound(17, false, 10), 8);
     // A worth of 40 keeps it; a player's or a worthless creature's stays.
-    assert_eq!(rules.compound(35, 76, 40), 35);
-    assert_eq!(rules.compound(35, 5, 10), 35);
-    assert_eq!(rules.compound(35, 76, 0), 35);
+    assert_eq!(rules.compound(35, false, 40), 35);
+    assert_eq!(rules.compound(35, true, 10), 35);
+    assert_eq!(rules.compound(35, false, 0), 35);
 }
 
 #[test]
@@ -1897,16 +1898,110 @@ fn a_forced_set_piece_is_only_raised_to_its_droppers_level() {
         difficulty: Difficulty::Bronze,
         doll: false,
     };
-    // One pass of the chance 350: its key's roll, then the piece of the key 1, no made values.
+    // One forced pass: no quality-key roll, the set piece keeps key 1 and no made values.
     let made = forced(
         &death,
         (&rules, &catalogue, &templates),
         PIECE,
         &mut LastJewel::default(),
-        &mut script(&[9_999]),
+        &mut script(&[]),
     );
     assert_eq!(made.len(), 1);
     assert_eq!((made[0].item, made[0].key, made[0].quality), (PIECE, 1, 0));
+}
+
+#[test]
+fn forced_plain_item_keeps_key_16_and_low_creature_id_still_compounds() {
+    const MUSKET: u32 = 1853;
+    const UNIQUE_WEAPON: u32 = 1712;
+    const SET_PIECE: u32 = 4001;
+    let rules = Rules::default();
+    let templates = Templates::new(&[dagger_template()], &[]);
+    let plain = record(ANY, [1, 1], [1, 0, 0]);
+    let unique = record(ANY | (0xF << 16), [1, 1], [1, 0, 0]);
+    let piece = Record {
+        set: true,
+        ..record(ANY, [1, 1], [1, 0, 0])
+    };
+    let mut catalogue = catalogue(&[
+        (MUSKET, 5, plain),
+        (UNIQUE_WEAPON, 5, unique),
+        (SET_PIECE, 6, piece),
+    ]);
+    catalogue.uniques.insert(5, vec![UNIQUE_WEAPON]);
+    catalogue.sets = vec![vec![SET_PIECE]];
+    let death = Death {
+        dead: Dead {
+            creature: 5,
+            is_player: false,
+            level: 10,
+            worth: 10,
+            ..dead(1, 10, Rank::Common)
+        },
+        hero: hero(10),
+        ..Death::default()
+    };
+    // A forced non-unique, non-set weapon never rolls a quality key and stays key 16 / quality 0
+    // (never swapped for a unique or set piece).
+    let made = forced(
+        &death,
+        (&rules, &catalogue, &templates),
+        MUSKET,
+        &mut LastJewel::default(),
+        &mut script(&[]),
+    );
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        (made[0].item, made[0].key, made[0].quality),
+        (MUSKET, 16, 0)
+    );
+    // A forced unique takes key 0 without rolling a quality key.
+    let made_unique = forced(
+        &death,
+        (&rules, &catalogue, &templates),
+        UNIQUE_WEAPON,
+        &mut LastJewel::default(),
+        &mut script(&[]),
+    );
+    assert_eq!(made_unique.len(), 1);
+    assert_eq!(
+        (
+            made_unique[0].item,
+            made_unique[0].key,
+            made_unique[0].quality
+        ),
+        (UNIQUE_WEAPON, 0, 0)
+    );
+    // A non-player NPC whose Creature.pak type id is <= 16 still compounds its bonus when worth < 40,
+    // while a player hero (`is_player == true`) does not (`0x559BF0`).
+    let mut dropping = Dropping {
+        death: &death,
+        rules: &rules,
+        catalogue: &catalogue,
+        templates: &templates,
+        last: &mut LastJewel::default(),
+    };
+    let mut npc_bonus = 35;
+    let _ = dropping.forced(MUSKET, &mut npc_bonus, &mut script(&[]));
+    assert_eq!(npc_bonus, 17);
+
+    let player_death = Death {
+        dead: Dead {
+            is_player: true,
+            ..death.dead
+        },
+        ..death
+    };
+    let mut player_dropping = Dropping {
+        death: &player_death,
+        rules: &rules,
+        catalogue: &catalogue,
+        templates: &templates,
+        last: &mut LastJewel::default(),
+    };
+    let mut player_bonus = 35;
+    let _ = player_dropping.forced(MUSKET, &mut player_bonus, &mut script(&[]));
+    assert_eq!(player_bonus, 35);
 }
 
 #[test]

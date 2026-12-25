@@ -257,6 +257,9 @@ pub struct Dead {
     /// Its `Creature.pak` experience by level, `b` (`+0x0A`).
     pub worth: u16,
     pub rank: Rank,
+    /// Whether the creature is a player hero (object id `+0x0C <= 16`), whose drop bonus does not
+    /// compound (`0x559BF0`).
+    pub is_player: bool,
 }
 
 /// The local hero, as the drops take it.
@@ -781,11 +784,12 @@ impl Rules {
         whole(to_f32(p) * (100.0 + v) / 100.0)
     }
 
-    /// The bonus that a pass of a creature of type `creature` and worth `b` takes (`0x559BF0`):
-    /// for a creature not a player's (above 16) of a worth, `⌊B·√(DropQuality·b)/DropQuality⌋`,
-    /// at each pass, so that it compounds over a call's passes (a quirk).
-    pub fn compound(&self, bonus: u32, creature: u32, worth: u16) -> u32 {
-        if creature <= 16 || self.quality <= f32::EPSILON || worth == 0 {
+    /// The bonus that a pass of a creature (`is_player` false for object id `+0x0C > 16`) and
+    /// worth `worth` takes (`0x559BF0`): for a creature not a player's of a worth,
+    /// `⌊B·√(DropQuality·b)/DropQuality⌋`, at each pass, so that it compounds over a call's
+    /// passes (a quirk).
+    pub fn compound(&self, bonus: u32, is_player: bool, worth: u16) -> u32 {
+        if is_player || self.quality <= f32::EPSILON || worth == 0 {
             return bonus;
         }
         whole(to_f32(bonus) * (self.quality * f32::from(worth)).sqrt() / self.quality)
@@ -1721,7 +1725,7 @@ impl Dropping<'_> {
             if i64::from(dice.below(1000)) >= p {
                 return None;
             }
-            *bonus = self.rules.compound(*bonus, dead.creature, dead.worth);
+            *bonus = self.rules.compound(*bonus, dead.is_player, dead.worth);
             let key = self.rules.key(*bonus, g, dice);
             let quality = if (2..=15).contains(&key) { 16 - key } else { 0 };
             let (kind, item) = self.kind(i64::from(quality), dice);
@@ -1741,16 +1745,12 @@ impl Dropping<'_> {
         None
     }
 
-    /// A pass of a call whose type is forced (`0x559BF0` with `T` given): no chance to miss, the
-    /// bonus taken on and a key drawn as a pass draws them, the item of the type made at its key
-    /// as a drop's is, a potion or another kind's at its plain keys.
+    /// A pass of a call whose type is forced (`0x559BF0` with `T` given): no chance to miss and
+    /// no quality key roll; the bonus compounds as a pass does, a forced unique takes key 0 and a
+    /// forced set piece takes key 1 (both raised), and any other forced item keeps key 16.
     fn forced(&mut self, item: u32, bonus: &mut u32, dice: &mut impl Dice) -> Dropped {
         let dead = self.death.dead;
-        let hero = self.death.hero.level;
-        let e = self.rules.bronze(dead.level, self.death.difficulty);
-        let g = self.rules.throw_factor(e, hero);
-        *bonus = self.rules.compound(*bonus, dead.creature, dead.worth);
-        let key = self.rules.key(*bonus, g, dice);
+        *bonus = self.rules.compound(*bonus, dead.is_player, dead.worth);
         let kind = self.catalogue.kind(item).unwrap_or(Kind::Other);
         // A forced set's piece takes the key 1 and a unique the key 0, both only raised (#2268).
         if self.catalogue.set_piece(item) || self.catalogue.unique(item) {
@@ -1776,12 +1776,7 @@ impl Dropping<'_> {
             );
             return drop;
         }
-        let key = if matches!(kind, Kind::Potion | Kind::Gold | Kind::Rune | Kind::Other) {
-            key.max(16)
-        } else {
-            key
-        };
-        self.make(kind, item, key, dice)
+        self.make(kind, item, 16, dice)
     }
 
     /// What a pass makes, in order (`0x559BF0`): a potion in `DropSaft` ‰; a rune

@@ -281,7 +281,7 @@ impl Arms {
 /// An NPC that changes its weapons (#396; docs/re/fight.md, "The archers"): it puts away what
 /// its hands `away` hold, and takes the items `takes`, each in its hand, with its values where
 /// they are given, else made at its level.
-#[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Component, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rearms {
     pub(super) away: Vec<Hand>,
     pub(super) takes: Vec<(u32, Hand, Option<fight::ItemValues>)>,
@@ -292,6 +292,10 @@ pub struct Rearms {
     /// has one (an `EquipNPC`'s, #2756) and its values where they are given, else made at its
     /// level.
     pub(super) wears: Vec<(u32, u8, Option<Held>, Option<fight::ItemValues>)>,
+    /// `0x5D5080`'s ninth argument (`1..=4`, 0 for none) when making a minimummy's thrown dagger
+    /// 1712 (`0x4D9444`, `0x4FEEC8`), collapsing all four most damages into one damage kind.
+    #[serde(default)]
+    pub(super) damage_kind: u8,
 }
 
 impl MapEntities for Rearms {
@@ -325,6 +329,7 @@ impl Rearms {
                 .collect(),
             disarmed: false,
             wears: Vec::new(),
+            damage_kind: 0,
         }
     }
 
@@ -334,8 +339,7 @@ impl Rearms {
         Self {
             away: vec![Hand::Right],
             takes: vec![(item, Hand::Right, None)],
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -344,9 +348,7 @@ impl Rearms {
     pub fn empty_right() -> Self {
         Self {
             away: vec![Hand::Right],
-            takes: Vec::new(),
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -355,9 +357,7 @@ impl Rearms {
     pub fn empty_hands() -> Self {
         Self {
             away: vec![Hand::Left, Hand::Right],
-            takes: Vec::new(),
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -367,8 +367,7 @@ impl Rearms {
         Self {
             away: vec![Hand::Right, Hand::Left],
             takes: vec![(bow, Hand::Left, None)],
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -383,20 +382,25 @@ impl Rearms {
                 }
                 opensacred_rules::minds::Torch::PutsAway => Vec::new(),
             },
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
-    /// A minimummy's dagger taken into its empty right hand (slot 13, `0x4D93C1`, #2575), its
-    /// values made at its level.
-    pub fn dagger() -> Self {
+    /// A minimummy's dagger taken into its empty right hand (slot 13, `0x4D93C1`, `0x4D9444`,
+    /// `0x4FEEC8`), its values made at its level with `0x5D5080`'s ninth argument `damage_kind`
+    /// (`1..=4`, collapsing all four most damages into one kind).
+    pub fn dagger(damage_kind: u8) -> Self {
         Self {
-            away: Vec::new(),
             takes: vec![(opensacred_rules::casts::DAGGER, Hand::Right, None)],
-            disarmed: false,
-            wears: Vec::new(),
+            damage_kind,
+            ..Self::default()
         }
+    }
+
+    /// The `0x5D5080` ninth-argument elemental collapse kind carried by this rearm (`0` for none).
+    #[cfg(test)]
+    pub(crate) fn damage_kind(&self) -> u8 {
+        self.damage_kind
     }
 
     /// The items that `arms` holds and wears, each into its hand or put on with its values, a split
@@ -404,18 +408,17 @@ impl Rearms {
     /// worn ones of no model.
     pub(crate) fn copying(arms: &Arms) -> Self {
         Self {
-            away: Vec::new(),
             takes: arms
                 .holding
                 .iter()
                 .map(|&(held, values)| (held.item, held.hand, values))
                 .collect(),
-            disarmed: false,
             wears: arms
                 .worn
                 .iter()
                 .map(|&(item, category, values)| (item, category, None, values))
                 .collect(),
+            ..Self::default()
         }
     }
 
@@ -423,10 +426,8 @@ impl Rearms {
     /// model (a restocked horse's bridle, `0x538199`, #2907).
     pub(crate) fn wearing(item: u32, category: u8) -> Self {
         Self {
-            away: Vec::new(),
-            takes: Vec::new(),
-            disarmed: false,
             wears: vec![(item, category, None, None)],
+            ..Self::default()
         }
     }
 
@@ -441,7 +442,6 @@ impl Rearms {
                 .iter()
                 .map(|held| (held.item, held.hand, None))
                 .collect(),
-            disarmed: false,
             wears: arming
                 .worn
                 .iter()
@@ -455,6 +455,7 @@ impl Rearms {
                     (item, category, model, None)
                 })
                 .collect(),
+            ..Self::default()
         }
     }
 
@@ -462,9 +463,7 @@ impl Rearms {
     pub fn throws() -> Self {
         Self {
             away: vec![Hand::Right],
-            takes: Vec::new(),
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -474,9 +473,8 @@ impl Rearms {
     pub(super) fn disarm(hand: Option<Hand>) -> Self {
         Self {
             away: hand.into_iter().collect(),
-            takes: Vec::new(),
             disarmed: true,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -501,8 +499,7 @@ impl Rearms {
                 .iter()
                 .filter_map(|&(item, slot, values)| Some((item, Hand::of_slot(slot)?, values)))
                 .collect(),
-            disarmed: false,
-            wears: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -631,8 +628,8 @@ impl KeptItems {
             taker.insert(Rearms {
                 away: vec![Hand::Left, Hand::Right],
                 takes: self.held.clone(),
-                disarmed: false,
                 wears: self.worn.clone(),
+                ..Rearms::default()
             });
         }
     }
@@ -740,9 +737,7 @@ pub(crate) fn strip(world: &mut bevy::prelude::World, entity: Entity) {
     }
     world.entity_mut(entity).insert(Rearms {
         away: vec![Hand::Left, Hand::Right],
-        takes: Vec::new(),
-        disarmed: false,
-        wears: Vec::new(),
+        ..Rearms::default()
     });
 }
 
@@ -905,11 +900,17 @@ pub(super) fn rearm(
             let Some(gear) = npcs.gear.get(&item) else {
                 continue;
             };
-            // An item it held before keeps its values (an `EquipNPC`'s, #2756).
-            let kept = before
-                .iter()
-                .find(|(held, _)| held.item == item)
-                .and_then(|&(_, values)| values);
+            // An item it held before keeps its values (an `EquipNPC`'s, #2756), unless a fresh
+            // elemental collapse (`damage_kind != 0`, e.g. a minimummy's thrown dagger) asks to
+            // make it anew.
+            let kept = (rearms.damage_kind == 0)
+                .then(|| {
+                    before
+                        .iter()
+                        .find(|(held, _)| held.item == item)
+                        .and_then(|&(_, values)| values)
+                })
+                .flatten();
             let values = given.or(kept).or_else(|| {
                 let (x, y) = paths::cell_of(transform.translation.x, transform.translation.z);
                 let mut dice = spawning::Rng::of(
@@ -917,8 +918,13 @@ pub(super) fn rearm(
                     u32::try_from(y).unwrap_or(0),
                     usize::try_from(item).unwrap_or(0),
                 );
-                npcs.items
-                    .make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice)
+                npcs.items.make_or_kept_with_kind(
+                    item,
+                    grade,
+                    (rules.difficulty(), 0),
+                    rearms.damage_kind,
+                    &mut dice,
+                )
             });
             let held = InHand {
                 item,
