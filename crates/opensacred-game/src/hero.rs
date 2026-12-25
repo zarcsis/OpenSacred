@@ -1501,14 +1501,18 @@ fn deafen(
 /// level, as the client picks it (`pick`), or the stair's or the teleport's cell that it stands
 /// for ([`clicked`]); where it picks none, the point of the cursor's line of sight at ground
 /// height 0 ([`order_target`]). A press orders it once; held past 0.4 s, [`steer_held`] orders it
-/// again at every tick while moving (`0x60F130`, #640). A [`Deaf`] hero takes none.
+/// again at every tick while moving (`0x60F130`, #640). A Shift-click (`Action::Walk`) on a lying
+/// item sends nothing (`0x6172C0`; docs/re/items.md, "The click"). A [`Deaf`] hero takes none.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
 )]
 pub fn steer(
-    buttons: Res<ButtonInput<MouseButton>>,
-    pointer: Res<crate::hud::Pointer>,
+    (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
+    (pointer, under): (
+        Res<crate::hud::Pointer>,
+        Option<Res<crate::under_cursor::UnderCursor>>,
+    ),
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
     (heights, buildings, data): (
         Res<Heights>,
@@ -1516,10 +1520,17 @@ pub fn steer(
         Option<Res<crate::game::Data>>,
     ),
     aim: Res<crate::attack::Aim>,
+    items: Query<(), With<crate::drops::Lying>>,
     mut bodies: Query<(&Transform, &mut Body), (Without<Dies>, Without<Deaf>)>,
 ) {
-    // A press that went to an attack does not steer (`attack::aim`).
-    if !buttons.just_pressed(MouseButton::Left) || aim.0 {
+    // A press that went to an attack does not steer (`attack::aim`); with Shift held, a click on a
+    // lying item sends nothing (`0x6172C0`).
+    let shift_on_item = keys.pressed(crate::controls::Action::Walk)
+        && under
+            .as_deref()
+            .and_then(|under| under.0)
+            .is_some_and(|item| items.contains(item));
+    if !buttons.just_pressed(MouseButton::Left) || aim.0 || shift_on_item {
         return;
     }
     let Some(cursor) = pointer.0 else {

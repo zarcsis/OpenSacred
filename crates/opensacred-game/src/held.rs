@@ -272,9 +272,11 @@ fn cursor(
     }
 }
 
-/// A left click on the world with an item held drops it beside the hero (`cEngine::dropItem`,
-/// `0x611620`): on the first cell about the hero's, from the one toward the click, that may be
-/// walked on, else the hero's own; the click does nothing else.
+/// A left click on the world with an item held consumes the click (`0x6172C0`; docs/re/items.md,
+/// "The click"): where nothing lies under the cursor (`UnderCursor`), it drops the held item
+/// beside the hero (`cEngine::dropItem`, `0x611620`), on the first cell about the hero's, from the
+/// one toward the click, that may be walked on, else the hero's own; where an object lies under
+/// the cursor, it neither drops the item nor passes the click to downstream world handlers.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -283,7 +285,7 @@ fn drop_held(
     mut commands: Commands,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut pack: ResMut<Pack>,
-    pointer: Res<Pointer>,
+    (pointer, under): (Res<Pointer>, Option<Res<crate::under_cursor::UnderCursor>>),
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
     (heights, buildings): (Res<Heights>, Res<Buildings>),
     heroes: Query<(&Transform, &Body)>,
@@ -300,6 +302,9 @@ fn drop_held(
         return;
     }
     buttons.reset(MouseButton::Left);
+    if under.is_some_and(|under| under.0.is_some()) {
+        return;
+    }
     let here = transform.translation;
     let level = body.level();
     let hero_cell = paths::cell_of(here.x, here.z);
@@ -458,5 +463,111 @@ mod tests {
         assert_eq!(put_sound(24).0, 7116);
         let (metal, (base, _)) = put_sound(5);
         assert_eq!((metal, base), (7005, 0.45));
+    }
+
+    #[test]
+    fn clicking_a_world_object_with_a_held_item_neither_drops_nor_acts() {
+        use opensacred_rules::drops::{Dropped, Kind};
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ));
+        let mut pack = Pack::default();
+        let item = Dropped {
+            item: 1711,
+            kind: Kind::Weapon,
+            level: 1,
+            quality: 0,
+            key: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        assert!(pack.hold(item.clone(), (1, 1)));
+        app.insert_resource(pack)
+            .insert_resource(Tables::of_items(&[(1711, 5, 0)]))
+            .insert_resource(Dice(opensacred_rules::spawning::Rng::of(0, 0, 1)))
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<attack::Aim>()
+            .init_resource::<Heights>()
+            .init_resource::<Buildings>()
+            .insert_resource(Pointer(Some(Vec2::new(100.0, 100.0))))
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .add_systems(
+                Update,
+                (
+                    drop_held.before(hero::steer),
+                    hero::steer,
+                    crate::pickup::pick.after(hero::steer),
+                ),
+            );
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view =
+            Projection::Orthographic(OrthographicProjection::default_3d()).get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        app.world_mut().spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_translation(Vec3::new(0.0, 200.0, 200.0))
+                    .looking_at(Vec3::ZERO, Vec3::Y),
+            ),
+        ));
+        let hero = app
+            .world_mut()
+            .spawn((Transform::default(), Body::standing()))
+            .id();
+        let lying = app
+            .world_mut()
+            .spawn((
+                crate::drops::Lying {
+                    dropped: item,
+                    resting: true,
+                },
+                GlobalTransform::from_translation(Vec3::new(150.0, 0.0, 150.0)),
+            ))
+            .id();
+        // Clicking while an object is under the cursor keeps the item held and blocks walk/pickup.
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(lying);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<Pack>().held.is_some());
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::drops::Lying>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+        assert!(app.world().get::<crate::pickup::Picks>(hero).is_none());
+        assert!(!app.world().get::<Body>(hero).unwrap().ordered());
+        // With nothing under the cursor, left-clicking drops the held item onto the ground.
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = None;
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<Pack>().held.is_none());
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::drops::Lying>()
+                .iter(app.world())
+                .count(),
+            2
+        );
     }
 }
