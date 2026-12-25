@@ -146,6 +146,7 @@ pub(crate) fn hold(commands: &mut Commands, hero: Entity, by: Entity, left: f32)
 /// §5, #3437), else its items' stonewall by its roll and the balance's parameters `params`
 /// ([`opensacred_rules::fight::stands_firm`]).
 pub(crate) fn refuses(
+    holder: u32,
     holding: Option<&crate::fight::Holding>,
     (attributes, params): ([f32; 6], [f32; 3]),
     dice: &mut impl opensacred_rules::spawning::Dice,
@@ -159,6 +160,7 @@ pub(crate) fn refuses(
     }
     let value = opensacred_rules::fight::item_effect(
         &holding.0.items,
+        holder,
         opensacred_rules::fight::STONEWALL,
         attributes,
         None,
@@ -174,11 +176,16 @@ pub(crate) fn refuses(
 
 /// Knocks each hero sent a [`Knock`] back and holds it ([`hold`]), unless it refuses the
 /// knock-back ([`refuses`]).
+#[expect(
+    clippy::type_complexity,
+    reason = "Bevy query tuple of the hero's optional combat components"
+)]
 fn knocks(
     mut commands: Commands,
     mut knocks: MessageReader<Knock>,
     holdings: Query<
         (
+            Option<&crate::fight::Base>,
             Option<&crate::fight::Holding>,
             Option<&crate::fight::Combat>,
         ),
@@ -191,11 +198,16 @@ fn knocks(
         rules.rare(opensacred_rules::fight::STONEWALL)
     });
     for knock in knocks.read() {
-        let Ok((holding, combat)) = holdings.get(knock.hero) else {
+        let Ok((base, holding, combat)) = holdings.get(knock.hero) else {
             continue;
         };
         let attributes = combat.map_or([0.0; 6], |combat| combat.attributes);
-        if refuses(holding, (attributes, params), &mut dice.0) {
+        if refuses(
+            base.map_or(0, |b| b.id),
+            holding,
+            (attributes, params),
+            &mut dice.0,
+        ) {
             continue;
         }
         hold(&mut commands, knock.hero, knock.by, knock.left);
@@ -658,13 +670,13 @@ mod tests {
         });
         let mut dice = crate::spawning::Rng::of(0, 0, 0);
         let refused = (0..200)
-            .filter(|_| refuses(Some(&holding), ([0.0; 6], params), &mut dice))
+            .filter(|_| refuses(1, Some(&holding), ([0.0; 6], params), &mut dice))
             .count();
         assert!((150..200).contains(&refused), "{refused}");
         // With no item of it, or no holding, none.
         let bare = crate::fight::Holding(opensacred_rules::fight::Holds::default());
-        assert!((0..50).all(|_| !refuses(Some(&bare), ([0.0; 6], params), &mut dice)));
-        assert!(!refuses(None, ([0.0; 6], params), &mut dice));
+        assert!((0..50).all(|_| !refuses(1, Some(&bare), ([0.0; 6], params), &mut dice)));
+        assert!(!refuses(1, None, ([0.0; 6], params), &mut dice));
     }
 
     #[test]

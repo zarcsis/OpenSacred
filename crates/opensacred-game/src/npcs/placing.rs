@@ -35,6 +35,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         stock: None,
         rides: false,
         bronze_arms: false,
+        fill_items_level: None,
         cell: (0, 0),
         drawn: None,
         home: None,
@@ -926,6 +927,9 @@ fn spawn_fill_run(
         if black {
             placement.side = UNDEAD_SIDE;
         }
+        // `FillSector` (`0x47D34B`, `0x47F8E0`) makes all its creatures' items at the fill run's
+        // shared level (at most 300), before per-creature dungeon/sector/rank levelling.
+        placement.fill_items_level = Some(shared.min(300));
         let entity = spawn(
             commands,
             &placement,

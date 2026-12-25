@@ -1306,6 +1306,12 @@ fn reaches(commands: &mut Commands, strike: &Strike, around: &Around, dice: &mut
     }
     let ward = magic_defence(
         struck.hero,
+        holder_of(
+            struck.hero,
+            struck.arms,
+            struck.mind,
+            around.hero_arts.as_deref(),
+        ),
         (struck.holding, struck.arms),
         struck.combat.0.attributes,
     );
@@ -1696,6 +1702,12 @@ fn weigh(
     {
         let value = opensacred_rules::fight::item_effect(
             &guarded.0.items,
+            holder_of(
+                struck.hero,
+                struck.arms,
+                struck.mind,
+                around.hero_arts.as_deref(),
+            ),
             opensacred_rules::fight::GOLD_FOR_HEALTH,
             struck_attributes,
             None,
@@ -1716,6 +1728,12 @@ fn weigh(
     {
         let value = opensacred_rules::fight::item_effect(
             &holding.0.items,
+            holder_of(
+                striker.hero,
+                striker.arms,
+                striker.mind,
+                around.hero_arts.as_deref(),
+            ),
             opensacred_rules::fight::STUN,
             striker_attributes,
             None,
@@ -1836,6 +1854,7 @@ fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) ->
             struck.arms.map_or(0.0, |arms| {
                 opensacred_rules::fight::item_effect(
                     &arms.item_values(),
+                    arms.creature_id(),
                     opensacred_rules::fight::OPEN_WOUNDS,
                     struck_attributes,
                     None,
@@ -2026,6 +2045,12 @@ fn rare_of(strike: &Strike, striker_attributes: [f32; 6], around: &Around) -> Ra
         .map_or(0.0, |effect| f32::from(effect.level));
     Rare::of(
         &items,
+        holder_of(
+            striker.hero,
+            striker.arms,
+            striker.mind,
+            around.hero_arts.as_deref(),
+        ),
         striker_attributes,
         striker.holding.map(|holding| &holding.0.sets),
         berserk,
@@ -2515,7 +2540,17 @@ fn death(
         .filter(|_| striker.hero)
         .map(|holding| &holding.0.sets);
     let exorcism = (
-        exorcist(striker.holding, striker.arms, striker_attributes),
+        exorcist(
+            holder_of(
+                striker.hero,
+                striker.arms,
+                striker.mind,
+                around.hero_arts.as_deref(),
+            ),
+            striker.holding,
+            striker.arms,
+            striker_attributes,
+        ),
         rules.rare(opensacred_rules::undead::EXORCISM),
     );
     // The killing blow's whole damage and its fire's part as it came through, which
@@ -2662,7 +2697,12 @@ fn death(
     let bonus = if gains.bonus == Bonus::None {
         0.0
     } else {
-        killers_bonus(holding_of, attributes_of, &killer)
+        killers_bonus(
+            around.hero_arts.as_deref().map_or(0, |arts| arts.kind),
+            holding_of,
+            attributes_of,
+            &killer,
+        )
     };
     let worth = struck
         .worth
@@ -2769,6 +2809,7 @@ pub(crate) fn die_suddenly(
     >,
     heroes: Query<
         (
+            Option<&Base>,
             Option<&crate::effects::Effects>,
             Option<&Holding>,
             Option<&Combat>,
@@ -2833,6 +2874,7 @@ fn suddenly_killed(
     (killer, hero): (
         Entity,
         Option<(
+            Option<&Base>,
             Option<&crate::effects::Effects>,
             Option<&Holding>,
             Option<&Combat>,
@@ -2841,9 +2883,9 @@ fn suddenly_killed(
     (target, health, worth, rank): (Entity, &Health, Option<&Worth>, Option<&Ranked>),
     dies: &mut Dies,
 ) {
-    if let Some((effects, holding, combat)) = hero {
+    if let Some((base, effects, holding, combat)) = hero {
         let effects = effects.map(|effects| effects.list()).unwrap_or_default();
-        let bonus = Slayer::of(&effects, holding, combat).bonus;
+        let bonus = Slayer::of(base.map_or(0, |base| base.id), &effects, holding, combat).bonus;
         let worth = worth.map(|worth| (*worth, rank.copied(), bonus));
         let earned = earn(experience, rules, target, health, worth);
         // Its mount takes the same, whole, where it rides (the event `0x10D`, #3393).
@@ -3045,20 +3087,40 @@ fn wound(
         });
 }
 
-/// The exorcism of a killer, the hero that holds `holding` or a creature of the `arms`, of the
-/// stored attributes `attributes` (`0x532D39`): its items' effect 863 against an opponent of no
-/// class (`0x570ED0`, any creature's, #4375), grown by the hero's sets
-/// (`set_bonuses::Stats::exorcist`, #1727's M20).
+/// The `Creature.pak` type id of a strike participant, used for `Bonus::holds(holder)` when
+/// testing whether its worn items set the `+0x2B7` bit `0x40` mark (`0x57A5AC`).
+fn holder_of(
+    hero: bool,
+    arms: Option<&crate::npcs::Arms>,
+    mind: Option<&crate::ai::Mind>,
+    hero_arts: Option<&crate::arts::HeroArts>,
+) -> u32 {
+    if hero {
+        hero_arts.map_or(0, |arts| arts.kind)
+    } else {
+        arms.map_or_else(
+            || mind.map_or(0, |mind| mind.creature),
+            |arms| arms.creature_id(),
+        )
+    }
+}
+
+/// The exorcism of a killer of type `holder`, the hero that holds `holding` or a creature of the
+/// `arms`, of the stored attributes `attributes` (`0x532D39`): its items' effect 863 with a null
+/// opponent (`0x570ED0(863, 0)`, so opponent-classed slots count too, #4375), grown by the hero's
+/// sets (`set_bonuses::Stats::exorcist`, #1727's M20).
 fn exorcist(
+    holder: u32,
     holding: Option<&Holding>,
     arms: Option<&crate::npcs::Arms>,
     attributes: [f32; 6],
 ) -> f32 {
     let value = opensacred_rules::fight::item_effect(
         &items_of(holding, arms),
+        holder,
         opensacred_rules::undead::EXORCISM,
         attributes,
-        Some(HurledAt::default()),
+        None,
     );
     holding.map_or(value, |holding| holding.0.sets.exorcist(value))
 }
@@ -3168,6 +3230,7 @@ pub fn kill(
     hero: Query<
         (
             &Transform,
+            Option<&Base>,
             Option<&crate::effects::Effects>,
             Option<&Combat>,
             Option<&Holding>,
@@ -3186,13 +3249,18 @@ pub fn kill(
         (Without<Dies>, Without<Body>),
     >,
 ) -> Result<Vec<String>, String> {
-    let (at, effects, hero_combat, holding) = hero
+    let (at, base, effects, hero_combat, holding) = hero
         .iter()
         .next()
         .ok_or("the hero is not in the world yet")?;
     let at = at.translation;
     let effects = effects.map(|effects| effects.list()).unwrap_or_default();
-    let slayer = Slayer::of(&effects, holding, hero_combat);
+    let slayer = Slayer::of(
+        base.map_or(0, |base| base.id),
+        &effects,
+        holding,
+        hero_combat,
+    );
     let home = crate::paths::cell_of(at.x, at.z);
     let radius = i32::try_from(radius).unwrap_or(i32::MAX);
     let mut lines = Vec::new();
@@ -3232,21 +3300,22 @@ pub fn kill(
 /// (`opensacred_rules::set_bonuses::Stats::kill_share`) and its blue potions' of `effects`
 /// (`potions::mentored`).
 fn killers_bonus(
+    holder: u32,
     holding: Option<&Holding>,
     attributes: [f32; 6],
     effects: &[opensacred_rules::fight::Effect],
 ) -> f32 {
-    items_experience(holding, attributes)
+    items_experience(holder, holding, attributes)
         + holding.map_or(0.0, |holding| holding.0.sets.kill_share())
         + potions::mentored(effects)
 }
 
-/// The share of a kill's base experience that the items of the hero of `holding`, of the stored
-/// attributes `attributes`, earn it more, their effect 843
+/// The share of a kill's base experience that the items of the hero of type `holder` and
+/// `holding`, of the stored attributes `attributes`, earn it more, their effect 843
 /// (`opensacred_rules::fight::items_experience`, #2805); none without them.
-fn items_experience(holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
+fn items_experience(holder: u32, holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
     holding.map_or(0.0, |holding| {
-        opensacred_rules::fight::items_experience(&holding.0.items, attributes)
+        opensacred_rules::fight::items_experience(&holding.0.items, holder, attributes)
     })
 }
 
@@ -3255,6 +3324,7 @@ fn items_experience(holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
 /// its sets and its items' exorcism, and its fight values for the statistics; and whether the
 /// fall is a last death.
 struct Slayer<'a> {
+    holder: u32,
     banished: bool,
     /// Whether it holds the tentacles' effect, under which a fall is a last death
     /// ([`crate::undead::Fate::last_under_tentacles`]).
@@ -3283,17 +3353,19 @@ fn attributes_of(combat: Option<&Combat>) -> [f32; 6] {
 
 impl<'a> Slayer<'a> {
     fn of(
+        holder: u32,
         effects: &[opensacred_rules::fight::Effect],
         holding: Option<&'a Holding>,
         combat: Option<&'a Combat>,
     ) -> Self {
         let sets = holding.map(|holding| &holding.0.sets);
         Self {
+            holder,
             banished: potions::banishes(effects),
             tentacled: tentacled(effects),
             last: false,
             bonus: (
-                killers_bonus(holding, attributes_of(combat), effects),
+                killers_bonus(holder, holding, attributes_of(combat), effects),
                 sets.map_or(0.0, |sets| sets.experience()),
             ),
             sets,
@@ -3330,7 +3402,7 @@ impl<'a> Slayer<'a> {
                 (
                     self.sets,
                     (
-                        exorcist(self.holding, None, attributes_of(self.combat)),
+                        exorcist(self.holder, self.holding, None, attributes_of(self.combat)),
                         rules.rare(opensacred_rules::undead::EXORCISM),
                     ),
                 ),
@@ -3405,6 +3477,7 @@ pub fn terrify(
     hero: Query<
         (
             &Transform,
+            Option<&Base>,
             Option<&crate::effects::Effects>,
             Option<&Combat>,
             Option<&Holding>,
@@ -3428,15 +3501,18 @@ pub fn terrify(
     if !nearest.looked || nearest.hostiles.is_empty() {
         return;
     }
-    let Some((at, effects, hero_combat, holding, downed, knock_held)) = hero.iter().next() else {
+    let Some((at, base, effects, hero_combat, holding, downed, knock_held)) = hero.iter().next()
+    else {
         return;
     };
+    let holder = base.map_or(0, |base| base.id);
     // Held, down or knocked back, its terror fells none (`0x5474AB`, #4147), nor at the first
     // look at its hold's end, which finds it held still.
     let downed = downed || knock_held || nearest.looked_held;
     let value = holding.map_or(0.0, |holding| {
         opensacred_rules::fight::item_effect(
             &holding.0.items,
+            holder,
             opensacred_rules::fight::TERROR,
             attributes_of(hero_combat),
             None,
@@ -3450,7 +3526,7 @@ pub fn terrify(
     // Its falls are last deaths: no undead rises from them (#4395).
     let slayer = Slayer {
         last: true,
-        ..Slayer::of(&effects, holding, hero_combat)
+        ..Slayer::of(holder, &effects, holding, hero_combat)
     };
     let walks = nearest.hero_moves;
     for &entity in &nearest.hostiles {
@@ -3904,6 +3980,7 @@ pub(crate) enum Turned {
 /// is the hero), else its arms' items'.
 fn magic_defence(
     hero: bool,
+    holder: u32,
     (guarded, arms): (Option<&Holding>, Option<&crate::npcs::Arms>),
     attributes: [f32; 6],
 ) -> f32 {
@@ -3914,6 +3991,7 @@ fn magic_defence(
                 .sets
                 .magic_defence(opensacred_rules::fight::item_effect(
                     &guarded.0.items,
+                    holder,
                     opensacred_rules::fight::MAGIC_DEFENCE,
                     attributes,
                     None,
@@ -3922,6 +4000,7 @@ fn magic_defence(
         _ => arms.map_or(0.0, |arms| {
             opensacred_rules::fight::item_effect(
                 &arms.item_values(),
+                arms.creature_id(),
                 opensacred_rules::fight::MAGIC_DEFENCE,
                 attributes,
                 None,
@@ -4018,12 +4097,14 @@ pub(crate) struct Wards<'w, 's> {
             Option<&'static crate::npcs::Arms>,
         ),
     >,
-    /// The targets alive: whether the hero, its holding, a creature's arms, the stored attributes.
+    /// The targets alive: whether the hero, its base, its holding, a creature's arms, the stored
+    /// attributes.
     targets: Query<
         'w,
         's,
         (
             Has<Body>,
+            Option<&'static Base>,
             Option<&'static Holding>,
             Option<&'static crate::npcs::Arms>,
             Option<&'static Combat>,
@@ -4042,17 +4123,30 @@ impl Wards<'_, '_> {
     /// the target's magic defence against the caster's level and magic lore, then its effect
     /// `0x1A`; none where the spell reaches it.
     pub(crate) fn turned_aside(&mut self, caster: Entity, target: Entity) -> Option<Turned> {
-        let (hero_hit, guarded, arms, combat) = self
+        let (hero_hit, base, guarded, arms, combat) = self
             .targets
             .get(target)
-            .unwrap_or((false, None, None, None));
+            .unwrap_or((false, None, None, None, None));
         let (hero, mind, caster_arms) = self.casters.get(caster).unwrap_or((false, None, None));
         let hero_level = self
             .experience
             .as_ref()
             .map_or(1, |experience| experience.level);
         let level = mind.map_or(hero_level, |mind| mind.level);
-        let ward = magic_defence(hero_hit, (guarded, arms), attributes_of(combat));
+        let target_holder = if hero_hit {
+            base.map_or_else(
+                || self.hero_arts.as_deref().map_or(0, |arts| arts.kind),
+                |base| base.id,
+            )
+        } else {
+            arms.map_or(0, |arms| arms.creature_id())
+        };
+        let ward = magic_defence(
+            hero_hit,
+            target_holder,
+            (guarded, arms),
+            attributes_of(combat),
+        );
         let lore = self.rules.as_deref().map_or(0.0, |rules| {
             caster_lore((hero, caster_arms, level), self.hero_arts.as_deref(), rules)
         });

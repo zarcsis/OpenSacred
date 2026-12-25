@@ -342,6 +342,8 @@ mod tests {
                     attributes: [0.0; 6],
                     attack_factor: 1.0,
                     defence_factor: 1.0,
+                    attack_base: 100.0,
+                    defence_base: 100.0,
                 }),
             ))
             .id();

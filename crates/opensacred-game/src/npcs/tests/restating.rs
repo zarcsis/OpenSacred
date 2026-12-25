@@ -394,6 +394,8 @@ fn script_records_applies_play_time_level_home_and_trades_to_in_world_entity() {
                 attributes: [0.0; 6],
                 attack_factor: 1.0,
                 defence_factor: 1.0,
+                attack_base: 10.0,
+                defence_base: 10.0,
             }),
             fight::Ranked(fight::Rank::Common),
             Arms {

@@ -95,6 +95,12 @@ pub struct Tables {
 /// weapons, shields and rings (`0x5D5080`, docs/re/items.md, "The item maker `0x5D5080`").
 const CLASS_BITS: u32 = 0x00C0_003F;
 
+/// The bits of a record's word `+0x04` of the family (`Weapon.pak +0x85`, `0x5D5080`).
+const FAMILY_BITS: u32 = 0x0000_FF00;
+
+/// The bits of a record's word `+0x04` of the quality (`0x5D2E40`, `0x5D5080`).
+const QUALITY_BITS: u32 = 0x000F_0000;
+
 /// The bits of a record's word `+0x04` of the difficulty plus one that a made item was made on
 /// (`0x5D5080`).
 const DIFFICULTY_BITS: u32 = 0x0F00_0000;
@@ -335,13 +341,20 @@ impl Tables {
         // (`0x428D60`, `0x434270`).
         let records: HashMap<u32, &opensacred_data::tables::Weapon> =
             weapons.iter().map(|weapon| (weapon.id, weapon)).collect();
+        let recategorised = |slot: u32, raw: u8| {
+            if slot == opensacred_rules::drops::RECATEGORISED.0 {
+                opensacred_rules::drops::RECATEGORISED.1
+            } else {
+                raw
+            }
+        };
         let sizes = items
             .iter()
             .map(|item| {
                 let record = records
                     .get(&item.slot)
                     .map_or([0; 2], |weapon| [weapon.bytes_1c[0], weapon.bytes_1c[1]]);
-                let category = item.words_14[6].to_le_bytes()[2];
+                let category = recategorised(item.slot, item.words_14[6].to_le_bytes()[2]);
                 (
                     item.slot,
                     opensacred_rules::inventory::size(item.slot, record, category),
@@ -405,7 +418,12 @@ impl Tables {
             .collect();
         let categories = items
             .iter()
-            .map(|item| (item.slot, item.words_14[6].to_le_bytes()[2]))
+            .map(|item| {
+                (
+                    item.slot,
+                    recategorised(item.slot, item.words_14[6].to_le_bytes()[2]),
+                )
+            })
             .collect();
         let poses = records
             .iter()
@@ -521,7 +539,7 @@ impl Tables {
             item,
             level: if made { level.max(1) } else { 0 },
             key: 0,
-            quality: if made { 14 } else { 0 },
+            quality: values.map_or(0, |values| values.quality),
             amount: 1,
             values,
             named: None,
@@ -746,13 +764,16 @@ impl Tables {
     pub(crate) fn record_of(&self, dropped: &Dropped) -> Record {
         let mut record = self.record(dropped.item);
         if let Some(values) = dropped.values {
+            // `0x5D5080` step 3 clears the item's record before writing the made item's flags,
+            // family, quality, difficulty and skill triple (while `ItemValues::of_record`
+            // preserves static skill, quality and family on raised uniques and set pieces).
+            record.requirements = [0, 0, 0, 0, values.skill[0], values.skill[1]];
             // An old save's value of none keeps its type's record's (#2266).
             if values.classes != 0 {
                 record.word = (record.word & !OWN_CLASSES) | (values.classes & OWN_CLASSES);
             }
-            if values.skill != [0, 0] {
-                [record.requirements[4], record.requirements[5]] = values.skill;
-            }
+            record.word = (record.word & !FAMILY_BITS) | (u32::from(values.family) << 8);
+            record.word = (record.word & !QUALITY_BITS) | (u32::from(values.quality & 0xF) << 16);
             // The difficulty it was made on, whose icon its tooltip shows (#2807).
             if values.difficulty != 0 {
                 record.word = (record.word & !DIFFICULTY_BITS)
@@ -801,10 +822,15 @@ impl Tables {
         of(item).or_else(|| of(slot)).unwrap_or_default()
     }
 
-    /// The category of an item of the type `item` (`items.pak +0x2E`, `0x426220`), of its derived
-    /// type's root; 0 for a type of none.
+    /// The category of an item of the type `item` (`items.pak +0x2E`, `0x426220`, with `0x434100`'s
+    /// recategorisation of 4053 from 21 to 6), of its derived type's root; 0 for a type of none.
     pub fn category(&self, item: u32) -> u8 {
         let slot = self.catalogue.slot(item).unwrap_or(item);
+        if item == opensacred_rules::drops::RECATEGORISED.0
+            || slot == opensacred_rules::drops::RECATEGORISED.0
+        {
+            return opensacred_rules::drops::RECATEGORISED.1;
+        }
         self.categories
             .get(&item)
             .or_else(|| self.categories.get(&slot))
@@ -1032,10 +1058,15 @@ pub(crate) fn hero(base: &fight::Base, level: u32) -> Hero {
 
 /// Gives `hero` the runes it carries in `pack` and stores in the town `chest` (`0x5DEBC0`,
 /// `0x5DEC90`) and its arts' levels of `arts`, by which a rune's chance goes (`0x5598B0`,
-/// `0x5595A0`), and the types it wears.
+/// `0x5595A0`), and the types it wears across all worn slots including the active weapon-set hands
+/// (`sets`, slots 12–13; `0x55A8E7`–`0x55B2CB`).
 pub(crate) fn carrying(
     hero: &mut Hero,
-    (pack, chest): (&crate::pickup::Pack, Option<&crate::town_stash::Chest>),
+    (pack, chest, sets): (
+        &crate::pickup::Pack,
+        Option<&crate::town_stash::Chest>,
+        Option<&crate::sets::WeaponSets>,
+    ),
     arts: Option<&crate::arts::HeroArts>,
     tables: &Tables,
 ) {
@@ -1047,12 +1078,20 @@ pub(crate) fn carrying(
         .count();
     hero.runes = u32::try_from(runes).unwrap_or(u32::MAX);
     hero.arts = arts.map_or(0, |arts| arts.arts.levels());
-    // The types it wears, which weigh the choice of a set's piece (#2268).
+    // The types it wears, including the active weapon-set hands, which weigh the choice of a set's
+    // piece (#2268).
+    let active_hands = sets
+        .and_then(|sets| sets.halves.get(sets.selected))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|dropped| dropped.item);
     hero.worn = pack
         .worn
         .iter()
         .flatten()
         .map(|(_, dropped)| dropped.item)
+        .chain(active_hands)
         .collect();
 }
 
@@ -1093,9 +1132,10 @@ pub(crate) fn contained(
 pub(crate) fn opener_bonus(
     tables: &Tables,
     played: &Survival,
+    holder: u32,
     (holding, combat): (Option<&fight::Holding>, Option<&fight::Combat>),
 ) -> Option<u32> {
-    let (luck, _) = luck_of(holding, combat);
+    let (luck, _) = luck_of(holder, holding, combat);
     tables.rules.opener_bonus(played.minutes(), luck)
 }
 
@@ -1191,25 +1231,32 @@ pub(crate) fn attributes_of(combat: Option<&fight::Combat>) -> [f32; 6] {
     combat.map_or([0.0; 6], |combat| combat.0.attributes)
 }
 
-/// The luck of the hero of `holding` and `combat`, 100 plus its items' effect 840 raised by its
-/// sets in turn (`0x564A60`, `opensacred_rules::fight::items_luck`, `set_bonuses::Stats::luck`,
-/// #1727), and whether its kills drop set 22's potions.
-fn luck_of(holding: Option<&fight::Holding>, combat: Option<&fight::Combat>) -> (f32, bool) {
+/// The luck of the hero of type `holder`, `holding` and `combat`, 100 plus its items' effect 840
+/// raised by its sets in turn (`0x564A60`, `opensacred_rules::fight::items_luck`,
+/// `set_bonuses::Stats::luck`, #1727), and whether its kills drop set 22's potions.
+fn luck_of(
+    holder: u32,
+    holding: Option<&fight::Holding>,
+    combat: Option<&fight::Combat>,
+) -> (f32, bool) {
     holding.map_or((LUCK, false), |holding| {
-        let luck = opensacred_rules::fight::items_luck(&holding.0.items, attributes_of(combat));
+        let luck =
+            opensacred_rules::fight::items_luck(&holding.0.items, holder, attributes_of(combat));
         (holding.0.sets.luck(luck), holding.0.sets.potions())
     })
 }
 
-/// The alchemy of the hero of `holding` and `combat`, its items' effect 868, and the balance's
-/// parameters of it in `rules` (#1802); none without the hero's items or the rules.
+/// The alchemy of the hero of type `holder`, `holding` and `combat`, its items' effect 868, and
+/// the balance's parameters of it in `rules` (#1802); none without the hero's items or the rules.
 fn alchemy_of(
+    holder: u32,
     (holding, combat): (Option<&fight::Holding>, Option<&fight::Combat>),
     rules: Option<&fight::Rules>,
 ) -> Option<(f32, [f32; 3])> {
     let (holding, rules) = (holding?, rules?);
     let value = opensacred_rules::fight::item_effect(
         &holding.0.items,
+        holder,
         opensacred_rules::fight::ALCHEMY,
         attributes_of(combat),
         None,
@@ -1762,9 +1809,10 @@ fn dies(
     >,
     hero_arts: Option<Res<crate::arts::HeroArts>>,
     scripted: Option<Res<crate::scripts::ScriptDrops>>,
-    (pack, chest, mut sounds, lying): (
+    (pack, chest, sets, mut sounds, lying): (
         Res<crate::pickup::Pack>,
         Option<Res<crate::town_stash::Chest>>,
+        Option<Res<crate::sets::WeaponSets>>,
         MessageWriter<crate::sfx::Play>,
         Query<&Lying>,
     ),
@@ -1798,13 +1846,13 @@ fn dies(
     let luck = heroes
         .iter()
         .next()
-        .map_or((LUCK, false), |(.., (holding, combat))| {
-            luck_of(holding, combat)
+        .map_or((LUCK, false), |(base, _, _, (holding, combat))| {
+            luck_of(base.id, holding, combat)
         });
     let alchemy = heroes
         .iter()
         .next()
-        .and_then(|(.., held)| alchemy_of(held, rules.as_deref()));
+        .and_then(|(base, _, _, held)| alchemy_of(base.id, held, rules.as_deref()));
     let Some((by_player, killer)) = killer(dies, (treasure, luck, alchemy)) else {
         debug!("drops: {} drops nothing: a creature killed it", died.entity);
         return;
@@ -1822,7 +1870,7 @@ fn dies(
     };
     carrying(
         &mut hero,
-        (&pack, chest.as_deref()),
+        (&pack, chest.as_deref(), sets.as_deref()),
         hero_arts.as_deref(),
         &tables,
     );
@@ -2230,6 +2278,7 @@ fn make_nearest(
     }
     let hero = hero.ok_or("the hero is dead")?;
     let difficulty = difficulty.map_or_else(Default::default, |difficulty| difficulty.0);
+    let hero_id = hero.creature;
     let death = death(
         entity,
         mind,
@@ -2237,7 +2286,11 @@ fn make_nearest(
         rank.0,
         worth,
         hero,
-        (played.0, (0, luck_of(holding, combat), None), difficulty),
+        (
+            played.0,
+            (0, luck_of(hero_id, holding, combat), None),
+            difficulty,
+        ),
     );
     let mut made = Vec::new();
     for _ in 0..times.0 {
@@ -2593,10 +2646,19 @@ mod tests {
         chest.items.push((4, dropped(RUNE, Kind::Rune)));
         chest.items.push((5, dropped(DAGGER, Kind::Weapon)));
         let mut hero = Hero::default();
-        carrying(&mut hero, (&pack, None), None, &tables);
+        carrying(&mut hero, (&pack, None, None), None, &tables);
         assert_eq!(hero.runes, 1);
-        carrying(&mut hero, (&pack, Some(&chest)), None, &tables);
+        carrying(&mut hero, (&pack, Some(&chest), None), None, &tables);
         assert_eq!(hero.runes, 3);
+        let mut sets = crate::sets::WeaponSets::default();
+        sets.halves[0][0] = Some(dropped(4001, Kind::Armour));
+        sets.halves[0][1] = Some(dropped(1712, Kind::Weapon));
+        sets.halves[1][1] = Some(dropped(1853, Kind::Weapon));
+        carrying(&mut hero, (&pack, Some(&chest), Some(&sets)), None, &tables);
+        assert_eq!(hero.worn, vec![4001, 1712]);
+        sets.selected = 1;
+        carrying(&mut hero, (&pack, Some(&chest), Some(&sets)), None, &tables);
+        assert_eq!(hero.worn, vec![1853]);
     }
 
     #[test]
@@ -2693,5 +2755,130 @@ mod tests {
             script: None,
         };
         assert_eq!(tables.worth(&book), DEFAULT_PRICE);
+    }
+
+    #[test]
+    fn record_of_clears_static_requirements_and_updates_quality_and_family_on_made_items() {
+        // Static Weapon.pak record with non-zero requirements, quality 15, and family 9.
+        let static_word = 0x000F_0901;
+        let tables = tables_of(
+            (1712, static_word, 5),
+            fight::ItemValues::default(),
+            [10, 20, 30, 40, 50, 12, 7, 15],
+            30,
+        );
+        // Unmade item keeps static requirements, quality, and family.
+        let plain = tables.held_item(1712, 0, None);
+        let plain_rec = tables.record_of(&plain);
+        assert_eq!(plain_rec.requirements, [20, 30, 40, 50, 7, 15]);
+        assert_eq!((plain_rec.word >> 8) & 0xFF, 9);
+        assert_eq!((plain_rec.word >> 16) & 0xF, 15);
+        // Made item with `skill == [0, 0]` clears static requirements and takes quality/family
+        // from `values`.
+        let made_values = fight::ItemValues {
+            family: 31,
+            quality: 4,
+            skill: [0, 0],
+            ..fight::ItemValues::default()
+        };
+        let made = tables.held_item(1712, 10, Some(made_values));
+        assert_eq!(made.quality, 4);
+        let made_rec = tables.record_of(&made);
+        assert_eq!(made_rec.requirements, [0, 0, 0, 0, 0, 0]);
+        assert_eq!((made_rec.word >> 8) & 0xFF, 31);
+        assert_eq!((made_rec.word >> 16) & 0xF, 4);
+    }
+
+    #[test]
+    fn alchemy_of_requires_a_valid_marking_bonus_and_4053_is_recategorised_to_6() {
+        let rules = fight::Rules::default();
+        // Unmarked alchemy (868) alone yields 0.0.
+        let mut only_alchemy = fight::ItemValues::default();
+        only_alchemy.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: opensacred_rules::fight::ALCHEMY,
+            value: 25,
+        };
+        let holding = fight::Holding(opensacred_rules::fight::Holds {
+            items: vec![only_alchemy],
+            ..Default::default()
+        });
+        assert_eq!(
+            alchemy_of(1, (Some(&holding), None), Some(&rules))
+                .unwrap()
+                .0,
+            0.0
+        );
+        // Opponent-classed or wrong-class 840 still leaves alchemy unmarked.
+        let mut bad_mark = only_alchemy;
+        bad_mark.bonuses[1] = opensacred_rules::fight::Bonus {
+            condition: 5,
+            effect: opensacred_rules::fight::LUCK,
+            value: 10,
+        };
+        bad_mark.bonuses[2] = opensacred_rules::fight::Bonus {
+            condition: 0x0200,
+            effect: opensacred_rules::fight::LUCK,
+            value: 10,
+        };
+        let bad_holding = fight::Holding(opensacred_rules::fight::Holds {
+            items: vec![bad_mark],
+            ..Default::default()
+        });
+        assert_eq!(
+            alchemy_of(1, (Some(&bad_holding), None), Some(&rules))
+                .unwrap()
+                .0,
+            0.0
+        );
+        // Matching-class non-opponent 840 marks alchemy so it returns 25.0.
+        let mut marked = bad_mark;
+        marked.bonuses[3] = opensacred_rules::fight::Bonus {
+            condition: 0x0100,
+            effect: opensacred_rules::fight::LUCK,
+            value: 10,
+        };
+        let good_holding = fight::Holding(opensacred_rules::fight::Holds {
+            items: vec![marked],
+            ..Default::default()
+        });
+        assert_eq!(
+            alchemy_of(1, (Some(&good_holding), None), Some(&rules))
+                .unwrap()
+                .0,
+            25.0
+        );
+
+        // Type 4053 (`gladarmor01.grn`) is recategorised from 21 to 6 in Tables::read & category.
+        let raw_4053 = opensacred_data::tables::Item {
+            slot: 4053,
+            kind: 2,
+            class: 0,
+            subclass: 0,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, 21 << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        let mut tables = tables_of((4053, 0, 21), fight::ItemValues::default(), [0; 8], 0);
+        assert_eq!(tables.category(4053), 6);
+        // Also verify Tables::read's fallback size uses category 6 (2x3) rather than 21 (2x2).
+        tables.sizes.insert(
+            4053,
+            opensacred_rules::inventory::size(
+                raw_4053.slot,
+                [0, 0],
+                opensacred_rules::drops::RECATEGORISED.1,
+            ),
+        );
+        assert_eq!(
+            tables.size(4053),
+            opensacred_rules::inventory::size(4053, [0, 0], 6)
+        );
     }
 }

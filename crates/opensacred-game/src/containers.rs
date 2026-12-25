@@ -400,6 +400,7 @@ type Opener<'w> = (
     Res<'w, crate::fight::Experience>,
     Res<'w, crate::pickup::Pack>,
     Option<Res<'w, crate::town_stash::Chest>>,
+    Option<Res<'w, crate::sets::WeaponSets>>,
     Option<Res<'w, crate::arts::HeroArts>>,
     ResMut<'w, crate::rewards::RunesGiven>,
     Option<Res<'w, crate::drops::Survival>>,
@@ -436,7 +437,7 @@ fn fill(
     In((opened, fills)): In<(Entity, Vec<Record>)>,
     mut commands: Commands,
     (tables, mut dice, assets, npcs): Making,
-    (experience, pack, chest, arts, mut given, played): Opener,
+    (experience, pack, chest, sets, arts, mut given, played): Opener,
     (containers, difficulty, heights, crowd, passes): Around,
     heroes: Query<Hero>,
     lying: Query<&crate::drops::Lying>,
@@ -463,7 +464,7 @@ fn fill(
     let mut opener = crate::drops::hero(base, level);
     crate::drops::carrying(
         &mut opener,
-        (&pack, chest.as_deref()),
+        (&pack, chest.as_deref(), sets.as_deref()),
         arts.as_deref(),
         tables,
     );
@@ -496,6 +497,7 @@ fn fill(
         played
             .as_deref()
             .unwrap_or(&crate::drops::Survival::default()),
+        base.id,
         (holding, combat),
     );
     let mut opening = Opening {

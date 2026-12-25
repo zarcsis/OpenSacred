@@ -29,6 +29,11 @@ pub struct Arms {
 }
 
 impl Arms {
+    /// Its `Creature.pak` type id (`base.id`).
+    pub(crate) fn creature_id(&self) -> u32 {
+        self.base.id
+    }
+
     /// Its movement pace factor: for a horse with a `Balance.bin` horse-class pace, that pace
     /// factor (unless stilled to 0); otherwise `values.0.pace_factor()` (#6143).
     pub(super) fn pace_of(&self, values: &fight::Combat) -> f32 {

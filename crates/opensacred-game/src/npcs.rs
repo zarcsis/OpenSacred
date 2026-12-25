@@ -183,6 +183,10 @@ struct Placement {
     /// on bronze's scale (`FillSector`'s `0x5522D0` at `0x47EAFE`, #4322).
     #[serde(default)]
     bronze_arms: bool,
+    /// A `FillSector` run's shared level (at most 300), at which `0x47F8E0` makes the fill's
+    /// held and worn items before per-creature dungeon/sector/rank levelling (`0x47D34B`).
+    #[serde(default)]
+    fill_items_level: Option<u32>,
     /// The texture its item names (`+0x08`), relative to the asset directory.
     texture: Option<String>,
     /// The position's layer: a cell's third number, a `DefPos`'s fourth.

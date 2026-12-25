@@ -729,6 +729,7 @@ fn pass_terror(
     mut rolls: ResMut<Minds>,
     arts: Option<Res<crate::arts::HeroArts>>,
     targets: Query<(
+        Option<&crate::fight::Base>,
         &crate::fight::Holding,
         Option<&crate::fight::Combat>,
         Option<&crate::fight::Health>,
@@ -737,14 +738,25 @@ fn pass_terror(
     mut flyers: Query<&mut Mind, Without<crate::npcs::Dies>>,
 ) {
     for pass in passes.read() {
-        let Ok((holding, combat, health, hero)) = targets.get(pass.target) else {
+        let Ok((base, holding, combat, health, hero)) = targets.get(pass.target) else {
             continue;
         };
         let Ok(mut mind) = flyers.get_mut(pass.flyer) else {
             continue;
         };
+        let holder = base.map_or_else(
+            || {
+                if hero {
+                    arts.as_deref().map_or(0, |arts| arts.kind)
+                } else {
+                    0
+                }
+            },
+            |base| base.id,
+        );
         let caging = opensacred_rules::fight::item_effect(
             &holding.0.items,
+            holder,
             opensacred_rules::fight::CAGING,
             crate::drops::attributes_of(combat),
             None,

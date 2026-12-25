@@ -371,3 +371,79 @@ fn minimummy_dagger_rearm_collapses_most_damage_into_chosen_kind() {
     assert_eq!(values.damage[2][1], 0.0);
     assert_eq!(values.damage[3][1], 0.0);
 }
+
+#[test]
+fn fill_sector_items_use_shared_level_capped_at_300_not_per_creature_grade() {
+    let mut weapon_words = vec![0_u32; 53];
+    weapon_words[0] = 1712;
+    weapon_words[5] = 1;
+    weapon_words[6] = 50;
+    weapon_words[8..11].copy_from_slice(&[100, 100, 100]);
+    let mut armour_words = vec![0_u32; 53];
+    armour_words[0] = 4053;
+    armour_words[5] = 1;
+    armour_words[6] = 50;
+    armour_words[20..23].copy_from_slice(&[100, 100, 100]);
+    let templates = fight::Templates::new(
+        &[
+            opensacred_data::tables::WeaponModifier {
+                words: weapon_words,
+                entries: Vec::new(),
+            },
+            opensacred_data::tables::WeaponModifier {
+                words: armour_words,
+                entries: Vec::new(),
+            },
+        ],
+        &[],
+    );
+    let spawn_with = |fill_items_level: Option<u32>, grade: u32| -> (f32, f32) {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ));
+        let heights = Heights::default();
+        let states = crate::buildings::Buildings::default();
+        let rules = fight::Rules::default();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let placement = Placement {
+            creature: (76, 0, 0),
+            cell: (10, 10),
+            holding: vec![InHand {
+                item: 1712,
+                category: WEAPON,
+                kind: Some(1),
+                hand: Hand::Right,
+            }],
+            worn: vec![(4053, 6)],
+            fill_items_level,
+            ..Placement::default()
+        };
+        let entity = {
+            let mut commands = app.world_mut().commands();
+            entities::spawn(
+                &mut commands,
+                &placement,
+                &heights,
+                &states,
+                &assets,
+                (grade, &rules, &templates, &[]),
+            )
+        };
+        app.world_mut().flush();
+        let arms = app.world().get::<Arms>(entity).expect("spawned arms");
+        let held_dmg = arms.right().and_then(|(_, v)| v).unwrap().damage[0][1];
+        let worn_res = arms.worn[0].2.unwrap().resistance[0];
+        (held_dmg, worn_res)
+    };
+    // Fill creature with shared level 10 spawned at dungeon/clamped grade 40 makes items at 10.
+    let at_10 = spawn_with(None, 10);
+    let fill_10_at_40 = spawn_with(Some(10), 40);
+    let at_40 = spawn_with(None, 40);
+    assert_eq!(fill_10_at_40, at_10);
+    assert!(at_40.0 > at_10.0 && at_40.1 > at_10.1);
+    // Shared level above 300 is capped at 300.
+    assert_eq!(spawn_with(Some(350), 40), spawn_with(None, 300));
+}

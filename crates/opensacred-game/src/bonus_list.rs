@@ -91,10 +91,22 @@ fn ftol(x: f64) -> i64 {
 /// (`opensacred_rules::fight::counts_against_class`), dead open wounds (857), and unmarked alchemy
 /// (868), and scaling life leech (841) by `leech` (docs/decisions/interface.md, "Bonus lines of
 /// what the code applies").
-pub(crate) fn text(list: &[Listed], leech: f32, words: &Words, chances: &[EffectChance]) -> String {
-    let marked = list
-        .iter()
-        .any(|listed| fight::marks(listed.effect & 0xFFFF));
+pub(crate) fn text(
+    list: &[Listed],
+    holder: u32,
+    leech: f32,
+    words: &Words,
+    chances: &[EffectChance],
+) -> String {
+    let marked = list.iter().any(|listed| {
+        fight::Bonus {
+            condition: listed.condition,
+            effect: listed.effect,
+            value: 0,
+        }
+        .holds(holder)
+            && fight::marks(listed.effect & 0xFFFF)
+    });
     list.iter()
         .filter(|listed| fight::counts_against_class(listed.condition, listed.effect))
         .filter_map(|listed| line(listed, (leech, marked), words, chances))
@@ -349,7 +361,7 @@ mod tests {
             listed(0x000B, 805, 15.0),
             listed(0, 852, 3.0),
         ];
-        let text = text(&list, 1.0, &words(), &chances);
+        let text = text(&list, 1, 1.0, &words(), &chances);
         let lines: Vec<&str> = text.split("<n>").collect();
         assert_eq!(
             lines,
@@ -375,20 +387,42 @@ mod tests {
     fn bonus_list_scales_leech_omits_open_wounds_gates_alchemy_and_keeps_flat_resistance() {
         // Silver leech 0.8 scales +10 to +8%; Gold 0.7 scales +5 to +3.5%.
         assert_eq!(
-            text(&[listed(0, 841, 10.0)], 0.8, &words(), &[]),
+            text(&[listed(0, 841, 10.0)], 1, 0.8, &words(), &[]),
             "<colorl=FFD8AB30>[1125]: +8%"
         );
         assert_eq!(
-            text(&[listed(0, 841, 5.0)], 0.7, &words(), &[]),
+            text(&[listed(0, 841, 5.0)], 1, 0.7, &words(), &[]),
             "<colorl=FFD8AB30>[1125]: +3.5%"
         );
         // Open wounds (857) is omitted, and alchemy (868) alone is omitted.
-        assert_eq!(text(&[listed(0, 857, 10.0)], 1.0, &words(), &[]), "");
-        assert_eq!(text(&[listed(0, 868, 5.0)], 1.0, &words(), &[]), "");
-        // Open wounds (857) still marks alchemy (868) since `fight::marks(857)` holds.
+        assert_eq!(text(&[listed(0, 857, 10.0)], 1, 1.0, &words(), &[]), "");
+        assert_eq!(text(&[listed(0, 868, 5.0)], 1, 1.0, &words(), &[]), "");
+        // Opponent-classed or wrong-class marking bonuses do NOT mark alchemy (`Bonus::holds`).
+        assert_eq!(
+            text(
+                &[listed(5, 857, 10.0), listed(0, 868, 10.0)],
+                1,
+                1.0,
+                &words(),
+                &[],
+            ),
+            ""
+        );
+        assert_eq!(
+            text(
+                &[listed(0x0200, 857, 10.0), listed(0, 868, 10.0)],
+                1,
+                1.0,
+                &words(),
+                &[],
+            ),
+            ""
+        );
+        // Open wounds (857) passing `Bonus::holds(holder)` still marks alchemy (868).
         assert_eq!(
             text(
                 &[listed(0, 857, 10.0), listed(0, 868, 10.0)],
+                1,
                 1.0,
                 &words(),
                 &[],
@@ -402,6 +436,7 @@ mod tests {
                     listed(0x8000, 801, 12.0),
                     listed(0x8000, 801 | (1 << 16), 12.0)
                 ],
+                1,
                 1.0,
                 &words(),
                 &[],

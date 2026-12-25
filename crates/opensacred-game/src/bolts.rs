@@ -799,7 +799,11 @@ fn fly(
         MessageReader<Pops>,
         Option<Res<fight::Experience>>,
         (
-            Query<(Option<&fight::Holding>, Option<&fight::Combat>)>,
+            Query<(
+                Option<&fight::Base>,
+                Option<&fight::Holding>,
+                Option<&fight::Combat>,
+            )>,
             ResMut<Dice>,
             Option<Res<fight::Rules>>,
             Query<(&ai::Mind, &Transform), Without<Flying>>,
@@ -1035,9 +1039,14 @@ fn fly(
                             .map_or(opensacred_rules::fight::RARE, |rules| {
                                 rules.rare(opensacred_rules::fight::STONEWALL)
                             });
-                        let refused = holdings.get(target).is_ok_and(|(holding, combat)| {
+                        let refused = holdings.get(target).is_ok_and(|(base, holding, combat)| {
                             let attributes = combat.map_or([0.0; 6], |combat| combat.attributes);
-                            crate::knock_down::refuses(holding, (attributes, params), &mut dice.0)
+                            crate::knock_down::refuses(
+                                base.map_or(0, |base| base.id),
+                                holding,
+                                (attributes, params),
+                                &mut dice.0,
+                            )
                         });
                         if refused {
                             debug!("bolts: the hero's set refuses {entity}'s knock-back");

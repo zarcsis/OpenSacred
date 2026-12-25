@@ -717,6 +717,8 @@ mod tests {
             attributes: [0.0; 6],
             attack_factor: 1.0,
             defence_factor: 1.0,
+            attack_base: 16.5,
+            defence_base: 20.4,
         };
         assert_eq!(
             foe_values(57, (&combat, 1.0), [0.65; 2]),

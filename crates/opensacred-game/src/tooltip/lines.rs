@@ -290,10 +290,9 @@ fn details(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
     // what never happens (#1759; docs/decisions/interface.md, "Bonus lines of what the code
     // applies").
     let marked = hero.marked
-        || values
-            .bonuses
-            .iter()
-            .any(|bonus| opensacred_rules::fight::marks(bonus.effect & 0xFFFF));
+        || values.bonuses.iter().any(|bonus| {
+            bonus.holds(hero.creature) && opensacred_rules::fight::marks(bonus.effect & 0xFFFF)
+        });
     let mut listed: Vec<Bonus> = values
         .bonuses
         .iter()

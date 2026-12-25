@@ -781,15 +781,18 @@ fn hero_radius(phase: Phase, level: f32, dungeon: bool, (doubled, torch): (bool,
 /// it was without items.
 fn lit(
     radius: f32,
-    (holding, combat): (
+    (base, holding, combat): (
+        Option<&crate::fight::Base>,
         Option<&crate::fight::Holding>,
         Option<&crate::fight::Combat>,
     ),
 ) -> f32 {
     use opensacred_rules::fight as rules;
+    let holder = base.map_or(0, |base| base.id);
     let value = holding.map_or(0.0, |holding| {
         rules::item_effect(
             &holding.0.items,
+            holder,
             rules::LIGHT,
             crate::drops::attributes_of(combat),
             None,
@@ -860,6 +863,7 @@ pub fn light(
             Entity,
             &Transform,
             (
+                Option<&crate::fight::Base>,
                 Option<&crate::fight::Holding>,
                 Option<&crate::fight::Combat>,
             ),

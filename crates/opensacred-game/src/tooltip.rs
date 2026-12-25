@@ -92,14 +92,13 @@ const MODELS: usize = 19;
 
 /// The colour of `dropped`'s name, as its tooltip's first line and the name beside the cursor
 /// take it (`0x5C13C0`, the item's query 2; #1777): its set's, its rune's class's or its
-/// quality's, its record's quality where it holds none of its own.
+/// quality's (`values.quality` for a made item, `record.word` bits 16–19 otherwise).
 pub(crate) fn name_colour(tables: &Tables, dropped: &Dropped) -> u32 {
     let record = tables.record_of(dropped);
-    let quality = if dropped.quality != 0 {
-        dropped.quality
-    } else {
-        u8::try_from((record.word >> 16) & 0xF).unwrap_or(0)
-    };
+    let quality = dropped.values.map_or_else(
+        || u8::try_from((record.word >> 16) & 0xF).unwrap_or(0),
+        |values| values.quality,
+    );
     lines::name_colour_of(
         tables.set_name(dropped.item).is_some(),
         tables.category(dropped.item),
@@ -404,11 +403,10 @@ impl Weighing<'_, '_> {
         // sockets filled, of its level (`0x5C0810`, #1661).
         let level = tables.item_level(dropped, &self.rules);
         let asked = tables.asked_level(dropped, &self.rules);
-        let quality = if dropped.quality != 0 {
-            dropped.quality
-        } else {
-            u8::try_from((record.word >> 16) & 0xF).unwrap_or(0)
-        };
+        let quality = dropped.values.map_or_else(
+            || u8::try_from((record.word >> 16) & 0xF).unwrap_or(0),
+            |values| values.quality,
+        );
         let item = lines::Item {
             item: dropped.item,
             name,
@@ -432,19 +430,17 @@ impl Weighing<'_, '_> {
             takers: tables.asks(dropped, &self.rules).takers,
         };
         let skills = self.arts.as_deref().map_or(&[][..], |arts| &arts.skills);
+        let creature = self.arts.as_deref().map_or(1, |arts| arts.kind);
         // Whether what the hero holds and wears marks it for the getter of the special effects
-        // (`fight::marks`), and the life leech's factor of the game's difficulty (#1759).
-        let marked = self.holding.iter().next().is_some_and(|holding| {
-            holding
-                .0
-                .items
-                .iter()
-                .flat_map(|item| item.bonuses)
-                .any(|bonus| opensacred_rules::fight::marks(bonus.effect & 0xFFFF))
-        });
+        // (`fight::is_marked`, `0x57A5AC`), and the life leech's factor of the game's difficulty
+        // (#1759).
+        let marked =
+            self.holding.iter().next().is_some_and(|holding| {
+                opensacred_rules::fight::is_marked(&holding.0.items, creature)
+            });
         let leech = self.difficulty.as_deref().map_or(1.0, |d| d.0.leech());
         let hero = self.heroes.iter().next().map(|combat| lines::Hero {
-            creature: self.arts.as_deref().map_or(1, |arts| arts.kind),
+            creature,
             level: self.experience.0.level,
             attributes: combat.attributes,
             skills,
@@ -2366,6 +2362,8 @@ mod tests {
                     attributes: [0.0; 6],
                     attack_factor: 1.0,
                     defence_factor: 1.0,
+                    attack_base: 0.0,
+                    defence_base: 0.0,
                 }),
                 crate::effects::Effects::default(),
             ))
@@ -2500,6 +2498,8 @@ mod tests {
                 attributes: [0.0; 6],
                 attack_factor: 1.0,
                 defence_factor: 1.0,
+                attack_base: 0.0,
+                defence_base: 0.0,
             }),
             crate::effects::Effects::default(),
         ));
@@ -2723,5 +2723,105 @@ mod tests {
         assert_eq!(type_colour(&tables, 100), lines::PLAIN);
         assert_eq!(type_colour(&tables, 101), 0xFFC1_9A33);
         assert_eq!(type_colour(&tables, 102), lines::SET_PIECE);
+    }
+
+    #[test]
+    fn name_colour_reads_values_quality_and_lines_gate_alchemy_by_bonus_holds() {
+        let tables = Tables::of_items(&[(1712, 5, 0)]).with_record_words(&[(1712, 15 << 16)]);
+        let mut made_six = tables.held_item(
+            1712,
+            10,
+            Some(opensacred_rules::fight::ItemValues {
+                quality: 6,
+                ..Default::default()
+            }),
+        );
+        made_six.quality = 0;
+        assert_eq!(
+            name_colour(&tables, &made_six),
+            lines::name_colour_of(false, 5, 0, 6)
+        );
+        let mut made_two = tables.held_item(
+            1712,
+            10,
+            Some(opensacred_rules::fight::ItemValues {
+                quality: 2,
+                ..Default::default()
+            }),
+        );
+        made_two.quality = 14;
+        assert_eq!(
+            name_colour(&tables, &made_two),
+            lines::name_colour_of(false, 5, 0, 2)
+        );
+
+        // `tooltip::lines` must NOT mark alchemy (868) via opponent-classed or wrong-class 840.
+        let mut values = opensacred_rules::fight::ItemValues::default();
+        values.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: opensacred_rules::fight::ALCHEMY,
+            value: 15,
+        };
+        values.bonuses[1] = opensacred_rules::fight::Bonus {
+            condition: 5,
+            effect: opensacred_rules::fight::LUCK,
+            value: 10,
+        };
+        values.bonuses[2] = opensacred_rules::fight::Bonus {
+            condition: 0x0200,
+            effect: opensacred_rules::fight::LUCK,
+            value: 10,
+        };
+        let item = lines::Item {
+            item: 1712,
+            name: "Blade",
+            category: 5,
+            record: crate::drops::Record::default(),
+            price: 100,
+            buying: false,
+            quality: 2,
+            values,
+            level: 1,
+            asked: 1,
+            drink: None,
+            sockets: (0, 0),
+            set: None,
+            takers: None,
+        };
+        let seraphim = lines::Hero {
+            creature: 1,
+            level: 1,
+            attributes: [0.0; 6],
+            skills: &[],
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            marked: false,
+            leech: 1.0,
+        };
+        let text = |name: &str| Some(format!("[{name}]"));
+        let art = |id: u32| Some(format!("[art {id}]"));
+        let words = lines::Words {
+            text: &text,
+            art: &art,
+        };
+        let shown_seraphim = lines::lines(&item, Some(&seraphim), &words, 0x5F);
+        assert!(
+            !shown_seraphim
+                .iter()
+                .any(|line| format!("{line:?}").contains("UI_RARE_ALCHEMIE")),
+            "alchemy must stay hidden for Seraphim when only opponent/wrong-class 840 present: {shown_seraphim:?}"
+        );
+        // For Gladiator (creature 2), `condition = 0x0200` passes `Bonus::holds(2)`, marking 868.
+        let gladiator = lines::Hero {
+            creature: 2,
+            ..seraphim
+        };
+        let shown_gladiator = lines::lines(&item, Some(&gladiator), &words, 0x5F);
+        assert!(
+            shown_gladiator
+                .iter()
+                .any(|line| format!("{line:?}").contains("UI_RARE_ALCHEMIE")),
+            "alchemy must show for Gladiator when 0x0200 840 marks it: {shown_gladiator:?}"
+        );
     }
 }

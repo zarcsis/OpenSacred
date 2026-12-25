@@ -118,6 +118,8 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
             attributes: [0.0; 6],
             attack_factor: 1.0,
             defence_factor: 1.0,
+            attack_base: 10.0,
+            defence_base: 10.0,
         });
         let npc_ent = world
             .spawn((

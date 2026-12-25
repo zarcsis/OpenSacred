@@ -89,7 +89,7 @@ const UNLISTED: u32 = 0x0A00_0000;
 const TABLE: u32 = 0x7E60;
 /// The type whose category the loader of `Weapon.pak` sets, whatever `items.pak` says
 /// (`0x434100`): the gladiator's armour `gladarmor01.grn`, of the category 21 on file, 6.
-const RECATEGORISED: (u32, u8) = (4053, 6);
+pub const RECATEGORISED: (u32, u8) = (4053, 6);
 /// The highest level the type choice holds a level at.
 const HELD: u32 = 28;
 /// The tries of a pass.

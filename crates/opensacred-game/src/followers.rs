@@ -2974,6 +2974,8 @@ mod tests {
                     attributes: [0.0; 6],
                     attack_factor: 1.0,
                     defence_factor: 1.0,
+                    attack_base: 10.0,
+                    defence_base: 10.0,
                 }),
                 crate::npcs::Arms::wearing_values(opensacred_rules::fight::ItemValues::default()),
                 crate::npcs::Npc::with_player(Entity::PLACEHOLDER),
