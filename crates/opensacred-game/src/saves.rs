@@ -1978,9 +1978,8 @@ fn put_character(
         }
         pack.restore(kept);
     }
-    // The sets as saved: a musket beside a shield, which a save made before the muskets were held
-    // in both hands holds, stays until the player changes the set (the maintainer's choice, #5801;
-    // docs/decisions/items.md, "Muskets held in both hands").
+    // Saved weapon sets are kept as written (including a musket beside a shield until the player
+    // changes the set; docs/decisions/items.md, "Muskets held in both hands").
     world.insert_resource(hero.sets.clone());
     world.insert_resource(hero.tally);
     // An import's game keeps no kills by type and no levels' records: the original's new game

@@ -225,9 +225,8 @@ impl Templates {
     /// The words 38 to 40 of the template of an item of type `item`, read as signed
     /// (docs/re/items.md, "The template"): a byte of the item's flags, 29 for "make nothing" and
     /// −1 for a type that the drops never make; the item's least level; and the least quality a
-    /// drop takes the type at. The template is the maker's, by the chain of parents, which on
-    /// file finds the same as the drops' own lookup `0x42CA70` (one parent) for every type they
-    /// choose from (#414).
+    /// drop takes the type at. The template is resolved through the maker's chain of parents
+    /// (`0x5D5080`; compare [`Self::looked_up`] for `0x42CA70`'s single-parent lookup).
     pub fn limits(&self, item: u32) -> Option<[i64; 3]> {
         self.of(item)
             .map(|words| [38, 39, 40].map(|i| signed(words[i])))
@@ -342,11 +341,15 @@ impl Templates {
         (difficulty, kept): (Difficulty, u32),
         rng: &mut D,
     ) -> Option<ItemValues> {
+        // Not followed (#6411): 0x5D5080 step 2 leaves category 16 (books/scrolls) and 28 (runes)
+        // unchanged.
         let words = self.of(item)?;
         if words[38] == 29 {
             return None;
         }
         let w = |i: usize| signed(words[i]);
+        // Not followed (#6412): 0x5D5080 step 5 raises levels below word 39 * MinLevelFactor to
+        // word 39 / MinLevelFactor for triples, magic bonus, and quality pass (clamped to <= 270).
         let whole_level = level.min(270);
         let level = f64::from(whole_level);
         let f = single(25.0 + 250.0 * level * HUNDREDTH);

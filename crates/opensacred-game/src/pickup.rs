@@ -887,6 +887,9 @@ pub(crate) fn pick(
     };
     for (hero, mut body) in &mut heroes {
         debug!("pickup: the hero goes to take {item}");
+        // Not followed (#6422): 0x53A170 stops the pick-up walk within 50 (+0x176) of
+        // item + (25, 25) and targets the building's active floor (0x635240 -> 0x416570) or the
+        // item's layer (+0x24).
         body.send(at + Vec3::new(BESIDE, 0.0, BESIDE));
         commands.entity(hero).remove::<Opens>().insert(Picks(item));
     }
@@ -1389,6 +1392,9 @@ pub(crate) fn take(
     )>,
 ) {
     let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
+    // Not followed (#6424): non-hero creatures in state 1 sub-state 3 or state 12 equip items via
+    // 0x54ACC0/sdk_EQUIP, and creatures with id >= 32 in 0x558080 can take gold or equip into a
+    // hand/slot.
     for (hero, mut transform, body, picks, combat, frenzy, effects) in &mut heroes {
         // Its order to the item taken at a tick of the world first (`hero::take_orders`).
         if body.target().is_some() || body.ordered() {
@@ -1536,7 +1542,8 @@ fn playing(
 }
 
 /// Plays each hero's pick-up on: it takes the item once half the clip has played
-/// (`cCreature::pickupItem`, `0x558080`), and its order ends as the clip ends, or as another
+/// (`cCreature::pickupItem`, `0x558080`; docs/decisions/items.md, "No-room item jumps once per
+/// pick-up clip"), and its order ends as the clip ends, or as another
 /// clip takes the pick-up's place (a strike, a fall).
 pub(crate) fn picking(
     mut taking: Taking,
@@ -1559,6 +1566,8 @@ pub(crate) fn picking(
             taking.take(picking.item, (hero, body.and_then(Body::level)));
         }
         if finished {
+            // Not followed (#6423): at the pick-up clip's end, 0x53A170 hands a queued target at
+            // +0x138 (with +0x13C == 1234) to AI state 1.
             taking.commands.entity(hero).remove::<Picking>();
         }
     }

@@ -41,7 +41,8 @@ pub struct ItemValues {
     pub quality: u8,
     /// The difficulty that its maker made it on, plus one (`+0x04` bits 24–27, the top byte
     /// `0x11` to `0x15` that `0x5D5080` writes, #2807), by which its worth and its tooltip's icon
-    /// go; 0 for an item of its type's record, which keeps the record's.
+    /// go; populated from `(word(0x06) >> 8) & 0xF` in [`Self::of_record`], with 0 as the default
+    /// for records without difficulty bits or older saves.
     #[serde(default)]
     pub difficulty: u8,
 }
@@ -609,6 +610,8 @@ pub fn counts_against_class(condition: u16, effect: u32) -> bool {
 /// against `at` ([`HurledAt`], its `thrower` the holder's type), its value by the holder's
 /// stored attributes `attributes` (`0x568C40`), in the order of the items and their slots.
 pub fn against_class(items: &[ItemValues], attributes: [f32; 6], at: HurledAt) -> AgainstClass {
+    // Not followed (#6413): 0x568D70 applies Creature.pak opponent-class bonuses of kinds 0 and
+    // 8–22 (all shipped records are class 0 kinds 1, 2, 5, which do nothing).
     let a = attributes.map(whole);
     let mut add = AgainstClass::default();
     for bonus in items.iter().flat_map(|item| item.bonuses) {

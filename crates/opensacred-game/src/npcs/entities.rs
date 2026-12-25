@@ -382,6 +382,9 @@ pub(super) fn spawn(
                     let level = placement
                         .ruled
                         .held_level(index, (held_grade, rules.on_bronze(grade)));
+                    // Not followed (#6415): CreateNPC remakes only category-5 weapons with a
+                    // random quality key 0–3 via quality::pass, skipped when tag 0x7B sets the
+                    // flag.
                     let values = templates.make_or_kept(
                         held.item,
                         level,
