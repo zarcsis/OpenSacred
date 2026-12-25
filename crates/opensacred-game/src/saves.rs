@@ -2243,7 +2243,8 @@ enum Quick {
 struct Asked(Option<Quick>);
 
 /// F9 and Control+Z ask for the quick save where the interface allows one, F8 and Control+X for
-/// its load (`cEngine_receiveEvent`, `0x618090`; docs/re/saves.md, "When it saves").
+/// its load (`cEngine_receiveEvent`, `0x618090`; docs/re/saves.md, "When it saves";
+/// docs/decisions/saves.md, "Quick save and load held back by pause and modal windows").
 fn quick_keys(mut keys: crate::controls::KeysMut, refusing: Refusing, mut asked: ResMut<Asked>) {
     if keys.take(crate::controls::Action::QuickSave) {
         if allowed(&refusing) {
@@ -2422,7 +2423,16 @@ impl Plugin for SavesPlugin {
             // Not while a load puts its game back, whose hero a save would not hold yet.
             .add_systems(
                 Update,
-                (quick_keys, quick, autosave, waited)
+                quick_keys
+                    .before(quick)
+                    .in_set(crate::frame::Menus)
+                    .run_if(in_state(crate::pause::Play::Running))
+                    .run_if(not(resource_exists::<Restore>))
+                    .run_if(not(resource_exists::<Resuming>)),
+            )
+            .add_systems(
+                Update,
+                (quick, autosave, waited)
                     .chain()
                     .run_if(in_state(AppState::InGame))
                     .run_if(not(resource_exists::<Restore>))
@@ -2485,6 +2495,92 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, &[KeyCode::F8]), Some(Quick::Load));
         app.world_mut().remove_resource::<crate::talk::Shown>();
         assert_eq!(press(&mut app, &[KeyCode::F9]), Some(Quick::Save));
+    }
+
+    #[test]
+    fn quick_keys_are_held_back_while_paused_or_under_modal_windows_while_waited_still_runs() {
+        use crate::frame::HoldsControl;
+        use bevy::input::ButtonState;
+        use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
+        use bevy::state::app::AppExtStates;
+
+        #[derive(Resource)]
+        struct ModalOpen(bool);
+
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_state::<AppState>()
+        .add_sub_state::<crate::pause::Play>()
+        .insert_resource(ModalOpen(false));
+        crate::frame::held_back(&mut app);
+        app.hold_control(|modal: Res<ModalOpen>| !modal.0)
+            .add_plugins(SavesPlugin);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.update();
+
+        let press = |app: &mut App, keys: &[KeyCode]| {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                for &key in keys {
+                    app.world_mut().write_message(KeyboardInput {
+                        key_code: key,
+                        logical_key: Key::F9,
+                        state,
+                        text: None,
+                        repeat: false,
+                        window: Entity::PLACEHOLDER,
+                    });
+                }
+                app.update();
+            }
+        };
+
+        // Paused (Esc menu, Options, P pause dialog): F9, Ctrl+Z, F8, Ctrl+X do not fire.
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Paused);
+        app.update();
+        press(&mut app, &[KeyCode::F9]);
+        press(&mut app, &[KeyCode::ControlLeft, KeyCode::KeyZ]);
+        assert!(!app.world().resource::<Waiting>().waits());
+        press(&mut app, &[KeyCode::F8]);
+        press(&mut app, &[KeyCode::ControlLeft, KeyCode::KeyX]);
+        assert!(app.world().resource::<Asked>().0.is_none());
+
+        // Running, but modal holds control (Export screen, horse purchase, world map, cinema):
+        // quick keys stay blocked while console/script waited saves still advance.
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Running);
+        app.world_mut().resource_mut::<ModalOpen>().0 = true;
+        app.update();
+        press(&mut app, &[KeyCode::F9]);
+        press(&mut app, &[KeyCode::ControlLeft, KeyCode::KeyZ]);
+        assert!(!app.world().resource::<Waiting>().waits());
+        press(&mut app, &[KeyCode::F8]);
+        press(&mut app, &[KeyCode::ControlLeft, KeyCode::KeyX]);
+        assert!(app.world().resource::<Asked>().0.is_none());
+
+        // Pending waited save still drains while modal holds control.
+        app.insert_resource(crate::save_picture::Taken {
+            count: 2,
+            picture: None,
+        });
+        app.world_mut().resource_mut::<Waiting>().0 = Some((Waits::Auto(30000), 1, 0));
+        app.update();
+        assert!(!app.world().resource::<Waiting>().waits());
+
+        // Running with no modal: F9 starts a waiting quick save.
+        app.world_mut().resource_mut::<ModalOpen>().0 = false;
+        app.update();
+        press(&mut app, &[KeyCode::F9]);
+        assert!(app.world().resource::<Waiting>().waits());
     }
 
     #[test]

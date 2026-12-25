@@ -1044,15 +1044,37 @@ fn pressed(
             return;
         }
     };
-    let buttons = busy_dialog::spawn(
+    spawn_question(
         &mut commands,
         (&ui, &assets, texts.as_deref()),
-        ((Question, DespawnOnExit(Screen::Load)), line),
+        listing.mode,
+        line,
         &[
             (yes, busy_dialog::OK_BESIDE, ("UI_NET_OK", "OK")),
             (no, busy_dialog::CANCEL, ("UI_NET_CANCEL", "Cancel")),
         ],
     );
+}
+
+/// Spawns a busy dialog with `line` and `choices`, despawned when the active saves window exits
+/// (`Screen::Load` in the main menu; in a game [`busy_dialog::spawn`] already attaches
+/// `DespawnOnExit(Play::Paused)`).
+fn spawn_question(
+    commands: &mut Commands,
+    ui: (&UiImages, &AssetServer, Option<&Texts>),
+    mode: Mode,
+    line: (&str, &str),
+    choices: &[(Answer, Rect, (&str, &str))],
+) {
+    let buttons = match mode {
+        Mode::Load => busy_dialog::spawn(
+            commands,
+            ui,
+            ((Question, DespawnOnExit(Screen::Load)), line),
+            choices,
+        ),
+        Mode::Save => busy_dialog::spawn(commands, ui, (Question, line), choices),
+    };
     for (entity, answer) in buttons {
         commands
             .entity(entity)
@@ -1071,17 +1093,17 @@ fn pressed(
 /// its error in the log (#4095).
 fn unreadable(
     mut commands: Commands,
+    listing: Option<Res<Listing>>,
     (ui, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
 ) {
-    let buttons = busy_dialog::spawn(
+    let mode = listing.map_or(Mode::Load, |listing| listing.mode);
+    spawn_question(
         &mut commands,
         (&ui, &assets, texts.as_deref()),
+        mode,
         (
-            (Question, DespawnOnExit(Screen::Load)),
-            (
-                "UI_BUSY_SAVEGAME_VER",
-                "The saved game is of another version.",
-            ),
+            "UI_BUSY_SAVEGAME_VER",
+            "The saved game is of another version.",
         ),
         &[(
             Answer::Load(false),
@@ -1089,15 +1111,6 @@ fn unreadable(
             ("UI_NET_CANCEL", "Cancel"),
         )],
     );
-    for (entity, answer) in buttons {
-        commands
-            .entity(entity)
-            .observe(move |click: On<PointerClick>, mut commands: Commands| {
-                if click.button == PointerButton::Primary {
-                    commands.run_system_cached_with(answered, answer);
-                }
-            });
-    }
 }
 
 /// A question answered: OK loads the selected save, erases it, its list read anew, or saves over
@@ -1310,7 +1323,9 @@ impl Plugin for SavesWindowPlugin {
             .add_systems(
                 Update,
                 (
-                    s_key.run_if(in_state(Play::Running)),
+                    s_key
+                        .in_set(crate::frame::Menus)
+                        .run_if(in_state(Play::Running)),
                     (blink, keys, redraw, colour_words)
                         .chain()
                         .run_if(resource_exists::<Listing>),
@@ -1322,6 +1337,7 @@ impl Plugin for SavesWindowPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::AppState;
 
     fn slot(stem: &str) -> Slot {
         Slot {
@@ -1568,5 +1584,130 @@ mod tests {
         );
         assert!(!older_texts.iter().any(|t| t.contains("newer version")));
         assert!(older_answers.contains(&Answer::Load(true)));
+    }
+
+    #[test]
+    fn in_game_confirmation_and_unreadable_dialogs_despawn_on_unpause() {
+        use bevy::ecs::system::RunSystemOnce;
+        let run_case = |spawn_dialog: fn(&mut World)| {
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                bevy::state::app::StatesPlugin,
+                AssetPlugin::default(),
+            ))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_state::<AppState>()
+            .add_sub_state::<Play>()
+            .add_sub_state::<Screen>()
+            .init_resource::<UiImages>();
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(AppState::InGame);
+            app.update();
+            app.world_mut()
+                .resource_mut::<NextState<Play>>()
+                .set(Play::Paused);
+            app.update();
+            app.insert_resource(Listing {
+                mode: Mode::Save,
+                quick: None,
+                saves: vec![slot("GAME01")],
+                place: 0,
+                selected: 1,
+                pattern: "dd/MM/yyyy".to_owned(),
+                typed: Some("Test".to_owned()),
+            });
+            spawn_dialog(app.world_mut());
+            app.update();
+            let mut spawned = app
+                .world_mut()
+                .query_filtered::<Option<&DespawnOnExit<Screen>>, With<Question>>();
+            let screen_scoped: Vec<bool> = spawned
+                .iter(app.world())
+                .map(|scoped| scoped.is_some())
+                .collect();
+            assert_eq!(screen_scoped, vec![false]);
+            app.world_mut()
+                .resource_mut::<NextState<Play>>()
+                .set(Play::Running);
+            app.update();
+            let remaining = app
+                .world_mut()
+                .query::<&Question>()
+                .iter(app.world())
+                .count();
+            assert_eq!(remaining, 0);
+        };
+        run_case(|world| {
+            world.run_system_once_with(pressed, Button::Load).unwrap();
+        });
+        run_case(|world| {
+            world.run_system_once_with(pressed, Button::Save).unwrap();
+        });
+        run_case(|world| {
+            world.run_system_once(unreadable).unwrap();
+        });
+    }
+
+    #[test]
+    fn s_key_is_held_back_while_modal_holds_control() {
+        use crate::frame::HoldsControl;
+        use bevy::input::ButtonState;
+        use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
+
+        #[derive(Resource)]
+        struct ModalOpen(bool);
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_state::<AppState>()
+        .add_sub_state::<Play>()
+        .add_sub_state::<Screen>()
+        .init_resource::<Images>()
+        .init_resource::<UiImages>()
+        .insert_resource(ModalOpen(true));
+        crate::frame::held_back(&mut app);
+        app.hold_control(|modal: Res<ModalOpen>| !modal.0)
+            .add_plugins(SavesWindowPlugin);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.update();
+
+        let press_s = |app: &mut App| {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                app.world_mut().write_message(KeyboardInput {
+                    key_code: KeyCode::KeyS,
+                    logical_key: Key::Character("s".into()),
+                    state,
+                    text: None,
+                    repeat: false,
+                    window: Entity::PLACEHOLDER,
+                });
+                app.update();
+            }
+        };
+
+        // Modal open (Export screen / horse purchase): S is ignored.
+        press_s(&mut app);
+        assert!(!app.world().resource::<Asked>().0);
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Running);
+
+        // Modal closed: S opens the saves window and pauses the game.
+        app.world_mut().resource_mut::<ModalOpen>().0 = false;
+        app.update();
+        press_s(&mut app);
+        assert!(app.world().resource::<Asked>().0);
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
     }
 }
