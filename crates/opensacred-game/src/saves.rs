@@ -1910,18 +1910,27 @@ fn put_character(
     hero: &Character,
     health: Option<u32>,
 ) {
-    // An imported hero starts in day form (`0x6058A0` at `0x605B04`; docs/re/underworld.md,
-    // "What the hero's file carries"): normalize a night-form Vampiress's base back to day
-    // attributes and `night: false`.
-    let mut base_in = hero.base;
-    if health.is_none() {
-        if let Some(forms) = world.get_resource::<crate::forms::Forms>() {
+    // Hydrate every static `Creature.pak` field from the freshly spawned hero's active-table
+    // `Base` (docs/13-mods.md, §4) while keeping the saved hero's mutable progression (`skills`,
+    // `extras`, `levels`, and `night` on a full-save load). On import (`health.is_none()`), a
+    // night-form Vampiress reverts to day form (`0x6058A0` at `0x605B04`; docs/re/underworld.md,
+    // "What the hero's file carries").
+    let keep_night = health.is_some();
+    let mut base_in = match world.get::<crate::fight::Base>(entity) {
+        Some(active) => active.0.with_saved_progress(&hero.base, keep_night),
+        None => {
+            let mut base = hero.base;
+            if !keep_night {
+                base.night = false;
+            }
+            base
+        }
+    };
+    if let Some(forms) = world.get_resource::<crate::forms::Forms>() {
+        if keep_night && base_in.night {
+            base_in.attributes = forms.night_attributes();
+        } else if !keep_night {
             forms.normalize_day(&mut base_in);
-        } else if base_in.night
-            && let Some(existing) = world.get::<crate::fight::Base>(entity)
-        {
-            base_in.attributes = existing.0.attributes;
-            base_in.night = false;
         }
     }
     if let Ok(mut entity) = world.get_entity_mut(entity) {
@@ -3851,5 +3860,83 @@ pub(crate) mod tests {
                 "with_forms={with_forms}: imported Vampiress must start with night == false"
             );
         }
+    }
+
+    #[test]
+    fn put_character_hydrates_static_base_fields_from_active_tables_and_reads_full_or_slim_ron() {
+        let active_base = opensacred_rules::fight::Base {
+            id: 1,
+            attributes: [25, 21, 19, 17, 15, 13],
+            bonus: [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10], [11, 12]],
+            bonus_value: [5, 10, 15, 20, 25, 30],
+            bonus_class: [1, 0, 2, 0, 3, 0],
+            damping: [
+                [10, 20, 30, 40, 50],
+                [11, 21, 31, 41, 51],
+                [12, 22, 32, 42, 52],
+                [13, 23, 33, 43, 53],
+            ],
+            experience: [120, 240],
+            learnable: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32],
+            ..opensacred_rules::fight::Base::default()
+        };
+        let mut stale_saved = character();
+        stale_saved.base = opensacred_rules::fight::Base {
+            id: 77,
+            attributes: [1, 2, 3, 4, 5, 6],
+            bonus: [[9, 9]; 6],
+            bonus_value: [88; 6],
+            bonus_class: [7; 6],
+            damping: [[99; 5]; 4],
+            experience: [900, 901],
+            skills: [12, 25, 4, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0],
+            extras: [3, 4, 5, 6, 7, 8],
+            levels: [2, 1, 3, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+            learnable: [99; 16],
+            night: false,
+            vision: false,
+            hardened: opensacred_rules::fight::Hardened::Platinum,
+        };
+
+        for health in [Some(99), None] {
+            let mut world = bevy::prelude::World::new();
+            let hero_entity = world
+                .spawn((
+                    Body::standing(),
+                    crate::fight::Base(active_base),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            put_character(&mut world, hero_entity, &stale_saved, health);
+            let loaded = world.get::<crate::fight::Base>(hero_entity).unwrap().0;
+            assert_eq!(loaded.id, active_base.id);
+            assert_eq!(loaded.attributes, active_base.attributes);
+            assert_eq!(loaded.bonus, active_base.bonus);
+            assert_eq!(loaded.bonus_value, active_base.bonus_value);
+            assert_eq!(loaded.bonus_class, active_base.bonus_class);
+            assert_eq!(loaded.damping, active_base.damping);
+            assert_eq!(loaded.experience, active_base.experience);
+            assert_eq!(loaded.learnable, active_base.learnable);
+            assert_eq!(loaded.hardened, active_base.hardened);
+            assert_eq!(loaded.skills, stale_saved.base.skills);
+            assert_eq!(loaded.extras, stale_saved.base.extras);
+            assert_eq!(loaded.levels, stale_saved.base.levels);
+        }
+
+        // Full RON `Character` (as written by existing saves/exports) round-trips cleanly.
+        let full_text = text_of(&stale_saved).unwrap();
+        let read_full: Character = ron::from_str(&full_text).unwrap();
+        assert_eq!(read_full.base, stale_saved.base);
+
+        // Slim RON `Base` (omitting static table fields) also deserializes cleanly.
+        let slim_base = "(skills: (12, 25, 4, 0, 0, 0, 0, 7), extras: (3, 4, 5, 6, 7, 8), levels: (2, 1, 3, 0, 0, 0, 0, 5))";
+        let read_slim: opensacred_rules::fight::Base = ron::from_str(slim_base).unwrap();
+        assert_eq!(read_slim.skills[..8], [12, 25, 4, 0, 0, 0, 0, 7]);
+        assert_eq!(read_slim.extras, [3, 4, 5, 6, 7, 8]);
+        assert_eq!(read_slim.levels[..8], [2, 1, 3, 0, 0, 0, 0, 5]);
     }
 }

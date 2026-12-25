@@ -157,6 +157,11 @@ impl Forms {
         base.night = false;
     }
 
+    /// The hero's night form's active-table base attributes (`Form::night`).
+    pub fn night_attributes(&self) -> [u8; 6] {
+        self.night.base.0.attributes
+    }
+
     /// Minimal day/night [`Forms`] for unit tests that only inspect [`Self::by_night`].
     #[cfg(test)]
     pub(crate) fn for_test(by_night: bool) -> Self {
