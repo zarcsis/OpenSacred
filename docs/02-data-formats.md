@@ -1211,7 +1211,7 @@ The 8 templates are of 8 different classes (1–6, 8, 9), level 1, without a nam
 - 16: `0xFEEDF00D`, the base's; 263: `0xC0DEF00D`, the creature's marker, then two blocks of `0x54` bytes (the creature's `+0xFC` and `+0x150`, its action's and AI's state, not read further).
 - 435: the equipment, 19 `u32`, each slot's item by its object id in the inventory `0xC8`, 0 for none (the creature's `+0x1A4`); the items' types are the summary's equipment's in the 10 files.
   A template's names its weapon alone, its cosmetic item the class's default (`0x426580`), which the loader puts in an empty slot; the items that neither the backpack nor a slot holds are the other weapon sets' (`0xCA`'s sets), and the belt holds no item of its own (`potions`).
-- 511: `0xFD` bytes (`+0x1F0`, the creature's flags among them), 764: `0xAD` bytes (`+0x2ED`), then seven values of 4, 2, 4, 2, 4, 4 and 4 bytes.
+- 511: `0xFD` bytes (`+0x1F0`, the creature's flags among them), 764: `0xAD` bytes (`+0x2ED`), then seven values of 4, 2, 4, 2, 4, 4 and 4 bytes (byte 937 is `+0x570` horse owner `u32`, byte 941 is `+0x574` `u16`, and byte 943 is `+0x578` unlocked quick-travel portal bitmask `u32`, 0 in all 10 shipped files).
 - 961: the stats (`0x585260`, the creature's stats at `+0x3A8`): the marker `0xDEADBEEF`, `0x18` bytes (the stats' `+0x128`), and from 989 the stats' `+0x08`…`+0xF5`, so that the stats' `+x` is the section's byte `981 + x`:
 
 | Stats | Byte | Type | What |

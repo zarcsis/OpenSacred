@@ -121,3 +121,13 @@ The claims it bears: docs/re/saves.md, "A creature killed far away".
 **Seen** 2026-11-04 for #1991 in the running original under its driver: the pictures of three saves decoded and compared with the frames taken just before them in the running original, a mean difference of 0.03 to 0.1 of 255.
 
 The claims it bears: docs/re/saves.md, "The picture".
+
+## Portal bitmask through full save and hero export
+
+**Seen** 2026-12-25 for #6362 under the driver (`--mute`, docs/03 §3.8): a Seraphim in the Ancaria campaign on bronze unlocked portals 0 (`hex=1`) and 1 (`hex=2`), saved a full game through the menu (`GAME24.PAK`), exported slot 0 (`save/Hero00.pax`), and later loaded both.
+
+- Exporting logged `ItemDataMgr::saveHero (ref1) wpos[2205,167892,119432,0] portals[3]`, and inflating `Hero00.pax` section `0xC7` read `u32 0x00000003` at byte 943 (18 bytes before `0xDEADBEEF` at byte 961).
+- Importing `Hero00.pax` into a brand-new Ancaria campaign on silver logged `cObjectManager::loadHero (ref=1) portals[3]`; stepping onto Bellevue's trigger `(3355, 2457)` opened mode 5 with both portal 0 and portal 1 already unlocked.
+- Loading the full save `GAME24.PAK` preserved both unlocked portals (`0x00000003`) in Bellevue's mode-5 dialog.
+
+The claims it bears: docs/re/saves.md, "The file"; docs/re/saves.md, "A creature's record"; docs/re/underworld.md, "What the hero's file carries".
