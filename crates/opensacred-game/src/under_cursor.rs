@@ -321,6 +321,34 @@ fn choose(
     picked.set_if_neq(UnderCursor(under));
 }
 
+/// Clears the pick outside a game.
+fn clear(mut picked: ResMut<UnderCursor>) {
+    picked.set_if_neq(UnderCursor(None));
+}
+
+/// The step of `PreUpdate` that takes the pick, after the pointer's place and the frame's hold
+/// (`frame::Hold`), on the places that the last frame drew.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Picking;
+
+/// Takes the object under the cursor at each frame of a game.
+pub struct UnderCursorPlugin;
+
+impl Plugin for UnderCursorPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<UnderCursor>()
+            .configure_sets(PreUpdate, Picking.after(crate::frame::Hold))
+            .add_systems(
+                PreUpdate,
+                (
+                    choose.run_if(in_state(AppState::InGame)),
+                    clear.run_if(not(in_state(AppState::InGame))),
+                )
+                    .in_set(Picking),
+            );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,33 +417,5 @@ mod tests {
                 on_screen
             )
         );
-    }
-}
-
-/// Clears the pick outside a game.
-fn clear(mut picked: ResMut<UnderCursor>) {
-    picked.set_if_neq(UnderCursor(None));
-}
-
-/// The step of `PreUpdate` that takes the pick, after the pointer's place and the frame's hold
-/// (`frame::Hold`), on the places that the last frame drew.
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Picking;
-
-/// Takes the object under the cursor at each frame of a game.
-pub struct UnderCursorPlugin;
-
-impl Plugin for UnderCursorPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<UnderCursor>()
-            .configure_sets(PreUpdate, Picking.after(crate::frame::Hold))
-            .add_systems(
-                PreUpdate,
-                (
-                    choose.run_if(in_state(AppState::InGame)),
-                    clear.run_if(not(in_state(AppState::InGame))),
-                )
-                    .in_set(Picking),
-            );
     }
 }
