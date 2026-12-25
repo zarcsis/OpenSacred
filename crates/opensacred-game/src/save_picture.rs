@@ -1,18 +1,14 @@
 //! A save's picture (#1991, #4020; docs/re/saves.md, "The picture"): the frame as the game is
-//! saved, 384 × 288 at eight bits a channel kept as PNG, which the saves' window shows in its rows
-//! at the size it draws it.
+//! saved, 384 × 288 RGB8 PNG, which the saves' window shows in its rows at the size it draws it.
 //!
-//! The original takes it as the menu over a game opens (its `(0x13, 5, 1)`, `0x6BB6C0`), right
-//! before a quick save and before an autosave, and a save keeps the last taken. The game takes
-//! the window's frame ([`take`]), its middle of the original's screen's shape where the window is
-//! wider or taller (docs/decisions/interface.md, "Save's picture of the screen's middle"), and
-//! makes it smaller by a box, each pixel the mean of the frame's pixels it covers
-//! ([`Picture::sample`]), three times the original's 128 × 96 each way, where the original's
-//! `cEngine_captureInternal` (`0x613670`) keeps four single pixels 8 apart of its 1024 × 768 back
-//! buffer at four bits a channel (docs/decisions/interface.md, "Save's picture finer than the
-//! original's"); the frame arrives a frame or two later, counted in [`Taken`], which a save that
-//! waits for its picture asks. The window makes it smaller again to its own pixels
-//! ([`Picture::shown`]).
+//! The original takes it as the menu opens (`esc_menu::show`), on key S before the saves' window,
+//! and before quick saves and autosaves, keeping the last taken. The game takes the window's frame
+//! ([`take`]), its 4:3 middle (docs/decisions/interface.md, "Save's picture of the screen's
+//! middle"), and box-filters it ([`Picture::sample`]) to three times the original's 128 × 96,
+//! where `cEngine_captureInternal` (`0x613670`) averages up to four pixels 8 apart per output
+//! pixel at 4 bits a channel (docs/decisions/interface.md, "Save's picture finer than the
+//! original's"); readback arrives a frame or two later in [`Taken`], and [`Picture::shown`] scales
+//! it to the window's pixels.
 
 use std::io::Cursor;
 
@@ -28,8 +24,7 @@ pub const HEIGHT: u32 = 288;
 const SCREEN: (u32, u32) = (1024, 768);
 
 /// A save's picture: the bytes of a PNG of [`WIDTH`] × [`HEIGHT`] pixels at eight bits a channel
-/// of red, green and blue. A save made before #4020 holds the original's ARGB4444 words here,
-/// which are no PNG and show none.
+/// of red, green and blue; non-PNG bytes fail decoding and show nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Picture(pub Vec<u8>);
 
@@ -331,7 +326,7 @@ mod tests {
 
     #[test]
     fn a_picture_of_the_original_words_shows_none() {
-        // A save made before #4020 keeps 128 × 96 ARGB4444 words, which are no PNG.
+        // Non-PNG bytes (such as raw 128 × 96 ARGB4444 words) fail decoding and show nothing.
         let words = Picture([0x0F, 0xF0].repeat(128 * 96));
         assert!(words.rgba().is_err());
         assert!(words.shown((360, 270)).is_err());

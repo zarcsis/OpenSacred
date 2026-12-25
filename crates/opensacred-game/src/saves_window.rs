@@ -719,8 +719,8 @@ fn redraw(
                         ));
                     }
                 } else {
-                    // A save made before #4020 holds a picture of the original's words, no PNG,
-                    // and shows none.
+                    // Non-PNG bytes fail decoding and show nothing
+                    // (docs/decisions/interface.md, "Save's picture finer than the original's").
                     let picture = save.and_then(|slot| {
                         slot.picture.as_ref().map(|picture| {
                             picture.shown(place).inspect_err(|e| {
@@ -863,7 +863,8 @@ const PICTURE_PIXELS: (u32, u32) = (128, 96);
 const SCREEN_HEIGHT: u32 = 768;
 
 /// The pixels of the window `window` over which a row's picture shows: [`PICTURE`] scaled as the
-/// interface scales with the window's height (`hud::scale`).
+/// interface scales with the window's height (`hud::scale`; docs/decisions/interface.md, "Save's
+/// picture finer than the original's").
 fn shown_place(window: &Window) -> (u32, u32) {
     let height = window.physical_height();
     let scaled = |side: u32| (side * height + SCREEN_HEIGHT / 2) / SCREEN_HEIGHT;
@@ -1008,6 +1009,7 @@ fn pressed(
     }
     let (line, yes, no) = match button {
         Button::Load => (
+            // docs/decisions/saves.md, "A save of any version loaded".
             if listing
                 .save_of(listing.selected)
                 .is_some_and(|save| saves::is_newer_layout(save.header.version))
@@ -1064,7 +1066,7 @@ fn pressed(
 
 /// A save that does not read, which is not loaded (docs/decisions/saves.md, "A save of any
 /// version loaded"): the busy dialog tells that it is of another version over a Cancel alone, as
-/// the original's tells of one (docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)", #3171),
+/// the original's tells of one (docs/re/menus.md, "The saves' window (`UI_WND_SAVEGAME`)", #3171),
 /// whether its header did not read and the list marked it or a part of it did not as it loaded,
 /// its error in the log (#4095).
 fn unreadable(

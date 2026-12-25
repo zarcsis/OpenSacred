@@ -1,7 +1,8 @@
 //! The installation's heroes of the Underworld campaign, `heroes.ron`'s `saved` (the Dwarf of
-//! `hero06.pax` and the Daemon of `hero07.pax`, docs/02 §9), made characters of the heroes' folder
-//! (#4193) as the original's loader puts a hero's file over the hero made from its class's template
-//! (`0x6058A0`; docs/re/underworld.md, "What the hero's file carries"; #2362): its level and
+//! `hero06.pax` and the Daemon of `hero07.pax`, docs/02 §9; docs/decisions/interface.md, "The
+//! installation's Underworld heroes"), made characters of the heroes' folder (#4193) as the
+//! original's loader puts a hero's file over the hero made for its class (`0x6058A0`;
+//! docs/re/underworld.md, "What the hero's file carries"; #2362): its level and
 //! experience, the attribute points spent on each attribute and those left, its skills with their
 //! bases, the skill points and the skills left to learn, and its gold, of its creature section
 //! (docs/02 §9, "The creature"); its items in place of its template's: those its equipment's slots
@@ -73,8 +74,9 @@ pub fn characters(shared: &crate::sectors::Shared, tables: &Tables) -> Vec<(u8, 
 /// The character of the installation's hero `saved`: its values over its class's `base` (its
 /// record's of `Creature.pak`), its combat arts its file's, their times by the arts' tables of
 /// `assets` and the balance and by its skills (which the game's values make anew with its items'
-/// bonuses as the hero stands, `arts`), its items made by `tables`, and its wins those its
-/// summary tells.
+/// bonuses as the hero stands, `arts`), its items made by `tables`, its seconds played
+/// (docs/decisions/interface.md, "The installation's heroes' seconds played"), and its wins those
+/// its summary tells.
 pub fn character(
     saved: &SavedHero,
     mut base: opensacred_rules::fight::Base,

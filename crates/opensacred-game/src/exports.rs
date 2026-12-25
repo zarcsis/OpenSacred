@@ -4,7 +4,8 @@
 //! (PLAN.md, ADR-08), in place of the original's `Save\Hero%.2d.pax`; the choices' pedestals show
 //! it, and a game started with it takes its character again (`saves::Chosen`). The game makes the
 //! folder where there is none, once the items' tables are read, with the installation's two heroes
-//! of the Underworld campaign in it (`shipped_heroes`), `hero06.ron` and `hero07.ron`, as the
+//! of the Underworld campaign in it (`shipped_heroes`; docs/decisions/interface.md, "The
+//! installation's Underworld heroes"), `hero06.ron` and `hero07.ron`, as the
 //! original's installer lays its `Save\Hero06.pax` and `Hero07.pax` ([`check`]). The console's
 //! `export SLOT` writes a hero, and so does the menu over a game's Export through the choice in
 //! its export mode (`choice`, #2554), whose Delete erases one (#2552); the console's `exports

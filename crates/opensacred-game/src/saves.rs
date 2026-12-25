@@ -106,121 +106,14 @@ use crate::{arts, drops, making};
 
 /// The saves' version, the layout that wrote a save, which its header keeps and a report can
 /// name: raised at each change of a saved structure's layout, which a test traces from the types
-/// and compares with the layout recorded for the version in `saves-layouts/` (#2306, #4097). Since
-/// the version 92 (#4095) a save is RON, read by its fields' names, and a load refuses one only
-/// where a part does not read, never for its version alone; up to the version 91 it was postcard,
-/// read by the fields' order alone, and a save of another version was refused, as the original's
-/// load refuses one (`0x61B6F0`). The version 5
-/// (#1125) keeps the levels of the scripts' items lying and the creatures' placements as they
-/// stand since #2249, #2290 and #2305, which the version 4 had changed under it (#2306); the
-/// version 6 keeps no effect's source (#2308); the version 7 the hero's own horse (#2301); the
-/// version 8 a stable's horse's trader (#2300); the version 9 a fill's rider on its horse (#2288);
-/// the version 10 the hero's own horse's bridle (#2316); the version 11 the items' names that a
-/// carried hero's file keeps (#2390); the version 12 a game's script tree (#2472); the version 13
-/// a creature's defending slot, its parry's (#2487); the version 14 whether its model has a dying
-/// clip in the slot 173 (#2514); the version 15 the hero's wins of each difficulty (#2464); the
-/// version 16 the type of a placement's prison, a magic one's or a bubble's (#2750); the version
-/// 17 the item on the cursor (#2822); the version 18 the runes of its class given the hero
-/// (#2799); the version 19 whether a follower rises again and how long one has lain dead to
-/// rise (#2947); the version 20 the creatures' queues and the scripts' modes (#2890); the version
-/// 21 the scripts' functions done by their files and keys (#2810); the version 22 the difficulty
-/// a made item was made on (#2807); the version 23 the stalls that purchases emptied (#2907); the
-/// version 24 the hero's counts of its quests (#2886); the version 25 the buildings' states
-/// (#2888); the version 26 the function that a script's plain item's taking runs (#2891); the
-/// version 27 the type of a placement's trap of the scripts (#2916); the version 28 a
-/// placement's vision's mark (#3064); the version 29 the name a fill's creature is called by
-/// (#3071); the version 30 a placement's emerging (#3075); the version 31 the `Use:` function
-/// that a drop keeps (#3099); the version 32 the script names of the items carried and of a drop
-/// (#3147); the version 33 those names kept in the items themselves, the weapon sets' too
-/// (#3217); the version 34 the art slots' second bank (#2928); the version 35 the lens's places
-/// of `SetMapIcon` (#2932); the version 36 a placement's fire of list 4 (#3286); the version 37
-/// a `ReplaceSpawn`'s flags word (#3073); the version 38 the mark of a bonus against the undead
-/// on a creature (#3385); the version 39 the dying clips by their slots (#3400); the version 40
-/// the scripts' traps as they stand (#3450); the version 41 the scripts' gold arrows (#3456); the
-/// version 42 a follower's entry in the portraits' column (#3102); the version 43 the hero's
-/// shots' chain (#3568); the version 44 the marks of the items that the scripts put into the
-/// backpack (#3543); the version 45 the hero's knock-downs' marks (#3673); the version 46 whether a
-/// creature's attack's clips are a stand-in (#3314); the version 47 the camera's zoom (#3740); the
-/// version 48 the hero's and the kept creatures' headings (#3744); the version 49 the hero's walk
-/// under way (#3742); the version 50 whether the hero rides its own horse (#3743); the version 51
-/// the quest book and the inventory shown (#3741); the version 52 the names of the creatures that
-/// the effects' sources are and the serials of the creatures made in play (#3755); the version 53
-/// the part of what lives, the creatures' doings (#3756); the version 54 the creatures' minds
-/// (#3757); the version 55 the respawn's gate's passes and clock (#3786); the version 56 the
-/// creatures' walks and heights aloft (#3758); the version 57 the strikes, the scripts' clips and
-/// the hero's attack mid-way (#3759); the version 58 the arrows and the bolts in flight (#3760); the
-/// version 59 the sectors' `Enter` creatures as they stood (#3761); the version 60 the bodies
-/// (#3762); the version 61 the hero's orders and the drops' names (#3763); the version 62 the hero's
-/// arts and combo under way (#3764); the version 63 the special arts' states and the blasts
-/// (#3765); the version 64 the creatures' casts and arts (#3766); the version 65 the spells'
-/// states and the changelings' animals (#3767); the version 66 the special creatures' states
-/// (#3768); the version 67 the things thrown and shot (#3769); the version 68 the spells'
-/// objects (#3770); the version 69 the elves' and the Vampiress's (#3771); the version 70 the
-/// Dwarf's and the Daemon's, and the breaths (#3772); the version 71 the looks' bursts (#3773);
-/// the version 72 the bolts' and the guns' looks (#3774); the version 73 the Seraphim's and the
-/// Mage's looks (#3775); the version 74 the elves' looks (#3776); the version 75 the Dwarf's,
-/// the Daemon's and the Gladiator's looks (#3777); the version 76 the fight's and the bodies'
-/// looks (#3778); the version 77 the bearers' looks and the casts' glows (#3779); the version
-/// 78 the shields', the casts' sights and the scripts' objects' looks (#3814); the version 79
-/// the Vampiress's and the souls' looks, the souls and the soulcatchers (#3809); the version 80
-/// the marks', the blood's and the strikes' looks (#3812); the version 81 the teleports' sights'
-/// places (#3822); the version 82 the health rings' timers (#3780); the version 84 the creatures'
-/// fixed attack slots' clips (#3894); the version 85 a creature that another carries (#3959); the
-/// version 86 a stuck arrow's place in its creature's neck's frame (#3978); the version 87 a
-/// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
-/// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056);
-/// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098);
-/// the version 92 the save a ZIP of RON parts (#4095); the version 93 the hero's character in a
-/// part of its own (#4192); the version 94 the place where a multiple shot's sight burst and its
-/// hand's (#4202); the version 95 a creature's wait after a strike in melee no more kept, counted
-/// in ticks as its fight's take-up's (#4308); the version 96 whether a fill's black rider's
-/// weapon is made on bronze's scale, riding or thrown off (#4322); the version 97 a creature's
-/// step's counters in melee (#4401); the version 98 whether a creature was split (#4409); the
-/// version 99 the hero's quest bits of each difficulty in its character (#4417); the version 100
-/// the art that a creature makes, by which its kick knocks and sparks (#4600); the version 101
-/// the weapon whose strikes alone a script's creature takes (#4626); the version 102 whether a
-/// creature's clip is a fidget's (#4562); the version 103 a magician's ticks still to stand in its
-/// band (#4496); the version 104 whether Anducar's guard takes the hero as its cast ends (#4650);
-/// the version 105 a spider's leap (#4686); the version 106 a knocked creature's slide without
-/// its kicker's place (#4707); the version 107 a homing fire's rise (#4715); the version 108
-/// whether a burst's sparks trail copies (#4739); the version 109 a bolt that strikes nothing
-/// (#4796); the version 110 a scripts' clip kept to the world's ticks (#4881); the version 111
-/// an emerging glow's seconds left (#4882); the version 112 the combat art of a creature's shot
-/// (#4930); the version 113 a creature's dodge's bit (#4423); the version 114 a creature's
-/// casting counts kept in its step's counters (#4583); the version 115 whether a fire spiral's
-/// flame is a creature's (#4970); the version 116 a breath's step's share along the ground
-/// (#5029); the version 117 the regions entered (#5146); the version 118 a mine's or a bomb
-/// trap's blast yet to strike (#5009); the version 119 a chain lightning's last impact (#4973);
-/// the version 120 a gust's colour (#4988); the version 121 a stargate's or an element stone's
-/// height (#5040); the version 122 the Seraphim's charge's finger's places (#5045); the version
-/// 123 whether a burst is drawn against the models of its cell (#5050); the version 124 the
-/// hero's and a body's blood fountains' part and the bone that one spurted from (#5098); the
-/// version 125 the hero's level and survival counter as each region first came near (#5148); the
-/// version 126 a particle system's way at its last emission (#5206); the version 127 a burst's
-/// layer among a building's floors (#5208); the version 128 the looks' places of the frame before
-/// left out (#5248); the version 129 a meteor's look's caster (#5236); the version 130 a ring of
-/// poison's layer (#5253); the version 131 whether the hero's next step is a placement's first
-/// (#5268); the version 132 a bolt's mark of its first contact left out, the BFG striking once a
-/// second (#5271); the version 133 a bubble's stand where a cell stopped it or an arrow burst it
-/// (#5273); the version 134 what the kept creatures away from the world did as they went (#5293);
-/// the version 135 whether a placement's spell cleared its creature's mark (#5543); the version 136
-/// whether a creature's last walk ran, which its follower takes, in place of a follower's own
-/// gait after its partner (#5513); the version 137 the skill slots of the rules' own count, each
-/// base's slots up to its last held, which an older save's eight read into (#5625); the version
-/// 138 the experience without its count of the skills learnt, which a load counts from the base
-/// (#5634); the version 139 whether a creature's walk steps off from its partner (#5660); the
-/// version 140 a follower's own items that came off it (#5557); the version 141 a follower's
-/// current dialogue (#5903); the version 142 a knocked hero's sender (#5369); the version 143 the
-/// scripts' unused dialogues' table (#5486) and a shoo's timer (#5514) left out; the version 144 a
-/// combo step's level in 16 bits (#5886); the version 145 a fire spiral flame's stop at a
-/// blocking cell (#5417); the version 146 a corpse's script spell (#5418) and a character's layout
-/// version (#5639); the version 147 queued teleport headings (#6013) and a creature's bloodlines
-/// mark (#6019); the version 148 an NPC's saved walk pace (#6119); the version 149 a teleporting
-/// hero's caster level (#6123); the version 150 an arrow's firing weapon (#6257).
+/// and compares with the layout recorded for the version in `saves-layouts/` (#2306, #4097). A
+/// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
+/// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
+/// loaded").
 pub const VERSION: u32 = 150;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
-/// ([`VERSION`]; docs/13 §4).
+/// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
 pub fn is_newer_layout(version: u32) -> bool {
     version > VERSION
 }
@@ -249,7 +142,8 @@ pub struct Header {
     pub hero: String,
     pub difficulty: Difficulty,
     pub level: u32,
-    /// The game's time of day, in seconds.
+    /// The game's time of day, in seconds (docs/decisions/saves.md, "Calendar date omitted from
+    /// clock and saves").
     pub clock: f64,
     /// The computer's time of the save, in seconds since 1970.
     pub saved: u64,
@@ -369,15 +263,17 @@ pub struct Hero {
     #[serde(default)]
     pub effects: Effects,
     pub home: Option<Teleport>,
+    /// The time of day (docs/decisions/saves.md, "Calendar date omitted from clock and saves").
     pub clock: Clock,
-    /// The steps of its queue under the scripts' anim mode, a `Teleport`'s among them (#2890).
+    /// The steps of its queue under the scripts' anim mode, a `Teleport`'s among them (#2890;
+    /// docs/decisions/saves.md, "Queued script waits rebased and begun steps restarted at a load").
     #[serde(default)]
     pub queue: crate::npcs::SavedQueue,
     /// Its shots' chain (`attack::ShotChain`), which the original's creature's stream keeps
     /// (`0x54B761`, #3568).
     #[serde(default = "one")]
     pub chain: f32,
-    /// Its knock-downs' marks (`fight::KnockMarks`), the stats' `+0x2B7` word that the stream
+    /// Its knock-downs' marks (`fight::KnockMarks`), the creature's `+0x2B7` word that the stream
     /// keeps whole (`0x54B856`, #3673).
     #[serde(default)]
     pub marks: u8,
@@ -476,7 +372,7 @@ struct RideOn {
 /// scripts' state, functions done and `rand()`, and what their play changed of the placements.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 // Named apart from another saved type of its name, which the saves' layout test traces by
-// name (#2306); postcard writes no names.
+// name (#2306); RON writes no struct names.
 #[serde(rename = "SavedScripts")]
 pub struct Scripts {
     pub seed: u64,
@@ -924,10 +820,12 @@ pub struct Parts {
     pub live: Live,
 }
 
-/// Reads the save at `path` (#4095), whatever version wrote it (docs/decisions/saves.md, "A save
-/// of any version loaded"): refused where a part does not read, the error naming the file, the
-/// part and RON's place and message. A save of the version 92 or older, which has no character's
-/// part, takes its character from its hero's ([`Character::older`], #4192).
+/// Reads the save at `path` (#4095), whatever version wrote it (where the original's `0x61B6F0`
+/// admits only versions 21 to 27 unless `0x182EE38` bit `0x4000000` is set;
+/// docs/decisions/saves.md, "A save of any version loaded"): refused where a part does not read,
+/// the error naming the file, the part and RON's place and message. A save of the version 92 or
+/// older, which has no character's part, takes its character from its hero's
+/// ([`Character::older`], #4192).
 pub fn read(path: &Path) -> Result<Parts> {
     let archive = Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
     let parts = || -> Result<_> {
@@ -1557,7 +1455,8 @@ pub fn load_named(world: &mut bevy::prelude::World, name: &str) -> Result<Header
 }
 
 /// Loads the save of the file `stem`: a game of its hero starts of its scripts and its sectors'
-/// creatures, whose hero and world [`restore`] puts back.
+/// creatures, whose hero and world [`restore`] puts back; logs a warning when a newer layout
+/// wrote the save (docs/decisions/saves.md, "A save of any version loaded").
 pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
     let Parts {
@@ -2120,13 +2019,6 @@ fn import(world: &mut bevy::prelude::World) {
     );
 }
 
-/// Puts a loaded save's world back after the resets of a game's start, its sectors' creatures put
-/// back as they come in (`npcs::Npcs::remember`): the town stash, the merchants' stock, the land
-/// explored, the map's pin and the weather, its timers on this run's real time; the drops, laid
-/// once the tables are read (`drops::Again`); the hero's followers beside it; its own horse
-/// where it stood, with its bridle (`npcs::mount_again`, `riding::bridle_again`); and the scripts'
-/// traps, put back onto those of their points (`pill_fields::Again`, `laser_fences::Again`); and
-/// their gold arrows, in place of those that the load's start made (`beacons::again`).
 /// `value` with the references that a save keeps by their names in `refs` mapped to the entities
 /// of `world` that bear those names, and the count of those that none bears (`names::Loading`).
 pub(crate) fn loaded<T: MapEntities>(
@@ -2145,6 +2037,13 @@ pub(crate) fn loaded<T: MapEntities>(
     (value, loading.lost)
 }
 
+/// Puts a loaded save's world back after the resets of a game's start, its sectors' creatures put
+/// back as they come in (`npcs::Npcs::remember`): the town stash, the merchants' stock, the land
+/// explored, the map's pin and the weather, its timers on this run's real time; the drops, laid
+/// once the tables are read (`drops::Again`); the hero's followers beside it; its own horse
+/// where it stood, with its bridle (`npcs::mount_again`, `riding::bridle_again`); and the scripts'
+/// traps, put back onto those of their points (`pill_fields::Again`, `laser_fences::Again`); and
+/// their gold arrows, in place of those that the load's start made (`beacons::again`).
 fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): (u32, &Refs)) {
     let World {
         creatures: _,

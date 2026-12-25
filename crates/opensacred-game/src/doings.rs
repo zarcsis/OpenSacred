@@ -147,6 +147,8 @@ pub struct Doing {
     #[entities]
     knocked: Option<crate::making::Knocked>,
     #[entities]
+    /// The hero's combo under way (docs/decisions/saves.md, "Combo order target and ground kept
+    /// through a save").
     combo: Option<crate::combos::ComboRun>,
     /// The special arts' states (#3765): a hurl, a creature taken up or flung, a trample, a
     /// script's attack's phase, the glances' counts.

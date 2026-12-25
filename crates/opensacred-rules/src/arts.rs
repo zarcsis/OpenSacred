@@ -1349,8 +1349,8 @@ pub const BOWL_HOLD: f32 = 2.0;
 /// The flight of a thrown object (`0x44DED0` in its throw mode, its step `0x44DFE0`): its
 /// velocity on the ground, its rise and its height over the ground.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-// Named apart from the drops' flight, which the game's saves' layout test traces by name; postcard
-// writes no names.
+// Named apart from the drops' flight, which the game's saves' layout test traces by name; RON
+// writes no struct names.
 #[serde(rename = "ArtFlight")]
 pub struct Flight {
     pub velocity: [f32; 2],
