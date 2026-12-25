@@ -131,8 +131,8 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
 ## The network, the console and the settings
 
 - An event whose `+0x14` is 0 goes over the network while `0x182EBEC` is set (**hypothesis**: on the host); the kinds 10 and 11 never go.
-  `0x41BBA0` writes the whole state: the host in `0x619BF0`, which logs `Weather`, and a client reads it in `0x61B6F0`, which logs `* Weather`; those two strings are the message's names, no setting and no command.
-  `0x41C0F0` restores it, called by `cEngine_ctor` from the game's state `+0x37D4` and `+0x37D8`, which the client's dispatcher of messages `0x7DC260` fills, and by that dispatcher; no code of the saves is known to keep it (**hypothesis**: the weather is not saved).
+  `0x41BBA0` writes and reads the weather state as part `0x92` of a save: `cEngine::save` (`0x619BF0`, logging `Weather`) saves it and `cEngine::load` (`0x61B6F0`, logging `* Weather`) loads it (docs/re/saves.md, "The file").
+  In a network game `0x41C0F0` restores the weather state from the game's state `+0x37D4` and `+0x37D8`, called by `cEngine_ctor` and the client's message dispatcher `0x7DC260`.
 - The console's commands (`0x614230`): `setrain N`, `setfog N`, `setsnow N` and `setquake N` send their kinds, staying on this machine, at most 100; `setdungeon N` sets the dungeon's byte to `N == 1`.
 - `Settings.cfg` has no key of the weather's own; `DETAILLEVEL` and `SCREEN_QUAKE` only hold its drawing and its shakes back.
 - `sim_talk_weather.tga` is one of seven icons of talk (the gamble, the war, the money, the politics, the weather, the music, the romance; `0x4090D0`; **hypothesis**: the townsfolk's), not of the weather.

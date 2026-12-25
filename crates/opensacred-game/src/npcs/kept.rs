@@ -38,10 +38,11 @@ impl Stood {
     }
 }
 
-/// What became of the placed creatures ([`Placed`]) that went with their sectors.
+/// What became of the placed creatures ([`Placed`]) that went with their sectors
+/// (docs/decisions/spawning.md, "Sectors' fills kept through a save").
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from another saved type of its name, which the saves' layout test traces by
-// name (#2306); postcard writes no names.
+// name (#2306); RON writes no struct names.
 #[serde(rename = "KeptCreatures")]
 pub(super) struct Kept {
     /// The kept placements that went, by index: where each stood or its held body lies, or

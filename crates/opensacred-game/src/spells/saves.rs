@@ -244,7 +244,8 @@ pub(super) type ObjectParts<'a> = (
     Option<&'a crate::hums::Hum>,
 );
 
-/// A spell's object as a save keeps it, of its state `object` and its parts.
+/// A spell's object as a save keeps it, of its state `object` and its parts, including its sound
+/// loop (docs/decisions/saves.md, "Effect loops sound again after a load").
 pub(super) fn kept(object: SpellObject, (at, shown, hum): ObjectParts<'_>) -> SavedSpellObject {
     SavedSpellObject {
         object,
@@ -384,6 +385,7 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedSpellObject>) {
                 },
             ));
         }
+        // docs/decisions/saves.md, "Effect loops sound again after a load".
         if let Some(sound) = saved.hum {
             made.insert(crate::hums::Hum(sound));
         }

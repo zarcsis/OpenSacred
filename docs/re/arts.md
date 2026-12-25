@@ -2164,7 +2164,7 @@ Before that the adder has cases of its own by the effect's id (`0x582D50`), most
 | 16 (`0x10`) | `+0x200` bit `0x200000`, and the object of its `+0x263` equipped (made where it is none or flagged); the taker (`0x586D80`) takes it out and destroys it (the Seraphim's 1018 above) |
 | 17 (`0x11`) | `+0x200` bit `0x400000`, the interface's taskbar told for the local player, two objects at it, and two of its items re-equipped (`0x556A30`) |
 | 18 (`0x12`) | `+0x200` bit `0x800000`, which nothing reads, with 1,000 in the entry, the milliseconds to its bearer's strikes (the Gladiator's 1016 above) |
-| 19 (`0x13`) | two calls of the renderer's (`0x422820` with `0x423460` and `0x423430`), not traced |
+| 19 (`0x13`) | horse theft's 25 s hostility toggle on `sdk_SCRAMBLED_MATRIX`: keeps the relation of sides 7 and 1 (`0x422820(7, 1)`, `0x423460`) and sets it to 0 (`0x423430`), restored at its end (docs/re/horses.md, "The horse window"; docs/re/saves.md, "The file") |
 | 20 (`0x14`) | for a creature of an id above 16 alone: its items destroyed, its model made anew, its type set to the effect's whole value and its `+0x1F4` to `0x20` (a change of creature, not traced further) |
 | 21 (`0x15`) | `+0x2B7` bit 4 (the multi-shot, docs/re/fight.md) |
 | 23 (`0x17`) | `+0x1F4` bit `0x4000000` (the Vampiress's death's kiss, 1033) |

@@ -2412,7 +2412,8 @@ fn checked(
 /// script places it (`IMPORT_DO`, `0x70DC20`; docs/re/underworld.md), the import's in the class's
 /// own tree of the Ancaria campaign (#2552); a saved hero gives the game's hero its whole
 /// character (`saves::Chosen`, #2552, #4193). A saved hero written by a layout newer than
-/// `saves::VERSION` is named in the busy dialog before starting (docs/13 §4).
+/// `saves::VERSION` is named in the busy dialog before starting (docs/decisions/saves.md, "A save
+/// of any version loaded").
 fn start(
     mut commands: Commands,
     choice: Res<Choice>,

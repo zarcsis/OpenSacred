@@ -396,7 +396,7 @@ pub(crate) fn put_into(
 
 /// An item on the cursor: its key in the grid, the item and its size in cells. Its name in the
 /// saves' layout is its own, apart from `npcs::Held`'s, as the layout's test tells the structures
-/// by their names (`saves`, #2306); postcard writes no name.
+/// by their names (`saves`, #2306); RON writes no struct names.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "CursorItem")]
 pub struct Held {
