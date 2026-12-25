@@ -71,6 +71,10 @@ pub(super) const BUTTERFLIES: u8 = 0x7F;
 /// The operand of `CreateNPC` whose value of 0 or more arms its creature by the `MakeGroup` rules
 /// that the last `Enter` left, as a fill's (`sdk_CREATENPC` at `0x48488E`, `0x47F8E0`; #3072).
 pub(super) const BY_RULES: u8 = 0x54;
+/// The tag of `CreateNPC` that sets the flag (`0x482A8C`, tested at `0x484D1F`) skipping the
+/// remaking of the record's category-5 weapons and of `BY_RULES`'s first item (docs/re/items.md,
+/// "A creature's items"; docs/re/spawning.md, "`CreateNPC`'s second making").
+pub(super) const KEEP_ITEMS: u8 = 0x7B;
 /// The clip's slot that [`EMERGES`] plays, at the rate 1.0, once.
 pub(super) const EMERGING: u16 = 154;
 /// The big demon (`TYPE_NPC_BIG_DEMON`), which turns hostile as its clip of [`EMERGING`] ends

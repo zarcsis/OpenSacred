@@ -1319,7 +1319,12 @@ pub(super) fn region_changes(
             &heights,
             &states,
             &assets,
-            (health.level, &npcs.fight, &npcs.items, &npcs.horses),
+            (
+                health.level,
+                &npcs.fight,
+                (&npcs.items, &npcs.sockets),
+                &npcs.horses,
+            ),
         );
         commands.entity(made).insert(kept);
         if let Some(hired) = hired {
@@ -1413,7 +1418,7 @@ pub(super) fn region_changes(
             &heights,
             &states,
             &assets,
-            (1, &npcs.fight, &npcs.items, &npcs.horses),
+            (1, &npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
         );
         commands.entity(made).insert(Named(Id::Placed(idx)));
         if let Some(name) = object_name {

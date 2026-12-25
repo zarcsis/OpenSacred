@@ -482,6 +482,14 @@ impl Templates {
         self.make_or_kept_with_kind(item, level, (difficulty, kept), 0, rng)
     }
 
+    /// The static `Weapon.pak` values of `item` (`ItemValues::of_record`), none for a type with
+    /// no record (`0x434030`).
+    pub fn record(&self, item: u32) -> Option<ItemValues> {
+        self.records
+            .get(&item)
+            .map(|words| ItemValues::of_record(words))
+    }
+
     /// [`Self::make_or_kept`] passing `0x5D5080`'s ninth argument `damage_kind`
     /// ([`Self::make_with_kind`]).
     pub fn make_or_kept_with_kind<D: Dice>(
@@ -493,11 +501,7 @@ impl Templates {
         rng: &mut D,
     ) -> Option<ItemValues> {
         self.make_with_kind(item, level, (difficulty, kept), damage_kind, rng)
-            .or_else(|| {
-                self.records
-                    .get(&item)
-                    .map(|words| ItemValues::of_record(words))
-            })
+            .or_else(|| self.record(item))
     }
 }
 

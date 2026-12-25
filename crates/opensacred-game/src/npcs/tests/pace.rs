@@ -154,7 +154,12 @@ fn horse_spawn_and_refit_keep_balance_horse_class_pace() {
         &heights,
         &states,
         &assets,
-        (1, &rules, &templates, &horses),
+        (
+            1,
+            &rules,
+            (&templates, &opensacred_rules::drops::Sockets::default()),
+            &horses,
+        ),
     );
     state.apply(world);
 
@@ -429,7 +434,12 @@ fn fill_sector_items_use_shared_level_capped_at_300_not_per_creature_grade() {
                 &heights,
                 &states,
                 &assets,
-                (grade, &rules, &templates, &[]),
+                (
+                    grade,
+                    &rules,
+                    (&templates, &opensacred_rules::drops::Sockets::default()),
+                    &[],
+                ),
             )
         };
         app.world_mut().flush();
@@ -446,4 +456,150 @@ fn fill_sector_items_use_shared_level_capped_at_300_not_per_creature_grade() {
     assert!(at_40.0 > at_10.0 && at_40.1 > at_10.1);
     // Shared level above 300 is capped at 300.
     assert_eq!(spawn_with(Some(350), 40), spawn_with(None, 300));
+}
+
+#[test]
+fn create_npc_remakes_only_category_5_weapons_with_quality_pass_unless_tag_0x7b() {
+    use opensacred_data::tables::{
+        Balance, BalanceList, BalanceValue, BalanceVariable, Weapon, WeaponModifier,
+    };
+
+    let mut balance = Balance::default();
+    balance.variables.push(BalanceVariable {
+        name: "SlotFeasibility".into(),
+        offset: 0,
+        value: BalanceValue::I32(1000),
+    });
+    balance.variables.push(BalanceVariable {
+        name: "SlotFeasibility2".into(),
+        offset: 0,
+        value: BalanceValue::I32(0),
+    });
+    balance.tail_1.push(BalanceList {
+        key: 0,
+        records: vec![[u32::MAX, u32::MAX, 2], [809, 809, 100]],
+    });
+    let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
+    let norm_off = 0x9DC / 4 + 9 * 6;
+    for (i, v) in [0.0_f32, 0.0, 20.0, 10.0, 1.0, 1.0].iter().enumerate() {
+        image[norm_off + i] = v.to_bits();
+    }
+    balance.image = image;
+    let sockets = opensacred_rules::drops::Sockets::of(Some(&balance));
+
+    let mut weapon_words = vec![0_u32; 53];
+    weapon_words[0] = 1712;
+    weapon_words[5] = 1;
+    weapon_words[6] = 50;
+    weapon_words[8..11].copy_from_slice(&[100, 100, 100]);
+    weapon_words[38] = 0;
+    let mut armour_words = vec![0_u32; 53];
+    armour_words[0] = 4053;
+    armour_words[5] = 1;
+    armour_words[6] = 50;
+    armour_words[20..23].copy_from_slice(&[100, 100, 100]);
+    armour_words[38] = 0;
+
+    // Distinct static `Weapon.pak` records for both weapon (1712) and armour (4053).
+    let mut static_weapon = vec![0_u16; 65];
+    static_weapon[12] = 7; // damage[0][0]
+    static_weapon[16] = 9; // damage[0][1]
+    let mut static_armour = vec![0_u16; 65];
+    static_armour[23] = 33; // resistance[0]
+    let templates = fight::Templates::new(
+        &[
+            WeaponModifier {
+                words: weapon_words,
+                entries: Vec::new(),
+            },
+            WeaponModifier {
+                words: armour_words,
+                entries: Vec::new(),
+            },
+        ],
+        &[
+            Weapon {
+                id: 1712,
+                parent: 0,
+                name: String::new(),
+                floats_00: [0.0; 5],
+                bytes_14: [0; 4],
+                float_18: 0.0,
+                bytes_1c: [0; 8],
+                words_84: static_weapon,
+            },
+            Weapon {
+                id: 4053,
+                parent: 0,
+                name: String::new(),
+                floats_00: [0.0; 5],
+                bytes_14: [0; 4],
+                float_18: 0.0,
+                bytes_1c: [0; 8],
+                words_84: static_armour,
+            },
+        ],
+    )
+    .with_balance(Some(&balance));
+
+    let spawn_npc = |keep_items: bool| -> (
+        opensacred_rules::fight::ItemValues,
+        opensacred_rules::fight::ItemValues,
+    ) {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ));
+        let heights = Heights::default();
+        let states = crate::buildings::Buildings::default();
+        let rules = fight::Rules::default();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let placement = Placement {
+            creature: (76, 0, 0),
+            cell: (10, 10),
+            made: (false, true),
+            keep_items,
+            holding: vec![InHand {
+                item: 1712,
+                category: WEAPON,
+                kind: Some(1),
+                hand: Hand::Right,
+            }],
+            worn: vec![(4053, 6)],
+            ..Placement::default()
+        };
+        let entity = {
+            let mut commands = app.world_mut().commands();
+            entities::spawn(
+                &mut commands,
+                &placement,
+                &heights,
+                &states,
+                &assets,
+                (20, &rules, (&templates, &sockets), &[]),
+            )
+        };
+        app.world_mut().flush();
+        let arms = app.world().get::<Arms>(entity).expect("spawned arms");
+        (
+            arms.right().and_then(|(_, v)| v).unwrap(),
+            arms.worn[0].2.unwrap(),
+        )
+    };
+
+    // Without tag 0x7B: category-5 weapon is remade at level 20 with sockets/quality pass;
+    // category-6 armour stays at its static `Weapon.pak` record (33 resistance, no sockets).
+    let (weapon, armour) = spawn_npc(false);
+    assert_ne!(weapon.damage[0][1], 9.0);
+    assert_ne!(weapon.sockets[0], 0);
+    assert_eq!(armour.resistance[0], 33.0);
+    assert_eq!(armour.sockets, [0; 8]);
+
+    // With tag 0x7B (`keep_items = true`): weapon is kept at its static record too.
+    let (kept_weapon, kept_armour) = spawn_npc(true);
+    assert_eq!(kept_weapon.damage[0], [7.0, 9.0]);
+    assert_eq!(kept_weapon.sockets, [0; 8]);
+    assert_eq!(kept_armour.resistance[0], 33.0);
 }

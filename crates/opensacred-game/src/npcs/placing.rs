@@ -36,6 +36,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         rides: false,
         bronze_arms: false,
         fill_items_level: None,
+        keep_items: false,
         cell: (0, 0),
         drawn: None,
         home: None,
@@ -323,7 +324,12 @@ pub fn spawn_creatures(
             &heights,
             &states,
             &assets,
-            (level, &npcs.fight, &npcs.items, &npcs.horses),
+            (
+                level,
+                &npcs.fight,
+                (&npcs.items, &npcs.sockets),
+                &npcs.horses,
+            ),
         );
         if request.immortal {
             commands.entity(entity).insert(fight::Immortal);
@@ -599,7 +605,12 @@ pub(super) fn place_index(
                 heights,
                 states,
                 assets,
-                (level, &npcs.fight, &npcs.items, &npcs.horses),
+                (
+                    level,
+                    &npcs.fight,
+                    (&npcs.items, &npcs.sockets),
+                    &npcs.horses,
+                ),
             )
         }
         Again::AtStood(stood) => respawn(
@@ -607,7 +618,7 @@ pub(super) fn place_index(
             placement,
             stood,
             (heights, states, assets),
-            (&npcs.fight, &npcs.items, &npcs.horses),
+            (&npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
         ),
     };
     // A slave of Shaddar's lives while its sector is in the world, made again only by a load of
@@ -936,7 +947,12 @@ fn spawn_fill_run(
             heights,
             states,
             assets,
-            (level, &npcs.fight, &npcs.items, &npcs.horses),
+            (
+                level,
+                &npcs.fight,
+                (&npcs.items, &npcs.sockets),
+                &npcs.horses,
+            ),
         );
         let cell = placement.cell;
         let heading = placement.heading;
@@ -1158,7 +1174,7 @@ pub fn place(
                 &placement,
                 stood,
                 (&heights, &states, &assets),
-                (&npcs.fight, &npcs.items, &npcs.horses),
+                (&npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
             );
             let placed = Placed {
                 at,
@@ -1333,7 +1349,12 @@ pub(super) fn swimmers(
             heights,
             states,
             assets,
-            (PLAIN_LEVEL, &npcs.fight, &npcs.items, &npcs.horses),
+            (
+                PLAIN_LEVEL,
+                &npcs.fight,
+                (&npcs.items, &npcs.sockets),
+                &npcs.horses,
+            ),
         );
         // Not kept as it goes, lacking the fills' mark (`+0x2B8` bit `0x80`): made again at the
         // next coming in where none comes back.

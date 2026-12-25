@@ -417,7 +417,12 @@ pub(super) fn morph(
                 &heights,
                 &states,
                 &assets,
-                (level, &npcs.fight, &npcs.items, &npcs.horses),
+                (
+                    level,
+                    &npcs.fight,
+                    (&npcs.items, &npcs.sockets),
+                    &npcs.horses,
+                ),
             );
             if morphed.level == Morphed::Kept {
                 commands

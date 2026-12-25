@@ -288,7 +288,11 @@ pub(super) fn respawn(
     placement: &Placement,
     stood: Stood,
     (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
-    (rules, templates, horses): (&fight::Rules, &fight::Templates, &HorseRows),
+    (rules, items, horses): (
+        &fight::Rules,
+        (&fight::Templates, &opensacred_rules::drops::Sockets),
+        &HorseRows,
+    ),
 ) -> Entity {
     let mut there = placement.clone();
     there.cell = stood.cell;
@@ -304,7 +308,7 @@ pub(super) fn respawn(
         heights,
         states,
         assets,
-        (stood.health.level, rules, templates, horses),
+        (stood.health.level, rules, items, horses),
     );
     commands.entity(entity).insert(stood.health);
     if stood.lies() {

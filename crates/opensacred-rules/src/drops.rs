@@ -2696,10 +2696,51 @@ fn socket(
     quality::pass(values, q, &making, &sockets.quality, dice);
 }
 
-/// The types that never drop (`0x533BA8`): 71 and 75, `small_spider.grn` and `med_spider.grn`
-/// (**hypothesis**: the spiders that a giant spider brings).
-pub fn never_drops(creature: u32) -> bool {
-    matches!(creature, 71 | 75)
+/// Makes a creature's item of type `item` (category `category`, weapon kind `kind`) at `level`
+/// on `difficulty` with quality key `key` (`0x5D5080` + `0x5D2E40`; docs/re/items.md,
+/// "A creature's items"): calls [`Templates::make`] and, where a template made fresh values,
+/// rolls its sockets ([`Sockets::roll`]) and runs [`quality::pass`] with
+/// `sockets.quality.value(key)`; otherwise keeps its static `Weapon.pak` record
+/// ([`Templates::record`]).
+pub fn make_with_quality<D: Dice>(
+    (templates, sockets): (&Templates, &Sockets),
+    (item, category, kind): (u32, u8, Option<u8>),
+    (level, difficulty, key): (u32, Difficulty, u32),
+    rng: &mut D,
+) -> Option<crate::fight::ItemValues> {
+    let Some(mut values) = templates.make(item, level, (difficulty, 0), rng) else {
+        return templates.record(item);
+    };
+    let family = templates.made_family(item).unwrap_or(u8::MAX);
+    values.sockets = sockets.roll((family, category), difficulty, false, rng);
+    let making = quality::Making {
+        item,
+        category,
+        family,
+        ranged: kind.is_some_and(|k| crate::equipment::RANGED.contains(&k)),
+        level,
+        difficulty,
+        table: sockets.table(family),
+        norms: templates.norms(),
+    };
+    let q = sockets.quality.value(key);
+    quality::pass(&mut values, q, &making, &sockets.quality, rng);
+    Some(values)
+}
+
+/// Whether a creature never drops on death (`0x533BA8`; docs/re/items.md, "Who drops"): a
+/// player's companion (`+0x251` `1..=16`), a creature of side 7 (`+0x1F0 == 7`,
+/// [`crate::minds::SOLDIERS`]), or types 71 and 75 (`small_spider.grn` and `med_spider.grn`;
+/// **hypothesis**: the spiders that a giant spider brings).
+pub fn never_drops(creature: u32, side: u8, follower: bool) -> bool {
+    follower || side == crate::minds::SOLDIERS || matches!(creature, 71 | 75)
+}
+
+/// Whether a non-player killer counts as the local hero for drop credit (`0x533BA8`;
+/// docs/re/items.md, "Who drops"): a creature carrying `+0x1F4` bit `0x40000` (effect 14,
+/// `turned`) or of type 71 (`small_spider.grn`) on side 7 ([`crate::minds::SOLDIERS`]).
+pub fn counts_as_hero_killer(creature: u32, side: u8, turned: bool) -> bool {
+    turned || (creature == 71 && side == crate::minds::SOLDIERS)
 }
 
 /// Whether a drop of type `item` is held upright in its flight (`0x44DFE0`): the types 5120 to

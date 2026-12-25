@@ -386,6 +386,7 @@ impl Makers {
             rides: false,
             bronze_arms: false,
             fill_items_level: None,
+            keep_items: record.kind == CREATE_NPC && ops.iter().any(|op| op.tag == KEEP_ITEMS),
             cell: (x, y),
             drawn: if record.kind == CREATE_OBJ {
                 drawn_at(ops)
