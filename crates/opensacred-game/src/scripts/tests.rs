@@ -3677,3 +3677,70 @@ fn trigger_bindings_follow_startcode_order_and_runtime_move_over() {
     live.run_named("QIS_OnEnter42");
     assert_eq!(live.lead("tr_runtime"), Some((500, 600)));
 }
+
+#[test]
+fn teleporter_record_unlocks_bits_and_picks_dialog_mode() {
+    use crate::portals::Triggered;
+    use opensacred_rules::portals::Mode;
+
+    let mut live = live_of(&[(
+        "portals.luau",
+        "local F = {}\n\
+         F[\"tp_ancaria\"] = function()\n\
+           teleporter { _0B = 0 }\n\
+           return true\n\
+         end\n\
+         F[\"tp_underworld\"] = function()\n\
+           teleporter { _0B = 14 }\n\
+           return true\n\
+         end\n\
+         F[\"tp_multi\"] = function()\n\
+           teleporter { _0B = { 2, 18 } }\n\
+           return true\n\
+         end\n\
+         F[\"tp_negative\"] = function()\n\
+           teleporter { _0B = -1 }\n\
+           return true\n\
+         end\n\
+         F[\"tp_empty\"] = function()\n\
+           teleporter {}\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    assert_eq!(
+        live.run_named("tp_ancaria").portals,
+        vec![Triggered {
+            bits: 1 << 0,
+            mode: Some(Mode::Ancaria),
+        }]
+    );
+    assert_eq!(
+        live.run_named("tp_underworld").portals,
+        vec![Triggered {
+            bits: 1 << 14,
+            mode: Some(Mode::Underworld),
+        }]
+    );
+    assert_eq!(
+        live.run_named("tp_multi").portals,
+        vec![Triggered {
+            bits: (1 << 2) | (1 << 18),
+            mode: Some(Mode::Underworld),
+        }]
+    );
+    assert_eq!(
+        live.run_named("tp_negative").portals,
+        vec![Triggered {
+            bits: 1 << 31,
+            mode: None,
+        }]
+    );
+    assert_eq!(
+        live.run_named("tp_empty").portals,
+        vec![Triggered {
+            bits: 0,
+            mode: None,
+        }]
+    );
+}

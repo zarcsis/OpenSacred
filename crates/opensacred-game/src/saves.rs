@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 150;
+pub const VERSION: u32 = 151;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -204,6 +204,10 @@ pub struct Character {
     /// `0xCE` and its save in its stats part (`0x6054B2`, `0x424F13`).
     #[serde(default)]
     pub quest_bits: QuestBits,
+    /// Unlocked quick-travel waypoint portals bitmask (`cCreature +0x578`, `0x54B3D0`, `0x604690`,
+    /// `0x6058A0`; docs/re/netscript.md, "Quick-travel portals (`Teleporter`, `EE_USEPORTAL`)").
+    #[serde(default)]
+    pub portals: u32,
 }
 
 impl Character {
@@ -1146,6 +1150,9 @@ pub(crate) fn gather(
             .get_non_send::<crate::scripts::Live>()
             .map(crate::scripts::Live::quest_bits)
             .unwrap_or_default(),
+        portals: world
+            .get_resource::<crate::portals::Unlocked>()
+            .map_or(0, |portals| portals.0),
     };
     let hero = Hero {
         at,
@@ -1987,6 +1994,7 @@ fn put_character(
     if let Some(mut live) = world.get_non_send_mut::<crate::scripts::Live>() {
         live.put_quest_bits(hero.quest_bits);
     }
+    world.insert_resource(crate::portals::Unlocked(hero.portals));
     if let Err(e) = world.run_system_cached(refit) {
         warn!("saves: making the hero's values anew: {e}");
     }
@@ -2835,6 +2843,7 @@ pub(crate) mod tests {
             },
             survival: 125.0,
             quest_bits: QuestBits::of_word(1, 0b100_0001),
+            portals: 0b1_0000_0000_0001,
         }
     }
 
@@ -3433,6 +3442,7 @@ pub(crate) mod tests {
             "quests",
             "survival",
             "quest_bits",
+            "portals",
         ];
         let trimmed = without(&text_of(&character()).unwrap(), &defaulted);
         for field in defaulted {
@@ -3450,6 +3460,7 @@ pub(crate) mod tests {
             quests: opensacred_rules::rewards::QuestCounts::default(),
             survival: 0.0,
             quest_bits: QuestBits::default(),
+            portals: 0,
             ..character()
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
@@ -4004,5 +4015,30 @@ pub(crate) mod tests {
             .id();
         put_character(&mut load_world, load_hero, &hero_with_held, Some(99));
         assert_eq!(load_world.resource::<Pack>().held, Some(held));
+    }
+
+    #[test]
+    fn put_character_restores_unlocked_portals_on_both_load_and_import() {
+        let mask = (1 << 0) | (1 << 12) | (1 << 14);
+        let saved = Character {
+            portals: mask,
+            ..character()
+        };
+        for health in [Some(100), None] {
+            let mut world = bevy::prelude::World::new();
+            let hero_entity = world
+                .spawn((
+                    Body::standing(),
+                    crate::fight::Base(opensacred_rules::fight::Base::default()),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            put_character(&mut world, hero_entity, &saved, health);
+            assert_eq!(world.resource::<crate::portals::Unlocked>().0, mask);
+        }
     }
 }
