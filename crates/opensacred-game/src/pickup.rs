@@ -856,19 +856,27 @@ fn unmark_moved(mut pack: ResMut<Pack>) {
 
 /// On a press of the left button that went to no attack, the item that the cursor picks
 /// (`under_cursor`, `0x626C50`), its own or its label's with Alt held (`0x6270A0`), becomes the
-/// hero's to take, and the hero walks to it; any press ends the last such order. An item still in
-/// flight is picked where it flies, as the original picks among the rectangles drawn in the frame
-/// (#1647).
+/// hero's to take, and the hero walks to it; any press ends the last such order, except a click on
+/// a lying item while Shift (`Action::Walk`) is held, which sends nothing (`0x6172C0`;
+/// docs/re/items.md, "The click"). An item still in flight is picked where it flies, as the
+/// original picks among the rectangles drawn in the frame (#1647).
 /// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 pub(crate) fn pick(
     mut commands: Commands,
-    buttons: Res<ButtonInput<MouseButton>>,
+    (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
     aim: Res<Aim>,
     items: Query<&GlobalTransform, With<Lying>>,
     mut heroes: Query<(Entity, &mut Body), Without<crate::hero::Deaf>>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+    if pointer.0.is_some()
+        && !aim.0
+        && keys.pressed(crate::controls::Action::Walk)
+        && under.0.is_some_and(|item| items.contains(item))
+    {
         return;
     }
     // Any press ends the order, a pick-up under way with it: its clip given up, the item left
@@ -968,6 +976,7 @@ pub(crate) struct Taking<'w, 's> {
     wanted: Option<ResMut<'w, Wanted>>,
     tables: Option<Res<'w, crate::drops::Tables>>,
     shown: Option<Res<'w, crate::inventory::Shown>>,
+    page: Option<Res<'w, crate::inventory::Page>>,
     remarks: MessageWriter<'w, crate::remarks::Remark>,
     jumps: MessageWriter<'w, crate::drops::Jump>,
     wearer: Wearing<'w, 's>,
@@ -1163,9 +1172,11 @@ impl Taking<'_, '_> {
                 .tables
                 .as_deref()
                 .map_or((1, 1), |tables| tables.size(lying.dropped.item));
-            // While the items' page shows, onto the empty cursor (#1269).
+            // While the items' page (`Page(0)`, `+0x1162` bit 3, `0x5D9060`) shows, onto the empty
+            // cursor (#1269).
             let onto_the_cursor = lying.dropped.kind != Kind::Gold
                 && self.shown.as_deref().is_some_and(|shown| shown.0)
+                && self.page.as_deref().is_none_or(|page| page.0 == 0)
                 && self.pack.hold(lying.dropped.clone(), size);
             // Without room it jumps where it lies (`0x5592B0`, `drops::Jump`, #3093), the hero
             // saying so (the event (8, 3), #1324).
@@ -1573,13 +1584,14 @@ pub(crate) fn picking(
     }
 }
 
-/// A hero that fights, shoots or makes an art, for which the collecting does not start and ends
-/// (`0x530C9F`: the AI's states 4, 6, 8, 10 and 11 and the action 7), or that dies.
+/// A hero that fights, shoots, makes an art or talks, for which the collecting does not start and
+/// ends (`0x530C9F`: the AI's states 4, 6, 8, 10 and 11 and the action 7), or that dies.
 type Busy = Or<(
     With<attack::Attack>,
     With<attack::Striking>,
     With<crate::making::Making>,
     With<crate::making::Playing>,
+    With<crate::talk::Talking>,
     With<crate::npcs::Dies>,
 )>;
 
@@ -2807,5 +2819,182 @@ mod tests {
             .drain()
             .collect();
         assert!(to_run.is_empty());
+    }
+
+    #[test]
+    fn shift_clicking_a_lying_item_neither_picks_nor_steers() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Aim>()
+            .init_resource::<Heights>()
+            .init_resource::<crate::buildings::Buildings>()
+            .insert_resource(Pointer(Some(Vec2::new(100.0, 100.0))))
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .add_systems(Update, (hero::steer, pick.after(hero::steer)));
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view =
+            Projection::Orthographic(OrthographicProjection::default_3d()).get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        app.world_mut().spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_translation(Vec3::new(0.0, 200.0, 200.0))
+                    .looking_at(Vec3::ZERO, Vec3::Y),
+            ),
+        ));
+        let hero = app
+            .world_mut()
+            .spawn((Transform::default(), Body::standing()))
+            .id();
+        let item = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Other, 100, 1),
+                    resting: true,
+                },
+                GlobalTransform::from_translation(Vec3::new(150.0, 0.0, 150.0)),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(item);
+        // With Shift (`Action::Walk`) held, clicking a lying item sends neither walk nor pickup.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ShiftLeft);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().get::<Picks>(hero).is_none());
+        assert!(!app.world().get::<Body>(hero).unwrap().ordered());
+        // With Shift held and nothing under cursor, clicking empty ground still steers.
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = None;
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset(MouseButton::Left);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().get::<Picks>(hero).is_none());
+        assert!(app.world().get::<Body>(hero).unwrap().ordered());
+        // Releasing Shift and clicking the lying item orders the pick-up walk.
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(item);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ShiftLeft);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset(MouseButton::Left);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().get::<Picks>(hero).is_some());
+        assert!(app.world().get::<Body>(hero).unwrap().ordered());
+    }
+
+    #[test]
+    fn picking_up_puts_item_onto_cursor_only_on_items_page() {
+        fn take_all(
+            mut taking: Taking,
+            items: Query<Entity, With<Lying>>,
+            heroes: Query<Entity, With<Body>>,
+        ) {
+            let Some(hero) = heroes.iter().next() else {
+                return;
+            };
+            for item in &items {
+                taking.take(item, (hero, None));
+            }
+        }
+        let run = |page: u8| {
+            let mut app = App::new();
+            app.init_resource::<Pack>()
+                .init_resource::<Wanted>()
+                .init_resource::<fight::Experience>()
+                .init_resource::<fight::Rules>()
+                .insert_resource(crate::inventory::Shown(true))
+                .insert_resource(crate::inventory::Page(page))
+                .add_message::<Taken>()
+                .add_message::<sfx::Play>()
+                .add_message::<TakenPlaced>()
+                .add_message::<TakenToRun>()
+                .add_message::<TakenForQuest>()
+                .add_message::<TakenForCollect>()
+                .add_message::<crate::remarks::Remark>()
+                .add_message::<crate::drops::Jump>()
+                .add_systems(Update, take_all);
+            app.world_mut().spawn(Body::standing());
+            app.world_mut().spawn(Lying {
+                dropped: dropped(Kind::Other, 100, 1),
+                resting: true,
+            });
+            app.update();
+            let pack = app.world().resource::<Pack>();
+            (pack.held.as_ref().map(|h| h.dropped.item), pack.items.len())
+        };
+        assert_eq!(run(0), (Some(100), 0));
+        assert_eq!(run(1), (None, 1));
+        assert_eq!(run(2), (None, 1));
+    }
+
+    #[test]
+    fn collect_does_not_start_while_talking() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Pointer>()
+            .init_resource::<UiScale>()
+            .init_resource::<crate::bar::UiImages>()
+            .init_resource::<Time<Real>>()
+            .add_message::<sfx::Play>()
+            .add_systems(Update, send_collecting);
+        let npc = app.world_mut().spawn_empty().id();
+        let hero = app
+            .world_mut()
+            .spawn((Body::standing(), crate::talk::Talking::with(npc, false)))
+            .id();
+        // Walking to talk: pressing Collect (`A`) does not insert `Collects`.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyA);
+        app.update();
+        assert!(app.world().get::<Collects>(hero).is_none());
+        assert!(start_collecting(app.world_mut()).is_err());
+        // In open dialogue: still refused.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::talk::Talking::with(npc, true));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyA);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyA);
+        app.update();
+        assert!(app.world().get::<Collects>(hero).is_none());
+        // Once dialogue ends, Collect starts normally.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::talk::Talking>();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyA);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyA);
+        app.update();
+        assert!(app.world().get::<Collects>(hero).is_some());
     }
 }
