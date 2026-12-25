@@ -87,6 +87,16 @@ pub fn marks(effect: u32) -> bool {
     )
 }
 
+/// Whether any bonus slot of `items` admitted for a holder of `Creature.pak` type `holder`
+/// ([`Bonus::holds`]) carries one of the twenty marking effects ([`marks`], `0x57A5AC`), setting
+/// `+0x2B7` bit `0x40` so `0x570ED0` ([`item_effect`]) answers non-zero.
+pub fn is_marked(items: &[ItemValues], holder: u32) -> bool {
+    items
+        .iter()
+        .flat_map(|item| item.bonuses)
+        .any(|bonus| bonus.holds(holder) && marks(bonus.effect & 0xFFFF))
+}
+
 /// The items' bonus that makes their bearer and the animals foes (`0x360`, docs/re/fight.md,
 /// "The animals' foe", #3395).
 pub const ANIMALS_FOE: u32 = 864;
@@ -150,19 +160,19 @@ pub const LUCK: u32 = 840;
 /// killer earns more ([`items_experience`]).
 pub const EXPERIENCE: u32 = 843;
 
-/// The luck of the wearer of the items `items` of the stored attributes `attributes` before its
-/// sets raise it (`0x564A60`): 100 (the float at `0x890998`) plus their effect 840 of no
-/// opponent, truncated toward zero.
-pub fn items_luck(items: &[ItemValues], attributes: [f32; 6]) -> f32 {
-    (100.0 + item_effect(items, LUCK, attributes, None)).trunc()
+/// The luck of the wearer of type `holder` and items `items` of the stored attributes
+/// `attributes` before its sets raise it (`0x564A60`): 100 (the float at `0x890998`) plus their
+/// effect 840 of no opponent, truncated toward zero.
+pub fn items_luck(items: &[ItemValues], holder: u32, attributes: [f32; 6]) -> f32 {
+    (100.0 + item_effect(items, holder, LUCK, attributes, None)).trunc()
 }
 
-/// The share of a kill's base experience that the wearer of the items `items` of the stored
-/// attributes `attributes` earns more: their effect 843 of no opponent times 0.01
+/// The share of a kill's base experience that the wearer of type `holder` and items `items` of
+/// the stored attributes `attributes` earns more: their effect 843 of no opponent times 0.01
 /// (`0x57DBCE`–`0x57DBF3`, the float at `0x890CB0`), which [`experience_with`] takes among its
 /// `bonus`.
-pub fn items_experience(items: &[ItemValues], attributes: [f32; 6]) -> f32 {
-    item_effect(items, EXPERIENCE, attributes, None) * 0.01
+pub fn items_experience(items: &[ItemValues], holder: u32, attributes: [f32; 6]) -> f32 {
+    item_effect(items, holder, EXPERIENCE, attributes, None) * 0.01
 }
 
 /// The rare effects of the strike: the critical hit and the wounds' damage (#1779).
@@ -173,20 +183,24 @@ pub const WOUNDS: u32 = 867;
 /// appends for it (`0x5F23A0`).
 pub const RARE: [f32; 3] = [100.0, 100.0, 90.0];
 
-/// The value of the effect `effect` of the items `items` of a holder of the stored attributes
-/// `attributes` (`0x570ED0`; docs/re/items.md, "The bonus effects that the code reads", #3484):
-/// its bonus slots' values summed, each by the attribute that its effect's byte 2 names
+/// The value of the effect `effect` of the items `items` of a holder of `Creature.pak` type
+/// `holder` and stored attributes `attributes` (`0x570ED0`; docs/re/items.md, "The bonus effects
+/// that the code reads", #3484): returns `0.0` unless the holder is marked ([`is_marked`]); else
+/// sums the matching bonus slots' values, each by the attribute that its effect's byte 2 names
 /// (`0x568C40`), a slot whose condition names a class of opponents counted only against an
 /// opponent of that class (`against`: its side, `0x80` for one ranged or of the mark 8, `0x81`
 /// for one mounted, the attack record's test with no test of the holder's type), every slot
-/// without an opponent. The getter answers only while the holder is marked ([`marks`]), which an
-/// item of one of the rare effects always makes it.
+/// without an opponent.
 pub fn item_effect(
     items: &[ItemValues],
+    holder: u32,
     effect: u32,
     attributes: [f32; 6],
     against: Option<HurledAt>,
 ) -> f32 {
+    if !is_marked(items, holder) {
+        return 0.0;
+    }
     let a = attributes.map(whole);
     items
         .iter()
@@ -469,7 +483,7 @@ impl Bonus {
     /// Whether it counts in the values of a creature of type `holder` (`0x5796A0`): its
     /// condition's low byte 0 or 13, of no opponent's class, and its bits 8 to 11 0 or 7, or
     /// the holder's type (6 the Vampiress's both, 6 and 7; `0x568B30`).
-    pub(super) fn holds(self, holder: u32) -> bool {
+    pub fn holds(self, holder: u32) -> bool {
         of_no_opponents(self.condition) && self.admits(holder)
     }
 

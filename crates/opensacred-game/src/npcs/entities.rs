@@ -358,10 +358,15 @@ pub(super) fn spawn(
         // A fill's black rider's weapon at its level brought to bronze's scale, on the run's
         // difficulty, which the item maker reads itself (`0x5522D0` at `0x47EAFE`, `0x182EE44`
         // at `0x5D55A3`, #4322); a riding one of a save older than its mark by its ride.
+        // Any other `FillSector` creature's items are made at the fill run's shared level (at
+        // most 300, `0x47D34B`), before per-creature dungeon/sector/rank levelling.
+        let items_grade = placement
+            .fill_items_level
+            .map_or(grade, |level| level.min(300));
         let held_grade = if placement.bronze_arms || placement.rides {
             rules.on_bronze(grade)
         } else {
-            grade
+            items_grade
         };
         let horse_pace = (placement.class == HORSES_CLASS)
             .then(|| {
@@ -398,7 +403,7 @@ pub(super) fn spawn(
                 .worn
                 .iter()
                 .map(|&(item, category)| {
-                    let level = placement.ruled.worn_level(grade);
+                    let level = placement.ruled.worn_level(items_grade);
                     let values =
                         templates.make_or_kept(item, level, (rules.difficulty(), 0), &mut dice);
                     (item, category, values)

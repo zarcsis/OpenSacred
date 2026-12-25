@@ -771,6 +771,8 @@ pub fn disarmed(combat: Combat) -> Combat {
     Combat {
         attack: combat.attack * 0.2,
         defence: combat.defence * 0.333_333_34,
+        attack_base: combat.attack_base * 0.2,
+        defence_base: combat.defence_base * 0.333_333_34,
         resistance,
         attributes,
         ..combat

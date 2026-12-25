@@ -345,7 +345,8 @@ fn tips(
                 .and_then(|data| data.0.tables.balance().ok());
             let chances = balance.map_or(&[][..], |balance| &balance.effect_chances[..]);
             let leech = difficulty.as_deref().map_or(1.0, |d| d.0.leech());
-            let list = crate::bonus_list::text(&list, leech, &words, chances);
+            let holder = arts.as_deref().map_or(1, |arts| arts.kind);
+            let list = crate::bonus_list::text(&list, holder, leech, &words, chances);
             (!list.is_empty()).then_some((ShownContent::Text(list), BONUSES_AT, Frame::Screen))
         }
     };

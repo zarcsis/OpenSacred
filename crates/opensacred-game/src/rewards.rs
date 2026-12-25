@@ -110,6 +110,7 @@ struct Laying<'w> {
     assets: Res<'w, AssetServer>,
     arts: Option<Res<'w, crate::arts::HeroArts>>,
     chest: Option<Res<'w, crate::town_stash::Chest>>,
+    sets: Option<Res<'w, crate::sets::WeaponSets>>,
     given: ResMut<'w, RunesGiven>,
     difficulty: Option<Res<'w, crate::game::Difficulty>>,
 }
@@ -163,7 +164,7 @@ impl Laying<'_> {
         let mut hero = crate::drops::hero(base, level);
         crate::drops::carrying(
             &mut hero,
-            (pack, self.chest.as_deref()),
+            (pack, self.chest.as_deref(), self.sets.as_deref()),
             self.arts.as_deref(),
             tables,
         );
@@ -308,7 +309,7 @@ fn reward(
                 let mut drops_hero = crate::drops::hero(base, level);
                 crate::drops::carrying(
                     &mut drops_hero,
-                    (&pack, laying.chest.as_deref()),
+                    (&pack, laying.chest.as_deref(), laying.sets.as_deref()),
                     laying.arts.as_deref(),
                     tables,
                 );
@@ -359,7 +360,7 @@ fn quest_runes(
         let mut hero = crate::drops::hero(base, experience.0.level);
         crate::drops::carrying(
             &mut hero,
-            (&pack, laying.chest.as_deref()),
+            (&pack, laying.chest.as_deref(), laying.sets.as_deref()),
             laying.arts.as_deref(),
             tables,
         );

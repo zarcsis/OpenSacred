@@ -494,6 +494,8 @@ fn set_cv_caps_sector_highest_horse_250_and_spares_big_boss() {
                     attributes: [0.0; 6],
                     attack_factor: 1.0,
                     defence_factor: 1.0,
+                    attack_base: 10.0,
+                    defence_base: 10.0,
                 }),
                 Arms {
                     base: fight::Base::default(),

@@ -4908,6 +4908,8 @@ fn ranked(world: &mut bevy::prelude::World, rank: fight::Rank, unfought: Option<
             attributes: [0.0; 6],
             attack_factor: 1.0,
             defence_factor: 1.0,
+            attack_base: 10.0,
+            defence_base: 10.0,
         }),
         Arms {
             base: fight::Base::default(),

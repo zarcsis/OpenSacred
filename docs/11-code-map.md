@@ -627,6 +627,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/templates.rs`: The templates of the items' values
 - `crates/opensacred-rules/src/fight/tests/guns.rs`: Tests of the guns' fall-off of a strike's sum by its distance
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
+- `crates/opensacred-rules/src/fight/tests/items_high.rs`: Tests of [`Combat::striking_with`]
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
 - `crates/opensacred-rules/src/fight/tests/templates.rs`: Tests of [`Templates::make`]
 - `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame

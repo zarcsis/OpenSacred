@@ -385,6 +385,7 @@ impl Makers {
             stock: (record.kind == CREATE_NPC).then(|| stock_of(ops)).flatten(),
             rides: false,
             bronze_arms: false,
+            fill_items_level: None,
             cell: (x, y),
             drawn: if record.kind == CREATE_OBJ {
                 drawn_at(ops)

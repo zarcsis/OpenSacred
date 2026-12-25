@@ -5,6 +5,7 @@ use crate::spawning::Rng;
 
 mod guns;
 mod hero_kills;
+mod items_high;
 mod multipliers;
 mod templates;
 
@@ -79,6 +80,8 @@ fn a_disarmed_creature_keeps_a_fifth_of_its_attack_and_its_terror_rolls_by_the_l
         attributes: [41.0, 20.0, 30.0, 33.0, 10.0, 10.0],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 90.0,
     };
     let kept = disarmed(combat);
     assert!((kept.attack - 20.0).abs() < 1e-4 && (kept.defence - 30.0).abs() < 1e-4);
@@ -1018,6 +1021,8 @@ fn a_hits_damage_is_less_by_the_resistance_and_the_damping() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 10.0,
+        defence_base: 0.0,
     };
     let defender = Combat {
         resistance: [10.0, 0.0, 0.0, 0.0],
@@ -1090,6 +1095,8 @@ fn an_arts_strike_takes_its_attack_and_its_factor() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 10.0,
+        defence_base: 0.0,
     };
     let defender = Combat {
         defence: 20.0,
@@ -1276,6 +1283,8 @@ fn a_sure_strike_lands_where_the_chance_would_miss() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 0.0,
+        defence_base: 20.0,
     };
     let armoured = Combat {
         defence: 1000.0,
@@ -2286,6 +2295,8 @@ fn a_larger_exponent_takes_more_of_the_damage_through_the_resistance() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 10.0,
+        defence_base: 1000.0,
     };
     let defender = Combat {
         resistance: [10.0, 0.0, 0.0, 0.0],
@@ -3551,6 +3562,8 @@ fn the_slots_against_a_class_raise_the_strikes_records() {
         attributes: [0.0; 6],
         attack_factor: 1.25,
         defence_factor: 1.25,
+        attack_base: 80.0,
+        defence_base: 40.0,
     };
     let add = AgainstClass {
         ends: [5.0, 0.0, 3.0, 0.0],
@@ -3576,14 +3589,16 @@ fn the_slots_against_a_class_raise_the_strikes_records() {
     assert_eq!(struck.resistance[2], 1.0);
     assert!(near(struck.defence, 70.0));
     assert_eq!(struck.damage, combat.damage);
-    // A and D of no multiplier stay as they are.
+    // Base factor 0.0 with positive opponent-class factor still applies to pre-multiplier A and D.
     let unmultiplied = Combat {
+        attack: 0.0,
+        defence: 0.0,
         attack_factor: 0.0,
         defence_factor: 0.0,
         ..combat
     };
-    assert_eq!(unmultiplied.striking_with(&add).attack, 100.0);
-    assert_eq!(unmultiplied.struck_with(&add).defence, 50.0);
+    assert_eq!(unmultiplied.striking_with(&add).attack, 20.0);
+    assert_eq!(unmultiplied.struck_with(&add).defence, 20.0);
     // Nothing to add leaves them as they are.
     assert_eq!(combat.striking_with(&AgainstClass::default()), combat);
     assert_eq!(combat.struck_with(&AgainstClass::default()), combat);
@@ -3959,9 +3974,9 @@ fn the_rare_effects_raise_a_strikes_damage_as_the_originals() {
         })
     };
     let none = [0.0; 6];
-    assert!((item_effect(&items, CRITICAL, none, side(3)) - 12.0).abs() < f32::EPSILON);
-    assert!((item_effect(&items, CRITICAL, none, side(7)) - 42.0).abs() < f32::EPSILON);
-    assert!((item_effect(&items, CRITICAL, none, None) - 42.0).abs() < f32::EPSILON);
+    assert!((item_effect(&items, 1, CRITICAL, none, side(3)) - 12.0).abs() < f32::EPSILON);
+    assert!((item_effect(&items, 1, CRITICAL, none, side(7)) - 42.0).abs() < f32::EPSILON);
+    assert!((item_effect(&items, 1, CRITICAL, none, None) - 42.0).abs() < f32::EPSILON);
     // Against a class of `0x80`, one ranged; of `0x81`, one mounted; no holder's type tested.
     bonuses[1].condition = 0x0380;
     bonuses[2] = Bonus {
@@ -3981,7 +3996,7 @@ fn the_rare_effects_raise_a_strikes_damage_as_the_originals() {
             mounted,
         })
     };
-    let effect = |at| item_effect(&items, CRITICAL, none, at);
+    let effect = |at| item_effect(&items, 1, CRITICAL, none, at);
     assert!((effect(at(false, false)) - 12.0).abs() < f32::EPSILON);
     assert!((effect(at(true, false)) - 42.0).abs() < f32::EPSILON);
     assert!((effect(at(false, true)) - 17.0).abs() < f32::EPSILON);
@@ -4003,9 +4018,9 @@ fn the_rare_effects_raise_a_strikes_damage_as_the_originals() {
         ..ItemValues::default()
     }];
     let attributes = [50.0, 0.0, 0.0, 120.0, 0.0, 0.0];
-    assert!((item_effect(&items, LUCK, attributes, None) - 10.0).abs() < f32::EPSILON);
-    assert!((item_effect(&items, 853, attributes, None) - 12.0).abs() < f32::EPSILON);
-    assert!((items_luck(&items, attributes) - 110.0).abs() < f32::EPSILON);
+    assert!((item_effect(&items, 1, LUCK, attributes, None) - 10.0).abs() < f32::EPSILON);
+    assert!((item_effect(&items, 1, 853, attributes, None) - 12.0).abs() < f32::EPSILON);
+    assert!((items_luck(&items, 1, attributes) - 110.0).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -4071,15 +4086,23 @@ fn the_items_luck_and_experience_are_their_effects_840_and_843() {
         }
     };
     // 100 plus every slot's 840, an opponent's too.
-    assert_eq!(items_luck(&[], [0.0; 6]), 100.0);
-    assert_eq!(items_luck(&[item(LUCK, [12, 5])], [0.0; 6]), 117.0);
+    assert_eq!(items_luck(&[], 1, [0.0; 6]), 100.0);
+    assert_eq!(items_luck(&[item(LUCK, [12, 5])], 1, [0.0; 6]), 117.0);
     assert_eq!(
-        items_luck(&[item(LUCK, [-3, 0]), item(EXPERIENCE, [9, 0])], [0.0; 6]),
+        items_luck(
+            &[item(LUCK, [-3, 0]), item(EXPERIENCE, [9, 0])],
+            1,
+            [0.0; 6]
+        ),
         97.0
     );
     // A hundredth of the 843s.
-    assert_eq!(items_experience(&[], [0.0; 6]), 0.0);
-    let share = items_experience(&[item(EXPERIENCE, [12, 5]), item(LUCK, [40, 0])], [0.0; 6]);
+    assert_eq!(items_experience(&[], 1, [0.0; 6]), 0.0);
+    let share = items_experience(
+        &[item(EXPERIENCE, [12, 5]), item(LUCK, [40, 0])],
+        1,
+        [0.0; 6],
+    );
     assert!((share - 0.17).abs() < 1e-6, "{share}");
 }
 
@@ -4204,6 +4227,8 @@ fn a_fire_smoke_burns_any_creature_through_its_resistances() {
         attributes: [20.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 30.0,
+        defence_base: 25.0,
     };
     let rules = Rules::default();
     let mut rng = Rng::of(1, 2, 2518);
@@ -4866,6 +4891,8 @@ fn a_defender_in_its_defending_clip_doubles_its_defence_and_a_hero_more() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 80.0,
+        defence_base: 50.0,
     };
     // A creature's: D twice, its resistances as they are.
     let creature = combat.defending(false);

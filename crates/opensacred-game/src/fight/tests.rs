@@ -135,6 +135,8 @@ fn an_immortal_takes_the_hits_but_keeps_its_health() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let health = Health {
         current: 1_000_000,
@@ -221,6 +223,8 @@ fn struck_with_bats(
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let health = |current| Health {
         current,
@@ -366,6 +370,8 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let health = Health {
         current: 1_000,
@@ -473,6 +479,8 @@ fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 0.0,
+        defence_base: 0.0,
     });
     let health = Health {
         current: 1_000,
@@ -531,6 +539,8 @@ fn a_bearer_of_set_56_takes_no_poison() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 0.0,
+        defence_base: 0.0,
     });
     let health = Health {
         current: 1_000,
@@ -677,6 +687,8 @@ fn a_creatures_items_give_its_strikes_their_critical_hit() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let health = Health {
         current: 1_000,
@@ -742,12 +754,31 @@ fn a_creatures_items_give_its_strikes_their_critical_hit() {
 
 #[test]
 fn a_creatures_items_lay_the_undead_it_kills_to_rest() {
-    // docs/re/fight.md, "The undead that rise again": the killer's effect 863, a creature's too.
+    // docs/re/fight.md, "The undead that rise again": the killer's effect 863, a creature's too,
+    // called with a null opponent (`0x570ED0(863, 0)`) so opponent-classed 863 slots count too.
     let arms = wearing_effect(opensacred_rules::undead::EXORCISM, 50);
-    assert!((exorcist(None, Some(&arms), [0.0; 6]) - 50.0).abs() < 1e-3);
-    assert!(exorcist(None, None, [0.0; 6]).abs() < f32::EPSILON);
+    assert!((exorcist(1, None, Some(&arms), [0.0; 6]) - 50.0).abs() < 1e-3);
+    assert!(exorcist(1, None, None, [0.0; 6]).abs() < f32::EPSILON);
     let unarmed = wearing_effect(opensacred_rules::fight::CRITICAL, 50);
-    assert!(exorcist(None, Some(&unarmed), [0.0; 6]).abs() < f32::EPSILON);
+    assert!(exorcist(1, None, Some(&unarmed), [0.0; 6]).abs() < f32::EPSILON);
+
+    // Opponent-classed 863 (class 5 Undead) counts when holder is marked (`0x532D39`).
+    let mut values = opensacred_rules::fight::ItemValues::default();
+    values.bonuses[0] = opensacred_rules::fight::Bonus {
+        condition: 5,
+        effect: opensacred_rules::undead::EXORCISM,
+        value: 40,
+    };
+    values.bonuses[1] = opensacred_rules::fight::Bonus {
+        condition: 0,
+        effect: opensacred_rules::fight::LUCK,
+        value: 1,
+    };
+    let holding = Holding(opensacred_rules::fight::Holds {
+        items: vec![values],
+        ..Default::default()
+    });
+    assert!((exorcist(1, Some(&holding), None, [0.0; 6]) - 40.0).abs() < 1e-3);
 }
 
 #[test]
@@ -767,6 +798,8 @@ fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let health = Health {
         current: 1_000_000,
@@ -843,6 +876,8 @@ fn after_a_hit_with(effect: u32, value: i16, poison: bool) -> (u32, u32) {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -989,6 +1024,8 @@ fn lost_two_hours_in(hurled: bool) -> u32 {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1066,6 +1103,8 @@ fn a_followers_kill_gives_its_experience_to_the_hero_and_none_to_the_follower() 
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1253,6 +1292,8 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1340,6 +1381,8 @@ fn a_creature_that_kills_a_raised_one_earns_nothing_and_tells_its_kill() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let kill = |raised: bool| {
         let mut app = App::new();
@@ -1431,6 +1474,8 @@ fn a_trample_kill_is_the_horses_whose_creatures_kill_drops_and_records_nothing()
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -1527,6 +1572,8 @@ fn lost_to_eight_poison(poison: bool) -> u32 {
             attributes: [0.0; 6],
             attack_factor: 1.0,
             defence_factor: 1.0,
+            attack_base: 200.0,
+            defence_base: 10.0,
         })
     };
     let mut app = App::new();
@@ -1603,6 +1650,8 @@ fn lost_to_a_slot_against(side: u8) -> u32 {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -1748,6 +1797,8 @@ fn after_ten_spells(ward: bool, value: i16) -> u32 {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -1828,6 +1879,8 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 10.0,
+        defence_base: 10.0,
     });
     let mut item = opensacred_rules::fight::ItemValues::default();
     item.bonuses[0] = opensacred_rules::fight::Bonus {
@@ -2076,6 +2129,8 @@ fn fighter(attack: f32, defence: f32, damage: f32) -> Combat {
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 0.0,
+        defence_base: 0.0,
     })
 }
 
@@ -2332,14 +2387,17 @@ fn a_hits_record_carries_a_weapon_but_a_flung_ones_an_objects_and_a_ticks() {
 }
 
 /// What each of 20 creatures of the side `side` lost to the hero's sure hit of 100, the hero at
-/// 50 of its 1,000 health and holding an item of `bonus` (its condition, its effect and its
-/// value), and the creatures whose gold piles the hits made fall, with each pile's most.
-fn struck_rarely(bonus: (u16, u32, i16), side: u8) -> (Vec<u32>, Vec<(Entity, u32)>) {
+/// 50 of its 1,000 health and holding `items`, and the creatures whose gold piles the hits made
+/// fall, with each pile's most.
+fn struck_rarely_items(
+    items: Vec<opensacred_rules::fight::ItemValues>,
+    side: u8,
+) -> (Vec<u32>, Vec<(Entity, u32)>) {
     let mut app = resolving();
     let world = app.world_mut();
     let holding = Holding(Holds {
         weapon: true,
-        items: vec![item_of(bonus)],
+        items,
         ..Holds::default()
     });
     let hero = world
@@ -2373,11 +2431,16 @@ fn struck_rarely(bonus: (u16, u32, i16), side: u8) -> (Vec<u32>, Vec<(Entity, u3
     (lost, piles)
 }
 
+/// [`struck_rarely_items`] with one item carrying `bonus`.
+fn struck_rarely(bonus: (u16, u32, i16), side: u8) -> (Vec<u32>, Vec<(Entity, u32)>) {
+    struck_rarely_items(vec![item_of(bonus)], side)
+}
+
 #[test]
 fn the_heros_critical_hits_reach_the_creatures_of_its_slots_class() {
     // docs/re/fight.md, "The rare effects", 859: against the defender, a slot of a class of
-    // opponents counted only against one of that side; holding, the whole damage times 1.5 to
-    // 2.5.
+    // opponents counted only against one of that side once the holder is marked (`0x57A5AC`);
+    // holding, the whole damage times 1.5 to 2.5.
     let (plain, _) = struck_rarely((0, opensacred_rules::fight::CRITICAL, 0), 8);
     assert!(plain.iter().all(|&lost| lost == 100), "{plain:?}");
     let critical = |lost: &u32| (150..=250).contains(lost);
@@ -2390,10 +2453,28 @@ fn the_heros_critical_hits_reach_the_creatures_of_its_slots_class() {
         any.iter().filter(|lost| critical(lost)).count() > 15,
         "{any:?}"
     );
-    // The class 9's slot, as the item 1779's: none at the side 8, a goblin's.
-    let (other, _) = struck_rarely((9, opensacred_rules::fight::CRITICAL, 10_000), 8);
+    // An opponent-classed 859 worn alone without any unclassed marking slot never sets `+0x2B7`
+    // bit `0x40` (`0x5796A0`), so `0x570ED0` answers 0 even against class 9.
+    let (unmarked, _) = struck_rarely((9, opensacred_rules::fight::CRITICAL, 10_000), 9);
+    assert!(unmarked.iter().all(|&lost| lost == 100), "{unmarked:?}");
+    // With a valid unclassed marking slot worn alongside it, class 9's slot misses side 8 and
+    // crits side 9.
+    let mark = || item_of((0, opensacred_rules::fight::LUCK, 1));
+    let (other, _) = struck_rarely_items(
+        vec![
+            item_of((9, opensacred_rules::fight::CRITICAL, 10_000)),
+            mark(),
+        ],
+        8,
+    );
     assert!(other.iter().all(|&lost| lost == 100), "{other:?}");
-    let (its, _) = struck_rarely((9, opensacred_rules::fight::CRITICAL, 10_000), 9);
+    let (its, _) = struck_rarely_items(
+        vec![
+            item_of((9, opensacred_rules::fight::CRITICAL, 10_000)),
+            mark(),
+        ],
+        9,
+    );
     assert!(
         its.iter().filter(|lost| critical(lost)).count() > 15,
         "{its:?}"
@@ -2757,6 +2838,8 @@ fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_g
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 200.0,
+        defence_base: 10.0,
     });
     let kill = |(creature, class): (u32, u8)| {
         let mut app = App::new();
@@ -2995,6 +3078,8 @@ fn the_tentacles_kill_of_an_undead_that_would_rise_is_its_last_death_its_rewards
         attributes: [0.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 10.0,
+        defence_base: 10.0,
     });
     let run = |tentacled: bool| {
         let mut world = World::new();

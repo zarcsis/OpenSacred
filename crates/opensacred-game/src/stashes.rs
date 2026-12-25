@@ -420,14 +420,18 @@ fn give(
         Res<crate::fight::Experience>,
         Option<Res<crate::npcs::Npcs>>,
     ),
-    difficulty: Option<Res<crate::game::Difficulty>>,
-    (pack, chest, arts): (
+    (difficulty, arts): (
+        Option<Res<crate::game::Difficulty>>,
+        Option<Res<crate::arts::HeroArts>>,
+    ),
+    carrying: (
         Res<crate::pickup::Pack>,
         Option<Res<crate::town_stash::Chest>>,
-        Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::sets::WeaponSets>>,
     ),
     heroes: Query<(&Transform, &crate::fight::Base, &Body)>,
 ) {
+    let (pack, chest, sets) = carrying;
     let count = made.read().count();
     let (Some(tables), Some(npcs), Some((at, base, body))) =
         (tables.as_deref(), npcs.as_deref(), heroes.iter().next())
@@ -439,7 +443,7 @@ fn give(
     let mut hero = crate::drops::hero(base, level);
     crate::drops::carrying(
         &mut hero,
-        (&pack, chest.as_deref()),
+        (&pack, chest.as_deref(), sets.as_deref()),
         arts.as_deref(),
         tables,
     );

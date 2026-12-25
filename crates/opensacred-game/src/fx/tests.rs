@@ -206,6 +206,8 @@ fn a_creatures_small_fire_strikes_those_hostile_to_it() {
         attributes: [100.0; 6],
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 10.0,
     });
     let health = crate::fight::Health {
         current: 50,
@@ -837,6 +839,8 @@ fn a_heros_small_fire_strikes_those_within_its_reach_on_its_level_once_a_second(
         attributes,
         attack_factor: 1.0,
         defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 10.0,
     });
     let mut world = World::new();
     world.init_resource::<Time>();

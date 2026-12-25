@@ -49,14 +49,20 @@ pub struct Combat {
     /// ([`AgainstClass`], #3417).
     pub attack_factor: f32,
     pub defence_factor: f32,
+    /// Pre-multiplier `A` and `D` before [`Self::attack_factor`] / [`Self::defence_factor`]
+    /// (`0x568D70`), so [`Self::striking_with`] and [`Self::struck_with`] apply the combined
+    /// multiplier to the exact un-truncated base and still apply when the base factor is `0.0`.
+    pub attack_base: f32,
+    pub defence_base: f32,
 }
 
 impl Combat {
     /// These values as the attacker's record against its struck one takes the slots `add` of its
     /// items against that one's class ([`against_class`], `0x56B965`, #3417) and the purple
     /// potions' part ([`AgainstClass::with_potions`], #3483): each kind's ends raised before its
-    /// damage multipliers and by its raised multipliers, `A` by its raised multiplier, truncated
-    /// as the record truncates it; none raised below 0.
+    /// damage multipliers and by its raised multipliers, `A` by its raised multiplier from
+    /// [`Self::attack_base`], truncated only when the combined multiplier is not 1 (`0x568D70`);
+    /// none raised below 0.
     pub fn striking_with(mut self, add: &AgainstClass) -> Self {
         if *add == AgainstClass::default() {
             return self;
@@ -70,19 +76,21 @@ impl Combat {
                 *end = ((own + add.ends[kind]).max(0.0)) * raised;
             }
         }
-        if self.attack_factor > 0.0 {
-            let own = f64::from(self.attack) / f64::from(self.attack_factor);
-            let times = f64::from((self.attack_factor + add.attack_factor).max(0.0));
-            self.attack = to_f32(whole_f64(own * times));
-        }
+        let times = (self.attack_factor + add.attack_factor).max(0.0);
+        self.attack = if times == 1.0 {
+            self.attack_base
+        } else {
+            to_f32(whole_f64(f64::from(self.attack_base) * f64::from(times)))
+        };
         self
     }
 
     /// These values as the struck one's record against its attacker takes the slots `add` of its
     /// items against that one's class ([`against_class`], `0x56B6CC`, #3417) and the purple
     /// potions' part ([`AgainstClass::with_potions`], #3483): each kind's resistance raised
-    /// before its factor and by its raised factor, `D` by its raised multiplier, truncated; none
-    /// raised below 0.
+    /// before its factor and by its raised factor, `D` by its raised multiplier from
+    /// [`Self::defence_base`], truncated only when the combined multiplier is not 1 (`0x568D70`);
+    /// none raised below 0.
     pub fn struck_with(mut self, add: &AgainstClass) -> Self {
         if *add == AgainstClass::default() {
             return self;
@@ -99,11 +107,12 @@ impl Combat {
                 * (factor + add.resistance_factors[kind]).max(0.0)
                 * lowered;
         }
-        if self.defence_factor > 0.0 {
-            let own = f64::from(self.defence) / f64::from(self.defence_factor);
-            let times = f64::from((self.defence_factor + add.defence_factor).max(0.0));
-            self.defence = to_f32(whole_f64(own * times));
-        }
+        let times = (self.defence_factor + add.defence_factor).max(0.0);
+        self.defence = if times == 1.0 {
+            self.defence_base
+        } else {
+            to_f32(whole_f64(f64::from(self.defence_base) * f64::from(times)))
+        };
         self
     }
 
@@ -928,6 +937,8 @@ pub fn combat_with(
         attributes: a,
         attack_factor: attack_times,
         defence_factor: defence_times,
+        attack_base: attack,
+        defence_base: defence,
     }
 }
 
