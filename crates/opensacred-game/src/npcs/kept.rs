@@ -98,6 +98,9 @@ pub(super) struct Entered {
     pub(super) back: Vec<(Placement, Stood)>,
     /// Whether its fills make their creatures anew.
     pub(super) fill: bool,
+    /// Whether the sector came from a save's standing set, so its waters' crabs and fish are made
+    /// anew (docs/decisions/saves.md, "Crabs and fish made anew at a load").
+    pub(super) loaded: bool,
 }
 
 /// What a sector that comes in does with a kept placement.
@@ -149,10 +152,18 @@ impl Kept {
     ) -> Entered {
         let back = self.filled.remove(&at).unwrap_or_default();
         if self.standing.remove(&at) {
-            return Entered { back, fill: false };
+            return Entered {
+                back,
+                fill: false,
+                loaded: true,
+            };
         }
         let Some(area) = filling else {
-            return Entered { back, fill: false };
+            return Entered {
+                back,
+                fill: false,
+                loaded: false,
+            };
         };
         if self
             .passed
@@ -160,11 +171,19 @@ impl Kept {
             .is_some_and(|&pass| self.clock < pass + bound)
         {
             bevy::log::debug!("npcs: {at:?} fills no sooner than {bound} s after its last");
-            return Entered { back, fill: false };
+            return Entered {
+                back,
+                fill: false,
+                loaded: false,
+            };
         }
         self.passed.insert(at, self.clock);
         if self.times.contains(&at) && self.last == Some(area) {
-            return Entered { back, fill: false };
+            return Entered {
+                back,
+                fill: false,
+                loaded: false,
+            };
         }
         if self.last != Some(area) {
             bevy::log::debug!("npcs: the area {area} fills after {:?}", self.last);
@@ -176,6 +195,7 @@ impl Kept {
         Entered {
             back: Vec::new(),
             fill: true,
+            loaded: false,
         }
     }
 

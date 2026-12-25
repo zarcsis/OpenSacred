@@ -1550,23 +1550,16 @@ fn restore(world: &mut bevy::prelude::World) {
         return;
     };
     let (character, hero) = *saved;
-    // Its effects' sources, the creatures that bear their names now (#3755).
-    let (mut effects, lost) = loaded(world, &live.refs, hero.effects.clone());
-    effects.forget_lost();
-    clean_loaded_effects(&mut effects);
-    if lost > 0 {
-        info!("saves: {lost} of the hero's effects' sources are not in the world");
-    }
-    bevy::log::debug!(
-        "saves: the hero's effects' sources {:?}",
-        effects
-            .timed()
-            .iter()
-            .filter_map(|timed| timed.source)
-            .collect::<Vec<_>>()
-    );
+    // Keep the raw hero effects for [`resume`] so NPC-sourced timed effects resolve once sectors
+    // spawn their NPCs into [`Names`] (#3755); insert a preliminary cleaned copy now with any
+    // unresolved entity sources stripped so [`put_character`]'s [`refit`] computes buffed max
+    // health without storing placeholder entities.
+    let hero_effects = hero.effects;
+    let (mut preliminary, _) = loaded(world, &live.refs, hero_effects.clone());
+    preliminary.forget_lost();
+    clean_loaded_effects(&mut preliminary);
     if let Ok(mut entity) = world.get_entity_mut(entity) {
-        entity.insert((effects, crate::attack::ShotChain(hero.chain)));
+        entity.insert((preliminary, crate::attack::ShotChain(hero.chain)));
         if hero.marks == 0 {
             entity.remove::<crate::fight::KnockMarks>();
         } else {
@@ -1613,6 +1606,7 @@ fn restore(world: &mut bevy::prelude::World) {
     // What lives, once the loaded scene is whole ([`resume`]).
     world.insert_resource(Resuming {
         live: *live,
+        hero_effects,
         frames: 0,
     });
 }
@@ -1676,6 +1670,7 @@ fn ride_on(world: &mut bevy::prelude::World) {
 #[derive(Resource)]
 pub struct Resuming {
     live: Live,
+    hero_effects: Effects,
     frames: u32,
 }
 
@@ -1750,12 +1745,41 @@ fn resume(world: &mut bevy::prelude::World) {
     if !(settled && come) && frames < RESUME_WAIT {
         return;
     }
-    let Some(Resuming { live, .. }) = world.remove_resource::<Resuming>() else {
+    let Some(Resuming {
+        live, hero_effects, ..
+    }) = world.remove_resource::<Resuming>()
+    else {
         return;
     };
     // The bodies first, which the things' arrows may stick in.
     crate::npcs::lay_again(world, live.bodies);
-    let (doings, lost) = loaded(world, &live.refs, live.doings);
+    // Resolve the hero's effects' sources now that loaded sectors' NPCs are in [`Names`] (#3755),
+    // and strip drowning 55 when Daemon form 50 holds > 1 s (`0x605C1C`) before `forms::wear_again`.
+    let (mut effects, lost_hero) = loaded(world, &live.refs, hero_effects);
+    effects.forget_lost();
+    clean_loaded_effects(&mut effects);
+    if lost_hero > 0 {
+        info!("saves: {lost_hero} of the hero's effects' sources are not in the world");
+    }
+    bevy::log::debug!(
+        "saves: the hero's effects' sources {:?}",
+        effects
+            .timed()
+            .iter()
+            .filter_map(|timed| timed.source)
+            .collect::<Vec<_>>()
+    );
+    let hero_entity = world
+        .query_filtered::<Entity, With<Body>>()
+        .iter(world)
+        .next();
+    if let Some(hero_entity) = hero_entity
+        && let Ok(mut entity) = world.get_entity_mut(hero_entity)
+    {
+        entity.insert(effects);
+    }
+    let (doings, lost_doings) = loaded(world, &live.refs, live.doings);
+    let lost = lost_hero + lost_doings;
     let (given, missing) = crate::doings::give(world, doings);
     // The Vampiress's night's form, which her effects kept (#3768).
     crate::forms::wear_again(world);
@@ -1885,9 +1909,23 @@ fn put_character(
     hero: &Character,
     health: Option<u32>,
 ) {
+    // An imported hero starts in day form (`0x6058A0` at `0x605B04`; docs/re/underworld.md,
+    // "What the hero's file carries"): normalize a night-form Vampiress's base back to day
+    // attributes and `night: false`.
+    let mut base_in = hero.base;
+    if health.is_none() {
+        if let Some(forms) = world.get_resource::<crate::forms::Forms>() {
+            forms.normalize_day(&mut base_in);
+        } else if base_in.night
+            && let Some(existing) = world.get::<crate::fight::Base>(entity)
+        {
+            base_in.attributes = existing.0.attributes;
+            base_in.night = false;
+        }
+    }
     if let Ok(mut entity) = world.get_entity_mut(entity) {
         if let Some(mut base) = entity.get_mut::<crate::fight::Base>() {
-            base.0 = hero.base;
+            base.0 = base_in;
         }
         // Its health at its level, so that no level-up fills it (`fight::level_up`).
         if let Some(mut now) = entity.get_mut::<Health>() {
@@ -1898,9 +1936,7 @@ fn put_character(
     // The taskbar's "+" as the hero's points left it (`0x585260`, #1992).
     world.insert_resource(crate::points::Plus::loaded(&hero.experience));
     // Its skill slots counted from its base, which no save keeps apart from it.
-    world.insert_resource(crate::fight::Experience(
-        hero.experience.holding(&hero.base),
-    ));
+    world.insert_resource(crate::fight::Experience(hero.experience.holding(&base_in)));
     // Put back, not gained: no line of it over the hero.
     world.insert_resource(crate::rewards::Unearned(true));
     if let Some(mut arts) = world.get_resource_mut::<arts::HeroArts>() {
@@ -3506,5 +3542,173 @@ pub(crate) mod tests {
         ending.add(Effect::new(DROWNS, 1.0), 5.0);
         clean_loaded_effects(&mut ending);
         assert!(ending.holds(DROWNS));
+    }
+
+    #[test]
+    fn restore_and_resume_preserve_cleaned_hero_effects_knock_marks_and_npc_sources() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_rules::arts::{DROWNS, FORMED};
+        use opensacred_rules::fight::{Effect, Poison};
+
+        let run_case = |populate_hero_doing: bool| {
+            // Prepare a saved hero with Daemon form 50 (> 1 s), drowning 55, and an NPC-sourced
+            // poison effect mapped into `refs`.
+            let mut source_app = App::new();
+            source_app.add_plugins(crate::names::NamesPlugin);
+            let source_npc = source_app
+                .world_mut()
+                .spawn(crate::names::Named(crate::names::Id::Born(4)))
+                .id();
+            let mut raw_effects = Effects::default();
+            raw_effects.add(Effect::new(FORMED, 0.0), 2.0);
+            raw_effects.add(Effect::new(DROWNS, 1.0), 5.0);
+            raw_effects.poison(
+                Poison {
+                    whole: 4,
+                    value: 0.4,
+                    seconds: 12.0,
+                    gathered: 3,
+                },
+                source_npc,
+            );
+            let mut refs = Refs::default();
+            let saved_effects = crate::names::mapped(
+                raw_effects.clone(),
+                &mut Saving {
+                    world: source_app.world(),
+                    refs: &mut refs,
+                },
+            );
+
+            let mut saved_hero = hero();
+            saved_hero.effects = saved_effects.clone();
+            saved_hero.marks = crate::fight::KnockMarks::FIRST;
+
+            let hero_doing = if populate_hero_doing {
+                // Simulate an older save's `live.ron` holding an uncleaned hero `effects` copy
+                // and `marks: None`.
+                crate::doings::Doing::with_effects_and_marks(Some(saved_effects), None)
+            } else {
+                crate::doings::Doing::default()
+            };
+            let live = Live {
+                refs,
+                doings: crate::doings::Doings(vec![(crate::names::Id::Hero, hero_doing)]),
+                ..Live::default()
+            };
+
+            let mut app = App::new();
+            app.add_plugins((
+                bevy::MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                crate::names::NamesPlugin,
+            ));
+            let hero_entity = app
+                .world_mut()
+                .spawn((
+                    crate::names::Named(crate::names::Id::Hero),
+                    Body::standing(),
+                    Transform::default(),
+                    crate::fight::Base(opensacred_rules::fight::Base::default()),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            app.insert_resource(Restore(
+                Box::new((character(), saved_hero)),
+                Box::default(),
+                Box::new(live),
+            ));
+
+            // `restore` runs before sectors spawn NPCs (`Id::Born(4)` is not in `Names` yet).
+            app.world_mut().run_system_once(restore).unwrap();
+            assert!(app.world().contains_resource::<Resuming>());
+
+            // Sectors spawn the NPC before `resume` completes.
+            let loaded_npc = app
+                .world_mut()
+                .spawn(crate::names::Named(crate::names::Id::Born(4)))
+                .id();
+            app.world_mut().run_system_once(resume).unwrap();
+            assert!(!app.world().contains_resource::<Resuming>());
+
+            let effects = app.world().get::<Effects>(hero_entity).unwrap();
+            assert!(effects.holds(FORMED));
+            assert!(
+                !effects.holds(DROWNS),
+                "drowning 55 must stay removed after resume (populate_hero_doing={populate_hero_doing})"
+            );
+            let poison_sources: Vec<Entity> = effects
+                .timed()
+                .iter()
+                .filter_map(|timed| timed.source)
+                .collect();
+            assert_eq!(
+                poison_sources,
+                vec![loaded_npc],
+                "NPC effect source must resolve at resume rather than be lost in restore"
+            );
+            assert_eq!(
+                app.world()
+                    .get::<crate::fight::KnockMarks>(hero_entity)
+                    .map(|marks| marks.0),
+                Some(crate::fight::KnockMarks::FIRST),
+                "hero KnockMarks must survive resume (populate_hero_doing={populate_hero_doing})"
+            );
+        };
+
+        run_case(true);
+        run_case(false);
+    }
+
+    #[test]
+    fn put_character_on_import_normalizes_night_vampiress_base_to_day_form() {
+        let day_attrs = [18, 22, 14, 16, 12, 10];
+        let night_attrs = [34, 28, 20, 24, 16, 12];
+
+        for with_forms in [true, false] {
+            let mut world = bevy::prelude::World::new();
+            if with_forms {
+                world.insert_resource(crate::forms::Forms::for_test_bases(
+                    false,
+                    day_attrs,
+                    night_attrs,
+                ));
+            }
+            let day_base = opensacred_rules::fight::Base {
+                attributes: day_attrs,
+                night: false,
+                ..opensacred_rules::fight::Base::default()
+            };
+            let hero_entity = world
+                .spawn((
+                    Body::standing(),
+                    crate::fight::Base(day_base),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            let mut night_character = character();
+            night_character.class = Class::Vampiress;
+            night_character.base.attributes = night_attrs;
+            night_character.base.night = true;
+
+            put_character(&mut world, hero_entity, &night_character, None);
+            let loaded = world.get::<crate::fight::Base>(hero_entity).unwrap().0;
+            assert_eq!(
+                loaded.attributes, day_attrs,
+                "with_forms={with_forms}: imported Vampiress must keep day base attributes"
+            );
+            assert!(
+                !loaded.night,
+                "with_forms={with_forms}: imported Vampiress must start with night == false"
+            );
+        }
     }
 }
