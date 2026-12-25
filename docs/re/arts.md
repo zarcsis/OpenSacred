@@ -3046,7 +3046,7 @@ Each entry carries its time at level 1 as the stats' recomputation left it: the 
 A new game of a class reads no template: it makes its hero's arts anew by the hero's type, the class's first art at the level 1, the Daemon's 1097 with its counterpart 1092 and the Vampiress's 1022 with her night's 1023 (`0x55FE20` through `0x580750`; docs/re/saves.md, "A new game's hero").
 So a new hero's arts are in every class the template's whose bit 0 is clear, at the times that the recomputation gives them, and the template's marked arts it never has (**confirmed** by code and on the files).
 **Seen**: the Seraphim had 1071 alone, of the time 15.0, the Gladiator 1059 alone, the Daemon 1097 of 32.0 s and 1092 of 12.0 s and the Vampiress 1022 of 30.0 s and 1023 of 2.7 s, each at level 1 (docs/re/evidence/arts.md, "The heroes' starting arts").
-The hero's loader `0x585C60` reads every entry of a hero's file, a network hero's made of its template among them (docs/re/saves.md, "What a template holds beside it").
+The hero's disk loader `0x585260` (called by `cCreature::save` `0x54B3D0` during `cObjectManager::loadHero` `0x6058A0`) and the network loader `0x585C60` both read every art entry of a hero's file unchanged, including entries with bit 0 set, a network hero's made of its template among them (docs/re/saves.md, "What a template holds beside it") (**confirmed** by code).
 
 ## Open
 

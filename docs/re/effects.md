@@ -3092,7 +3092,8 @@ Each case holds its style's times, layer, block and ramp as immediates or pooled
   Its draw (`0x44AA8E`) draws the model (`0x44A8C0`) through the light manager's material `+0x120`, of the diffuse and the ambient (0.6, 0.6, 0.3), and sets the default `+0x10` again (`SetMaterial`, the device's `+0x40`; "The systems' Direct3D lights").
   Then its second pass as the skin of lava's (`0x44AACE`): the model again in the texture by its own coordinates, unlit and added, in a grey of `⌊192 + 64·sin(4t)⌋` (the float 192.0 at `0x890D30`), `t` the timer, a pulse of about 1.57 s from 128 up.
   So the pulse runs in game time from the state's start, stands while the game is paused (`0x44B9D0` runs no update then), and each creature has its own phase.
-  `cGranny::render` lights the model (`0x405CE4`) and sets no material of its own; it hands the vertex format `0x112`, of no colours, unless an entry of the table `0xA23FC0` matches the model, then `0x152` (`0x406112`–`0x40618E`) (**hypothesis** for the look: the raised dead darker and yellowed).
+  `cGranny::render` lights the model (`0x405CE4`) and sets no material of its own, so the raised dead's material `+0x120` alone gives its darker yellow tint (**confirmed** by code).
+  The vertex format stays `0x112` (no colours) unless the object holds a blood-spatter slot in `0xA23FC0` matching the sub-mesh, which binds its vertex colours with `0x152` (`0x40610D`, `0x406112`–`0x40618E`; docs/re/saves.md, "The file").
 
 **The overlay on what a creature holds** (**confirmed** by code, **seen** where marked):
 - An object's draw (`cObject3D`'s `0x44B230`) hands the overlay's draw (`0x44A9D0`) a state, a timer, a texture and flags, by its type's category (`0x426610`, `items.pak +0x2E`, docs/02-data-formats.md: 2, 3 and `0x20` the creatures):

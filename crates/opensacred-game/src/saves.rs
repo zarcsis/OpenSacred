@@ -1048,7 +1048,8 @@ pub(crate) fn gather(
     let blood = crate::blood_fountains::blood_of(world, entity);
     let chain = chain.map_or_else(one, |chain| chain.0);
     let marks = marks.map_or(0, |marks| marks.0);
-    // A dead hero, which rises at its home, is not saved: its save would load it dead.
+    // A dead hero, which rises at its home, is not saved: its save would load it dead
+    // (docs/decisions/saves.md, "Dead hero not saved").
     ensure!(health.current > 0, "the hero is dead");
     let floor = world
         .get_resource::<Heights>()
@@ -1219,7 +1220,8 @@ fn world_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Result<World> 
     let bridle = crate::riding::bridle_of(world);
     let ridden = horse.is_some() && crate::riding::rides_own(world);
     let drops = drops::laid(world);
-    // The weather's timers from the save's time of real time, which a load's run starts anew.
+    // The weather's timers from the save's time of real time, which a load's run starts anew
+    // (docs/decisions/saves.md, "Weather and flier timers kept and rebased through a save").
     let now = world
         .get_resource::<Time<Real>>()
         .map_or(0.0, |time| time.elapsed_secs_f64() * 1_000.0);
@@ -2084,6 +2086,7 @@ fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): 
     if let Some(mut map) = world.get_resource_mut::<Map>() {
         map.pin_again(pin);
     }
+    // docs/decisions/saves.md, "Weather and flier timers kept and rebased through a save".
     let now = world
         .get_resource::<Time<Real>>()
         .map_or(0.0, |time| time.elapsed_secs_f64() * 1_000.0);
