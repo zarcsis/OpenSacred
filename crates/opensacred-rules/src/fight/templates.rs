@@ -14,8 +14,6 @@ pub struct Templates {
     /// The entries of the magic bonus of each type's template (`magic::bonus`).
     pub(super) entries: HashMap<u32, Vec<[u32; 6]>>,
     pub(super) parents: HashMap<u32, u32>,
-    /// The types' families (`Weapon.pak +0x85`).
-    pub(super) families: HashMap<u32, u8>,
     /// The effects' records of the balance's image (`crate::drops::norms`), which hold a magic
     /// bonus's value; none without the balance.
     pub(super) norms: Vec<[f32; 6]>,
@@ -94,16 +92,11 @@ impl Templates {
             .filter(|w| w.parent != 0)
             .map(|w| (w.id, w.parent))
             .collect();
-        let families = weapons
-            .iter()
-            .filter_map(|w| Some((w.id, u8::try_from(w.words_84.first()? >> 8).ok()?)))
-            .collect();
         let records = weapons.iter().map(|w| (w.id, w.words_84.clone())).collect();
         Self {
             by_type,
             entries,
             parents,
-            families,
             norms: Vec::new(),
             records,
             spawn: [25.0, 275.0],
@@ -130,14 +123,15 @@ impl Templates {
     /// template (no parent taken), which leaves the record as it stands.
     /// The level is held at its own at least; its damage, resistances, `A` and `D` are each
     /// rescaled by `r = (S·f·0.01)/V₀`, the template's budget at the level (its scale `S`,
-    /// `f = 25 + 2.5·level`) over the record's own sum `V₀` (half the damage's ends and the
-    /// resistances; 1 where it is 0), `⌊v·r + 0.5⌋`; what the new sum falls short of the budget by
-    /// goes, rounded, to the first kind's most that has any, else to the first resistance; its
-    /// own level is then worked out anew ([`own_level`]). A bonus of no effect, of an attribute's
-    /// scaling or of a record's third float below `10⁻⁵` takes `⌊v·d + 0.5⌋` by the difficulty's
-    /// `d` (1.0, 1.33, 1.66, 2.0, 2.33); another, by its record's third and fifth floats `f₃`
-    /// and `f₅`, `min((ℓ₁ + 9)·f₃, (ℓ₁ + 9)·k·f₅)·d` of its steps `k = ⌊v/((ℓ₀ + 9)·f₅) + 0.5⌋`,
-    /// at least 1, truncated, where that is more.
+    /// `f = SpawnWeaponMin + (SpawnWeaponMax − SpawnWeaponMin)·level·0.01`) over the record's own
+    /// sum `V₀` (half the damage's ends and the resistances; 1 where it is 0), `⌊v·r + 0.5⌋`; what
+    /// the new sum falls short of the budget by goes, rounded, to the first kind's most that has
+    /// any, else to the first resistance; its own level is then worked out anew ([`own_level`])
+    /// and its difficulty nibble is set (`difficulty.index() + 1`). A bonus of no effect, of an
+    /// attribute's scaling or of a record's third float below `10⁻⁵` takes `⌊v·d + 0.5⌋` by the
+    /// difficulty's `d` (1.0, 1.33, 1.66, 2.0, 2.33); another, by its record's third and fifth
+    /// floats `f₃` and `f₅`, `min((ℓ₁ + 9)·f₃, (ℓ₁ + 9)·k·f₅)·d` of its steps
+    /// `k = ⌊v/((ℓ₀ + 9)·f₅) + 0.5⌋`, at least 1, truncated, where that is more.
     pub fn raise(
         &self,
         item: u32,
@@ -159,7 +153,10 @@ impl Templates {
         };
         let (half, resistances) = sum(&values);
         let before = half + resistances;
-        let f = single(25.0 + 250.0 * f64::from(level) * HUNDREDTH);
+        let f = single(
+            f64::from(self.spawn[0])
+                + f64::from(self.spawn[1] - self.spawn[0]) * f64::from(level) * HUNDREDTH,
+        );
         let budget = scale * f * HUNDREDTH;
         let r = if before > f64::from(2f32.powi(-23)) {
             budget / before
@@ -186,6 +183,7 @@ impl Templates {
             }
         }
         values.scale = words[6];
+        values.difficulty = u8::try_from(difficulty.index() + 1).unwrap_or(0);
         let raised = own_level(&values, self.spawn).max(1);
         let d = f64::from(match difficulty {
             Difficulty::Bronze => 1.0_f32,
@@ -325,20 +323,36 @@ impl Templates {
 
     /// The values of an item of type `item` made at `level` on `difficulty` (`0x5D5080`,
     /// docs/re/items.md), none without a template or for its word 38 of 29: the level's factor
-    /// `f = 25 + 2.5·level`; the damage's budget `p = max(S·f/100 + 0.5, 1)` by the scale `S`,
-    /// its kinds rolled by their chances, the elements' shares moved by the difficulty's term
-    /// ([`Difficulty::term`]), normalised to `p` and split by the spread `w` into a least and a
-    /// most; the resistances likewise, unsplit and without the term; `A` and `D` by their
-    /// chances times `f`; then its three triples ([`triples`], #2266) and its magic bonus in its
-    /// first slot (`magic::bonus`, #2265), its class byte for an item of every class: its
-    /// record's class bits that the maker keeps, `kept` (0 for a weapon, a shield or a ring,
-    /// [`crate::drops::Catalogue::kept_classes`]), with the triples'; and the difficulty plus one
+    /// `f = SpawnWeaponMin + (SpawnWeaponMax − SpawnWeaponMin)·level·0.01`; the damage's budget
+    /// `p = max(S·f/100 + 0.5, 1)` by the scale `S`, its kinds rolled by their chances, the
+    /// elements' shares moved by the difficulty's term ([`Difficulty::term`]), normalised to `p`
+    /// and split by the spread `w` into a least and a most; the resistances likewise, unsplit and
+    /// without the term; `A` and `D` by their chances times `f`; then its three triples
+    /// ([`triples`], #2266) and its magic bonus in its first slot (`magic::bonus`, #2265), its
+    /// class byte for an item of every class: its record's class bits that the maker keeps, `kept`
+    /// (0 for a weapon, a shield or a ring, [`crate::drops::Catalogue::kept_classes`]), with the
+    /// triples'; its family from template word 38; and the difficulty plus one
     /// ([`ItemValues::difficulty`]).
     pub fn make<D: Dice>(
         &self,
         item: u32,
         level: u32,
         (difficulty, kept): (Difficulty, u32),
+        rng: &mut D,
+    ) -> Option<ItemValues> {
+        self.make_with_kind(item, level, (difficulty, kept), 0, rng)
+    }
+
+    /// [`Self::make`] with `0x5D5080`'s ninth argument `damage_kind` (`0x5D5345`–`0x5D538E`):
+    /// when non-zero, sums all four most damages, zeroes all four, and writes the sum into one
+    /// kind's most damage (2 fire, 3 magic, 4 poison, else physical), leaving least damages and
+    /// resistances untouched (minimummies' thrown dagger 1712 at `0x4D9444`, `0x4FEEC8`).
+    pub fn make_with_kind<D: Dice>(
+        &self,
+        item: u32,
+        level: u32,
+        (difficulty, kept): (Difficulty, u32),
+        damage_kind: u8,
         rng: &mut D,
     ) -> Option<ItemValues> {
         // Not followed (#6411): 0x5D5080 step 2 leaves category 16 (books/scrolls) and 28 (runes)
@@ -352,7 +366,9 @@ impl Templates {
         // word 39 / MinLevelFactor for triples, magic bonus, and quality pass (clamped to <= 270).
         let whole_level = level.min(270);
         let level = f64::from(whole_level);
-        let f = single(25.0 + 250.0 * level * HUNDREDTH);
+        let f = single(
+            f64::from(self.spawn[0]) + f64::from(self.spawn[1] - self.spawn[0]) * level * HUNDREDTH,
+        );
         let p = single((f64::from(words[6]) * f * HUNDREDTH + 0.5).max(1.0));
         let chance = |i: usize, rng: &mut D| i64::from(rng.below(100)) < w(i);
         // A triple's least and most, the most above the least.
@@ -362,7 +378,7 @@ impl Templates {
         };
         let mut values = ItemValues {
             scale: words[6],
-            family: self.families.get(&item).copied().unwrap_or(0),
+            family: words[38].to_le_bytes()[0],
             difficulty: u8::try_from(difficulty.index() + 1).unwrap_or(0),
             ..ItemValues::default()
         };
@@ -400,6 +416,19 @@ impl Templates {
                     ];
                 }
             }
+        }
+        if damage_kind != 0 {
+            let sum: f32 = values.damage.iter().map(|&[_, most]| most).sum();
+            for [_, most] in &mut values.damage {
+                *most = 0.0;
+            }
+            let target = match damage_kind {
+                2 => 1,
+                3 => 2,
+                4 => 3,
+                _ => 0,
+            };
+            values.damage[target][1] = sum;
         }
         // The resistances: 1, 2, 3 (unless both others), then 0.
         if [20, 23, 26, 29].iter().any(|&i| w(i) > 0) {
@@ -450,11 +479,25 @@ impl Templates {
         (difficulty, kept): (Difficulty, u32),
         rng: &mut D,
     ) -> Option<ItemValues> {
-        self.make(item, level, (difficulty, kept), rng).or_else(|| {
-            self.records
-                .get(&item)
-                .map(|words| ItemValues::of_record(words))
-        })
+        self.make_or_kept_with_kind(item, level, (difficulty, kept), 0, rng)
+    }
+
+    /// [`Self::make_or_kept`] passing `0x5D5080`'s ninth argument `damage_kind`
+    /// ([`Self::make_with_kind`]).
+    pub fn make_or_kept_with_kind<D: Dice>(
+        &self,
+        item: u32,
+        level: u32,
+        (difficulty, kept): (Difficulty, u32),
+        damage_kind: u8,
+        rng: &mut D,
+    ) -> Option<ItemValues> {
+        self.make_with_kind(item, level, (difficulty, kept), damage_kind, rng)
+            .or_else(|| {
+                self.records
+                    .get(&item)
+                    .map(|words| ItemValues::of_record(words))
+            })
     }
 }
 

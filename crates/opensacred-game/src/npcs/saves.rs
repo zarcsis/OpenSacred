@@ -779,12 +779,7 @@ pub(super) fn rearms_for(
     hands: &[(u32, Hand, Option<fight::ItemValues>)],
     made: &[InHand],
 ) -> Option<Rearms> {
-    let mut rearms = Rearms {
-        away: Vec::new(),
-        takes: Vec::new(),
-        disarmed: false,
-        wears: Vec::new(),
-    };
+    let mut rearms = Rearms::default();
     for hand in [Hand::Left, Hand::Right] {
         let held = hands.iter().find(|&&(_, held, _)| held == hand);
         let item = made

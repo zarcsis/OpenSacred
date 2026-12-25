@@ -264,6 +264,7 @@ fn dismount_preserves_pace_and_rearm_preserves_effect_15_time_factor() {
                 takes: Vec::new(),
                 wears: Vec::new(),
                 disarmed: false,
+                damage_kind: 0,
             },
             arms,
             Npc {
@@ -287,4 +288,86 @@ fn dismount_preserves_pace_and_rearm_preserves_effect_15_time_factor() {
     assert!((npc.pace() - 1.30).abs() < 1e-6);
     assert!((npc.time() - 0.5).abs() < 1e-6);
     assert!((mind.speed - 70.0 * 1.30 * 0.5).abs() < 1e-3);
+}
+
+#[test]
+fn minimummy_dagger_rearm_collapses_most_damage_into_chosen_kind() {
+    let mut words = vec![0_u32; 53];
+    words[0] = opensacred_rules::casts::DAGGER;
+    words[5] = 1;
+    words[6] = 50;
+    words[8..11].copy_from_slice(&[100, 30, 30]);
+    words[11..14].copy_from_slice(&[100, 20, 20]);
+    words[14..17].copy_from_slice(&[100, 25, 25]);
+    words[17..20].copy_from_slice(&[100, 25, 25]);
+    let mut npcs = Npcs::bare(&[]);
+    npcs.items = fight::Templates::new(
+        &[opensacred_data::tables::WeaponModifier {
+            words,
+            entries: Vec::new(),
+        }],
+        &[],
+    );
+    npcs.gear.insert(
+        opensacred_rules::casts::DAGGER,
+        Gear {
+            category: WEAPON,
+            kind: Some(1),
+            parent: 0,
+            model: None,
+            texture: None,
+            counts: true,
+            sound: 0,
+            size: 50.0,
+            group: 0,
+            ogre: false,
+        },
+    );
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::world_serialization::WorldSerializationPlugin,
+    ))
+    .insert_resource(npcs)
+    .insert_resource(fight::Rules::default())
+    .add_systems(Update, rearm);
+
+    let mut mind = ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (1, 0));
+    mind.level = 20;
+    let arms = Arms {
+        base: fight::Base::default(),
+        plain: false,
+        model: String::new(),
+        holding: Vec::new(),
+        worn: Vec::new(),
+        mounted: false,
+        horse_pace: None,
+    };
+    let initial = arms.fight(20, &fight::Rules::default()).0;
+    let npc_entity = app
+        .world_mut()
+        .spawn((
+            Rearms::dagger(2),
+            arms,
+            Npc::with_player(Entity::PLACEHOLDER),
+            mind,
+            initial,
+            crate::effects::Effects::default(),
+            Transform::default(),
+        ))
+        .id();
+
+    app.update();
+    let (_, values) = app
+        .world()
+        .get::<Arms>(npc_entity)
+        .and_then(Arms::right)
+        .expect("rearmed dagger in right hand");
+    let values = values.expect("made dagger values");
+    // Fire (`damage_kind = 2`, index 1) holds the entire most-damage sum; other mosts are 0.
+    assert!(values.damage[1][1] > 0.0, "{:?}", values.damage);
+    assert_eq!(values.damage[0][1], 0.0);
+    assert_eq!(values.damage[2][1], 0.0);
+    assert_eq!(values.damage[3][1], 0.0);
 }

@@ -687,6 +687,9 @@ impl Tables {
     pub fn worth(&self, dropped: &Dropped) -> i64 {
         let record = self.record(dropped.item);
         if dropped.values.is_none() && dropped.socketed.is_empty() {
+            if record.price == 0 && self.category(dropped.item) == 16 {
+                return DEFAULT_PRICE;
+            }
             return record.price;
         }
         let values = self.values(dropped);
@@ -1256,6 +1259,7 @@ fn death(
             level: health.level,
             worth: worth.0[1],
             rank,
+            is_player: false,
         },
         hero,
         kill: Kill {
@@ -1308,6 +1312,7 @@ pub(crate) fn hero_forced(
             level: hero.level,
             worth: 0,
             rank: fight::Rank::Common,
+            is_player: true,
         },
         hero: hero.clone(),
         kill: Kill::default(),
@@ -2668,5 +2673,25 @@ mod tests {
         // Hostiles across intermediate cells `(3, 0)` and `(3, 1)` (with `y = -1` unloaded so
         // `ways::straight` cannot route round a single isolated cell): item teleports to hero.
         assert!((run_case(&[(3, 0), (3, 1)]).x - hero_x).abs() < 1e-2);
+    }
+
+    #[test]
+    fn worth_defaults_recordless_book_to_600() {
+        let mut tables = tables_of((4097, 0, 16), fight::ItemValues::default(), [0; 8], 0);
+        tables.records.clear();
+        let book = Dropped {
+            kind: Kind::Other,
+            item: 4097,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        assert_eq!(tables.worth(&book), DEFAULT_PRICE);
     }
 }
