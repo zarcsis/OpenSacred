@@ -587,6 +587,8 @@ pub struct Effects {
     /// Whether its last `GameActive` lets the game's time run, none without one (131,
     /// `0x475D50`; `pause::Halt`, #2425).
     pub active: Option<bool>,
+    /// Quick-travel portal unlocks and menu openings emitted by `Teleporter` (130, `0x4AE040`).
+    pub portals: Vec<crate::portals::Triggered>,
 }
 
 impl Effects {
@@ -614,6 +616,7 @@ impl Effects {
         self.won.extend(other.won);
         self.autosaves.extend(other.autosaves);
         self.active = other.active.or(self.active);
+        self.portals.extend(other.portals);
     }
 }
 
@@ -1382,6 +1385,12 @@ impl Live {
         self.call(function, entry).0
     }
 
+    /// Records `cell` as the hero's last seen base-trigger cell so a portal landing does not
+    /// re-trigger the destination waypoint (`sdk_ENGINE_TP`, `0x54D9D0`).
+    pub(crate) fn set_at(&mut self, cell: (i32, i32)) {
+        self.at = Some(cell);
+    }
+
     /// Runs the `entry`-th function of the name `function` as [`Self::run`] does: what it did to
     /// the world and how it ended, none where its quest is not set up.
     fn call(&mut self, function: &str, entry: usize) -> (Effects, Option<Outcome>) {
@@ -1462,6 +1471,7 @@ impl Live {
             won: recorder.won,
             autosaves: recorder.autosaves,
             active: recorder.active,
+            portals: recorder.portals,
         };
         (effects, outcome)
     }
@@ -1765,6 +1775,8 @@ struct Recorder<'a> {
     autosaves: Vec<u32>,
     /// What its last `GameActive` asked ([`Effects::active`]).
     active: Option<bool>,
+    /// Quick-travel portal triggers emitted by `Teleporter` ([`Effects::portals`]).
+    portals: Vec<crate::portals::Triggered>,
     /// The scripts' modes as the run goes, from those it began in ([`Mode`]; #1278, #1892).
     mode: Mode,
     /// The flags its `SetAnimMode`s, `SetCinemaMode`s and `SetPlayMode`s posted to the interface
@@ -1831,6 +1843,7 @@ impl<'a> Recorder<'a> {
             won: Vec::new(),
             autosaves: Vec::new(),
             active: None,
+            portals: Vec::new(),
             mode: Mode::default(),
             flags: Vec::new(),
             triggers: Vec::new(),
@@ -2949,6 +2962,23 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
+            "teleporter" => {
+                // Record 130 (`cInterpretSQW::Teleporter`, `0x4AE040`; docs/re/netscript.md,
+                // "Quick-travel portals (`Teleporter`, `EE_USEPORTAL`)"): each `0x0B` ORs
+                // `1u << (idx & 0x1F)` into hero `+0x578`, stops the hero, and opens
+                // `DEFAULT_BUSYDLG` mode 5 (`0..14`) or mode 6 (`>= 14`) by the last `0x0B`.
+                let mut bits = 0_u32;
+                let mut last = -1_i32;
+                for idx in tags.numbers("_0B") {
+                    bits |= opensacred_rules::portals::unlock_bit(idx);
+                    last = idx;
+                }
+                self.portals.push(crate::portals::Triggered {
+                    bits,
+                    mode: opensacred_rules::portals::mode_for(last),
+                });
+                Handled::Done
+            }
             "rnd_var" => {
                 if let (Some(name), [low, high, ..]) = (
                     tags.names("_01", variables).first(),
@@ -3801,6 +3831,7 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
         groups,
         autosaves,
         active,
+        portals,
         ..
     } = effects;
     world.write_message_batch(groups);
@@ -3810,6 +3841,9 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
     if let (Some(mut halt), Some(active)) = (world.get_resource_mut::<crate::pause::Halt>(), active)
     {
         halt.asked = Some(active);
+    }
+    if let Some(mut pending) = world.get_resource_mut::<crate::portals::Pending>() {
+        pending.0.extend(portals);
     }
     world.write_message_batch(particles);
     world.write_message_batch(knock_outs);
@@ -3928,6 +3962,7 @@ struct Queues<'w> {
     won: MessageWriter<'w, crate::rewards::QuestWon>,
     autosaves: Option<ResMut<'w, crate::saves::AutoSaves>>,
     halt: Option<ResMut<'w, crate::pause::Halt>>,
+    portals: Option<ResMut<'w, crate::portals::Pending>>,
 }
 
 impl Queues<'_> {
@@ -3965,6 +4000,9 @@ impl Queues<'_> {
         }
         if let (Some(halt), Some(active)) = (self.halt.as_mut(), effects.active) {
             halt.asked = Some(active);
+        }
+        if let Some(pending) = self.portals.as_mut() {
+            pending.0.extend(effects.portals);
         }
     }
 }

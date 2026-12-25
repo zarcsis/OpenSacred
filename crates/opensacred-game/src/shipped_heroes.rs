@@ -128,6 +128,8 @@ pub fn character(
         // The installation's heroes' sections `0xCE` hold no quest bit (docs/re/saves.md, "The
         // hero's quest bits").
         quest_bits: Default::default(),
+        // All shipped `.pax` files hold 0 at `0xC7` byte 943 (`+0x578`; docs/02 §9).
+        portals: 0,
     })
 }
 
