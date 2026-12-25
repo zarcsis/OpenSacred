@@ -1158,7 +1158,8 @@ fn answered(
 
 /// Saves the game into the selected row, named by its name's field (`0x71CC90`'s action 2): over
 /// its save, or into the first free slot from 1 for the empty row; the window closes and the game
-/// goes on (seen).
+/// goes on (seen). When the pre-menu picture capture started by Esc or S is still in flight, waits
+/// for it rather than saving prematurely or spawning a second capture over the saves window.
 fn save_selected(world: &mut World) {
     let empty = word(world.get_resource::<Texts>(), ("UI_SAVE_EMPTY", "<empty>"));
     let (Some(listing), Some(dir)) = (
@@ -1171,7 +1172,12 @@ fn save_selected(world: &mut World) {
         .save_of(listing.selected)
         .map_or_else(|| saves::free_slot(&dir), |save| save.stem.clone());
     let name = listing.name_field(&empty);
-    if let Err(e) = saves::save_in(world, &stem, &name) {
+    let pending_picture = world
+        .get_resource::<crate::save_picture::Taken>()
+        .is_some_and(crate::save_picture::Taken::pending);
+    if pending_picture || saves::saving(world) {
+        saves::wait_for_picture(world, stem, name);
+    } else if let Err(e) = saves::save_in(world, &stem, &name) {
         warn!("saves window: {e:#}");
     }
     if let Some(mut play) = world.get_resource_mut::<NextState<Play>>() {
@@ -1709,5 +1715,64 @@ mod tests {
         press_s(&mut app);
         assert!(app.world().resource::<Asked>().0);
         assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+    }
+
+    #[test]
+    fn save_selected_waits_for_in_flight_capture_without_spawning_a_second_screenshot() {
+        use bevy::render::view::screenshot::Screenshot;
+
+        let dir = std::env::temp_dir().join(format!(
+            "opensacred-saves-window-picture-wait-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut world, saves_dir) = saves::tests::saveable_world(&dir);
+
+        // Simulate Esc/S starting a capture before the saves window opens.
+        let target = crate::save_picture::take_in(&mut world);
+        assert_eq!(target, 1);
+        assert!(world.resource::<crate::save_picture::Taken>().pending());
+        let shots_before = world
+            .query_filtered::<Entity, With<Screenshot>>()
+            .iter(&world)
+            .count();
+        assert_eq!(shots_before, 1);
+
+        world.insert_resource(Listing {
+            mode: Mode::Save,
+            quick: None,
+            saves: Vec::new(),
+            place: 0,
+            selected: 1,
+            pattern: "dd/MM/yyyy".to_owned(),
+            typed: Some("BeforeMenu".to_owned()),
+        });
+
+        // Clicking Save while capture is still in flight queues the save without writing yet or
+        // spawning a second Screenshot over the saves window.
+        save_selected(&mut world);
+        assert!(saves::saving(&world));
+        let path = saves_dir.join("GAME01.sav");
+        assert!(!path.is_file());
+        let shots_after = world
+            .query_filtered::<Entity, With<Screenshot>>()
+            .iter(&world)
+            .count();
+        assert_eq!(shots_after, 1);
+
+        // Once the in-flight capture finishes, `waited` writes GAME01.sav with `picture.png`.
+        let sample = crate::save_picture::Picture::sample(&vec![128; 16 * 12 * 4], 16, 12).unwrap();
+        {
+            let mut taken = world.resource_mut::<crate::save_picture::Taken>();
+            taken.picture = Some(sample.clone());
+            taken.count = target;
+        }
+        saves::tests::flush_waited(&mut world);
+        assert!(!saves::saving(&world));
+        assert!(path.is_file());
+        let archive = opensacred_data::archive::Archive::open(&path).unwrap();
+        assert_eq!(archive.read("picture.png").unwrap().unwrap(), sample.0);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

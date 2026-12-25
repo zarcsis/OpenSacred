@@ -61,6 +61,7 @@
 //! ([`slots`]) and erases one ([`erase`]). The character of a hero of the heroes' folder is put
 //! on the hero of a new game once it stands, at full health ([`Chosen`], #2552, #4192, #4193).
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -2282,68 +2283,114 @@ enum Waits {
     Named { stem: String, name: String },
 }
 
-/// The save waiting for its picture, the pictures taken as it began to wait, and the frames it
-/// has waited.
+/// One save queued behind a screenshot capture ([`Waiting`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Pending {
+    save: Waits,
+    target: u32,
+    frames: u32,
+}
+
+/// Saves waiting for their pictures, in the order they were requested ([`picture_first`],
+/// [`wait_for_picture`]).
 #[derive(Resource, Default)]
-pub(crate) struct Waiting(Option<(Waits, u32, u32)>);
+pub(crate) struct Waiting(VecDeque<Pending>);
 
 impl Waiting {
-    /// Whether a save waits for its picture, which the console stands aside for (#4019).
+    /// Whether any save waits for its picture, which the console stands aside for (#4019).
     pub(crate) fn waits(&self) -> bool {
-        self.0.is_some()
+        !self.0.is_empty()
     }
 }
 
 /// The frames a save waits for its picture at most, after which it saves with the last taken.
 const PICTURE_WAIT: u32 = 30;
 
-/// Takes the save's picture, and has `save` wait for it ([`waited`]).
+/// Takes a fresh picture and queues `save` behind it ([`waited`]).
 fn picture_first(world: &mut bevy::prelude::World, save: Waits) {
-    let since = world
-        .get_resource::<crate::save_picture::Taken>()
-        .map_or(0, |taken| taken.count);
-    crate::save_picture::take_in(world);
-    world.resource_mut::<Waiting>().0 = Some((save, since, 0));
+    let target = crate::save_picture::take_in(world);
+    world.init_resource::<Waiting>();
+    world.resource_mut::<Waiting>().0.push_back(Pending {
+        save,
+        target,
+        frames: 0,
+    });
 }
 
-/// Saves the save that waited, once its picture is taken or it has waited long enough.
+/// Queues a saves-window save behind an already in-flight capture (from Esc or S) without spawning
+/// a second screenshot over the open saves window ([`waited`]).
+pub(crate) fn wait_for_picture(world: &mut bevy::prelude::World, stem: String, name: String) {
+    let target = world
+        .get_resource::<crate::save_picture::Taken>()
+        .map_or(0, |taken| taken.requested);
+    world.init_resource::<Waiting>();
+    world.resource_mut::<Waiting>().0.push_back(Pending {
+        save: Waits::Named { stem, name },
+        target,
+        frames: 0,
+    });
+}
+
+/// Saves each queued save whose picture has arrived or waited long enough, in order.
 fn waited(world: &mut bevy::prelude::World) {
-    let Some((save, since, frames)) = world.resource_mut::<Waiting>().0.take() else {
-        return;
-    };
     let taken = world
         .get_resource::<crate::save_picture::Taken>()
         .map_or(0, |taken| taken.count);
-    if taken <= since && frames < PICTURE_WAIT {
-        world.resource_mut::<Waiting>().0 = Some((save, since, frames + 1));
-        return;
-    }
-    match save {
-        Waits::Quick => {
-            if let Err(e) = save_in(world, QUICK_FILE, QUICK_SAVE) {
-                warn!("saves: the quick save: {e:#}");
+    let mut ready = Vec::new();
+    {
+        let mut waiting = world.resource_mut::<Waiting>();
+        while let Some(front) = waiting.0.front() {
+            if taken >= front.target || front.frames >= PICTURE_WAIT {
+                if let Some(pending) = waiting.0.pop_front() {
+                    ready.push(pending.save);
+                }
+            } else {
+                break;
             }
         }
-        Waits::Auto(number) => autosave_now(world, number),
-        Waits::Named { stem, name } => {
-            if let Err(e) = save_in(world, &stem, &name) {
-                warn!("saves: {name}: {e:#}");
+        for pending in &mut waiting.0 {
+            pending.frames += 1;
+        }
+    }
+    for save in ready {
+        match save {
+            Waits::Quick => {
+                if let Err(e) = save_in(world, QUICK_FILE, QUICK_SAVE) {
+                    warn!("saves: the quick save: {e:#}");
+                }
+            }
+            Waits::Auto(number) => autosave_now(world, number),
+            Waits::Named { stem, name } => {
+                if let Err(e) = save_in(world, &stem, &name) {
+                    warn!("saves: {name}: {e:#}");
+                }
             }
         }
     }
 }
 
-/// Drops the save that waits for its picture as its game is left (a load, the main menu), which
-/// would otherwise save the game that comes next under its name.
-fn leave(mut waiting: ResMut<Waiting>) {
-    if let Some((save, _, _)) = waiting.0.take() {
-        warn!("saves: {save:?} left unsaved, its game left before its picture came");
+/// Drops pending saves, queued script autosaves, and unconsumed quick save/load requests as the
+/// game is left (a load, the main menu), matching the original clearing `+0x54` bits `0x3C0` on
+/// load (`0x61B6F0`; docs/re/saves.md, "What a load puts back").
+fn leave(
+    mut waiting: ResMut<Waiting>,
+    mut auto_saves: ResMut<AutoSaves>,
+    mut asked: ResMut<Asked>,
+) {
+    for pending in waiting.0.drain(..) {
+        warn!(
+            "saves: {:?} left unsaved, its game left before its picture came",
+            pending.save
+        );
     }
+    auto_saves.0.clear();
+    asked.0 = None;
 }
 
-/// Forgets a load that did not get as far as its game (the menu again before its hero stood), so
-/// that no later game takes its hero or its scripts.
-fn forget(mut commands: Commands) {
+/// Forgets a load that did not get as far as its game (the menu again before its hero stood),
+/// along with any queued script autosaves or quick save/load requests, so that no later game
+/// takes them.
+fn forget(mut commands: Commands, mut auto_saves: ResMut<AutoSaves>, mut asked: ResMut<Asked>) {
     commands.remove_resource::<Restore>();
     commands.remove_resource::<Resuming>();
     commands.insert_resource(Held(false));
@@ -2352,6 +2399,8 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<Resume>();
     commands.remove_resource::<drops::Again>();
     commands.remove_resource::<Filling>();
+    auto_saves.0.clear();
+    asked.0 = None;
 }
 
 /// The saves: a loaded game's hero and world put back, a chosen hero's import, the quick save
@@ -2568,11 +2617,15 @@ pub(crate) mod tests {
         assert!(app.world().resource::<Asked>().0.is_none());
 
         // Pending waited save still drains while modal holds control.
-        app.insert_resource(crate::save_picture::Taken {
-            count: 2,
-            picture: None,
-        });
-        app.world_mut().resource_mut::<Waiting>().0 = Some((Waits::Auto(30000), 1, 0));
+        app.insert_resource(crate::save_picture::Taken::for_test(2, None));
+        app.world_mut()
+            .resource_mut::<Waiting>()
+            .0
+            .push_back(Pending {
+                save: Waits::Auto(30000),
+                target: 2,
+                frames: 0,
+            });
         app.update();
         assert!(!app.world().resource::<Waiting>().waits());
 
@@ -2581,6 +2634,94 @@ pub(crate) mod tests {
         app.update();
         press(&mut app, &[KeyCode::F9]);
         assert!(app.world().resource::<Waiting>().waits());
+    }
+
+    /// Builds a minimal saveable `World` backed by a temporary `SettingsFile` directory, returning
+    /// its `saves/` directory.
+    pub(crate) fn saveable_world(dir: &Path) -> (bevy::prelude::World, PathBuf) {
+        let (settings_file, _) =
+            crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
+        let saves_dir = directory(Some(&settings_file)).unwrap();
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(settings_file);
+        world.insert_resource(crate::save_picture::Taken::default());
+        world.insert_resource(Waiting::default());
+        world.insert_resource(crate::fight::Experience::default());
+        world.insert_resource(Clock::default());
+        world.insert_resource(arts::HeroArts::default());
+        world.insert_resource(Pack::default());
+        world.insert_resource(crate::seed::Game(0));
+        world.insert_resource(crate::npcs::Npcs::bare(&[]));
+        world.insert_non_send(crate::scripts::Live::for_test_quests(
+            opensacred_rules::quests::Quests::default(),
+        ));
+        world.spawn((
+            Body::standing(),
+            Transform::default(),
+            crate::fight::Base(opensacred_rules::fight::Base::default()),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        (world, saves_dir)
+    }
+
+    /// Runs `waited` once on `world`, for tests outside `saves`.
+    pub(crate) fn flush_waited(world: &mut bevy::prelude::World) {
+        waited(world);
+    }
+
+    #[test]
+    fn leave_and_forget_each_clear_queued_autosaves_and_asked() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        // Test `leave` independently of `forget`.
+        let mut leave_world = bevy::prelude::World::new();
+        leave_world.insert_resource(Waiting::default());
+        leave_world.insert_resource(AutoSaves(vec![30001]));
+        leave_world.insert_resource(Asked(Some(Quick::Save)));
+        leave_world.run_system_once(leave).unwrap();
+        assert!(leave_world.resource::<AutoSaves>().0.is_empty());
+        assert!(leave_world.resource::<Asked>().0.is_none());
+
+        // Test `forget` independently of `leave`.
+        let mut forget_world = bevy::prelude::World::new();
+        forget_world.insert_resource(AutoSaves(vec![30002]));
+        forget_world.insert_resource(Asked(Some(Quick::Load)));
+        forget_world.run_system_once(forget).unwrap();
+        assert!(forget_world.resource::<AutoSaves>().0.is_empty());
+        assert!(forget_world.resource::<Asked>().0.is_none());
+    }
+
+    #[test]
+    fn picture_first_queues_overlapping_saves_and_dispatches_both_when_captures_arrive() {
+        let dir = scratch("overlapping-waits");
+        let (mut world, saves_dir) = saveable_world(&dir);
+
+        picture_first(&mut world, Waits::Quick);
+        picture_first(&mut world, Waits::Auto(30000));
+        assert_eq!(world.resource::<Waiting>().0.len(), 2);
+
+        // First capture arrives: Quick writes GAME00.zip while Auto(30000) stays queued.
+        world.resource_mut::<crate::save_picture::Taken>().count = 1;
+        waited(&mut world);
+        assert!(
+            saves_dir
+                .join(format!("{QUICK_FILE}.{EXTENSION}"))
+                .is_file()
+        );
+        assert!(!saves_dir.join(format!("GAME01.{EXTENSION}")).is_file());
+        assert_eq!(world.resource::<Waiting>().0.len(), 1);
+
+        // Second capture arrives: Auto(30000) writes GAME01.zip and queue drains.
+        world.resource_mut::<crate::save_picture::Taken>().count = 2;
+        waited(&mut world);
+        assert!(saves_dir.join(format!("GAME01.{EXTENSION}")).is_file());
+        assert!(!world.resource::<Waiting>().waits());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

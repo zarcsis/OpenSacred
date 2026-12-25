@@ -13,7 +13,7 @@
 use std::io::Cursor;
 
 use anyhow::{Context, Result, ensure};
-use bevy::prelude::{App, Commands, On, Plugin, ResMut, Resource, World, warn};
+use bevy::prelude::{App, Commands, On, OnExit, Plugin, ResMut, Resource, World, warn};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use serde::{Deserialize, Serialize};
 
@@ -174,26 +174,75 @@ fn png(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The last picture taken, and how many have been taken, which a save waiting for its picture
-/// counts on.
+/// The last picture taken, how many captures have completed, how many have been requested in this
+/// game, and the game's generation, which discards late captures from an exited game.
 #[derive(Resource, Default)]
 pub struct Taken {
     pub picture: Option<Picture>,
     pub count: u32,
+    pub requested: u32,
+    generation: u64,
+}
+
+impl Taken {
+    /// Whether a capture requested in this game has not arrived yet.
+    pub fn pending(&self) -> bool {
+        self.requested > self.count
+    }
+
+    /// Clears the picture and invalidates any capture still in flight from an exited game.
+    fn clear(&mut self) {
+        self.picture = None;
+        self.requested = self.count;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Constructs [`Taken`] with an explicit completion count and picture for unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test(count: u32, picture: Option<Picture>) -> Self {
+        Self {
+            picture,
+            count,
+            requested: count,
+            generation: 0,
+        }
+    }
 }
 
 /// Takes the window's next frame as the save's picture ([`Taken`]).
 pub fn take(commands: &mut Commands) {
-    commands.spawn(Screenshot::primary_window()).observe(taken);
+    commands.queue(|world: &mut World| {
+        take_in(world);
+    });
 }
 
-/// Takes the window's next frame as the save's picture, from a system of the whole world.
-pub fn take_in(world: &mut World) {
-    world.spawn(Screenshot::primary_window()).observe(taken);
+/// Takes the window's next frame as the save's picture, from a system of the whole world,
+/// returning the [`Taken::count`] target at which this capture completes.
+pub fn take_in(world: &mut World) -> u32 {
+    let (target, generation) = match world.get_resource_mut::<Taken>() {
+        Some(mut taken) => {
+            taken.requested += 1;
+            (taken.requested, taken.generation)
+        }
+        None => (1, 0),
+    };
+    world.spawn(Screenshot::primary_window()).observe(
+        move |captured: On<ScreenshotCaptured>, taken: Option<ResMut<Taken>>| {
+            taken_of(captured, taken, generation);
+        },
+    );
+    target
 }
 
-/// The frame captured, made the picture into [`Taken`].
-fn taken(captured: On<ScreenshotCaptured>, mut taken: ResMut<Taken>) {
+/// The frame captured, made the picture into [`Taken`] unless the game that requested it has
+/// already been left.
+fn taken_of(captured: On<ScreenshotCaptured>, taken: Option<ResMut<Taken>>, generation: u64) {
+    let Some(mut taken) = taken else {
+        return;
+    };
+    if taken.generation != generation {
+        return;
+    }
     let picture = captured
         .image
         .clone()
@@ -207,12 +256,19 @@ fn taken(captured: On<ScreenshotCaptured>, mut taken: ResMut<Taken>) {
     taken.count += 1;
 }
 
+/// Clears [`Taken`] as the game is left so no previous game's picture or late readback leaks into
+/// the next game.
+fn clear(mut taken: ResMut<Taken>) {
+    taken.clear();
+}
+
 /// The saves' pictures.
 pub struct SavePicturePlugin;
 
 impl Plugin for SavePicturePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Taken>();
+        app.init_resource::<Taken>()
+            .add_systems(OnExit(crate::game::AppState::InGame), clear);
     }
 }
 
@@ -330,5 +386,70 @@ mod tests {
         let words = Picture([0x0F, 0xF0].repeat(128 * 96));
         assert!(words.rgba().is_err());
         assert!(words.shown((360, 270)).is_err());
+    }
+
+    #[test]
+    fn exiting_in_game_clears_taken_picture_and_ignores_late_captures() {
+        use bevy::asset::RenderAssetUsages;
+        use bevy::image::Image;
+        use bevy::prelude::NextState;
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        use bevy::state::app::AppExtStates;
+
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            SavePicturePlugin,
+        ))
+        .init_state::<crate::game::AppState>();
+        app.world_mut()
+            .resource_mut::<NextState<crate::game::AppState>>()
+            .set(crate::game::AppState::InGame);
+        app.update();
+
+        // Populate a picture and spawn a capture that has not completed yet before leaving InGame.
+        let sample = Picture::sample(&frame(16, 12, |_, _| [10, 20, 30]), 16, 12).unwrap();
+        app.world_mut().resource_mut::<Taken>().picture = Some(sample);
+        let target = take_in(app.world_mut());
+        assert_eq!(target, 1);
+        assert!(app.world().resource::<Taken>().pending());
+        let shot = app
+            .world_mut()
+            .query_filtered::<bevy::prelude::Entity, bevy::prelude::With<Screenshot>>()
+            .single(app.world())
+            .unwrap();
+
+        // Transition InGame -> Menu: picture clears and pending capture is invalidated.
+        app.world_mut()
+            .resource_mut::<NextState<crate::game::AppState>>()
+            .set(crate::game::AppState::Menu);
+        app.update();
+        let after_exit = app.world().resource::<Taken>();
+        assert!(after_exit.picture.is_none());
+        assert!(!after_exit.pending());
+        let count_after_exit = after_exit.count;
+
+        // A late ScreenshotCaptured from the exited game must be ignored.
+        let late = Image::new(
+            Extent3d {
+                width: 16,
+                height: 12,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            frame(16, 12, |_, _| [200, 100, 50]),
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        app.world_mut()
+            .entity_mut(shot)
+            .trigger(|entity| ScreenshotCaptured {
+                entity,
+                image: late,
+            });
+        let after_late = app.world().resource::<Taken>();
+        assert!(after_late.picture.is_none());
+        assert_eq!(after_late.count, count_after_exit);
     }
 }
