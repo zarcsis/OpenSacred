@@ -318,6 +318,9 @@ pub fn fill(
 /// Takes the item in the socket `index` of `item` out, as the smith's window's press on a filled
 /// socket does (`0x6A27B0`): every socket of `item` emptied, each item's values off it again
 /// (`0x5C0430`, which clears the list), and the item of `index` given back, the others lost.
+/// Emptying `item.socketed` leaves `item` priced by its own values again and keeps its true level
+/// instead of `0x5C0430`'s lossy level inverse (docs/decisions/items.md, "Emptied sockets priced
+/// anew", "Emptied sockets keep their item's level").
 pub fn take_out(item: &mut Dropped, index: usize) -> Option<Dropped> {
     std::mem::take(&mut item.socketed)
         .into_iter()

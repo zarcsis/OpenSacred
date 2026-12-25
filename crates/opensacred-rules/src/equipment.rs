@@ -366,6 +366,8 @@ pub fn class_bit(hero: u32) -> u32 {
 /// The level an item of the item's level `level` asks (`0x5D3AB0`, `0x5D4973`):
 /// `⌊max((level + 9)·0.8 − 8.5, 1)⌋` (docs/re/items.md, "The level an item asks", #1303).
 pub fn asked_level(level: u32) -> u32 {
+    // Not followed (#6410): read MinLevelFactor from Balance instead of hardcoding 0.8 (and
+    // 216/MinLevelFactor = 270).
     let asked = ((f64::from(level) + 9.0) * 0.8 - 8.5).max(1.0);
     #[expect(
         clippy::cast_possible_truncation,

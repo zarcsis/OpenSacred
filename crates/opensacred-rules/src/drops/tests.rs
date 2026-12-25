@@ -173,8 +173,8 @@ fn a_derived_type_is_listed_with_its_roots_entry_and_shows_its_model() {
     assert!(catalogue.records[&2100].limits.is_none());
 }
 
-/// The unique sword 1712's record as its file holds it: the physical damage 23 to 35, the magic
-/// 16 to 25, `A` 50, the levels 6 and 10 (docs/re/items.md, "The sword 1712 raised").
+/// The unique dagger 1712's record as its file holds it: the physical damage 23 to 35, the magic
+/// 16 to 25, `A` 50, the levels 6 and 10 (docs/re/items.md, "The dagger 1712 raised").
 fn sword_1712() -> Weapon {
     let mut sword = weapon(DAGGER, 0);
     let words = &mut sword.words_84;
@@ -242,8 +242,8 @@ fn a_unique_is_raised_from_the_level_the_load_works_out() {
         )
         .unwrap()
     };
-    // At the hero's level 14 the sword stays at 30, its values times 50 over 49.5; at 40 it
-    // rises to 45, times 68.75 over 49.5 (docs/re/items.md, "The sword 1712 raised").
+    // At the hero's level 14 the dagger stays at 30, its values times 50 over 49.5; at 40 it
+    // rises to 45, times 68.75 over 49.5 (docs/re/items.md, "The dagger 1712 raised").
     for (hero, level, damage, attack) in [
         (14, 30, [[23.0, 35.0], [16.0, 25.0]], 51.0),
         (40, 45, [[32.0, 49.0], [22.0, 35.0]], 69.0),

@@ -32,8 +32,8 @@ pub struct Sockets {
     /// word 38): the item maker's table of the sockets and the effects (`0x440470`), which the
     /// families' own lists of `scripts\waffenmod.txt` would come first in, a file not shipped.
     most: Vec<(u8, u32)>,
-    /// Each family's whole list of the table: its records after the first, the effects' ranges
-    /// that the quality pass may give (`0x440470`, #2267).
+    /// Each family's whole list of the table (`0x440470`), including its leading `(−1, −1, n)`
+    /// socket-count record followed by the effect ranges that the quality pass may give.
     lists: Vec<(u8, Vec<[u32; 3]>)>,
     /// The quality pass's values ([`super::quality::Quality`]).
     pub quality: super::quality::Quality,

@@ -1,7 +1,7 @@
 //! The creatures' drops (#415; docs/re/items.md, "Drops"): as an NPC dies, a hostile creature
 //! killed by the living hero asks the rules for its drops (`opensacred_rules::drops`), and each
 //! drop becomes its item's model with its texture (`items.pak +0x70`, `+0x08`), thrown from the
-//! creature's place at the height 60 and flying by the rules (`opensacred_rules::drops::Flight`)
+//! creature's place at the world's height 0 and flying by the rules (`opensacred_rules::drops::Flight`)
 //! until it lies on the ground, where it stays until the hero picks it up (`pickup`, #911),
 //! wherever the hero goes, as the original's (#2871; one in flight out of the loaded sectors
 //! lands at the height 0, docs/decisions/items.md, "A drop's flight out of the loaded
@@ -91,8 +91,8 @@ pub struct Tables {
     set_pieces: HashMap<u8, Vec<u32>>,
 }
 
-/// The classes' bits of a record's word `+0x04`, which a made item keeps of its type's (`0x5D5080`,
-/// docs/re/items.md).
+/// The classes' bits of a record's word `+0x04`, which a made item keeps of its type's except for
+/// weapons, shields and rings (`0x5D5080`, docs/re/items.md, "The item maker `0x5D5080`").
 const CLASS_BITS: u32 = 0x00C0_003F;
 
 /// The bits of a record's word `+0x04` of the difficulty plus one that a made item was made on
@@ -594,12 +594,16 @@ impl Tables {
     /// scale, as the client works them out as it loads the types (seen: the set 1's arm
     /// protectors 4050 of the level 9, #1701; the sword 1712 of the level 30, #1709; the sword
     /// 1764 of 29 and the shield 1202 of 10, #2743), a potion's, a book's and a gold pile's as its
-    /// file holds it; with its sockets filled, at least theirs (`0x5C0810`, #1661).
+    /// file holds it; with its sockets filled, at least theirs (`0x5C0810`, #1661), and when
+    /// emptied, its own level again rather than `0x5C0430`'s lossy level inverse
+    /// (docs/decisions/items.md, "Emptied sockets keep their item's level").
     pub(crate) fn item_level(
         &self,
         dropped: &Dropped,
         rules: &opensacred_rules::fight::Rules,
     ) -> u32 {
+        // Not followed (#6414): 0x5D3AB0 forces category-28 runes to level 1, clears asked
+        // attributes (+0x15..+0x18), and clears skill (+0x1A) on types 1820 and 3268.
         let own = if self.worked_out(dropped) {
             opensacred_rules::fight::item_level(&self.own_values(dropped), rules)
         } else {
@@ -678,7 +682,8 @@ impl Tables {
     /// (`0x6A2B20`, #1662): the worth of its values with its sockets' (`0x5D3AB0` as the item
     /// maker or the socket's filling `0x5C0810` calls it), a made item's quality its maker's
     /// quality pass's (#2267) and its difficulty its maker's (#2807); its type's price otherwise,
-    /// its record's worth.
+    /// its record's worth. Emptied sockets price by the item's own values again rather than keeping
+    /// the last filled price (docs/decisions/items.md, "Emptied sockets priced anew").
     pub fn worth(&self, dropped: &Dropped) -> i64 {
         let record = self.record(dropped.item);
         if dropped.values.is_none() && dropped.socketed.is_empty() {
@@ -876,8 +881,8 @@ impl Tables {
         &self.catalogue
     }
 
-    /// The price of an item of type `item`, its record's (`+0x08`); 600, the default of
-    /// `0x5D3AB0`, for a type without a record.
+    /// The price of an item of type `item`, its record's (`+0x08`); 600 (`0x5D3D36`, the default
+    /// of `0x5D3AB0` for books of category 16) when absent from the table.
     pub(crate) fn price(&self, item: u32) -> i64 {
         self.prices.get(&item).copied().unwrap_or(DEFAULT_PRICE)
     }
@@ -912,7 +917,8 @@ impl Tables {
 #[derive(Resource)]
 struct Reading(Task<Result<Tables>>);
 
-/// The rolls of the drops and their flights.
+/// The rolls of the drops and their flights, from the game's own generator rather than the C
+/// library's `rand()` (docs/decisions/items.md, "Drops rolled by the game's generator").
 #[derive(Resource)]
 pub(crate) struct Dice(pub(crate) Rng);
 
@@ -1136,6 +1142,8 @@ pub(crate) fn lay_reward(
 /// Why a creature drops nothing as it dies (docs/re/items.md, "Who drops"), or `None` when it
 /// drops: not hostile to the hero, of the types 71 or 75; the hero dead.
 fn kept(mind: &ai::Mind, hero: Option<&Hero>) -> Option<&'static str> {
+    // Not followed (#6416): 0x533BA8 also drops nothing for a player's companion (+0x251 1..=16) or
+    // a creature of side 7 (+0x1F0 == 7).
     if hero.is_none() {
         Some("the hero is dead")
     } else if !mind.hostile() {
@@ -1217,6 +1225,8 @@ type Killer = (u32, (f32, bool), Option<(f32, [f32; 3])>);
 /// and no alchemy, the local hero's set 22 still counted (`0x559CA9`); none where another creature
 /// killed it, which drops nothing (`0x533BA8`, #630).
 fn killer(dies: &Dies, heros: Killer) -> Option<(bool, Killer)> {
+    // Not followed (#6417): 0x533BA8 counts a killer with +0x1F4 bit 0x40000 (Mind::turned) or
+    // type 71 with side 7 as the local hero.
     if !dies.by_creature {
         Some((true, heros))
     } else if dies.by_follower {
@@ -1451,8 +1461,8 @@ pub(crate) struct Jump(pub(crate) Entity);
 /// Starts the jump of each item that found no room ([`Jump`]): on its ground there on the hero's
 /// level, raised 40 to 70, straight up and spinning ([`Flight::jumped`]), marked as the hero's
 /// (`+0xB0` bit `0x8000000`), so that where it lands out of the hero's reach it is moved to the
-/// hero ([`fly`]). It jumps once a take, where the original's take runs again as the clip goes on
-/// and starts it anew (**hypothesis**, docs/re/items.md, "Without room").
+/// hero ([`fly`]). It jumps once per pick-up clip rather than restarting repeatedly while the
+/// clip plays (docs/decisions/items.md, "No-room item jumps once per pick-up clip").
 fn jump(
     mut commands: Commands,
     mut jumps: MessageReader<Jump>,
@@ -1921,7 +1931,8 @@ fn piles_from_hits(
 }
 
 /// Flies each drop a frame on by the world's time, on the screen or off it (`0x44DFE0`;
-/// docs/decisions/items.md, "Drops fly by the world's time"): it rises and falls about where it
+/// docs/decisions/items.md, "Drops fly by the world's time", "A drop's flight out of the loaded
+/// sectors"): it rises and falls about where it
 /// was thrown, its velocity along the ground turning back at every frame as the original's
 /// (#478), and lies at the height a creature stands at there; the gold piles and the runes stay
 /// upright. The hero's marked item that lands out of its reach ([`out_of_reach`]) is moved to the

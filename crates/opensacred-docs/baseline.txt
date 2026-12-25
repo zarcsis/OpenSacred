@@ -4,7 +4,6 @@ path crates/opensacred-game/src/remote.rs 1
 path crates/opensacred-game/src/sfx.rs 1
 path docs/10-game-tools.md 1
 row docs/decisions/drawing.md 11
-row docs/decisions/items.md 3
 row docs/decisions/models.md 11
 row docs/decisions/spawning.md 2
 address crates/opensacred-convert/src/idle_noises.rs 2
@@ -35,7 +34,7 @@ address crates/opensacred-game/src/creature_casts/balls.rs 1
 address crates/opensacred-game/src/creature_casts/hero_spells.rs 2
 address crates/opensacred-game/src/creature_casts/pseudo.rs 2
 address crates/opensacred-game/src/dragon_fires.rs 1
-address crates/opensacred-game/src/drops.rs 5
+address crates/opensacred-game/src/drops.rs 4
 address crates/opensacred-game/src/dwarf_armours.rs 2
 address crates/opensacred-game/src/dwarf_burrows.rs 3
 address crates/opensacred-game/src/dwarf_greeds.rs 1
@@ -177,7 +176,7 @@ address crates/opensacred-rules/src/spells/dwarf.rs 3
 address crates/opensacred-rules/src/spells/mage.rs 1
 address crates/opensacred-rules/src/spells/wood_elf.rs 5
 address crates/opensacred-rules/src/trade/stock.rs 10
-address crates/opensacred-rules/src/trade/worth.rs 6
+address crates/opensacred-rules/src/trade/worth.rs 5
 address crates/opensacred-rules/src/undead.rs 6
 phrasing crates/opensacred-convert/src/build.rs 5
 phrasing crates/opensacred-convert/src/dead.rs 2
@@ -237,9 +236,8 @@ phrasing docs/re/drawing.md 75
 phrasing docs/re/equipment.md 18
 phrasing docs/re/horses.md 41
 phrasing docs/re/inventory.md 71
-phrasing docs/re/items.md 98
 phrasing docs/re/liquids.md 6
-phrasing docs/re/maps.md 33
+phrasing docs/re/maps.md 31
 phrasing docs/re/menus.md 39
 phrasing docs/re/motions.md 49
 phrasing docs/re/movies.md 1
@@ -372,9 +370,9 @@ line docs/re/equipment.md 11
 line docs/re/fight.md 203
 line docs/re/horses.md 28
 line docs/re/inventory.md 59
-line docs/re/items.md 78
+line docs/re/items.md 43
 line docs/re/liquids.md 1
-line docs/re/maps.md 35
+line docs/re/maps.md 34
 line docs/re/menus.md 35
 line docs/re/motions.md 45
 line docs/re/movies.md 1
@@ -401,7 +399,7 @@ seen docs/re/effects.md 27
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 22
 seen docs/re/inventory.md 35
-seen docs/re/items.md 28
+seen docs/re/items.md 8
 seen docs/re/maps.md 22
 seen docs/re/menus.md 35
 seen docs/re/motions.md 26

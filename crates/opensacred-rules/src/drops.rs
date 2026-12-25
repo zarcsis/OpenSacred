@@ -509,6 +509,8 @@ impl Rules {
 
     /// The rules of the balance `balance`, the original's values where it lacks them.
     pub fn of(balance: Option<&Balance>) -> Self {
+        // Not followed (#6418): 0x533BA8 reads DropAll from Balance (0 on file) and throws up to
+        // three held items via 0x4E9900 when R(0, 1000) < DropAll.
         let default = Self::default();
         let Some(b) = balance else {
             return default;
@@ -764,6 +766,8 @@ impl Rules {
     /// champion, times `(100 + v(s))/100` of the killer's treasure `s`,
     /// `v(s) = 10 + 180·(1 − 1/(1 + (s − 1)/100))` from 1 on (`0x565D70`), truncated at each step.
     pub fn chance(&self, rank: Rank, treasure: u32) -> u32 {
+        // Not followed (#6419): in a network game for a player's kill, multiply P by
+        // 1 + n * MPThrowfactor for up to 4 party members within 1,500.
         let mut p = whole(self.chance);
         // Of the champion's mark (`+0x2B8` bit `0x40`), not a champion's levelling alone (#621).
         if matches!(rank, Rank::Boss | Rank::Champion) {
@@ -1427,8 +1431,9 @@ impl Catalogue {
     /// most 3) and at most the level, whose word 40 is at most the quality and whose record's
     /// levels lie below the held level plus the jitter, of the kind asked if any; of the types
     /// with class bits, those of the class asked; no unique of a word 38 of 29. Then one at
-    /// random: with a class asked, in one case of two among those of its bit or of none; else, in
-    /// one case of two, the first of up to three draws that the hero can wear.
+    /// random: with a class asked, in one case of two drawn evenly among those of its bit or of
+    /// none (docs/decisions/items.md, "Drops' class choice drawn evenly"); else, in one case of
+    /// two, the first of up to three draws that the hero can wear.
     pub fn choose(&self, wanted: Wanted, hero: &Hero, dice: &mut impl Dice) -> Option<u32> {
         let Wanted {
             category,
@@ -2089,6 +2094,8 @@ impl Dropping<'_> {
     /// `R(lo, hi)` at the creature's level plus `R(0, jitter)`, `p` halved after, doubled on a
     /// miss; `lo` and `hi` halved after each round, at least 1.
     fn treasure(&mut self, [p, lo, hi, jitter]: [u32; 4], dice: &mut impl Dice) -> Vec<Dropped> {
+        // Not followed (#6421): 0x5516B0 throws boss treasure items with 10*R(-150, 150) along x
+        // and y, twice death drops' spread.
         let mut out = Vec::new();
         for _ in 0..8 {
             out.extend(self.forced_call(TREASURE_GOLD, dice));
@@ -2927,13 +2934,15 @@ impl Flight {
     /// times `dt`; the velocity loses a tenth of itself along the ground and 290.81 along the
     /// height, times `dt`. Its velocity along the ground then turns back where the client's test
     /// of the cell it moves to (`0x636890`) fails, which it does at every frame of a drop's flight
-    /// (seen in the original, #478; **seen**, #1932: the test answered 0 at every frame of a
-    /// death's drops and 1 at those of a warrior's heads thrown off, why not read), so that the
-    /// drop rises and falls within a unit of where it was thrown while a part thrown off flies on
-    /// ([`Flight::turns`]); below the height its point
+    /// because `0x44D520` returns before the model loads, leaving `+0x7C..+0x84` zeroed (whereas a
+    /// skeleton warrior's head loads its model first at `0x550580`; docs/re/items.md, "On the
+    /// ground"), so that the drop rises and falls within a unit of where it was thrown while a
+    /// part thrown off flies on ([`Flight::turns`]); below the height its point
     /// stands at (`ground`, `0x449950`) it lies there without a velocity; it rests once each
     /// velocity is below 1 and it lies within 1 of the ground.
     pub fn step(&mut self, dt: f32, ground: impl Fn(f32, f32) -> f32) {
+        // Not followed (#6420): 0x44DFE0 reverses x/y velocity when the next cell fails
+        // walkability (0x636890), rather than a fixed turns flag.
         if self.resting {
             return;
         }
