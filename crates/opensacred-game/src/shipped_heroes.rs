@@ -89,8 +89,7 @@ pub fn character(
     hero.base(&mut base);
     let experience = hero.experience();
     let skills = crate::fight::hero_skills(&base, experience.level, &Default::default());
-    let arts =
-        crate::arts::HeroArts::new_game(assets, kind, &saved.hero.arts, skills, balance).arts;
+    let arts = crate::arts::HeroArts::of_hero(assets, kind, &saved.hero.arts, skills, balance).arts;
     let mut pack = Pack::default();
     hero.pack(&mut pack, tables);
     let mut wins = crate::statistics::Wins::default();
@@ -452,7 +451,7 @@ mod tests {
                     socketed: Vec::new(),
                     name: 0,
                 }],
-                // The second taught by a rune, which a new game drops.
+                // A hero file keeps every art entry regardless of `TAUGHT` (bit 0) (`0x585260`).
                 arts: vec![art(1080, 0), art(1081, 1)],
                 art_slots: vec![(3, 1080), (0, 0), (0, 0), (0, 0), (0, 0)],
                 ..HeroEntry::default()
@@ -487,7 +486,7 @@ mod tests {
             (&saved.hero.stats.skills[..], &saved.hero.stats.bases[..])
         );
         let arts: Vec<u16> = character.arts.entries.iter().map(|e| e.art).collect();
-        assert_eq!(arts, [1080]);
+        assert_eq!(arts, [1080, 1081]);
         assert_eq!(
             (character.slots.arts[0], character.selected),
             (Some(1080), None)

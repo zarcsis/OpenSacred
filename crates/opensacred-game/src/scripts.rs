@@ -2073,12 +2073,25 @@ impl Host for Recorder<'_> {
             };
         }
         // An autosave (121, `0x4AC740`; #1989): its number, a field of the tags `0x16`, `0x1D` or
-        // `0x1E`, the last read, where not 0, whose text the engine names the save by.
+        // `0x1E`, the last read in record stream order, where not 0, whose text the engine names
+        // the save by.
         if name == "auto_save" {
-            let number = ["_16", "_1D", "_1E"]
-                .into_iter()
-                .filter_map(|tag| tags.numbers(tag).last().copied())
-                .next_back();
+            let last_tag = tags
+                .tag_list(opensacred_data::luau::ORDER)
+                .and_then(|order| {
+                    order
+                        .into_iter()
+                        .rfind(|tag| matches!(tag, 0x16 | 0x1D | 0x1E))
+                });
+            let number = match last_tag {
+                Some(0x16) => tags.numbers("_16").last().copied(),
+                Some(0x1D) => tags.numbers("_1D").last().copied(),
+                Some(0x1E) => tags.numbers("_1E").last().copied(),
+                _ => ["_16", "_1D", "_1E"]
+                    .into_iter()
+                    .filter_map(|tag| tags.numbers(tag).last().copied())
+                    .next_back(),
+            };
             if ran.is_empty()
                 && let Some(number) = number.and_then(|n| u32::try_from(n).ok())
                 && number != 0
@@ -3231,14 +3244,20 @@ impl Tags<'_> {
                 .find(|&&(tag, _)| tag == key)
                 .map(|&(_, set)| set)
             {
-                let Operand::Number(n) = operand else {
-                    return Handled::Unknown;
+                let items: &[Operand] = match operand {
+                    Operand::List(list) if !list.is_empty() => list.as_slice(),
+                    one => std::slice::from_ref(one),
                 };
-                let Some(n) = int(*n) else {
-                    return Handled::Unknown;
-                };
-                if state.quest_bits.holds(difficulty, n) != wanted {
-                    return Handled::Answer(false);
+                for item in items {
+                    let Operand::Number(n) = item else {
+                        return Handled::Unknown;
+                    };
+                    let Some(n) = int(*n) else {
+                        return Handled::Unknown;
+                    };
+                    if state.quest_bits.holds(difficulty, n) != wanted {
+                        return Handled::Answer(false);
+                    }
                 }
                 continue;
             }

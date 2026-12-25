@@ -1466,8 +1466,8 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// A template's entry, as the hero's loader reads it (`0x585C60`); none of a table but the
-    /// two.
+    /// A template's or hero file's entry, as the hero's disk loader reads it (`0x585260`); none
+    /// of a table but the two.
     pub fn of_template(art: &HeroArt) -> Option<Self> {
         Some(Self {
             table: Table::of_number(art.table)?,
@@ -1879,6 +1879,17 @@ impl Arts {
         };
         arts.recompute(context);
         arts
+    }
+
+    /// A saved hero file's arts (`0x6058A0` → `0x54B3D0` → `0x585260`; docs/re/saves.md, "What a
+    /// template holds beside it"): retains every entry regardless of [`TAUGHT`] (bit 0) and
+    /// recomputes their times ([`Self::recompute`]).
+    pub fn of_hero(arts: &[HeroArt], context: &Context<'_>) -> Self {
+        let mut loaded = Self {
+            entries: arts.iter().filter_map(Entry::of_template).collect(),
+        };
+        loaded.recompute(context);
+        loaded
     }
 
     /// The arts' part of the stats' recomputation (`0x5796A0`): every time by its record

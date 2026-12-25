@@ -331,6 +331,7 @@ pub(crate) fn saved_objects(world: &mut World) -> Vec<SavedSpellObject> {
         saved
     }));
     let mut fires = world.query::<(
+        Entity,
         &DemonFire,
         Option<&Fades>,
         (
@@ -339,14 +340,16 @@ pub(crate) fn saved_objects(world: &mut World) -> Vec<SavedSpellObject> {
             Option<&crate::hums::Hum>,
         ),
     )>();
-    objects.extend(fires.iter(world).map(|(fire, fades, parts)| {
-        kept(
+    objects.extend(fires.iter(world).map(|(entity, fire, fades, parts)| {
+        let mut saved = kept(
             SpellObject::DemonFire {
                 fire: *fire,
                 fades: fades.map(|fades| fades.0),
             },
             parts,
-        )
+        );
+        saved.look = look_of(world, entity);
+        saved
     }));
     each!(Frosting);
     each!(Meteor);

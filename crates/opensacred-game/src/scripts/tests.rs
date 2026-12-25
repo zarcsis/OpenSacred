@@ -312,6 +312,10 @@ fn the_tests_read_the_difficulty_and_the_heros_quest_bits() {
              if test { _9C = 6 } then def_pos { _01 = \"apart\", _0B = { 1, 1 } } end\n\
              if test { _9B = 102 } then def_pos { _01 = \"later\", _0B = { 1, 1 } } end\n\
              if test { _9B = 103 } then def_pos { _01 = \"cleared\", _0B = { 1, 1 } } end\n\
+             if test { _9B = { 4, 102 } } then def_pos { _01 = \"both_set\", _0B = { 1, 1 } } end\n\
+             if test { _9B = { 4, 103 } } then def_pos { _01 = \"one_unset\", _0B = { 1, 1 } } end\n\
+             if test { _9C = { 5, 6 } } then def_pos { _01 = \"both_clear\", _0B = { 1, 1 } } end\n\
+             if test { _9C = { 5, 4 } } then def_pos { _01 = \"one_set\", _0B = { 1, 1 } } end\n\
              return true\n\
              end\n\
              return F",
@@ -342,7 +346,18 @@ fn the_tests_read_the_difficulty_and_the_heros_quest_bits() {
             _ => None,
         })
         .collect();
-    assert_eq!(named, ["silver", "won", "open", "apart", "later"]);
+    assert_eq!(
+        named,
+        [
+            "silver",
+            "won",
+            "open",
+            "apart",
+            "later",
+            "both_set",
+            "both_clear"
+        ]
+    );
     assert!(runtime.unknown().is_empty());
     // Silver's bits alone, in the quest bits and not in a variable.
     let mut bits = quests::QuestBits::default();
@@ -1676,13 +1691,16 @@ fn an_autosave_gives_its_number_where_not_zero() {
              auto_save { _1D = 30000 }\n\
              auto_save { _1D = 0 }\n\
              auto_save { _16 = 30001 }\n\
+             auto_save { _1E = 30001, _16 = 30002, order = { 0x1E, 0x16 } }\n\
+             auto_save { _16 = 30003, _1E = 30004 }\n\
+             auto_save { _1E = 30005, _1D = 30006, order = { 0x1E, 0x1D } }\n\
              return true\n\
              end\n\
              return F",
     )]);
     let mut live = live(runtime);
     let effects = live.run("Saving", 0);
-    assert_eq!(effects.autosaves, [30000, 30001]);
+    assert_eq!(effects.autosaves, [30000, 30001, 30002, 30004, 30006]);
     // No record of the world.
     assert!(effects.records.is_empty(), "{:?}", effects.records);
 }
