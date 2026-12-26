@@ -249,6 +249,7 @@ The byte `+0x399` has three stores and four reads in the executable, all inside 
   It keeps at most 13 points (`0x4F7A47`): the walker and 12 cells.
 - `0x4FABE0`, a way found, writes the centre of the cell it searched for (the target's or the leg) back into the place it was given and, while the walker's action is 1 and its AI's state not 4, into the action's target `+0x158`, `+0x15C` (`0x4FB3B0` to `0x4FB423`; `0x4FB32A` after `0x4F9410`); `0x4F7710` answers 1 where the place came back as it was, −1 where it moved, 0 for no way.
 - The walk (`0x5941A0`, `0x59532F` to `0x595795`) spends each frame's distance (the speed `+0x375` in 16.16, times the frame's time held to 0.3 s, the remainder kept at `+0x379`) along the segments from the point `+0x36D`: a segment walked whole moves the index on, the last point puts the walker on it, and a segment walked in part takes the walker's place as its point.
+  `0x5941A0` runs once per rendered frame from `cCreature_render` (`0x599986`, guarded by `+0x200` bit `0x8000000`) and nearby off-screen passes (`0x62FC54`, `0x6318B7`), with `0x5375C0` (`0x539A19`) only as a fallback after more than 2 unrendered frames for heroes and ridden horses or more than 10 for other NPCs.
 
 ### The walk's step into a closed cell (`0x5941A0`)
 

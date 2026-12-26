@@ -124,7 +124,9 @@ impl Prices {
 }
 
 /// The asking price of a horse of the base price `price` ([`Prices::price`]) for a hero of the
-/// trading skill (21) `trading` (`0x6BEB90`): `P − ⌊0.005·s·P⌋`, at least `⌊P/2⌋`.
+/// trading skill (21) `trading` (`0x6BEB90`; docs/decisions/horses.md,
+/// "Asking price clamped instead of wrapping at trading above 200"): `P − ⌊0.005·s·P⌋`, clamped
+/// at `⌊P/2⌋`.
 pub fn asking(price: u32, trading: u32) -> u32 {
     let discount = whole(f64::from(0.005_f32) * f64::from(trading) * f64::from(price));
     price.saturating_sub(discount).max(price / 2)
@@ -142,8 +144,9 @@ pub fn paid_for(asking: u32) -> u32 {
     whole(0.66 * f64::from(asking))
 }
 
-/// What a trader's healing of a horse of the base price `price` and the health `shown` of `most`
-/// costs (`0x6BEB90`): `⌊⌊price/most⌋·(most − shown)·0.25⌋`, at most a quarter of the price.
+/// What a trader's healing of a horse of the discounted asking price `price` ([`asking`]) and the
+/// health `shown` of `most` costs (`0x6BEB90` at `0x6BEC7D`–`0x6BED0A`):
+/// `⌊⌊price/most⌋·(most − shown)·0.25⌋`, at most a quarter of `price`.
 pub fn healing(price: u32, (shown, most): (u32, u32)) -> u32 {
     if most == 0 {
         return 0;
