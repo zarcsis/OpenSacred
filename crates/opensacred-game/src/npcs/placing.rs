@@ -925,7 +925,7 @@ fn spawn_fill_run(
         });
         // A boss or a champion, at the hero's level and more where it is hostile to the hero
         // (`0x47E6B7`, `0x550E50`); any other at the run's level, one or two more on a dungeon's
-        // sector (#570), held at its sector's highest as the creature maker sets it (#562), a
+        // sector (#570), held at its sector's highest as `FillSector` sets it (#562), a
         // horse's not.
         placement.rank = fight::Rank::of_fill(made.creature, made.hostile, &mut rng, &npcs.fight);
         let level = if placement.rank == fight::Rank::Common {

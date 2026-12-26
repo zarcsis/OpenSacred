@@ -65,8 +65,8 @@ pub(super) fn averaged(n: u32, dice: &mut impl Dice) -> u32 {
 
 /// The level that a fill's creature of type `creature`, a horse or not, takes from its run's,
 /// `level` ([`fill_level`]; `0x47E7C0`): one or two more on a dungeon's sector, `dungeon`, by a
-/// roll of its own (`rand() % 2`, #570), then as the level's setter holds it as the creature
-/// maker sets it ([`held_level`]), at most the highest of its sector's levels, `values`. A boss's
+/// roll of its own (`rand() % 2`, #570), then as the level's setter holds it as `FillSector`
+/// sets it ([`held_level`]), at most the highest of its sector's levels, `values`. A boss's
 /// or a champion's is its rank's instead ([`Rank::level`]), which rolls nothing here.
 pub fn filled_level(
     level: u32,
