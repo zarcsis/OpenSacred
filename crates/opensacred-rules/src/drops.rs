@@ -1245,7 +1245,7 @@ impl Catalogue {
     ) -> Self {
         let pieces: HashSet<u32> = sets
             .iter()
-            .flat_map(|set| set.items)
+            .flat_map(|set| set.items.iter().copied())
             .filter(|&item| item != 0)
             .collect();
         let mut records: HashMap<u32, Record> = weapons
@@ -1337,8 +1337,11 @@ impl Catalogue {
         let set_pieces = sets
             .iter()
             .map(|set| {
-                let count = usize::from(set.bytes[0]).min(set.items.len());
-                set.items[..count].to_vec()
+                set.items
+                    .iter()
+                    .copied()
+                    .filter(|&item| item != 0)
+                    .collect()
             })
             .collect();
         // The family map (`0x5D4AC0`): every `Weapon.pak` type of a template by the lookup

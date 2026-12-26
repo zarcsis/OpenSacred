@@ -2857,7 +2857,7 @@ mod tests {
         assert_ne!(patched_id, default_hash);
         let item_set = opensacred_data::tables::ItemSet {
             slot: 3,
-            items: [4066, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            items: vec![4066],
             hash: 0x8000_0000 | patched_id,
             bytes: [1, 3, 0, 0],
         };

@@ -683,7 +683,7 @@ fn convert_bin_tables(game_dir: &Path, dir: &Path) -> Result<usize> {
             s.map(|s| {
                 Ok(ItemSet {
                     slot: u32::try_from(slot)?,
-                    items: s.items,
+                    items: s.items.into_iter().filter(|&item| item != 0).collect(),
                     hash: s.hash,
                     bytes: s.bytes,
                 })

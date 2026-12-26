@@ -583,13 +583,18 @@ impl Balance {
     }
 }
 
-/// An item set of `bin/sets.bin`; slot 0 is unused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// An item set of `bin/sets.bin`; slot 0 is unused. `items` holds the non-zero piece type ids as
+/// a variable-length list so mods can define sets with more than ten pieces (`docs/13-mods.md` §8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct ItemSet {
+    /// Slot index in `sets.bin` (1-based).
     pub slot: u32,
-    pub items: [u32; 10],
+    /// Non-zero piece item type ids belonging to this set.
+    pub items: Vec<u32>,
+    /// Set name hash (low 31 bits are the `global.res` text id).
     pub hash: u32,
+    /// Trailing metadata bytes (`bytes[0]` original count, `bytes[1]` set number).
     pub bytes: [u8; 4],
 }
 
