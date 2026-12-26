@@ -412,11 +412,26 @@ pub(crate) fn bloodline_again(creature: &mut EntityWorldMut<'_>, kept: bool) {
     }
 }
 
+/// A timed skin temporarily covered by set 26's hiding (`Overlay::Water`, `held: true`): keeps
+/// ticking inside [`run`] while hidden and is restored when hiding ends (`0x599952`–`0x59997B`,
+/// `0x59A3C7`; docs/re/sets.md §4, "The effect 63").
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+struct HiddenUnder {
+    /// The underlying overlay saved while set 26 overrides the drawn state.
+    overlay: Overlay,
+    /// Seconds remaining (or elapsed for [`Overlay::counts_up`]), ticked in [`run`].
+    left: f32,
+    /// Whether the underlying overlay has entered its blink-out phase.
+    blinking: bool,
+}
+
 /// Draws the Dark Elf whom seven pieces of set 26 hide in the water form's look while they hide
-/// him (`ai::unseen_hero` of his set alone): `0x5396DB` gives effect 63 at every tick and
-/// `cCreature_render` (`0x599952`–`0x59997B`, restored at `0x59A3C7`; docs/re/sets.md §4, "The
-/// effect 63", #3396) forces his overlay state to 1 for the draw; plain at once as he strikes,
-/// shoots or casts.
+/// him (`ai::unseen_hero` of his set alone, never while fallen or dying): `0x5396DB` gives
+/// effect 63 at every tick on actions 0, 1, or 2 out of combat, and `cCreature_render`
+/// (`0x599952`–`0x59997B`, restored at `0x59A3C7`; docs/re/sets.md §4, "The effect 63", #3396)
+/// transiently overrides his overlay state to 1 for the draw without destroying any underlying
+/// skin ([`HiddenUnder`]); plain (or back to the underlying skin) at once when he falls, dies,
+/// strikes, shoots, or casts.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -435,23 +450,41 @@ fn hidden_by_set(
                 Has<crate::making::Playing>,
                 Option<&crate::talk::Talking>,
             ),
+            (Has<crate::hero::Fallen>, Has<crate::npcs::Dies>),
             Option<&mut Skin>,
+            Option<&HiddenUnder>,
         ),
         With<crate::hero::Body>,
     >,
 ) {
-    for (hero, holding, (striking, attack, making, playing, talking), skin) in &mut heroes {
+    for (
+        hero,
+        holding,
+        (striking, attack, making, playing, talking),
+        (fallen, dies),
+        skin,
+        under,
+    ) in &mut heroes
+    {
         let activity = crate::ai::hero_activity(striking, attack, making, playing, talking);
-        let hides = crate::ai::unseen_hero(
-            kind.as_deref().map(|hero| hero.creature),
-            (None, holding),
-            activity,
-        );
+        let hides = !fallen
+            && !dies
+            && crate::ai::unseen_hero(
+                kind.as_deref().map(|hero| hero.creature),
+                (None, holding),
+                activity,
+            );
         match (hides, skin) {
             (true, Some(skin)) if skin.held => {}
             (true, skin) => {
                 if let Some(mut skin) = skin {
+                    let saved = HiddenUnder {
+                        overlay: skin.overlay,
+                        left: skin.left,
+                        blinking: skin.blinking,
+                    };
                     skin.undress(&mut commands);
+                    commands.entity(hero).insert(saved);
                 }
                 commands.entity(hero).insert(Skin {
                     held: true,
@@ -460,7 +493,14 @@ fn hidden_by_set(
             }
             (false, Some(mut skin)) if skin.held => {
                 skin.undress(&mut commands);
-                commands.entity(hero).remove::<Skin>();
+                if let Some(&under) = under {
+                    commands.entity(hero).remove::<HiddenUnder>().insert(Skin {
+                        blinking: under.blinking,
+                        ..Skin::new(under.overlay, under.left)
+                    });
+                } else {
+                    commands.entity(hero).remove::<Skin>();
+                }
             }
             (false, _) => {}
         }
@@ -541,10 +581,35 @@ fn form_items(
 /// state and its timer anew: a skin of another overlay in place of the one it wore; a split's look
 /// only to a bearer of none, as a blow's handler sets its state only where the state is 0
 /// (`0x5321AD`–`0x532571`), and a vision stays in its vision look against any other overlay
-/// (`0x44A9D0`, `0x44B1B8`; docs/re/drawing.md, "The visions").
-fn ask(mut commands: Commands, mut asked: Query<(Entity, &Asked, Option<&mut Skin>)>) {
-    for (bearer, &Asked(overlay, seconds), skin) in &mut asked {
+/// (`0x44A9D0`, `0x44B1B8`; docs/re/drawing.md, "The visions"). When set 26's hiding (`Skin.held`)
+/// covers the bearer, the ask updates [`HiddenUnder`] instead so the overlay never leaks for a
+/// frame over the water look.
+fn ask(
+    mut commands: Commands,
+    mut asked: Query<(Entity, &Asked, Option<&mut Skin>, Option<&mut HiddenUnder>)>,
+) {
+    for (bearer, &Asked(overlay, seconds), skin, under) in &mut asked {
         commands.entity(bearer).remove::<Asked>();
+        if skin.as_deref().is_some_and(|skin| skin.held) {
+            match under {
+                Some(_) if matches!(overlay, Overlay::Split(_)) => {}
+                Some(under)
+                    if matches!(under.overlay, Overlay::Vision(_))
+                        && !matches!(overlay, Overlay::Vision(_)) => {}
+                Some(mut under) if under.overlay == overlay => {
+                    under.left = seconds;
+                    under.blinking = false;
+                }
+                _ => {
+                    commands.entity(bearer).insert(HiddenUnder {
+                        overlay,
+                        left: seconds,
+                        blinking: false,
+                    });
+                }
+            }
+            continue;
+        }
         match skin {
             Some(_) if matches!(overlay, Overlay::Split(_)) => {}
             Some(skin)
@@ -878,11 +943,26 @@ fn run(
     mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
     mut skins: Query<(Entity, &mut Skin)>,
+    mut hidden_under: Query<(Entity, &mut HiddenUnder)>,
     mut visibilities: Query<&mut Visibility>,
     mut materials: ResMut<Assets<ModelMaterial>>,
 ) {
     let dt = time.delta_secs();
     let now = real.elapsed_secs_f64();
+    for (bearer, mut under) in &mut hidden_under {
+        if under.overlay.counts_up() {
+            under.left += dt;
+        } else {
+            under.left -= dt;
+        }
+        if under.left < 0.0 && under.overlay.blinks() && !under.blinking {
+            under.blinking = true;
+            under.left += SKIN_BLINK;
+        }
+        if under.left < 0.0 {
+            commands.entity(bearer).remove::<HiddenUnder>();
+        }
+    }
     for (bearer, mut skin) in &mut skins {
         if skin.overlay.counts_up() {
             skin.left += dt;
@@ -1735,5 +1815,170 @@ mod tests {
                 .id(),
             original.id()
         );
+    }
+
+    fn set_26_dark_elf() -> (crate::hero::Hero, crate::fight::Holding) {
+        let mut hero = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero.creature = opensacred_rules::ways::DARK_ELF;
+        let worn = opensacred_rules::set_bonuses::Worn::of((1..=7).map(|id| (id, 26)));
+        let holding = crate::fight::Holding(opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::stats(
+                &worn,
+                opensacred_rules::drops::Difficulty::Bronze,
+                false,
+            ),
+            ..Default::default()
+        });
+        (hero, holding)
+    }
+
+    #[test]
+    fn hidden_by_set_clears_when_dark_elf_falls_or_dies() {
+        let (hero_res, holding) = set_26_dark_elf();
+        let mut app = App::new();
+        app.insert_resource(hero_res)
+            .add_systems(Update, hidden_by_set);
+        let hero = app
+            .world_mut()
+            .spawn((crate::hero::Body::standing(), holding))
+            .id();
+
+        app.update();
+        let skin = app.world().get::<Skin>(hero).expect("hidden by set 26");
+        assert_eq!((skin.overlay, skin.held), (Overlay::Water, true));
+
+        // Falling clears set 26's held water look and keeps it off while fallen.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::hero::Fallen::now());
+        app.update();
+        assert!(app.world().get::<Skin>(hero).is_none());
+        app.update();
+        assert!(app.world().get::<Skin>(hero).is_none());
+
+        // Rising restores hiding; `Dies` clears it as well.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::hero::Fallen>();
+        app.update();
+        assert!(app.world().get::<Skin>(hero).is_some_and(|s| s.held));
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::npcs::Dies::unkilled());
+        app.update();
+        assert!(app.world().get::<Skin>(hero).is_none());
+    }
+
+    #[test]
+    fn hidden_by_set_preserves_ticks_and_restores_underlying_skin() {
+        let (hero_res, holding) = set_26_dark_elf();
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Assets<ModelMaterial>>()
+            .insert_resource(hero_res)
+            .add_systems(Update, (hidden_by_set, run).chain());
+        let hero = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                holding,
+                Skin::new(Overlay::Stone, 10.0),
+            ))
+            .id();
+
+        // Set 26 covers `Overlay::Stone` with `Overlay::Water` without discarding it.
+        app.update();
+        let skin = app.world().get::<Skin>(hero).unwrap();
+        assert_eq!((skin.overlay, skin.held), (Overlay::Water, true));
+
+        // Advance time by 3 s while hidden: `Overlay::Stone` keeps ticking down underneath.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(3));
+        app.update();
+        let skin = app.world().get::<Skin>(hero).unwrap();
+        assert_eq!((skin.overlay, skin.held), (Overlay::Water, true));
+        assert!((app.world().get::<HiddenUnder>(hero).unwrap().left - 7.0).abs() < 1e-4);
+
+        // Entering combat clears hiding and restores `Overlay::Stone` with its ticked-down timer.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::attack::Striking::stand_in());
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::ZERO);
+        app.update();
+        let restored = app.world().get::<Skin>(hero).expect("stone restored");
+        assert_eq!((restored.overlay, restored.held), (Overlay::Stone, false));
+        assert!((restored.left - 7.0).abs() < 1e-4);
+        assert!(app.world().get::<HiddenUnder>(hero).is_none());
+
+        // Hide again and let the remaining 7 s expire underneath: unhiding leaves no skin.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::attack::Striking>();
+        app.update();
+        assert!(app.world().get::<Skin>(hero).is_some_and(|s| s.held));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(8));
+        app.update();
+        assert!(app.world().get::<HiddenUnder>(hero).is_none());
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::attack::Striking::stand_in());
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::ZERO);
+        app.update();
+        assert!(app.world().get::<Skin>(hero).is_none());
+    }
+
+    #[test]
+    fn ask_does_not_leak_skin_over_active_set_26_hide() {
+        let (hero_res, holding) = set_26_dark_elf();
+        let mut app = App::new();
+        app.insert_resource(hero_res)
+            .add_systems(Update, (hidden_by_set, ask).chain());
+        let hero = app
+            .world_mut()
+            .spawn((crate::hero::Body::standing(), holding))
+            .id();
+
+        app.update();
+        assert_eq!(
+            app.world().get::<Skin>(hero).map(|s| (s.overlay, s.held)),
+            Some((Overlay::Water, true))
+        );
+
+        // Asking for `Overlay::Stone` while hidden must not leak onto `Skin` on any frame.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Asked(Overlay::Stone, 10.0));
+        app.update();
+        assert_eq!(
+            app.world().get::<Skin>(hero).map(|s| (s.overlay, s.held)),
+            Some((Overlay::Water, true))
+        );
+        assert!(app.world().get::<Asked>(hero).is_none());
+        app.update();
+        assert_eq!(
+            app.world().get::<Skin>(hero).map(|s| (s.overlay, s.held)),
+            Some((Overlay::Water, true))
+        );
+
+        // Once hiding ends, `Overlay::Stone` surfaces cleanly.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::attack::Striking::stand_in());
+        app.update();
+        let restored = app.world().get::<Skin>(hero).expect("stone restored");
+        assert_eq!((restored.overlay, restored.held), (Overlay::Stone, false));
+        assert!((restored.left - 10.0).abs() < 1e-4);
     }
 }
