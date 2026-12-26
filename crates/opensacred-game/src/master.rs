@@ -566,9 +566,10 @@ fn press(
 #[derive(Component)]
 struct MasterTab(u8);
 
-/// A left press on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`) with its show's sound, the
-/// combo master's (**seen**: the EXCHANGE page's (14, 2, `0x22`)), and selects the inventory's
-/// page that goes with it, the combos' or the items' (whose own sound follows, **seen**).
+/// A left or right press on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`) with
+/// its show's sound, the combo master's (**seen**: the EXCHANGE page's (14, 2, `0x22`)), and
+/// selects the inventory's page that goes with it, the combos' or the items' (whose own sound
+/// follows, **seen**).
 fn select_tab(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, windows): (Res<Pointer>, Query<&Window>),
@@ -579,7 +580,7 @@ fn select_tab(
     let Some(mut master) = master else {
         return;
     };
-    if !buttons.just_pressed(MouseButton::Left) {
+    if !crate::inventory::tab_pressed(&buttons) {
         return;
     }
     let (Some(at), Ok(window)) = (pointer.0, windows.single()) else {
@@ -588,7 +589,7 @@ fn select_tab(
     let point = at * window.scale_factor();
     let Some(tab) = tabs
         .iter()
-        .find(|(_, node, transform)| node.contains_point(**transform, point))
+        .find(|(_, node, transform)| crate::inventory::tab_clicked(node, transform, point))
         .map(|(tab, ..)| tab.0)
     else {
         return;
@@ -2212,5 +2213,42 @@ mod tests {
             Some(5377)
         );
         assert!(world.resource::<Pack>().held.is_none());
+    }
+
+    #[test]
+    fn master_tab_select_accepts_right_click_with_four_px_shift() {
+        let mut app = App::new();
+        app.insert_resource(Master::showing(Entity::PLACEHOLDER))
+            .insert_resource(Page(crate::combos_page::PAGE))
+            .insert_resource(Pointer(Some(Vec2::new(200.0, 59.0))))
+            .add_message::<crate::sfx::Play>();
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Right);
+        app.insert_resource(buttons);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Window::default()
+        });
+        // Tab at (144, 57) size 128x19 -> click rect y is 61..80.
+        app.world_mut().spawn((
+            MasterTab(EXCHANGE_PAGE),
+            ComputedNode {
+                size: Vec2::new(128.0, 19.0),
+                inverse_scale_factor: 1.0,
+                ..ComputedNode::DEFAULT
+            },
+            UiGlobalTransform::from_xy(208.0, 66.5),
+        ));
+
+        // y = 59 is above y + 4 (61): ignored.
+        app.world_mut().run_system_cached(select_tab).unwrap();
+        assert_eq!(app.world().resource::<Master>().page, COMBO_PAGE);
+
+        // y = 78 is inside [61, 80]: right-click switches to EXCHANGE_PAGE and items page 0.
+        app.world_mut()
+            .insert_resource(Pointer(Some(Vec2::new(200.0, 78.0))));
+        app.world_mut().run_system_cached(select_tab).unwrap();
+        assert_eq!(app.world().resource::<Master>().page, EXCHANGE_PAGE);
+        assert_eq!(app.world().resource::<Page>().0, 0);
     }
 }
