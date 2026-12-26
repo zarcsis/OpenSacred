@@ -158,8 +158,10 @@ struct StepFires {
 /// creature's cast (#2898) or a bounce of the Daemon's breath (#3301): its variant's data, its
 /// particles and dice, its layers' meshes and its ground's, whether its particles draw at the top
 /// detail alone, the level of its place, the creature whose strike its strikes are, and how long
-/// until it may strike again.
+/// until it may strike again; ends as its sector leaves the 3 × 3 about the hero, as the
+/// original's 878 does (`0x495711`, `0x5A6210`; [`crate::sectors::EndsIdle`]).
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 pub struct StepFire {
     fire: Arc<Fire>,
     system: System,
@@ -1951,7 +1953,8 @@ fn smoulder(
 /// the hostile alike, as nobody's (`0x5A6680`, `0x5AB490`, `0x5FF7C0`; `0x5ABD80`'s cases `0x32D`,
 /// `0x36C` and `0x36F`; #2518): the fire's physical and fire damage, sure, through their
 /// resistances (`fight::Burn`, `opensacred_rules::fight::scald`); its reach and its cooldown are
-/// `opensacred_rules::fight::scalds` and `scald_cooled`.
+/// `opensacred_rules::fight::scalds` and `scald_cooled`. Fires standing outside the active 3 × 3
+/// about the hero stand off the timer (`0x495711`, `0x5FE930`; [`crate::sectors::active`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -1960,6 +1963,10 @@ fn scald(
     time: Res<Time>,
     mut burns: MessageWriter<crate::fight::Burn>,
     mut fires: Query<(&mut Burning, &GlobalTransform)>,
+    (bodies, hero): (
+        Query<&Transform, With<crate::hero::Body>>,
+        Option<Res<crate::hero::Hero>>,
+    ),
     creatures: Query<
         (
             Entity,
@@ -1982,7 +1989,12 @@ fn scald(
     >,
 ) {
     let dt = time.delta_secs();
+    let hero_at =
+        crate::sectors::hero_point(bodies.iter().map(|at| at.translation), hero.as_deref());
     for (mut fire, at) in &mut fires {
+        if hero_at.is_some_and(|hero| !crate::sectors::active(hero, at.translation())) {
+            continue;
+        }
         fire.cooldown = opensacred_rules::fight::scald_cooled(fire.cooldown, dt);
         let bursting = fire
             .geyser
