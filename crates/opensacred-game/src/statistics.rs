@@ -102,10 +102,10 @@ const PORTRAIT: Rect = Rect {
 };
 
 /// The player's statistics' counters that the quest book's statistics tab shows (the statistics
-/// object's `+0x56F0` to `+0x5700`, #1611): the foes the hero defeated, one more at each kill's
-/// record (`0x424250`); its resurrections (`0x4246D0`); and the seconds played, which the render
-/// thread adds at each frame (`0x424A60`; here the game's time, which stands while it is paused,
-/// **hypothesis**). Each count stops at `0x7FFFFFFF`.
+/// object's `+0x56F0` to `+0x5700`): the foes the hero defeated, one more at each kill's record
+/// (`0x424250`); its resurrections (`0x4246D0`); and the seconds played, which the render thread
+/// adds while unpaused (`0x424A60`; docs/decisions/interface.md, "Time played by the world's
+/// time"). Each count stops at `0x7FFFFFFF`.
 #[derive(
     Resource, Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize,
 )]
@@ -337,12 +337,13 @@ fn record_levels(
 }
 
 /// The chance in per cent of an attack `attack` to hit a defence `defence`, whole, at most 100
-/// (`0x56AA10`, `0x43EEE0`).
+/// (`0x424000`, `0x43EEE0`).
 pub(crate) fn chance(attack: f32, defence: f32) -> u32 {
     whole((opensacred_rules::fight::hit_chance(attack, defence) * 100.0).min(100.0))
 }
 
-/// Adds the frame's time of the game to the time played.
+/// Adds the frame's time of the game to the time played (docs/decisions/interface.md, "Time
+/// played by the world's time").
 fn play(time: Res<Time>, mut tally: ResMut<Tally>) {
     tally.played += f64::from(time.delta_secs());
 }

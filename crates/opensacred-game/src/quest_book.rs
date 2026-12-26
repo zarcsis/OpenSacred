@@ -311,8 +311,8 @@ const TURNS: u32 = 7106;
 /// their words are about the original's width, their lines, the height of an 'A' of the
 /// original's (**measured**: the text's lines 20 apart, the right page's one line of title making
 /// its text start 8 lower), and how much lower than Bevy sets them the original sets its letters
-/// in their lines. And 7, AntiquaSSK 8, for the game history's legend and labels, at the same
-/// scale.
+/// in their lines. And 7, AntiquaSSK 8, for the game history's legend (and fallback labels when
+/// `FONT_SYSTEM` is absent), at the same scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Style {
     Title,
@@ -499,8 +499,7 @@ const ROCK: f32 = 0.2;
 const ROCK_X: f32 = 1.035_41;
 const ROCK_UP: f32 = 0.914_2;
 
-/// The circle's model's picture: its camera, its light and the model, taken away with the book's
-/// page.
+/// The circle's model's picture: its camera and the model, taken away with the book's page.
 #[derive(Component, Clone)]
 struct BookScene;
 
@@ -1077,6 +1076,8 @@ impl Model {
             };
             chapter.leaves.get(index).cloned()
         });
+        // A non-list chapter shows its own picture directly rather than indexing by `book + 0x160`
+        // (docs/decisions/interface.md, "Non-list quest-book chapter shows its own picture").
         let own = other.and_then(|chapter| chapter.own.clone());
         let entry = item.and_then(|index| entries.get(index));
         let title = match &leaf {
@@ -1731,6 +1732,8 @@ fn stats_block(
     );
     let values = stats.values();
     let mut played = None;
+    // Not followed (#6695): omit UI_STATS_CHARACTER and shift the remaining four rows up when no
+    // local hero exists (0x6DEE60).
     for (i, (label, value)) in STATS_LABELS.iter().zip(&values).enumerate() {
         let row = f32::from(u8::try_from(i).unwrap_or(0));
         let at = STATS_AT + Vec2::new(0.0, STATS_FIRST + STATS_ROW * row);
@@ -2649,7 +2652,8 @@ fn show(
         }
     }
     // A chapter's page of its own text (the class's): its text in the list's rectangle, its
-    // picture on the right page from the text's top, 256 × 256.
+    // picture on the right page from the text's top, 256 × 256 (docs/decisions/interface.md,
+    // "Non-list quest-book chapter shows its own picture").
     if let Some((text, picture)) = &model.own {
         write(
             &mut commands,

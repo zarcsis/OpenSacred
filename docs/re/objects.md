@@ -127,7 +127,7 @@ The driver reads the world and makes its changes there, so that it never reads a
 
 The frame's order (`0x60E350`, read 2026-11-22 for #3378, **confirmed** by code):
 
-1. while the game's time runs and the local hero is there (`0x603E30`), `0x425290` with the frame's time and then `0x424A60` (neither read);
+1. while the game's time runs and the local hero is there (`0x603E30`), `0x425290` (unread) with the frame's time and then `0x424A60` (docs/re/questbook.md, "The statistics' book");
 2. the frame's time added to the float `0xAD6EFC`, and, once that is above 0.1 s, the world's tick: the engine's timers (`0x60DF00`), then `0x60F130`, which runs the kernel's update (`0x809170`, the kernel at `0x182ED44`) with the tick's time, and the float back to 0 (docs/re/ai.md, "The world's tick");
 3. `cEngine_handleZoomInput`;
 4. Granny's update of the frame (`0x401920`, docs/re/window.md, "The game's end"), then `0x640B10`, `0x634110`, the weather's (`0x417E70`, `0x41A4F0`) and `0x610380`;
