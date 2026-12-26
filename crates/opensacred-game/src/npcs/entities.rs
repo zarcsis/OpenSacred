@@ -32,11 +32,6 @@ pub(super) const FX_NO_LIFT: std::ops::RangeInclusive<u32> = 0x300..=0x39C;
 /// Horse class rows from `Balance.bin` tail table 4 (`HorseData:`), each `(class_id, [7 words])`.
 pub(super) type HorseRows = [(u32, [u32; 7])];
 
-/// Spawns the NPC or the object of `placement`: its model on its cell and level, an object's at
-/// its drawn position (`model_position`), turned to its heading, with its texture, its items, its
-/// shadow, its clips, its walk and its place in the others' way. An object that has no model (an
-/// effect, a piece of the Pong, a summoning, an element of the forge, a dwarves' magic, a prison,
-/// a sound's loop) is spawned as its own component at its point instead.
 /// Resolves a placement's standing [`Level`] (`0x5FBA40`, `0x5FCCB0`, `0x5FCEE9`–`0x5FCF5E`;
 /// docs/re/movement.md, "Changing layers"; docs/re/drawing.md, "Buildings: masks and layers"):
 /// its requested building floor when the cell belongs to a building having that floor, or floor 1
@@ -57,6 +52,12 @@ pub(super) fn placement_level(placement: &Placement, heights: &Heights) -> Level
     }
 }
 
+/// Spawns the NPC or the object of `placement`: its model on its cell and level, an object's at
+/// its drawn position (`model_position`), turned to its heading, with its texture, its items
+/// (docs/decisions/spawning.md, "Held items count from the making"), its shadow, its clips, its
+/// walk and its place in the others' way. An object that has no model (an effect, a piece of the
+/// Pong, a summoning, an element of the forge, a dwarves' magic, a prison, a sound's loop) is
+/// spawned as its own component at its point instead.
 pub(super) fn spawn(
     commands: &mut Commands,
     placement: &Placement,
@@ -344,8 +345,8 @@ pub(super) fn spawn(
             entity.insert(Talk(talk.clone()));
         }
         // Its attack, defence, damage and resistances with the values of its items, made at its
-        // level (`0x5D5080`), the same each time it is made, its hits' share, and its
-        // regeneration.
+        // level (`0x5D5080`), the same each time it is made (docs/decisions/spawning.md, "Sectors'
+        // creatures kept and seeded"), its hits' share, and its regeneration.
         let mut dice = spawning::Rng::of(x, y, usize::try_from(creature).unwrap_or(0));
         // A creature hostile to the hero hardened on platinum and niobium (`0x5796A0`, #1125).
         // A vision fights by its mark's values (#4550).

@@ -89,7 +89,7 @@ pub fn filled_level(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Raise {
     /// A horse (`Creature.pak` class 4, `0x4266F0`): by an eighth of the level of the hero's
-    /// skill 22 (`0x582450`; **hypothesis**: riding).
+    /// skill 22 (`0x582450`, riding).
     Horse { riding: u32 },
     /// Any other creature: by the survival counter, through the difficulty's scaling of the levels
     /// (`0x552230`).
@@ -227,7 +227,8 @@ pub fn scaled_level(hero: u32, rules: &Rules) -> u32 {
 }
 
 /// A level `level` scaled by the difficulty and raised by the survival counter (`0x552230`,
-/// docs/re/ spawning.md): `⌊L·(1 + (P + x)/100) + B + 0.5⌋`, at least 1, with `P` and `B` the
+/// docs/re/spawning.md, "`CreateNPC`'s level"): `⌊L·(1 + (P + x)/100) + B + 0.5⌋`, at least 1,
+/// with `P` and `B` the
 /// difficulty's `OffLevelProz` and `BaseOffLevel` (0 and 0 on bronze) and `x` the per cent of
 /// `played` ([`Played::per_cent`]): one more per cent of the level from 15 minutes on, five from
 /// 121 minutes, and the difficulty's factor truncated more where the hero wears six pieces of set

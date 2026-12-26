@@ -131,6 +131,7 @@ impl Npcs {
         let mut creatures: Vec<Creature> = tables.creatures()?.to_vec();
         // The waters' crab, which no record describes, made as the original makes a type without
         // one (#664; docs/re/spawning.md, "A type without a record").
+        // Not followed (#6508): 0x586C00/0x4F75F0/0x43ADC0 apply recordless defaults ([25,15,20,20,10,5], speeds [100,200], class 1 for 2/8/9) to any type absent from Creature.pak or with zero walk/run speed.
         for id in std::iter::once(spawning::CRAB).chain(spawning::FISH) {
             if !creatures.iter().any(|c| c.id == id) {
                 creatures.push(opensacred_rules::fight::recordless(id));
@@ -455,6 +456,7 @@ impl Npcs {
             places,
             pending: Vec::new(),
             played: HashSet::new(),
+            // Not followed (#6506): the new game's first walk about default view (33, 39) runs Region110Init, Region10Init, and the Inits of (32..=34, 38..=40) at hero level 1 and survival 0 (0x60DB60, 0x62A5C0).
             near: HashMap::new(),
             records: Vec::new(),
             taken: HashSet::new(),

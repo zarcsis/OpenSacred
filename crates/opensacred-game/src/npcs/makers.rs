@@ -331,6 +331,7 @@ impl Makers {
                 };
                 (to, f32::from(speed))
             });
+        // Not followed (#6508): 0x586C00/0x4F75F0/0x43ADC0 apply recordless defaults ([25,15,20,20,10,5], speeds [100,200], class 1 for 2/8/9) to any type absent from Creature.pak or with zero walk/run speed.
         let [walking, running] = self.speeds.get(&creature).copied().unwrap_or_default();
         let tag = if record.kind == CREATE_NPC {
             level_tag(ops)

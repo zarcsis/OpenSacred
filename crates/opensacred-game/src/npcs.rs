@@ -689,8 +689,9 @@ pub struct ObjectName(pub String);
 
 #[derive(Clone)]
 enum Source {
-    /// A `CreateNPC` of the start script or of a sector's `Init`, the placement of that index:
-    /// placed once, it keeps where it stands and its health, and a killed one does not come back.
+    /// Any non-sector-`Enter` `CreateNPC` (the start script, a sector's `Init`, a region's `Init`
+    /// or `Enter`, or a quest or play-time script), the placement of that index: placed once, it
+    /// keeps where it stands and its health, and a killed one does not come back.
     Kept(usize),
     /// A creature that a sector's fill made: the sector it stands in keeps it as that goes, while
     /// it lives, and puts it back at its next coming in while the area that filled last is its

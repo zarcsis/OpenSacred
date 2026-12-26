@@ -4533,7 +4533,8 @@ impl Mind {
         if self.takes_bow && !striking && d > reach + TAKES_BOW_BEYOND {
             return Some(self.takes_a_bow(rng));
         }
-        // A riding black rider, or the hornet hunter by its special's roll (`0x4DB7B6`, #2562).
+        // A riding black rider (docs/decisions/spawning.md, "Black riders carried by their
+        // horses"), or the hornet hunter by its special's roll (`0x4DB7B6`, #2562).
         if (self.rides && self.creature == BLACK_RIDER || self.creature == casts::HUNTER)
             && !striking
         {
@@ -4793,7 +4794,8 @@ impl Mind {
             }
         };
         match self.charge {
-            // In its decision, as a strike would start; the hornet hunter by its special, in one
+            // In its decision, as a strike would start (docs/decisions/spawning.md, "Black riders
+            // carried by their horses"); the hornet hunter by its special, in one
             // decision of three whatever it does (`0x4DB7B6`).
             Charge::None => {
                 let enters = if self.creature == casts::HUNTER {

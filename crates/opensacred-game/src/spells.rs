@@ -119,7 +119,8 @@ const TENTACLES_LOOP: u32 = 2123;
 const DOOM_KILL_SOUND: u32 = 2078;
 
 /// The hero in its water form, which no creature takes for its target (`0x54A6D0`; docs/re/
-/// arts.md, "The Mage's other spells"): the seconds until it starts, 1.6 over the cast's rate
+/// arts.md, "The Mage's other spells"; docs/decisions/spawning.md, "Following effects go with their
+/// bearers"): the seconds until it starts, 1.6 over the cast's rate
 /// after the act (its system's action 6), and how long it lasts then.
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Unseen {

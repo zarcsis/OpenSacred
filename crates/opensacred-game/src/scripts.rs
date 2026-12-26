@@ -1686,10 +1686,11 @@ fn quest_file(file: &str) -> Option<u32> {
         .filter(|&quest| quest > 0)
 }
 
-/// Which of the functions of a region's `Init`, `entries` of one name, run, in their order: of a
-/// name written again, the last and then the first, the two that the client's cache of the
-/// sectors' and the regions' names keeps (`0x46A5C3`: the first index in its low word, each later
-/// one in its high), which the region's runner runs high word first (`0x492BFB`).
+/// Which of the functions of a region's `Init`, `Enter` or `Exit`, `entries` of one name, run, in
+/// their order: of a name written again, the last and then the first, the two that the client's
+/// cache of the sectors' and the regions' names keeps (`0x46A5C3`: the first index in its low
+/// word, each later one in its high), which the region's runners run high word first (`0x492BFB`
+/// for `Init`, and the region's `Enter` and `Exit` runners).
 fn region_entries(entries: usize) -> Vec<usize> {
     match entries {
         0 => Vec::new(),

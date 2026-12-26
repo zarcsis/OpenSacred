@@ -15,7 +15,8 @@ pub(super) const RIDING_DEATH: u16 = 168;
 pub(super) const UNDEAD_SIDE: u8 = 5;
 pub(super) const BLACK_RIDER_WEAPONS: [u32; 2] = [1811, 1778];
 
-/// Makes a fill's black horse's rider (`FillSector` at `0x47E863`–`0x47EFA5`, #2288): a 256 at
+/// Makes a fill's black horse's rider (`FillSector` at `0x47E863`–`0x47EFA5`, #2288;
+/// docs/decisions/spawning.md, "Black riders carried by their horses"): a 256 at
 /// the horse's cell `cell` and heading, a hostile boss of the undead's side at the run's level
 /// `shared` held as a boss's (`0x564D60(L, 1, 0)`), holding the magic short bow or the tribal
 /// axe by a coin, made at its level brought to bronze's scale on the run's difficulty
@@ -99,7 +100,8 @@ pub(super) fn on_foot(placement: &mut Placement, slots: &HashMap<String, motions
 }
 
 /// Seats the rider `rider` on the horse `horse` (`0x55C640` both ways, slot 18, `0x555300(18)`,
-/// #2288): its model's `Bip01` on the horse's `horse_bone` (`riding::Seat`), at the horse's
+/// #2288; docs/decisions/spawning.md, "Black riders carried by their horses"): its model's `Bip01`
+/// on the horse's `horse_bone` (`riding::Seat`), at the horse's
 /// place, its moves at the horse's speeds by its class's pace, and the horse out of the way
 /// under it, carried ([`carry_riders`]).
 pub(crate) fn seat_rider(world: &mut bevy::prelude::World, rider: Entity, horse: Entity) {
@@ -139,7 +141,8 @@ pub(crate) fn seat_rider(world: &mut bevy::prelude::World, rider: Entity, horse:
     bevy::log::debug!("npcs: {rider} rides {horse}");
 }
 
-/// Carries each NPC's horse under its rider (the rider's moves handed to its horse, `0x4F4770`),
+/// Carries each NPC's horse under its rider (the rider's moves handed to its horse, `0x4F4770`;
+/// docs/decisions/spawning.md, "Black riders carried by their horses"),
 /// its walk or its run playing as the rider moves; a rider that dies lets its horse go, and one
 /// whose horse dies or is gone is thrown off at once (`0x53ECA0`, #2288): beside the horse, made
 /// again on foot with its health, its clips its feet's and its speeds its own, its record no

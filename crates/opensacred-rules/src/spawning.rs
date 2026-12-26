@@ -4,8 +4,9 @@
 //! places what they make; this module is the rule alone.
 //!
 //! The original rolls with the C library's `rand()` at every `Enter` and keeps the living
-//! creatures while the region is the same; the game rolls with a generator seeded by the sector
-//! and the record, so that a sector that comes back has the same creatures where they were.
+//! creatures while the area is the same (`+0xD7`, `0x47CCEC`–`0x47CDEF`); the game rolls with a
+//! generator seeded by the sector and the record, so that a sector that comes back has the same
+//! creatures where they were (docs/decisions/spawning.md, "Sectors' creatures kept and seeded").
 //!
 //! Also the crabs and fish that a sector entered with no creatures kept puts in its waters
 //! (`0x4939F0`, docs/re/spawning.md, "The waters' crabs and fish"): [`swimmers`].
@@ -512,7 +513,7 @@ pub struct Swimmer {
 /// anew, a cell of shallow water ([`SHALLOW`]) takes one in 11 when its eight neighbours are water
 /// ([`WATER`]) and fewer than 14 of the 16 cells about them are, near a shore. In a coast's area
 /// one in three is a crab, in its dungeon every one; out of the coasts a dungeon takes none, and
-/// a fish is a 164 in three, else a 165. Each faces `((r − 50)/50, (s − 50)/50)` of two rolls of
+/// a fish is a 164 in three, else a 165. Each faces `((s − 50)/50, (r − 50)/50)` of two rolls of
 /// 0 to 100. The cells may lie in the next sectors, as the original's position names them.
 pub fn swimmers<B, D>(waters: &Waters<B>, rng: &mut D) -> Vec<Swimmer>
 where

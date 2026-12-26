@@ -1454,7 +1454,8 @@ impl Heights {
 
     /// The bed of the global cell `(cx, cy)` under a liquid, the natures `WATERA` and `WATERB`: its
     /// four first corner heights as its sector's file has them, by which the crabs and fish take
-    /// their cells (`0x47C5B0`); `None` for any other cell and outside the loaded sectors.
+    /// their cells (`0x47C5B0`); `None` for any other cell and outside the loaded sectors
+    /// (docs/decisions/spawning.md, "Crabs and fish by the loaded sectors").
     pub fn liquid_bed(&self, (cx, cy): (i32, i32)) -> Option<[i8; 4]> {
         let key = (u32::try_from(cx).ok()?, u32::try_from(cy).ok()?);
         if self.dry(key) {
