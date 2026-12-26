@@ -845,7 +845,8 @@ fn spawn_fill_run(
         npcs.factors.enemies
     };
     let cells = size.0.saturating_mul(size.1);
-    let count = spawning::count_in(fill, cells, values, hero, factor, &mut rng);
+    let raised = npcs.fight.raised(&values);
+    let count = spawning::count_in(fill, cells, raised, hero, factor, &mut rng);
     // One level for all the creatures of the run, before they are made (`0x47D187`, #582).
     let shared = fight::fill_level(&values, hero, time, &npcs.fight, &mut rng);
     let made_list = {
@@ -927,16 +928,26 @@ fn spawn_fill_run(
         });
         // A boss or a champion, at the hero's level and more where it is hostile to the hero
         // (`0x47E6B7`, `0x550E50`); any other at the run's level, one or two more on a dungeon's
-        // sector (#570), held at its sector's highest as `FillSector` sets it (#562), a
-        // horse's not.
+        // sector (#570), held at its own sector's highest as `FillSector` sets it (`0x63D0C0`,
+        // `0x564D60`), a horse's not.
+        let cell_sector = (cx / side, cy / side);
+        let cell_values = npcs.values.get(&cell_sector).copied();
         placement.rank = fight::Rank::of_fill(made.creature, made.hostile, &mut rng, &npcs.fight);
         let level = if placement.rank == fight::Rank::Common {
             let horse = placement.class == HORSES_CLASS;
-            let dungeon = dungeons.sector((cx / side, cy / side));
+            let dungeon = dungeons.sector(cell_sector);
             let creature = (made.creature, horse);
-            fight::filled_level(shared, dungeon, &values, creature, &npcs.fight, &mut rng)
+            fight::filled_level(
+                shared,
+                dungeon,
+                cell_values.as_ref(),
+                creature,
+                &npcs.fight,
+                &mut rng,
+            )
         } else {
-            placement.made_level(1, (hero, time), &values, &npcs.fight)
+            let rank_values = cell_values.unwrap_or_default();
+            placement.made_level(1, (hero, time), &rank_values, &npcs.fight)
         };
         // A black rider's horse, of the undead's side, brings its rider (`0x47E863`, #2288).
         let black = made.creature == minds::BLACK_HORSE;
@@ -973,7 +984,7 @@ fn spawn_fill_run(
                 commands,
                 (npcs, streamer),
                 (at, cell, heading, entity),
-                (shared, &values, &mut rng),
+                (shared, cell_values.as_ref(), &mut rng),
                 (heights, states, assets),
             );
         }
@@ -1530,5 +1541,329 @@ mod tests {
             0,
             "non-standing sector returning kept fills must skip swimmers (0x4939F0)"
         );
+    }
+
+    #[test]
+    fn spawn_fill_run_raises_density_bounds_caps_followers_by_own_sector_and_handles_missing_values()
+     {
+        use opensacred_data::world::{Cell, Sector};
+
+        type SectorWalkable<'a> = ((u32, u32), &'a dyn Fn(usize, usize) -> bool);
+        let make_heights = |sectors: &[SectorWalkable<'_>]| {
+            let mut heights = Heights::default();
+            for &((sx, sy), walkable) in sectors {
+                let mut cells = Vec::with_capacity(SIDE * SIDE);
+                for r in 0..SIDE {
+                    for c in 0..SIDE {
+                        cells.push(Cell {
+                            tile: 0,
+                            overlays: Vec::new(),
+                            heights: [0; 4],
+                            light: [255; 4],
+                            heights2: [0; 4],
+                            offsets: [0; 2],
+                            flags: if walkable(c, r) { 0 } else { 1 },
+                            ground: 0x40,
+                        });
+                    }
+                }
+                heights.add(&Sector {
+                    x: sx,
+                    y: sy,
+                    id: 0,
+                    liquids: [0, 0],
+                    cells,
+                    statics: Vec::new(),
+                    layers: Vec::new(),
+                    buildings: Vec::new(),
+                });
+            }
+            heights
+        };
+        let empty_streamer = || {
+            Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world: opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(std::path::Path::new("")),
+                shadows: None,
+            }))
+        };
+
+        // 1. Gold (`OffLevel = 35, LevelKap = 120`): hero level 36 is at raised lowest (1 + 35),
+        // so `count_in` must pick `raised_a` (6), not `raised_b` (18).
+        {
+            let mut app = App::new();
+            app.add_plugins(bevy::asset::AssetPlugin::default());
+            let mut npcs = super::super::tests::bare_npcs();
+            let mut image = vec![0_u32; 24];
+            let ints = |image: &mut Vec<u32>, at: usize, values: [i32; 6]| {
+                for (i, value) in values.into_iter().enumerate() {
+                    image[at + i] = u32::from_ne_bytes(value.to_ne_bytes());
+                }
+            };
+            let row = |name: &str, offset: u16| opensacred_data::tables::BalanceVariable {
+                name: name.to_owned(),
+                offset,
+                value: opensacred_data::tables::BalanceValue::I32(0),
+            };
+            ints(&mut image, 0, [1, 3, 5, 8, 0, 0]);
+            ints(&mut image, 6, [9, 14, 19, 25, 0, 0]);
+            ints(&mut image, 12, [50, 120, 190, 250, 0, 0]);
+            ints(&mut image, 18, [0, 35, 70, 128, 0, 0]);
+            let balance = opensacred_data::tables::Balance {
+                variables: vec![
+                    row("BaseOffLevel", 0),
+                    row("OffLevelProz", 24),
+                    row("LevelKap", 48),
+                    row("OffLevel", 72),
+                ],
+                image,
+                ..opensacred_data::tables::Balance::default()
+            };
+            npcs.fight = fight::Rules(opensacred_rules::fight::Rules::at(
+                Some(&balance),
+                opensacred_rules::drops::Difficulty::Gold,
+            ));
+            npcs.factors = spawning::Factors {
+                animals: 1.0,
+                enemies: 1.0,
+            };
+            // Non-pack class 1 creature so every rolled count spawns without dropping extra leaders.
+            npcs.classes.insert(200, 1);
+            npcs.templates.insert(
+                200,
+                Placement {
+                    creature: (200, 0, 0),
+                    class: 1,
+                    ..Placement::default()
+                },
+            );
+            let values = spawning::SpawnValues {
+                density: 50,
+                lowest: 1,
+                highest: 4,
+            };
+            npcs.values.insert((0, 0), values);
+            let fill = spawning::Fill {
+                per_area: (4, 12, 4096),
+                entries: vec![spawning::Entry {
+                    creature: 200,
+                    weight: 100,
+                    hostile: true,
+                }],
+                hostile: true,
+                word: 0,
+            };
+            let heights = make_heights(&[((0, 0), &|_, _| true)]);
+            let states = buildings::Buildings::default();
+            let dungeons = daynight::Dungeons::default();
+            let assets = app.world().resource::<AssetServer>().clone();
+            let mut streamer = empty_streamer();
+            {
+                let mut commands = app.world_mut().commands();
+                spawn_fill_run(
+                    &mut commands,
+                    &mut npcs,
+                    &mut streamer,
+                    (&heights, &states, &assets, &dungeons),
+                    FillRun {
+                        at: (0, 0),
+                        origin: (0, 0),
+                        size: (64, 64),
+                        fill: &fill,
+                        values,
+                        seed_index: 0,
+                        group_index: 0,
+                    },
+                    (36, fight::Played::default(), 2, None),
+                );
+            }
+            app.world_mut().flush();
+            let count = app.world_mut().query::<&Placed>().iter(app.world()).count();
+            assert_eq!(
+                count, 6,
+                "Gold level-36 hero must use raised lowest (36) -> raised_a = 6, not raised_b = 18"
+            );
+        }
+
+        // 2. Pack followers landing in neighbour sector `(2, 0)` (highest 4) from a fill in
+        // `(1, 0)` (highest 38) must be capped at 4, not 38.
+        {
+            let mut app = App::new();
+            app.add_plugins(bevy::asset::AssetPlugin::default());
+            let mut npcs = super::super::tests::bare_npcs();
+            npcs.factors = spawning::Factors {
+                animals: 1.0,
+                enemies: 1.0,
+            };
+            for id in [567_u32, 568] {
+                npcs.classes.insert(id, 3);
+                npcs.templates.insert(
+                    id,
+                    Placement {
+                        creature: (id, 0, 0),
+                        class: 3,
+                        ..Placement::default()
+                    },
+                );
+            }
+            let values_a = spawning::SpawnValues {
+                density: 0,
+                lowest: 25,
+                highest: 38,
+            };
+            let values_b = spawning::SpawnValues {
+                density: 0,
+                lowest: 1,
+                highest: 4,
+            };
+            npcs.values.insert((1, 0), values_a);
+            npcs.values.insert((2, 0), values_b);
+            // Border strip: box `(126..128, 10..20)` in `(1, 0)` has `c >= 60` walkable in `(1, 0)`
+            // (so 3-in-a-row along `-x` succeeds) and `c <= 2` walkable in `(2, 0)`, so followers
+            // placed within `±2` cells of the leader cross into `(2, 0)`.
+            let heights = make_heights(&[
+                ((1, 0), &|c, r| (10..20).contains(&r) && c >= 60),
+                ((2, 0), &|c, r| (8..22).contains(&r) && c <= 2),
+            ]);
+            let fill = spawning::Fill {
+                per_area: (10, 10, 20),
+                entries: vec![
+                    spawning::Entry {
+                        creature: 567,
+                        weight: 100,
+                        hostile: false,
+                    },
+                    spawning::Entry {
+                        creature: 568,
+                        weight: 200,
+                        hostile: false,
+                    },
+                ],
+                hostile: false,
+                word: 0,
+            };
+            let states = buildings::Buildings::default();
+            let dungeons = daynight::Dungeons::default();
+            let assets = app.world().resource::<AssetServer>().clone();
+            let mut streamer = empty_streamer();
+            {
+                let mut commands = app.world_mut().commands();
+                spawn_fill_run(
+                    &mut commands,
+                    &mut npcs,
+                    &mut streamer,
+                    (&heights, &states, &assets, &dungeons),
+                    FillRun {
+                        at: (1, 0),
+                        origin: (126, 10),
+                        size: (2, 10),
+                        fill: &fill,
+                        values: values_a,
+                        seed_index: 0,
+                        group_index: 0,
+                    },
+                    (35, fight::Played::default(), 2, None),
+                );
+            }
+            app.world_mut().flush();
+            let cross: Vec<u32> = app
+                .world_mut()
+                .query::<(&Transform, &fight::Health)>()
+                .iter(app.world())
+                .filter_map(|(t, h)| {
+                    let (cx, _) = paths::cell_of(t.translation.x, t.translation.z);
+                    (cx >= 128).then_some(h.level)
+                })
+                .collect();
+            assert!(
+                !cross.is_empty(),
+                "expected at least one cross-border follower in (2, 0)"
+            );
+            assert!(
+                cross.iter().all(|&lvl| lvl == 4),
+                "cross-border followers in (2, 0) must cap at 4, got {cross:?}"
+            );
+        }
+
+        // 3. Sector absent from `npcs.values`: fill of black horse `261` with rider `256` on
+        // Bronze must not overflow `Rank::Boss.held`, capping the rider at `0 + LevelUpBoss` (2).
+        {
+            let mut app = App::new();
+            app.add_plugins(bevy::asset::AssetPlugin::default());
+            let mut npcs = super::super::tests::bare_npcs();
+            npcs.factors = spawning::Factors {
+                animals: 1.0,
+                enemies: 1.0,
+            };
+            npcs.classes.insert(minds::BLACK_HORSE, HORSES_CLASS);
+            npcs.templates.insert(
+                minds::BLACK_HORSE,
+                Placement {
+                    creature: (minds::BLACK_HORSE, 0, 0),
+                    class: HORSES_CLASS,
+                    ..Placement::default()
+                },
+            );
+            npcs.templates.insert(
+                minds::BLACK_RIDER,
+                Placement {
+                    creature: (minds::BLACK_RIDER, 0, 0),
+                    class: 9,
+                    ..Placement::default()
+                },
+            );
+            let fill = spawning::Fill {
+                per_area: (1, 1, 4096),
+                entries: vec![spawning::Entry {
+                    creature: minds::BLACK_HORSE,
+                    weight: 100,
+                    hostile: true,
+                }],
+                hostile: true,
+                word: 0,
+            };
+            let heights = make_heights(&[((3, 0), &|_, _| true)]);
+            let states = buildings::Buildings::default();
+            let dungeons = daynight::Dungeons::default();
+            let assets = app.world().resource::<AssetServer>().clone();
+            let mut streamer = empty_streamer();
+            {
+                let mut commands = app.world_mut().commands();
+                spawn_fill_run(
+                    &mut commands,
+                    &mut npcs,
+                    &mut streamer,
+                    (&heights, &states, &assets, &dungeons),
+                    FillRun {
+                        at: (3, 0),
+                        origin: (192, 0),
+                        size: (64, 64),
+                        fill: &fill,
+                        values: spawning::SpawnValues::default(),
+                        seed_index: 0,
+                        group_index: 0,
+                    },
+                    (30, fight::Played::default(), 2, None),
+                );
+            }
+            app.world_mut().flush();
+            let rider_levels: Vec<u32> = app
+                .world_mut()
+                .query::<(&ai::Mind, &fight::Health)>()
+                .iter(app.world())
+                .filter(|(m, _)| m.creature == minds::BLACK_RIDER)
+                .map(|(_, h)| h.level)
+                .collect();
+            assert_eq!(rider_levels, vec![2]);
+        }
     }
 }

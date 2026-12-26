@@ -13095,3 +13095,13 @@ fn awaited_for_talk_stops_mind_and_backs_off_timer_by_five_seconds() {
     assert!(!mind.fighting() && mind.idle() && !mind.to_door);
     assert!((mind.clock - (before - TALK_BACKOFF)).abs() < 1e-6);
 }
+
+#[test]
+fn unlevelled_clears_fled_mark_set_by_levelled() {
+    let mut mind = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    assert!(!mind.fled());
+    mind.levelled();
+    assert!(mind.fled());
+    mind.unlevelled();
+    assert!(!mind.fled());
+}
