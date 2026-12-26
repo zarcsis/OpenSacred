@@ -382,10 +382,11 @@ fn choose(
         .iter()
         .position(|&action| keys.just_pressed(action))
         .filter(|_| console.is_none_or(|console| !console.is_open()));
-    if let Some(set) = clicked
-        .map(|(set, _)| set)
-        .or(keyed)
-        .filter(|&set| set < shown.0)
+    if !locked
+        && let Some(set) = clicked
+            .map(|(set, _)| set)
+            .or(keyed)
+            .filter(|&set| set < shown.0)
         && set != sets.selected
     {
         sets.selected = set;
@@ -567,6 +568,9 @@ fn edit(
     let tried = halves_tried(bar::weapon_slot(set, count), at);
     let halves = sets.halves[set].clone();
     let Some(held) = pack.held.clone() else {
+        if locked {
+            return false;
+        }
         let Some(half) = tried.into_iter().find(|&half| halves[half].is_some()) else {
             return false;
         };
@@ -579,6 +583,8 @@ fn edit(
         return true;
     };
     if locked {
+        let level_only = refused(tables, &held.dropped, wearer, rules) == Some(true);
+        refusals.write(crate::voices::NotMine { level: level_only });
         return false;
     }
     if let Some(level_only) = refused(tables, &held.dropped, wearer, rules) {
@@ -619,9 +625,10 @@ fn send(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale): (Res<crate::hud::Pointer>, Res<UiScale>),
     windows: Query<&Window>,
-    (pack, sets, tables): (
+    (pack, sets, locked, tables): (
         Option<ResMut<crate::pickup::Pack>>,
         Option<ResMut<WeaponSets>>,
+        Option<Res<Locked>>,
         Option<Res<Tables>>,
     ),
     (wearing, rules): (crate::equipment::Wearing, Res<crate::fight::Rules>),
@@ -631,6 +638,9 @@ fn send(
         MessageWriter<crate::remarks::Remark>,
     ),
 ) {
+    if locked.is_some_and(|locked| locked.0) {
+        return;
+    }
     let (true, true, Some(mut pack), Some(mut sets), Some(tables), Some(wearer)) = (
         shown.0,
         buttons.just_pressed(MouseButton::Right),
@@ -671,13 +681,18 @@ fn send(
         remarks.write(crate::remarks::Remark::CantCarry);
         return;
     };
-    pack.use_up(placed.key);
-    if let Some(replaced) = replaced
-        && !pack.take(replaced.clone(), tables.size(replaced.item))
-    {
-        // No room for the item it replaced: nothing moves.
-        pack.put(dropped, placed.at, placed.size);
-        return;
+    if let Some(replaced) = &replaced {
+        let mut probe = pack.grid.clone();
+        probe.remove(placed.key);
+        if probe.first_fit(tables.size(replaced.item)).is_none() {
+            // No room for the item it replaced: nothing moves.
+            return;
+        }
+    }
+    pack.take_out(placed.key);
+    if let Some(replaced) = replaced {
+        let size = tables.size(replaced.item);
+        pack.take(replaced, size);
     }
     let item = dropped.item;
     sets.halves[set] = made;
@@ -705,9 +720,10 @@ struct Glow;
 fn glow(
     mut commands: Commands,
     inventory: Option<Res<crate::inventory::Shown>>,
-    (pack, sets, shown, tables): (
+    (pack, sets, locked, shown, tables): (
         Option<Res<crate::pickup::Pack>>,
         Option<Res<WeaponSets>>,
+        Option<Res<Locked>>,
         Option<Res<bar::Shown>>,
         Option<Res<Tables>>,
     ),
@@ -722,7 +738,8 @@ fn glow(
     else {
         return;
     };
-    let editing = inventory.is_some_and(|inventory| inventory.0);
+    let editing =
+        inventory.is_some_and(|inventory| inventory.0) && !locked.is_some_and(|locked| locked.0);
     let held = pack.held.clone().filter(|_| editing);
     let now = (
         held.as_ref().map(|held| held.key),
@@ -910,6 +927,8 @@ impl Plugin for SetsPlugin {
                 Update,
                 apply_lock
                     .before(choose)
+                    .before(send)
+                    .before(glow)
                     .before(arm)
                     .run_if(in_state(AppState::InGame)),
             )
@@ -1193,11 +1212,225 @@ mod tests {
                     );
                     assert!(pack.held.is_none());
                     assert!(sets.halves[0][1].is_some());
+                    // Empty-cursor take-out while locked does nothing and emits no refusal.
+                    let taken_locked = edit(
+                        0,
+                        at,
+                        1,
+                        &mut sets,
+                        true,
+                        &mut pack,
+                        &tables,
+                        (&wearer, &rules),
+                        &mut refusals,
+                    );
+                    assert!(!taken_locked);
+                    assert!(pack.held.is_none());
+                    assert!(sets.halves[0][1].is_some());
                     (locked, unlocked)
                 })
                 .unwrap()
         };
         assert!(!moved_locked);
         assert!(moved_unlocked);
+        let refusals: Vec<_> = world
+            .resource_mut::<Messages<crate::voices::NotMine>>()
+            .drain()
+            .collect();
+        assert_eq!(refusals.len(), 1);
+        assert!(!refusals[0].level);
+    }
+
+    fn weapon_dropped(item: u32) -> Dropped {
+        Dropped {
+            kind: opensacred_rules::drops::Kind::Weapon,
+            item,
+            level: 1,
+            key: 1,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        }
+    }
+
+    fn test_hero(creature: u32) -> crate::hero::Hero {
+        let mut hero = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero.creature = creature;
+        hero
+    }
+
+    #[test]
+    fn locked_weapon_sets_block_choose_send_and_glow() {
+        let mut pack = crate::pickup::Pack::default();
+        assert!(pack.put(weapon_dropped(7900), (0, 0), (1, 2)));
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Right);
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Digit2);
+
+        let mut app = App::new();
+        app.add_plugins(AssetPlugin::default())
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::voices::NotMine>()
+            .add_message::<crate::remarks::Remark>()
+            .insert_resource(crate::controls::Controls::default())
+            .insert_resource(keys)
+            .insert_resource(buttons)
+            .insert_resource(crate::hud::Pointer(Some(
+                backpack::GRID + Vec2::splat(16.0),
+            )))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(crate::inventory::Shown(true))
+            .insert_resource(crate::inventory::Page(0))
+            .insert_resource(bar::Shown(3))
+            .insert_resource(Locked(true))
+            .insert_resource(WeaponSets::default())
+            .insert_resource(pack)
+            .insert_resource(test_hero(1))
+            .insert_resource(crate::fight::Rules::default())
+            .insert_resource(crate::fight::Experience::default())
+            .insert_resource(Tables::of_items(&[(7900, WEAPON, 0)]))
+            .insert_resource(bar::UiImages::default())
+            .add_systems(Update, (choose, send, glow));
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut().spawn(BarRoot);
+        app.world_mut().spawn(crate::hero::Body::standing());
+
+        // Locked: hotkey 2 does not switch selected set, right-click send does not move weapon.
+        app.update();
+        assert_eq!(app.world().resource::<WeaponSets>().selected, 0);
+        assert!(
+            app.world().resource::<WeaponSets>().halves[0]
+                .iter()
+                .all(Option::is_none)
+        );
+        assert!(
+            app.world()
+                .resource::<crate::pickup::Pack>()
+                .grid
+                .at((0, 0))
+                .is_some()
+        );
+
+        // Locked with held weapon: glow spawns zero Glow entities; unlocking spawns Glow entities.
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<crate::pickup::Pack>()
+            .hold(weapon_dropped(7900), (1, 2));
+        app.update();
+        let locked_glows = app
+            .world_mut()
+            .query_filtered::<Entity, With<Glow>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(locked_glows, 0);
+
+        app.world_mut().resource_mut::<Locked>().0 = false;
+        app.update();
+        let unlocked_glows = app
+            .world_mut()
+            .query_filtered::<Entity, With<Glow>>()
+            .iter(app.world())
+            .count();
+        assert!(unlocked_glows > 0);
+    }
+
+    #[test]
+    fn send_moves_without_sparkle_and_preserves_item_on_failed_swap() {
+        let make_tables = || {
+            Tables::of_items(&[
+                (7900, WEAPON, 0), // 1x2 sword
+                (7901, WEAPON, 0), // 1x2 sword
+                (7902, WEAPON, 0), // 2x3 big weapon
+                (5171, 9, 0),      // 1x1 filler
+            ])
+            .with_sizes(&[(7900, (1, 2)), (7901, (1, 2)), (7902, (2, 3))])
+        };
+
+        let run_send = |pack: crate::pickup::Pack, sets: WeaponSets| {
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+            let mut app = App::new();
+            app.add_message::<crate::sfx::Play>()
+                .add_message::<crate::voices::NotMine>()
+                .add_message::<crate::remarks::Remark>()
+                .insert_resource(buttons)
+                .insert_resource(crate::hud::Pointer(Some(
+                    backpack::GRID + Vec2::splat(16.0),
+                )))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(crate::inventory::Shown(true))
+                .insert_resource(crate::inventory::Page(0))
+                .insert_resource(Locked(false))
+                .insert_resource(sets)
+                .insert_resource(pack)
+                .insert_resource(test_hero(1))
+                .insert_resource(crate::fight::Rules::default())
+                .insert_resource(crate::fight::Experience::default())
+                .insert_resource(make_tables())
+                .add_systems(Update, send);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            app.world_mut().spawn(crate::hero::Body::standing());
+            app.update();
+            let world = app.world_mut();
+            let pack = world.remove_resource::<crate::pickup::Pack>().unwrap();
+            let sets = world.remove_resource::<WeaponSets>().unwrap();
+            (pack, sets)
+        };
+
+        // 1. Right-click into empty weapon set: moves cleanly with no grid sparkle in `pack.used`.
+        let mut pack = crate::pickup::Pack::default();
+        assert!(pack.put(weapon_dropped(7900), (0, 0), (1, 2)));
+        let (pack, sets) = run_send(pack, WeaponSets::default());
+        assert!(pack.used.is_empty());
+        assert!(pack.grid.at((0, 0)).is_none());
+        assert_eq!(sets.halves[0][1].as_ref().map(|d| d.item), Some(7900));
+
+        // 2. Full grid, same-size 1x2 swap: succeeds with no sparkle.
+        let make_full = || {
+            let mut full = crate::pickup::Pack::default();
+            assert!(full.give_marked(weapon_dropped(7901), (1, 2), Some("use_sword".into())));
+            while full.take(weapon_dropped(5171), (1, 1)) {}
+            full
+        };
+        let mut sets = WeaponSets::default();
+        sets.halves[0][1] = Some(weapon_dropped(7900));
+        let (after_swap, sets_after) = run_send(make_full(), sets);
+        assert!(after_swap.used.is_empty());
+        assert_eq!(sets_after.halves[0][1].as_ref().map(|d| d.item), Some(7901));
+        assert!(after_swap.items.iter().any(|(_, d)| d.item == 7900));
+
+        // 3. Full grid, larger 2x3 replaced item: fails, keeping original key, cell, marked, uses.
+        let full = make_full();
+        let original = *full.grid.at((0, 0)).unwrap();
+        assert!(full.marked(original.key));
+        assert_eq!(full.use_of(original.key), Some("use_sword"));
+        let mut big_sets = WeaponSets::default();
+        big_sets.halves[0][1] = Some(weapon_dropped(7902));
+        let (after_fail, sets_fail) = run_send(full, big_sets);
+        assert!(after_fail.used.is_empty());
+        assert_eq!(after_fail.grid.at((0, 0)).copied(), Some(original));
+        assert!(after_fail.marked(original.key));
+        assert_eq!(after_fail.use_of(original.key), Some("use_sword"));
+        assert_eq!(sets_fail.halves[0][1].as_ref().map(|d| d.item), Some(7902));
     }
 }
