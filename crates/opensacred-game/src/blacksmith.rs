@@ -1153,19 +1153,13 @@ fn tint(
     };
     let held = pack.held.as_ref().and_then(|held| {
         let at = screen_point(&pointer, &ui_scale, &windows)? - GRID;
-        backpack::cell_in(at, (COLUMNS, ROWS))?;
-        let cell = held_at((at.x, at.y), held.size);
         let worked = tables.as_deref().is_some_and(|tables| {
             smith::worked(
                 tables.category(held.dropped.item),
                 tables.sockets(&held.dropped),
             )
         });
-        let highlight = if worked {
-            smith.grid.highlight(cell, held.size)
-        } else {
-            opensacred_rules::inventory::Highlight::Refused
-        };
+        let (cell, highlight) = smith.grid.held_highlight((at.x, at.y), held.size, worked)?;
         Some((cell, held.size, highlight))
     });
     let wearer = wearing.wearer();
@@ -1179,7 +1173,7 @@ fn tint(
             })
     };
     for (tint, mut colour) in &mut tints {
-        let wanted = backpack::cell_tint(&smith.grid, held, tint.0, refused);
+        let wanted = backpack::cell_tint(&smith.grid, held, tint.0, refused, |_| false);
         colour.set_if_neq(BackgroundColor(wanted));
     }
 }
@@ -1425,5 +1419,77 @@ mod tests {
         assert_eq!(played, [7112, 7108]);
         assert!(world.resource::<Shown>().0);
         assert!(world.contains_resource::<Blacksmith>());
+    }
+
+    #[test]
+    fn blacksmith_tint_leaves_overhanging_unworked_item_untinted_and_tints_in_bounds_red() {
+        let run_at = |offset: Vec2| {
+            let mut pack = Pack::default();
+            // Unworked 2x2 item (potion category 9, 0 sockets).
+            pack.hold(
+                Dropped {
+                    kind: opensacred_rules::drops::Kind::Other,
+                    item: 5171,
+                    level: 1,
+                    key: 16,
+                    quality: 0,
+                    amount: 1,
+                    values: None,
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+                (2, 2),
+            );
+            let mut app = App::new();
+            app.insert_resource(Blacksmith {
+                creature: Entity::PLACEHOLDER,
+                kind: 0,
+                smith: Smith::Creature { kind: 0 },
+                level: 1,
+                tier: 0,
+                closing: false,
+                items: Vec::new(),
+                grid: Grid::new(COLUMNS, ROWS),
+                waiting: [const { None }; SOCKETS],
+                fallen: Vec::new(),
+            })
+            .insert_resource(pack)
+            .insert_resource(Pointer(Some(GRID + offset)))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(crate::fight::Rules::default())
+            .insert_resource(crate::fight::Experience::default())
+            .insert_resource(Tables::of_items(&[(5171, 9, 0)]))
+            .add_systems(Update, tint);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            let c0 = app
+                .world_mut()
+                .spawn((Tint((0, 0)), BackgroundColor(Color::NONE)))
+                .id();
+            let c_edge = app
+                .world_mut()
+                .spawn((Tint((COLUMNS - 1, 0)), BackgroundColor(Color::NONE)))
+                .id();
+            app.update();
+            (
+                app.world().get::<BackgroundColor>(c0).unwrap().0,
+                app.world().get::<BackgroundColor>(c_edge).unwrap().0,
+            )
+        };
+
+        // In-bounds 2x2 at (0, 0) (offset (16, 16) -> cursor at (24, 24)): tints footprint red.
+        let (in_c0, in_edge) = run_at(Vec2::new(24.0, 24.0));
+        assert_ne!(in_c0, Color::NONE);
+        assert_eq!(in_edge, Color::NONE);
+
+        // Overhanging right edge (col = COLUMNS - 1, width 2): stays completely untinted.
+        let edge_x = f32::from(COLUMNS - 1) * crate::backpack::CELL + 24.0;
+        let (over_c0, over_edge) = run_at(Vec2::new(edge_x, 24.0));
+        assert_eq!(over_c0, Color::NONE);
+        assert_eq!(over_edge, Color::NONE);
     }
 }
