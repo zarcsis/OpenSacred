@@ -1000,3 +1000,49 @@ fn crackle_starts_at_most_one_loop_per_fire_across_four_nearest_fires() {
     assert_eq!(unique, HashSet::from([f1, f2, f3, f4]));
     assert!(!unique.contains(&farthest));
 }
+
+#[test]
+fn small_fire_event_on_building_floor_attaches_layered_and_starts_hidden_when_outside() {
+    use bevy::asset::AssetApp;
+
+    // docs/re/drawing.md, "Buildings: masks and layers" (`0x62AE90`): `SmallFire` events on a
+    // building's floor 1 attach `buildings::Layered` at `object.unwrap_or(at)` and start hidden
+    // while the building is `OUTSIDE`.
+    let heights = crate::terrain::Heights::built_house();
+    let floor1 = heights
+        .on_floor((5, 5), 1)
+        .expect("built_house has floor 1 at (5, 5)");
+    let at = iso::ground(5.5, 5.5);
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Mesh>()
+        .add_message::<crate::sound::HeroStep>()
+        .add_message::<SmallFire>()
+        .insert_resource(heights)
+        .init_resource::<crate::buildings::Buildings>()
+        .insert_resource(StepFires {
+            fire: Arc::new(small_fire()),
+            breath: Arc::new(small_fire()),
+            layers: Vec::new(),
+            ground: None,
+        })
+        .add_systems(Update, kindle);
+
+    app.world_mut().write_message(SmallFire {
+        at,
+        object: None,
+        level: Some(floor1),
+        caster: None,
+        breath: false,
+    });
+    app.update();
+
+    let mut query = app
+        .world_mut()
+        .query_filtered::<(&crate::buildings::Layered, &Visibility), With<StepFire>>();
+    let (layered, vis) = query.single(app.world()).expect("spawned StepFire");
+    assert_eq!(layered.building, Some((4, 4)));
+    assert_eq!(layered.layer, 1);
+    assert_eq!(*vis, Visibility::Hidden);
+}
