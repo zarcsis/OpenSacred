@@ -250,6 +250,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
         discard;
     }
 }
+@if(FIGURE_ALPHA_TEST) {
+    if pbr_input.material.base_color.a < CUTOFF {
+        discard;
+    }
+}
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
 @if(FIXED_LIGHT) {
     // The fixed function's light of the model (docs/re/drawing.md, "The models' light"): the
@@ -335,12 +340,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
 @else {
 @if(LINEAR) {
 @if(LAID) {
-    // An item of the interface laid by its alpha over what lies behind in the frame's sRGB values,
-    // as the original's item draw blends (`SRCALPHA`, `INVSRCALPHA`): premultiplied in those
-    // values, so that the picture, which holds linear light over its transparent clear, gives
-    // the window `a` of the texel's value over `1 − a` of its own (`model_effects::Making::laid`).
+    // An item of the interface rendered into a linear-light `Rgba8UnormSrgb` picture
+    // (`model_effects::Making::laid`), premultiplied in linear space so `figures.wesl` recovers
+    // straight sRGB colour `C` via `linear_to_srgb(texel.rgb / texel.a)` and UI blending
+    // (`SRCALPHA`, `INVSRCALPHA`) yields `a * C + (1 - a) * B` (`0x40E9C0`, `0x40EFD9`;
+    // docs/re/drawing.md, "The models' light").
     let alpha = out.color.a;
-    out.color = vec4<f32>(srgb_to_linear(linear_to_srgb(out.color.rgb) * alpha), alpha);
+    out.color = vec4<f32>(out.color.rgb * alpha, alpha);
 }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
 }

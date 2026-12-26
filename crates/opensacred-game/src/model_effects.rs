@@ -226,12 +226,45 @@ pub type FigureMaterial = ExtendedMaterial<StandardMaterial, TwoLights>;
 /// white for the figure under the cursor or chosen and times black for the others (`0x642FD0`),
 /// so that it lights the front of that one alone.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
+#[bind_group_data(TwoLightsKey)]
 pub struct TwoLights {
     #[uniform(110)]
     second: Vec4,
+    /// Whether this figure mesh blends translucent texels (`AlphaMode::Blend`) while keeping
+    /// `cGranny::render`'s (`0x405C90`) alpha test (`models::CUTOFF`) and depth write.
+    blended: bool,
+}
+
+/// Pipeline key of [`TwoLights`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TwoLightsKey {
+    blended: bool,
+}
+
+impl From<&TwoLights> for TwoLightsKey {
+    fn from(two_lights: &TwoLights) -> Self {
+        Self {
+            blended: two_lights.blended,
+        }
+    }
 }
 
 impl TwoLights {
+    /// A [`TwoLights`] for a blended figure mesh (`AlphaMode::Blend`) that keeps `0x405C90`'s
+    /// alpha test (`models::CUTOFF`) and depth write.
+    pub fn blended() -> Self {
+        Self {
+            second: Vec4::ZERO,
+            blended: true,
+        }
+    }
+
+    /// Whether this figure material enables `FIGURE_ALPHA_TEST` and depth write in its pipeline.
+    #[cfg(test)]
+    pub(crate) fn is_blended(&self) -> bool {
+        self.blended
+    }
+
     /// Lights a figure by its second light, or darkens it.
     pub fn light(&mut self, lit: bool) {
         self.second = second(lit);
@@ -253,7 +286,7 @@ impl MaterialExtension for TwoLights {
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _layout: &MeshVertexBufferLayoutRef,
-        _key: MaterialExtensionKey<Self>,
+        key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         if descriptor
             .vertex
@@ -265,6 +298,14 @@ impl MaterialExtension for TwoLights {
         if let Some(fragment) = descriptor.fragment.as_mut() {
             fragment.shader_defs.push("FIGURE_LIGHT".into());
             fragment.shader_defs.push("LINEAR".into());
+            if key.bind_group_data.blended {
+                fragment.shader_defs.push("FIGURE_ALPHA_TEST".into());
+            }
+        }
+        if key.bind_group_data.blended
+            && let Some(depth) = descriptor.depth_stencil.as_mut()
+        {
+            depth.depth_write_enabled = Some(true);
         }
         Ok(())
     }
@@ -938,5 +979,53 @@ mod tests {
         let eff34 = effect_of(app.world(), e34).expect("slot 34 gets effect");
         let eff119 = effect_of(app.world(), e119).expect("slot 119 gets effect");
         assert_ne!(eff34.effect, eff119.effect);
+    }
+
+    #[test]
+    fn laid_item_premultiplies_linearly_so_figures_shader_preserves_straight_srgb() {
+        // docs/re/drawing.md, "The models' light" (`0x40E9C0`, `0x40EFD9`): `LAID` outputs
+        // linear-premultiplied `out.color.rgb * alpha` into `Rgba8UnormSrgb`, so `figures.wesl`
+        // (`linear_to_srgb(texel.rgb / texel.a)`) returns straight sRGB `C` within 1/255 and UI
+        // blending yields `a * C + (1 - a) * B`.
+        let src = include_str!("standard.wesl");
+        let laid = src
+            .split("@if(LAID)")
+            .nth(1)
+            .and_then(|s| s.split('}').next())
+            .expect("LAID block in standard.wesl");
+        let code = laid
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            code.contains("out.color.rgb * alpha") && !code.contains("linear_to_srgb"),
+            "LAID must premultiply in linear space: {code}"
+        );
+        let srgb_to_linear = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let linear_to_srgb = |l: f32| {
+            if l <= 0.003_130_8 {
+                l * 12.92
+            } else {
+                1.055 * l.powf(1.0 / 2.4) - 0.055
+            }
+        };
+        let c = 0.8_f32;
+        let a = 119.0 / 255.0;
+        let out_rgb = srgb_to_linear(c) * a;
+        // Hardware encode to 8-bit Rgba8UnormSrgb and decode on textureSample in `figures.wesl`.
+        let stored = (linear_to_srgb(out_rgb) * 255.0).round() / 255.0;
+        let sampled_rgb = srgb_to_linear(stored);
+        let ui_c = linear_to_srgb(sampled_rgb / a);
+        assert!(
+            (ui_c - c).abs() < 1.0 / 255.0,
+            "expected straight sRGB {c}, got {ui_c}"
+        );
     }
 }

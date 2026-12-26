@@ -252,9 +252,10 @@ fn dress(
             }
             ghost.dressed = true;
             for entity in own {
-                commands
-                    .entity(entity)
-                    .insert(MeshMaterial3d(ghost.material.clone()));
+                commands.entity(entity).insert((
+                    MeshMaterial3d(ghost.material.clone()),
+                    RenderLayers::layer(iso::UNTINTED),
+                ));
             }
         }
     }
@@ -366,5 +367,68 @@ impl Plugin for WarCriesPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn war_cry_ghost_meshes_receive_untinted_render_layer() {
+        // docs/re/drawing.md, "The models" (`0x40D310`, `0x7B80F0`): war cry ghosts are unlit
+        // and added (`ONE`, `ONE`) so `dress` puts them on `iso::UNTINTED` above `night.wesl`.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_asset::<ModelMaterial>()
+            .init_resource::<Anchors>()
+            .add_systems(Update, dress);
+        let (ghost_mat, plain_mat) =
+            app.world_mut()
+                .resource_scope(|world, anchors: Mut<Anchors>| {
+                    let mut mats = world.resource_mut::<Assets<ModelMaterial>>();
+                    (
+                        mats.add(in_order(
+                            StandardMaterial::default(),
+                            &anchors,
+                            Pass::Added(Layer::Objects),
+                        )),
+                        mats.add(in_order(
+                            StandardMaterial::default(),
+                            &anchors,
+                            Pass::Added(Layer::Objects),
+                        )),
+                    )
+                });
+        let ghost_root = app.world_mut().spawn_empty().id();
+        let ghost_mesh = app
+            .world_mut()
+            .spawn((ChildOf(ghost_root), MeshMaterial3d(plain_mat)))
+            .id();
+        app.world_mut().spawn(Shown {
+            bearer: ghost_root,
+            look: WarCry::new(1.0),
+            facing: Quat::IDENTITY,
+            ghosts: vec![Ghost {
+                model: ghost_root,
+                material: ghost_mat.clone(),
+                dressed: false,
+            }],
+            burst_at: None,
+            meshes: [Handle::default(), Handle::default()],
+        });
+
+        app.update();
+        assert_eq!(
+            app.world().get::<RenderLayers>(ghost_mesh),
+            Some(&RenderLayers::layer(iso::UNTINTED))
+        );
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<ModelMaterial>>(ghost_mesh)
+                .map(|m| &m.0),
+            Some(&ghost_mat)
+        );
     }
 }

@@ -758,3 +758,108 @@ fn frame_pieces_read_from_ui_images_and_empty_table_does_not_loop() {
     assert_eq!(rect, Rect::new(0.0, 0.0, 45.0, 37.0));
     assert_eq!(turned, [false, false]);
 }
+
+#[test]
+fn settle_applies_alpha_test_and_blend_while_preserving_bands_add() {
+    // docs/re/drawing.md, "The models" & "The models' light" (`0x6F1B30`, `0x405C90`): plain
+    // glTF figure materials receive `AlphaMode::Mask(models::CUTOFF)` (or `AlphaMode::Blend` with
+    // `TwoLights::is_blended()` when translucent texels are present), while `Bands` preserves
+    // `AlphaMode::Add`.
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<model_effects::FigureMaterial>()
+        .init_asset::<model_effects::ApartMaterial>()
+        .init_asset::<AnimationGraph>()
+        .init_resource::<model_effects::Apart>()
+        .add_systems(Update, settle);
+
+    let semi_tex = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(Image::new(
+            Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            vec![200, 150, 100, 128],
+            TextureFormat::Rgba8UnormSrgb,
+            bevy::asset::RenderAssetUsages::default(),
+        ));
+    let (plain_mat, translucent_mat, bands_mat) = {
+        let mut mats = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        (
+            mats.add(StandardMaterial {
+                alpha_mode: AlphaMode::Opaque,
+                ..default()
+            }),
+            mats.add(StandardMaterial {
+                alpha_mode: AlphaMode::Opaque,
+                base_color_texture: Some(semi_tex),
+                ..default()
+            }),
+            mats.add(StandardMaterial {
+                alpha_mode: AlphaMode::Add,
+                ..default()
+            }),
+        )
+    };
+    let figure = app
+        .world_mut()
+        .spawn((
+            Figure {
+                pedestal: 0,
+                gltf: None,
+                idle: String::new(),
+            },
+            Shades::default(),
+        ))
+        .id();
+    let plain_mesh = app
+        .world_mut()
+        .spawn((ChildOf(figure), MeshMaterial3d(plain_mat)))
+        .id();
+    let translucent_mesh = app
+        .world_mut()
+        .spawn((ChildOf(figure), MeshMaterial3d(translucent_mat)))
+        .id();
+    let bands_mesh = app
+        .world_mut()
+        .spawn((
+            ChildOf(figure),
+            MeshMaterial3d(Handle::<StandardMaterial>::default()),
+            crate::models::Bands(bands_mat),
+        ))
+        .id();
+
+    app.update();
+    let figs = app
+        .world()
+        .resource::<Assets<model_effects::FigureMaterial>>();
+    let mat_of = |entity: Entity| {
+        let handle = &app
+            .world()
+            .get::<MeshMaterial3d<model_effects::FigureMaterial>>(entity)
+            .expect("settled into FigureMaterial")
+            .0;
+        figs.get(handle).expect("FigureMaterial asset")
+    };
+    let plain = mat_of(plain_mesh);
+    assert_eq!(
+        plain.base.alpha_mode,
+        AlphaMode::Mask(crate::models::CUTOFF)
+    );
+    assert!(!plain.extension.is_blended());
+
+    let translucent = mat_of(translucent_mesh);
+    assert_eq!(translucent.base.alpha_mode, AlphaMode::Blend);
+    assert!(translucent.extension.is_blended());
+
+    let bands = mat_of(bands_mesh);
+    assert_eq!(bands.base.alpha_mode, AlphaMode::Add);
+    assert!(!bands.extension.is_blended());
+}
