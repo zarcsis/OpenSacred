@@ -479,3 +479,27 @@ fn spread_cell_refuses_building_cells() {
         );
     }
 }
+
+#[test]
+fn region_filled_persists_through_save_and_resume() {
+    let mut npcs = bare_npcs();
+    npcs.region_filled.insert((76, 22));
+    npcs.region_filled.insert((12, 34));
+
+    let saved = npcs.saved();
+    let text = crate::saves::text_of(&saved).unwrap();
+    let loaded: Saved = ron::from_str(&text).unwrap();
+    let mut restored = bare_npcs();
+    restored.resume(loaded, |_| None);
+    assert_eq!(restored.region_filled, HashSet::from([(76, 22), (12, 34)]));
+
+    // Older saves without `region_filled` still deserialize cleanly as empty.
+    let empty_text = crate::saves::text_of(&Saved::default()).unwrap();
+    let older: Vec<&str> = empty_text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("region_filled:"))
+        .collect();
+    assert!(older.len() < empty_text.lines().count());
+    let loaded_older: Saved = ron::from_str(&older.join("\n")).unwrap();
+    assert!(loaded_older.region_filled.is_empty());
+}
