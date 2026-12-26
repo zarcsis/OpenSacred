@@ -5291,3 +5291,45 @@ fn idle_action_stroll_requires_clear_straight_way_before_ordering() {
         "unloaded/closed terrain should suppress idle-action strolls via 0x54F261"
     );
 }
+
+#[test]
+fn pass_terror_checks_effect_855_on_npc_arms() {
+    use opensacred_rules::fight::{Bonus, CAGING, ItemValues};
+    let mut item = ItemValues::default();
+    item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: CAGING,
+        value: 100,
+    };
+    let mut app = App::new();
+    app.init_resource::<Minds>()
+        .add_message::<SwoopPassed>()
+        .add_systems(Update, pass_terror);
+    let target = app
+        .world_mut()
+        .spawn(crate::npcs::Arms::wearing_values(item))
+        .id();
+    let flyer = app
+        .world_mut()
+        .spawn((
+            Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 2)),
+            Walk::run(Vec3::X, None, 180.0),
+        ))
+        .id();
+    app.world_mut().write_message(SwoopPassed { flyer, target });
+    app.update();
+    assert!(
+        app.world().get::<Walk>(flyer).is_none(),
+        "NPC wearing effect 855 should set the swooping flyer down"
+    );
+    let spawned = app
+        .world_mut()
+        .query::<&DespawnOnExit<crate::game::AppState>>()
+        .iter(app.world())
+        .count();
+    assert_eq!(
+        spawned,
+        usize::try_from(minds::PASS_CAGES).unwrap(),
+        "effect 855 with value 100 should cage the swooping flyer with PASS_CAGES cages"
+    );
+}

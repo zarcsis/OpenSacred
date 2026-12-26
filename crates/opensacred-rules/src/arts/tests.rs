@@ -159,7 +159,7 @@ fn the_items_bonuses_raise_the_arts_they_name_by_their_generic_ones() {
     // a bonus that passes 255 count for nothing.
     held.set_bonuses(
         &[(1059, 2), (18, 1), (1057, 5), (18, 255)],
-        (0, 0),
+        (&[], 0),
         SERAPHIM,
     );
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
@@ -183,10 +183,14 @@ fn the_items_bonus_of_every_weapon_art_leaves_the_spells_and_1019() {
             entry(Table::WeaponArts, 1085, 5, 3),
         ],
     };
-    held.set_bonuses(&[(1080, 1)], (1, 0), crate::horses::DWARF);
+    held.set_bonuses(&[(1080, 1)], (&[1], 0), crate::horses::DWARF);
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1080, 2), (55, 0), (1019, 0), (1085, 1)]);
-    held.set_bonuses(&[], (0, 2), crate::horses::DWARF);
+    // Per-slot concentration lets earlier slots stick before an overflowing one (`0x57A9E3`).
+    held.set_bonuses(&[], (&[200, 100], 0), crate::horses::DWARF);
+    let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
+    assert_eq!(bonuses, [(1080, 200), (55, 0), (1019, 0), (1085, 200)]);
+    held.set_bonuses(&[], (&[], 2), crate::horses::DWARF);
     assert!(held.entries.iter().all(|e| e.bonus == 2));
 }
 
@@ -202,7 +206,7 @@ fn an_items_art_bonus_raises_the_linked_form_too() {
     };
     for (art, kind) in [(1073, VAMPIRESS_BY_DAY), (1038, VAMPIRESS_BY_NIGHT)] {
         let mut held = pair();
-        held.set_bonuses(&[(art, 2)], (0, 0), kind);
+        held.set_bonuses(&[(art, 2)], (&[], 0), kind);
         let in_play: Vec<_> = held.entries.iter().map(|e| (e.art, e.in_play())).collect();
         assert_eq!(in_play, [(1073, 3), (1038, 3)], "{art}");
     }
@@ -215,15 +219,15 @@ fn an_items_art_bonus_raises_the_linked_form_too() {
             entry(Table::WeaponArts, 1097, 1, 3),
         ],
     };
-    daemon.set_bonuses(&[(1091, 1), (1092, 3)], (0, 0), DAEMON);
+    daemon.set_bonuses(&[(1091, 1), (1092, 3)], (&[], 0), DAEMON);
     let bonuses: Vec<_> = daemon.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1091, 1), (1094, 1), (1092, 3), (1097, 3)]);
     // The bonus of every weapon art and the sets' leave the linked forms: once each.
-    daemon.set_bonuses(&[], (1, 2), DAEMON);
+    daemon.set_bonuses(&[], (&[1], 2), DAEMON);
     assert!(daemon.entries.iter().all(|e| e.bonus == 3));
     // A bonus refused at 255 raises no linked form.
     let mut held = pair();
-    held.set_bonuses(&[(1073, 255), (1073, 1)], (0, 0), VAMPIRESS_BY_DAY);
+    held.set_bonuses(&[(1073, 255), (1073, 1)], (&[], 0), VAMPIRESS_BY_DAY);
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1073, 255), (1038, 255)]);
 }

@@ -1264,6 +1264,7 @@ fn an_equip_npc_takes_a_two_handed_or_ranged_weapon_out_of_the_hands_first() {
     assert!(taken_out(4072, 0, WEAPON, None) && !taken_out(4073, 0, WEAPON, None));
     assert!(taken_out(2865, 4067, WEAPON, Some(0)) && !taken_out(2865, 0, WEAPON, Some(0)));
     assert!(taken_out(1, 0, WEAPON, Some(12)) && !taken_out(1, 0, WEAPON, Some(5)));
+    assert!(taken_out(1853, 0, WEAPON, Some(14)));
 }
 
 #[test]

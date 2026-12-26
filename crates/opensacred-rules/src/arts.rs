@@ -1921,14 +1921,15 @@ impl Arts {
     /// cleared (`0x5796A0` at `0x57AC6E`): each art taken to its generic one (`0x52DA80`,
     /// [`generic`]) and found as `0x581D40` finds it ([`Arts::index`]), its value added to that
     /// entry's bonus not for good, and to its linked form's ([`Arts::linked`]) (`0x581F80(index, v,
-    /// 0, 0)`), refused where the bonus would pass 255; then `weapon_arts`, the items' bonus of
-    /// every weapon art ([`crate::fight::concentration`]), to each entry of the second table but
-    /// 1019, the linked forms left (`0x57A9E3`: `0x581F80(index, v, 0, 1)`); then `every`, the
-    /// sets' bonus of every art held (`0x571710`, sets 19 and 47), to each entry so.
+    /// 0, 0)`), refused where the bonus would pass 255; then each slot of `weapon_arts`, the
+    /// items' per-slot bonuses of every weapon art ([`crate::fight::concentration`]), applied in
+    /// turn to each entry of the second table but 1019, the linked forms left (`0x57A9E3`:
+    /// `0x581F80(index, v, 0, 1)`); then `every`, the sets' bonus of every art held (`0x571710`,
+    /// sets 19 and 47), to each entry so.
     pub fn set_bonuses(
         &mut self,
         bonuses: &[(u16, u16)],
-        (weapon_arts, every): (u16, u16),
+        (weapon_arts, every): (&[u16], u16),
         kind: u32,
     ) {
         for entry in &mut self.entries {
@@ -1952,10 +1953,10 @@ impl Arts {
                 raise(&mut self.entries[with], value);
             }
         }
-        if weapon_arts > 0 {
+        for &value in weapon_arts {
             for entry in &mut self.entries {
                 if entry.table == Table::WeaponArts && entry.art != CONCENTRATION_SPARED {
-                    raise(entry, weapon_arts);
+                    raise(entry, value);
                 }
             }
         }

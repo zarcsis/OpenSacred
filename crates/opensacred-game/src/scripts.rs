@@ -4410,8 +4410,9 @@ fn collect(
 }
 
 /// Runs the taking's function of each quest's item that the scripts laid and the hero took
-/// (`Take:`, `0x4A71F0`, `0x46BF40`; #1256), and counts the item on the scripts' collecting
-/// (`SetOnCollect`, `0x4AAAE0`) before `Take:`, the hero put where they teleport it.
+/// (`Take:`, `0x4A71F0`, `0x46BF40`; docs/re/items.md, "What becomes of the item (`0x558080`)",
+/// #1256), without invoking `SetOnCollect` (`0x4AAAE0`, which belongs to branch 1's [`collect`]),
+/// the hero put where it teleports it.
 fn take_for_quest(
     mut live: Option<NonSendMut<Live>>,
     mut taken: MessageReader<crate::pickup::TakenForQuest>,
@@ -4439,9 +4440,6 @@ fn take_for_quest(
             .map(|(entity, at, body)| (entity, at.translation, body.level()));
         live.spots = spots.gather(hero);
         let mut effects = Effects::default();
-        if let Some(counted) = live.collect(*item) {
-            effects.extend(counted);
-        }
         if let Some(take) = take {
             bevy::log::info!("scripts: the hero takes {item} and runs {take}");
             effects.extend(live.run_named(take));
@@ -4616,6 +4614,7 @@ impl Plugin for ScriptsPlugin {
             .add_systems(
                 Update,
                 (collect, take_for_quest, take_items, use_items)
+                    .chain()
                     .after(crate::pickup::picking)
                     .after(crate::pickup::collect)
                     .in_set(Playing)

@@ -417,25 +417,46 @@ impl Rates {
     }
 }
 
-/// Sets the clock's rates by the hero's items, as each recomputation of its stats does.
+/// Sets the clock's rates by the hero's items, as each recomputation of its stats does, using
+/// its holder type and pre-item grown attributes (`0x5796A0`; docs/re/items.md, "The bonus slots
+/// in the values (`0x5796A0`)").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 fn rates(
     hero: Query<
         (
+            Option<&crate::fight::Base>,
+            Option<&crate::fight::Health>,
             Option<&crate::fight::Holding>,
-            Option<&crate::fight::Combat>,
         ),
         With<crate::hero::Body>,
     >,
+    experience: Option<Res<crate::fight::Experience>>,
     mut rates: ResMut<Rates>,
 ) {
-    let new = hero.iter().next().map_or([1.0; 2], |(holding, combat)| {
-        holding.map_or([1.0; 2], |holding| {
-            opensacred_rules::fight::clock_rates(
-                &holding.0.items,
-                crate::drops::attributes_of(combat),
-            )
-        })
-    });
+    let new = hero
+        .iter()
+        .next()
+        .map_or([1.0; 2], |(base, health, holding)| {
+            holding.map_or([1.0; 2], |holding| {
+                let (holder, attributes) = match base {
+                    Some(base) => {
+                        let level = health
+                            .map(|health| health.level)
+                            .or_else(|| experience.as_deref().map(|exp| exp.level))
+                            .unwrap_or(1);
+                        (
+                            base.0.id,
+                            opensacred_rules::fight::grown_attributes(&base.0, level),
+                        )
+                    }
+                    None => (0, [0.0; 6]),
+                };
+                opensacred_rules::fight::clock_rates(&holding.0.items, holder, attributes)
+            })
+        });
     if rates.0 != new {
         bevy::log::debug!("daynight: the clock's rates of the day and the night {new:?}");
         rates.0 = new;
@@ -1265,5 +1286,69 @@ mod tests {
         assert_eq!((rg, b.round()), (104.0, 107.0));
         let (rg, b) = ramp(255.0);
         assert_eq!((rg.round(), b), (160.0, 181.0));
+    }
+
+    #[test]
+    fn clock_rates_use_pre_item_attributes_and_admit_by_holder() {
+        use opensacred_rules::fight::{Bonus, DAY_SLOWER, Holds, ItemValues, NIGHT_SLOWER};
+        let mut item = ItemValues::default();
+        // Item raises `a0` by +100 (`815`) and slows day (`851`) scaled by `a0`: `rates` must
+        // scale by pre-item `a0 = 50` (giving 50 * 5 / 100 = 2.5 -> rate 0.75), not post-item 150.
+        item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 815,
+            value: 100,
+        };
+        item.bonuses[1] = Bonus {
+            condition: 0,
+            effect: DAY_SLOWER | 1 << 16,
+            value: 5,
+        };
+        // Night slower restricted to holder 3 (`0x0300`): must be ignored for holder 2.
+        item.bonuses[2] = Bonus {
+            condition: 0x0300,
+            effect: NIGHT_SLOWER,
+            value: 4,
+        };
+        let mut base = opensacred_rules::fight::Base {
+            id: 2,
+            ..opensacred_rules::fight::Base::default()
+        };
+        base.attributes[0] = 50;
+        let mut app = App::new();
+        app.init_resource::<Rates>().add_systems(Update, rates);
+        let hero = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                crate::fight::Base(base),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::fight::Holding(Holds {
+                    items: vec![item],
+                    ..Holds::default()
+                }),
+            ))
+            .id();
+        app.update();
+        let got = app.world().resource::<Rates>().0;
+        assert!(
+            (got[0] - 0.75).abs() < 1e-6 && (got[1] - 1.0).abs() < 1e-6,
+            "holder 2 should scale day by pre-item a0=50 and skip holder-3 night slot: {got:?}"
+        );
+        app.world_mut()
+            .get_mut::<crate::fight::Base>(hero)
+            .unwrap()
+            .0
+            .id = 3;
+        app.update();
+        let got = app.world().resource::<Rates>().0;
+        assert!(
+            (got[0] - 0.75).abs() < 1e-6 && (got[1] - 0.6).abs() < 1e-6,
+            "holder 3 should admit holder-3 night slot: {got:?}"
+        );
     }
 }

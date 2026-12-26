@@ -150,3 +150,94 @@ fn item_effect_enforces_is_marked_with_bonus_holds() {
         20.0
     );
 }
+
+#[test]
+fn foes_of_animals_clock_rates_sight_bonus_and_concentration_enforce_holder_and_scaling() {
+    let mut restricted = ItemValues::default();
+    restricted.bonuses[0] = Bonus {
+        condition: 0x0300,
+        effect: ANIMALS_FOE,
+        value: 1,
+    };
+    restricted.bonuses[1] = Bonus {
+        condition: 0x0300,
+        effect: DAY_SLOWER | 1 << 16,
+        value: 5,
+    };
+    restricted.bonuses[2] = Bonus {
+        condition: 0x0300,
+        effect: NIGHT_SLOWER,
+        value: 4,
+    };
+    restricted.bonuses[3] = Bonus {
+        condition: 0x0300,
+        effect: 853 | 4 << 16,
+        value: 10,
+    };
+    assert!(!foes_of_animals(&[restricted], 2));
+    assert!(foes_of_animals(&[restricted], 3));
+
+    let attrs = [80.0, 0.0, 0.0, 120.0, 0.0, 0.0];
+    assert_eq!(clock_rates(&[restricted], 2, attrs), [1.0, 1.0]);
+    let rates = clock_rates(&[restricted], 3, attrs);
+    assert!(
+        (rates[0] - 0.6).abs() < 1e-6 && (rates[1] - 0.6).abs() < 1e-6,
+        "{rates:?}"
+    );
+
+    let worn = crate::set_bonuses::Worn::of((0..3).map(|i| (7200 + i, 29)));
+    let holds = Holds {
+        items: vec![restricted],
+        sets: crate::set_bonuses::stats(&worn, Difficulty::Bronze, false),
+        ..Holds::default()
+    };
+    assert_eq!(sight_bonus(&holds, 2, attrs), 50.0);
+    assert!((sight_bonus(&holds, 3, attrs) - 146.0).abs() < f32::EPSILON);
+
+    let base = Base {
+        id: 2,
+        attributes: [20, 20, 20, 20, 20, 20],
+        extras: [30, 0, 0, 0, 0, 0],
+        ..Base::default()
+    };
+    assert_eq!(
+        grown_attributes(&base, 2),
+        [52.0, 22.0, 22.0, 22.0, 22.0, 22.0]
+    );
+    let mut conc = ItemValues::default();
+    conc.bonuses[0] = Bonus {
+        condition: 0,
+        effect: CONCENTRATION,
+        value: 10,
+    };
+    conc.bonuses[1] = Bonus {
+        condition: 0,
+        effect: CONCENTRATION,
+        value: -5,
+    };
+    conc.bonuses[2] = Bonus {
+        condition: 0,
+        effect: CONCENTRATION,
+        value: 200,
+    };
+    conc.bonuses[3] = Bonus {
+        condition: 0,
+        effect: CONCENTRATION,
+        value: 100,
+    };
+    conc.bonuses[4] = Bonus {
+        condition: 0x0300,
+        effect: CONCENTRATION,
+        value: 7,
+    };
+    let conc_holds = Holds {
+        items: vec![conc],
+        ..Holds::default()
+    };
+    assert_eq!(concentration(&base, 2, &conc_holds), vec![10, 200, 100]);
+    let holder3 = Base { id: 3, ..base };
+    assert_eq!(
+        concentration(&holder3, 2, &conc_holds),
+        vec![10, 200, 100, 7]
+    );
+}
