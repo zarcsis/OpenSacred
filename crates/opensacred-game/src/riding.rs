@@ -795,7 +795,17 @@ fn pick(
     >,
     bones: (Query<&Children>, Query<(&Name, &GlobalTransform)>),
     mut heroes: Query<
-        (Entity, &Transform, &mut Body, Option<&Seat>),
+        (
+            Entity,
+            &Transform,
+            &mut Body,
+            Option<&Seat>,
+            (
+                Option<&crate::hero_defence::Defending>,
+                Option<&crate::npcs::ScriptClip>,
+                Option<&crate::pickup::Picking>,
+            ),
+        ),
         (Without<Dies>, Without<crate::hero::Deaf>),
     >,
     (sfx, mut sounds): (
@@ -806,9 +816,9 @@ fn pick(
     if !buttons.just_pressed(MouseButton::Left) || aim.0 {
         return;
     }
-    let (Some(_), Some(npcs)) = (pointer.0, npcs) else {
+    if pointer.0.is_none() {
         return;
-    };
+    }
     let Some((horse, at, class, ridden)) = under.0.and_then(|entity| {
         let (_, at, horse, health, ridden) = horses.get(entity).ok()?;
         (health.current > 0).then(|| {
@@ -822,17 +832,26 @@ fn pick(
     }) else {
         return;
     };
-    for (me, transform, mut body, seat) in &mut heroes {
+    for (me, transform, mut body, seat, (defending, script_clip, picking)) in &mut heroes {
         match seat {
-            // Riding: Shift and a click on its own horse gets it off.
+            // Riding: Shift and a click on its own standing horse gets it off unless a one-shot
+            // clip (`+0x152 >= 100`) is playing (`0x6172C0`, `0x53A170`).
             Some(Seat::Riding { horse: own, .. }) if *own == horse => {
                 aim.0 = true;
-                if keys.pressed(Action::Walk) {
+                if keys.pressed(Action::Walk)
+                    && body.moving().is_none()
+                    && !in_one_shot_clip(defending, script_clip, picking)
+                {
                     debug!("riding: the hero gets off {horse}");
                     commands.queue(move |world: &mut World| get_off(world, me, (true, true)));
                 }
             }
-            Some(seat) if seat.busy() || seat.ridden().is_some() => {}
+            // Riding: clicking another horse consumes the click without steering the mount
+            // (`0x6172C0`, `0x53A170`).
+            Some(seat) if seat.ridden().is_some() => {
+                aim.0 = true;
+            }
+            Some(seat) if seat.busy() => {}
             _ => {
                 if ridden.is_some_and(|rider| rider != me)
                     || (at - transform.translation).xz().length() > horses::MOUNTS_FROM
@@ -842,7 +861,11 @@ fn pick(
                 aim.0 = true;
                 // Not followed (#6553): mounting (`0x53A170` sub-state 0) rejects horses with `+0x1F4 & 0xF0` and mount points (`0x59A3E0`) on cells of nibbles 3 or 5 to 10.
                 let (kind, riding) = rider(&hero, arts.as_deref());
-                if !horses::rides(kind, riding, &npcs.horse_row(class)) {
+                let row = npcs
+                    .as_deref()
+                    .map(|npcs| npcs.horse_row(class))
+                    .unwrap_or_default();
+                if !horses::rides(kind, riding, &row) {
                     debug!("riding: the hero may not ride {horse}");
                     if let Some(play) = refusal(sfx.as_deref(), kind, me) {
                         sounds.write(play);
@@ -865,10 +888,23 @@ fn pick(
     }
 }
 
+/// Whether a rider currently plays a `+0x152 >= 100` one-shot clip (parry/dodge, scripted
+/// one-shot, or pickup) that blocks dismounting (`0x53A170`).
+fn in_one_shot_clip(
+    defending: Option<&crate::hero_defence::Defending>,
+    script_clip: Option<&crate::npcs::ScriptClip>,
+    picking: Option<&crate::pickup::Picking>,
+) -> bool {
+    defending.is_some_and(crate::hero_defence::Defending::plays)
+        || script_clip.is_some()
+        || picking.is_some()
+}
+
 /// The point by the horse `horse` at `at` that the hero mounts from, or gets `off` at, and the
-/// heading it turns to there (`0x59A3E0`): its start bone's for the riders of
-/// [`horses::by_start_bone`], else by the hero's model (`opensacred_rules::horses::place_by`), the heading the
-/// horse's facing turned by 90°.
+/// heading it turns to there (`0x59A3E0`): its start bone's when mounting and the horse's own
+/// centre when dismounting for the riders of [`horses::by_start_bone`],
+/// else by the hero's model (`opensacred_rules::horses::place_by`), the heading the horse's facing
+/// turned by 90°.
 fn place_by(
     hero: &Hero,
     horse: Entity,
@@ -879,15 +915,19 @@ fn place_by(
     let facing = (at.rotation() * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
     let centre = at.translation();
     let (offsets, bone) = if horses::by_start_bone(hero.creature) {
-        let bone = children
-            .iter_descendants(horse)
-            .find_map(|e| {
-                names
-                    .get(e)
-                    .ok()
-                    .filter(|(n, _)| n.as_str() == horses::START_BONE)
+        let bone = (!off)
+            .then(|| {
+                children
+                    .iter_descendants(horse)
+                    .find_map(|e| {
+                        names
+                            .get(e)
+                            .ok()
+                            .filter(|(n, _)| n.as_str() == horses::START_BONE)
+                    })
+                    .map(|(_, t)| t.translation())
             })
-            .map(|(_, t)| t.translation());
+            .flatten();
         ([0.0, 0.0], bone)
     } else {
         (
@@ -897,8 +937,6 @@ fn place_by(
     };
     let ([x, z], [hx, hz]) = horses::point_by([centre.x, centre.z], [facing.x, facing.z], offsets);
     let point = match bone {
-        // Getting off, the bone's place along the horse's other axis, the horse's own along x.
-        Some(bone) if off => Vec3::new(centre.x, centre.y, bone.z),
         Some(bone) => Vec3::new(bone.x, centre.y, bone.z),
         None => Vec3::new(x, centre.y, z),
     };
@@ -1215,6 +1253,7 @@ fn press_horse(
         Query<
             (
                 &mut Transform,
+                Option<&mut GlobalTransform>,
                 &Mind,
                 &mut InTheWay,
                 &mut crate::buildings::Layered,
@@ -1244,46 +1283,66 @@ fn press_horse(
     let Ok((me, hero, body, seat)) = heroes.single() else {
         return;
     };
+    // Do not disturb an in-progress mount or dismount clip (`Seat::busy`).
+    if seat.is_some_and(|seat| seat.busy()) {
+        return;
+    }
+    let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+    if riding {
+        commands.queue(move |world: &mut World| match ride(world, Some(horse)) {
+            Ok(line) | Err(line) => debug!("riding: the horse's button: {line}"),
+        });
+        return;
+    }
     let here = hero.translation;
     let in_dungeon = dungeons
         .as_deref()
         .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
-    if let Ok((mut at, mind, mut way, mut layered)) = horses.get_mut(horse) {
-        let far = (at.translation - here).xz().length();
-        if calls(far, seat.is_some(), body.level().is_some(), in_dungeon) {
-            let mut about = || {
-                let roll = dice.0.below(horses::CALLED_ABOUT + 1);
-                f32::from(u16::try_from(roll).unwrap_or(0))
-            };
-            let about = Vec3::new(about(), 0.0, about());
-            let zoom = crate::followers::view_zoom(&cameras);
-            match called((at.translation, way.level), hero, about, zoom, &heights) {
-                Called::Walks(to) => {
-                    commands
-                        .entity(horse)
-                        .insert(Walk::to(to, way.level, mind.speed));
-                }
-                // Put at once, as `sdk_ENGINE_TP` moves it before the hero goes to mount it.
-                Called::Put(put, then) => {
-                    crate::npcs::put_now(&heights, (&mut at, &mut way, &mut layered), put, None);
-                    let mut entity = commands.entity(horse);
-                    entity.remove::<Walk>().insert(crate::npcs::JustPlaced);
-                    if let Some(to) = then {
-                        entity.insert(
-                            Walk::to(to, None, mind.speed).within(horses::PUT_WALKS_WITHIN),
-                        );
-                    }
-                }
+    let Ok((mut at, mut global, mind, mut way, mut layered)) = horses.get_mut(horse) else {
+        return;
+    };
+    let far = (at.translation - here).xz().length();
+    if far <= horses::BUTTON_MOUNTS_WITHIN {
+        commands.queue(move |world: &mut World| match ride(world, Some(horse)) {
+            Ok(line) | Err(line) => debug!("riding: the horse's button: {line}"),
+        });
+        return;
+    }
+    if !calls(far, false, body.level().is_some(), in_dungeon) {
+        return;
+    }
+    let mut about = || {
+        let roll = dice.0.below(horses::CALLED_ABOUT + 1);
+        f32::from(u16::try_from(roll).unwrap_or(0))
+    };
+    let about = Vec3::new(about(), 0.0, about());
+    let zoom = crate::followers::view_zoom(&cameras);
+    match called((at.translation, way.level), hero, about, zoom, &heights) {
+        Called::Walks(to) => {
+            commands
+                .entity(horse)
+                .insert(Walk::to(to, way.level, mind.speed));
+        }
+        // Put at once, as `sdk_ENGINE_TP` moves it before the hero goes to mount it.
+        Called::Put(put, then) => {
+            crate::npcs::put_now(&heights, (&mut at, &mut way, &mut layered), put, None);
+            if let Some(global) = global.as_deref_mut() {
+                *global = GlobalTransform::from(*at);
             }
-            info!("riding: the hero calls {horse} from {far:.0}");
-            // Its whistle (the sound event (9, `0x25`)).
-            sounds.write(crate::sfx::Play {
-                sound: crate::sfx::Of::Id(WHISTLES + dice.0.below(WHISTLE_COUNT)),
-                at: Some(me),
-                rate: (0.5, crate::sfx::Roll::None),
-            });
+            let mut entity = commands.entity(horse);
+            entity.remove::<Walk>().insert(crate::npcs::JustPlaced);
+            if let Some(to) = then {
+                entity.insert(Walk::to(to, None, mind.speed).within(horses::PUT_WALKS_WITHIN));
+            }
         }
     }
+    info!("riding: the hero calls {horse} from {far:.0}");
+    // Its whistle (the sound event (9, `0x25`)).
+    sounds.write(crate::sfx::Play {
+        sound: crate::sfx::Of::Id(WHISTLES + dice.0.below(WHISTLE_COUNT)),
+        at: Some(me),
+        rate: (0.5, crate::sfx::Roll::None),
+    });
     commands.queue(move |world: &mut World| match ride(world, Some(horse)) {
         Ok(line) | Err(line) => debug!("riding: the horse's button: {line}"),
     });
@@ -1411,12 +1470,22 @@ pub(crate) fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bo
             .map_or(0.0, AnimationClip::duration)
             / speed.max(f32::EPSILON)
     });
-    if let Some((point, heading)) = placed
-        && let Some(mut transform) = world.get_mut::<Transform>(me)
-    {
-        transform.translation.x = point.x;
-        transform.translation.z = point.z;
-        transform.rotation = hero::facing(heading);
+    if let Some((point, heading)) = placed {
+        let level = world.get::<Body>(me).and_then(Body::level);
+        // `0x551E40`: put the rider down at `0x59A3E0`'s point beside the horse only where that
+        // cell is walkable; otherwise leave the rider at its own place (the horse's centre).
+        let walkable = world
+            .get_resource::<crate::terrain::Heights>()
+            .is_none_or(|heights| {
+                heights.walkable_on(crate::paths::cell_of(point.x, point.z), level)
+            });
+        if let Some(mut transform) = world.get_mut::<Transform>(me) {
+            if walkable {
+                transform.translation.x = point.x;
+                transform.translation.z = point.z;
+            }
+            transform.rotation = hero::facing(heading);
+        }
     }
     if by_horse && let Some(mut body) = world.get_mut::<Body>(me) {
         body.stop();
@@ -1445,14 +1514,24 @@ pub(crate) fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bo
 /// turns to there, as [`place_by`] finds them, of the world.
 fn place(world: &World, horse: Entity, off: bool) -> Option<(Vec3, Vec3)> {
     let hero = world.get_resource::<Hero>()?;
-    let at = world.get::<GlobalTransform>(horse)?;
-    let facing = (at.rotation() * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
-    let centre = at.translation();
+    // Prefer `Transform` so a horse teleported synchronously in the same frame (e.g. `press_horse`
+    // calling `put_now`) never computes a mount point from a stale `GlobalTransform`.
+    let (centre, rotation, delta) = if let Some(at) = world.get::<Transform>(horse) {
+        let delta = world
+            .get::<GlobalTransform>(horse)
+            .map_or(Vec3::ZERO, |global| at.translation - global.translation());
+        (at.translation, at.rotation, delta)
+    } else {
+        let at = world.get::<GlobalTransform>(horse)?;
+        (at.translation(), at.rotation(), Vec3::ZERO)
+    };
+    let facing = (rotation * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
     let point = if horses::by_start_bone(hero.creature) {
-        let bone = bone_of(world, horse, horses::START_BONE).unwrap_or(centre);
         if off {
-            Vec3::new(centre.x, centre.y, bone.z)
+            centre
         } else {
+            let bone =
+                bone_of(world, horse, horses::START_BONE).map_or(centre, |bone| bone + delta);
             Vec3::new(bone.x, centre.y, bone.z)
         }
     } else {
@@ -1469,13 +1548,26 @@ fn place(world: &World, horse: Entity, off: bool) -> Option<(Vec3, Vec3)> {
 /// The command `ride`: riding, the hero gets off; else it goes to mount the horse `id`, or the
 /// nearest within 1,879, as a click on it sends it, where it may ride it; a line of what it does.
 pub fn ride(world: &mut World, id: Option<Entity>) -> Result<String, String> {
-    let mut heroes = world.query_filtered::<(Entity, &Transform, Option<&Seat>), With<Body>>();
-    let (me, at, seat) = heroes
+    let mut heroes =
+        world.query_filtered::<(Entity, &Transform, &Body, Option<&Seat>), With<Body>>();
+    let (me, at, moving, seat) = heroes
         .iter(world)
         .next()
-        .map(|(me, at, seat)| (me, at.translation, seat.copied()))
+        .map(|(me, at, body, seat)| (me, at.translation, body.moving().is_some(), seat.copied()))
         .ok_or("the hero is not in the world yet")?;
+    if seat.is_some_and(|seat| seat.busy()) {
+        return Err("the hero is already mounting or dismounting".into());
+    }
     if let Some(Seat::Riding { horse, .. }) = seat {
+        if moving
+            || in_one_shot_clip(
+                world.get::<crate::hero_defence::Defending>(me),
+                world.get::<crate::npcs::ScriptClip>(me),
+                world.get::<crate::pickup::Picking>(me),
+            )
+        {
+            return Err("the hero cannot dismount while moving or playing a clip".into());
+        }
         get_off(world, me, (true, true));
         return Ok(format!("the hero gets off {horse}"));
     }
@@ -2050,5 +2142,374 @@ mod tests {
             .entity_mut(npc)
             .insert(crate::npcs::Trades(opensacred_rules::quests::TRADER));
         assert_eq!(owner_of(&mut world), Some((Owner::Trader, true)));
+    }
+
+    #[test]
+    fn get_off_keeps_hero_at_horse_centre_when_dismount_cell_is_unwalkable() {
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let walkable_cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let blocked_cell = Cell {
+            ground: 0x41,
+            ..walkable_cell.clone()
+        };
+        // Horse stands near the western edge of cell (2, 2); default dismount offset is (-5, 0),
+        // landing in cell (1, 2) when facing +X (`cell_of(x, z)` uses `crate::iso::CELL`).
+        let mut cells = vec![walkable_cell.clone(); SIDE * SIDE];
+        cells[2 * SIDE + 1] = blocked_cell;
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let horse_at = Vec3::new(
+            2.0 * crate::iso::CELL + 1.0,
+            0.0,
+            2.0 * crate::iso::CELL + 32.0,
+        );
+        assert!(heights.walkable_on(crate::paths::cell_of(horse_at.x, horse_at.z), None));
+        assert!(!heights.walkable_on(crate::paths::cell_of(horse_at.x - 5.0, horse_at.z), None));
+        let run = |heights: crate::terrain::Heights| {
+            let mut world = World::new();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.creature = 2; // Gladiator: non-start_bone, dismounts at (-8, -1) / (-5, 0)
+            world.insert_resource(hero);
+            world.insert_resource(heights);
+            let horse = world
+                .spawn((
+                    Transform::from_translation(horse_at),
+                    GlobalTransform::from_translation(horse_at),
+                    Horse { class: 1 },
+                ))
+                .id();
+            let me = world
+                .spawn((
+                    Transform::from_translation(horse_at),
+                    Body::standing(),
+                    Seat::Riding {
+                        horse,
+                        speeds: [100.0, 200.0],
+                        offset: Vec3::ZERO,
+                    },
+                ))
+                .id();
+            world.entity_mut(horse).insert(Ridden::by(me, None));
+            get_off(&mut world, me, (false, true));
+            world.get::<Transform>(me).unwrap().translation
+        };
+        // Blocked dismount cell: hero stays at the horse's own centre (`0x551E40`).
+        let stayed = run(heights);
+        assert!((stayed - horse_at).xz().length() < 1e-4, "{stayed:?}");
+        // Walkable dismount cell: hero is placed at `0x59A3E0`'s dismount point.
+        let moved = run(open());
+        assert!(
+            (moved - (horse_at + Vec3::new(-5.0, 0.0, 0.0)))
+                .xz()
+                .length()
+                < 1e-4,
+            "{moved:?}"
+        );
+    }
+
+    #[test]
+    fn start_bone_rider_mounts_at_start_bone_and_dismounts_at_horse_centre() {
+        let mut world = World::new();
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = 1; // Seraphim (`by_start_bone(1) == true`)
+        world.insert_resource(hero);
+        let centre = Vec3::new(100.0, 0.0, 200.0);
+        let bone_pos = Vec3::new(130.0, 0.0, 240.0);
+        let horse = world
+            .spawn((
+                Transform::from_translation(centre),
+                GlobalTransform::from_translation(centre),
+            ))
+            .with_children(|parent| {
+                parent.spawn((
+                    Name::new(horses::START_BONE),
+                    GlobalTransform::from_translation(bone_pos),
+                ));
+            })
+            .id();
+        let (mount_pt, _) = place(&world, horse, false).unwrap();
+        let (dismount_pt, _) = place(&world, horse, true).unwrap();
+        assert!((mount_pt - bone_pos).length() < 1e-4, "{mount_pt:?}");
+        assert!((dismount_pt - centre).length() < 1e-4, "{dismount_pt:?}");
+
+        let (mount_by, dismount_by) = world
+            .run_system_cached_with(
+                |In(horse): In<Entity>,
+                 hero: Res<Hero>,
+                 horses: Query<&GlobalTransform>,
+                 children: Query<&Children>,
+                 names: Query<(&Name, &GlobalTransform)>| {
+                    let at = horses.get(horse).unwrap();
+                    let bones = (children, names);
+                    (
+                        place_by(&hero, horse, at, &bones, false).0,
+                        place_by(&hero, horse, at, &bones, true).0,
+                    )
+                },
+                horse,
+            )
+            .unwrap();
+        assert!((mount_by - bone_pos).length() < 1e-4, "{mount_by:?}");
+        assert!((dismount_by - centre).length() < 1e-4, "{dismount_by:?}");
+    }
+
+    #[test]
+    fn pick_and_ride_refuse_dismount_while_moving_or_in_one_shot_clip_and_consume_other_horse_click()
+     {
+        let setup = |body: Body,
+                     defending: Option<crate::hero_defence::Defending>,
+                     script_clip: Option<crate::npcs::ScriptClip>,
+                     click_other: bool| {
+            let mut app = App::new();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.creature = 2;
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(hero)
+                .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<crate::controls::Controls>()
+                .init_resource::<crate::hud::Pointer>()
+                .init_resource::<crate::under_cursor::UnderCursor>()
+                .init_resource::<Aim>()
+                .add_message::<crate::sfx::Play>()
+                .add_systems(Update, pick);
+            let world = app.world_mut();
+            let own_horse = world
+                .spawn((
+                    Transform::default(),
+                    GlobalTransform::default(),
+                    Horse { class: 1 },
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            let other_horse = world
+                .spawn((
+                    Transform::from_xyz(80.0, 0.0, 0.0),
+                    GlobalTransform::from_xyz(80.0, 0.0, 0.0),
+                    Horse { class: 1 },
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            let mut me_cmd = world.spawn((
+                Transform::default(),
+                body,
+                Seat::Riding {
+                    horse: own_horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ));
+            if let Some(defending) = defending {
+                me_cmd.insert(defending);
+            }
+            if let Some(script_clip) = script_clip {
+                me_cmd.insert(script_clip);
+            }
+            let me = me_cmd.id();
+            world.entity_mut(own_horse).insert(Ridden::by(me, None));
+            world.resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::ZERO);
+            world.resource_mut::<crate::under_cursor::UnderCursor>().0 =
+                Some(if click_other { other_horse } else { own_horse });
+            world
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            if !click_other {
+                world
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(KeyCode::ShiftLeft);
+            }
+            app.update();
+            (app, me, own_horse)
+        };
+
+        // 1a. Moving mounted hero: Shift+click and `ride` both refuse dismount.
+        let (mut app, me, own_horse) = setup(Body::moving_with(hero::Gait::Run), None, None, false);
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Riding { .. })
+        ));
+        assert!(ride(app.world_mut(), Some(own_horse)).is_err());
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Riding { .. })
+        ));
+
+        // 1b. Standing hero with active `Defending` or `ScriptClip`: both refuse dismount.
+        let (mut app, me, own_horse) = setup(
+            Body::standing(),
+            Some(crate::hero_defence::Defending::playing(true)),
+            None,
+            false,
+        );
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Riding { .. })
+        ));
+        assert!(ride(app.world_mut(), Some(own_horse)).is_err());
+
+        let (mut app, me, own_horse) = setup(
+            Body::standing(),
+            None,
+            Some(crate::npcs::ScriptClip::dismount()),
+            false,
+        );
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Riding { .. })
+        ));
+        assert!(ride(app.world_mut(), Some(own_horse)).is_err());
+
+        // 2. Clicking another unridden horse while riding consumes the click (`aim.0 == true`).
+        let (app, me, _) = setup(Body::standing(), None, None, true);
+        assert!(app.world().resource::<Aim>().0);
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Riding { .. })
+        ));
+    }
+
+    #[test]
+    fn press_horse_respects_busy_approaching_in_dungeon_and_fresh_transform_after_put() {
+        let press_app = |heights: crate::terrain::Heights,
+                         dungeons: Option<crate::daynight::Dungeons>,
+                         hero_at: Vec3,
+                         horse_at: Vec3,
+                         seat: Option<Seat>| {
+            let mut app = App::new();
+            let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+            hero.creature = 2;
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(hero)
+                .insert_resource(heights)
+                .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                    0, 0, 1,
+                )))
+                .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<crate::hud::Pointer>()
+                .init_resource::<UiScale>()
+                .add_message::<crate::sfx::Play>()
+                .add_systems(Update, press_horse);
+            if let Some(dungeons) = dungeons {
+                app.insert_resource(dungeons);
+            }
+            let world = app.world_mut();
+            world.spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Default::default()
+            });
+            let horse = world
+                .spawn((
+                    Transform::from_translation(horse_at),
+                    GlobalTransform::from_translation(horse_at),
+                    Horse { class: 1 },
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                    Mind::new(horse_at, 0, (true, false), None, [70.0, 180.0], (551, 4)),
+                    InTheWay::of(0, 0, None),
+                    crate::buildings::Layered {
+                        building: None,
+                        layer: 0,
+                        open: false,
+                    },
+                ))
+                .id();
+            world.insert_resource(Owned(Some(horse)));
+            let mut me_cmd = world.spawn((Transform::from_translation(hero_at), Body::standing()));
+            if let Some(seat) = seat {
+                me_cmd.insert(seat);
+            }
+            let me = me_cmd.id();
+            let button = crate::bar::HORSE_BUTTON.1 + crate::bar::HORSE_BUTTON_SIZE * 0.5;
+            world.resource_mut::<crate::hud::Pointer>().0 = Some(button);
+            world
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            (app, me, horse)
+        };
+
+        // 1. `Seat::Mounting` / `Seat::Dismounting`: clicking horse button leaves `Seat` intact.
+        let (app, me, _) = press_app(
+            open(),
+            None,
+            Vec3::new(200.0, 0.0, 200.0),
+            Vec3::new(260.0, 0.0, 200.0),
+            Some(Seat::Dismounting { left: 0.4 }),
+        );
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Dismounting { .. })
+        ));
+
+        // 2. Horse > 250 away while hero is in a dungeon: does not call or queue `ride`.
+        let hero_at = Vec3::new(200.0, 0.0, 200.0);
+        let far_at = Vec3::new(1_000.0, 0.0, 200.0);
+        let (app, me, _) = press_app(
+            open(),
+            Some(crate::daynight::Dungeons::with_sectors([
+                crate::music::sector_of(hero_at.x, hero_at.z),
+            ])),
+            hero_at,
+            far_at,
+            None,
+        );
+        assert!(app.world().get::<Seat>(me).is_none());
+
+        // 3. `Seat::Approaching` is not treated as riding: calling a far (> 1,200) horse teleports
+        //    it via `Called::Put` and computes the new `Seat::Approaching.point` from the fresh
+        //    post-teleport `Transform` rather than the stale `GlobalTransform`.
+        let very_far = Vec3::new(5_000.0, 0.0, 5_000.0);
+        let (app, me, horse) = press_app(
+            open(),
+            None,
+            hero_at,
+            very_far,
+            Some(Seat::Approaching {
+                horse: Entity::PLACEHOLDER,
+                point: very_far,
+                heading: Vec3::X,
+            }),
+        );
+        let placed_horse = app.world().get::<Transform>(horse).unwrap().translation;
+        assert!(
+            (placed_horse - hero_at).xz().length() < 1_500.0,
+            "horse should be teleported near hero: {placed_horse:?}"
+        );
+        let Some(Seat::Approaching { point, .. }) = app.world().get::<Seat>(me) else {
+            panic!("expected Seat::Approaching after call");
+        };
+        assert!(
+            (*point - placed_horse).xz().length() < 100.0,
+            "mount point {point:?} must use fresh post-teleport transform {placed_horse:?}, not stale {very_far:?}"
+        );
     }
 }

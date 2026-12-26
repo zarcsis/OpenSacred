@@ -301,9 +301,9 @@ pub fn rides(hero: u32, riding: u32, row: &Row) -> bool {
     hero != DWARF && row.riding <= riding
 }
 
-/// Whether a rider of the type `rider` mounts from, and gets off at, the place of the horse's
-/// [`START_BONE`] (`0x59A3E0`): the Seraphim, the Wood Elf, the Vampiress in both her forms, and
-/// the types 309, 691, 693 and 697.
+/// Whether a rider of the type `rider` mounts from the horse's [`START_BONE`] and dismounts at
+/// the horse's own centre (`0x59A3E0`): the Seraphim, the Wood Elf, the Vampiress in both her
+/// forms, and the types 309, 691, 693 and 697.
 pub fn by_start_bone(rider: u32) -> bool {
     matches!(rider, 1 | 5 | 6 | 7 | 0x135 | 0x2B3 | 0x2B5 | 0x2B9)
 }

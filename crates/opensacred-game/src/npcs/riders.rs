@@ -276,6 +276,8 @@ pub(super) fn throw_rider(
         // Not followed (#6556): a horse's death or morph throws its NPC rider onto `0x59A3E0`'s walkable point by the horse (`dismount_spot`) rather than `THROWN_BESIDE` (`0x53ECA0`, `0x551E40`).
         None => Transform::from_translation(at.translation + at.rotation * Vec3::Z * THROWN_BESIDE),
     };
+    let fallback = off.map_or(at.translation, |(horse_at, _)| horse_at.translation);
+    let spot = walkable_dismount_spot(heights, way.level, spot, fallback);
     let Some(stood) = health.and_then(|health| {
         stood_of(
             (&spot, way.level),
@@ -312,10 +314,15 @@ pub(super) fn throw_rider(
 }
 
 /// Where a rider of the type `rider` and the model `model` gets off the horse at `horse`: the
-/// point by it that [`opensacred_rules::horses::point_by`] gives its dismount ([`opensacred_rules::horses::place_by`]), turned across
-/// the horse (`0x59A3E0`), as the hero gets off a horse that takes no start bone.
+/// horse's own centre for [`opensacred_rules::horses::by_start_bone`] riders, else the point by it
+/// that [`opensacred_rules::horses::point_by`] gives its dismount
+/// ([`opensacred_rules::horses::place_by`]), turned across the horse (`0x59A3E0`).
 pub(super) fn dismount_spot(horse: &Transform, rider: u32, model: &str) -> Transform {
     let facing = (horse.rotation * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
+    if opensacred_rules::horses::by_start_bone(rider) {
+        return Transform::from_translation(horse.translation)
+            .with_rotation(hero::facing(Vec3::new(-facing.z, 0.0, facing.x)));
+    }
     let ([x, z], [hx, hz]) = opensacred_rules::horses::point_by(
         [horse.translation.x, horse.translation.z],
         [facing.x, facing.z],
@@ -325,7 +332,43 @@ pub(super) fn dismount_spot(horse: &Transform, rider: u32, model: &str) -> Trans
         .with_rotation(hero::facing(Vec3::new(hx, 0.0, hz)))
 }
 
+/// Checks that `spot` lies on a walkable cell of `heights` on `level`, falling back to `fallback`
+/// (the horse's own place, `0x551E40`) when it does not.
+pub(super) fn walkable_dismount_spot(
+    heights: &Heights,
+    level: crate::terrain::Level,
+    mut spot: Transform,
+    fallback: Vec3,
+) -> Transform {
+    if !heights.walkable_on(
+        crate::paths::cell_of(spot.translation.x, spot.translation.z),
+        level,
+    ) {
+        spot.translation.x = fallback.x;
+        spot.translation.z = fallback.z;
+    }
+    spot
+}
+
 /// The level of the crabs and fish, which no level's setter raises (`Placement::plain`).
 pub(super) const PLAIN_LEVEL: u32 = 1;
 /// Their most health, the stats' own (seen in the original, #575).
 pub(super) const PLAIN_HEALTH: u32 = 100;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_bone_npc_dismounts_at_horse_centre_and_blocked_cell_falls_back() {
+        let horse = Transform::from_xyz(100.0, 3.0, 200.0);
+        let start_bone = dismount_spot(&horse, 309, "models/6651-blackrider.glb");
+        assert!((start_bone.translation - horse.translation).length() < 1e-4);
+        assert!((start_bone.rotation * Vec3::X - hero::facing(Vec3::Z) * Vec3::X).length() < 1e-4);
+        let non_start_bone = dismount_spot(&horse, 256, "models/6651-blackrider.glb");
+        assert!((non_start_bone.translation - Vec3::new(95.0, 3.0, 200.0)).length() < 1e-4);
+        let fallback =
+            walkable_dismount_spot(&Heights::default(), None, non_start_bone, horse.translation);
+        assert!((fallback.translation - horse.translation).xz().length() < 1e-4);
+    }
+}
