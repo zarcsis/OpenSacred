@@ -265,7 +265,7 @@ fn gives_potion(
         .held
         .as_ref()
         .map(|held| held.dropped.item)
-        .filter(|&item| potions::kind(item).is_some())
+        .filter(|&item| healing.drink(item).is_some())
     else {
         return false;
     };
@@ -672,6 +672,7 @@ mod tests {
 
         let mut world = World::new();
         world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<Messages<crate::knockouts::KnockOut>>();
         world.init_resource::<Pack>();
         let follower = world.spawn_empty().id();
         // The small healing potion and the drivers' combo cocktail, which no follower drinks
@@ -723,5 +724,14 @@ mod tests {
         assert_eq!(press(cocktail, 10), (true, 10, true));
         // Not a potion: it stays on the cursor for the hands.
         assert_eq!(press(sword, 10), (false, 10, false));
+        // Knock-out potions 6081 and 6094 (no belt slot) are also accepted and fire KnockOut.
+        assert_eq!(press(6081, 48), (true, 48, true));
+        assert_eq!(press(6094, 48), (true, 48, true));
+        let knockouts: Vec<_> = world
+            .resource_mut::<Messages<crate::knockouts::KnockOut>>()
+            .drain()
+            .collect();
+        assert_eq!(knockouts.len(), 2);
+        assert!(knockouts.iter().all(|ko| ko.creature == Some(follower)));
     }
 }
