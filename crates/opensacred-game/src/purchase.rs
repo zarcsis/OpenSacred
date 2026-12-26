@@ -288,6 +288,17 @@ fn answered(asking: Option<Res<Asking>>) -> bool {
     asking.is_none()
 }
 
+/// Takes the window away when the inventory closes (`0x6C5A50`).
+fn follow_inventory(
+    mut commands: Commands,
+    shown: Option<Res<crate::inventory::Shown>>,
+    asking: Option<Res<Asking>>,
+) {
+    if asking.is_some() && shown.is_some_and(|shown| !shown.0) {
+        commands.remove_resource::<Asking>();
+    }
+}
+
 /// Takes the window away as a game ends.
 fn forget(mut commands: Commands) {
     commands.remove_resource::<Asking>();
@@ -303,7 +314,7 @@ impl Plugin for PurchasePlugin {
             .add_systems(OnExit(AppState::InGame), forget)
             .add_systems(
                 Update,
-                (press, show, light)
+                (press, follow_inventory, show, light)
                     .chain()
                     .before(crate::inventory::Opened)
                     .run_if(in_state(AppState::InGame)),
@@ -314,6 +325,51 @@ impl Plugin for PurchasePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follow_inventory_clears_asking_when_inventory_hides() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::inventory::Shown(false))
+            .insert_resource(Asking {
+                ask: Ask::Sell,
+                price: 10,
+            })
+            .add_systems(Update, follow_inventory);
+        app.update();
+        assert!(app.world().get_resource::<Asking>().is_none());
+    }
+
+    #[test]
+    fn asking_blocks_inventory_toggle_hotkeys() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin))
+            .add_message::<crate::sfx::Play>()
+            .init_resource::<crate::controls::Controls>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<UiScale>()
+            .init_resource::<UiImages>()
+            .init_resource::<crate::world_map::Map>()
+            .init_resource::<crate::inventory::Page>()
+            .init_resource::<crate::inventory::Opening>()
+            .init_resource::<crate::inventory::PendingPageSound>()
+            .insert_resource(crate::inventory::Shown(true))
+            .insert_resource(Asking {
+                ask: Ask::Sell,
+                price: 10,
+            })
+            .add_systems(Update, crate::inventory::toggle);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyI);
+        app.update();
+        assert!(app.world().resource::<crate::inventory::Shown>().0);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        assert!(app.world().resource::<crate::inventory::Shown>().0);
+    }
 
     #[test]
     fn the_window_asks_to_buy_or_sell_and_tells_the_rest() {
