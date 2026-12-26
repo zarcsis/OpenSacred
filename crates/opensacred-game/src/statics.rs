@@ -47,9 +47,10 @@ use bevy::mesh::{
 };
 use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
 use bevy::prelude::{
-    Added, AlphaMode, App, Asset, AssetServer, Assets, Commands, Entity, FromWorld, Handle, Image,
-    IntoScheduleConfigs, Mesh, Mesh3d, MeshMaterial3d, Plugin, Query, RemovedComponents, Res,
-    ResMut, Resource, Startup, TypePath, Vec2, Vec3, Vec4, Visibility,
+    Added, AlphaMode, App, Asset, AssetServer, Assets, ChildOf, Commands, Entity, FromWorld,
+    Handle, Image, IntoScheduleConfigs, Mesh, Mesh3d, MeshMaterial3d, Plugin, Query,
+    RemovedComponents, Res, ResMut, Resource, Startup, Transform, TypePath, Vec2, Vec3, Vec4,
+    Visibility,
 };
 use bevy::render::render_phase::{PhaseItem as _, ViewSortedRenderPhases, sort_phase_system};
 use bevy::render::render_resource::{
@@ -89,6 +90,10 @@ struct Batch {
     /// Parts of a building's: the building and their mask (see [`part_of`]).
     part: Option<(buildings::Anchor, u8)>,
     layer: Layer,
+    /// Drain-state gating for miniatures on material-13 liquid cells (`liquids::DRAINED`):
+    /// `Some(false)` is the wet underwater batch (`liquids::Drains`), `Some(true)` is the dry
+    /// list-0 batch (`liquids::Drained`), and `None` is unconditional.
+    drain: Option<bool>,
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     anchors: Vec<[f32; 4]>,
@@ -588,7 +593,7 @@ const BUILDING_PART: u32 = 0x8;
 /// [`OVERLAY`]), whatever its flags. The client draws it only while its building's state is its
 /// mask (`0x62AE90`): the shells have mask 1, the rooms cut open and their furniture the masks
 /// above, and the miniatures under a building mask 0, which no state shows.
-fn part_of(object: &StaticObject, sector: &Sector) -> Option<(buildings::Anchor, u8)> {
+pub(crate) fn part_of(object: &StaticObject, sector: &Sector) -> Option<(buildings::Anchor, u8)> {
     if object.flags & BUILDING_PART == 0 && object.type_flags & (UNDERLAY | OVERLAY) == 0 {
         return None;
     }
@@ -656,8 +661,14 @@ enum Texture {
     Shadows,
 }
 
-/// What the quads of a batch share: their texture, their building's part and their layer.
-type BatchKey = (Texture, Option<(buildings::Anchor, u8)>, Layer);
+/// What the quads of a batch share: their texture, their building's part, their layer, and
+/// whether they are gated on `liquids::DRAINED` (`None`, `Some(false)` wet, `Some(true)` dry).
+type BatchKey = (
+    Texture,
+    Option<(buildings::Anchor, u8)>,
+    Layer,
+    Option<bool>,
+);
 
 /// A quad to draw: its texture, the corners on screen (top-left, top-right, bottom-right,
 /// bottom-left) relative to the object's position, and the rectangle of the texture in pixels.
@@ -1257,11 +1268,12 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
         position,
         spot,
     } = pending;
-    let (_, part, layer) = key;
+    let (_, part, layer, drain) = key;
     let batch = batches.entry(key).or_insert(Batch {
         texture,
         part,
         layer,
+        drain,
         positions: Vec::new(),
         uvs: Vec::new(),
         anchors: Vec::new(),
@@ -1415,12 +1427,16 @@ pub fn build(
         // The centre of the cell in the world and on screen, at height 0 whatever the cell's
         // height: the original orders a list's objects by their cells alone (#112); the depth of
         // the object's draw list, and its layer of the blended things.
+        let drainable = object.type_flags & OVERLAY == 0
+            && object.type_flags & UNDERLAY != 0
+            && object.flags & MINIATURE != 0
+            && liquids::drains_material(sector, cell);
         let (back, layer) = if object.type_flags & OVERLAY != 0 {
-            (-LIST_4_FORWARD, Layer::Objects)
+            (-LIST_4_FORWARD, Layer::Overlays)
         } else if object.type_flags & UNDERLAY != 0 {
-            // A liquid cell's miniatures go under the surface (`0x62AE90`), but a drained one's
-            // (`liquids::wet`, #3021).
-            if object.flags & MINIATURE != 0 && liquids::wet(sector, cell) {
+            // A liquid cell's miniatures go under the surface (`0x62AE90`); drainable material-13
+            // miniatures emit both wet and dry batches so live draining flips them immediately.
+            if object.flags & MINIATURE != 0 && liquids::liquid(cell) {
                 (UNDER_LIQUIDS_BACK, Layer::UnderLiquids)
             } else if object.flags & MINIATURE != 0 || object.mask == 1 {
                 (LIST_0_BACK, Layer::Underlays)
@@ -1441,11 +1457,18 @@ pub fn build(
                     None,
                     Layer::StaticShadows,
                 ),
-                Entry::WithSprite => (Spot::new(cx, cy, back, chain - 0.5), part, Layer::Shadows),
+                Entry::WithSprite => {
+                    let shadow_layer = match layer {
+                        Layer::LateUnderlays => Layer::LateUnderlayShadows,
+                        Layer::Overlays => Layer::OverlayShadows,
+                        _ => Layer::Shadows,
+                    };
+                    (Spot::new(cx, cy, back, chain - 0.5), part, shadow_layer)
+                }
             };
             let (size, texture) = texture_of(Texture::Shadows)?;
             pending.push(Pending {
-                key: (Texture::Shadows, shadow_part, shadow_layer),
+                key: (Texture::Shadows, shadow_part, shadow_layer, None),
                 texture,
                 size,
                 quad: shadow,
@@ -1486,8 +1509,25 @@ pub fn build(
             glow.indices
                 .extend([first, first + 2, first + 1, first, first + 3, first + 2]);
         }
+        if drainable {
+            let dry_spot = Spot::new(cx, cy, LIST_0_BACK, chain).on_floor(object.floor);
+            pending.push(Pending {
+                key: (quad.texture, part, Layer::Underlays, Some(true)),
+                texture: source.clone(),
+                size,
+                quad: Quad {
+                    texture: quad.texture,
+                    corners: quad.corners,
+                    source: quad.source,
+                    size: quad.size,
+                    fades: quad.fades,
+                },
+                position,
+                spot: dry_spot,
+            });
+        }
         pending.push(Pending {
-            key: (quad.texture, part, layer),
+            key: (quad.texture, part, layer, drainable.then_some(false)),
             texture: source,
             size,
             quad,
@@ -1837,6 +1877,12 @@ impl Fade {
             *buffer = fade_buffer(data);
         }
     }
+
+    /// Number of fade points currently stored in the buffer, for tests.
+    #[cfg(test)]
+    pub(crate) fn point_count(&self) -> usize {
+        self.last.len().saturating_sub(1) / 3
+    }
 }
 
 /// What every sector's sprite materials share: the fade's buffer, and the statics' shadows'
@@ -1852,14 +1898,42 @@ pub struct Common<'a> {
 pub struct ShadowAtlas(pub String);
 
 /// The materials of the statics' shadows, which every sector's share, so that the night fades
-/// them all (`daynight::shadows`): list 1's, and those drawn with their sprites. The original
-/// draws them blended by their alpha, filtered linearly, without the alpha test (`0x631EB0`).
-/// Those of the sprites on an upper storey's floor have a material of their own ([`Standing`]).
+/// them all (`daynight::shadows`): list 1's, and those drawn right before their sprites in lists
+/// 2, 3, and 4 (entries of kind `0x11`, `0x62FF60`; docs/re/drawing.md, "The statics' shadows").
+/// The original draws them blended by their alpha, filtered linearly, without the alpha test
+/// (`0x631EB0`). Those of the sprites on an upper storey's floor have materials of their own
+/// ([`Standing`]).
 #[derive(Resource)]
 pub struct StaticShadows {
+    /// List 1 shadows (`Layer::StaticShadows`).
     pub list1: Handle<SpriteMaterial>,
-    pub with_sprites: Handle<SpriteMaterial>,
-    pub on_floors: Handle<SpriteMaterial>,
+    /// List 2 kind-`0x11` shadows (`Layer::LateUnderlayShadows`, `[flat, on_floor]`).
+    pub late_underlays: [Handle<SpriteMaterial>; 2],
+    /// List 3 kind-`0x11` shadows (`Layer::Shadows`, `[flat, on_floor]`).
+    pub with_sprites: [Handle<SpriteMaterial>; 2],
+    /// List 4 kind-`0x11` shadows (`Layer::OverlayShadows`, `[flat, on_floor]`).
+    pub overlays: [Handle<SpriteMaterial>; 2],
+}
+
+impl StaticShadows {
+    /// Selects the shadow material matching `layer` and `on_floor`.
+    pub fn material(&self, layer: Layer, on_floor: bool) -> Handle<SpriteMaterial> {
+        let idx = usize::from(on_floor);
+        match layer {
+            Layer::StaticShadows => self.list1.clone(),
+            Layer::LateUnderlayShadows => self.late_underlays[idx].clone(),
+            Layer::OverlayShadows => self.overlays[idx].clone(),
+            _ => self.with_sprites[idx].clone(),
+        }
+    }
+
+    /// Iterates every static-shadow material handle so `daynight::shadows` updates all of them.
+    pub fn all(&self) -> impl Iterator<Item = &Handle<SpriteMaterial>> {
+        std::iter::once(&self.list1)
+            .chain(&self.late_underlays)
+            .chain(&self.with_sprites)
+            .chain(&self.overlays)
+    }
 }
 
 /// Makes the shadows' materials, when the converted textures have the shadow atlas, and ensures
@@ -1892,8 +1966,18 @@ fn make_shadows(
     };
     commands.insert_resource(StaticShadows {
         list1: material(Layer::StaticShadows, false),
-        with_sprites: material(Layer::Shadows, false),
-        on_floors: material(Layer::Shadows, true),
+        late_underlays: [
+            material(Layer::LateUnderlayShadows, false),
+            material(Layer::LateUnderlayShadows, true),
+        ],
+        with_sprites: [
+            material(Layer::Shadows, false),
+            material(Layer::Shadows, true),
+        ],
+        overlays: [
+            material(Layer::OverlayShadows, false),
+            material(Layer::OverlayShadows, true),
+        ],
     });
 }
 
@@ -1927,11 +2011,7 @@ pub fn spawn(
         let fades = fading.is_some();
         let (passes, veil): (Vec<Handle<SpriteMaterial>>, _) = match batch.texture.clone() {
             BatchTexture::Shadows => match shadows {
-                Some(shadows) if batch.layer == Layer::StaticShadows => {
-                    (vec![shadows.list1.clone()], None)
-                }
-                Some(shadows) if batch.on_floor => (vec![shadows.on_floors.clone()], None),
-                Some(shadows) => (vec![shadows.with_sprites.clone()], None),
+                Some(shadows) => (vec![shadows.material(batch.layer, batch.on_floor)], None),
                 None => continue,
             },
             BatchTexture::Atlas(path) => {
@@ -2009,16 +2089,62 @@ pub fn spawn(
             {
                 entity.insert(fading);
             }
-            // A building's parts show while its state is their mask, the shells' outside.
-            if let Some((building, mask)) = batch.part {
-                let visibility = if mask == buildings::OUTSIDE {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-                entity.insert((buildings::Part { building, mask }, visibility));
+            // A building's parts show while its state is their mask, the shells' outside;
+            // drainable material-13 miniatures additionally toggle with `liquids::drain`.
+            match (batch.part, batch.drain) {
+                (Some((building, mask)), None) => {
+                    let visibility = if mask == buildings::OUTSIDE {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                    entity.insert((buildings::Part { building, mask }, visibility));
+                    entities.push(entity.id());
+                }
+                (None, Some(when_drained)) => {
+                    let visibility = if liquids::is_drained() == when_drained {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                    if when_drained {
+                        entity.insert((liquids::Drained, visibility));
+                    } else {
+                        entity.insert((liquids::Drains, visibility));
+                    }
+                    entities.push(entity.id());
+                }
+                (Some((building, mask)), Some(when_drained)) => {
+                    let part_vis = if mask == buildings::OUTSIDE {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                    let drain_vis = if liquids::is_drained() == when_drained {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                    if when_drained {
+                        entity.insert((liquids::Drained, drain_vis));
+                    } else {
+                        entity.insert((liquids::Drains, drain_vis));
+                    }
+                    let mesh_id = entity.id();
+                    let parent = commands
+                        .spawn((
+                            Transform::IDENTITY,
+                            buildings::Part { building, mask },
+                            part_vis,
+                        ))
+                        .id();
+                    commands.entity(mesh_id).insert(ChildOf(parent));
+                    entities.push(parent);
+                }
+                (None, None) => {
+                    entities.push(entity.id());
+                }
             }
-            entities.push(entity.id());
         }
     }
     entities
@@ -3521,10 +3647,177 @@ pub(crate) mod tests {
             Layer::UnderLiquids,
             Layer::Underlays,
             Layer::StaticShadows,
+            Layer::LateUnderlayShadows,
             Layer::LateUnderlays,
             Layer::Shadows,
+            Layer::OverlayShadows,
+            Layer::Overlays,
         ] {
             assert!(!make(Pass::Fringe(layer), false).fringe_shadow, "{layer:?}");
         }
+    }
+
+    #[test]
+    fn overlay_statics_and_kind_0x11_shadows_use_their_lists_layers() {
+        // docs/re/drawing.md, "The rows" & "The statics' shadows" (`0x62AE90`, `0x62FF60`):
+        // list-4 `OVERLAY` statics use `Layer::Overlays`; mask-2 kind-`0x11` shadows sort at/before
+        // their sprite's own list (`Layer::LateUnderlayShadows` for list 2, `Layer::OverlayShadows`
+        // after `Layer::Glows` for list 4).
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-statics-layers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("world")).unwrap();
+        write_atlas(&dir.join("shadows.ktx2"), 512, 512, [255; 4]);
+        let world = World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let sprites = Sprites {
+            sprites: vec![None, Some(whole(8, 8))],
+        };
+        write_sprites(&dir, &sprites);
+        let shadow = Shadow {
+            foot: [0, 0],
+            size: 8,
+            cell: 0,
+            leaning: false,
+        };
+        let object = |type_flags, mask| StaticObject {
+            kind: 1,
+            type_flags,
+            cell: 5 * u16::try_from(SIDE).unwrap() + 5,
+            x: 0,
+            y: 0,
+            record: 0,
+            flags: 0,
+            mask,
+            sprite: 1,
+            miniature: None,
+            shadow: Some(shadow),
+            floor: None,
+            children: Vec::new(),
+        };
+        let cell = opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: vec![
+                object(OVERLAY, 1),
+                object(UNDERLAY | CASTS_SHADOW, 2),
+                object(OVERLAY | CASTS_SHADOW, 2),
+            ],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let statics = build(
+            &dir,
+            &world,
+            &sprites,
+            Some("shadows.ktx2"),
+            &sector,
+            Spread::Alone,
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+
+        let sprite_layers: Vec<Layer> = statics
+            .batches
+            .iter()
+            .filter(|b| matches!(b.texture, BatchTexture::Page(_)))
+            .map(|b| b.layer)
+            .collect();
+        assert!(sprite_layers.contains(&Layer::Overlays));
+        assert!(sprite_layers.contains(&Layer::LateUnderlays));
+        assert!(!sprite_layers.contains(&Layer::Objects));
+
+        let shadow_layers: Vec<Layer> = statics
+            .batches
+            .iter()
+            .filter(|b| matches!(b.texture, BatchTexture::Shadows))
+            .map(|b| b.layer)
+            .collect();
+        assert!(shadow_layers.contains(&Layer::LateUnderlayShadows));
+        assert!(shadow_layers.contains(&Layer::OverlayShadows));
+        assert!(!shadow_layers.contains(&Layer::Shadows));
+        assert!(Layer::LateUnderlayShadows < Layer::LateUnderlays);
+        assert!(Layer::Glows < Layer::OverlayShadows && Layer::OverlayShadows < Layer::Overlays);
+    }
+
+    #[test]
+    fn drained_material_13_miniature_builds_wet_and_dry_batches() {
+        // docs/re/drawing.md, "The liquid cells" (`0x62B4A1`–`0x62B550`): material-13 miniatures
+        // build both a wet (`Layer::UnderLiquids`, `drain = Some(false)`) and a dry
+        // (`Layer::Underlays`, `drain = Some(true)`) batch so loaded sectors switch live.
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-statics-drain13-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("world")).unwrap();
+        write_atlas(&dir.join("world/mini.ktx2"), 64, 64, [255; 4]);
+        let world = World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: vec!["mini.ktx2".to_owned()],
+            assembled_from: Vec::new(),
+        };
+        let sprites = Sprites {
+            sprites: Vec::new(),
+        };
+        let cell = opensacred_data::world::Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x90,
+        };
+        let sector = Sector {
+            x: 29,
+            y: 72,
+            id: 0,
+            liquids: [liquids::DRAINED, 0],
+            cells: vec![cell; SIDE * SIDE],
+            statics: vec![StaticObject {
+                kind: 1,
+                type_flags: UNDERLAY,
+                cell: 0,
+                x: 0,
+                y: 0,
+                record: 0,
+                flags: MINIATURE,
+                mask: 1,
+                sprite: 0,
+                miniature: Some(opensacred_data::world::Miniature {
+                    atlas: 0,
+                    params: [0, 0, 16, 0, 0],
+                }),
+                shadow: None,
+                floor: None,
+                children: Vec::new(),
+            }],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let statics = build(&dir, &world, &sprites, None, &sector, Spread::Alone).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let got: Vec<(Layer, Option<bool>)> =
+            statics.batches.iter().map(|b| (b.layer, b.drain)).collect();
+        assert!(got.contains(&(Layer::UnderLiquids, Some(false))), "{got:?}");
+        assert!(got.contains(&(Layer::Underlays, Some(true))), "{got:?}");
     }
 }

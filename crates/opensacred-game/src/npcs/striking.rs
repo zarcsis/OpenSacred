@@ -64,6 +64,29 @@ pub struct Strikes {
     pub(super) resumed: bool,
 }
 
+#[cfg(test)]
+impl Strikes {
+    /// Builds a minimal melee strike targeting `target`, for tests.
+    pub(crate) fn for_test(target: Entity) -> Self {
+        Self {
+            target,
+            choice: 0,
+            shot: None,
+            special: None,
+            bolt: None,
+            fires: None,
+            playing: None,
+            release: None,
+            struck: 0,
+            loosed: false,
+            opens: true,
+            begun: false,
+            after: 0,
+            resumed: false,
+        }
+    }
+}
+
 /// An NPC's strike as a save keeps it (#3759): its target by its name, the hits it has struck and
 /// its shot's state; a load plays its clip again from its start at its own rate, as the original's
 /// load plays the slot in play anew (docs/decisions/fight.md, "Clips at their own rate after a load"), so that a strike saved before its hit hits once and one saved after it hits
