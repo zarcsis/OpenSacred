@@ -437,3 +437,181 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
         Some(154)
     );
 }
+
+#[test]
+fn toggle_and_click_are_blocked_by_covering_modals_and_esc_menu() {
+    use opensacred_data::text::message;
+    use opensacred_rules::quests::{Compass, Quests, Target};
+
+    let ftl = format!("{} = Side 154\n", message("154"));
+    let texts = Texts::of(&ftl);
+    let mut quests = Quests::default();
+    quests.set_up(154, &mut |_| true);
+    quests.trigger(154, &mut |_| true);
+    quests.write(154, 0, 154);
+    quests.set_chapter(154, 1);
+    quests.set_compass(
+        Some(154),
+        Compass {
+            target: Target::Cell(10, 10),
+            radius: 0,
+        },
+    );
+    let entries = quests.book().to_vec();
+    let probe_book = Book {
+        shown: true,
+        tab: 0,
+        chapter: 0,
+        entries: entries.clone(),
+        stale: false,
+        ..Book::default()
+    };
+    let model = Model::of(&probe_book, Some(&texts), &Measures::default());
+    let y_154 = model
+        .rows
+        .iter()
+        .find_map(|&(y, row, _)| match row {
+            Row::Entry(_) => Some(y),
+            _ => None,
+        })
+        .expect("entry row present");
+
+    let base_app = || {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_state::<crate::pause::Play>()
+            .init_state::<crate::pause::Exporting>()
+            .init_resource::<crate::controls::Controls>()
+            .init_resource::<crate::inventory::Shown>()
+            .init_resource::<crate::world_map::Map>()
+            .init_resource::<Measures>()
+            .insert_resource(Texts::of(&ftl))
+            .insert_resource(UiImages::for_test_entries(&[(
+                usize::try_from(bar::BOOK_BUTTON.0).unwrap(),
+                [0, 0, 34, 34],
+                [false; 2],
+            )]))
+            .insert_resource(Book {
+                shown: true,
+                tab: 0,
+                chapter: 0,
+                entries: entries.clone(),
+                stale: false,
+                ..Book::default()
+            })
+            .insert_resource(UiScale(1.0))
+            .insert_resource(Pointer(None))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<sfx::Play>();
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Window::default()
+        });
+        app.update();
+        app
+    };
+
+    // Sanity check: without a covering modal, Esc closes the book and consumes Escape.
+    {
+        let mut app = base_app();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Escape);
+        app.insert_resource(keys);
+        app.world_mut().run_system_cached(toggle).unwrap();
+        assert!(!app.world().resource::<Book>().shown);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::Escape)
+        );
+    }
+
+    let check_blocked = |name: &str, setup: fn(&mut App)| {
+        let mut app = base_app();
+        setup(&mut app);
+
+        // L and Esc leave the book open and leave keys unconsumed.
+        for code in [KeyCode::KeyL, KeyCode::Escape] {
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(code);
+            app.insert_resource(keys);
+            app.insert_resource(ButtonInput::<MouseButton>::default());
+            app.insert_resource(Pointer(None));
+            app.world_mut().run_system_cached(toggle).unwrap();
+            assert!(app.world().resource::<Book>().shown, "{name}: {code:?}");
+            assert!(
+                app.world()
+                    .resource::<ButtonInput<KeyCode>>()
+                    .just_pressed(code),
+                "{name}: {code:?} must remain unconsumed"
+            );
+        }
+
+        // Clicking UI_TB_BOOK leaves the book open.
+        app.insert_resource(ButtonInput::<KeyCode>::default());
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        app.insert_resource(buttons);
+        app.insert_resource(Pointer(Some(bar::BOOK_BUTTON.1 + Vec2::splat(10.0))));
+        app.world_mut().run_system_cached(toggle).unwrap();
+        assert!(app.world().resource::<Book>().shown, "{name}: UI_TB_BOOK");
+
+        // Clicking tabs, close button, and rows leaves tab, shown, and selection unchanged.
+        for point in [
+            Vec2::new(TAB_X + TAB_STEP + 10.0, TAB_Y + 10.0),
+            CLOSE.1 + Vec2::splat(10.0),
+            Vec2::new(LIST.x + BESIDE_ICON + 10.0, y_154 + 4.0),
+        ] {
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.insert_resource(Pointer(Some(point)));
+            app.world_mut().run_system_cached(click).unwrap();
+            let book = app.world().resource::<Book>();
+            assert!(book.shown, "{name}: click at {point:?}");
+            assert_eq!(book.tab, 0, "{name}: click at {point:?}");
+            assert!(book.selected.is_empty(), "{name}: click at {point:?}");
+        }
+    };
+
+    check_blocked("esc_menu", |app| {
+        app.world_mut().spawn(crate::esc_menu::Window);
+    });
+    check_blocked("saves_window", |app| {
+        app.insert_resource(crate::saves_window::Listing::for_test());
+    });
+    check_blocked("options", |app| {
+        app.insert_resource(crate::options::Draft::of(
+            crate::settings::Settings::default(),
+        ));
+    });
+    check_blocked("busy", |app| {
+        app.insert_resource(crate::pause::Busy(true));
+    });
+    check_blocked("exporting", |app| {
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Exporting>>()
+            .set(crate::pause::Exporting::Shown);
+        app.update();
+    });
+    check_blocked("purchase", |app| {
+        app.insert_resource(crate::purchase::Asking {
+            ask: crate::purchase::Ask::Sell,
+            price: 10,
+        });
+    });
+    check_blocked("paused", |app| {
+        app.world_mut()
+            .resource_mut::<NextState<crate::pause::Play>>()
+            .set(crate::pause::Play::Paused);
+        app.update();
+    });
+    check_blocked("halt", |app| {
+        app.insert_resource(crate::pause::Halt::for_test_held());
+    });
+    check_blocked("stables", |app| {
+        let opened = crate::stables::opened(app.world_mut(), None, None);
+        app.insert_resource(opened);
+    });
+}

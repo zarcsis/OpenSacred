@@ -154,7 +154,7 @@ pub(crate) struct EquipmentWindow;
 pub struct Shown(pub bool);
 
 /// Covering modals and pause states that block inventory, equipment, statistics, belt, rune,
-/// weapon-set, and forge input (`0x75893C`–`0x758A9D`, `0x7572C0`; docs/re/window.md,
+/// weapon-set, forge, and quest-book input (`0x75893C`–`0x758A9D`, `0x7572C0`; docs/re/window.md,
 /// "A press's way through the windows").
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Modals<'w, 's> {
@@ -164,12 +164,13 @@ pub(crate) struct Modals<'w, 's> {
     busy: Option<Res<'w, crate::pause::Busy>>,
     exporting: Option<Res<'w, State<crate::pause::Exporting>>>,
     asking: Option<Res<'w, crate::purchase::Asking>>,
+    stables: Option<Res<'w, crate::stables::Opened>>,
     play: Option<Res<'w, State<crate::pause::Play>>>,
     halt: Option<Res<'w, crate::pause::Halt>>,
 }
 
 impl Modals<'_, '_> {
-    /// Whether a pause or covering modal currently holds input over the inventory's windows.
+    /// Whether a pause or covering modal currently holds input over game UI windows.
     pub(crate) fn blocks(&self) -> bool {
         !self.esc_menu.is_empty()
             || self.saves.is_some()
@@ -180,6 +181,7 @@ impl Modals<'_, '_> {
                 .as_deref()
                 .is_some_and(|state| *state.get() == crate::pause::Exporting::Shown)
             || self.asking.is_some()
+            || self.stables.is_some()
             || self
                 .play
                 .as_deref()
@@ -1764,6 +1766,10 @@ mod tests {
                 ask: crate::purchase::Ask::Sell,
                 price: 10,
             });
+        });
+        check_blocked(|app| {
+            let opened = crate::stables::opened(app.world_mut(), None, None);
+            app.insert_resource(opened);
         });
     }
 }
