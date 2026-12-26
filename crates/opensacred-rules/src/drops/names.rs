@@ -293,13 +293,13 @@ fn element(values: &ItemValues) -> u32 {
 }
 
 /// How many bonuses an item of the values `values` counts in its name, at most 5 (`0x5C3130`):
-/// each of an effect of the kind 0 or 1 ([`effect_kind`]) weighs `max(0.04·p + 0.5, 1)` of its
-/// value `v`, `p = ⌊v·f·100/r + 0.5⌋` by its effect's record ([`norm`]), `r` the record's first
-/// float where the bonus scales by an attribute (its effect's byte 2), else its fourth where its
-/// third is below 0.00001, else `p` 0; `f` the record's sixth float for a ring or an amulet, else
-/// 1; `p` an eighth for a bonus of an opponent's class; the count truncated after each. The
-/// effects 840 to 869 count one each. The difficulty's factor is never taken: the original
-/// compares the quality bits with the difficulty's.
+/// each of an effect of the kind 0 or 1 ([`super::quality::kind_of`]) weighs
+/// `max(0.04·p + 0.5, 1)` of its value `v`, `p = ⌊v·f·100/r + 0.5⌋` by its effect's record
+/// ([`norm`]), `r` the record's first float where the bonus scales by an attribute (its effect's
+/// byte 2), else its fourth where its third is below 0.00001, else `p` 0; `f` the record's sixth
+/// float for a ring or an amulet, else 1; `p` an eighth for a bonus of an opponent's class; the
+/// count truncated after each. The effects 840 to 869 (kind 8) count one each. The difficulty's
+/// factor is never taken: the original compares the quality bits with the difficulty's.
 fn bonuses(values: &ItemValues, jewel: bool, norms: &[[f32; 6]]) -> u32 {
     let mut n: u32 = 0;
     for bonus in &values.bonuses {
@@ -307,29 +307,31 @@ fn bonuses(values: &ItemValues, jewel: bool, norms: &[[f32; 6]]) -> u32 {
         if effect == 0 {
             continue;
         }
-        if effect_kind(effect) <= 1 {
-            let p = norm(norms, effect).map_or(0, |record| {
-                let factor = if jewel { f64::from(record[5]) } else { 1.0 };
-                let weighed = |by: f32| {
-                    truncated(f64::from(bonus.value) * factor * 100.0 / f64::from(by) + 0.5)
-                };
-                if bonus.effect & 0xFF_0000 != 0 {
-                    weighed(record[0])
-                } else if record[2] < SMALL {
-                    weighed(record[3])
+        match super::quality::kind_of(effect) {
+            0 | 1 => {
+                let p = norm(norms, effect).map_or(0, |record| {
+                    let factor = if jewel { f64::from(record[5]) } else { 1.0 };
+                    let weighed = |by: f32| {
+                        truncated(f64::from(bonus.value) * factor * 100.0 / f64::from(by) + 0.5)
+                    };
+                    if bonus.effect & 0xFF_0000 != 0 {
+                        weighed(record[0])
+                    } else if record[2] < SMALL {
+                        weighed(record[3])
+                    } else {
+                        0
+                    }
+                });
+                let p = if matches!(bonus.condition & 0xFF, 0 | 1) {
+                    p
                 } else {
-                    0
-                }
-            });
-            let p = if matches!(bonus.condition & 0xFF, 0 | 1) {
-                p
-            } else {
-                p >> 3
-            };
-            let weight = (f64::from(p) * f64::from(WEIGHT) + 0.5).max(1.0);
-            n = truncated(f64::from(n) + weight);
-        } else if (0x348..0x367).contains(&effect) {
-            n += 1;
+                    p >> 3
+                };
+                let weight = (f64::from(p) * f64::from(WEIGHT) + 0.5).max(1.0);
+                n = truncated(f64::from(n) + weight);
+            }
+            8 => n += 1,
+            _ => {}
         }
     }
     n.min(5)
@@ -339,23 +341,6 @@ fn bonuses(values: &ItemValues, jewel: bool, norms: &[[f32; 6]]) -> u32 {
 const WEIGHT: f32 = 0.04;
 /// The third float of an effect's record below which a bonus weighs by its fourth (`0x890C04`).
 const SMALL: f32 = 0.000_01;
-
-/// The kind of the effect `effect` (`0x5D2D70`): 0 for 801 to 804 and for every effect that no
-/// other kind takes, 1 for 805 to 808, 2 to 5 for 809 to 820 by pairs and the attributes, 6 below
-/// 201 and from 1000 to 1200, 7 for 600 to 798 and 8 for 840 to 869.
-fn effect_kind(effect: u32) -> u8 {
-    match effect {
-        805..=808 => 1,
-        809..=810 => 2,
-        811..=812 => 3,
-        813..=814 => 4,
-        815..=820 => 5,
-        0..=200 | 1000..=1200 => 6,
-        600..=798 => 7,
-        840..=869 => 8,
-        _ => 0,
-    }
-}
 
 /// The record of the effect `effect` of the effects' records `norms` (`0x5E22B0`).
 pub(crate) fn norm(norms: &[[f32; 6]], effect: u32) -> Option<&[f32; 6]> {
@@ -390,7 +375,9 @@ fn truncated(value: f64) -> u32 {
 }
 
 impl Catalogue {
-    /// The `items.pak` name of the type `item`'s entry, its root's for a derived type.
+    /// The type name (`0x43CED0`, docs/02 §6.9) of the type `item`'s entry, its root's for a
+    /// derived type: `tables/type_names.ron` when present, else `items.pak +0x37` if containing
+    /// `.GRN`/`.grn`, else `"Bad_Item"`.
     fn model(&self, item: u32) -> Option<&str> {
         let slot = self.slots.get(&item)?;
         self.models.get(slot).map(String::as_str)

@@ -326,7 +326,7 @@ fn drop_held(
     let kept = pack.release_use(held.key);
     let dropped = drops::drop_at(
         &mut commands,
-        (&assets, &tables, &mut dice),
+        (&assets, &tables, Some(&heights), &mut dice),
         (cell, level),
         held.dropped,
     );
@@ -413,7 +413,7 @@ fn drop_shifted(
     );
     let dropped = drops::drop_at(
         &mut commands,
-        (&assets, &tables, &mut dice),
+        (&assets, &tables, Some(&heights), &mut dice),
         (cell, level),
         dropped,
     );

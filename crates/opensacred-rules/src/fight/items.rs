@@ -217,6 +217,19 @@ pub fn item_effect(
         .sum()
 }
 
+/// The raw sum of effect 857 ([`OPEN_WOUNDS`]) across `items` (`0x534FAB`–`0x53514A`;
+/// docs/re/items.md, "Defects the community reports"): sums signed 16-bit `+0x6A` values for
+/// `(effect & 0xFFFF) == OPEN_WOUNDS` with no attribute scaling (`0x568C40`), no condition check
+/// (`+0x3A`), and no `+0x2B7` bit `0x40` marks check.
+pub fn open_wounds(items: &[ItemValues]) -> f32 {
+    items
+        .iter()
+        .flat_map(|item| item.bonuses)
+        .filter(|bonus| bonus.effect & 0xFFFF == OPEN_WOUNDS)
+        .map(|bonus| f32::from(bonus.value))
+        .sum()
+}
+
 /// The chance in per cent of a rare effect of the value `value` and the parameters
 /// `[a, b, c]` (`0x56EE3A`…): `(1 − a/(b + v))·100 + 0.5` on the x87 unit, 0 where the value is
 /// not above `2⁻²³`, held at most at `c` and at least at 0.

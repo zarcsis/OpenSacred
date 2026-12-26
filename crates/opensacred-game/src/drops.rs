@@ -246,7 +246,13 @@ impl Tables {
                 warn!("drops: {e}; no runes drop");
                 Vec::new()
             });
-        let catalogue = Catalogue::new(items, weapons, sets, &templates).with_runes(runes);
+        let type_names = shared.tables.type_names().unwrap_or_else(|e| {
+            warn!("drops: {e}; using items.pak model names");
+            &[]
+        });
+        let catalogue = Catalogue::new(items, weapons, sets, &templates)
+            .with_type_names(type_names)
+            .with_runes(runes);
         let set_names = sets
             .iter()
             .flat_map(|set| {
@@ -1289,7 +1295,8 @@ fn killer(dies: &Dies, heros: Killer) -> Option<(bool, Killer)> {
 }
 
 /// A creature's death as its drops take it: its type, class, level, worth and rank, the hero,
-/// the survival counter, its greed's `s` and its luck, on the game's difficulty.
+/// the survival counter in whole minutes (`0x5345B6`, `Survival::minutes`), its greed's `s` and
+/// its luck, on the game's difficulty.
 fn death(
     entity: Entity,
     mind: &ai::Mind,
@@ -1297,7 +1304,7 @@ fn death(
     rank: fight::Rank,
     worth: &fight::Worth,
     hero: Hero,
-    (played, (treasure, (luck, potions), alchemy), difficulty): (f32, Killer, drops::Difficulty),
+    (minutes, (treasure, (luck, potions), alchemy), difficulty): (u32, Killer, drops::Difficulty),
 ) -> Death {
     Death {
         dead: Dead {
@@ -1311,7 +1318,7 @@ fn death(
         },
         hero,
         kill: Kill {
-            minutes: played / 60.0,
+            minutes: f32::from(u16::try_from(minutes).unwrap_or(u16::MAX)),
             treasure,
             luck,
             potions,
@@ -1521,7 +1528,7 @@ fn jump(
     mut jumps: MessageReader<Jump>,
     (heights, mut dice): (Option<Res<Heights>>, ResMut<Dice>),
     heroes: Query<&Body>,
-    mut lying: Query<(&mut Lying, &Transform), Without<Flying>>,
+    mut lying: Query<(&mut Lying, &Transform)>,
 ) {
     let level = heroes.iter().next().and_then(Body::level);
     for &Jump(item) in jumps.read() {
@@ -1725,15 +1732,20 @@ fn level_on(heights: &Heights, at: Vec3, floor: u8) -> Level {
 }
 
 /// Drops `dropped` off the cursor at the centre of the cell `cell` on `level`
-/// (`cEngine::dropItem`, `0x611620`): it rises from 60 over the ground on [`Flight::dropped`].
+/// (`cEngine::dropItem`, `0x611620`; docs/re/items.md, "On the ground"): it rises from 60 over
+/// the ground (`ground + 60`) on [`Flight::dropped`].
 pub(crate) fn drop_at(
     commands: &mut Commands,
-    (assets, tables, dice): (&AssetServer, &Tables, &mut Dice),
+    (assets, tables, heights, dice): (&AssetServer, &Tables, Option<&Heights>, &mut Dice),
     (cell, level): ((i32, i32), Level),
     dropped: Dropped,
 ) -> Entity {
     let at = crate::paths::centre(cell);
-    let flight = Flight::dropped(at.x, at.y, &mut dice.0);
+    let ground = heights
+        .and_then(|heights| heights.standing(at.x, at.y, level))
+        .unwrap_or(0.0)
+        / up(1.0);
+    let flight = Flight::dropped([at.x, at.y, ground], &mut dice.0);
     lay(commands, (assets, tables), (flight, level, false), dropped)
 }
 
@@ -1884,12 +1896,13 @@ fn dies(
         worth,
         hero,
         (
-            played.0,
+            played.minutes(),
             killer,
             difficulty.map_or_else(Default::default, |difficulty| difficulty.0),
         ),
     );
     death.kill.by_player = by_player;
+    death.kill.killer = if by_player { None } else { dies.killed_by };
     // A doll lying in the world or carried keeps the Medusa and the troll from making another
     // (#2269; **hypothesis** that the object manager's scan counts the carried ones).
     death.doll = lying.iter().any(|lying| lying.dropped.item == DOLL)
@@ -2290,7 +2303,7 @@ fn make_nearest(
         worth,
         hero,
         (
-            played.0,
+            played.minutes(),
             (0, luck_of(hero_id, holding, combat), None),
             difficulty,
         ),
@@ -2531,7 +2544,7 @@ mod tests {
             flight: None,
             kept_use: Some("Fass_gesoffen".into()),
         };
-        let flight = Flight::dropped(100.0, 30.0, &mut Rng::of(1, 2, 3));
+        let flight = Flight::dropped([100.0, 30.0, 0.0], &mut Rng::of(1, 2, 3));
         let flying = Laid {
             flight: Some((flight, 1, true)),
             ..lying.clone()
@@ -2900,5 +2913,64 @@ mod tests {
             tables.size(4053),
             opensacred_rules::inventory::size(4053, [0, 0], 6)
         );
+    }
+
+    #[test]
+    fn survival_minutes_truncates_and_jump_restarts_flying_item() {
+        // 1. `Survival(119.0)` truncates to whole minute `1.0` (`0x5345B6`), not `119.0 / 60.0`.
+        let survival = Survival::of(119.0);
+        assert_eq!(survival.minutes(), 1);
+        let mind = ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        let health = fight::Health {
+            current: 1,
+            most: 1,
+            level: 5,
+        };
+        let d = death(
+            Entity::PLACEHOLDER,
+            &mind,
+            &health,
+            fight::Rank::Common,
+            &fight::Worth([10, 10]),
+            Hero::default(),
+            (
+                survival.minutes(),
+                (0, (LUCK, false), None),
+                drops::Difficulty::Bronze,
+            ),
+        );
+        assert_eq!(d.kill.minutes, 1.0);
+
+        // 2. `jump` restarts `Flight::jumped` even when the item already carries `Flying`.
+        let mut app = App::new();
+        app.insert_resource(Dice(Rng::of(1, 2, 3)))
+            .add_message::<Jump>()
+            .add_systems(Update, jump);
+        let mut existing = Flight::thrown(10.0, 20.0, &mut Rng::of(1, 2, 3));
+        existing.velocity = [50.0, -50.0, -25.0];
+        let item = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: drops::gold_pile(10),
+                    resting: false,
+                },
+                Flying {
+                    flight: existing,
+                    level: None,
+                    upright: false,
+                    marked: false,
+                },
+                Transform::from_xyz(10.0, 0.0, 20.0),
+            ))
+            .id();
+        app.world_mut().write_message(Jump(item));
+        app.update();
+        let flying = app
+            .world()
+            .get::<Flying>(item)
+            .expect("item still flying after restarted jump");
+        assert_eq!(flying.flight.velocity, [0.0, 0.0, 100.0]);
+        assert!(flying.marked);
     }
 }

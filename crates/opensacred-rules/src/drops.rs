@@ -299,6 +299,10 @@ pub struct Kill {
     /// the calls a roll below its chance makes a healing potion ([`drops`], #1802); none where
     /// no roll is drawn.
     pub alchemy: Option<(f32, [f32; 3])>,
+    /// The killer's `Creature.pak` type and level when a non-player (e.g. a follower) made the
+    /// kill (`0x533E2E`; docs/re/items.md, "How many drops, and the bonus"); `None` uses
+    /// `Death::hero`'s creature type and level.
+    pub killer: Option<(u32, u32)>,
 }
 
 impl Default for Kill {
@@ -311,6 +315,7 @@ impl Default for Kill {
             treasure: 0,
             potions: false,
             alchemy: None,
+            killer: None,
         }
     }
 }
@@ -1144,8 +1149,9 @@ pub struct Catalogue {
     /// the drops draw from (`0x9565A0`, `tables/runes.ron`; #1183).
     readable: HashSet<u32>,
     runes: Vec<u32>,
-    /// Each slot's `items.pak` name (`+0x37`, `0x43CED0`), by which the namer tells a sword from
-    /// an axe.
+    /// Each slot's type name (`0x43CED0`, docs/02 §6.9): `tables/type_names.ron` (`0x8EC328`)
+    /// when present ([`Catalogue::with_type_names`]), else its `items.pak +0x37` model name if
+    /// containing `.GRN`/`.grn`, else `"Bad_Item"`.
     models: HashMap<u32, String>,
     /// The sets' pieces in the order of `sets.bin` (`+0x563244`, #2268), each its count's.
     sets: Vec<Vec<u32>>,
@@ -1324,13 +1330,30 @@ impl Catalogue {
             runes: Vec::new(),
             models: items
                 .iter()
-                .map(|item| (item.slot, item.name.clone()))
+                .map(|item| {
+                    let name = if item.name.contains(".GRN") || item.name.contains(".grn") {
+                        item.name.clone()
+                    } else {
+                        "Bad_Item".to_owned()
+                    };
+                    (item.slot, name)
+                })
                 .collect(),
             sets: set_pieces,
             uniques,
             owned,
             takers: HashMap::new(),
         }
+    }
+
+    /// The catalogue with `tables/type_names.ron` (`0x8EC328`, `0x43CED0`; docs/02 §6.9),
+    /// overriding the `items.pak +0x37` `.GRN`/`.grn` fallback for weapon-class naming
+    /// (`0x5C3080`) and fallback item class naming (`0x440560`).
+    pub fn with_type_names(mut self, type_names: &[opensacred_data::tables::TypeName]) -> Self {
+        for entry in type_names {
+            self.models.insert(entry.kind, entry.name.clone());
+        }
+        self
     }
 
     /// The catalogue with the runes that the drops draw from (`0x9565A0`, #1183).
@@ -1398,7 +1421,7 @@ impl Catalogue {
             return classes;
         }
         let root = self.slot(item).unwrap_or(item);
-        let model = self.models.get(&root).map_or("", String::as_str);
+        let model = self.models.get(&root).map_or("Bad_Item", String::as_str);
         match crate::equipment::named_classes(item, root, model) {
             0 => crate::equipment::CLASSES,
             named => named,
@@ -1610,9 +1633,6 @@ pub fn drops_with_random_runes<D: Dice>(
     last: &mut LastJewel,
     dice: &mut D,
 ) -> (Vec<Dropped>, usize) {
-    if death.dead.class == HEROES {
-        return (Vec::new(), 0);
-    }
     let calls = rules.calls(death, dice);
     let mut dropping = Dropping {
         death,
@@ -1657,6 +1677,11 @@ pub fn drops_with_random_runes<D: Dice>(
         {
             forced.push(potion);
         }
+        // Step 3 of `0x559BF0` (docs/re/items.md, "One call of the drop (`0x559BF0`)"): a
+        // creature of class 1 (`HEROES`) drops nothing when `T == 0`, after `SetDrop` and set 22.
+        if forced.is_empty() && death.dead.class == HEROES {
+            continue;
+        }
         let (mut bonus, mut misses, mut p) = (calls.bonus, 0, chance);
         while p > 0 {
             if forced.is_empty() {
@@ -1668,7 +1693,9 @@ pub fn drops_with_random_runes<D: Dice>(
                 }
             } else {
                 for &item in &forced {
-                    out.push(dropping.forced(item, &mut bonus, dice));
+                    if let Some(drop) = dropping.forced(item, &mut bonus, &mut misses, dice) {
+                        out.push(drop);
+                    }
                 }
             }
             p -= 1000;
@@ -1681,9 +1708,12 @@ pub fn drops_with_random_runes<D: Dice>(
         let roll = dice.below(crate::fight::ALCHEMY_FACES);
         if f64::from(roll) < crate::fight::rare_chance(value, params) {
             let potion = potion_of(0, Some(HEALING_ROW), death.difficulty, dice);
-            let (mut bonus, mut p) = (0, i64::from(rules.chance(death.dead.rank, 0)));
+            let (mut bonus, mut misses, mut p) =
+                (0, 0, i64::from(rules.chance(death.dead.rank, 0)));
             while p > 0 {
-                out.push(dropping.forced(potion, &mut bonus, dice));
+                if let Some(drop) = dropping.forced(potion, &mut bonus, &mut misses, dice) {
+                    out.push(drop);
+                }
                 p -= 1000;
             }
         }
@@ -1745,12 +1775,36 @@ impl Dropping<'_> {
         None
     }
 
-    /// A pass of a call whose type is forced (`0x559BF0` with `T` given): no chance to miss and
-    /// no quality key roll; the bonus compounds as a pass does, a forced unique takes key 0 and a
-    /// forced set piece takes key 1 (both raised), and any other forced item keeps key 16.
-    fn forced(&mut self, item: u32, bonus: &mut u32, dice: &mut impl Dice) -> Dropped {
+    /// A pass of a call whose type is forced (`0x559BF0` with `T` given; docs/re/items.md,
+    /// "One call of the drop (`0x559BF0`)"): runs up to six tries keeping `T`, compounding
+    /// `bonus` on every try; an id past `0x1FFF` or with category `0` becomes dagger `1712` and is
+    /// made at once; template word 38 `-1` retries until all six tries fail (`None`); missing
+    /// record or flag `0x40` retries while call-wide `misses < 5` before making `item`.
+    fn forced(
+        &mut self,
+        item: u32,
+        bonus: &mut u32,
+        misses: &mut u32,
+        dice: &mut impl Dice,
+    ) -> Option<Dropped> {
         let dead = self.death.dead;
-        *bonus = self.rules.compound(*bonus, dead.is_player, dead.worth);
+        for _ in 0..TRIES {
+            *bonus = self.rules.compound(*bonus, dead.is_player, dead.worth);
+            if item > 0x1FFF || self.catalogue.category(item).unwrap_or(0) == 0 {
+                return Some(self.make_forced(DAGGER, dice));
+            }
+            match self.check(item, misses) {
+                Check::Again => continue,
+                Check::Make => return Some(self.make_forced(item, dice)),
+            }
+        }
+        None
+    }
+
+    /// Makes a validated forced drop: a forced unique takes key 0 and a forced set piece takes
+    /// key 1 (both raised), and any other forced item keeps key 16.
+    fn make_forced(&self, item: u32, dice: &mut impl Dice) -> Dropped {
+        let dead = self.death.dead;
         let kind = self.catalogue.kind(item).unwrap_or(Kind::Other);
         // A forced set's piece takes the key 1 and a unique the key 0, both only raised (#2268).
         if self.catalogue.set_piece(item) || self.catalogue.unique(item) {
@@ -2072,10 +2126,13 @@ impl Dropping<'_> {
     /// A call of the drop whose type is forced, of no bonus and no greed (`0x559BF0(T, 0, 0, 0)`):
     /// its passes while its chance per mille lasts.
     fn forced_call(&mut self, item: u32, dice: &mut impl Dice) -> Vec<Dropped> {
-        let (mut bonus, mut p) = (0, i64::from(self.rules.chance(self.death.dead.rank, 0)));
+        let (mut bonus, mut misses, mut p) =
+            (0, 0, i64::from(self.rules.chance(self.death.dead.rank, 0)));
         let mut out = Vec::new();
         while p > 0 {
-            out.push(self.forced(item, &mut bonus, dice));
+            if let Some(drop) = self.forced(item, &mut bonus, &mut misses, dice) {
+                out.push(drop);
+            }
             p -= 1000;
         }
         out
@@ -2168,14 +2225,19 @@ impl Dropping<'_> {
         Some(drop)
     }
 
-    /// Anducar's drop (`0x5340D1`, #2269): a set of `R(1, 65)`; of the sets 33 to 38 the class's
-    /// item of the killer's type (a hero's, else `R(1, 9)`), else one of the set's pieces at
-    /// `R(0, count − 1)`, each by a forced call.
+    /// Anducar's drop (`0x5340D1`, #2269; docs/re/items.md, "How many drops, and the bonus"): a
+    /// set of `R(1, 65)`; of the sets 33 to 38 the class's item of the killer's type (a hero's,
+    /// else `R(1, 9)`), else one of the set's pieces at `R(0, count − 1)`, each by a forced call.
     fn anducar(&mut self, dice: &mut impl Dice) -> Vec<Dropped> {
         let sets = self.catalogue.sets.len();
         let r = usize::try_from(between(1, i64::try_from(sets).unwrap_or(1), dice)).unwrap_or(1);
         let item = if CLASS_SETS.contains(&r) {
-            let hero = match self.death.hero.creature {
+            let killer = self
+                .death
+                .kill
+                .killer
+                .map_or(self.death.hero.creature, |(creature, _)| creature);
+            let hero = match killer {
                 hero @ 1..=9 => hero,
                 _ => u32::try_from(between(1, 9, dice)).unwrap_or(1),
             };
@@ -2192,12 +2254,13 @@ impl Dropping<'_> {
         item.map_or_else(Vec::new, |item| self.forced_call(item, dice))
     }
 
-    /// Anducar's demon's drop (`0x534248`, #2269): six treasures of the chance 1,000, the keys
-    /// `q` (6, 9, 11, 12, 13, 14: `0x565D70(6, i, 4, 13)` rounded) to `min(q + R(1, 2), 14)` and
-    /// the jitter 25; then, in 33 cases of 100, a unique: the killer's class by `R(0, 1)`, a
-    /// category of [`UNIQUE_CATEGORIES`] by `R(0, 21)`, a type of any quality with the level test,
-    /// and of its family's types of the quality 15, no set's piece, not 7911 to 7930 and of a
-    /// least level up to the hero's, one at `R(0, n − 1)` by a forced call.
+    /// Anducar's demon's drop (`0x534248`, #2269; docs/re/items.md, "How many drops, and the
+    /// bonus"): six treasures of the chance 1,000, the keys `q` (6, 9, 11, 12, 13, 14:
+    /// `0x565D70(6, i, 4, 13)` rounded) to `min(q + R(1, 2), 14)` and the jitter 25; then, in 33
+    /// cases of 100, a unique: the killer's class by `R(0, 1)`, a category of
+    /// [`UNIQUE_CATEGORIES`] by `R(0, 21)`, a type of any quality with the level test, and of its
+    /// family's types of the quality 15, no set's piece, not 7911 to 7930 and of a least level up
+    /// to the killer's, one at `R(0, n − 1)` by a forced call.
     fn anducar_demon(&mut self, dice: &mut impl Dice) -> Vec<Dropped> {
         let mut out = Vec::new();
         for i in 1..=6_u32 {
@@ -2210,8 +2273,18 @@ impl Dropping<'_> {
         if between(0, 99, dice) >= 33 {
             return out;
         }
+        let (killer_creature, killer_level) = self
+            .death
+            .kill
+            .killer
+            .unwrap_or((self.death.hero.creature, self.death.hero.level));
+        let killer_class = if (1..=9).contains(&killer_creature) {
+            killer_creature
+        } else {
+            0
+        };
         let class = if between(0, 1, dice) == 0 {
-            self.death.hero.creature
+            killer_class
         } else {
             0
         };
@@ -2231,21 +2304,20 @@ impl Dropping<'_> {
         let Some([family, ..]) = self.templates.looked_up(item) else {
             return out;
         };
-        let hero = self.death.hero.level;
-        let uniques: Vec<u32> =
-            self.catalogue
-                .uniques
-                .get(&family)
-                .map_or(&[][..], Vec::as_slice)
-                .iter()
-                .copied()
-                .filter(|&unique| {
-                    !(7911..=7930).contains(&unique)
-                        && self.catalogue.records.get(&unique).is_some_and(|record| {
-                            !record.set && u32::from(record.levels[0]) <= hero
-                        })
-                })
-                .collect();
+        let uniques: Vec<u32> = self
+            .catalogue
+            .uniques
+            .get(&family)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .copied()
+            .filter(|&unique| {
+                !(7911..=7930).contains(&unique)
+                    && self.catalogue.records.get(&unique).is_some_and(|record| {
+                        !record.set && u32::from(record.levels[0]) <= killer_level
+                    })
+            })
+            .collect();
         if uniques.is_empty() {
             return out;
         }
@@ -2947,15 +3019,15 @@ impl Flight {
         }
     }
 
-    /// An item dropped off the cursor at the point `(x, y)` (`cEngine::dropItem`, `0x611620`): at
-    /// the height 60, with the velocity `(R(−10, 10), R(−10, 10), 50)` and the spin `R(−6, 6)`
-    /// about each axis.
-    pub fn dropped(x: f32, y: f32, dice: &mut impl Dice) -> Self {
+    /// An item dropped off the cursor at the point `[x, y, ground]` (`cEngine::dropItem`,
+    /// `0x611620`; docs/re/items.md, "On the ground"): at 60 over the ground (`ground + 60`),
+    /// with the velocity `(R(−10, 10), R(−10, 10), 50)` and the spin `R(−6, 6)` about each axis.
+    pub fn dropped([x, y, ground]: [f32; 3], dice: &mut impl Dice) -> Self {
         let mut roll = |half: u32| to_f32(dice.below(2 * half + 1)) - to_f32(half);
         let velocity = [roll(10), roll(10), DROPPED_RISES];
         let spin = [roll(6), roll(6), roll(6)];
         Self {
-            at: [x, y, THROWN_AT],
+            at: [x, y, ground + THROWN_AT],
             velocity,
             angles: [0.0; 3],
             spin,

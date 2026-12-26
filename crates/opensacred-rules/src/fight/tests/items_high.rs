@@ -241,3 +241,31 @@ fn foes_of_animals_clock_rates_sight_bonus_and_concentration_enforce_holder_and_
         vec![10, 200, 100, 7]
     );
 }
+
+#[test]
+fn open_wounds_sums_raw_857_without_scaling_condition_or_marks() {
+    // Item 1779-style 857 slot: attribute byte 1 (`a0`), wrong holder (`0x0200`) and opponent
+    // class (`0x09`) so `is_marked` is false, yet raw `open_wounds` still sums `+10.0`.
+    let mut item_1779 = ItemValues::default();
+    item_1779.bonuses[0] = Bonus {
+        condition: 0x0209,
+        effect: OPEN_WOUNDS | 1 << 16,
+        value: 10,
+    };
+    assert!(!is_marked(&[item_1779], 1));
+    assert_eq!(open_wounds(&[item_1779]), 10.0);
+
+    // Additional 857 slot adds raw value while non-857 slots (`LUCK`) are ignored.
+    let mut second = ItemValues::default();
+    second.bonuses[0] = Bonus {
+        condition: 0,
+        effect: OPEN_WOUNDS,
+        value: 5,
+    };
+    second.bonuses[1] = Bonus {
+        condition: 0,
+        effect: LUCK,
+        value: 99,
+    };
+    assert_eq!(open_wounds(&[item_1779, second]), 15.0);
+}

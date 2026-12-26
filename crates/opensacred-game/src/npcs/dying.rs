@@ -24,6 +24,10 @@ pub struct Dies {
     /// docs/re/items.md, "Who drops"): a creature carrying `+0x1F4` bit `0x40000` (effect 14,
     /// `Mind::turned`) or type 71 on side 7.
     pub drop_as_hero: bool,
+    /// The non-player killer's `Creature.pak` type and level when a follower killed it without
+    /// counting as the local hero (`0x533E2E`; docs/re/items.md, "How many drops, and the
+    /// bonus").
+    pub killed_by: Option<(u32, u32)>,
     /// Whether anyone killed it: a `SetHP` of 0, a summoned follower replaced or a lifetime's
     /// end kills nobody's, which the scripts' kills do not count (`0x534F60`, #1021).
     pub killed: bool,
@@ -60,6 +64,7 @@ impl Default for Dies {
             by_creature: false,
             by_follower: false,
             drop_as_hero: false,
+            killed_by: None,
             killed: true,
             sudden: false,
             vanishes: false,
