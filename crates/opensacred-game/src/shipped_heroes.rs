@@ -97,11 +97,6 @@ pub fn character(
         *count = u8::from(won);
     }
     let statistics = saved.statistics;
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a counter's whole seconds, far below the 2^24 that a float keeps whole"
-    )]
-    let survival = statistics.survival as f32;
     Ok(Character {
         version: crate::saves::VERSION,
         name: saved.name.clone(),
@@ -124,7 +119,7 @@ pub fn character(
         wins,
         runes_given: statistics.runes_given,
         quests: Default::default(),
-        survival,
+        survival: f64::from(statistics.survival),
         // The installation's heroes' sections `0xCE` hold no quest bit (docs/re/saves.md, "The
         // hero's quest bits").
         quest_bits: Default::default(),

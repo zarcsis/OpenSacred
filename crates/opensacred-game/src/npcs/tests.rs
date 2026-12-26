@@ -4871,7 +4871,7 @@ pub(super) fn bare_npcs() -> Npcs {
 
 /// The app of [`first_fight`], the hero of the level `level` at the survival counter's
 /// `survived` seconds where some.
-fn first_fights(level: u32, survived: Option<f32>) -> App {
+fn first_fights(level: u32, survived: Option<f64>) -> App {
     let mut app = App::new();
     app.add_plugins(bevy::prelude::MinimalPlugins)
         .add_message::<fight::Hit>()
