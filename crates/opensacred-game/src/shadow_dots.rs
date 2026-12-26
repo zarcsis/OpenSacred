@@ -10,13 +10,13 @@
 //! `npcs::Npc` without `npcs::Object`) receive dots; chests (`0x5C97B0`), arrows (`0x5BAF00`),
 //! fliers (`0x41F7F0`) and effects' models draw none.
 
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, VisibilitySystems};
 use bevy::prelude::*;
 
 use crate::arrows::Size;
 use crate::blended::Layer;
 use crate::frame::Playing;
-use crate::fx::{Effect, Quads, empty, layered, particle_material, particle_texture};
+use crate::fx::{Effect, LaidApart, Quads, empty, layered, particle_material, particle_texture};
 use crate::game::{AppState, Data};
 use crate::iso;
 use crate::shadows::{Casts, Plane};
@@ -175,18 +175,26 @@ fn laid(root: Vec3, feet: [Vec3; 2], half: f32) -> [(Vec3, f32); 5] {
     reason = "a Bevy system's queries carry their components"
 )]
 fn run(
-    casters: Query<(
-        Entity,
-        &Dots,
-        &GlobalTransform,
-        &InheritedVisibility,
-        Option<&Size>,
-        Option<&Plane>,
-        Has<crate::models::Sunk>,
-    )>,
+    casters: Query<
+        (
+            Entity,
+            &Dots,
+            &GlobalTransform,
+            &InheritedVisibility,
+            Option<&Size>,
+            Option<&Plane>,
+            Has<crate::models::Sunk>,
+        ),
+        Without<DotsMesh>,
+    >,
     mut placed: Query<
-        (&mut Transform, &mut Visibility, &mut MeshMaterial3d<Effect>),
-        With<DotsMesh>,
+        (
+            &mut Transform,
+            &mut GlobalTransform,
+            &mut Visibility,
+            &mut MeshMaterial3d<Effect>,
+        ),
+        (With<DotsMesh>, LaidApart),
     >,
     (children, bones, worn): (
         Query<&Children>,
@@ -201,7 +209,9 @@ fn run(
     let (across, depth) = iso::fx_axes();
     let materials = look.0.as_ref().and_then(Option::as_ref);
     for (caster, dots, at, shown, size, plane, sunk) in &casters {
-        let Ok((mut transform, mut visibility, mut material)) = placed.get_mut(dots.entity) else {
+        let Ok((mut transform, mut global, mut visibility, mut material)) =
+            placed.get_mut(dots.entity)
+        else {
             continue;
         };
         visibility.set_if_neq(if shown.get() {
@@ -247,6 +257,7 @@ fn run(
         };
         quads.at_order(orders.under(caster).or_else(fallback), place);
         transform.translation = place;
+        *global = GlobalTransform::from_translation(place);
         if let Some(mut mesh) = meshes.get_mut(&dots.mesh) {
             quads.into_mesh(&mut mesh);
         }
@@ -258,13 +269,22 @@ pub struct ShadowDotsPlugin;
 
 impl Plugin for ShadowDotsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Look>().add_observer(gone).add_systems(
-            Update,
-            (make, unmake, run)
-                .chain()
-                .in_set(Playing)
-                .run_if(in_state(AppState::InGame)),
-        );
+        app.init_resource::<Look>()
+            .add_observer(gone)
+            .add_systems(
+                Update,
+                (make, unmake)
+                    .chain()
+                    .in_set(Playing)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                run.after(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .in_set(Playing)
+                    .run_if(in_state(AppState::InGame)),
+            );
     }
 }
 

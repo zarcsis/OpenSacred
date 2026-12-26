@@ -199,6 +199,12 @@ impl Plugin for PausePlugin {
                     .run_if(in_state(Play::Running))
                     .run_if(|halt: Res<Halt>| !halt.held),
             )
+            .configure_sets(
+                PostUpdate,
+                Unpaused
+                    .run_if(in_state(Play::Running))
+                    .run_if(|halt: Res<Halt>| !halt.held),
+            )
             .add_systems(
                 Update,
                 (
