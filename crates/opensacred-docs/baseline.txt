@@ -17,7 +17,7 @@ address crates/opensacred-game/src/ai/pursuit.rs 5
 address crates/opensacred-game/src/ambience.rs 1
 address crates/opensacred-game/src/arrows.rs 1
 address crates/opensacred-game/src/attack.rs 2
-address crates/opensacred-game/src/bar.rs 7
+address crates/opensacred-game/src/bar.rs 6
 address crates/opensacred-game/src/blast.rs 1
 address crates/opensacred-game/src/bodies.rs 6
 address crates/opensacred-game/src/bolts.rs 4
@@ -99,7 +99,7 @@ address crates/opensacred-game/src/spells/meteors.rs 1
 address crates/opensacred-game/src/spells/mines.rs 1
 address crates/opensacred-game/src/spells/spirals.rs 1
 address crates/opensacred-game/src/spits.rs 1
-address crates/opensacred-game/src/stables.rs 4
+address crates/opensacred-game/src/stables.rs 3
 address crates/opensacred-game/src/stashes.rs 1
 address crates/opensacred-game/src/statistics.rs 11
 address crates/opensacred-game/src/tables.rs 1
@@ -107,7 +107,7 @@ address crates/opensacred-game/src/talk.rs 1
 address crates/opensacred-game/src/tooltip/lines.rs 1
 address crates/opensacred-game/src/town_stash.rs 1
 address crates/opensacred-game/src/trade_frame.rs 1
-address crates/opensacred-game/src/trample.rs 2
+address crates/opensacred-game/src/trample.rs 1
 address crates/opensacred-game/src/twisters.rs 1
 address crates/opensacred-game/src/undead.rs 2
 address crates/opensacred-game/src/under_cursor.rs 1
@@ -141,8 +141,8 @@ address crates/opensacred-rules/src/fight/rules.rs 6
 address crates/opensacred-rules/src/fight/skills.rs 1
 address crates/opensacred-rules/src/fight/strikes.rs 11
 address crates/opensacred-rules/src/fight/templates.rs 1
-address crates/opensacred-rules/src/horses.rs 7
-address crates/opensacred-rules/src/minds.rs 43
+address crates/opensacred-rules/src/horses.rs 4
+address crates/opensacred-rules/src/minds.rs 42
 address crates/opensacred-rules/src/music.rs 5
 address crates/opensacred-rules/src/particles/auras.rs 1
 address crates/opensacred-rules/src/particles/blood.rs 1
@@ -164,7 +164,7 @@ address crates/opensacred-rules/src/pick.rs 5
 address crates/opensacred-rules/src/potions.rs 5
 address crates/opensacred-rules/src/quests.rs 10
 address crates/opensacred-rules/src/rewards.rs 8
-address crates/opensacred-rules/src/script_traps.rs 15
+address crates/opensacred-rules/src/script_traps.rs 14
 address crates/opensacred-rules/src/set_bonuses.rs 4
 address crates/opensacred-rules/src/smith.rs 2
 address crates/opensacred-rules/src/spawning.rs 3

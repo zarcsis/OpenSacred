@@ -273,7 +273,8 @@ A function around `0x68EDDA` plays a footstep: it switches on the nature (`natur
 | `WATERA`, `WATERB` | 2 `FOOTSTEP_WATER` |
 | `IND-WOOD` | 7 `FOOTSTEP_WOOD` |
 
-Before the ground switch, the hero branch skips all 11 mount types 261, 550–558 and 72 (`0x22D`, `0x22E`, `0x48`, types 557, 558 and 72 at the tail of `0x68EDDA`) to `0x68EE24`, which plays the horse profile 105 by the ground ("The other creatures' footsteps" below).
+Before the ground switch, the hero branch (`id == +0xAF40`) skips all 11 mount types 261, 550–558 and 72 (`0x22D`, `0x22E`, `0x48`, types 557, 558 and 72 at the tail of `0x68EDDA`) to `0x68EE24`, which plays the horse profile 105 by the ground ("The other creatures' footsteps" below).
+`+0xAF40` is written only at world or save load (`0x67A7A0` command `0xC`, sub-command 3) with the hero's own id and never changes on mount, so no horse (id above 16) reaches `0x68EDDA`.
 
 A creature's step (`0x639080`) calls the footstep with the nature of the ground's cell under it, except `BRIDGE` (`0x70`) on a `WATERA` or `WATERB` cell whose second corner heights (`+0x18`, left, top, right, bottom) differ from its first and lie above 0 at the right or bottom corner, or at both left and top.
 On a bridge over the water the steps are stone's, as the creature stands on the bridge's deck (docs/re/movement.md, "The height").
@@ -928,7 +929,8 @@ In single-player `+0x39` holds the local player's id for every shooter, so creat
   That maps aloft bats (514, 515, 594–596), chickens (560–566), 589 and 590 to small wings, and aloft dragons (52, 74, 88, 100–103), flight lizards (35, 57–59, 96–98) and 54 to big wings.
 - the hero (`+0xAF40`): 102, or 103 for types 1, 6, 7 and 9, by the ground's group as docs/re/sound.md gives it; the Daemon (type 9) under `+0xAF49` (1094's form) plays 1195 or 1196 at even odds (`0x68ECF6`) for steps arriving with flying 0 (which her moving steps do not, "The steps" below).
   The Wood Elf (type 5) takes profile 102 (`footsteps_hero_male`); **seen**: Wood Elf steps invoked `0x4261D0(102, 6)` returning 1030 or 1032 (docs/re/evidence/sound.md, "Wood Elf steps play male profile 102").
-  In the hero branch, `0x68EDDA` checks all 11 mount types 261, 550–558 and 72 for horse profile 105, group 2 on water and swamp (`0x90`, `0xA0`, `0x50`), 5 on `0xB0`–`0xD0`, else 1 (unmounted NPC 261 matches no rule in the NPC name cascade below);
+  In the hero branch, `0x68EDDA` checks mount types 261, 550–558 and 72 for horse profile 105, group 2 on water and swamp (`0x90`, `0xA0`, `0x50`), 5 on `0xB0`–`0xD0`, else 1.
+  No horse reaches this branch because `+0xAF40` always holds the hero's id, so every horse takes the `TYPE_` name cascade below, leaving 261 (`TYPE_NPC_BLACK_RIDER_HORSE`) silent even when hero-ridden;
 - another creature whose type is in the manager's first sorted table (`+0xBCF4`–`+0xBCF8`): `footsteps_otherhuman` 104 by the ground as the hero's; in the second (`+0xBD00`–`+0xBD04`): `footsteps_otheranimals` 106, group 1; "The two tables" below tells how they are filled;
 - else types 33–36, 47, 50, 57–59, 69, 70, 73, 93, 95–98, 106, 107, 119–124, 189, 192, 197, 204, 210, 213, 329, 334, 339–343, 346, 350, 711, 712: 103 group 4.
   Types 37, 39–43, 45, 49, 51, 60–62, 68, 77, 84, 89–92, 137, 187, 196, 202, 205–208, 253, 254, 330–332, 344, 359, 360, 365–367: `footsteps_bigone` 107, group 2 on water and swamp, else 1;
@@ -1036,7 +1038,8 @@ All are lines by name (`0x693FE0`; most MP3s, `BATTLECRY` and `ENEMYKILLME` WAVs
     A slot of no class (the specials, the deaths, the talks, the pick-up, the fun idles, the fly loop, and the hits and the riding slots but in the rider's case below) pushes nothing, so that the shares stay as they stood.
     **Seen**: the hero's running share ramps over 16 ticks (6 or 7 per tick to 100) and falls back on standing, while an idle goblin's attack-slot fidget (79) toggles its state between 0 and 1 (docs/re/evidence/sound.md, "Motion classes and 16-tick shares at the Dwarf's start").
     The clock of the walk and the run (`+0xD70`) gains the update's time while the hero's walk's or run's share is 100 and falls to 0 else, the clock of the stand (`+0xD80`) likewise by the stand's share (`0x68CA34`–`0x68CA6D`).
-  - **The rider** (the switch's case of the letter `H`, `0x68C1A6`; **confirmed**): the manager's riding flag serves the classes alone, for a slot whose name begins `MOTION_H`: the rider's slots (`MOTION_HORSE_MOUNT`, `_RIDE`, `_DISMOUNT`, `_DEATH`, `_IDLE` and the nine `MOTION_HORSE_ATTACK_`, 165 to 169, 193 to 200 and 249) and the two hits' (`MOTION_HIT_A` and `_B`, 175 and 176).
+  - **The rider** (the switch's case of the letter `H`, `0x68C1A6`; **confirmed**): the manager's riding flag serves the classes alone, for a slot whose name begins `MOTION_H`: the rider's slots (`MOTION_HORSE_MOUNT`, `_RIDE`, `_DISMOUNT`, `_DEATH`, `_IDLE` and the nine `MOTION_HORSE_ATTACK_`, 165 to 169, 193 to 200 and 234) and the two hits' (`MOTION_HIT_A` and `_B`, 175 and 176).
+    Slot 234 (`MOTION_HORSE_ATTACK_ARMBRUST`) sits at 0-based index 249 of `0x8E8708`.
     With the flag `+0xAF44` 1 and a record of the horse `+0xAF46` in one of the three lists (`0x6781D0`, at `0x68C1BF`), the horse's own slot's name is classed in that slot's stead (`0x68C1D8`: `IDLE_` 0, `WALK` and `FWAL` 1, `RUN` 2, `DEFEND` 3, `ATTACK` 4, `CAST` 5) and pushed into the record at hand (`0x68C393`); without the flag such a slot pushes nothing.
     Nothing else reads the flag: no voice, no footstep and no comment asks whether the hero rides.
     So a rider's motions are its horse's, the stand, the walk and the run by what the horse does, whatever the rider's own clip, its strikes from the saddle among them; the mount's clip, which ends before the flag is set, and the dismount's, which starts as it is cleared, push nothing (by the order of the event's posts, docs/re/horses.md, "Mounting", "Getting off and being thrown off").
