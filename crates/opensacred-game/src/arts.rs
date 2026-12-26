@@ -199,10 +199,8 @@ impl HeroArts {
             self.skills = skills;
         }
         let bonuses = opensacred_rules::fight::art_bonuses(base, level, holds);
-        let weapon_arts = opensacred_rules::fight::concentration(base, level, holds);
-        let every = u16::try_from(holds.sets.all_arts).unwrap_or(u16::MAX);
         let mut raised = self.arts.clone();
-        raised.set_bonuses(&bonuses, (&weapon_arts, every), self.kind);
+        raised.set_bonuses(&bonuses, self.kind);
         let raised_anew = raised != self.arts;
         if raised_anew {
             self.arts = raised;
@@ -231,10 +229,8 @@ impl HeroArts {
             return true;
         }
         let bonuses = opensacred_rules::fight::art_bonuses(base, level, holds);
-        let weapon_arts = opensacred_rules::fight::concentration(base, level, holds);
-        let every = u16::try_from(holds.sets.all_arts).unwrap_or(u16::MAX);
         let mut raised = self.arts.clone();
-        raised.set_bonuses(&bonuses, (&weapon_arts, every), self.kind);
+        raised.set_bonuses(&bonuses, self.kind);
         raised != self.arts
     }
 

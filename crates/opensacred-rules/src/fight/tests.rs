@@ -1859,7 +1859,10 @@ fn the_spent_points_add_to_the_attribute_that_a_bonus_grows_by() {
         }
     };
     assert_eq!(skill_bonuses(&base, 2, &by_a0(601))[1], 5);
-    assert_eq!(art_bonuses(&base, 2, &by_a0(1001)), vec![(1001, 5)]);
+    assert_eq!(
+        art_bonuses(&base, 2, &by_a0(1001)),
+        vec![arts::ArtBonus::Single(1001, 5)]
+    );
     assert_eq!(concentration(&base, 2, &by_a0(CONCENTRATION)), vec![5]);
     // The regeneration of `a3` with 10 spent on it is that of 10 more.
     let rules = Rules::default();

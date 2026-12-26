@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use opensacred_data::tables::WeaponArt;
 
+use crate::arts::ArtBonus;
 use crate::drops::Difficulty;
 use crate::fight::{Effect, ItemValues, KINDS};
 
@@ -468,9 +469,9 @@ pub struct Stats {
     pub attributes: [f32; 6],
     /// The skills' bonuses, by skill.
     pub skills: Vec<(u8, u32)>,
-    /// The arts' bonuses, by art, and the bonus of every art held.
-    pub arts: Vec<(u16, u32)>,
-    pub all_arts: u32,
+    /// The sets' art-bonus steps in ascending set order (`0x5711F0` through `0x571710`), kept
+    /// separate per set entry so each call to `0x581F80` checks the 255 ceiling on its own.
+    pub art_bonuses: Vec<ArtBonus>,
     /// The three arrays of damage multipliers.
     pub damage: [f32; KINDS],
     pub weapon: [f32; KINDS],
@@ -1446,14 +1447,15 @@ pub fn stats(worn: &Worn, difficulty: Difficulty, night: bool) -> Stats {
             Bonus::Attribute(i, value) => stats.attributes[i] += value,
             Bonus::Skill(skill, value) => add_skill(&mut stats, skill, value),
             Bonus::Arts(arts, value) => {
+                let value = u16::try_from(value).unwrap_or(u16::MAX);
                 for &art in arts {
-                    match stats.arts.iter_mut().find(|(id, _)| *id == art) {
-                        Some((_, bonus)) => *bonus += value,
-                        None => stats.arts.push((art, value)),
-                    }
+                    stats.art_bonuses.push(ArtBonus::Single(art, value));
                 }
             }
-            Bonus::AllArts(value) => stats.all_arts += value,
+            Bonus::AllArts(value) => {
+                let value = u16::try_from(value).unwrap_or(u16::MAX);
+                stats.art_bonuses.push(ArtBonus::All(value));
+            }
             Bonus::Multiplier(array, kinds, value) => {
                 let to = match array {
                     Damage => &mut stats.damage,

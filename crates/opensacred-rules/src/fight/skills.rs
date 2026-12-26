@@ -70,13 +70,17 @@ pub fn grown_by(b: u32, level: u32) -> u32 {
 /// `0x57AC6E`): each bonus that holds for the creature, its value grown by its attribute and
 /// truncated, an effect `e` of 600 to 798 to the first slot that holds the skill `e − 599`
 /// (`0x5824A0(slot, v, 0)`), the effect 849 to every slot; each set's skill to the first slot that
-/// holds it (`0x571710`); each held within 0 and 255.
+/// holds it (`0x571710`, `0x5827E0(skill, v, 0)`); each call clamping the slot's bonus byte to
+/// 0..=255 immediately.
 pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
     let items = &holds.items;
     let attributes = base.attributes.map(u32::from);
     let grown: [u32; 6] =
         std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
-    let mut sums = [0_i64; SLOTS];
+    let mut sums = [0_u8; SLOTS];
+    let add = |sum: &mut u8, delta: i64| {
+        *sum = u8::try_from((i64::from(*sum) + delta).clamp(0, 255)).unwrap_or(0);
+    };
     for bonus in items
         .iter()
         .flat_map(|item| item.bonuses)
@@ -87,12 +91,12 @@ pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
             effect @ 600..=798 => {
                 let skill = u8::try_from(effect - 599).unwrap_or(0);
                 if let Some(slot) = base.skills.iter().position(|&held| held == skill) {
-                    sums[slot] += value;
+                    add(&mut sums[slot], value);
                 }
             }
             849 => {
                 for sum in &mut sums {
-                    *sum += value;
+                    add(sum, value);
                 }
             }
             _ => {}
@@ -100,19 +104,20 @@ pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
     }
     for &(skill, value) in &holds.sets.skills {
         if let Some(slot) = base.skills.iter().position(|&held| held == skill) {
-            sums[slot] += i64::from(value);
+            add(&mut sums[slot], i64::from(value));
         }
     }
-    sums.map(|sum| u8::try_from(sum.clamp(0, 255)).unwrap_or(0))
+    sums
 }
 
-/// The bonuses of the items of `holds` to the combat arts of a creature of `base` at level
-/// `level` (`0x5796A0` at `0x57AC6E`): each bonus that holds for it of an effect below 200 or
-/// above 999 (an art's id), its value grown by its attribute and truncated, as a word; a value
-/// below 0, which `0x581F80` would refuse as a word past 255, is left out; then the sets' arts'
-/// (`0x571710`). Their entries take them by [`crate::arts::Arts::set_bonuses`], with the sets'
-/// bonus of every art held.
-pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<(u16, u16)> {
+/// The ordered art-bonus steps of the items and sets of `holds` for a creature of `base` at level
+/// `level` (`0x5796A0` at `0x57A9E3`, `0x57ACD3` and `0x57AE80`): first every holding item bonus
+/// slot in item and slot order — [`CONCENTRATION`] (845) as [`arts::ArtBonus::WeaponArts`] and any
+/// effect below 200 (except 0) or above 999 as [`arts::ArtBonus::Single`], its value grown by its
+/// attribute and truncated, leaving out values below 0 which `0x581F80` would refuse past 255 —
+/// then the sets' separate steps in ascending set order (`0x571710`). Their entries take them by
+/// [`crate::arts::Arts::set_bonuses`].
+pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<arts::ArtBonus> {
     let attributes = base.attributes.map(u32::from);
     let grown: [u32; 6] =
         std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
@@ -123,19 +128,16 @@ pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<(u16, u16)> {
         .filter(|bonus| bonus.holds(base.id))
         .filter_map(|bonus| {
             let effect = u16::try_from(bonus.effect & 0xFFFF).ok()?;
-            if effect == 0 || (200..=999).contains(&effect) {
-                return None;
-            }
             let value = u16::try_from(whole_signed(bonus.value(grown))).ok()?;
-            Some((effect, value))
+            if u32::from(effect) == CONCENTRATION {
+                Some(arts::ArtBonus::WeaponArts(value))
+            } else if effect == 0 || (200..=999).contains(&effect) {
+                None
+            } else {
+                Some(arts::ArtBonus::Single(effect, value))
+            }
         })
-        .chain(
-            holds
-                .sets
-                .arts
-                .iter()
-                .filter_map(|&(art, value)| Some((art, u16::try_from(value).ok()?))),
-        )
+        .chain(holds.sets.art_bonuses.iter().copied())
         .collect()
 }
 
@@ -708,5 +710,121 @@ mod tests {
         // Verify the `level.min(255)` cap matches `combat_with` (`0x57C549`).
         rules.effects.riding = [0.0, 500.0, 1_000.0];
         assert_eq!(share(&rules, 255), share(&rules, 300));
+    }
+
+    #[test]
+    fn skill_bonuses_clamps_to_zero_and_255_on_each_call() {
+        let mut base = Base::default();
+        base.skills[0] = 2;
+        base.skills[1] = 5;
+        let item_of = |slots: &[(u32, i16)]| {
+            let mut item = ItemValues::default();
+            for (i, &(effect, value)) in slots.iter().enumerate() {
+                item.bonuses[i] = Bonus {
+                    condition: 0,
+                    effect,
+                    value,
+                };
+            }
+            item
+        };
+        // Negative single-skill item bonus clamps at 0 before a later set bonus adds +3.
+        let mut holds = Holds {
+            items: vec![item_of(&[(601, -5)])],
+            ..Holds::default()
+        };
+        holds.sets.skills.push((2, 3));
+        assert_eq!(skill_bonuses(&base, 1, &holds)[0], 3);
+        // Same via effect 849 (all skills): -5 clamps at 0 on every slot, then +3 sticks.
+        let mut all_holds = Holds {
+            items: vec![item_of(&[(849, -5)])],
+            ..Holds::default()
+        };
+        all_holds.sets.skills.push((2, 3));
+        assert_eq!(skill_bonuses(&base, 1, &all_holds)[0..2], [3, 0]);
+        // Negative item bonus followed by positive item bonus clamps at 0 in between.
+        let item_after_neg = Holds {
+            items: vec![item_of(&[(601, -5), (601, 3)])],
+            ..Holds::default()
+        };
+        assert_eq!(skill_bonuses(&base, 1, &item_after_neg)[0], 3);
+        // +255 then +10 clamps at 255 before -5 subtracts down to 250.
+        let high_then_neg = Holds {
+            items: vec![item_of(&[(601, 255), (601, 10), (601, -5)])],
+            ..Holds::default()
+        };
+        assert_eq!(skill_bonuses(&base, 1, &high_then_neg)[0], 250);
+        // Same ceiling clamp via effect 849.
+        let high_all = Holds {
+            items: vec![item_of(&[(849, 255), (849, 10), (849, -5)])],
+            ..Holds::default()
+        };
+        assert_eq!(skill_bonuses(&base, 1, &high_all)[0..2], [250, 250]);
+        // Set bonus after high item bonus also clamps at 255.
+        let mut high_set = Holds {
+            items: vec![item_of(&[(601, 250)])],
+            ..Holds::default()
+        };
+        high_set.sets.skills.push((2, 10));
+        assert_eq!(skill_bonuses(&base, 1, &high_set)[0], 255);
+    }
+
+    #[test]
+    fn art_bonuses_keeps_items_and_845_before_separate_set_steps() {
+        let base = Base {
+            id: 1,
+            ..Base::default()
+        };
+        let mut item = ItemValues::default();
+        item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 199,
+            value: 1,
+        };
+        item.bonuses[1] = Bonus {
+            condition: 0,
+            effect: CONCENTRATION,
+            value: 3,
+        };
+        item.bonuses[2] = Bonus {
+            condition: 0,
+            effect: 1000,
+            value: 2,
+        };
+        item.bonuses[3] = Bonus {
+            condition: 0,
+            effect: 200,
+            value: 4,
+        };
+        item.bonuses[4] = Bonus {
+            condition: 0,
+            effect: 999,
+            value: 4,
+        };
+        item.bonuses[5] = Bonus {
+            condition: 0,
+            effect: 1080,
+            value: -1,
+        };
+        item.bonuses[6] = Bonus {
+            condition: 0x0200,
+            effect: 1080,
+            value: 7,
+        };
+        let mut holds = Holds {
+            items: vec![item],
+            ..Holds::default()
+        };
+        holds.sets.art_bonuses = vec![arts::ArtBonus::Single(1080, 4), arts::ArtBonus::All(5)];
+        assert_eq!(
+            art_bonuses(&base, 1, &holds),
+            vec![
+                arts::ArtBonus::Single(199, 1),
+                arts::ArtBonus::WeaponArts(3),
+                arts::ArtBonus::Single(1000, 2),
+                arts::ArtBonus::Single(1080, 4),
+                arts::ArtBonus::All(5),
+            ]
+        );
     }
 }
