@@ -5421,3 +5421,155 @@ fn pass_terror_checks_effect_855_on_npc_arms() {
         "effect 855 with value 100 should cage the swooping flyer with PASS_CAGES cages"
     );
 }
+
+#[test]
+fn mounted_black_rider_turns_mount_by_mount_facing_on_strikes_refused_and_shots() {
+    // docs/re/horses.md, "Fighting from horseback" and "The black riders" (`0x4E50CC`,
+    // `0x4DCF82`): attacking mounted riders turn their mount by `mount_facing`.
+    use opensacred_rules::horses::MountTurn;
+
+    let run = |ranged: bool, offset: Vec3, off_floor: bool, expect_strikes: bool| -> Quat {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(open_field())
+            .add_systems(Update, pursue);
+        let hero_at = at_cell(10.0, 10.0);
+        let rider_at = hero_at + offset;
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(hero_at), Body::standing()))
+            .id();
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let horse = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(rider_at),
+                InTheWay::of(0, 0, None),
+                layered,
+                Mind::new(
+                    rider_at,
+                    0,
+                    (false, false),
+                    None,
+                    [100.0, 200.0],
+                    (minds::BLACK_HORSE, 4),
+                ),
+            ))
+            .id();
+        let mut mind = Mind::new(
+            rider_at,
+            0x1,
+            (false, true),
+            None,
+            [100.0, 200.0],
+            (minds::BLACK_RIDER, 2),
+        );
+        mind.ranged = ranged;
+        mind.side = 5;
+        mind.thinks.rides = true;
+        assert!(mind.send_at_hero());
+        let rider = app
+            .world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(rider_at),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        if expect_strikes {
+            let struck = (0..10).any(|_| {
+                app.update();
+                app.world().get::<Strikes>(rider).is_some()
+            });
+            assert!(struck, "ranged={ranged} rider never entered Strikes");
+        } else {
+            // Stand nearer than the band's lower bound on the same floor first so `pursue`
+            // steps back and sets `stepped = true`, then move the hero to another floor and
+            // clear `Walk` at `rider_at` so the next tick enters `Pursues::Refused`.
+            app.world_mut()
+                .get_mut::<Transform>(rider)
+                .unwrap()
+                .translation = hero_at + Vec3::new(20.0, 0.0, 0.0);
+            let stepped = (0..10).any(|_| {
+                app.update();
+                app.world().get::<Walk>(rider).is_some()
+            });
+            assert!(stepped, "rider never stepped back before Refused");
+            if off_floor {
+                app.world_mut()
+                    .entity_mut(hero)
+                    .insert(Body::standing_on(Some((0, 0, 1))));
+            }
+            {
+                let mut transform = app.world_mut().get_mut::<Transform>(rider).unwrap();
+                transform.translation = rider_at;
+                transform.rotation = Quat::IDENTITY;
+            }
+            app.world_mut().entity_mut(rider).remove::<Walk>();
+            app.update();
+            assert!(app.world().get::<Strikes>(rider).is_none());
+        }
+        app.world().get::<Transform>(rider).unwrap().rotation
+    };
+
+    let sample = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        None,
+        [100.0, 200.0],
+        (minds::BLACK_RIDER, 2),
+    );
+    let reach = minds::reach_f32(sample.thinks.size(), minds::SIZE);
+    let melee_offset = Vec3::new(3.0, 0.0, 1.0).normalize() * (reach - 1.0);
+    let expected_strike = crate::riding::mount_facing(
+        -melee_offset,
+        MountTurn::Strike,
+        (minds::BLACK_RIDER, minds::BLACK_HORSE),
+    )
+    .unwrap();
+    // 1. Melee `Pursues::Strikes` -> `MountTurn::Strike` (`-0.79` rad).
+    let strike_rot = run(false, melee_offset, false, true);
+    assert!(
+        strike_rot.dot(expected_strike).abs() > 0.999,
+        "Strikes: actual={strike_rot:?} expected={expected_strike:?}"
+    );
+    // 2. Melee `Pursues::Refused` (hero on another floor) -> `MountTurn::Strike` (`-0.79` rad).
+    let refused_rot = run(false, melee_offset, true, false);
+    assert!(
+        refused_rot.dot(expected_strike).abs() > 0.999,
+        "Refused: actual={refused_rot:?} expected={expected_strike:?}"
+    );
+    // 3. Standing bow `Pursues::Shoots` (within 250..650) -> `MountTurn::Shot` (`+1.479` rad).
+    let shot_offset = Vec3::new(400.0, 0.0, 120.0);
+    let expected_shot = crate::riding::mount_facing(
+        -shot_offset,
+        MountTurn::Shot,
+        (minds::BLACK_RIDER, minds::BLACK_HORSE),
+    )
+    .unwrap();
+    let shot_rot = run(true, shot_offset, false, true);
+    assert!(
+        shot_rot.dot(expected_shot).abs() > 0.999,
+        "Shoots: actual={shot_rot:?} expected={expected_shot:?}"
+    );
+}
