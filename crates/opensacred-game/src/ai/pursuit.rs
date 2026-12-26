@@ -164,12 +164,21 @@ pub(super) fn pursue(
     let fought = |creature| {
         attacked == Some(creature) || making.is_some_and(|making| making.target == creature)
     };
-    // Where the nearest of the hero's hostiles stands.
-    let first = nearest
-        .hostiles
-        .first()
-        .and_then(|&first| creatures.get(first).ok())
-        .map(|(_, transform, ..)| spot(transform.translation));
+    // Where the nearest of the hero's hostiles stands, and its fields for set 52's turned holds
+    // (`0x51D840`, docs/re/sets.md, "The holds turned by set 52").
+    let turned_nearest = nearest.hostiles.first().and_then(|&first| {
+        let (_, transform, way, mind, _, _, health, _, _, (rank, ..)) =
+            creatures.get(first).ok()?;
+        Some((
+            first,
+            transform.translation,
+            health.is_none_or(|health| health.current > 0),
+            mind.level,
+            rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Boss),
+            way.level,
+        ))
+    });
+    let first = turned_nearest.map(|(_, at, ..)| spot(at));
     // Where each creature stands, whether it casts, the creature it fights, its size, its level
     // and whether it is the hero's follower, whether it fights and the level it stands on: the
     // foes.
@@ -1365,26 +1374,84 @@ pub(super) fn pursue(
             }
             // Made a cast above.
             Pursues::Aids { .. } => {}
-            // A hold that the hero's set 52 turns (`0x4D53F9`; docs/re/sets.md, "The holds turned
-            // by set 52"): cast toward the hero still, at the caster itself or at the hero's
-            // nearest hostile; with none listed it casts nothing rather than reading a stale id
+            // A hold that the hero's set 52 turns (`0x4D53F9`, `0x51D840`; docs/re/sets.md, "The
+            // holds turned by set 52"): cast toward the hero still, at the caster itself or at the
+            // hero's nearest hostile, subject to `0x51D840`'s launch checks (alive, not already
+            // held by the spell's key, same floor, level bound `target_eff <= 0.4·l + 5·L`, and
+            // LOS or path); with none listed it casts nothing rather than reading a stale id
             // (docs/decisions/ai.md, "Set 52's turned hold reads current hostiles without stale
             // list entries").
             Pursues::HoldsTurned { spell, onto } => {
                 transform.rotation = crate::hero::facing(hero - here);
                 mind.orders(spell, true);
-                let aimed = match onto {
-                    opensacred_rules::casts::Turned::Caster => Some(entity),
-                    opensacred_rules::casts::Turned::Nearest => nearest.hostiles.first().copied(),
+                let target = match onto {
+                    opensacred_rules::casts::Turned::Caster => Some((
+                        entity,
+                        here,
+                        true,
+                        mind.level,
+                        rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Boss),
+                        way.level,
+                    )),
+                    opensacred_rules::casts::Turned::Nearest => turned_nearest,
                 };
-                if let Some(aimed) = aimed {
+                let launch = arts
+                    .as_deref()
+                    .and_then(|arts| {
+                        arts.tables
+                            .spells
+                            .iter()
+                            .find(|known| known.id == spell)
+                            .and_then(|known| u8::try_from(known.launch).ok())
+                    })
+                    .or(Some(1));
+                let admitted = target.filter(
+                    |&(aimed, target_at, alive, target_level, target_boss, target_layer)| {
+                        if !alive {
+                            return false;
+                        }
+                        if cast_locked(
+                            (spell, launch),
+                            (entity, effects),
+                            (aimed, bearers.get(aimed).ok()),
+                        ) {
+                            return false;
+                        }
+                        if aimed == entity {
+                            return true;
+                        }
+                        if opensacred_rules::arts::launch_refused(1, way.level, Some(target_layer))
+                        {
+                            return false;
+                        }
+                        if rules.as_deref().is_some_and(|rules| {
+                            let caster_rank = rank.map_or(crate::fight::Rank::Common, |r| r.0);
+                            let cast_level = rules.creature_spell_level(mind.level, caster_rank);
+                            !opensacred_rules::spells::level_admits(
+                                spell,
+                                (target_level, target_boss),
+                                (mind.level, cast_level),
+                            )
+                        }) {
+                            return false;
+                        }
+                        crate::making::enemy_reached(
+                            (here, way.level),
+                            target_at,
+                            &heights,
+                            dungeon,
+                        )
+                    },
+                );
+                if let Some((aimed, ..)) = admitted {
                     debug!("ai: {entity} casts {spell} toward the hero, turned onto {aimed}");
                     commands
                         .entity(entity)
                         .remove::<Walk>()
                         .insert(crate::creature_casts::Casting::new(spell, 0, aimed, hero));
                 } else {
-                    debug!("ai: {entity}'s {spell} turned onto no hostile of the hero");
+                    debug!("ai: {entity}'s turned {spell} refused");
+                    refused(&mut commands, entity, &mut mind, true);
                 }
             }
             // From the hero held by a knock-back it stands off, stopped out of its fight, its
@@ -1945,3 +2012,303 @@ fn come_on(
 
 /// How near its point a caster's run about its target ends (`0x4D51ED`, #1852).
 const STROLL_WITHIN: f32 = 20.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_52_turned_holds_enforce_launch_tests() {
+        use opensacred_rules::casts::CAGE;
+        use opensacred_rules::set_bonuses::UNCAGED;
+
+        #[derive(Clone, Copy)]
+        struct Case {
+            victim_level: u8,
+            victim_boss: bool,
+            victim_dead: bool,
+            victim_locked: bool,
+            victim_other_floor: bool,
+            victim_blocked: bool,
+            caster_locked: bool,
+        }
+        let plain = Case {
+            victim_level: 10,
+            victim_boss: false,
+            victim_dead: false,
+            victim_locked: false,
+            victim_other_floor: false,
+            victim_blocked: false,
+            caster_locked: false,
+        };
+        let at_cell = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+
+        let run = |seed: u32, case: Case| -> Option<Entity> {
+            use opensacred_data::world::{Cell, SIDE, Sector};
+            let mut app = App::new();
+            let walkable = Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            let mut cells = vec![walkable.clone(); SIDE * SIDE];
+            // When `victim_blocked`, build a full-sector wall down column 16 between caster
+            // (cell 12, 0) and victim (cell 20, 0) while leaving hero (3, 0) -> caster (12, 0) open.
+            if case.victim_blocked {
+                let wall = Cell {
+                    ground: 0x01,
+                    ..walkable
+                };
+                for y in 0..SIDE {
+                    cells[y * SIDE + 16] = wall.clone();
+                }
+            }
+            let mut heights = Heights::default();
+            heights.add(&Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells,
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+            app.add_plugins(MinimalPlugins)
+                .add_message::<crate::voices::Speak>()
+                .add_message::<Push>()
+                .add_message::<crate::fight::Hit>()
+                .add_message::<crate::sfx::Blow>()
+                .add_message::<SwoopPassed>()
+                .add_message::<crate::fight::DecidesAtRange>()
+                .insert_resource(Minds {
+                    rng: opensacred_rules::spawning::Rng::of(
+                        seed,
+                        seed.wrapping_add(1),
+                        usize::try_from(seed.wrapping_mul(3).wrapping_add(7)).unwrap(),
+                    ),
+                    ..Minds::default()
+                })
+                .init_resource::<Crowd>()
+                .init_resource::<Nearest>()
+                .init_resource::<crate::fight::Rules>()
+                .insert_resource(heights)
+                .add_systems(Update, pursue);
+
+            let hero_at = at_cell(3.0, 0.0);
+            let caster_at = at_cell(12.0, 0.0);
+            let victim_at = at_cell(20.0, 0.0);
+            let layered = crate::buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            };
+            let mut holds = opensacred_rules::fight::Holds::default();
+            holds.sets.flags = UNCAGED;
+            app.world_mut().spawn((
+                Transform::from_translation(hero_at),
+                Body::standing(),
+                crate::fight::Holding(holds),
+            ));
+
+            let mut victim_mind =
+                Mind::new(victim_at, 0x1, (false, true), None, [70.0, 180.0], (5, 2));
+            victim_mind.side = 5;
+            victim_mind.level = u32::from(case.victim_level);
+            let victim_layer = if case.victim_other_floor {
+                Some((0, 0, 1))
+            } else {
+                None
+            };
+            let mut victim_entity = app.world_mut().spawn((
+                victim_mind,
+                Transform::from_translation(victim_at),
+                InTheWay::of(0, 0, victim_layer),
+                layered,
+                crate::fight::Health {
+                    current: if case.victim_dead { 0 } else { 100 },
+                    most: 100,
+                    level: u32::from(case.victim_level),
+                },
+            ));
+            if case.victim_boss {
+                victim_entity.insert(crate::fight::Ranked(crate::fight::Rank::Boss));
+            }
+            if case.victim_locked {
+                let mut effects = crate::effects::Effects::default();
+                effects.add(
+                    opensacred_rules::fight::Effect {
+                        art: u32::from(CAGE),
+                        ..opensacred_rules::fight::Effect::new(opensacred_rules::fight::TIME, 0.0)
+                    },
+                    5.0,
+                );
+                victim_entity.insert(effects);
+            }
+            let victim = victim_entity.id();
+
+            let mut caster_mind =
+                Mind::new(caster_at, 0x1, (false, true), None, [70.0, 180.0], (266, 2));
+            caster_mind.side = 5;
+            caster_mind.level = 10;
+            assert!(caster_mind.send_at_hero());
+            let mut caster_entity = app.world_mut().spawn((
+                caster_mind,
+                Transform::from_translation(caster_at),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 10,
+                },
+            ));
+            if case.caster_locked {
+                let mut effects = crate::effects::Effects::default();
+                effects.add(
+                    opensacred_rules::fight::Effect {
+                        art: u32::from(CAGE),
+                        ..opensacred_rules::fight::Effect::new(opensacred_rules::fight::TIME, 0.0)
+                    },
+                    5.0,
+                );
+                caster_entity.insert(effects);
+            }
+            let caster = caster_entity.id();
+
+            app.world_mut().resource_mut::<Nearest>().hostiles = vec![victim];
+            app.update();
+            app.world()
+                .get::<crate::creature_casts::Casting>(caster)
+                .filter(|cast| cast.spell() == CAGE)
+                .map(crate::creature_casts::Casting::target)
+        };
+
+        let (mut nearest_seed, mut caster_seed) = (None, None);
+        for seed in 0..500 {
+            if nearest_seed.is_some() && caster_seed.is_some() {
+                break;
+            }
+            if let Some(target) = run(seed, plain) {
+                if nearest_seed.is_none()
+                    && run(
+                        seed,
+                        Case {
+                            victim_dead: true,
+                            ..plain
+                        },
+                    )
+                    .is_none()
+                {
+                    let _ = target;
+                    nearest_seed = Some(seed);
+                } else if caster_seed.is_none()
+                    && run(
+                        seed,
+                        Case {
+                            caster_locked: true,
+                            ..plain
+                        },
+                    )
+                    .is_none()
+                    && run(
+                        seed,
+                        Case {
+                            victim_dead: true,
+                            ..plain
+                        },
+                    )
+                    .is_some()
+                {
+                    caster_seed = Some(seed);
+                }
+            }
+        }
+        let nearest_seed = nearest_seed.expect("seed triggering Turned::Nearest");
+        let caster_seed = caster_seed.expect("seed triggering Turned::Caster");
+
+        // Baseline succeeds for both Turned::Nearest and Turned::Caster.
+        assert!(run(nearest_seed, plain).is_some());
+        assert!(run(caster_seed, plain).is_some());
+        // Turned::Nearest refused by level_admits (level 25 > 19), boss effective level
+        // (⌊16*1.3⌋=20 > 19), dead target, already-held target (`cast_locked`), other floor,
+        // and blocked LOS/path.
+        assert!(
+            run(
+                nearest_seed,
+                Case {
+                    victim_level: 25,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            run(
+                nearest_seed,
+                Case {
+                    victim_level: 16,
+                    victim_boss: true,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            run(
+                nearest_seed,
+                Case {
+                    victim_dead: true,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            run(
+                nearest_seed,
+                Case {
+                    victim_locked: true,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            run(
+                nearest_seed,
+                Case {
+                    victim_other_floor: true,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            run(
+                nearest_seed,
+                Case {
+                    victim_blocked: true,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+        // Turned::Caster refused when caster already holds CAGE (`0x51DA71`).
+        assert!(
+            run(
+                caster_seed,
+                Case {
+                    caster_locked: true,
+                    ..plain
+                }
+            )
+            .is_none()
+        );
+    }
+}

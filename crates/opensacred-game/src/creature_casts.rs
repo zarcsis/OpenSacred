@@ -155,6 +155,16 @@ impl Casting {
             begun: false,
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn spell(&self) -> u16 {
+        self.spell
+    }
+
+    #[cfg(test)]
+    pub(crate) fn target(&self) -> Entity {
+        self.target
+    }
 }
 
 /// Begins each cast's clip: its slot by spell and type, its spell acting at the spell's share
@@ -386,6 +396,8 @@ struct Acts<'w, 's> {
     places: Query<'w, 's, &'static GlobalTransform>,
     /// The effects that each target bears.
     held: Query<'w, 's, Option<&'static crate::effects::Effects>>,
+    /// Other creatures' minds, for big-type checks when a turned stone acts (`0x52494F`).
+    target_minds: Query<'w, 's, &'static crate::ai::Mind, Without<ClipActs>>,
     /// The creatures' children, among which their bones are found.
     children: Query<'w, 's, &'static Children>,
     /// The bones' names and places.
