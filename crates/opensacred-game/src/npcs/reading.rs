@@ -353,13 +353,15 @@ impl Npcs {
             &items,
             weapons,
             &kinds,
+            &makers.switches,
             (&models, &textures),
             pools
                 .values()
                 .flatten()
                 .chain(&opensacred_rules::minds::SWITCHED)
                 .chain(worn)
-                .chain(weapons.iter().map(|w| &w.id)),
+                .chain(weapons.iter().map(|w| &w.id))
+                .chain(makers.switches.iter().flatten().map(|[_, v]| v)),
         );
         let mut type_names = HashMap::new();
         for name in tables.type_names()? {

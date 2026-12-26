@@ -834,15 +834,25 @@ impl Makers {
         // (`0x54B130`, `0x555300` asking `0x43CA20`, #2286); an item switched to nothing is gone.
         let mut equipment: Vec<Held> = equipment;
         let mut worn = Vec::new();
-        for ((&(item, record), hand), &(category, _)) in
+        for ((&(item, _), hand), &(category, _)) in
             equipped.iter().zip(hands(&categories)).zip(&categories)
         {
             if hand.is_some() || matches!(category, WEAPON | SHIELD) {
                 continue;
             }
+            // Fixed items (`2000..=2999`, `6500..=7999`) look up their switch group on their root
+            // parent (up to six hops, `0x43CA20`).
+            let derived = |id: u32| (2000..=2999).contains(&id) || (6500..=7999).contains(&id);
+            let mut root = item;
+            for _ in 0..6 {
+                match self.parents.get(&root).copied() {
+                    Some(parent) if derived(root) && parent != 0 => root = parent,
+                    _ => break,
+                }
+            }
             let item = match opensacred_rules::equipment::armour_switch(
                 creature,
-                (category, switch_group(record)),
+                (category, switch_group(root, &self.switches)),
                 &self.switches,
             ) {
                 Switched::Itself => item,

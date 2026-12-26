@@ -1067,6 +1067,7 @@ fn a_derived_weapon_sounds_as_its_parent() {
         &items,
         &weapons,
         &HashMap::new(),
+        &[],
         (&HashMap::new(), &HashMap::new()),
         &[7901, 1712],
     );
@@ -1118,6 +1119,7 @@ fn a_weapon_of_no_profile_sounds_as_a_weapon_of_its_family() {
         &items,
         &weapons,
         &HashMap::new(),
+        &[],
         (&HashMap::new(), &HashMap::new()),
         &[1242, 1711, 1999],
     );

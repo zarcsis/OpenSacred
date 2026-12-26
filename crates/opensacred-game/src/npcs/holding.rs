@@ -424,9 +424,11 @@ pub(super) fn gear_table<'a>(
     items: &HashMap<u32, &Item>,
     weapons: &[opensacred_data::tables::Weapon],
     kinds: &HashMap<u32, u8>,
+    switches: &[Vec<[u32; 2]>],
     (models, textures): (&HashMap<String, String>, &HashMap<u32, String>),
     slots: impl IntoIterator<Item = &'a u32>,
 ) -> HashMap<u32, Gear> {
+    let switch_of = switch_map(switches);
     let parents: HashMap<u32, u32> = weapons.iter().map(|w| (w.id, w.parent)).collect();
     let records: HashMap<u32, &opensacred_data::tables::Weapon> =
         weapons.iter().map(|w| (w.id, w)).collect();
@@ -461,7 +463,7 @@ pub(super) fn gear_table<'a>(
                     sound => sound,
                 },
                 size: arrows::size(item.words_14[0]),
-                group: switch_group(item),
+                group: switch_of.get(&slot).copied().unwrap_or(0),
                 ogre: false,
             };
             Some((slot, gear))
@@ -488,7 +490,8 @@ pub fn figure_gear(
     let weapons = tables.weapons()?;
     let kinds: HashMap<u32, u8> = weapons.iter().map(|w| (w.id, w.bytes_1c[2])).collect();
     let types: Vec<u32> = slots.iter().map(|&(_, item)| item).collect();
-    let gear = gear_table(&items, weapons, &kinds, files, &types);
+    let switches = tables.armour_switches().unwrap_or(&[]);
+    let gear = gear_table(&items, weapons, &kinds, switches, files, &types);
     Ok(showcase(&gear, slots))
 }
 
