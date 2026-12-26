@@ -274,12 +274,17 @@ fn tint(
         *last_held = None;
         return;
     }
-    let held = pack.held.as_ref().and_then(|held| {
-        let at = on_grid(&pointer, &ui_scale, &windows)?;
-        backpack::cell_in(at, (COLUMNS, ROWS))?;
-        let cell = held_at((at.x, at.y), held.size);
-        Some((cell, held.size, chest.grid.highlight(cell, held.size)))
-    });
+    let holds_upgrade = tables
+        .as_deref()
+        .is_some_and(|tables| crate::blacksmith::holds_upgrade(&pack, tables));
+    let held = (!holds_upgrade)
+        .then_some(pack.held.as_ref())
+        .flatten()
+        .and_then(|held| {
+            let at = on_grid(&pointer, &ui_scale, &windows)?;
+            let (cell, highlight) = chest.grid.held_highlight((at.x, at.y), held.size, true)?;
+            Some((cell, held.size, highlight))
+        });
     let dirty = last_held.is_none()
         || *last_held != Some(held)
         || shown.is_changed()
@@ -302,7 +307,7 @@ fn tint(
     }
     let refused = |key: u32| refused_cache.get(&key).copied().unwrap_or(false);
     for (tint, mut colour) in &mut tints {
-        let wanted = backpack::cell_tint(&chest.grid, held, tint.0, refused);
+        let wanted = backpack::cell_tint(&chest.grid, held, tint.0, refused, |_| false);
         colour.set_if_neq(BackgroundColor(wanted));
     }
 }
@@ -545,5 +550,54 @@ mod tests {
         let returned_key = pack.items[0].0;
         assert_eq!(returned_key, key);
         assert_eq!(pack.use_of(returned_key), Some("use_barrel"));
+    }
+
+    #[test]
+    fn town_stash_tint_ignores_held_blacksmith_upgrade() {
+        let mut pack = Pack::default();
+        pack.hold(
+            Dropped {
+                kind: opensacred_rules::drops::Kind::Other,
+                item: 8000,
+                level: 1,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            (1, 1),
+        );
+        let mut app = App::new();
+        app.insert_resource(Shown(true))
+            .insert_resource(Opened(Some(Entity::PLACEHOLDER)))
+            .insert_resource(Chest::default())
+            .insert_resource(pack)
+            .insert_resource(Pointer(Some(GRID + Vec2::splat(16.0))))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(crate::fight::Rules::default())
+            .insert_resource(crate::fight::Experience::default())
+            .insert_resource(Tables::of_items(&[(
+                8000,
+                opensacred_rules::smith::UPGRADES,
+                0,
+            )]))
+            .add_systems(Update, tint);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        let cell = app
+            .world_mut()
+            .spawn((Tint((0, 0)), BackgroundColor(Color::NONE)))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<BackgroundColor>(cell).unwrap().0,
+            Color::NONE
+        );
     }
 }
