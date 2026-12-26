@@ -125,6 +125,7 @@ mod states;
 mod striking;
 mod walking;
 
+pub(crate) use added::Remakes;
 pub use added::*;
 pub use animating::*;
 pub use arms::*;

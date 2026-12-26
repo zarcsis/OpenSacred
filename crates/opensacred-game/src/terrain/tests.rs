@@ -81,12 +81,16 @@ fn a_liquids_cell_tells_its_bed_and_its_sector_its_liquids() {
     let bed = |column| heights.liquid_bed((2 * side + column, 3 * side));
     assert_eq!(
         [0, 1, 2].map(bed),
-        [None, Some([-10, -5, -10, -10]), Some([-20; 4])]
+        [
+            opensacred_rules::spawning::Bed::Dry,
+            opensacred_rules::spawning::Bed::Water([-10, -5, -10, -10]),
+            opensacred_rules::spawning::Bed::Water([-20; 4]),
+        ]
     );
     assert_eq!(heights.liquids((2, 3)), Some([1, 11]));
     assert_eq!(
         (heights.liquid_bed((0, 0)), heights.liquids((0, 0))),
-        (None, None)
+        (opensacred_rules::spawning::Bed::Unloaded, None)
     );
 }
 
@@ -890,11 +894,17 @@ fn the_pumps_material_drained_is_no_liquid_and_steps_as_on_a_bridge() {
         heights.step_nature(p.x, p.z).unwrap()
     };
     assert_eq!(heights.liquid_material((2, 0)), Some(liquids::DRAINED));
-    assert!(heights.liquid_bed((2, 0)).is_some());
+    assert!(matches!(
+        heights.liquid_bed((2, 0)),
+        opensacred_rules::spawning::Bed::Water(_)
+    ));
     assert_eq!(step(&heights, 2.0), 10);
     heights.drain(true);
     assert_eq!(heights.liquid_material((2, 0)), None);
-    assert_eq!(heights.liquid_bed((2, 0)), None);
+    assert_eq!(
+        heights.liquid_bed((2, 0)),
+        opensacred_rules::spawning::Bed::Dry
+    );
     assert_eq!(step(&heights, 2.0), BRIDGE);
     // The other material stays a liquid.
     assert_eq!(heights.liquid_material((1, 0)), Some(0));

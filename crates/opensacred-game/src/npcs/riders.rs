@@ -30,6 +30,10 @@ pub(super) fn black_rider(
     (shared, values, rng): (u32, Option<&spawning::SpawnValues>, &mut spawning::Rng),
     (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
 ) {
+    if !npcs.templates.contains_key(&minds::BLACK_RIDER) {
+        let assets_dir = npcs.makers.assets.clone();
+        let _ = npcs.template(minds::BLACK_RIDER, &assets_dir);
+    }
     let Some(mut rider) = npcs.templates.get(&minds::BLACK_RIDER).cloned() else {
         return;
     };

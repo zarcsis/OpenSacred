@@ -1534,7 +1534,10 @@ type Root = (
 /// Whether a model that [`Sinks`] whose root stands at `root` lies under a liquid's surface: in a
 /// liquid cell, of the natures `WATERA` and `WATERB` (`0x62AE90`).
 fn sunk(heights: &Heights, root: Vec3) -> bool {
-    heights.liquid_bed(paths::cell_of(root.x, root.z)).is_some()
+    matches!(
+        heights.liquid_bed(paths::cell_of(root.x, root.z)),
+        opensacred_rules::spawning::Bed::Water(_)
+    )
 }
 
 /// Keeps each model's anchor at the cell its root stands in, and the floor it stands on, or how
