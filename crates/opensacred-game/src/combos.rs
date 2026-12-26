@@ -347,14 +347,17 @@ fn order(
         Option<Res<crate::game::Data>>,
     ),
     combos: Option<Res<HeroCombos>>,
-    mut run: ResMut<ComboRun>,
-    heroes: Query<(&GlobalTransform, &Body), (Without<Dies>, Without<crate::hero_held::HeroHeld>)>,
+    (mut run, mut tramples): (ResMut<ComboRun>, MessageWriter<crate::trample::Start>),
+    heroes: Query<
+        (&GlobalTransform, &Body, Option<&crate::riding::Seat>),
+        (Without<Dies>, Without<crate::hero_held::HeroHeld>),
+    >,
     creatures: Query<(), (Or<(With<Mind>, With<crate::npcs::Corpse>)>, Without<Body>)>,
 ) {
     if !buttons.just_pressed(MouseButton::Right) || run.running.is_some() || run.mark {
         return;
     }
-    let (Some(id), Some(combos), Some(cursor), Ok((hero, body))) = (
+    let (Some(id), Some(combos), Some(cursor), Ok((hero, body, seat))) = (
         selected.0.filter(|&id| is_combo(id)),
         combos,
         pointer.0,
@@ -365,6 +368,12 @@ fn order(
     let Some(index) = combos::index_of(id) else {
         return;
     };
+    // From the saddle a combo slot triggers the horse's override (trample) rather than running on
+    // the rider (`0x52FEEB`, `0x6E3584`; docs/re/horses.md, "Fighting from horseback").
+    if seat.and_then(crate::riding::Seat::ridden).is_some() {
+        tramples.write(crate::trample::Start);
+        return;
+    }
     if !combos.0.get(index).is_some_and(Combo::ready) {
         info!("combos: {id:#x} is not ready");
         return;
@@ -1664,5 +1673,95 @@ mod tests {
             app.world().get::<Making>(hero).map(|m| m.target),
             Some(friend)
         );
+    }
+
+    #[test]
+    fn right_clicking_combo_or_forbidden_target_art_from_horseback_starts_trample() {
+        use bevy::camera::CameraProjection;
+        let mut app = App::new();
+        let mut tables = named_tables();
+        // Art 1059: launch type 1 (wants a creature target) and forbidden on horseback (`flags = 1`).
+        tables.weapon_arts[1].classes = 2;
+        tables.weapon_arts[1].launch = 1;
+        tables.weapon_arts[1].flags = 1;
+        let mut arts = HeroArts {
+            kind: 2,
+            tables: std::sync::Arc::new(tables),
+            ..default()
+        };
+        arts.learn(1059, 1).unwrap();
+        arts.ready();
+        let mut combos = HeroCombos::default();
+        combos.0[0].steps = [Some((1059, 1)), None, None, None];
+        combos.0[0].time = 10.0;
+        combos.0[0].regenerated = 10.0;
+        // Combo slot 1 is unready (`regenerated = 0.0`) and must still trigger trample on horseback.
+        combos.0[1].steps = [Some((1059, 1)), None, None, None];
+        combos.0[1].time = 10.0;
+        combos.0[1].regenerated = 0.0;
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<ComboRun>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .add_message::<crate::trample::Start>()
+            .insert_resource(crate::hud::Pointer(Some(Vec2::new(400.0, 300.0))))
+            .insert_resource(arts)
+            .insert_resource(combos)
+            .add_systems(Update, (crate::making::aim, order));
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let horse = world.spawn_empty().id();
+        let hero = world
+            .spawn((
+                GlobalTransform::default(),
+                Body::standing(),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        let press = |app: &mut App, selected: u16| -> usize {
+            app.world_mut().resource_mut::<crate::making::Selected>().0 = Some(selected);
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.reset_all();
+            buttons.press(MouseButton::Right);
+            app.update();
+            app.world_mut()
+                .resource_mut::<Messages<crate::trample::Start>>()
+                .drain()
+                .count()
+        };
+
+        // Ready combo (0x200) and unready combo (0x201) from horseback emit `trample::Start`
+        // and never start `ComboRun`.
+        assert_eq!(press(&mut app, 0x200), 1);
+        assert!(app.world().resource::<ComboRun>().running.is_none());
+        assert_eq!(press(&mut app, 0x201), 1);
+        assert!(app.world().resource::<ComboRun>().running.is_none());
+
+        // Forbidden launch-type-1 art (1059) right-clicked on bare ground (`UnderCursor(None)`)
+        // emits `trample::Start` and inserts no `Making`.
+        assert_eq!(press(&mut app, 1059), 1);
+        assert!(app.world().get::<Making>(hero).is_none());
     }
 }

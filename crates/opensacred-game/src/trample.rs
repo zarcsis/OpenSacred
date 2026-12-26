@@ -405,23 +405,27 @@ fn pass(
 fn taken(
     mut commands: Commands,
     mut struck: MessageReader<fight::Struck>,
-    mut horses: Query<(Entity, &mut Trampling)>,
+    mut horses: Query<&mut Trampling>,
 ) {
     for struck in struck.read() {
-        for (horse, mut trampling) in &mut horses {
-            let Some(i) = trampling
-                .pending
-                .iter()
-                .position(|&(target, ..)| target == struck.target)
-            else {
-                continue;
-            };
-            trampling.pending.remove(i);
-            trampling.value -= fight_f32(struck.damage);
-            if trampling.value <= 0.0 {
-                info!("trample: {horse}'s trample is spent");
-                commands.entity(horse).remove::<Trampling>();
-            }
+        let Some(horse) = struck.attacker else {
+            continue;
+        };
+        let Ok(mut trampling) = horses.get_mut(horse) else {
+            continue;
+        };
+        let Some(i) = trampling
+            .pending
+            .iter()
+            .position(|&(target, ..)| target == struck.target)
+        else {
+            continue;
+        };
+        trampling.pending.remove(i);
+        trampling.value -= fight_f32(struck.damage);
+        if trampling.value <= 0.0 {
+            info!("trample: {horse}'s trample is spent");
+            commands.entity(horse).remove::<Trampling>();
         }
     }
 }
@@ -528,5 +532,61 @@ mod tests {
         app.update();
         assert!(app.world().get::<Trampling>(ridden).is_some());
         assert!(app.world().get::<Trampling>(alone).is_none());
+    }
+
+    #[test]
+    fn taken_deducts_only_hits_from_the_trampling_horse() {
+        let mut app = App::new();
+        app.add_message::<fight::Struck>()
+            .add_systems(Update, taken);
+        let goblin = app.world_mut().spawn_empty().id();
+        let other = app.world_mut().spawn_empty().id();
+        let horse = app
+            .world_mut()
+            .spawn(Trampling {
+                value: 30.0,
+                factor: 0.25,
+                left: 5.0,
+                at: Vec3::ZERO,
+                pending: vec![(goblin, 25.0, 0)],
+            })
+            .id();
+        // Unrelated hits (another attacker or effect `None`) leave `pending` and `value` intact.
+        app.world_mut().write_message(fight::Struck {
+            target: goblin,
+            attacker: Some(other),
+            damage: 99,
+            health: 1,
+            most: 100,
+            shooter: None,
+            through: None,
+        });
+        app.world_mut().write_message(fight::Struck {
+            target: goblin,
+            attacker: None,
+            damage: 99,
+            health: 1,
+            most: 100,
+            shooter: None,
+            through: None,
+        });
+        app.update();
+        let tr = app.world().get::<Trampling>(horse).unwrap();
+        assert_eq!(tr.pending.len(), 1);
+        assert_eq!(tr.value, 30.0);
+        // The trampling horse's own hit consumes the pending entry and deducts its damage.
+        app.world_mut().write_message(fight::Struck {
+            target: goblin,
+            attacker: Some(horse),
+            damage: 10,
+            health: 90,
+            most: 100,
+            shooter: None,
+            through: None,
+        });
+        app.update();
+        let tr = app.world().get::<Trampling>(horse).unwrap();
+        assert!(tr.pending.is_empty());
+        assert_eq!(tr.value, 20.0);
     }
 }

@@ -773,3 +773,63 @@ fn melee_swing_and_hit_suppressed_when_target_changes_floor_mid_swing() {
     assert!(blows.is_empty(), "{blows:?}");
     assert!(hits.is_empty(), "{hits:?}");
 }
+
+#[test]
+fn mounted_melee_and_ranged_strikes_turn_mount_on_each_tick() {
+    for ranged in [false, true] {
+        let (mut app, hero, foe, _) = striking_at(reach(), false);
+        if ranged {
+            app.world_mut()
+                .entity_mut(hero)
+                .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+                    weapon: true,
+                    ranged: true,
+                    ..Default::default()
+                }));
+        }
+        let horse = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::default(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Mind::new(
+                    Vec3::ZERO,
+                    0,
+                    (false, false),
+                    None,
+                    [100.0, 200.0],
+                    (550, 4),
+                ),
+            ))
+            .id();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::riding::Seat::Riding {
+                horse,
+                speeds: [100.0, 200.0],
+                offset: Vec3::ZERO,
+            });
+        // Move target across ticks while `Striking` plays (`0x4E65D5`, `0x4DD7CC`).
+        for moved in [Vec3::new(0.0, 0.0, 80.0), Vec3::new(-80.0, 0.0, 40.0)] {
+            *app.world_mut().get_mut::<GlobalTransform>(foe).unwrap() =
+                GlobalTransform::from_translation(moved);
+            app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+            app.update();
+            let turn = if ranged {
+                opensacred_rules::horses::MountTurn::Shot
+            } else {
+                opensacred_rules::horses::MountTurn::Strike
+            };
+            let expected = crate::riding::mount_facing(moved, turn, (0, 550)).unwrap();
+            let actual = app.world().get::<Transform>(hero).unwrap().rotation;
+            assert!(
+                actual.dot(expected).abs() > 0.999,
+                "ranged={ranged} moved={moved:?} actual={actual:?} expected={expected:?}"
+            );
+        }
+    }
+}
