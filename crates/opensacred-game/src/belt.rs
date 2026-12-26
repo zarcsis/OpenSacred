@@ -283,8 +283,10 @@ fn play(sounds: &mut MessageWriter<sfx::Play>, id: u32) {
 /// (`0x54AA80`, the potion's event `0x10`): a drink's sound by a roll of three, and what the drink
 /// does by the potion's kind (#1353), the combos refilled for the hero alone; whether it did
 /// anything, so that the potion is used up, a heal of one at its whole health doing nothing. A
-/// heal heals the horse of the health `horse` under a rider by the same share where it lives and
-/// is hurt (`0x5CAC1E`, #3097), and none where the rider is whole.
+/// follower ignores yellow combo-refill potions without sound or consumption
+/// (docs/decisions/items.md, "Follower ignores yellow potion"). A heal heals the horse of the
+/// health `horse` under a rider by the same share where it lives and is hurt (`0x5CAC1E`, #3097),
+/// and none where the rider is whole.
 pub(crate) fn drunk(
     commands: &mut Commands,
     (drinker, hero): (Entity, bool),
@@ -296,6 +298,10 @@ pub(crate) fn drunk(
         &mut Rng,
     ),
 ) -> bool {
+    if !hero && matches!(healing.drink(item), Some(Drink::Refills(_))) {
+        debug!("belt: {drinker} ignores yellow potion {item}");
+        return false;
+    }
     let roll = usize::try_from(dice.below(3)).unwrap_or(0);
     play(sounds, DRINKS.get(roll).copied().unwrap_or(DRINKS[0]));
     let who = if hero {
@@ -538,6 +544,73 @@ mod tests {
             ..wounded
         };
         assert_eq!(drinks(vec![5171], whole).0, vec![false]);
+    }
+
+    #[test]
+    fn shift_right_click_yellow_potion_plays_no_sound_and_keeps_potion_for_follower() {
+        for yellow in [5141, 5146, 5172] {
+            let mut pack = Pack::default();
+            assert!(pack.put(potion_dropped(yellow), (0, 0), (1, 1)));
+
+            let mut key_codes = ButtonInput::<KeyCode>::default();
+            key_codes.press(KeyCode::ShiftLeft);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+
+            let mut app = App::new();
+            app.add_message::<KeyboardInput>()
+                .add_message::<sfx::Play>()
+                .add_message::<crate::pickup::Spent>()
+                .insert_resource(key_codes)
+                .insert_resource(crate::controls::Controls::default())
+                .insert_resource(buttons)
+                .insert_resource(Pointer(Some(crate::backpack::GRID + Vec2::splat(16.0))))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(Shown(true))
+                .insert_resource(crate::inventory::Page(0))
+                .insert_resource(pack)
+                .insert_resource(Potions(potions::Potions::default()))
+                .add_systems(Update, drink);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            let hero = app
+                .world_mut()
+                .spawn((
+                    Body::standing(),
+                    Health {
+                        current: 100,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id();
+            app.world_mut().spawn((
+                Follower::of(hero),
+                Health {
+                    current: 20,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+            app.update();
+
+            let pack = app.world().resource::<Pack>();
+            assert!(pack.grid.at((0, 0)).is_some(), "{yellow} must stay in grid");
+            assert!(pack.used.is_empty(), "{yellow} must not sparkle");
+            assert_eq!(
+                app.world().resource::<Messages<sfx::Play>>().len(),
+                0,
+                "{yellow} must play no drink or use-up sound"
+            );
+            assert_eq!(
+                app.world()
+                    .resource::<Messages<crate::pickup::Spent>>()
+                    .len(),
+                0
+            );
+        }
     }
 
     fn potion_dropped(item: u32) -> opensacred_rules::drops::Dropped {
