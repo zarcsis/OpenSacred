@@ -2800,6 +2800,8 @@ fn settle(
     ),
     (mut graphs, mut making): (ResMut<Assets<AnimationGraph>>, model_effects::Making),
 ) {
+    // Not followed (#6476): cUI_NetGranny's third orthographic draw (0x40FDA0) and network lobby
+    // figure makers (0x6FCDA0, 0x705920; docs/re/drawing.md, "The models' light").
     for (figure, idle, mut shades) in &mut figures {
         for entity in children.iter_descendants(figure) {
             if !layered.contains(entity) {

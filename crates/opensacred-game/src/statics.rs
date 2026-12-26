@@ -607,8 +607,9 @@ const MINIATURE_ATLAS: f32 = 256.0;
 const UNDERLAY: u32 = 0x4;
 const OVERLAY: u32 = 0x80_0000;
 /// How far back along the line of sight the objects of lists 0, 1 (the statics' shadows) and 2
-/// go: under the sprites of list 3 and the hero, above the ground, their order within a list
-/// unchanged, each list a thousand units (30 diagonals) from the next.
+/// go (docs/decisions/drawing.md, "Sprites ordered through the depth buffer"): under the sprites
+/// of list 3 and the hero, above the ground, their order within a list unchanged, each list a
+/// thousand units (30 diagonals) from the next.
 pub const LIST_0_BACK: f32 = 4_000.0;
 pub const LIST_1_BACK: f32 = 3_000.0;
 pub const LIST_2_BACK: f32 = 2_000.0;
@@ -671,10 +672,11 @@ struct Quad {
 }
 
 /// A sprite's image over its rectangle, which the converter assembled from its pieces one to one
-/// (`world/sprites/<record>.ktx2`, #838): so that filtering blends the texels on either side of a
-/// piece's edge as it does inside a piece. The rectangle is the sprite's size from its pieces'
-/// smallest corner (docs/02 §3.3, #35). The image's edge texels go on at its right and bottom to
-/// whole multiples of [`SPRITE_ALIGN`], its stride, and it has [`SPRITE_LEVELS`] levels (#839).
+/// (`world/sprites/<record>.ktx2`, #838; docs/decisions/drawing.md, "Linear filter at every
+/// zoom"): so that filtering blends the texels on either side of a piece's edge as it does inside
+/// a piece. The rectangle is the sprite's size from its pieces' smallest corner (docs/02 §3.3,
+/// #35). The image's edge texels go on at its right and bottom to whole multiples of
+/// [`SPRITE_ALIGN`], its stride, and it has [`SPRITE_LEVELS`] levels (#839).
 struct Assembled {
     /// The rectangle in the sprite's pixels: `x0, y0, x1, y1`.
     rect: [i32; 4],
@@ -951,8 +953,9 @@ enum Entry {
 }
 
 /// The shadow quad of `object` and where it goes, for an object of a type that casts one, without
-/// flag `0x800`, of mask 1, or of mask 2 or more drawn as a sprite (`quad`); `DETAILLEVEL` is 1
-/// or more, as the GOG settings have it. A shadow of size 0 draws nothing.
+/// flag `0x800`, of mask 1, or of mask 2 or more drawn as a sprite (`quad`); built unconditionally
+/// and hidden at `detail == 0` by `daynight::shadows` (`0x62BA03`). A shadow of size 0 draws
+/// nothing.
 fn shadow_of(object: &StaticObject, quad: Option<&Quad>) -> Option<(Quad, Entry)> {
     let shadow = object.shadow?;
     if object.type_flags & CASTS_SHADOW == 0
@@ -1757,7 +1760,7 @@ pub fn first_fading<'a>(
 }
 
 /// How many points the sprites fade about at most (`0x62FF60`'s list at `+0x96B3C`, whose count
-/// stops at 99, `0x631665`).
+/// stops at 99, `0x631665`; docs/decisions/drawing.md, "Fade points the nearest 99").
 pub const FADE_POINTS: usize = 99;
 
 /// What the sprites fade about, for the sprites' shader (`sprites.wesl`): [`TreeFade`]'s radius

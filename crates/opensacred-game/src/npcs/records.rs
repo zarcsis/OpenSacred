@@ -335,6 +335,8 @@ pub(super) fn facing_degrees(object: bool, heading: Option<f32>, angle: f32) -> 
     match (object, heading) {
         (true, Some(heading)) if heading > 0.0 => heading,
         (true, _) => angle,
+        // Not followed (#6473): CreateNPC without a heading takes a random heading (0x482510;
+        // docs/re/drawing.md, "The models' turn").
         (false, heading) => heading.unwrap_or(0.0),
     }
 }
@@ -396,7 +398,8 @@ pub(super) fn world_cell(ops: &[opensacred_data::netscript::Operand]) -> Option<
 /// the line of sight to `at`'s height, as the client draws it: `0x485C10` moves `0x20` by its
 /// object's height `h` at its cell's centre on its level (`0x449950`), `1.92 · h` world units
 /// along x and y for a unit of the models' height, into the floats `+0xCC…+0xD4`, the model's
-/// position (`0x44B230`), never reading the ground's height at `0x20` (docs/02 §7.3). So a raised
+/// position (`0x44B230`), never reading the ground's height at `0x20` (docs/02 §7.3;
+/// docs/decisions/drawing.md, "Script objects' models without the offset limit"). So a raised
 /// doorway's `0x20`, on the ground up the screen from it by its height, shows its leaf in it.
 pub(super) fn model_position(at: Vec3, drawn: Option<Vec2>) -> Vec3 {
     drawn.map_or(at, |drawn| {

@@ -3,9 +3,11 @@
 // (`srgb::Frame`). A model's second pass (`models::Pass::Fringe`) keeps the translucent texels
 // that the original's alpha test keeps (`FRINGE`). A model's fragment (`NEAREST`) takes only the
 // samples over which no model's texel lies nearer (`nearest.wesl`), and is lit by the fixed
-// function's sum in the frame's values rather than Bevy's physically based light (`FIXED_LIGHT`,
-// docs/re/drawing.md, "The models' light", #3692), in the world's colour at its place, which the
-// night's pass then leaves by the frame's alpha (`LEAVES_NIGHT`, #3693); its other passes lay its
+// function's sum per pixel in the frame's values rather than Bevy's physically based light
+// (`FIXED_LIGHT`, docs/re/drawing.md, "The models' light"; docs/decisions/drawing.md, "Models'
+// light per pixel"), in the world's colour at its place, which the
+// night's pass then leaves by the frame's alpha (`LEAVES_NIGHT`; docs/decisions/drawing.md,
+// "Night as a pass over the frame"); its other passes lay its
 // effect under its texels
 // (`EFFECT`, `HOLOGRAM`) or draw it in the water form's look or a vision's (`WATER`, `VISION`).
 // A particle's texel (`fx::Effect`, `PARTICLES`) is encoded and then multiplied by its vertices'
@@ -389,8 +391,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
 }
 }
 // A lit model took the world's colour at its place in its light (`daynight`, #3693): the night's
-// pass leaves its pixel, the frame's alpha the share of a pixel that it still darkens; of a kind
-// 1's, the effect laid unlit under its texels, the share that the texture leaves.
+// pass leaves its pixel, the frame's alpha the share of a pixel that it still darkens; of kinds
+// 1 to 4's, the effect laid unlit under its texels, the share that the texture leaves.
 @if(LEAVES_NIGHT) {
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
 @if(EFFECT) {

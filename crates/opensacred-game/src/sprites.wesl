@@ -1,6 +1,7 @@
 // The static objects' shader (`statics::SpriteMaterial`): a sprite's quads in the plane of the
 // screen at the depth of their cell, brought forward a little in the original's order of drawing,
-// so that sprites at the same depth do not fight (docs/re/drawing.md), and placed on screen by the
+// so that sprites at the same depth do not fight (docs/re/drawing.md; docs/decisions/drawing.md,
+// "Sprites ordered through the depth buffer"), and placed on screen by the
 // original's pixels, so that abutting sprites meet (`on_screen`). A sprite is drawn twice
 // (docs/decisions/drawing.md, "Sprites' opaque and translucent texels apart"): its opaque texels
 // through the depth buffer, then the others (`FRINGE`) blended by their alpha over what lies behind
@@ -150,8 +151,9 @@ fn texel(at: vec2<i32>, source: vec4<i32>, alpha: f32, level: u32) -> vec4<f32> 
     return vec4(texel.rgb * a, a);
 }
 
-/// The atlas's level `level` at `uv`, filtered linearly between the piece's four nearest texels,
-/// their colours weighted by their alphas: a transparent texel, black in the atlases, adds nothing
+/// The atlas's level `level` at `uv`, filtered linearly between the piece's four nearest texels
+/// (docs/decisions/drawing.md, "Linear filter at every zoom"), their colours weighted by their
+/// alphas: a transparent texel, black in the atlases, adds nothing
 /// to the colour of its neighbours, which a sampler's filtering darkened. Past the piece's edge the
 /// atlas holds other pieces; its edge's texels stand in for them (docs/decisions/drawing.md,
 /// "Statics' shadows within their atlas cells"). A page's sprites lie at multiples of its levels'

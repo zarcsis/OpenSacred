@@ -35,8 +35,9 @@ fn point(at: Vec3, kind: u32, ridden: bool) -> Vec2 {
 }
 
 /// What the screen shows about the hero standing at `hero`, on the original's screen in its
-/// pixels at zoom 1: the camera looks at the hero's place at every frame (`hero::follow`) and
-/// shows `768 × zoom` of those pixels upright, `aspect` times as many across.
+/// pixels at zoom 1 (docs/decisions/drawing.md, "Fade points of the creatures in view"): the
+/// camera looks at the hero's place at every frame (`hero::follow`) and shows `768 × zoom` of
+/// those pixels upright, `aspect` times as many across.
 fn view(hero: Vec3, zoom: f32, aspect: f32) -> pick::Rect {
     let half = Vec2::new(aspect, 1.0) * (iso::SCREEN_HEIGHT / 2.0 * zoom);
     let middle = on_screen(hero);
@@ -127,6 +128,7 @@ fn gather(
             ));
         }
     }
+    // Keep the 99 nearest fade points (docs/decisions/drawing.md, "Fade points the nearest 99").
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     points.truncate(FADE_POINTS);
     if points.len() != *logged {
