@@ -285,3 +285,16 @@ The claims it bears: docs/re/drawing.md, "The models".
 **Seen** 2026-10-19 for #159 and #161 in the maintainer's screenshots of the original: the black chest by the chapel's pews (no heading, `chest.grn`'s −30°) and the wooden chest of a house of sector 50,40 (heading 330) stand alike, their long sides up and to the right, and the chest by the chapel's outer corner (heading 20) almost level.
 
 The claims it bears: docs/re/drawing.md, "The models' turn".
+
+## Flagged models drawn plain at detail 0
+
+**Seen** 2026-12-26 for #6441 under the driver of #448 (`DETAILLEVEL : 0` in `Settings.cfg` for the run): a Seraphim's new game on bronze at `3221,2536`, `god on`, `time 12:00`, `day-speed 0`, `zoom 0.5`.
+Equipped flagged wings `4006` (`wear 4006`, `SeraWings01.grn`, `flags = 0x180502`, kind 1, effect texture 194, into slot 17), and spawned peaceful zombies `34` (`flags = 0x108102`, kind 1, effect texture 194) at `+2,0` (`3223,2536`) and unflagged `33` (`flags = 0x8102`, kind 0) at `-2,0` (`3219,2536`), both held still.
+Probes ran on `0x44A966` (`uint@esi+0x10`), `0x44A99D` (`uint@esi+0x10`), `0x44A993`, `0x406510`, `0x40EA06`, and `0x40F270` with the inventory closed and open.
+- `0x44A966` (the `DETAILLEVEL` test in `0x44A8C0` reached only after `0x426450` passes) was reached 156 times for types `4006` and `34` alone (never for unflagged `33`, `1`, `4007`, or `7901`), each followed immediately on the same frame by `0x44A99D` (`cGranny::render` branch; 426 total calls across all six drawn models).
+- `0x44A993` (`call 0x406510`) and `0x406510` (`cGranny::renderComplex`) were reached 0 times.
+- With the inventory open showing wings `4006` in equipment slot 17, `0x40EA06` (`0x40E9C0`'s `DETAILLEVEL` test) was reached 230 times and `0x40F270` (orthographic item `renderComplex`) 0 times.
+- In the frames, zombie 34 and the Seraphim's wings 4006 (both on her figure and in equipment slot 17) drew plain in their own textures, with grass and background visible through their transparent holes and no blue effect.
+  The Seraphim and both zombies stood on soft dark shadow dots.
+
+The claims it bears: docs/re/drawing.md, "The models' effects" and "The shadow dots".

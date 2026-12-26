@@ -183,7 +183,7 @@ The table holds the records of `Triggers.PAK` as the file has them, which `0x638
 - The world's dynamic objects of the cell's own chain, layer 0, are drawn on every cell, a building's too, whatever its state.
   Before them, when the layer that `0x416570` gives, the index of the lowest bit of the state (bit 0, layer 0; bit 1, layer 1; …), is not 0, the walk takes the objects of the building's floor of that number at the cell (`0x6354D0` for the floor, `0x634C50` for its cell); when the building's object has flag `0x400`, an open building (below), those of every floor of the building, whatever the state.
 
-**Open buildings**: 253 of the 1,246 buildings' objects have flag `0x400` (`Static.PAK +0x08`), 252 of two floors and one of one.
+**Open buildings**: 253 of the 1,245 reachable buildings (253 of the 1,246 flag-`0x10` records of `Static.PAK +0x08`, docs/02 §5.5) have flag `0x400`, 252 of two floors and one of one (**confirmed** on the sector files).
 By the parts in the cells that point to them (236 of the 253; no cell points to the other 17), 229 are the walls and towers of the castles, by the editor names of their parts the curtain walls `Waldburg1_*` and the crenellated towers `Wb_turm1_*` (over sectors 9 to 65 across and 20 to 55 down, 22 of the 253 in sector 45,52 alone).
 Their floor 1 is the inside at the wall's foot, whose part of mask 2 is a single bush (`Busch 1`, in 227 of them); their floor 2 is the wall walk or the tower's top, whose parts of mask 4 repeat the shell's of mask 1, so that the wall looks alike from outside and from its walk.
 None of them has a roof among its parts, while the 46 towers of the set `Wb_turm2_*`, which lack the flag, have theirs (`Wb_turm2_Dach_oben`).
@@ -237,7 +237,7 @@ At the front edge of that house's floor, the sprite of the front wall that stays
 That matches the depth of the models' own projection (`ortho(±267, ±200, −600, 2500)` under the view of `0x6284E0`, which looks down at atan(1/2) from 1,200 units back and 600 up) of the point at that height in the models' frame.
 So the plane is at `h` units of the models' height: `+0x33` 4, 112 units, lies 192 pixels above the ground at zoom 1 (a unit of height `768/400 · 2/√5` pixels, 1.72).
 The 220 floors' `+0x33` are 4 (126 of them), 5 (39), 8 (34), 6, 7, 12, 14, 16 and 21.
-A building's floor objects (its static of flag `0x10`'s children, docs/re/movement.md) carry the same byte: 0 for every floor 1, 3 to 10 for floor 2 (mostly 3 and 4), 8 to 28 for floor 3, 21 for the one floor 4 that has it (across the 1,245 buildings).
+A building's floor objects (its static of flag `0x10`'s children, docs/re/movement.md) carry the same byte across the 1,245 buildings reachable through `0x6354D0` (**confirmed** on `Static.PAK`): 0 for every floor 1, 0 (66) or 3 to 14 (518, mostly 3 and 4) for floor 2, 0 (1) or 8 to 28 (35) for floor 3, and 0 (1) or 21 (1) for floor 4.
 The grids of a building's floors lie at one place (the two floors of the house of sector 52,39 at (3328, 2519)), so the cells of floor 2 lie over those of floor 1.
 A creature on a building's floor stands at its floor object's height, `+0x33 · 28` units, above the second heights of the floor's grid, so the floor's plane does not hide it (**confirmed** by code; docs/re/movement.md, "The height").
 
@@ -528,6 +528,8 @@ An object of no creature's category that another holds (the object its own recor
 `0x449930` returns 0 whenever carried bit `0x400` is set, so every held item passes whether its holder stands on the ground or a building's floor (**confirmed**; docs/re/containers.md, "The mouse events (`MouseEvent`)"; docs/re/fight.md, "Across a building's levels"; docs/re/effects.md, "Where in the frame").
 They draw it when `DETAILLEVEL` is 1 or more (2 in the GOG `Settings.cfg`; the setting's byte `0x182EE78`, written by the settings' reader at `0x814152`–`0x81415B`, a value above 2 taken as 2) and the renderer's `+0x1FC` is set (else `cGranny::renderShadowFake`, `0x4073B0`, draws a quad of `GRN_SHADETEXTURE03.TGA`, the texture at `+0xA4`).
 `cObject3D`'s draw tests `DETAILLEVEL` at `0x44B5B3`, the chests' at `0x5C97B0` and the arrows' at `0x5BAF79`; at 0 `0x407960` draws dots of `SHADOWDOT.TGA` about the bones instead in `cObject3D`'s ("The shadow dots" below), and chests and arrows draw none.
+The weather's fliers (`0x41F7F0` at `0x41F889`) and three effects' models — the demon fire's inner sphere (`0x7B2F7D`), the hell disk (`0x7ADC84`) and the bubble's bush (`0x79817A`, docs/re/effects.md, "The effects' models' shadows") — call `0x406FF0` without testing `DETAILLEVEL`, drawing their shadows at every detail.
+The three spike classes (`0x7C03E3`, `0x7C0BF3`, `0x7C46FD`) test `DETAILLEVEL == 2` and draw their shadows at detail 2 alone.
 
 The shadow's matrix is the identity with its third row `(0.5, −0.5, 0, 0)` and its fourth `(−s/2, s/2, s, 1)` for the size `s`, after the model's own matrix (`+0x0C`, when there is one) and before a mesh's own (`0x653B30` multiplies `A × B`, `A` applied first).
 So a point `h` above the plane `z = s` goes to `(x + h/2, y − h/2, s)`: flattened onto the plane at the object's height, moved by half its height along `x` and against `y`.
@@ -620,7 +622,7 @@ At `DETAILLEVEL` 0 the Seraphim's 3809, drawn plain in its type's texture `FX_OP
 **Seen**: the Seraphim's figure shows the blue effect on her wings 4006, gloves and belt; the wings 3111 on the ground run their band along dark tubes; the wings 4006 in the backpack show their effect, those 3111 in the equipment's slot lie still in their texture (docs/re/evidence/drawing.md, "The models' effects at the Seraphim's start").
 **Seen**: the hologram 135 a translucent blue figure that flickers (docs/re/evidence/drawing.md, "The models' effects at the Seraphim's start").
 **Seen**: a big demon 53 at noon, its lava-coloured pixels' mean about (205–235, 140–185, 72–118), 13 to 35 % of them near white; at 22:00 as bright, a mean of (199–219, 126–150, 54–65), 9 to 22 % near white (docs/re/evidence/drawing.md, "The big demon by day and by night").
-**Seen** at the detail 0: a zombie 33 at the Seraphim's start drawn in its texture alone, without the blue effect (docs/re/evidence/drawing.md, "The low detail at the Seraphim's start").
+**Seen** at the detail 0: a zombie 34 and the Seraphim's worn wings 4006 reached `0x44A966` and branched to `0x44A99D` (`cGranny::render`), drawing plain with transparent holes and no blue effect on her figure or in equipment slot 17, while `0x406510` and `0x40F270` were never called (docs/re/evidence/drawing.md, "Flagged models drawn plain at detail 0").
 
 ## The visions
 
