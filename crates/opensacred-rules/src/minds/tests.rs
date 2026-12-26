@@ -9393,19 +9393,41 @@ fn the_waters_crab_and_fish_take_no_behaviour() {
     let mut rng = Rng::of(0, 0, 3);
     let home = at(1000.0, 1000.0);
     let hero = Some(at(1020.0, 1000.0));
-    for creature in [163, 164, 165, 166] {
+    // Crab 163 is class 0 (`TOWNSFOLK`); fish 164..=166 are class 6 (`FARM_LOOSE`).
+    for (creature, class, expected_flags) in [
+        (163, 0, TOWNSFOLK),
+        (164, 6, FARM_LOOSE),
+        (165, 6, FARM_LOOSE),
+        (166, 6, FARM_LOOSE),
+    ] {
         assert!(still(creature));
-        // Made by the waters as by an `Enter` function, of class 6: the loose farm animals'
-        // flag, which it keeps, and no stroll, no step away, crowded or not.
-        let mut fish = Mind::new(home, 0, (true, false), None, SPEEDS, (creature, 6));
-        assert_eq!(fish.flags, FARM_LOOSE);
+        let mut mind = Mind::new(home, 0, (true, false), None, SPEEDS, (creature, class));
+        assert_eq!(mind.flags, expected_flags);
         assert!((0..1_000).all(|_| {
-            fish.behaves(home, hero, (true, None, false), &mut rng)
+            mind.behaves(home, hero, (true, None, false), &mut rng)
                 .is_none()
-                && fish
+                && mind
                     .behaves(home, None, (false, None, false), &mut rng)
                     .is_none()
         }));
+        // `Mind::think` must never activate a still creature (whether striking or idle), and
+        // `activity_icon` must return `None` even with a non-zero activity.
+        let senses = Senses {
+            hero_idle: true,
+            ..sensing(20.0, 0.1, (true, false, false))
+        };
+        mind.awake = true;
+        let thought = mind.think(&senses, |_| true, || false, |_| true, &mut rng);
+        assert!(!mind.active && thought.step.is_none() && thought.fidget.is_none());
+        let striking_senses = Senses {
+            striking: true,
+            ..senses
+        };
+        mind.awake = true;
+        mind.think(&striking_senses, |_| true, || false, |_| true, &mut rng);
+        assert!(!mind.active);
+        mind.activity = activity::WALKS;
+        assert_eq!(activity_icon(&mind), None);
     }
     // A chicken of the same flag steps away from the hero.
     assert!(!still(560) && !still(167) && !still(162));

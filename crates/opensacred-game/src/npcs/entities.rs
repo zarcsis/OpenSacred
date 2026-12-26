@@ -374,6 +374,10 @@ pub(super) fn spawn(
             })
             .filter(|row| row.pace > 0)
             .map(|row| row.pace_factor());
+        // Hostile `CreateNPC` bosses/champions levelled at spawn (`!placement.unfought()`) skip
+        // `first_fight` (`0x550E50`, docs/decisions/fight.md, "Bosses and champions levelled when
+        // made"), so their held and worn items are remade directly at `grade` with quality key 0.
+        let levelled_boss = placement.rank != fight::Rank::Common && !placement.unfought();
         let arms = Arms {
             base,
             plain: placement.plain,
@@ -388,7 +392,9 @@ pub(super) fn spawn(
                     // and `BY_RULES` (`0x484908`–`0x484C15`, docs/re/spawning.md) remakes its
                     // first item at `on_bronze(grade)` with key 0–3, both skipped when tag `0x7B`
                     // (`keep_items`, `0x482A8C`, `0x484D1F`) is set.
-                    let values = if placement.made.1 {
+                    let values = if placement.made.1 && levelled_boss {
+                        templates.make_or_kept(held.item, grade, (rules.difficulty(), 0), &mut dice)
+                    } else if placement.made.1 {
                         if placement.ruled.held {
                             if index == 0 && !placement.keep_items {
                                 let key = dice.below(4);
@@ -418,10 +424,12 @@ pub(super) fn spawn(
                             templates.record(held.item)
                         }
                     } else {
-                        let level = placement
-                            .ruled
-                            .held_level(index, (held_grade, rules.on_bronze(grade)));
-                        templates.make_or_kept(held.item, level, (rules.difficulty(), 0), &mut dice)
+                        templates.make_or_kept(
+                            held.item,
+                            held_grade,
+                            (rules.difficulty(), 0),
+                            &mut dice,
+                        )
                     };
                     (held, values)
                 })
@@ -430,7 +438,9 @@ pub(super) fn spawn(
                 .worn
                 .iter()
                 .map(|&(item, category)| {
-                    let values = if placement.made.1 {
+                    let values = if placement.made.1 && levelled_boss {
+                        templates.make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice)
+                    } else if placement.made.1 {
                         if placement.ruled.worn {
                             templates.make_or_kept(
                                 item,
@@ -450,8 +460,12 @@ pub(super) fn spawn(
                             templates.record(item)
                         }
                     } else {
-                        let level = placement.ruled.worn_level(items_grade);
-                        templates.make_or_kept(item, level, (rules.difficulty(), 0), &mut dice)
+                        templates.make_or_kept(
+                            item,
+                            items_grade,
+                            (rules.difficulty(), 0),
+                            &mut dice,
+                        )
                     };
                     (item, category, values)
                 })

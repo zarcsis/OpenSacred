@@ -74,7 +74,10 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
         spells: Vec::new(),
         name: None,
     }];
-    let mut placement = Placement::default();
+    let mut placement = Placement {
+        made: (false, true),
+        ..Placement::default()
+    };
     let held = arm_by_rules(
         &mut placement,
         (&rules, 313),
@@ -152,24 +155,216 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
     assert!(asked.iter().all(|&kind| kind == spawning::BLADE));
 }
 
-/// A `CreateNPC`'s creature armed by the rules makes its first item in a hand anew at its level
-/// on bronze's scale and keeps its second and its worn piece at the items' level; what the rules
-/// gave none of keeps its own level (#4901).
+/// Fills armed via `arm_by_rules` make all held and worn items at `fill_items_level` (never
+/// overridden by `RuledItems`), and hostile `CreateNPC` bosses levelled at spawn remake all held
+/// and worn items at `grade` with quality key 0 (`0x550E50`).
 #[test]
-fn a_create_npc_armed_by_the_rules_makes_its_first_item_on_bronze_and_the_rest_at_the_items_level()
-{
-    let items = spawning::CREATE_NPC_ITEMS_LEVEL;
-    let ruled = RuledItems {
-        held: true,
-        worn: true,
+fn fills_use_fill_items_level_and_hostile_ruled_bosses_remake_all_items_at_grade() {
+    let make_modifier = |slot: u32, dmg: u32, res: u32| {
+        let mut words = vec![0_u32; 53];
+        words[0] = slot;
+        words[5] = 1;
+        words[6] = 50;
+        words[8..11].copy_from_slice(&[100, dmg, dmg]);
+        words[20..23].copy_from_slice(&[100, res, res]);
+        opensacred_data::tables::WeaponModifier {
+            words,
+            entries: Vec::new(),
+        }
     };
-    assert_eq!(ruled.held_level(0, (40, 25)), 25);
-    assert_eq!(ruled.held_level(1, (40, 25)), items);
-    assert_eq!(ruled.worn_level(40), items);
-    let own = RuledItems::default();
-    assert_eq!(own.held_level(0, (40, 25)), 40);
-    assert_eq!(own.held_level(1, (40, 25)), 40);
-    assert_eq!(own.worn_level(40), 40);
+    let (sword, shield, shirt) = (1729_u32, 1200_u32, 1400_u32);
+    let templates = fight::Templates::new(
+        &[
+            make_modifier(sword, 30, 0),
+            make_modifier(shield, 0, 15),
+            make_modifier(shirt, 0, 20),
+        ],
+        &[],
+    );
+    let item = |slot, category: u8, name: &str| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: name.into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let sword_item = item(sword, WEAPON, "sword.grn");
+    let shield_item = item(shield, SHIELD, "shield.grn");
+    let shirt_item = item(shirt, 6, "shirt.grn");
+    let gear = gear_table(
+        &HashMap::from([
+            (sword, &sword_item),
+            (shield, &shield_item),
+            (shirt, &shirt_item),
+        ]),
+        &[],
+        &HashMap::from([(sword, 1)]),
+        (&HashMap::new(), &HashMap::new()),
+        [sword, shield, shirt].iter(),
+    );
+    let pools = HashMap::from([(1, vec![sword]), (2, vec![shield]), (3, vec![shirt])]);
+    let rules_vec = [Rule {
+        types: vec![313],
+        items: [(1, 100), (2, 100), (3, 100)],
+        spells: Vec::new(),
+        name: None,
+    }];
+    // Silver difficulty (`BaseOffLevel = 1, OffLevelProz = 9`) so `on_bronze(grade) != grade`.
+    let mut image = vec![0_u32; 12];
+    for (i, v) in [1_i32, 3, 5, 8, 0, 0].into_iter().enumerate() {
+        image[i] = u32::from_ne_bytes(v.to_ne_bytes());
+    }
+    for (i, v) in [9_i32, 14, 19, 25, 0, 0].into_iter().enumerate() {
+        image[6 + i] = u32::from_ne_bytes(v.to_ne_bytes());
+    }
+    let balance = opensacred_data::tables::Balance {
+        variables: vec![
+            opensacred_data::tables::BalanceVariable {
+                name: "BaseOffLevel".into(),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::I32(0),
+            },
+            opensacred_data::tables::BalanceVariable {
+                name: "OffLevelProz".into(),
+                offset: 24,
+                value: opensacred_data::tables::BalanceValue::I32(0),
+            },
+        ],
+        image,
+        ..opensacred_data::tables::Balance::default()
+    };
+    let silver = fight::Rules(opensacred_rules::fight::Rules::at(
+        Some(&balance),
+        opensacred_rules::drops::Difficulty::Silver,
+    ));
+
+    // 1. Fill placement (`made = (true, false)`) armed via `arm_by_rules` on Silver: `ruled` stays
+    // false, and sword, shield, and shirt are all made at `fill_items_level = 40` (not `on_bronze`
+    // or level 0).
+    let mut fill_p = Placement {
+        creature: (313, 0, 0),
+        cell: (10, 10),
+        made: (true, false),
+        fill_items_level: Some(40),
+        ..Placement::default()
+    };
+    arm_by_rules(
+        &mut fill_p,
+        (&rules_vec, 313),
+        (&pools, &gear, &[], &HashMap::new()),
+        (
+            false,
+            |_, _: &mut spawning::Rng| None,
+            |_: &mut spawning::Rng| None,
+        ),
+        (40, 40),
+        &mut spawning::Rng::of(0, 0, 0),
+    );
+    assert_eq!(fill_p.ruled, RuledItems::default());
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+    ));
+    let heights = Heights::default();
+    let states = crate::buildings::Buildings::default();
+    let assets = app.world().resource::<AssetServer>().clone();
+    let sockets = opensacred_rules::drops::Sockets::default();
+    let fill_entity = {
+        let mut commands = app.world_mut().commands();
+        entities::spawn(
+            &mut commands,
+            &fill_p,
+            &heights,
+            &states,
+            &assets,
+            (40, &silver, (&templates, &sockets), &[]),
+        )
+    };
+    // 2. Hostile `BY_RULES` `CreateNPC` boss (`made = (false, true)`, `side = 2`) levelled at
+    // spawn at `grade = 30` on Silver: all three items are made at level 30 with quality key 0.
+    let boss_p = Placement {
+        creature: (313, 0, 0x1),
+        cell: (10, 10),
+        made: (false, true),
+        side: 2,
+        rank: fight::Rank::Boss,
+        ruled: RuledItems {
+            held: true,
+            worn: true,
+        },
+        holding: fill_p.holding.clone(),
+        worn: fill_p.worn.clone(),
+        ..Placement::default()
+    };
+    let boss_entity = {
+        let mut commands = app.world_mut().commands();
+        entities::spawn(
+            &mut commands,
+            &boss_p,
+            &heights,
+            &states,
+            &assets,
+            (30, &silver, (&templates, &sockets), &[]),
+        )
+    };
+    app.world_mut().flush();
+
+    let mut expected_fill_dice = spawning::Rng::of(10, 10, 313);
+    let exp_fill_sword = templates.make_or_kept(
+        sword,
+        40,
+        (opensacred_rules::drops::Difficulty::Silver, 0),
+        &mut expected_fill_dice,
+    );
+    let exp_fill_shield = templates.make_or_kept(
+        shield,
+        40,
+        (opensacred_rules::drops::Difficulty::Silver, 0),
+        &mut expected_fill_dice,
+    );
+    let exp_fill_shirt = templates.make_or_kept(
+        shirt,
+        40,
+        (opensacred_rules::drops::Difficulty::Silver, 0),
+        &mut expected_fill_dice,
+    );
+    let fill_arms = app.world().get::<Arms>(fill_entity).unwrap();
+    assert_eq!(fill_arms.holding[0].1, exp_fill_sword);
+    assert_eq!(fill_arms.holding[1].1, exp_fill_shield);
+    assert_eq!(fill_arms.worn[0].2, exp_fill_shirt);
+
+    let mut expected_boss_dice = spawning::Rng::of(10, 10, 313);
+    let exp_boss_sword = templates.make_or_kept(
+        sword,
+        30,
+        (opensacred_rules::drops::Difficulty::Silver, 0),
+        &mut expected_boss_dice,
+    );
+    let exp_boss_shield = templates.make_or_kept(
+        shield,
+        30,
+        (opensacred_rules::drops::Difficulty::Silver, 0),
+        &mut expected_boss_dice,
+    );
+    let exp_boss_shirt = templates.make_or_kept(
+        shirt,
+        30,
+        (opensacred_rules::drops::Difficulty::Silver, 0),
+        &mut expected_boss_dice,
+    );
+    let boss_arms = app.world().get::<Arms>(boss_entity).unwrap();
+    assert_eq!(boss_arms.holding[0].1, exp_boss_sword);
+    assert_eq!(boss_arms.holding[1].1, exp_boss_shield);
+    assert_eq!(boss_arms.worn[0].2, exp_boss_shirt);
 }
 
 #[test]
@@ -219,7 +414,9 @@ fn a_general_blade_takes_a_shield_more_often_where_its_items_level_is_below_the_
 #[test]
 fn a_filled_creature_is_called_by_the_last_named_rule_of_its_type() {
     // 10,49's ice elf champion 146 and its 140, each named by its rule's `1D` (#3071); a
-    // `1E`'s key and a `16`'s names too, the last tag of a record its name.
+    // `1E` resolves only when present in `global.res` (`0x672740`), and `16`, `1D(0)`, or an
+    // unresolved `1E` yields `None` and clears any earlier name tag in the same record
+    // (`0x4AB940`, `0x472BC0`).
     let op = |tag, value| Operand { tag, value };
     let group = |ops: Vec<Operand>| Record {
         kind: MAKE_GROUP,
@@ -236,28 +433,50 @@ fn a_filled_creature_is_called_by_the_last_named_rule_of_its_type() {
                 group(vec![op(0x02, Value::I32(146)), op(0x1D, Value::I32(17769))]),
                 group(vec![op(0x02, Value::I32(140)), op(0x1D, Value::I32(17768))]),
                 group(vec![op(0x02, Value::I32(140))]),
+                // Unresolved `1E` in a later rule leaves earlier `140` intact.
+                group(vec![
+                    op(0x02, Value::I32(140)),
+                    op(0x1E, Value::Str("MISSING_KEY".into())),
+                ]),
                 group(vec![
                     op(0x02, Value::I32(260)),
                     op(0x1D, Value::I32(17557)),
                     op(0x1E, Value::Str("R25_DRACHENGARDE_MAG".into())),
                 ]),
+                // Tag `16` resolves to `None` and clears an earlier `1D` in the same record.
                 group(vec![
                     op(0x02, Value::I32(261)),
+                    op(0x1D, Value::I32(17769)),
                     op(0x16, Value::Str("R25_DRACHENGARDE".into())),
+                ]),
+                // `1D(0)` resolves to `None` and clears an earlier `1E` in the same record.
+                group(vec![
+                    op(0x02, Value::I32(262)),
+                    op(0x1E, Value::Str("R25_DRACHENGARDE_MAG".into())),
+                    op(0x1D, Value::I32(0)),
+                ]),
+                // Unresolved `1E` after `1D` in the same record clears `+0x74` to `None`.
+                group(vec![
+                    op(0x02, Value::I32(263)),
+                    op(0x1D, Value::I32(17769)),
+                    op(0x1E, Value::Str("MISSING_KEY".into())),
                 ]),
             ],
         }],
         quests: Vec::new(),
         regions: Vec::new(),
     };
-    let rules = rules(&tree);
-    let rules = &rules[&(10, 49)];
     let hash = |key: &str| opensacred_data::text::sacred_hash(key.as_bytes());
+    let known = HashSet::from([hash("R25_DRACHENGARDE_MAG")]);
+    let rules = rules(&tree, |id| known.contains(&id));
+    let rules = &rules[&(10, 49)];
     assert_eq!(called_of(rules, 146), Some(hash("17769")));
-    // A later rule of no name leaves the earlier's.
+    // A later rule of no name (or unresolved `1E`) leaves the earlier's.
     assert_eq!(called_of(rules, 140), Some(hash("17768")));
     assert_eq!(called_of(rules, 260), Some(hash("R25_DRACHENGARDE_MAG")));
-    assert_eq!(called_of(rules, 261), Some(hash("R25_DRACHENGARDE")));
+    assert_eq!(called_of(rules, 261), None);
+    assert_eq!(called_of(rules, 262), None);
+    assert_eq!(called_of(rules, 263), None);
     assert_eq!(called_of(rules, 258), None);
     // A later named rule calls it by its own.
     let mut later = rules.clone();

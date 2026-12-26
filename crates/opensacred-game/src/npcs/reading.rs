@@ -123,7 +123,11 @@ impl Npcs {
         shared: &sectors::Shared,
         (tree, loaded, index): (&Tree, &quests::Positions, &opensacred_data::luau::Index),
         worn: &[u32],
-        (difficulty, game): (opensacred_rules::drops::Difficulty, crate::seed::Game),
+        (difficulty, game, texts): (
+            opensacred_rules::drops::Difficulty,
+            crate::seed::Game,
+            &crate::lines::Texts,
+        ),
     ) -> Result<Self> {
         let assets = &shared.assets;
         let tables = &shared.tables;
@@ -480,7 +484,7 @@ impl Npcs {
                 .with_balance(balance)
                 .with_items(tables.items()?),
             sockets: opensacred_rules::drops::Sockets::of(balance),
-            rules: rules(tree),
+            rules: rules(tree, |id| texts.id(id).is_some()),
             pools,
             gear,
             slots: model_slots,

@@ -2500,7 +2500,7 @@ impl Mind {
                 // Woken while its strike or its shot plays, it takes its behaviour whatever its
                 // bit 0 and whether it fights or not, and a creature of no behaviour does nothing
                 // (`0x543076`–`0x54308B`, `0x544401`–`0x544418`, #5909).
-                if self.flags & BEHAVIOURS != 0 {
+                if self.flags & BEHAVIOURS != 0 && !still(self.creature) {
                     self.active = true;
                 }
             } else if self.hostile() && !self.fighting && self.flags & 0x1 != 0 {
@@ -2596,7 +2596,7 @@ impl Mind {
                 } else {
                     self.waits_turned = true;
                 }
-            } else if self.flags & BEHAVIOURS != 0 && !self.fighting {
+            } else if self.flags & BEHAVIOURS != 0 && !self.fighting && !still(self.creature) {
                 // A guard that fights takes its behaviour again once its fight is over.
                 self.active = true;
             }
@@ -6489,7 +6489,7 @@ const STANDING: u32 = 0x800 | 0x1000;
 /// class is not [`ANIMAL_CLASS`] (6, so class 4/5 farm horses and cows with farm flags still show),
 /// and the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or trade's.
 pub fn activity_icon(mind: &Mind) -> Option<i32> {
-    if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS {
+    if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS || still(mind.creature) {
         return None;
     }
     let icon = *ACTIVITY_ICONS.get(usize::from(mind.activity))?;

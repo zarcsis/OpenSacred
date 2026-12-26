@@ -1619,25 +1619,33 @@ pub struct PutAt {
     pub level: Level,
 }
 
-/// Puts each NPC that `ai` sends somewhere at once there ([`put_now`]).
+/// Puts each NPC that `ai` sends somewhere at once there ([`put_now`]), skipping still water
+/// creatures (`minds::still`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their components"
+)]
 pub(super) fn put(
     mut commands: Commands,
     heights: Res<Heights>,
     mut npcs: Query<(
-        Entity,
-        &PutAt,
-        &mut Transform,
-        &mut crowd::InTheWay,
-        &mut buildings::Layered,
+        (Entity, &PutAt, Option<&ai::Mind>),
+        (
+            &mut Transform,
+            &mut crowd::InTheWay,
+            &mut buildings::Layered,
+        ),
     )>,
 ) {
-    for (entity, put, mut transform, mut way, mut layered) in &mut npcs {
-        put_now(
-            &heights,
-            (&mut transform, &mut way, &mut layered),
-            put.at,
-            put.level,
-        );
+    for ((entity, put, mind), (mut transform, mut way, mut layered)) in &mut npcs {
+        if mind.is_none_or(|mind| !minds::still(mind.creature)) {
+            put_now(
+                &heights,
+                (&mut transform, &mut way, &mut layered),
+                put.at,
+                put.level,
+            );
+        }
         commands.entity(entity).remove::<PutAt>();
     }
 }

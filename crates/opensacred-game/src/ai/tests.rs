@@ -4576,6 +4576,93 @@ fn townsperson_far_dormancy_remeasures_distance_after_put_in_house() {
 }
 
 #[test]
+fn crab_163_class_0_does_not_run_townsfolk_behaviour_or_teleport_at_dusk() {
+    use opensacred_data::world::{Building, Cell, Layer, LayerCell, Sector};
+    const SIDE: usize = 64;
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let layer_cell = LayerCell {
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: vec![Layer {
+            x: 0,
+            y: 0,
+            width: u32::try_from(SIDE).unwrap(),
+            height: u32::try_from(SIDE).unwrap(),
+            cells: vec![layer_cell; SIDE * SIDE],
+        }],
+        buildings: vec![Building {
+            cell: 5 * 64 + 47,
+            floors: vec![1],
+            heights: vec![0],
+            open: false,
+        }],
+    });
+    let hero_at = at_cell(5.0, 5.0);
+    let crab_at = at_cell(20.0, 5.0); // beyond `is_far` (> 600 at zoom 1.0)
+    let door_at = at_cell(47.0, 5.0);
+    let mut nearest = Nearest::default();
+    nearest.looked = true;
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(Minds {
+            rng: crate::seed::dice(1),
+            specials_origin: None,
+        })
+        .init_resource::<Crowd>()
+        .insert_resource(nearest)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(Clock::at(22, 0))
+        .init_resource::<Daemon>()
+        .insert_resource(heights)
+        .add_systems(Update, behave);
+    app.world_mut()
+        .spawn((Transform::from_translation(hero_at), Body::standing()));
+    app.world_mut().spawn((
+        Object {
+            at: door_at,
+            level: None,
+        },
+        Door::for_test(true),
+    ));
+    let mut mind = Mind::new(crab_at, 0, (true, false), None, [70.0, 180.0], (163, 0));
+    assert!(mind.is_townsperson());
+    mind.active = true;
+    let crab = app
+        .world_mut()
+        .spawn((
+            mind,
+            Transform::from_translation(crab_at),
+            InTheWay::of(0, 0, None),
+        ))
+        .id();
+    app.update();
+    assert!(app.world().get::<PutAt>(crab).is_none());
+    assert!(app.world().get::<Walk>(crab).is_none());
+    assert!(app.world().get::<Plays>(crab).is_none());
+    assert_eq!(app.world().get::<Mind>(crab).unwrap().activity, 0);
+}
+
+#[test]
 fn specials_clock_counts_from_the_runs_first_decision() {
     // docs/re/ai.md, "The casters' deadline" (`0x4D4EC0`–`0x4D4EF1`): the clock starts at 0 at the
     // first specials decision of a run, not from program start.

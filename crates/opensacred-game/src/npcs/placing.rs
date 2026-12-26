@@ -889,11 +889,13 @@ fn spawn_fill_run(
                 placement.cell,
             );
         }
-        // A magician's spell of the rule (#2949), or its mark cleared.
-        match spell_of(rules, made.creature, &mut rng) {
-            Some(Given::Spell(spell)) => placement.spell = spell,
-            Some(Given::Unmarked) => placement.unmarked = true,
-            None => {}
+        // A magician's spell of the rules (`0x47EFE7`–`0x47F0E2`, #2949), and its mark clear.
+        let (spell, unmarked) = spell_of(rules, made.creature, &mut rng);
+        if let Some(spell) = spell {
+            placement.spell = spell;
+        }
+        if unmarked {
+            placement.unmarked = true;
         }
         // The name its rules call it by (#3071).
         placement.called = called_of(rules, made.creature);
