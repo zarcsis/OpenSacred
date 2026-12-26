@@ -358,6 +358,7 @@ impl Effects {
             timed.effect.art = gathered;
             strikes.extend(strike.map(|strike| (strike, timed.source)));
         }
+        // Not followed (#6608): effect 38 (SPARED_BY_FIRE) burn ticks in 0x560E7E–0x560F9C.
         strikes
     }
 

@@ -7,11 +7,9 @@
 //! The original writes the lines of its switch's formats, some of which tell another value, kind
 //! or threshold than the code applies, and some a bonus that nothing applies (docs/re/sets.md §6);
 //! these lines are the game's texts of the bonuses as the items' tooltips word them, of the
-//! values applied. No line tells a flag whose readers the game does not follow yet, nor a bonus
-//! that another reader of the counts applies (docs/re/sets.md §4), until the game follows it
-//! (#1727). Before the sets, a line for each kind whose dominance bonus the items reach, its
-//! resistance's key and the share its factor gains, as `0x5711F0` writes them first, an empty
-//! line after them (#2931; seen).
+//! values applied (docs/decisions/interface.md, "Set list of what the code applies"). No line
+//! tells a flag whose reader changes nothing (#1727). Before the sets, a line for each kind whose dominance bonus the items reach, its resistance's key and the share
+//! its factor gains, as `0x5711F0` writes them first, an empty line after them (#2931; seen).
 
 use opensacred_rules::drops::Difficulty;
 use opensacred_rules::fight::{KINDS, Rules, ranged_curves, resistance_curves};
@@ -344,7 +342,7 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
                     )))
                     .collect()
             }
-            // With a bow or a crossbow in hand alone.
+            // With a ranged weapon in hand alone (kinds 7, 12, 13 or 14; docs/re/fight.md).
             Bonus::Special(Special::RangedCurves) => {
                 let (x, speed) = ranged_curves(wearer.rules, wearer.level);
                 let ranged = words.of("EWT_FERNKAMPF");

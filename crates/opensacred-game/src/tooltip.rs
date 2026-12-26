@@ -1132,7 +1132,8 @@ fn tooltip_metrics(chars: usize, shrink: bool) -> (f32, f32) {
 }
 
 /// Rendered character count of `lines`, including one line break between consecutive lines, for
-/// style bit `0x8000`'s [`SHRINK_OVER`] threshold (`0x6B7F0F`).
+/// style bit `0x8000`'s [`SHRINK_OVER`] threshold (`0x6B7F0F`; docs/decisions/interface.md,
+/// "Tooltip shrink threshold counts rendered characters").
 fn lines_chars(lines: &[Line]) -> usize {
     let text: usize = lines
         .iter()
@@ -1146,7 +1147,8 @@ fn lines_chars(lines: &[Line]) -> usize {
 }
 
 /// Rendered character count of `runs` (from [`coloured`]), for style bit `0x8000`'s
-/// [`SHRINK_OVER`] threshold (`0x6D7B80`).
+/// [`SHRINK_OVER`] threshold (`0x6D7B80`; docs/decisions/interface.md, "Tooltip shrink threshold
+/// counts rendered characters").
 fn runs_chars(runs: &[(String, u32)]) -> usize {
     runs.iter().map(|(words, _)| words.chars().count()).sum()
 }

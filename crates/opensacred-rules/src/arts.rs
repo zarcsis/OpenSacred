@@ -1925,7 +1925,7 @@ impl Arts {
     /// items' per-slot bonuses of every weapon art ([`crate::fight::concentration`]), applied in
     /// turn to each entry of the second table but 1019, the linked forms left (`0x57A9E3`:
     /// `0x581F80(index, v, 0, 1)`); then `every`, the sets' bonus of every art held (`0x571710`,
-    /// sets 19 and 47), to each entry so.
+    /// sets 19, 42 by night and 47), to each entry so.
     pub fn set_bonuses(
         &mut self,
         bonuses: &[(u16, u16)],

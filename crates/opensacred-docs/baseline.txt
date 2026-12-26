@@ -235,7 +235,6 @@ phrasing docs/re/motions.md 49
 phrasing docs/re/movies.md 1
 phrasing docs/re/objects.md 12
 phrasing docs/re/questbook.md 33
-phrasing docs/re/sets.md 23
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 11
 phrasing docs/re/underworld.md 33
@@ -368,7 +367,7 @@ line docs/re/motions.md 45
 line docs/re/movies.md 1
 line docs/re/objects.md 7
 line docs/re/questbook.md 38
-line docs/re/sets.md 26
+line docs/re/sets.md 16
 line docs/re/traces.md 1
 line docs/re/trade.md 8
 line docs/re/underworld.md 15
@@ -394,7 +393,6 @@ seen docs/re/motions.md 26
 seen docs/re/movement.md 4
 seen docs/re/objects.md 2
 seen docs/re/questbook.md 23
-seen docs/re/sets.md 6
 seen docs/re/sound.md 5
 seen docs/re/traces.md 1
 seen docs/re/trade.md 10

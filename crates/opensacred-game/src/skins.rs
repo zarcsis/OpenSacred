@@ -413,9 +413,10 @@ pub(crate) fn bloodline_again(creature: &mut EntityWorldMut<'_>, kept: bool) {
 }
 
 /// Draws the Dark Elf whom seven pieces of set 26 hide in the water form's look while they hide
-/// him (`ai::unseen_hero` of his set alone), as his effect 63 forces his overlay state to 1 for
-/// his draw at every tick (`0x5396DB`, `0x599952`–`0x59997B`; docs/re/sets.md §4, "The effect
-/// 63", #3396), in place of any other skin; plain at once as he strikes, shoots or casts.
+/// him (`ai::unseen_hero` of his set alone): `0x5396DB` gives effect 63 at every tick and
+/// `cCreature_render` (`0x599952`–`0x59997B`, restored at `0x59A3C7`; docs/re/sets.md §4, "The
+/// effect 63", #3396) forces his overlay state to 1 for the draw; plain at once as he strikes,
+/// shoots or casts.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
