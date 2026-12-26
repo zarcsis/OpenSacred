@@ -567,11 +567,12 @@ pub(super) fn set_values(world: &mut bevy::prelude::World, values: &[(String, us
 /// Gives the creature `entity`, in the world, the level of a `SetNPCState`'s or a
 /// `SetGroupState`'s `0x1F`, `tag`, as the original's records give it to one in the world
 /// (`0x461540` at `0x46213D`; docs/re/spawning.md, "`SetNPCState`'s level"; #2894, #2966): 1000
-/// makes it a boss of the marker level 1, levelled by the hero at once where it is hostile to
-/// the hero, as one made so is (`fight::Rank::level`, docs/decisions/fight.md, "Bosses and
-/// champions levelled when made"), else at its first fight (`fight::Unfought`); any other level
-/// as the level's setter takes it, scaled and held
-/// (`opensacred_rules::fight::tagged_level`); its values made anew at it, its items as they are.
+/// makes it a boss of the marker level 1 (clearing `mind.fled`), levelled by the hero at once
+/// with its items remade where it is hostile to the hero, as one made so is (`fight::Rank::level`,
+/// docs/decisions/fight.md, "Bosses and champions levelled when made"), else waiting for its first
+/// fight (`fight::Unfought`); any other level as the level's setter takes it for its current rank
+/// and `big` flag (`opensacred_rules::fight::Rank::tagged`); its values made anew at it, its items
+/// as they are.
 pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag: u32) {
     if tag == 0 {
         return;
@@ -598,14 +599,14 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
                 Has<Dies>,
             ),
             (&mut fight::Health, &mut fight::Combat),
-            (&Arms, &mut Npc),
+            (&mut Arms, &mut Npc),
             (&mut fight::Ranked, Option<&crate::effects::Effects>),
         )>();
         let Ok((
             transform,
             (mind, stashed, corpse, dead),
             (mut health, mut combat),
-            (arms, mut npc),
+            (mut arms, mut npc),
             (mut ranked, effects),
         )) = creatures.get_mut(world, entity)
         else {
@@ -617,32 +618,53 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
         else {
             return;
         };
-        let values = npcs
-            .values
-            .get(&sector_of(transform.translation))
-            .copied()
-            .unwrap_or_default();
+        let sector_values = npcs.values.get(&sector_of(transform.translation)).copied();
         let boss = tag == fight::BOSS_TAG;
         let waits = boss && !minds::hostile_to_heroes(mind.side, mind.creature);
         let (rank, grade) = if boss {
             let rank = fight::Rank::Boss;
             let grade = if waits {
+                mind.unlevelled();
                 1
             } else {
                 mind.levelled();
-                rank.level(1, (hero, time), &values, mind.big, rules)
+                let values = sector_values.unwrap_or_default();
+                let grade = rank.level(1, (hero, time), &values, mind.big, rules);
+                let here = transform.translation;
+                let (x, y) = paths::cell_of(here.x, here.z);
+                let mut dice = spawning::Rng::of(
+                    u32::try_from(x).unwrap_or(0),
+                    u32::try_from(y).unwrap_or(0),
+                    usize::try_from(mind.creature).unwrap_or(0),
+                );
+                for (held, values) in &mut arms.holding {
+                    *values = npcs.items.make_or_kept(
+                        held.item,
+                        grade,
+                        (rules.difficulty(), 0),
+                        &mut dice,
+                    );
+                }
+                for (item, _, values) in &mut arms.worn {
+                    *values =
+                        npcs.items
+                            .make_or_kept(*item, grade, (rules.difficulty(), 0), &mut dice);
+                }
+                grade
             };
             (rank, grade)
         } else {
             let horse = mind.class == HORSES_CLASS;
-            let grade = opensacred_rules::fight::tagged_level(
-                tag,
-                Some(&values),
-                mind.creature,
-                horse,
-                rules,
-            )
-            .unwrap_or(health.level);
+            let grade = ranked
+                .0
+                .tagged(
+                    tag,
+                    sector_values.as_ref(),
+                    mind.creature,
+                    (horse, mind.big),
+                    rules,
+                )
+                .unwrap_or(health.level);
             (ranked.0, grade)
         };
         ranked.0 = rank;
@@ -651,7 +673,7 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
             grade,
             rank,
             (mind, &mut *health, &mut *combat, &mut *npc),
-            arms,
+            &arms,
             rules,
             &effects
                 .map(crate::effects::Effects::list)
@@ -668,6 +690,8 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
         made.insert(regenerates);
         if waits {
             made.insert(fight::Unfought { big });
+        } else if boss {
+            made.remove::<(fight::Unfought, fight::Points)>();
         }
         bevy::log::info!(
             "npcs: the scripts set {entity}, a {creature} of level {from}, to {grade} as a \

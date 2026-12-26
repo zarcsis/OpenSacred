@@ -66,12 +66,13 @@ pub(super) fn averaged(n: u32, dice: &mut impl Dice) -> u32 {
 /// The level that a fill's creature of type `creature`, a horse or not, takes from its run's,
 /// `level` ([`fill_level`]; `0x47E7C0`): one or two more on a dungeon's sector, `dungeon`, by a
 /// roll of its own (`rand() % 2`, #570), then as the level's setter holds it as `FillSector`
-/// sets it ([`held_level`]), at most the highest of its sector's levels, `values`. A boss's
-/// or a champion's is its rank's instead ([`Rank::level`]), which rolls nothing here.
+/// sets it ([`held_level`]), at most the highest of its sector's levels, `values` (`None` when
+/// its sector has no `SpawnValues`). A boss's or a champion's is its rank's instead
+/// ([`Rank::level`]), which rolls nothing here.
 pub fn filled_level(
     level: u32,
     dungeon: bool,
-    values: &SpawnValues,
+    values: Option<&SpawnValues>,
     (creature, horse): (u32, bool),
     rules: &Rules,
     dice: &mut impl Dice,
@@ -81,7 +82,7 @@ pub fn filled_level(
     } else {
         level
     };
-    held_level(level, Some(values), creature, horse, rules)
+    held_level(level, values, creature, horse, rules)
 }
 
 /// What raises the level of a creature that `CreateNPC` makes once its sector's levels hold it
@@ -144,13 +145,13 @@ pub(super) const HORSES_MOST: u32 = 250;
 
 /// The level that the level's setter (`0x564D60`, docs/re/spawning.md, "The level's setter")
 /// leaves a creature of type `creature`, a horse or not, set to `level` without its scaling, as
-/// `CreateNPC` and the creature maker set it (`0x48475B`, `0x549500`), and with it on bronze,
-/// where the scaling keeps it: a horse's at most 250 (`0x4266F0`); any other's at most the
-/// highest level of its sector, `values`, plus the difficulty's `LevelKap` (0 on bronze), or
-/// that addition alone where the sector has no highest, 300 for the type 701: 0 on bronze in a
-/// sector without levels, as the original leaves it (#2870). A boss's or a champion's hold, raised
-/// by `LevelUpBoss` or `LevelUpChamp` and
-/// none for a big type, is [`Rank::level`]'s: the setter holds a creature before it is ranked.
+/// `CreateNPC` and `FillSector` set it (`0x48475B`, `0x47E7FE`), and with it on bronze,
+/// where the scaling keeps it: a horse's raw level at most 250 (`0x4266F0`, `0x5654EB`); any
+/// other's raised from 0 to 1 (`0x565326`–`0x565523`), then at most the highest level of its
+/// sector, `values`, plus the difficulty's `LevelKap` (0 on bronze), or that addition alone where
+/// the sector has no highest, 300 for the type 701: 0 on bronze in a sector without levels, as the
+/// original leaves it (#2870). A boss's or a champion's hold, raised by `LevelUpBoss` or
+/// `LevelUpChamp` and none for a big type, is [`Rank::held`]'s.
 pub fn held_level(
     level: u32,
     values: Option<&SpawnValues>,
@@ -161,7 +162,7 @@ pub fn held_level(
     if horse {
         return level.min(HORSES_MOST);
     }
-    level.min(most_level(values, creature, rules))
+    level.max(1).min(most_level(values, creature, rules))
 }
 
 /// The highest level that the level's setter leaves a creature of type `creature` that is no
@@ -170,7 +171,9 @@ pub(super) fn most_level(values: Option<&SpawnValues>, creature: u32, rules: &Ru
     if creature == AT_MOST_300 {
         300
     } else {
-        values.map_or(0, |values| values.highest) + rules.ranks.cap
+        values
+            .map_or(0, |values| values.highest)
+            .saturating_add(rules.ranks.cap)
     }
 }
 
@@ -178,10 +181,9 @@ pub(super) fn most_level(values: Option<&SpawnValues>, creature: u32, rules: &Ru
 /// `0x1F`, `tag` (`0x482510`, from `0x4843C2`; docs/re/spawning.md, "`CreateNPC`'s level"), or none
 /// for 0, a record without one, whose creature takes [`scripted_level`]'s. For [`BOSS_TAG`], a
 /// boss's marker level 1 ([`Rank::of_tag`]), which [`Rank::level`] then levels as a fill's boss.
-/// For any other, that level as the level's setter takes it, without the hero's, the sector's
-/// lowest or the survival counter: raised by the difficulty's `OffLevel`, through its scaling of
-/// the levels with a survival counter of 0, both of which keep it on bronze, then held
-/// ([`held_level`], `0x564D60`).
+/// For a horse, the raw tag level up to 250 unscaled on every difficulty (`0x5654EB`).
+/// For any other, that level raised by `OffLevel`, scaled by `0x552230` with no time played, and
+/// held ([`held_level`], `0x564D60`).
 pub fn tagged_level(
     tag: u32,
     values: Option<&SpawnValues>,
@@ -189,17 +191,7 @@ pub fn tagged_level(
     horse: bool,
     rules: &Rules,
 ) -> Option<u32> {
-    match tag {
-        0 => None,
-        BOSS_TAG => Some(1),
-        level => Some(held_level(
-            played_level(level + rules.ranks.off, Played::default(), rules),
-            values,
-            creature,
-            horse,
-            rules,
-        )),
-    }
+    Rank::Common.tagged(tag, values, creature, (horse, false), rules)
 }
 
 /// The level that the hero of level `hero` gives a follower of its hire, of rank `rank` and type
@@ -421,4 +413,137 @@ pub(super) fn health_spent(
     )]
     let most = (most * factor).floor() as u32;
     most
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spawning::Rng;
+
+    #[test]
+    fn level_setter_floor_missing_values_and_difficulty_tagging() {
+        let bronze = Rules::default();
+        let mut silver = Rules::at(None, Difficulty::Silver);
+        silver.ranks.off = 0;
+        silver.ranks.cap = 50;
+        silver.scale = [1.0, 9.0];
+        let mut gold = Rules::at(None, Difficulty::Gold);
+        gold.ranks.off = 35;
+        gold.ranks.cap = 120;
+        gold.scale = [3.0, 14.0];
+        let mut niobium = Rules::at(None, Difficulty::Niobium);
+        niobium.ranks.off = 128;
+        niobium.ranks.cap = 250;
+        niobium.scale = [8.0, 25.0];
+
+        let start = SpawnValues {
+            density: 50,
+            lowest: 1,
+            highest: 4,
+        };
+        let band = SpawnValues {
+            density: 50,
+            lowest: 6,
+            highest: 10,
+        };
+        let wolf = (568, false);
+        let mut rng = Rng::of(48, 39, 0);
+
+        // Missing `SpawnValues` (`None`) caps at `LevelKap` alone; `u32::MAX` never overflows.
+        assert_eq!(filled_level(40, false, None, wolf, &bronze, &mut rng), 0);
+        assert_eq!(filled_level(80, false, None, wolf, &silver, &mut rng), 50);
+        assert_eq!(
+            filled_level(
+                80,
+                false,
+                Some(&SpawnValues::default()),
+                wolf,
+                &silver,
+                &mut rng
+            ),
+            80
+        );
+        assert_eq!(Rank::Boss.held(100, None, 689, false, &bronze), 2);
+        assert_eq!(Rank::Boss.held(100, None, 689, false, &silver), 52);
+        assert_eq!(
+            Rank::Boss.held(100, Some(&SpawnValues::default()), 689, false, &silver),
+            100
+        );
+        assert_eq!(
+            held_level(100, Some(&SpawnValues::default()), 295, false, &silver),
+            100
+        );
+
+        // `0x564D60` raises 0 to 1 before the sector hold for common/levelled non-horses, leaving
+        // 0 in a bronze sector without `SpawnValues` and leaving horses/bosses/champions at 0.
+        assert_eq!(held_level(0, Some(&start), 295, false, &bronze), 1);
+        assert_eq!(held_level(0, None, 295, false, &bronze), 0);
+        assert_eq!(held_level(0, None, 295, false, &silver), 1);
+        assert_eq!(held_level(0, Some(&start), 554, true, &bronze), 0);
+        assert_eq!(Rank::Common.held(0, Some(&start), 295, false, &bronze), 1);
+        assert_eq!(Rank::Levelled.held(0, Some(&start), 343, false, &bronze), 1);
+        assert_eq!(Rank::Boss.held(0, Some(&start), 689, false, &bronze), 0);
+        assert_eq!(Rank::Champion.held(0, Some(&start), 76, false, &bronze), 0);
+
+        // Tagged horses keep their raw tag level up to 250 unscaled on Silver–Niobium (`0x5654EB`).
+        assert_eq!(tagged_level(10, Some(&start), 554, true, &silver), Some(10));
+        assert_eq!(tagged_level(10, Some(&start), 554, true, &gold), Some(10));
+        assert_eq!(
+            tagged_level(10, Some(&start), 554, true, &niobium),
+            Some(10)
+        );
+        assert_eq!(tagged_level(300, Some(&start), 554, true, &gold), Some(250));
+
+        // `Rank::tagged` (`0x46213D` -> `0x564D60(tag, 0, 0)`): a boss or champion passed tag `1`
+        // skips difficulty scaling and holds with `LevelUpBoss`/`LevelUpChamp` (or uncapped when
+        // `big`); non-1 tags scale, and common/levelled creatures scale tag `1`.
+        assert_eq!(
+            Rank::Boss.tagged(0, Some(&band), 689, (false, false), &silver),
+            None
+        );
+        assert_eq!(
+            Rank::Boss.tagged(BOSS_TAG, Some(&band), 689, (false, false), &silver),
+            Some(1)
+        );
+        assert_eq!(
+            Rank::Boss.tagged(1, Some(&band), 689, (false, false), &silver),
+            Some(1)
+        );
+        assert_eq!(
+            Rank::Champion.tagged(1, Some(&band), 76, (false, false), &silver),
+            Some(1)
+        );
+        assert_eq!(
+            Rank::Common.tagged(1, Some(&band), 295, (false, false), &silver),
+            Some(2)
+        );
+        assert_eq!(
+            Rank::Levelled.tagged(1, Some(&band), 343, (false, false), &silver),
+            Some(2)
+        );
+        assert_eq!(
+            Rank::Boss.tagged(2, Some(&band), 689, (false, false), &silver),
+            Some(3)
+        );
+        assert_eq!(
+            Rank::Boss.tagged(20, Some(&band), 689, (false, false), &bronze),
+            Some(12)
+        );
+        assert_eq!(
+            Rank::Boss.tagged(20, Some(&band), 689, (false, true), &bronze),
+            Some(20)
+        );
+        assert_eq!(
+            Rank::Common.tagged(2, Some(&band), 295, (false, false), &gold),
+            Some(45)
+        );
+        assert_eq!(
+            Rank::Boss.tagged(10, None, 689, (false, false), &bronze),
+            Some(2)
+        );
+        assert_eq!(
+            Rank::Common.tagged(80, None, 295, (false, false), &silver),
+            Some(50)
+        );
+    }
 }

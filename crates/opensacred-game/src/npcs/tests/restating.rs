@@ -456,3 +456,244 @@ fn script_records_applies_play_time_level_home_and_trades_to_in_world_entity() {
         Some(fight::Rank::Boss)
     );
 }
+
+#[test]
+fn state_level_clears_fled_remakes_hostile_boss_items_and_honours_rank_big_and_missing_values() {
+    let make_modifier = |slot: u32, dmg: u32, res: u32| {
+        let mut words = vec![0_u32; 53];
+        words[0] = slot;
+        words[5] = 1;
+        words[6] = 50;
+        words[8..11].copy_from_slice(&[100, dmg, dmg]);
+        words[20..23].copy_from_slice(&[100, res, res]);
+        opensacred_data::tables::WeaponModifier {
+            words,
+            entries: Vec::new(),
+        }
+    };
+    let sword = 1729_u32;
+    let armour = 1400_u32;
+    let templates = fight::Templates::new(
+        &[make_modifier(sword, 30, 0), make_modifier(armour, 0, 20)],
+        &[],
+    );
+    let mut rng = spawning::Rng::of(1, 2, 3);
+    let sword_l1 = templates.make_or_kept(
+        sword,
+        1,
+        (opensacred_rules::drops::Difficulty::Bronze, 0),
+        &mut rng,
+    );
+    let armour_l1 = templates.make_or_kept(
+        armour,
+        1,
+        (opensacred_rules::drops::Difficulty::Bronze, 0),
+        &mut rng,
+    );
+
+    let mut npcs = bare_npcs();
+    npcs.items = templates;
+    npcs.values.insert(
+        (0, 0),
+        spawning::SpawnValues {
+            density: 50,
+            lowest: 1,
+            highest: 10,
+        },
+    );
+
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(npcs)
+        .init_resource::<fight::Experience>()
+        .insert_resource(drops::Survival::default());
+    app.world_mut().resource_mut::<fight::Experience>().level = 20;
+
+    let spawn_npc = |world: &mut bevy::prelude::World,
+                     pos: Vec3,
+                     side: u8,
+                     rank: fight::Rank,
+                     big: bool,
+                     fled: bool,
+                     with_items: bool| {
+        let mut mind = ai::Mind::new(pos, 0x1, (false, true), None, [70.0, 140.0], (76, 2));
+        mind.side = side;
+        mind.big = big;
+        if fled {
+            mind.levelled();
+        }
+        let arms = Arms {
+            base: fight::Base::default(),
+            plain: false,
+            model: String::new(),
+            holding: if with_items {
+                vec![(
+                    InHand {
+                        item: sword,
+                        category: WEAPON,
+                        kind: Some(1),
+                        hand: Hand::Right,
+                    },
+                    sword_l1,
+                )]
+            } else {
+                Vec::new()
+            },
+            worn: if with_items {
+                vec![(armour, 6, armour_l1)]
+            } else {
+                Vec::new()
+            },
+            mounted: false,
+            horse_pace: None,
+        };
+        world
+            .spawn((
+                Transform::from_translation(pos),
+                mind,
+                fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                fight::Combat(opensacred_rules::fight::Combat {
+                    attack: 10.0,
+                    defence: 10.0,
+                    damage: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+                    resistance: [0.0; 4],
+                    damping: [0; 4],
+                    speed: 100.0,
+                    pace: 100.0,
+                    multipliers: [1.0; 4],
+                    resistance_factors: [1.0; 4],
+                    spells: [1.0; 4],
+                    cast: opensacred_rules::fight::CAST_SPEED,
+                    attributes: [0.0; 6],
+                    attack_factor: 1.0,
+                    defence_factor: 1.0,
+                    attack_base: 10.0,
+                    defence_base: 10.0,
+                }),
+                fight::Ranked(rank),
+                arms,
+                Npc::for_test(),
+            ))
+            .id()
+    };
+
+    // 1. Peaceful `SetNPCState(1000)` clears `mind.fled` and marks `Unfought`.
+    let peaceful = spawn_npc(
+        app.world_mut(),
+        iso::ground(10.5, 10.5),
+        0,
+        fight::Rank::Common,
+        false,
+        true,
+        false,
+    );
+    state_level(app.world_mut(), peaceful, fight::BOSS_TAG);
+    assert!(!app.world().get::<ai::Mind>(peaceful).unwrap().fled());
+    assert_eq!(app.world().get::<fight::Health>(peaceful).unwrap().level, 1);
+    assert!(app.world().get::<fight::Unfought>(peaceful).is_some());
+
+    // 2. Hostile `SetNPCState(1000)` levels immediately (sector cap 10 + LevelUpBoss 2 = 12) and
+    // remakes held and worn items at the new grade.
+    let hostile = spawn_npc(
+        app.world_mut(),
+        iso::ground(10.5, 10.5),
+        2,
+        fight::Rank::Common,
+        false,
+        false,
+        true,
+    );
+    state_level(app.world_mut(), hostile, fight::BOSS_TAG);
+    assert!(app.world().get::<ai::Mind>(hostile).unwrap().fled());
+    assert_eq!(app.world().get::<fight::Health>(hostile).unwrap().level, 12);
+    assert!(app.world().get::<fight::Unfought>(hostile).is_none());
+    let remade_arms = app.world().get::<Arms>(hostile).unwrap();
+    assert!(remade_arms.holding[0].1.unwrap().damage[0][1] > sword_l1.unwrap().damage[0][1]);
+    assert!(remade_arms.worn[0].2.unwrap().resistance[0] > armour_l1.unwrap().resistance[0]);
+
+    // 3. Non-1000 `SetNPCState` on an existing `Rank::Boss`: non-big caps at `10 + LevelUpBoss`,
+    // big is uncapped; and on Silver, tag `1` keeps `1` for a boss.
+    let boss_capped = spawn_npc(
+        app.world_mut(),
+        iso::ground(10.5, 10.5),
+        2,
+        fight::Rank::Boss,
+        false,
+        false,
+        false,
+    );
+    let boss_big = spawn_npc(
+        app.world_mut(),
+        iso::ground(10.5, 10.5),
+        2,
+        fight::Rank::Boss,
+        true,
+        false,
+        false,
+    );
+    state_level(app.world_mut(), boss_capped, 20);
+    state_level(app.world_mut(), boss_big, 20);
+    assert_eq!(
+        app.world().get::<fight::Health>(boss_capped).unwrap().level,
+        12
+    );
+    assert_eq!(
+        app.world().get::<fight::Health>(boss_big).unwrap().level,
+        20
+    );
+
+    // Switch to Silver (`cap = 50, scale = [1, 9]`) and check both boss tag 1 and missing sector.
+    {
+        let mut image = vec![0_u32; 24];
+        let ints = |image: &mut Vec<u32>, at: usize, values: [i32; 6]| {
+            for (i, value) in values.into_iter().enumerate() {
+                image[at + i] = u32::from_ne_bytes(value.to_ne_bytes());
+            }
+        };
+        let row = |name: &str, offset: u16| opensacred_data::tables::BalanceVariable {
+            name: name.to_owned(),
+            offset,
+            value: opensacred_data::tables::BalanceValue::I32(0),
+        };
+        ints(&mut image, 0, [1, 3, 5, 8, 0, 0]);
+        ints(&mut image, 6, [9, 14, 19, 25, 0, 0]);
+        ints(&mut image, 12, [50, 120, 190, 250, 0, 0]);
+        ints(&mut image, 18, [0, 35, 70, 128, 0, 0]);
+        let balance = opensacred_data::tables::Balance {
+            variables: vec![
+                row("BaseOffLevel", 0),
+                row("OffLevelProz", 24),
+                row("LevelKap", 48),
+                row("OffLevel", 72),
+            ],
+            image,
+            ..opensacred_data::tables::Balance::default()
+        };
+        let mut npcs = app.world_mut().resource_mut::<Npcs>();
+        npcs.fight = fight::Rules(opensacred_rules::fight::Rules::at(
+            Some(&balance),
+            opensacred_rules::drops::Difficulty::Silver,
+        ));
+    }
+    state_level(app.world_mut(), boss_capped, 1);
+    assert_eq!(
+        app.world().get::<fight::Health>(boss_capped).unwrap().level,
+        1
+    );
+    // Sector `(5, 5)` is absent from `npcs.values`: no overflow, capped at Silver `LevelKap` (50).
+    let away = spawn_npc(
+        app.world_mut(),
+        iso::ground(330.5, 330.5),
+        2,
+        fight::Rank::Common,
+        false,
+        false,
+        false,
+    );
+    state_level(app.world_mut(), away, 80);
+    assert_eq!(app.world().get::<fight::Health>(away).unwrap().level, 50);
+}

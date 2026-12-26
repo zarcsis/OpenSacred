@@ -27,7 +27,7 @@ pub(super) fn black_rider(
     commands: &mut Commands,
     (npcs, streamer): (&mut Npcs, &mut Streamer),
     (at, cell, heading, horse): ((u32, u32), (u32, u32), f32, Entity),
-    (shared, values, rng): (u32, &spawning::SpawnValues, &mut spawning::Rng),
+    (shared, values, rng): (u32, Option<&spawning::SpawnValues>, &mut spawning::Rng),
     (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
 ) {
     let Some(mut rider) = npcs.templates.get(&minds::BLACK_RIDER).cloned() else {
@@ -67,7 +67,7 @@ pub(super) fn black_rider(
     rider.rides = true;
     rider.bronze_arms = true;
     let big = rider.creature.1 & crowd::BIG != 0;
-    let level = fight::Rank::Boss.held(shared, Some(values), minds::BLACK_RIDER, big, &npcs.fight);
+    let level = fight::Rank::Boss.held(shared, values, minds::BLACK_RIDER, big, &npcs.fight);
     let entity = spawn(
         commands,
         &rider,

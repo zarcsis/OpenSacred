@@ -4549,20 +4549,29 @@ fn a_fills_creature_takes_its_runs_level_one_or_two_more_in_a_dungeon_held_at_th
     };
     let mut rng = Rng::of(48, 39, 0);
     let wolf = (568, false);
-    assert_eq!(filled_level(25, false, &west, wolf, &rules, &mut rng), 25);
-    // Held at the highest by the level's setter (#562), but a horse.
-    assert_eq!(filled_level(43, false, &west, wolf, &rules, &mut rng), 38);
     assert_eq!(
-        filled_level(43, false, &west, (554, true), &rules, &mut rng),
+        filled_level(25, false, Some(&west), wolf, &rules, &mut rng),
+        25
+    );
+    // Held at the highest by the level's setter (#562), but a horse.
+    assert_eq!(
+        filled_level(43, false, Some(&west), wolf, &rules, &mut rng),
+        38
+    );
+    assert_eq!(
+        filled_level(43, false, Some(&west), (554, true), &rules, &mut rng),
         43
     );
     // In a dungeon one or two more, a roll each (#570), held there too.
     let dungeon: Vec<u32> = (0..100)
-        .map(|_| filled_level(25, true, &west, wolf, &rules, &mut rng))
+        .map(|_| filled_level(25, true, Some(&west), wolf, &rules, &mut rng))
         .collect();
     assert!(dungeon.contains(&26) && dungeon.contains(&27));
     assert!(dungeon.iter().all(|level| (26..=27).contains(level)));
-    assert_eq!(filled_level(38, true, &west, wolf, &rules, &mut rng), 38);
+    assert_eq!(
+        filled_level(38, true, Some(&west), wolf, &rules, &mut rng),
+        38
+    );
 }
 
 #[test]

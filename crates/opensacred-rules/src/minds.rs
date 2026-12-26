@@ -3192,6 +3192,13 @@ impl Mind {
         self.fled = true;
     }
 
+    /// Clears the fled mark (`+0x1F4` bit `0x200`) when `SetNPCState` (`0x46213D`) sets a
+    /// creature's level tag to `1000`, so its first fight levels it (`0x550E50`;
+    /// docs/re/spawning.md, "`SetNPCState`'s level").
+    pub fn unlevelled(&mut self) {
+        self.fled = false;
+    }
+
     /// Split by a hero's bonus 846, or made of the split, it splits no more (`+0x1FC` bit 2) and
     /// counts as fled (`+0x1F4` bit `0x200`, `0x56F1C9`–`0x56F259`; docs/re/fight.md, "The rare
     /// effects"), so that it neither flees wounded nor backs off at range until it leaves its
