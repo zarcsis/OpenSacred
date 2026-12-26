@@ -3690,3 +3690,72 @@ fn drops_with_random_runes_handles_doll_anducar_and_anducar_demon_boss_specials(
             .any(|t| !t.treasure && t.dropped.item == TREASURE_GOLD)
     );
 }
+
+#[test]
+fn catalogue_choose_compares_template_word_40_unsigned() {
+    use opensacred_data::tables::{Item, Weapon, WeaponModifier};
+    let make_item = |slot: u32| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: "SWORD.GRN".into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, 5 << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let make_weapon = |id: u32| Weapon {
+        id,
+        parent: 0,
+        name: String::new(),
+        floats_00: [0.0; 5],
+        bytes_14: [0; 4],
+        float_18: 0.0,
+        bytes_1c: [0; 8],
+        words_84: vec![0; 20],
+    };
+    let make_tpl = |id: u32, w40: u32| {
+        let mut words = vec![0_u32; 53];
+        words[0] = id;
+        words[5] = 1;
+        words[40] = w40;
+        WeaponModifier {
+            words,
+            entries: Vec::new(),
+        }
+    };
+    let items = [make_item(1712), make_item(1713), make_item(1714)];
+    let weapons = [make_weapon(1712), make_weapon(1713), make_weapon(1714)];
+    let templates = Templates::new(
+        &[
+            make_tpl(1712, u32::MAX),
+            make_tpl(1713, 0x8000_0000),
+            make_tpl(1714, 14),
+        ],
+        &weapons,
+    );
+    assert_eq!(templates.looked_up(1712), Some([0, 0, i64::from(u32::MAX)]));
+    assert_eq!(
+        templates.looked_up(1713),
+        Some([0, 0, i64::from(0x8000_0000_u32)])
+    );
+    let cat = Catalogue::new(&items, &weapons, &[], &templates);
+    let wanted = Wanted {
+        category: 5,
+        level: 20,
+        class: 0,
+        loose: true,
+        quality: 14,
+        kind: None,
+    };
+    // Only `1714` (word 40 == 14 <= 14) passes; `u32::MAX` and `0x8000_0000` are rejected unsigned.
+    assert_eq!(
+        cat.choose(wanted, &Hero::default(), &mut Rng::of(1, 2, 3)),
+        Some(1714)
+    );
+}
