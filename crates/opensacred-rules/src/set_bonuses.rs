@@ -381,7 +381,7 @@ impl Worn {
         let mut worn = Self::of(pieces);
         worn.filled = masks
             .into_iter()
-            .filter(|&(_, mask)| mask & FILLED == FILLED)
+            .filter(|&(_, mask)| mask == FILLED)
             .map(|(set, _)| set)
             .collect();
         worn
@@ -715,6 +715,14 @@ pub const NO_POISON: u32 = 0x10;
 /// wearer refuses a knock-back in two cases of three (`0x55D260`'s query `0x50`;
 /// docs/re/sets.md §5, #3437).
 pub const STEADY: u32 = 0x1000;
+/// The divisor of `rand() % 3 != 0` in `0x55D260`'s query `0x50` for [`STEADY`].
+const KNOCK_FACES: u32 = 3;
+
+/// The whole per cent of knock-backs that [`STEADY`] refuses (`2 * 100 / 3 = 66`, `0x571710`'s
+/// `66% {K:NOSTUNN}`).
+const fn steady_chance() -> u32 {
+    (KNOCK_FACES - 1) * 100 / KNOCK_FACES
+}
 /// The stats' flag `+0x148` bit `0x400000` (set 42 at 6), by which the Vampiress's night form
 /// 1022 lasts [`night_times`] as long (`0x5128D6`; [`Stats::night_form_times`], #3136).
 pub const LONGER_NIGHT: u32 = 0x40_0000;
@@ -1107,9 +1115,9 @@ impl Stats {
     }
 
     /// Whether the wearer refuses a knock-back of the roll `roll` (`rand()`): its flag [`STEADY`]
-    /// and the roll's rest of 3 not 0.
+    /// and the roll's rest of [`KNOCK_FACES`] not 0.
     pub fn refuses_knock(&self, roll: u32) -> bool {
-        self.flags & STEADY != 0 && !roll.is_multiple_of(3)
+        self.flags & STEADY != 0 && !roll.is_multiple_of(KNOCK_FACES)
     }
 
     /// Whether the wearer's strikes mark their creatures for the breath's fires to spare: its
@@ -1558,24 +1566,48 @@ pub enum Told {
     Potions(f32),
     /// The wearer's steps leaving small fires ([`Reader::FierySteps`]).
     FierySteps,
+    /// The wearer's teleport at a creature sending that creature away ([`SENDS_AWAY`]).
+    SendsAway,
+    /// The weather snowing while worn ([`SNOWS`]).
+    Snows,
+    /// Poisons other than cures refused ([`NO_POISON`]).
+    NoPoison,
+    /// The per cent of enemy holds turned away ([`UNCAGED`], `crate::casts::turned_hold_chance`).
+    Uncaged(u32),
+    /// The per cent of knock-backs refused ([`STEADY`], [`Stats::refuses_knock`]).
+    Steady(u32),
+    /// The Gladiator's 1015 bonus kept while worn ([`KEEPS_BOON`]).
+    KeepsBoon,
+    /// Strikes marking creatures with effect 38 ([`MARKS_FOR_FIRE`]).
+    MarksForFire,
+    /// The Mage's mana spring kept while worn ([`SPRING_FLAG`]).
+    KeepsSpring,
 }
 
 /// The lines of the set `set` of `worn` on the difficulty `difficulty`, in the order of the pieces
 /// they ask, a count's bonuses before its readers': each bonus of [`TABLE`] reached, valued as
 /// [`stats`] values it; the six sets' flag of the whole damage as its share more, none on bronze,
-/// where `D` changes nothing; no line of a flag whose readers the game does not follow, or whose
-/// reader changes nothing; and each reader of [`READERS`] reached; to a wearer in its night form
-/// or not (`night`).
+/// where `D` changes nothing (set 39's snow line before it on every difficulty); no line of a flag
+/// whose reader changes nothing or that [`READERS`] tells; and each reader of [`READERS`] reached;
+/// to a wearer in its night form or not (`night`).
 pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<Told> {
     let d = factor(difficulty);
     let bonuses = worn
         .reached()
         .filter(|entry| entry.set == set)
-        .filter_map(|entry| {
+        .flat_map(|entry| {
+            let mut out = [None, None];
             let line = match valued(entry.gives, d, night) {
                 Bonus::Flag(bit) if bit & WHOLE_DAMAGE != 0 => {
-                    (d > 1.0).then_some(Told::WholeDamage(d - 1.0))?
+                    out[0] = (bit == SNOWS).then_some((entry.pieces, Told::Snows));
+                    out[1] = (d > 1.0).then_some((entry.pieces, Told::WholeDamage(d - 1.0)));
+                    return out.into_iter().flatten();
                 }
+                Bonus::Flag(SENDS_AWAY) => Told::SendsAway,
+                Bonus::Flag(NO_POISON) => Told::NoPoison,
+                Bonus::Flag(UNCAGED) => Told::Uncaged(crate::casts::turned_hold_chance()),
+                Bonus::Flag(STEADY) => Told::Steady(steady_chance()),
+                Bonus::Flag(KEEPS_BOON) => Told::KeepsBoon,
                 Bonus::Flag(STUNS) => Told::Stun(stun_term(entry.set) * d),
                 Bonus::Flag(WARDS) => Told::MagicDefence(ward_term(entry.set) * d),
                 Bonus::Flag(PIERCES) => Told::Pierces,
@@ -1595,12 +1627,15 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(FASTER) => {
                     Told::FasterCap(crate::fight::SPEED_MOST_FASTER - crate::fight::SPEED_MOST)
                 }
-                // A flag whose readers the game does not follow, or whose reader changes
-                // nothing, has no line (#1737's rule).
-                Bonus::Flag(_) | Bonus::CreatureFlag(_) => return None,
+                Bonus::CreatureFlag(MARKS_FOR_FIRE) => Told::MarksForFire,
+                Bonus::CreatureFlag(SPRING_FLAG) => Told::KeepsSpring,
+                // Dead flags (`0x2000` `TIERSCHRECK`) and flags told via `READERS`
+                // (`0x200_0000`, `Reader::Exorcist`) emit no line here.
+                Bonus::Flag(_) | Bonus::CreatureFlag(_) => return out.into_iter().flatten(),
                 bonus => Told::Bonus(bonus),
             };
-            Some((entry.pieces, line))
+            out[0] = Some((entry.pieces, line));
+            out.into_iter().flatten()
         });
     let readers = worn.reads().filter(|read| read.set == set).map(|read| {
         let line = match read.reads {

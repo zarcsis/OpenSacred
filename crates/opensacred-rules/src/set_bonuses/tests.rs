@@ -172,17 +172,36 @@ fn the_list_tells_the_bonuses_reached_as_they_are_applied() {
 
 #[test]
 fn the_whole_damage_and_the_survival_tell_their_shares() {
-    // Set 39 at 6: the whole damage's line none on bronze, +134 % on niobium.
+    // Set 39 at 6: snow alone on bronze, snow before whole damage (+134 %) on niobium.
     let worn = wearing(39, 6);
+    let bronze = told(39, &worn, Difficulty::Bronze, false);
+    assert!(bronze.contains(&Told::Snows));
     assert!(
-        !told(39, &worn, Difficulty::Bronze, false)
+        !bronze
             .iter()
             .any(|line| matches!(line, Told::WholeDamage(_)))
     );
+    let silver = told(39, &worn, Difficulty::Silver, false);
+    let snow_pos = silver
+        .iter()
+        .position(|line| matches!(line, Told::Snows))
+        .expect("set 39@6 emits Snows on Silver");
+    let damage_pos = silver
+        .iter()
+        .position(|line| matches!(line, Told::WholeDamage(share) if close(*share, 0.34)))
+        .expect("set 39@6 emits WholeDamage(0.34) on Silver");
+    assert!(snow_pos < damage_pos);
     assert!(matches!(
         told(39, &worn, Difficulty::Niobium, false).last(),
         Some(&Told::WholeDamage(share)) if close(share, 1.34)
     ));
+    // Set 41 at 6 (another WHOLE_DAMAGE bit, not SNOWS): no Snows line, WholeDamage above Bronze.
+    assert!(!told(41, &wearing(41, 6), Difficulty::Silver, false).contains(&Told::Snows));
+    assert!(
+        !told(41, &wearing(41, 6), Difficulty::Bronze, false)
+            .iter()
+            .any(|line| matches!(line, Told::WholeDamage(_)))
+    );
     // Set 28's survival bonus last, from the six pieces the stats add it at.
     assert!(matches!(
         told(28, &wearing(28, 6), Difficulty::Gold, false).last(),
@@ -445,13 +464,66 @@ fn the_pieces_in_sockets_count_and_fill_their_sets_sockets() {
     ]);
     assert_eq!(none.count(60), 4);
     assert!(!stats(&none, Difficulty::Bronze, false).binds());
-    // A fourth socket's piece counts, and takes nothing from the three.
+    // A fourth socket's piece counts toward the piece count, and sets bit 3 so the mask
+    // (`0xF`) fails sets 60–65's exact equality test with `FILLED` (7).
     let four = Worn::of_items([(
         (7000, 60),
         vec![(7002, 60), (7003, 60), (7004, 60), (7005, 60)],
     )]);
     assert_eq!(four.count(60), 5);
-    assert!(stats(&four, Difficulty::Bronze, false).binds());
+    assert!(!stats(&four, Difficulty::Bronze, false).binds());
+}
+
+#[test]
+fn every_implemented_set_flag_is_told() {
+    assert!(told(46, &wearing(46, 5), Difficulty::Bronze, false).contains(&Told::SendsAway));
+    assert!(told(56, &wearing(56, 7), Difficulty::Bronze, false).contains(&Told::NoPoison));
+    assert!(told(52, &wearing(52, 6), Difficulty::Bronze, false).contains(&Told::Uncaged(33)));
+    assert!(told(55, &wearing(55, 8), Difficulty::Bronze, false).contains(&Told::Steady(66)));
+    assert!(told(43, &wearing(43, 6), Difficulty::Bronze, false).contains(&Told::KeepsBoon));
+    assert!(told(27, &wearing(27, 6), Difficulty::Bronze, false).contains(&Told::MarksForFire));
+    assert!(told(31, &wearing(31, 5), Difficulty::Bronze, false).contains(&Told::MarksForFire));
+    assert!(told(32, &wearing(32, 7), Difficulty::Bronze, false).contains(&Told::KeepsSpring));
+    assert!(
+        told(42, &wearing(42, 5), Difficulty::Silver, false)
+            .iter()
+            .any(|line| matches!(line, Told::Stun(v) if close(*v, 0.05 * 1.34)))
+    );
+    // Every non-dead flag in TABLE emits a Told line on Silver (dead 0x2000 TIERSCHRECK and
+    // 0x200_0000 emitted via READERS::Exorcist excluded).
+    const DEAD_OR_READER: [u32; 2] = [0x2000, 0x200_0000];
+    for entry in TABLE {
+        let is_flag = match entry.gives {
+            Give::Flag(bit) | Give::FlagWhenFilled(bit) => !DEAD_OR_READER.contains(&bit),
+            Give::CreatureFlag(_) => true,
+            _ => false,
+        };
+        if !is_flag {
+            continue;
+        }
+        let filled = matches!(entry.gives, Give::FlagWhenFilled(_));
+        let before = wearing(entry.set, u32::from(entry.pieces - 1));
+        let before = if filled {
+            before.filled(entry.set)
+        } else {
+            before
+        };
+        let at = wearing(entry.set, u32::from(entry.pieces));
+        let at = if filled { at.filled(entry.set) } else { at };
+        let at_lines = told(entry.set, &at, Difficulty::Silver, false);
+        let before_lines = told(entry.set, &before, Difficulty::Silver, false);
+        let added = at_lines.len().saturating_sub(before_lines.len());
+        assert!(
+            added >= 1,
+            "flag entry {entry:?} added no Told line at {} pieces",
+            entry.pieces
+        );
+    }
+    // Dead flag 0x2000 on set 40 at 4 still emits no line.
+    assert_eq!(
+        told(40, &wearing(40, 4), Difficulty::Silver, false),
+        told(40, &wearing(40, 3), Difficulty::Silver, false)
+    );
 }
 
 #[test]
