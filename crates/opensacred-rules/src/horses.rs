@@ -523,6 +523,9 @@ mod tests {
         assert_eq!(sale(1_000), 660);
         assert_eq!(paid_for(1_000), 660);
         assert_eq!(paid_for(50), 33);
+        // Float 0.66 (`sale`) diverges by 1 gold from double 0.66 (`paid_for`) at 762,603.
+        assert_eq!(sale(762_603), 503_318);
+        assert_eq!(paid_for(762_603), 503_317);
         // Healing: a share of the price by the health missing, a quarter at most.
         assert_eq!(healing(1_102, (52, 52)), 0);
         assert_eq!(healing(1_102, (26, 52)), (1_102 / 52 * 26) / 4);

@@ -712,15 +712,10 @@ fn draw(
                     );
                 }
             }
-            // The price: the sale's 0.66 of the asking price on the trader's sheet, else the
-            // asking price, red where the gold falls short (`0x6BDE64`).
-            let (price, colour) = if opened.state == State::Sell {
-                (horses::sale(sheet.asking), YELLOW)
-            } else if sheet.asking > pack.gold {
-                (sheet.asking, RED)
-            } else {
-                (sheet.asking, YELLOW)
-            };
+            // The price: the exact gold `sell` pays on the sell sheet (docs/decisions/horses.md,
+            // "Horse trader sell sheet displays the exact gold paid"), else the asking price, red
+            // where the gold falls short (`0x6BDE64`).
+            let (price, colour) = displayed_price(opened.state, sheet.asking, pack.gold);
             write(
                 &mut commands,
                 label(said(PRICE_LABEL), colour),
@@ -1241,6 +1236,19 @@ impl Plugin for StablesPlugin {
     }
 }
 
+/// The price and colour shown on the horse window's sheet (`0x6BDE64`): on the sell sheet, the
+/// exact gold [`sell`] pays (`horses::paid_for`; docs/decisions/horses.md, "Horse trader sell
+/// sheet displays the exact gold paid"), else the asking price, red when `gold` falls short.
+fn displayed_price(state: State, asking: u32, gold: u32) -> (u32, u32) {
+    if state == State::Sell {
+        (horses::paid_for(asking), YELLOW)
+    } else if asking > gold {
+        (asking, RED)
+    } else {
+        (asking, YELLOW)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1687,6 +1695,22 @@ mod tests {
             app.world().resource::<Emptied>().0.len(),
             1,
             "buy -> sell within 500 -> rebuy must not duplicate Emptied stalls"
+        );
+    }
+
+    #[test]
+    fn sell_sheet_displays_exact_paid_for_gold_matching_sell_payout() {
+        // docs/decisions/horses.md, "Horse trader sell sheet displays the exact gold paid":
+        // at asking 762,603, `horses::sale` (float) is 503,318 while `horses::paid_for` (double)
+        // is 503,317; the sell sheet displays the exact gold `sell` pays.
+        assert_eq!(displayed_price(State::Sell, 762_603, 0), (503_317, YELLOW));
+        assert_eq!(
+            displayed_price(State::Buy, 762_603, 762_602),
+            (762_603, RED)
+        );
+        assert_eq!(
+            displayed_price(State::Buy, 762_603, 762_603),
+            (762_603, YELLOW)
         );
     }
 }
