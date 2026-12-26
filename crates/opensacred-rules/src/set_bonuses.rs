@@ -491,6 +491,13 @@ pub struct Stats {
     pub flags: u32,
     pub creature_flags: u32,
     pub specials: Vec<Special>,
+    /// Attribute bonuses (`a0` Strength, `a1` Constitution) added by worn sets strictly before
+    /// sets 33–38 (`Special::Festive`, `0x575CA3`, `0x575F32`), read before `0x57B09B` adds
+    /// items' 815–820.
+    pub festive_attributes: [f32; 2],
+    /// Strength bonus (`a0`) added by worn sets strictly before set 24 (`Special::StrengthPart`,
+    /// `0x574B61`), read before `0x57B09B` adds items' 815.
+    pub strength_part_attribute: f32,
     /// The factor of a strike's whole damage, `D`, where a bit of [`WHOLE_DAMAGE`] is set (the
     /// strike's resolution `0x56B130`, at `0x56D0C9`; the maintainer's decision keeps it, #1727).
     pub whole_damage: Option<f32>,
@@ -1466,7 +1473,18 @@ pub fn stats(worn: &Worn, difficulty: Difficulty, night: bool) -> Stats {
             Bonus::PaceTimes(times) => stats.pace_times = Some(times),
             Bonus::Flag(bit) => stats.flags |= bit,
             Bonus::CreatureFlag(bit) => stats.creature_flags |= bit,
-            Bonus::Special(special) => stats.specials.push(special),
+            Bonus::Special(special) => {
+                match special {
+                    Special::Festive => {
+                        stats.festive_attributes = [stats.attributes[0], stats.attributes[1]];
+                    }
+                    Special::StrengthPart(_) => {
+                        stats.strength_part_attribute = stats.attributes[0];
+                    }
+                    Special::ResistanceCurves | Special::RangedCurves => {}
+                }
+                stats.specials.push(special);
+            }
         }
     }
     if stats.flags & WHOLE_DAMAGE != 0 {
