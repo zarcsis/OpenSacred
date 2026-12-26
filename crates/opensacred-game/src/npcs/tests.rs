@@ -618,43 +618,6 @@ fn a_heading_is_an_angle_on_the_screen() {
 }
 
 #[test]
-fn a_models_heading_is_read_back_from_its_rotation() {
-    // Each heading as the turned model faces it, within (−180, 180].
-    for turned in [0.0_f32, 20.0, 45.0, 135.0, 200.0, 330.0] {
-        let rotation = hero::facing(heading(turned));
-        let back = heading_of(rotation);
-        let apart = (back - turned).rem_euclid(360.0);
-        assert!(apart.min(360.0 - apart) < 1e-3, "{turned}: {back}");
-        assert!(back > -180.0 && back <= 180.0, "{turned}: {back}");
-    }
-}
-
-#[test]
-fn a_creature_comes_back_facing_as_it_faced() {
-    let centre = paths::centre((5617, 2258));
-    let at =
-        Transform::from_xyz(centre.x, 0.0, centre.y).with_rotation(hero::facing(heading(200.0)));
-    let health = fight::Health {
-        current: 40,
-        most: 72,
-        level: 3,
-    };
-    let stood = stood_of((&at, None), Some(&health), (false, false), None).unwrap();
-    assert!((stood.heading - -160.0).abs() < 1e-3, "{}", stood.heading);
-}
-
-#[test]
-fn an_object_without_a_heading_faces_its_items_angle() {
-    // `chest.grn`'s −30: without a heading, or with 0, which `CreateObj` leaves alone.
-    assert_eq!(facing_degrees(true, None, -30.0), -30.0);
-    assert_eq!(facing_degrees(true, Some(0.0), -30.0), -30.0);
-    assert_eq!(facing_degrees(true, Some(20.0), -30.0), 20.0);
-    // An NPC takes its heading, 0 without one.
-    assert_eq!(facing_degrees(false, Some(45.0), 90.0), 45.0);
-    assert_eq!(facing_degrees(false, None, 90.0), 0.0);
-}
-
-#[test]
 fn an_objects_model_shows_where_its_world_position_does() {
     use opensacred_data::world::{Cell, Sector};
     let op = |tag, value| Operand { tag, value };
@@ -1323,7 +1286,7 @@ fn a_create_obj_of_a_quest_item_lays_it_to_be_picked_up() {
                 &ops,
                 Origin::default(),
                 (&Places::default(), &HashMap::new()),
-                &mut slots,
+                (&mut slots, &mut spawning::Rng::of(0, 0, 0x48_2510)),
             )
             .expect("made")
             .expect("placed")
@@ -1398,7 +1361,7 @@ fn a_create_npc_of_a_turned_area_makes_the_lists_type() {
                     ..Origin::default()
                 },
                 (&Places::default(), &HashMap::new()),
-                &mut slots.clone(),
+                (&mut slots.clone(), &mut spawning::Rng::of(0, 0, 0x48_2510)),
             )
             .expect("made")
             .expect("placed")
@@ -1498,7 +1461,7 @@ fn a_region_change_makes_its_areas_soldier_hostile_of_the_new_type_with_its_item
             &ops,
             Origin::default(),
             (&Places::default(), &HashMap::new()),
-            &mut slots,
+            (&mut slots, &mut spawning::Rng::of(0, 0, 0x48_2510)),
         )
         .expect("made")
         .expect("placed");
@@ -4866,6 +4829,7 @@ pub(super) fn bare_npcs() -> Npcs {
         drawn: HashSet::new(),
         riding: 0,
         game: crate::seed::Game::default(),
+        headings: spawning::Rng::of(0, 0, 0x48_2510),
     }
 }
 

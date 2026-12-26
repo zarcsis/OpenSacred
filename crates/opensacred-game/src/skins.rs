@@ -53,12 +53,28 @@ pub(crate) enum Overlay {
     Split(&'static str),
 }
 
-/// The blood lines' texture, and their grey's middle and swing: `⌊192 + 64·sin(4t)⌋`, a pulse of
-/// about 1.57 s from 128 up (`0x44AACE`, the float 192.0 at `0x890D30`).
+/// The blood lines' texture, their base-model diffuse/ambient tint (`0x642910` material `+0x120`,
+/// set around `0x44A8C0` by `0x44AA8E`; docs/re/drawing.md, "The models' light";
+/// docs/re/effects.md, "The light strikes"), and their grey's middle and swing:
+/// `⌊192 + 64·sin(4t)⌋`, a pulse of about 1.57 s from 128 up (`0x44AACE`, the float 192.0 at
+/// `0x890D30`).
 const BLOODLINES_TEXTURE: &str = "FX_BLOODLINES";
+const BLOODLINES_TINT: [f32; 3] = [0.6, 0.6, 0.3];
 const BLOODLINES_MIDDLE: f64 = 192.0;
 const BLOODLINES_SWING: f64 = 64.0;
 const BLOODLINES_PULSE: f64 = 4.0;
+
+/// Tints `color` by [`BLOODLINES_TINT`] in the frame's sRGB space, preserving its alpha
+/// (`0x44AA8E`, `0x642910`).
+fn bloodlines_tint(color: Color) -> Color {
+    let srgb = color.to_srgba();
+    Color::srgba(
+        srgb.red * BLOODLINES_TINT[0],
+        srgb.green * BLOODLINES_TINT[1],
+        srgb.blue * BLOODLINES_TINT[2],
+        srgb.alpha,
+    )
+}
 
 /// The blood lines' grey at `t` seconds, of the frame's values (`0x44AACE`), held at 255 at its
 /// top's 256.
@@ -704,9 +720,6 @@ fn dress(
                 }
             }
         } else {
-            // Not followed (#6475): overlay state 11 (0x44AA8E) also sets material (0.6, 0.6, 0.3)
-            // on the base model draw (docs/re/drawing.md, "The models' light"; docs/re/effects.md,
-            // "The light strikes").
             let left = skin.left;
             // The emerging glow hides every mesh of its bearer while it rises (`0x44ADA7`, #3074).
             if overlay == Overlay::Emerging {
@@ -720,6 +733,40 @@ fn dress(
                         (mesh, layers)
                     })
                     .collect();
+            }
+            // Raised dead's blood lines (state 11, `0x44AA8E`, `0x642910`; docs/re/drawing.md,
+            // "The models' light"; docs/re/effects.md, "The light strikes") draw the base model
+            // through the light manager's material `+0x120` of diffuse and ambient `(0.6, 0.6,
+            // 0.3)` before the additive `FX_BLOODLINES` pass; clone each base/fringe material so
+            // `undress` restores the original asset handle cleanly.
+            if overlay == Overlay::Bloodlines {
+                let mut made: HashMap<AssetId<ModelMaterial>, Handle<ModelMaterial>> =
+                    HashMap::new();
+                for &entity in &own {
+                    if looks
+                        .get(entity)
+                        .is_ok_and(|(_, _, with_effect)| with_effect)
+                    {
+                        continue;
+                    }
+                    let Ok((_, worn, ..)) = meshes.get(entity) else {
+                        continue;
+                    };
+                    let Some(base) = materials.get(&worn.0).cloned() else {
+                        continue;
+                    };
+                    let material = made
+                        .entry(worn.0.id())
+                        .or_insert_with(|| {
+                            let mut tinted = base;
+                            tinted.base.base_color = bloodlines_tint(tinted.base.base_color);
+                            materials.add(tinted)
+                        })
+                        .clone();
+                    skin.swapped.push((entity, worn.0.clone()));
+                    skin.worn.push(material.clone());
+                    commands.entity(entity).insert(MeshMaterial3d(material));
+                }
             }
             // Added overlays draw once over the base geometry, never duplicating `Fringe` or
             // `WithEffect` children (`0x44A9D0`; docs/re/drawing.md, "The visions").
@@ -754,6 +801,7 @@ fn dress(
                     MeshMaterial3d(material.clone()),
                     tag.clone(),
                     ChildOf(entity),
+                    Visibility::default(),
                     RenderLayers::layer(crate::iso::UNTINTED),
                     crate::shadows::NoShadow,
                 ));
@@ -1269,6 +1317,7 @@ mod tests {
             Overlay::Water,
             Overlay::Stone,
             Overlay::Lava,
+            Overlay::Bloodlines,
         ]
         .into_iter()
         .enumerate()
@@ -1577,5 +1626,113 @@ mod tests {
             );
             app.world_mut().despawn(bearer);
         }
+    }
+
+    #[test]
+    fn bloodlines_tints_base_material_and_restores_on_undress() {
+        use bevy::asset::AssetApp;
+        use bevy::render::storage::ShaderBuffer;
+
+        // docs/re/drawing.md, "The models' light" & docs/re/effects.md, "The light strikes"
+        // (`0x44AA8E`, `0x642910`): overlay state 11 tints base and fringe meshes by
+        // `(0.6, 0.6, 0.3)` alongside the additive `FX_BLOODLINES` copy without mutating the
+        // shared original material, and restores the original material on `undress`.
+        let (_dir, data) = stub_skin_data("bloodlines-tint");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ShaderBuffer>()
+            .init_asset::<ModelMaterial>()
+            .init_resource::<Anchors>()
+            .insert_resource(data)
+            .add_systems(Update, dress);
+        let original = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                world.resource_mut::<Assets<ModelMaterial>>().add(in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    crate::models::Pass::Tested,
+                ))
+            });
+
+        let bearer = app
+            .world_mut()
+            .spawn(Skin::new(Overlay::Bloodlines, 0.0))
+            .id();
+        let base = app
+            .world_mut()
+            .spawn((
+                ChildOf(bearer),
+                Mesh3d(Handle::default()),
+                MeshMaterial3d(original.clone()),
+                MeshTag::new(0),
+                Visibility::default(),
+            ))
+            .id();
+        let fringe = app
+            .world_mut()
+            .spawn((
+                ChildOf(bearer),
+                Mesh3d(Handle::default()),
+                MeshMaterial3d(original.clone()),
+                MeshTag::new(0),
+                Visibility::default(),
+                crate::models::Fringe::for_test(),
+            ))
+            .id();
+
+        app.update();
+
+        let skin = app.world().get::<Skin>(bearer).unwrap();
+        assert_eq!(skin.copies.len(), 1);
+        assert_eq!(skin.swapped.len(), 2);
+        let copy = skin.copies[0];
+        let base_mat = app
+            .world()
+            .get::<MeshMaterial3d<ModelMaterial>>(base)
+            .unwrap()
+            .0
+            .clone();
+        let fringe_mat = app
+            .world()
+            .get::<MeshMaterial3d<ModelMaterial>>(fringe)
+            .unwrap()
+            .0
+            .clone();
+        assert_ne!(base_mat.id(), original.id());
+        assert_eq!(base_mat.id(), fringe_mat.id());
+        let materials = app.world().resource::<Assets<ModelMaterial>>();
+        let tinted = materials.get(&base_mat).unwrap().base.base_color.to_srgba();
+        assert!((tinted.red - 0.6).abs() < 1e-6);
+        assert!((tinted.green - 0.6).abs() < 1e-6);
+        assert!((tinted.blue - 0.3).abs() < 1e-6);
+        assert_eq!(
+            materials.get(&original).unwrap().base.base_color,
+            Color::WHITE
+        );
+
+        let mut skin = app.world_mut().entity_mut(bearer).take::<Skin>().unwrap();
+        let mut commands = app.world_mut().commands();
+        skin.undress(&mut commands);
+        app.world_mut().flush();
+        assert!(app.world().get_entity(copy).is_err());
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<ModelMaterial>>(base)
+                .unwrap()
+                .0
+                .id(),
+            original.id()
+        );
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<ModelMaterial>>(fringe)
+                .unwrap()
+                .0
+                .id(),
+            original.id()
+        );
     }
 }

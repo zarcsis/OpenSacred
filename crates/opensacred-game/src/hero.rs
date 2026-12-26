@@ -168,6 +168,9 @@ pub struct Hero {
     /// The Daemon's clips in the form of 1094 (`forms::Clips::soaring`, #3887).
     pub soaring: Option<crate::forms::Soaring>,
     pub position: Vec3,
+    /// Initial screen heading in degrees, from the hero type's `Item::angle()` (`items.pak +0x57`,
+    /// `0x5FB530`, `0x5FB726`; docs/re/drawing.md, "The models' turn").
+    pub heading: f32,
     /// The floor it starts on at [`Self::position`], where the start script's `StartPosition`
     /// names one (45, `0x491B30`: the Vampiress's 2, #1017), and on which it rises before the
     /// scripts give it a home; else it lands as on any cell.
@@ -228,6 +231,7 @@ impl Hero {
             talk: None,
             soaring: None,
             position,
+            heading: 90.0,
             floor: None,
             target: None,
             gait: Gait::Run,
@@ -1291,7 +1295,7 @@ pub fn spawn(
         WorldAssetRoot(scene),
         crate::model_effects::ItemType(hero.creature),
         Transform::from_translation(hero.position)
-            .with_rotation(facing(Vec3::new(1.0, 0.0, 1.0)))
+            .with_rotation(facing(crate::npcs::heading(hero.heading)))
             .with_scale(Vec3::splat(iso::MODEL_SCALE)),
         // The single player's hero, of id 1: it stops the others' steps (#157).
         crate::crowd::InTheWay::of(0, 0, None),
@@ -4617,5 +4621,59 @@ mod tests {
             zero.abs_diff_eq(Quat::from_rotation_y(FRAC_PI_4), 1e-5),
             "{zero:?}"
         );
+    }
+
+    #[test]
+    fn spawn_faces_hero_heading_from_items_table() {
+        use bevy::asset::AssetApp;
+        use bevy::world_serialization::WorldAsset;
+
+        // `0x5FB530`, `0x5FB726` (docs/re/drawing.md, "The models' turn"): new-game spawn facing
+        // comes from `hero.heading` (`Item::angle()`): 90° for Gladiator/Seraphim, 0° for Wood
+        // Elf/Dwarf/Daemon.
+        for expected in [90.0_f32, 0.0] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<Gltf>()
+                .init_asset::<AnimationGraph>()
+                .init_asset::<WorldAsset>()
+                .add_systems(Update, spawn);
+
+            let scene = app
+                .world_mut()
+                .resource_mut::<Assets<WorldAsset>>()
+                .reserve_handle();
+            let gltf = app.world_mut().resource_mut::<Assets<Gltf>>().add(Gltf {
+                scenes: vec![scene],
+                named_scenes: default(),
+                meshes: default(),
+                named_meshes: default(),
+                materials: default(),
+                named_materials: default(),
+                nodes: default(),
+                named_nodes: default(),
+                skins: default(),
+                named_skins: default(),
+                default_scene: None,
+                animations: default(),
+                named_animations: default(),
+                source: None,
+            });
+            let mut hero = Hero::new("hero.glb".into(), Default::default(), Vec3::ZERO);
+            hero.heading = expected;
+            hero.gltf = Some(gltf);
+            app.insert_resource(hero);
+
+            app.update();
+
+            let mut query = app.world_mut().query_filtered::<&Transform, With<Body>>();
+            let transform = query.single(app.world()).expect("hero body spawned");
+            let actual = crate::npcs::heading_of(transform.rotation);
+            let apart = (actual - expected).rem_euclid(360.0);
+            assert!(
+                apart.min(360.0 - apart) < 1e-3,
+                "expected {expected}°, got {actual}°"
+            );
+        }
     }
 }

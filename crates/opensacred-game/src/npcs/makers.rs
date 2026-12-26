@@ -177,7 +177,7 @@ impl Makers {
         ops: &[opensacred_data::netscript::Operand],
         origin: Origin,
         (named, targets): (&Places, &HashMap<String, (Spot, bool)>),
-        model_slots: &mut HashMap<String, motions::Slots>,
+        (model_slots, headings): (&mut HashMap<String, motions::Slots>, &mut spawning::Rng),
     ) -> Result<Option<Placement>> {
         let mut items_named = ops.iter().filter_map(|o| match (o.tag, &o.value) {
             (0x02, Value::I32(v)) => u32::try_from(*v).ok(),
@@ -424,7 +424,7 @@ impl Makers {
             } else {
                 None
             },
-            heading: facing_degrees(record.kind == CREATE_OBJ, heading, item.angle()),
+            heading: facing_degrees(record.kind == CREATE_OBJ, heading, item.angle(), headings),
             object: record.kind == CREATE_OBJ,
             casts: if record.kind == CREATE_OBJ {
                 category(item) == CHEST

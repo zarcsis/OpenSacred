@@ -290,7 +290,7 @@ fn a_spawn_of_items_holds_them_as_a_create_npc_of_them_does() {
             &ops,
             Origin::default(),
             (&Places::default(), &HashMap::new()),
-            &mut slots,
+            (&mut slots, &mut spawning::Rng::of(0, 0, 0x48_2510)),
         )
         .expect("made")
         .expect("placed");

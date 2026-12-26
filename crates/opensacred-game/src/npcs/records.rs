@@ -330,14 +330,19 @@ pub(crate) fn heading_of(rotation: Quat) -> f32 {
 
 /// The heading a placement faces: an object's when above 0, else its item's own angle, which
 /// it takes as it is made (`CreateObj`'s handler `0x485C10` turns it only for a heading above
-/// 0); an NPC's, or 0 without one, where the client takes a random one (`0x482510`).
-pub(super) fn facing_degrees(object: bool, heading: Option<f32>, angle: f32) -> f32 {
+/// 0); an NPC's, or a random heading in `[0, 360)` without one (`0x482510`;
+/// docs/re/drawing.md, "The models' turn").
+pub(super) fn facing_degrees(
+    object: bool,
+    heading: Option<f32>,
+    angle: f32,
+    rng: &mut spawning::Rng,
+) -> f32 {
     match (object, heading) {
         (true, Some(heading)) if heading > 0.0 => heading,
         (true, _) => angle,
-        // Not followed (#6473): CreateNPC without a heading takes a random heading (0x482510;
-        // docs/re/drawing.md, "The models' turn").
-        (false, heading) => heading.unwrap_or(0.0),
+        (false, Some(heading)) => heading,
+        (false, None) => rng.unit() * 360.0,
     }
 }
 

@@ -203,12 +203,13 @@ impl Npcs {
         let targets = goto_targets(&records);
         // The NPCs' models' clips by their slots, each model read once.
         let mut model_slots: HashMap<String, motions::Slots> = HashMap::new();
+        let mut headings = game.dice(0x48_2510);
         let (mut placements, made) = read_placements(
             tree,
             &records,
             (&places, &targets),
             &makers,
-            &mut model_slots,
+            (&mut model_slots, &mut headings),
         )?;
         let equips = set_states(&records, &made, &mut placements, &dialogues);
         makers.equip(equips, &mut placements, &mut model_slots)?;
@@ -519,6 +520,7 @@ impl Npcs {
             drawn: HashSet::new(),
             riding: 0,
             game,
+            headings,
         })
     }
 
@@ -804,7 +806,7 @@ pub(super) fn read_placements(
     records: &[&Record],
     (places, targets): (&Places, &HashMap<String, (Spot, bool)>),
     makers: &Makers,
-    model_slots: &mut HashMap<String, motions::Slots>,
+    (model_slots, headings): (&mut HashMap<String, motions::Slots>, &mut spawning::Rng),
 ) -> Result<(Vec<Placement>, HashMap<*const Record, usize>)> {
     // The records of the sectors' and the regions' functions, which the start does not run,
     // and those of the sectors' `Enter` functions, whose creatures step otherwise.
@@ -868,8 +870,13 @@ pub(super) fn read_placements(
             started: !in_sectors.contains(&std::ptr::from_ref(*record)),
             region: regions.get(&std::ptr::from_ref(*record)).copied(),
         };
-        let Some(placement) =
-            makers.placement(record, ops, origin, (places, targets), model_slots)?
+        let Some(placement) = makers.placement(
+            record,
+            ops,
+            origin,
+            (places, targets),
+            (model_slots, headings),
+        )?
         else {
             continue;
         };

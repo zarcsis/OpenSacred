@@ -746,6 +746,13 @@ fn load(
             .collect(),
     };
     let mut hero = hero::Hero::new(model, [idle, walk, run], center);
+    // Initial facing from the hero type's `items.pak +0x57` (`0x5FB530`, `0x5FB726`;
+    // docs/re/drawing.md, "The models' turn").
+    hero.heading = tables
+        .items()?
+        .iter()
+        .find(|item| item.slot == record.id)
+        .map_or(90.0, opensacred_data::tables::Item::angle);
     hero.floor = floor;
     hero.stance = clips.stance;
     hero.attacks = clips.attacks;
