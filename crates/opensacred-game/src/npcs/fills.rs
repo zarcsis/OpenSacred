@@ -499,9 +499,33 @@ pub(super) fn arm_by_rules(
     held.into_iter().map(|(item, _)| item).collect()
 }
 
-/// The group of the armour switch of an item of the record `record` (`items.pak +0x74`).
-pub(super) fn switch_group(record: &Item) -> u16 {
-    u16::try_from(record.words_58[7] & 0xFFFF).unwrap_or(0)
+/// Maps each variant item id to its last `bin/Rust.bin` group index (`0x42FAB0`), matching
+/// `drops::Tables`'s `switch_of` (`armour_switches.ron`).
+pub(super) fn switch_map(switches: &[Vec<[u32; 2]>]) -> HashMap<u32, u16> {
+    switches
+        .iter()
+        .enumerate()
+        .flat_map(|(group, pairs)| {
+            let group = u16::try_from(group).unwrap_or(0);
+            pairs.iter().map(move |&[_, variant]| (variant, group))
+        })
+        .collect()
+}
+
+/// The last `bin/Rust.bin` armour-switch group index naming `item` (`0x42FAB0`), or 0 where none
+/// names it.
+pub(super) fn switch_group(item: u32, switches: &[Vec<[u32; 2]>]) -> u16 {
+    switches
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(group, pairs)| {
+            pairs
+                .iter()
+                .any(|&[_, variant]| variant == item)
+                .then(|| u16::try_from(group).unwrap_or(0))
+        })
+        .unwrap_or(0)
 }
 
 /// The flags word of a `FillSector` / `FillRegion` record's own mode tags (`0x47C7FD`–`0x47CA85`;

@@ -64,6 +64,7 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
         &HashMap::from([(1729, &sword)]),
         &[],
         &HashMap::from([(1729, 1)]),
+        &[],
         (&models, &HashMap::new()),
         [1729].iter(),
     );
@@ -219,6 +220,7 @@ fn fills_use_fill_items_level_and_hostile_ruled_bosses_remake_all_items_at_grade
         ]),
         &[],
         &HashMap::from([(sword, 1)]),
+        &[],
         (&HashMap::new(), &HashMap::new()),
         [sword, shield, shirt].iter(),
     );
@@ -769,4 +771,64 @@ fn recordless_defaults_zero_speeds_and_still_category_apply_to_any_creature_type
     assert_eq!(npcs.speeds_of(777), [100, 200]);
     assert_eq!(npcs.speeds_of(778), [100, 320]);
     assert_eq!(npcs.speeds_of(779), [90, 200]);
+}
+
+#[test]
+fn npc_armour_switch_resolves_groups_from_armour_switches_and_walks_fixed_parents() {
+    let item = |slot, name: &str| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: name.into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, 6_u32 << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        // `items.pak` leaves `+0x74` (`words_58[7]`) at 0; groups come from `armour_switches.ron`.
+        words_58: [0; 10],
+    };
+    let weapon = |id, parent| opensacred_data::tables::Weapon {
+        id,
+        parent,
+        name: String::new(),
+        floats_00: [0.0; 5],
+        bytes_14: [0; 4],
+        float_18: 0.0,
+        bytes_1c: [0; 8],
+        words_84: Vec::new(),
+    };
+    let (v4201, v4202) = (item(4201, "armour_314.grn"), item(4202, "armour_38.grn"));
+    let items_map = HashMap::from([(4201, &v4201), (4202, &v4202)]);
+    let weapons = [weapon(2100, 4202), weapon(4201, 0), weapon(4202, 0)];
+    let switches = vec![vec![], vec![[314, 4201], [38, 4202]]];
+    let gear = gear_table(
+        &items_map,
+        &weapons,
+        &HashMap::new(),
+        &switches,
+        (&HashMap::new(), &HashMap::new()),
+        &[2100, 4201, 4202],
+    );
+    assert_eq!(gear[&4202].group, 1);
+    assert_eq!(gear[&4201].group, 1);
+    // Creature 305 folds to switch type 314 -> switches fixed item 2100 (parent 4202) to 4201.
+    assert_eq!(
+        switched(2100, 305, &gear, &switches).map(|(id, _)| id),
+        Some(4201)
+    );
+    // Creature 999 is absent from group 1 -> `Switched::Nothing` drops the piece.
+    assert!(switched(2100, 999, &gear, &switches).is_none());
+
+    let (mut makers, _) = soldiers();
+    makers.switches = switches;
+    makers.items.insert(4201, v4201);
+    makers.items.insert(4202, v4202);
+    makers.parents.insert(2100, 4202);
+    let arming = makers.arming(&[2100], 305);
+    assert_eq!(arming.worn, vec![(4201, 6)]);
+    assert!(makers.arming(&[2100], 999).worn.is_empty());
 }
