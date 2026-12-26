@@ -2085,14 +2085,91 @@ mod tests {
                 );
             }
             app.world_mut().flush();
-            let rider_levels: Vec<u32> = app
+            let riders: Vec<(Entity, u32, bool)> = app
                 .world_mut()
-                .query::<(&ai::Mind, &fight::Health)>()
+                .query::<(Entity, &ai::Mind, &fight::Health)>()
                 .iter(app.world())
-                .filter(|(m, _)| m.creature == minds::BLACK_RIDER)
-                .map(|(_, h)| h.level)
+                .filter(|(_, m, _)| m.creature == minds::BLACK_RIDER)
+                .map(|(e, m, h)| (e, h.level, m.thinks.fled()))
                 .collect();
-            assert_eq!(rider_levels, vec![2]);
+            assert_eq!(riders.len(), 1);
+            assert_eq!(riders[0].1, 2);
+            assert!(
+                !riders[0].2,
+                "fill black rider must not get mind.levelled()"
+            );
+
+            // Throwing the black rider onto foot preserves `!mind.fled()`, so a bow-armed black
+            // rider on foot can still emit `Pursues::BacksOff` within 300.
+            let rider_entity = riders[0].0;
+            let rider_at = *app.world().get::<Transform>(rider_entity).unwrap();
+            let placed = app.world().get::<Placed>(rider_entity).unwrap().clone();
+            let health = *app.world().get::<fight::Health>(rider_entity).unwrap();
+            let way = *app.world().get::<crowd::InTheWay>(rider_entity).unwrap();
+            let horse = app
+                .world_mut()
+                .query::<(Entity, &ai::Mind)>()
+                .iter(app.world())
+                .find_map(|(e, m)| (m.creature == minds::BLACK_HORSE).then_some(e))
+                .expect("black horse");
+            {
+                let mut commands = app.world_mut().commands();
+                riders::throw_rider(
+                    &mut commands,
+                    (&npcs, &mut streamer),
+                    (rider_entity, &rider_at, &placed, Some(&health), &way),
+                    (horse, None, None),
+                    (&heights, &states, &assets),
+                );
+            }
+            app.world_mut().flush();
+            let mut thrown_mind = app
+                .world_mut()
+                .query::<&ai::Mind>()
+                .iter(app.world())
+                .find(|m| m.creature == minds::BLACK_RIDER)
+                .expect("thrown black rider")
+                .clone();
+            assert!(
+                !thrown_mind.thinks.fled(),
+                "thrown black rider must keep !mind.fled() on foot"
+            );
+            thrown_mind.ranged = true;
+            assert!(thrown_mind.send_at_hero());
+            let sight = minds::Pursuit {
+                here: minds::Spot::new(0.0, 0.0),
+                hero: minds::Spot::new(150.0, 0.0),
+                walk: None,
+                striking: false,
+                health: Some((100, 100)),
+                target_makes: false,
+                listed: None,
+                targeted: false,
+                hero_size: 20,
+                outdoors: true,
+                fly_slot: false,
+                ghost: false,
+                ground: true,
+                strikes_down: false,
+                levels_meet: true,
+                way: true,
+                held: None,
+                hired: false,
+                boss: true,
+                target_level: 1,
+                time: 1.0,
+            };
+            let mut rng = spawning::Rng::of(0, 0, 1);
+            let backed_off = (0..10).any(|_| {
+                matches!(
+                    thrown_mind.thinks.pursue(&sight, || true, &mut rng),
+                    Some(minds::Pursues::BacksOff { .. })
+                )
+            });
+            assert!(
+                backed_off,
+                "thrown bow black rider must back off within 300"
+            );
         }
     }
 

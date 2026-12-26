@@ -1355,17 +1355,19 @@ fn press_horse(
     });
 }
 
-/// Puts each bridle used from the backpack on the hero's own horse (`0x6C0D96`): the bridle out
-/// of the grid (`0x5DA630`), the one in the horse's slot 0 before into the cell it left, else at
-/// its first fit, and nothing moving where it finds no room; nothing without an own horse. The
-/// hero's leave to use it the equipment's click asks first (`0x54ABE0`).
+/// Puts each bridle used from the backpack on the hero's own horse (`0x6C0D96`;
+/// docs/re/horses.md, "The bridle"): the bridle out of the grid (`0x5DA630`), the one in the
+/// horse's slot 0 before into the cell it left, else at its first fit, and nothing moving where
+/// it finds no room; works while the owned horse's body remains in the world, alive or dead, and
+/// does nothing without an own horse. The hero's leave to use it the equipment's click asks first
+/// (`0x54ABE0`).
 fn bridle(
     mut commands: Commands,
     mut used: MessageReader<PutBridle>,
     owned: Res<Owned>,
     mut pack: ResMut<crate::pickup::Pack>,
     tables: Option<Res<crate::drops::Tables>>,
-    horses: Query<Option<&Bridle>, (With<Horse>, Without<Dies>)>,
+    horses: Query<Option<&Bridle>, With<Horse>>,
 ) {
     let Some(tables) = tables else {
         used.clear();
@@ -2645,5 +2647,59 @@ mod tests {
         assert_eq!(text(&lines[3]), format!("{PACE_LABEL}: 140"));
         let window = crate::stables::opened(&mut world, Some(horse), None);
         assert_eq!(window.sheet_pace(), Some(140));
+    }
+
+    #[test]
+    fn bridle_swaps_onto_dead_owned_horse_when_backpack_is_full() {
+        // docs/re/horses.md, "The bridle" (`0x6C0D96`, `0x54ABE0`): putting or swapping a bridle
+        // works on a dead owned horse while its body remains in the world, letting the player
+        // recover its bridle even with a full backpack.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<PutBridle>()
+            .insert_resource(crate::drops::Tables::of_items(&[
+                (3197, 16, 0),
+                (3198, 16, 0),
+            ]))
+            .add_systems(Update, bridle);
+        let dropped = |item, key| opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Armour,
+            item,
+            level: 1,
+            key,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let bridle_a = dropped(3197, 1);
+        let bridle_b = dropped(3198, 2);
+        let mut pack = crate::pickup::Pack::default();
+        assert!(pack.put(bridle_b.clone(), (0, 0), (1, 1)));
+        let key_b = pack.items[0].0;
+        // Fill every remaining cell so the backpack has no free slot and must swap in place.
+        let filler = dropped(3199, 3);
+        while pack.take(filler.clone(), (1, 1)) {}
+        let horse = app
+            .world_mut()
+            .spawn((Horse { class: 1 }, Dies::fallen(), Bridle(bridle_a.clone())))
+            .id();
+        app.world_mut().insert_resource(Owned(Some(horse)));
+        app.world_mut().insert_resource(pack);
+        app.world_mut().write_message(PutBridle(key_b));
+        app.update();
+
+        assert_eq!(app.world().get::<Bridle>(horse), Some(&Bridle(bridle_b)));
+        let swapped: Vec<u32> = app
+            .world()
+            .resource::<crate::pickup::Pack>()
+            .items
+            .iter()
+            .filter_map(|(_, item)| (item.item == 3197 || item.item == 3198).then_some(item.item))
+            .collect();
+        assert_eq!(swapped, vec![3197]);
     }
 }

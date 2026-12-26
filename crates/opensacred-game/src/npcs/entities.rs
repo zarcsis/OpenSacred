@@ -524,12 +524,13 @@ pub(super) fn spawn(
         // A boss or a champion not hostile to the hero takes its level at its first fight; one
         // hostile to it, levelled as it is made where the original's look levels it, takes the
         // levelling's mark (`0x550E50`; docs/decisions/fight.md, "Bosses and champions levelled
-        // when made").
+        // when made"), except a fill's black rider (`bronze_arms`), which `0x564D60(L, 1, 0)`
+        // makes without `0x550E50` (docs/re/horses.md, "The pair's making").
         if placement.unfought() {
             entity.insert(fight::Unfought {
                 big: record_flags & crowd::BIG != 0,
             });
-        } else if placement.rank != fight::Rank::Common {
+        } else if placement.rank != fight::Rank::Common && !placement.bronze_arms {
             mind.levelled();
         }
         entity.insert((
