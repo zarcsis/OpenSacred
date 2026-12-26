@@ -400,6 +400,10 @@ pub struct Rules {
     sockets: Sockets,
     /// The bosses' drops by their type ([`Boss`], #2269).
     bosses: Vec<Boss>,
+    /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`), used by [`Dropping::set_piece`].
+    min_level_factor: f32,
+    /// `Balance.bin`'s trade sale caps (`GoldXLev`, `GoldX2Lev`, `0x43C350`).
+    trade_caps: crate::trade::Caps,
 }
 
 /// What a boss of some types adds to its death's drops (`0x533E2E`, #2269): its types, its
@@ -473,6 +477,8 @@ impl Default for Rules {
             norms: Vec::new(),
             sockets: Sockets::default(),
             bosses: Vec::new(),
+            min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
+            trade_caps: crate::trade::Caps::default(),
         }
     }
 }
@@ -593,7 +599,22 @@ impl Rules {
             norms: names::norms(&b.image),
             sockets: Sockets::of(balance),
             bosses: Vec::new(),
+            min_level_factor: b
+                .f32("MinLevelFactor")
+                .filter(|&v| v > 0.0)
+                .unwrap_or(default.min_level_factor),
+            trade_caps: crate::trade::Caps::of(balance),
         }
+    }
+
+    /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`).
+    pub fn min_level_factor(&self) -> f32 {
+        self.min_level_factor
+    }
+
+    /// `Balance.bin`'s trade sale caps (`GoldXLev`, `GoldX2Lev`, `0x43C350`).
+    pub fn trade_caps(&self) -> crate::trade::Caps {
+        self.trade_caps
     }
 
     /// The rules of the sockets that the item maker rolls.
@@ -1267,8 +1288,11 @@ impl Catalogue {
                 record.levels = [1, 1];
             } else if crate::equipment::worked_out(weapon.id, category) {
                 let own = templates.loaded_level(weapon.id, &weapon.words_84);
-                record.levels = [crate::equipment::asked_level(own), own]
-                    .map(|level| u8::try_from(level).unwrap_or(u8::MAX));
+                record.levels = [
+                    crate::equipment::asked_level(own, templates.min_level_factor()),
+                    own,
+                ]
+                .map(|level| u8::try_from(level).unwrap_or(u8::MAX));
             }
         }
         let readable = slots
@@ -2392,7 +2416,7 @@ impl Dropping<'_> {
         }
         let piece = *pieces.get(pick(pieces.len(), dice)?)?;
         let own = catalogue.records.get(&piece).map_or(0, |r| r.levels[1]);
-        (f32::from(own) * 0.8 < to_f32(hero.level)).then_some(piece)
+        (f32::from(own) * self.rules.min_level_factor < to_f32(hero.level)).then_some(piece)
     }
 
     /// What the key 0 makes of a drop of type `item` (`0x55B598`–`0x55B952`, #2268): its record as
@@ -2759,7 +2783,7 @@ fn socket(
         category,
         family,
         ranged: crate::equipment::RANGED.contains(&catalogue.weapon_kind(drop.item)),
-        level: drop.level,
+        level: templates.effective_level(drop.item, drop.level),
         difficulty,
         table: sockets.table(family),
         norms: templates.norms(),
@@ -2790,7 +2814,7 @@ pub fn make_with_quality<D: Dice>(
         category,
         family,
         ranged: kind.is_some_and(|k| crate::equipment::RANGED.contains(&k)),
-        level,
+        level: templates.effective_level(item, level),
         difficulty,
         table: sockets.table(family),
         norms: templates.norms(),

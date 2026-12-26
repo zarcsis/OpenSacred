@@ -494,10 +494,27 @@ impl Rules {
                     ),
                 ]
             },
+            min_level_factor: b
+                .f32("MinLevelFactor")
+                .filter(|&v| v > 0.0)
+                .unwrap_or(default.min_level_factor),
+            longevity_combat: b
+                .f32("LongivityCombatFactor")
+                .unwrap_or(default.longevity_combat),
             skills: default.skills,
             hardened,
             of: difficulty,
         }
+    }
+
+    /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`).
+    pub fn min_level_factor(&self) -> f32 {
+        self.min_level_factor
+    }
+
+    /// `Balance.bin`'s `LongivityCombatFactor` (`0xAD56B0`, default `0.5`).
+    pub fn longevity_combat(&self) -> f32 {
+        self.longevity_combat
     }
 
     /// These rules under the hero's table `hero`: its skill slots, and its levels that open one

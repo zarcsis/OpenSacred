@@ -269,3 +269,43 @@ fn open_wounds_sums_raw_857_without_scaling_condition_or_marks() {
     };
     assert_eq!(open_wounds(&[item_1779, second]), 15.0);
 }
+
+#[test]
+fn rules_read_min_level_factor_and_longevity_combat_factor_from_balance() {
+    use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
+
+    let default_rules = Rules::default();
+    assert_eq!(default_rules.min_level_factor(), 0.8);
+    assert_eq!(default_rules.longevity_combat(), 0.5);
+
+    let mut balance = Balance::default();
+    balance.variables.push(BalanceVariable {
+        name: "MinLevelFactor".into(),
+        offset: 0,
+        value: BalanceValue::F32(0.5),
+    });
+    balance.variables.push(BalanceVariable {
+        name: "LongivityCombatFactor".into(),
+        offset: 0,
+        value: BalanceValue::F32(1.0),
+    });
+    let custom = Rules::of(Some(&balance));
+    assert_eq!(custom.min_level_factor(), 0.5);
+    assert_eq!(custom.longevity_combat(), 1.0);
+
+    // Non-positive `MinLevelFactor` keeps default `0.8`.
+    for bad in [0.0_f32, -0.5] {
+        let mut b = Balance::default();
+        b.variables.push(BalanceVariable {
+            name: "MinLevelFactor".into(),
+            offset: 0,
+            value: BalanceValue::F32(bad),
+        });
+        assert_eq!(Rules::of(Some(&b)).min_level_factor(), 0.8);
+    }
+
+    assert!((survival_share(121, 10.0, default_rules.longevity_combat()) - 35.0).abs() < 1e-9);
+    assert!((survival_raise(121, 10.0, default_rules.longevity_combat()) - 1.35).abs() < 1e-9);
+    assert!((survival_share(121, 10.0, custom.longevity_combat()) - 60.0).abs() < 1e-9);
+    assert!((survival_raise(121, 10.0, custom.longevity_combat()) - 1.60).abs() < 1e-9);
+}

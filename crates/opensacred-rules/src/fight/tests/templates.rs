@@ -174,3 +174,123 @@ fn make_with_kind_collapses_all_four_most_damages_into_one_kind() {
     assert_eq!(collapsed_poison.damage[3][1], 0.0);
     assert_eq!(collapsed_poison.damage[3][0], plain_poison.damage[3][0]);
 }
+
+#[test]
+fn min_level_factor_and_word_39_level_floor_govern_cap_triples_and_magic_bonus() {
+    use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
+
+    let balance_with = |factor: f32| {
+        let mut balance = Balance::default();
+        balance.variables.push(BalanceVariable {
+            name: "MinLevelFactor".into(),
+            offset: 0,
+            value: BalanceValue::F32(factor),
+        });
+        let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
+        // Effect 801 (index 1): norm[2] = 10.0, norm[4] = 1.0 -> bonus scales with effective level.
+        let off = 0x9DC / 4 + 6;
+        for (i, v) in [0.0_f32, 0.0, 10.0, 0.0, 1.0, 1.0].iter().enumerate() {
+            image[off + i] = v.to_bits();
+        }
+        balance.image = image;
+        balance
+    };
+
+    // Default `Templates` keeps `spawn = [25, 275]`, `min_level_factor = 0.8`, `level_cap = 270`.
+    let default_tpl = Templates::default();
+    assert_eq!(default_tpl.min_level_factor(), 0.8);
+    assert_eq!(default_tpl.level_cap(), 270);
+    assert_eq!(default_tpl.effective_level(9999, 300), 270);
+
+    let mut tpl = WeaponModifier {
+        words: vec![0_u32; 53],
+        entries: vec![[100, 801, 0x0014_0014, 0, 20, 10]],
+    };
+    tpl.words[0] = 1712;
+    tpl.words[5] = 1;
+    tpl.words[6] = 50;
+    tpl.words[8..11].copy_from_slice(&[100, 100, 100]);
+    tpl.words[39] = 40;
+    // Triple 0: chance 100, divisor 5, id 102 (skill 2 at `eff_level / 5`).
+    tpl.words[41] = 100;
+    tpl.words[42] = 5;
+    tpl.words[50] = 102;
+
+    let mut tpl_no_floor = tpl.clone();
+    tpl_no_floor.words[39] = 0;
+
+    let mut tpl_neg_floor = tpl.clone();
+    tpl_neg_floor.words[0] = 1713;
+    tpl_neg_floor.words[39] = (-1_i32).cast_unsigned();
+
+    let mut tpl_high_floor = tpl.clone();
+    tpl_high_floor.words[0] = 1714;
+    tpl_high_floor.words[39] = 300;
+
+    let bal_default = balance_with(0.8);
+    let bal_half = balance_with(0.5);
+    let bal_zero = balance_with(0.0);
+    let bal_neg = balance_with(-0.5);
+    let bal_huge = balance_with(1000.0);
+
+    let t_default = Templates::new(
+        &[tpl.clone(), tpl_neg_floor.clone(), tpl_high_floor.clone()],
+        &[],
+    )
+    .with_balance(Some(&bal_default));
+    let t_no_floor = Templates::new(&[tpl_no_floor], &[]).with_balance(Some(&bal_default));
+    let t_half = Templates::new(&[tpl.clone()], &[]).with_balance(Some(&bal_half));
+    let t_zero = Templates::new(&[tpl.clone()], &[]).with_balance(Some(&bal_zero));
+    let t_neg = Templates::new(&[tpl.clone()], &[]).with_balance(Some(&bal_neg));
+    let t_huge = Templates::new(&[tpl], &[]).with_balance(Some(&bal_huge));
+
+    assert_eq!(t_default.level_cap(), 270);
+    assert_eq!(t_half.level_cap(), 432);
+    assert_eq!(t_zero.min_level_factor(), 0.8);
+    assert_eq!(t_neg.min_level_factor(), 0.8);
+    assert_eq!(t_huge.level_cap(), 1);
+
+    // Exact boundary tests for `effective_level`:
+    // At 0.8: `40 * 0.8 = 32` -> 31 raises to `40 / 0.8 = 50`, 32 and 33 stay unchanged.
+    assert_eq!(t_default.effective_level(1712, 10), 50);
+    assert_eq!(t_default.effective_level(1712, 31), 50);
+    assert_eq!(t_default.effective_level(1712, 32), 32);
+    assert_eq!(t_default.effective_level(1712, 33), 33);
+    assert_eq!(t_default.effective_level(1712, 300), 270);
+    // Zero and negative `words[39]` do not raise; high `words[39]` clamps to `level_cap`.
+    assert_eq!(t_no_floor.effective_level(1712, 0), 0);
+    assert_eq!(t_default.effective_level(1713, 10), 10);
+    assert_eq!(t_default.effective_level(1714, 10), 270);
+    // At 0.5: `40 * 0.5 = 20` -> 19 raises to `40 / 0.5 = 80`, 20 stays 20, 500 clamps to 432.
+    assert_eq!(t_half.effective_level(1712, 19), 80);
+    assert_eq!(t_half.effective_level(1712, 20), 20);
+    assert_eq!(t_half.effective_level(1712, 300), 300);
+    assert_eq!(t_half.effective_level(1712, 500), 432);
+
+    // `Templates::make` keeps `f` at clamped level 10 (identical physical damage to `tpl_no_floor`)
+    // while running triples and magic bonus at effective level 50 (`40 / 0.8`).
+    let floored = t_default
+        .make(1712, 10, (Difficulty::Bronze, 0), &mut Rng::of(51, 39, 0))
+        .unwrap();
+    let unfloored = t_no_floor
+        .make(1712, 10, (Difficulty::Bronze, 0), &mut Rng::of(51, 39, 0))
+        .unwrap();
+    assert_eq!(floored.damage, unfloored.damage);
+    assert_eq!(floored.skill, [2, 10]); // 50 / 5
+    assert_eq!(unfloored.skill, [2, 2]); // 10 / 5
+    assert!(
+        floored.bonuses[0].value > unfloored.bonuses[0].value,
+        "{:?} <= {:?}",
+        floored.bonuses[0],
+        unfloored.bonuses[0]
+    );
+
+    // At level 300: `MinLevelFactor = 0.5` allows cap 432 (higher damage than 0.8's cap 270).
+    let at_300_default = t_default
+        .make(1712, 300, (Difficulty::Bronze, 0), &mut Rng::of(51, 39, 0))
+        .unwrap();
+    let at_300_half = t_half
+        .make(1712, 300, (Difficulty::Bronze, 0), &mut Rng::of(51, 39, 0))
+        .unwrap();
+    assert!(at_300_half.damage[0][1] > at_300_default.damage[0][1]);
+}

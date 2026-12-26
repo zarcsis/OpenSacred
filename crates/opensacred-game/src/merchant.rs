@@ -384,6 +384,7 @@ pub(crate) fn cost(tables: &Tables, dropped: &Dropped, hero: (u32, u32, f32)) ->
         f64::from(charisma),
         true,
         1.0,
+        tables.rules().trade_caps(),
     )
 }
 
@@ -581,6 +582,7 @@ impl Trading<'_, '_> {
             f64::from(charisma),
             false,
             1.0,
+            tables.rules().trade_caps(),
         )
     }
 

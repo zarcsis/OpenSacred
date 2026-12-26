@@ -672,7 +672,10 @@ mod tests {
         };
         let level = crate::fight::item_level(&values, &crate::fight::Rules::default());
         assert_eq!(level, 4);
-        assert_eq!(crate::equipment::asked_level(level), 1);
+        assert_eq!(
+            crate::equipment::asked_level(level, crate::equipment::MIN_LEVEL_FACTOR),
+            1
+        );
     }
 
     #[test]

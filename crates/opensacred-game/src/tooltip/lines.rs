@@ -128,6 +128,8 @@ pub(crate) struct Hero<'a> {
     pub marked: bool,
     /// The life leech's factor of the game's difficulty (`Difficulty::leech`).
     pub leech: f32,
+    /// `Balance.bin`'s sale-cap parameters (`GoldXLev`, `GoldX2Lev`, `0x43C350`).
+    pub trade_caps: opensacred_rules::trade::Caps,
 }
 
 impl Hero<'_> {
@@ -221,6 +223,7 @@ fn price_lines(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
             f64::from(hero.attributes[5]),
             item.buying,
             1.0,
+            hero.trade_caps,
         );
         let text = if trading > 0 {
             format!("{}: {price} ({})", words.of("1055"), item.price)
@@ -1042,6 +1045,7 @@ mod tests {
             resistance_factors: [1.0; KINDS],
             marked: false,
             leech: 1.0,
+            trade_caps: opensacred_rules::trade::Caps::default(),
         }
     }
 

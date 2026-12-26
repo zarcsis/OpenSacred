@@ -8,7 +8,7 @@ pub(super) type TemplateWords = [u32; 53];
 
 /// The templates of the items' values by the item types they serve, the first in the file's
 /// order for a type (`0x42CA70`), and the types' parents (`Weapon.pak +0x24`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Templates {
     pub(super) by_type: HashMap<u32, TemplateWords>,
     /// The entries of the magic bonus of each type's template (`magic::bonus`).
@@ -23,6 +23,23 @@ pub struct Templates {
     /// The level's factor's ends (`SpawnWeaponMin`, `SpawnWeaponMax`), which an item's own level
     /// takes ([`own_level`]).
     pub(super) spawn: [f32; 2],
+    /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`), which sets the item maker's
+    /// level cap (`216 / MinLevelFactor`) and word-39 floor (`0x5D5080`).
+    pub(super) min_level_factor: f32,
+}
+
+impl Default for Templates {
+    fn default() -> Self {
+        Self {
+            by_type: HashMap::new(),
+            entries: HashMap::new(),
+            parents: HashMap::new(),
+            norms: Vec::new(),
+            records: HashMap::new(),
+            spawn: [25.0, 275.0],
+            min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
+        }
+    }
 }
 
 /// The constant 0.01 of the item maker and of the skills (`0x890CB0`), a single-precision float a
@@ -100,11 +117,12 @@ impl Templates {
             norms: Vec::new(),
             records,
             spawn: [25.0, 275.0],
+            min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
         }
     }
 
     /// The templates with the effects' records of `balance`, which the magic bonus holds its
-    /// values by (#2265).
+    /// values by (#2265), `SpawnWeaponMin`/`SpawnWeaponMax`, and `MinLevelFactor` (`0xAD55AC`).
     #[must_use]
     pub fn with_balance(mut self, balance: Option<&Balance>) -> Self {
         self.norms = balance.map_or_else(Vec::new, |b| crate::drops::norms(&b.image));
@@ -113,8 +131,41 @@ impl Templates {
                 b.f32("SpawnWeaponMin").unwrap_or(self.spawn[0]),
                 b.f32("SpawnWeaponMax").unwrap_or(self.spawn[1]),
             ];
+            self.min_level_factor = b
+                .f32("MinLevelFactor")
+                .filter(|&v| v > 0.0)
+                .unwrap_or(self.min_level_factor);
         }
         self
+    }
+
+    /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`).
+    pub fn min_level_factor(&self) -> f32 {
+        self.min_level_factor
+    }
+
+    /// Maximum item level in `0x5D5080` step 1 (`216 / MinLevelFactor`, 270 at default `0.8`).
+    pub fn level_cap(&self) -> u32 {
+        whole_f64(f64::from(216.0_f32 / self.min_level_factor)).max(1)
+    }
+
+    /// Effective item level for triples, magic bonus, and quality pass (`0x5D5080` steps 1 & 5;
+    /// docs/re/items.md, "The item maker `0x5D5080`"): clamps `level` to [`Self::level_cap`], then
+    /// raises any level below `word 39 * MinLevelFactor` to `word 39 / MinLevelFactor` (truncated,
+    /// capped at [`Self::level_cap`]).
+    pub fn effective_level(&self, item: u32, level: u32) -> u32 {
+        let cap = self.level_cap();
+        let clamped = level.min(cap);
+        let Some(words) = self.of(item) else {
+            return clamped;
+        };
+        if let Ok(min_level) = u32::try_from(signed(words[39])) {
+            let min_f = to_f32(min_level);
+            if to_f32(clamped) < min_f * self.min_level_factor {
+                return whole_f64(f64::from(min_f / self.min_level_factor)).min(cap);
+            }
+        }
+        clamped
     }
 
     /// The values of a unique's or a set piece's record `values` of the type `item` and its own
@@ -362,10 +413,9 @@ impl Templates {
             return None;
         }
         let w = |i: usize| signed(words[i]);
-        // Not followed (#6412): 0x5D5080 step 5 raises levels below word 39 * MinLevelFactor to
-        // word 39 / MinLevelFactor for triples, magic bonus, and quality pass (clamped to <= 270).
-        let whole_level = level.min(270);
-        let level = f64::from(whole_level);
+        let clamped_level = level.min(self.level_cap());
+        let eff_level = self.effective_level(item, clamped_level);
+        let level = f64::from(clamped_level);
         let f = single(
             f64::from(self.spawn[0]) + f64::from(self.spawn[1] - self.spawn[0]) * level * HUNDREDTH,
         );
@@ -456,12 +506,12 @@ impl Templates {
                 *value = to_f32(whole_f64(roll_between(least, most, rng) * f * HUNDREDTH));
             }
         }
-        (values.classes, values.skill) = triples(words, whole_level, rng);
+        (values.classes, values.skill) = triples(words, eff_level, rng);
         let every =
             (kept | values.classes) & crate::equipment::CLASSES == crate::equipment::CLASSES;
         if let Some(entries) = self.entries.get(&self.resolved(item)) {
             values.bonuses[0] =
-                magic::bonus(entries, &self.norms, (whole_level, difficulty, every), rng)
+                magic::bonus(entries, &self.norms, (eff_level, difficulty, every), rng)
                     .unwrap_or_default();
         }
         Some(values)

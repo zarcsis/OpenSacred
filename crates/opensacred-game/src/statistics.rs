@@ -1287,11 +1287,11 @@ fn art_damage(
 }
 
 /// The share in per cent by which the survival bonus raises the hero's damages after `minutes`
-/// played, its sets' part `set` with it: half the curve (`opensacred_rules::fight::LONGEVITY`,
-/// `survival`) and set 28's `10·D`, as the fight takes it (`fight::survival_raise`;
-/// docs/decisions/interface.md, "Art damage's survival share as the fight takes it").
-fn survival_share(minutes: u32, set: f32) -> f64 {
-    opensacred_rules::fight::LONGEVITY * opensacred_rules::fight::survival(minutes) + f64::from(set)
+/// played, with `factor` (`LongivityCombatFactor`, `0xAD56B0`) and its sets' part `set`, as the
+/// fight takes it (`fight::survival_share`; docs/decisions/interface.md, "Art damage's survival
+/// share as the fight takes it").
+fn survival_share(minutes: u32, set: f32, factor: f32) -> f64 {
+    opensacred_rules::fight::survival_share(minutes, set, factor)
 }
 
 /// A damage `d` raised by the survival bonus's share `share` of it: `⌊d·share·0.01 + d + 0.5⌋`
@@ -1347,7 +1347,7 @@ fn sheet(
     (experience, offered): (&opensacred_rules::fight::Experience, usize),
     (base, combat, health): (&Base, &Combat, &Health),
     (pack, holds): (&Pack, &opensacred_rules::fight::Holds),
-    (foe, minutes): (Option<Foe>, u32),
+    (foe, minutes, longevity_combat): (Option<Foe>, u32, f32),
     (attributes, learning, hero): (bool, bool, bool),
 ) -> Sheet {
     let text = |name: &str| texts.named(name).unwrap_or_default().to_owned();
@@ -1388,7 +1388,7 @@ fn sheet(
             (text(&(1090 + k).to_string()), value, hero && value > grown)
         })
         .collect();
-    let sb = survival_share(minutes, holds.sets.survival);
+    let sb = survival_share(minutes, holds.sets.survival, longevity_combat);
     // A hit's damage, a half of the strike's with two weapons, as the strike deals it (`0x563FD0`
     // to `0x5641B0`, `Holds::share`, #3279).
     let share = holds.share();
@@ -1628,7 +1628,7 @@ fn show(
                 (&experience, rules.offered()),
                 (&base, combat, health),
                 (&pack, &opensacred_rules::fight::Holds::default()),
-                (last_foe, 0),
+                (last_foe, 0, rules.longevity_combat()),
                 (attributes.0, false, false),
             );
             sheet.art = art_values([[0.0; 2]; 4], 0.0);
@@ -1656,7 +1656,7 @@ fn show(
                         (&experience.0, rules.offered()),
                         (base, combat, health),
                         (&pack, &holds),
-                        (last_foe, played.minutes()),
+                        (last_foe, played.minutes(), rules.longevity_combat()),
                         (attributes.0, learning.0, true),
                     );
                     sheet.shield = shield;
@@ -1680,7 +1680,7 @@ fn show(
                     let set = holding.map_or(0.0, |holding| holding.0.sets.survival);
                     sheet.art = art_values(
                         damage.unwrap_or_default(),
-                        survival_share(played.minutes(), set),
+                        survival_share(played.minutes(), set, rules.longevity_combat()),
                     );
                     sheet
                 })
@@ -3289,9 +3289,11 @@ mod tests {
         assert!(survival(1).abs() < 1e-9);
         assert!((survival(121) - 50.0).abs() < 1e-9);
         // A damage of 30 after 121 minutes: the fight's half of 50, 30·25·0.01 + 30 + 0.5;
-        // with set 28 whole on bronze 10 more.
-        assert_eq!(raised(30.0, survival_share(121, 0.0)), 38);
-        assert_eq!(raised(30.0, survival_share(121, 10.0)), 41);
+        // with set 28 whole on bronze 10 more, and doubled when `LongivityCombatFactor = 1.0`.
+        let default = opensacred_rules::fight::LONGEVITY;
+        assert_eq!(raised(30.0, survival_share(121, 0.0, default)), 38);
+        assert_eq!(raised(30.0, survival_share(121, 10.0, default)), 41);
+        assert_eq!(raised(30.0, survival_share(121, 0.0, 1.0)), 45);
         assert_eq!(raised(30.0, 0.0), 30);
     }
 

@@ -50,9 +50,9 @@ pub struct ItemValues {
 /// How many bonus slots an item's record has.
 pub const BONUSES: usize = 8;
 
-/// The balance's `LongivityCombatFactor`: the share of the survival bonus that the fight takes
-/// (`0xAD56B0`; docs/re/character.md).
-pub const LONGEVITY: f64 = 0.5;
+/// Default value of `Balance.bin`'s `LongivityCombatFactor` (`0xAD56B0`; docs/re/character.md),
+/// the share of the survival bonus that the fight takes when the balance omits it.
+pub const LONGEVITY: f32 = 0.5;
 
 /// The factor of the hero's level up to which a container's item maker rolls an item's level
 /// (`0x890CA4`, [`Rules::contained_level`]), the float a little below 1.05.
@@ -67,12 +67,19 @@ pub fn survival(minutes: u32) -> f64 {
     100.0 * (1.0 - 1.0 / (1.0 + (f64::from(minutes) - 1.0) / 120.0))
 }
 
+/// The share in per cent by which the survival bonus raises the local hero's damages after
+/// `minutes` played, with `factor` (`LongivityCombatFactor`, `0xAD56B0`) and its sets' part `set`
+/// (`set_bonuses::Stats::survival`, set 28's `10·D`): `factor·c + set`.
+pub fn survival_share(minutes: u32, set: f32, factor: f32) -> f64 {
+    f64::from(factor) * survival(minutes) + f64::from(set)
+}
+
 /// The factor by which the local hero's four damages, and its strikes' fixed ones, rise after
 /// `minutes` played (the attack record `0x56A50F`–`0x56A63D`, the strike's resolution
-/// `0x56C156`–`0x56C303`): `1 + (0.5·c + s)/100`, `c` the [`survival`] curve and `s` the sets'
-/// part (`set_bonuses::Stats::survival`, set 28's `10·D`).
-pub fn survival_raise(minutes: u32, set: f32) -> f64 {
-    1.0 + (LONGEVITY * survival(minutes) + f64::from(set)) / 100.0
+/// `0x56C156`–`0x56C303`): `1 + (factor·c + s)/100`, `factor` `LongivityCombatFactor`, `c` the
+/// [`survival`] curve and `s` the sets' part (`set_bonuses::Stats::survival`, set 28's `10·D`).
+pub fn survival_raise(minutes: u32, set: f32, factor: f32) -> f64 {
+    1.0 + survival_share(minutes, set, factor) / 100.0
 }
 
 /// Whether an item's bonus of the effect `effect` marks its wearer by the stats' `+0x2B7` bit
