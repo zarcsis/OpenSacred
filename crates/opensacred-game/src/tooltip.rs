@@ -231,9 +231,21 @@ impl Weighing<'_, '_> {
             text: &text,
             art: &art,
         };
+        // Sets 33–38 (`Special::Festive`) apply pre-815/817 attributes (`base + spent + lower sets`,
+        // `0x57AE80` before `0x57B09B`); tell the applied values here (#1737).
+        let attributes = match self.bases.iter().next() {
+            Some(base) => {
+                let mut a =
+                    opensacred_rules::fight::grown_attributes(base, self.experience.0.level);
+                a[0] = (a[0] + holding.0.sets.festive_attributes[0]).max(0.0);
+                a[1] = (a[1] + holding.0.sets.festive_attributes[1]).max(0.0);
+                a
+            }
+            None => combat.attributes,
+        };
         let wearer = set::Wearer {
             level: self.experience.0.level,
-            attributes: combat.attributes,
+            attributes,
             rules: &self.rules.0,
             night: self
                 .arts
@@ -2915,5 +2927,104 @@ mod tests {
             item_lines.contains(&Line::of("Patched Set", lines::SET_NAME)),
             "item tooltip should resolve set name from ItemSet::hash: {item_lines:?}"
         );
+    }
+
+    #[test]
+    fn festive_set_tooltip_shows_pre_item_and_prior_set_attributes() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        // Set 8@3 grants +10 Str (a0) and +8 Con (a1) before Festive set 33@3; set 55@6 grants
+        // +10 Str after set 33; worn items also add +50 Str/Con into `combat.attributes`.
+        let worn = opensacred_rules::set_bonuses::Worn::of([
+            (1, 8),
+            (2, 8),
+            (3, 8),
+            (10, 33),
+            (11, 33),
+            (12, 33),
+            (20, 55),
+            (21, 55),
+            (22, 55),
+            (23, 55),
+            (24, 55),
+            (25, 55),
+        ]);
+        let sets = opensacred_rules::set_bonuses::stats(
+            &worn,
+            opensacred_rules::drops::Difficulty::Bronze,
+            false,
+        );
+        let holding = opensacred_rules::fight::Holds {
+            sets,
+            ..Default::default()
+        };
+        let base = crate::fight::Base(opensacred_rules::fight::Base {
+            attributes: [40, 30, 0, 0, 0, 0],
+            ..Default::default()
+        });
+        // Post-item attributes include +50 item 815/817 and set 55's +10 Str -> [110, 88, ...].
+        let combat = Combat(opensacred_rules::fight::Combat {
+            attack: 100.0,
+            defence: 10.0,
+            damage: [[0.0; 2]; 4],
+            resistance: [0.0; 4],
+            damping: [0; 4],
+            speed: 140.0,
+            pace: 130.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: opensacred_rules::fight::CAST_SPEED,
+            attributes: [110.0, 88.0, 0.0, 0.0, 0.0, 0.0],
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+            attack_base: 100.0,
+            defence_base: 10.0,
+        });
+        let texts = Texts::of(&format!(
+            "{} = Physical\n{} = ResPhys\n",
+            lines::KIND_TEXTS[0],
+            lines::RESISTANCE_KEYS[0],
+        ));
+        let mut world = World::new();
+        world.insert_resource(Tables::of_items(&[]));
+        world.insert_resource(Rules::default());
+        world.insert_resource(Experience::default());
+        world.spawn((
+            Body::standing(),
+            base,
+            combat,
+            crate::fight::Holding(holding),
+        ));
+
+        let shown = world
+            .run_system_once(move |weighing: Weighing| weighing.set_lines(Some(&texts)))
+            .expect("Weighing runs");
+        let strings: Vec<String> = shown
+            .iter()
+            .map(|line| {
+                line.0
+                    .iter()
+                    .map(|piece| match piece {
+                        Piece::Text(text, _) => text.as_str(),
+                        Piece::Image(..) => "",
+                    })
+                    .collect()
+            })
+            .collect();
+        // Applied pre-815/817 attributes for set 33: a0 = 40 + 10 = 50 -> 25-50 (4 damage kinds),
+        // a1 = 30 + 8 = 38 (4 resistance kinds), excluding item +50/+50 and set 55's +10 Str.
+        assert_eq!(
+            strings.iter().filter(|s| s.ends_with(": 25-50")).count(),
+            4,
+            "expected four pre-815/817 damage 25-50 lines, got {strings:?}"
+        );
+        assert_eq!(
+            strings.iter().filter(|s| s.ends_with(": 38")).count(),
+            4,
+            "expected four pre-815/817 resistance 38 lines, got {strings:?}"
+        );
+        assert!(!strings.iter().any(|s| s.ends_with(": 55-110")));
+        assert!(!strings.iter().any(|s| s.ends_with(": 88")));
     }
 }

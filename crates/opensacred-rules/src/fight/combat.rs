@@ -610,9 +610,10 @@ pub fn combat_with(
     speed = (speed + sets.attack_speed).trunc();
     attack_times += sets.attack_times;
     defence_times += sets.defence_times;
-    if let Some(times) = sets.pace_times {
-        pace = (pace * times).trunc();
-    }
+    // Attributes before items' 815–820 (`0x57B09B`): `0x5711F0` runs at `0x57AE80` in ascending
+    // set order, so set 24's `StrengthPart` (`0x574B61`) and sets 33–38's `Festive` (`0x575CA3`,
+    // `0x575F32`) see `pre_item` plus lower-numbered sets' attributes only.
+    let pre_item = a;
     // The items' attributes, held at 0 and above, and the attributes' resistances by them.
     let a: [f32; 6] = std::array::from_fn(|i| (a[i] + attribute_bonuses[i]).max(0.0));
     // The sets' specials, of the wearer's values (`0x575CA3`, `0x575F32`, `0x565D70`): the sets 33
@@ -622,13 +623,16 @@ pub fn combat_with(
     for special in &sets.specials {
         match *special {
             Special::Festive => {
+                let a0 = (pre_item[0] + sets.festive_attributes[0]).max(0.0);
+                let a1 = (pre_item[1] + sets.festive_attributes[1]).max(0.0);
                 for kind in 0..KINDS {
-                    damage[kind] = [(a[0] / 2.0).trunc(), a[0]];
-                    resistance[kind] = a[1];
+                    damage[kind] = [(a0 / 2.0).trunc(), a0];
+                    resistance[kind] = a1;
                 }
             }
             Special::StrengthPart(per_cent) => {
-                let part = (a[0] * per_cent / 100.0).trunc();
+                let a0 = (pre_item[0] + sets.strength_part_attribute).max(0.0);
+                let part = (a0 * per_cent / 100.0).trunc();
                 damage[0][0] += part;
                 damage[0][1] += part;
             }
@@ -646,6 +650,11 @@ pub fn combat_with(
             }
             Special::RangedCurves => {}
         }
+    }
+    // Set 51's pace multiplier (`0x571710`) runs after set 46's `ResistanceCurves` (`0x5711F0`
+    // ascending set order `46 < 51`).
+    if let Some(times) = sets.pace_times {
+        pace = (pace * times).trunc();
     }
     for (value, of) in resistance.iter_mut().zip([
         (a[3] + a[1]) / rules.resistances[0],
@@ -749,7 +758,7 @@ pub fn combat_with(
             }
             effects::KEPT if effect.art == crate::set_bonuses::KEPT_ART => {
                 attack_times += effect.value;
-                defence_times += effect.value;
+                defence_times = (defence_times + effect.value).max(LEAST_DEFENCE_TIMES);
             }
             effects::FIRE => {
                 let whole = effect.whole as f32;
@@ -1240,5 +1249,214 @@ mod tests {
             combat_with(&horse, 1, Holds::default(), &[], &burrowed, &rules).pace,
             0.0
         );
+    }
+
+    #[test]
+    fn set_24_and_festive_sets_read_pre_item_and_prior_set_attributes() {
+        use crate::drops::Difficulty;
+        use crate::set_bonuses::{Worn, stats};
+
+        let rules = Rules::default();
+        let base = Base {
+            id: 2,
+            attributes: [40, 30, 0, 0, 0, 0],
+            ..Base::default()
+        };
+        let item_bonus = |effect, value| Bonus {
+            effect,
+            value,
+            ..Bonus::default()
+        };
+        // Item granting +50 Str (815) and +50 Con (817), which 0x57B09B adds AFTER 0x57AE80 sets.
+        let attr_item = ItemValues {
+            bonuses: [
+                item_bonus(815, 50),
+                item_bonus(817, 50),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+            ],
+            ..ItemValues::default()
+        };
+
+        // 1. Set 24@5 (`StrengthPart(40%)` on Bronze) with lower set 8@3 (+10 Str) and higher set
+        // 55@6 (+10 Str): reads a0 = 40 + 10 = 50 -> adds floor(50 * 40 / 100) = 20 to base
+        // physical damage (excluding item +50 and set 55's +10), while final `attributes[0]` is
+        // 40 + 50 + 10 + 10 = 110.
+        let worn_24 = Worn::of([
+            (1, 8),
+            (2, 8),
+            (3, 8),
+            (10, 24),
+            (11, 24),
+            (12, 24),
+            (13, 24),
+            (14, 24),
+            (20, 55),
+            (21, 55),
+            (22, 55),
+            (23, 55),
+            (24, 55),
+            (25, 55),
+        ]);
+        let holds_24 = Holds {
+            weapon: true,
+            items: vec![attr_item],
+            sets: stats(&worn_24, Difficulty::Bronze, false),
+            ..Holds::default()
+        };
+        let out_24 = combat(&base, 1, holds_24, &[], &rules);
+        assert_eq!(out_24.attributes[0], 110.0);
+        let base_phys_min = out_24.damage[0][0] / out_24.multipliers[0];
+        let base_phys_max = out_24.damage[0][1] / out_24.multipliers[0];
+        assert!(
+            (base_phys_min - 20.0).abs() < 1e-4 && (base_phys_max - 20.0).abs() < 1e-4,
+            "base_phys={base_phys_min}..{base_phys_max}"
+        );
+
+        // 2. Festive set 33@3 with lower set 8@3 (+10 Str, +8 Con) and higher set 55@6 (+10 Str):
+        // reads a0 = 50 -> damage [25, 50], a1 = 38 -> base resistance 38 (excluding item +50/+50
+        // and set 55's +10), while final attributes include item +50/+50 and set 55's +10.
+        let worn_33 = Worn::of([
+            (1, 8),
+            (2, 8),
+            (3, 8),
+            (10, 33),
+            (11, 33),
+            (12, 33),
+            (20, 55),
+            (21, 55),
+            (22, 55),
+            (23, 55),
+            (24, 55),
+            (25, 55),
+        ]);
+        let holds_33 = Holds {
+            weapon: true,
+            items: vec![attr_item],
+            sets: stats(&worn_33, Difficulty::Bronze, false),
+            ..Holds::default()
+        };
+        let out_33 = combat(&base, 1, holds_33, &[], &rules);
+        assert_eq!((out_33.attributes[0], out_33.attributes[1]), (110.0, 88.0));
+        // Fire (kind 1) has `a2 = 0`, so flat resistance before `resistance_factors[1]` is `a1 = 38`.
+        let fire_min = out_33.damage[1][0] / out_33.multipliers[1];
+        let fire_max = out_33.damage[1][1] / out_33.multipliers[1];
+        let fire_res = out_33.resistance[1] / out_33.resistance_factors[1];
+        assert!(
+            (fire_min - 25.0).abs() < 1e-4 && (fire_max - 50.0).abs() < 1e-4,
+            "fire damage={fire_min}..{fire_max}"
+        );
+        assert!((fire_res - 38.0).abs() < 1e-4, "fire_res={fire_res}");
+    }
+
+    #[test]
+    fn set_46_pace_curve_runs_before_set_51_pace_multiplier() {
+        use crate::drops::Difficulty;
+        use crate::set_bonuses::{Worn, stats};
+
+        let rules = Rules::default();
+        let mage = Base {
+            id: 3,
+            ..Base::default()
+        };
+        let worn = Worn::of([
+            (1, 46),
+            (2, 46),
+            (3, 46),
+            (4, 46),
+            (5, 51),
+            (6, 51),
+            (7, 51),
+            (8, 51),
+        ]);
+        // On Silver (default base pace 130): (130 + 3.745 -> 133) * 1.541 = 204.95 -> 204 (not 203).
+        let silver = Holds {
+            sets: stats(&worn, Difficulty::Silver, false),
+            ..Holds::default()
+        };
+        assert_eq!(combat(&mage, 40, silver, &[], &rules).pace, 204.0);
+
+        // On Gold with a -30 pace item (base pace 100): (100 + 3.745 -> 103) * 1.9205 = 197.81 -> 197 (not 195).
+        let slow_item = ItemValues {
+            bonuses: [
+                Bonus {
+                    effect: 812,
+                    value: -30,
+                    ..Bonus::default()
+                },
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+            ],
+            ..ItemValues::default()
+        };
+        let gold = Holds {
+            items: vec![slow_item],
+            sets: stats(&worn, Difficulty::Gold, false),
+            ..Holds::default()
+        };
+        assert_eq!(combat(&mage, 40, gold, &[], &rules).pace, 197.0);
+    }
+
+    #[test]
+    fn kept_boon_effect_40_clamps_defence_multiplier_to_least() {
+        let rules = Rules::default();
+        let base = Base {
+            id: 2,
+            attributes: [20; 6],
+            ..Base::default()
+        };
+        // Item 810 of -200 drops defence_times from 1.0 to -1.0; kept boon adds +0.7 -> -0.3 -> clamped to 0.01.
+        let penalty = ItemValues {
+            bonuses: [
+                Bonus {
+                    effect: 810,
+                    value: -200,
+                    ..Bonus::default()
+                },
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+                Bonus::default(),
+            ],
+            ..ItemValues::default()
+        };
+        let holds = Holds {
+            items: vec![penalty],
+            ..Holds::default()
+        };
+        let kept = Effect {
+            art: crate::set_bonuses::KEPT_ART,
+            ..Effect::new(effects::KEPT, 0.7)
+        };
+        let out = combat_with(&base, 1, holds, &[], &[kept], &rules);
+        assert_eq!(out.defence_factor, LEAST_DEFENCE_TIMES);
+        // Positive set `defence_times` raises `defence_factor` (`combat_with` adds `sets.defence_times`).
+        let raised = combat_with(
+            &base,
+            1,
+            Holds {
+                sets: crate::set_bonuses::Stats {
+                    defence_times: 0.25,
+                    ..Default::default()
+                },
+                ..Holds::default()
+            },
+            &[],
+            &[],
+            &rules,
+        );
+        assert!((raised.defence_factor - 1.25).abs() < 1e-6);
     }
 }
