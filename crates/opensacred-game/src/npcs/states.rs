@@ -112,8 +112,8 @@ impl State {
                 (ON_SIGHT, Value::Str(name)) => state.deaths.push((false, name.clone())),
                 (0x03, Value::U16(degrees)) => state.heading = Some(f32::from(*degrees)),
                 (STOCK, Value::Str(name)) => {
-                    state.stocked = true;
                     state.stock = trader_of(name);
+                    state.stocked = state.stock.is_some();
                 }
                 (ART, Value::Str(name)) => spell_val = Some(script_spell(name)),
                 (BUTTERFLIES, Value::I32(n)) => effect_14c = *n,
@@ -1599,5 +1599,44 @@ mod tests {
         let equips: Vec<&Record> = equips.iter().collect();
         let equipped = npcs.equip_made(&equips, &HashMap::new()).unwrap();
         assert_eq!(equipped, [(1, Vec::new(), vec![1877])]);
+    }
+
+    #[test]
+    fn empty_stock_operand_leaves_dialogue_and_talk_intact() {
+        // docs/re/horses.md, "The stables and the horse traders" (`0x4624FC`): an empty `0x63`
+        // stock name does nothing and must not clear the creature's dialogue.
+        let empty = State::of(
+            &[Operand {
+                tag: STOCK,
+                value: Value::Str(String::new()),
+            }],
+            &[],
+        );
+        assert!(!empty.stocked);
+        assert!(empty.stock.is_none());
+        let mut placement = Placement {
+            dialogue: true,
+            talk: Some("res:talk".into()),
+            ..Placement::default()
+        };
+        empty.apply(&mut placement);
+        assert!(placement.dialogue);
+        assert_eq!(placement.talk.as_deref(), Some("res:talk"));
+        assert!(placement.stock.is_none());
+
+        // A non-empty trader name stocks the horse and clears its dialogue.
+        let stocked = State::of(
+            &[Operand {
+                tag: STOCK,
+                value: Value::Str("res:17319".into()),
+            }],
+            &[],
+        );
+        assert!(stocked.stocked);
+        assert_eq!(stocked.stock.as_deref(), Some("res:17319"));
+        stocked.apply(&mut placement);
+        assert!(!placement.dialogue);
+        assert!(placement.talk.is_none());
+        assert_eq!(placement.stock.as_deref(), Some("res:17319"));
     }
 }

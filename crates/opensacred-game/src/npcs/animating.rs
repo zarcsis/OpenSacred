@@ -116,14 +116,15 @@ impl ClipNames {
     }
 
     /// The clips of a rider of a model of `slots` holding what is of `class`, on its horse
-    /// (`0x5467A0` on horseback, #2288): standing its slot 169, else 166, moving 166, its strike
-    /// the rider's of its weapon's class (`motions::Slots::riding_attack`), its dying clips 168
-    /// and those of a creature on foot, rolled as a rider's; no stance, fidgets or juggling.
+    /// (`0x5467A0` on horseback; docs/re/horses.md, "The control and the gait"): standing, walking and
+    /// running its slot 169, else 166, its strike the rider's of its weapon's class
+    /// (`motions::Slots::riding_attack`), its dying clips 168 and those of a creature on foot,
+    /// rolled as a rider's; no stance, fidgets or juggling.
     pub(super) fn riding(slots: &motions::Slots, class: u8) -> Self {
         let named = |slot| slots.slot(slot).map(str::to_owned);
-        let ride = named(RIDE);
+        let ride = named(RIDE_IDLE).or_else(|| named(RIDE));
         Self {
-            stand: named(RIDE_IDLE).or_else(|| ride.clone()),
+            stand: ride.clone(),
             walk: ride.clone(),
             run: ride,
             stance: None,
@@ -1044,5 +1045,27 @@ pub(super) fn instrument(
             ready: true,
             waits: 0,
         }]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn riding_clips_use_slot_169_for_stand_walk_and_run_and_fall_back_to_166() {
+        // docs/re/horses.md, "The control and the gait" (`0x5467A0`): riding NPCs select slot 169 else
+        // 166 across standing, walking and running.
+        let both = motions::Slots::of([(RIDE_IDLE, "RIDE_IDLE"), (RIDE, "RIDE_MOVE")]);
+        let clips = ClipNames::riding(&both, 0);
+        assert_eq!(clips.stand.as_deref(), Some("RIDE_IDLE"));
+        assert_eq!(clips.walk.as_deref(), Some("RIDE_IDLE"));
+        assert_eq!(clips.run.as_deref(), Some("RIDE_IDLE"));
+
+        let fallback = motions::Slots::of([(RIDE, "RIDE_MOVE")]);
+        let clips = ClipNames::riding(&fallback, 0);
+        assert_eq!(clips.stand.as_deref(), Some("RIDE_MOVE"));
+        assert_eq!(clips.walk.as_deref(), Some("RIDE_MOVE"));
+        assert_eq!(clips.run.as_deref(), Some("RIDE_MOVE"));
     }
 }
