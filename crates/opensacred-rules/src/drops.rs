@@ -1422,6 +1422,11 @@ impl Catalogue {
         Self { takers, ..self }
     }
 
+    /// Whether the catalogue holds no items (for example an empty test catalogue).
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
     /// The `items.pak` slot whose record the items table holds for type `item`: the type's own,
     /// or a derived type's root's, whose model and texture it shows (#596).
     pub fn slot(&self, item: u32) -> Option<u32> {
@@ -1440,6 +1445,19 @@ impl Catalogue {
         self.records
             .get(&item)
             .is_some_and(|record| record.flags & UNIQUE == UNIQUE)
+    }
+
+    /// Whether `item` is a usable combat-art rune (`0x45F410`'s three gates plus category 28;
+    /// docs/decisions/items.md, "Non-working runes removed"): its slot exists in category 28,
+    /// its `items.pak +0x6A` art id is non-zero (`0x43AF10`), and its `Weapon.pak` record exists
+    /// with bit `0x40` (`EXCLUDED`) clear (`0x4340B0`) and no `wpmod.bin` template of word 38
+    /// `-1` (`0x42CA70`).
+    pub fn is_usable_rune(&self, item: u32) -> bool {
+        self.kind(item) == Some(Kind::Rune)
+            && self.readable.contains(&item)
+            && self.records.get(&item).is_some_and(|record| {
+                record.flags & EXCLUDED == 0 && record.limits.is_none_or(|[flags, ..]| flags != -1)
+            })
     }
 
     /// The kind of a drop of type `item`, by its category: gold, a potion, a rune, a weapon,

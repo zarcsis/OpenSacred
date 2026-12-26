@@ -1997,6 +1997,7 @@ fn put_character(
         }
         pack.restore(kept);
     }
+    world.insert_resource(PruneUnknown);
     // Saved weapon sets are kept as written (including a musket beside a shield until the player
     // changes the set; docs/decisions/items.md, "Muskets held in both hands").
     world.insert_resource(hero.sets.clone());
@@ -2171,6 +2172,7 @@ fn restore_world(world: &mut bevy::prelude::World, kept: World, (health, refs): 
         );
     }
     world.insert_resource(stash);
+    world.insert_resource(PruneUnknown);
     world.insert_resource(Wares(wares));
     world.insert_resource(Land(land));
     world.insert_resource(MapSectors(sectors));
@@ -2488,9 +2490,37 @@ fn forget(mut commands: Commands, mut auto_saves: ResMut<AutoSaves>, mut asked: 
     commands.remove_resource::<RideOn>();
     commands.remove_resource::<Resume>();
     commands.remove_resource::<drops::Again>();
+    commands.remove_resource::<PruneUnknown>();
     commands.remove_resource::<Filling>();
     auto_saves.0.clear();
     asked.0 = None;
+}
+
+/// Marker inserted when restoring a save or imported hero so [`prune_unknown`] strips any saved
+/// item whose type is absent from `tables/items.ron` once `drops::Tables` finishes loading
+/// (docs/decisions/items.md, "Non-working runes removed").
+#[derive(Resource)]
+struct PruneUnknown;
+
+/// Removes saved items whose types are absent from `tables/items.ron` from the restored pack and
+/// town stash once `drops::Tables` is available (docs/decisions/items.md, "Non-working runes
+/// removed").
+fn prune_unknown(
+    mut commands: Commands,
+    tables: Res<drops::Tables>,
+    mut pack: ResMut<Pack>,
+    mut stash: ResMut<Chest>,
+) {
+    commands.remove_resource::<PruneUnknown>();
+    if tables.catalogue().is_empty() {
+        return;
+    }
+    let known = |item: u32| tables.catalogue().slot(item).is_some();
+    let in_pack = pack.prune_unknown(known);
+    let in_stash = stash.prune_unknown(known);
+    if in_pack + in_stash > 0 {
+        warn!("saves: pruned {in_pack} pack and {in_stash} town-stash item(s) missing from tables");
+    }
 }
 
 /// The saves: a loaded game's hero and world put back, a chosen hero's import, the quick save
@@ -2512,6 +2542,14 @@ impl Plugin for SavesPlugin {
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<Restore>)
                     .run_if(|ready: Option<Res<crate::hero::Ready>>| ready.is_some_and(|r| r.0)),
+            )
+            .add_systems(
+                Update,
+                prune_unknown
+                    .after(restore)
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(resource_exists::<PruneUnknown>)
+                    .run_if(resource_exists::<drops::Tables>),
             )
             .add_systems(
                 Update,
@@ -4074,5 +4112,70 @@ pub(crate) mod tests {
             put_character(&mut world, hero_entity, &saved, health);
             assert_eq!(world.resource::<crate::portals::Unlocked>().0, mask);
         }
+    }
+
+    #[test]
+    fn prune_unknown_drops_removed_items_from_pack_cursor_and_town_stash() {
+        let make_dropped = |item: u32| opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Rune,
+            item,
+            level: 1,
+            key: 0,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut pack = Pack::default();
+        assert!(pack.put(make_dropped(5767), (0, 0), (1, 1)));
+        assert!(pack.put(make_dropped(5776), (1, 0), (1, 1)));
+        pack.held = Some(crate::pickup::Held {
+            key: 3,
+            dropped: make_dropped(5635),
+            size: (1, 1),
+        });
+        let mut stash = Chest::default();
+        stash.items.push((10, make_dropped(5767)));
+        let _ = stash.grid.put(10, (0, 0), (1, 1));
+        stash.items.push((11, make_dropped(5776)));
+        let _ = stash.grid.put(11, (1, 0), (1, 1));
+
+        let valid_item = opensacred_data::tables::Item {
+            slot: 5767,
+            kind: 34,
+            class: 1,
+            subclass: 8,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, 28 << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0, 0, 0, 0, 1085 << 16, 0, 0, 0, 0, 0],
+        };
+        let mut app = App::new();
+        app.insert_resource(drops::Tables::of_items(&[]).with_catalogue(&[valid_item]))
+            .insert_resource(pack)
+            .insert_resource(stash)
+            .insert_resource(PruneUnknown)
+            .add_systems(Update, prune_unknown);
+        app.update();
+
+        let pack = app.world().resource::<Pack>();
+        let pack_ids: Vec<u32> = pack.items.iter().map(|(_, d)| d.item).collect();
+        assert_eq!(pack_ids, vec![5767]);
+        assert_eq!(pack.grid.items.len(), 1);
+        assert!(pack.held.is_none());
+
+        let stash = app.world().resource::<Chest>();
+        let stash_ids: Vec<u32> = stash.items.iter().map(|(_, d)| d.item).collect();
+        assert_eq!(stash_ids, vec![5767]);
+        assert_eq!(stash.grid.items.len(), 1);
+        assert!(app.world().get_resource::<PruneUnknown>().is_none());
     }
 }

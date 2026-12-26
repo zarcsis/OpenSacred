@@ -73,6 +73,28 @@ impl Default for Chest {
     }
 }
 
+impl Chest {
+    /// Removes any item whose type fails `known` from the town stash (docs/decisions/items.md,
+    /// "Non-working runes removed"), returning how many were removed.
+    pub(crate) fn prune_unknown(&mut self, known: impl Fn(u32) -> bool) -> usize {
+        let mut removed = 0;
+        let mut drop_keys = Vec::new();
+        self.items.retain(|&(key, ref dropped)| {
+            if known(dropped.item) {
+                true
+            } else {
+                drop_keys.push(key);
+                removed += 1;
+                false
+            }
+        });
+        for key in drop_keys {
+            self.grid.remove(key);
+        }
+        removed
+    }
+}
+
 /// The town stash whose window shows (`+0x154`), none while it does not.
 #[derive(Resource, Default)]
 pub struct Opened(pub Option<Entity>);
