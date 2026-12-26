@@ -1864,6 +1864,22 @@ pub struct Arts {
 /// The weapon art that the items' bonus of every weapon art leaves out (`0x57AA18`: 1019).
 const CONCENTRATION_SPARED: u16 = 1019;
 
+/// One art-bonus step applied during stat recomputation (`0x5796A0` at `0x57A9E3`, `0x57ACD3`
+/// and `0x57AE80` through `0x571710`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArtBonus {
+    /// One art's bonus (`0x57ACD3`, `0x571710`), resolved through [`generic`] and [`Arts::index`]
+    /// and applied with its linked form (`0x581F80(index, v, 0, 0)`).
+    Single(u16, u16),
+    /// An item's [`crate::fight::CONCENTRATION`] (845) slot (`0x57A9E3`), applied to every
+    /// weapon-art entry except [`CONCENTRATION_SPARED`] (1019), leaving linked forms
+    /// (`0x581F80(index, v, 0, 1)`).
+    WeaponArts(u16),
+    /// A set's all-arts loop (`0x574560`, `0x576481`, `0x576E49`: sets 19, 42 by night and 47),
+    /// applied to every held entry and its linked form (`0x581F80(index, v, 0, 0)`).
+    All(u16),
+}
+
 impl Arts {
     /// The hero's arts at a new game, of its template's: the entries not marked [`TAUGHT`], which
     /// are those the original's new game adds of its code's table (`0x55FE20`), their times
@@ -1916,22 +1932,17 @@ impl Arts {
         }
     }
 
-    /// Gives the entries of a creature of the type `kind` their bonuses of the items' bonuses
-    /// `bonuses` (each an art's id and a value, [`crate::fight::art_bonuses`]), the old ones
-    /// cleared (`0x5796A0` at `0x57AC6E`): each art taken to its generic one (`0x52DA80`,
+    /// Gives the entries of a creature of the type `kind` their bonuses of `bonuses`
+    /// ([`crate::fight::art_bonuses`]), the old ones cleared (`0x5796A0` at `0x57A9E3`, `0x57ACD3`
+    /// and `0x57AE80`): each [`ArtBonus::Single`] taken to its generic one (`0x52DA80`,
     /// [`generic`]) and found as `0x581D40` finds it ([`Arts::index`]), its value added to that
-    /// entry's bonus not for good, and to its linked form's ([`Arts::linked`]) (`0x581F80(index, v,
-    /// 0, 0)`), refused where the bonus would pass 255; then each slot of `weapon_arts`, the
-    /// items' per-slot bonuses of every weapon art ([`crate::fight::concentration`]), applied in
-    /// turn to each entry of the second table but 1019, the linked forms left (`0x57A9E3`:
-    /// `0x581F80(index, v, 0, 1)`); then `every`, the sets' bonus of every art held (`0x571710`,
-    /// sets 19, 42 by night and 47), to each entry so.
-    pub fn set_bonuses(
-        &mut self,
-        bonuses: &[(u16, u16)],
-        (weapon_arts, every): (&[u16], u16),
-        kind: u32,
-    ) {
+    /// entry's bonus not for good and to its linked form's ([`Arts::linked`]) (`0x581F80(index, v,
+    /// 0, 0)`), refused where the bonus would pass 255; each [`ArtBonus::WeaponArts`] applied in
+    /// turn to each entry of the second table except [`CONCENTRATION_SPARED`], the linked forms
+    /// left (`0x57A9E3`: `0x581F80(index, v, 0, 1)`); each [`ArtBonus::All`] (sets 19 at 5, 42 at
+    /// 4 by night and 47 at 4, `0x574560`, `0x576481`, `0x576E49`) applied to every entry with its
+    /// linked form (`0x581F80(index, v, 0, 0)`), raising mutually linked pairs twice.
+    pub fn set_bonuses(&mut self, bonuses: &[ArtBonus], kind: u32) {
         for entry in &mut self.entries {
             entry.bonus = 0;
         }
@@ -1943,26 +1954,34 @@ impl Arts {
             }
             bonus.is_some()
         };
-        for &(art, value) in bonuses {
-            let Some(index) = self.index(generic(art)) else {
-                continue;
-            };
-            if raise(&mut self.entries[index], value)
-                && let Some(with) = self.linked(self.entries[index].art, kind)
-            {
-                raise(&mut self.entries[with], value);
-            }
-        }
-        for &value in weapon_arts {
-            for entry in &mut self.entries {
-                if entry.table == Table::WeaponArts && entry.art != CONCENTRATION_SPARED {
-                    raise(entry, value);
+        for &step in bonuses {
+            match step {
+                ArtBonus::Single(art, value) => {
+                    let Some(index) = self.index(generic(art)) else {
+                        continue;
+                    };
+                    if raise(&mut self.entries[index], value)
+                        && let Some(with) = self.linked(self.entries[index].art, kind)
+                    {
+                        raise(&mut self.entries[with], value);
+                    }
                 }
-            }
-        }
-        if every > 0 {
-            for entry in &mut self.entries {
-                raise(entry, every);
+                ArtBonus::WeaponArts(value) => {
+                    for entry in &mut self.entries {
+                        if entry.table == Table::WeaponArts && entry.art != CONCENTRATION_SPARED {
+                            raise(entry, value);
+                        }
+                    }
+                }
+                ArtBonus::All(value) => {
+                    for index in 0..self.entries.len() {
+                        if raise(&mut self.entries[index], value)
+                            && let Some(with) = self.linked(self.entries[index].art, kind)
+                        {
+                            raise(&mut self.entries[with], value);
+                        }
+                    }
+                }
             }
         }
     }

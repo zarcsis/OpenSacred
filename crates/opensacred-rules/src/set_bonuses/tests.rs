@@ -528,21 +528,31 @@ fn every_implemented_set_flag_is_told() {
 
 #[test]
 fn set_42_raises_the_bites_by_day_and_every_art_by_night() {
+    use crate::arts::ArtBonus;
+
     // Four pieces on gold: 5 (3 to 7 from bronze to niobium).
     let day = stats(&wearing(42, 4), Difficulty::Gold, false);
-    assert_eq!(day.all_arts, 0);
     assert!(
-        (1030..=1037).all(|art| day.arts.contains(&(art, 5))),
+        !day.art_bonuses
+            .iter()
+            .any(|step| matches!(step, ArtBonus::All(_)))
+    );
+    assert!(
+        (1030..=1037).all(|art| day.art_bonuses.contains(&ArtBonus::Single(art, 5))),
         "{:?}",
-        day.arts
+        day.art_bonuses
     );
     let night = stats(&wearing(42, 4), Difficulty::Gold, true);
-    assert_eq!(night.all_arts, 5);
-    assert!(night.arts.is_empty(), "{:?}", night.arts);
+    assert_eq!(night.art_bonuses, [ArtBonus::All(5)]);
     // The list tells what applies.
     assert!(
         told(42, &wearing(42, 4), Difficulty::Gold, true).contains(&Told::Bonus(Bonus::AllArts(5)))
     );
+    // Two sets reaching `AllArts` (sets 19 at 5 and 42 at 4 by night on bronze) keep separate
+    // steps in ascending set order instead of pre-summing across sets (`0x5711F0`).
+    let both = Worn::of((1..=5).map(|i| (i, 19)).chain((6..=9).map(|i| (i, 42))));
+    let combined = stats(&both, Difficulty::Bronze, true);
+    assert_eq!(combined.art_bonuses, [ArtBonus::All(2), ArtBonus::All(3)]);
 }
 
 /// An item whose most damages are `most` and whose resistances are `resistance`.

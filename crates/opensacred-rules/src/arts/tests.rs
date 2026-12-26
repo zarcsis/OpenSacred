@@ -158,8 +158,12 @@ fn the_items_bonuses_raise_the_arts_they_name_by_their_generic_ones() {
     // Another class's `Attacke` (1059) finds hers through the generic 1002; an art not held and
     // a bonus that passes 255 count for nothing.
     held.set_bonuses(
-        &[(1059, 2), (18, 1), (1057, 5), (18, 255)],
-        (&[], 0),
+        &[
+            ArtBonus::Single(1059, 2),
+            ArtBonus::Single(18, 1),
+            ArtBonus::Single(1057, 5),
+            ArtBonus::Single(18, 255),
+        ],
         SERAPHIM,
     );
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
@@ -183,14 +187,20 @@ fn the_items_bonus_of_every_weapon_art_leaves_the_spells_and_1019() {
             entry(Table::WeaponArts, 1085, 5, 3),
         ],
     };
-    held.set_bonuses(&[(1080, 1)], (&[1], 0), crate::horses::DWARF);
+    held.set_bonuses(
+        &[ArtBonus::Single(1080, 1), ArtBonus::WeaponArts(1)],
+        crate::horses::DWARF,
+    );
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1080, 2), (55, 0), (1019, 0), (1085, 1)]);
     // Per-slot concentration lets earlier slots stick before an overflowing one (`0x57A9E3`).
-    held.set_bonuses(&[], (&[200, 100], 0), crate::horses::DWARF);
+    held.set_bonuses(
+        &[ArtBonus::WeaponArts(200), ArtBonus::WeaponArts(100)],
+        crate::horses::DWARF,
+    );
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1080, 200), (55, 0), (1019, 0), (1085, 200)]);
-    held.set_bonuses(&[], (&[], 2), crate::horses::DWARF);
+    held.set_bonuses(&[ArtBonus::All(2)], crate::horses::DWARF);
     assert!(held.entries.iter().all(|e| e.bonus == 2));
 }
 
@@ -206,7 +216,7 @@ fn an_items_art_bonus_raises_the_linked_form_too() {
     };
     for (art, kind) in [(1073, VAMPIRESS_BY_DAY), (1038, VAMPIRESS_BY_NIGHT)] {
         let mut held = pair();
-        held.set_bonuses(&[(art, 2)], (&[], 0), kind);
+        held.set_bonuses(&[ArtBonus::Single(art, 2)], kind);
         let in_play: Vec<_> = held.entries.iter().map(|e| (e.art, e.in_play())).collect();
         assert_eq!(in_play, [(1073, 3), (1038, 3)], "{art}");
     }
@@ -219,17 +229,123 @@ fn an_items_art_bonus_raises_the_linked_form_too() {
             entry(Table::WeaponArts, 1097, 1, 3),
         ],
     };
-    daemon.set_bonuses(&[(1091, 1), (1092, 3)], (&[], 0), DAEMON);
+    daemon.set_bonuses(
+        &[ArtBonus::Single(1091, 1), ArtBonus::Single(1092, 3)],
+        DAEMON,
+    );
     let bonuses: Vec<_> = daemon.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1091, 1), (1094, 1), (1092, 3), (1097, 3)]);
-    // The bonus of every weapon art and the sets' leave the linked forms: once each.
-    daemon.set_bonuses(&[], (&[1], 2), DAEMON);
-    assert!(daemon.entries.iter().all(|e| e.bonus == 3));
+    // Item 845 leaves linked forms (+1), while a set's all-arts loop passes `skip_linked = 0`
+    // (`0x574560`, `0x576481`, `0x576E49`), raising each mutually linked pair twice (+2 + 2 = +4).
+    daemon.set_bonuses(&[ArtBonus::WeaponArts(1), ArtBonus::All(2)], DAEMON);
+    assert!(daemon.entries.iter().all(|e| e.bonus == 5));
     // A bonus refused at 255 raises no linked form.
     let mut held = pair();
-    held.set_bonuses(&[(1073, 255), (1073, 1)], (&[], 0), VAMPIRESS_BY_DAY);
+    held.set_bonuses(
+        &[ArtBonus::Single(1073, 255), ArtBonus::Single(1073, 1)],
+        VAMPIRESS_BY_DAY,
+    );
     let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
     assert_eq!(bonuses, [(1073, 255), (1038, 255)]);
+}
+
+#[test]
+fn sets_all_arts_raises_vampiress_paired_arts_twice_and_solo_once() {
+    use crate::drops::Difficulty;
+    use crate::set_bonuses::{Worn, stats};
+
+    let vampiress = || Arts {
+        entries: vec![
+            entry(Table::WeaponArts, 1024, 1, 3),
+            entry(Table::WeaponArts, 1025, 1, 3),
+            entry(Table::WeaponArts, 1030, 1, 3),
+        ],
+    };
+    let set_42 = Worn::of((1..=4).map(|id| (id, 42)));
+    for (difficulty, solo, paired) in [(Difficulty::Bronze, 3, 6), (Difficulty::Silver, 4, 8)] {
+        let mut held = vampiress();
+        let set_stats = stats(&set_42, difficulty, true);
+        held.set_bonuses(&set_stats.art_bonuses, VAMPIRESS_BY_NIGHT);
+        let bonuses: Vec<_> = held.entries.iter().map(|e| (e.art, e.bonus)).collect();
+        assert_eq!(
+            bonuses,
+            [(1024, paired), (1025, paired), (1030, solo)],
+            "{difficulty:?}"
+        );
+    }
+    // Overflow on a linked partner during `All` refuses only that step without cascading back.
+    let mut near = vampiress();
+    near.set_bonuses(
+        &[
+            ArtBonus::Single(1024, 250),
+            ArtBonus::WeaponArts(4),
+            ArtBonus::All(2),
+        ],
+        VAMPIRESS_BY_NIGHT,
+    );
+    // 1024: 254 (250 + 4), 1025: 254 (250 + 4), 1030: 4 -> `All(2)` overflows both 1024 & 1025
+    // (254 + 2 = 256) so both stay at 254 while solo 1030 reaches 6.
+    let bonuses: Vec<_> = near.entries.iter().map(|e| (e.art, e.bonus)).collect();
+    assert_eq!(bonuses, [(1024, 254), (1025, 254), (1030, 6)]);
+}
+
+#[test]
+fn item_concentration_845_runs_before_sets_and_sets_check_255_separately() {
+    use crate::drops::Difficulty;
+    use crate::fight::{Base, Bonus, CONCENTRATION, Holds, ItemValues, art_bonuses};
+    use crate::set_bonuses::{Worn, stats};
+
+    let base = Base {
+        id: 1,
+        ..Base::default()
+    };
+    // Item single-art +250, item 845 +3 (total 253), then set 42@4 by night on Silver (+4):
+    // item 845 succeeds first (253) and the set's +4 is refused at 255.
+    let mut item = ItemValues::default();
+    item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 1030,
+        value: 250,
+    };
+    item.bonuses[1] = Bonus {
+        condition: 0,
+        effect: CONCENTRATION,
+        value: 3,
+    };
+    let holds = Holds {
+        items: vec![item],
+        sets: stats(
+            &Worn::of((1..=4).map(|id| (id, 42))),
+            Difficulty::Silver,
+            true,
+        ),
+        ..Holds::default()
+    };
+    let mut held = Arts {
+        entries: vec![entry(Table::WeaponArts, 1030, 1, 3)],
+    };
+    held.set_bonuses(&art_bonuses(&base, 1, &holds), VAMPIRESS_BY_NIGHT);
+    assert_eq!(held.entries[0].bonus, 253);
+
+    // Two sets adding +2 (set 19@5) and +3 (set 42@4 by night) on Bronze onto 252:
+    // the first set succeeds (254) and the second (+3) is refused instead of pre-summing +5.
+    let mut base_item = ItemValues::default();
+    base_item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 1030,
+        value: 252,
+    };
+    let two_sets = Holds {
+        items: vec![base_item],
+        sets: stats(
+            &Worn::of((1..=5).map(|i| (i, 19)).chain((6..=9).map(|i| (i, 42)))),
+            Difficulty::Bronze,
+            true,
+        ),
+        ..Holds::default()
+    };
+    held.set_bonuses(&art_bonuses(&base, 1, &two_sets), VAMPIRESS_BY_NIGHT);
+    assert_eq!(held.entries[0].bonus, 254);
 }
 
 #[test]
