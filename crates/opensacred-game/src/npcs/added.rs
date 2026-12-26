@@ -1160,7 +1160,15 @@ pub struct OnDeath(pub DeathFunctions);
 /// The placement that an `Enter`'s creature was made of at its sector's coming, which a
 /// `RegionChange` changes it from (#1064, [`region_changes`]).
 #[derive(Component, Clone)]
-pub(super) struct Remakes(pub(super) Box<Placement>);
+pub(crate) struct Remakes(pub(super) Box<Placement>);
+
+#[cfg(test)]
+impl Remakes {
+    /// An empty `Remakes` marker for unit tests outside `npcs`.
+    pub(crate) fn dummy() -> Self {
+        Self(Box::default())
+    }
+}
 
 /// A creature that a `RegionChange` made again (#1064): it goes, its new self in its place, and
 /// what it leaves is not kept ([`keep`]).

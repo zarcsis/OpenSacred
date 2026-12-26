@@ -381,7 +381,7 @@ struct Animated {
 }
 
 /// The frames of every liquid material, loaded when a surface first needs them.
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Liquids {
     /// The frame files of each series, relative to the asset directory, in order.
     files: HashMap<&'static str, Vec<String>>,

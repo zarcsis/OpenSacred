@@ -640,13 +640,17 @@ fn in_view(
 /// in the order of their places, and under the fixed step the whole 3 × 3 ([`Streamer::at_once`]).
 #[expect(
     clippy::too_many_arguments,
-    reason = "a Bevy system takes its resources one by one"
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries one by one"
 )]
 pub fn stream(
     mut commands: Commands,
     mut streamer: ResMut<Streamer>,
     (bodies, hero): (Query<(&Transform, &Body)>, Option<Res<Hero>>),
-    roaming: Query<(Entity, &Transform, Option<&InSector>), With<crate::npcs::Placed>>,
+    roaming: Query<
+        (Entity, &Transform, Option<&InSector>),
+        Or<(With<crate::npcs::Placed>, With<crate::npcs::Remakes>)>,
+    >,
     mut heights: ResMut<Heights>,
     mut liquids: ResMut<Liquids>,
     assets: Res<AssetServer>,
@@ -1308,6 +1312,74 @@ mod tests {
                 taken: Vec::new()
             }
         );
+    }
+
+    #[test]
+    fn stream_transfers_and_exits_roaming_enter_creatures_by_standing_sector() {
+        use bevy::asset::AssetApp;
+
+        // `Enter` `CreateNPC` creatures carry `Remakes` without `Placed` (`0x4954C0`, `0x5FCCB0`,
+        // `#6498`): when their birth sector leaves the 5 × 5 while they stand in an active sector,
+        // `stream` transfers them there instead of despawning them; when the sector they stand in
+        // leaves, `stream` despawns them.
+        let size = iso::CELL * SIDE as f32;
+        let at = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<blended::Sorted>()
+            .init_asset::<statics::SpriteMaterial>()
+            .init_asset::<terrain::GroundMaterial>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<Heights>()
+            .init_resource::<Liquids>()
+            .init_resource::<daynight::LightTypes>()
+            .init_resource::<statics::Fade>()
+            .add_systems(Update, stream);
+        let pool = SheetPool::new(&mut app.world_mut().resource_mut::<Assets<Image>>());
+        app.insert_resource(pool);
+
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at(50.0, 50.0)),
+                Body::standing(),
+            ))
+            .id();
+        // Sector (47, 50) is outside KEEP_RADIUS (2) of (50, 50), so `stream` unloads it;
+        // sector (50, 50) stays loaded.
+        let mut streamer = Streamer::empty(shared());
+        let stay_ground = app.world_mut().spawn_empty().id();
+        let enter_npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at(50.0, 50.0)),
+                crate::npcs::Remakes::dummy(),
+            ))
+            .id();
+        {
+            let mut commands = app.world_mut().commands();
+            streamer.adopt(&mut commands, (50, 50), stay_ground);
+            streamer.adopt(&mut commands, (47, 50), enter_npc);
+        }
+        app.insert_resource(streamer);
+        app.world_mut().flush();
+
+        app.update();
+        assert!(app.world().get_entity(enter_npc).is_ok());
+        assert_eq!(
+            app.world().get::<InSector>(enter_npc).map(|s| s.0),
+            Some((50, 50))
+        );
+
+        // Now move the hero far away so (50, 50) unloads too: the `Enter` NPC despawns with it.
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = at(60.0, 60.0);
+        app.update();
+        assert!(app.world().get_entity(enter_npc).is_err());
     }
 
     #[test]

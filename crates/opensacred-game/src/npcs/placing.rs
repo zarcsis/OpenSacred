@@ -882,59 +882,70 @@ fn spawn_fill_run(
         };
         let mut placement = template.clone();
         placement.cell = (cx, cy);
-        // Its items by the sector's rules, in its hands, and its clips by what it holds; a
-        // crossbow its model cannot shoot another weapon of the run's level (#1217).
-        let rules = npcs.rules.get(&at).map(Vec::as_slice).unwrap_or_default();
-        let weapon = |kind, rng: &mut spawning::Rng| {
-            armoury.and_then(|armoury| armoury.weapon(kind, shared, rng))
-        };
-        let shield =
-            |rng: &mut spawning::Rng| armoury.and_then(|armoury| armoury.shield(shared, rng));
-        let held = arm_by_rules(
-            &mut placement,
-            (rules, made.creature),
-            (
-                &npcs.pools,
-                &npcs.gear,
-                &npcs.makers.switches,
-                &npcs.slots,
-                &npcs.type_names,
-            ),
-            (armoury.is_some(), weapon, shield),
-            (shared, hero),
-            &mut rng,
-        );
-        if !held.is_empty() {
-            bevy::log::debug!(
-                "npcs: a {} of {at:?}'s fills on {:?} takes {held:?}",
-                made.creature,
-                placement.cell,
+        // A black rider's horse (`0x47E863`–`0x47EFA5`, #2288) takes no `MakeGroup` items,
+        // spells or names, clears its `+0x1F4` flags word to `0` (not `HOSTILE`), and takes
+        // the undead's side before bringing its rider (`black_rider`).
+        let black = made.creature == minds::BLACK_HORSE;
+        if !black {
+            // Its items by the sector's rules, in its hands, and its clips by what it holds; a
+            // crossbow its model cannot shoot another weapon of the run's level (#1217).
+            let rules = npcs.rules.get(&at).map(Vec::as_slice).unwrap_or_default();
+            let weapon = |kind, rng: &mut spawning::Rng| {
+                armoury.and_then(|armoury| armoury.weapon(kind, shared, rng))
+            };
+            let shield =
+                |rng: &mut spawning::Rng| armoury.and_then(|armoury| armoury.shield(shared, rng));
+            let held = arm_by_rules(
+                &mut placement,
+                (rules, made.creature),
+                (
+                    &npcs.pools,
+                    &npcs.gear,
+                    &npcs.makers.switches,
+                    &npcs.slots,
+                    &npcs.type_names,
+                ),
+                (armoury.is_some(), weapon, shield),
+                (shared, hero),
+                &mut rng,
             );
+            if !held.is_empty() {
+                bevy::log::debug!(
+                    "npcs: a {} of {at:?}'s fills on {:?} takes {held:?}",
+                    made.creature,
+                    placement.cell,
+                );
+            }
+            // A magician's spell of the rules (`0x47EFE7`–`0x47F0E2`, #2949), and its mark clear.
+            let (spell, unmarked) = spell_of(rules, made.creature, &mut rng);
+            if let Some(spell) = spell {
+                placement.spell = spell;
+            }
+            if unmarked {
+                placement.unmarked = true;
+            }
+            // The name its rules call it by (#3071).
+            placement.called = called_of(rules, made.creature);
         }
-        // A magician's spell of the rules (`0x47EFE7`–`0x47F0E2`, #2949), and its mark clear.
-        let (spell, unmarked) = spell_of(rules, made.creature, &mut rng);
-        if let Some(spell) = spell {
-            placement.spell = spell;
-        }
-        if unmarked {
-            placement.unmarked = true;
-        }
-        // The name its rules call it by (#3071).
-        placement.called = called_of(rules, made.creature);
         // A random heading, as the creature maker gives one (`rand() % 361`).
         placement.heading = f32::from(u16::try_from(rng.below(361)).unwrap_or(0));
-        // A hostile one bit 0, a peaceful one its type's behaviour (`0x480D40`), and a critter
-        // its constructor's bit (`0x52DE40`), which no `CreateNPC` writes over; the run's flags
-        // word that a `ReplaceSpawn` or `FillRegion` gave it OR'd in, bit 0 by its hostility, a
-        // peaceful one of a word taking no behaviour of its type (`0x480FBE`, `0x481048`; #3073).
-        placement.creature.2 |= crowd::constructed(made.creature, placement.creature.1)
-            | match (made.hostile, fill.word) {
-                (true, word) => word | crowd::HOSTILE,
-                (false, 0) => ai::of_type(made.creature),
-                (false, word) => word & !crowd::HOSTILE,
-            };
-        // Its side as the creature maker leaves it for the entry's hostility (#580).
-        placement.side = minds::made_side(placement.class, made.creature, made.hostile);
+        if black {
+            placement.creature.2 = 0;
+            placement.side = UNDEAD_SIDE;
+        } else {
+            // A hostile one bit 0, a peaceful one its type's behaviour (`0x480D40`), and a critter
+            // its constructor's bit (`0x52DE40`), which no `CreateNPC` writes over; the run's flags
+            // word that a `ReplaceSpawn` or `FillRegion` gave it OR'd in, bit 0 by its hostility, a
+            // peaceful one of a word taking no behaviour of its type (`0x480FBE`, `0x481048`; #3073).
+            placement.creature.2 |= crowd::constructed(made.creature, placement.creature.1)
+                | match (made.hostile, fill.word) {
+                    (true, word) => word | crowd::HOSTILE,
+                    (false, 0) => ai::of_type(made.creature),
+                    (false, word) => word & !crowd::HOSTILE,
+                };
+            // Its side as the creature maker leaves it for the entry's hostility (#580).
+            placement.side = minds::made_side(placement.class, made.creature, made.hostile);
+        }
         // A pack's group, by its sector, its record and its leader (docs/decisions/ai.md,
         // "A fill's group numbered by its sector, record and leader").
         placement.group = made.pack.and_then(|leader| {
@@ -964,11 +975,6 @@ fn spawn_fill_run(
             let rank_values = cell_values.unwrap_or_default();
             placement.made_level(1, (hero, time), &rank_values, &npcs.fight)
         };
-        // A black rider's horse, of the undead's side, brings its rider (`0x47E863`, #2288).
-        let black = made.creature == minds::BLACK_HORSE;
-        if black {
-            placement.side = UNDEAD_SIDE;
-        }
         // `FillSector` (`0x47D34B`, `0x47F8E0`) makes all its creatures' items at the fill run's
         // shared level (at most 300), before per-creature dungeon/sector/rank levelling.
         placement.fill_items_level = Some(shared.min(300));
@@ -1036,6 +1042,7 @@ impl Npcs {
 /// that its objects take.
 #[expect(
     clippy::too_many_arguments,
+    clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 pub fn place(
@@ -1057,7 +1064,10 @@ pub fn place(
         Option<Res<crate::settings::Settings>>,
     ),
     crowd: Option<Res<crowd::Crowd>>,
-    bodies: Query<(&fight::Base, Option<&fight::Holding>), With<hero::Body>>,
+    (bodies, hero_start): (
+        Query<(&Transform, &fight::Base, Option<&fight::Holding>), With<hero::Body>>,
+        Option<Res<hero::Hero>>,
+    ),
 ) {
     let npcs = &mut *npcs;
     npcs.drawn.clear();
@@ -1067,7 +1077,7 @@ pub fn place(
     let detail = settings
         .as_deref()
         .map_or(2, |settings| settings.graphics.detail);
-    let time = played.time(bodies.iter().next().and_then(|(_, holding)| holding));
+    let time = played.time(bodies.iter().next().and_then(|(.., holding)| holding));
     let area_types = area_types.as_ref().map(|lists| &lists.0);
     let side = u32::try_from(SIDE).unwrap_or(64);
     // The weapons' choice, once the drops' tables are read, for the hero, or one of no class
@@ -1078,7 +1088,11 @@ pub fn place(
             level: hero,
             ..opensacred_rules::drops::Hero::default()
         },
-        |(base, _)| drops::hero(base, hero),
+        |(_, base, _)| drops::hero(base, hero),
+    );
+    let hero_at = crate::sectors::hero_point(
+        bodies.iter().map(|(at, ..)| at.translation),
+        hero_start.as_deref(),
     );
     let armoury = items.as_ref().map(|items| Armoury {
         catalogue: items.catalogue(),
@@ -1129,13 +1143,25 @@ pub fn place(
         );
     }
     let loaded: Vec<(u32, u32)> = streamer.sectors().collect();
-    let coming: Vec<u8> = loaded
+    // Only sectors inside the active 3 × 3 about the hero enter and populate (`0x6263B0`,
+    // `0x492880`, `0x47CCEC`–`0x47CDEF`); sectors pre-warmed in the outer 5 × 5 ring at wide
+    // zoom stay unpopulated until the hero nears them, so they neither evict the current area's
+    // kept fills nor stamp regions early.
+    let active: Vec<(u32, u32)> = match hero_at {
+        Some(point) => loaded
+            .iter()
+            .copied()
+            .filter(|&at| crate::sectors::sector_brought_in(point, at))
+            .collect(),
+        None => loaded.clone(),
+    };
+    let coming: Vec<u8> = active
         .iter()
         .filter(|at| !npcs.spawned.contains(at))
         .map(|&at| streamer.area(at).unwrap_or(0))
         .collect();
     npcs.come_near(coming, (hero, time));
-    for &at in &loaded {
+    for &at in &active {
         if npcs.spawned.contains(&at) {
             continue;
         }
@@ -1880,5 +1906,292 @@ mod tests {
                 .collect();
             assert_eq!(rider_levels, vec![2]);
         }
+    }
+
+    #[test]
+    fn place_skips_prewarmed_outer_5_by_5_sectors_until_hero_nears() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        // With hero in (50, 39) (area 1) and (52, 39) (area 4, pre-warmed 2 sectors away in
+        // `streamer.loaded`), `place` must enter only the active 3 × 3: `(52, 39)` is neither
+        // spawned nor flips `kept.last`, nor evicts area 1's kept state, nor stamps area 4's
+        // region in `npcs.near` until the hero moves within 1 sector (`#6495`).
+        let size = iso::CELL * SIDE as f32;
+        let sector_centre = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+        let entry = |x, y, area| opensacred_data::world::SectorEntry {
+            x,
+            y,
+            id: x + 100 * y,
+            file: String::new(),
+            music: 0,
+            area,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let mut app = App::new();
+        app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_resource::<Heights>()
+            .init_resource::<buildings::Buildings>()
+            .init_resource::<daynight::Dungeons>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<drops::Survival>();
+        let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: vec![entry(49, 39, 1), entry(50, 39, 1), entry(52, 39, 4)],
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+            shadows: None,
+        }));
+        let g1 = app.world_mut().spawn_empty().id();
+        let g2 = app.world_mut().spawn_empty().id();
+        {
+            let mut commands = app.world_mut().commands();
+            streamer.adopt(&mut commands, (50, 39), g1);
+            streamer.adopt(&mut commands, (52, 39), g2);
+        }
+        app.insert_resource(streamer);
+        app.world_mut().flush();
+
+        let mut npcs = super::super::tests::bare_npcs();
+        npcs.kept.last = Some(1);
+        npcs.kept.times.insert((49, 39));
+        npcs.kept.passed.insert((49, 39), 10.0);
+        npcs.kept.clock = 500.0;
+        npcs.fills.insert(
+            (52, 39),
+            vec![spawning::Fill {
+                per_area: (1, 1, 4096),
+                entries: vec![spawning::Entry {
+                    creature: 200,
+                    weight: 100,
+                    hostile: true,
+                }],
+                hostile: true,
+                word: 0,
+            }],
+        );
+        app.insert_resource(npcs);
+
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(sector_centre(50.0, 39.0)),
+                fight::Base::default(),
+                hero::Body::standing(),
+            ))
+            .id();
+
+        app.world_mut().run_system_once(place).unwrap();
+        let npcs = app.world().resource::<Npcs>();
+        assert!(npcs.spawned.contains(&(50, 39)));
+        assert!(!npcs.spawned.contains(&(52, 39)));
+        assert_eq!(npcs.kept.last, Some(1));
+        assert!(npcs.kept.times.contains(&(49, 39)));
+        assert!(npcs.kept.passed.contains_key(&(49, 39)));
+        let r1 = quests::region(1);
+        let r4 = quests::region(4);
+        assert_ne!(r1, r4);
+        assert!(npcs.near.contains_key(&r1));
+        assert!(!npcs.near.contains_key(&r4));
+
+        // Moving hero to (51, 39) brings (52, 39) into the active 3 × 3 and enters it.
+        app.world_mut()
+            .get_mut::<Transform>(hero)
+            .unwrap()
+            .translation = sector_centre(51.0, 39.0);
+        app.world_mut().run_system_once(place).unwrap();
+        let npcs = app.world().resource::<Npcs>();
+        assert!(npcs.spawned.contains(&(52, 39)));
+        assert_eq!(npcs.kept.last, Some(4));
+        assert!(npcs.near.contains_key(&r4));
+    }
+
+    #[test]
+    fn fill_black_horse_skips_rules_and_hostile_and_lazily_loads_rider_template() {
+        use bevy::asset::AssetApp;
+        use opensacred_data::world::{Cell, Sector};
+
+        let mut app = App::new();
+        app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<WorldAsset>()
+            .init_asset::<Gltf>();
+        let mut npcs = super::super::tests::bare_npcs();
+        npcs.factors = spawning::Factors {
+            animals: 1.0,
+            enemies: 1.0,
+        };
+        npcs.classes.insert(minds::BLACK_HORSE, HORSES_CLASS);
+        npcs.templates.insert(
+            minds::BLACK_HORSE,
+            Placement {
+                creature: (minds::BLACK_HORSE, 0, 0),
+                class: HORSES_CLASS,
+                ..Placement::default()
+            },
+        );
+        // Deliberately omit `BLACK_RIDER` from `npcs.templates`, supplying only `npcs.types` and
+        // `npcs.slots` so `black_rider` must load the template lazily (`#6505`).
+        npcs.types.insert(
+            minds::BLACK_RIDER,
+            Kind {
+                model: "rider.glb".into(),
+                texture: None,
+                size: 30.0,
+                speed: [100.0, 200.0],
+                class: 9,
+                base: fight::Base::default(),
+                flags: 0,
+                casts: true,
+                woman: false,
+                still: false,
+            },
+        );
+        npcs.slots
+            .insert("rider.glb".into(), motions::Slots::default());
+        // Add a `MakeGroup` rule naming `BLACK_HORSE` with a weapon, spell, and name; none of
+        // them may be applied to the horse (`0x47E863`).
+        npcs.pools.insert(1, vec![1811]);
+        npcs.gear.insert(
+            1811,
+            Gear {
+                category: 1,
+                kind: Some(7),
+                parent: 0,
+                model: None,
+                texture: None,
+                counts: true,
+                sound: 0,
+                size: 50.0,
+                group: 0,
+                ogre: false,
+            },
+        );
+        npcs.rules.insert(
+            (4, 0),
+            vec![Rule {
+                types: vec![minds::BLACK_HORSE],
+                items: [(1, 100), (-1, 0), (-1, 0)],
+                spells: vec![26],
+                name: Some(12345),
+            }],
+        );
+        let fill = spawning::Fill {
+            per_area: (1, 1, 4096),
+            entries: vec![spawning::Entry {
+                creature: minds::BLACK_HORSE,
+                weight: 100,
+                hostile: true,
+            }],
+            hostile: true,
+            word: crowd::HOSTILE,
+        };
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 4,
+            y: 0,
+            id: 0,
+            liquids: [0, 0],
+            cells: vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let states = buildings::Buildings::default();
+        let dungeons = daynight::Dungeons::default();
+        let assets = app.world().resource::<AssetServer>().clone();
+        let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        }));
+        {
+            let mut commands = app.world_mut().commands();
+            spawn_fill_run(
+                &mut commands,
+                &mut npcs,
+                &mut streamer,
+                (&heights, &states, &assets, &dungeons),
+                FillRun {
+                    at: (4, 0),
+                    origin: (256, 0),
+                    size: (64, 64),
+                    fill: &fill,
+                    values: spawning::SpawnValues {
+                        density: 50,
+                        lowest: 1,
+                        highest: 10,
+                    },
+                    seed_index: 0,
+                    group_index: 0,
+                },
+                (10, fight::Played::default(), 2, None),
+            );
+        }
+        assert!(npcs.templates.contains_key(&minds::BLACK_RIDER));
+        app.insert_resource(npcs);
+        app.world_mut().flush();
+
+        let mut horses = app.world_mut().query::<(
+            &ai::Mind,
+            &Arms,
+            Option<&Called>,
+            Option<&crate::riding::Ridden>,
+        )>();
+        let horse_rows: Vec<_> = horses
+            .iter(app.world())
+            .filter(|(m, ..)| m.creature == minds::BLACK_HORSE)
+            .collect();
+        assert_eq!(horse_rows.len(), 1);
+        let (horse_mind, horse_arms, horse_called, ridden) = horse_rows[0];
+        assert_eq!(horse_mind.flags, 0);
+        assert_eq!(horse_mind.side, UNDEAD_SIDE);
+        assert_eq!(horse_mind.spell, 0);
+        assert!(horse_arms.holding.is_empty());
+        assert!(horse_arms.worn.is_empty());
+        assert!(horse_called.is_none());
+        assert!(ridden.is_some(), "black rider must be seated on the horse");
+
+        let mut riders = app
+            .world_mut()
+            .query::<(&ai::Mind, Option<&crate::riding::Seat>)>();
+        let rider_rows: Vec<_> = riders
+            .iter(app.world())
+            .filter(|(m, _)| m.creature == minds::BLACK_RIDER)
+            .collect();
+        assert_eq!(rider_rows.len(), 1);
+        let (rider_mind, seat) = rider_rows[0];
+        assert!(rider_mind.hostile());
+        assert_eq!(rider_mind.side, UNDEAD_SIDE);
+        assert!(matches!(seat, Some(crate::riding::Seat::Riding { .. })));
     }
 }

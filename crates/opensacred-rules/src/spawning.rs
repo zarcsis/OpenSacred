@@ -488,9 +488,23 @@ const WATER: (i8, i8) = (-25, -2);
 /// Of the 16 cells two away about it, at most 13 water: a cell near a shore.
 const SHORE: usize = 14;
 
+/// What a cell holds under [`Waters::bed`]: a loaded liquid cell's four first corner heights
+/// (`+0x10`), loaded dry land (or drained liquid), or a cell outside the loaded sectors (which
+/// [`swimmers`] never mistakes for a dry shore; docs/decisions/spawning.md, "Crabs and fish by
+/// the loaded sectors").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bed {
+    /// The cell's sector is not loaded.
+    Unloaded,
+    /// The cell is loaded dry land (or drained liquid).
+    Dry,
+    /// The cell is loaded under a liquid with these four first corner heights.
+    Water([i8; 4]),
+}
+
 /// What a sector's waters are made of for [`swimmers`]: its first cell, its two liquid materials
-/// (docs/02 §5.1), its area, whether it is a dungeon (`0x622E20`), and the four first corner
-/// heights (`+0x10`) of a cell whose nature is a liquid's (`0x90`, `0xA0`), `None` for any other.
+/// (docs/02 §5.1), its area, whether it is a dungeon (`0x622E20`), and what each cell holds
+/// ([`Bed`]).
 pub struct Waters<B> {
     pub origin: Cell,
     pub liquids: [u8; 2],
@@ -517,7 +531,7 @@ pub struct Swimmer {
 /// 0 to 100. The cells may lie in the next sectors, as the original's position names them.
 pub fn swimmers<B, D>(waters: &Waters<B>, rng: &mut D) -> Vec<Swimmer>
 where
-    B: Fn(Cell) -> Option<[i8; 4]>,
+    B: Fn(Cell) -> Bed,
     D: Dice,
 {
     let mut made = Vec::new();
@@ -525,7 +539,10 @@ where
         return made;
     }
     let between = |cell: Cell, (low, high): (i8, i8)| {
-        (waters.bed)(cell).is_some_and(|bed| bed.iter().all(|&h| low < h && h < high))
+        matches!(
+            (waters.bed)(cell),
+            Bed::Water(bed) if bed.iter().all(|&h| low < h && h < high)
+        )
     };
     let coast = COASTS.contains(&waters.area);
     let (x0, y0) = waters.origin;
@@ -540,14 +557,22 @@ where
             if !between((x, y), SHALLOW) || rng.below(11) != 0 {
                 continue;
             }
-            let about = |ring: i32| {
-                (-ring..=ring)
-                    .flat_map(move |dy| (-ring..=ring).map(move |dx| (dx, dy)))
-                    .filter(move |&(dx, dy)| dx.abs().max(dy.abs()) == ring)
-                    .filter(|&(dx, dy)| between((x + dx, y + dy), WATER))
-                    .count()
-            };
-            if about(1) != 8 || about(2) >= SHORE {
+            let about1 = ((y - 1)..=(y + 1))
+                .flat_map(|cy| ((x - 1)..=(x + 1)).map(move |cx| (cx, cy)))
+                .filter(|&(cx, cy)| (cx, cy) != (x, y))
+                .filter(|&cell| between(cell, WATER))
+                .count();
+            let ring2: Option<usize> = ((y - 2)..=(y + 2))
+                .flat_map(|cy| ((x - 2)..=(x + 2)).map(move |cx| (cx, cy)))
+                .filter(|&(cx, cy)| (cx - x).abs().max((cy - y).abs()) == 2)
+                .try_fold(0usize, |water, cell| match (waters.bed)(cell) {
+                    Bed::Unloaded => None,
+                    Bed::Water(bed) if bed.iter().all(|&h| WATER.0 < h && h < WATER.1) => {
+                        Some(water + 1)
+                    }
+                    Bed::Water(_) | Bed::Dry => Some(water),
+                });
+            if about1 != 8 || ring2.is_none_or(|water| water >= SHORE) {
                 continue;
             }
             if waters.dungeon && !coast {
@@ -572,12 +597,13 @@ where
     made
 }
 
-/// The types a fill may make, its entries' and their variants.
+/// The types a fill may make, its entries', their variants, and a black horse's rider (`256`).
 pub fn types(fill: &Fill) -> impl Iterator<Item = u32> + '_ {
     fill.entries.iter().flat_map(|entry| match entry.creature {
         516 | 592 | 593 => vec![516, 592, 593],
         513 => vec![513, 589, 590],
         344 => vec![344, 359],
+        crate::minds::BLACK_HORSE => vec![crate::minds::BLACK_HORSE, crate::minds::BLACK_RIDER],
         other => vec![other],
     })
 }
@@ -1101,12 +1127,12 @@ mod tests {
     }
 
     /// A river three cells wide across the sector of origin `(0, 0)`, the rows 21 to 23, its bed
-    /// at `deep` in the middle row and −10 in the others.
-    fn river(deep: i8) -> impl Fn(Cell) -> Option<[i8; 4]> {
+    /// at `deep` in the middle row and −10 in the others, with loaded dry land around.
+    fn river(deep: i8) -> impl Fn(Cell) -> Bed {
         move |(_, y)| match y {
-            22 => Some([deep; 4]),
-            21 | 23 => Some([-10; 4]),
-            _ => None,
+            22 => Bed::Water([deep; 4]),
+            21 | 23 => Bed::Water([-10; 4]),
+            _ => Bed::Dry,
         }
     }
 
@@ -1155,38 +1181,134 @@ mod tests {
             swimmers(&waters, &mut Fixed(0)).len()
         };
         // A bed of −5 fits as −10 does; −15 or −2 is out, and −20 only about it.
-        assert_eq!(
-            made(Box::new(river(-5)) as Box<dyn Fn(Cell) -> Option<[i8; 4]>>),
-            32
-        );
+        assert_eq!(made(Box::new(river(-5)) as Box<dyn Fn(Cell) -> Bed>), 32);
         assert_eq!(made(Box::new(river(-15))), 0);
         assert_eq!(made(Box::new(river(-2))), 0);
         // Its neighbours down to −20: a middle row of −10 between rows of −20 fits.
         assert_eq!(
             made(Box::new(|(_, y): Cell| match y {
-                22 => Some([-10; 4]),
-                21 | 23 => Some([-20; 4]),
-                _ => None,
+                22 => Bed::Water([-10; 4]),
+                21 | 23 => Bed::Water([-20; 4]),
+                _ => Bed::Dry,
             })),
             32
         );
         // Open water: a lake whose every cell is −10 has no shore near, and takes none; a river
         // four wide, 21 to 24, has 11 of the 16 cells two away from its row 22 in water.
-        assert_eq!(made(Box::new(|_: Cell| Some([-10; 4]))), 0);
+        assert_eq!(made(Box::new(|_: Cell| Bed::Water([-10; 4]))), 0);
         assert_eq!(
-            made(Box::new(|(_, y): Cell| (21..=24)
-                .contains(&y)
-                .then_some([-10; 4]))),
+            made(Box::new(|(_, y): Cell| if (21..=24).contains(&y) {
+                Bed::Water([-10; 4])
+            } else {
+                Bed::Dry
+            })),
             32
         );
         // One corner too deep is enough to refuse a cell.
         assert_eq!(
             made(Box::new(|(_, y): Cell| match y {
-                22 => Some([-10, -10, -15, -10]),
-                21 | 23 => Some([-10; 4]),
-                _ => None,
+                22 => Bed::Water([-10, -10, -15, -10]),
+                21 | 23 => Bed::Water([-10; 4]),
+                _ => Bed::Dry,
             })),
             0
+        );
+        // Open-water border rows next to unloaded neighbouring sectors spawn nothing (`#6499`):
+        // ring-2 cells outside `64..128 × 0..64` are `Unloaded`, never mistaken for dry land.
+        let open_water = |outside: Bed| Waters {
+            origin: (64, 0),
+            liquids: [0, 0],
+            area: 1,
+            dungeon: false,
+            bed: move |(x, y): Cell| {
+                if (64..128).contains(&x) && (0..64).contains(&y) {
+                    Bed::Water([-5; 4])
+                } else {
+                    outside
+                }
+            },
+        };
+        assert!(swimmers(&open_water(Bed::Unloaded), &mut Rng::of(1, 0, 0)).is_empty());
+        assert!(
+            swimmers(
+                &open_water(Bed::Unloaded),
+                &mut Script::new(vec![1, 1, 0, 0, 0, 0])
+            )
+            .is_empty()
+        );
+        // Loaded dry shore around the same open-water sector allows swimmers on row/col 1 and 62.
+        let near_shore = swimmers(
+            &open_water(Bed::Dry),
+            &mut Script::new(vec![1, 1, 0, 0, 0, 0]),
+        );
+        assert!(near_shore.iter().any(|s| s.cell == (65, 1)));
+        assert!(!swimmers(&open_water(Bed::Dry), &mut Rng::of(1, 0, 0)).is_empty());
+        // Exact ring-2 shore threshold (`SHORE = 14`) and `Unloaded` / non-water ring-2 handling:
+        // for candidate `(70, 10)`, ring-2 has 16 cells; 13 water + 3 dry spawns (13 < 14),
+        // 14 water + 2 dry rejects (14 >= 14), 13 water + 2 dry + 1 unloaded rejects, and
+        // 13 water + 3 too-deep/too-shallow (`-25`, `-2`) spawns.
+        let single_candidate = |ring2_tail: [Bed; 3]| {
+            let w = Waters {
+                origin: (64, 0),
+                liquids: [0, 0],
+                area: 1,
+                dungeon: false,
+                bed: move |(x, y): Cell| {
+                    if (x, y) == (70, 10) || ((x - 70).abs() <= 1 && (y - 10).abs() <= 1) {
+                        Bed::Water([-5; 4])
+                    } else if (x, y) == (68, 8) {
+                        ring2_tail[0]
+                    } else if (x, y) == (69, 8) {
+                        ring2_tail[1]
+                    } else if (x, y) == (70, 8) {
+                        ring2_tail[2]
+                    } else {
+                        Bed::Water([-5; 4])
+                    }
+                },
+            };
+            swimmers(&w, &mut Fixed(0))
+                .into_iter()
+                .filter(|s| s.cell == (70, 10))
+                .count()
+        };
+        assert_eq!(single_candidate([Bed::Dry, Bed::Dry, Bed::Dry]), 1);
+        assert_eq!(
+            single_candidate([Bed::Water([-5; 4]), Bed::Dry, Bed::Dry]),
+            0
+        );
+        assert_eq!(single_candidate([Bed::Unloaded, Bed::Dry, Bed::Dry]), 0);
+        assert_eq!(
+            single_candidate([Bed::Water([-25; 4]), Bed::Water([-2; 4]), Bed::Dry]),
+            1
+        );
+        // Endless water at `(0, 0)` spawns nothing even on `x = 0` or `y = 0`.
+        let all_water = Waters {
+            origin: (0, 0),
+            liquids: [0, 0],
+            area: 1,
+            dungeon: false,
+            bed: |_| Bed::Water([-5; 4]),
+        };
+        assert!(swimmers(&all_water, &mut Fixed(0)).is_empty());
+    }
+
+    #[test]
+    fn types_includes_black_rider_for_black_horse() {
+        let fill = Fill {
+            per_area: (1, 1, 4096),
+            entries: vec![Entry {
+                creature: crate::minds::BLACK_HORSE,
+                weight: 100,
+                hostile: true,
+            }],
+            hostile: true,
+            word: 0,
+        };
+        let list: Vec<u32> = types(&fill).collect();
+        assert_eq!(
+            list,
+            vec![crate::minds::BLACK_HORSE, crate::minds::BLACK_RIDER]
         );
     }
 

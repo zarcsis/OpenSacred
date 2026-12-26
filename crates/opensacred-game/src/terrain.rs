@@ -1452,16 +1452,26 @@ impl Heights {
         false
     }
 
-    /// The bed of the global cell `(cx, cy)` under a liquid, the natures `WATERA` and `WATERB`: its
-    /// four first corner heights as its sector's file has them, by which the crabs and fish take
-    /// their cells (`0x47C5B0`); `None` for any other cell and outside the loaded sectors
-    /// (docs/decisions/spawning.md, "Crabs and fish by the loaded sectors").
-    pub fn liquid_bed(&self, (cx, cy): (i32, i32)) -> Option<[i8; 4]> {
-        let key = (u32::try_from(cx).ok()?, u32::try_from(cy).ok()?);
+    /// The bed of the global cell `(cx, cy)` under a liquid, the natures `WATERA` and `WATERB`:
+    /// [`opensacred_rules::spawning::Bed::Water`] with its four first corner heights as its
+    /// sector's file has them (`0x47C5B0`), [`opensacred_rules::spawning::Bed::Dry`] for a loaded
+    /// non-liquid or drained cell, and [`opensacred_rules::spawning::Bed::Unloaded`] outside the
+    /// loaded sectors (docs/decisions/spawning.md, "Crabs and fish by the loaded sectors").
+    pub fn liquid_bed(&self, (cx, cy): (i32, i32)) -> opensacred_rules::spawning::Bed {
+        let (Ok(x), Ok(y)) = (u32::try_from(cx), u32::try_from(cy)) else {
+            return opensacred_rules::spawning::Bed::Unloaded;
+        };
+        let key = (x, y);
+        let Some(cell) = self.cells.get(&key) else {
+            return opensacred_rules::spawning::Bed::Unloaded;
+        };
         if self.dry(key) {
-            return None;
+            return opensacred_rules::spawning::Bed::Dry;
         }
-        self.cells.get(&key)?.bed
+        match cell.bed {
+            Some(bed) => opensacred_rules::spawning::Bed::Water(bed),
+            None => opensacred_rules::spawning::Bed::Dry,
+        }
     }
 
     /// The liquid material [`liquids::DRAINED`] drained, or filled again: its cells no liquid's
