@@ -721,7 +721,7 @@ fn show_lens(
             crate::minimap::spawn_fog(
                 &mut commands,
                 plane,
-                (&land, &mut pictures),
+                (&minimaps, &land, &mut pictures),
                 (point, Vec2::ZERO),
                 (true, hides),
             );

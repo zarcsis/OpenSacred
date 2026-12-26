@@ -98,6 +98,15 @@ impl Minimaps {
     fn blacks(&self, sector: (i32, i32)) -> [bool; 6] {
         blacks(outcode(|place| self.grid.contains(&place), sector))
     }
+
+    /// A test grid populated with `sectors` and no picture files.
+    #[cfg(test)]
+    pub(crate) fn for_test_grid(sectors: impl IntoIterator<Item = (i32, i32)>) -> Self {
+        Self {
+            files: HashMap::new(),
+            grid: sectors.into_iter().collect(),
+        }
+    }
 }
 
 /// The links that the lens reads of a sector (`0x6CD327`–`0x6CD3C2`; docs/re/questbook.md, "The
@@ -509,19 +518,21 @@ pub struct FogTile {
 }
 
 /// Spawns the fog over the ground about the iso plane's point `point` as the children of
-/// `parent`, whose top left corner stands at `origin` of the screen: each sector's fog texture on
-/// its diamond ([`on_diamond`]); opaque where `opaque` (the lens's call forcing it, or
-/// `EXPLOREMAP`, `0x638F30`), else at half; none over a hidden sector where `hides` names the
-/// dungeons whose hidden sectors the lens strikes from its list (the world map's, #3479).
+/// `parent`, whose top left corner stands at `origin` of the screen: each grid sector's fog
+/// texture on its diamond ([`on_diamond`]); opaque where `opaque` (the lens's call forcing it, or
+/// `EXPLOREMAP`, `0x638F30`), else at half; none over void places absent from `minimaps.grid`
+/// (`0x6CCBD0`, `0x6CDADA`) or over a hidden sector where `hides` names the dungeons whose hidden
+/// sectors the lens strikes from its list (the world map's, #3479).
 pub fn spawn_fog(
     commands: &mut Commands,
     parent: Entity,
-    (explored, images): (&Explored, &mut Assets<Image>),
+    (minimaps, explored, images): (&Minimaps, &Explored, &mut Assets<Image>),
     (point, origin): (Vec2, Vec2),
     (opaque, hides): (bool, Option<&crate::daynight::Dungeons>),
 ) {
     for (sector, corner) in ground(point) {
-        if hides.is_some_and(|dungeons| dungeons.hides(sector)) {
+        if !minimaps.grid.contains(&sector) || hides.is_some_and(|dungeons| dungeons.hides(sector))
+        {
             continue;
         }
         let image = images.add(fog(explored, sector, opaque));
@@ -732,6 +743,13 @@ mod tests {
             .init_resource::<Land>()
             .init_resource::<Updated>();
         let point = iso(crate::paths::centre((3236, 2511)));
+        let minimaps = Minimaps {
+            files: HashMap::new(),
+            grid: ground(point)
+                .into_iter()
+                .map(|(sector, _)| sector)
+                .collect(),
+        };
         let parent = app.world_mut().spawn_empty().id();
         app.world_mut()
             .resource_scope(|world, mut images: Mut<Assets<Image>>| {
@@ -740,7 +758,7 @@ mod tests {
                 spawn_fog(
                     &mut commands,
                     parent,
-                    (&explored, &mut images),
+                    (&minimaps, &explored, &mut images),
                     (point, Vec2::ZERO),
                     (true, None),
                 );
@@ -804,5 +822,38 @@ mod tests {
         app.update();
         assert!(!app.world().resource::<Updated>().0);
         assert_eq!(snapshot(app.world_mut()), after);
+    }
+
+    #[test]
+    fn spawn_fog_skips_void_sectors_outside_minimaps_grid() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Image>>();
+        let point = iso(crate::paths::centre((21 * 64 + 32, 95 * 64 + 32)));
+        assert_eq!(ground(point).len(), 25);
+        let expected: HashSet<(i32, i32)> = (20..=22)
+            .flat_map(|x| (94..=96).map(move |y| (x, y)))
+            .collect();
+        let minimaps = Minimaps {
+            files: HashMap::new(),
+            grid: expected.clone(),
+        };
+        let explored = Explored::default();
+        let parent = world.spawn_empty().id();
+        world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
+            let mut commands = world.commands();
+            spawn_fog(
+                &mut commands,
+                parent,
+                (&minimaps, &explored, &mut images),
+                (point, Vec2::ZERO),
+                (false, None),
+            );
+        });
+        world.flush();
+
+        let mut query = world.query::<&FogTile>();
+        let spawned: HashSet<(i32, i32)> = query.iter(&world).map(|tile| tile.sector).collect();
+        assert_eq!(spawned.len(), 9);
+        assert_eq!(spawned, expected);
     }
 }
