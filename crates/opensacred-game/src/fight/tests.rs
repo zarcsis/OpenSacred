@@ -4059,3 +4059,120 @@ fn set_blow_carries_struck_daemons_weapon_magic_multiplier() {
     );
     assert_eq!(run(Some(1), 0), 1.0, "struck non-Daemon hero uses 1.0");
 }
+
+#[test]
+fn carry_applies_effect_38_formulas_discards_same_source_and_merges_other_source() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let mut holds = opensacred_rules::fight::Holds::default();
+    holds.sets.creature_flags = opensacred_rules::set_bonuses::MARKS_FOR_FIRE;
+    let plain_combat = |fire_res| {
+        Combat(opensacred_rules::fight::Combat {
+            attack: 100.0,
+            defence: 10.0,
+            damage: [[0.0; 2]; 4],
+            resistance: [0.0, fire_res, 0.0, 0.0],
+            damping: [0; 4],
+            speed: 140.0,
+            pace: 130.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: opensacred_rules::fight::CAST_SPEED,
+            attributes: [0.0; 6],
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+            attack_base: 100.0,
+            defence_base: 10.0,
+        })
+    };
+    let attacker_a = world
+        .spawn((
+            Body::standing(),
+            Holding(holds.clone()),
+            plain_combat(0.0),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            GlobalTransform::default(),
+        ))
+        .id();
+    let attacker_b = world
+        .spawn((
+            Holding(holds),
+            plain_combat(0.0),
+            Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+            GlobalTransform::default(),
+        ))
+        .id();
+    let target = world
+        .spawn((
+            plain_combat(10.0),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            GlobalTransform::default(),
+        ))
+        .id();
+
+    let strike = |world: &mut World, attacker: Entity, fire: f32| {
+        world.write_message(Hit {
+            attacker,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([0.0, fire, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+    };
+
+    // First strike from attacker_a: fire 40 vs res 10 -> r = 4.0, whole = 20, art = 4, seconds = 4.0.
+    strike(app.world_mut(), attacker_a, 40.0);
+    app.update();
+    let first = app
+        .world()
+        .get::<crate::effects::Effects>(target)
+        .unwrap()
+        .timed()[0];
+    assert_eq!(first.effect.id, opensacred_rules::fight::SPARED_BY_FIRE);
+    assert_eq!((first.effect.whole, first.effect.art), (20, 4));
+    assert!((first.left - 4.0).abs() < 1e-4);
+    assert!(first.effect.value > 0.0);
+    assert_eq!(first.source, Some(attacker_a));
+
+    // Same source with huge fire (300 -> 20 s) is discarded without refreshing seconds or value.
+    strike(app.world_mut(), attacker_a, 300.0);
+    app.update();
+    let after_same = app
+        .world()
+        .get::<crate::effects::Effects>(target)
+        .unwrap()
+        .timed()[0];
+    assert_eq!(after_same, first);
+
+    // Different source with larger dose (fire 160 vs res 10 -> r = 16 -> 18 s) merges into one entry.
+    strike(app.world_mut(), attacker_b, 160.0);
+    app.update();
+    let timed = app
+        .world()
+        .get::<crate::effects::Effects>(target)
+        .unwrap()
+        .timed();
+    assert_eq!(timed.len(), 1);
+    assert_eq!(timed[0].source, Some(attacker_b));
+    assert!((timed[0].left - 18.0).abs() < 1e-4);
+    assert!(timed[0].effect.value > first.effect.value);
+}

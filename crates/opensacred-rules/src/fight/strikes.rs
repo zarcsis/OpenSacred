@@ -609,26 +609,74 @@ pub fn poisons(landed: &Landed, rng: &mut impl Dice) -> Option<Poison> {
 }
 
 /// The effect that a strike of a wearer of sets 27 or 31 gives its defender, and that the
-/// Daemon's breath's fires spare (`0x26`, `0x5539D0`; docs/re/arts.md, "The Daemon's", #3438).
+/// Daemon's breath's fires spare (`0x26`, `0x5539D0`; docs/re/sets.md, "Sets 27 and 31's burn
+/// (effect 38)", docs/re/arts.md, "The Daemon's", #3438).
 pub const SPARED_BY_FIRE: u32 = 38;
-/// The most seconds of the effect 38 (`0x56E0B1`–`0x56E158`).
+/// The effect 38's duration terms (`0x56E087`–`0x56E158`): knee `10.0_f32` (`0x89076C`), slope
+/// above it `0.5_f32` (`0x890670`), cap `20.0_f32` (`0x890798`), whole-value factor `5.0`
+/// (`0x890754`), and burn-rate share `0.1_f32` (`0x890D9C`).
+pub(super) const SPARED_KNEE: f32 = 10.0;
+pub(super) const SPARED_HALF: f32 = 0.5;
 pub(super) const SPARED_MOST: f32 = 20.0;
+pub(super) const SPARED_WHOLE: f64 = 5.0;
+pub(super) const SPARED_VALUE_SHARE: f32 = 0.1;
 
-/// The seconds of the effect 38 that a strike which landed gives its defender from an attacker
-/// that marks for the fires (`crate::set_bonuses::Stats::marks_for_fire`; `0x56E0A4`, the hits
-/// of the kinds 17 and 18 the caller's to leave out): where the fire's damage as rolled `f` passes
-/// the defender's fire resistance `r`, `f/r` seconds, at most 20 (**estimate**: the seen effects
-/// lasted 3.7 to 4.3 s of a fire of 26 to 31 against 7.09, and 1.84 s of a burn's 13; the code's
-/// share not read further), 20 against a resistance of 0; none where `f` does not pass `r`.
-pub fn spared_by_fire(landed: &Landed) -> Option<f32> {
-    // Not followed (#6608): effect 38's exact whole, value and seconds from 0x56E0B1–0x56E158
-    // (sets 27 and 31).
-    let (fire, resistance) = (landed.rolled[FIRE_KIND], landed.resistance[FIRE_KIND]);
+/// Effect 38 as a fire strike of sets 27 or 31 gives it ([`spared_by_fire`]): its whole value,
+/// its burn rate per second ([`poison_tick`]), its seconds, and what it has gathered toward its
+/// first fire tick (`Effect::art`, `+0x1C`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spared {
+    /// Whole value `⌊5·r⌋` (`0x56E087`–`0x56E158`), clamped to `u16::MAX`.
+    pub whole: i32,
+    /// Fire damage per second `fire_after_res · 0.1` (`0x56E087`–`0x56E158`).
+    pub value: f32,
+    /// Duration in seconds (`r`, or `min(0.5·r + 10, 20)` above 10; `0x56E087`–`0x56E158`).
+    pub seconds: f32,
+    /// Initial tick accumulator `⌊r⌋` (`0x56E087`–`0x56E158`), `0xEFFF` from `0x10000`
+    /// (`0x582D6F`–`0x582D91`).
+    pub gathered: u32,
+}
+
+/// The effect 38 that a strike which landed gives its defender from an attacker wearing sets 27
+/// at 6 or 31 at 5 (`crate::set_bonuses::Stats::marks_for_fire`; `0x56E087`–`0x56E158`,
+/// docs/re/sets.md, "Sets 27 and 31's burn (effect 38)"; hits with second word 17 or 18 are the
+/// caller's to skip): where pre-resistance fire `f` strictly exceeds fire resistance `r`, let
+/// `share = f / r`; `seconds` is `share` up to [`SPARED_KNEE`], else
+/// `(share · 0.5 + 10.0).min(20.0)`; `value` is `fire_after_res · 0.1`; `whole` is `⌊5·share⌋`;
+/// `gathered` is `⌊share⌋` (`0xEFFF` from `0x10000`). Against non-positive resistance, caps at
+/// [`SPARED_MOST`], `u16::MAX`, and `0xEFFF`.
+pub fn spared_by_fire(landed: &Landed) -> Option<Spared> {
+    let (fire, resistance, through) = (
+        landed.rolled[FIRE_KIND],
+        landed.resistance[FIRE_KIND],
+        landed.through[FIRE_KIND],
+    );
     if fire <= resistance {
         return None;
     }
-    // A resistance of 0 or below makes the share infinite, held at the most.
-    Some((fire / resistance.max(0.0)).min(SPARED_MOST))
+    let value = stored(f64::from(through) * f64::from(SPARED_VALUE_SHARE));
+    if resistance <= 0.0 {
+        return Some(Spared {
+            whole: i32::from(u16::MAX),
+            value,
+            seconds: SPARED_MOST,
+            gathered: 0xEFFF,
+        });
+    }
+    let share = f64::from(fire) / f64::from(resistance);
+    let raw = stored(share);
+    let seconds = if raw > SPARED_KNEE {
+        (raw * SPARED_HALF + SPARED_KNEE).min(SPARED_MOST)
+    } else {
+        raw
+    };
+    let key = whole_f64(share);
+    Some(Spared {
+        whole: i32::from(u16::try_from(whole_f64(share * SPARED_WHOLE)).unwrap_or(u16::MAX)),
+        value,
+        seconds,
+        gathered: if key < 0x1_0000 { key } else { 0xEFFF },
+    })
 }
 
 /// A poison as a strike gives it ([`poisons`]): the effect 30's whole value, by which it slows
@@ -1084,5 +1132,77 @@ pub fn scaled(total: f32, factor: f32) -> f32 {
         total * factor
     } else {
         total
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fire_passing_its_resistance_marks_for_the_fires_by_its_share() {
+        let landed = |fire, resistance, through| Landed {
+            rolled: [0.0, fire, 0.0, 0.0],
+            resistance: [0.0, resistance, 0.0, 0.0],
+            through: [0.0, through, 0.0, 0.0],
+            ..Landed::default()
+        };
+        // As seen (docs/re/evidence/arts.md): 26..=31 against 7.09 with 20..=25 through gives
+        // whole 18..=21, value 2.0..=2.5, 3.67..=4.37 s, gathered 3..=4; small fire's 13 ->
+        // whole 9, value 0.85, 1.83 s, gathered 1.
+        let low = spared_by_fire(&landed(26.0, 7.09, 20.0)).expect("marks");
+        assert_eq!((low.whole, low.gathered), (18, 3));
+        assert!((low.value - 2.0).abs() < 1e-6);
+        assert!((low.seconds - (26.0 / 7.09)).abs() < 1e-4);
+        let high = spared_by_fire(&landed(31.0, 7.09, 25.0)).expect("marks");
+        assert_eq!((high.whole, high.gathered), (21, 4));
+        assert!((high.value - 2.5).abs() < 1e-6);
+        assert!((high.seconds - (31.0 / 7.09)).abs() < 1e-4);
+        let small = spared_by_fire(&landed(13.0, 7.09, 8.5)).expect("marks");
+        assert_eq!((small.whole, small.gathered), (9, 1));
+        assert!((small.value - 0.85).abs() < 1e-5);
+        assert!((small.seconds - (13.0 / 7.09)).abs() < 1e-4);
+        // Boundary at knee 10.0 (`> 10.0` takes `0.5 * r + 10.0`, capped at 20.0).
+        let at_knee = spared_by_fire(&landed(100.0, 10.0, 50.0)).expect("at knee");
+        assert_eq!(
+            (at_knee.whole, at_knee.gathered, at_knee.seconds),
+            (50, 10, 10.0)
+        );
+        let over_knee = spared_by_fire(&landed(160.0, 10.0, 80.0)).expect("over knee");
+        assert_eq!(
+            (over_knee.whole, over_knee.gathered, over_knee.seconds),
+            (80, 16, 18.0)
+        );
+        let capped = spared_by_fire(&landed(300.0, 10.0, 120.0)).expect("capped");
+        assert_eq!(
+            (capped.whole, capped.gathered, capped.seconds),
+            (150, 30, 20.0)
+        );
+        assert!((capped.value - 12.0).abs() < 1e-5);
+        // Large ratios clamp whole to 0xFFFF and gathered to 0xEFFF (from 0x10000).
+        let huge = spared_by_fire(&landed(70_000.0, 1.0, 500.0)).expect("huge");
+        assert_eq!(
+            (huge.whole, huge.gathered, huge.seconds),
+            (0xFFFF, 0xEFFF, 20.0)
+        );
+        let exact_cap = spared_by_fire(&landed(65_536.0, 1.0, 100.0)).expect("65536");
+        assert_eq!(exact_cap.gathered, 0xEFFF);
+        let below_cap = spared_by_fire(&landed(65_535.0, 1.0, 100.0)).expect("65535");
+        assert_eq!(below_cap.gathered, 65_535);
+        // Non-positive resistance caps cleanly at 20 s, 0xFFFF, 0xEFFF with `through * 0.1`.
+        let zero_res = spared_by_fire(&landed(5.0, 0.0, 5.0)).expect("zero res");
+        assert_eq!(
+            (zero_res.whole, zero_res.gathered, zero_res.seconds),
+            (0xFFFF, 0xEFFF, 20.0)
+        );
+        assert!((zero_res.value - 0.5).abs() < 1e-6);
+        let neg_res = spared_by_fire(&landed(5.0, -2.0, 5.0)).expect("neg res");
+        assert_eq!(
+            (neg_res.whole, neg_res.gathered, neg_res.seconds),
+            (0xFFFF, 0xEFFF, 20.0)
+        );
+        // None where fire does not strictly exceed resistance.
+        assert_eq!(spared_by_fire(&landed(7.0, 7.0, 7.0)), None);
+        assert_eq!(spared_by_fire(&landed(3.0, 7.0, 3.0)), None);
     }
 }
