@@ -1184,6 +1184,9 @@ pub struct Catalogue {
     /// The groups of the classes' variants by the types of a group (`0x43CA20`), whose takers
     /// the use's test asks ([`crate::equipment::class_allows`], #3091).
     takers: HashMap<u32, crate::equipment::Takers>,
+    /// `items.pak` slots passing `0x428680` (`Item::is_element_stone`, `6008..=6017` on shipped
+    /// files).
+    element_stones: HashSet<u32>,
 }
 
 impl Catalogue {
@@ -1367,7 +1370,22 @@ impl Catalogue {
             uniques,
             owned,
             takers: HashMap::new(),
+            element_stones: items
+                .iter()
+                .filter(|item| item.is_element_stone())
+                .map(|item| item.slot)
+                .collect(),
         }
+    }
+
+    /// Whether `item` (or its derived root slot) is an element stone (`0x428680`,
+    /// `Item::is_element_stone`).
+    pub fn is_element_stone(&self, item: u32) -> bool {
+        self.element_stones.contains(&item)
+            || self
+                .slots
+                .get(&item)
+                .is_some_and(|slot| self.element_stones.contains(slot))
     }
 
     /// The catalogue with `tables/type_names.ron` (`0x8EC328`, `0x43CED0`; docs/02 §6.9),
@@ -1635,6 +1653,27 @@ pub struct LastJewel {
     rune: Option<u64>,
 }
 
+/// A drop from a creature's death paired with how it is thrown (`0x559BF0` vs `0x5516B0`):
+/// `treasure` is `true` for the two keyed treasure items of `0x5516B0` ([`Flight::treasure`]),
+/// and `false` for ordinary/forced death drops ([`Flight::thrown`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thrown {
+    /// The dropped item.
+    pub dropped: Dropped,
+    /// Whether `0x5516B0` throws this item at twice ordinary death drops' horizontal spread.
+    pub treasure: bool,
+}
+
+impl Thrown {
+    /// An ordinary or forced death drop thrown by `0x559BF0` (`10·R(−75, 75)`).
+    fn normal(dropped: Dropped) -> Self {
+        Self {
+            dropped,
+            treasure: false,
+        }
+    }
+}
+
 /// What a death drops (`0x533BA8`, `0x559BF0`): [`Rules::calls`] calls, each of the chance
 /// [`Rules::chance`] in passes of 1,000 per mille; nothing for a creature of the heroes' class.
 /// `last` is the creature that made the last jewel, which a jewel made here becomes.
@@ -1645,18 +1684,22 @@ pub fn drops<D: Dice>(
     last: &mut LastJewel,
     dice: &mut D,
 ) -> Vec<Dropped> {
-    drops_with_random_runes(death, tables, scripted, last, dice).0
+    drops_with_random_runes(death, tables, scripted, last, dice)
+        .0
+        .into_iter()
+        .map(|thrown| thrown.dropped)
+        .collect()
 }
 
-/// Like [`drops`], and also returns how many runes came from the random rune roll (`0x55A4BD`,
-/// excluding forced `SetDrop` runes).
+/// Like [`drops`], returning each item with its throw kind ([`Thrown`]) and how many runes came
+/// from the random rune roll (`0x55A4BD`, excluding forced `SetDrop` runes).
 pub fn drops_with_random_runes<D: Dice>(
     death: &Death,
     (rules, catalogue, templates): (&Rules, &Catalogue, &Templates),
     scripted: &[(u32, u32)],
     last: &mut LastJewel,
     dice: &mut D,
-) -> (Vec<Dropped>, usize) {
+) -> (Vec<Thrown>, usize) {
     let calls = rules.calls(death, dice);
     let mut dropping = Dropping {
         death,
@@ -1677,9 +1720,16 @@ pub fn drops_with_random_runes<D: Dice>(
         }
         match case.special {
             Some(BossSpecial::Doll) if between(0, 25, dice) == 0 && !death.doll => {
-                out.extend(dropping.forced_call(DOLL, dice));
+                out.extend(
+                    dropping
+                        .forced_call(DOLL, dice)
+                        .into_iter()
+                        .map(Thrown::normal),
+                );
             }
-            Some(BossSpecial::Anducar) => out.extend(dropping.anducar(dice)),
+            Some(BossSpecial::Anducar) => {
+                out.extend(dropping.anducar(dice).into_iter().map(Thrown::normal));
+            }
             Some(BossSpecial::AnducarDemon) => out.extend(dropping.anducar_demon(dice)),
             _ => {}
         }
@@ -1713,12 +1763,12 @@ pub fn drops_with_random_runes<D: Dice>(
                     if drop.kind == Kind::Rune {
                         random_runes += 1;
                     }
-                    out.push(drop);
+                    out.push(Thrown::normal(drop));
                 }
             } else {
                 for &item in &forced {
                     if let Some(drop) = dropping.forced(item, &mut bonus, &mut misses, dice) {
-                        out.push(drop);
+                        out.push(Thrown::normal(drop));
                     }
                 }
             }
@@ -1736,7 +1786,7 @@ pub fn drops_with_random_runes<D: Dice>(
                 (0, 0, i64::from(rules.chance(death.dead.rank, 0)));
             while p > 0 {
                 if let Some(drop) = dropping.forced(potion, &mut bonus, &mut misses, dice) {
-                    out.push(drop);
+                    out.push(Thrown::normal(drop));
                 }
                 p -= 1000;
             }
@@ -2162,19 +2212,23 @@ impl Dropping<'_> {
         out
     }
 
-    /// A boss's treasure (`0x5516B0`, #2269) of the chance `p` per mille, the keys `lo` to `hi`
-    /// and the level's jitter: eight forced calls of a gold pile, then two rounds, each of which,
-    /// by a roll below 1,000 below `p`, takes a type (`0x5C7FA0`: the level test left out in two
-    /// cases of three, the hero's class in one case of two, a category of [`TREASURE_CATEGORIES`],
-    /// the creature's own level, the quality at most `hi`) and makes it with the maker's key
-    /// `R(lo, hi)` at the creature's level plus `R(0, jitter)`, `p` halved after, doubled on a
-    /// miss; `lo` and `hi` halved after each round, at least 1.
-    fn treasure(&mut self, [p, lo, hi, jitter]: [u32; 4], dice: &mut impl Dice) -> Vec<Dropped> {
-        // Not followed (#6421): 0x5516B0 throws boss treasure items with 10*R(-150, 150) along x
-        // and y, twice death drops' spread.
+    /// A boss's treasure (`0x5516B0`, #2269; docs/re/items.md, "Other drops") of the chance `p`
+    /// per mille, the keys `lo` to `hi` and the level's jitter: eight forced calls of a gold pile
+    /// (thrown as ordinary death drops by `0x559BF0`), then two rounds, each of which, by a roll
+    /// below 1,000 below `p`, takes a type (`0x5C7FA0`: the level test left out in two cases of
+    /// three, the hero's class in one case of two, a category of [`TREASURE_CATEGORIES`], the
+    /// creature's own level, the quality at most `hi`) and makes it with the maker's key
+    /// `R(lo, hi)` at the creature's level plus `R(0, jitter)` (marked `treasure: true` for
+    /// [`Flight::treasure`]'s `10·R(−150, 150)` horizontal velocity), `p` halved after, doubled on
+    /// a miss; `lo` and `hi` halved after each round, at least 1.
+    fn treasure(&mut self, [p, lo, hi, jitter]: [u32; 4], dice: &mut impl Dice) -> Vec<Thrown> {
         let mut out = Vec::new();
         for _ in 0..8 {
-            out.extend(self.forced_call(TREASURE_GOLD, dice));
+            out.extend(
+                self.forced_call(TREASURE_GOLD, dice)
+                    .into_iter()
+                    .map(Thrown::normal),
+            );
         }
         let (mut p, mut lo, mut hi) = (p, lo, hi);
         let dead = self.death.dead;
@@ -2205,7 +2259,12 @@ impl Dropping<'_> {
                         } else {
                             dice.below(jitter + 1)
                         };
-                    out.extend(self.keyed(item, (level, key), dice));
+                    if let Some(dropped) = self.keyed(item, (level, key), dice) {
+                        out.push(Thrown {
+                            dropped,
+                            treasure: true,
+                        });
+                    }
                 }
                 p /= 2;
             } else {
@@ -2285,7 +2344,7 @@ impl Dropping<'_> {
     /// [`UNIQUE_CATEGORIES`] by `R(0, 21)`, a type of any quality with the level test, and of its
     /// family's types of the quality 15, no set's piece, not 7911 to 7930 and of a least level up
     /// to the killer's, one at `R(0, n − 1)` by a forced call.
-    fn anducar_demon(&mut self, dice: &mut impl Dice) -> Vec<Dropped> {
+    fn anducar_demon(&mut self, dice: &mut impl Dice) -> Vec<Thrown> {
         let mut out = Vec::new();
         for i in 1..=6_u32 {
             let x = f64::from(i);
@@ -2348,7 +2407,11 @@ impl Dropping<'_> {
         let last = i64::try_from(uniques.len()).unwrap_or(1) - 1;
         let chosen = usize::try_from(between(0, last, dice)).unwrap_or(0);
         if let Some(&unique) = uniques.get(chosen) {
-            out.extend(self.forced_call(unique, dice));
+            out.extend(
+                self.forced_call(unique, dice)
+                    .into_iter()
+                    .map(Thrown::normal),
+            );
         }
         out
     }
@@ -2924,6 +2987,24 @@ impl Flight {
         }
     }
 
+    /// A boss treasure item thrown from `(x, y)` (`0x5516B0`; docs/re/items.md, "On the ground",
+    /// "Other drops"): like [`Flight::thrown`], with twice the horizontal spread,
+    /// `(10·R(−150, 150), 10·R(−150, 150), 190)`.
+    pub fn treasure(x: f32, y: f32, dice: &mut impl Dice) -> Self {
+        let mut roll = |half: u32| to_f32(dice.below(2 * half + 1)) - to_f32(half);
+        let velocity = [10.0 * roll(150), 10.0 * roll(150), RISES];
+        let spin = [roll(6), roll(6), roll(6)];
+        Self {
+            at: [x, y, 0.0],
+            velocity,
+            angles: [0.0; 3],
+            spin,
+            resting: false,
+            arc: None,
+            turns: true,
+        }
+    }
+
     /// An item that the hero takes without room in its backpack, jumping where it lies
     /// (`0x5592B0`; docs/re/items.md, "Without room"): on its ground at the point `(x, y)` of the
     /// height `ground`, raised `⌊rand()/32767·30 + 40⌋` over it, 40 to 70, with the velocity
@@ -3072,9 +3153,12 @@ impl Flight {
     /// part thrown off flies on ([`Flight::turns`]); below the height its point
     /// stands at (`ground`, `0x449950`) it lies there without a velocity; it rests once each
     /// velocity is below 1 and it lies within 1 of the ground.
-    pub fn step(&mut self, dt: f32, ground: impl Fn(f32, f32) -> f32) {
-        // Not followed (#6420): 0x44DFE0 reverses x/y velocity when the next cell fails
-        // walkability (0x636890), rather than a fixed turns flag.
+    pub fn step(
+        &mut self,
+        dt: f32,
+        ground: impl Fn(f32, f32) -> f32,
+        walkable: impl Fn(f32, f32) -> bool,
+    ) {
         if self.resting {
             return;
         }
@@ -3090,11 +3174,17 @@ impl Flight {
         }
         let [x, y, z] = self.at;
         let [vx, vy, vz] = self.velocity;
-        self.at = [x + ALONG * vx * dt, y + ALONG * vy * dt, z + vz * dt];
+        let (nx, ny) = (x + ALONG * vx * dt, y + ALONG * vy * dt);
+        // `0x44DFE0` tests the next cell with `0x636890`: death drops (`self.turns`) always fail
+        // because their float offset stays near `(0, 0)`, whereas flung parts and disarmed weapons
+        // bounce off unwalkable cells and keep their last walkable horizontal point.
+        let blocked = !self.turns && !walkable(nx, ny);
+        let (ax, ay) = if blocked { (x, y) } else { (nx, ny) };
+        self.at = [ax, ay, z + vz * dt];
         for (angle, spin) in self.angles.iter_mut().zip(self.spin) {
             *angle += spin * dt;
         }
-        let turn = if self.turns { -1.0 } else { 1.0 };
+        let turn = if self.turns || blocked { -1.0 } else { 1.0 };
         self.velocity = [
             turn * (vx - DRAG * vx * dt),
             turn * (vy - DRAG * vy * dt),
@@ -3182,26 +3272,24 @@ fn single(value: f64) -> f32 {
     value as f32
 }
 
-/// The element stones (`Elementstein01.grn`, `0x428680`), which every mode collects and
-/// `cCreature::pickupItem` (`0x558080`) routes into the main quest items list even without `0x8E`.
-pub const ELEMENT_STONES: std::ops::RangeInclusive<u32> = 6008..=6017;
 /// The potions' and the runes' categories (`items.pak +0x2E`, `0x426220`).
 const POTION_CATEGORY: u8 = 9;
 const RUNE_CATEGORY: u8 = 28;
 
-/// Whether the collecting takes the item of type `item` and category `category`, its quality and
-/// its sockets' kinds `(quality, sockets)` (`ItemValues`), for a hero of level `level`, in the
-/// options' collect mode `mode`, `PICKUPAUTO`'s number (`0x4EC330`; docs/re/items.md): the
-/// element stones always; with 1 gold, the runes, the bottles 3999 and 5058 and the large potions
-/// 5137 to 5141 but no other potion, and another item by a bar of its quality or its sockets that
-/// rises with the hero's level at 10, 25 and 35; with 2 gold alone; else everything.
+/// Whether the collecting takes the item of type `item`, category `category`, and `element_stone`
+/// (`0x428680`, [`Catalogue::is_element_stone`]), its quality and its sockets' kinds
+/// `(quality, sockets)` (`ItemValues`), for a hero of level `level`, in the options' collect mode
+/// `mode`, `PICKUPAUTO`'s number (`0x4EC330`; docs/re/items.md): element stones always; with 1
+/// gold, the runes, the bottles 3999 and 5058 and the large potions 5137 to 5141 but no other
+/// potion, and another item by a bar of its quality or its sockets that rises with the hero's
+/// level at 10, 25 and 35; with 2 gold alone; else everything.
 pub fn collects(
     mode: u8,
-    (item, category): (u32, u8),
+    (item, category, element_stone): (u32, u8, bool),
     (quality, sockets): (u8, [u8; fight::SOCKETS]),
     level: u32,
 ) -> bool {
-    if ELEMENT_STONES.contains(&item) {
+    if element_stone {
         return true;
     }
     let gold = GOLD.contains(&item);

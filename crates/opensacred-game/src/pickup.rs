@@ -45,6 +45,8 @@ use crate::terrain::{Heights, Level};
 
 /// How far along both axes from the item's point the hero walks to (`+0x158`, `+0x15C`).
 const BESIDE: f32 = 25.0;
+/// How near `item + (25, 25)` the pick-up walk stops (`0x53A170`, `+0x176`).
+const PICK_STOP: f32 = 50.0;
 /// A hero's reach of an item it takes (`0x53A170`: 100 for an id up to 16).
 const REACH: f32 = 100.0;
 /// The sounds of the items taken (docs/re/sound.md, "Items, gold and levels"): gold
@@ -854,6 +856,36 @@ fn unmark_moved(mut pack: ResMut<Pack>) {
     }
 }
 
+/// Target layer for `0x53A170` pick-up walk (docs/re/items.md, "The walk"): under a building
+/// footprint (`0x635240`, `Heights::is_building_cell`), resolves the building's active floor from
+/// its state (`0x416570`, `buildings::layer(buildings.state(anchor))`); outside a building, keeps
+/// the item's own layer (`+0x24`, `item_level`).
+fn walk_level(
+    heights: Option<&Heights>,
+    buildings: Option<&crate::buildings::Buildings>,
+    at: Vec3,
+    item_level: Level,
+) -> Level {
+    let Some(heights) = heights else {
+        return item_level;
+    };
+    let cell = paths::cell_of(at.x, at.z);
+    if !heights.is_building_cell(cell) {
+        return item_level;
+    }
+    let anchor = heights.building_at(cell)?;
+    let state = buildings.map_or(0, |b| b.state(anchor));
+    let floor = if state == 0 {
+        0
+    } else {
+        crate::buildings::layer(state)
+    };
+    usize::try_from(floor)
+        .ok()
+        .filter(|&f| f > 0)
+        .and_then(|f| heights.floor_level(anchor, f))
+}
+
 /// On a press of the left button that went to no attack, the item that the cursor picks
 /// (`under_cursor`, `0x626C50`), its own or its label's with Alt held (`0x6270A0`), becomes the
 /// hero's to take, and the hero walks to it; any press ends the last such order, except a click on
@@ -865,8 +897,12 @@ pub(crate) fn pick(
     mut commands: Commands,
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
-    aim: Res<Aim>,
-    items: Query<&GlobalTransform, With<Lying>>,
+    (aim, heights, buildings): (
+        Res<Aim>,
+        Option<Res<Heights>>,
+        Option<Res<crate::buildings::Buildings>>,
+    ),
+    items: Query<(&GlobalTransform, &Lying)>,
     mut heroes: Query<(Entity, &mut Body), Without<crate::hero::Deaf>>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
@@ -887,18 +923,16 @@ pub(crate) fn pick(
     if pointer.0.is_none() || aim.0 {
         return;
     }
-    let Some((item, at)) = under
-        .0
-        .and_then(|item| Some((item, items.get(item).ok()?.translation())))
-    else {
+    let Some((item, at, item_level)) = under.0.and_then(|item| {
+        let (transform, lying) = items.get(item).ok()?;
+        Some((item, transform.translation(), lying.level))
+    }) else {
         return;
     };
+    let target_level = walk_level(heights.as_deref(), buildings.as_deref(), at, item_level);
     for (hero, mut body) in &mut heroes {
         debug!("pickup: the hero goes to take {item}");
-        // Not followed (#6422): 0x53A170 stops the pick-up walk within 50 (+0x176) of
-        // item + (25, 25) and targets the building's active floor (0x635240 -> 0x416570) or the
-        // item's layer (+0x24).
-        body.send(at + Vec3::new(BESIDE, 0.0, BESIDE));
+        body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
         commands.entity(hero).remove::<Opens>().insert(Picks(item));
     }
 }
@@ -921,10 +955,16 @@ pub fn take_nearest(world: &mut World) -> Result<String, String> {
             d(a.1).total_cmp(&d(b.1))
         })
         .ok_or("no item lies on the ground or flies")?;
+    let target_level = walk_level(
+        world.get_resource::<Heights>(),
+        world.get_resource::<crate::buildings::Buildings>(),
+        at,
+        lying.level,
+    );
     let mut body = world
         .get_mut::<Body>(hero)
         .ok_or("the hero is not in the world yet")?;
-    body.send(at + Vec3::new(BESIDE, 0.0, BESIDE));
+    body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
     world
         .entity_mut(hero)
         .remove::<(Opens, Collects)>()
@@ -1035,7 +1075,11 @@ impl Taking<'_, '_> {
             .map_or(1, |experience| experience.level);
         opensacred_rules::drops::collects(
             mode,
-            (lying.dropped.item, tables.category(lying.dropped.item)),
+            (
+                lying.dropped.item,
+                tables.category(lying.dropped.item),
+                tables.is_element_stone(lying.dropped.item),
+            ),
             (values.quality, values.sockets),
             level,
         )
@@ -1057,9 +1101,13 @@ impl Taking<'_, '_> {
             .tables
             .as_deref()
             .map_or((1, 1), |tables| tables.size(lying.dropped.item));
+        let element_stone = self
+            .tables
+            .as_deref()
+            .is_some_and(|tables| tables.is_element_stone(lying.dropped.item));
         lying.dropped.kind == Kind::Gold
             || quest.is_some()
-            || opensacred_rules::drops::ELEMENT_STONES.contains(&lying.dropped.item)
+            || element_stone
             || wanted
             || self.pack.grid.first_fit(size).is_some()
     }
@@ -1127,9 +1175,12 @@ impl Taking<'_, '_> {
         // ground when the backpack is full never triggers `SetOnCollect` on a later pickup.
         self.commands.entity(item).insert(Counted);
         // `cCreature::pickupItem` (`0x558080`) routes `0x8E` quest items and element stones
-        // passing `0x428680` (`6008..=6017`) straight into the main quest items list.
-        if quest.is_some() || opensacred_rules::drops::ELEMENT_STONES.contains(&lying.dropped.item)
-        {
+        // passing `0x428680` (`Tables::is_element_stone`) straight into the main quest items list.
+        let element_stone = self
+            .tables
+            .as_deref()
+            .is_some_and(|tables| tables.is_element_stone(lying.dropped.item));
+        if quest.is_some() || element_stone {
             // Its line before it goes into the list (`0x5591D4`).
             if let Some((picker, says)) = self.line(picker, name.as_deref(), LISTED_LINE) {
                 crate::lines::Says::add(&mut self.commands, picker, says);
@@ -1395,7 +1446,7 @@ pub(crate) fn take(
     mut heroes: Query<(
         Entity,
         &mut Transform,
-        &Body,
+        &mut Body,
         &Picks,
         Option<&fight::Combat>,
         Option<&fight::Frenzy>,
@@ -1406,16 +1457,23 @@ pub(crate) fn take(
     // Not followed (#6424): non-hero creatures in state 1 sub-state 3 or state 12 equip items via
     // 0x54ACC0/sdk_EQUIP, and creatures with id >= 32 in 0x558080 can take gold or equip into a
     // hand/slot.
-    for (hero, mut transform, body, picks, combat, frenzy, effects) in &mut heroes {
-        // Its order to the item taken at a tick of the world first (`hero::take_orders`).
-        if body.target().is_some() || body.ordered() {
-            continue;
-        }
-        taking.commands.entity(hero).remove::<Picks>();
+    for (hero, mut transform, mut body, picks, combat, frenzy, effects) in &mut heroes {
         let Ok(at) = places.get(picks.0) else {
+            if body.target().is_none() && !body.ordered() {
+                taking.commands.entity(hero).remove::<Picks>();
+            }
             continue;
         };
         let (here, at) = (transform.translation, at.translation());
+        let aim = at + Vec3::new(BESIDE, 0.0, BESIDE);
+        // `0x53A170` stops the pick-up walk once within 50 (`+0x176`, [`PICK_STOP`]) of
+        // `item + (25, 25)`.
+        if (aim - here).xz().length() <= PICK_STOP {
+            body.stop();
+        } else if body.target().is_some() || body.ordered() {
+            continue;
+        }
+        taking.commands.entity(hero).remove::<Picks>();
         let level = body.level();
         let pass = passes.of(hero);
         if !takes(here, at)
@@ -2556,6 +2614,7 @@ mod tests {
         let lies = |dropped: Dropped| Lying {
             dropped,
             resting: true,
+            level: None,
         };
         let hero = app.world_mut().spawn(Body::standing()).id();
         app.world_mut().spawn(lies(dropped(Kind::Gold, 5132, 250)));
@@ -2710,6 +2769,7 @@ mod tests {
         app.world_mut().spawn(Lying {
             dropped: dropped(Kind::Weapon, 1711, 1),
             resting: true,
+            level: None,
         });
         app.update();
         let sets = app.world().resource::<crate::sets::WeaponSets>();
@@ -2765,8 +2825,10 @@ mod tests {
         let mut pack = Pack::default();
         // Fill the backpack completely so a normal item cannot fit.
         while pack.take(dropped(Kind::Other, 100, 1), (1, 1)) {}
+        let tables = crate::drops::Tables::of_items(&[]).with_element_stones(&[6008, 9999]);
         let mut app = App::new();
         app.insert_resource(pack)
+            .insert_resource(tables)
             .init_resource::<Wanted>()
             .init_resource::<fight::Experience>()
             .init_resource::<fight::Rules>()
@@ -2780,7 +2842,7 @@ mod tests {
             .add_message::<crate::drops::Jump>()
             .add_systems(Update, take_all);
         app.world_mut().spawn(Body::standing());
-        let mut stone = dropped(Kind::Other, 6008, 1);
+        let mut stone = dropped(Kind::Other, 9999, 1);
         stone.script = Some("res:stone_fire".into());
         let stone_ent = app
             .world_mut()
@@ -2788,6 +2850,7 @@ mod tests {
                 Lying {
                     dropped: stone,
                     resting: true,
+                    level: None,
                 },
                 crate::npcs::ScriptItem {
                     index: 42,
@@ -2801,14 +2864,14 @@ mod tests {
         assert!(app.world().get_entity(stone_ent).is_err());
         let pack = app.world().resource::<Pack>();
         assert_eq!(pack.quest.len(), 1);
-        assert_eq!(pack.quest[0].item, 6008);
+        assert_eq!(pack.quest[0].item, 9999);
         let for_quest: Vec<TakenForQuest> = app
             .world_mut()
             .resource_mut::<Messages<TakenForQuest>>()
             .drain()
             .collect();
         assert_eq!(for_quest.len(), 1);
-        assert_eq!(for_quest[0].item, 6008);
+        assert_eq!(for_quest[0].item, 9999);
         assert_eq!(for_quest[0].index, Some(42));
         assert_eq!(for_quest[0].take.as_deref(), Some("take_stone"));
         assert_eq!(for_quest[0].name.as_deref(), Some("res:stone_fire"));
@@ -2856,6 +2919,7 @@ mod tests {
                 Lying {
                     dropped: dropped(Kind::Other, 100, 1),
                     resting: true,
+                    level: None,
                 },
                 GlobalTransform::from_translation(Vec3::new(150.0, 0.0, 150.0)),
             ))
@@ -2939,6 +3003,7 @@ mod tests {
             app.world_mut().spawn(Lying {
                 dropped: dropped(Kind::Other, 100, 1),
                 resting: true,
+                level: None,
             });
             app.update();
             let pack = app.world().resource::<Pack>();
@@ -2996,5 +3061,136 @@ mod tests {
             .press(KeyCode::KeyA);
         app.update();
         assert!(app.world().get::<Collects>(hero).is_some());
+    }
+
+    #[test]
+    fn take_stops_walking_hero_within_50_of_offset_target_and_walk_level_follows_building_floor() {
+        use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+        // 1. `take` stops a walking hero once within `PICK_STOP` (50) of `item + (25, 25)` and
+        // takes the item immediately (without clips); farther than 50, the hero keeps walking.
+        let run_take = |hero_x: f32| {
+            let mut app = App::new();
+            app.insert_resource(Heights::row(&[0x40; 10]))
+                .init_resource::<Pack>()
+                .init_resource::<Wanted>()
+                .init_resource::<fight::Experience>()
+                .init_resource::<fight::Rules>()
+                .init_resource::<hero::GameSpeed>()
+                .init_resource::<Assets<AnimationClip>>()
+                .add_message::<Taken>()
+                .add_message::<sfx::Play>()
+                .add_message::<TakenPlaced>()
+                .add_message::<TakenToRun>()
+                .add_message::<TakenForQuest>()
+                .add_message::<TakenForCollect>()
+                .add_message::<crate::remarks::Remark>()
+                .add_message::<crate::drops::Jump>()
+                .add_systems(Update, take);
+            let item_pos = crate::iso::ground(5.5, 0.5);
+            let item = app
+                .world_mut()
+                .spawn((
+                    Lying {
+                        dropped: dropped(Kind::Gold, 5132, 10),
+                        resting: true,
+                        level: None,
+                    },
+                    GlobalTransform::from_translation(item_pos),
+                ))
+                .id();
+            let mut body = Body::standing();
+            body.send(item_pos + Vec3::new(BESIDE, 0.0, BESIDE));
+            let hero = app
+                .world_mut()
+                .spawn((
+                    Transform::from_xyz(hero_x, item_pos.y, item_pos.z + BESIDE),
+                    body,
+                    Picks(item),
+                ))
+                .id();
+            app.update();
+            (
+                app.world().resource::<Pack>().gold,
+                app.world().get::<Picks>(hero).is_some(),
+            )
+        };
+        let aim_x = crate::iso::ground(5.5, 0.5).x + BESIDE;
+        // 60 units away (> PICK_STOP = 50): hero keeps walking with `Picks` still set.
+        assert_eq!(run_take(aim_x - 60.0), (0, true));
+        // 40 units away (<= PICK_STOP = 50): hero stops and takes the gold immediately.
+        assert_eq!(run_take(aim_x - 40.0), (10, false));
+
+        // 2. `walk_level` returns the active building floor under a building cell and `item_level`
+        // outside a building footprint.
+        let base_cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut cells = vec![base_cell.clone(); SIDE * SIDE];
+        // Mark cell (5, 5) as part of the building anchored at (4, 4).
+        cells[5 * SIDE + 5].flags = crate::buildings::BUILDING_CELL;
+        cells[5 * SIDE + 5].offsets = [-1, -1];
+        let floor_cell = LayerCell {
+            ground: 0x40,
+            flags: 0,
+            heights2: [0; 4],
+            offsets: [0, 0],
+        };
+        let layer = Layer {
+            x: 4,
+            y: 4,
+            width: 3,
+            height: 3,
+            cells: vec![floor_cell; 9],
+        };
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: vec![layer.clone(), layer],
+            buildings: vec![Building {
+                cell: u16::try_from(4 * SIDE + 4).unwrap(),
+                floors: vec![1, 2],
+                heights: vec![0, 112],
+                open: false,
+            }],
+        };
+        let mut heights = Heights::default();
+        heights.add(&sector);
+        let first = heights.floor_level((4, 4), 1);
+        let second = heights.floor_level((4, 4), 2);
+        assert!(first.is_some() && second.is_some());
+        let inside_pos = crate::iso::ground(5.5, 5.5);
+        let outside_pos = crate::iso::ground(1.5, 1.5);
+        // Outside a building cell: preserves item's own layer.
+        assert_eq!(walk_level(Some(&heights), None, outside_pos, first), first);
+        // Inside building cell while outside (state 1 -> floor 0): walks on ground (`None`).
+        let closed = crate::buildings::Buildings::default();
+        assert_eq!(
+            walk_level(Some(&heights), Some(&closed), inside_pos, second),
+            None
+        );
+        // Inside building cell with floor 1 active (state 2 -> floor 1): targets floor 1 even if
+        // item was tagged with floor 2.
+        let on_first = crate::buildings::Buildings::inside((4, 4), 1);
+        assert_eq!(
+            walk_level(Some(&heights), Some(&on_first), inside_pos, second),
+            first
+        );
+        // Inside building cell with floor 2 active (state 4 -> floor 2): targets floor 2.
+        let on_second = crate::buildings::Buildings::inside((4, 4), 2);
+        assert_eq!(
+            walk_level(Some(&heights), Some(&on_second), inside_pos, first),
+            second
+        );
     }
 }

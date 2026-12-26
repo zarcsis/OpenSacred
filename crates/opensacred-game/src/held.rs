@@ -531,6 +531,7 @@ mod tests {
                 crate::drops::Lying {
                     dropped: item,
                     resting: true,
+                    level: None,
                 },
                 GlobalTransform::from_translation(Vec3::new(150.0, 0.0, 150.0)),
             ))

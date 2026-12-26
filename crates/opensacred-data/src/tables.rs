@@ -155,6 +155,14 @@ impl Item {
         (self.flags() & 0x10_0000 != 0)
             .then(|| (self.words_58[5].to_le_bytes()[2], self.words_58[3] >> 16))
     }
+
+    /// Whether this type is an element stone (`0x428680`; docs/re/items.md): `flags` bit 24
+    /// (`0x0100_0000`) set and either `+0x1C` (`words_14[2]`) or `+0x61..+0x62`
+    /// (`words_58[2] & 0x00FF_FF00`) non-zero (matches slots `6008..=6017` on shipped files).
+    pub fn is_element_stone(&self) -> bool {
+        self.flags() & 0x0100_0000 != 0
+            && (self.words_14[2] != 0 || self.words_58[2] & 0x00FF_FF00 != 0)
+    }
 }
 
 /// The creatures' voices (`0x6852B0`, docs/re/sound.md, "The fight's sounds"), `voices.ron`: the
@@ -772,5 +780,43 @@ mod tests {
         assert_eq!(wings.model_effect(), Some((9, 8636)));
         wings.subclass = 0x28;
         assert_eq!(wings.model_effect(), None);
+    }
+
+    #[test]
+    fn is_element_stone_follows_0x428680_flags_and_fields() {
+        let mut item = Item {
+            slot: 9999,
+            kind: 0,
+            class: 0,
+            subclass: 0,
+            name: "Elementstein_mod.grn".into(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0; 8],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        // Bit 24 clear: false even with both fields set.
+        item.words_14[2] = 1;
+        item.words_58[2] = 0x0001_0000;
+        assert!(!item.is_element_stone());
+        // Bit 24 set (`byte_03 = 1`), both fields zero: false.
+        item.byte_03 = 0x01;
+        item.words_14[2] = 0;
+        item.words_58[2] = 0xFF00_00FF; // only bytes outside +0x61..+0x62 set
+        assert!(!item.is_element_stone());
+        // Bit 24 set + `+0x1C` (`words_14[2]`) non-zero: true.
+        item.words_14[2] = 1;
+        assert!(item.is_element_stone());
+        // Bit 24 set + `+0x61` (`words_58[2] & 0x0000_FF00`) non-zero: true.
+        item.words_14[2] = 0;
+        item.words_58[2] = 0x0000_0100;
+        assert!(item.is_element_stone());
+        // Bit 24 set + `+0x62` (`words_58[2] & 0x00FF_0000`) non-zero: true.
+        item.words_58[2] = 0x0001_0000;
+        assert!(item.is_element_stone());
     }
 }
