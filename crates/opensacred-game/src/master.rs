@@ -422,6 +422,7 @@ fn follow(
         Res<AssetServer>,
         ResMut<crate::drops::Dice>,
     ),
+    heights: Option<Res<crate::terrain::Heights>>,
     (creatures, heroes): (
         Query<&Transform>,
         Query<&crate::hero::Body, Without<crate::npcs::Dies>>,
@@ -446,7 +447,7 @@ fn follow(
                 info!("master: no room for the rune {}, dropped", dropped.item);
                 crate::drops::drop_at(
                     &mut commands,
-                    (&assets, tables, &mut dice),
+                    (&assets, tables, heights.as_deref(), &mut dice),
                     (cell, body.level()),
                     dropped,
                 );

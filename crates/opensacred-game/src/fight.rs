@@ -1035,13 +1035,13 @@ pub(crate) fn resolve(
         }
         let unharmed = mark_to_rise(&mut commands, &strike);
         let (striking, defending) = records(&strike, &around);
-        // The two's stored attributes, by which their items' rare effects grow (`0x568C40`).
-        let attributes = (striking.attributes, defending.attributes);
+        // The striker's stored attributes, by which its items' rare effects grow (`0x568C40`).
+        let striker_attributes = striking.attributes;
         let (attacker, defender, blow) =
             weigh(&strike, (striking, defending), &around, pack.as_deref());
         let undead_marked = mark_undead(&mut commands, &strike, around.hero_arts.as_deref());
         let landed = land(&strike, (&attacker, &defender, blow), &mut dice.0);
-        let rolls = wound_rolls(&strike, attributes.1, &around);
+        let rolls = wound_rolls(&strike, &around);
         let Some(landed) = landed else {
             if !hit.object {
                 signs.blows.write(crate::sfx::Blow::Target {
@@ -1089,7 +1089,7 @@ pub(crate) fn resolve(
             &mut signs.remarks,
         );
         let health_before = health.current;
-        let rare = rare_of(&strike, attributes.0, &around);
+        let rare = rare_of(&strike, striker_attributes, &around);
         let damage = rare_effects(
             &mut commands,
             &strike,
@@ -1131,7 +1131,7 @@ pub(crate) fn resolve(
                 &mut commands,
                 &strike,
                 (&landed, damage, undead_marked),
-                (&health, &attacker, attributes.0),
+                (&health, &attacker, striker_attributes),
                 (&around, &attackers),
                 (&mut dice, &mut experience),
                 (&mut kills, &mut statistics),
@@ -1840,11 +1840,12 @@ fn refuses(
 }
 
 /// The open wound's rolls of a strike that the struck one lives through, a miss's too (#1727,
-/// M15): the struck one's own items' effect 857 for the hero's strike, by its stored attributes
-/// `struck_attributes`, the attacker's sets' blocks, whether it bleeds already. None where the
+/// M15): the struck one's own items' raw effect 857 sum (`0x534FAB`–`0x53514A`;
+/// `opensacred_rules::fight::open_wounds`; docs/re/items.md, "Defects the community reports") for
+/// the hero's strike, the attacker's sets' blocks, whether it bleeds already. None where the
 /// struck one holds `+0x200` bit `0x10`, by an art that sets it or as a mind deaf to its foes
 /// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
-fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) -> WoundRolls {
+fn wound_rolls(strike: &Strike, around: &Around) -> WoundRolls {
     let (striker, struck) = (&strike.striker, &strike.struck);
     if spared(strike, around) {
         return ((0.0, false), ([None; 2], 1.0), false);
@@ -1852,13 +1853,7 @@ fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) ->
     (
         (
             struck.arms.map_or(0.0, |arms| {
-                opensacred_rules::fight::item_effect(
-                    &arms.item_values(),
-                    arms.creature_id(),
-                    opensacred_rules::fight::OPEN_WOUNDS,
-                    struck_attributes,
-                    None,
-                )
+                opensacred_rules::fight::open_wounds(&arms.item_values())
             }),
             strike.side == Some(Side::Attacker),
         ),
@@ -2713,12 +2708,20 @@ fn death(
         && striker.mind.is_some_and(|mind| {
             opensacred_rules::drops::counts_as_hero_killer(mind.creature, mind.side, mind.turned)
         });
+    let killed_by = (!striker.hero && !struck.hero && !drop_as_hero)
+        .then(|| striker.mind.map(|mind| (mind.creature, striker.level)))
+        .flatten();
     fell(
         commands,
         (experience, rules),
         (
             hit.target,
-            (by_creature, heros_follower.is_some(), drop_as_hero),
+            (
+                by_creature,
+                heros_follower.is_some(),
+                drop_as_hero,
+                killed_by,
+            ),
             rises,
         ),
         health,
@@ -3144,6 +3147,11 @@ fn whole(damage: f32) -> u32 {
     damage.max(0.0) as u32
 }
 
+/// Who killed a fallen creature for drops and boss credit ([`fell`]): whether another creature
+/// killed it, whether that creature is the hero's follower, whether it counts as the local hero
+/// (`0x533BA8`), and the non-player killer's `(creature_type, level)` when distinct from the hero.
+type KillCredit = (bool, bool, bool, Option<(u32, u32)>);
+
 /// What a kill is worth to its earner: the victim's worth, its rank, and the earner's bonus and
 /// its sets' share ([`fell`]).
 type KillWorth = (Worth, Option<Ranked>, (f32, f32));
@@ -3159,9 +3167,9 @@ type KillWorth = (Worth, Option<Ranked>, (f32, f32));
 fn fell(
     commands: &mut Commands,
     (experience, rules): (&mut Experience, &Rules),
-    (target, (by_creature, by_follower, drop_as_hero), rises): (
+    (target, (by_creature, by_follower, drop_as_hero, killed_by), rises): (
         Entity,
-        (bool, bool, bool),
+        KillCredit,
         Option<crate::undead::Rises>,
     ),
     health: &Health,
@@ -3174,6 +3182,7 @@ fn fell(
     };
     dies.by_follower = by_follower;
     dies.drop_as_hero = drop_as_hero;
+    dies.killed_by = killed_by;
     dies.rises = rises.is_some();
     commands.entity(target).insert(dies);
     let Some(rises) = rises else {
@@ -3434,7 +3443,7 @@ impl<'a> Slayer<'a> {
         let earned = fell(
             commands,
             (experience, rules),
-            (entity, (false, false, false), rises),
+            (entity, (false, false, false, None), rises),
             health,
             worth,
         );
