@@ -3626,3 +3626,97 @@ fn critical_knockdown_hit_throws_hero_off_without_felling_horse() {
     }
     assert!(tested, "expected a seed where knock-down + critical proc");
 }
+
+#[test]
+fn follower_kill_bonus_omits_masters_sets_kill_share() {
+    // `0x5347DB`–`0x534828` (docs/re/fight.md, "Who is sent the experience";
+    // `opensacred_rules::kills::Bonus::Master`): a follower's kill takes the master's items'
+    // effect 843 and the follower's blue potions, of no sets; the hero's own kill adds the sets'
+    // `kill_share()` (+0.06 on Bronze for set 43 at 5 / set 64 at 4).
+    let mut holding = Holding::default();
+    holding.0.sets.flags = opensacred_rules::set_bonuses::EXPERIENCED;
+    holding.0.sets.factor = 1.0;
+    assert!((holding.0.sets.kill_share() - 0.06).abs() < 1e-6);
+
+    let hero_bonus = killers_bonus(Bonus::Hero, 1, Some(&holding), [0.0; 6], &[]);
+    let master_bonus = killers_bonus(Bonus::Master, 1, Some(&holding), [0.0; 6], &[]);
+    assert!((hero_bonus - 0.06).abs() < 1e-6, "hero_bonus={hero_bonus}");
+    assert_eq!(master_bonus, 0.0, "master_bonus={master_bonus}");
+
+    // Exercise `resolve` -> `death` end-to-end when the hero's follower lands the killing blow.
+    let mut app = resolving();
+    let world = app.world_mut();
+    let base_combat = Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 10.0,
+        damage: [[100.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 10.0,
+    });
+    let health = |current| Health {
+        current,
+        most: 500,
+        level: 5,
+    };
+    let hero = hero_in(world);
+    world
+        .entity_mut(hero)
+        .insert((base_combat, holding, health(500)));
+    world.resource_mut::<Experience>().level = 5;
+    let before = world.resource::<Experience>().points;
+    let follower = world
+        .spawn((
+            base_combat,
+            crate::followers::Follower::of(hero),
+            health(500),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let foe = world
+        .spawn((
+            base_combat,
+            health(10),
+            Worth([1_000, 0]),
+            GlobalTransform::default(),
+        ))
+        .id();
+    world.write_message(Hit {
+        attacker: follower,
+        target: foe,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some([200.0, 0.0, 0.0, 0.0]),
+        kind: Kind::Plain,
+        word: Word::None,
+        ward: false,
+        object: false,
+        weapon: None,
+    });
+    app.update();
+    assert_eq!(app.world().get::<Health>(foe).unwrap().current, 0);
+    let expected = u64::from(opensacred_rules::fight::experience_with(
+        [1_000, 0],
+        5,
+        5,
+        &opensacred_rules::fight::Rules::default(),
+        (0.0, 0.0),
+        Rank::Common,
+    ));
+    let earned = app.world().resource::<Experience>().points - before;
+    assert_eq!(
+        earned, expected,
+        "follower kill must not add master's set kill_share (earned={earned}, expected={expected})"
+    );
+}
