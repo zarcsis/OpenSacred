@@ -774,6 +774,7 @@ fn settle_applies_alpha_test_and_blend_while_preserving_bands_add() {
         .init_asset::<model_effects::ApartMaterial>()
         .init_asset::<AnimationGraph>()
         .init_resource::<model_effects::Apart>()
+        .init_resource::<model_effects::Materials>()
         .add_systems(Update, settle);
 
     let semi_tex = app

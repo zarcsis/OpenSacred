@@ -167,8 +167,9 @@ pub struct Shadow;
 pub struct NoShadow;
 
 /// A caster whose shadow the original draws at every detail, the lowest too: the fliers over the
-/// camera, whose draw (`0x41F7F0`) casts it with no test of the detail (`0x41F889`; #3920), where
-/// the objects' draw lays dots in its place at the lowest ([`detail`]).
+/// camera (`0x41F7F0` -> `0x41F889`; #3920) and the effect models of `demon_fires` (`0x7B2F7D`),
+/// `hell_disks` (`0x7ADC84`), and `bubble_traps` (`0x79817A`; docs/re/effects.md, "The effects'
+/// models' shadows"), where the objects' draw lays dots in its place at the lowest ([`detail`]).
 #[derive(Component)]
 pub struct AtEveryDetail;
 
@@ -745,6 +746,7 @@ pub fn cast(
             MeshMaterial3d(shared.material(sunk).clone()),
             tag.clone(),
             *transform,
+            Visibility::default(),
             ChildOf(parent.parent()),
             // The flattened mesh reaches past the model's bounds, toward the back of the screen.
             NoFrustumCulling,
@@ -762,6 +764,7 @@ pub fn cast(
             MeshMaterial3d(shared.mask.clone()),
             tag.clone(),
             *transform,
+            Visibility::default(),
             ChildOf(parent.parent()),
             NoFrustumCulling,
             RenderLayers::layer(MASK_LAYER),
@@ -2275,5 +2278,108 @@ mod tests {
             children.is_none_or(|c| c.is_empty()),
             "despawning overlay must leave no orphaned shadow or mask entities on base mesh"
         );
+    }
+
+    #[test]
+    fn at_every_detail_keeps_shadow_visible_at_detail_0_without_showing_mask_or_plain_casters() {
+        // docs/re/drawing.md, "The models' shadows" & docs/re/effects.md, "The effects' models'
+        // shadows": `AtEveryDetail` propagates onto `Shadow` (not `MaskCopy`) so its shadow stays
+        // inherited-visible at `detail = 0` while `MaskCopy` and plain casters hide.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<ShaderBuffer>()
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<ShadowMaterial>()
+            .init_asset::<MaskMaterial>()
+            .init_resource::<Anchors>()
+            .init_resource::<Grounds>()
+            .insert_resource(crate::settings::Settings {
+                graphics: crate::settings::Graphics {
+                    detail: 0,
+                    ..default()
+                },
+                ..default()
+            })
+            .insert_resource(Shared {
+                dry: Handle::default(),
+                wet: Handle::default(),
+                mask: Handle::default(),
+            })
+            .add_systems(Update, (cast, detail).chain());
+
+        let mesh = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            ));
+        let mat = app
+            .world_mut()
+            .resource_scope(|world, anchors: Mut<Anchors>| {
+                let mat = crate::models::in_order(
+                    StandardMaterial::default(),
+                    &anchors,
+                    crate::models::Pass::Tested,
+                );
+                world.resource_mut::<Assets<ModelMaterial>>().add(mat)
+            });
+
+        let always_root = app
+            .world_mut()
+            .spawn((Casts, Ordered::default(), AtEveryDetail))
+            .id();
+        let always_part = app
+            .world_mut()
+            .spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(mat.clone()),
+                MeshTag::new(0),
+                Transform::default(),
+                ChildOf(always_root),
+            ))
+            .id();
+        let plain_root = app.world_mut().spawn((Casts, Ordered::default())).id();
+        let plain_part = app
+            .world_mut()
+            .spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(mat),
+                MeshTag::new(0),
+                Transform::default(),
+                ChildOf(plain_root),
+            ))
+            .id();
+
+        app.update();
+        // Run a second frame so `detail` observes the `Shadow` and `MaskCopy` entities spawned
+        // during `cast`'s command flush on frame 1.
+        app.update();
+
+        let mut shadows_q = app.world_mut().query_filtered::<(
+            &ChildOf,
+            &Visibility,
+            Has<AtEveryDetail>,
+            Has<MaskCopy>,
+        ), Or<(With<Shadow>, With<MaskCopy>)>>();
+        let mut always_shadow = None;
+        let mut always_mask = None;
+        let mut plain_shadow = None;
+        let mut plain_mask = None;
+        for (parent, vis, has_always, is_mask) in shadows_q.iter(app.world()) {
+            match (parent.parent() == always_root, is_mask) {
+                (true, false) => always_shadow = Some((*vis, has_always)),
+                (true, true) => always_mask = Some((*vis, has_always)),
+                (false, false) => plain_shadow = Some((*vis, has_always)),
+                (false, true) => plain_mask = Some((*vis, has_always)),
+            }
+        }
+        let _ = (always_part, plain_part);
+        assert_eq!(always_shadow, Some((Visibility::Inherited, true)));
+        assert_eq!(always_mask, Some((Visibility::Hidden, false)));
+        assert_eq!(plain_shadow, Some((Visibility::Hidden, false)));
+        assert_eq!(plain_mask, Some((Visibility::Hidden, false)));
     }
 }

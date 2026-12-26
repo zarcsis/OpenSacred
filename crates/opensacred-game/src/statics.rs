@@ -924,7 +924,9 @@ fn quad(
             corners,
             source,
             size: Some(size.x),
-            fades: object.type_flags & FADES != 0,
+            // Miniatures take `0x630F2C` and do not fade (`0x62FF60`, `0x630400`;
+            // docs/re/drawing.md, "Blending", "The trees about the heroes").
+            fades: false,
         });
     }
     let sprite = assembled.get(&object.sprite)?;
@@ -2016,11 +2018,9 @@ pub fn spawn(
             },
             BatchTexture::Atlas(path) => {
                 let atlas: Handle<Image> = assets.load_tracked(path);
-                let veil =
-                    fades.then(|| veil_pass(materials, atlas.clone(), fade, false, batch.on_floor));
                 (
                     sprite_passes(materials, atlas, fade, batch.layer, false, batch.on_floor),
-                    veil,
+                    None,
                 )
             }
             BatchTexture::Page(page) => {
@@ -3819,5 +3819,31 @@ pub(crate) mod tests {
             statics.batches.iter().map(|b| (b.layer, b.drain)).collect();
         assert!(got.contains(&(Layer::UnderLiquids, Some(false))), "{got:?}");
         assert!(got.contains(&(Layer::Underlays, Some(true))), "{got:?}");
+    }
+
+    #[test]
+    fn miniature_quad_never_sets_fades_even_with_fades_type_flag() {
+        // docs/re/drawing.md, "Blending" & "The trees about the heroes" (`0x62FF60`, `0x630400`,
+        // `0x630F2C`): miniatures do not fade even when their type carries bit `0x10` (`FADES`).
+        let object = StaticObject {
+            kind: 1,
+            type_flags: FADES,
+            cell: 0,
+            x: 0,
+            y: 0,
+            record: 0,
+            flags: MINIATURE,
+            mask: 1,
+            sprite: 0,
+            miniature: Some(opensacred_data::world::Miniature {
+                atlas: 0,
+                params: [0, 0, 16, 0, 0],
+            }),
+            shadow: None,
+            floor: None,
+            children: Vec::new(),
+        };
+        let q = quad(&object, &BTreeMap::new(), &HashMap::new()).expect("miniature quad");
+        assert!(!q.fades);
     }
 }
