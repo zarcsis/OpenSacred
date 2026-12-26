@@ -452,7 +452,7 @@ pub(crate) fn level_follower(
 }
 
 /// Sets the level of the creature `entity` that the Vampiress's awakening raises to `grade`
-/// exactly (`0x564D60(…, 1, 1)` at `0x511088`; docs/re/arts.md, "The Vampiress's", #3140): a
+/// up to 250 (`0x564D60(…, 1, 1)` at `0x51114A`; docs/re/arts.md, "The Vampiress's", #3140): a
 /// boss common, the hire's mask taking its bit (`+0x1F4` `0x80000`), a champion still one (its
 /// `+0x2B8` bit `0x40` untouched); its values made anew at it as the level's setter makes them,
 /// its health filled, its items as they are.
