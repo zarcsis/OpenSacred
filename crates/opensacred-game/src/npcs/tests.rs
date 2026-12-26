@@ -4517,22 +4517,59 @@ fn a_filled_magician_takes_one_of_its_rules_spells() {
     };
     let rules = [rule(vec![258, 262], vec![5, 43]), rule(vec![258], vec![34])];
     let mut rng = spawning::Rng::of(48, 39, 0);
-    let taken: HashSet<Given> = (0..50)
-        .filter_map(|_| spell_of(&rules, 258, &mut rng))
+    // `FillSector` (`0x47EFE7`–`0x47F0E2`) walks all matching rules: for 258 the last rule with
+    // `spells[0] != 0` wins (34), while 262 still draws from its multi-spell rule `{5, 43}`.
+    assert_eq!(spell_of(&rules, 258, &mut rng), (Some(34), false));
+    let taken_262: HashSet<u8> = (0..50)
+        .filter_map(|_| spell_of(&rules, 262, &mut rng).0)
         .collect();
-    // By the first rule that names it, either of its spells.
-    assert_eq!(taken, HashSet::from([Given::Spell(5), Given::Spell(43)]));
-    assert_eq!(spell_of(&rules, 999, &mut rng), None);
+    assert_eq!(taken_262, HashSet::from([5, 43]));
+    // First matching rule without spells does not block a later rule with spells.
+    assert_eq!(
+        spell_of(
+            &[rule(vec![258], Vec::new()), rule(vec![258], vec![34])],
+            258,
+            &mut rng
+        ),
+        (Some(34), false)
+    );
+    // Later matching rule without spells or with `spells[0] == 0` leaves an earlier spell intact.
+    assert_eq!(
+        spell_of(
+            &[rule(vec![258], vec![34]), rule(vec![258], Vec::new())],
+            258,
+            &mut rng
+        ),
+        (Some(34), false)
+    );
+    assert_eq!(
+        spell_of(
+            &[rule(vec![258], vec![34]), rule(vec![258], vec![0, 5])],
+            258,
+            &mut rng
+        ),
+        (Some(34), false)
+    );
+    // A later rule drawing `0xFF` sets `unmarked` without erasing an earlier rule's spell.
+    assert_eq!(
+        spell_of(
+            &[rule(vec![258], vec![5]), rule(vec![258], vec![255])],
+            258,
+            &mut rng
+        ),
+        (Some(5), true)
+    );
+    assert_eq!(spell_of(&rules, 999, &mut rng), (None, false));
     assert_eq!(
         spell_of(&[rule(vec![311], Vec::new())], 311, &mut rng),
-        None
+        (None, false)
     );
     // A rule's name not known, as 265's `ECS_SHIELDED`, clears its mark; its `ECS_NOSPELL`, as
     // 311's, leaves the chooser's 255.
     let unknown = rule(vec![265], vec![script_spell("ECS_SHIELDED")]);
-    assert_eq!(spell_of(&[unknown], 265, &mut rng), Some(Given::Unmarked));
+    assert_eq!(spell_of(&[unknown], 265, &mut rng), (None, true));
     let none = rule(vec![311], vec![script_spell("ECS_NOSPELL")]);
-    assert_eq!(spell_of(&[none], 311, &mut rng), Some(Given::Spell(255)));
+    assert_eq!(spell_of(&[none], 311, &mut rng), (Some(255), false));
 }
 
 #[test]

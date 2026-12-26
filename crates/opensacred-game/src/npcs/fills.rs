@@ -37,10 +37,11 @@ pub(super) struct Gear {
 
 /// A `MakeGroup` rule (`0x4AB940`): the creature types it equips, its three items' pools and
 /// chances in percent (`87`, `88`, `89`; a pool of −1 or a chance of 0 gives nothing), and its
-/// spells (`67`, up to ten, each the reader's value, [`script_spell`]), of which each creature it
-/// equips takes one at random ([`ruled_spell`], #2949), and its name, the id of the text that its
-/// last `1D` (a `res:` number), `1E` or `16` names (`+0x74`), which the creatures it names are
-/// called by ([`called_of`], #3071).
+/// spells (`67`, up to ten, each the reader's value, [`script_spell`]), of which `FillSector`
+/// (`0x47EFE7`–`0x47F0E2`) draws one at random ([`spell_of`], #2949), and its name (`+0x74`), set
+/// by each `1D` (non-zero `res:` number), `1E` (key present in `global.res`), or `16` (clears to
+/// `None`) in order (`0x4AB940`, `0x472BC0`, `0x672740`), which the creatures it names are called
+/// by ([`called_of`], #3071).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Rule {
     pub(super) types: Vec<u32>,
@@ -105,7 +106,8 @@ pub(super) fn with_groups(
 }
 
 /// The `MakeGroup` rules of the sectors' `Enter` functions, by sector, in order.
-pub(super) fn rules(tree: &Tree) -> HashMap<(u32, u32), Vec<Rule>> {
+/// `has_text` checks whether a `1E` key's hash exists in `global.res` (`0x672740`).
+pub(super) fn rules(tree: &Tree, has_text: impl Fn(u32) -> bool) -> HashMap<(u32, u32), Vec<Rule>> {
     let mut out: HashMap<(u32, u32), Vec<Rule>> = HashMap::new();
     for function in tree.functions.iter().filter(|f| f.name.ends_with("Enter")) {
         let Some(sector) = sector_function(&function.name) else {
@@ -143,15 +145,23 @@ pub(super) fn rules(tree: &Tree) -> HashMap<(u32, u32), Vec<Rule>> {
                 })
                 .take(RULE_SPELLS)
                 .collect();
-            let name = ops
-                .iter()
-                .filter_map(|o| match (o.tag, &o.value) {
-                    (0x1D, Value::I32(id)) => Some(id.to_string()),
-                    (0x1E | 0x16, Value::Str(key)) => Some(key.clone()),
-                    _ => None,
-                })
-                .next_back()
-                .map(|key| opensacred_data::text::sacred_hash(key.as_bytes()));
+            let mut name = None;
+            for o in ops {
+                match (o.tag, &o.value) {
+                    (0x1D, Value::I32(0)) => name = None,
+                    (0x1D, Value::I32(id)) => {
+                        name = Some(opensacred_data::text::sacred_hash(
+                            id.to_string().as_bytes(),
+                        ));
+                    }
+                    (0x1E, Value::Str(key)) => {
+                        let hash = opensacred_data::text::sacred_hash(key.as_bytes());
+                        name = has_text(hash).then_some(hash);
+                    }
+                    (0x16, Value::Str(_)) => name = None,
+                    _ => {}
+                }
+            }
             out.entry(sector).or_default().push(Rule {
                 types,
                 items,
@@ -178,16 +188,36 @@ pub(super) fn called_of(rules: &[Rule], creature: u32) -> Option<u32> {
         .next_back()
 }
 
-/// The spell that a creature of `creature` takes by the first of the sector's rules that names
-/// it, one of the rule's at random (`0x47F8E0`, `+0x2B6`; **hypothesis** for the roll, a draw of
-/// the fill's dice after its items'), or its mark cleared ([`ruled_spell`]); none where no rule
-/// names it or its rule has none (#2949).
-pub(super) fn spell_of(rules: &[Rule], creature: u32, rng: &mut spawning::Rng) -> Option<Given> {
-    let rule = rules.iter().find(|r| r.types.contains(&creature))?;
-    let count = u32::try_from(rule.spells.len()).ok().filter(|&n| n > 0)?;
-    rule.spells
-        .get(usize::try_from(rng.below(count)).unwrap_or(0))
-        .map(|&value| ruled_spell(value))
+/// The spell (`+0x2B6`) and mark clear (`+0x25F = 0`) that `FillSector` (`0x47EFE7`–`0x47F0E2`,
+/// docs/re/spawning.md, "`MakeGroup`") gives a creature of `creature`: walking every matching
+/// rule in order, skipping any with no spells or with `spells[0] == 0`, picking index 0 directly
+/// for a single spell else `rand() % n`; a drawn `0xFF` sets `unmarked` without overwriting an
+/// earlier rule's spell (`0x47F08A`), and any other sets `spell` (last matching rule winning,
+/// `0x47F09B`).
+pub(super) fn spell_of(
+    rules: &[Rule],
+    creature: u32,
+    rng: &mut spawning::Rng,
+) -> (Option<u8>, bool) {
+    let mut spell = None;
+    let mut unmarked = false;
+    for rule in rules.iter().filter(|r| r.types.contains(&creature)) {
+        let Some(&first) = rule.spells.first().filter(|&&first| first != 0) else {
+            continue;
+        };
+        let value = if rule.spells.len() == 1 {
+            first
+        } else {
+            let count = u32::try_from(rule.spells.len()).unwrap_or(1);
+            let index = usize::try_from(rng.below(count)).unwrap_or(0);
+            rule.spells.get(index).copied().unwrap_or(first)
+        };
+        match ruled_spell(value) {
+            Given::Spell(s) => spell = Some(s),
+            Given::Unmarked => unmarked = true,
+        }
+    }
+    (spell, unmarked)
 }
 
 /// The weapon kinds after which a creature takes no second item: the two-handed, the staves, the
@@ -368,29 +398,6 @@ pub(super) struct RuledItems {
     pub(super) worn: bool,
 }
 
-impl RuledItems {
-    /// The level its item in a hand at `index` is made at, `held` where the rules gave none: the
-    /// first made anew at the creature's level on bronze's scale, `on_bronze`, the others kept at
-    /// the items' level [`spawning::CREATE_NPC_ITEMS_LEVEL`].
-    pub(super) fn held_level(self, index: usize, (held, on_bronze): (u32, u32)) -> u32 {
-        match (self.held, index) {
-            (false, _) => held,
-            (true, 0) => on_bronze,
-            (true, _) => spawning::CREATE_NPC_ITEMS_LEVEL,
-        }
-    }
-
-    /// The level its worn piece is made at, `grade` where the rules gave none: the items' level
-    /// [`spawning::CREATE_NPC_ITEMS_LEVEL`], which nothing makes anew.
-    pub(super) fn worn_level(self, grade: u32) -> u32 {
-        if self.worn {
-            spawning::CREATE_NPC_ITEMS_LEVEL
-        } else {
-            grade
-        }
-    }
-}
-
 /// What arms a creature by the `MakeGroup` rules ([`arm_by_rules`]): the weapon pools, the items'
 /// gear, the armour switch's groups and the models' clips' slots.
 pub(super) type Armouries<'a> = (
@@ -443,7 +450,9 @@ pub(super) fn arm_by_rules(
     };
     let worn_model = worn.and_then(|(item, worn)| {
         placement.worn = vec![(item, worn.category)];
-        placement.ruled.worn = true;
+        if placement.made.1 {
+            placement.ruled.worn = true;
+        }
         (!ATTACHED.contains(&worn.category)).then_some(())?;
         Some(Held {
             item,
@@ -458,7 +467,9 @@ pub(super) fn arm_by_rules(
         let categories: Vec<(u8, Option<u8>)> =
             held.iter().map(|(_, g)| (g.category, g.kind)).collect();
         placement.holding = InHand::of(held.iter().map(|&(item, g)| (item, g.category, g.kind)));
-        placement.ruled.held = true;
+        if placement.made.1 {
+            placement.ruled.held = true;
+        }
         placement.equipment = held
             .iter()
             .zip(hands(&categories))

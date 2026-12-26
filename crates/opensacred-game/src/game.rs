@@ -573,11 +573,12 @@ fn load(
         .chain(seraphim.then_some(opensacred_rules::arts::BFG_ITEM))
         .collect();
     let difficulty = game.difficulty.unwrap_or_default();
+    let texts = lines::Texts::read(assets);
     let mut npcs = npcs::Npcs::read(
         shared,
         (&scripts, &started.loaded_places(), started.index()),
         &items,
-        (difficulty, seed),
+        (difficulty, seed, &texts),
     )?;
     if let Some(saved) = played {
         npcs.resume(saved, |at| areas.get(&at).copied());
@@ -844,7 +845,7 @@ fn load(
             doubled: class == Class::WoodElf,
         },
         daemon: ai::Daemon(class == Class::Daemon),
-        texts: lines::Texts::read(assets),
+        texts,
         difficulty: Difficulty(difficulty),
         rules,
         arts,
