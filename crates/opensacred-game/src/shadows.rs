@@ -385,6 +385,16 @@ impl FromWorld for Grounds {
     }
 }
 
+impl Grounds {
+    /// The recorded shadow plane height for `slot`, if populated.
+    #[cfg(test)]
+    pub(crate) fn root_y(&self, slot: u32) -> Option<f32> {
+        self.roots
+            .get(usize::try_from(slot).ok()?)
+            .map(|root| root.y)
+    }
+}
+
 /// The shared [`ShadowMaterial`]s: of the shadows' layer, and of the layer under the liquids; and
 /// the [`MaskMaterial`].
 #[derive(Resource, Clone, ExtractResource)]
@@ -2177,6 +2187,77 @@ mod tests {
         assert_eq!(
             shader_constant(SHADER, "SQUEEZE"),
             shader_constant(include_str!("models.wesl"), "SQUEEZE")
+        );
+        assert_eq!(
+            shader_constant(SHADER, "ON_FLOOR_SQUEEZE"),
+            shader_constant(include_str!("models.wesl"), "ON_FLOOR_SQUEEZE")
+        );
+    }
+
+    #[test]
+    fn plane_depth_on_upper_floor_clamps_in_front_of_floor_and_behind_model() {
+        // docs/re/drawing.md, "The models' shadows" (`0x406FF0`, `0x44B230`): `shadows.wesl`'s
+        // `plane_depth` applies `models.wesl`'s `on_floor` clamp for `storey.w > 0.5` so shadows
+        // on upper storeys stay strictly in front of (`>`) the floor's opaque depth and behind
+        // (`<`) the model's soles.
+        assert!(SHADER.contains("if storey.w > 0.5"));
+        assert!(SHADER.contains("on_floor(world, storey, own - BEHIND)"));
+
+        use bevy::camera::CameraProjection;
+
+        let back = -iso::forward();
+        let right = iso::right();
+        let floor_height = iso::height(80.0);
+        let floor_behind = 37.0_f32;
+        let raise = 0.5_f32;
+        // `statics::Floor::under` encodes `(floor_height, floor_behind - raise, 0.0, 1.0)`.
+        let storey = Vec4::new(floor_height, floor_behind - raise, 0.0, 1.0);
+        // Caster standing near the back edge of an upper floor so its cell's raw anchor depth
+        // lies behind the floor's opaque plane at the shadow pixel.
+        let world = iso::ground(10.0, 10.0) + Vec3::Y * floor_height;
+        let anchor = Vec4::new(world.x - 40.0, floor_height, world.z - 40.0, 32.0);
+        let looked = world;
+        let cam_pos = looked + back * iso::DISTANCE;
+        let mut proj = OrthographicProjection {
+            far: iso::DISTANCE * 2.0,
+            ..OrthographicProjection::default_3d()
+        };
+        proj.update(1024.0, 768.0);
+        let clip_from_view = proj.get_clip_from_view();
+        let per_unit = clip_from_view.z_axis.z;
+        let looked_at = clip_from_view.w_axis.z - iso::DISTANCE * per_unit;
+        let order_depth = |a: Vec4, offset: f32| {
+            let rel = a.truncate() - (cam_pos - back * iso::DISTANCE);
+            let nearer = rel.dot(back) + 0.002 * rel.dot(right) + 0.0045 * a.w + offset;
+            looked_at + nearer * per_unit
+        };
+        // Floor opaque depth at `world` (its ground point shifted back by `floor_behind`).
+        let plane_pt = world + back * ((storey.x - world.y) / back.y);
+        let floor_opaque = order_depth(
+            (Vec3::new(plane_pt.x, 0.0, plane_pt.z) - back * floor_behind).extend(0.0),
+            0.0,
+        );
+        let own = (world - anchor.truncate()).dot(back);
+        let under = Vec3::new(plane_pt.x, 0.0, plane_pt.z) - back * storey.y;
+        let raw_shadow = order_depth(
+            Vec4::new(anchor.x, 0.0, anchor.z, anchor.w),
+            0.01 * (own - 1.0),
+        );
+        let clamped_shadow = raw_shadow.max(order_depth(under.extend(0.0), 0.002 * (own - 1.0)));
+        let model_sole = order_depth(Vec4::new(anchor.x, 0.0, anchor.z, anchor.w), 0.01 * own)
+            .max(order_depth(under.extend(0.0), 0.002 * own));
+
+        assert!(
+            raw_shadow < floor_opaque,
+            "test setup must exercise the unclamped failure case ({raw_shadow} vs {floor_opaque})"
+        );
+        assert!(
+            clamped_shadow > floor_opaque,
+            "clamped shadow ({clamped_shadow}) must stay strictly in front of floor ({floor_opaque})"
+        );
+        assert!(
+            clamped_shadow < model_sole,
+            "clamped shadow ({clamped_shadow}) must stay behind model sole ({model_sole})"
         );
     }
 

@@ -1187,6 +1187,15 @@ impl Orders<'_, '_> {
         })
     }
 
+    /// The depth of a system drawn just behind `bearer`'s model (such as its shadow dots,
+    /// `0x44B776`, `0x407960`; docs/re/drawing.md, "The shadow dots"): at `bearer`'s cell anchor
+    /// (including sunk offset and upper-storey floor clamp), [`BODY`] units of a model's own depth
+    /// behind `bearer`'s root so the model covers it while it stays in front of the ground and any
+    /// upper storey's floor.
+    pub(crate) fn under(&self, bearer: Entity) -> Option<InOrder> {
+        self.borne(bearer, |_| BODY)
+    }
+
     /// The depth of a system that `bearer` carries, `behind` units of its own depth behind its
     /// root, given how far the root's own depth lies before its own depth along the ground.
     fn borne(&self, bearer: Entity, behind: impl Fn(f32) -> f32) -> Option<InOrder> {

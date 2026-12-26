@@ -765,6 +765,27 @@ pub(crate) struct GivenUp {
 }
 
 impl Npc {
+    /// A bare [`Npc`] marker for unit tests that check creature filters.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: None,
+            player: None,
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            time: 1.0,
+            stilled: None,
+        }
+    }
+
     /// Its hits' share of a strike: a half with two weapons ([`Hits`]).
     pub(crate) fn share(&self) -> f32 {
         self.hits.share
