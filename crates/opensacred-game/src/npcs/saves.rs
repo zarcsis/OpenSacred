@@ -790,6 +790,113 @@ pub fn mount_again(world: &mut bevy::prelude::World, horse: Following) -> Option
     Some(entity)
 }
 
+/// The hero's living own horse and equipped bridle for a hero export (`0x604C85`–`0x604D06`;
+/// docs/re/horses.md, "Saves, loads and teleports"); none if the hero owns no living horse.
+pub fn exported_horse(world: &mut bevy::prelude::World) -> Option<crate::saves::ExportedHorse> {
+    let mut horses = world.query_filtered::<(
+        &ai::Mind,
+        &crate::riding::Horse,
+        Option<&fight::Health>,
+        Option<&Called>,
+        Option<&crate::riding::Bridle>,
+    ), (With<crate::riding::OwnHorse>, Without<Dies>)>();
+    let (mind, horse, health, called, bridle) = horses.iter(world).next()?;
+    Some(crate::saves::ExportedHorse {
+        creature: mind.creature,
+        class: horse.class,
+        level: mind.level,
+        health: health.map_or(0, |health| health.current),
+        name: called.map(|called| called.0),
+        bridle: bridle.map(|bridle| bridle.0.clone()),
+    })
+}
+
+/// Spawns an exported hero's own horse unmounted beside the imported hero and links it as the
+/// hero's own with its bridle (`0x6058A0`; docs/re/horses.md, "Saves, loads and teleports").
+pub fn spawn_exported_horse(
+    world: &mut bevy::prelude::World,
+    exported: &crate::saves::ExportedHorse,
+    (hero_at, heading, level): (Vec3, f32, crate::terrain::Level),
+) -> Option<Entity> {
+    let assets_dir = world
+        .get_resource::<crate::game::Data>()
+        .map(|data| data.0.assets.clone());
+    let mut placement = world.resource_scope(|_, mut npcs: bevy::prelude::Mut<Npcs>| {
+        if !npcs.templates.contains_key(&exported.creature)
+            && let Some(dir) = assets_dir.as_deref()
+        {
+            let _ = npcs.template(exported.creature, dir);
+        }
+        npcs.templates.get(&exported.creature).cloned()
+    })?;
+    placement.class = HORSES_CLASS;
+    placement.horse_class = opensacred_rules::horses::class(exported.class);
+    placement.called = exported.name;
+    placement.side = 4;
+    let spot = world
+        .get_resource::<Heights>()
+        .and_then(|heights| {
+            crate::followers::near_master(hero_at, heading, (0, 0), 200.0, heights)
+                .map(|(at, _)| at)
+        })
+        .unwrap_or(hero_at);
+    let (cx, cy) = paths::cell_of(spot.x, spot.z);
+    placement.cell = (
+        u32::try_from(cx).unwrap_or(0),
+        u32::try_from(cy).unwrap_or(0),
+    );
+    placement.layer = world
+        .get_resource::<Heights>()
+        .and_then(|heights| heights.floor(level))
+        .map_or(0, |(_, floor)| i32::from(floor));
+    placement.heading = 0.0;
+    let horse_level = exported.level.max(1);
+    let entity = world
+        .run_system_cached_with(spawn_exported_horse_system, (placement, horse_level))
+        .ok()?;
+    if exported.health > 0
+        && let Some(mut health) = world.get_mut::<fight::Health>(entity)
+    {
+        health.most = health.most.max(exported.health);
+        health.current = exported.health;
+    }
+    crate::riding::own(world, entity);
+    crate::riding::bridle_again(world, exported.bridle.clone());
+    bevy::log::info!(
+        "npcs: exported horse {entity} (type {}, class {}, level {}) restored unmounted",
+        exported.creature,
+        exported.class,
+        exported.level,
+    );
+    Some(entity)
+}
+
+/// Spawns an exported horse's entity from `placement` at `level` via [`spawn`].
+fn spawn_exported_horse_system(
+    In((placement, level)): In<(Placement, u32)>,
+    mut commands: Commands,
+    (npcs, heights, states, assets): (
+        Res<Npcs>,
+        Res<Heights>,
+        Res<buildings::Buildings>,
+        Res<AssetServer>,
+    ),
+) -> Entity {
+    spawn(
+        &mut commands,
+        &placement,
+        &heights,
+        &states,
+        &assets,
+        (
+            level,
+            &npcs.fight,
+            (&npcs.items, &npcs.sockets),
+            &npcs.horses,
+        ),
+    )
+}
+
 /// What a follower made of a placement whose hands hold `made` changes to hold `hands` again
 /// (#1959): each hand whose item differs emptied, and the item it held taken with its values;
 /// none where they are the same.

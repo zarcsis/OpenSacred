@@ -130,6 +130,7 @@ pub fn character(
         quest_bits: Default::default(),
         // All shipped `.pax` files hold 0 at `0xC7` byte 943 (`+0x578`; docs/02 §9).
         portals: 0,
+        horse: None,
     })
 }
 

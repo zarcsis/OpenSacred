@@ -328,13 +328,9 @@ pub(super) fn throw_rider(
     };
     let mut placement = (**placement).clone();
     on_foot(&mut placement, &npcs.slots);
-    let spot = match off {
-        Some((horse_at, _)) => dismount_spot(&horse_at, placement.creature.0, &placement.model),
-        // Not followed (#6556): a horse's death or morph throws its NPC rider onto `0x59A3E0`'s walkable point by the horse (`dismount_spot`) rather than `THROWN_BESIDE` (`0x53ECA0`, `0x551E40`).
-        None => Transform::from_translation(at.translation + at.rotation * Vec3::Z * THROWN_BESIDE),
-    };
-    let fallback = off.map_or(at.translation, |(horse_at, _)| horse_at.translation);
-    let spot = walkable_dismount_spot(heights, way.level, spot, fallback);
+    let horse_at = off.map_or(*at, |(horse_at, _)| horse_at);
+    let spot = dismount_spot(&horse_at, placement.creature.0, &placement.model);
+    let spot = walkable_dismount_spot(heights, way.level, spot, horse_at.translation);
     let Some(stood) = health.and_then(|health| {
         stood_of(
             (&spot, way.level),
@@ -353,6 +349,11 @@ pub(super) fn throw_rider(
         (heights, states, assets),
         (&npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
     );
+    let mut landed = spot;
+    if let Some(y) = heights.standing(landed.translation.x, landed.translation.z, way.level) {
+        landed.translation.y = y;
+    }
+    commands.entity(entity).insert(landed);
     let source = if persistent {
         Source::RegionFilled(Box::new(placement))
     } else {
@@ -501,5 +502,126 @@ mod tests {
         assert_eq!(mind.thinks.speed, 110.0);
         assert_eq!(mind.thinks.run, 220.0);
         assert_eq!(world.get::<Walk>(rider).unwrap().speed, 220.0);
+    }
+
+    #[test]
+    fn throw_rider_on_horse_death_uses_dismount_spot_with_walkability_fallback() {
+        // docs/re/horses.md, "Getting off and being thrown off" (`0x53ECA0`, `0x551E40`,
+        // `0x59A3E0`): thrown NPC riders land at `dismount_spot`, falling back to the horse's
+        // centre when that cell is unwalkable.
+        use bevy::asset::AssetApp;
+        use bevy::ecs::system::SystemState;
+        use opensacred_data::world::{Cell, SIDE, Sector};
+
+        let open_heights = || {
+            let cell = Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            let mut heights = Heights::default();
+            heights.add(&Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells: vec![cell; SIDE * SIDE],
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+            heights
+        };
+
+        let run = |heights: Heights| -> Transform {
+            let mut app = App::new();
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+            ))
+            .init_asset::<Gltf>()
+            .init_asset::<GltfNode>()
+            .init_asset::<WorldAsset>()
+            .init_asset::<Image>();
+            let world = app.world_mut();
+            let npcs = Npcs::bare(&[]);
+            let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world: opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                shadows: None,
+            }));
+            let states = buildings::Buildings::default();
+            let horse_at = Transform::from_translation(crate::iso::ground(10.5, 10.5));
+            let horse = world.spawn(horse_at).id();
+            let mut placement = Placement {
+                creature: (256, 0, 0),
+                model: "models/6651-blackrider.glb".to_owned(),
+                rides: true,
+                ..Placement::default()
+            };
+            placement.speed = [70.0, 180.0];
+            let placed = Placed {
+                at: (0, 0),
+                source: Source::Filled(Box::new(placement)),
+            };
+            let health = fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            };
+            let way = crowd::InTheWay::of(0, 0, None);
+            let rider = world.spawn(horse_at).id();
+            let mut state = SystemState::<(Commands, Res<AssetServer>)>::new(world);
+            let (mut commands, assets) = state.get_mut(world).expect("throw_rider state");
+            throw_rider(
+                &mut commands,
+                (&npcs, &mut streamer),
+                (rider, &horse_at, &placed, Some(&health), &way),
+                (horse, None, None),
+                (&heights, &states, &assets),
+            );
+            state.apply(world);
+            world
+                .query_filtered::<&Transform, With<Placed>>()
+                .single(world)
+                .copied()
+                .expect("respawned rider")
+        };
+
+        let horse_at = Transform::from_translation(crate::iso::ground(10.5, 10.5));
+        let expected = dismount_spot(&horse_at, 256, "models/6651-blackrider.glb");
+        // Walkable cell: lands at `dismount_spot` (`-5` along X), not `THROWN_BESIDE` (`+60` Z).
+        let on_open = run(open_heights());
+        assert!(
+            (on_open.translation - expected.translation).xz().length() < 1e-2,
+            "open: actual={:?} expected={:?}",
+            on_open.translation,
+            expected.translation
+        );
+        // Unwalkable cell: falls back to the horse's own centre (`0x551E40`).
+        let on_blocked = run(Heights::default());
+        assert!(
+            (on_blocked.translation - horse_at.translation)
+                .xz()
+                .length()
+                < 1e-2,
+            "blocked: actual={:?} horse={:?}",
+            on_blocked.translation,
+            horse_at.translation
+        );
     }
 }
