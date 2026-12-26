@@ -1077,6 +1077,7 @@ fn grid(
             let mut entity = commands.spawn((
                 Scene,
                 backpack::Matte,
+                crate::model_effects::ItemType(kind),
                 crate::models::scene(&assets, model),
                 backpack::posed(Vec3::new(centre.x, -centre.y, 0.0), pose),
                 RenderLayers::layer(MODELS),

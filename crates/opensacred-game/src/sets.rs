@@ -299,6 +299,7 @@ fn lay_out(
         let mut entity = commands.spawn((
             new,
             Matte,
+            crate::model_effects::ItemType(new.item),
             crate::models::scene(&assets, model),
             backpack::posed(new.at, pose),
             RenderLayers::layer(MODELS),

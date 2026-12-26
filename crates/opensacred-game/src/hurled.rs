@@ -112,9 +112,10 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedHurled> {
 pub(crate) fn again(world: &mut World, hurled: Vec<SavedHurled>) {
     let assets = world.resource::<AssetServer>().clone();
     for saved in hurled {
+        let item = saved.flying.item.item;
         let look = world
             .get_resource::<Npcs>()
-            .and_then(|npcs| look(npcs, saved.flying.item.item));
+            .and_then(|npcs| look(npcs, item));
         let entity = world
             .spawn((
                 Transform::from_translation(saved.at).with_scale(Vec3::splat(iso::MODEL_SCALE)),
@@ -122,7 +123,7 @@ pub(crate) fn again(world: &mut World, hurled: Vec<SavedHurled>) {
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
-        dress(&mut world.commands(), entity, &assets, look);
+        dress(&mut world.commands(), entity, &assets, item, look);
     }
     world.flush();
 }
@@ -138,13 +139,18 @@ fn dress(
     commands: &mut Commands,
     entity: Entity,
     assets: &AssetServer,
+    item: u32,
     look: Option<(String, Option<String>)>,
 ) {
     let Some((model, texture)) = look else {
         return;
     };
     let mut entity = commands.entity(entity);
-    entity.insert((models::scene(assets, &model), models::Ordered::default()));
+    entity.insert((
+        models::scene(assets, &model),
+        crate::model_effects::ItemType(item),
+        models::Ordered::default(),
+    ));
     if let Some(texture) = texture {
         entity.insert(Retexture::load(assets, &texture));
     }
@@ -252,7 +258,8 @@ fn throw(
             "hurled: the hero hurls {} toward {:.0},{:.0}",
             item.item, to[0], to[1]
         );
-        let look = npcs.as_deref().and_then(|npcs| look(npcs, item.item));
+        let item_id = item.item;
+        let look = npcs.as_deref().and_then(|npcs| look(npcs, item_id));
         let entity = commands
             .spawn((
                 Transform::from_translation(start).with_scale(Vec3::splat(iso::MODEL_SCALE)),
@@ -273,7 +280,7 @@ fn throw(
             ))
             .id();
         if let Some(assets) = assets.as_deref() {
-            dress(&mut commands, entity, assets, look);
+            dress(&mut commands, entity, assets, item_id, look);
         }
     }
 }

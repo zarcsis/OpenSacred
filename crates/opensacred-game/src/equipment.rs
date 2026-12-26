@@ -371,6 +371,7 @@ fn lay_out(
             Scene,
             Model(key, slot),
             Matte,
+            crate::model_effects::ItemType(item),
             crate::models::scene(&assets, model),
             placed,
             RenderLayers::layer(WORN),

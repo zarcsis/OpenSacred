@@ -1175,6 +1175,7 @@ fn volleys(
         if let Some(model) = model {
             flight.insert((
                 crate::models::scene(&assets, &model),
+                crate::model_effects::ItemType(dagger),
                 crate::models::Ordered::default(),
             ));
         }

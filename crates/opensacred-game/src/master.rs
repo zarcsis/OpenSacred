@@ -1188,6 +1188,7 @@ fn show_exchange(
         let mut entity = commands.spawn((
             RuneScene,
             crate::backpack::Matte,
+            crate::model_effects::ItemType(rune),
             crate::models::scene(assets, model),
             at,
             RenderLayers::layer(RUNES_LAYER),

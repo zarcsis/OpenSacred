@@ -976,6 +976,7 @@ fn stage(
                 gltf: Some(assets.load_tracked(model.clone())),
                 idle: look.idle.clone(),
             },
+            crate::model_effects::ItemType(look.stand.class.creature()),
             Shades::default(),
             npcs::equipment(assets, &look.held),
             look.place,

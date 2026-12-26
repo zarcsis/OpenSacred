@@ -170,7 +170,7 @@ fn show(
         .and_then(|(held, tables)| {
             tables
                 .look(held.dropped.item)
-                .map(|look| (held.key, held.size, look))
+                .map(|look| (held.key, held.size, held.dropped.item, look))
         });
     let key = wanted.as_ref().map(|(key, ..)| *key);
     if models.iter().map(|(_, model)| model.key).next() == key {
@@ -179,7 +179,7 @@ fn show(
     for (entity, _) in &models {
         commands.entity(entity).despawn();
     }
-    let Some((key, size, (model, texture, pose))) = wanted else {
+    let Some((key, size, item, (model, texture, pose))) = wanted else {
         for mut visibility in &mut view_nodes {
             visibility.set_if_neq(Visibility::Hidden);
         }
@@ -225,6 +225,7 @@ fn show(
     let mut entity = commands.spawn((
         Model { key, size, pose },
         Matte,
+        crate::model_effects::ItemType(item),
         crate::models::scene(&assets, model),
         Transform::default(),
         Visibility::Hidden,

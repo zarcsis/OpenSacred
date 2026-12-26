@@ -1274,7 +1274,10 @@ pub fn spawn(
         }
         for (body, _) in &bodies {
             let mut body = commands.entity(body);
-            body.insert(Size(hero.size));
+            body.insert((
+                Size(hero.size),
+                crate::model_effects::ItemType(hero.creature),
+            ));
             if !kept {
                 body.insert(WorldAssetRoot(scene.clone()));
             }
@@ -1286,6 +1289,7 @@ pub fn spawn(
     }
     let mut body = commands.spawn((
         WorldAssetRoot(scene),
+        crate::model_effects::ItemType(hero.creature),
         Transform::from_translation(hero.position)
             .with_rotation(facing(Vec3::new(1.0, 0.0, 1.0)))
             .with_scale(Vec3::splat(iso::MODEL_SCALE)),

@@ -2316,4 +2316,18 @@ mod tests {
         );
         assert_eq!(app.world().resource::<Converted>().mesh_of(src.id()), None);
     }
+
+    #[test]
+    fn leaves_night_writes_zero_alpha_for_effect_passes() {
+        let shader = include_str!("standard.wesl");
+        let block = shader
+            .split("@if(LEAVES_NIGHT)")
+            .nth(1)
+            .expect("LEAVES_NIGHT block in standard.wesl");
+        assert!(block.contains("out.color.a = 0.0;"));
+        assert!(
+            !block.contains("1.0 - over"),
+            "Pass::Effect must not darken unlit effect/glow areas in night.wesl"
+        );
+    }
 }
