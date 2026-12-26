@@ -67,7 +67,7 @@ const STEPS: [Vec2; 4] = [
     Vec2::new(0.0, 2.0),
 ];
 /// The texts' colours: a creature hostile either way to the hero, a dead one, any other, and the
-/// text under the cursor (`0x55D444`, `0x5C13C0`, `0x62796D`).
+/// text under the cursor (`0x55D444`, `0x62796D`).
 const HOSTILE: u32 = 0xFFFF_A0A0;
 const DEAD: u32 = 0xFFA0_A0A0;
 const WHITE: u32 = 0xFFFF_FFFF;

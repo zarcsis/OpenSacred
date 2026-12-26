@@ -2731,6 +2731,8 @@ fn drop_gold(
     if !WINDOW.contains(at) || !GOLD_LINE.contains(at) {
         return;
     }
+    // Not followed (#6662): clicking the gold line drops no gold while UI_WND_TRADE shows
+    // (0x6A6110, 0x75AA30).
     let amount = opensacred_rules::inventory::gold_to_drop(pack.gold);
     let (Some(tables), Some((transform, body))) = (tables, heroes.iter().next()) else {
         return;

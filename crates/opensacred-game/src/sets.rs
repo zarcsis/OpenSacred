@@ -607,7 +607,7 @@ fn edit(
 }
 
 /// The right button on a weapon or a shield of the grid while the inventory shows, the cursor
-/// empty (`0x6C0150`, the taskbar's message 5, `0x6E0E30`): into the selected set, its left half
+/// empty (`0x6C0150`, the taskbar's message 5, `0x6E09C0`): into the selected set, its left half
 /// tried first, the item it replaced back into the grid at its first fit, with the sound `(9, 3)`;
 /// else the hero's line, `CANTCARRYMORE` where it may use the item (`(8, 3)`).
 #[expect(

@@ -566,7 +566,7 @@ fn press(
 #[derive(Component)]
 struct MasterTab(u8);
 
-/// A left press on a tab shows its page (`cUI_TabSheet`, `0x729980`) with its show's sound, the
+/// A left press on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`) with its show's sound, the
 /// combo master's (**seen**: the EXCHANGE page's (14, 2, `0x22`)), and selects the inventory's
 /// page that goes with it, the combos' or the items' (whose own sound follows, **seen**).
 fn select_tab(

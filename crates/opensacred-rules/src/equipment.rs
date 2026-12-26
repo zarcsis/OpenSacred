@@ -710,8 +710,8 @@ pub enum Switched {
     Variant(u32),
 }
 
-/// The creature type that the armour switch looks its pairs up by (`0x43CA20`, read 2026-11-08 for
-/// #2286): a few types folded onto another, the others as they are.
+/// The creature type that the armour switch looks its pairs up by (`0x43CA20`): a few types
+/// folded onto another, the others as they are.
 pub fn switch_type(creature: u32) -> u32 {
     match creature {
         7 => 6,

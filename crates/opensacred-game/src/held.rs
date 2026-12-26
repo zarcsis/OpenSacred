@@ -379,6 +379,8 @@ fn drop_shifted(
     {
         return;
     }
+    // Not followed (#6662): Shift+left transfers backpack item to UI_WND_TRADE entry 0x1A while
+    // +0xBB4 == 0 (0x6C0150, 0x75AA30, 0x6EBC40).
     let (Some(tables), Some((transform, body, holding))) = (tables, heroes.iter().next()) else {
         return;
     };

@@ -678,7 +678,8 @@ impl Makers {
     /// #2756; docs/decisions/netscript.md, "EquipNPC omits merchant stock and tags 0x7B and
     /// 0x9E"): an empty `items` strips every equipped item (`0x54CCC0(1)`); otherwise each item
     /// that [`Self::admits_equip`] (`0x54B0E0`, `0x54ACC0`) admits first takes out of the hands
-    /// ([`hands`]) any weapon of the kinds 2, 3, 4, 7 or 12, or of the fist types 4067 to 4072 by
+    /// ([`hands`]) any weapon of the kinds 2, 3, 4, 7, 12 or 14 (muskets;
+    /// docs/decisions/items.md, "Muskets held in both hands"), or of the fist types 4067 to 4072 by
     /// its parent or its own type (`0x5CECD0`, `0x556F10`), and goes after the others
     /// (`0x54B130`).
     pub(super) fn equipped(&self, held: &[u32], items: &[u32]) -> Vec<u32> {

@@ -40,8 +40,8 @@ struct Forge(u32);
 
 /// The windows of the traders and the stashes but the smith's (`0x75ADB0`: the interface
 /// manager's `+0x90` the merchant's, `+0xB8` the combat master's, `+0xC0` the town stash's and
-/// `+0xD8` the players' trade, which the game has not; `+0x8C` the smith's), and a dialogue's,
-/// one of the tooltips' windows of the manager's list `+0x124` (#2878).
+/// `+0xD8` the players' trade; `+0x8C` the smith's), and a dialogue's, one of the tooltips'
+/// windows of the manager's list `+0x124` (#2878).
 type Others<'w> = (
     Option<Res<'w, crate::town_stash::Opened>>,
     Option<Res<'w, crate::master::Master>>,
@@ -51,6 +51,7 @@ type Others<'w> = (
 
 /// Whether one of the [`Others`] shows.
 fn others_show((stash, master, merchant, dialogue): &Others) -> bool {
+    // Not followed (#6662): grey Dwarf smithing button while UI_WND_TRADE (+0xD8) shows (0x75ADB0).
     stash.as_ref().is_some_and(|stash| stash.0.is_some())
         || master.is_some()
         || merchant.is_some()

@@ -600,7 +600,7 @@ impl Pack {
     }
 
     /// Takes the item of the key `key` out of the grid for good, as a potion drunk is used up
-    /// (`0x5DEBC0`, #1311), to sparkle where it was (`0x5D8000`, #1272): the item, none where the
+    /// (`0x5DA630`, #1311), to sparkle where it was (`0x5D8000`, #1272): the item, none where the
     /// grid holds no such key.
     pub fn use_up(&mut self, key: u32) -> Option<Dropped> {
         let (placed, dropped) = self.take_out(key)?;

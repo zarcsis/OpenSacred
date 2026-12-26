@@ -340,7 +340,7 @@ pub(crate) fn drunk(
     true
 }
 
-/// The sound of a potion used up (`0x5DEBC0`).
+/// The sound of a potion used up (`0x5D8000`).
 pub(crate) fn used_up(sounds: &mut MessageWriter<sfx::Play>) {
     play(sounds, USED_UP);
 }

@@ -484,7 +484,7 @@ fn tint(
     }
 }
 
-/// A left click on a tab shows its page (`cUI_TabSheet`, `0x729980`).
+/// A left click on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`).
 fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     (merchant, mut showing): (Option<Res<Merchant>>, ResMut<Showing>),
