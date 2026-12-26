@@ -4645,6 +4645,7 @@ fn crab_163_class_0_does_not_run_townsfolk_behaviour_or_teleport_at_dusk() {
         Door::for_test(true),
     ));
     let mut mind = Mind::new(crab_at, 0, (true, false), None, [70.0, 180.0], (163, 0));
+    mind.still = true;
     assert!(mind.is_townsperson());
     mind.active = true;
     let crab = app

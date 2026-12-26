@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 155;
+pub const VERSION: u32 = 156;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").

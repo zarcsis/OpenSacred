@@ -155,8 +155,9 @@ pub(super) const AT_LEG: f32 = 1.0;
 #[derive(Component)]
 pub struct JustPlaced;
 
-/// A creature that stays where it is made, the waters' crab and fish (`minds::still`): a walk
-/// that anything orders it ends as it starts (`0x4F4770` at `0x4F47DA`, #967).
+/// A creature that stays where it is made (`minds::STILL_CATEGORY`, `0x20`, e.g. the waters'
+/// crab and fish): a walk that anything orders it ends as it starts (`0x4F4770` at `0x4F47DA`,
+/// #967).
 #[derive(Component)]
 pub struct Still;
 

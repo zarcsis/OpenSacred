@@ -1195,6 +1195,11 @@ pub struct Mind {
     /// Whether its type is big (`Creature.pak` flags bit `0x02`, `0x426CB0`), which a kick knocks
     /// back less often (`arts::knockback_chance`).
     pub big: bool,
+    /// Whether its `items.pak` category is [`STILL_CATEGORY`] (`0x20`, `0x42998D`–`0x4299A5`):
+    /// takes no behaviour (`0x4EE030`), takes no torches (`0x434070`), shows no activity icon,
+    /// and stops any walk as it starts (`0x4F47DA`).
+    #[serde(default)]
+    pub still: bool,
     /// Whether its type flies (`Creature.pak` flags bit `0x01`, `0x426CF0`, [`crate::ways::FLIES`]),
     /// whether it flies now (`+0x1F4` bit `0x200000`), and its speed aloft, by its pace
     /// ([`FLIES_AT`]).
@@ -1472,6 +1477,7 @@ impl Mind {
             ranged: false,
             armed: false,
             big: false,
+            still: false,
             flies: false,
             // The hornets fly from their making (`0x52E2DC`, [`crate::ways::constructed`]).
             flying: flags & crate::ways::FLYING != 0,
@@ -2156,12 +2162,12 @@ impl Mind {
     }
 
     /// Whether its type may take a torch by night (`0x4EFA50`, `0x4F0FA8`): none of the type 71,
-    /// of the types 512 to 600 or of the class 6 (`0x426A30`), nor of the category `0x20`, the
-    /// waters' crab and fish 163 to 166 (`0x434070`, which spares the weapons' types too).
+    /// of the types 512 to 600 or of the class 6 (`0x426A30`), nor of the category
+    /// [`STILL_CATEGORY`] (`0x20`, `0x434070`, which spares the weapons' types too).
     fn takes_torches(&self) -> bool {
         self.creature != 71
             && !(512..=600).contains(&self.creature)
-            && !(163..=166).contains(&self.creature)
+            && !self.still
             && self.class != ANIMAL_CLASS
     }
 
@@ -2500,7 +2506,7 @@ impl Mind {
                 // Woken while its strike or its shot plays, it takes its behaviour whatever its
                 // bit 0 and whether it fights or not, and a creature of no behaviour does nothing
                 // (`0x543076`–`0x54308B`, `0x544401`–`0x544418`, #5909).
-                if self.flags & BEHAVIOURS != 0 && !still(self.creature) {
+                if self.flags & BEHAVIOURS != 0 && !self.still {
                     self.active = true;
                 }
             } else if self.hostile() && !self.fighting && self.flags & 0x1 != 0 {
@@ -2596,7 +2602,7 @@ impl Mind {
                 } else {
                     self.waits_turned = true;
                 }
-            } else if self.flags & BEHAVIOURS != 0 && !self.fighting && !still(self.creature) {
+            } else if self.flags & BEHAVIOURS != 0 && !self.fighting && !self.still {
                 // A guard that fights takes its behaviour again once its fight is over.
                 self.active = true;
             }
@@ -5224,7 +5230,7 @@ impl Mind {
         rng: &mut impl Dice,
     ) -> Option<(Spot, Why)> {
         // One that stays where it is made takes no behaviour (`0x4EE030`).
-        if still(self.creature) {
+        if self.still {
             return None;
         }
         let strolls = rng.below(STROLLS) == 0 || (crowded && self.is_animal());
@@ -5340,16 +5346,15 @@ impl Mind {
     }
 }
 
-/// The types whose category the items' loader sets to `0x20` as it reads `items.pak`, which holds
-/// 3 for them (`0x42998D` to `0x4299A5`): the waters' crab and the three fish, `fisc_03.grn`'s
-/// 166 among them, which the waters never make (`crate::spawning::CRAB`, `crate::spawning::FISH`).
-const STILL: std::ops::RangeInclusive<u32> = 163..=166;
+/// The `items.pak` category (`0x20`, patched at load by `0x42998D`–`0x4299A5`) of creatures that
+/// stay where they are made (#967; e.g. the waters' crab and fish): they take no behaviour
+/// (`0x4EE030`), take no torches (`0x434070`), and their moving action stops as it starts
+/// (`0x4F4770` at `0x4F47DA`).
+pub const STILL_CATEGORY: u8 = 0x20;
 
-/// Whether a creature of the type `creature` stays where it is made (#967): one of the category
-/// `0x20` ([`STILL`]) takes no behaviour, its AI's state 2 putting it back to idle (`0x4EE030`),
-/// and its moving action stops as it starts, whoever orders the walk (`0x4F4770` at `0x4F47DA`).
-pub fn still(creature: u32) -> bool {
-    STILL.contains(&creature)
+/// Whether `category` (an `items.pak` category byte) is [`STILL_CATEGORY`] (`0x20`).
+pub fn is_still_category(category: u8) -> bool {
+    category == STILL_CATEGORY
 }
 
 /// The flags the creature maker (`0x480D40`) gives a peaceful creature of type `creature` made
@@ -6498,7 +6503,7 @@ const STANDING: u32 = 0x800 | 0x1000;
 /// class is not [`ANIMAL_CLASS`] (6, so class 4/5 farm horses and cows with farm flags still show),
 /// and the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or trade's.
 pub fn activity_icon(mind: &Mind) -> Option<i32> {
-    if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS || still(mind.creature) {
+    if mind.flags & BEHAVIOURS_BITS == 0 || mind.class == ANIMAL_CLASS || mind.still {
         return None;
     }
     let icon = *ACTIVITY_ICONS.get(usize::from(mind.activity))?;

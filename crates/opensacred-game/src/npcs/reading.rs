@@ -50,13 +50,18 @@ impl Npcs {
         self.table_flags(creature) & crowd::BIG != 0
     }
 
-    /// The `Creature.pak` walk and run speeds of the type `creature` (`+0x26`, `+0x28`).
+    /// The `Creature.pak` walk and run speeds of the type `creature` (`+0x26`, `+0x28`), falling
+    /// back to `fight::DEFAULT_SPEEDS` (`[100, 200]`) when the type is absent from `Creature.pak`
+    /// or has a zero walk or run speed (`0x4F75F0`, docs/re/spawning.md, "A type without a
+    /// record").
     pub(crate) fn speeds_of(&self, creature: u32) -> [u16; 2] {
-        self.makers
-            .speeds
-            .get(&creature)
-            .copied()
-            .unwrap_or_default()
+        opensacred_rules::fight::effective_speeds(
+            self.makers
+                .speeds
+                .get(&creature)
+                .copied()
+                .unwrap_or(opensacred_rules::fight::DEFAULT_SPEEDS),
+        )
     }
 
     /// The horse data's row of the class `class` (#2299).
@@ -132,23 +137,21 @@ impl Npcs {
         let assets = &shared.assets;
         let tables = &shared.tables;
         let items: HashMap<u32, &Item> = tables.items()?.iter().map(|i| (i.slot, i)).collect();
-        let mut creatures: Vec<Creature> = tables.creatures()?.to_vec();
-        // The waters' crab, which no record describes, made as the original makes a type without
-        // one (#664; docs/re/spawning.md, "A type without a record").
-        // Not followed (#6508): 0x586C00/0x4F75F0/0x43ADC0 apply recordless defaults ([25,15,20,20,10,5], speeds [100,200], class 1 for 2/8/9) to any type absent from Creature.pak or with zero walk/run speed.
-        for id in std::iter::once(spawning::CRAB).chain(spawning::FISH) {
-            if !creatures.iter().any(|c| c.id == id) {
-                creatures.push(opensacred_rules::fight::recordless(id));
-            }
-        }
+        let creatures: &[Creature] = tables.creatures()?;
+        let creature_by_id: HashMap<u32, &Creature> = creatures.iter().map(|c| (c.id, c)).collect();
         let shadowless: HashSet<u32> = creatures
             .iter()
             .filter(|c| c.flags & NO_SHADOW != 0)
             .map(|c| c.id)
             .collect();
         let record_flags: HashMap<u32, u8> = creatures.iter().map(|c| (c.id, c.flags)).collect();
-        // Each creature's walk and run speeds (`+0x26`, `+0x28`, world units a second).
-        let speeds: HashMap<u32, [u16; 2]> = creatures.iter().map(|c| (c.id, c.speed)).collect();
+        // Each creature's walk and run speeds (`+0x26`, `+0x28`, world units a second), with zero
+        // entries filled from `DEFAULT_SPEEDS` (`0x4F75F0`; docs/re/spawning.md, "A type without
+        // a record").
+        let speeds: HashMap<u32, [u16; 2]> = creatures
+            .iter()
+            .map(|c| (c.id, opensacred_rules::fight::effective_speeds(c.speed)))
+            .collect();
         let classes: HashMap<u32, u8> = creatures.iter().map(|c| (c.id, c.class)).collect();
         let bases: HashMap<u32, fight::Base> = creatures
             .iter()
@@ -245,14 +248,23 @@ impl Npcs {
             }
         }
         // What each creature type that has a model is made of, and what each type that the
-        // sectors' fills make is placed as ([`template`]).
-        let types: HashMap<u32, Kind> = creatures
-            .iter()
-            .filter_map(|creature| {
-                let item = items.get(&creature.id)?;
+        // sectors' fills make is placed as ([`template`]); types absent from `Creature.pak` use
+        // `fight::recordless` (`0x586C00`, `0x4F75F0`, `0x43ADC0`; docs/re/spawning.md, "A type
+        // without a record").
+        let types: HashMap<u32, Kind> = items
+            .values()
+            .filter_map(|&item| {
                 let model = models.get(&item.name.to_ascii_uppercase())?;
+                let fallback;
+                let creature = match creature_by_id.get(&item.slot) {
+                    Some(&creature) => creature,
+                    None => {
+                        fallback = opensacred_rules::fight::recordless(item.slot);
+                        &fallback
+                    }
+                };
                 Some((
-                    creature.id,
+                    item.slot,
                     Kind {
                         model: model.clone(),
                         texture: match item.words_08[0] {
@@ -260,16 +272,17 @@ impl Npcs {
                             number => textures.get(&number).cloned(),
                         },
                         size: arrows::size(item.words_14[0]),
-                        speed: speeds
-                            .get(&creature.id)
-                            .copied()
-                            .unwrap_or_default()
+                        speed: opensacred_rules::fight::effective_speeds(creature.speed)
                             .map(f32::from),
                         class: creature.class,
-                        base: bases.get(&creature.id).copied().unwrap_or_default(),
+                        base: bases
+                            .get(&creature.id)
+                            .copied()
+                            .unwrap_or_else(|| fight::Base::of(creature)),
                         flags: creature.flags,
                         casts: !shadowless.contains(&creature.id),
                         woman: item.name.contains(WOMAN),
+                        still: minds::is_still_category(category(item)),
                     },
                 ))
             })

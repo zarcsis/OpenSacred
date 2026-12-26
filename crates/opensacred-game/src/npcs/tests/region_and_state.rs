@@ -193,6 +193,7 @@ fn region_change_retypes_followers_unplaced_creatures_and_objects() {
                 flags: 0,
                 casts: true,
                 woman: false,
+                still: false,
             },
         );
     }

@@ -706,23 +706,26 @@ pub const GENERAL_TWO_WEAPONS: u16 = 0x77;
 pub const KIND_CROSSBOW: u8 = 12;
 pub const KIND_TWO_WEAPONS: u8 = 8;
 
-/// The types whose name holds `ELVE` (the types' catalogue, `0x43CED0`), whose model's bow the
-/// general maker takes first at an odd draw.
-pub const NAMED_ELVES: [u32; 12] = [4, 5, 105, 108, 133, 134, 319, 320, 321, 326, 327, 693];
+/// Whether a creature type's name from the types' catalogue (`0x43CED0`, `tables/type_names.ron`)
+/// contains `ELVE`, so the general maker gives its model's bow an odd draw first (`0x47FD20`;
+/// docs/re/spawning.md, "The general maker").
+pub fn is_named_elf(type_name: &str) -> bool {
+    type_name.contains("ELVE")
+}
 
-/// The weapon kind that the general maker chooses for a creature of the type `creature` whose
-/// type no rule names, its model of the slots that `has` answers (`0x47F8E0` from `0x47FD20`;
-/// docs/re/spawning.md, "The general maker"), each draw taken only where its slot asks it, the
-/// first that holds winning: a crossbow at a `% 7` of 2; a bow at an odd draw for an elf, then at
-/// a `% 7` of 2; the kind 1 at a `% 5` of 2; else with the two-handed slot the kind 2 at a `% 5`
-/// of 2, else the kind 1 at a `% 3` of 2 where the one-handed slot is; the two weapons, the staff
-/// or the kind 5 each at an odd draw; else none.
-pub fn general_kind(creature: u32, has: impl Fn(u16) -> bool, dice: &mut impl Dice) -> Option<u8> {
+/// The weapon kind that the general maker chooses for a creature whose type no rule names, `elf`
+/// whether its catalogue name holds `ELVE` ([`is_named_elf`]), its model of the slots that `has`
+/// answers (`0x47F8E0` from `0x47FD20`; docs/re/spawning.md, "The general maker"), each draw
+/// taken only where its slot asks it, the first that holds winning: a crossbow at a `% 7` of 2; a
+/// bow at an odd draw for an elf, then at a `% 7` of 2; the kind 1 at a `% 5` of 2; else with the
+/// two-handed slot the kind 2 at a `% 5` of 2, else the kind 1 at a `% 3` of 2 where the
+/// one-handed slot is; the two weapons, the staff or the kind 5 each at an odd draw; else none.
+pub fn general_kind(elf: bool, has: impl Fn(u16) -> bool, dice: &mut impl Dice) -> Option<u8> {
     if has(GENERAL_CROSSBOW) && dice.below(7) == 2 {
         return Some(KIND_CROSSBOW);
     }
     if has(GENERAL_BOW) {
-        if NAMED_ELVES.contains(&creature) && dice.below(2) == 1 {
+        if elf && dice.below(2) == 1 {
             return Some(BOW);
         }
         if dice.below(7) == 2 {
@@ -948,40 +951,58 @@ mod tests {
     fn the_general_maker_draws_a_kind_by_its_models_slots() {
         let all = |_: u16| true;
         let only = |slots: &'static [u16]| move |slot: u16| slots.contains(&slot);
-        let kind = |creature, has: &dyn Fn(u16) -> bool, values: Vec<u32>| {
+        let kind = |elf, has: &dyn Fn(u16) -> bool, values: Vec<u32>| {
             let mut dice = Script::new(values);
-            let kind = general_kind(creature, has, &mut dice);
+            let kind = general_kind(elf, has, &mut dice);
             (kind, dice.taken())
         };
+        assert!(is_named_elf("TYPE_NPC_DARK_ELVE"));
+        assert!(!is_named_elf("TYPE_NPC_GOBLIN"));
+        assert!(!is_named_elf("type_npc_elve"));
         // A crossbow at a % 7 of 2.
-        assert_eq!(kind(1, &all, vec![2]), (Some(12), 1));
+        assert_eq!(kind(false, &all, vec![2]), (Some(12), 1));
         // An elf's bow at an odd draw, another's at a % 7 of 2.
-        assert_eq!(kind(320, &all, vec![0, 1]), (Some(7), 2));
-        assert_eq!(kind(320, &all, vec![0, 0, 2]), (Some(7), 3));
-        assert_eq!(kind(1, &all, vec![0, 2]), (Some(7), 2));
+        assert_eq!(kind(true, &all, vec![0, 1]), (Some(7), 2));
+        assert_eq!(kind(true, &all, vec![0, 0, 2]), (Some(7), 3));
+        assert_eq!(kind(false, &all, vec![0, 2]), (Some(7), 2));
         // The kind 1, then the two-handed slot's 2 or 1.
-        assert_eq!(kind(1, &all, vec![0, 0, 2]), (Some(1), 3));
-        assert_eq!(kind(1, &all, vec![0, 0, 0, 2]), (Some(2), 4));
-        assert_eq!(kind(1, &all, vec![0, 0, 0, 0, 2]), (Some(1), 5));
+        assert_eq!(kind(false, &all, vec![0, 0, 2]), (Some(1), 3));
+        assert_eq!(kind(false, &all, vec![0, 0, 0, 2]), (Some(2), 4));
+        assert_eq!(kind(false, &all, vec![0, 0, 0, 0, 2]), (Some(1), 5));
         let two_handed = only(&[GENERAL_TWO_HANDED]);
-        assert_eq!(kind(1, &two_handed, vec![0, 2]), (None, 2));
+        assert_eq!(kind(false, &two_handed, vec![0, 2]), (None, 2));
         // The two weapons, the staff and the kind 5 at odd draws.
-        assert_eq!(kind(1, &all, vec![0, 0, 0, 0, 0, 1]), (Some(8), 6));
-        assert_eq!(kind(1, &all, vec![0, 0, 0, 0, 0, 0, 1]), (Some(3), 7));
-        assert_eq!(kind(1, &all, vec![0, 0, 0, 0, 0, 0, 0, 1]), (Some(5), 8));
-        assert_eq!(kind(1, &all, vec![0, 0, 0, 0, 0, 0, 0, 0, 1]), (Some(5), 9));
-        assert_eq!(kind(1, &all, vec![0; 9]), (None, 9));
-        // A slot that is not there takes no draw.
-        assert_eq!(kind(1, &only(&[GENERAL_CLASS_6]), vec![1]), (Some(5), 1));
-        assert_eq!(kind(1, &only(&[GENERAL_STAFF]), vec![1]), (Some(3), 1));
-        assert_eq!(kind(1, &only(&[GENERAL_CLASS_5]), vec![1]), (Some(5), 1));
+        assert_eq!(kind(false, &all, vec![0, 0, 0, 0, 0, 1]), (Some(8), 6));
+        assert_eq!(kind(false, &all, vec![0, 0, 0, 0, 0, 0, 1]), (Some(3), 7));
         assert_eq!(
-            kind(1, &only(&[GENERAL_TWO_WEAPONS]), vec![1]),
+            kind(false, &all, vec![0, 0, 0, 0, 0, 0, 0, 1]),
+            (Some(5), 8)
+        );
+        assert_eq!(
+            kind(false, &all, vec![0, 0, 0, 0, 0, 0, 0, 0, 1]),
+            (Some(5), 9)
+        );
+        assert_eq!(kind(false, &all, vec![0; 9]), (None, 9));
+        // A slot that is not there takes no draw.
+        assert_eq!(
+            kind(false, &only(&[GENERAL_CLASS_6]), vec![1]),
+            (Some(5), 1)
+        );
+        assert_eq!(kind(false, &only(&[GENERAL_STAFF]), vec![1]), (Some(3), 1));
+        assert_eq!(
+            kind(false, &only(&[GENERAL_CLASS_5]), vec![1]),
+            (Some(5), 1)
+        );
+        assert_eq!(
+            kind(false, &only(&[GENERAL_TWO_WEAPONS]), vec![1]),
             (Some(8), 1)
         );
-        assert_eq!(kind(1, &only(&[GENERAL_ONE_HANDED]), vec![2]), (Some(1), 1));
-        assert_eq!(kind(1, &only(&[GENERAL_BOW]), vec![2]), (Some(7), 1));
-        assert_eq!(kind(1, &|_| false, vec![]), (None, 0));
+        assert_eq!(
+            kind(false, &only(&[GENERAL_ONE_HANDED]), vec![2]),
+            (Some(1), 1)
+        );
+        assert_eq!(kind(false, &only(&[GENERAL_BOW]), vec![2]), (Some(7), 1));
+        assert_eq!(kind(false, &|_| false, vec![]), (None, 0));
         // A shield at a draw % 4 of 1; else, the items' level below the hero's, at an odd second.
         assert!(general_shield(300, 40, &mut Script::new(vec![1])));
         assert!(!general_shield(300, 40, &mut Script::new(vec![2, 1])));

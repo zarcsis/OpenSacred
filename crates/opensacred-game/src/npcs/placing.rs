@@ -22,6 +22,8 @@ pub(super) struct Kind {
     pub(super) casts: bool,
     /// Whether its `items.pak` name holds `_FEM` as written (`minds::Mind::woman`).
     pub(super) woman: bool,
+    /// Whether its `items.pak` category is `minds::STILL_CATEGORY` (`0x20`).
+    pub(super) still: bool,
 }
 
 /// What a fill's creature of type `creature`, of `kind`, whose model has the clips `slots`, is
@@ -87,6 +89,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         called: None,
         texture: kind.texture.clone(),
         woman: kind.woman,
+        still: kind.still,
         layer: 0,
         spread: 0,
         by_rules: None,
@@ -480,7 +483,13 @@ pub(super) fn place_index(
         let held = arm_by_rules(
             &mut placement,
             (rules, creature),
-            (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
+            (
+                &npcs.pools,
+                &npcs.gear,
+                &npcs.makers.switches,
+                &npcs.slots,
+                &npcs.type_names,
+            ),
             (armoury.is_some(), weapon, shield),
             (items, hero),
             &mut rng,
@@ -884,7 +893,13 @@ fn spawn_fill_run(
         let held = arm_by_rules(
             &mut placement,
             (rules, made.creature),
-            (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
+            (
+                &npcs.pools,
+                &npcs.gear,
+                &npcs.makers.switches,
+                &npcs.slots,
+                &npcs.type_names,
+            ),
             (armoury.is_some(), weapon, shield),
             (shared, hero),
             &mut rng,

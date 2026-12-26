@@ -11,15 +11,41 @@ pub const RECORDLESS_BASE: [u8; 6] = [25, 15, 20, 20, 10, 5];
 /// `0x4F75F0` takes where the type's record gives none.
 pub const DEFAULT_SPEEDS: [u16; 2] = [100, 200];
 
-/// The record that a type of `id` without one in `Creature.pak` is made as, the waters' crab 163
-/// (`0x43AD80` gives it none; docs/re/spawning.md, "A type without a record"): of class 0, the
-/// stats' maker's base attributes ([`RECORDLESS_BASE`]) with no skill, bonus or damping, the flags
-/// 0 of the table's first record, which the shadow's test reads, and the default speeds
-/// ([`DEFAULT_SPEEDS`], the crab's); no experience, its kill's not read.
+/// The default `Creature.pak` class (`0x43ADC0`) for a type absent from `Creature.pak`: `1` for
+/// types `2`, `8`, and `9`, `0` for any other.
+pub fn recordless_class(id: u32) -> u8 {
+    match id {
+        2 | 8 | 9 => 1,
+        _ => 0,
+    }
+}
+
+/// Substitutes [`DEFAULT_SPEEDS`] (`0x4F75F0`) for a zero walk or run speed from `Creature.pak`.
+pub fn effective_speeds(speed: [u16; 2]) -> [u16; 2] {
+    [
+        if speed[0] == 0 {
+            DEFAULT_SPEEDS[0]
+        } else {
+            speed[0]
+        },
+        if speed[1] == 0 {
+            DEFAULT_SPEEDS[1]
+        } else {
+            speed[1]
+        },
+    ]
+}
+
+/// The record that a type of `id` without one in `Creature.pak` is made as (`0x43AD80` gives it
+/// none; docs/re/spawning.md, "A type without a record"): its default class
+/// ([`recordless_class`], `0x43ADC0`), the stats' maker's base attributes ([`RECORDLESS_BASE`],
+/// `0x586C00`) with no skill, bonus or damping, the flags 0 of the table's first record, which
+/// the shadow's test reads, and the default speeds ([`DEFAULT_SPEEDS`], `0x4F75F0`); no
+/// experience, its kill's not read.
 pub fn recordless(id: u32) -> Creature {
     Creature {
         id,
-        class: 0,
+        class: recordless_class(id),
         flags: 0,
         experience: [0, 0],
         base: RECORDLESS_BASE,
@@ -465,5 +491,30 @@ mod tests {
         saved.night = false;
         active.night = true;
         assert!(!active.with_saved_progress(&saved, true).night);
+    }
+
+    #[test]
+    fn recordless_defaults_apply_class_1_for_2_8_9_and_substitute_zero_speeds() {
+        for id in [2, 8, 9] {
+            assert_eq!(recordless_class(id), 1, "id {id}");
+            let r = recordless(id);
+            assert_eq!(r.id, id);
+            assert_eq!(r.class, 1);
+            assert_eq!(r.base, RECORDLESS_BASE);
+            assert_eq!(r.speed, DEFAULT_SPEEDS);
+            assert_eq!(r.flags, 0);
+        }
+        for id in [0, 1, 3, 7, 10, 163, 999] {
+            assert_eq!(recordless_class(id), 0, "id {id}");
+            let r = recordless(id);
+            assert_eq!(r.id, id);
+            assert_eq!(r.class, 0);
+            assert_eq!(r.base, RECORDLESS_BASE);
+            assert_eq!(r.speed, DEFAULT_SPEEDS);
+        }
+        assert_eq!(effective_speeds([0, 0]), [100, 200]);
+        assert_eq!(effective_speeds([0, 250]), [100, 250]);
+        assert_eq!(effective_speeds([80, 0]), [80, 200]);
+        assert_eq!(effective_speeds([80, 250]), [80, 250]);
     }
 }

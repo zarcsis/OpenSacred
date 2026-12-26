@@ -161,6 +161,10 @@ struct Placement {
     model: String,
     /// Whether its type is a woman's (`minds::Mind::woman`).
     woman: bool,
+    /// Whether its `items.pak` category is `minds::STILL_CATEGORY` (`0x20`), keeping it still
+    /// (`minds::Mind::still`) and drawn under water (`models::Sinks`).
+    #[serde(default)]
+    still: bool,
     /// The global cell, its logical position.
     cell: (u32, u32),
     /// Where an object's model is drawn, if its record gives it ([`drawn_at`]): world units on
