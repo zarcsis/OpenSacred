@@ -309,3 +309,104 @@ fn rules_read_min_level_factor_and_longevity_combat_factor_from_balance() {
     assert!((survival_share(121, 10.0, custom.longevity_combat()) - 60.0).abs() < 1e-9);
     assert!((survival_raise(121, 10.0, custom.longevity_combat()) - 1.60).abs() < 1e-9);
 }
+
+#[test]
+fn combat_with_truncates_attack_speed_811_per_bonus_slot() {
+    let rules = Rules::default();
+    let base = Base {
+        id: 1,                           // base attack speed 140
+        attributes: [20, 0, 0, 0, 0, 0], // a0 = 20 at level 1
+        ..Base::default()
+    };
+
+    // Two attribute-scaled 811 slots giving +1.6 each (`value = 8`, `a0 = 20` -> `8 * 20 / 100 = 1.6`):
+    // per-slot truncation gives `(140 + 1.6).trunc() = 141`, then `(141 + 1.6).trunc() = 142` (not 143).
+    let mut pos_item = ItemValues::default();
+    pos_item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 811 | (1 << 16),
+        value: 8,
+    };
+    pos_item.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 811 | (1 << 16),
+        value: 8,
+    };
+    let pos_holds = Holds {
+        items: vec![pos_item],
+        ..Default::default()
+    };
+    assert_eq!(
+        combat_with(&base, 1, pos_holds, &[], &[], &rules).speed,
+        142.0
+    );
+
+    // Two `-1.4` slots (`value = -7`, `a0 = 20` -> `-1.4`):
+    // `(140 - 1.4).trunc() = 138`, then `(138 - 1.4).trunc() = 136` (not 137 or 138).
+    let mut neg_item = ItemValues::default();
+    neg_item.bonuses[0] = Bonus {
+        condition: 0,
+        effect: 811 | (1 << 16),
+        value: -7,
+    };
+    neg_item.bonuses[1] = Bonus {
+        condition: 0,
+        effect: 811 | (1 << 16),
+        value: -7,
+    };
+    let neg_holds = Holds {
+        items: vec![neg_item],
+        ..Default::default()
+    };
+    assert_eq!(
+        combat_with(&base, 1, neg_holds, &[], &[], &rules).speed,
+        136.0
+    );
+
+    // `Special::RangedCurves` raises `attack` and `speed` only when `holds.ranged` is true.
+    let mut ranged_sets = crate::set_bonuses::Stats::default();
+    ranged_sets
+        .specials
+        .push(crate::set_bonuses::Special::RangedCurves);
+    let melee_rc = combat_with(
+        &base,
+        30,
+        Holds {
+            ranged: false,
+            sets: ranged_sets.clone(),
+            ..Default::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    let ranged_rc = combat_with(
+        &base,
+        30,
+        Holds {
+            ranged: true,
+            sets: ranged_sets,
+            ..Default::default()
+        },
+        &[],
+        &[],
+        &rules,
+    );
+    assert_eq!(melee_rc.speed, 140.0);
+    assert_eq!(ranged_rc.speed, 140.0 + ranged_curves(&rules, 30).1);
+    assert!(ranged_rc.attack > melee_rc.attack);
+
+    // `effects::SLOWS` subtracts `whole` from `speed`, `pace`, and `cast`.
+    let base_c = combat_with(&base, 1, Holds::default(), &[], &[], &rules);
+    let slow = Effect {
+        id: effects::SLOWS,
+        whole: 10,
+        value: 0.0,
+        art: 0,
+        level: 0,
+    };
+    let slowed = combat_with(&base, 1, Holds::default(), &[], &[slow], &rules);
+    assert_eq!(slowed.speed, base_c.speed - 10.0);
+    assert_eq!(slowed.pace, base_c.pace - 10.0);
+    assert_eq!(slowed.cast, base_c.cast - 10.0);
+}

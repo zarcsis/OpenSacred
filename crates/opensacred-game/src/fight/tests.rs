@@ -3333,3 +3333,26 @@ fn turned_killer_and_side_7_spider_set_drop_as_hero_on_hostile_death() {
     assert_eq!(kill_with(71, 13, false), (true, false, false));
     assert_eq!(kill_with(76, 13, false), (true, false, false));
 }
+
+#[test]
+fn opponent_marks_ridden_horse_as_mounted_for_class_0x81_bonuses() {
+    let mounted = opponent((false, true), None, (None, None, None));
+    assert!(mounted.mounted);
+    let unmounted = opponent((false, false), None, (None, None, None));
+    assert!(!unmounted.mounted);
+
+    let mut bonus_item = ItemValues::default();
+    bonus_item.bonuses[0] = opensacred_rules::fight::Bonus {
+        condition: 0x81,
+        effect: 801,
+        value: 25,
+    };
+    assert_eq!(
+        against_class(&[bonus_item], [0.0; 6], mounted).ends[0],
+        25.0
+    );
+    assert_eq!(
+        against_class(&[bonus_item], [0.0; 6], unmounted).ends[0],
+        0.0
+    );
+}

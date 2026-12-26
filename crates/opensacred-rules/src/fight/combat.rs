@@ -513,8 +513,7 @@ pub fn combat_with(
     let mut w = [0.0_f32; KINDS];
     let mut s = [0.0_f32; KINDS];
     let mut r = [0.0_f32; KINDS];
-    let mut speed_bonus = 0.0;
-    let (start_speed, mut pace) = base
+    let (mut speed, mut pace) = base
         .hardened
         .speeds()
         .unwrap_or((attack_speed(base.id), pace(base.id)));
@@ -574,7 +573,8 @@ pub fn combat_with(
                     attack_times = raised(attack_times, value);
                     defence_times = raised(defence_times, value);
                 }
-                811 => speed_bonus += value,
+                // The attack speed, added and truncated per bonus slot (`0x57A8A8`), as 812.
+                811 => speed = (speed + value).trunc(),
                 // The pace, added and truncated (`0x57A8C6`).
                 812 => pace = (pace + value).trunc(),
                 effect if let Some(attribute) = attribute_of(effect) => {
@@ -604,7 +604,7 @@ pub fn combat_with(
         r[k] += sets.resistance_factors[k];
         resistance[k] += sets.resistances[k];
     }
-    speed_bonus += sets.attack_speed;
+    speed = (speed + sets.attack_speed).trunc();
     attack_times += sets.attack_times;
     defence_times += sets.defence_times;
     if let Some(times) = sets.pace_times {
@@ -637,9 +637,9 @@ pub fn combat_with(
                 pace = (pace + raised).trunc();
             }
             Special::RangedCurves if holds.ranged => {
-                let (share, speed) = ranged_curves(rules, level);
+                let (share, raised) = ranged_curves(rules, level);
                 attack_times += share;
-                speed_bonus += speed;
+                speed = (speed + raised).trunc();
             }
             Special::RangedCurves => {}
         }
@@ -699,9 +699,7 @@ pub fn combat_with(
     }
     // The effects (`0x5796A0`, #651), after the items, before the skills. The attack speed is a
     // whole number of the stats by then (`+0x3C`).
-    let mut speed = start_speed + speed_bonus;
     let mut cast = cast_speed(base.id);
-    let mut speeds_changed = false;
     for effect in effects {
         let kind = |first: u32| usize::try_from(effect.id.checked_sub(first)?).ok();
         match effect.id {
@@ -731,19 +729,17 @@ pub fn combat_with(
                 }
             }
             effects::SPEEDS | effects::QUICKENS => {
-                speed = quickened(speed.trunc(), f64::from(effect.value));
+                speed = quickened(speed, f64::from(effect.value));
                 pace = quickened(pace, f64::from(effect.value));
                 if effect.id == effects::SPEEDS {
                     cast = quickened(cast, f64::from(effect.value));
                 }
-                speeds_changed = true;
             }
             effects::SLOWS => {
                 let whole = effect.whole as f32;
-                speed = speed.trunc() - whole;
+                speed -= whole;
                 pace -= whole;
                 cast -= whole;
-                speeds_changed = true;
             }
             effects::SHIELDS if effect.value > f32::EPSILON => {
                 defence_times = stored(100.0 / f64::from(effect.value) * f64::from(defence_times));
@@ -759,9 +755,6 @@ pub fn combat_with(
             }
             _ => {}
         }
-    }
-    if !speeds_changed {
-        speed = start_speed + speed_bonus;
     }
     // On a mount, `A`'s multiplier times the riding skill's curve at its level and one, plus a
     // half, in hundredths (`0x57C549` to `0x57C634`): 0.675 without the skill, 1.005 at 30.

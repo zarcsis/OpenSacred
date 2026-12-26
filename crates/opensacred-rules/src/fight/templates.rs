@@ -317,7 +317,8 @@ impl Templates {
 
     /// The words 38 to 40 of the template that the drops' lookup `0x42CA70` finds for an item of
     /// type `item` (#596): its parent's, once, for a type within 2001–2998 or 6501–7998, none
-    /// where that parent lies within 2000–2999 or 6500–7999 itself, else its own.
+    /// where that parent lies within 2000–2999 or 6500–7999 itself, else its own. Words 38 and 39
+    /// are signed; word 40 is unsigned (`u32`, as `0x5C7FA0` compares it unsigned).
     pub fn looked_up(&self, item: u32) -> Option<[i64; 3]> {
         let item = if matches!(item, 2001..=2998 | 6501..=7998) {
             match self.parents.get(&item) {
@@ -330,7 +331,7 @@ impl Templates {
         };
         self.by_type
             .get(&item)
-            .map(|words| [38, 39, 40].map(|i| signed(words[i])))
+            .map(|words| [signed(words[38]), signed(words[39]), i64::from(words[40])])
     }
 
     /// The scale of the template of an item of type `item` (its word 6), 0 without one: the

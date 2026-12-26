@@ -1433,7 +1433,7 @@ fn records(
         let against = HurledAt {
             thrower: attacker_type,
             ..opponent(
-                struck.hero,
+                (struck.hero, around.ridden.contains(hit.target)),
                 struck.mind,
                 (struck.holding, struck.arms, struck.seat),
             )
@@ -1463,7 +1463,7 @@ fn records(
         let against = HurledAt {
             thrower: target_type,
             ..opponent(
-                striker.hero,
+                (striker.hero, around.ridden.contains(hit.attacker)),
                 striker.mind,
                 (striker.holding, striker.arms, striker.saddle),
             )
@@ -2050,7 +2050,7 @@ fn rare_of(strike: &Strike, striker_attributes: [f32; 6], around: &Around) -> Ra
         striker.holding.map(|holding| &holding.0.sets),
         berserk,
         opponent(
-            struck.hero,
+            (struck.hero, around.ridden.contains(strike.hit.target)),
             struck.mind,
             (struck.holding, struck.arms, struck.seat),
         ),
@@ -2731,9 +2731,10 @@ fn death(
 
 /// A creature as a strike's opponent, against whose class the other's items' slots count
 /// (`opensacred_rules::fight::HurledAt`, #3417): the hero's side the heroes', a creature's its
-/// mind's; with a ranged weapon in a hand or of the type's mark 8; riding.
+/// mind's; with a ranged weapon in a hand or of the type's mark 8; riding or a ridden horse
+/// (`0x568D70`, `+0x1EC`).
 fn opponent(
-    is_hero: bool,
+    (is_hero, ridden): (bool, bool),
     mind: Option<&crate::ai::Mind>,
     (holds, arms, seat): (
         Option<&Holding>,
@@ -2751,7 +2752,8 @@ fn opponent(
         ranged: holds.is_some_and(|holds| holds.0.ranged)
             || arms.is_some_and(crate::npcs::Arms::ranged)
             || mind.is_some_and(|mind| mind.mark() & 0xFFF == MAGICIANS_MARK),
-        mounted: seat.and_then(crate::riding::Seat::ridden).is_some()
+        mounted: ridden
+            || seat.and_then(crate::riding::Seat::ridden).is_some()
             || mind.is_some_and(|mind| mind.rides),
     }
 }
