@@ -351,10 +351,7 @@ impl Walk {
         let level = match self.floor {
             None => None,
             Some(0) => Some(None),
-            Some(floor) => heights
-                .building_on_floor(cell, usize::from(floor))
-                .and_then(|building| heights.floor_level(building, usize::from(floor)))
-                .map(Some),
+            Some(floor) => heights.on_floor(cell, usize::from(floor)).map(Some),
         };
         (to, level)
     }

@@ -248,8 +248,7 @@ pub(crate) fn script_records(
                 let floor = usize::try_from(*layer).ok().filter(|&f| f > 0);
                 let level = floor.and_then(|floor| {
                     let cell = (i32::try_from(*x).ok()?, i32::try_from(*y).ok()?);
-                    let building = heights.building_on_floor(cell, floor)?;
-                    heights.floor_level(building, floor)
+                    heights.on_floor(cell, floor)
                 });
                 let mut at = iso::ground(*x as f32 + 0.5, *y as f32 + 0.5);
                 if let Some(h) = heights.standing(at.x, at.z, level) {
@@ -1301,10 +1300,7 @@ pub(crate) fn script_records(
         let spot = match &whither {
             Whither::Cell((x, y, layer)) => {
                 let floor = usize::try_from(*layer).ok().filter(|&f| f > 0);
-                let level = floor.and_then(|floor| {
-                    let building = heights.building_on_floor((*x, *y), floor)?;
-                    heights.floor_level(building, floor)
-                });
+                let level = floor.and_then(|floor| heights.on_floor((*x, *y), floor));
                 Some((iso::ground(*x as f32 + 0.5, *y as f32 + 0.5), level, *layer))
             }
             Whither::Creature(None) => heroes.iter().next().map(|at| (at.translation, None, 1)),

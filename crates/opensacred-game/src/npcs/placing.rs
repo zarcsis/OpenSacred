@@ -780,13 +780,7 @@ pub(super) fn spread_cell(
         level: placement.layer,
     };
     let floor = usize::try_from(placement.layer).ok().filter(|&f| f > 0);
-    let level_of = |cell| {
-        floor.and_then(|floor| {
-            heights
-                .building_on_floor(cell, floor)
-                .and_then(|building| heights.floor_level(building, floor))
-        })
-    };
+    let level_of = |cell| floor.and_then(|floor| heights.on_floor(cell, floor));
     let mut dice = spawning::Rng::of(x, y, index);
     Some(place.drawn(&mut dice, |cell| {
         let level = level_of(cell);

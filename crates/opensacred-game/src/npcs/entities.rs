@@ -37,25 +37,23 @@ pub(super) type HorseRows = [(u32, [u32; 7])];
 /// shadow, its clips, its walk and its place in the others' way. An object that has no model (an
 /// effect, a piece of the Pong, a summoning, an element of the forge, a dwarves' magic, a prison,
 /// a sound's loop) is spawned as its own component at its point instead.
-/// Resolves a placement's standing [`Level`] (`0x5FCCB0`, `0x5FCEE9`–`0x5FCF5E`;
-/// docs/re/movement.md, "Changing layers"): its requested building floor, or floor 1 when lifted
-/// off a building's mass (nibble 1 or 2) outside [`FX_NO_LIFT`].
+/// Resolves a placement's standing [`Level`] (`0x5FBA40`, `0x5FCCB0`, `0x5FCEE9`–`0x5FCF5E`;
+/// docs/re/movement.md, "Changing layers"; docs/re/drawing.md, "Buildings: masks and layers"):
+/// its requested building floor when the cell belongs to a building having that floor, or floor 1
+/// when lifted off a building's mass (nibble 1 or 2) outside [`FX_NO_LIFT`].
 pub(super) fn placement_level(placement: &Placement, heights: &Heights) -> Level {
     let (x, y) = placement.cell;
-    let floor = usize::try_from(placement.layer).ok().filter(|&f| f > 0);
-    let on_floor = match (i32::try_from(x), i32::try_from(y), floor) {
-        (Ok(cx), Ok(cy), Some(floor)) => heights.building_on_floor((cx, cy), floor),
-        _ => None,
+    let (Ok(cx), Ok(cy)) = (i32::try_from(x), i32::try_from(y)) else {
+        return None;
     };
-    let massed = match (i32::try_from(x), i32::try_from(y), placement.layer) {
-        (Ok(cx), Ok(cy), 0) if !FX_NO_LIFT.contains(&placement.creature.0) => {
-            heights.lifted_onto((cx, cy))
-        }
-        _ => None,
-    };
-    match (on_floor, floor) {
-        (Some(building), Some(floor)) => heights.floor_level(building, floor),
-        _ => massed,
+    if let Ok(floor) = usize::try_from(placement.layer)
+        && floor > 0
+    {
+        heights.on_floor((cx, cy), floor)
+    } else if placement.layer == 0 && !FX_NO_LIFT.contains(&placement.creature.0) {
+        heights.lifted_onto((cx, cy))
+    } else {
+        None
     }
 }
 
@@ -76,40 +74,14 @@ pub(super) fn spawn(
 ) -> Entity {
     let (x, y) = placement.cell;
     let mut position = iso::ground(x as f32 + 0.5, y as f32 + 0.5);
-    // On a building's floor: the building whose floor's grid holds the cell, or the
-    // cell's on the ground; on its level's heights, a floor's at the floor's height.
-    let floor = usize::try_from(placement.layer).ok().filter(|&f| f > 0);
-    let on_floor = match (i32::try_from(x), i32::try_from(y), floor) {
-        (Ok(cx), Ok(cy), Some(floor)) => heights.building_on_floor((cx, cy), floor),
-        _ => None,
-    };
-    // Any object or creature outside [`FX_NO_LIFT`] put with floor 0 on a building's mass
-    // (nibble 1 or 2) goes onto the building's floor 1 where its grid holds the cell walkable
-    // (`0x5FCCB0`, `0x5FCEE9`–`0x5FCF5E`; docs/re/movement.md, "Changing layers").
-    let massed = match (i32::try_from(x), i32::try_from(y), placement.layer) {
-        (Ok(cx), Ok(cy), 0) if !FX_NO_LIFT.contains(&placement.creature.0) => {
-            heights.lifted_onto((cx, cy))
-        }
-        _ => None,
-    };
+    // On a building's floor only when the ground cell belongs to a building with that floor, or
+    // lifted from floor 0 onto floor 1 off a building's mass (`0x5FBA40`, `0x5FCCB0`).
     let level = placement_level(placement, heights);
     position.y = heights
         .standing(position.x, position.z, level)
         .unwrap_or(0.0);
     // In its layer of the building whose floor or cell it is on, if any.
-    let layered = if massed.is_some() {
-        buildings::Layered::at(heights, position.x, position.z, level)
-    } else {
-        buildings::Layered::of(
-            heights,
-            on_floor.or_else(|| {
-                heights
-                    .building(position.x, position.z)
-                    .map(|(building, _)| building)
-            }),
-            placement.layer,
-        )
-    };
+    let layered = buildings::Layered::at(heights, position.x, position.z, level);
     // Its model where its record draws it, an object's where its `0x20` shows.
     let model = model_position(position, placement.drawn);
     let off = Vec2::new(model.x - position.x, model.z - position.z).length();
@@ -585,8 +557,7 @@ pub(super) fn spawn(
                 i32::try_from(tx)
                     .ok()
                     .zip(i32::try_from(ty).ok())
-                    .and_then(|cell| heights.building_on_floor(cell, floor))
-                    .and_then(|building| heights.floor_level(building, floor))
+                    .and_then(|cell| heights.on_floor(cell, floor))
             } else {
                 level
             };

@@ -1208,6 +1208,16 @@ impl Orders<'_, '_> {
         self.order(crate::models::place_of(position), 0.0, position)
     }
 
+    /// [`Self::at`] for a sunk object under a liquid's surface (`models::Sunk`,
+    /// `statics::UNDER_LIQUIDS_BACK`; docs/re/drawing.md, "The liquid cells").
+    pub(crate) fn sunk_at(&self, position: Vec3) -> Option<InOrder> {
+        self.order(
+            crate::models::place_of(position),
+            crate::statics::UNDER_LIQUIDS_BACK,
+            position,
+        )
+    }
+
     /// The depth of a system whose object stands at `position`, carried by no model, that the
     /// original draws after the creatures of its cell with its billboards depth tested against
     /// their models (docs/re/drawing.md, "The effects at a creature, by their depth test",
