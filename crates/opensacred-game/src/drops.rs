@@ -203,6 +203,28 @@ impl Tables {
         self
     }
 
+    /// Sets each `(item, set)`'s set number (`Weapon.pak +0x23`), for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_sets(mut self, sets: &[(u32, u8)]) -> Self {
+        for &(item, set) in sets {
+            self.set_numbers.insert(item, set);
+        }
+        self
+    }
+
+    /// Sets each `(item, values)`'s base item values, for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_record_values(mut self, values: &[(u32, fight::ItemValues)]) -> Self {
+        for &(item, item_values) in values {
+            let entry = self
+                .records
+                .entry(item)
+                .or_insert_with(|| (0, 0, fight::ItemValues::default()));
+            entry.2 = item_values;
+        }
+        self
+    }
+
     /// Sets each `(item, word)`'s flags word (`Weapon.pak +0x84..+0x87`), for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_record_words(mut self, words: &[(u32, u32)]) -> Self {
