@@ -10,7 +10,7 @@
 //! the bearer's `Bip01 Head`, laid over its model as the original draws it after its bearer
 //! (`fx::Orders::over`), and the night tints it.
 
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, VisibilitySystems};
 use bevy::prelude::*;
 use opensacred_rules::fight::Effect;
 use opensacred_rules::fight::effects::{KNOCKOUT, KNOCKOUT_SECONDS};
@@ -23,7 +23,8 @@ use crate::bolt_looks::world;
 use crate::effects::Effects;
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{
-    Effect as EffectMaterial, Orders, Quads, empty, particle_material, particle_texture,
+    BoneMesh, BoneMeshes, Effect as EffectMaterial, LaidApart, Orders, Quads, empty,
+    particle_material, particle_texture,
 };
 use crate::game::{AppState, Data};
 use crate::iso;
@@ -252,6 +253,7 @@ fn make(
                 MeshMaterial3d(material),
                 Transform::IDENTITY,
                 NoFrustumCulling,
+                BoneMesh,
             ));
         }
     }
@@ -264,30 +266,41 @@ fn make(
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
-    mut shown: Query<(Entity, &mut Shown, &mut Transform)>,
-    places: Query<&GlobalTransform>,
+    mut shown: Query<(Entity, &mut Shown, (&mut Transform, &mut GlobalTransform)), LaidApart>,
+    places: Query<&GlobalTransform, (Without<Shown>, Without<BoneMesh>)>,
     (children, bones, worn): (
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    (mut meshes, orders, mut dice): (ResMut<Assets<Mesh>>, Orders, ResMut<Dice>),
+    (mut meshes, orders, mut dice, mut laid): (
+        ResMut<Assets<Mesh>>,
+        Orders,
+        ResMut<Dice>,
+        BoneMeshes,
+    ),
 ) {
     let dt = time.delta_secs().min(0.1);
     let grid = f32::from(KNOCKOUT_GRID);
-    for (entity, mut look, mut transform) in &mut shown {
+    for (entity, mut look, (mut transform, mut global)) in &mut shown {
         let look = &mut *look;
         let Ok(root) = places.get(look.bearer) else {
             commands.entity(entity).despawn();
             continue;
         };
-        transform.translation = crate::making::bone(
+        let origin = crate::making::bone(
             look.bearer,
             &[crate::making::HEAD],
             &children,
             (&bones, &worn),
         )
         .unwrap_or(root.translation() + Vec3::Y * HEAD_HEIGHT);
+        crate::fx::lay(
+            origin,
+            (&mut transform, &mut global),
+            children.get(entity).ok(),
+            &mut laid,
+        );
         look.system.update(dt, &mut dice.0);
         if look.system.done() {
             commands.entity(entity).despawn();
@@ -326,8 +339,16 @@ impl Plugin for KnockoutsPlugin {
             .init_resource::<Dice>()
             .add_systems(
                 Update,
-                (knock_out, make, fly)
+                (knock_out, make)
                     .chain()
+                    .in_set(Playing)
+                    .in_set(Unpaused)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                fly.after(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),

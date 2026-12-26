@@ -1100,7 +1100,7 @@ const ON_FLOOR_SQUEEZE: f32 = 0.002;
 pub(crate) struct BoneMesh;
 
 /// The meshes of the systems that follow a model's bones ([`BoneMesh`]), apart from the models'
-/// roots and the cameras that [`Orders`] reads.
+/// roots, the cameras that [`Orders`] reads, and named bone entities (`making::bone`).
 pub(crate) type BoneMeshes<'w, 's> = Query<
     'w,
     's,
@@ -1109,15 +1109,17 @@ pub(crate) type BoneMeshes<'w, 's> = Query<
         With<BoneMesh>,
         Without<crate::models::Ordered>,
         Without<Camera3d>,
+        Without<Name>,
     ),
 >;
 
 /// The filter of a system's own entity that [`lay`] places: apart from its meshes, the models'
-/// roots and the cameras that [`Orders`] reads.
+/// roots, the cameras that [`Orders`] reads, and named bone entities (`making::bone`).
 pub(crate) type LaidApart = (
     Without<BoneMesh>,
     Without<crate::models::Ordered>,
     Without<Camera3d>,
+    Without<Name>,
 );
 
 /// Lays a system that follows a model's bones, its entity and its meshes ([`BoneMesh`]), at

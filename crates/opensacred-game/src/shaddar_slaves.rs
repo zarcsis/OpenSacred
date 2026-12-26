@@ -20,7 +20,7 @@
 //!
 //! A slave flies in the effects' frame (`iso::flight`), its reaches the world's on the ground.
 
-use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers, VisibilitySystems};
 use bevy::prelude::*;
 use opensacred_rules::fight::Effect;
 use opensacred_rules::shaddar::{
@@ -32,7 +32,9 @@ use opensacred_rules::spawning::Rng;
 use crate::bolt_looks::world;
 use crate::effects::Effects;
 use crate::frame::{Playing, Unpaused};
-use crate::fx::{Effect as Material, Orders, Quads, empty, particle_material, particle_texture};
+use crate::fx::{
+    Effect as Material, LaidApart, Orders, Quads, empty, particle_material, particle_texture,
+};
 use crate::game::{AppState, Data};
 use crate::terrain::Heights;
 use crate::{iso, paths};
@@ -537,8 +539,8 @@ fn emblem(head: Vec3, turn: f32) -> [Vec3; 4] {
 /// bearer.
 fn keep(
     mut commands: Commands,
-    mut marks: Query<(Entity, &Mark, &mut Transform)>,
-    bearers: Query<(&GlobalTransform, Option<&InheritedVisibility>)>,
+    mut marks: Query<(Entity, &Mark, &mut Transform, &mut GlobalTransform), LaidApart>,
+    bearers: Query<(&GlobalTransform, Option<&InheritedVisibility>), Without<Mark>>,
     (children, bones, worn): (
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
@@ -548,13 +550,14 @@ fn keep(
 ) {
     let millis = u64::try_from(time.elapsed().as_millis()).unwrap_or(0);
     let turn = shaddar::mark_turn(millis);
-    for (mark, look, mut at) in &mut marks {
+    for (mark, look, mut at, mut global) in &mut marks {
         let Ok((root, shown)) = bearers.get(look.bearer) else {
             commands.entity(mark).despawn();
             continue;
         };
         let root = root.translation();
         at.translation = root;
+        *global = GlobalTransform::from_translation(root);
         let mut quads = Quads::default();
         let head = crate::making::bone(
             look.bearer,
@@ -593,8 +596,12 @@ impl Plugin for ShaddarSlavesPlugin {
             )
             .add_systems(
                 Update,
-                (mark, keep)
-                    .chain()
+                mark.in_set(Playing).run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                keep.after(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .in_set(Playing)
                     .run_if(in_state(AppState::InGame)),
             );

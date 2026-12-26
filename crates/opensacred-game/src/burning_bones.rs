@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers, VisibilitySystems};
 use bevy::prelude::*;
 use opensacred_rules::particles::{self, BurningBone};
 
@@ -340,8 +340,14 @@ impl Plugin for BurningBonesPlugin {
             .init_resource::<Gates>()
             .add_systems(
                 Update,
-                (make, run)
-                    .chain()
+                make.in_set(Playing)
+                    .in_set(Unpaused)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                run.after(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),

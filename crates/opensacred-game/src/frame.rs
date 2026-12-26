@@ -5,8 +5,8 @@
 
 use bevy::input::InputSystems;
 use bevy::prelude::{
-    App, First, In, IntoScheduleConfigs, IntoSystem, Plugin, PreUpdate, Res, ResMut, Resource,
-    SystemSet, Time, Update, in_state,
+    App, First, In, IntoScheduleConfigs, IntoSystem, Plugin, PostUpdate, PreUpdate, Res, ResMut,
+    Resource, SystemSet, Time, Update, in_state,
 };
 
 use crate::game::AppState;
@@ -214,6 +214,7 @@ impl Plugin for FramePlugin {
         held_back(app);
         app.init_resource::<WorldTick>()
             .configure_sets(Update, Playing.run_if(in_state(AppState::InGame)))
+            .configure_sets(PostUpdate, Playing.run_if(in_state(AppState::InGame)))
             .configure_sets(
                 Update,
                 (

@@ -9,14 +9,16 @@
 //! are farther (`models::Pass::Added`, #4038), the glow and the sparks at their own depths from
 //! his root (`fx::Orders::borne_by`) (`opensacred_rules::particles::WarCry`).
 
-use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers, VisibilitySystems};
 use bevy::prelude::*;
 use opensacred_rules::particles::{WAR_CRY_GLOW, WAR_CRY_MODEL, WAR_CRY_TEXTURES, WarCry};
 
 use crate::blended::Layer;
 use crate::bolt_looks::world;
-use crate::frame::{Playing, Unpaused};
-use crate::fx::{Effect, Orders, Quads, empty, particle_texture, whole_material};
+use crate::frame::{Playing, Step, Unpaused};
+use crate::fx::{
+    BoneMesh, BoneMeshes, Effect, LaidApart, Orders, Quads, empty, particle_texture, whole_material,
+};
 use crate::game::{AppState, Data};
 use crate::iso;
 use crate::making::Making;
@@ -42,6 +44,11 @@ impl Default for Dice {
         Self(crate::seed::dice(0x1023))
     }
 }
+
+/// Marker on a war cry's rising ghost model entity so [`run`] can mutate it disjointly from the
+/// bearer's transform query.
+#[derive(Component)]
+struct GhostModel;
 
 /// A ghost of a cry: its model, its material, and whether its meshes wear it.
 struct Ghost {
@@ -175,6 +182,7 @@ fn start(
                                 Transform::from_translation(place).with_rotation(facing),
                                 Visibility::Hidden,
                                 model_looks::Ordered::default(),
+                                GhostModel,
                                 DespawnOnExit(AppState::InGame),
                             ))
                             .id(),
@@ -225,6 +233,7 @@ fn start(
                     Transform::IDENTITY,
                     NoFrustumCulling,
                     RenderLayers::layer(iso::UNTINTED),
+                    BoneMesh,
                 ));
             }
         }
@@ -261,32 +270,26 @@ fn dress(
     }
 }
 
-/// Runs each cry a frame on (`0x7B7F10`) and draws it (`0x7B80F0`) at its bearer's root: its glow
-/// flat; its rising ghosts at their heights over him, at their scales, facing as he faced, in
-/// their colours; its sparks where it burst; it goes, with its ghosts, once its glow is gone, or
-/// with its bearer.
+/// Runs each cry a frame on (`0x7B7F10`) and places its rising ghosts over its bearer's root:
+/// its rising ghosts at their heights over him, at their scales, facing as he faced, in their
+/// colours; it goes, with its ghosts, once its glow is gone, or with its bearer.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
 fn run(
     mut commands: Commands,
     time: Res<Time>,
-    mut shown: Query<(Entity, &mut Shown, &mut Transform)>,
-    places: Query<&GlobalTransform>,
-    mut models: Query<(&mut Transform, &mut Visibility), Without<Shown>>,
-    (mut meshes, mut materials, mut dice): (
-        ResMut<Assets<Mesh>>,
-        ResMut<Assets<ModelMaterial>>,
-        ResMut<Dice>,
-    ),
-    orders: Orders,
+    mut shown: Query<(Entity, &mut Shown)>,
+    places: Query<&Transform, (Without<Shown>, Without<GhostModel>)>,
+    mut models: Query<(&mut Transform, &mut Visibility), (With<GhostModel>, Without<Shown>)>,
+    (mut materials, mut dice): (ResMut<Assets<ModelMaterial>>, ResMut<Dice>),
 ) {
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
-    let whole = (Vec2::ZERO, 1.0);
-    for (entity, mut cry, mut transform) in &mut shown {
+    for (entity, mut cry) in &mut shown {
         let cry = &mut *cry;
-        let place = places
-            .get(cry.bearer)
-            .map(GlobalTransform::translation)
-            .ok();
+        let place = places.get(cry.bearer).map(|at| at.translation).ok();
         cry.look.update(dt, &mut dice.0);
         let Some(place) = place.filter(|_| !cry.look.done()) else {
             for ghost in &cry.ghosts {
@@ -295,7 +298,9 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
-        transform.translation = place;
+        if cry.look.burst() && cry.burst_at.is_none() {
+            cry.burst_at = Some(place);
+        }
         let rising = cry.look.ghosts();
         for (i, ghost) in cry.ghosts.iter().enumerate() {
             let Ok((mut at, mut visible)) = models.get_mut(ghost.model) else {
@@ -314,6 +319,34 @@ fn run(
                 material.base.base_color = Color::srgb(r, g, b);
             }
         }
+    }
+}
+
+/// Lays each cry's ground glow and sparks (`0x7B80F0`) after transform propagation at its bearer's
+/// root (`fx::lay`, `fx::Orders::borne_by`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
+fn draw(
+    mut shown: Query<
+        (
+            &Shown,
+            (&mut Transform, &mut GlobalTransform),
+            Option<&Children>,
+        ),
+        LaidApart,
+    >,
+    places: Query<&GlobalTransform, (Without<Shown>, Without<BoneMesh>)>,
+    (mut meshes, orders, mut laid): (ResMut<Assets<Mesh>>, Orders, BoneMeshes),
+) {
+    let s = iso::MODEL_SCALE;
+    let whole = (Vec2::ZERO, 1.0);
+    for (cry, (mut transform, mut global), parts) in &mut shown {
+        let Ok(place) = places.get(cry.bearer).map(GlobalTransform::translation) else {
+            continue;
+        };
+        crate::fx::lay(place, (&mut transform, &mut global), parts, &mut laid);
         let half = cry.look.glow_half();
         let [r, g, b] = WAR_CRY_GLOW;
         let mut glow = Quads::default();
@@ -327,9 +360,6 @@ fn run(
             [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
             [r, g, b, 1.0],
         );
-        if cry.look.burst() && cry.burst_at.is_none() {
-            cry.burst_at = Some(place);
-        }
         // Its sparks stay where it burst.
         let shift = cry.burst_at.map_or(Vec3::ZERO, |at| at - place);
         let mut sparks = Quads::default();
@@ -363,6 +393,15 @@ impl Plugin for WarCriesPlugin {
                 Update,
                 (start, dress, run)
                     .chain()
+                    .after(Step::Models)
+                    .in_set(Playing)
+                    .in_set(Unpaused)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                draw.after(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),

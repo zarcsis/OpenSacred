@@ -388,6 +388,14 @@ impl Anchors {
         slot
     }
 
+    /// Updates an existing slot's anchor and floor records in tests.
+    #[cfg(test)]
+    pub(crate) fn update_test_slot(&mut self, slot: u32, anchor: Vec4, floor: Vec4) {
+        let slot = usize::try_from(slot).unwrap();
+        self.anchors[slot] = anchor;
+        self.floors[slot] = floor;
+    }
+
     /// The anchor and the floor of the model of `slot`, as its meshes' shader takes them.
     pub fn of(&self, slot: u32) -> Option<(Vec4, Vec4)> {
         let slot = usize::try_from(slot).ok()?;
