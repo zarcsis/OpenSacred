@@ -949,206 +949,279 @@ pub(crate) fn resolve(
     (attackers, mut targets): (Query<StrikerData>, Query<TargetData, Without<Dies>>),
 ) {
     for hit in hits.read() {
-        let (attacker_health, guards) = before_hit(hit, &targets, &guarding, followers.as_deref());
-        let (
-            Ok((
-                combat,
-                hero,
-                mind,
-                from,
-                (ranked, follower, holding, arms, saddle),
-                (making, makes),
-            )),
-            Ok((
-                mut health,
-                defender,
-                at,
-                worth,
-                hero_hit,
-                rank,
-                (
-                    immortal,
-                    victim,
-                    guarded,
-                    struck_arms,
-                    seat,
-                    (downed, knock_marks, clip, hero_defends, knock_held),
-                    (followed, rises, talks, on_death, undead_marked),
-                ),
-            )),
-        ) = (attackers.get(hit.attacker), targets.get_mut(hit.target))
-        else {
-            debug!(
-                "fight: {} hits {} ({:.1}), which takes no damage yet",
-                hit.attacker, hit.target, hit.share
-            );
-            continue;
-        };
-        if health.current == 0 {
-            continue;
-        }
-        let strike = Strike {
+        apply_hit(
+            &mut commands,
             hit,
-            striker: Striker {
-                combat,
-                hero,
-                mind,
-                from: from.translation(),
-                facing: from.rotation() * Vec3::X,
-                ranked,
-                follower,
-                holding,
-                arms,
-                saddle,
-                level: mind.map_or(experience.level, |mind| mind.level),
-                alive: attacker_health.is_some_and(|(current, _)| current > 0),
-                art: making
-                    .map(|making| making.art)
-                    .or(makes.map(crate::creature_arts::Makes::art)),
-            },
-            struck: StruckOne {
-                combat: defender,
-                at: at.translation(),
-                worth,
-                hero: hero_hit,
-                rank,
-                immortal,
-                mind: victim,
-                holding: guarded,
-                arms: struck_arms,
-                seat,
-                downed: downed.is_some(),
-                knock_marks: knock_marks.copied().unwrap_or_default(),
-                clip,
-                defends: hero_defends.is_some_and(|defends| defends.on),
-                knock_held,
-                followed,
-                rises,
-                talks,
-                functions: on_death.is_some_and(|on_death| on_death.0.holds()),
-                undead_marked,
-                level: health.level,
-            },
-            side: match (hero, hero_hit) {
-                (true, false) => Some(Side::Attacker),
-                (false, true) => Some(Side::Defender),
-                _ => None,
-            },
-            refused: refuses(
-                hit,
-                hero.then_some(holding).flatten(),
-                quest_weapons.get(hit.target).ok(),
+            (&mut kills, &mut signs, &mut statistics),
+            &around,
+            (
+                &mut dice,
+                &mut experience,
+                pack.as_deref_mut(),
                 sets.as_deref(),
+                followers.as_deref(),
             ),
-        };
-        if !enters(&strike, &around) || !reaches(&mut commands, &strike, &around, &mut dice) {
-            continue;
-        }
-        let unharmed = mark_to_rise(&mut commands, &strike);
-        let (striking, defending) = records(&strike, &around);
-        // The striker's stored attributes, by which its items' rare effects grow (`0x568C40`).
-        let striker_attributes = striking.attributes;
-        let (attacker, defender, blow) =
-            weigh(&strike, (striking, defending), &around, pack.as_deref());
-        let undead_marked = mark_undead(&mut commands, &strike, around.hero_arts.as_deref());
-        let landed = land(&strike, (&attacker, &defender, blow), &mut dice.0);
-        let rolls = wound_rolls(&strike, &around);
-        let Some(landed) = landed else {
-            if !hit.object {
-                signs.blows.write(crate::sfx::Blow::Target {
-                    striker: hit.attacker,
-                    target: hit.target,
-                    weapon: hit.weapon,
-                    landed: false,
-                    physical: false,
-                });
-            }
-            debug!("fight: {} misses {}", hit.attacker, hit.target);
-            signs.struck.write(Struck {
-                target: hit.target,
-                attacker: Some(hit.attacker),
-                damage: 0,
-                health: health.current,
-                most: health.most,
-                shooter: shooter(hit),
-                through: None,
-            });
-            wound(
-                &mut commands,
-                (hit.target, hit.attacker),
-                0,
-                rolls,
-                &mut dice.0,
-            );
-            if let Some(blow) = set_blow(&strike, &around) {
-                signs.set_blows.write(blow);
-            }
-            continue;
-        };
-        carry(
-            &mut commands,
-            &strike,
-            &landed,
-            (pack.as_deref_mut(), &mut signs.sounds),
-            &mut dice.0,
+            (&mut lusts, &guarding, &quest_weapons),
+            (&attackers, &mut targets),
         );
-        let damage = damage_of(
-            &mut commands,
-            &strike,
-            (&landed, health.most),
-            (&around, &mut lusts),
-            &mut signs.remarks,
+    }
+}
+
+/// Resolves a single [`Hit`] synchronously through the same pipeline as [`resolve`] and returns
+/// the post-resistance health taken (0 when ignored, refused, or missed): used by
+/// `trample::pass` (`0x4EA3F0`, `0x597B0C`) so each trample strike deducts its actual damage
+/// inline before the next target in the pass.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub(crate) fn resolve_one(
+    In(hit): In<Hit>,
+    mut commands: Commands,
+    (mut kills, mut signs, mut statistics): (MessageWriter<Kill>, Signs, Statistics),
+    around: Around,
+    (mut dice, mut experience, mut pack, sets, followers): (
+        ResMut<Dice>,
+        ResMut<Experience>,
+        Option<ResMut<crate::pickup::Pack>>,
+        Option<Res<crate::sets::WeaponSets>>,
+        Option<Res<crate::followers::List>>,
+    ),
+    (mut lusts, guarding, quest_weapons): (
+        Query<&mut Bloodlust>,
+        Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
+        Query<&QuestWeapon>,
+    ),
+    (attackers, mut targets): (Query<StrikerData>, Query<TargetData, Without<Dies>>),
+) -> u32 {
+    apply_hit(
+        &mut commands,
+        &hit,
+        (&mut kills, &mut signs, &mut statistics),
+        &around,
+        (
+            &mut dice,
+            &mut experience,
+            pack.as_deref_mut(),
+            sets.as_deref(),
+            followers.as_deref(),
+        ),
+        (&mut lusts, &guarding, &quest_weapons),
+        (&attackers, &mut targets),
+    )
+}
+
+/// Resolves `hit` against the world's queries and returns the health taken (`take_health`), or `0`
+/// if ignored, refused, or missed.
+#[expect(
+    clippy::type_complexity,
+    reason = "shared body of resolve and resolve_one carrying their queries"
+)]
+fn apply_hit(
+    commands: &mut Commands,
+    hit: &Hit,
+    (kills, signs, statistics): (&mut MessageWriter<Kill>, &mut Signs, &mut Statistics),
+    around: &Around,
+    (dice, experience, pack, sets, followers): (
+        &mut Dice,
+        &mut Experience,
+        Option<&mut crate::pickup::Pack>,
+        Option<&crate::sets::WeaponSets>,
+        Option<&crate::followers::List>,
+    ),
+    (lusts, guarding, quest_weapons): (
+        &mut Query<&mut Bloodlust>,
+        &Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
+        &Query<&QuestWeapon>,
+    ),
+    (attackers, targets): (&Query<StrikerData>, &mut Query<TargetData, Without<Dies>>),
+) -> u32 {
+    let (attacker_health, guards) = before_hit(hit, targets, guarding, followers);
+    let (
+        Ok((combat, hero, mind, from, (ranked, follower, holding, arms, saddle), (making, makes))),
+        Ok((
+            mut health,
+            defender,
+            at,
+            worth,
+            hero_hit,
+            rank,
+            (
+                immortal,
+                victim,
+                guarded,
+                struck_arms,
+                seat,
+                (downed, knock_marks, clip, hero_defends, knock_held),
+                (followed, rises, talks, on_death, undead_marked),
+            ),
+        )),
+    ) = (attackers.get(hit.attacker), targets.get_mut(hit.target))
+    else {
+        debug!(
+            "fight: {} hits {} ({:.1}), which takes no damage yet",
+            hit.attacker, hit.target, hit.share
         );
-        let health_before = health.current;
-        let rare = rare_of(&strike, striker_attributes, &around);
-        let (damage, thrown_off) = rare_effects(
-            &mut commands,
-            &strike,
-            (damage, &rare, attacker_health),
-            &mut health,
-            (&around, &mut dice.0),
-            (&mut signs.piles, &mut signs.sounds),
-        );
-        // The weapon hit or parry sound at the target (`0x5320B2`) reflects the final damage after
-        // Shaddar's ward (`damage_of`) and knock-down immunity (`0x56E38D`, `rare_effects`);
-        // `0x56DF95` truncates the physical part via `floor(c_0)` before `0x5320E0` tests `> 0`.
+        return 0;
+    };
+    if health.current == 0 {
+        return 0;
+    }
+    let strike = Strike {
+        hit,
+        striker: Striker {
+            combat,
+            hero,
+            mind,
+            from: from.translation(),
+            facing: from.rotation() * Vec3::X,
+            ranked,
+            follower,
+            holding,
+            arms,
+            saddle,
+            level: mind.map_or(experience.level, |mind| mind.level),
+            alive: attacker_health.is_some_and(|(current, _)| current > 0),
+            art: making
+                .map(|making| making.art)
+                .or(makes.map(crate::creature_arts::Makes::art)),
+        },
+        struck: StruckOne {
+            combat: defender,
+            at: at.translation(),
+            worth,
+            hero: hero_hit,
+            rank,
+            immortal,
+            mind: victim,
+            holding: guarded,
+            arms: struck_arms,
+            seat,
+            downed: downed.is_some(),
+            knock_marks: knock_marks.copied().unwrap_or_default(),
+            clip,
+            defends: hero_defends.is_some_and(|defends| defends.on),
+            knock_held,
+            followed,
+            rises,
+            talks,
+            functions: on_death.is_some_and(|on_death| on_death.0.holds()),
+            undead_marked,
+            level: health.level,
+        },
+        side: match (hero, hero_hit) {
+            (true, false) => Some(Side::Attacker),
+            (false, true) => Some(Side::Defender),
+            _ => None,
+        },
+        refused: refuses(
+            hit,
+            hero.then_some(holding).flatten(),
+            quest_weapons.get(hit.target).ok(),
+            sets,
+        ),
+    };
+    if !enters(&strike, around) || !reaches(commands, &strike, around, dice) {
+        return 0;
+    }
+    let unharmed = mark_to_rise(commands, &strike);
+    let (striking, defending) = records(&strike, around);
+    // The striker's stored attributes, by which its items' rare effects grow (`0x568C40`).
+    let striker_attributes = striking.attributes;
+    let (attacker, defender, blow) = weigh(&strike, (striking, defending), around, pack.as_deref());
+    let undead_marked = mark_undead(commands, &strike, around.hero_arts.as_deref());
+    let landed = land(&strike, (&attacker, &defender, blow), &mut dice.0);
+    let rolls = wound_rolls(&strike, around);
+    let Some(landed) = landed else {
         if !hit.object {
             signs.blows.write(crate::sfx::Blow::Target {
                 striker: hit.attacker,
                 target: hit.target,
                 weapon: hit.weapon,
-                landed: damage > 0,
-                physical: landed.through[0] >= 1.0,
+                landed: false,
+                physical: false,
             });
         }
-        let damage = take_health(
-            &mut commands,
-            &strike,
-            (damage, unharmed, thrown_off, &rare),
-            (&mut health, &guards),
-            (&around, &mut dice.0),
-            &mut signs.sounds,
-        );
-        show(
-            &mut commands,
-            &strike,
-            (&landed, damage, rolls),
-            (&health, health_before),
-            (&around, &mut dice.0),
-            &mut signs,
-        );
-        if health.current == 0 {
-            death(
-                &mut commands,
-                &strike,
-                (&landed, damage, undead_marked),
-                (&health, &attacker, striker_attributes),
-                (&around, &attackers),
-                (&mut dice, &mut experience),
-                (&mut kills, &mut statistics),
-            );
+        debug!("fight: {} misses {}", hit.attacker, hit.target);
+        signs.struck.write(Struck {
+            target: hit.target,
+            attacker: Some(hit.attacker),
+            damage: 0,
+            health: health.current,
+            most: health.most,
+            shooter: shooter(hit),
+            through: None,
+        });
+        wound(commands, (hit.target, hit.attacker), 0, rolls, &mut dice.0);
+        if let Some(blow) = set_blow(&strike, around) {
+            signs.set_blows.write(blow);
         }
+        return 0;
+    };
+    carry(
+        commands,
+        &strike,
+        &landed,
+        (pack, &mut signs.sounds),
+        &mut dice.0,
+    );
+    let damage = damage_of(
+        commands,
+        &strike,
+        (&landed, health.most),
+        (around, lusts),
+        &mut signs.remarks,
+    );
+    let health_before = health.current;
+    let rare = rare_of(&strike, striker_attributes, around);
+    let (damage, thrown_off) = rare_effects(
+        commands,
+        &strike,
+        (damage, &rare, attacker_health),
+        &mut health,
+        (around, &mut dice.0),
+        (&mut signs.piles, &mut signs.sounds),
+    );
+    // The weapon hit or parry sound at the target (`0x5320B2`) reflects the final damage after
+    // Shaddar's ward (`damage_of`) and knock-down immunity (`0x56E38D`, `rare_effects`);
+    // `0x56DF95` truncates the physical part via `floor(c_0)` before `0x5320E0` tests `> 0`.
+    if !hit.object {
+        signs.blows.write(crate::sfx::Blow::Target {
+            striker: hit.attacker,
+            target: hit.target,
+            weapon: hit.weapon,
+            landed: damage > 0,
+            physical: landed.through[0] >= 1.0,
+        });
     }
+    let damage = take_health(
+        commands,
+        &strike,
+        (damage, unharmed, thrown_off, &rare),
+        (&mut health, &guards),
+        (around, &mut dice.0),
+        &mut signs.sounds,
+    );
+    show(
+        commands,
+        &strike,
+        (&landed, damage, rolls),
+        (&health, health_before),
+        (around, &mut dice.0),
+        signs,
+    );
+    if health.current == 0 {
+        death(
+            commands,
+            &strike,
+            (&landed, damage, undead_marked),
+            (&health, &attacker, striker_attributes),
+            (around, attackers),
+            (dice, experience),
+            (kills, statistics),
+        );
+    }
+    damage
 }
 
 /// What a hit reads of its target's query before it takes the target's health: the attacker's
