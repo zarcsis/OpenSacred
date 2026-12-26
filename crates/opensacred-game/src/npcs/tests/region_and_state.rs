@@ -343,7 +343,6 @@ fn set_npc_state_updates_follower_sides_spell_0x67_and_refits_stats() {
         holding: Vec::new(),
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
     let npc = Npc {
         gltf: Handle::default(),

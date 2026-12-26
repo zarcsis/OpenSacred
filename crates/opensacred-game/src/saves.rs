@@ -3912,6 +3912,7 @@ pub(crate) mod tests {
             learnable: [99; 16],
             night: false,
             vision: false,
+            horse_pace: None,
             hardened: opensacred_rules::fight::Hardened::Platinum,
         };
 

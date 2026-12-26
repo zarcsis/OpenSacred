@@ -124,18 +124,24 @@ pub(super) fn on_foot(placement: &mut Placement, slots: &HashMap<String, motions
 /// place, its moves at the horse's speeds by its class's pace, and the horse out of the way
 /// under it, carried ([`carry_riders`]).
 pub(crate) fn seat_rider(world: &mut bevy::prelude::World, rider: Entity, horse: Entity) {
-    let (Some(at), Some(kind), Some(creature)) = (
+    let (Some(at), Some(kind), Some((creature, horse_speeds))) = (
         world.get::<Transform>(horse).copied(),
         world.get::<crate::riding::Horse>(horse).copied(),
-        world.get::<ai::Mind>(horse).map(|mind| mind.creature),
+        world.get::<ai::Mind>(horse).map(|mind| {
+            let live =
+                world.get::<fight::Combat>(horse).is_some() || mind.speed > 0.0 || mind.run > 0.0;
+            (mind.creature, live.then_some([mind.speed, mind.run]))
+        }),
     ) else {
         return;
     };
     let Some(npcs) = world.get_resource::<Npcs>() else {
         return;
     };
-    let pace = npcs.horse_row(kind.class).pace_factor();
-    let speeds = npcs.speeds_of(creature).map(|s| f32::from(s) * pace);
+    let speeds = horse_speeds.unwrap_or_else(|| {
+        let pace = npcs.horse_row(kind.class).pace_factor();
+        npcs.speeds_of(creature).map(|s| f32::from(s) * pace)
+    });
     if let Ok(mut entity) = world.get_entity_mut(horse) {
         let way = entity.take::<crowd::InTheWay>();
         entity.insert((crate::riding::Ridden::by(rider, way), Steered(None)));
@@ -181,12 +187,17 @@ pub(super) fn carry_riders(
         Res<AssetServer>,
     ),
     settings: Option<Res<crate::settings::Settings>>,
-    riders: Query<
+    mut riders: Query<
         (
             Entity,
             &Transform,
             &crate::riding::Seat,
-            (Option<&Walk>, Has<Dies>, Has<GetsOff>),
+            (
+                Option<&mut Walk>,
+                Option<&mut ai::Mind>,
+                Has<Dies>,
+                Has<GetsOff>,
+            ),
             (&Placed, Option<&fight::Health>, &crowd::InTheWay),
         ),
         (Without<hero::Body>, Without<crate::riding::Horse>),
@@ -196,19 +207,23 @@ pub(super) fn carry_riders(
             &mut Transform,
             &mut Steered,
             Option<&crate::riding::Ridden>,
+            Option<&ai::Mind>,
+            Option<&fight::Combat>,
             Has<Dies>,
         ),
         With<crate::riding::Horse>,
     >,
 ) {
-    for (rider, at, seat, (walk, dying, gets_off), (placed, health, way)) in &riders {
+    for (rider, at, seat, (mut walk, mut rider_mind, dying, gets_off), (placed, health, way)) in
+        &mut riders
+    {
         let Some(horse) = seat.ridden() else {
             continue;
         };
         let alive = matches!(horses.get(horse), Ok((.., false)));
         if dying {
             // Its horse let go, back in the way.
-            if let Ok((_, _, Some(ridden), _)) = horses.get(horse) {
+            if let Ok((_, _, Some(ridden), ..)) = horses.get(horse) {
                 let back = ridden.way().copied();
                 let mut entity = commands.entity(horse);
                 entity.remove::<(crate::riding::Ridden, Steered)>();
@@ -233,7 +248,7 @@ pub(super) fn carry_riders(
                 (rider, at, placed, health, way),
                 (
                     horse,
-                    horses.get(horse).ok().and_then(|(_, _, ridden, _)| {
+                    horses.get(horse).ok().and_then(|(_, _, ridden, ..)| {
                         ridden.and_then(crate::riding::Ridden::way).copied()
                     }),
                     off,
@@ -242,10 +257,33 @@ pub(super) fn carry_riders(
             );
             continue;
         }
-        if let Ok((mut transform, mut steered, ..)) = horses.get_mut(horse) {
+        if let Ok((mut transform, mut steered, _, horse_mind, horse_combat, _)) =
+            horses.get_mut(horse)
+        {
+            if let Some(horse_mind) =
+                horse_mind.filter(|m| horse_combat.is_some() || m.speed > 0.0 || m.run > 0.0)
+            {
+                if let Some(mind) = rider_mind.as_deref_mut() {
+                    mind.thinks.speed = horse_mind.speed;
+                    mind.thinks.run = horse_mind.run;
+                }
+                if let Some(walk) = walk.as_deref_mut() {
+                    let next = if walk.runs {
+                        horse_mind.run
+                    } else {
+                        horse_mind.speed
+                    };
+                    if (walk.speed - next).abs() > f32::EPSILON {
+                        walk.speed = next;
+                    }
+                }
+            }
             transform.translation = at.translation;
             transform.rotation = at.rotation;
-            let gait = walk.filter(|walk| walk.moved).map(|walk| walk.runs);
+            let gait = walk
+                .as_deref()
+                .filter(|walk| walk.moved)
+                .map(|walk| walk.runs);
             if steered.0 != gait {
                 steered.0 = gait;
             }
@@ -382,6 +420,7 @@ pub(super) const PLAIN_HEALTH: u32 = 100;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
 
     #[test]
     fn start_bone_npc_dismounts_at_horse_centre_and_blocked_cell_falls_back() {
@@ -394,5 +433,73 @@ mod tests {
         let fallback =
             walkable_dismount_spot(&Heights::default(), None, non_start_bone, horse.translation);
         assert!((fallback.translation - horse.translation).xz().length() < 1e-4);
+    }
+
+    #[test]
+    fn carry_riders_updates_mounted_npc_speeds_from_live_horse_mind() {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ));
+        let world = app.world_mut();
+        world.insert_resource(Npcs::bare(&[]));
+        let streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+            shadows: None,
+        }));
+        world.insert_resource(streamer);
+        world.insert_resource(Heights::default());
+        world.insert_resource(buildings::Buildings::default());
+        let mut horse_mind = ai::Mind::new(
+            Vec3::ZERO,
+            1,
+            (false, false),
+            None,
+            [110.0, 220.0],
+            (261, 4),
+        );
+        horse_mind.speed = 110.0;
+        horse_mind.run = 220.0;
+        let horse = world
+            .spawn((
+                Transform::default(),
+                crate::riding::Horse { class: 1 },
+                Steered::default(),
+                horse_mind,
+            ))
+            .id();
+        let rider = world
+            .spawn((
+                Transform::default(),
+                ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (256, 2)),
+                Walk::run(Vec3::new(300.0, 0.0, 0.0), None, 300.0),
+                Placed {
+                    at: (0, 0),
+                    source: Source::Filled(Box::default()),
+                },
+                crowd::InTheWay::of(0, 0, None),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [150.0, 300.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world.run_system_once(carry_riders).unwrap();
+        let mind = world.get::<ai::Mind>(rider).unwrap();
+        assert_eq!(mind.thinks.speed, 110.0);
+        assert_eq!(mind.thinks.run, 220.0);
+        assert_eq!(world.get::<Walk>(rider).unwrap().speed, 220.0);
     }
 }

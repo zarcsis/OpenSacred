@@ -81,13 +81,15 @@ pub struct PutBridle(pub u32);
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owned(pub Option<Entity>);
 
-/// What a horse's description tells (`0x55C9F0`, #2301): the horse's class and level, its row
-/// of the horse data, the prices' floats and the balance's `HorseOverrideTime`, and the local
-/// hero's level, riding skill (22) and resistances as the fight takes them (`+0x66` times
-/// `+0xD6`), and, while the horse holds the effect 24, the trample's seconds left and what is
-/// left of its damage in all (the effect's `+0x18` and `+0x4`).
+/// What a horse's description tells (`0x55C9F0`, #2301): the horse's class, level and computed
+/// pace (`0x585070`, stats `+0x40`), its row of the horse data, the prices' floats and the
+/// balance's `HorseOverrideTime`, and the local hero's level, riding skill (22) and resistances
+/// as the fight takes them (`+0x66` times `+0xD6`), and, while the horse holds the effect 24,
+/// the trample's seconds left and what is left of its damage in all (the effect's `+0x18` and
+/// `+0x4`).
 pub(crate) struct Described<'a> {
     pub horse: (u8, u32),
+    pub pace: u32,
     pub data: (&'a horses::Row, &'a horses::Prices, f32),
     pub hero: (u32, u32, [f32; 4]),
     pub running: Option<(f32, f32)>,
@@ -98,8 +100,8 @@ pub(crate) struct Described<'a> {
 const RESISTANCE_IMAGES: [u32; 4] = [0xD1, 0xD2, 0xD3, 0xD4];
 
 /// The horse's description (`0x55C9F0`, the format `0x95692C`): its class's name (the text
-/// `9069 + class`), its price ([`horses::Prices::price`]), its level, its pace (the horse data's
-/// `w0`, the stats' `+0x40`), the trample's seconds, damage and regeneration of the hero on it
+/// `9069 + class`), its price ([`horses::Prices::price`]), its level, its computed pace (the
+/// stats' `+0x40`, `0x585070`), the trample's seconds, damage and regeneration of the hero on it
 /// ([`horses::trample`]), the health bonus ([`horses::health_bonus`]), the hero's resistances by
 /// their images, and the riding skill it needs, each number truncated. While the horse tramples
 /// (it holds the effect 24), the other format (`0x956A24`) tells after the trample's seconds
@@ -117,6 +119,7 @@ pub(crate) fn description(
     };
     let Described {
         horse: (class, level),
+        pace,
         data: (row, prices, time),
         hero: (hero_level, skill, resistances),
         running,
@@ -135,7 +138,7 @@ pub(crate) fn description(
         format!("{}: {class_name}", text(CLASS_LABEL)),
         format!("{}: {}", text(PRICE_LABEL), prices.price(class, level)),
         format!("{}: {level}", text(LEVEL_LABEL)),
-        format!("{}: {}", text(PACE_LABEL), row.pace),
+        format!("{}: {pace}", text(PACE_LABEL)),
         format!(
             "{}: {}s{seconds_left}",
             text("UI_TT_OVERRIDETIME"),
@@ -192,6 +195,7 @@ pub(crate) struct HorseSheet<'w, 's> {
         (
             &'static Horse,
             &'static crate::ai::Mind,
+            Option<&'static crate::fight::Combat>,
             Option<&'static crate::trample::Trampling>,
         ),
     >,
@@ -222,12 +226,13 @@ impl HorseSheet<'_, '_> {
         horse: Entity,
         texts: Option<&crate::lines::Texts>,
     ) -> Option<Vec<crate::tooltip::Line>> {
-        let (kind, mind, trampling) = self.horses.get(horse).ok()?;
+        let (kind, mind, combat, trampling) = self.horses.get(horse).ok()?;
         let row = self
             .npcs
             .as_deref()
             .map(|npcs| npcs.horse_row(kind.class))
             .unwrap_or_default();
+        let pace = combat.map_or(row.pace, |combat| truncated(combat.0.pace));
         let balance = self
             .data
             .as_deref()
@@ -253,6 +258,7 @@ impl HorseSheet<'_, '_> {
             texts,
             &Described {
                 horse: (kind.class, mind.level),
+                pace,
                 data: (&row, &prices, time),
                 hero: (self.experience.0.level, skill, resistances),
                 running: trampling.map(|trampling| (trampling.left, trampling.value)),
@@ -345,7 +351,7 @@ const RIDING_LABEL: &str = "9421";
     clippy::cast_sign_loss,
     reason = "a value of a description, whole and within a u32"
 )]
-fn truncated(x: f32) -> u32 {
+pub(crate) fn truncated(x: f32) -> u32 {
     x.max(0.0) as u32
 }
 
@@ -1033,15 +1039,14 @@ const FOLLOWS_BY: f32 = 10.0;
 
 /// Seats a hero whose mount has played on its horse (`0x53A170` sub-state 4): the hero takes the horse's place
 /// and heading, the horse, held out of the way since the clip's start ([`hold`]), becomes the
-/// hero's own ([`own`]), and the hero goes at the horse's speeds, its `Creature.pak` walk and run
-/// times its class's pace (the horse data's first word) times the game's speed (`0x4F75F0`),
-/// playing its ride (`0x5467A0`).
+/// hero's own ([`own`]), and the hero goes at the horse's live speeds (`hero::run`), playing its
+/// ride (`0x5467A0`).
 fn mount(
     mut commands: Commands,
     time: Res<Time>,
     (npcs, speed, clips): (Option<Res<Npcs>>, Res<GameSpeed>, Option<Res<Clips>>),
     mut heroes: Query<(Entity, &mut Transform, &mut Seat), Without<Horse>>,
-    horses: Query<(&Transform, &Horse, &Mind), Without<Dies>>,
+    horses: Query<(&Transform, &Horse, &Mind, Option<&crate::fight::Combat>), Without<Dies>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let Some(npcs) = npcs else {
@@ -1056,14 +1061,16 @@ fn mount(
             *seat = Seat::Mounting { horse, left };
             continue;
         }
-        let Ok((at, class, mind)) = horses.get(horse) else {
+        let Ok((at, class, mind, combat)) = horses.get(horse) else {
             commands.entity(me).remove::<Seat>();
             continue;
         };
-        let pace = npcs.horse_row(class.class).pace_factor();
-        let speeds = npcs
-            .speeds_of(mind.creature)
-            .map(|s| f32::from(s) * pace * speed.0);
+        let speeds = if combat.is_some() || mind.speed > 0.0 || mind.run > 0.0 {
+            [mind.speed, mind.run]
+        } else {
+            let pace = npcs.horse_row(class.class).pace_factor();
+            npcs.speeds_of(mind.creature).map(|s| f32::from(s) * pace)
+        };
         transform.translation = at.translation;
         transform.rotation = at.rotation;
         *seat = Seat::Riding {
@@ -2037,6 +2044,7 @@ mod tests {
         let prices = horses::Prices::default();
         let described = |running| Described {
             horse: (1, 1),
+            pace: row.pace,
             data: (&row, &prices, crate::trample::OVERRIDE_TIME),
             hero: (1, 0, [0.0; 4]),
             running,
@@ -2511,5 +2519,131 @@ mod tests {
             (*point - placed_horse).xz().length() < 100.0,
             "mount point {point:?} must use fresh post-teleport transform {placed_horse:?}, not stale {very_far:?}"
         );
+    }
+
+    #[test]
+    fn ridden_horse_live_pace_and_game_speed_drive_hero_run_description_and_stable_sheet() {
+        // docs/re/horses.md, "The price and the horse data", "The horse window",
+        // "The control and the gait" (`0x579A31`, `0x585070`, `0x4F75F0`, `0x6BD3F0`).
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_rules::fight::{Base, Combat, Effect, Holds, Rules, effects};
+
+        let rules = Rules::default();
+        let base = Base {
+            id: 550,
+            attributes: [15; 6],
+            horse_pace: Some(200),
+            ..Base::default()
+        };
+        let fast_combat = opensacred_rules::fight::combat(&base, 1, Holds::default(), &[], &rules);
+        assert_eq!(fast_combat.pace, 200.0);
+        let slow_combat = opensacred_rules::fight::combat_with(
+            &base,
+            1,
+            Holds::default(),
+            &[],
+            &[Effect {
+                id: effects::SLOWS,
+                whole: 60,
+                value: 0.0,
+                art: 0,
+                level: 0,
+            }],
+            &rules,
+        );
+        assert_eq!(slow_combat.pace, 140.0);
+
+        let step_distance = |combat: Combat, game_speed: f32| {
+            let mut world = World::new();
+            let mut time = Time::<()>::default();
+            time.advance_by(Duration::from_millis(100));
+            world.insert_resource(time);
+            world.init_resource::<crate::frame::WorldTick>();
+            world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+            world.insert_resource(crate::terrain::Heights::row(&[0x40; 16]));
+            world.init_resource::<crate::crowd::Crowd>();
+            world.init_resource::<crate::crowd::Nearest>();
+            world.insert_resource(GameSpeed(game_speed));
+            world.init_resource::<crate::doors::ClosedDoors>();
+            let mut horse_mind = Mind::new(
+                Vec3::ZERO,
+                1,
+                (false, false),
+                None,
+                [100.0 * combat.pace_factor(), 200.0 * combat.pace_factor()],
+                (550, 4),
+            );
+            horse_mind.speed = 100.0 * combat.pace_factor();
+            horse_mind.run = 200.0 * combat.pace_factor();
+            let horse = world
+                .spawn((Horse { class: 5 }, horse_mind, crate::fight::Combat(combat)))
+                .id();
+            let mut body = Body::standing();
+            body.send_onto(crate::iso::ground(14.5, 0.5), None);
+            let start = crate::iso::ground(1.5, 0.5);
+            let me = world
+                .spawn((
+                    Transform::from_translation(start),
+                    body,
+                    Seat::Riding {
+                        horse,
+                        speeds: [999.0, 999.0],
+                        offset: Vec3::ZERO,
+                    },
+                ))
+                .id();
+            world.run_system_once(hero::run).unwrap();
+            (world.get::<Transform>(me).unwrap().translation - start)
+                .xz()
+                .length()
+        };
+
+        // Live horse pace (200 -> 140) and live `GameSpeed` (1.0 -> 2.0) drive `hero::run`.
+        let normal = step_distance(fast_combat, 1.0);
+        let double_speed = step_distance(fast_combat, 2.0);
+        let slowed = step_distance(slow_combat, 1.0);
+        assert!(
+            (double_speed - normal * 2.0).abs() < 1e-2,
+            "normal={normal} double_speed={double_speed}"
+        );
+        assert!(
+            (slowed - normal * (140.0 / 200.0)).abs() < 1e-2,
+            "normal={normal} slowed={slowed}"
+        );
+
+        // Both `HorseSheet::lines` (`0x55C9F0`) and `stables::opened` (`0x6BD3F0`) show the
+        // horse's live computed `Combat.pace` (`140`), not static `row.pace` (`200`).
+        let mut world = World::new();
+        world.init_resource::<crate::fight::Experience>();
+        world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+        world.insert_resource(crate::pickup::Pack::default());
+        world.insert_resource(Owned::default());
+        let horse = world
+            .spawn((
+                Transform::default(),
+                Horse { class: 5 },
+                Mind::new(
+                    Vec3::ZERO,
+                    1,
+                    (false, false),
+                    None,
+                    [140.0, 280.0],
+                    (550, 4),
+                ),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::fight::Combat(slow_combat),
+            ))
+            .id();
+        let lines = world
+            .run_system_once(move |sheet: HorseSheet| sheet.lines(horse, None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(text(&lines[3]), format!("{PACE_LABEL}: 140"));
+        let window = crate::stables::opened(&mut world, Some(horse), None);
+        assert_eq!(window.sheet_pace(), Some(140));
     }
 }

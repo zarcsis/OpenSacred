@@ -74,7 +74,6 @@ fn effect_15_time_factor_scales_npc_walk_clip_once_not_squared() {
         holding: Vec::new(),
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
     let rules = fight::Rules::default();
     let mut combat = arms.fight(1, &rules).0;
@@ -182,6 +181,20 @@ fn horse_spawn_and_refit_keep_balance_horse_class_pace() {
     assert!((npc.pace() - 1.60).abs() < 1e-6);
     assert!((mind.speed - 80.0 * 1.60).abs() < 1e-3);
     assert!((mind.run - 200.0 * 1.60).abs() < 1e-3);
+
+    // Slow effect subtracts from the horse's `w0` pace rather than being overwritten.
+    let slow = [Effect {
+        id: opensacred_rules::fight::effects::SLOWS,
+        whole: 30,
+        value: 0.0,
+        art: 0,
+        level: 0,
+    }];
+    refit(&arms, 1, &rules, &slow, (&mut mind, &mut combat, &mut npc));
+    assert!((combat.0.pace - 130.0).abs() < 1e-6);
+    assert!((npc.pace() - 1.30).abs() < 1e-6);
+    assert!((mind.speed - 80.0 * 1.30).abs() < 1e-3);
+    assert!((mind.run - 200.0 * 1.30).abs() < 1e-3);
 }
 
 #[test]
@@ -256,7 +269,6 @@ fn dismount_preserves_pace_and_rearm_preserves_effect_15_time_factor() {
         holding: Vec::new(),
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
     let initial = arms.fight(1, &fight::Rules::default()).0;
     let mut effects = crate::effects::Effects::default();
@@ -347,7 +359,6 @@ fn minimummy_dagger_rearm_collapses_most_damage_into_chosen_kind() {
         holding: Vec::new(),
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
     let initial = arms.fight(20, &fight::Rules::default()).0;
     let npc_entity = app

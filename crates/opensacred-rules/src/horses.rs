@@ -239,8 +239,9 @@ fn single(x: f64) -> f32 {
     x as f32
 }
 
-/// A horse's size, its rider's in the reach of a strike from the saddle (`0x4DBC60`, the mean of
-/// the two sizes; docs/re/horses.md, "Fighting from horseback").
+/// A horse's size (`0x4DBC60`, `0x59745A`; docs/re/horses.md, "Fighting from horseback"), used
+/// where the horse entity itself is passed (such as trample); melee reach from horseback uses the
+/// rider's own size.
 pub const SIZE: u32 = 130;
 
 /// How far the trample knocks a creature back (the creature event 3's 50 and its `+0x24D`,

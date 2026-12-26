@@ -675,8 +675,8 @@ fn engage(
         // The class of what it holds and its hits' share of a strike (`0x4EA1F0`, `0x4EA3F0`).
         let class = holding.map_or(0, |holding| holding.0.class);
         let share = holding.map_or(1.0, |holding| holding.0.share());
-        // From the saddle it strikes as its horse's size reaches (#2302), by its own clip
-        // (docs/re/horses.md, "Fighting from horseback").
+        // From the saddle it strikes by its own clip (`0x5467A0`; docs/re/horses.md,
+        // "Fighting from horseback").
         let riding = seat.is_some_and(|seat| seat.ridden().is_some());
         // The type of the horse it rides, which a shot's turn of it reads.
         let mount = seat
@@ -684,13 +684,10 @@ fn engage(
             .and_then(|horse| targets.get(horse).ok())
             .and_then(|(_, _, mind, _)| mind)
             .map_or(0, |mind| mind.creature);
-        // The reach of the hero and its target, by their sizes (`0x4DBC60`, #642).
+        // The reach of the hero and its target, by their own sizes (`0x4DBC60`, #642;
+        // docs/re/horses.md, "Fighting from horseback").
         let reach = minds::reach(
-            if riding {
-                opensacred_rules::horses::SIZE
-            } else {
-                size.map_or(minds::SIZE, |size| size.0)
-            },
+            size.map_or(minds::SIZE, |size| size.0),
             target
                 .and_then(|(_, _, mind, _)| mind)
                 .map_or(minds::SIZE, |mind| mind.size()),

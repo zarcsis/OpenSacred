@@ -113,6 +113,12 @@ pub struct Base {
     /// is one.
     #[serde(skip)]
     pub vision: bool,
+    /// For a horse (`Creature.pak` class 4, `0x579A31`–`0x579AD1`), its class's pace (`w0` of
+    /// `Balance.bin`'s tail table 4, [`crate::horses::Row::pace`]), which seeds `+0x40` in
+    /// [`combat_with`] and selects [`bounded_horse_pace`]. Not saved: a horse's base is built
+    /// from the tables on spawn, and no hero is a horse.
+    #[serde(skip)]
+    pub horse_pace: Option<u32>,
     /// How the difficulty hardens its creature, hostile to the hero ([`Rules::hardened`]).
     #[serde(default)]
     pub hardened: Hardened,
@@ -159,6 +165,7 @@ impl Base {
             learnable: creature.skills_extra,
             night: false,
             vision: false,
+            horse_pace: None,
             hardened: Hardened::No,
         }
     }
@@ -446,6 +453,7 @@ mod tests {
             learnable: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
             night: false,
             vision: false,
+            horse_pace: None,
             hardened: Hardened::No,
         };
         let mut saved = Base {
@@ -462,6 +470,7 @@ mod tests {
             learnable: [99; 16],
             night: true,
             vision: false,
+            horse_pace: None,
             hardened: Hardened::Platinum,
         };
 

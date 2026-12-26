@@ -2162,7 +2162,6 @@ fn a_save_keeps_a_follower_lying_to_rise_with_the_time_it_has_lain() {
             holding: Vec::new(),
             worn: Vec::new(),
             mounted: false,
-            horse_pace: None,
         };
         let at = Transform::from_xyz(1_000.0, 0.0, 1_000.0);
         let entity = world
@@ -3478,7 +3477,6 @@ fn a_disarmed_creature_throws_down_its_right_hands_weapon_first() {
         holding: vec![held(3001, Hand::Left), held(3002, Hand::Right)],
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
     let mut world = bevy::prelude::World::new();
     let living = world.spawn((arms(), GlobalTransform::default())).id();
@@ -3535,7 +3533,6 @@ fn a_skeleton_warrior_lets_its_lost_arms_item_go_and_keeps_the_others() {
                 holding: vec![held(3001, Hand::Left), held(3002, Hand::Right)],
                 worn: Vec::new(),
                 mounted: false,
-                horse_pace: None,
             },
             GlobalTransform::default(),
             Dies::default(),
@@ -3582,7 +3579,6 @@ fn an_undead_made_again_wears_what_it_wore_and_none_of_its_types() {
         holding: Vec::new(),
         worn,
         mounted: false,
-        horse_pace: None,
     };
     let mut world = bevy::prelude::World::new();
     let old = world
@@ -4927,7 +4923,6 @@ fn ranked(world: &mut bevy::prelude::World, rank: fight::Rank, unfought: Option<
             holding: Vec::new(),
             worn: Vec::new(),
             mounted: false,
-            horse_pace: None,
         },
         Npc {
             gltf: Handle::default(),
