@@ -2824,6 +2824,7 @@ fn death(
         0.0
     } else {
         killers_bonus(
+            gains.bonus,
             around.hero_arts.as_deref().map_or(0, |arts| arts.kind),
             holding_of,
             attributes_of,
@@ -3449,17 +3450,22 @@ pub fn kill(
 
 /// The shares of a kill's base experience that its killer earns more (`0x57D860`'s bonuses, in
 /// their order): its items' effect 843 ([`items_experience`]), its sets' flag
-/// (`opensacred_rules::set_bonuses::Stats::kill_share`) and its blue potions' of `effects`
-/// (`potions::mentored`).
+/// (`opensacred_rules::set_bonuses::Stats::kill_share`, for [`Bonus::Hero`] alone, never a
+/// follower's master: `0x5347DB`–`0x534828`; docs/re/fight.md, "Who is sent the experience"), and
+/// its blue potions' of `effects` (`potions::mentored`).
 fn killers_bonus(
+    kind: Bonus,
     holder: u32,
     holding: Option<&Holding>,
     attributes: [f32; 6],
     effects: &[opensacred_rules::fight::Effect],
 ) -> f32 {
-    items_experience(holder, holding, attributes)
-        + holding.map_or(0.0, |holding| holding.0.sets.kill_share())
-        + potions::mentored(effects)
+    let set_share = if kind == Bonus::Hero {
+        holding.map_or(0.0, |holding| holding.0.sets.kill_share())
+    } else {
+        0.0
+    };
+    items_experience(holder, holding, attributes) + set_share + potions::mentored(effects)
 }
 
 /// The share of a kill's base experience that the items of the hero of type `holder` and
@@ -3517,7 +3523,7 @@ impl<'a> Slayer<'a> {
             tentacled: tentacled(effects),
             last: false,
             bonus: (
-                killers_bonus(holder, holding, attributes_of(combat), effects),
+                killers_bonus(Bonus::Hero, holder, holding, attributes_of(combat), effects),
                 sets.map_or(0.0, |sets| sets.experience()),
             ),
             sets,
