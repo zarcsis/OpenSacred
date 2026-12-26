@@ -33,10 +33,12 @@ Implemented in `opensacred-game` (`backpack`, `belt`, `drops`, `equipment`, `hel
 Its layout (`0x6C6490`), from the window's corner:
 
 - A tab sheet (`cUI_TabSheet`, `0x729640`) of 640 × 256 with three pages: the items (`cUI_InventoryTab`, `0x6BFFE0`, `UI_TABPAGE_ITEMS`, the text 1155), the spells (`cUI_SpellTab`, `0x6C1720`, `UI_TABPAGE_SPELLS`, 1156) and the combos (`cUI_ComboTab`, `0x6BEFB0`, `UI_TABPAGE_COMBOS`, 1157), the items selected at first.
-- The tabs' buttons (`0x729980`) above the window, at y −20 less the height of the font 2, each as wide as its text and 24, at least 128, on the image 108 (`GUI_main_01` (0, 126)–(94, 168)), each 16 pixels right of the one before.
+- Each tab's control is a `UI_STATIC` (`entry + 0x10`) initialised with image 108 (`GUI_main_01` (0, 126)–(94, 168), 95 × 43) by `0x728E50` and sized by `0x729980` to `(x, −20 − h, max(text_w + 24, 128), h)` where `h` is the height of font 2, with 16 pixels between tabs.
   **Seen**: the tabs at (0, 349) 128 × 19, (144, 349) 167 × 19 and (327, 349) 128 × 19 (docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
-- The tabs' labels (the tab control's draw `0x728800`, `0x728D2A`–`0x728DDD`): every tab has the same image, and its label, its page's text, is drawn twice.
-  First in black at the alpha 128 (`0x80000000`), 2 right of and 3 below its place; then at its place in white (`0xFFFFFFFF`) on the selected page's tab (the control's `+0x84`), else `0xFFF6E6BA` while the pointer is within the tab and `0xFFE6D6AA` otherwise.
+- `cUI_TabControl`'s draw (`0x728800`) does not draw image 108; from each tab's `getAbsoluteRect` `(x, y, w, h)` it draws three `GUI_main_01` pieces at their native 43 px height so the clasps extend 4 px over the window top.
+  It places left cap image 105 (`0x9EF124`, 42 × 43) at `(x, y)`, tiles image 107 (`0x9EF1CC`, 11 × 43) while remaining width `w − 84 > 0`, and places right cap image 106 (`0x9EF178`, 42 × 43) after the last tile.
+- `cUI_TabControl`'s draw (`0x728D2A`–`0x728DF0`) draws each tab's label twice: first a black shadow at alpha 128 (`0x80000000`) at `(x + 2, y + 4)`, then foreground at `(x, y + 1)` in white (`0xFFFFFFFF`) on the selected tab (`+0x84`), `0xFFF6E6BA` while the pointer lies in `[x, x + w] × [y + 1, y + 1 + h]`, and `0xFFE6D6AA` otherwise.
+- `cUI_TabControl`'s input (`0x728350`, `0x7285F9`–`0x72868F`) accepts a left or right mouse press inside `[x, x + w] × [y + 4, y + 4 + h]`, selects that tab's page via `0x729260`, and consumes the press (docs/re/window.md, "The windows' own controls").
   The tab sheets of the combat master's window and of the merchant's are the same control (docs/re/arts.md, "The combat master"; docs/re/trade.md).
 - A tab flashes: the tab sheet passes the interface's messages to its tab control (`cUI_TabSheet`'s `0x729770`, while its own flag 4 holds).
   The tab control's receive (`0x728350`) takes message `0x11` naming a page (the page's name at `+0x30`) and sets its flags on that page's tab (entry `+0x10`; 24-byte entries from `+0x78`, page at `+0x14`), with message `0x12` clearing them.
@@ -48,8 +50,11 @@ Its layout (`0x6C6490`), from the window's corner:
 - The UI event 5 of the sub-kind `0x11` with 1 to 3 selects the page 0 to 2 (`0x6C61C0`; **hypothesis**: keys).
 - The frame of `UI_STATIC` children, all of `GUI_main_03`: ten steps along, each a top-edge piece at its step raised by its first anchor's y so it stands on the window's top (first image 5, last 12, others `rand() / 32767 · 5 + 22`) and a bottom-edge piece at its step and 256 less its first anchor's y (first 3, last 13, others `· 5 + 15`), each step as wide as its bottom piece.
   Then nine pieces of the right edge from height 4 down at 641 less their second anchor's x, each as high as it is (first 32, last 33, others `· 3 + 28`).
-- The sort's button (`cUI_Button2` at `+0x158`) at (−2, 254), 34 × 34, the image 71 (`GUI_main_02` (188, 124), two arrows to the right) with its state clear and 73 ((222, 124), an arrow down) with it set (**seen**: image 71 at a game's start, docs/re/evidence/inventory.md, "The sort button's state, icon and presses"), its tooltip `UI_TOOLTIP_AUTOSORT`, drawn and clicked on the items' page alone.
-  It stands below the window but for its top two rows, and its presses reach not the world, which the button takes (`cUI_Button2`'s input, `0x72B560`), as the statistics window's close button's do out of that window's right edge.
+- The sort's button (`cUI_Button2` at `+0x158`) lies at (−2, 254), 34 × 34, with image 71 (`GUI_main_02` (188, 124), two arrows right) when its state is clear and image 73 ((222, 124), an arrow down) when set, and tooltip `UI_TOOLTIP_AUTOSORT` (`0x6C6490`; **seen**: image 71 at a game's start, docs/re/evidence/inventory.md, "The sort button's state, icon and presses").
+  Its picture and tooltip are drawn on the items' page alone (`0x6C63C0`).
+  It stands below the window except for its top two rows, and `cUI_Inventory3`'s input (`0x6C61C0`) consumes any left press inside its rectangle on every page (`0x6C627B`).
+  On the items' page while shown (`0x729960` is 0 and `+0x10` bit 0 is set), `0x6C61C0` passes that left press to `cUI_Button2` (`0x72B560`, playing `UI_CLICK01` and toggling bit 4) and calls `cInventoryEntry::autoSortItems` (`0x5DB6B0`).
+  On the spells' and combos' pages it skips both and consumes the left press silently, while right presses are not taken on any page.
 - Its tooltip: the window's layout (`0x6C6490` at `0x6C6A1D`) gives the button the text `UI_TOOLTIP_AUTOSORT`, and the window's draw (`0x6C63C0`), with the button shown and rested on a third of a second (`0x7327B0`), shows it (`0x75B390`) in style `0xB`, its top left at the button's corner plus (60, 24), with the border.
   **Seen**: the tooltip stands right of the button, its border 48 pixels right of the button's left (docs/re/evidence/inventory.md, "The sort button's tooltip in a frame").
 - Its click runs `cInventoryEntry::autoSortItems` (`0x5DB6B0`) in the mode of the window's `+0x168` bit 4, which is the button's own flags (`+0x10` of the button embedded at `+0x158`, set to `0x8000005` as the window is made, `0x732550`).
@@ -134,8 +139,12 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 ### Drawing it (`cInventoryEntry_render`, `0x5DC430`)
 
 - Each cell's ground is the image 165 (`GUI_main_04` (64, 192)–(95, 223), 32 × 32) at (x0 + 32 · c, y0 + 32 · r); grids of 1 × 1, 3 × 5 and 3 × 2 and two other modes draw one picture instead (171, 169, 172, 352, 353).
-- Each cell is then tinted at alpha `0x40`: an item's cell blue (`0x3D59AB`); under the held item a free cell where it fits green (`0x3D9140`), an item's cell where it would swap purple (`0x91219E`), and every cell red (`0xFF0000`) where it does not fit (all cells when larger than the grid).
-  Red also tints every cell of an item the hero cannot use (`0x54ABE0`); `0xFFF000` tints cells marked `0x20` and `0xFFFF80` cells marked `0x40`; in shop entries 20 to 23, `0xFFFF00` tints items costing more gold (`0x5BECF0`) than the hero has.
+- Each cell accumulates tint flags in `0x5DC430` and draws one tint at alpha `0x40` in ascending override order: bit `0x01` green (`0x3D9140`), `0x02` blue (`0x3D59AB`), `0x04` red (`0xFF0000`), `0x08` yellow (`0xFFF000`), `0x10` pale yellow (`0xFFFF80`), `(bits & 3) == 3` purple (`0x91219E`), and `0x20` shop yellow (`0xFFFF00`).
+  Occupied cells receive `0x02`, plus `0x04` where the hero cannot use the item (`0x54ABE0`), `0x08` on cells marked `0x20`, and `0x10` on cells marked `0x40`.
+  In shops' entries 20 to 23, usable items whose buy price (`0x5BECF0`, gated on `0x5DEE30` and matching `0x5DEE60(item, 1)` via `0x43C350`) exceeds the hero's gold also receive `0x20`.
+  With a held item whose offset point `(mouse.x − ox, mouse.y − oy)` lies strictly inside `(x0, x0 + 32·W) × (y0, y0 + 32·H)` and whose `w × h` footprint lies inside the grid (`col + w <= W`, `row + h <= H`), `0x5DC430` ORs `0x01` onto the footprint when `0x5DB0D0` allows a fit or swap.
+  Free footprint cells thus turn green and the swapped item's overlapping cells turn purple; when refused (two or more items, or smith query `0xE == 0`), `0x5DC430` ORs `0x04` onto the footprint alone, while overhanging placements for `w <= W` and `h <= H` set no bit.
+  When the held item is larger than the grid (`w > W` or `h > H`) and `(mouse.x − 2·ox, mouse.y − 2·oy)` lies in `[x0, x0 + 32·W] × [y0, y0 + 32·H]`, `0x5DC430` ORs `0x04` onto all `W × H` cells.
   **Seen**: docs/re/evidence/inventory.md, "Unusable gloves red beside a blue heavy crossbow in the grid".
   **Seen**: docs/re/evidence/inventory.md, "Script-placed runes tinted pale olive until moved".
   So the `0x40` tint shows on an item that a script put into the pack until it is moved; the `0x20` tint's items never reach the grid (docs/re/netscript.md, "The log's quest items (10260)").
@@ -185,13 +194,14 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
   With Shift the press takes no item onto the cursor, whichever way it goes.
 - Shift and the right button on a potion (category 9): of the followers in the hero's list `+0x39C` below 99 % of their health, the one of the lowest most health drinks it.
 - The UI event `0x2C` of the sub-kind 2 (from the equipment window) puts the item at the first fit by columns; of the sub-kind 3 (a swap from it) it puts the old item into the cell that the new one left.
-- With the hero dead for good (`0x182EE50`) the clicks go to `0x4246F0` (not read).
+- In hardcore mode (`0x182EE50 != 0`) once the hero's death count in `cStatsManager` (`0x4246F0`, `+0x56F4`) is non-zero, `0x6C0150` (`0x6C01E7`) returns 1 immediately and ignores every click on the items' page.
+  The same guard blocks equipment clicks (`0x6B6B4D`), gold-line drops (`0x6A629E`), weapon-set clicks (`0x6E1E0C`), and starting player trade (`0x617871`).
 
 ## 4. The equipment window (`cUI_Equipment`)
 
 - Its ground is the image 376, `GUI_main_ornament.TGA` 256 × 256 at (0, 0), drawn at an alpha of `0x9F` (`0x6BAC80`).
-- Its frame (`0x6BAC80`): eight pieces of the right edge from height 10 down at 256 less their second anchor's x, each as high as it is, using image 34 where `rand()` / 32767 · 100 is above 40, else `· 2 + 34`.
-  Along the top and bottom, four steps from −1 along: a top-edge piece at the step raised by its first anchor's y (50, 7, 7 and 51, the last 3 further along) and a bottom-edge piece at 256 less its first anchor's y (60, two of `· 5 + 15` and 61, the last 3 back), each step as wide as its bottom piece.
+- Its frame (`0x6BAC80`) lays eight right-edge pieces from y = 10 down at `256 − anchor[2]`, each stepping by its height: image 34 where `⌊rand() · f32(1/32767) · 100⌋ > 40` (59 of 100 values `0..=99`, via `[0x890718]` and `[0x890998]`), else `⌊rand() · f32(1/32767) · 2 + 34⌋` (34 or 35 equally, in the remaining 41 of 100).
+  It also lays four horizontal steps from x = −1, each advancing by its bottom piece's width: top pieces at `−anchor[1]` (50, 7, 7, and 51 shifted +3 right) and bottom pieces at `256 − anchor[1]` (60, two of `⌊rand() · f32(1/32767) · 5 + 15⌋`, and 61 shifted −3 left).
 - At each draw it makes its slots again where the hero's type has changed (`0x6B7700`): the type 1 by `0x6B97D0`, 2 by `0x6B8290`, 3 and 5 by `0x6B88E0`, 4, 6 and 7 by `0x6B9050`, 8 by `0x6B9DA0`, 9 by `0x6BA510`.
 - Each slot is a `cUI_Static2` at the field `+0x15C + 4 · i`, `i` the creature's slot of equipment (docs/re/equipment.md), with the category it takes at `+0x326 + 20 · i`; the slots 12 and 13 (the hands) and 18 (the horse) have none.
 - The window has 32 such fields, to `+0x1D8`: as the hero's type changes, its draw deletes the control of each and sets it 0 before the type's maker fills its own (`0x6B7700`).
@@ -239,7 +249,7 @@ The slots' places in the window, (x, y) of their frames' corners:
 
 - First its classes (the item's virtual `0x38`, `0x5BF810`): the record's bits (`+0x04` bits 0 to 5, 22 and 23; item `+0x11C`) map hero types 1 to 9 to bit 0 Seraphim, 1 Gladiator, 2 Mage, 3 Dark Elf, 4 Wood Elf, 5 Vampiress (types 6 and 7), 22 Dwarf, 23 Daemon.
   No bit, or all of them, allows any class; bit 6 allows none; a class variant (`0x43CA20`) writes the taker's class bit.
-  **Confirmed** on the data: each class's own item of the templates carries its class's bit alone in its record's `+0x04` (the Seraphim's 4007 bit 0, the Gladiator's 4054 bit 1, the Mage's 3219 and 7904 bit 2, the Dark Elf's 7903 bit 3, the Vampiress's 4028 bit 5, the Dwarf's 3018 bit 22), and the other templates' weapons all seven bits.
+  **Confirmed** on the data: in `Weapon.pak` `+0x04`, each class-specific starter item carries its class's bit alone (Seraphim 4007 bit 0, Gladiator 4054 bit 1, Mage 3219 and 7904 bit 2, Dark Elf 7903 bit 3, Vampiress 4028 bit 5, Dwarf 3018 bit 22), while the shared starter weapons and shields (7900, 7901, 7902, 7905, 7906, 7908, 7909) carry all eight hero class bits (`0x00C0003F`).
 - The weapons' kinds (`Weapon.pak +0x1E`): the Dwarf may not use the kinds 4, 7 and 12, the Daemon not 7, and the kind 3 is the Gladiator's and the Dwarf's alone; the Dwarf may not use the bridles (29), and the types 1800 to 1804 are for no hero.
 - The classes' variants (`0x43CA20`), for an item of some classes but not all: loader `0x42FAB0` reads `scripts/Rustungenswitch.txt`, else `bin/Rust.bin`, into groups of pairs of a creature's key and a variant's type (85 groups of 13 pairs at most).
   With flag `0x949908` set (1), it stores on each variant type's record at `+0x74` (which `items.pak` leaves 0) the index of the last group listing it.
@@ -279,7 +289,9 @@ The slots' places in the window, (x, y) of their frames' corners:
 - `0x5D8730` and `0x5D8970` load a half's model (`+4`, `+8`) only for an item and keep the old one when writing 0, but the slot draws a half only while its id names an object (`0x6E29E0`: `0x5D8700`, `0x5FE000`, then `0x5D8D40`), so an emptied half draws nothing (**seen**: docs/re/evidence/inventory.md, "Emptied weapon-set half drawing nothing after a sword throw").
 - An item that a set named while it lay in the world would be taken from the ground by the set's change, as `sdk_EQUIP` takes an item out of the world wherever it lies (`0x5FC8B0` where its `+0x14` bit 2 is clear), and by the hero's save (`0x604690`, docs/re/arts.md, "The Gladiator's", 1013); the draw above leaves no frame in play where a set names one (**hypothesis**: a bar not drawn would).
 - The held item dropped on a set (`0x6E14C0`) tries the half under the cursor first, then the other: success plays `(9, 3)` and selects the set (`0x6E1690`).
-  Failure plays `(9, 4)` where the class refuses or `(9, 7)` where the requirements do and returns 0, after which `0x6E1BC0` (`0x6E1E94`) still calls `0x6E1690` to select the clicked set without playing `(9, 3)`.
+  `0x6E0E30` returns 0 immediately when weapon sets are locked (`0x5D8FD0() != 0`, blocking both take-out and put-in) or when the hero is not alive and acting (`0x549080() == 0`).
+  When both halves fail in `0x6E14C0`, an empty cursor is silent and returns 0, while a non-empty cursor plays `(9, 7)` (`NOTMYITEMLVL`) when `0x54ABE0(id, 0) == 0` and `0x54ABE0(id, 1) != 0`.
+  In every other non-empty-cursor failure (class/kind refusal, locked sets, hero dead or unacting, non-weapon/shield, or structural refusal) `0x6E14C0` plays `(9, 4)` (`NOTMYITEM`), after which `0x6E1BC0` (`0x6E1E94`) still calls `0x6E1690` without `(9, 3)`.
   The slot's left half is half 1, the right hand's, as its model is drawn there (docs/re/interface.md, "The slots' drawing"); the click takes this path only in the bar's edit mode (while the inventory window is open), else it only selects the set.
   With the cursor empty (`0x6E0E30`), the item of the half under the click, else of the other, goes onto the cursor, the left hand's weapon moving into the right hand where the right's goes, the set chosen again, with `(9, 3)`; a set of nothing chooses the set alone.
   With an item held, the item that the put replaces goes onto the cursor; with an item sent from the grid (the taskbar's message 5, below) it goes back into the grid at its first fit (the UI event `0x2C` of the sub-kind 2).
@@ -430,7 +442,9 @@ Then `0x5C5360`'s lines in order, each in the default colour (white) unless name
    Each damage kind is followed by its bonuses' lines (effects 801 and 805 for physical under any condition; 802 to 804 and 806 to 808 for the others only under condition 0 or bit `0x4000`).
    Then non-zero requirements (`INVENTAR_MIN_LEVEL` at `+0x14`, `_FORCE`, `_DEX`, `_CHARISMA`, `_END`), white when met and `0xFFFF0000` when not, and any skill requirement (text 1108 and the skill's name) at its level.
    Then the resistances' line (text 1195 in `0xFF007700`), each non-zero resistance after its icon 209 to 212 in its kind's colour and their sum in brackets, followed by each kind's resistance bonuses (condition bit `0x8000`) and every other bonus in slot order;
-8. with `0x08` the hint of the use in `0xFFAFAFAF`: a potion's effect (the healing ones `POTION_GENERIC_RED_USE` with their share, the others `POTION_<S|M|L>_<colour>_USE` of the black, the blue, the green and the yellow) and the right button's line (1012); a rune's 1010 but of the bit `0x40`; a book's 1011; a bridle's `UI_HORSE_BRIDDLE_USE`;
+8. with `0x08` the hint of the use in `0xFFAFAFAF`: for category 9, `0x43F860(type, share)` (with `share` from virtual query `0x42`) formats `POTION_GENERIC_RED_USE` as `"%s: %d%%"` for healing types 3999, 5056 to 5058, 5140, 5145 and 5171, followed by text 1012;
+   for non-healing potions `0x43F860` returns `POTION_<L|M|S>_<BLACK|BLUE|GREEN|YELLOW>_USE` for 5137/5142/5168, 5138/5143/5169, 5139/5144/5170 and 5141/5146/5172, and 0 for other category-9 types, still followed by text 1012;
+   a rune takes 1010 except with bit `0x40`, a book takes 1011, and a bridle takes `UI_HORSE_BRIDDLE_USE`;
 9. then each socketed item's own lines of the flags `0x30` (its refusal and the bonuses not merged in), after the hint: of the copies that `0x5C4220` merged, so that with its values and requirements cleared its lines are its refusal of the hero's class and its bonus slots that took no other.
 
 **The price** (`0x43C350`): the item's own price `+0x120`, else `0x5D3AB0`'s (its worth times `PricePromille` 1.0, or record `+0x08` without a worth), divided by the place's factor (the product of three floats of the region's entry, `0x61DB50`), gives `B`.
@@ -441,7 +455,8 @@ Script records (`0x475CDA`, `0x4AC8FC`) set only kind 1 (to 100, pacifying the a
 **Seen**: docs/re/evidence/inventory.md, "Sale prices in tooltips at the Seraphim's start".
 
 The bonuses' lines (`0x5C4450`): first the class name in its colour when condition bits 8 to 11 name one (15 is text 1183, white), then in the effect's colour (the damage kind's for 801 to 808, `0xFFD8AB30` for 840 to 868 except 854, else `0xFF449BEA`) the opponent prefix (`"%s %s "` of text 1161 and the opponent name for condition low byte `c`).
-For `c` below 16, the text comes from `0x8EB79C + 40·c` (`0x43D0E0`), the third field of the creature-class records `{index, name[32], text}` starting at `0x8EB7A0`: texts 1184, 1187, 1178, 1196, 1180, 1179, 1185, 1186, 1182, 1181, 1188 and 1189 (`CL_HERO` to `CL_ELF` for 1 to 12), none for 0, 13 (`CL_ALLENEMY`) or text 0 (`CL_HUMAN`, `CL_DRYADE`).
+For `c` below 16, the text comes from `0x8EB79C + 0x28·c` (`0x43D0E0`), the `+0x24` field of entry `c` in the 17-entry creatures' classes table `{u32 index, char name[32], u32 text_id}` starting at `0x8EB778`.
+Classes 1 to 12 (`CL_HERO` to `CL_ELF`) map to texts 1184, 1187, 1178, 1196, 1180, 1179, 1185, 1186, 1182, 1181, 1188 and 1189, with none for 0, 13 (`CL_ALLENEMY`) or text 0 (`CL_HUMAN`, `CL_DRYADE`).
 Above 15, `0x80` maps to `RES_GEG_FERNK` and `0x81` to `RES_GEG_REITER` (**seen**: docs/re/evidence/inventory.md, "Opponent-class bonuses on set piece 4040 and dagger 1712").
 Then by effect `e`, with signed value `v` and attribute name by byte 2 (1090, 1092, 1091, 1093, 1094, 1095 for 1 to 6):
 
@@ -452,7 +467,7 @@ Then by effect `e`, with signed value `v` and attribute name by byte 2 (1090, 10
 - 809 and 810 `+v%` and the attribute's name, the text 1110 and 1074 or 1075;
 - `name: +v` of the texts 1100, 1098, 1090, 1092, 1091, 1093, 1094 and 1095 for 811, 812 and 815 to 820, 1124, 1138, 1137, 1136, 1130, 1132 and 1133 for 840, 844, 845, 849, 853, 859 and 865, and the keys `UI_RARE_MAGIEABWEHR`, `_STONEWALL`, `_SCHOCK`, `_EXORZIST` and `_ALCHEMIE` for 858, 861, 862, 863 and 868;
 - `name: +v%` of 1148, 1149, 1125, 1127, 1128, 1238, 1139, 1140, 1141, 1142, 1129, 1150, 1143, 1151, 1134 and 1135 for 813, 814, 841 to 843, 846 to 848, 850 to 852, 855 to 857, 866 and 867, and `UI_RARE_SCHADEN` for 860;
-- 864 the text 1144 alone; 821 to 839, 854 and 869 to 998 no text.
+- 864 the text 1144 alone; 800, 821 to 839, 854 and 869 to 999 produce no text.
 
 **Seen**: docs/re/evidence/inventory.md, "Item tooltips by kind at the Seraphim's start".
 

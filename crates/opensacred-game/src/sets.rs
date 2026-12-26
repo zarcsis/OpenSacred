@@ -354,6 +354,9 @@ fn choose(
     let (Some(shown), Some(mut sets)) = (shown, sets) else {
         return;
     };
+    // Not followed (#6668): in hardcore mode (0x182EE50) after a death (0x4246F0 != 0), ignore
+    // inventory, equipment, gold-line and weapon-set clicks (0x6C01E7, 0x6B6B4D, 0x6A629E,
+    // 0x6E1E0C).
     let locked = locked.is_some_and(|locked| locked.0);
     let clicked = buttons
         .just_pressed(MouseButton::Left)

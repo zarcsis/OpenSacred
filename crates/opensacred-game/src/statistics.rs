@@ -2733,6 +2733,9 @@ fn drop_gold(
     }
     // Not followed (#6662): clicking the gold line drops no gold while UI_WND_TRADE shows
     // (0x6A6110, 0x75AA30).
+    // Not followed (#6668): in hardcore mode (0x182EE50) after a death (0x4246F0 != 0), ignore
+    // inventory, equipment, gold-line and weapon-set clicks (0x6C01E7, 0x6B6B4D, 0x6A629E,
+    // 0x6E1E0C).
     let amount = opensacred_rules::inventory::gold_to_drop(pack.gold);
     let (Some(tables), Some((transform, body))) = (tables, heroes.iter().next()) else {
         return;

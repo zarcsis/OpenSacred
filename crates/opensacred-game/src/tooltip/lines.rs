@@ -661,8 +661,9 @@ const PER_CENT: [(u32, &str); 16] = [
     (867, "1135"),
 ];
 
-/// The texts of the creatures' classes 1 to 12 that a bonus holds against (`0x8EB79C`, the
-/// records `{index, name, text}` of `CL_HERO` to `CL_ELF`).
+/// The texts of the creatures' classes 1 to 12 that a bonus holds against (`0x8EB778`, the
+/// 17-entry table `{u32 index, char name[32], u32 text_id}` whose `+0x24` text ID `0x43D0E0` reads
+/// at `0x8EB79C + 0x28·c`, `CL_HERO` to `CL_ELF`).
 pub(crate) const OPPONENTS: [&str; 12] = [
     "1184", "1187", "1178", "1196", "1180", "1179", "1185", "1186", "1182", "1181", "1188", "1189",
 ];
@@ -776,9 +777,8 @@ fn bonus_line(bonus: &Bonus, leech: f32, words: &Words) -> Option<Line> {
             crate::game::class_colour(class),
         )),
     }
-    // The opponent by the condition's low byte: a class of creatures of the table at `0x8EB79C`
-    // (`0x43D0E0`), but 0, `CL_ALLENEMY` and the classes of no text; else the ranged ones and
-    // the riders.
+    // The opponent by the condition's low byte: a class of creatures from [`OPPONENTS`] (`0x43D0E0`),
+    // except 0, `CL_ALLENEMY` and classes with no text; else ranged opponents and riders.
     let opponent = match c & 0xFF {
         0x80 => Some("RES_GEG_FERNK"),
         0x81 => Some("RES_GEG_REITER"),

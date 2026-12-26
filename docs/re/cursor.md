@@ -148,7 +148,8 @@ Over a living foe `cEngine_updateWorldCursor` fills a record of 13 words and han
 The drawing, on the original's screen:
 
 - The text is `[level] name - class`, or `[level] name` for a class of no name, in the interface's font 1 (AntiquaSSK, at 19.5 of Bevy's its words are the original's width), white, a champion's light blue `0x87CEFA`, a boss's yellow `0xF2FA6C`.
-  A class's name is the game's text of the string of a number in the client's table `0x8EB79C` (16 entries of 0x28 bytes, the number first): the classes 1 to 13 Heroes, Monsters, NPC, Horses, Undead, Animals, Hirelings, Goblins, Demons, Dragon, Energy Beings, Elves and All, of the numbers 1184, 1187, 1178, 1196, 1180, 1179, 1185, 1186, 1182, 1181, 1188, 1189 and 1183; the classes 0, 14 and 15 have none.
+  A class's name comes from `0x43D0E0(c)`, which for `c < 16` reads the `+0x24` `text_id` field (`0x8EB79C + 0x28·c`) of entry `c` in the 17-entry creatures' classes table `{u32 index, char name[32], u32 text_id}` starting at `0x8EB778`.
+  Classes 1 to 13 map to texts 1184, 1187, 1178, 1196, 1180, 1179, 1185, 1186, 1182, 1181, 1188, 1189 and 1183 (`CL_HERO` through `CL_ALLENEMY`), while classes 0, 14 and 15 hold 0.
 - The text's room `w` is its width and 2, a half wider (`×1.5`, truncated) where narrower than 100 or for the class 10.
   With `n` the kinds of an icon, the panel is `16n + w` wide and its left `x0 = 512 − (16n + w)/2`.
 - Its ground black at 159/255 from `(x0 − 2, 620)` to the panel's right and 2 and to 646; the health's bar from `(x0, 620)`, `w` times the health's share wide, to 644, shaded from `(64, 16, 16)` at its left to `(64 + 119f, 16 + 69f, 16 + 69f)` at its right for the share `f`; the text over it from `x0`, its letters' tops at 625.
