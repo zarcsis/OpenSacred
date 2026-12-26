@@ -53,3 +53,26 @@ The claims it bears: docs/re/questbook.md, "The statistics' book (type 3, `cUI_S
 **Seen** 2026-11-22 for #3418 (the Seraphim raised to level 4 by the driver): the graph's three maxima at x 400 and the count of levels kept, 3, at (400, 577) in the bitmap's glyphs 8 pixels apart, two digits of the red maximum 8 pixels from each other, square-cut and unsmoothed.
 
 The claims it bears: docs/re/questbook.md, "The statistics' book (type 3, `cUI_StatsTab`)".
+
+## Main-tab tooltip, class page, tab sounds and Silver statistics
+
+**Seen** 2026-12-26 for #6686 (the original under its driver, docs/03 §3.8, `--mute --holder questbook-open-readings`).
+
+- **Setup**: new Ancaria game on Silver (`new-game --class seraphim --difficulty silver`), teleported outside the monastery (`cell 3236,2530 0`), `god on`, spawned and killed one hostile level-5 goblin warrior (`spawn 76 --at +2,+0 --level 5 --hostile`, `kill 5`), opened the quest book (`L`), hovered main tab 1 at `(260, 110)` (unselected tab 1 corner `(236, 96)`), clicked tab 1 to inspect chapter 0, switched to tab 3 and hovered row 0's portrait at `(562, 215)`.
+  Traced `0x6AF440` and `0x6B3F90` across `new-game`, ran `fpu`, and traced `0x6AEAC0`, `0x6AF0E0` and `0x6B1880` across tab clicks, close and reopen on tab 3 and tab 0.
+- **Main-tab tooltip (`Q1`)**: hovering tab 1 at `(260, 110)` showed the borderless dark tooltip box of `UI_TOOLTIP_QBOOK_HERO` spanning pixels `x = 268..314`, `y = 96..119` (`47 × 24`), its top-left corner at `(268, 96) = (236 + 32, 96)` with no border drawn around it.
+- **Window-init thread (`Q3`)**: `trace 0x6af440` and `trace 0x6b3f90` armed on the main menu fired during `new-game` on OS thread `46924` (the process's first/main thread, where `WinMain` sets 24-bit x87 precision), whereas `fpu` reported the render thread `23288` (`0x5AF8`) holding x87 control word `0x027F` (53 bits).
+- **Right-page top and Hero's Book class page (`Q4`, `Q11`)**: on tab 0 (one-line title of quest 1), the `256 × 256` minimap occupied exact rows `y = 204..459` (`y = 203` and `y = 460` were parchment).
+  On tab 1 chapter 0 (Hero's Book class page), the Seraphim's class title (text `9010`) appeared in red font 6 at the top of both the left page and the right page above the class description and class portrait.
+  Every full line of the Seraphim's class description stretched flush to both margins of the left page with expanded word spacing, while the paragraph's final short line stood left-aligned.
+- **Tab clicks and reopen on tab 3 (`Q10`)**: tracing `0x6AEAC0`, `0x6AF0E0` and `0x6B1880` showed:
+  - clicking tab 3 from tab 0 at `(400, 110)` invoked `0x6AF0E0` (tab changed, playing `(14, 2, 9)`) and `0x6B1880` (playing `(14, 2, 10)`);
+  - clicking tab 3 again at `(400, 90)` invoked `0x6AF0E0` (unchanged, returning early) and `0x6B1880` (`(14, 2, 10)`);
+  - closing on tab 3 (`L`) invoked `0x6AEAC0` alone (`(14, 2, 8)`);
+  - reopening on tab 3 (`L`) invoked `0x6AF0E0` and `0x6B1880`, then `0x6AEAC0`, `0x6AF0E0` and `0x6B1880` (one `(14, 2, 8)` and two `0x6B1880` / `(14, 2, 10)` calls);
+  - clicking tab 0 from tab 3 at `(184, 110)` and clicking tab 0 again at `(184, 90)` produced the same `0x6AF0E0` and `0x6B1880` sequence as tab 3.
+- **Silver bronze-level conversion (`Q14a`)**: spawning a level-5 hostile goblin warrior (type 76, health `112/112`, level 5) on Silver and killing it in one strike recorded `4` in the Most Frequent Opponents `UI_STATS_MAX_LEVEL` column (matching `0x5522D0(5) = 4` on Silver).
+- **Latest-foe tooltip (`Q15`)**: hovering row 0's portrait at `(562, 215)` displayed the goblin warrior's name left-aligned inside the bordered dark panel (style `0x1B`).
+- **Frequent-foes column headers (`Q18`)**: on tab 3, all three headers rendered on a single line centred over their columns without wrapping, spanning `x = 585..676` (92 px, centre `630.5`) for `UI_STATS_MAX_LEVEL`, `x = 689..742` (54 px, centre `715.5`) for `LOG_1078_2HIT`, and `x = 769..845` (77 px, centre `807.0`) for `UI_STATS_COUNT`.
+
+Cites: docs/re/questbook.md, "The window", "The main tabs", "The books", "Its chapters and their bookmarks", "The right page", "Sounds and keys", "What the hero's and the information's books share", "The hero's book (type 1, `0x6B0E00`)" and "The statistics' book (type 3, `cUI_StatsTab`)".
