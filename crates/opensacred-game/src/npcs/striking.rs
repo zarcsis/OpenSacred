@@ -19,10 +19,6 @@ pub(super) fn clip_rate(
     bolt.map_or(attack * chain * share, |bolt| bolt.rate(attack * chain))
 }
 
-/// How far beside its horse a thrown rider stands, in world units (**estimate**: the original
-/// takes `0x59A3E0`'s point by the horse).
-pub(super) const THROWN_BESIDE: f32 = 60.0;
-
 /// An NPC that strikes at `target` (the attack action 3, `0x4E4CF0`): one of its attack's clips,
 /// chosen by `choice`, once, which hits at its fractions (`0x4EA1F0`); or that shoots at it (the
 /// action 5, `0x4DCB80`), the clip at its attack speed times its chain's factor (`+0x210`), whose

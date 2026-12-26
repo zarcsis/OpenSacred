@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 158;
+pub const VERSION: u32 = 159;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -208,6 +208,27 @@ pub struct Character {
     /// `0x6058A0`; docs/re/netscript.md, "Quick-travel portals (`Teleporter`, `EE_USEPORTAL`)").
     #[serde(default)]
     pub portals: u32,
+    /// The hero's own horse and bridle carried by a hero export (`0x604C85`–`0x604D06`,
+    /// `0x6058A0`; docs/re/horses.md, "Saves, loads and teleports"); `None` in full saves (which
+    /// store the mount in [`World::horse`] and [`World::bridle`]) and in older exports.
+    #[serde(default)]
+    pub horse: Option<ExportedHorse>,
+}
+
+/// The hero's own horse carried by an exported character file (`0x604C85`–`0x604D06`, `0x6058A0`;
+/// docs/re/horses.md, "Saves, loads and teleports"): its `Creature.pak` type, horse class
+/// (`+0x400`), level, current health, optional display name hash (`npcs::Called`), and slot-0
+/// bridle (`riding::Bridle`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ExportedHorse {
+    pub creature: u32,
+    pub class: u8,
+    pub level: u32,
+    pub health: u32,
+    #[serde(default)]
+    pub name: Option<u32>,
+    #[serde(default)]
+    pub bridle: Option<opensacred_rules::drops::Dropped>,
 }
 
 impl Character {
@@ -1153,6 +1174,7 @@ pub(crate) fn gather(
         portals: world
             .get_resource::<crate::portals::Unlocked>()
             .map_or(0, |portals| portals.0),
+        horse: None,
     };
     let hero = Hero {
         at,
@@ -2074,6 +2096,15 @@ fn import(world: &mut bevy::prelude::World) {
         return;
     }
     put_character(world, entity, &hero, None);
+    if let Some(exported) = &hero.horse {
+        let near = world
+            .get::<Transform>(entity)
+            .copied()
+            .zip(world.get::<Body>(entity).map(Body::level))
+            .map(|(at, level)| (at.translation, crate::followers::heading(&at), level))
+            .unwrap_or((Vec3::ZERO, 0.0, None));
+        crate::npcs::spawn_exported_horse(world, exported, near);
+    }
     info!(
         "saves: {} of the slot {slot} stands, of level {}",
         hero.name,
@@ -2845,6 +2876,7 @@ pub(crate) mod tests {
             survival: 125.0,
             quest_bits: QuestBits::of_word(1, 0b100_0001),
             portals: 0b1_0000_0000_0001,
+            horse: None,
         }
     }
 

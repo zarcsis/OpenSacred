@@ -88,7 +88,9 @@ pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     ensure!(slot < SLOTS, "a hero's slot is 0 to {}", SLOTS - 1);
     let dir = directory(world).context("no directory for the heroes")?;
     let (_, mut character, _) = saves::gather(world, "export", &mut crate::names::Refs::default())?;
-    // Not followed (#6557): hero export appends the hero's owned horse and bridle after the 19 slots and `loadHero` restores it unmounted and linked (`0x604C85`–`0x604D06`, `0x6058A0`).
+    // Carry the hero's living own horse and bridle into the exported hero file (`0x604C85`–
+    // `0x604D06`; docs/re/horses.md, "Saves, loads and teleports").
+    character.horse = crate::npcs::exported_horse(world);
     // A Vampiress exported in night form starts imported games in day form with day base
     // attributes (`0x6058A0` at `0x605B04`; docs/re/underworld.md, "What the hero's file
     // carries").
@@ -440,6 +442,159 @@ mod tests {
 
         // Live pack still holds the cursor item in the running game.
         assert_eq!(world.resource::<crate::pickup::Pack>().held, Some(held));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_and_import_round_trip_owned_horse_and_bridle_and_keep_older_exports_readable() {
+        // docs/re/horses.md, "Saves, loads and teleports" (`0x604C85`–`0x604D06`, `0x6058A0`):
+        // hero export carries the hero's living own horse and bridle, and import restores it
+        // unmounted and linked to the hero; older exports without `horse` still read cleanly.
+        use bevy::asset::AssetApp;
+
+        let dir = scratch("horse-export");
+        let (settings_file, _) =
+            crate::settings::SettingsFile::read(Some(dir.join("settings.toml")));
+        let bridle = opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Armour,
+            item: 3197,
+            level: 4,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(settings_file);
+        world.insert_resource(crate::fight::Experience::default());
+        world.insert_resource(crate::daynight::Clock::default());
+        world.insert_resource(crate::arts::HeroArts::default());
+        world.insert_resource(crate::pickup::Pack::default());
+        world.spawn((
+            crate::hero::Body::standing(),
+            bevy::prelude::Transform::default(),
+            crate::fight::Base(opensacred_rules::fight::Base::default()),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        let mut horse_mind = crate::ai::Mind::new(
+            bevy::prelude::Vec3::ZERO,
+            0,
+            (false, false),
+            None,
+            [100.0, 200.0],
+            (550, 4),
+        );
+        horse_mind.level = 7;
+        world.spawn((
+            crate::riding::OwnHorse,
+            crate::riding::Horse { class: 3 },
+            horse_mind,
+            crate::fight::Health {
+                current: 85,
+                most: 120,
+                level: 7,
+            },
+            crate::npcs::Called(0x1234_5678),
+            crate::riding::Bridle(bridle.clone()),
+        ));
+
+        let path = export(&mut world, 2).unwrap();
+        let exported = read(&path).unwrap();
+        let saved_horse = exported.horse.clone().expect("exported horse");
+        assert_eq!(saved_horse.creature, 550);
+        assert_eq!(saved_horse.class, 3);
+        assert_eq!(saved_horse.level, 7);
+        assert_eq!(saved_horse.health, 85);
+        assert_eq!(saved_horse.name, Some(0x1234_5678));
+        assert_eq!(saved_horse.bridle, Some(bridle.clone()));
+
+        // Restore via `spawn_exported_horse` (as `saves::import` calls it): horse spawns unmounted
+        // and linked with class, level, health, name, and bridle preserved.
+        let mut app = bevy::prelude::App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<bevy::gltf::Gltf>()
+        .init_asset::<bevy::gltf::GltfNode>()
+        .init_asset::<bevy::prelude::WorldAsset>()
+        .init_asset::<bevy::prelude::Image>();
+        let import_world = app.world_mut();
+        import_world.insert_resource(crate::npcs::Npcs::with_horse_template(550));
+        import_world.insert_resource(crate::terrain::Heights::default());
+        import_world.insert_resource(crate::buildings::Buildings::default());
+        import_world.insert_resource(crate::riding::Owned::default());
+        let restored = crate::npcs::spawn_exported_horse(
+            import_world,
+            &saved_horse,
+            (bevy::prelude::Vec3::new(50.0, 0.0, 50.0), 0.0, None),
+        )
+        .expect("restored horse entity");
+        assert_eq!(
+            import_world.resource::<crate::riding::Owned>().0,
+            Some(restored)
+        );
+        assert!(
+            import_world
+                .get::<crate::riding::OwnHorse>(restored)
+                .is_some()
+        );
+        assert!(
+            import_world
+                .get::<crate::riding::Ridden>(restored)
+                .is_none()
+        );
+        assert_eq!(
+            import_world
+                .get::<crate::riding::Horse>(restored)
+                .map(|h| h.class),
+            Some(3)
+        );
+        assert_eq!(
+            import_world
+                .get::<crate::ai::Mind>(restored)
+                .map(|m| (m.creature, m.level)),
+            Some((550, 7))
+        );
+        assert_eq!(
+            import_world
+                .get::<crate::fight::Health>(restored)
+                .map(|h| h.current),
+            Some(85)
+        );
+        assert_eq!(
+            import_world
+                .get::<crate::npcs::Called>(restored)
+                .map(|c| c.0),
+            Some(0x1234_5678)
+        );
+        assert_eq!(
+            import_world.get::<crate::riding::Bridle>(restored),
+            Some(&crate::riding::Bridle(bridle))
+        );
+
+        // Older character export lacking the `horse` field still deserializes cleanly as `None`.
+        let legacy_path = dir.join("legacy.ron");
+        let mut plain = saves::tests::character();
+        plain.horse = None;
+        let plain_ron = saves::text_of(&plain).unwrap();
+        let stripped: String = plain_ron
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("horse:"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&legacy_path, stripped).unwrap();
+        let parsed = read(&legacy_path).unwrap();
+        assert_eq!(parsed.horse, None);
 
         let _ = fs::remove_dir_all(&dir);
     }
