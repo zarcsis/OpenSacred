@@ -743,4 +743,20 @@ impl Npcs {
             .collect();
         npcs
     }
+
+    /// The tables of no placement and no record of the tests with one horse template of type
+    /// `creature` (`HORSES_CLASS`), for `stables::restock` tests.
+    pub(crate) fn with_horse_template(creature: u32) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.classes.insert(creature, HORSES_CLASS);
+        npcs.templates.insert(
+            creature,
+            Placement {
+                creature: (creature, 0, 0),
+                class: HORSES_CLASS,
+                ..Placement::default()
+            },
+        );
+        npcs
+    }
 }
