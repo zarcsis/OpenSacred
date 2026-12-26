@@ -2476,6 +2476,12 @@ impl Mind {
             }
             return thought;
         }
+        // A fill black horse `261` runs `0x542B20` on every world tick and wakes its standing idle
+        // mark-10 rider (`0x54443E`–`0x5444AC`; docs/re/horses.md, "The black riders"), bypassing
+        // both the hero's look moving-400 gate and the dormant timer.
+        if self.rides && self.creature == BLACK_RIDER && !walking && !striking {
+            self.awake = true;
+        }
         if self.awake {
             self.awake = false;
             let away = (here - hero).abs();
@@ -4808,19 +4814,19 @@ impl Mind {
             }
         };
         match self.charge {
-            // In its decision, as a strike would start (docs/decisions/spawning.md, "Black riders
-            // carried by their horses"); the hornet hunter by its special, in one
+            // In its decision, while standing or walking (`0x4D5A98`; docs/decisions/spawning.md,
+            // "Black riders carried by their horses"); the hornet hunter by its special, in one
             // decision of three whatever it does (`0x4DB7B6`).
             Charge::None => {
                 let enters = if self.creature == casts::HUNTER {
                     rng.below(HUNTER_CHARGES_ONE_IN) == HUNTER_CHARGES_ONE_IN - 1
                 } else {
-                    !moving && rng.below(CHARGES_ONE_IN) == CHARGES_ONE_IN - 1
+                    rng.below(CHARGES_ONE_IN) == CHARGES_ONE_IN - 1
                 };
                 if !enters {
                     return None;
                 }
-                self.charge = Charge::Run(0);
+                self.charge = Charge::Run(1);
                 Some(Pursues::Charges {
                     to: hero,
                     again: false,
@@ -4834,7 +4840,7 @@ impl Mind {
                 })
             }
             Charge::Run(_) => {
-                self.charge = Charge::Away(1);
+                self.charge = Charge::Away(0);
                 let heading = (hero - here).unit();
                 let turned = turn(&mut || rng.below(2));
                 Some(Pursues::Passes {
@@ -4851,12 +4857,12 @@ impl Mind {
                 let heading = (here - hero).unit();
                 let turned = turn(&mut || rng.below(2));
                 Some(Pursues::RidesAway {
-                    to: here + (heading * CHARGE_AWAY).turned(turned),
+                    to: hero + (heading * CHARGE_AWAY).turned(turned),
                 })
             }
             Charge::Away(_) => {
                 if rng.below(3) == 2 {
-                    self.charge = Charge::Run(0);
+                    self.charge = Charge::Run(1);
                     // The effect 24 the mark 10's alone, a riding black rider's (`0x4E33B5`).
                     return Some(Pursues::Charges {
                         to: hero,
