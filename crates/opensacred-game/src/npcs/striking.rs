@@ -451,12 +451,14 @@ pub(super) fn strike(
             &mut Npc,
             &mut Strikes,
             Has<Walk>,
+            Option<&mut Transform>,
             &GlobalTransform,
             Option<&fight::Combat>,
             (
                 Option<&crate::ai::Mind>,
                 Option<&Arms>,
                 Option<&crate::crowd::InTheWay>,
+                Option<&crate::riding::Seat>,
             ),
         ),
         (
@@ -500,7 +502,9 @@ pub(super) fn strike(
         MessageWriter<crate::voices::Speak>,
     ),
 ) {
-    for (entity, mut npc, mut strikes, walking, at, combat, (mind, arms, way)) in &mut strikers {
+    for (entity, mut npc, mut strikes, walking, transform, at, combat, (mind, arms, way, seat)) in
+        &mut strikers
+    {
         // A shot of bolts takes its bolt's clip, its stand-in or none ([`BoltClip`]).
         let bolt_clip = match (strikes.playing, strikes.bolt) {
             (None, Some(bolt)) => Some(bolt_clip(&mut npc, bolt, &data, (&gltfs, &mut graphs))),
@@ -515,6 +519,32 @@ pub(super) fn strike(
         if walking || graph.attacks.is_empty() {
             commands.entity(entity).remove::<Strikes>();
             continue;
+        }
+        // Mounted riders turn their mount on every tick while a melee strike (`0x4E65D5`) or
+        // standing shot (`0x4DD645`) plays (docs/re/horses.md, "Fighting from horseback").
+        if tick.seconds.is_some()
+            && (seat.and_then(crate::riding::Seat::ridden).is_some()
+                || mind.is_some_and(|mind| mind.rides))
+            && let (Some(mut transform), Ok((target, ..))) = (transform, places.get(strikes.target))
+        {
+            let rider = mind.map_or(0, |mind| mind.creature);
+            let mount = seat
+                .and_then(crate::riding::Seat::ridden)
+                .and_then(|horse| places.get(horse).ok())
+                .and_then(|(_, _, horse_mind, _)| horse_mind)
+                .map_or(0, |horse_mind| horse_mind.creature);
+            let turn = if strikes.shot.is_some() {
+                opensacred_rules::horses::MountTurn::Shot
+            } else {
+                opensacred_rules::horses::MountTurn::Strike
+            };
+            if let Some(facing) = crate::riding::mount_facing(
+                target.translation() - transform.translation,
+                turn,
+                (rider, mount),
+            ) {
+                transform.rotation = facing;
+            }
         }
         let Some((node, length, fractions)) = strikes.playing else {
             // No clip: its first bolt at the first tick after its start, a railgun's second at the

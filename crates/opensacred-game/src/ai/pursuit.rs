@@ -100,7 +100,7 @@ pub(super) fn pursue(
         Option<Res<crate::npcs::Npcs>>,
         MessageWriter<Push>,
     ),
-    (clips, scripted, makers, arms, bearers): (
+    (clips, scripted, makers, arms, bearers, seats): (
         Query<&crate::npcs::Npc>,
         Query<&crate::npcs::ScriptClip>,
         Query<
@@ -114,6 +114,7 @@ pub(super) fn pursue(
         >,
         Query<&crate::npcs::Arms>,
         Query<&crate::effects::Effects>,
+        Query<&crate::riding::Seat>,
     ),
     (mut hits, mut passes, mut decisions, mut blows): (
         MessageWriter<crate::fight::Hit>,
@@ -284,6 +285,11 @@ pub(super) fn pursue(
                 matches!(mind.creature, 202 | 344) && mind.fighting() && mind.foe().is_none()
             })
         })
+        .collect();
+    // Creature type ids for resolving a mounted attacker's mount type (`mount_facing`).
+    let mount_types: std::collections::HashMap<Entity, u32> = creatures
+        .iter()
+        .map(|(entity, _, _, mind, ..)| (entity, mind.creature))
         .collect();
     // Living creatures' positions and groups for `0x4DB8A0`'s strike-chain straight-way check
     // against a target's group (`+0x249`, `0x4DBA7C`).
@@ -1037,9 +1043,27 @@ pub(super) fn pursue(
                     .entity(entity)
                     .insert(Walk::to(home, way.level, mind.speed));
             }
-            // In the band, turned to the hero, it strikes, its walk to its place ended.
+            // In the band, turned to the hero (or by `mount_facing` while mounted, `0x4E50CC`),
+            // it strikes, its walk to its place ended.
             Pursues::Strikes(choice) | Pursues::Pushes { choice, .. } => {
-                transform.rotation = crate::hero::facing(hero - here);
+                let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
+                transform.rotation = if ridden.is_some() || mind.rides {
+                    let mount = ridden
+                        .and_then(|horse| {
+                            mount_types.get(&horse).copied().or_else(|| {
+                                arms.get(horse).ok().map(crate::npcs::Arms::creature_id)
+                            })
+                        })
+                        .unwrap_or(0);
+                    crate::riding::mount_facing(
+                        hero - here,
+                        opensacred_rules::horses::MountTurn::Strike,
+                        (mind.creature, mount),
+                    )
+                    .unwrap_or_else(|| crate::hero::facing(hero - here))
+                } else {
+                    crate::hero::facing(hero - here)
+                };
                 if let Some(choice) = choice {
                     let chains = std::mem::take(&mut mind.chains);
                     // A parry (`opensacred_rules::minds::parry`, #2487), at a target that fights
@@ -1081,7 +1105,24 @@ pub(super) fn pursue(
             // its target, it parries where the parry takes it, else stands, its walk ended, and
             // decides again at its next update; it does not speak.
             Pursues::Refused => {
-                transform.rotation = crate::hero::facing(hero - here);
+                let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
+                transform.rotation = if ridden.is_some() || mind.rides {
+                    let mount = ridden
+                        .and_then(|horse| {
+                            mount_types.get(&horse).copied().or_else(|| {
+                                arms.get(horse).ok().map(crate::npcs::Arms::creature_id)
+                            })
+                        })
+                        .unwrap_or(0);
+                    crate::riding::mount_facing(
+                        hero - here,
+                        opensacred_rules::horses::MountTurn::Strike,
+                        (mind.creature, mount),
+                    )
+                    .unwrap_or_else(|| crate::hero::facing(hero - here))
+                } else {
+                    crate::hero::facing(hero - here)
+                };
                 let chains = std::mem::take(&mut mind.chains);
                 let target_fights = match foe {
                     Some(foe) => foes.get(&foe).is_some_and(|&(.., fighting, _)| fighting),
@@ -1133,11 +1174,29 @@ pub(super) fn pursue(
                 };
                 commands.entity(entity).insert(walk.within(within));
             }
-            // It stops where it stands, turns to the hero and shoots.
+            // It stops where it stands, turns to the hero (or by `mount_facing` while mounted,
+            // `0x4DCF82`), and shoots.
             Pursues::Shoots { choice, chain } => {
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} shoots at {aimed} from {d:.0}, its chain {chain:.1}");
-                transform.rotation = crate::hero::facing(hero - here);
+                let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
+                transform.rotation = if ridden.is_some() || mind.rides {
+                    let mount = ridden
+                        .and_then(|horse| {
+                            mount_types.get(&horse).copied().or_else(|| {
+                                arms.get(horse).ok().map(crate::npcs::Arms::creature_id)
+                            })
+                        })
+                        .unwrap_or(0);
+                    crate::riding::mount_facing(
+                        hero - here,
+                        opensacred_rules::horses::MountTurn::Shot,
+                        (mind.creature, mount),
+                    )
+                    .unwrap_or_else(|| crate::hero::facing(hero - here))
+                } else {
+                    crate::hero::facing(hero - here)
+                };
                 // Its bolts under the Seraphim's effect 16, else 17, in place of its arrow
                 // (`0x4DCB80`, #2899): the clip the effect 16's where it holds it, the bolts the
                 // effect 17's where it holds it, else the effect 16's while its staff is in its

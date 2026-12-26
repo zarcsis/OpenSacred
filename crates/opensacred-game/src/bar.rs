@@ -1252,8 +1252,10 @@ fn mount_pieces(
     mut pieces: Query<&mut Visibility, (With<HorsePiece>, Without<MountFill>)>,
     mut fills: Query<(&mut Visibility, &mut ImageNode, &mut Node), With<MountFill>>,
 ) {
-    let horse = owned.and_then(|owned| owned.0);
-    let shown = if horse.is_some() {
+    let health = owned
+        .and_then(|owned| owned.0)
+        .and_then(|horse| horses.get(horse).ok());
+    let shown = if health.is_some() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -1261,9 +1263,7 @@ fn mount_pieces(
     for mut visibility in &mut pieces {
         visibility.set_if_neq(shown);
     }
-    let share = horse
-        .and_then(|horse| horses.get(horse).ok())
-        .map_or(0.0, health_share);
+    let share = health.map_or(0.0, health_share);
     let width = (MOUNT_WIDTH * share).floor();
     if let (Some((_, f)), Ok((mut visibility, mut image, mut node))) =
         (images.part(MOUNT_FILL.0), fills.single_mut())
@@ -2134,5 +2134,44 @@ mod tests {
         assert_eq!(app.world().resource::<ExperienceFlash>().remaining, 0.0);
         app.update();
         assert_eq!(glow_vis(&mut app), Visibility::Hidden);
+    }
+
+    #[test]
+    fn mount_pieces_hides_horse_button_and_bar_when_owned_entity_is_despawned() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(UiImages::for_test_entry(
+            usize::try_from(MOUNT_FILL.0).unwrap(),
+            [72, 10],
+        ));
+        let horse = world
+            .spawn(Health {
+                current: 50,
+                most: 100,
+                level: 1,
+            })
+            .id();
+        world.insert_resource(crate::riding::Owned(Some(horse)));
+        let button = world.spawn((HorsePiece, Visibility::Hidden)).id();
+        let fill = world
+            .spawn((
+                MountFill,
+                Visibility::Hidden,
+                ImageNode::default(),
+                Node::default(),
+            ))
+            .id();
+        // Living (or dead-but-present) owned horse shows the button and fill.
+        world.run_system_once(mount_pieces).unwrap();
+        assert_eq!(
+            world.get::<Visibility>(button),
+            Some(&Visibility::Inherited)
+        );
+        assert_eq!(world.get::<Visibility>(fill), Some(&Visibility::Inherited));
+        // Once the owned entity is despawned, both hide even if `Owned` still holds its id.
+        world.despawn(horse);
+        world.run_system_once(mount_pieces).unwrap();
+        assert_eq!(world.get::<Visibility>(button), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<Visibility>(fill), Some(&Visibility::Hidden));
     }
 }

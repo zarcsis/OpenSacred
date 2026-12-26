@@ -216,7 +216,10 @@ fn tips(
             .and_then(|at| bar_control(&images, at))
             .or_else(|| {
                 let at = bar::column_point(&pointer, &ui_scale, &windows)?;
-                let horse = owned.as_ref().is_some_and(|owned| owned.0.is_some());
+                let horse = owned
+                    .as_ref()
+                    .and_then(|owned| owned.0)
+                    .is_some_and(|horse| healths.contains(horse));
                 column_control(&images, at, entries.len() + 1, horse)
             })
     };
