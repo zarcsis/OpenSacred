@@ -2105,18 +2105,30 @@ fn carry(
             .striker
             .holding
             .is_some_and(|holding| holding.0.sets.marks_for_fire())
-        && let Some(seconds) = opensacred_rules::fight::spared_by_fire(landed)
+        && let Some(spare) = opensacred_rules::fight::spared_by_fire(landed)
     {
         let source = hit.attacker;
+        let target = hit.target;
         debug!(
-            "fight: {source} marks {} for the fires {seconds:.2} s",
-            hit.target
+            "fight: {source} marks {target} for the fires: {:.2} for {:.2} s",
+            spare.value, spare.seconds
         );
-        commands
-            .entity(hit.target)
-            .entry::<crate::effects::Effects>()
-            .or_default()
-            .and_modify(move |mut effects| effects.spare(seconds, source));
+        commands.queue(move |world: &mut World| {
+            let Ok(mut entity) = world.get_entity_mut(target) else {
+                return;
+            };
+            let added = if let Some(mut effects) = entity.get_mut::<crate::effects::Effects>() {
+                effects.spare(spare, source)
+            } else {
+                let mut effects = crate::effects::Effects::default();
+                let added = effects.spare(spare, source);
+                entity.insert(effects);
+                added
+            };
+            if added {
+                crate::burning_bones::blaze_all_in(world, target, spare.seconds);
+            }
+        });
     }
 }
 

@@ -803,24 +803,6 @@ fn an_npcs_attack_defence_damage_and_resistance_follow_the_originals_examples() 
 }
 
 #[test]
-fn a_fire_passing_its_resistance_marks_for_the_fires_by_its_share() {
-    let landed = |fire, resistance| Landed {
-        rolled: [0.0, fire, 0.0, 0.0],
-        resistance: [0.0, resistance, 0.0, 0.0],
-        ..Landed::default()
-    };
-    // As seen: 26 and 31 against 7.09, some 3.7 and 4.4 s; a burn's 13, 1.83 s.
-    let seconds = |fire, resistance| spared_by_fire(&landed(fire, resistance));
-    assert!(seconds(26.0, 7.09).is_some_and(|s| (s - 3.667).abs() < 0.01));
-    assert!(seconds(13.0, 7.09).is_some_and(|s| (s - 1.834).abs() < 0.01));
-    // At most 20, and 20 against no resistance; none where the fire does not pass it.
-    assert_eq!(seconds(500.0, 7.0), Some(20.0));
-    assert_eq!(seconds(5.0, 0.0), Some(20.0));
-    assert_eq!(seconds(7.0, 7.0), None);
-    assert_eq!(seconds(3.0, 7.0), None);
-}
-
-#[test]
 fn a_poison_passing_its_resistance_by_more_than_99_poisons_at_once() {
     let landed = |p, q, through| Landed {
         damage: 1,

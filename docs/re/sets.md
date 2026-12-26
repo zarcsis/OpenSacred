@@ -4,7 +4,7 @@ What wearing pieces of an item set gives the hero in Sacred Gold 2.28, and what 
 **Confirmed** by code unless marked otherwise; a claim seen in the running original says so.
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
-Implemented in `opensacred-game` (`ai/pursuit`, `daemon`, `demon_forms`, `equipment`, `fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells/acting`, `spells/sets`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight/strikes`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai/pursuit`, `burning_bones`, `daemon`, `demon_forms`, `effects`, `equipment`, `fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells/acting`, `spells/sets`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight/adder`, `fight/strikes`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## 1. Counting the pieces: the recomputation and `0x5711F0`
 
