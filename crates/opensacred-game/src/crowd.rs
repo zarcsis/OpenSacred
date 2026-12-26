@@ -429,6 +429,8 @@ pub(crate) fn look(
     if let Some(&(distance, _)) = found.first() {
         nearest.distance = distance;
     }
+    // Replaces the list even when empty, leaving no stale id from a prior scan (docs/decisions/ai.md,
+    // "Set 52's turned hold reads current hostiles without stale list entries").
     nearest.hostiles = found.into_iter().map(|(_, entity)| entity).collect();
 }
 
