@@ -81,7 +81,13 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
     let held = arm_by_rules(
         &mut placement,
         (&rules, 313),
-        (&pools, &gear, &makers.switches, &HashMap::new()),
+        (
+            &pools,
+            &gear,
+            &makers.switches,
+            &HashMap::new(),
+            &HashMap::new(),
+        ),
         (
             false,
             |_, _: &mut spawning::Rng| None,
@@ -106,7 +112,13 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
     let none = arm_by_rules(
         &mut bare,
         (&rules, 43),
-        (&pools, &gear, &makers.switches, &HashMap::new()),
+        (
+            &pools,
+            &gear,
+            &makers.switches,
+            &HashMap::new(),
+            &HashMap::new(),
+        ),
         (
             false,
             |_, _: &mut spawning::Rng| None,
@@ -132,7 +144,7 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
         let held = arm_by_rules(
             &mut general,
             (&rules, 43),
-            (&pools, &gear, &makers.switches, &slots),
+            (&pools, &gear, &makers.switches, &slots, &HashMap::new()),
             (
                 true,
                 |kind, _: &mut spawning::Rng| {
@@ -259,7 +271,7 @@ fn fills_use_fill_items_level_and_hostile_ruled_bosses_remake_all_items_at_grade
     arm_by_rules(
         &mut fill_p,
         (&rules_vec, 313),
-        (&pools, &gear, &[], &HashMap::new()),
+        (&pools, &gear, &[], &HashMap::new(), &HashMap::new()),
         (
             false,
             |_, _: &mut spawning::Rng| None,
@@ -387,7 +399,13 @@ fn a_general_blade_takes_a_shield_more_often_where_its_items_level_is_below_the_
             arm_by_rules(
                 &mut general,
                 (&[], 43),
-                (&HashMap::new(), &HashMap::new(), &makers.switches, &slots),
+                (
+                    &HashMap::new(),
+                    &HashMap::new(),
+                    &makers.switches,
+                    &slots,
+                    &HashMap::new(),
+                ),
                 (
                     true,
                     |_, _: &mut spawning::Rng| {
@@ -561,4 +579,194 @@ fn a_spawn_of_items_holds_them_as_a_create_npc_of_them_does() {
         assets,
     );
     assert_eq!(none.err().as_deref(), Some("type 9999 has no model"));
+}
+
+#[test]
+fn general_maker_detects_elves_by_type_name_substring_elve() {
+    let slots = HashMap::from([(
+        "elf.glb".to_owned(),
+        motions::Slots::of([(spawning::GENERAL_BOW, "shoot")]),
+    )]);
+    let type_names = HashMap::from([
+        (999_u32, "MODDED_ELVE_SCOUT".to_owned()),
+        (138_u32, "RENAMED_HUMAN".to_owned()),
+    ]);
+    let (mut elf_bows, mut non_elf_bows) = (0_u32, 0_u32);
+    for seed in 0..2000 {
+        let mut elf = Placement {
+            model: "elf.glb".to_owned(),
+            ..Placement::default()
+        };
+        arm_by_rules(
+            &mut elf,
+            (&[], 999),
+            (&HashMap::new(), &HashMap::new(), &[], &slots, &type_names),
+            (
+                true,
+                |kind, _: &mut spawning::Rng| {
+                    assert_eq!(kind, spawning::BOW);
+                    elf_bows += 1;
+                    None
+                },
+                |_: &mut spawning::Rng| None,
+            ),
+            (300, 1),
+            &mut spawning::Rng::of(0, 0, seed),
+        );
+        let mut human = Placement {
+            model: "elf.glb".to_owned(),
+            ..Placement::default()
+        };
+        arm_by_rules(
+            &mut human,
+            (&[], 138),
+            (&HashMap::new(), &HashMap::new(), &[], &slots, &type_names),
+            (
+                true,
+                |kind, _: &mut spawning::Rng| {
+                    assert_eq!(kind, spawning::BOW);
+                    non_elf_bows += 1;
+                    None
+                },
+                |_: &mut spawning::Rng| None,
+            ),
+            (300, 1),
+            &mut spawning::Rng::of(0, 0, seed),
+        );
+    }
+    let elf_rate = f64::from(elf_bows) / 2000.0;
+    let non_elf_rate = f64::from(non_elf_bows) / 2000.0;
+    assert!((0.50..0.64).contains(&elf_rate), "elf_rate={elf_rate}");
+    assert!(
+        (0.10..0.19).contains(&non_elf_rate),
+        "non_elf_rate={non_elf_rate}"
+    );
+}
+
+#[test]
+fn recordless_defaults_zero_speeds_and_still_category_apply_to_any_creature_type() {
+    let make_item = |slot: u32, category: u8, name: &str| Item {
+        slot,
+        kind: 0,
+        class: 0,
+        subclass: 0,
+        name: name.into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let mut makers = Makers {
+        assets: std::path::PathBuf::from("no assets"),
+        switches: Vec::new(),
+        items: HashMap::from([
+            (8, make_item(8, 0, "hero8.grn")),
+            (777, make_item(777, minds::STILL_CATEGORY, "modfish.grn")),
+            (778, make_item(778, 0, "zerospeed.grn")),
+        ]),
+        kinds: HashMap::new(),
+        parents: HashMap::new(),
+        models: HashMap::from([
+            ("HERO8.GRN".into(), "models/hero8.glb".into()),
+            ("MODFISH.GRN".into(), "models/modfish.glb".into()),
+            ("ZEROSPEED.GRN".into(), "models/zerospeed.glb".into()),
+        ]),
+        textures: HashMap::new(),
+        speeds: HashMap::from([(778, [0, 320])]),
+        classes: HashMap::from([(778, 4)]),
+        bases: HashMap::new(),
+        record_flags: HashMap::new(),
+        shadowless: HashSet::new(),
+    };
+    let mut slots = HashMap::from([
+        ("models/hero8.glb".into(), motions::Slots::default()),
+        ("models/modfish.glb".into(), motions::Slots::default()),
+        ("models/zerospeed.glb".into(), motions::Slots::default()),
+    ]);
+    let create = |id: i32| {
+        let ops = vec![
+            Operand {
+                tag: 0x02,
+                value: Value::I32(id),
+            },
+            Operand {
+                tag: 0x04,
+                value: Value::I32x3([100, 100, 0]),
+            },
+        ];
+        (
+            Record {
+                kind: CREATE_NPC,
+                body: Body::Operands(ops.clone()),
+            },
+            ops,
+        )
+    };
+    let (r8, ops8) = create(8);
+    let p8 = makers
+        .placement(
+            &r8,
+            &ops8,
+            Origin::default(),
+            (&Places::default(), &HashMap::new()),
+            (&mut slots, &mut spawning::Rng::of(0, 0, 1)),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(p8.class, 1);
+    assert_eq!(p8.speed, [100.0, 200.0]);
+    assert_eq!(p8.base.attributes, opensacred_rules::fight::RECORDLESS_BASE);
+    assert!(!p8.still);
+
+    let (r777, ops777) = create(777);
+    let p777 = makers
+        .placement(
+            &r777,
+            &ops777,
+            Origin::default(),
+            (&Places::default(), &HashMap::new()),
+            (&mut slots, &mut spawning::Rng::of(0, 0, 2)),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(p777.class, 0);
+    assert_eq!(p777.speed, [100.0, 200.0]);
+    assert_eq!(
+        p777.base.attributes,
+        opensacred_rules::fight::RECORDLESS_BASE
+    );
+    assert!(p777.still);
+
+    // Zero walk speed in `Creature.pak` falls back to `DEFAULT_SPEEDS[0]` (100), keeping run 320.
+    let (r778, ops778) = create(778);
+    let p778 = makers
+        .placement(
+            &r778,
+            &ops778,
+            Origin::default(),
+            (&Places::default(), &HashMap::new()),
+            (&mut slots, &mut spawning::Rng::of(0, 0, 3)),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(p778.class, 4);
+    assert_eq!(p778.speed, [100.0, 320.0]);
+    assert!(!p778.still);
+
+    // `remade` to a category-0x20 type updates `still` and recordless defaults, and `speeds_of`
+    // also applies `effective_speeds`.
+    let remade = makers.remade(&p778, 777, &[], &mut slots).unwrap().unwrap();
+    assert!(remade.still);
+    assert_eq!(remade.class, 0);
+    assert_eq!(remade.speed, [100.0, 200.0]);
+    makers.speeds.insert(779, [90, 0]);
+    let mut npcs = bare_npcs();
+    npcs.makers = makers;
+    assert_eq!(npcs.speeds_of(777), [100, 200]);
+    assert_eq!(npcs.speeds_of(778), [100, 320]);
+    assert_eq!(npcs.speeds_of(779), [90, 200]);
 }

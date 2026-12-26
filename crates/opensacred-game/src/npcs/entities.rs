@@ -317,8 +317,10 @@ pub(super) fn spawn(
                 ),
             ));
         }
-        // The category `0x20`'s, which the original draws under the water too (`0x434070`).
-        if minds::still(creature) {
+        // The category `0x20`'s (`minds::STILL_CATEGORY`), which takes no behaviour and draws
+        // under the water too (`0x434070`).
+        mind.still = placement.still;
+        if placement.still {
             entity.insert((Still, models::Sinks));
         }
         bevy::log::debug!(

@@ -8837,10 +8837,13 @@ fn guards_and_townsfolk_take_torches_by_night_and_put_them_away_by_day() {
     // Of an even id, never; nor the types spared.
     assert_eq!(guard.guard_torch(false, true, None), None);
     assert_eq!(guard.guard_torch(false, false, Some(TORCH)), None);
-    for spared in [71, 512, 600, 164] {
+    for spared in [71, 512, 600] {
         let spared = Mind::new(home, GUARD, (false, false), None, SPEEDS, (spared, 3));
         assert_eq!(spared.guard_torch(true, true, None), None);
     }
+    let mut still_guard = Mind::new(home, GUARD, (false, false), None, SPEEDS, (640, 3));
+    still_guard.still = true;
+    assert_eq!(still_guard.guard_torch(true, true, None), None);
     let animal = Mind::new(home, GUARD, (false, false), None, SPEEDS, (640, 6));
     assert_eq!(animal.guard_torch(true, true, None), None);
     // A townsperson on the evening's way outdoors by night takes one, not at dusk; on its
@@ -9393,15 +9396,20 @@ fn the_waters_crab_and_fish_take_no_behaviour() {
     let mut rng = Rng::of(0, 0, 3);
     let home = at(1000.0, 1000.0);
     let hero = Some(at(1020.0, 1000.0));
-    // Crab 163 is class 0 (`TOWNSFOLK`); fish 164..=166 are class 6 (`FARM_LOOSE`).
+    assert!(is_still_category(STILL_CATEGORY));
+    assert!(!is_still_category(0));
+    // Category `0x20` (`still == true`) creatures take no behaviour regardless of creature ID or
+    // class: crab 163 (class 0, `TOWNSFOLK`), fish 164..=166 (class 6, `FARM_LOOSE`), and an
+    // arbitrary modded type 999 (class 0).
     for (creature, class, expected_flags) in [
         (163, 0, TOWNSFOLK),
         (164, 6, FARM_LOOSE),
         (165, 6, FARM_LOOSE),
         (166, 6, FARM_LOOSE),
+        (999, 0, TOWNSFOLK),
     ] {
-        assert!(still(creature));
         let mut mind = Mind::new(home, 0, (true, false), None, SPEEDS, (creature, class));
+        mind.still = true;
         assert_eq!(mind.flags, expected_flags);
         assert!((0..1_000).all(|_| {
             mind.behaves(home, hero, (true, None, false), &mut rng)
@@ -9429,8 +9437,7 @@ fn the_waters_crab_and_fish_take_no_behaviour() {
         mind.activity = activity::WALKS;
         assert_eq!(activity_icon(&mind), None);
     }
-    // A chicken of the same flag steps away from the hero.
-    assert!(!still(560) && !still(167) && !still(162));
+    // A chicken without `still` (same `FARM_LOOSE` flag) steps away from the hero.
     let mut chicken = Mind::new(home, 0, (true, false), None, SPEEDS, (560, 6));
     assert!(
         chicken

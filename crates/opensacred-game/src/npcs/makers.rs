@@ -320,6 +320,12 @@ impl Makers {
         } else {
             (ClipNames::default(), None)
         };
+        let [walking, running] = opensacred_rules::fight::effective_speeds(
+            self.speeds
+                .get(&creature)
+                .copied()
+                .unwrap_or(opensacred_rules::fight::DEFAULT_SPEEDS),
+        );
         let walk_floor = target.map_or(0, |((.., layer), _)| usize::try_from(layer).unwrap_or(0));
         let walk_strolls = target.is_some_and(|(_, strolls)| strolls);
         let walk = target
@@ -327,7 +333,6 @@ impl Makers {
             .and_then(|((tx, ty, _), _)| Some((u32::try_from(tx).ok()?, u32::try_from(ty).ok()?)))
             .filter(|&to| to != (x, y))
             .map(|to| {
-                let [walking, running] = self.speeds.get(&creature).copied().unwrap_or_default();
                 let speed = if !walk_strolls || gait == Some(motions::Action::Run) {
                     running
                 } else {
@@ -335,8 +340,6 @@ impl Makers {
                 };
                 (to, f32::from(speed))
             });
-        // Not followed (#6508): 0x586C00/0x4F75F0/0x43ADC0 apply recordless defaults ([25,15,20,20,10,5], speeds [100,200], class 1 for 2/8/9) to any type absent from Creature.pak or with zero walk/run speed.
-        let [walking, running] = self.speeds.get(&creature).copied().unwrap_or_default();
         let tag = if record.kind == CREATE_NPC {
             level_tag(ops)
         } else {
@@ -352,7 +355,11 @@ impl Makers {
         // A sight function sets its bit with its entry (`0x4839E2`, #2475).
         let sights = record.kind == CREATE_NPC && ops.iter().any(|op| op.tag == ON_SIGHT);
         let word = crowd::flags_word(markers()) | if sights { minds::SIGHT } else { 0 };
-        let class = self.classes.get(&creature).copied().unwrap_or_default();
+        let class = self
+            .classes
+            .get(&creature)
+            .copied()
+            .unwrap_or_else(|| opensacred_rules::fight::recordless_class(creature));
         let mut hostility = minds::created_hostility(markers());
         // `CreateNPC` clears `0x08` on creature 86 at `(3275, 4108)` on layer 2 (`0x482DA2`).
         if record.kind == CREATE_NPC
@@ -382,6 +389,7 @@ impl Makers {
             born: None,
             model: model.clone(),
             woman: item.name.contains(WOMAN),
+            still: record.kind == CREATE_NPC && minds::is_still_category(category(item)),
             horse_class: if record.kind == CREATE_NPC {
                 horse_class(ops)
             } else {
@@ -406,7 +414,11 @@ impl Makers {
             walk_strolls,
             speed: [walking, running].map(f32::from),
             class,
-            base: self.bases.get(&creature).copied().unwrap_or_default(),
+            base: self
+                .bases
+                .get(&creature)
+                .copied()
+                .unwrap_or_else(|| fight::Base::of(&opensacred_rules::fight::recordless(creature))),
             held: arming.class,
             ranged: arming.ranged,
             size: arrows::size(item.words_14[0]),
@@ -725,12 +737,18 @@ impl Makers {
         }
         let slots = &model_slots[model];
         let arming = self.arming(items, creature);
-        let [walking, running] = self.speeds.get(&creature).copied().unwrap_or_default();
+        let [walking, running] = opensacred_rules::fight::effective_speeds(
+            self.speeds
+                .get(&creature)
+                .copied()
+                .unwrap_or(opensacred_rules::fight::DEFAULT_SPEEDS),
+        );
         let gait = slots
             .clip(motions::Action::Walk, arming.class)
             .map(|(_, gait)| gait);
         let mut remade = placement.clone();
         remade.model = model.clone();
+        remade.still = minds::is_still_category(category(item));
         remade.texture = match item.words_08[0] {
             0 => None,
             number => self.textures.get(&number).cloned(),
@@ -745,9 +763,16 @@ impl Makers {
             };
             remade.walk = Some((to, f32::from(speed)));
         }
-        remade.class = self.classes.get(&creature).copied().unwrap_or_default();
+        remade.class = self
+            .classes
+            .get(&creature)
+            .copied()
+            .unwrap_or_else(|| opensacred_rules::fight::recordless_class(creature));
         if creature != placement.creature.0 {
-            remade.base = self.bases.get(&creature).copied().unwrap_or_default();
+            remade.base =
+                self.bases.get(&creature).copied().unwrap_or_else(|| {
+                    fight::Base::of(&opensacred_rules::fight::recordless(creature))
+                });
         }
         remade.casts = !self.shadowless.contains(&creature);
         remade.clips = ClipNames::of(slots, arming.class);

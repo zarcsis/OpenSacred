@@ -940,6 +940,7 @@ fn non_fx_objects_on_a_buildings_mass_lift_onto_floor_1_and_hide_outside() {
         flags: 0,
         casts: true,
         woman: false,
+        still: false,
     };
     let make_placement = |cell: (u32, u32), object: bool, type_id: u32, door: bool| {
         let mut placement = template(type_id, &base_kind, &motions::Slots::default());

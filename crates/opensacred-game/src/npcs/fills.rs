@@ -355,7 +355,7 @@ pub(super) fn switched<'a>(
     reason = "the makers' closures as the rules' path takes them"
 )]
 pub(super) fn general_of<'a>(
-    creature: u32,
+    (creature, elf): (u32, bool),
     (slots, shots): (Option<&motions::Slots>, spawning::Shots),
     (gear, switches): (&'a HashMap<u32, Gear>, &[Vec<[u32; 2]>]),
     (mut weapon, mut shield): (
@@ -366,7 +366,7 @@ pub(super) fn general_of<'a>(
     rng: &mut spawning::Rng,
 ) -> (Vec<(u32, &'a Gear)>, Option<(u32, &'a Gear)>) {
     let has = |slot| slots.is_some_and(|slots| slots.slot(slot).is_some());
-    let (first, second) = match spawning::general_kind(creature, has, rng) {
+    let (first, second) = match spawning::general_kind(elf, has, rng) {
         Some(spawning::KIND_TWO_WEAPONS) => {
             let first = weapon(spawning::BLADE, rng);
             (first, first)
@@ -399,12 +399,14 @@ pub(super) struct RuledItems {
 }
 
 /// What arms a creature by the `MakeGroup` rules ([`arm_by_rules`]): the weapon pools, the items'
-/// gear, the armour switch's groups and the models' clips' slots.
+/// gear, the armour switch's groups, the models' clips' slots, and the type names from
+/// `global.res` (`0x47FD20`'s `"ELVE"` test).
 pub(super) type Armouries<'a> = (
     &'a HashMap<i32, Vec<u32>>,
     &'a HashMap<u32, Gear>,
     &'a [Vec<[u32; 2]>],
     &'a HashMap<String, motions::Slots>,
+    &'a HashMap<u32, String>,
 );
 
 /// Arms `placement`, a creature of `creature`, by the rules `rules` as `0x47F8E0` does a fill's
@@ -416,7 +418,7 @@ pub(super) type Armouries<'a> = (
 pub(super) fn arm_by_rules(
     placement: &mut Placement,
     (rules, creature): (&[Rule], u32),
-    (pools, gear, switches, slots): Armouries<'_>,
+    (pools, gear, switches, slots, type_names): Armouries<'_>,
     (chooses, weapon, shield): (
         bool,
         impl FnMut(u8, &mut spawning::Rng) -> Option<u32>,
@@ -439,8 +441,11 @@ pub(super) fn arm_by_rules(
             worn_of(rules, creature, (pools, gear), switches, rng),
         )
     } else {
+        let elf = type_names
+            .get(&creature)
+            .is_some_and(|name| spawning::is_named_elf(name));
         general_of(
-            creature,
+            (creature, elf),
             (model_slots, shots),
             (gear, switches),
             (weapon, shield),
