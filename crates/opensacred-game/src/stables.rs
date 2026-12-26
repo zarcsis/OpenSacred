@@ -279,7 +279,8 @@ pub(crate) fn open(world: &mut World, creature: Entity) {
     world.insert_resource(opened);
 }
 
-/// The window of the horse `horse` and the trader `trader` as they stand now.
+/// The window of the horse `horse` and the trader `trader` as they stand now, computed fresh
+/// without state carryover (docs/decisions/interface.md, "Horse window of its own state").
 fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> Opened {
     let hero_kind = world.get_resource::<Hero>().map_or(0, |hero| hero.creature);
     let skill = |skill: u8| {
@@ -433,7 +434,8 @@ fn shown(opened: &Opened, i: usize, gold: u32) -> bool {
     }
 }
 
-/// The button `i`'s text in the window's state.
+/// The button `i`'s text in the window's state (choosing `1028` vs `9053` per state rather than
+/// sticking to `1028`; docs/decisions/interface.md, "Horse window of its own state").
 fn button_text(opened: &Opened, i: usize) -> &'static str {
     match i {
         0 => HEAL,

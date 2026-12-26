@@ -931,6 +931,7 @@ pub(super) fn take_steps(
                 level,
                 heading: turn,
             }) => {
+                // Not followed (#6558): script `Teleport` refuses dungeon cells for a creature whose `+0x1EC` or `+0x570` names a player (`0x4921BE`–`0x49225B`).
                 let mut at = to;
                 if let Some(y) = heights.standing(at.x, at.z, level) {
                     at.y = y;

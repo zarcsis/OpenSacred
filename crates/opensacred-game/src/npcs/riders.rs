@@ -273,6 +273,7 @@ pub(super) fn throw_rider(
     on_foot(&mut placement, &npcs.slots);
     let spot = match off {
         Some((horse_at, _)) => dismount_spot(&horse_at, placement.creature.0, &placement.model),
+        // Not followed (#6556): a horse's death or morph throws its NPC rider onto `0x59A3E0`'s walkable point by the horse (`dismount_spot`) rather than `THROWN_BESIDE` (`0x53ECA0`, `0x551E40`).
         None => Transform::from_translation(at.translation + at.rotation * Vec3::Z * THROWN_BESIDE),
     };
     let Some(stood) = health.and_then(|health| {

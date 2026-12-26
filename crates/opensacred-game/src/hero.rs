@@ -1833,6 +1833,7 @@ impl HeroPass {
     /// Whether terrain and triggers at `(cell, level)` allow this hero to stand/step
     /// (`0x4EBCA0`, `0x4F7E10` rider bar).
     pub(crate) fn open(self, heights: &Heights, cell: paths::Cell, level: Level) -> bool {
+        // Not followed (#6552): boat 1879 (`horses::BOAT`) is allowed onto water nibble 2 (`0x90`, `0xA0`) (`0x4EBCA0`).
         (heights.walkable_on(cell, level) || (self.wades && heights.wadable_on(cell, level)))
             && !(self.riding && heights.barred_to_riders(cell, level))
     }

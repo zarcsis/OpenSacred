@@ -258,6 +258,7 @@ pub(super) fn dismount_ridden(world: &mut bevy::prelude::World, horse: Entity) {
             }
             if let (Some(at), Some(mut transform)) = (horse_at, rider_entity.get_mut::<Transform>())
             {
+                // Not followed (#6556): a horse's death or morph throws its NPC rider onto `0x59A3E0`'s walkable point by the horse (`dismount_spot`) rather than `THROWN_BESIDE` (`0x53ECA0`, `0x551E40`).
                 transform.translation = at.translation + at.rotation * Vec3::Z * THROWN_BESIDE;
             }
         }

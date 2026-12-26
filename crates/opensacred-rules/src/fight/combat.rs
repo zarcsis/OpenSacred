@@ -245,9 +245,10 @@ pub fn slows(category: u8) -> bool {
 
 /// The pace of a creature of type `id` before its items and skills, the word `+0x40` that the
 /// recomputation of its stats starts from (`0x5796A0`, at `0x579A61`): 130 for every type but the
-/// 5th's (the Wood Elf's), 120. A horse's comes from a table by its saddle (`0x4462B0`), not
-/// from here: [`crate::horses::Row::pace`] is the pace of its class's row of the horse data; and
-/// the hostile creatures' on the difficulties 3 and 4 are 160 and 190 ([`Hardened`]).
+/// 5th's (the Wood Elf's), 120. A horse's comes from `Balance.bin` tail table 4 (`0xAD57D4`) by
+/// its class (`+0x400`, `0x579A31`–`0x579AD1`; docs/re/horses.md, "The price and the horse data"),
+/// not from here: [`crate::horses::Row::pace`] is the pace of its class's row of the horse data;
+/// and the hostile creatures' on the difficulties 3 and 4 are 160 and 190 ([`Hardened`]).
 pub fn pace(id: u32) -> f32 {
     if id == 5 { 120.0 } else { 130.0 }
 }

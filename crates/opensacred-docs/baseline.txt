@@ -85,7 +85,7 @@ address crates/opensacred-game/src/quest_book.rs 4
 address crates/opensacred-game/src/rank_symbols.rs 3
 address crates/opensacred-game/src/remarks.rs 4
 address crates/opensacred-game/src/rewards.rs 1
-address crates/opensacred-game/src/riding.rs 3
+address crates/opensacred-game/src/riding.rs 2
 address crates/opensacred-game/src/ripples.rs 3
 address crates/opensacred-game/src/runes.rs 1
 address crates/opensacred-game/src/saves_window.rs 1
@@ -131,7 +131,6 @@ address crates/opensacred-rules/src/drops/quality.rs 5
 address crates/opensacred-rules/src/equipment.rs 2
 address crates/opensacred-rules/src/explored.rs 3
 address crates/opensacred-rules/src/fight.rs 5
-address crates/opensacred-rules/src/fight/combat.rs 1
 address crates/opensacred-rules/src/fight/experience.rs 2
 address crates/opensacred-rules/src/fight/items.rs 10
 address crates/opensacred-rules/src/fight/levels.rs 4
@@ -186,7 +185,6 @@ phrasing crates/opensacred-convert/src/video.rs 2
 phrasing crates/opensacred-data/src/text.rs 1
 phrasing crates/opensacred-data/src/world.rs 1
 phrasing crates/opensacred-game/src/arts.rs 1
-phrasing crates/opensacred-game/src/bar_tips.rs 2
 phrasing crates/opensacred-game/src/busy_dialog.rs 3
 phrasing crates/opensacred-game/src/compass.rs 1
 phrasing crates/opensacred-game/src/esc_menu.rs 1
@@ -229,7 +227,6 @@ phrasing docs/re/containers.md 28
 phrasing docs/re/cursor.md 37
 phrasing docs/re/daynight.md 13
 phrasing docs/re/equipment.md 18
-phrasing docs/re/horses.md 41
 phrasing docs/re/inventory.md 71
 phrasing docs/re/liquids.md 6
 phrasing docs/re/maps.md 31
@@ -361,7 +358,7 @@ line docs/re/daynight.md 8
 line docs/re/effects.md 334
 line docs/re/equipment.md 11
 line docs/re/fight.md 203
-line docs/re/horses.md 28
+line docs/re/horses.md 9
 line docs/re/inventory.md 59
 line docs/re/items.md 37
 line docs/re/liquids.md 1
@@ -389,7 +386,6 @@ seen docs/re/cursor.md 19
 seen docs/re/daynight.md 5
 seen docs/re/effects.md 27
 seen docs/re/equipment.md 9
-seen docs/re/horses.md 22
 seen docs/re/inventory.md 35
 seen docs/re/items.md 8
 seen docs/re/maps.md 22

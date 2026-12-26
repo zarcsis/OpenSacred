@@ -11,12 +11,11 @@
 //! original's fixed keys (`controls::Controls::keyed`; docs/decisions/interface.md, "Tooltips name
 //! the keys in force").
 //!
-//! Since #1698 the column's "+" shows the hero's list of bonuses (`bonus_list`).
+//! The column's "+" shows the hero's list of bonuses (`bonus_list`).
 //!
-//! Since #2301 the horse's button shows its own text, its top right by it (the style `0x20B`,
-//! `0x6D7AB4`), and the mount's bar the horse's description (`riding::description`,
-//! `0x55C9F0`) centred 92 left of and 32 above the bar's corner (`0x6D7B80`), as the original's
-//! show them (seen).
+//! The horse's button shows its own text, its top right by it (the style `0x20B`, `0x6D7AB4`),
+//! and the mount's bar shows the horse's description (`riding::description`, `0x55C9F0`) centred
+//! 92 left of and 32 above the bar's corner (`0x6D7B80`).
 //!
 //! The disc's and the compass's texts, and the slots' own, show in neither game: the original
 //! makes their controls hidden or not the bar's children (docs/re/interface.md, "The bar's and
