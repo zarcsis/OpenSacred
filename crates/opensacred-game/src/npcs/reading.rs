@@ -460,8 +460,7 @@ impl Npcs {
             places,
             pending: Vec::new(),
             played: HashSet::new(),
-            // Not followed (#6506): the new game's first walk about default view (33, 39) runs Region110Init, Region10Init, and the Inits of (32..=34, 38..=40) at hero level 1 and survival 0 (0x60DB60, 0x62A5C0).
-            near: HashMap::new(),
+            near: default_view_near(&shared.world),
             records: Vec::new(),
             taken: HashSet::new(),
             removed: HashSet::new(),
@@ -839,6 +838,23 @@ pub(super) fn read_placements(
         .flat_map(|f| &f.records)
         .map(std::ptr::from_ref)
         .collect();
+    // The new game's first walk about the world's default view (`0x60DB60`, `0x62A5C0`;
+    // `explored::DEFAULT_VIEW`, `(32..=34, 38..=40)`) runs those sectors' `Init` functions at
+    // hero level 1 and survival 0, so their `CreateNPC` placements start made at those levels.
+    let default_view = opensacred_rules::explored::DEFAULT_VIEW;
+    let default_view_init: HashSet<*const Record> = tree
+        .functions
+        .iter()
+        .filter(|f| {
+            f.name.ends_with("Init")
+                && sector_function(&f.name).is_some_and(|(sx, sy)| {
+                    sx.abs_diff(u32::from(default_view.0)) <= 1
+                        && sy.abs_diff(u32::from(default_view.1)) <= 1
+                })
+        })
+        .flat_map(|f| &f.records)
+        .map(std::ptr::from_ref)
+        .collect();
     // The records of the regions' `Init`s, by their regions.
     let regions: HashMap<*const Record, u16> = tree
         .functions
@@ -873,7 +889,9 @@ pub(super) fn read_placements(
         let origin = Origin {
             enter: enter.contains(&std::ptr::from_ref(*record)),
             sector_init: sector_init.contains(&std::ptr::from_ref(*record)),
-            started: !in_sectors.contains(&std::ptr::from_ref(*record)),
+            started: !in_sectors.contains(&std::ptr::from_ref(*record))
+                || (record.kind == CREATE_NPC
+                    && default_view_init.contains(&std::ptr::from_ref(*record))),
             region: regions.get(&std::ptr::from_ref(*record)).copied(),
         };
         let Some(placement) = makers.placement(
@@ -912,4 +930,21 @@ pub(super) fn read_placements(
         made.insert(std::ptr::from_ref(*record), index);
     }
     Ok((placements, made))
+}
+
+/// The regions entered during a new game's first walk about the world's default view
+/// (`opensacred_rules::explored::DEFAULT_VIEW`, `(32..=34, 38..=40)`; `0x60DB60`, `0x62A5C0`;
+/// docs/re/spawning.md, "The sectors' functions"), each seeded at hero level 1 and survival 0.
+pub(super) fn default_view_near(
+    world: &opensacred_data::world::World,
+) -> HashMap<u16, (u32, fight::Played)> {
+    let view = opensacred_rules::explored::DEFAULT_VIEW;
+    let mut near = HashMap::new();
+    for entry in &world.sectors {
+        if entry.x.abs_diff(u32::from(view.0)) <= 1 && entry.y.abs_diff(u32::from(view.1)) <= 1 {
+            near.entry(quests::region(entry.area))
+                .or_insert((fight::HERO_LEVEL, fight::Played::default()));
+        }
+    }
+    near
 }

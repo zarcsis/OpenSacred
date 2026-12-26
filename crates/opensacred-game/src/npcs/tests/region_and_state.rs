@@ -503,3 +503,180 @@ fn region_filled_persists_through_save_and_resume() {
     let loaded_older: Saved = ron::from_str(&older.join("\n")).unwrap();
     assert!(loaded_older.region_filled.is_empty());
 }
+
+#[test]
+fn default_view_first_walk_seeds_near_and_sector_init_started() {
+    use opensacred_data::netscript::{Function, Tree};
+    use opensacred_data::tables::Item;
+    use opensacred_data::world::{SectorEntry, World};
+
+    let entry = |x, y, area| SectorEntry {
+        x,
+        y,
+        id: x + 100 * y,
+        file: String::new(),
+        music: 0,
+        area,
+        dungeon: false,
+        weather: Vec::new(),
+        nature: 0,
+        reach: None,
+    };
+    // Areas 24 and 6 lie in the 3 × 3 about DEFAULT_VIEW (33, 39) -> regions 110 and 10;
+    // area 1 in (50, 39) is outside the default-view walk.
+    let world = World {
+        sectors: vec![entry(32, 38, 24), entry(34, 40, 6), entry(50, 39, 1)],
+        sheets: Vec::new(),
+        atlases: Vec::new(),
+        assembled_from: Vec::new(),
+    };
+    let near = reading::default_view_near(&world);
+    let r24 = quests::region(24);
+    let r6 = quests::region(6);
+    let r1 = quests::region(1);
+    assert_eq!(
+        near.get(&r24),
+        Some(&(fight::HERO_LEVEL, fight::Played::default()))
+    );
+    assert_eq!(
+        near.get(&r6),
+        Some(&(fight::HERO_LEVEL, fight::Played::default()))
+    );
+    assert!(!near.contains_key(&r1));
+
+    // `Sector33039Init` (`CreateNPC` in the default-view 3 × 3) sets `started = true`, while
+    // `Sector50039Init` (outside it) leaves `started = false`.
+    let op = |tag, value| Operand { tag, value };
+    let make_npc = |x, y| Record {
+        kind: CREATE_NPC,
+        body: Body::Operands(vec![
+            op(0x02, Value::I32(76)),
+            op(0x04, Value::I32x3([x, y, 0])),
+        ]),
+    };
+    let tree = Tree {
+        start: Vec::new(),
+        quest: Vec::new(),
+        functions: vec![
+            Function {
+                name: "Sector33039Init".into(),
+                quest: -1,
+                region: 0,
+                records: vec![make_npc(33 * 64 + 5, 39 * 64 + 5)],
+            },
+            Function {
+                name: "Sector50039Init".into(),
+                quest: -1,
+                region: 0,
+                records: vec![make_npc(50 * 64 + 5, 39 * 64 + 5)],
+            },
+        ],
+        quests: Vec::new(),
+        regions: Vec::new(),
+    };
+    let mut npcs = bare_npcs();
+    npcs.makers.items.insert(
+        76,
+        Item {
+            slot: 76,
+            kind: 2,
+            class: 0,
+            subclass: 0,
+            name: "NPC".into(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0; 8],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        },
+    );
+    npcs.makers.models.insert("NPC".into(), "npc.glb".into());
+    npcs.slots
+        .insert("npc.glb".into(), motions::Slots::default());
+    let records: Vec<&Record> = tree.functions.iter().flat_map(|f| &f.records).collect();
+    let mut headings = spawning::Rng::of(1, 2, 3);
+    let (placements, _) = reading::read_placements(
+        &tree,
+        &records,
+        (&Places::default(), &HashMap::new()),
+        &npcs.makers,
+        (&mut npcs.slots, &mut headings),
+    )
+    .unwrap();
+    assert_eq!(placements.len(), 2);
+    assert!(placements[0].started);
+    assert!(!placements[1].started);
+}
+
+#[test]
+fn fill_of_and_fill_region_of_share_bare_02_weight_sum_and_mode_tag_parser() {
+    let op = |tag, value| Operand { tag, value };
+
+    // Bare `02` alone has zero `19` lines -> truncated to empty (`0x47C8F3`), returning `None`.
+    let bare_only = vec![
+        op(0x35, Value::I32x3([2, 4, 4096])),
+        op(0x02, Value::I32(100)),
+    ];
+    assert!(fill_of(&bare_only).is_none());
+
+    // Two `19` lines plus one leading bare `02` line: `0x47C8F3` keeps only the first 2 lines
+    // (the bare `02` at weight 100 peaceful and the first `19`), dropping the trailing `19`.
+    let mixed = vec![
+        op(0x35, Value::I32x3([2, 4, 4096])),
+        op(0x02, Value::I32(100)),
+        op(0x19, Value::I32x3([200, 10, 1])),
+        op(0x19, Value::I32x3([300, 20, 1])),
+    ];
+    let parsed = fill_of(&mixed).expect("two 19 lines keep two entries");
+    assert_eq!(parsed.entries.len(), 2);
+    assert_eq!(
+        parsed.entries[0],
+        spawning::Entry {
+            creature: 100,
+            weight: 100,
+            hostile: false,
+        }
+    );
+    assert_eq!(
+        parsed.entries[1],
+        spawning::Entry {
+            creature: 200,
+            weight: 10,
+            hostile: true,
+        }
+    );
+
+    // Weight sum <= 1 exits early (`0x47D17E`) for `FillSector` as well as `FillRegion`.
+    let weight_one = vec![
+        op(0x35, Value::I32x3([1, 1, 4096])),
+        op(0x19, Value::I32x3([200, 1, 1])),
+    ];
+    assert!(fill_of(&weight_one).is_none());
+
+    // Mode tags (`0x47C7FD`–`0x47CA85`): low-half modes overwrite rather than OR, `0x14` clears
+    // low-half mode, `0x13`/`0x45`/`0x74` OR into the word, and `ReplaceSpawn`-only tags
+    // (`0x2F`, `0x50`, `0x85`) are ignored by both `fill_of` and `fill_region_of`.
+    let tagged = vec![
+        op(0x04, Value::I32x3([10, 10, 0])),
+        op(0x0D, Value::I32x3([20, 20, 0])),
+        op(0x35, Value::I32x3([2, 4, 4096])),
+        op(0x19, Value::I32x3([200, 10, 1])),
+        op(0x12, Value::Marker),
+        op(0x46, Value::Marker),
+        op(0x13, Value::Marker),
+        op(0x45, Value::Marker),
+        op(0x74, Value::Marker),
+        op(0x2F, Value::Marker),
+        op(0x50, Value::Marker),
+        op(0x85, Value::Marker),
+    ];
+    let sector_fill = fill_of(&tagged).unwrap();
+    let region_fill = fill_region_of(&tagged, &Places::default()).unwrap();
+    assert_eq!(sector_fill.word, 0x4000 | 0x2 | 0x2000 | 0x800_0000);
+    assert_eq!(region_fill.fill.word, sector_fill.word);
+
+    assert_eq!(fill_word([0x46, 0x14, 0x45]), 0x2000);
+}

@@ -499,10 +499,39 @@ pub(super) fn switch_group(record: &Item) -> u16 {
     u16::try_from(record.words_58[7] & 0xFFFF).unwrap_or(0)
 }
 
-/// A `FillSector` record's count (`35`) and entries (`19:(type, weight, hostile)`, or a bare `02`
-/// type of weight 100, peaceful), its `08` or `0E` making every entry hostile or peaceful.
+/// The flags word of a `FillSector` / `FillRegion` record's own mode tags (`0x47C7FD`–`0x47CA85`;
+/// docs/re/spawning.md, "`FillSector`"): one mode in its low half (overwritten by each mode tag,
+/// cleared by `0x14`), with `0x13` (`0x2`), `0x45` (`0x2000`) and `0x74` (`0x800_0000`) ORed in.
+pub(super) fn fill_word(tags: impl IntoIterator<Item = u8>) -> u32 {
+    let (mut mode, mut more) = (0u32, 0u32);
+    for tag in tags {
+        match tag {
+            0x12 => mode = 0x1,
+            0x14 => mode = 0,
+            0x2B => mode = 0x8,
+            0x2E => mode = 0x10,
+            0x30 => mode = 0x20,
+            0x31 => mode = 0x40,
+            0x32 => mode = 0x80,
+            0x42 => mode = 0x400,
+            0x43 => mode = 0x800,
+            0x44 => mode = 0x1000,
+            0x46 => mode = 0x4000,
+            0x4C => mode = 0x8000,
+            0x13 => more |= 0x2,
+            0x45 => more |= 0x2000,
+            0x74 => more |= 0x800_0000,
+            _ => {}
+        }
+    }
+    mode | more
+}
+
+/// A `FillSector` or `FillRegion` (`0x47C610`) record's count (`35`), entries (`19:(type, weight,
+/// hostile)` and bare `02:type` of weight 100 peaceful, walked by the count of `19` lines alone at
+/// `0x47C8F3`), side (`08`/`0E`), and mode-tag flags word (`0x47C7FD`–`0x47CA85`). Returns `None`
+/// when the reached entries' weight sum is at most 1 (`0x47D17E`: `CMP EDI, 1; JLE`).
 pub(super) fn fill_of(ops: &[opensacred_data::netscript::Operand]) -> Option<spawning::Fill> {
-    // Not followed (#6507): FillSector and FillRegion share 0x47C610's 19-count loop (0x47C8F3), sum(weights) <= 1 exit (0x47D17E), and mode-tag word parser (0x47C7FD–0x47CA85).
     let per_area = ops.iter().find_map(|o| match (o.tag, &o.value) {
         (0x35, Value::I32x3([a, b, area])) => Some((
             u32::try_from(*a).ok()?,
@@ -519,7 +548,11 @@ pub(super) fn fill_of(ops: &[opensacred_data::netscript::Operand]) -> Option<spa
             _ => None,
         })
         .next_back();
-    let entries = ops
+    let nineteen = ops
+        .iter()
+        .filter(|o| matches!((o.tag, &o.value), (0x19, Value::I32x3(_))))
+        .count();
+    let mut entries: Vec<spawning::Entry> = ops
         .iter()
         .filter_map(|o| match (o.tag, &o.value) {
             (0x19, Value::I32x3([creature, weight, hostile])) => Some(spawning::Entry {
@@ -539,34 +572,32 @@ pub(super) fn fill_of(ops: &[opensacred_data::netscript::Operand]) -> Option<spa
             ..entry
         })
         .collect();
-    Some(spawning::Fill {
-        per_area,
-        entries,
-        hostile: forced == Some(true),
-        word: 0,
-    })
-}
-
-/// Parses a `FillRegion` (35, `0x47C610`) record: its cell rectangle (`0x04`/`0x0C` and `0x0D`,
-/// resolving `DefPos` names through `named`, or sector `0x34`), density `0x35`, optional `0x33`
-/// level range, creature entries (`0x19`/`0x02`), hostility (`0x08`/`0x0E`) and flags word.
-/// Returns `None` when the weight sum is at most 1 (`0x47D17E`: `CMP EDI, 1; JLE`), matching the
-/// original's early exit on single-weight-1 records.
-pub(super) fn fill_region_of(
-    ops: &[opensacred_data::netscript::Operand],
-    named: &Places,
-) -> Option<RegionFill> {
-    // Not followed (#6507): FillSector and FillRegion share 0x47C610's 19-count loop (0x47C8F3), sum(weights) <= 1 exit (0x47D17E), and mode-tag word parser (0x47C7FD–0x47CA85).
-    let mut fill = fill_of(ops)?;
-    let total_weight: u64 = fill.entries.iter().map(|e| u64::from(e.weight)).sum();
+    entries.truncate(nineteen);
+    let total_weight: u64 = entries.iter().map(|e| u64::from(e.weight)).sum();
     if total_weight <= 1 {
         return None;
     }
-    fill.word = quests::spawn_word(
+    let word = fill_word(
         ops.iter()
             .filter(|o| matches!(o.value, Value::Marker))
             .map(|o| o.tag),
     );
+    Some(spawning::Fill {
+        per_area,
+        entries,
+        hostile: forced == Some(true),
+        word,
+    })
+}
+
+/// Parses a `FillRegion` (35, `0x47C610`) record: its cell rectangle (`0x04`/`0x0C` and `0x0D`,
+/// resolving `DefPos` names through `named`, or sector `0x34`), optional `0x33` level range, and
+/// shared fill specification ([`fill_of`]).
+pub(super) fn fill_region_of(
+    ops: &[opensacred_data::netscript::Operand],
+    named: &Places,
+) -> Option<RegionFill> {
+    let fill = fill_of(ops)?;
     let corner = |value: &Value| match value {
         Value::I32x3([x, y, _]) => Some((*x, *y)),
         Value::Str(name) => named.place(name).map(|place| place.cell),
