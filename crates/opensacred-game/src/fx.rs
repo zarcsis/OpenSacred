@@ -1628,12 +1628,20 @@ fn begin(
 
 /// Leaves a small fire at each step of the hero that wears six pieces of set 23 (`0x63918C`,
 /// #1808), at its place on its level, untinted by the night as the fires; and one where a Big
-/// Demon's step or a creature's cast asks for one ([`SmallFire`], #2898, #3028).
+/// Demon's step or a creature's cast asks for one ([`SmallFire`], #2898, #3028), on its building
+/// floor's layer (`buildings::Layered::at`, `0x62AE90`; docs/re/drawing.md, "Buildings: masks and
+/// layers").
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its resources, readers, and queries as arguments"
+)]
 fn kindle(
     mut commands: Commands,
     mut steps: MessageReader<crate::sound::HeroStep>,
     mut cast: MessageReader<SmallFire>,
     step_fires: Option<Res<StepFires>>,
+    heights: Option<Res<crate::terrain::Heights>>,
+    buildings: Option<Res<crate::buildings::Buildings>>,
     heroes: Query<(
         Entity,
         &crate::hero::Body,
@@ -1660,10 +1668,14 @@ fn kindle(
         } else {
             &step_fires.fire
         };
+        let anchor_at = object.unwrap_or(at);
+        let layered = heights
+            .as_deref()
+            .map(|heights| crate::buildings::Layered::at(heights, anchor_at.x, anchor_at.z, level));
         light_small_fire(
             &mut commands,
             (&step_fires, fire, &mut meshes),
-            (at, level, None),
+            (at, level, layered, buildings.as_deref()),
             (caster, !breath),
             object,
         );
@@ -1681,7 +1693,7 @@ fn kindle(
         light_small_fire(
             &mut commands,
             (&step_fires, &step_fires.fire, &mut meshes),
-            (point, body.level(), layered.copied()),
+            (point, body.level(), layered.copied(), buildings.as_deref()),
             (Some(hero), true),
             Some(at),
         );
@@ -1694,10 +1706,11 @@ fn kindle(
 fn light_small_fire(
     commands: &mut Commands,
     (step_fires, variant, meshes): (&StepFires, &Arc<Fire>, &mut Assets<Mesh>),
-    (at, level, layered): (
+    (at, level, layered, buildings): (
         Vec3,
         crate::terrain::Level,
         Option<crate::buildings::Layered>,
+        Option<&crate::buildings::Buildings>,
     ),
     (caster, burnt): (Option<Entity>, bool),
     object: Option<Vec3>,
@@ -1705,9 +1718,14 @@ fn light_small_fire(
     {
         let mut handles = Vec::new();
         let mut ground = None;
+        let visibility = layered
+            .zip(buildings)
+            .map_or(Visibility::default(), |(layered, buildings)| {
+                layered.visibility(buildings)
+            });
         let mut fire = commands.spawn((
             Transform::from_translation(at),
-            Visibility::default(),
+            visibility,
             daynight::Light(variant.light),
             DespawnOnExit(AppState::InGame),
         ));

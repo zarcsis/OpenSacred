@@ -669,6 +669,12 @@ impl Dressed {
 pub struct WithEffect(bool);
 
 impl WithEffect {
+    /// A dummy [`WithEffect`] marker for unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self(false)
+    }
+
     /// Its visibility while the models' effects are shown or not.
     fn visibility(self, shown: bool) -> Visibility {
         if self.0 == shown {
@@ -860,6 +866,15 @@ pub struct Fringe {
 }
 
 impl Fringe {
+    /// A dummy [`Fringe`] marker for unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self {
+            dry: Handle::default(),
+            wet: Handle::default(),
+        }
+    }
+
     /// The material of a fringe whose model is sunk or not.
     fn material(&self, sunk: bool) -> &Handle<ModelMaterial> {
         if sunk { &self.wet } else { &self.dry }
