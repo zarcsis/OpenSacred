@@ -1988,7 +1988,11 @@ pub fn run(
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     speed: Res<GameSpeed>,
-    tramplers: Query<(), With<crate::trample::Trampling>>,
+    mounts: Query<(
+        Has<crate::trample::Trampling>,
+        Option<&crate::ai::Mind>,
+        Option<&crate::fight::Combat>,
+    )>,
     (mut commands, doors, live, mut retry_rng, graphs, factors): (
         Commands,
         Res<crate::doors::ClosedDoors>,
@@ -2031,16 +2035,28 @@ pub fn run(
         {
             continue;
         }
-        // Riding, it goes at its horse's speeds, by no stair, teleport or entrance, and every
-        // creature stops it (`0x4F75F0`, `0x4F7E10`, `0x5FCCB0`; docs/decisions/movement.md,
-        // "Riding hero steers its horse").
-        let mount = seat.and_then(crate::riding::Seat::speeds);
-        let riding = mount.is_some();
+        // Riding, it goes at its horse's live speeds (`0x4F75F0`, `0x585070`) times `GameSpeed`,
+        // by no stair, teleport or entrance, and every creature stops it (`0x4F7E10`, `0x5FCCB0`;
+        // docs/decisions/movement.md, "Riding hero steers its horse").
+        let ridden = seat.and_then(crate::riding::Seat::ridden);
+        let riding = ridden.is_some();
+        let mount = ridden.and_then(|horse| {
+            let live = mounts
+                .get(horse)
+                .ok()
+                .and_then(|(_, mind, combat)| {
+                    mind.filter(|mind| combat.is_some() || mind.speed > 0.0 || mind.run > 0.0)
+                })
+                .map(|mind| [mind.speed * speed.0, mind.run * speed.0]);
+            live.or_else(|| {
+                seat.and_then(crate::riding::Seat::speeds)
+                    .map(|speeds| speeds.map(|s| s * speed.0))
+            })
+        });
         // Its horse trampling, no living creature stops its steps (`+0x2B7` bit `0x10`,
         // `trample`).
-        let charging = seat
-            .and_then(crate::riding::Seat::ridden)
-            .is_some_and(|horse| tramplers.contains(horse));
+        let charging =
+            ridden.is_some_and(|horse| mounts.get(horse).is_ok_and(|(trampling, ..)| trampling));
         let activity = crate::ai::hero_activity(striking, attack, ordering, making, talking);
         let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(me));
         let pass = HeroPass::of(

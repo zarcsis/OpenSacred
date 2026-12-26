@@ -305,9 +305,17 @@ pub(crate) fn open(world: &mut World, creature: Entity) {
     world.insert_resource(opened);
 }
 
+impl Opened {
+    /// The sheet's displayed horse pace (`0x6BD3F0`), for tests in sibling modules.
+    #[cfg(test)]
+    pub(crate) fn sheet_pace(&self) -> Option<u32> {
+        self.sheet.as_ref().map(|sheet| sheet.pace)
+    }
+}
+
 /// The window of the horse `horse` and the trader `trader` as they stand now, computed fresh
 /// without state carryover (docs/decisions/interface.md, "Horse window of its own state").
-fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> Opened {
+pub(crate) fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> Opened {
     let hero_kind = world.get_resource::<Hero>().map_or(0, |hero| hero.creature);
     let skill = |skill: u8| {
         world
@@ -345,6 +353,9 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
                     .map(|stashed| stashed.mind.level)
             })
             .unwrap_or(health.level);
+        let pace = entity
+            .get::<crate::fight::Combat>()
+            .map(|combat| combat.0.pace);
         Some((
             entity.get::<Horse>()?.class,
             level,
@@ -354,6 +365,7 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
             entity
                 .get::<Stabled>()
                 .map(|stabled| stabled.trader.clone()),
+            pace,
         ))
     });
     let named = |world: &mut World, name: &str| {
@@ -384,13 +396,13 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
         .unwrap_or(OVERRIDE_TIME);
     let sheet = horse_facts
         .as_ref()
-        .map(|&(class, level, health, alive, ..)| {
+        .map(|&(class, level, health, alive, _, _, pace)| {
             let row = row(class);
             let asking = horses::asking(prices.price(class, level), trading);
             Sheet {
                 class,
                 level,
-                pace: row.pace,
+                pace: pace.map_or(row.pace, crate::riding::truncated),
                 trample: horses::trample(&row, (level, hero_level, riding), time),
                 bonus: horses::health_bonus(&row, level, hero_level),
                 resistances,
@@ -414,7 +426,7 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
     let state = match (trader, &horse_facts, &sheet) {
         _ if hero_kind == horses::DWARF => State::Dwarf,
         (Some(_), None, _) => State::NoHorse,
-        (Some(_), Some((.., at, _)), _) if (*at - hero_at).xz().length() > DEALS_WITHIN => {
+        (Some(_), Some((.., at, _, _)), _) if (*at - hero_at).xz().length() > DEALS_WITHIN => {
             State::Far
         }
         (Some(_), Some(_), _) => State::Sell,

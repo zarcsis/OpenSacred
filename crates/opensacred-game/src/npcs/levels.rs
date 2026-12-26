@@ -774,9 +774,9 @@ pub(crate) fn refit(
     (mind, combat, npc): (&mut ai::Mind, &mut fight::Combat, &mut Npc),
 ) -> f32 {
     let (values, hits) = arms.fight_with(grade, rules, effects);
-    // Keep pure pace (preserving horse-class pace, #6143) separate from effect 15's time factor
-    // (`0x537160`) so `npc_time::slow` does not double-scale gait clips (#6120).
-    let pace = arms.pace_of(&values);
+    // Keep pure computed pace (`0x585070`) separate from effect 15's time factor (`0x537160`) so
+    // `npc_time::slow` does not double-scale gait clips (#6120).
+    let pace = values.0.pace_factor();
     let time = opensacred_rules::fight::time_factor(effects);
     repace(mind, npc, pace, time);
     npc.hits = hits;

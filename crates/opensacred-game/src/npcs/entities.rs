@@ -351,10 +351,18 @@ pub(super) fn spawn(
         // creatures kept and seeded"), its hits' share, and its regeneration.
         let mut dice = spawning::Rng::of(x, y, usize::try_from(creature).unwrap_or(0));
         // A creature hostile to the hero hardened on platinum and niobium (`0x5796A0`, #1125).
-        // A vision fights by its mark's values (#4550).
+        // A vision fights by its mark's values (#4550); a horse seeds `+0x40` from its `HorseData`
+        // row (`0x579A31`–`0x579AD1`).
+        let horse_pace = (placement.class == HORSES_CLASS)
+            .then(|| {
+                let class = opensacred_rules::horses::class(placement.horse_class);
+                opensacred_rules::horses::Row::of(horses, class).pace
+            })
+            .filter(|&pace| pace > 0);
         let base = fight::Base(opensacred_rules::fight::Base {
             hardened: rules.hardened(minds::hostile_to_heroes(placement.side, creature)),
             vision,
+            horse_pace,
             ..placement.base.0
         });
         // A fill's black rider's weapon at its level brought to bronze's scale, on the run's
@@ -370,13 +378,6 @@ pub(super) fn spawn(
         } else {
             items_grade
         };
-        let horse_pace = (placement.class == HORSES_CLASS)
-            .then(|| {
-                let class = opensacred_rules::horses::class(placement.horse_class);
-                opensacred_rules::horses::Row::of(horses, class)
-            })
-            .filter(|row| row.pace > 0)
-            .map(|row| row.pace_factor());
         // Hostile `CreateNPC` bosses/champions levelled at spawn (`!placement.unfought()`) skip
         // `first_fight` (`0x550E50`, docs/decisions/fight.md, "Bosses and champions levelled when
         // made"), so their held and worn items are remade directly at `grade` with quality key 0.
@@ -474,7 +475,6 @@ pub(super) fn spawn(
                 })
                 .collect(),
             mounted: placement.rides,
-            horse_pace,
         };
         for (held, values) in &arms.holding {
             if let Some(values) = values {
@@ -503,9 +503,8 @@ pub(super) fn spawn(
             entity.insert(Dies::unkilled());
         }
         let (values, hits) = arms.fight(grade, rules);
-        // Its walk and run by its pace (`0x4F75F0`, #599; horse-class pace from `Balance.bin`
-        // for horses, #6143).
-        let pace = arms.pace_of(&values);
+        // Its walk and run by its computed pace (`0x4F75F0`, `0x585070`, #599).
+        let pace = values.0.pace_factor();
         mind.speed = placement.speed[0] * pace;
         mind.run = placement.speed[1] * pace;
         mind.fly = minds::FLIES_AT * pace;

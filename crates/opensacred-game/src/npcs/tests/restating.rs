@@ -405,7 +405,6 @@ fn script_records_applies_play_time_level_home_and_trades_to_in_world_entity() {
                 holding: Vec::new(),
                 worn: Vec::new(),
                 mounted: false,
-                horse_pace: None,
             },
             Npc {
                 gltf: Handle::default(),
@@ -545,7 +544,6 @@ fn state_level_clears_fled_remakes_hostile_boss_items_and_honours_rank_big_and_m
                 Vec::new()
             },
             mounted: false,
-            horse_pace: None,
         };
         world
             .spawn((

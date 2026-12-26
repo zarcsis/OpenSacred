@@ -504,7 +504,6 @@ fn set_cv_caps_sector_highest_horse_250_and_spares_big_boss() {
                     holding: Vec::new(),
                     worn: Vec::new(),
                     mounted: false,
-                    horse_pace: None,
                 },
                 Npc {
                     gltf: Handle::default(),
@@ -859,7 +858,6 @@ fn npc_bow_speaks_attack_on_arrow_release_while_gun_and_bolt_speak_none() {
         )],
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
 
     let (bow_npc, bow_player) = striking_npc(
@@ -1073,7 +1071,6 @@ fn npc_gun_fires_immediate_hit_without_blow_shot_or_arrow() {
         )],
         worn: Vec::new(),
         mounted: false,
-        horse_pace: None,
     };
     let (gun_npc, gun_player) = striking_npc(
         &mut app,

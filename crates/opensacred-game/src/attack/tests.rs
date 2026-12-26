@@ -833,3 +833,31 @@ fn mounted_melee_and_ranged_strikes_turn_mount_on_each_tick() {
         }
     }
 }
+
+#[test]
+fn mounted_hero_melee_reach_uses_hero_size_not_horse_size() {
+    // docs/re/horses.md, "Fighting from horseback" (`0x4DBC60`): melee reach from horseback uses
+    // the rider's own size (`hero::Size`), never `horses::SIZE` (`130`).
+    let (mut app, hero, foe, _) = ordered_at(145.0);
+    // Mounted Wood Elf (`size = 70`) against a foe of size `100` (goblin 76 -> 100): real strike
+    // band upper bound is `(70 + 100) / 2 + 45 = 130`, whereas horse size 130 would wrongly reach
+    // `(130 + 100) / 2 + 45 = 160`.
+    let horse = app.world_mut().spawn_empty().id();
+    app.world_mut().entity_mut(hero).insert((
+        crate::hero::Size(70),
+        crate::riding::Seat::Riding {
+            horse,
+            speeds: [100.0, 200.0],
+            offset: Vec3::ZERO,
+        },
+    ));
+    app.world_mut().get_mut::<Attack>(hero).unwrap().phase = Phase::Deciding;
+    app.world_mut().get_mut::<Mind>(foe).unwrap().creature = 1;
+    assert_eq!(app.world().get::<Mind>(foe).unwrap().size(), 100);
+    frame::<crate::voices::Speak>(&mut app, true);
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::ComesOn
+    );
+    assert!(app.world().get::<Striking>(hero).is_none());
+}

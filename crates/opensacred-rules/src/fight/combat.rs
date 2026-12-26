@@ -247,8 +247,8 @@ pub fn slows(category: u8) -> bool {
 /// recomputation of its stats starts from (`0x5796A0`, at `0x579A61`): 130 for every type but the
 /// 5th's (the Wood Elf's), 120. A horse's comes from `Balance.bin` tail table 4 (`0xAD57D4`) by
 /// its class (`+0x400`, `0x579A31`–`0x579AD1`; docs/re/horses.md, "The price and the horse data"),
-/// not from here: [`crate::horses::Row::pace`] is the pace of its class's row of the horse data;
-/// and the hostile creatures' on the difficulties 3 and 4 are 160 and 190 ([`Hardened`]).
+/// carried into [`combat_with`] via [`Base::horse_pace`] ([`crate::horses::Row::pace`]); and the
+/// hostile creatures' on the difficulties 3 and 4 are 160 and 190 ([`Hardened`]).
 pub fn pace(id: u32) -> f32 {
     if id == 5 { 120.0 } else { 130.0 }
 }
@@ -514,10 +514,12 @@ pub fn combat_with(
     let mut w = [0.0_f32; KINDS];
     let mut s = [0.0_f32; KINDS];
     let mut r = [0.0_f32; KINDS];
-    let (mut speed, mut pace) = base
-        .hardened
-        .speeds()
-        .unwrap_or((attack_speed(base.id), pace(base.id)));
+    let (mut speed, mut pace) = base.hardened.speeds().unwrap_or_else(|| {
+        (
+            attack_speed(base.id),
+            base.horse_pace.map_or_else(|| pace(base.id), to_f32),
+        )
+    });
     let mut attribute_bonuses = [0.0_f32; 6];
     for item in &holds.items {
         for (ends, item) in damage.iter_mut().zip(item.damage) {
@@ -909,6 +911,8 @@ pub fn combat_with(
         .any(|effect| effect.id == crate::spells::BURROWED)
     {
         0.0
+    } else if base.horse_pace.is_some() {
+        bounded_horse_pace(pace - slows, faster)
     } else {
         bounded(pace - slows, base.id, (faster, true))
     };
@@ -940,17 +944,34 @@ pub fn combat_with(
 /// the most with the set's flag [`crate::set_bonuses::FASTER`] (`0x57D14E`–`0x57D1AD`).
 pub const SPEED_MOST: f32 = 220.0;
 pub const SPEED_MOST_FASTER: f32 = 260.0;
+/// The most of a horse's stored pace (`+0x40`), and with the set's flag
+/// [`crate::set_bonuses::FASTER`] (`0x57D176`).
+pub const HORSE_PACE_MOST: f32 = 380.0;
+pub const HORSE_PACE_MOST_FASTER: f32 = 420.0;
 /// The least of a creature's three speeds, and the Wood Elf's, the type 5's (`0x57D1B1`–`0x57D1DF`,
 /// `0x57D299`–`0x57D2B6`).
 pub const SPEED_LEAST: f32 = 100.0;
 pub const SPEED_LEAST_WOOD_ELF: f32 = 80.0;
+
+/// A horse's stored pace (`+0x40`) held within its bounds at the end of the recomputation
+/// (`0x57D176`, `0x57D1B1`–`0x57D1DF`; docs/re/fight.md, "The speeds' bounds"): held at
+/// [`HORSE_PACE_MOST`] (`380`), or [`HORSE_PACE_MOST_FASTER`] (`420`) with the set's flag
+/// (`faster`), and at least [`SPEED_LEAST`] (`100`).
+pub fn bounded_horse_pace(value: f32, faster: bool) -> f32 {
+    let cap = if faster {
+        HORSE_PACE_MOST_FASTER
+    } else {
+        HORSE_PACE_MOST
+    };
+    value.min(cap).max(SPEED_LEAST)
+}
 
 /// A creature of type `id`'s stored speed `value` held within its bounds at the end of the
 /// recomputation (`0x57D148`–`0x57D2B6`; docs/re/fight.md, "The speeds' bounds"): above
 /// [`SPEED_MOST`] it becomes that, or with the set's flag (`faster`) above [`SPEED_MOST_FASTER`]
 /// that, a `pace` above [`SPEED_MOST`] becoming [`SPEED_MOST_FASTER`] with the flag; then at
 /// least [`SPEED_LEAST_WOOD_ELF`] for the type 5 and [`SPEED_LEAST`] for any other. A horse's
-/// pace, held at 380 or 420 by the original, comes from its row (`crate::horses::Row::pace`).
+/// pace is held by [`bounded_horse_pace`] instead.
 pub fn bounded(value: f32, id: u32, (faster, pace): (bool, bool)) -> f32 {
     let capped = if !faster {
         value.min(SPEED_MOST)
@@ -1136,4 +1157,88 @@ pub(super) fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f
     }
     let a = std::array::from_fn(|i| (to_f32(grown[i]) + attribute_bonuses[i]).max(0.0));
     (bonuses, a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn horse_pace_seeds_from_w0_applies_effects_and_caps_at_380_or_420() {
+        // docs/re/horses.md, "The price and the horse data" (`0x579A31`–`0x579AD1`);
+        // docs/re/fight.md, "The speeds' bounds" (`0x57D176`).
+        assert_eq!(bounded_horse_pace(50.0, false), SPEED_LEAST);
+        assert_eq!(bounded_horse_pace(200.0, false), 200.0);
+        assert_eq!(bounded_horse_pace(380.0, false), HORSE_PACE_MOST);
+        assert_eq!(bounded_horse_pace(400.0, false), HORSE_PACE_MOST);
+        assert_eq!(bounded_horse_pace(400.0, true), 400.0);
+        assert_eq!(bounded_horse_pace(450.0, true), HORSE_PACE_MOST_FASTER);
+
+        let rules = Rules::default();
+        let horse = Base {
+            id: 550,
+            attributes: [15, 15, 15, 15, 15, 15],
+            horse_pace: Some(220),
+            ..Base::default()
+        };
+        assert_eq!(combat(&horse, 1, Holds::default(), &[], &rules).pace, 220.0);
+        // Slow effect subtracts from `w0` pace rather than being overwritten.
+        let slow = [Effect {
+            id: effects::SLOWS,
+            whole: 30,
+            value: 0.0,
+            art: 0,
+            level: 0,
+        }];
+        assert_eq!(
+            combat_with(&horse, 1, Holds::default(), &[], &slow, &rules).pace,
+            190.0
+        );
+        // Night-form subtraction still applies before `bounded_horse_pace`.
+        let night_horse = Base {
+            night: true,
+            ..horse
+        };
+        assert_eq!(
+            combat(&night_horse, 1, Holds::default(), &[], &rules).pace,
+            220.0 - NIGHT_SLOWS
+        );
+        // Haste effect scales `w0` and caps at 380, or 420 with set 51 (`FASTER`).
+        let quick = [Effect {
+            id: effects::SPEEDS,
+            whole: 0,
+            value: 2.0,
+            art: 0,
+            level: 0,
+        }];
+        let worn = |flags| Holds {
+            sets: crate::set_bonuses::Stats {
+                flags,
+                ..crate::set_bonuses::Stats::default()
+            },
+            ..Holds::default()
+        };
+        assert_eq!(
+            combat_with(&horse, 1, worn(0), &[], &quick, &rules).pace,
+            HORSE_PACE_MOST
+        );
+        assert_eq!(
+            combat_with(
+                &horse,
+                1,
+                worn(crate::set_bonuses::FASTER),
+                &[],
+                &quick,
+                &rules
+            )
+            .pace,
+            HORSE_PACE_MOST_FASTER
+        );
+        // Burrowed still forces pace to 0.
+        let burrowed = [Effect::new(crate::spells::BURROWED, 0.0)];
+        assert_eq!(
+            combat_with(&horse, 1, Holds::default(), &[], &burrowed, &rules).pace,
+            0.0
+        );
+    }
 }
