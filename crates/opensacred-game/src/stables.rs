@@ -264,9 +264,19 @@ const RIDING: u8 = 22;
 const OVERRIDE_TIME: f32 = 10.0;
 
 /// Opens the window on `creature`, a stable's horse or a horse trader (`0x529930`, the UI event
-/// `0x11`): on a horse the horse itself and its trader its owner; on a trader the hero's own
-/// horse.
+/// `0x11`): refused if the hero is mounted or `creature` is ridden; else on a horse the horse
+/// itself and its trader its owner, on a trader the hero's own horse.
 pub(crate) fn open(world: &mut World, creature: Entity) {
+    if world.get::<crate::riding::Ridden>(creature).is_some() {
+        return;
+    }
+    let mounted = world
+        .query_filtered::<&crate::riding::Seat, With<Body>>()
+        .iter(world)
+        .any(|seat| seat.ridden().is_some());
+    if mounted {
+        return;
+    }
     let horse = world.get::<Horse>(creature).is_some();
     let (horse, trader) = if horse {
         (Some(creature), None)
@@ -300,16 +310,30 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
         .map_or((Vec3::ZERO, [0.0; 4]), |(at, combat)| {
             (at.translation, combat.0.resistance)
         });
-    // A horse alive in the world, its class, level, health and place.
+    // The horse's class, level, health, whether it is alive, its place and its stable's trader:
+    // on a trader, a dead owned horse still opens the sheet so it can be let go unpaid (`0x6BE400`,
+    // `npcs::die` moves `Mind` into `Stashed`), whereas buying/stealing requires a living horse.
     let horse_facts = horse.and_then(|horse| {
         let entity = world.get_entity(horse).ok()?;
-        if entity.contains::<Dies>() {
+        let alive = !entity.contains::<Dies>();
+        if trader.is_none() && !alive {
             return None;
         }
+        let health = *entity.get::<Health>()?;
+        let level = entity
+            .get::<Mind>()
+            .map(|mind| mind.level)
+            .or_else(|| {
+                entity
+                    .get::<crate::npcs::Stashed>()
+                    .map(|stashed| stashed.mind.level)
+            })
+            .unwrap_or(health.level);
         Some((
             entity.get::<Horse>()?.class,
-            entity.get::<Mind>()?.level,
-            *entity.get::<Health>()?,
+            level,
+            health,
+            alive,
             entity.get::<Transform>()?.translation,
             entity
                 .get::<Stabled>()
@@ -326,7 +350,7 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
     // The window's owner, whose name titles it and whose face it shows: the trader opened on, else
     // the horse's stable's trader.
     let owner = trader.or_else(|| {
-        let stable = horse_facts.as_ref()?.4.clone()?;
+        let stable = horse_facts.as_ref()?.5.clone()?;
         named(world, &stable)
     });
     let row = |class: u8| {
@@ -342,21 +366,27 @@ fn opened(world: &mut World, horse: Option<Entity>, trader: Option<Entity>) -> O
     let time = balance
         .and_then(|balance| balance.f32("HorseOverrideTime"))
         .unwrap_or(OVERRIDE_TIME);
-    let sheet = horse_facts.as_ref().map(|&(class, level, health, ..)| {
-        let row = row(class);
-        let asking = horses::asking(prices.price(class, level), trading);
-        Sheet {
-            class,
-            level,
-            pace: row.pace,
-            trample: horses::trample(&row, (level, hero_level, riding), time),
-            bonus: horses::health_bonus(&row, level, hero_level),
-            resistances,
-            riding: (row.riding, riding, horses::rides(hero_kind, riding, &row)),
-            asking,
-            healing: horses::healing(asking, (health.current, health.most)),
-        }
-    });
+    let sheet = horse_facts
+        .as_ref()
+        .map(|&(class, level, health, alive, ..)| {
+            let row = row(class);
+            let asking = horses::asking(prices.price(class, level), trading);
+            Sheet {
+                class,
+                level,
+                pace: row.pace,
+                trample: horses::trample(&row, (level, hero_level, riding), time),
+                bonus: horses::health_bonus(&row, level, hero_level),
+                resistances,
+                riding: (row.riding, riding, horses::rides(hero_kind, riding, &row)),
+                asking,
+                healing: if alive {
+                    horses::healing(asking, (health.current, health.most))
+                } else {
+                    0
+                },
+            }
+        });
     // A horse's owner that is no horse trader, another NPC (`0x6BE6E0`): one of no owner in the
     // world, or a trader's, is for sale.
     let another = trader.is_none()
@@ -812,6 +842,9 @@ fn heal(world: &mut World, opened: &Opened) {
     let (Some(horse), Some(sheet)) = (opened.horse, opened.sheet.as_ref()) else {
         return;
     };
+    if world.get::<Dies>(horse).is_some() {
+        return;
+    }
     let price = sheet.healing;
     let Some(mut pack) = world.get_resource_mut::<Pack>() else {
         return;
@@ -932,14 +965,20 @@ fn provoke(
 }
 
 /// The sale: the hero's horse let go and the trader's stable's again, its sector's once more, for
-/// 0.66 of its asking price (`horses::paid_for`); a dead one lost for nothing.
+/// 0.66 of its asking price (`horses::paid_for`); a dead one lost for nothing, and any worn bridle
+/// thrown on the ground (`crate::riding::throw_bridle`; docs/decisions/horses.md,
+/// "The old horse's bridle thrown by its own slot"). Refused if the horse is ridden.
 fn sell(world: &mut World, opened: &Opened) {
     let (Some(horse), Some(trader)) = (opened.horse, opened.trader) else {
         return;
     };
+    if world.get::<crate::riding::Ridden>(horse).is_some() {
+        return;
+    }
     if let Some(mut owned) = world.get_resource_mut::<Owned>() {
         owned.0 = None;
     }
+    crate::riding::throw_bridle(world, horse);
     let alive = world
         .get_entity(horse)
         .is_ok_and(|entity| !entity.contains::<Dies>());
@@ -951,7 +990,9 @@ fn sell(world: &mut World, opened: &Opened) {
             entity.insert(Stabled { trader });
         }
     }
-    if let Some(at) = at {
+    if let Some(at) = at
+        && world.contains_resource::<crate::sectors::Streamer>()
+    {
         let sector = crate::music::sector_of(at.x, at.z);
         world.resource_scope(|world, mut streamer: Mut<crate::sectors::Streamer>| {
             let mut commands = world.commands();
@@ -1242,5 +1283,139 @@ mod tests {
         assert_eq!(opened(&mut world, Some(horse), None).title, "Called Owner");
         world.entity_mut(owner).remove::<crate::npcs::Called>();
         assert_eq!(opened(&mut world, Some(horse), None).title, "Horse Master");
+    }
+
+    #[test]
+    fn open_refuses_mounted_hero_and_ridden_horse() {
+        // 1. Mounted hero clicking a horse trader cannot open the horse window (`0x529930`).
+        let (mut world, horse) = knights_horse(2, Some(opensacred_rules::quests::TRADER));
+        let trader = world
+            .query_filtered::<Entity, With<ScriptName>>()
+            .single(&world)
+            .unwrap();
+        let hero = world
+            .query_filtered::<Entity, With<Body>>()
+            .single(&world)
+            .unwrap();
+        world.insert_resource(Owned(Some(horse)));
+        world
+            .entity_mut(horse)
+            .insert(crate::riding::Ridden::by(hero, None));
+        world.entity_mut(hero).insert(crate::riding::Seat::Riding {
+            horse,
+            speeds: [100.0, 200.0],
+            offset: Vec3::ZERO,
+        });
+        open(&mut world, trader);
+        assert!(world.get_resource::<Opened>().is_none());
+
+        // Defensive check: `sell` also refuses selling a currently `Ridden` horse.
+        let mut fake = opened(&mut world, Some(horse), Some(trader));
+        fake.state = State::Sell;
+        world.insert_resource(Pack::default());
+        sell(&mut world, &fake);
+        assert_eq!(world.resource::<Owned>().0, Some(horse));
+        assert_eq!(world.resource::<Pack>().gold, 0);
+
+        // 2. Unmounted hero clicking a `Ridden` horse cannot open the horse window (`0x529930`).
+        world.entity_mut(hero).remove::<crate::riding::Seat>();
+        open(&mut world, horse);
+        assert!(world.get_resource::<Opened>().is_none());
+    }
+
+    #[test]
+    fn opened_accepts_dead_owned_horse_without_mind_and_sell_discards_it_unpaid() {
+        let (mut world, horse) = knights_horse(2, Some(opensacred_rules::quests::TRADER));
+        let trader = world
+            .query_filtered::<Entity, With<ScriptName>>()
+            .single(&world)
+            .unwrap();
+        world.insert_resource(Owned(Some(horse)));
+        world.insert_resource(Pack::default());
+        let mind = world.entity_mut(horse).take::<Mind>().unwrap();
+        world.entity_mut(horse).remove::<Stabled>().insert((
+            OwnHorse,
+            Dies::fallen(),
+            Health {
+                current: 0,
+                most: 300,
+                level: 5,
+            },
+            crate::npcs::Stashed {
+                mind,
+                way: crate::crowd::InTheWay::of(0, 0, None),
+                lain: 0.0,
+            },
+        ));
+        let window = opened(&mut world, Some(horse), Some(trader));
+        assert_eq!(window.state, State::Sell);
+        assert_eq!(window.sheet.as_ref().unwrap().healing, 0);
+        assert!(!shown(&window, 0, 1_000));
+        assert!(shown(&window, 1, 0));
+        sell(&mut world, &window);
+        assert_eq!(world.resource::<Owned>().0, None);
+        assert_eq!(world.resource::<Pack>().gold, 0);
+        assert!(world.get::<Stabled>(horse).is_none());
+    }
+
+    #[test]
+    fn sell_throws_equipped_bridle_down() {
+        use opensacred_rules::drops::{Dropped, Kind};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(Pack::default())
+            .insert_resource(crate::drops::Tables::of_items(&[(3197, 26, 0)]))
+            .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 0,
+            )));
+        let world = app.world_mut();
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = 2;
+        world.insert_resource(hero);
+        world.spawn((Body::standing(), Transform::default()));
+        let trader = world
+            .spawn((
+                ScriptName("res:17317".into()),
+                crate::npcs::Trades(opensacred_rules::quests::TRADER),
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (301, 7)),
+            ))
+            .id();
+        let bridle = Dropped {
+            kind: Kind::Armour,
+            item: 3197,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let horse = world
+            .spawn((
+                Horse { class: 1 },
+                OwnHorse,
+                crate::riding::Bridle(bridle),
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (551, 4)),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Transform::default(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.insert_resource(Owned(Some(horse)));
+        let window = opened(world, Some(horse), Some(trader));
+        assert_eq!(window.state, State::Sell);
+        sell(world, &window);
+        world.flush();
+        assert!(world.get::<crate::riding::Bridle>(horse).is_none());
+        let mut lying = world.query::<&crate::drops::Lying>();
+        let items: Vec<u32> = lying.iter(world).map(|item| item.dropped.item).collect();
+        assert_eq!(items, vec![3197]);
     }
 }
