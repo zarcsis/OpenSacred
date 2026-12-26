@@ -207,6 +207,13 @@ impl Tables {
         self
     }
 
+    /// Sets each `(item, size)`'s backpack grid footprint (`0x428D60`), for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_sizes(mut self, sizes: &[(u32, (u8, u8))]) -> Self {
+        self.sizes.extend(sizes.iter().copied());
+        self
+    }
+
     /// Sets each `(item, set)`'s set number (`Weapon.pak +0x23`), for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_sets(mut self, sets: &[(u32, u8)]) -> Self {
