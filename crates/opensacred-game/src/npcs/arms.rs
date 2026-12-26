@@ -34,6 +34,18 @@ impl Arms {
         self.base.id
     }
 
+    /// Its `Creature.pak` base record, for opponent-class bonuses (`0x568D70`).
+    pub(crate) fn base(&self) -> &opensacred_rules::fight::Base {
+        &self.base.0
+    }
+
+    /// Whether it wears any item whose category fits equipment slot `slot`.
+    pub(crate) fn wears_in_slot(&self, slot: u8) -> bool {
+        self.worn
+            .iter()
+            .any(|&(_, category, _)| opensacred_rules::equipment::takes(slot, category))
+    }
+
     /// Its movement pace factor: for a horse with a `Balance.bin` horse-class pace, that pace
     /// factor (unless stilled to 0); otherwise `values.0.pace_factor()` (#6143).
     pub(super) fn pace_of(&self, values: &fight::Combat) -> f32 {
@@ -147,6 +159,31 @@ impl Arms {
                 .map(|held| (held, None))
                 .collect(),
             worn: Vec::new(),
+            mounted: false,
+            horse_pace: None,
+        }
+    }
+
+    /// The arms of a creature with custom `base`, `held` `(item, category, kind)` items, and
+    /// `worn` `(item, category)` items, for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        base: opensacred_rules::fight::Base,
+        held: &[(u32, u8, Option<u8>)],
+        worn: &[(u32, u8)],
+    ) -> Self {
+        Self {
+            base: fight::Base(base),
+            plain: false,
+            model: String::new(),
+            holding: InHand::of(held.iter().copied())
+                .into_iter()
+                .map(|in_hand| (in_hand, None))
+                .collect(),
+            worn: worn
+                .iter()
+                .map(|&(item, category)| (item, category, None))
+                .collect(),
             mounted: false,
             horse_pace: None,
         }
@@ -481,6 +518,85 @@ impl Rearms {
             disarmed: true,
             ..Self::default()
         }
+    }
+
+    /// A non-hero creature equipping a picked-up ground item directly (`0x54ACC0`, `sdk_EQUIP`;
+    /// docs/re/items.md, "The take"): shields, torches, bows, and crossbows into the left hand,
+    /// other weapons into the right hand (or left when right is occupied and left is empty), and
+    /// armour/jewels into worn equipment; `None` for non-equippable categories.
+    pub(crate) fn equip_picked(
+        item: u32,
+        category: u8,
+        kind: Option<u8>,
+        values: Option<fight::ItemValues>,
+        (left_occupied, right_occupied): (bool, bool),
+    ) -> Option<Self> {
+        let hand = match category {
+            SHIELD => Some(Hand::Left),
+            WEAPON => {
+                let prefers_left = opensacred_rules::equipment::TORCHES.contains(&item)
+                    || matches!(kind, Some(BOW | CROSSBOW));
+                if prefers_left {
+                    Some(Hand::Left)
+                } else if !right_occupied {
+                    Some(Hand::Right)
+                } else if !left_occupied {
+                    Some(Hand::Left)
+                } else {
+                    Some(Hand::Right)
+                }
+            }
+            _ => None,
+        };
+        if let Some(hand) = hand {
+            let occupied = match hand {
+                Hand::Left => left_occupied,
+                Hand::Right => right_occupied,
+            };
+            return Some(Self {
+                away: if occupied { vec![hand] } else { Vec::new() },
+                takes: vec![(item, hand, values)],
+                ..Self::default()
+            });
+        }
+        opensacred_rules::equipment::slot_for(category, |_| false)?;
+        Some(Self {
+            wears: vec![(item, category, None, values)],
+            ..Self::default()
+        })
+    }
+
+    /// Puts a picked-up weapon into the empty hand (`left` for slot 12, else right slot 13), for
+    /// an inventoryless creature (`id >= 32`) in `0x558080`.
+    pub(crate) fn equip_hand(item: u32, left: bool, values: Option<fight::ItemValues>) -> Self {
+        let hand = if left { Hand::Left } else { Hand::Right };
+        Self {
+            takes: vec![(item, hand, values)],
+            ..Self::default()
+        }
+    }
+
+    /// Puts a picked-up non-weapon equipment item onto a creature's worn list, for an
+    /// inventoryless creature (`id >= 32`) in `0x558080`.
+    pub(crate) fn equip_worn(item: u32, category: u8, values: Option<fight::ItemValues>) -> Self {
+        Self {
+            wears: vec![(item, category, None, values)],
+            ..Self::default()
+        }
+    }
+
+    /// Combines another [`Rearms`] into this one so multiple picked-up items in one tick apply
+    /// together without overwriting each other.
+    pub(crate) fn merge(&mut self, other: Self) {
+        for hand in other.away {
+            if !self.away.contains(&hand) {
+                self.away.push(hand);
+            }
+            self.takes.retain(|&(_, taken, _)| taken != hand);
+        }
+        self.takes.extend(other.takes);
+        self.wears.extend(other.wears);
+        self.disarmed |= other.disarmed;
     }
 
     /// A hireling's hands changed through its portrait or by a put-back (`0x6D6760`, `0x5563D0`,

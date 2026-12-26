@@ -410,3 +410,135 @@ fn combat_with_truncates_attack_speed_811_per_bonus_slot() {
     assert_eq!(slowed.pace, base_c.pace - 10.0);
     assert_eq!(slowed.cast, base_c.cast - 10.0);
 }
+
+#[test]
+fn against_class_applies_creature_pak_opponent_class_bonuses() {
+    let attrs = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0];
+    let level = 70_u32;
+    let one_hundredth = f64::from(0.01_f32);
+    let ten_thousandth = f64::from(0.0001_f32);
+    let base_with = |slots: &[(u8, u8, u8, u8)]| -> Base {
+        let mut base = Base::default();
+        for (i, &(class, kind, target, val)) in slots.iter().enumerate() {
+            base.bonus_class[i] = class;
+            base.bonus[i] = [kind, target];
+            base.bonus_value[i] = val;
+        }
+        base
+    };
+
+    let pct = |v: f64| -> f32 { stored(v * one_hundredth) };
+    let seeded = AgainstClass {
+        multipliers: [0.5; 4],
+        resistance_factors: [0.5; 4],
+        ..AgainstClass::default()
+    };
+    // 1. Strict `bonus_class` equality (`0` is NOT a wildcard) and `(0, 0)` / kinds `1..=7` no-op.
+    let strict = base_with(&[(0, 0, 1, 50), (5, 0, 2, 25), (5, 0, 0, 99), (5, 1, 1, 80)]);
+    let vs_0 = seeded.with_creature_bonuses(&strict, (attrs, level, false), 0);
+    assert_eq!(vs_0.multipliers, [0.5 + pct(50.0), 0.5, 0.5, 0.5]);
+    let vs_5 = seeded.with_creature_bonuses(&strict, (attrs, level, false), 5);
+    assert_eq!(vs_5.multipliers, [0.5, 0.5 + pct(25.0), 0.5, 0.5]);
+    let vs_1 = seeded.with_creature_bonuses(&strict, (attrs, level, false), 1);
+    assert_eq!(vs_1, seeded);
+
+    // 2. Kind 0: targets 1..=4 add multipliers, 5..=8 add resistances, 9..=12 sub multipliers,
+    // 13..=16 sub resistances; target 17 ignored.
+    let k0_add = base_with(&[
+        (2, 0, 1, 10),
+        (2, 0, 4, 40),
+        (2, 0, 5, 50),
+        (2, 0, 8, 80),
+        (2, 0, 17, 90),
+    ]);
+    let r_add = seeded.with_creature_bonuses(&k0_add, (attrs, level, false), 2);
+    assert_eq!(
+        r_add.multipliers,
+        [0.5 + pct(10.0), 0.5, 0.5, 0.5 + pct(40.0)]
+    );
+    assert_eq!(
+        r_add.resistance_factors,
+        [0.5 + pct(50.0), 0.5, 0.5, 0.5 + pct(80.0)]
+    );
+
+    let k0_sub = base_with(&[
+        (2, 0, 9, 15),
+        (2, 0, 12, 35),
+        (2, 0, 13, 25),
+        (2, 0, 16, 45),
+    ]);
+    let r_sub = seeded.with_creature_bonuses(&k0_sub, (attrs, level, true), 2);
+    assert_eq!(
+        r_sub.multipliers,
+        [0.5 - pct(15.0), 0.5, 0.5, 0.5 - pct(35.0)]
+    );
+    assert_eq!(
+        r_sub.resistance_factors,
+        [0.5 - pct(25.0), 0.5, 0.5, 0.5 - pct(45.0)]
+    );
+
+    // 3. Kinds 8..=14 (`!ranged` only): exact stat order [a0, a1, a3, a4, a2, a5, level] on
+    // targets 1..=4 (multipliers) and 5..=8 (resistances); target 9 ignored; ranged ignored.
+    let expected_stats = [10.0, 20.0, 40.0, 50.0, 30.0, 60.0, 70.0];
+    for (offset, &stat_val) in expected_stats.iter().enumerate() {
+        let kind = 8 + u8::try_from(offset).unwrap();
+        let target_dmg = u8::try_from(offset % 4 + 1).unwrap();
+        let target_res = u8::try_from(offset % 4 + 5).unwrap();
+        let b = base_with(&[
+            (3, kind, target_dmg, 20),
+            (3, kind, target_res, 30),
+            (3, kind, 9, 50),
+        ]);
+        let melee = seeded.with_creature_bonuses(&b, (attrs, level, false), 3);
+        let ranged = seeded.with_creature_bonuses(&b, (attrs, level, true), 3);
+        assert_eq!(ranged, seeded, "kind={kind}");
+        let exp_dmg = stored(0.5 + 20.0 * stat_val * ten_thousandth);
+        let exp_res = stored(0.5 + 30.0 * stat_val * ten_thousandth);
+        assert!(
+            (melee.multipliers[usize::from(target_dmg - 1)] - exp_dmg).abs() < 1e-6,
+            "kind={kind} melee={:?} exp={exp_dmg}",
+            melee.multipliers
+        );
+        assert!(
+            (melee.resistance_factors[usize::from(target_res - 5)] - exp_res).abs() < 1e-6,
+            "kind={kind} melee={:?} exp={exp_res}",
+            melee.resistance_factors
+        );
+    }
+
+    // 4. Kind 15 (`ranged` only): ignores target, adds val * 0.01 to all 4 multipliers only.
+    let k15 = base_with(&[(4, 15, 0, 35)]);
+    assert_eq!(
+        seeded.with_creature_bonuses(&k15, (attrs, level, false), 4),
+        seeded
+    );
+    let r15 = seeded.with_creature_bonuses(&k15, (attrs, level, true), 4);
+    let exp_15 = stored(0.5 + 35.0 * one_hundredth);
+    assert_eq!(r15.multipliers, [exp_15; 4]);
+    assert_eq!(r15.resistance_factors, [0.5; 4]);
+
+    // 5. Kinds 16..=22 (`ranged` only): exact stat order on targets 1..=4 only; target 5 and 0
+    // ignored; melee ignored.
+    for (offset, &stat_val) in expected_stats.iter().enumerate() {
+        let kind = 16 + u8::try_from(offset).unwrap();
+        let target_dmg = u8::try_from(offset % 4 + 1).unwrap();
+        let b = base_with(&[
+            (6, kind, target_dmg, 25),
+            (6, kind, 5, 40),
+            (6, kind, 0, 40),
+        ]);
+        assert_eq!(
+            seeded.with_creature_bonuses(&b, (attrs, level, false), 6),
+            seeded,
+            "kind={kind}"
+        );
+        let ranged = seeded.with_creature_bonuses(&b, (attrs, level, true), 6);
+        let exp_dmg = stored(0.5 + 25.0 * stat_val * ten_thousandth);
+        assert!(
+            (ranged.multipliers[usize::from(target_dmg - 1)] - exp_dmg).abs() < 1e-6,
+            "kind={kind} ranged={:?} exp={exp_dmg}",
+            ranged.multipliers
+        );
+        assert_eq!(ranged.resistance_factors, [0.5; 4]);
+    }
+}

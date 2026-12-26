@@ -736,6 +736,9 @@ pub(crate) struct Around<'w, 's> {
     crowd: Option<Res<'w, crate::crowd::Crowd>>,
     /// The heroes' levels and sizes, by which a split's new creature is placed.
     heroes: Query<'w, 's, (&'static Body, Option<&'static crate::hero::Size>)>,
+    /// Creature base records attached as components (heroes), for `Creature.pak` opponent-class
+    /// bonuses (`0x568D70`).
+    bases: Query<'w, 's, &'static Base>,
 }
 
 impl Around<'_, '_> {
@@ -1428,6 +1431,26 @@ fn records(
         mind.is_some_and(|mind| mind.class == opensacred_rules::undead::CLASS)
     };
     let (striker_undead, struck_undead) = (is_undead(striker.mind), is_undead(struck.mind));
+    let creature_class = |is_hero: bool, mind: Option<&crate::ai::Mind>| {
+        if is_hero {
+            opensacred_rules::minds::HEROES
+        } else {
+            mind.map_or(0, |mind| mind.class)
+        }
+    };
+    let (striker_class, struck_class) = (
+        creature_class(striker.hero, striker.mind),
+        creature_class(struck.hero, struck.mind),
+    );
+    let base_of = |entity: Entity, arms: Option<&crate::npcs::Arms>| {
+        arms.map(crate::npcs::Arms::base)
+            .copied()
+            .or_else(|| around.bases.get(entity).ok().map(|base| base.0))
+    };
+    let ranged_of = |holding: Option<&Holding>, arms: Option<&crate::npcs::Arms>| {
+        holding.is_some_and(|holding| holding.0.ranged)
+            || arms.is_some_and(crate::npcs::Arms::ranged)
+    };
     let mut striking = striker.combat.0;
     if hit.fixed_damages().is_none() {
         let against = HurledAt {
@@ -1438,12 +1461,23 @@ fn records(
                 (struck.holding, struck.arms, struck.seat),
             )
         };
-        let add = against_class(
+        let mut add = against_class(
             &items_of(striker.holding, striker.arms),
             striking.attributes,
             against,
-        )
-        .with_potions(
+        );
+        if let Some(base) = base_of(hit.attacker, striker.arms) {
+            add = add.with_creature_bonuses(
+                &base,
+                (
+                    striking.attributes,
+                    striker.level,
+                    ranged_of(striker.holding, striker.arms),
+                ),
+                struck_class,
+            );
+        }
+        let add = add.with_potions(
             &striker_potions,
             struck_undead,
             &struck_potions,
@@ -1468,12 +1502,23 @@ fn records(
                 (striker.holding, striker.arms, striker.saddle),
             )
         };
-        let add = against_class(
+        let mut add = against_class(
             &items_of(struck.holding, struck.arms),
             defending.attributes,
             against,
-        )
-        .with_potions(
+        );
+        if let Some(base) = base_of(hit.target, struck.arms) {
+            add = add.with_creature_bonuses(
+                &base,
+                (
+                    defending.attributes,
+                    struck.level,
+                    ranged_of(struck.holding, struck.arms),
+                ),
+                striker_class,
+            );
+        }
+        let add = add.with_potions(
             &struck_potions,
             striker_undead,
             &striker_potions,

@@ -404,6 +404,9 @@ pub struct Rules {
     min_level_factor: f32,
     /// `Balance.bin`'s trade sale caps (`GoldXLev`, `GoldX2Lev`, `0x43C350`).
     trade_caps: crate::trade::Caps,
+    /// `Balance.bin`'s `DropAll` (0 on shipped files): chance per mille (`R(0, 1000) < DropAll`)
+    /// that a dying creature throws up to three held or worn items (`0x533BA8`, `0x4E9900`).
+    drop_all: i32,
 }
 
 /// What a boss of some types adds to its death's drops (`0x533E2E`, #2269): its types, its
@@ -479,6 +482,7 @@ impl Default for Rules {
             bosses: Vec::new(),
             min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
             trade_caps: crate::trade::Caps::default(),
+            drop_all: 0,
         }
     }
 }
@@ -523,8 +527,6 @@ impl Rules {
 
     /// The rules of the balance `balance`, the original's values where it lacks them.
     pub fn of(balance: Option<&Balance>) -> Self {
-        // Not followed (#6418): 0x533BA8 reads DropAll from Balance (0 on file) and throws up to
-        // three held items via 0x4E9900 when R(0, 1000) < DropAll.
         let default = Self::default();
         let Some(b) = balance else {
             return default;
@@ -604,7 +606,15 @@ impl Rules {
                 .filter(|&v| v > 0.0)
                 .unwrap_or(default.min_level_factor),
             trade_caps: crate::trade::Caps::of(balance),
+            drop_all: b.i32("DropAll").unwrap_or(default.drop_all),
         }
+    }
+
+    /// Whether a dying creature throws up to three of its held or worn items via disarm
+    /// (`0x533BA8`, `0x4E9900`; docs/re/items.md, "How many drops, and the bonus"): true when
+    /// `R(0, 1000) < DropAll`.
+    pub fn drop_all(&self, dice: &mut impl Dice) -> bool {
+        between(0, 1000, dice) < i64::from(self.drop_all)
     }
 
     /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`).
