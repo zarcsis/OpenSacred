@@ -33,7 +33,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
 use opensacred_rules::equipment::{
-    Glow, LEFT_HAND, RIGHT_HAND, Refusal, Wearer, frames, glow, refusal, slot_for, takes,
+    Glow, LEFT_HAND, RIGHT_HAND, Refusal, Wearer, frames, glow, refusal, slot_for_class, takes,
 };
 use opensacred_rules::fight::{combat_with, regeneration_with};
 use opensacred_rules::{horses, set_bonuses};
@@ -513,11 +513,10 @@ fn click(
             return;
         };
         let asks = tables.asks(&dropped, &rules);
-        let slot = slot_for(asks.category, |slot| {
+        let slot = slot_for_class(wearer.creature, asks.category, |slot| {
             pack.worn
                 .get(usize::from(slot))
                 .is_some_and(Option::is_none)
-                && frames.iter().any(|frame| frame.0 == slot)
         });
         if slot.is_none() && asks.category == crate::riding::BRIDLES {
             match refusal(&wearer, &asks) {
@@ -611,7 +610,7 @@ pub(crate) enum Dress {
 /// `item --plain` makes it ([`Tables::plain`]) put on in the slot asked where the class has it
 /// and it takes the item, else in a hand of the selected weapon set ([`hold`]) for a weapon or a
 /// shield (`opensacred_rules::equipment::first_hand`, #5807) or in the slot that the right button
-/// sends it to from the grid ([`slot_for`]), the class's and the level's refusals kept and what
+/// sends it to from the grid ([`slot_for_class`]), the class's and the level's refusals kept and what
 /// the slot held put into the backpack, a hand's slot asked filling the selected weapon set
 /// ([`hold`]); or the item of a slot put into the backpack ([`unhold`] of a hand). Its lines tell
 /// what it did, then what the hero holds and wears by the original's slots ([`dressed`]).
@@ -688,10 +687,9 @@ pub(crate) fn dress_by_command(
                     Some(slot) => {
                         return Err(format!("slot {slot} of the class takes no item {item}"));
                     }
-                    None => slot_for(asks.category, |slot| {
-                        class.contains(&slot) && worn(&pack, slot).is_none()
+                    None => slot_for_class(wearer.creature, asks.category, |slot| {
+                        worn(&pack, slot).is_none()
                     })
-                    .filter(|&slot| fits(slot))
                     .ok_or_else(|| format!("no slot of the class takes item {item}"))?,
                 };
                 if let Some(why) = refusal(&wearer, &asks) {
@@ -1600,5 +1598,58 @@ mod tests {
         assert!(back.worn.wears(9100));
         assert!(back.flags & opensacred_rules::set_bonuses::FIREBALLS != 0);
         assert!(back.dominance[1] && !back.dominance[2]);
+    }
+
+    #[test]
+    fn right_click_in_grid_does_not_equip_into_hidden_class_slot() {
+        let click_gloves = |creature: u32| {
+            let mut pack = Pack::default();
+            let gloves = plain(4200);
+            assert!(pack.put(gloves, (0, 0), (1, 1)));
+
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+
+            let mut hero = crate::hero::Hero::new(
+                String::new(),
+                [String::new(), String::new(), String::new()],
+                Vec3::ZERO,
+            );
+            hero.creature = creature;
+
+            let mut app = App::new();
+            app.add_message::<sfx::Play>()
+                .add_message::<NotMine>()
+                .add_message::<crate::riding::PutBridle>()
+                .insert_resource(Shown(true))
+                .insert_resource(crate::inventory::Page(0))
+                .insert_resource(buttons)
+                .insert_resource(Pointer(Some(crate::backpack::GRID + Vec2::splat(16.0))))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(pack)
+                .insert_resource(Rules::default())
+                .insert_resource(Experience::default())
+                .insert_resource(hero)
+                .insert_resource(Tables::of_items(&[(4200, 24, 0)]))
+                .add_systems(Update, click);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            app.world_mut().spawn(Body::standing());
+            app.update();
+
+            let pack = app.world().resource::<Pack>();
+            let equipped = pack.worn[4].is_some();
+            let in_grid = pack.grid.at((0, 0)).is_some();
+            let sounds = app.world().resource::<Messages<sfx::Play>>().len();
+            let refusals = app.world().resource::<Messages<NotMine>>().len();
+            (equipped, in_grid, sounds, refusals)
+        };
+
+        // Seraphim (1) has no gloves frame (slot 4): gloves stay in the backpack.
+        assert_eq!(click_gloves(1), (false, true, 0, 0));
+        // Gladiator (2) has slot 4: the same gloves equip cleanly.
+        assert_eq!(click_gloves(2), (true, false, 1, 0));
     }
 }
