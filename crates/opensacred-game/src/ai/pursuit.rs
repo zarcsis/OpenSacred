@@ -855,12 +855,14 @@ pub(super) fn pursue(
             }
             Pursues::ComesOn { runs, within } => {
                 // In melee without a straight line: a way to the hero, or it gives up
-                // (`0x4E48F1`, `0x4E4940`).
+                // (`0x4E48F1`, `0x4E4940`). Standing in action 0 leaves `+0x152` 1, bypassing
+                // `0x4F7750`'s own-cell `0x4EBCA0` check (docs/re/movement.md, "Searching again
+                // (`0x4F4770`)").
                 if !mind.ranged && !walked() {
                     let radius = opensacred_rules::ways::radius(mind.creature);
                     let hero_follower = follower.is_some_and(|f| f.master == the_hero);
                     let gate = WayGate {
-                        exempt_start: hero_follower,
+                        exempt_start: true,
                         hero_follower,
                         flags: mind.flags,
                     };
@@ -2309,6 +2311,165 @@ mod tests {
                 }
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn standing_aggro_and_melee_pursuit_bypass_own_cell_gate_when_open_neighbour_exists() {
+        // `0x4F7750`–`0x4F77E1`: standing path probes (`0x544217` in `think` and `0x4E48F1` in
+        // `pursue`) run with `+0x152 == 1` and bypass the own-cell `0x4EBCA0` check, so a hostile
+        // creature spawned on an unwalkable `0xD2` cell (flown over by `0x544138`, not walkable)
+        // with a walkable neighbour wakes into combat and orders `Pursues::ComesOn`, while one
+        // surrounded on all 8 sides by `0xD2` still fails `0x544217` and gives up at `0x4E48F1`.
+        let at_cell = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+        let make_heights = || {
+            const SIDE: usize = 64;
+            let mut cells = vec![
+                opensacred_data::world::Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ];
+            // (10, 10): `0xD2` low obstacle (flown over so `think` reaches `0x544217`, not walkable).
+            cells[10 * SIDE + 10].ground = 0xD2;
+            // (15, 10): `0xD2` low obstacle (Bundin's cell type; `pursue`'s walk-line fails so `0x4E48F1` runs).
+            cells[10 * SIDE + 15].ground = 0xD2;
+            // (30, 10): `0xD2` surrounded on all 8 sides by `0xD2` (flown over, no walkable exit).
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let x = usize::try_from(30 + dx).unwrap();
+                    let y = usize::try_from(10 + dy).unwrap();
+                    cells[y * SIDE + x].ground = 0xD2;
+                }
+            }
+            let mut heights = Heights::default();
+            heights.add(&opensacred_data::world::Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells,
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+            heights
+        };
+        let layered = Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+
+        // 1. Standing idle aggro (`think`, `0x544217`) from unwalkable `0xD2` cell (10, 10).
+        let mut tick = crate::frame::WorldTick::default();
+        tick.seconds = Some(0.2);
+        let mut nearest = Nearest::default();
+        nearest.looked = true;
+        let mut think_app = App::new();
+        think_app
+            .add_plugins(MinimalPlugins)
+            .insert_resource(Minds {
+                rng: crate::seed::dice(1),
+                specials_origin: None,
+            })
+            .init_resource::<Crowd>()
+            .insert_resource(nearest)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Clock>()
+            .init_resource::<Daemon>()
+            .insert_resource(make_heights())
+            .insert_resource(tick)
+            .insert_resource(FightRules::default())
+            .insert_resource(crate::fight::Experience::default())
+            .add_systems(Update, think);
+        let aggro_at = at_cell(10.0, 10.0);
+        think_app.world_mut().spawn((
+            Transform::from_translation(at_cell(10.0, 13.0)),
+            Body::standing(),
+        ));
+        let mut aggro_mind = Mind::new(aggro_at, 0x1, (false, true), None, [70.0, 180.0], (670, 2));
+        aggro_mind.side = 5;
+        let aggro_npc = think_app
+            .world_mut()
+            .spawn((
+                aggro_mind,
+                Transform::from_translation(aggro_at),
+                InTheWay::of(0, 0, None),
+                layered,
+            ))
+            .id();
+        for _ in 0..5 {
+            think_app.update();
+        }
+        assert!(
+            think_app.world().get::<Mind>(aggro_npc).unwrap().fighting(),
+            "standing hostile on unwalkable 0xD2 cell with open neighbour should wake via 0x544217"
+        );
+
+        // 2. Melee pursuit (`pursue`, `0x4E48F1`) from `0xD2` (15, 10) vs boxed-in (30, 10).
+        let mut pursue_app = App::new();
+        pursue_app
+            .add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(make_heights())
+            .add_systems(Update, pursue);
+        pursue_app.world_mut().spawn((
+            Transform::from_translation(at_cell(15.0, 14.0)),
+            Body::standing(),
+        ));
+        let bundin_at = at_cell(15.0, 10.0);
+        let mut bundin_mind =
+            Mind::new(bundin_at, 0x1, (false, true), None, [70.0, 180.0], (670, 2));
+        bundin_mind.side = 5;
+        assert!(bundin_mind.send_at_hero());
+        let bundin = pursue_app
+            .world_mut()
+            .spawn((
+                bundin_mind,
+                Transform::from_translation(bundin_at),
+                InTheWay::of(0, 0, None),
+                layered,
+            ))
+            .id();
+        let boxed_at = at_cell(30.0, 10.0);
+        let mut boxed_mind = Mind::new(boxed_at, 0x1, (false, true), None, [70.0, 180.0], (670, 2));
+        boxed_mind.side = 5;
+        assert!(boxed_mind.send_at_hero());
+        let boxed = pursue_app
+            .world_mut()
+            .spawn((
+                boxed_mind,
+                Transform::from_translation(boxed_at),
+                InTheWay::of(0, 0, None),
+                layered,
+            ))
+            .id();
+        for _ in 0..5 {
+            pursue_app.update();
+        }
+        assert!(
+            pursue_app.world().get::<Walk>(bundin).is_some(),
+            "melee creature on unwalkable 0xD2 cell with open neighbour should pursue via 0x4E48F1"
+        );
+        assert!(
+            pursue_app.world().get::<Walk>(boxed).is_none(),
+            "melee creature boxed in on all 8 sides should still give up at 0x4E48F1"
         );
     }
 }

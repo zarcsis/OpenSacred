@@ -135,6 +135,7 @@ Its third number is a radius in cells: where it is above 0, the reader draws up 
 `0x472AF0` refuses a cell whose byte `+0x1E` has bit 0 or 3, whose `+0x1F` low nibble is 1 or 2 (a mass, a wall or water), or whose objects hold one of the kinds 2, 3 or `0x20` of `items.pak +0x2E` (**hypothesis**: the creatures), and takes a cell of no sector for free; fetching the cell loads its sector (`0x634AF0`, `0x634340`, `0x637790`).
 Its fourth number is the level (`+0xA868`), 0 where it is below 0.
 `CreateNPC` draws its heading first (`rand() % 361`, `0x482671`), then reads the place; its creature stands at the cell drawn and takes it for its home (`+0x2B9`, `0x4833EF`), and a sector's load puts its objects again at their own places with no draw (`0x637AF0`).
+With radius 0, `0x472AF0` is not called, and `CreateNPC` (`0x482510`, via `sdk_CREATE` `0x5FBA40` and `0x5FCCB0`) places the creature at that cell without testing `0x4EBCA0`, lifting floor 0 only when the cell belongs to a building with ground flag bit 0 (docs/re/movement.md, "Changing layers").
 So the start's soldiers of `posSoldatenDMG` (1321, 2254, radius 6) stand on different cells about it at each new game (**seen**: docs/re/evidence/netscript.md, "Radius draw of posSoldatenDMG soldiers").
 Of the Seraphim's 1,908 places 139 have a radius (up to 20), named by 1,887 `CreateNPC`s, 10 `Teleport`s and 3 `NPC_Goto`s; 195 have a fourth number above 0.
 17 of the Seraphim's 1,311 `MouseEvent`s name a `DefPos` place, among them quest 61's four elements (`posElementLuft1` and the others).
