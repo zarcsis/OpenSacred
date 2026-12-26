@@ -197,6 +197,13 @@ impl Tables {
         }
     }
 
+    /// Replaces the catalogue from `items`, for tests that exercise `catalogue()` directly.
+    #[cfg(test)]
+    pub(crate) fn with_catalogue(mut self, items: &[opensacred_data::tables::Item]) -> Self {
+        self.catalogue = Catalogue::new(items, &[], &[], &self.templates);
+        self
+    }
+
     /// Sets each `(item, kind)`'s weapon kind (`Weapon.pak +0x1E`), for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_weapon_kinds(mut self, kinds: &[(u32, u8)]) -> Self {
@@ -1883,7 +1890,18 @@ fn lay_again(
         return;
     };
     commands.remove_resource::<Again>();
+    let mut skipped = 0usize;
     for (index, laid) in again.0.iter().enumerate() {
+        // Older saves may still contain non-working runes dropped by the converter
+        // (docs/decisions/items.md, "Non-working runes removed").
+        if !tables.catalogue().is_empty() && tables.catalogue().slot(laid.dropped.item).is_none() {
+            warn!(
+                "drops: skipping saved drop of unknown item {}",
+                laid.dropped.item
+            );
+            skipped += 1;
+            continue;
+        }
         let transform = Transform::from_translation(laid.at)
             .with_rotation(laid.turn)
             .with_scale(Vec3::splat(iso::MODEL_SCALE));
@@ -1921,7 +1939,10 @@ fn lay_again(
             });
         }
     }
-    info!("drops: the save's {} drops laid again", again.0.len());
+    info!(
+        "drops: the save's {} drops laid again",
+        again.0.len() - skipped
+    );
 }
 
 /// The level of the floor `floor` at `at`: the ground's for 0, else the floor of the building that
@@ -3534,5 +3555,56 @@ mod tests {
             assert_eq!(tables.set_name(piece), Some(0x2345));
         }
         assert_eq!(tables.set_of(0), None);
+    }
+
+    #[test]
+    fn lay_again_skips_saved_drops_missing_from_tables() {
+        let valid_item = opensacred_data::tables::Item {
+            slot: 5767,
+            kind: 34,
+            class: 1,
+            subclass: 8,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, 28 << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0, 0, 0, 0, 1085 << 16, 0, 0, 0, 0, 0],
+        };
+        let make_laid = |item: u32| Laid {
+            dropped: Dropped {
+                kind: Kind::Rune,
+                item,
+                level: 1,
+                key: 0,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            at: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            kept_use: None,
+            flight: None,
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(Tables::of_items(&[]).with_catalogue(&[valid_item]))
+            .insert_resource(Again(vec![make_laid(5776), make_laid(5767)]))
+            .add_systems(Update, lay_again);
+        app.update();
+        let mut lying = app.world_mut().query::<(&Lying, &crate::names::Named)>();
+        let kept: Vec<(u32, crate::names::Id)> = lying
+            .iter(app.world())
+            .map(|(l, n)| (l.dropped.item, n.0))
+            .collect();
+        // 5776 (removed dead rune) is skipped; 5767 keeps its saved Drop(1) index.
+        assert_eq!(kept, vec![(5767, crate::names::Id::Drop(1))]);
     }
 }

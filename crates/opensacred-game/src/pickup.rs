@@ -356,6 +356,46 @@ impl Pack {
         self.marked = kept.marked;
         self.used.clear();
     }
+
+    /// Removes any item whose type fails `known` from the backpack, cursor and worn slots
+    /// (docs/decisions/items.md, "Non-working runes removed"), returning how many were removed.
+    pub(crate) fn prune_unknown(&mut self, known: impl Fn(u32) -> bool) -> usize {
+        let mut removed = 0;
+        let mut drop_keys = Vec::new();
+        self.items.retain(|&(key, ref dropped)| {
+            if known(dropped.item) {
+                true
+            } else {
+                drop_keys.push(key);
+                removed += 1;
+                false
+            }
+        });
+        for key in &drop_keys {
+            self.grid.remove(*key);
+        }
+        if !drop_keys.is_empty() {
+            self.uses.retain(|(key, _)| !drop_keys.contains(key));
+            self.marked.retain(|key| !drop_keys.contains(key));
+        }
+        if self.held.as_ref().is_some_and(|h| !known(h.dropped.item)) {
+            if let Some(held) = self.held.take() {
+                self.uses.retain(|(key, _)| *key != held.key);
+                self.marked.retain(|key| *key != held.key);
+            }
+            removed += 1;
+        }
+        for slot in &mut self.worn {
+            if slot.as_ref().is_some_and(|(_, d)| !known(d.item)) {
+                if let Some((key, _)) = slot.take() {
+                    self.uses.retain(|(k, _)| *k != key);
+                    self.marked.retain(|k| *k != key);
+                }
+                removed += 1;
+            }
+        }
+        removed
+    }
 }
 
 /// Takes the item over the cell `cell` of a grid and its items onto the cursor `held` where it

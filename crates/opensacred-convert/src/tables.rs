@@ -5,8 +5,11 @@
 //! types' names of `Sacred.exe` → one RON file each under `<out>/tables/`
 //! (docs/02 §6; the format is [`opensacred_data::tables`]). `treppe.bin`'s pairs at one cave
 //! mouth store its trigger's cell ([`repaired`]; docs/decisions/movement.md, "Cave mouth's click
-//! sent to its trigger").
+//! sent to its trigger"), and the 17 non-working category-28 runes are dropped from `items.ron`,
+//! `weapons.ron` and `type_names.ron` ([`non_working_runes`]; docs/decisions/items.md,
+//! "Non-working runes removed").
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +37,52 @@ use crate::verify::{read_game_file, read_reference_file};
 
 /// How many indices a short description's text lies after the long one's (`0x5893B0`).
 const SHORT_DESCRIPTION: u32 = 600;
+/// Category of combat-art runes (`items.pak +0x2E`).
+const RUNE_CATEGORY: u8 = 28;
+/// Hero class bits in `Weapon.pak +0x84` and in the spells and weapon-arts tables (`0x43ED30`).
+const HERO_CLASSES: u32 = 0x00C0_003F;
+/// Excluded / no-class bit in `Weapon.pak +0x84` (`0x4340B0`, `0x5BF810`).
+const EXCLUDED_ITEM: u32 = 0x40;
+
+/// The category-28 runes in `items` (post-`item_patches`) that no hero class can learn
+/// (docs/decisions/items.md, "Non-working runes removed"): those whose `+0x6A` art id is 0 or
+/// absent from `arts` with a hero class bit, or whose `Weapon.pak` record is absent, sets
+/// [`EXCLUDED_ITEM`], or has no [`HERO_CLASSES`] bit.
+fn non_working_runes(items: &[Item], weapons: &[Weapon], arts: &Arts) -> HashSet<u32> {
+    let learnable_arts: HashSet<u16> = arts
+        .spells
+        .iter()
+        .filter(|s| s.classes & HERO_CLASSES != 0)
+        .map(|s| s.id)
+        .chain(
+            arts.weapon_arts
+                .iter()
+                .filter(|a| a.classes & HERO_CLASSES != 0)
+                .map(|a| a.id),
+        )
+        .collect();
+    let weapon_flags: HashMap<u32, u32> = weapons
+        .iter()
+        .map(|w| {
+            let lo = u32::from(w.words_84.first().copied().unwrap_or(0));
+            let hi = u32::from(w.words_84.get(1).copied().unwrap_or(0));
+            (w.id, lo | (hi << 16))
+        })
+        .collect();
+    items
+        .iter()
+        .filter(|item| item.category() == RUNE_CATEGORY)
+        .filter(|item| {
+            let art = u16::try_from(item.words_58[4] >> 16).unwrap_or(0);
+            let art_ok = art != 0 && learnable_arts.contains(&art);
+            let weapon_ok = weapon_flags
+                .get(&item.slot)
+                .is_some_and(|&flags| flags & EXCLUDED_ITEM == 0 && flags & HERO_CLASSES != 0);
+            !(art_ok && weapon_ok)
+        })
+        .map(|item| item.slot)
+        .collect()
+}
 
 pub fn output_dir(out: &Path) -> PathBuf {
     out.join("tables")
@@ -198,7 +247,7 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<Summary> {
         .collect();
     write(&dir, CREATURES, &creatures)?;
 
-    let weapons: Vec<Weapon> = tables::weapons(&read(game_dir, "PAK/Weapon.pak")?)
+    let mut weapons: Vec<Weapon> = tables::weapons(&read(game_dir, "PAK/Weapon.pak")?)
         .context("PAK/Weapon.pak")?
         .into_iter()
         .map(|w| Weapon {
@@ -212,9 +261,14 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<Summary> {
             words_84: w.words_84.to_vec(),
         })
         .collect();
-    write(&dir, WEAPONS, &weapons)?;
 
-    let items = items(game_dir)?;
+    let mut items = items(game_dir)?;
+    let arts = arts(game_dir)?;
+    let dead_runes = non_working_runes(&items, &weapons, &arts);
+    weapons.retain(|w| !dead_runes.contains(&w.id));
+    items.retain(|i| !dead_runes.contains(&i.slot));
+
+    write(&dir, WEAPONS, &weapons)?;
     write(&dir, ITEMS, &items)?;
 
     let names = motion_names(game_dir)?;
@@ -256,7 +310,6 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<Summary> {
         .collect::<Result<Vec<_>>>()?;
     write(&dir, TRIGGERS, &triggers)?;
     let bin_tables = convert_bin_tables(game_dir, &dir)?;
-    let arts = arts(game_dir)?;
     write(&dir, ARTS, &arts)?;
     let exe = read_reference_file(game_dir, "Sacred.exe")?;
     let voices = crate::voices::voices();
@@ -266,14 +319,16 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<Summary> {
     write(&dir, WEATHER_ROLLS, &weather_rolls(&exe)?)?;
     let figures = figures(&exe)?;
     write(&dir, FIGURES, &figures)?;
-    let runes = runes(&exe)?;
+    let mut runes = runes(&exe)?;
+    runes.retain(|r| !dead_runes.contains(r));
     write(&dir, RUNES, &runes)?;
     let ui_images = ui_images(&exe)?;
     write(&dir, UI_IMAGES, &ui_images)?;
-    let type_names: Vec<TypeName> = opensacred_formats::type_names::type_names(&exe)?
+    let mut type_names: Vec<TypeName> = opensacred_formats::type_names::type_names(&exe)?
         .into_iter()
         .map(|(kind, name)| TypeName { kind, name })
         .collect();
+    type_names.retain(|n| !dead_runes.contains(&n.kind));
     write(&dir, TYPE_NAMES, &type_names)?;
     let idle_noises = crate::idle_noises::idle_noises();
     write(&dir, IDLE_NOISES, &idle_noises)?;
@@ -897,10 +952,124 @@ mod tests {
         assert!(ron::to_string(&edge).unwrap().contains("anchors"));
     }
 
+    /// Non-working category-28 runes are identified and non-rune items are never flagged.
+    #[test]
+    fn non_working_runes_flags_only_broken_category_28_entries() {
+        let make_item = |slot: u32, category: u8, art: u16| Item {
+            slot,
+            kind: 34,
+            class: 1,
+            subclass: 8,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0, 0, 0, 0, u32::from(art) << 16, 0, 0, 0, 0, 0],
+        };
+        let make_weapon = |id: u32, flags: u32| Weapon {
+            id,
+            parent: 0,
+            name: String::new(),
+            floats_00: [0.0; 5],
+            bytes_14: [0; 4],
+            float_18: 0.0,
+            bytes_1c: [0; 8],
+            words_84: vec![
+                u16::try_from(flags & 0xFFFF).unwrap(),
+                u16::try_from(flags >> 16).unwrap(),
+            ],
+        };
+        let arts = Arts {
+            spells: vec![
+                Spell {
+                    id: 18,
+                    name: 0,
+                    description: 0,
+                    short_description: 0,
+                    icon: String::new(),
+                    sprites: [0; 3],
+                    launch: 1,
+                    regeneration: [0; 2],
+                    effects: [[0; 2]; 13],
+                    values: [[0; 2]; 3],
+                    caps: [0; 3],
+                    element: 0,
+                    classes: 0x1,
+                    flags: 0,
+                },
+                Spell {
+                    id: 69,
+                    name: 0,
+                    description: 0,
+                    short_description: 0,
+                    icon: String::new(),
+                    sprites: [0; 3],
+                    launch: 1,
+                    regeneration: [0; 2],
+                    effects: [[0; 2]; 13],
+                    values: [[0; 2]; 3],
+                    caps: [0; 3],
+                    element: 0,
+                    classes: 0,
+                    flags: 0,
+                },
+            ],
+            weapon_arts: vec![WeaponArt {
+                id: 1085,
+                name: 0,
+                description: 0,
+                short_description: 0,
+                icon: String::new(),
+                sprites: [0; 3],
+                value_3c: 0,
+                regeneration: [0.0; 2],
+                distance: 130,
+                launch: 1,
+                factor: [1.0, 0.1],
+                value_58: [0.0; 2],
+                value_60: [0; 2],
+                value_68: [0; 2],
+                classes: 0x0040_0000,
+                flags: 0,
+            }],
+        };
+        let items = vec![
+            make_item(5387, RUNE_CATEGORY, 18),   // valid spell rune
+            make_item(5767, RUNE_CATEGORY, 1085), // valid weapon-art rune
+            make_item(5776, RUNE_CATEGORY, 0),    // +0x6A == 0
+            make_item(5635, RUNE_CATEGORY, 68),   // art missing from tables
+            make_item(5620, RUNE_CATEGORY, 69),   // art has no hero class bit
+            make_item(5383, RUNE_CATEGORY, 18),   // weapon has EXCLUDED bit 0x40
+            make_item(5564, RUNE_CATEGORY, 18),   // weapon has no hero class bit
+            make_item(5622, RUNE_CATEGORY, 18),   // missing Weapon.pak record
+            make_item(1729, 5, 0),                // non-rune item
+        ];
+        let weapons = vec![
+            make_weapon(5387, 0x800F_1D01),
+            make_weapon(5767, 0x804F_1D00),
+            make_weapon(5776, 0x800F_1D40),
+            make_weapon(5635, 0x800F_1D40),
+            make_weapon(5620, 0x800F_1D01),
+            make_weapon(5383, 0x800F_1D41),
+            make_weapon(5564, 0x800F_1D00),
+            make_weapon(1729, 0x8000_0040),
+        ];
+        let dead = non_working_runes(&items, &weapons, &arts);
+        assert_eq!(dead, HashSet::from([5776, 5635, 5620, 5383, 5564, 5622]));
+    }
+
     /// Every table converts and reads back.
     #[test]
     #[ignore = "needs the game files in OriginalGame/"]
     fn every_table_converts() {
+        const DEAD_RUNES: [u32; 17] = [
+            5380, 5382, 5383, 5384, 5386, 5390, 5419, 5420, 5564, 5610, 5620, 5622, 5629, 5630,
+            5631, 5635, 5776,
+        ];
         let out = scratch_dir("tables");
         let game = opensacred_locate::original();
         let summary = convert(&game, &out).unwrap();
@@ -908,8 +1077,8 @@ mod tests {
             summary,
             Summary {
                 creatures: 474,
-                weapons: 4_883,
-                items: 17_409,
+                weapons: 4_866,
+                items: 17_392,
                 motions: 3_423,
                 triggers: 1_246,
                 bin_tables: 12,
@@ -921,7 +1090,7 @@ mod tests {
                 figures: 8,
                 runes: 123,
                 ui_images: 1_887,
-                type_names: 5_624,
+                type_names: 5_607,
             }
         );
         let dir = output_dir(&out);
@@ -944,9 +1113,10 @@ mod tests {
         assert_eq!(portraits.of(9_999), &portraits.default);
         // The interface's images by their indices: the entry 0 of no size, the first piece of
         // `GUI_main_03.TGA`, and the type 1's portrait (#1087).
-        // The types' names: the first door's and the goblin's (#1171).
+        // The types' names: the first door's and the goblin's (#1171), without the 17 dead runes.
         let names: Vec<TypeName> = ron::from_str(&read(TYPE_NAMES)).unwrap();
-        assert_eq!(names.len(), 5_624);
+        assert_eq!(names.len(), 5_607);
+        assert!(names.iter().all(|n| !DEAD_RUNES.contains(&n.kind)));
         assert!(
             names
                 .iter()
@@ -1024,6 +1194,14 @@ mod tests {
             let item = items.iter().find(|i| i.slot == *rune).unwrap();
             assert_eq!(item.words_14[6].to_le_bytes()[2], 28, "{rune}");
         }
+        // Only the 123 working runes remain in category 28; none of the 17 dead runes survives.
+        let kept_runes: HashSet<u32> = items
+            .iter()
+            .filter(|i| i.category() == RUNE_CATEGORY)
+            .map(|i| i.slot)
+            .collect();
+        assert_eq!(kept_runes, runes.iter().copied().collect::<HashSet<_>>());
+        assert!(items.iter().all(|i| !DEAD_RUNES.contains(&i.slot)));
         let overlay = items.iter().find(|i| i.slot == 3999).unwrap();
         assert_eq!(overlay.name, "Krombacher.grn");
         // Its texture is `texture03.pak`'s first, in the client's one numbering (#1152).
@@ -1041,13 +1219,18 @@ mod tests {
         assert_eq!((item(4073).category(), item(3240).category()), (24, 22));
         assert_eq!(item(536).flags() & 0x0400_0000, 0);
         let weapons: Vec<Weapon> = ron::from_str(&read(WEAPONS)).unwrap();
-        let original = tables::weapons(&game_file_bytes(&game, "PAK/Weapon.pak")).unwrap();
+        assert!(weapons.iter().all(|w| !DEAD_RUNES.contains(&w.id)));
+        let original: Vec<_> = tables::weapons(&game_file_bytes(&game, "PAK/Weapon.pak"))
+            .unwrap()
+            .into_iter()
+            .filter(|w| !DEAD_RUNES.contains(&w.id))
+            .collect();
         // Floats survive the text form exactly.
+        assert_eq!(weapons.len(), original.len());
         assert!(
-            weapons
-                .iter()
-                .zip(&original)
-                .all(|(w, o)| w.floats_00 == o.floats_00 && w.float_18 == o.float_18)
+            weapons.iter().zip(&original).all(|(w, o)| w.id == o.id
+                && w.floats_00 == o.floats_00
+                && w.float_18 == o.float_18)
         );
         let motions: Vec<Motion> = ron::from_str(&read(MOTIONS)).unwrap();
         assert_eq!(motions.len(), 3_423);

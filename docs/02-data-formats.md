@@ -719,6 +719,8 @@ Measured 2026-10-21 (#273) on the files, the converted models and the Seraphim's
 
 **Converted 2026-10-17** with every field (`opensacred_formats::items::Record`, the name at `+0x37` padded with zeros in every used slot) into `tables/items.ron` by `opensacred-convert tables`, together with the overlay `PAK/Items03.pak`: the same layout with one used slot, 3999 (`Krombacher.grn`, a product placement; the slot is empty in `Items.pak`, so the overlay adds a type; openheilig reads the client's `Pak\Items00.pak`…`Items15.pak` as a 16-slot overlay array).
 The 32,767 empty slots of `Items03.pak` are not zero, but the client reads only used slots (directory type 2).
+`opensacred-convert tables` drops the 17 non-working category-28 runes (`5380`, `5382`–`5384`, `5386`, `5390`, `5419`, `5420`, `5564`, `5610`, `5620`, `5622`, `5629`–`5631`, `5635`, `5776`) from `tables/items.ron`, leaving 17,392 entries (docs/decisions/items.md, "Non-working runes removed").
+`dead/textures.txt` excludes the 6 textures used exclusively by those 17 runes (`7815`–`7818`, `7920`, `7942`) from built assets.
 
 32,768 slots × 128 B, 17,408 occupied (directory type 2); index = global id, used by Static.PAK, scripts and saves.
 Confirmed on file (`tools/analysis/formats/mixed_dump.py`):
@@ -806,6 +808,8 @@ The offset of `ITEMS0n.PAK` is the sum of the texture manager's counts of the `n
   The base muskets 1849, 1853 and 1854 hold no damage, no `A`, no `D` and the price 0 (docs/re/items.md, "Example: a base musket"); the base pistols the physical 23 to 34, `A` 11 and the price 990.
 - **The levels on file** (`+0x94`, `+0x99`: the item record's `+0x14`, the level it asks, and `+0x19`, its own level), **confirmed** on the files 2026-11-16 (#2743): every record but the potions', the books' and the gold piles' holds the level that `0x5D3AB0` works out of its values and the level it asks of that (docs/re/items.md, "The level an item asks"), as if its type had no template, and none asks an attribute (`+0x95` to `+0x98` all 0).
   The client works both out anew at its template's scale as it loads the types, so that the 2,173 records of a template whose scale moves the level hold a level the game never shows (the sword 1764 holds 9 and 5 and shows 29 and 21); the potions (category 9) and the books (16) hold the level 0 and keep their bytes, the level asked 0 but for one potion and 85 of the 143 books that ask 1, and the gold piles 5132 to 5135 hold 0 and 0.
+
+`opensacred-convert tables` drops the same 17 non-working category-28 runes from `tables/weapons.ron`, leaving 4,866 records (docs/decisions/items.md, "Non-working runes removed").
 
 ### 6.3 bin/*.bin and the scripts/*.txt sources
 
@@ -946,6 +950,7 @@ The client's code tests the names for parts: the footsteps of the creatures othe
 It also tests them for the item maker's fallback classes (`0x440560`) and weapon naming (`0x5C3080`; docs/re/items.md), and the secret door 5221 is `TYPE_OBJECT_S_DOOR`.
 Of the weapons (the category 5), the names of 1800 to 1804 alone hold `_OGRE`, the case counted, and a type without an entry takes its model's name, of which none holds it (**confirmed** on the data: docs/re/evidence/equipment.md, "The right hand's exceptions in the data").
 `opensacred-convert tables` writes them into `tables/type_names.ron` (`opensacred_data::tables::TypeName`), in the table's order.
+It drops the same 17 non-working category-28 runes from `tables/type_names.ron`, leaving 5,607 entries (docs/decisions/items.md, "Non-working runes removed").
 
 ### 6.10 The drops' runes in Sacred.exe
 

@@ -3811,3 +3811,84 @@ fn catalogue_keeps_all_non_zero_pieces_of_an_eleven_item_set() {
     }
     assert!(!catalogue.set_piece(0));
 }
+
+#[test]
+fn catalogue_is_empty_and_is_usable_rune_enforce_all_gates() {
+    assert!(Catalogue::default().is_empty());
+
+    let mut cat = catalogue(&[
+        (
+            5767,
+            RUNES,
+            Record {
+                flags: 0x0040_0000,
+                ..Record::default()
+            },
+        ),
+        (
+            5768,
+            RUNES,
+            Record {
+                flags: 0x0040_0000,
+                limits: Some([0, 0, 0]),
+                ..Record::default()
+            },
+        ),
+        (
+            5769,
+            RUNES,
+            Record {
+                flags: 0x0040_0000,
+                limits: Some([-1, 0, 0]),
+                ..Record::default()
+            },
+        ),
+        (
+            5776,
+            RUNES,
+            Record {
+                flags: EXCLUDED,
+                ..Record::default()
+            },
+        ),
+        (
+            5383,
+            RUNES,
+            Record {
+                flags: 0x0000_0004,
+                ..Record::default()
+            },
+        ),
+        (
+            1729,
+            5,
+            Record {
+                flags: 0x0000_0001,
+                ..Record::default()
+            },
+        ),
+    ]);
+    // 5622 is a category-28 rune with +0x6A != 0 but no Weapon.pak record.
+    cat.slots.insert(5622, 5622);
+    cat.categories.insert(5622, RUNES);
+    for id in [5767, 5768, 5769, 5776, 5622, 1729] {
+        cat.readable.insert(id);
+    }
+
+    assert!(!cat.is_empty());
+    // Valid rune without template and valid rune with template word 38 != -1.
+    assert!(cat.is_usable_rune(5767));
+    assert!(cat.is_usable_rune(5768));
+    // Rejected: wpmod word 38 == -1.
+    assert!(!cat.is_usable_rune(5769));
+    // Rejected: Weapon.pak EXCLUDED (0x40) bit set.
+    assert!(!cat.is_usable_rune(5776));
+    // Rejected: +0x6A == 0 (not in readable).
+    assert!(!cat.is_usable_rune(5383));
+    // Rejected: missing Weapon.pak record.
+    assert!(!cat.is_usable_rune(5622));
+    // Rejected: non-rune category (weapon).
+    assert!(!cat.is_usable_rune(1729));
+    // Rejected: unknown item not in catalogue.
+    assert!(!cat.is_usable_rune(9999));
+}
