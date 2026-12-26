@@ -3790,3 +3790,24 @@ fn rules_drop_all_reads_balance_and_rolls_below_threshold() {
     let always = with_drop_all(1001);
     assert!(always.drop_all(&mut script(&[1000])));
 }
+
+#[test]
+fn catalogue_keeps_all_non_zero_pieces_of_an_eleven_item_set() {
+    let pieces: Vec<u32> = (4001..=4011).collect();
+    let mut items = pieces.clone();
+    items.push(0);
+    let weapons: Vec<Weapon> = pieces.iter().map(|&id| weapon(id, 0)).collect();
+    let set = ItemSet {
+        slot: 66,
+        items,
+        hash: 0x8000_2345,
+        bytes: [5, 66, 0, 0],
+    };
+    let templates = Templates::new(&[], &weapons);
+    let catalogue = Catalogue::new(&[], &weapons, &[set], &templates);
+    assert_eq!(catalogue.sets, vec![pieces.clone()]);
+    for &piece in &pieces {
+        assert!(catalogue.set_piece(piece), "piece {piece} must be marked");
+    }
+    assert!(!catalogue.set_piece(0));
+}

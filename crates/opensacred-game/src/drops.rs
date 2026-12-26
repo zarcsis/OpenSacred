@@ -285,7 +285,8 @@ impl Tables {
             .iter()
             .flat_map(|set| {
                 set.items
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .filter(|&item| item != 0)
                     .map(move |item| (item, set.hash & 0x7FFF_FFFF))
             })
@@ -300,7 +301,8 @@ impl Tables {
             .filter(|set| set.bytes[1] != 0)
             .flat_map(|set| {
                 set.items
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .filter(|&item| item != 0)
                     .map(move |item| (item, set.bytes[1]))
             })
@@ -309,7 +311,12 @@ impl Tables {
             .iter()
             .filter(|set| set.bytes[1] != 0)
             .map(|set| {
-                let pieces = set.items.into_iter().filter(|&item| item != 0).collect();
+                let pieces = set
+                    .items
+                    .iter()
+                    .copied()
+                    .filter(|&item| item != 0)
+                    .collect();
                 (set.bytes[1], pieces)
             })
             .collect();
@@ -3497,5 +3504,26 @@ mod tests {
             app.world().get::<Visibility>(item_entity).copied(),
             Some(Visibility::Inherited)
         );
+    }
+
+    #[test]
+    fn eleven_piece_item_set_exposes_all_pieces_ignoring_bytes_zero_count() {
+        let pieces: Vec<u32> = (4001..=4011).collect();
+        let mut items = pieces.clone();
+        items.push(0);
+        let set = opensacred_data::tables::ItemSet {
+            slot: 66,
+            items,
+            hash: 0x8000_2345,
+            bytes: [5, 66, 0, 0],
+        };
+        let tables = Tables::of_items(&[]).with_item_sets(&[set]);
+        assert_eq!(tables.set_pieces(66), pieces.as_slice());
+        assert_eq!(tables.set_name_of(66), Some(0x2345));
+        for &piece in &pieces {
+            assert_eq!(tables.set_of(piece), Some(66));
+            assert_eq!(tables.set_name(piece), Some(0x2345));
+        }
+        assert_eq!(tables.set_of(0), None);
     }
 }
