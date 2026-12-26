@@ -895,9 +895,10 @@ fn refit(
     mut commands: Commands,
     pack: Res<Pack>,
     (experience, rules, tables): (Res<Experience>, Res<Rules>, Option<Res<Tables>>),
-    (weapon_sets, difficulty): (
+    (weapon_sets, difficulty, arsenal): (
         Option<Res<crate::sets::WeaponSets>>,
         Option<Res<crate::game::Difficulty>>,
+        Option<Res<crate::arsenal::Arsenal>>,
     ),
     mut hero: Option<ResMut<Hero>>,
     mut heroes: Query<
@@ -913,10 +914,11 @@ fn refit(
         ),
         With<Body>,
     >,
-    (bridles, mut seen, mut seen_bridle, mut carried, mut scratch): (
+    (bridles, mut seen, mut seen_bridle, mut seen_hands, mut carried, mut scratch): (
         Query<&crate::riding::Bridle>,
         Local<Vec<(u32, usize)>>,
         Local<Option<Option<opensacred_rules::drops::Dropped>>>,
+        Local<Option<Vec<opensacred_rules::drops::Dropped>>>,
         Local<Vec<u32>>,
         Local<Vec<(u32, usize)>>,
     ),
@@ -937,13 +939,22 @@ fn refit(
     let bridle = ridden
         .and_then(|horse| bridles.get(horse).ok())
         .map(|bridle| &bridle.0);
-    // The items in the hands, the selected weapon set's halves, whose sets count (#1727).
-    let hands_iter = || {
-        weapon_sets
+    // The items in the hands: the Seraphim's 1018 replaces slots 12–13 with `BFG_ITEM`, and 1019
+    // empties them (`0x555E00`, `0x556A30`; docs/re/arts.md, "The hands as the effects come and
+    // go"); otherwise the selected weapon set's halves, whose sets and dominance count (#1727).
+    let borne = arsenal.as_deref().and_then(crate::arsenal::Arsenal::borne);
+    let hands_now: Vec<opensacred_rules::drops::Dropped> = match borne {
+        Some(opensacred_rules::arts::BFG) => {
+            vec![tables.held_item(opensacred_rules::arts::BFG_ITEM, 0, None)]
+        }
+        Some(opensacred_rules::arts::RAILGUN) => Vec::new(),
+        _ => weapon_sets
             .as_deref()
             .and_then(|sets| sets.halves.get(sets.selected))
             .into_iter()
             .flat_map(|halves| halves.iter().flatten())
+            .cloned()
+            .collect(),
     };
     // Set 23's statues carried in the pack, each once (`0x57AD5B`, #1808).
     carried.clear();
@@ -956,22 +967,27 @@ fn refit(
     );
     carried.sort_unstable();
     carried.dedup();
-    // The worn items by their keys and their sockets filled, the hands' items, the statues
-    // carried, the ridden horse's bridle and the ride itself, which a change of any makes anew.
+    // The worn items by their keys and their sockets filled, the statues carried, the ridden
+    // horse's bridle, the ride itself, the Vampiress's night form, and the Seraphim's borne arms;
+    // the full hand items and bridle are compared directly so same-type swaps with different
+    // values or socketed pieces always recompute.
     scratch.clear();
     scratch.extend(
         pack.worn
             .iter()
             .flatten()
             .map(|(key, d)| (*key, d.socketed.len()))
-            .chain(hands_iter().map(|d| (d.item, usize::MAX - d.socketed.len())))
             .chain(carried.iter().map(|&item| (item, usize::MAX - 1)))
             .chain(bridle.iter().map(|d| (d.item, usize::MAX - 2)))
             .chain(ridden.map(|_| (0, usize::MAX - 3)))
-            .chain(night.then_some((0, usize::MAX - 4))),
+            .chain(night.then_some((0, usize::MAX - 4)))
+            .chain(borne.map(|effect| (effect, usize::MAX - 5))),
     );
     let bridle_now = bridle.cloned();
-    if *seen == *scratch && seen_bridle.as_ref() == Some(&bridle_now) {
+    if *seen == *scratch
+        && seen_bridle.as_ref() == Some(&bridle_now)
+        && seen_hands.as_ref() == Some(&hands_now)
+    {
         return;
     }
     // What the sets of the pieces worn and held give the hero, the items in their sockets pieces
@@ -981,7 +997,7 @@ fn refit(
     let items = bridle
         .into_iter()
         .chain(pack.worn.iter().flatten().map(|(_, d)| d))
-        .chain(hands_iter())
+        .chain(hands_now.iter())
         .map(|d| {
             let sockets: Vec<(u32, u8)> = d
                 .socketed
@@ -1002,7 +1018,7 @@ fn refit(
     let own: Vec<fight::ItemValues> = bridle
         .into_iter()
         .chain(pack.worn.iter().flatten().map(|(_, d)| d))
-        .chain(hands_iter())
+        .chain(hands_now.iter())
         .map(|d| tables.values(d))
         .collect();
     set_stats.dominance = set_bonuses::dominance(&own);
@@ -1058,6 +1074,7 @@ fn refit(
     }
     seen.clone_from(&scratch);
     *seen_bridle = Some(bridle_now);
+    *seen_hands = Some(hands_now);
 }
 
 /// Whether the hero shows the item worn in the slot `slot` of its equipment (#1307): those of
@@ -1120,7 +1137,8 @@ impl Plugin for EquipmentPlugin {
                     .chain()
                     .after(crate::inventory::Opened)
                     .before(backpack::layer),
-                (refit, dress).after(click),
+                refit.after(click).after(crate::frame::Step::HeroSpawn),
+                dress.after(click),
                 tips.after(click),
             )
                 .run_if(in_state(AppState::InGame)),
@@ -1369,5 +1387,218 @@ mod tests {
         app.update();
         let res_c = app.world().get::<Combat>(hero).unwrap().0.resistance[0];
         assert!(res_c > res_b, "res_b={res_b} res_c={res_c}");
+    }
+
+    #[test]
+    fn refit_recomputes_sets_and_dominance_on_same_type_hand_weapon_and_socket_swaps() {
+        // `0x5796A0` (docs/re/sets.md §1): switching weapon sets between two weapons of the exact
+        // same item type ID (`d.item`) with different dominance values or different socketed set
+        // pieces of the same socket count must recompute `set_stats` and `dominance`.
+        let fire_vals = opensacred_rules::fight::ItemValues {
+            damage: [[0.0, 0.0], [10.0, 20.0], [0.0, 0.0], [0.0, 0.0]],
+            resistance: [0.0, 15.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        let plain_vals = opensacred_rules::fight::ItemValues::default();
+
+        let mut pack = Pack::default();
+        // Two worn fire-dominant items give 4 fire dominance points (need > 5 for fire).
+        let mut helm = plain(3847);
+        helm.values = Some(fire_vals);
+        let mut chest = plain(3848);
+        chest.values = Some(fire_vals);
+        assert!(pack.wear_picked(helm, 0));
+        assert!(pack.wear_picked(chest, 1));
+
+        // Weapon set 0: sword 7900 with fire dominance + 1 socketed piece of set 1 (item 9001).
+        let mut sword_a = plain(7900);
+        sword_a.values = Some(fire_vals);
+        sword_a.socketed.push(opensacred_rules::smith::Socketed {
+            item: plain(9001),
+            values: plain_vals,
+            tier: 1,
+        });
+        // Weapon set 1: SAME item type 7900, neutral values (drops fire dominance) + 1 socketed
+        // piece of set 2 (item 9002) — same `d.item` and same `socketed.len()`.
+        let mut sword_b = plain(7900);
+        sword_b.values = Some(plain_vals);
+        sword_b.socketed.push(opensacred_rules::smith::Socketed {
+            item: plain(9002),
+            values: plain_vals,
+            tier: 1,
+        });
+        let mut weapon_sets = crate::sets::WeaponSets::default();
+        weapon_sets.halves[0][1] = Some(sword_a);
+        weapon_sets.halves[1][1] = Some(sword_b);
+
+        let mut app = App::new();
+        app.insert_resource(pack)
+            .insert_resource(weapon_sets)
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(
+                Tables::of_items(&[(3847, 1, 0), (3848, 1, 0), (7900, 5, 0)])
+                    .with_sets(&[(9001, 1), (9002, 2)]),
+            )
+            .add_systems(Update, refit);
+
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    1,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+            ))
+            .id();
+
+        app.update();
+        let sets_a = &app.world().get::<Holding>(hero).unwrap().0.sets;
+        assert!(sets_a.dominance[1], "fire dominance expected on set 0");
+        assert!(sets_a.worn.wears(9001));
+        assert!(!sets_a.worn.wears(9002));
+
+        // Switch to weapon set 1 (same `d.item` and `socketed.len()`).
+        app.world_mut()
+            .resource_mut::<crate::sets::WeaponSets>()
+            .selected = 1;
+        app.update();
+        let sets_b = &app.world().get::<Holding>(hero).unwrap().0.sets;
+        assert!(
+            !sets_b.dominance[1],
+            "fire dominance must clear after swapping to neutral same-type weapon"
+        );
+        assert!(!sets_b.worn.wears(9001));
+        assert!(sets_b.worn.wears(9002));
+    }
+
+    #[test]
+    fn refit_replaces_hand_weapons_during_seraphim_bfg_and_railgun() {
+        // `0x555E00`, `0x556A30` (docs/re/sets.md §1; docs/re/arts.md, "The hands as the effects
+        // come and go"): while Seraphim's 1018 (BFG) holds, slots 12–13 hold `BFG_ITEM` (3809)
+        // alone; while 1019 (RAILGUN) holds, hands are empty.
+        let fire_vals = opensacred_rules::fight::ItemValues {
+            damage: [[0.0, 0.0], [10.0, 20.0], [0.0, 0.0], [0.0, 0.0]],
+            resistance: [0.0, 15.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        let magic_vals = opensacred_rules::fight::ItemValues {
+            damage: [[0.0, 0.0], [0.0, 0.0], [10.0, 20.0], [0.0, 0.0]],
+            resistance: [0.0, 0.0, 15.0, 0.0],
+            ..Default::default()
+        };
+        let plain_vals = opensacred_rules::fight::ItemValues::default();
+
+        let mut pack = Pack::default();
+        // Two worn fire-dominant items (4 fire pts) and two worn magic-dominant items (4 magic pts).
+        for (slot, item, vals) in [
+            (0, 3847, fire_vals),
+            (1, 3848, fire_vals),
+            (2, 3849, magic_vals),
+            (3, 3850, magic_vals),
+        ] {
+            let mut worn = plain(item);
+            worn.values = Some(vals);
+            assert!(pack.wear_picked(worn, slot));
+        }
+
+        // Hand weapon of set 61 with 3 sockets filled with set 61 pieces + fire dominance.
+        let mut set_sword = plain(9100);
+        set_sword.values = Some(fire_vals);
+        for piece in [9101, 9102, 9103] {
+            set_sword.socketed.push(opensacred_rules::smith::Socketed {
+                item: plain(piece),
+                values: plain_vals,
+                tier: 1,
+            });
+        }
+        let mut weapon_sets = crate::sets::WeaponSets::default();
+        weapon_sets.halves[0][1] = Some(set_sword);
+
+        let mut app = App::new();
+        app.insert_resource(pack)
+            .insert_resource(weapon_sets)
+            .insert_resource(crate::arsenal::Arsenal::test_borne(None))
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(
+                Tables::of_items(&[
+                    (3847, 1, 0),
+                    (3848, 1, 0),
+                    (3849, 1, 0),
+                    (3850, 1, 0),
+                    (9100, 5, 0),
+                    (opensacred_rules::arts::BFG_ITEM, 5, 0),
+                ])
+                .with_sets(&[(9100, 61), (9101, 61), (9102, 61), (9103, 61)])
+                .with_record_values(&[(opensacred_rules::arts::BFG_ITEM, magic_vals)]),
+            )
+            .add_systems(Update, refit);
+
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    1,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+            ))
+            .id();
+
+        // Own hands: set 61 (4 pieces, filled -> FIREBALLS flag) and fire dominance active.
+        app.update();
+        let own = &app.world().get::<Holding>(hero).unwrap().0.sets;
+        assert!(own.worn.wears(9100));
+        assert!(own.flags & opensacred_rules::set_bonuses::FIREBALLS != 0);
+        assert!(own.dominance[1] && !own.dominance[2]);
+
+        // BFG active: replaced weapon's set 61 & fire dominance vanish; BFG_ITEM grants magic
+        // dominance.
+        app.world_mut()
+            .resource_mut::<crate::arsenal::Arsenal>()
+            .set_borne(Some(opensacred_rules::arts::BFG));
+        app.update();
+        let bfg = &app.world().get::<Holding>(hero).unwrap().0.sets;
+        assert!(!bfg.worn.wears(9100));
+        assert_eq!(bfg.flags & opensacred_rules::set_bonuses::FIREBALLS, 0);
+        assert!(!bfg.dominance[1] && bfg.dominance[2]);
+
+        // RAILGUN active: empty hands -> neither fire nor magic dominance, no set 61.
+        app.world_mut()
+            .resource_mut::<crate::arsenal::Arsenal>()
+            .set_borne(Some(opensacred_rules::arts::RAILGUN));
+        app.update();
+        let rail = &app.world().get::<Holding>(hero).unwrap().0.sets;
+        assert!(!rail.worn.wears(9100));
+        assert_eq!(rail.flags & opensacred_rules::set_bonuses::FIREBALLS, 0);
+        assert!(!rail.dominance[1] && !rail.dominance[2]);
+
+        // Back to own hands: set 61, filled bonus, and fire dominance return.
+        app.world_mut()
+            .resource_mut::<crate::arsenal::Arsenal>()
+            .set_borne(None);
+        app.update();
+        let back = &app.world().get::<Holding>(hero).unwrap().0.sets;
+        assert!(back.worn.wears(9100));
+        assert!(back.flags & opensacred_rules::set_bonuses::FIREBALLS != 0);
+        assert!(back.dominance[1] && !back.dominance[2]);
     }
 }
