@@ -457,7 +457,18 @@ pub(super) fn start_records(tree: &Tree) -> Vec<&Record> {
     records
 }
 
-/// A `FillRegion` (35, `0x47C610`) record clipped to a cell rectangle: its inclusive origin
+/// When a `FillRegion` (35, `0x47C610`) record collected at load runs once over its whole box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FillTrigger {
+    /// From `StartCode`: runs once at start (hero level 1, survival 0).
+    Start,
+    /// From `Region<n>Init`: runs once when region `n` first comes near (`Npcs::near`).
+    Region(u16),
+    /// From `Sector<x,y>Init` or `Sector<x,y>Enter`: runs once when sector `(x, y)` enters.
+    Sector((u32, u32)),
+}
+
+/// A `FillRegion` (35, `0x47C610`) record's whole cell rectangle: its inclusive origin
 /// `(x0, y0)`, dimensions `(width, height)`, optional `0x33` level range `(lowest, highest)`, and
 /// its [`spawning::Fill`].
 #[derive(Clone, Debug, PartialEq)]

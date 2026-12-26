@@ -76,14 +76,7 @@ impl Npcs {
             }
             if record.kind == FILL_REGION {
                 if let Some(region_fill) = fill_region_of(ops, &self.places) {
-                    for (sector, slice) in clip_region_fill(&region_fill) {
-                        if self.spawned.contains(&sector) {
-                            self.pending_fills.push((sector, slice));
-                        } else {
-                            self.region_filled.remove(&sector);
-                            self.region_fills.entry(sector).or_default().push(slice);
-                        }
-                    }
+                    self.pending_fills.push(region_fill);
                 }
                 continue;
             }
@@ -332,7 +325,7 @@ impl Npcs {
             emptied: self.emptied.clone(),
             laid: self.laid.clone(),
             near: self.near.clone(),
-            region_filled: self.region_filled.clone(),
+            region_fills_done: self.region_fills_done.clone(),
         }
     }
 
@@ -342,8 +335,8 @@ impl Npcs {
     /// objects' triggers, icons, states, groups and moves), none in the world yet, their
     /// creatures placed as their sectors come in (`area` the area of a sector); then the triggers
     /// open, marked and locked, the quests' items taken and the containers emptied as they stood,
-    /// the levels that the lying items were made at (#1125), the regions entered, and the sectors
-    /// whose one-shot `FillRegion` slices already ran.
+    /// the levels that the lying items were made at (#1125), the regions entered, and which
+    /// start/init `FillRegion` runs already completed.
     pub fn resume(&mut self, saved: Saved, area: impl Fn((u32, u32)) -> Option<u8>) {
         for records in &saved.records {
             let born = match self.add(records, &area) {
@@ -359,6 +352,9 @@ impl Npcs {
             self.regroup(records, &born);
             self.moves(records, 0.0);
         }
+        // Any play-time `FillRegion` recorded in `saved.records` already executed during the
+        // saved session, and its surviving creatures are restored via `Kept::region_kept`.
+        self.pending_fills.clear();
         bevy::log::info!(
             "npcs: the save's {} batches of records of the world placed again",
             saved.records.len()
@@ -371,7 +367,7 @@ impl Npcs {
         self.emptied = saved.emptied;
         self.laid = saved.laid;
         self.near = saved.near;
-        self.region_filled = saved.region_filled;
+        self.region_fills_done = saved.region_fills_done;
     }
 
     /// Puts back what the sectors of a loaded save kept of their creatures (#1959), on the
@@ -476,6 +472,28 @@ impl Npcs {
                 if let Some(changed) = self.makers.change(placement, change, &mut self.slots)? {
                     stood.health = health_kept(stood.health, &changed, &self.fight);
                     *placement = changed;
+                }
+            }
+        }
+        for gone in self.kept.region_kept.values_mut() {
+            for creature in gone.iter_mut() {
+                let cell = creature
+                    .stood
+                    .map_or(creature.placement.cell, |stood| stood.cell);
+                if !creature.placement.changes()
+                    || creature.stood.is_some_and(|stood| stood.lies())
+                    || !reaches(cell)
+                {
+                    continue;
+                }
+                if let Some(changed) =
+                    self.makers
+                        .change(&creature.placement, change, &mut self.slots)?
+                {
+                    if let Some(stood) = &mut creature.stood {
+                        stood.health = health_kept(stood.health, &changed, &self.fight);
+                    }
+                    creature.placement = changed;
                 }
             }
         }
@@ -1271,7 +1289,9 @@ pub(super) fn region_changes(
         let unplaced = placed.is_none() && remakes.is_none();
         let placement = match (placed.map(|placed| &placed.source), remakes) {
             (Some(Source::Kept(index)), _) => npcs.placements.get(*index).cloned(),
-            (Some(Source::Filled(placement)), _) => Some((**placement).clone()),
+            (Some(Source::Filled(placement) | Source::RegionFilled(placement)), _) => {
+                Some((**placement).clone())
+            }
             (None, Some(remakes)) => Some((*remakes.0).clone()),
             (None, None) => npcs.template(mind.creature, &assets_dir).ok().map(|mut p| {
                 p.creature.2 = mind.flags;
@@ -1380,6 +1400,7 @@ pub(super) fn region_changes(
                 let source = match &placed.source {
                     Source::Kept(index) => Source::Kept(*index),
                     Source::Filled(_) => Source::Filled(Box::new(placement)),
+                    Source::RegionFilled(_) => Source::RegionFilled(Box::new(placement)),
                 };
                 commands.entity(made).insert(Placed {
                     at: placed.at,

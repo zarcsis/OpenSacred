@@ -15,30 +15,23 @@ pub(super) const RIDING_DEATH: u16 = 168;
 pub(super) const UNDEAD_SIDE: u8 = 5;
 pub(super) const BLACK_RIDER_WEAPONS: [u32; 2] = [1811, 1778];
 
-/// Makes a fill's black horse's rider (`FillSector` at `0x47E863`–`0x47EFA5`, #2288;
-/// docs/decisions/spawning.md, "Black riders carried by their horses"): a 256 at
-/// the horse's cell `cell` and heading, a hostile boss of the undead's side at the run's level
+/// Builds a fill's black horse's rider placement and level (`FillSector` at `0x47E863`–`0x47EFA5`,
+/// #2288): a 256 at `cell` and `heading`, a hostile boss of the undead's side at the run's level
 /// `shared` held as a boss's (`0x564D60(L, 1, 0)`), holding the magic short bow or the tribal
-/// axe by a coin, made at its level brought to bronze's scale on the run's difficulty
-/// (`0x5522D0` at `0x47EAFE`, the item maker's `0x5D5080`, as [`spawn`] makes every held item,
-/// #2338, #4322), seated on the horse `horse` ([`seat_rider`]); no `MakeGroup` items, spells or
-/// group.
-pub(super) fn black_rider(
-    commands: &mut Commands,
-    (npcs, streamer): (&mut Npcs, &mut Streamer),
-    (at, cell, heading, horse): ((u32, u32), (u32, u32), f32, Entity),
+/// axe by a coin, with `made` matching whether the run was inside an `Enter`.
+pub(super) fn build_black_rider(
+    npcs: &mut Npcs,
+    (cell, heading, made): ((u32, u32), f32, (bool, bool)),
     (shared, values, rng): (u32, Option<&spawning::SpawnValues>, &mut spawning::Rng),
-    (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
-) {
+) -> Option<(Placement, u32)> {
     if !npcs.templates.contains_key(&minds::BLACK_RIDER) {
         let assets_dir = npcs.makers.assets.clone();
         let _ = npcs.template(minds::BLACK_RIDER, &assets_dir);
     }
-    let Some(mut rider) = npcs.templates.get(&minds::BLACK_RIDER).cloned() else {
-        return;
-    };
+    let mut rider = npcs.templates.get(&minds::BLACK_RIDER)?.clone();
     rider.cell = cell;
     rider.heading = heading;
+    rider.made = made;
     let coin = usize::try_from(rng.below(2)).unwrap_or(0);
     let weapon = BLACK_RIDER_WEAPONS[coin.min(1)];
     if let Some(gear) = npcs.gear.get(&weapon) {
@@ -72,6 +65,26 @@ pub(super) fn black_rider(
     rider.bronze_arms = true;
     let big = rider.creature.1 & crowd::BIG != 0;
     let level = fight::Rank::Boss.held(shared, values, minds::BLACK_RIDER, big, &npcs.fight);
+    Some((rider, level))
+}
+
+/// Makes a fill's black horse's rider (`FillSector` at `0x47E863`–`0x47EFA5`, #2288;
+/// docs/decisions/spawning.md, "Black riders carried by their horses"): built by
+/// [`build_black_rider`], spawned and seated on `horse` ([`seat_rider`]), persisted as `Filled`
+/// (inside an `Enter`) or `RegionFilled` (from `FillRegion`).
+pub(super) fn black_rider(
+    commands: &mut Commands,
+    (npcs, streamer): (&mut Npcs, &mut Streamer),
+    (at, cell, heading, horse, persistent): ((u32, u32), (u32, u32), f32, Entity, bool),
+    (shared, values, rng): (u32, Option<&spawning::SpawnValues>, &mut spawning::Rng),
+    (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
+) {
+    let made = (!persistent, false);
+    let Some((rider, level)) =
+        build_black_rider(npcs, (cell, heading, made), (shared, values, rng))
+    else {
+        return;
+    };
     let entity = spawn(
         commands,
         &rider,
@@ -85,10 +98,12 @@ pub(super) fn black_rider(
             &npcs.horses,
         ),
     );
-    let placed = Placed {
-        at,
-        source: Source::Filled(Box::new(rider)),
+    let source = if persistent {
+        Source::RegionFilled(Box::new(rider))
+    } else {
+        Source::Filled(Box::new(rider))
     };
+    let placed = Placed { at, source };
     npcs.kept.spawned(&placed);
     commands.entity(entity).insert(placed);
     streamer.adopt(commands, at, entity);
@@ -265,9 +280,13 @@ pub(super) fn throw_rider(
             entity.insert(back);
         }
     }
-    let Source::Filled(placement) = &placed.source else {
-        commands.entity(rider).remove::<crate::riding::Seat>();
-        return;
+    let (placement, persistent) = match &placed.source {
+        Source::Filled(placement) => (placement, false),
+        Source::RegionFilled(placement) => (placement, true),
+        Source::Kept(_) => {
+            commands.entity(rider).remove::<crate::riding::Seat>();
+            return;
+        }
     };
     let mut placement = (**placement).clone();
     on_foot(&mut placement, &npcs.slots);
@@ -296,9 +315,14 @@ pub(super) fn throw_rider(
         (heights, states, assets),
         (&npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
     );
+    let source = if persistent {
+        Source::RegionFilled(Box::new(placement))
+    } else {
+        Source::Filled(Box::new(placement))
+    };
     commands.entity(entity).insert(Placed {
         at: placed.at,
-        source: Source::Filled(Box::new(placement)),
+        source,
     });
     streamer.adopt(commands, placed.at, entity);
     if off.is_some_and(|(_, clip)| clip) {

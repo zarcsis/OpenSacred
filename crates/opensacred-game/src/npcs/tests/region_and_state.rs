@@ -92,7 +92,7 @@ fn equip_npc_empty_strips_items_and_0x54b0e0_filters_non_equippable_and_jeweller
 }
 
 #[test]
-fn fill_region_parses_clips_and_enforces_weight_sum_gate() {
+fn fill_region_parses_sectors_and_enforces_weight_sum_gate() {
     let op = |tag, value| Operand { tag, value };
     // `Region20Init` record: box (4869..=4957, 1441..=1502) spans 4 sectors, total weight 29.
     let region20 = [
@@ -112,11 +112,10 @@ fn fill_region_parses_clips_and_enforces_weight_sum_gate() {
     assert_eq!(parsed.levels, Some((1, 3)));
     assert_eq!(parsed.fill.word, 0x1);
     assert!(parsed.fill.hostile);
-    let slices = clip_region_fill(&parsed);
-    let sectors: Vec<(u32, u32)> = slices.iter().map(|&(s, _)| s).collect();
-    assert_eq!(sectors, [(76, 22), (77, 22), (76, 23), (77, 23)]);
-    let total_cells: u32 = slices.iter().map(|(_, s)| s.size.0 * s.size.1).sum();
-    assert_eq!(total_cells, 89 * 62);
+    assert_eq!(
+        box_sectors(parsed.origin, parsed.size, 0),
+        [(76, 22), (77, 22), (76, 23), (77, 23)]
+    );
 
     // `ZurWaldfeste54` record: single `0x19` with weight 1 -> `sum(weights) == 1 <= 1` -> None.
     let mut places = Places::default();
@@ -131,14 +130,13 @@ fn fill_region_parses_clips_and_enforces_weight_sum_gate() {
     ];
     assert!(fill_region_of(&waldfeste, &places).is_none());
 
-    // `0x34` sector shorthand and runtime `Npcs::add` routing to `pending_fills` vs `region_fills`.
+    // `0x34` sector shorthand and runtime `Npcs::add` queueing whole boxes into `pending_fills`.
     let by_sector = [
         op(0x34, Value::I32x2([2, 3])),
         op(0x35, Value::I32x3([1, 1, 4096])),
         op(0x19, Value::I32x3([32, 10, 1])),
     ];
     let mut npcs = bare_npcs();
-    npcs.spawned.insert((2, 3));
     npcs.add(
         &[
             Record {
@@ -153,11 +151,11 @@ fn fill_region_parses_clips_and_enforces_weight_sum_gate() {
         |_| None,
     )
     .unwrap();
-    assert_eq!(npcs.pending_fills.len(), 1);
-    assert_eq!(npcs.pending_fills[0].0, (2, 3));
-    assert_eq!(npcs.pending_fills[0].1.origin, (128, 192));
-    assert_eq!(npcs.pending_fills[0].1.size, (64, 64));
-    assert_eq!(npcs.region_fills.len(), 4);
+    assert_eq!(npcs.pending_fills.len(), 2);
+    assert_eq!(npcs.pending_fills[0].origin, (128, 192));
+    assert_eq!(npcs.pending_fills[0].size, (64, 64));
+    assert_eq!(npcs.pending_fills[1].origin, (4869, 1441));
+    assert_eq!(npcs.pending_fills[1].size, (89, 62));
 }
 
 #[test]
@@ -482,27 +480,27 @@ fn spread_cell_refuses_building_cells() {
 }
 
 #[test]
-fn region_filled_persists_through_save_and_resume() {
+fn region_fills_done_persists_through_save_and_resume() {
     let mut npcs = bare_npcs();
-    npcs.region_filled.insert((76, 22));
-    npcs.region_filled.insert((12, 34));
+    npcs.region_fills_done.insert(0);
+    npcs.region_fills_done.insert(3);
 
     let saved = npcs.saved();
     let text = crate::saves::text_of(&saved).unwrap();
     let loaded: Saved = ron::from_str(&text).unwrap();
     let mut restored = bare_npcs();
     restored.resume(loaded, |_| None);
-    assert_eq!(restored.region_filled, HashSet::from([(76, 22), (12, 34)]));
+    assert_eq!(restored.region_fills_done, HashSet::from([0, 3]));
 
-    // Older saves without `region_filled` still deserialize cleanly as empty.
+    // Older saves without `region_fills_done` still deserialize cleanly as empty.
     let empty_text = crate::saves::text_of(&Saved::default()).unwrap();
     let older: Vec<&str> = empty_text
         .lines()
-        .filter(|line| !line.trim_start().starts_with("region_filled:"))
+        .filter(|line| !line.trim_start().starts_with("region_fills_done:"))
         .collect();
     assert!(older.len() < empty_text.lines().count());
     let loaded_older: Saved = ron::from_str(&older.join("\n")).unwrap();
-    assert!(loaded_older.region_filled.is_empty());
+    assert!(loaded_older.region_fills_done.is_empty());
 }
 
 #[test]
