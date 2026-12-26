@@ -625,11 +625,11 @@ fn dice_below(dice: &mut impl Dice, n: u32) -> u32 {
 pub struct Regions(BTreeSet<u16>);
 
 impl Regions {
-    /// Whether the `Init` of the region `region`, which the tree holds, runs as a sector of the
-    /// region runs its own `Init` (`0x492880`, which the sector's runner `0x493680` calls before
-    /// it): the first time alone, the region marked run then. In a game of one player a region
-    /// runs its `Init` once, whichever of its areas' sectors comes first; a region whose function
-    /// the tree lacks is never marked.
+    /// Whether the `Init` of the region `region` runs as a sector of the region runs its own
+    /// `Init` (`0x492880`, which the sector's runner `0x493680` calls before it): the first time
+    /// alone, the region marked run then whether or not the tree holds a `Region<n>Init` for it.
+    /// In a game of one player a region runs its `Init` once, whichever of its areas' sectors
+    /// comes first.
     pub fn init(&mut self, region: u16) -> bool {
         self.0.insert(region)
     }

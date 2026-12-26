@@ -118,7 +118,8 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
 }
 
 /// The generator of the roll of the level of a `CreateNPC`'s creature on the global cell `cell`
-/// in the game of the seed `game` (`rand() % 2`, docs/re/spawning.md, "`CreateNPC`'s level"):
+/// in the game of the seed `game` (`rand() % 2`, docs/re/spawning.md, "`CreateNPC`'s level";
+/// docs/decisions/spawning.md, "Sectors' creatures kept and seeded"):
 /// its cell's, the game's seed mixed in, so that the game rolls it the same each time it makes a
 /// creature there, a load of its save too, whose start runs on the saved game's seed, and a new
 /// game anew, as the original's `rand()` seeded by the time (#3875).
@@ -467,6 +468,8 @@ pub(super) fn place_index(
             .get(&sector)
             .map(Vec::as_slice)
             .unwrap_or_default();
+        // Deterministic cell-seeded roll (docs/decisions/spawning.md, "Sectors' creatures kept and
+        // seeded").
         let mut rng = spawning::Rng::of(placement.cell.0, placement.cell.1, index);
         let items = spawning::CREATE_NPC_ITEMS_LEVEL;
         let weapon = |kind, rng: &mut spawning::Rng| {
@@ -509,7 +512,7 @@ pub(super) fn place_index(
         None => None,
     };
     // The creature maker's variant of its type (`0x480D68`, #1370), the same each time the same
-    // record makes it.
+    // record makes it (docs/decisions/spawning.md, "Sectors' creatures kept and seeded").
     let base = turned.as_ref().unwrap_or(&npcs.placements[index]);
     let made_as = (!base.object).then(|| {
         let mut dice = spawning::Rng::of(base.cell.1, base.cell.0, index);
@@ -568,7 +571,8 @@ pub(super) fn place_index(
         }
     });
     // A weapon that its model cannot shoot chosen anew at that level (`sdk_CREATENPC` at
-    // `0x484C44`, #1217), the same each time the same record makes it.
+    // `0x484C44`, #1217), the same each time the same record makes it (docs/decisions/spawning.md,
+    // "Sectors' creatures kept and seeded").
     let rearmed = made_at.zip(armoury).and_then(|(level, armoury)| {
         let mut dice = spawning::Rng::of(placement.cell.0, placement.cell.1, index);
         npcs.makers
@@ -828,6 +832,8 @@ fn spawn_fill_run(
     } = run;
     let side = u32::try_from(SIDE).unwrap_or(64);
     let fill = &*spawning::at_detail(fill, detail);
+    // Deterministic sector-seeded roll (docs/decisions/spawning.md, "Sectors' creatures kept and
+    // seeded").
     let mut rng = spawning::Rng::of(at.0, at.1, seed_index);
     let first = fill
         .entries
@@ -1287,7 +1293,8 @@ pub fn place(
 }
 
 /// Spawns the crabs and fish of the waters of sector `at`, come in with no creatures kept
-/// (`0x4939F0`, `spawning::swimmers`): of its liquid materials, its area and whether it is a
+/// (`0x4939F0`, `spawning::swimmers`; docs/decisions/spawning.md, "Crabs and fish by the loaded
+/// sectors"): of its liquid materials, its area and whether it is a
 /// dungeon, the cells of the loaded sectors alone, each at level 1, peaceful, facing its way. A
 /// crab, which no `Creature.pak` record describes, is made of the record that [`Npcs::read`] makes
 /// its type (`opensacred_rules::fight::recordless`, #664); a type that the game has no template
@@ -1316,7 +1323,8 @@ pub(super) fn swimmers(
         dungeon: dungeons.sector(at),
         bed: |cell| heights.liquid_bed(cell),
     };
-    // A generator of its own, apart from the fills' records'.
+    // A generator of its own, apart from the fills' records' (docs/decisions/spawning.md,
+    // "Sectors' creatures kept and seeded").
     let mut rng = spawning::Rng::of(at.0, at.1, usize::MAX);
     for swimmer in spawning::swimmers(&waters, &mut rng) {
         let (Some(template), Ok(cx), Ok(cy)) = (

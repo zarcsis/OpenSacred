@@ -491,6 +491,7 @@ pub(super) fn switch_group(record: &Item) -> u16 {
 /// A `FillSector` record's count (`35`) and entries (`19:(type, weight, hostile)`, or a bare `02`
 /// type of weight 100, peaceful), its `08` or `0E` making every entry hostile or peaceful.
 pub(super) fn fill_of(ops: &[opensacred_data::netscript::Operand]) -> Option<spawning::Fill> {
+    // Not followed (#6507): FillSector and FillRegion share 0x47C610's 19-count loop (0x47C8F3), sum(weights) <= 1 exit (0x47D17E), and mode-tag word parser (0x47C7FD–0x47CA85).
     let per_area = ops.iter().find_map(|o| match (o.tag, &o.value) {
         (0x35, Value::I32x3([a, b, area])) => Some((
             u32::try_from(*a).ok()?,
@@ -544,6 +545,7 @@ pub(super) fn fill_region_of(
     ops: &[opensacred_data::netscript::Operand],
     named: &Places,
 ) -> Option<RegionFill> {
+    // Not followed (#6507): FillSector and FillRegion share 0x47C610's 19-count loop (0x47C8F3), sum(weights) <= 1 exit (0x47D17E), and mode-tag word parser (0x47C7FD–0x47CA85).
     let mut fill = fill_of(ops)?;
     let total_weight: u64 = fill.entries.iter().map(|e| u64::from(e.weight)).sum();
     if total_weight <= 1 {

@@ -448,7 +448,7 @@ pub(super) fn all_records(tree: &Tree) -> Vec<&Record> {
 /// `0x48F7F0`, `0x46C160`), then the sectors' `Init` and `Enter` functions' and the regions'
 /// `Init` functions', all run at the load (`0x492880`; docs/decisions/netscript.md, "Sectors' and
 /// regions' functions run at the load"); each record's NPC or object is placed as the sector of
-/// its cell comes in.
+/// its cell comes in (docs/decisions/spawning.md, "Sectors' creatures kept and seeded").
 pub(super) fn start_records(tree: &Tree) -> Vec<&Record> {
     let mut records: Vec<&Record> = tree.start.iter().collect();
     for sector in tree.functions.iter().filter(|f| of_sectors(&f.name)) {
