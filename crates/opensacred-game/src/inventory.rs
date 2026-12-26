@@ -295,6 +295,8 @@ fn sort(
     let on_button = screen_point(&pointer, &ui_scale, &windows)
         .is_some_and(|at| Rect::from_corners(corner, corner + Vec2::splat(SORT_SIDE)).contains(at));
     if on_button {
+        // Not followed (#6663): in a network game a second auto-sort click within 2 s waits 5 s
+        // (0x6C61C0).
         play(&mut sounds, CLICK);
     }
     let Some(tables) = tables.filter(|_| on_button) else {
@@ -478,6 +480,7 @@ fn show(
     let wanted = opening.0.take();
     let select_sound = pending.0.take();
     if !shown.0 {
+        // Not followed (#6662): hide UI_WND_TRADE when inventory hides (0x6C5A50, 0x75AA30).
         return;
     }
     page.0 = wanted.unwrap_or(0);
@@ -567,9 +570,9 @@ fn show(
     }
 }
 
-/// A tab sheet's tabs (`cUI_TabSheet`, `0x729980`) of `labels`, in a row standing above its
-/// sheet's top left: each its label in capitals on the image 108 stretched to it; the row and
-/// each tab.
+/// A tab sheet's tabs (`cUI_TabSheet`, `0x729980`; docs/decisions/interface.md, "Texts placed by
+/// Bevy's layout") of `labels`, in a row standing above its sheet's top left: each its label in
+/// capitals on the image 108 stretched to it; the row and each tab.
 pub(crate) fn spawn_tabs(
     commands: &mut Commands,
     (images, assets): (&UiImages, &AssetServer),
@@ -680,7 +683,7 @@ fn choose_tab(page: Res<Page>, mut tabs: Query<(&Tab, &mut SheetTab)>) {
     }
 }
 
-/// A left click on a tab shows its page (`cUI_TabSheet`, `0x729980`).
+/// A left click on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`).
 fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     (shown, mut page): (Res<Shown>, ResMut<Page>),

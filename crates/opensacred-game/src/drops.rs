@@ -868,13 +868,15 @@ impl Tables {
     }
 
     /// The `global.res` id of the name of the set whose piece the type `item` is, none of a type
-    /// of no set (`SetName<n>`, the set's number `n` at its pieces' `Weapon.pak +0x23`; #1700).
+    /// of no set (`ItemSet::hash`'s low 31 bits from `tables/item_sets.ron`;
+    /// docs/decisions/interface.md, "Set names resolved from item_sets.ron hash").
     pub(crate) fn set_name(&self, item: u32) -> Option<u32> {
         self.set_names.get(&item).copied()
     }
 
-    /// The `global.res` id of the name of the set `set` (`sets.bin`, its hash's low 31 bits),
-    /// none where no set record has that number.
+    /// The `global.res` id of the name of the set `set` (`ItemSet::hash`'s low 31 bits from
+    /// `tables/item_sets.ron`; docs/decisions/interface.md, "Set names resolved from
+    /// item_sets.ron hash"), none where no set record has that number.
     pub(crate) fn set_name_of(&self, set: u8) -> Option<u32> {
         self.set_hashes.get(&set).copied()
     }
