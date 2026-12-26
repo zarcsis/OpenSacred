@@ -3196,3 +3196,243 @@ fn flight_dropped_starts_at_ground_plus_60() {
     assert!(!flight.resting);
     assert!(flight.at[2] > 140.0, "at={:?}", flight.at);
 }
+
+#[test]
+fn min_level_factor_and_effective_level_apply_to_catalogue_set_piece_and_quality_pass() {
+    use opensacred_data::tables::{
+        Balance, BalanceList, BalanceValue, BalanceVariable, Item, Weapon, WeaponModifier,
+    };
+
+    let balance_with = |min_factor: f32, gold_lev: f32, gold_sq: f32| {
+        let mut balance = Balance::default();
+        balance.variables.push(BalanceVariable {
+            name: "MinLevelFactor".into(),
+            offset: 0,
+            value: BalanceValue::F32(min_factor),
+        });
+        balance.variables.push(BalanceVariable {
+            name: "GoldXLev".into(),
+            offset: 0,
+            value: BalanceValue::F32(gold_lev),
+        });
+        balance.variables.push(BalanceVariable {
+            name: "GoldX2Lev".into(),
+            offset: 0,
+            value: BalanceValue::F32(gold_sq),
+        });
+        balance.variables.push(BalanceVariable {
+            name: "SlotFeasibility".into(),
+            offset: 0,
+            value: BalanceValue::I32(0),
+        });
+        balance.tail_1.push(BalanceList {
+            key: 0,
+            records: vec![[u32::MAX, u32::MAX, 2], [801, 801, 100]],
+        });
+        // Norm for effect 801 (index 1): `f3 = 500.0`, `f5 = 1.0` so quality bonus scales linearly
+        // with `making.level`.
+        let mut image = vec![0_u32; 0x9DC / 4 + 74 * 6];
+        for idx in 0..74 {
+            let off = 0x9DC / 4 + idx * 6;
+            for (i, v) in [0.0_f32, 0.0, 500.0, 0.0, 1.0, 1.0].iter().enumerate() {
+                image[off + i] = v.to_bits();
+            }
+        }
+        balance.image = image;
+        balance
+    };
+
+    let bal_default = balance_with(0.8, 300.0, 0.6);
+    let bal_half = balance_with(0.5, 600.0, 1.2);
+    let bal_zero = balance_with(0.0, 300.0, 0.6);
+    let bal_neg = balance_with(-0.5, 300.0, 0.6);
+
+    let rules_default = Rules::of(Some(&bal_default));
+    let rules_half = Rules::of(Some(&bal_half));
+    assert_eq!(rules_default.min_level_factor(), 0.8);
+    assert_eq!(rules_half.min_level_factor(), 0.5);
+    assert_eq!(Rules::of(Some(&bal_zero)).min_level_factor(), 0.8);
+    assert_eq!(Rules::of(Some(&bal_neg)).min_level_factor(), 0.8);
+    assert_eq!(rules_half.trade_caps().by_level, 600.0);
+    assert!((rules_half.trade_caps().by_square - f64::from(1.2_f32)).abs() < 1e-9);
+
+    // 1. `Catalogue::new` uses `templates.min_level_factor()` for `record.levels[0]`.
+    let item_rec = Item {
+        slot: 1712,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: "SWORD.GRN".into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, 5 << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let mut words_84 = vec![0_u16; 65];
+    words_84[12] = 50; // damage[0][0] = 50
+    words_84[16] = 50; // damage[0][1] = 50 -> D = 50, at scale 50 -> T = 100 -> own = 30
+    let weapon_rec = Weapon {
+        id: 1712,
+        parent: 0,
+        name: String::new(),
+        floats_00: [0.0; 5],
+        bytes_14: [0; 4],
+        float_18: 0.0,
+        bytes_1c: [0; 8],
+        words_84,
+    };
+    let mut tpl_words = vec![0_u32; 53];
+    tpl_words[0] = 1712;
+    tpl_words[5] = 1;
+    tpl_words[6] = 50;
+    tpl_words[8..11].copy_from_slice(&[100, 100, 100]);
+    tpl_words[38] = 0;
+    tpl_words[39] = 40;
+    let tpl_floored = WeaponModifier {
+        words: tpl_words.clone(),
+        entries: Vec::new(),
+    };
+    let mut tpl_plain_words = tpl_words;
+    tpl_plain_words[39] = 0;
+    let tpl_plain = WeaponModifier {
+        words: tpl_plain_words,
+        entries: Vec::new(),
+    };
+    let templates_default = Templates::new(
+        std::slice::from_ref(&tpl_floored),
+        std::slice::from_ref(&weapon_rec),
+    )
+    .with_balance(Some(&bal_default));
+    let templates_half = Templates::new(&[tpl_floored], std::slice::from_ref(&weapon_rec))
+        .with_balance(Some(&bal_half));
+    let templates_plain = Templates::new(&[tpl_plain], std::slice::from_ref(&weapon_rec))
+        .with_balance(Some(&bal_default));
+
+    let cat_default = Catalogue::new(
+        std::slice::from_ref(&item_rec),
+        std::slice::from_ref(&weapon_rec),
+        &[],
+        &templates_default,
+    );
+    let cat_half = Catalogue::new(&[item_rec], &[weapon_rec], &[], &templates_half);
+    assert_eq!(cat_default.records[&1712].levels, [22, 30]);
+    assert_eq!(cat_half.records[&1712].levels, [11, 30]);
+
+    // 2. `Dropping::set_piece` compares `own * min_level_factor < hero.level`:
+    // With `own = 20`, `hero.level = 15`: 0.8 gives `16 >= 15` (None), 0.5 gives `10 < 15` (Some).
+    let mut set_cat = catalogue(&[(
+        4001,
+        6,
+        Record {
+            set: true,
+            ..record(ANY, [10, 20], [0, 0, 0])
+        },
+    )]);
+    set_cat.sets = vec![vec![4001]];
+    let mut set_tpl = dagger_template();
+    set_tpl.words[0] = 4001;
+    let set_templates = Templates::new(&[set_tpl], &[]);
+    let d = death(dead(3, 15, Rank::Common), 15);
+    let mut last_a = LastJewel::default();
+    let drop_default = Dropping {
+        death: &d,
+        rules: &rules_default,
+        catalogue: &set_cat,
+        templates: &set_templates,
+        last: &mut last_a,
+    };
+    assert_eq!(drop_default.set_piece(&mut script(&[0])), None);
+    let d_eq = death(dead(3, 16, Rank::Common), 16);
+    let mut last_eq = LastJewel::default();
+    let drop_eq = Dropping {
+        death: &d_eq,
+        rules: &rules_default,
+        catalogue: &set_cat,
+        templates: &set_templates,
+        last: &mut last_eq,
+    };
+    assert_eq!(drop_eq.set_piece(&mut script(&[0])), None);
+    let mut last_b = LastJewel::default();
+    let drop_half = Dropping {
+        death: &d,
+        rules: &rules_half,
+        catalogue: &set_cat,
+        templates: &set_templates,
+        last: &mut last_b,
+    };
+    assert_eq!(drop_half.set_piece(&mut script(&[0])), Some(4001));
+
+    // 3. `drops::socket` (via `contained`) and `make_with_quality` pass `effective_level`:
+    // `words[39] = 40` at level 10 produces larger quality bonuses than `words[39] = 0` at 10,
+    // and level 300 clamps to 270 (matching level 270 identically).
+    let floored_drop = contained(
+        (&cat_default, &templates_default),
+        (rules_default.sockets(), Difficulty::Bronze),
+        (1712, 10, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    let plain_drop = contained(
+        (&cat_default, &templates_plain),
+        (rules_default.sockets(), Difficulty::Bronze),
+        (1712, 10, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    let sum_bonuses =
+        |v: &ItemValues| -> i32 { v.bonuses.iter().map(|b| i32::from(b.value)).sum() };
+    assert!(
+        sum_bonuses(&floored_drop.values.unwrap()) > sum_bonuses(&plain_drop.values.unwrap()),
+        "word-39 floor must raise quality pass level in drops::socket"
+    );
+    let at_270 = contained(
+        (&cat_default, &templates_plain),
+        (rules_default.sockets(), Difficulty::Bronze),
+        (1712, 270, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    let at_300 = contained(
+        (&cat_default, &templates_plain),
+        (rules_default.sockets(), Difficulty::Bronze),
+        (1712, 300, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    assert_eq!(at_300.values, at_270.values);
+
+    let mq_floored = make_with_quality(
+        (&templates_default, rules_default.sockets()),
+        (1712, 5, Some(1)),
+        (10, Difficulty::Bronze, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    let mq_plain = make_with_quality(
+        (&templates_plain, rules_default.sockets()),
+        (1712, 5, Some(1)),
+        (10, Difficulty::Bronze, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    assert!(sum_bonuses(&mq_floored) > sum_bonuses(&mq_plain));
+    let mq_270 = make_with_quality(
+        (&templates_plain, rules_default.sockets()),
+        (1712, 5, Some(1)),
+        (270, Difficulty::Bronze, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    let mq_300 = make_with_quality(
+        (&templates_plain, rules_default.sockets()),
+        (1712, 5, Some(1)),
+        (300, Difficulty::Bronze, 6),
+        &mut Rng::of(7, 11, 13),
+    )
+    .unwrap();
+    assert_eq!(mq_300, mq_270);
+}

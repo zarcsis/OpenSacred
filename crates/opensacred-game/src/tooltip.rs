@@ -448,6 +448,7 @@ impl Weighing<'_, '_> {
             resistance_factors: combat.resistance_factors,
             marked,
             leech,
+            trade_caps: tables.rules().trade_caps(),
         });
         let text = |name: &str| texts.and_then(|texts| texts.named(name)).map(str::to_owned);
         let art = |id: u32| self.art_name(texts, id);
@@ -2797,6 +2798,7 @@ mod tests {
             resistance_factors: [1.0; 4],
             marked: false,
             leech: 1.0,
+            trade_caps: opensacred_rules::trade::Caps::default(),
         };
         let text = |name: &str| Some(format!("[{name}]"));
         let art = |id: u32| Some(format!("[art {id}]"));

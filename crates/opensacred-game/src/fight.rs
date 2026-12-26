@@ -1607,7 +1607,7 @@ fn weigh(
             .played
             .as_deref()
             .map_or(0, crate::drops::Survival::minutes);
-        let raise = opensacred_rules::fight::survival_raise(minutes, set);
+        let raise = opensacred_rules::fight::survival_raise(minutes, set, rules.longevity_combat());
         attacker.damage = attacker.damage.map(|ends| {
             ends.map(|end| {
                 #[expect(

@@ -363,12 +363,14 @@ pub fn class_bit(hero: u32) -> u32 {
     }
 }
 
+/// Default value of `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`), used when the balance omits it.
+pub const MIN_LEVEL_FACTOR: f32 = 0.8;
+
 /// The level an item of the item's level `level` asks (`0x5D3AB0`, `0x5D4973`):
-/// `⌊max((level + 9)·0.8 − 8.5, 1)⌋` (docs/re/items.md, "The level an item asks", #1303).
-pub fn asked_level(level: u32) -> u32 {
-    // Not followed (#6410): read MinLevelFactor from Balance instead of hardcoding 0.8 (and
-    // 216/MinLevelFactor = 270).
-    let asked = ((f64::from(level) + 9.0) * 0.8 - 8.5).max(1.0);
+/// `⌊max((level + 9)·MinLevelFactor − 8.5, 1)⌋` (docs/re/items.md, "The level an item asks",
+/// #1303).
+pub fn asked_level(level: u32, min_level_factor: f32) -> u32 {
+    let asked = ((f64::from(level) + 9.0) * f64::from(min_level_factor) - 8.5).max(1.0);
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -1068,9 +1070,10 @@ mod tests {
 
     #[test]
     fn the_level_asked_follows_the_items_level() {
-        assert_eq!(asked_level(30), 22);
-        assert_eq!(asked_level(8), 5);
-        assert_eq!(asked_level(1), 1);
+        assert_eq!(asked_level(30, MIN_LEVEL_FACTOR), 22);
+        assert_eq!(asked_level(8, MIN_LEVEL_FACTOR), 5);
+        assert_eq!(asked_level(1, MIN_LEVEL_FACTOR), 1);
+        assert_eq!(asked_level(31, 0.5), 11);
     }
 
     #[test]

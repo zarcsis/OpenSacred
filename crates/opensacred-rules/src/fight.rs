@@ -242,6 +242,12 @@ pub struct Rules {
     /// `0xAD579C`) and the muskets' (`RifleRange`, `RifleFalloff`, `0xAD57A0`, `0xAD57A4`), in
     /// that order ([`Rules::gun_falloff`]).
     guns: [(f32, f32); 2],
+    /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`), which converts an item's own
+    /// level to the level it asks ([`crate::equipment::asked_level`]).
+    min_level_factor: f32,
+    /// `Balance.bin`'s `LongivityCombatFactor` (`0xAD56B0`, default `0.5`), the share of the
+    /// survival curve applied to the hero's combat damage ([`survival_raise`]).
+    longevity_combat: f32,
 }
 
 impl Default for Rules {
@@ -291,6 +297,8 @@ impl Default for Rules {
             riding: [67.0, 30.0, 100.0],
             stands_off: 20,
             guns: [(300.0, 2.0), (450.0, 1.5)],
+            min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
+            longevity_combat: LONGEVITY,
             hardened: Hardened::No,
             of: Difficulty::Bronze,
         }

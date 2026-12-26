@@ -647,7 +647,10 @@ impl Tables {
         rules: &opensacred_rules::fight::Rules,
     ) -> u32 {
         if self.worked_out(dropped) {
-            opensacred_rules::equipment::asked_level(self.item_level(dropped, rules))
+            opensacred_rules::equipment::asked_level(
+                self.item_level(dropped, rules),
+                rules.min_level_factor(),
+            )
         } else {
             u32::from(self.record_of(dropped).asked)
         }

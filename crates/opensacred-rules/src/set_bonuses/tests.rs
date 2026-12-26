@@ -98,7 +98,7 @@ fn the_flags_and_the_filled_sets_bonuses() {
         0.0
     );
     assert!(
-        (crate::fight::survival_raise(121, 0.0) - 1.25).abs() < 1e-9,
+        (crate::fight::survival_raise(121, 0.0, crate::fight::LONGEVITY) - 1.25).abs() < 1e-9,
         "half of the curve's 50 after 121 minutes"
     );
     // Set 60's flag only while one of its pieces holds others in its three first sockets.
