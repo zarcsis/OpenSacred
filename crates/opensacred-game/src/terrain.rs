@@ -778,6 +778,21 @@ impl Heights {
             }
     }
 
+    /// Whether boat `1879` (`opensacred_rules::horses::BOAT`) may step into a ground water cell
+    /// of nibble 2 (`0x90`, `0xA0`, `0x4EBCA0`; docs/re/horses.md, "The types and the links")
+    /// when no closed trigger holds.
+    pub fn boat_water_on(&self, (cx, cy): (i32, i32), level: Level) -> bool {
+        level.is_none()
+            && !self.occupied.contains(&((cx, cy), level))
+            && match (u32::try_from(cx), u32::try_from(cy)) {
+                (Ok(x), Ok(y)) => self
+                    .cells
+                    .get(&(x, y))
+                    .is_some_and(|cell| cell.ground == 0x92 || cell.ground == 0xA2),
+                _ => false,
+            }
+    }
+
     /// Whether a flyer aloft, in a dungeon's sector or not (`dungeon`), may step into a cell at a
     /// level (`0x4EBCA0` for a creature of `+0x1F4` bit `0x200000`, #2250): on the ground, one
     /// that may be walked on or one of the nibble 2 low enough that the Daemon wades over it in

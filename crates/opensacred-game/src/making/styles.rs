@@ -407,7 +407,12 @@ pub(super) fn make(
         let pass = crate::hero::HeroPass::of(
             hero,
             around.hero.as_deref().map(|hero| hero.creature),
-            (seat, charging, effects),
+            (
+                seat,
+                charging,
+                mount == opensacred_rules::horses::BOAT,
+                effects,
+            ),
             (unseen, holding, activity, popup_stamped),
         );
         let mut parts = Parts {
