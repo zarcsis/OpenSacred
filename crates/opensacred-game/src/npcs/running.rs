@@ -18,7 +18,7 @@ pub(crate) fn script_records(
     mut commands: Commands,
     records: Option<ResMut<crate::scripts::WorldRecords>>,
     mut npcs: ResMut<Npcs>,
-    (mut heights, heroes, mut bodies, streamer, mut changes, crowd, passes): (
+    (mut heights, heroes, mut bodies, streamer, mut changes, crowd, passes, dungeons): (
         ResMut<Heights>,
         Query<&Transform, With<hero::Body>>,
         Query<(Entity, &mut hero::Body)>,
@@ -26,6 +26,7 @@ pub(crate) fn script_records(
         ResMut<AreaChanges>,
         Option<Res<crowd::Crowd>>,
         hero::HeroPasses,
+        Option<Res<crate::daynight::Dungeons>>,
     ),
     mut creatures: Query<
         (
@@ -42,6 +43,7 @@ pub(crate) fn script_records(
                 Option<&Called>,
                 Has<crate::riding::OwnHorse>,
                 Option<&crate::followers::Follower>,
+                Option<&crate::riding::Ridden>,
             ),
         ),
         (Without<Dies>, Without<hero::Body>, Without<ObjectName>),
@@ -413,7 +415,7 @@ pub(crate) fn script_records(
             }
         }
         let mut follower_sides: Vec<(Entity, bool)> = Vec::new();
-        for (entity, _, on_death, mut transform, mut mind, way, _, talk, _, (_, own_horse, _)) in
+        for (entity, _, on_death, mut transform, mut mind, way, _, talk, _, (_, own_horse, _, _)) in
             creatures
                 .iter_mut()
                 .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == name))
@@ -570,7 +572,7 @@ pub(crate) fn script_records(
         // Followers' side updates (`0x461BCC`–`0x461CD5`): `0x08` always sets side `2`, `0x0E`
         // sets `7` when `(flags & 0x4000) != 0 || side == 7` else `3`, with no recursion or flash.
         for (leader, hostile) in follower_sides {
-            for (_, _, _, _, mind, _, _, _, _, (_, _, follower)) in &mut creatures {
+            for (_, _, _, _, mind, _, _, _, _, (_, _, follower, _)) in &mut creatures {
                 if let (Some(follower), Some(mut mind)) = (follower, mind)
                     && follower.master == leader
                 {
@@ -596,7 +598,7 @@ pub(crate) fn script_records(
                 crate::pickup::take_named(world, &name);
             });
         }
-        for (entity, named, on_death, transform, mind, way, health, _, _, (called, _, _)) in
+        for (entity, named, on_death, transform, mind, way, health, _, _, (called, _, _, _)) in
             &mut creatures
         {
             let member = match &change {
@@ -1372,9 +1374,10 @@ pub(crate) fn script_records(
             continue;
         }
         let mut in_world = false;
-        for (entity, _, _, mut transform, mind, way, _, _, layered, _) in creatures
-            .iter_mut()
-            .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
+        for (entity, _, _, mut transform, mind, way, _, _, layered, (_, own_horse, _, ridden)) in
+            creatures
+                .iter_mut()
+                .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
         {
             in_world = true;
             // Under the anim mode, a step of its queue, in its turn (#1220): a walk to a cell
@@ -1421,8 +1424,22 @@ pub(crate) fn script_records(
                 commands.entity(entity).insert(walk.onto(onto).idle());
             } else {
                 // Lands directly on the cell (docs/decisions/netscript.md, "Creatures' script
-                // teleports land on their cell").
-                // Not followed (#6558): script `Teleport` refuses dungeon cells for a creature whose `+0x1EC` or `+0x570` names a player (`0x4921BE`–`0x49225B`).
+                // teleports land on their cell"), refusing dungeon cells for a player-owned or
+                // hero-ridden horse (`0x4921BE`–`0x49225B`; docs/re/horses.md, "Saves, loads and
+                // teleports").
+                let player_horse =
+                    own_horse || ridden.is_some_and(|ridden| bodies.contains(ridden.rider));
+                if player_horse
+                    && dungeons
+                        .as_deref()
+                        .is_some_and(|dungeons| dungeons.holds(to.x, to.z))
+                {
+                    bevy::log::info!(
+                        "npcs: script Teleport of {} refused: dungeon cell for player horse",
+                        moved.name
+                    );
+                    continue;
+                }
                 let mut at = to;
                 if let Some(y) = heights.standing(at.x, at.z, level) {
                     at.y = y;
@@ -1671,4 +1688,200 @@ pub fn put_now(
     transform.translation = at;
     way.level = level;
     layered.set_if_neq(buildings::Layered::at(heights, at.x, at.z, level));
+}
+
+#[cfg(test)]
+mod tests {
+    use opensacred_data::netscript::{Body, Operand, Record, Value};
+
+    use super::*;
+
+    #[test]
+    fn script_teleport_blocks_dungeon_cells_for_player_owned_or_ridden_horses() {
+        // docs/re/horses.md, "Saves, loads and teleports" (`0x4921BE`–`0x49225B`): script
+        // `Teleport` (both immediate and queued) refuses dungeon cells for `OwnHorse` or
+        // hero-`Ridden` mounts while allowing outdoor teleports and ordinary NPC dungeon teleports.
+        let dungeon_cell = (100_u32, 10_u32); // sector (1, 0)
+        let outdoor_cell = (10_u32, 10_u32); // sector (0, 0)
+        let dungeon_at = iso::ground(dungeon_cell.0 as f32 + 0.5, dungeon_cell.1 as f32 + 0.5);
+        let outdoor_at = iso::ground(outdoor_cell.0 as f32 + 0.5, outdoor_cell.1 as f32 + 0.5);
+        let start = iso::ground(5.5, 5.5);
+
+        let make_app = || {
+            let mut app = App::new();
+            app.add_plugins(bevy::prelude::MinimalPlugins)
+                .insert_resource(Npcs::bare(&[]))
+                .insert_resource(Heights::default())
+                .insert_resource(Streamer::empty(std::sync::Arc::new(
+                    crate::sectors::Shared {
+                        assets: std::path::PathBuf::new(),
+                        world: opensacred_data::world::World {
+                            sectors: Vec::new(),
+                            sheets: Vec::new(),
+                            atlases: Vec::new(),
+                            assembled_from: Vec::new(),
+                        },
+                        sprites: opensacred_data::world::Sprites {
+                            sprites: Vec::new(),
+                        },
+                        tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                        shadows: None,
+                    },
+                )))
+                .insert_resource(crate::daynight::Dungeons::with_sectors([
+                    crate::music::sector_of(dungeon_at.x, dungeon_at.z),
+                ]))
+                .init_resource::<AreaChanges>()
+                .init_resource::<Morphs>()
+                .init_resource::<ScriptAttacks>()
+                .init_resource::<crate::creature_casts::PendingCasts>()
+                .init_resource::<fight::Experience>()
+                .init_resource::<crate::scripts::WorldRecords>()
+                .init_resource::<WorldTick>()
+                .add_message::<crate::scripts::ScriptLine>()
+                .add_message::<crate::pickup::Taken>()
+                .add_message::<sfx::Play>()
+                .add_systems(Update, (script_records, take_steps).chain());
+            app
+        };
+
+        let tp_record = |name: &str, cell: (u32, u32)| Record {
+            kind: TELEPORT,
+            body: Body::Operands(vec![
+                Operand {
+                    tag: 0x01,
+                    value: Value::Str(name.to_owned()),
+                },
+                Operand {
+                    tag: 0x04,
+                    value: Value::I32x3([
+                        i32::try_from(cell.0).unwrap(),
+                        i32::try_from(cell.1).unwrap(),
+                        0,
+                    ]),
+                },
+            ]),
+        };
+
+        // 1. Immediate `script_records`: dungeon blocks `OwnHorse` and hero-`Ridden`, allows NPC;
+        //    outdoor allows both horses.
+        let mut app = make_app();
+        let hero = app
+            .world_mut()
+            .spawn((hero::Body::standing(), Transform::from_translation(start)))
+            .id();
+        let own = app
+            .world_mut()
+            .spawn((
+                ScriptName("own".into()),
+                Transform::from_translation(start),
+                crate::riding::OwnHorse,
+            ))
+            .id();
+        let ridden = app
+            .world_mut()
+            .spawn((
+                ScriptName("ridden".into()),
+                Transform::from_translation(start),
+                crate::riding::Ridden::by(hero, None),
+            ))
+            .id();
+        let npc = app
+            .world_mut()
+            .spawn((ScriptName("npc".into()), Transform::from_translation(start)))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::scripts::WorldRecords>()
+            .0 = vec![
+            tp_record("own", dungeon_cell),
+            tp_record("ridden", dungeon_cell),
+            tp_record("npc", dungeon_cell),
+        ];
+        app.update();
+        assert_eq!(
+            app.world().get::<Transform>(own).unwrap().translation,
+            start
+        );
+        assert_eq!(
+            app.world().get::<Transform>(ridden).unwrap().translation,
+            start
+        );
+        assert_eq!(
+            app.world().get::<Transform>(npc).unwrap().translation,
+            dungeon_at
+        );
+        // Outdoor teleport succeeds for both `OwnHorse` and hero-`Ridden`.
+        app.world_mut()
+            .resource_mut::<crate::scripts::WorldRecords>()
+            .0 = vec![
+            tp_record("own", outdoor_cell),
+            tp_record("ridden", outdoor_cell),
+        ];
+        app.update();
+        assert_eq!(
+            app.world().get::<Transform>(own).unwrap().translation,
+            outdoor_at
+        );
+        assert_eq!(
+            app.world().get::<Transform>(ridden).unwrap().translation,
+            outdoor_at
+        );
+
+        // 2. Queued `take_steps` (`Queued::Put`): dungeon blocks `OwnHorse` and hero-`Ridden`,
+        //    allows ordinary NPC.
+        let mut app = make_app();
+        app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        let hero = app
+            .world_mut()
+            .spawn((hero::Body::standing(), Transform::from_translation(start)))
+            .id();
+        let own = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                crate::riding::OwnHorse,
+                ScriptQueue(std::collections::VecDeque::from([Queued::Put {
+                    to: dungeon_at,
+                    level: None,
+                    heading: None,
+                }])),
+            ))
+            .id();
+        let ridden = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                crate::riding::Ridden::by(hero, None),
+                ScriptQueue(std::collections::VecDeque::from([Queued::Put {
+                    to: dungeon_at,
+                    level: None,
+                    heading: None,
+                }])),
+            ))
+            .id();
+        let npc = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(start),
+                ScriptQueue(std::collections::VecDeque::from([Queued::Put {
+                    to: dungeon_at,
+                    level: None,
+                    heading: None,
+                }])),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Transform>(own).unwrap().translation,
+            start
+        );
+        assert_eq!(
+            app.world().get::<Transform>(ridden).unwrap().translation,
+            start
+        );
+        assert_eq!(
+            app.world().get::<Transform>(npc).unwrap().translation,
+            dungeon_at
+        );
+    }
 }

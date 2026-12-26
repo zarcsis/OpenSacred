@@ -3,7 +3,7 @@
 The heroes' horses: the stables and their traders, buying, riding, fighting from the saddle and the horse left alone.
 Every claim is **confirmed** by code unless marked **seen** or **hypothesis**.
 Field offsets are of a `cCreature` unless said otherwise; "the horse" is a creature of `Creature.pak` class 4 (`0x4266F0`), "the rider" the creature on it.
-Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`ai`, `attack`, `combos`, `exports`, `floops`, `game`, `hero`, `making/aiming`, `making/order`, `npcs/animating`, `npcs/entities`, `npcs/makers`, `npcs/records`, `npcs/riders`, `npcs/saves`, `npcs/states`, `npcs/striking`, `npcs/tests/queue_wait_attack`, `npcs/walking`, `riding`, `saves`, `stables`, `terrain`, `trample`) and `opensacred-rules` (`arts`, `fight/combat`, `horses`, `minds`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`ai`, `attack`, `combos`, `exports`, `floops`, `followers`, `game`, `hero`, `making/aiming`, `making/order`, `npcs/animating`, `npcs/entities`, `npcs/makers`, `npcs/queue`, `npcs/records`, `npcs/riders`, `npcs/running`, `npcs/saves`, `npcs/states`, `npcs/striking`, `npcs/tests/queue_wait_attack`, `npcs/walking`, `riding`, `saves`, `stables`, `terrain`, `trample`) and `opensacred-rules` (`arts`, `fight/combat`, `horses`, `minds`, `ways`) (generated from the code's citations of this note).
 
 ## The types and the links
 
