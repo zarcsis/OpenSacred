@@ -1046,3 +1046,148 @@ fn small_fire_event_on_building_floor_attaches_layered_and_starts_hidden_when_ou
     assert_eq!(layered.layer, 1);
     assert_eq!(*vis, Visibility::Hidden);
 }
+
+#[test]
+fn step_fires_end_and_burning_fires_do_not_scald_outside_the_active_3_by_3() {
+    use std::time::Duration;
+    let size = iso::CELL * opensacred_data::world::SIDE as f32;
+    let at = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+    let hero_pos = at(50.0, 50.0);
+    let far_pos = at(52.0, 50.0);
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_message::<crate::fight::Burn>()
+        .add_systems(Update, (crate::sectors::end_idle, scald).chain());
+    app.world_mut().spawn((
+        Transform::from_translation(hero_pos),
+        crate::hero::Body::standing(),
+    ));
+    let far_step = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(far_pos),
+            StepFire {
+                fire: Arc::new(small_fire()),
+                system: System::new(4),
+                dice: Rng::of(1, 2, 3),
+                meshes: Vec::new(),
+                ground: None,
+                top_detail: false,
+                level: None,
+                caster: None,
+                object: None,
+                cooldown: 0.0,
+            },
+        ))
+        .id();
+    let near_step = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(hero_pos),
+            StepFire {
+                fire: Arc::new(small_fire()),
+                system: System::new(4),
+                dice: Rng::of(1, 2, 3),
+                meshes: Vec::new(),
+                ground: None,
+                top_detail: false,
+                level: None,
+                caster: None,
+                object: None,
+                cooldown: 0.0,
+            },
+        ))
+        .id();
+    let far_fire = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(far_pos),
+            GlobalTransform::from_translation(far_pos),
+            Burning {
+                variant: 5,
+                fire: Arc::new(small_fire()),
+                system: System::new(4),
+                dice: Rng::of(1, 2, 3),
+                meshes: Vec::new(),
+                geyser: None,
+                level: None,
+                cooldown: 0.0,
+                over: false,
+            },
+        ))
+        .id();
+    // An off-timer creature standing right on the burning fire outside the 3 × 3.
+    app.world_mut().spawn((
+        Transform::from_translation(far_pos),
+        crate::crowd::InTheWay {
+            stands: opensacred_rules::ways::InTheWay {
+                stops: true,
+                hostile: false,
+                creature: true,
+            },
+            level: None,
+        },
+        crate::fight::Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        },
+        crate::sectors::OffTimer,
+    ));
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(Duration::from_millis(50));
+    app.update();
+    assert!(app.world().get_entity(far_step).is_err());
+    assert!(app.world().get_entity(near_step).is_ok());
+    assert!(app.world().get_entity(far_fire).is_ok());
+    assert_eq!(
+        app.world().resource::<Messages<crate::fight::Burn>>().len(),
+        0
+    );
+
+    // A scalding fire inside the 3 × 3 still burns a living creature standing on it.
+    let near_target = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(hero_pos),
+            crate::crowd::InTheWay {
+                stands: opensacred_rules::ways::InTheWay {
+                    stops: true,
+                    hostile: false,
+                    creature: true,
+                },
+                level: None,
+            },
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Transform::from_translation(hero_pos),
+        GlobalTransform::from_translation(hero_pos),
+        Burning {
+            variant: 5,
+            fire: Arc::new(small_fire()),
+            system: System::new(4),
+            dice: Rng::of(1, 2, 3),
+            meshes: Vec::new(),
+            geyser: None,
+            level: None,
+            cooldown: 0.0,
+            over: false,
+        },
+    ));
+    app.update();
+    let burns: Vec<Entity> = app
+        .world_mut()
+        .resource_mut::<Messages<crate::fight::Burn>>()
+        .drain()
+        .map(|b| b.target)
+        .collect();
+    assert!(burns.contains(&near_target));
+}
