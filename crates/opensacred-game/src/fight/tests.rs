@@ -3720,3 +3720,342 @@ fn follower_kill_bonus_omits_masters_sets_kill_share() {
         "follower kill must not add master's set kill_share (earned={earned}, expected={expected})"
     );
 }
+
+#[test]
+fn set_28_ranged_defence_checks_held_ranged_weapon_and_struck_crossbow_or_musket() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut world = World::new();
+    world.init_resource::<Rules>();
+    world.insert_resource(
+        crate::drops::Tables::of_items(&[(701, 5, 0), (702, 5, 0), (703, 5, 0)])
+            .with_weapon_kinds(&[(701, 7), (702, 12), (703, 14)]),
+    );
+    let base_combat = Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 100.0,
+        damage: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 100.0,
+        defence_base: 100.0,
+    });
+    let attacker = world.spawn_empty().id();
+    let hero = world.spawn_empty().id();
+
+    let weighed_defence = |world: &mut World,
+                           attacker_ranged: bool,
+                           hit_ranged: bool,
+                           weapon: Option<u32>,
+                           word: Word| {
+        let worn = opensacred_rules::set_bonuses::Worn::of([(1, 28), (2, 28), (3, 28), (4, 28)]);
+        let guarded = Holding(opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::stats(
+                &worn,
+                opensacred_rules::drops::Difficulty::Bronze,
+                false,
+            ),
+            ..Default::default()
+        });
+        let mut mind =
+            crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [0.0, 0.0], (5, 5));
+        mind.ranged = attacker_ranged;
+        let hit = Hit {
+            attacker,
+            target: hero,
+            share: 1.0,
+            ranged: hit_ranged,
+            art: None,
+            fixed: None,
+            kind: Kind::Plain,
+            word,
+            ward: false,
+            object: false,
+            weapon,
+        };
+        world
+            .run_system_once(move |around: Around| {
+                let strike = Strike {
+                    hit: &hit,
+                    striker: Striker {
+                        combat: &base_combat,
+                        hero: false,
+                        mind: Some(&mind),
+                        from: Vec3::ZERO,
+                        facing: Vec3::X,
+                        ranked: None,
+                        follower: None,
+                        holding: None,
+                        arms: None,
+                        saddle: None,
+                        level: 1,
+                        alive: true,
+                        art: None,
+                    },
+                    struck: StruckOne {
+                        combat: &base_combat,
+                        at: Vec3::ZERO,
+                        worth: None,
+                        hero: true,
+                        rank: None,
+                        immortal: false,
+                        mind: None,
+                        holding: Some(&guarded),
+                        arms: None,
+                        seat: None,
+                        downed: false,
+                        knock_marks: KnockMarks::default(),
+                        clip: None,
+                        defends: false,
+                        knock_held: false,
+                        followed: false,
+                        rises: false,
+                        talks: false,
+                        functions: false,
+                        undead_marked: false,
+                        level: 1,
+                    },
+                    side: Some(Side::Defender),
+                    refused: false,
+                };
+                weigh(&strike, (base_combat.0, base_combat.0), &around, None)
+                    .1
+                    .defence
+            })
+            .expect("weigh runs")
+    };
+
+    let base = weighed_defence(&mut world, false, false, None, Word::None);
+    // Melee/art hit by an attacker holding a ranged weapon (`0x54A2A0`) multiplies defence by 1.5.
+    let ranged_attacker = weighed_defence(&mut world, true, false, None, Word::None);
+    assert!((ranged_attacker - base * 1.5).abs() < 1e-4);
+    // Crossbow (12) and musket (14) on `hit.weapon` pass `0x427E80` even after attacker swaps to melee.
+    let crossbow = weighed_defence(&mut world, false, true, Some(702), Word::None);
+    let musket = weighed_defence(&mut world, false, true, Some(703), Word::None);
+    assert!((crossbow - base * 1.5).abs() < 1e-4);
+    assert!((musket - base * 1.5).abs() < 1e-4);
+    // Non-weapon ranged spit (`weapon: None`, unarmed) and mid-flight bow arrow (`kind 7`) after
+    // attacker swaps to melee do NOT multiply defence.
+    let spit = weighed_defence(&mut world, false, true, None, Word::None);
+    let bow_after_swap = weighed_defence(&mut world, false, true, Some(701), Word::None);
+    assert!((spit - base).abs() < 1e-4);
+    assert!((bow_after_swap - base).abs() < 1e-4);
+    // `Word::Tick` skips M11 even when attacker holds a ranged weapon (`0x56B6AA`).
+    let tick = weighed_defence(&mut world, true, false, None, Word::Tick);
+    assert!((tick - base).abs() < 1e-4);
+}
+
+#[test]
+fn word_burn_meets_resistance_and_triggers_neither_poison_30_nor_effect_38() {
+    let run = |word: Word, fixed: [f32; 4]| -> (u32, bool, bool) {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        let mut holds = opensacred_rules::fight::Holds::default();
+        holds.sets.creature_flags = opensacred_rules::set_bonuses::MARKS_FOR_FIRE;
+        world.entity_mut(hero).insert(Holding(holds));
+        let target_combat = Combat(opensacred_rules::fight::Combat {
+            attack: 100.0,
+            defence: 10.0,
+            damage: [[0.0; 2]; 4],
+            resistance: [0.0, 20.0, 0.0, 10.0],
+            damping: [0; 4],
+            speed: 140.0,
+            pace: 130.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: opensacred_rules::fight::CAST_SPEED,
+            attributes: [0.0; 6],
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+            attack_base: 100.0,
+            defence_base: 10.0,
+        });
+        let target = world
+            .spawn((
+                target_combat,
+                Health {
+                    current: 500,
+                    most: 500,
+                    level: 1,
+                },
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.write_message(Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some(fixed),
+            kind: Kind::Plain,
+            word,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        let damage = 500 - app.world().get::<Health>(target).unwrap().current;
+        let has_38 = app
+            .world()
+            .get::<crate::effects::Effects>(target)
+            .is_some_and(|e| {
+                e.timed()
+                    .iter()
+                    .any(|t| t.effect.id == opensacred_rules::fight::SPARED_BY_FIRE)
+            });
+        let has_30 = app
+            .world()
+            .get::<crate::effects::Effects>(target)
+            .is_some_and(|e| {
+                e.timed()
+                    .iter()
+                    .any(|t| t.effect.id == opensacred_rules::fight::effects::SLOWS)
+            });
+        (damage, has_38, has_30)
+    };
+
+    // Fire hit exceeding fire resistance: Word::Burn meets resistance (< 100) and adds no effect 38,
+    // whereas Word::None adds effect 38 and Word::Tick bypasses resistance (100).
+    let (burn_fire, burn_38, _) = run(Word::Burn, [0.0, 100.0, 0.0, 0.0]);
+    let (plain_fire, plain_38, _) = run(Word::None, [0.0, 100.0, 0.0, 0.0]);
+    let (tick_fire, tick_38, _) = run(Word::Tick, [0.0, 100.0, 0.0, 0.0]);
+    assert!(
+        burn_fire < tick_fire,
+        "Word::Burn must meet fire resistance"
+    );
+    assert_eq!(burn_fire, plain_fire);
+    assert!(!burn_38, "Word::Burn must not add effect 38");
+    assert!(!tick_38, "Word::Tick must not add effect 38");
+    assert!(plain_38, "Word::None must add effect 38");
+
+    // Poison hit with poison_dmg - poison_res = 120 > 99 (deterministic): Word::Burn adds no poison 30.
+    let (burn_poison, _, burn_30) = run(Word::Burn, [0.0, 0.0, 0.0, 130.0]);
+    let (plain_poison, _, plain_30) = run(Word::None, [0.0, 0.0, 0.0, 130.0]);
+    assert_eq!(burn_poison, plain_poison);
+    assert!(!burn_30, "Word::Burn must not add poison 30");
+    assert!(plain_30, "Word::None must add poison 30");
+}
+
+#[test]
+fn set_blow_carries_struck_daemons_weapon_magic_multiplier() {
+    let run = |target_hero_kind: Option<u32>, npc_creature: u32| -> f32 {
+        let mut app = resolving();
+        if let Some(kind) = target_hero_kind {
+            app.world_mut().insert_resource(crate::arts::HeroArts {
+                kind,
+                ..Default::default()
+            });
+        }
+        let world = app.world_mut();
+        let mut holds = opensacred_rules::fight::Holds::default();
+        holds.sets.flags = opensacred_rules::set_bonuses::BOLTS;
+        let plain = opensacred_rules::fight::Combat {
+            attack: 100.0,
+            defence: 10.0,
+            damage: [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            resistance: [0.0; 4],
+            damping: [0; 4],
+            speed: 140.0,
+            pace: 130.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: opensacred_rules::fight::CAST_SPEED,
+            attributes: [0.0; 6],
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+            attack_base: 100.0,
+            defence_base: 10.0,
+        };
+        let attacker = world
+            .spawn((
+                Combat(plain),
+                Holding(holds),
+                Health {
+                    current: 500,
+                    most: 500,
+                    level: 10,
+                },
+                GlobalTransform::default(),
+            ))
+            .id();
+        let mut struck_combat = plain;
+        struck_combat.multipliers[2] = 2.5;
+        let target = if target_hero_kind.is_some() {
+            world
+                .spawn((
+                    Body::standing(),
+                    Combat(struck_combat),
+                    Health {
+                        current: 500,
+                        most: 500,
+                        level: 10,
+                    },
+                    GlobalTransform::default(),
+                ))
+                .id()
+        } else {
+            world
+                .spawn((
+                    crate::ai::Mind::new(
+                        Vec3::ZERO,
+                        0,
+                        (false, false),
+                        None,
+                        [0.0, 0.0],
+                        (npc_creature, 5),
+                    ),
+                    Combat(struck_combat),
+                    Health {
+                        current: 500,
+                        most: 500,
+                        level: 10,
+                    },
+                    GlobalTransform::default(),
+                ))
+                .id()
+        };
+        world.write_message(Hit {
+            attacker,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([10.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        let blows: Vec<SetBlow> = app
+            .world_mut()
+            .resource_mut::<Messages<SetBlow>>()
+            .drain()
+            .collect();
+        assert_eq!(blows.len(), 1);
+        blows[0].daemon_magic
+    };
+
+    assert_eq!(run(None, 9), 2.5, "struck NPC Daemon uses multipliers[2]");
+    assert_eq!(run(None, 5), 1.0, "struck non-Daemon NPC uses 1.0");
+    assert_eq!(
+        run(Some(9), 0),
+        2.5,
+        "struck hero Daemon uses multipliers[2]"
+    );
+    assert_eq!(run(Some(1), 0), 1.0, "struck non-Daemon hero uses 1.0");
+}

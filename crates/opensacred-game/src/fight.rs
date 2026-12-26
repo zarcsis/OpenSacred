@@ -100,6 +100,10 @@ pub enum Word {
     /// 17: an effect's tick, the poison's own strike (`0x5607C3`; #1354), which meets no
     /// resistance (`0x56B6AA`), leeches nothing (`0x5708DA`) and poisons no more (`0x56DFB3`).
     Tick,
+    /// 18: the Daemon's burn 62's own strike (`0x56387E`), which meets resistances (`0x56B6AA`
+    /// skips 17 alone) and triggers neither poison 30 (`0x56DFBF`) nor sets 27 and 31's effect 38
+    /// (`0x56E093`).
+    Burn,
     /// `0xFF`, beside the kind `0xFF` ([`Kind::StruckDown`], `0x4E10DA`).
     StruckDown,
 }
@@ -141,6 +145,12 @@ impl Hit {
     /// Whether it is an effect's tick, of the second word 17 ([`Word::Tick`]).
     pub fn ticks(&self) -> bool {
         self.word == Word::Tick
+    }
+
+    /// Whether its second word is 17 ([`Word::Tick`]) or 18 ([`Word::Burn`]), both skipped by
+    /// poison 30 (`0x56DFB3`, `0x56DFBF`) and sets 27 and 31's effect 38 (`0x56E08A`, `0x56E093`).
+    pub fn skips_dot_triggers(&self) -> bool {
+        matches!(self.word, Word::Tick | Word::Burn)
     }
 
     /// Whether its record carries a weapon, an item of the category 5, by which the stun is
@@ -446,18 +456,25 @@ pub struct Struck {
     pub through: Option<[f32; 4]>,
 }
 
+/// The Daemon's creature type (`0x4D22B0`), the only type whose weapon magic multiplier
+/// scales set 64's bolts (`0x535560`).
+const DAEMON_CREATURE: u32 = 9;
+
 /// A hit of the hero's of any kind that its struck one lives through, a miss, an arrow, an art's
 /// strike, an effect's object's and an effect's tick among them, after the open wound's rolls,
 /// where the hero holds a set's flag that acts on such hits (the event 5's handler, from
 /// `0x53533D`; docs/re/sets.md, "The blows' fireball and bolts"): the hero, the struck one, its
-/// level, its spells' damage multipliers, which the blow's objects take, and whether it is the
-/// strike of an effect's object ([`Hit::object`]).
+/// level, its spells' damage multipliers, its `0x4D22B0` magic multiplier for set 64's bolts, and
+/// whether it is the strike of an effect's object ([`Hit::object`]).
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct SetBlow {
     pub attacker: Entity,
     pub target: Entity,
     pub level: u32,
     pub multipliers: [f32; 4],
+    /// The struck creature's `0x4D22B0` weapon magic multiplier (`combat.0.multipliers[2]` when
+    /// the struck creature is a type-9 Daemon, else `1.0`).
+    pub daemon_magic: f32,
     pub object: bool,
 }
 
@@ -470,11 +487,22 @@ fn set_blow(strike: &Strike, around: &Around) -> Option<SetBlow> {
     if sets.flags & (FIREBALLS | BOLTS) == 0 || spared(strike, around) {
         return None;
     }
+    let struck_creature = if strike.struck.hero {
+        around.hero_arts.as_deref().map_or(0, |arts| arts.kind)
+    } else {
+        strike.struck.mind.map_or(0, |mind| mind.creature)
+    };
+    let daemon_magic = if struck_creature == DAEMON_CREATURE {
+        strike.struck.combat.0.multipliers[2]
+    } else {
+        1.0
+    };
     Some(SetBlow {
         attacker: strike.hit.attacker,
         target: strike.hit.target,
         level: strike.struck.level,
         multipliers: strike.struck.combat.0.spells,
+        daemon_magic,
         object: strike.hit.object,
     })
 }
@@ -739,6 +767,8 @@ pub(crate) struct Around<'w, 's> {
     /// Creature base records attached as components (heroes), for `Creature.pak` opponent-class
     /// bonuses (`0x568D70`).
     bases: Query<'w, 's, &'static Base>,
+    /// The items' tables, for `0x427E80` weapon-kind checks on struck weapons (`0x56B6D1`).
+    tables: Option<Res<'w, crate::drops::Tables>>,
 }
 
 impl Around<'_, '_> {
@@ -1666,13 +1696,31 @@ fn weigh(
     {
         defender.resistance[0] *= 100.0 / pierces;
     }
-    // The struck hero's sets against a shot: its defence times their factor (`0x56B6D1`,
-    // #1727).
-    if hit.ranged
+    // The struck hero's sets against a ranged weapon (`0x56B6AA`, `0x56B6D1`; docs/re/sets.md §4,
+    // M11): skipped for ticks (`second_word == 17`), otherwise holds when the attacker wields a
+    // ranged weapon (`0x54A2A0`) or the strike's resolved weapon is a crossbow or musket
+    // (`0x427E80`, kinds 12 or 14).
+    if !hit.ticks()
         && side == Some(Side::Defender)
         && let Some(guarded) = struck.holding
     {
-        defender.defence *= guarded.0.sets.ranged_defence();
+        let holds_ranged = striker.holding.is_some_and(|holding| holding.0.ranged)
+            || striker.arms.map_or_else(
+                || striker.mind.is_some_and(|mind| mind.ranged),
+                crate::npcs::Arms::ranged,
+            );
+        let hit_bolt_gun = hit.weapon.is_some_and(|item| {
+            around.tables.as_deref().is_some_and(|tables| {
+                [
+                    opensacred_rules::equipment::CROSSBOW,
+                    opensacred_rules::equipment::GUNS[1],
+                ]
+                .contains(&tables.weapon_kind(item))
+            })
+        });
+        if holds_ranged || hit_bolt_gun {
+            defender.defence *= guarded.0.sets.ranged_defence();
+        }
     }
     let mut share = hit.share;
     if hit.ranged {
@@ -2035,7 +2083,7 @@ fn carry(
         );
         sounds.write(crate::pickup::gold_sound());
     }
-    if !hit.ticks()
+    if !hit.skips_dot_triggers()
         && let Some(poison) = poisons(landed, dice)
         && !refuses_poison(strike.struck.holding, &poison, hit.target)
     {
@@ -2052,7 +2100,7 @@ fn carry(
                 effects.poison(poison, source);
             });
     }
-    if !hit.ticks()
+    if !hit.skips_dot_triggers()
         && strike
             .striker
             .holding
