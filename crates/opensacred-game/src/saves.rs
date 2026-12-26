@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 159;
+pub const VERSION: u32 = 160;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -198,7 +198,7 @@ pub struct Character {
     /// The survival counter's seconds (`drops::Survival`), which the original's save keeps as
     /// whole seconds in its header's `+0x44` (#3785).
     #[serde(default)]
-    pub survival: f32,
+    pub survival: f64,
     /// Its quest bits of each difficulty, which the scripts set and test
     /// (`quests::Scripts::quest_bits`), as the original's hero file keeps them in its section
     /// `0xCE` and its save in its stats part (`0x6054B2`, `0x424F13`).

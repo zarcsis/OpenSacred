@@ -1111,6 +1111,9 @@ pub(crate) struct Dice(pub(crate) Rng);
 #[derive(Resource, Default)]
 struct LastJewel(drops::LastJewel);
 
+/// The survival counter's upper limit, in seconds (`0x424A60`).
+const SURVIVAL_CAP: f64 = 2_147_483.646;
+
 /// The survival counter, in seconds: the time the hero has stood in its fight stance since its
 /// last death, which the survival bonus, a kill's bonus, a container's key and the level of a
 /// script's creature read in whole minutes, as the original's statistics' counter `+0x570C`
@@ -1119,16 +1122,20 @@ struct LastJewel(drops::LastJewel);
 /// the world's time whole, where the original adds each frame's milliseconds truncated
 /// (docs/decisions/fight.md, "Survival counter by the world's time").
 #[derive(Resource, Default)]
-pub(crate) struct Survival(f32);
+pub(crate) struct Survival(f64);
 
 impl Survival {
-    /// The counter of a save (`saves`), in seconds.
-    pub(crate) fn of(seconds: f32) -> Self {
-        Self(seconds)
+    /// The counter of a save (`saves`), in seconds, clamped to [`SURVIVAL_CAP`].
+    pub(crate) fn of(seconds: f64) -> Self {
+        Self(if seconds.is_finite() {
+            seconds.clamp(0.0, SURVIVAL_CAP)
+        } else {
+            0.0
+        })
     }
 
     /// The seconds counted, as a save keeps them.
-    pub(crate) fn seconds(&self) -> f32 {
+    pub(crate) fn seconds(&self) -> f64 {
         self.0
     }
 
@@ -2366,15 +2373,22 @@ fn survive(
     };
     let ranged = holding.is_some_and(|holding| holding.0.ranged);
     if nearest.found && nearest.distance < opensacred_rules::fight::in_fight_within(ranged) {
-        survival.0 += time.delta_secs();
+        survival.0 = (survival.0 + time.delta_secs_f64()).min(SURVIVAL_CAP);
     }
 }
 
-/// Clears the survival counter as the hero falls dead (`0x4246D0`, which counts the
-/// resurrection too, at the death of a player's hero, `0x5335F1`).
-fn clear(fallen: Query<(), Added<crate::hero::Fallen>>, mut survival: ResMut<Survival>) {
+/// Clears the survival counter and counts the hero's resurrection as the hero falls dead
+/// (`0x4246D0`, at the death of a player's hero, `0x5335F1`).
+fn clear(
+    fallen: Query<(), Added<crate::hero::Fallen>>,
+    mut survival: ResMut<Survival>,
+    mut tally: Option<ResMut<crate::statistics::Tally>>,
+) {
     if !fallen.is_empty() {
         survival.0 = 0.0;
+        if let Some(tally) = tally.as_deref_mut() {
+            tally.rose();
+        }
     }
 }
 
@@ -2701,6 +2715,84 @@ mod tests {
         world.entity_mut(hero).insert(crate::hero::Fallen::now());
         step(&mut world, 0.5);
         assert_eq!(world.resource::<Survival>().seconds(), 0.0);
+    }
+
+    #[test]
+    fn hero_death_clears_survival_and_increments_tally_rises_once_before_respawn() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .init_resource::<crate::hero::GameSpeed>()
+            .init_resource::<crate::statistics::Tally>()
+            .insert_resource(Survival::of(34.0))
+            .insert_resource(crate::hero::Hero::new(
+                String::new(),
+                Default::default(),
+                Vec3::ZERO,
+            ));
+        let player = app
+            .world_mut()
+            .spawn((AnimationPlayer::default(), AnimationTransitions::new()))
+            .id();
+        app.insert_resource(crate::hero::Clips::played_by(player));
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                crate::hero::Body::standing(),
+                Dies::unkilled(),
+            ))
+            .id();
+        app.add_systems(Update, (crate::hero::fall, clear).chain());
+
+        // Death entry inserts `Fallen`; `clear` zeroes `Survival` and counts the rise at once.
+        app.update();
+        assert!(app.world().get::<crate::hero::Fallen>(hero).is_some());
+        assert_eq!(app.world().resource::<Survival>().seconds(), 0.0);
+        assert_eq!(app.world().resource::<crate::statistics::Tally>().rises, 1);
+
+        // While lying dead (`lain < LIES`), `rises` stays 1.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(2));
+        app.update();
+        assert!(app.world().get::<crate::hero::Fallen>(hero).is_some());
+        assert_eq!(app.world().resource::<crate::statistics::Tally>().rises, 1);
+
+        // Rising after `LIES` removes `Fallen` without incrementing `rises` a second time.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(4));
+        app.update();
+        assert!(app.world().get::<crate::hero::Fallen>(hero).is_none());
+        assert_eq!(app.world().resource::<crate::statistics::Tally>().rises, 1);
+    }
+
+    #[test]
+    fn survival_counter_accumulates_in_f64_past_f32_stall_and_caps_at_original_limit() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        let mut nearest = crate::crowd::Nearest::default();
+        nearest.found = true;
+        nearest.distance = 100.0;
+        world.insert_resource(nearest);
+        world.insert_resource(Survival::of(262_144.0));
+        world.spawn(crate::hero::Body::standing());
+
+        // At 262_144 s, `f32` stalls completely at 120 fps (`1/120 < 2^-6`); `f64` advances.
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f64(1.0 / 120.0));
+        world.run_system_once(survive).unwrap();
+        assert!(world.resource::<Survival>().seconds() > 262_144.0);
+
+        // Stepping past `0x424A60`'s upper bound caps cleanly at `SURVIVAL_CAP`.
+        world.insert_resource(Survival::of(SURVIVAL_CAP - 0.5));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(2));
+        world.run_system_once(survive).unwrap();
+        assert_eq!(world.resource::<Survival>().seconds(), SURVIVAL_CAP);
     }
 
     fn mind(creature: u32, flags: u32) -> ai::Mind {
