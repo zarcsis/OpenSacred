@@ -249,8 +249,10 @@ fn name_key(name: Option<&ScriptName>, called: Option<&crate::npcs::Called>, cre
 
 /// Gives the potion held on the cursor to `follower` to drink, as the belt's are drunk
 /// (`belt::drunk`), the potion leaving the cursor used up whatever it does (`0x6D6C70`,
-/// `0x54AA80` on the follower; docs/re/ai.md, "A hireling's hands"). Whether the cursor held a
-/// potion.
+/// `0x54AA80` on the follower; docs/re/ai.md, "A hireling's hands"), except yellow combo-refill
+/// potions which a follower ignores with no sound and no consumption
+/// (docs/decisions/items.md, "Follower ignores yellow potion"). Returns whether the cursor held
+/// a potion that was consumed.
 fn gives_potion(
     commands: &mut Commands,
     (follower, health): (Entity, &mut Health),
@@ -269,6 +271,9 @@ fn gives_potion(
     else {
         return false;
     };
+    if matches!(healing.drink(item), Some(potions::Drink::Refills(_))) {
+        return false;
+    }
     crate::belt::drunk(
         commands,
         (follower, false),
@@ -331,6 +336,9 @@ fn press(
     let healing = healing.map(|h| h.0).unwrap_or_default();
     let dice = dice.get_or_insert_with(|| crate::seed::dice(2904));
     let held = pack.held.as_ref().map(|held| held.dropped.item);
+    if held.is_some_and(|item| matches!(healing.drink(item), Some(potions::Drink::Refills(_)))) {
+        return;
+    }
     if gives_potion(
         &mut commands,
         (follower, &mut health),
@@ -718,10 +726,9 @@ mod tests {
                 )
                 .unwrap()
         };
-        // Wounded, it heals; whole, the potion is spent all the same, and so is a cocktail.
+        // Wounded, it heals; whole, the healing potion is spent all the same.
         assert_eq!(press(heals, 10), (true, 24, true));
         assert_eq!(press(heals, 48), (true, 48, true));
-        assert_eq!(press(cocktail, 10), (true, 10, true));
         // Not a potion: it stays on the cursor for the hands.
         assert_eq!(press(sword, 10), (false, 10, false));
         // Knock-out potions 6081 and 6094 (no belt slot) are also accepted and fire KnockOut.
@@ -733,5 +740,50 @@ mod tests {
             .collect();
         assert_eq!(knockouts.len(), 2);
         assert!(knockouts.iter().all(|ko| ko.creature == Some(follower)));
+        // Yellow combo-refill potions are refused with no sound and stay on the cursor
+        // (docs/decisions/items.md, "Follower ignores yellow potion").
+        world.resource_mut::<Messages<crate::sfx::Play>>().clear();
+        for yellow in [5141, 5146, cocktail] {
+            world.resource_mut::<Pack>().held = Some(crate::pickup::Held {
+                key: 0,
+                dropped: Dropped {
+                    kind: opensacred_rules::drops::Kind::Other,
+                    item: yellow,
+                    level: 0,
+                    key: 16,
+                    quality: 0,
+                    amount: 1,
+                    values: None,
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+                size: (1, 1),
+            });
+            let result = world
+                .run_system_once(
+                    move |mut commands: Commands,
+                          mut pack: ResMut<Pack>,
+                          mut sounds: MessageWriter<crate::sfx::Play>| {
+                        let mut health = Health {
+                            current: 10,
+                            most: 48,
+                            level: 1,
+                        };
+                        let healing = potions::Potions::new([30, 60, 100], 1);
+                        let given = gives_potion(
+                            &mut commands,
+                            (follower, &mut health),
+                            &mut pack,
+                            (&healing, &mut sounds, &mut Rng::of(1, 2, 3)),
+                        );
+                        (given, health.current, pack.held.is_none())
+                    },
+                )
+                .unwrap();
+            assert_eq!(result, (false, 10, false));
+        }
+        assert_eq!(world.resource::<Messages<crate::sfx::Play>>().len(), 0);
     }
 }
