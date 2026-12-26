@@ -274,6 +274,7 @@ const GOBLIN: u32 = 76;
 
 #[test]
 fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
+    use crate::spawning::Script;
     let mut mind = Mind::new(
         Spot::default(),
         1,
@@ -284,16 +285,14 @@ fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
     );
     mind.rides = true;
     let mut dice = Rng::of(1, 2, 2288);
-    let (hero, far, near) = (
-        Spot::new(0.0, 0.0),
-        Spot::new(500.0, 0.0),
-        Spot::new(100.0, 0.0),
-    );
-    // Standing, it charges in one case of eleven, sooner or later; moving, never.
-    assert_eq!(mind.charges((far, hero), true, 130.0, &mut dice), None);
-    let started = (0..200)
-        .find_map(|_| mind.charges((far, hero), false, 130.0, &mut dice))
-        .expect("a charge");
+    let hero = Spot::new(50.0, 20.0);
+    let far = Spot::new(550.0, 20.0);
+    let near = Spot::new(150.0, 20.0);
+    // Moving or standing, it charges in one case of eleven (`0x4D5A98`), and runs exactly 20
+    // approach updates (`CHARGE_UPDATES`) before striking in passing (`0x4E2EF9`).
+    let started = mind
+        .charges((far, hero), true, 130.0, &mut Script::new(vec![10]))
+        .expect("a charge while moving");
     assert_eq!(
         started,
         Pursues::Charges {
@@ -301,28 +300,119 @@ fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
             again: false
         }
     );
-    // Far, it runs on at the hero; within the reach less 15, it strikes in passing and rides
-    // 400 beyond the hero.
-    assert!(matches!(
-        mind.charges((far, hero), true, 130.0, &mut dice),
-        Some(Pursues::Charges { .. })
-    ));
-    let Some(Pursues::Passes { to }) = mind.charges((near, hero), true, 130.0, &mut dice) else {
-        panic!("a strike in passing");
+    for _ in 1..CHARGE_UPDATES {
+        assert_eq!(
+            mind.charges((far, hero), true, 130.0, &mut dice),
+            Some(Pursues::Charges {
+                to: hero,
+                again: false,
+            })
+        );
+    }
+    let Some(Pursues::Passes { to }) = mind.charges((far, hero), true, 130.0, &mut dice) else {
+        panic!("a strike in passing after 20 approach updates");
     };
-    assert!((to.length() - 400.0).abs() < 0.1 && to.x < 0.0, "{to:?}");
-    // Riding away within 300 it rides on; stopped there, another leg.
+    assert!(
+        ((to - hero).length() - 400.0).abs() < 0.1 && to.x < hero.x,
+        "{to:?}"
+    );
+    // Riding away within 300 it rides on while moving; stopped there, it takes up to 10 further
+    // legs, each 400 units away from `hero` along `here - hero` turned ±30°.
     assert_eq!(mind.charges((near, hero), true, 130.0, &mut dice), None);
-    assert!(matches!(
-        mind.charges((near, hero), false, 130.0, &mut dice),
-        Some(Pursues::RidesAway { .. })
-    ));
-    // Its last leg ridden, its charge ends, the step's counter `+0x12B` that keeps its counts
-    // at 0 (#4583).
-    mind.charge = Charge::Away(CHARGE_LEGS);
+    for _ in 0..CHARGE_LEGS {
+        let Some(Pursues::RidesAway { to }) = mind.charges((near, hero), false, 130.0, &mut dice)
+        else {
+            panic!("a ride-away leg");
+        };
+        assert!(
+            ((to - hero).length() - 400.0).abs() < 0.1 && to.x > hero.x,
+            "leg target {to:?} must be 400 away from hero {hero:?} along +x"
+        );
+    }
+    // Its 10th ride-away leg ridden, its charge ends, the step's counter `+0x12B` at 0 (#4583).
     mind.mirrors = 3;
     assert_eq!(mind.charges((near, hero), false, 130.0, &mut dice), None);
     assert_eq!((mind.charge, mind.mirrors), (Charge::None, 0));
+    // Re-charging from >= 300 (`rng == 2`) also emits exactly 20 `Charges` before `Passes`.
+    mind.charge = Charge::Away(0);
+    assert_eq!(
+        mind.charges((far, hero), false, 130.0, &mut Script::new(vec![2])),
+        Some(Pursues::Charges {
+            to: hero,
+            again: true,
+        })
+    );
+    for _ in 1..CHARGE_UPDATES {
+        assert_eq!(
+            mind.charges((far, hero), true, 130.0, &mut dice),
+            Some(Pursues::Charges {
+                to: hero,
+                again: false,
+            })
+        );
+    }
+    assert!(matches!(
+        mind.charges((far, hero), true, 130.0, &mut dice),
+        Some(Pursues::Passes { .. })
+    ));
+}
+
+#[test]
+fn dormant_mounted_black_rider_wakes_on_each_tick_when_standing() {
+    let make = |creature, rides| {
+        let mut mind = Mind::new(
+            at(0.0, 0.0),
+            0x80001,
+            (false, false),
+            None,
+            SPEEDS,
+            (creature, 5),
+        );
+        mind.rides = rides;
+        mind
+    };
+    let senses_with = |walking, striking| Senses {
+        dt: 0.1,
+        seen: false,
+        hero_moves: true,
+        takes_on: true,
+        walking,
+        striking,
+        ranked: true,
+        ..sensing(600.0, 0.0, (false, true, false))
+    };
+    let mut dice = Rng::of(1, 2, 6567);
+    // Standing dormant mounted black rider wakes on its first 0.1 s tick despite moving hero > 400.
+    let mut rider = make(BLACK_RIDER, true);
+    assert!(!rider.fighting());
+    let _ = rider.think(
+        &senses_with(false, false),
+        |_| true,
+        || false,
+        |_| true,
+        &mut dice,
+    );
+    assert!(rider.fighting());
+    // Walking, striking, dismounted, or non-black-rider creatures do not auto-wake on that tick.
+    for (creature, rides, walking, striking) in [
+        (BLACK_RIDER, false, false, false),
+        (76, true, false, false),
+        (BLACK_RIDER, true, true, false),
+        (BLACK_RIDER, true, false, true),
+    ] {
+        let mut other = make(creature, rides);
+        let _ = other.think(
+            &senses_with(walking, striking),
+            |_| true,
+            || false,
+            |_| true,
+            &mut dice,
+        );
+        assert!(
+            !other.fighting(),
+            "creature={creature} rides={rides} walking={walking} striking={striking}"
+        );
+    }
 }
 
 #[test]
@@ -2124,16 +2214,18 @@ fn the_hornet_hunter_charges_in_one_decision_of_three() {
     let mut riding = fighting(76);
     riding.rides = true;
     assert!(not_charging(&mut riding, vec![10, 0, 0, 0, 0, 0]));
-    // A riding one by its roll of 10 of 11, standing alone.
+    // A riding one by its roll of 10 of 11, standing or walking (`0x4D5A98`).
     let mut rider = fighting(BLACK_RIDER);
     rider.rides = true;
     let at_rider = (at(500.0, 0.0), at(0.0, 0.0));
     let roll = |n| Script::new(vec![n]);
+    assert!(rider.charges(at_rider, true, 130.0, &mut roll(9)).is_none());
     assert!(
         rider
             .charges(at_rider, true, 130.0, &mut roll(10))
-            .is_none()
+            .is_some()
     );
+    rider.charge = Charge::None;
     assert!(
         rider
             .charges(at_rider, false, 130.0, &mut roll(9))
