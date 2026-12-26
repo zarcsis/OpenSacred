@@ -378,6 +378,16 @@ impl Anchors {
         &self.floor_buffer
     }
 
+    /// Allocates a slot for tests and stores its anchor and floor records.
+    #[cfg(test)]
+    pub(crate) fn set_test_slot(&mut self, anchor: Vec4, floor: Vec4) -> u32 {
+        let slot = u32::try_from(self.anchors.len()).unwrap();
+        self.anchors.push(anchor);
+        self.floors.push(floor);
+        self.lights.push(Vec4::ONE);
+        slot
+    }
+
     /// The anchor and the floor of the model of `slot`, as its meshes' shader takes them.
     pub fn of(&self, slot: u32) -> Option<(Vec4, Vec4)> {
         let slot = usize::try_from(slot).ok()?;

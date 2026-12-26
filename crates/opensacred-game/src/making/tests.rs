@@ -4867,3 +4867,97 @@ fn adrenaline_hum_includes_particle_fade_duration() {
         );
     }
 }
+
+#[test]
+fn leap_and_thrown_knocked_keep_shadow_plane_on_ground_and_clear_on_landing() {
+    use std::time::Duration;
+
+    use bevy::asset::AssetApp;
+    use bevy::render::storage::ShaderBuffer;
+    use bevy::time::TimeUpdateStrategy;
+
+    // docs/re/drawing.md, "The models' shadows" (`0x406FF0`, `0x44D56A`): airborne `Leap` and
+    // thrown `Knocked` creatures carry `shadows::Plane(ground_y)` so `shadows::ground` writes
+    // `ground_y` into `Grounds`, then remove `Plane` on landing.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<ShaderBuffer>()
+        .init_resource::<crate::shadows::Grounds>()
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )))
+        .insert_resource(column_walled(None))
+        .add_message::<crate::hit_sparks::Spark>()
+        .add_message::<fight::Hit>()
+        .add_systems(Update, ((leap, knock), crate::shadows::ground).chain());
+
+    let start = crate::iso::ground(5.5, 5.5);
+    let end = crate::iso::ground(7.5, 5.5);
+    let leaper = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            crate::hero::Body::standing(),
+            crate::models::Ordered::with_slot(1),
+            crate::shadows::Casts,
+            Leap {
+                from: start,
+                to: end,
+                time: 0.4,
+                flown: 0.0,
+                peak: 80.0,
+                stops: false,
+            },
+        ))
+        .id();
+    let thrower = app.world_mut().spawn_empty().id();
+    let thrown = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(start),
+            crate::crowd::InTheWay::of(0, 0, None),
+            crate::models::Ordered::with_slot(2),
+            crate::shadows::Casts,
+            Knocked {
+                by: thrower,
+                left: 0.0,
+                held: 2.0,
+                throw: Some(arts::Flight::new([100.0, 0.0], arts::THROW_RISE)),
+                unheld: false,
+            },
+        ))
+        .id();
+
+    app.update();
+    app.update();
+    assert!(app.world().get::<Transform>(leaper).unwrap().translation.y > start.y + 1.0);
+    assert!(app.world().get::<Transform>(thrown).unwrap().translation.y > start.y + 1.0);
+    assert_eq!(
+        app.world()
+            .get::<crate::shadows::Plane>(leaper)
+            .map(|p| p.0),
+        Some(start.y)
+    );
+    assert_eq!(
+        app.world()
+            .get::<crate::shadows::Plane>(thrown)
+            .map(|p| p.0),
+        Some(start.y)
+    );
+    assert_eq!(
+        app.world().resource::<crate::shadows::Grounds>().root_y(1),
+        Some(start.y)
+    );
+    assert_eq!(
+        app.world().resource::<crate::shadows::Grounds>().root_y(2),
+        Some(start.y)
+    );
+
+    for _ in 0..40 {
+        app.update();
+    }
+    assert!(app.world().get::<Leap>(leaper).is_none());
+    assert!(app.world().get::<crate::shadows::Plane>(leaper).is_none());
+    assert!(app.world().get::<Knocked>(thrown).is_none());
+    assert!(app.world().get::<crate::shadows::Plane>(thrown).is_none());
+}
