@@ -484,7 +484,7 @@ fn tint(
     }
 }
 
-/// A left click on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`).
+/// A left or right click on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`).
 fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     (merchant, mut showing): (Option<Res<Merchant>>, ResMut<Showing>),
@@ -492,7 +492,7 @@ fn select(
     tabs: Query<(&Tab, &ComputedNode, &UiGlobalTransform)>,
     asking: Option<Res<Asking>>,
 ) {
-    if merchant.is_none() || asking.is_some() || !buttons.just_pressed(MouseButton::Left) {
+    if merchant.is_none() || asking.is_some() || !crate::inventory::tab_pressed(&buttons) {
         return;
     }
     let (Some(at), Ok(window)) = (pointer.0, windows.single()) else {
@@ -501,7 +501,7 @@ fn select(
     let point = at * window.scale_factor();
     if let Some(page) = tabs
         .iter()
-        .find(|(_, node, transform)| node.contains_point(**transform, point))
+        .find(|(_, node, transform)| crate::inventory::tab_clicked(node, transform, point))
         .map(|(tab, ..)| tab.0)
     {
         showing.set_if_neq(Showing(page));
@@ -985,5 +985,46 @@ mod tests {
         let k = pack.items[0].0;
         assert!(pack.take_out(k).is_some());
         assert!(pack.uses.is_empty());
+    }
+
+    #[test]
+    fn merchant_tab_select_accepts_right_click_with_four_px_shift() {
+        let mut app = App::new();
+        app.insert_resource(Merchant {
+            creature: Entity::PLACEHOLDER,
+            key: 0,
+            kind: 0,
+            level: 1,
+            visiting: false,
+        })
+        .insert_resource(Showing(Page::Weapons))
+        .insert_resource(Pointer(Some(Vec2::new(200.0, 21.0))));
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Right);
+        app.insert_resource(buttons);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Window::default()
+        });
+        // Tab at (144, 19) size 128x19 -> click rect y is 23..42.
+        app.world_mut().spawn((
+            Tab(Page::Armour),
+            ComputedNode {
+                size: Vec2::new(128.0, 19.0),
+                inverse_scale_factor: 1.0,
+                ..ComputedNode::DEFAULT
+            },
+            UiGlobalTransform::from_xy(208.0, 28.5),
+        ));
+
+        // y = 21 is above y + 4 (23): ignored.
+        app.world_mut().run_system_cached(select).unwrap();
+        assert_eq!(app.world().resource::<Showing>().0, Page::Weapons);
+
+        // y = 40 is inside [23, 42]: right-click selects Page::Armour.
+        app.world_mut()
+            .insert_resource(Pointer(Some(Vec2::new(200.0, 40.0))));
+        app.world_mut().run_system_cached(select).unwrap();
+        assert_eq!(app.world().resource::<Showing>().0, Page::Armour);
     }
 }
