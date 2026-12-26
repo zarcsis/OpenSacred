@@ -2829,7 +2829,9 @@ pub fn fall(
     }
 }
 
-/// Keeps the camera on the hero's point ([`seen_at`]).
+/// Keeps the camera on the hero's point ([`seen_at`]), with no rim stop, follow lag, or equipment
+/// offset (docs/decisions/drawing.md, "Camera on the hero at the grid's rim";
+/// docs/decisions/drawing.md, "Camera without the view's lag and offset").
 pub fn follow(
     bodies: Query<(&Transform, &Body, Has<crate::making::Leap>), Without<Camera>>,
     mut cameras: Query<&mut Transform, crate::iso::Eye<With<Camera>>>,

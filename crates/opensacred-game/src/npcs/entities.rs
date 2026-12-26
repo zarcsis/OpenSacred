@@ -2,8 +2,10 @@
 //! level, an object's at its drawn position, turned to its heading, its health ([`most_health`],
 //! [`health_kept`]) and its item's texture ([`load_texture`]).
 //!
-//! A position's third number is the layer the object lies in (**hypothesis**, docs/re/drawing.md):
-//! an object or NPC on a building's floor shows with its building's state (`buildings::Layered`).
+//! A position's third number selects a building floor on building cells (ground bit 0,
+//! `0x5FBA40`, `0x5FCCB0`, `0x634EC0`; docs/re/drawing.md, "Buildings: masks and layers") and
+//! ground otherwise: an object or NPC on a building's floor shows with its building's state
+//! (`buildings::Layered`).
 //! A chest, a barrel or a book stand takes its cell, which the creatures go round
 //! (`terrain::Heights::occupy`, docs/re/movement.md, "The objects in the way").
 

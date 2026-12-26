@@ -416,10 +416,9 @@ pub(crate) fn spawn_picture<S: Component + Clone>(
 /// `0x434270`) taken into the models' (Y up, `opensacred-convert`'s `to_gltf`); a record of the
 /// scale 0 the identity.
 ///
-/// The original's frame of the models mirrors their files' y, which the converted models keep
-/// (**hypothesis**, matched against its frames of the torch 5633, the arms 1218 and the staff
-/// 2666): the pose is taken through that mirror, so that its turns about x and z run the other
-/// way here.
+/// The original client mirrors models' `y` on load (`0x411F50`, docs/re/drawing.md, "The models'
+/// turn"), which Direct3D's left-handed view undoes; converted glTF models stay right-handed
+/// rotated −90° about X (`iso.rs`), so the pose's turns about x and z run the other way here.
 pub(crate) fn placement(at: (u8, u8), size: (u8, u8), pose: Pose) -> Transform {
     let centre = Vec3::new(
         (f32::from(at.0) + f32::from(size.0) / 2.0) * CELL,

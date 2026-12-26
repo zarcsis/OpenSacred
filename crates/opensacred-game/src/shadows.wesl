@@ -190,9 +190,10 @@ fn outward(clip: vec4<f32>, own: Plane) -> vec4<f32> {
     return vec4(clip.xy + vec2(away.x, -away.y) * 2.0 / view.viewport.zw * clip.w, clip.zw);
 }
 
-/// The depth of the plane at height `ground` in the pixel row `row`, from the row alone: every
-/// triangle of a shadow over a pixel gives it the same depth to the bit, and the first one drawn
-/// there keeps the others out, as the original's stencil does (`0x643470`, state `0x10000`).
+/// The depth of the plane at height `ground` in the pixel row `row`, from the row alone; shadows
+/// disable depth writes (`shadows::ShadowMaterial`) and merge coverage via `Rg8Unorm` `Max`
+/// blending instead of the original's stencil (`0x643470`, state `0x10000`;
+/// docs/decisions/drawing.md, "Models' shadows by coverage, not stencil").
 /// The model's own depth of that point, as the models' shader takes it, squeezed, at the model's
 /// place, `sunk` units further back under a liquid's surface.
 fn plane_depth(row: f32, anchor: vec4<f32>, ground: f32, sunk: f32) -> f32 {

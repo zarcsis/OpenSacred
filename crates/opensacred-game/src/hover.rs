@@ -21,7 +21,8 @@ const HIGH: f32 = 0.8;
 const LOW: f32 = 0.2;
 
 /// The ambient share of a model's light not under the cursor, and of a type of the creatures'
-/// category (`items.pak +0x2E` 3, docs/02 §6.1), by `0x62FDE9`.
+/// category (`items.pak +0x2E` 3, docs/02 §6.1), by `0x631B59`–`0x631C51` (and `0x62FDE9` in
+/// `0x62E410`; docs/re/drawing.md, "The models' light").
 const PLAIN: f32 = 0.8;
 const CREATURES_PLAIN: f32 = 0.3;
 const CREATURES: u8 = 3;
@@ -52,10 +53,9 @@ fn slot_of(entity: Entity, roots: &Query<&Ordered>, children: &Query<&Children>)
 }
 
 /// Gives each model its light's ambient share: the pulse for the one under the cursor, else its
-/// plain share by its type's category (`0x62FDE9`), a creature's by its mind, none for an object,
-/// a container's among them; the hero's 0.3, a creature's (**seen**: the drawing's read at
-/// `0x631C24` gave 0.30 for the Seraphim, the goblin 76, the ogres 40 and a crow at noon, 0.80 for
-/// the waters' fish and the objects 903; #3692).
+/// plain share by its type's category (`0x631B59`–`0x631C51`, mirrored at `0x62FDE9`), a
+/// creature's by its mind, none for an object, a container's among them; the hero's 0.3, since
+/// heroes 1..=9 have category 3 (`items.pak +0x2E`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn a_creature_is_lit_plainly_at_0_3_and_any_other_model_at_0_8() {
         assert_eq!(plain(Some(3)), 0.3);
-        // The heroes and the dummy (2), the waters' crab and fish (0x20), the chests (4).
+        // The dummy (2), the waters' crab and fish (0x20), the chests (4).
         for other in [None, Some(2), Some(0x20), Some(4)] {
             assert_eq!(plain(other), 0.8);
         }

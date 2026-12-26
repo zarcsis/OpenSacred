@@ -593,9 +593,10 @@ fn meets(at: (u32, u32), reach: [u16; 4], centre: Vec2, view: View) -> bool {
         })
 }
 
-/// Background-warming candidates about `point` (in sector `here`): always the active 3 × 3
-/// ([`LOAD_RADIUS`]) nearest first, followed at wide zoom (`zoom > 1.0`, outside `--fixed-step`)
-/// by approaching [`KEEP_RADIUS`] sectors whose widened view meets the camera.
+/// Background-warming candidates about `point` (in sector `here`; docs/decisions/drawing.md,
+/// "Sectors built in the background"): always the active 3 × 3 ([`LOAD_RADIUS`]) nearest first,
+/// followed at wide zoom (`zoom > 1.0`, outside `--fixed-step`) by approaching [`KEEP_RADIUS`]
+/// sectors whose widened view meets the camera.
 fn warm_candidates(
     point: Vec3,
     here: (i64, i64),

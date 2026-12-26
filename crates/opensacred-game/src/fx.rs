@@ -1276,10 +1276,10 @@ impl Orders<'_, '_> {
 
     /// The depth of a system whose object has stood at `position` from the world's start, a
     /// fire of the world's: after the statics of its cell, at the last place of its chain short of
-    /// the next cell of its diagonal (33.8 places on, see `models::PLACE`), as the row walk draws a
-    /// cell's chain and then its objects (`0x62AE90`); a creature that came into the cell later is
-    /// chained before it and drawn first (`0x5FCCB0`, docs/re/drawing.md, "The models"), but for
-    /// the texels of its model's own depth before its place.
+    /// the next cell of its diagonal (33.8 places on, see `models::PLACE`), as `0x62AE90` walks
+    /// each cell's wobj chain twice — non-FX objects first, then FX objects (`docs/re/drawing.md`,
+    /// "The models") — so FX objects draw after creatures regardless of chain order, but for the
+    /// texels of a model's own depth before its place.
     pub(crate) fn after_statics(&self, position: Vec3) -> Option<InOrder> {
         let place = crate::models::place_of(position);
         let anchor = Vec4::new(place.x, 0.0, place.z, LAST_PLACE);

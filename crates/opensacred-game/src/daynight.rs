@@ -515,7 +515,8 @@ impl Night {
 /// Gives each model the world's colour at its place on the ground, the night's at that place's
 /// point of the world camera's view (`Night::colour_at`), by which the models' shader scales its
 /// light before the clamp, as the original's fixed function takes the colour at the object's
-/// place (docs/re/drawing.md, "The models' light", #3693); white by day.
+/// place (docs/re/drawing.md, "The models' light"; docs/decisions/drawing.md, "Night as a pass
+/// over the frame"); white by day.
 fn colour_models(
     cameras: Query<(&Camera, &GlobalTransform, &Night)>,
     models: Query<(&crate::models::Ordered, &GlobalTransform)>,

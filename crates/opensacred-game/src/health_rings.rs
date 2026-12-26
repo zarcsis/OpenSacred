@@ -12,8 +12,8 @@
 //! a creature thrown through the air or the demon's horn 6114.
 //!
 //! The rings lie on the ground in the world's pass, in their own layer before the models' shadows
-//! (`blended::Layer::Rings`, #2701): a shadow darkens a ring as the original's drawn after it
-//! does, where a shadow's depth tested against cut it away, and the models' bodies cover them.
+//! (`blended::Layer::Rings`): a shadow darkens a ring as the original's drawn after it does, and
+//! the models' bodies cover them.
 //! The night tints them as it tints the ground under them, where the original leaves them unlit
 //! (docs/decisions/drawing.md, "The health rings on the ground of the world's pass").
 //!

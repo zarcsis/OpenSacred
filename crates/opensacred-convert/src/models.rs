@@ -185,6 +185,8 @@ pub fn convert_pak(
                 Kind::Motion => Outcome::None,
             };
             // The client's own scale of a model as it loads its items, else the record's.
+            // Not followed (#6474): cGrannyModelManager::getModel (0x411F50) adds +0.1 per axis
+            // to RING.GRN (entry 1143; docs/02 §4.1).
             let scale = match (record.kind, model_scales::scale(name)) {
                 (Kind::Model, Some(scale)) => scale,
                 _ => own_scale(record.scale).with_context(what)?,

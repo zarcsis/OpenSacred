@@ -652,6 +652,9 @@ fn dress(
                 commands.entity(entity).insert(MeshMaterial3d(material));
             }
         } else {
+            // Not followed (#6475): overlay state 11 (0x44AA8E) also sets material (0.6, 0.6, 0.3)
+            // on the base model draw (docs/re/drawing.md, "The models' light"; docs/re/effects.md,
+            // "The light strikes").
             let left = skin.left;
             // The emerging glow is drawn once over each of its bearer's own meshes, not over their
             // copies of a translucent texture and of the effect, which go out with them while it

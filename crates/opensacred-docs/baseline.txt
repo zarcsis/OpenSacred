@@ -3,7 +3,6 @@
 path crates/opensacred-game/src/remote.rs 1
 path crates/opensacred-game/src/sfx.rs 1
 path docs/10-game-tools.md 1
-row docs/decisions/drawing.md 11
 row docs/decisions/models.md 11
 row docs/decisions/spawning.md 2
 address crates/opensacred-convert/src/idle_noises.rs 2
@@ -223,7 +222,6 @@ phrasing crates/opensacred-rules/src/smith.rs 1
 phrasing crates/opensacred-rules/src/spells/tests.rs 1
 phrasing crates/opensacred-rules/src/trade.rs 1
 phrasing crates/opensacred-scripts/src/record.rs 1
-phrasing docs/decisions/drawing.md 4
 phrasing docs/decisions/fight.md 1
 phrasing docs/decisions/spawning.md 4
 phrasing docs/re/arts.md 1
@@ -232,7 +230,6 @@ phrasing docs/re/character.md 29
 phrasing docs/re/containers.md 28
 phrasing docs/re/cursor.md 37
 phrasing docs/re/daynight.md 13
-phrasing docs/re/drawing.md 75
 phrasing docs/re/equipment.md 18
 phrasing docs/re/horses.md 41
 phrasing docs/re/inventory.md 71
@@ -364,7 +361,6 @@ line docs/re/character.md 29
 line docs/re/containers.md 22
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
-line docs/re/drawing.md 60
 line docs/re/effects.md 334
 line docs/re/equipment.md 11
 line docs/re/fight.md 203

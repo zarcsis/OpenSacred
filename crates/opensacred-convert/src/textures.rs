@@ -25,8 +25,9 @@ pub const PAKS: [(&str, &str); 2] = [
 
 /// The liquids' series whose frames hold texels that are not opaque at the end of row 0 (and,
 /// in `E_LAVA`, of row 2), the junk of the tool that made them, which the surfaces' blending
-/// shows as grey and purple streaks (#347, docs/02 §5.2): `A_LAVA` (all 50 frames), `D_LAVA` (26)
-/// and `E_LAVA` (50). Every other texel of the liquids' frames is opaque.
+/// shows as grey and purple streaks (#347, docs/02 §5.2; docs/decisions/drawing.md, "Lavas'
+/// streaks made opaque"): `A_LAVA` (all 50 frames), `D_LAVA` (26) and `E_LAVA` (50). Every other
+/// texel of the liquids' frames is opaque.
 const STREAKED: [&str; 3] = ["a_lava", "d_lava", "e_lava"];
 
 /// `GUI_UW_OPTION12.TGA`, a tile of the Underworld main menu, whose alpha over its body runs from

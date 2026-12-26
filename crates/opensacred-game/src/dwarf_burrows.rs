@@ -4,10 +4,13 @@
 //! taken back up; at 1.2 times its size, turning a radian a second, drawn twice, lit in
 //! `Fx_dwarf_shield` laid over by its alpha and then unlit in `Fx_dwarf_shield2` added, both
 //! textures scrolling, its brightness breathing; and a blue glow flat at his feet, added twice.
-//! Untinted by the night and drawn after his model, as the original draws its system after the
-//! creatures of his cell: the dome at his place, depth tested against the models and writing no
-//! depth, so that he stands inside it (`models::Pass::Blended`, `Pass::Added`, #4038), the glow at
-//! its own depths from his root (`fx::Orders::borne_by`) (`opensacred_rules::particles::Burrow`).
+//! The lit pass runs `FIXED_LIGHT` with the world's night/dungeon colour at the dwarf's place
+//! (`daynight::colour_models`) while skipping the fullscreen night pass on `iso::UNTINTED`, and
+//! the added pass and ground glow stay untinted. Drawn after his model, as the original draws its
+//! system after the creatures of his cell: the dome at his place, depth tested against the models
+//! and writing no depth, so that he stands inside it (`models::Pass::Blended`, `Pass::Added`,
+//! #4038), the glow at its own depths from his root (`fx::Orders::borne_by`)
+//! (`opensacred_rules::particles::Burrow`).
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::math::Affine2;
@@ -280,7 +283,9 @@ fn dress(
                 continue;
             }
             *dressed = true;
-            // Both passes after the night's, which leaves them as they are (#2828).
+            // Both passes draw on `UNTINTED` (skipping the fullscreen night pass): the lit pass
+            // (`Pass::Blended`) takes the night/dungeon colour via `FIXED_LIGHT` as `0x62FF60`
+            // does, while the added pass stays untinted.
             for (entity, mesh, _, skinned, tag, dynamic, unculled) in own {
                 commands.entity(entity).insert((
                     MeshMaterial3d(made[0].clone()),

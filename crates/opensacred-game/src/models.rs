@@ -67,10 +67,11 @@ const SHADER: &str = "embedded://opensacred_game/models.wesl";
 /// The vertex stage of the prepass of [`ModelMaterial`], embedded in the binary.
 const PREPASS: &str = "embedded://opensacred_game/prepass.wesl";
 
-/// A model's place in its cell (`order.wesl`): after the statics of the cell's chain, which take
-/// the places from 0, short of the next cell of the diagonal, at 33.8. The model's own depth
-/// spreads it half a unit either way (`models.wesl`), over the places of a few cells of its
-/// diagonal, and far from the next diagonal's.
+/// A model's place in its cell (`order.wesl`; docs/decisions/drawing.md, "Models among the
+/// sprites by cell depth"): after the statics of the cell's chain, which take the places from 0,
+/// short of the next cell of the diagonal, at 33.8. The model's own depth spreads it half a unit
+/// either way (`models.wesl`), over the places of a few cells of its diagonal, and far from the
+/// next diagonal's.
 pub(crate) const PLACE: f32 = 24.0;
 
 /// The original's alpha test of a model's texels, which drops those of alpha 64 or less:
@@ -115,8 +116,8 @@ pub enum Pass {
     /// `dwarf_burrows`, #4038).
     Blended(Layer),
     /// All of them over the model's effect and its glow, which lie under them (`model_effects`,
-    /// the kind 1, #1834): opaque through the depth buffer, each texel the effect's and the
-    /// glow's colours under the texture's by its alpha, as the original's three passes lay them.
+    /// the kinds 1 to 4): opaque through the depth buffer, each texel the effect's and the
+    /// glow's colours under the texture's by its alpha, as the original's passes lay them.
     Effect,
     /// All of them added over the model's effect, which lies under them blended at half its
     /// alpha (`model_effects`, the kind 8, #1850), in the objects' layer of the blended things,
@@ -355,8 +356,8 @@ fn slot_buffer(values: &[Vec4]) -> ShaderBuffer {
 }
 
 /// A model's light in its slot until it is given its own: the ambient share of an object's, 0.8
-/// (`0x62FDE9`), and the world's colour at its place white, the day's (docs/re/drawing.md, "The
-/// models' light").
+/// (`0x631B59`–`0x631C51`, mirrored in `0x62E410` at `0x62FDE9`), and the world's colour at its
+/// place white, the day's (docs/re/drawing.md, "The models' light").
 pub const PLAIN_LIGHT: Vec4 = Vec4::new(0.8, 1.0, 1.0, 1.0);
 
 /// The effects' lights that shine at once at most, the device's lights but the sun's
