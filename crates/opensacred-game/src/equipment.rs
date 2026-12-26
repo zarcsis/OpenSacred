@@ -913,9 +913,10 @@ fn refit(
         ),
         With<Body>,
     >,
-    (bridles, mut seen, mut carried, mut scratch): (
+    (bridles, mut seen, mut seen_bridle, mut carried, mut scratch): (
         Query<&crate::riding::Bridle>,
         Local<Vec<(u32, usize)>>,
+        Local<Option<Option<opensacred_rules::drops::Dropped>>>,
         Local<Vec<u32>>,
         Local<Vec<(u32, usize)>>,
     ),
@@ -969,7 +970,8 @@ fn refit(
             .chain(ridden.map(|_| (0, usize::MAX - 3)))
             .chain(night.then_some((0, usize::MAX - 4))),
     );
-    if *seen == *scratch {
+    let bridle_now = bridle.cloned();
+    if *seen == *scratch && seen_bridle.as_ref() == Some(&bridle_now) {
         return;
     }
     // What the sets of the pieces worn and held give the hero, the items in their sockets pieces
@@ -1055,6 +1057,7 @@ fn refit(
         );
     }
     seen.clone_from(&scratch);
+    *seen_bridle = Some(bridle_now);
 }
 
 /// Whether the hero shows the item worn in the slot `slot` of its equipment (#1307): those of
@@ -1286,5 +1289,85 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn refit_recomputes_stats_when_swapping_same_type_bridle_or_socketing() {
+        let mut app = App::new();
+        app.insert_resource(Pack::default())
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(Tables::of_items(&[(3197, 26, 0)]))
+            .add_systems(Update, refit);
+
+        let mut bridle_a = plain(3197);
+        bridle_a.values = Some(opensacred_rules::fight::ItemValues {
+            resistance: [10.0, 0.0, 0.0, 0.0],
+            ..Default::default()
+        });
+        let mut bridle_b = plain(3197);
+        bridle_b.values = Some(opensacred_rules::fight::ItemValues {
+            resistance: [40.0, 0.0, 0.0, 0.0],
+            ..Default::default()
+        });
+
+        let horse = app
+            .world_mut()
+            .spawn(crate::riding::Bridle(bridle_a.clone()))
+            .id();
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    1,
+                    opensacred_rules::fight::Holds::default(),
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+
+        app.update();
+        let res_a = app.world().get::<Combat>(hero).unwrap().0.resistance[0];
+
+        // Swap to a second bridle of the exact same item type ID (3197) with higher resistance.
+        app.world_mut()
+            .get_mut::<crate::riding::Bridle>(horse)
+            .unwrap()
+            .0 = bridle_b.clone();
+        app.update();
+        let res_b = app.world().get::<Combat>(hero).unwrap().0.resistance[0];
+        assert!(res_b > res_a, "res_a={res_a} res_b={res_b}");
+
+        // Socket a bonus item into the same bridle and verify `refit` recomputes again.
+        let gem_vals = opensacred_rules::fight::ItemValues {
+            resistance: [25.0, 0.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        app.world_mut()
+            .get_mut::<crate::riding::Bridle>(horse)
+            .unwrap()
+            .0
+            .socketed
+            .push(opensacred_rules::smith::Socketed {
+                item: plain(3197),
+                values: gem_vals,
+                tier: 1,
+            });
+        app.update();
+        let res_c = app.world().get::<Combat>(hero).unwrap().0.resistance[0];
+        assert!(res_c > res_b, "res_b={res_b} res_c={res_c}");
     }
 }

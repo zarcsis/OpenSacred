@@ -728,8 +728,8 @@ pub(crate) struct Around<'w, 's> {
     makes: Query<'w, 's, &'static crate::creature_arts::Makes>,
     /// The heroes that talk, and what each talks with.
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
-    /// The horses that the hero rides, which stand on their rider's side.
-    ridden: Query<'w, 's, (), With<crate::riding::Ridden>>,
+    /// Every ridden horse (`Ridden`), whether ridden by a hero or an NPC.
+    ridden: Query<'w, 's, &'static crate::riding::Ridden>,
     /// The cells that may be walked on, where a split's new creature may stand.
     heights: Option<Res<'w, crate::terrain::Heights>>,
     /// The creatures that stand in the cells.
@@ -749,6 +749,14 @@ impl Around<'_, '_> {
         self.talking
             .iter()
             .any(|(hero, talking)| hero == entity || talking.first_listener() == Some(entity))
+    }
+
+    /// Whether `entity` is a horse ridden by a hero (`0x423580`: a ridden horse stands on its
+    /// rider's side).
+    fn hero_ridden(&self, entity: Entity) -> bool {
+        self.ridden
+            .get(entity)
+            .is_ok_and(|ridden| self.heroes.contains(ridden.rider))
     }
 
     /// The game's difficulty, bronze where none is set.
@@ -1093,7 +1101,7 @@ pub(crate) fn resolve(
         );
         let health_before = health.current;
         let rare = rare_of(&strike, striker_attributes, &around);
-        let damage = rare_effects(
+        let (damage, thrown_off) = rare_effects(
             &mut commands,
             &strike,
             (damage, &rare, attacker_health),
@@ -1116,7 +1124,7 @@ pub(crate) fn resolve(
         let damage = take_health(
             &mut commands,
             &strike,
-            (damage, unharmed, &rare),
+            (damage, unharmed, thrown_off, &rare),
             (&mut health, &guards),
             (&around, &mut dice.0),
             &mut signs.sounds,
@@ -1197,11 +1205,11 @@ fn enters(strike: &Strike, around: &Around) -> bool {
         return false;
     }
     let striking = (
-        striker.hero || around.ridden.contains(hit.attacker),
+        striker.hero || around.hero_ridden(hit.attacker),
         striker.mind.map(std::ops::Deref::deref),
     );
     let struck_one = (
-        struck.hero || around.ridden.contains(hit.target),
+        struck.hero || around.hero_ridden(hit.target),
         struck.mind.map(std::ops::Deref::deref),
     );
     if hit.attacker != hit.target && !foe(striking, struck_one) {
@@ -2115,7 +2123,7 @@ fn rare_effects(
         &mut MessageWriter<crate::drops::PileFromHit>,
         &mut MessageWriter<crate::sfx::Play>,
     ),
-) -> u32 {
+) -> (u32, bool) {
     // The rare effect's kind 8, its drain (`0x56FB20`), no strike of a game of one player reaches
     // (docs/re/fight.md, "The rare effects").
     let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
@@ -2129,6 +2137,7 @@ fn rare_effects(
     // an attacker more than 4 and a roll levels above it, for at least its health, twice at most
     // until its marks are cleared, falls (`knock_down`), thrown off its horse first, keeping a
     // ninth of its health.
+    let mut thrown_off = false;
     let damage = if struck.hero && !struck.immortal {
         let marks = struck.knock_marks;
         if struck.downed || struck.knock_held {
@@ -2156,6 +2165,7 @@ fn rare_effects(
             // Its butterflies, white for 6 s (the object 874, `0x56E7D2`; #3023).
             crate::knockouts::knocked_down(commands, hit.target);
             if struck.seat.and_then(crate::riding::Seat::ridden).is_some() {
+                thrown_off = true;
                 let me = hit.target;
                 commands.queue(move |world: &mut World| crate::riding::throw_off(world, me));
             }
@@ -2203,7 +2213,7 @@ fn rare_effects(
         });
         sounds.write(crate::pickup::gold_sound());
     }
-    damage
+    (damage, thrown_off)
 }
 
 /// The split of a creature that the hero strikes, of its items' bonus 846 `value`
@@ -2277,7 +2287,7 @@ fn split(
 fn take_health(
     commands: &mut Commands,
     strike: &Strike,
-    (damage, unharmed, rare): (u32, bool, &Rare),
+    (damage, unharmed, thrown_off, rare): (u32, bool, bool, &Rare),
     (health, guards): (&mut Health, &[(Entity, u32)]),
     (around, dice): (&Around, &mut Rng),
     sounds: &mut MessageWriter<crate::sfx::Play>,
@@ -2288,7 +2298,10 @@ fn take_health(
     if !struck.immortal && !unharmed {
         health.current = health.current.saturating_sub(damage);
     }
+    // `crate::riding::throw_off` dismounts a knocked-down rider synchronously before `0x56F8DB`, so
+    // a knock-down hit whose critical proc exceeds remaining health never fells the horse.
     if health.current == 0
+        && !thrown_off
         && let Some(horse) = struck.seat.and_then(crate::riding::Seat::ridden)
     {
         health.current = 1;

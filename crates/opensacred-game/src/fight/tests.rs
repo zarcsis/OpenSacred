@@ -3426,3 +3426,203 @@ fn records_applies_creature_pak_opponent_class_bonuses_on_hero_and_npc() {
     };
     assert!(npc_dmg_taken(opensacred_rules::minds::HEROES) < npc_dmg_taken(5));
 }
+
+#[test]
+fn enters_accepts_hero_hits_on_black_riders_ridden_horse_and_keeps_mounted_opponent() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = hero_in(world);
+    {
+        let mut hc = world.get_mut::<Combat>(hero).unwrap();
+        hc.0.damage = [[50.0, 50.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+        hc.0.multipliers = [1.0; 4];
+        hc.0.attack = 10_000.0;
+        hc.0.attack_base = 10_000.0;
+    }
+    // Hostile side-5 black rider (`256`) seated on side-5 black horse (`261`, `Ridden`).
+    const UNDEAD_SIDE: u8 = 5;
+    let empty_combat = || {
+        Combat(opensacred_rules::fight::combat(
+            &opensacred_rules::fight::Base::default(),
+            1,
+            Holds::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        ))
+    };
+    let mut rider_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (true, false),
+        None,
+        [100.0, 200.0],
+        (opensacred_rules::minds::BLACK_RIDER, 9),
+    );
+    rider_mind.side = UNDEAD_SIDE;
+    rider_mind.rides = true;
+    let black_rider = world.spawn((Transform::default(), rider_mind)).id();
+    let mut horse_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        None,
+        [100.0, 200.0],
+        (opensacred_rules::minds::BLACK_HORSE, 4),
+    );
+    horse_mind.side = UNDEAD_SIDE;
+    let black_horse = world
+        .spawn((
+            Transform::default(),
+            horse_mind.clone(),
+            empty_combat(),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            crate::riding::Ridden::by(black_rider, None),
+        ))
+        .id();
+    // Hero's own ridden horse (`Ridden { rider: hero }`) stays friendly to hero hits.
+    let mut hero_horse_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0,
+        (false, false),
+        None,
+        [100.0, 200.0],
+        (550, 4),
+    );
+    hero_horse_mind.side = opensacred_rules::minds::HEROES;
+    let hero_horse = world
+        .spawn((
+            Transform::default(),
+            hero_horse_mind,
+            empty_combat(),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            crate::riding::Ridden::by(hero, None),
+        ))
+        .id();
+
+    world.write_message(hit_of(hero, black_horse, None));
+    world.write_message(hit_of(hero, hero_horse, None));
+    app.update();
+
+    assert!(
+        app.world().get::<Health>(black_horse).unwrap().current < 500,
+        "hero hit on ridden black horse must land"
+    );
+    assert_eq!(
+        app.world().get::<Health>(hero_horse).unwrap().current,
+        500,
+        "hero hit on hero's own ridden horse must be rejected"
+    );
+    // `opponent` keeps `side == 5` and `mounted == true` for any `Ridden` black horse (#6383).
+    let opp = opponent((false, true), Some(&horse_mind), (None, None, None));
+    assert_eq!(opp.side, UNDEAD_SIDE);
+    assert!(opp.mounted);
+}
+
+#[test]
+fn critical_knockdown_hit_throws_hero_off_without_felling_horse() {
+    // Find a seed where the knock-down coin toss (`below(2) == 0`) AND critical hit both proc.
+    let mut tested = false;
+    let striker_combat = Combat(opensacred_rules::fight::Combat {
+        attack: 10_000.0,
+        defence: 10.0,
+        damage: [[200.0, 200.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 10_000.0,
+        defence_base: 10.0,
+    });
+    for seed in 0..64_usize {
+        let mut app = resolving();
+        app.insert_resource(Dice(opensacred_rules::spawning::Rng::of(0, 0, seed)));
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        let horse = world
+            .spawn((
+                Transform::default(),
+                GlobalTransform::default(),
+                Health {
+                    current: 400,
+                    most: 400,
+                    level: 1,
+                },
+                crate::riding::Ridden::by(hero, None),
+            ))
+            .id();
+        world.entity_mut(hero).insert((
+            Health {
+                current: 90,
+                most: 90,
+                level: 1,
+            },
+            crate::riding::Seat::Riding {
+                horse,
+                speeds: [100.0, 200.0],
+                offset: Vec3::ZERO,
+            },
+        ));
+        let mut foe_mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [100.0, 200.0],
+            (2, 5),
+        );
+        foe_mind.level = 10;
+        let foe = world
+            .spawn((
+                striker_combat,
+                foe_mind,
+                Health {
+                    current: 500,
+                    most: 500,
+                    level: 10,
+                },
+                GlobalTransform::default(),
+                wearing_effect(opensacred_rules::fight::CRITICAL, 1_000),
+            ))
+            .id();
+        world.write_message(Hit {
+            attacker: foe,
+            target: hero,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([200.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+            weapon: None,
+        });
+        app.update();
+        if app.world().get::<Downed>(hero).is_some()
+            && app.world().get::<Health>(hero).unwrap().current == 0
+        {
+            // Critical knock-down killed the thrown-off hero, and the horse stayed alive unhurt!
+            assert!(app.world().get::<crate::riding::Seat>(hero).is_none());
+            assert!(app.world().get::<Dies>(horse).is_none());
+            assert_eq!(app.world().get::<Health>(horse).unwrap().current, 400);
+            tested = true;
+            break;
+        }
+    }
+    assert!(tested, "expected a seed where knock-down + critical proc");
+}
