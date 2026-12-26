@@ -391,16 +391,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
 }
 }
 // A lit model took the world's colour at its place in its light (`daynight`, #3693): the night's
-// pass leaves its pixel, the frame's alpha the share of a pixel that it still darkens; of kinds
-// 1 to 4's, the effect laid unlit under its texels, the share that the texture leaves.
+// pass leaves its pixel untouched (`0.0`); for kinds 1 to 4 (`EFFECT`), the effect and glow
+// passes laid under the lit main pass are unlit too (`0x406510`), so every pixel leaves the night
+// pass untouched regardless of `over`.
 @if(LEAVES_NIGHT) {
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-@if(EFFECT) {
-        out.color.a = 1.0 - over;
-}
-@else {
         out.color.a = 0.0;
-}
     }
 }
     return out;

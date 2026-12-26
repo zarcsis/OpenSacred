@@ -639,6 +639,7 @@ pub(crate) fn lay_models<B: Bundle>(
         let mut entity = commands.spawn((
             made(placed.key),
             Matte,
+            crate::model_effects::ItemType(item),
             crate::models::scene(assets, model),
             at,
             RenderLayers::layer(layer),

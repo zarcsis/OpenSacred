@@ -1122,6 +1122,7 @@ fn show(
         let mut entity = commands.spawn((
             Scene,
             backpack::Matte,
+            crate::model_effects::ItemType(kind),
             crate::models::scene(&assets, model),
             at,
             RenderLayers::layer(ITEMS),

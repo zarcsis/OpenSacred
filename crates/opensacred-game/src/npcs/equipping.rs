@@ -611,18 +611,14 @@ pub(super) fn pose(gltf: &Gltf, nodes: &Assets<GltfNode>, name: &str) -> Option<
 }
 
 /// Gives the meshes of a placed model that has just spawned its item's texture, each glTF
-/// material copied once per texture with that texture as its base colour; a worn or held item's
-/// model of an effect of the kind 9 its first primitive's material's copy that its effect draws
-/// it by, which the type's texture never reaches (`0x406510`, `models::Bands`; #1309); the meshes
-/// of a model of an effect of the kinds 1 to 4 or 8, a creature's, an object's or an item's, its
-/// effect under them, with the kind 1's glow (`models::Effect`, #1834, #1848, #1850); and those
-/// of a model of an effect of the kind 5 its pulse over them (`models::Pulse`, #1850). A model
-/// finds its effect by its model's file, a worn or held item's, a creature's, else its glTF's: an
-/// item on the ground, the interface's, a figure of the choice of the hero (#1875); the
-/// interface's, which the original draws orthographic (`0x40F270`), has the kinds 1 to 4 alone.
-/// A model takes its effect whatever the options' detail, which chooses as it draws whether the
-/// effect is shown (`model_effects::shown`, #2943): `models` and `backpack::layer` keep a
-/// mesh's plain material beside its effect's.
+/// material copied once per texture with that texture as its base colour, and attaches its item
+/// type's model effect (`0x406510`, `0x426450`, `0x4262D0`, `0x426520`; docs/re/drawing.md, "The
+/// models' effects") by its item slot ([`Piece`], [`crate::model_effects::ItemType`], or
+/// [`crate::drops::Lying`]): kind 9 (`models::Bands`), kinds 1 to 4 or 8 (`models::Effect`, with
+/// kind 1's glow), and kind 5 (`models::Pulse`); the interface (`backpack::Matte`, `0x40F270`)
+/// takes kinds 1 to 4 alone. A model takes its effect whatever the options' detail, which chooses
+/// as it draws whether the effect is shown (`model_effects::shown`, #2943): `models` and
+/// `backpack::layer` keep a mesh's plain material beside its effect's.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query names the components it reads"
@@ -633,8 +629,8 @@ pub fn retexture(
     models: Query<(
         Option<&Retexture>,
         Option<&Piece>,
-        Option<&Npc>,
-        Option<&models::Source>,
+        Option<&crate::model_effects::ItemType>,
+        Option<&crate::drops::Lying>,
         Has<crate::backpack::Matte>,
     )>,
     children: Query<&Children>,
@@ -649,17 +645,16 @@ pub fn retexture(
         ResMut<crate::model_effects::Materials>,
     ),
 ) {
-    let Ok((retexture, piece, npc, source, flat)) = models.get(ready.entity) else {
+    let Ok((retexture, piece, item_type, lying, flat)) = models.get(ready.entity) else {
         return;
     };
-    let path = source.and_then(|source| assets.get_path(source.0.id()));
-    let model = piece
-        .map(|piece| piece.model.as_str())
-        .or(npc.map(|npc| npc.model.as_str()))
-        .or_else(|| path.as_ref().and_then(|path| path.path().to_str()));
-    let effects_of = model
+    let item = piece
+        .map(Piece::item)
+        .or_else(|| item_type.map(|item| item.0))
+        .or_else(|| lying.map(|lying| lying.dropped.item));
+    let effects_of = item
         .zip(table.as_deref())
-        .and_then(|(model, table)| table.of(model).map(|effect| (effect, table)));
+        .and_then(|(item, table)| table.of(item).map(|effect| (effect, table)));
     let effect = effects_of
         .map(|(effect, _)| effect)
         .filter(|&(kind, _)| !flat && kind == crate::model_effects::RUNNING_BANDS);

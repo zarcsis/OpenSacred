@@ -236,6 +236,7 @@ pub(super) fn spawn(
     }
     let mut entity = commands.spawn((
         models::scene(assets, &placement.model),
+        crate::model_effects::ItemType(placement.creature.0),
         Transform::from_translation(model)
             .with_rotation(hero::facing(heading(placement.heading)))
             .with_scale(Vec3::splat(iso::MODEL_SCALE)),

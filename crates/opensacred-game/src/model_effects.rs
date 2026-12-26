@@ -19,8 +19,9 @@
 //! flying skull's, has no model to draw over, and the kind 7 no type (docs/re/drawing.md, "The
 //! models' effects").
 //!
-//! A model finds its type's effect by its model's file ([`Table`]), read at the start, so that the
-//! choice of the hero's figures find theirs as a game's models do (#1875). The original draws an
+//! A model finds its type's effect by its item type ([`Table`], [`ItemType`]), read at the start,
+//! so that the choice of the hero's figures find theirs as a game's models do (#1875; `0x406510`,
+//! `0x426450`, `0x4262D0`, `0x426520`). The original draws an
 //! object, an item on the ground among them, and the figures by `renderComplex`, every kind; its
 //! orthographic item draw (`0x40F270`), the interface's, has the kinds 1 to 4 alone. A model drawn
 //! apart from the world, by a camera of its own (the interface's items, the figures), lies over
@@ -43,7 +44,7 @@ use bevy::render::render_resource::{
     AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
 };
 use bevy::shader::{ShaderDefVal, ShaderRef};
-use opensacred_data::tables::Item;
+use opensacred_data::tables::{Item, Weapon};
 
 use crate::models::{Effect, EffectMaterials};
 
@@ -51,53 +52,75 @@ use crate::models::{Effect, EffectMaterials};
 /// kind 1 (#1834).
 const MULTITEX_GLOW: u32 = 200;
 
-/// The effects that the second model renderer draws on the types' models (`0x406510`; #1309), by
-/// the models' files, which a model finds its own by (`npcs::retexture`): each flagged type's of
-/// a model and of an effect texture that the assets hold, the first type's where several share a
-/// model, its kind and its texture's file ([`Item::model_effect`]); and the glow's texture under
-/// the models of the kind 1.
+/// Maximum `Items.pak` / `Weapon.pak` item slot id (`0x4257A0`, matching
+/// `opensacred_rules::drops::Catalogue`).
+const ITEM_SLOTS: u32 = 10_000;
+
+/// The `Items.pak` or derived `Weapon.pak` item type id of a spawned model entity (`0x406510`,
+/// `0x426450`, `0x4262D0`, `0x426520`; docs/re/drawing.md, "The models' effects"), read by
+/// `npcs::retexture` so effects belong to the item type rather than its `.GRN` file.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemType(pub u32);
+
+/// The effects that the second model renderer draws on the types' models (`0x406510`, `0x426450`,
+/// `0x4262D0`, `0x426520`), keyed by item type id (root `Items.pak` slots and derived `Weapon.pak`
+/// types inheriting their root slot, `0x4257A0`), which `npcs::retexture` reads: each flagged
+/// type's kind and effect texture file ([`Item::model_effect`]); and the glow's texture under the
+/// models of the kind 1.
 #[derive(Resource, Default)]
 pub struct Table {
-    by_model: HashMap<String, (u8, String)>,
+    by_item: HashMap<u32, (u8, String)>,
     glow: Option<String>,
 }
 
 impl Table {
-    /// The effects of the types `items`, the models' files `models` by their upper-case `.GRN`
-    /// names and the textures' files `textures` by their numbers.
+    /// The effects of the types `items` and derived `weapons`, with the textures' files `textures`
+    /// by their numbers.
     pub fn new(
         items: &[Item],
-        (models, textures): (
-            &std::collections::HashMap<String, String>,
-            &std::collections::HashMap<u32, String>,
-        ),
+        weapons: &[Weapon],
+        textures: &std::collections::HashMap<u32, String>,
     ) -> Self {
-        let mut flagged: Vec<(&Item, (u8, u32))> = items
-            .iter()
-            .filter_map(|item| item.model_effect().map(|effect| (item, effect)))
-            .collect();
-        flagged.sort_unstable_by_key(|(item, _)| item.slot);
-        let mut by_model = HashMap::new();
-        for (item, (kind, texture)) in flagged {
-            if let (Some(model), Some(texture)) = (
-                models.get(&item.name.to_ascii_uppercase()),
-                textures.get(&texture),
-            ) {
-                by_model
-                    .entry(model.clone())
-                    .or_insert((kind, texture.clone()));
+        let mut by_slot = HashMap::new();
+        for item in items {
+            if let Some((kind, texture)) = item.model_effect()
+                && let Some(file) = textures.get(&texture)
+            {
+                by_slot.insert(item.slot, (kind, file.clone()));
+            }
+        }
+        let mut slots: HashMap<u32, u32> =
+            items.iter().map(|item| (item.slot, item.slot)).collect();
+        for weapon in weapons {
+            let (id, parent) = (weapon.id, weapon.parent);
+            if !(1..ITEM_SLOTS).contains(&id) || !(1..ITEM_SLOTS).contains(&parent) {
+                continue;
+            }
+            match slots.get(&parent).copied() {
+                Some(root) => {
+                    slots.insert(id, root);
+                }
+                None => {
+                    slots.remove(&id);
+                }
+            }
+        }
+        let mut by_item = HashMap::new();
+        for (item, root) in slots {
+            if let Some(effect) = by_slot.get(&root) {
+                by_item.insert(item, effect.clone());
             }
         }
         Self {
-            by_model,
+            by_item,
             glow: textures.get(&MULTITEX_GLOW).cloned(),
         }
     }
 
-    /// The effect of the model of the file `model`: its kind and its texture's file.
-    pub fn of(&self, model: &str) -> Option<(u8, &str)> {
-        self.by_model
-            .get(model)
+    /// The effect of item type `item` (or its derived root slot): its kind and its texture's file.
+    pub fn of(&self, item: u32) -> Option<(u8, &str)> {
+        self.by_item
+            .get(&item)
             .map(|(kind, texture)| (*kind, texture.as_str()))
     }
 
@@ -123,9 +146,9 @@ fn read(mut commands: Commands, data: Option<Res<crate::game::Data>>) {
     };
     let shared = &data.0;
     let table = shared.tables.items().and_then(|items| {
-        let models = crate::npcs::model_files(&shared.assets)?;
+        let weapons = shared.tables.weapons()?;
         let textures = crate::npcs::texture_files(&shared.assets)?;
-        Ok(Table::new(items, (&models, &textures)))
+        Ok(Table::new(items, weapons, &textures))
     });
     match table {
         Ok(table) => commands.insert_resource(table),
@@ -676,7 +699,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_model_finds_the_effect_of_its_first_flagged_type() {
+    fn an_item_finds_the_effect_of_its_own_flagged_type_and_derived_parent() {
         // A type's effect: the subclass's bit 4 (`0x100000`), its texture the high half of
         // `words_58[3]`, its kind the third byte of `words_58[5]`.
         let item = |slot, name: &str, flagged: bool, (kind, texture): (u8, u32)| Item {
@@ -694,21 +717,30 @@ mod tests {
             byte_57: 0,
             words_58: [0, 0, 0, texture << 16, 0, u32::from(kind) << 16, 0, 0, 0, 0],
         };
+        let weapon = |id, parent| Weapon {
+            id,
+            parent,
+            name: String::new(),
+            floats_00: [0.0; 5],
+            bytes_14: [0; 4],
+            float_18: 0.0,
+            bytes_1c: [0; 8],
+            words_84: Vec::new(),
+        };
         let items = [
+            // Shared `ZOMBIE.GRN`: unflagged slot 33 gets none; slots 34 and 119 each keep their
+            // own distinct effect texture.
+            item(33, "ZOMBIE.GRN", false, (0, 0)),
+            item(34, "ZOMBIE.GRN", true, (1, 194)),
+            item(119, "ZOMBIE.GRN", true, (1, 195)),
             item(4018, "SeraWings04.grn", true, (3, 8637)),
-            // A later type of the same model, listed first, and a type of no flag.
-            item(3112, "SeraWings05.GRN", true, (1, 8636)),
             item(3111, "SeraWings05.GRN", true, (9, 8636)),
             item(4007, "SeraHair01.grn", false, (1, 8636)),
         ];
-        let models = [
-            ("SERAWINGS04.GRN", "models/models/1-SeraWings04.glb"),
-            ("SERAWINGS05.GRN", "models/models/2-SeraWings05.glb"),
-            ("SERAHAIR01.GRN", "models/models/3-SeraHair01.glb"),
-        ]
-        .map(|(name, file)| (name.to_owned(), file.to_owned()))
-        .into();
+        let weapons = [weapon(2500, 3111), weapon(2501, 9999)];
         let textures = [
+            (194, "textures/texture/00194-fx_multitex01.ktx2"),
+            (195, "textures/texture/00195-fx_multitex02.ktx2"),
             (8636, "textures/texture/08636-serawings05fx01.ktx2"),
             (
                 MULTITEX_GLOW,
@@ -717,14 +749,29 @@ mod tests {
         ]
         .map(|(number, file)| (number, file.to_owned()))
         .into();
-        let table = Table::new(&items, (&models, &textures));
+        let table = Table::new(&items, &weapons, &textures);
+        assert_eq!(table.of(33), None);
         assert_eq!(
-            table.of("models/models/2-SeraWings05.glb"),
+            table.of(34),
+            Some((MULTITEX, "textures/texture/00194-fx_multitex01.ktx2"))
+        );
+        assert_eq!(
+            table.of(119),
+            Some((MULTITEX, "textures/texture/00195-fx_multitex02.ktx2"))
+        );
+        assert_eq!(
+            table.of(3111),
             Some((RUNNING_BANDS, "textures/texture/08636-serawings05fx01.ktx2"))
         );
+        // Derived `Weapon.pak` item inherits its root slot's effect; unknown parent yields none.
+        assert_eq!(
+            table.of(2500),
+            Some((RUNNING_BANDS, "textures/texture/08636-serawings05fx01.ktx2"))
+        );
+        assert_eq!(table.of(2501), None);
         // An effect texture the assets lack, and a type of no flag, give no effect.
-        assert_eq!(table.of("models/models/1-SeraWings04.glb"), None);
-        assert_eq!(table.of("models/models/3-SeraHair01.glb"), None);
+        assert_eq!(table.of(4018), None);
+        assert_eq!(table.of(4007), None);
         assert_eq!(
             table.glow(),
             Some("textures/texture/00200-fx_multitexglow01.ktx2")
@@ -791,5 +838,105 @@ mod tests {
         assert!(!at(0) && at(1) && at(2));
         // Without the settings, at the installation's detail 2.
         assert!(shown(None));
+    }
+
+    #[test]
+    fn retexture_selects_effect_by_item_type_not_shared_model() {
+        let item = |slot, flagged: bool, (kind, texture): (u8, u32)| Item {
+            slot,
+            kind: 0,
+            class: 0,
+            subclass: if flagged { 0x10 } else { 0 },
+            name: "ZOMBIE.GRN".to_owned(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0; 8],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0, 0, 0, texture << 16, 0, u32::from(kind) << 16, 0, 0, 0, 0],
+        };
+        let table = Table::new(
+            &[
+                item(33, false, (0, 0)),
+                item(34, true, (MULTITEX, 194)),
+                item(119, true, (MULTITEX, 195)),
+            ],
+            &[],
+            &[
+                (194, "textures/texture/00194-fx_multitex01.ktx2".to_owned()),
+                (195, "textures/texture/00195-fx_multitex02.ktx2".to_owned()),
+                (
+                    MULTITEX_GLOW,
+                    "textures/texture/00200-fx_multitexglow01.ktx2".to_owned(),
+                ),
+            ]
+            .into(),
+        );
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ))
+        .register_type::<ChildOf>()
+        .register_type::<Children>()
+        .register_type::<Mesh3d>()
+        .register_type::<MeshMaterial3d<StandardMaterial>>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .insert_resource(table)
+        .init_resource::<Materials>()
+        .init_resource::<crate::npcs::Retextured>()
+        .add_observer(crate::npcs::retexture);
+
+        let mesh = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::new(
+                bevy::mesh::PrimitiveTopology::TriangleList,
+                default(),
+            ));
+        let mat = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let make_scene = |world: &mut World| {
+            let mut scene = World::new();
+            scene.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone())));
+            world
+                .resource_mut::<Assets<bevy::world_serialization::WorldAsset>>()
+                .add(bevy::world_serialization::WorldAsset::new(scene))
+        };
+        let s33 = make_scene(app.world_mut());
+        let s34 = make_scene(app.world_mut());
+        let s119 = make_scene(app.world_mut());
+        let e33 = app
+            .world_mut()
+            .spawn((WorldAssetRoot(s33), ItemType(33)))
+            .id();
+        let e34 = app
+            .world_mut()
+            .spawn((WorldAssetRoot(s34), ItemType(34)))
+            .id();
+        let e119 = app
+            .world_mut()
+            .spawn((WorldAssetRoot(s119), ItemType(119)))
+            .id();
+        app.update();
+        app.update();
+
+        let effect_of = |world: &World, root: Entity| {
+            world.get::<Children>(root).and_then(|kids| {
+                kids.iter()
+                    .find_map(|child| world.get::<Effect>(child).cloned())
+            })
+        };
+        assert!(effect_of(app.world(), e33).is_none());
+        let eff34 = effect_of(app.world(), e34).expect("slot 34 gets effect");
+        let eff119 = effect_of(app.world(), e119).expect("slot 119 gets effect");
+        assert_ne!(eff34.effect, eff119.effect);
     }
 }

@@ -2301,6 +2301,7 @@ fn circle_model(
     let mut entity = commands.spawn((
         BookScene,
         crate::backpack::Matte,
+        crate::model_effects::ItemType(item),
         crate::models::scene(assets, model),
         Transform::from_translation(centre) * posed,
         Rocks {
