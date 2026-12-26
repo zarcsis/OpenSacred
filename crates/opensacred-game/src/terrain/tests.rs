@@ -407,9 +407,11 @@ fn the_stairs_take_the_hero_between_a_buildings_floors() {
     assert_eq!(way.last(), Some(&((3, 4), (second, false))));
     let up = way.windows(2).find(|w| w[0].1.0 != w[1].1.0).unwrap();
     assert_eq!(up, [((6, 5), (first, true)), ((5, 4), (second, false))]);
-    // An object of floor 2 off the house's cells on the ground belongs to the house.
+    // `building_on_floor` scans overlapping floor grids (used by door perimeter helpers), while
+    // `on_floor` keeps non-building ground cells on the ground (`0x6354D0`).
     assert_eq!(heights.building_on_floor((3, 3), 2), Some((4, 4)));
     assert_eq!(heights.building_on_floor((3, 3), 1), None);
+    assert_eq!(heights.on_floor((3, 3), 2), None);
 }
 
 /// A house of two floors for the search over floor numbers: on the ground of sector (0, 0)

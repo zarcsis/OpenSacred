@@ -1656,9 +1656,7 @@ pub fn land(
         if let Some(floor) = floor {
             let level = match floor {
                 None | Some(0) => None,
-                Some(floor) => heights
-                    .building_on_floor(cell, usize::from(floor))
-                    .and_then(|building| heights.floor_level(building, usize::from(floor))),
+                Some(floor) => heights.on_floor(cell, usize::from(floor)),
             };
             // Its floor's cell in, it lands at once rather than once every sector about it is:
             // the start's hero stands inside its building from the game's first frames, the

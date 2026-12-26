@@ -1473,7 +1473,7 @@ pub(super) fn take_hero_steps(
                                 .is_some_and(|s| s.area((x / side, y / side)).is_some())
                         });
                 let missing_building = heights.is_building_cell(cell)
-                    && heights.building_on_floor(cell, usize::from(floor)).is_none();
+                    && heights.on_floor(cell, usize::from(floor)).is_none();
                 unloaded_sector || missing_building
             });
             !waiting

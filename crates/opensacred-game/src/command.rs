@@ -1800,9 +1800,7 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             // tells it once the sectors are in.
             if let (Some(floor @ 1..), Ok(heights)) = (floor, heights(world))
                 && heights.about((x, y)).is_some()
-                && heights
-                    .building_on_floor((x, y), usize::from(floor))
-                    .is_none()
+                && heights.on_floor((x, y), usize::from(floor)).is_none()
             {
                 return Err(format!("no building's floor {floor} holds {x},{y}"));
             }

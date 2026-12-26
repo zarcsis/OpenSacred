@@ -94,10 +94,7 @@ impl Phase {
         let floor = usize::try_from(floor)
             .ok()
             .filter(|&floor| floor > 0 && !direct);
-        let level = floor.and_then(|floor| {
-            let building = heights.building_on_floor((x, y), floor)?;
-            heights.floor_level(building, floor)
-        });
+        let level = floor.and_then(|floor| heights.on_floor((x, y), floor));
         Some(Self {
             direct,
             ..Self::to(iso::ground(x as f32 + 0.5, y as f32 + 0.5), level)

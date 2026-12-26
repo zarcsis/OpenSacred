@@ -5451,3 +5451,63 @@ fn a_rider_that_a_door_gets_off_stands_at_its_dismounts_point_and_plays_it() {
     assert_eq!(clip.slot, opensacred_rules::horses::DISMOUNT);
     assert_eq!((clip.loops, clip.rate), (1, Some(1.0)));
 }
+
+#[test]
+fn spawn_on_overlapped_or_non_building_cell_stays_on_ground_and_shown() {
+    // docs/re/drawing.md, "Buildings: masks and layers" (`0x5FBA40`, `0x5FCCB0`, `0x634EC0`):
+    // a placement with `layer = 1` on a non-building cell overlapped by a building's floor-1 grid
+    // (`(7, 5)` in `Heights::built_house()`), or outside every building (`(1, 1)`), resolves to
+    // ground (`level = None`) and `Layered { building: None, layer: 0, open: false }` with
+    // `shown == true`.
+    use bevy::asset::AssetApp;
+    use bevy::ecs::system::SystemState;
+    let mut app = App::new();
+    app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<bevy::world_serialization::WorldAsset>()
+        .init_asset::<bevy::gltf::Gltf>();
+    let heights = Heights::built_house();
+    let buildings = buildings::Buildings::default();
+    let rules = fight::Rules::default();
+    let templates = fight::Templates::new(&[], &[]);
+    let world = app.world_mut();
+
+    for cell in [(7_u32, 5_u32), (1, 1)] {
+        let placement = Placement {
+            cell,
+            layer: 1,
+            model: "models/dummy.glb".to_owned(),
+            ..Placement::default()
+        };
+        assert_eq!(placement_level(&placement, &heights), None, "cell {cell:?}");
+        let mut state = SystemState::<(Commands, Res<AssetServer>)>::new(world);
+        let (mut commands, assets) = state.get_mut(world).expect("spawn state");
+        let made = spawn(
+            &mut commands,
+            &placement,
+            &heights,
+            &buildings,
+            &assets,
+            (
+                1,
+                &rules,
+                (&templates, &opensacred_rules::drops::Sockets::default()),
+                &[],
+            ),
+        );
+        state.apply(world);
+        let layered = world
+            .get::<buildings::Layered>(made)
+            .copied()
+            .expect("spawned NPC carries Layered");
+        assert_eq!(
+            layered,
+            buildings::Layered {
+                building: None,
+                layer: 0,
+                open: false,
+            },
+            "cell {cell:?}"
+        );
+        assert!(layered.shown(&buildings), "cell {cell:?}");
+    }
+}

@@ -213,6 +213,13 @@ impl Tables {
         self
     }
 
+    /// Marks `items` as glittering (`items.pak +0x38` bit `0x1000`), for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_glittering(mut self, items: impl IntoIterator<Item = u32>) -> Self {
+        self.glittering.extend(items);
+        self
+    }
+
     /// Marks each `item` as belonging to a set, for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_set_items(mut self, items: &[u32]) -> Self {
@@ -1600,7 +1607,11 @@ pub(crate) struct Jump(pub(crate) Entity);
 fn jump(
     mut commands: Commands,
     mut jumps: MessageReader<Jump>,
-    (heights, mut dice): (Option<Res<Heights>>, ResMut<Dice>),
+    (heights, buildings, mut dice): (
+        Option<Res<Heights>>,
+        Option<Res<crate::buildings::Buildings>>,
+        ResMut<Dice>,
+    ),
     heroes: Query<&Body>,
     mut lying: Query<(&mut Lying, &Transform)>,
 ) {
@@ -1623,15 +1634,20 @@ fn jump(
         );
         lying.resting = false;
         lying.level = level;
-        commands
-            .entity(item)
-            .remove::<models::Sinks>()
-            .insert(Flying {
-                flight,
-                level,
-                upright: drops::upright(lying.dropped.item),
-                marked: true,
-            });
+        let mut entity = commands.entity(item);
+        entity.remove::<models::Sinks>().insert(Flying {
+            flight,
+            level,
+            upright: drops::upright(lying.dropped.item),
+            marked: true,
+        });
+        if let Some(heights) = heights.as_deref() {
+            let layered = crate::buildings::Layered::at(heights, at.x, at.z, level);
+            let visibility = buildings
+                .as_deref()
+                .map_or(Visibility::Inherited, |b| layered.visibility(b));
+            entity.insert((layered, visibility));
+        }
     }
 }
 
@@ -1673,7 +1689,14 @@ fn put(
 ) -> Entity {
     let item = lying.dropped.item;
     let resting = lying.resting;
-    let mut entity = commands.spawn((transform, lying, DespawnOnExit(AppState::InGame)));
+    let at = transform.translation;
+    let level = lying.level;
+    let mut entity = commands.spawn((
+        transform,
+        lying,
+        Visibility::default(),
+        DespawnOnExit(AppState::InGame),
+    ));
     // A derived type shows its root's model and texture, the items table's entry it holds
     // (#596).
     let slot = tables.catalogue.slot(item).unwrap_or(item);
@@ -1686,7 +1709,24 @@ fn put(
             entity.insert(Retexture::load(assets, texture));
         }
     }
-    entity.id()
+    let id = entity.id();
+    // Tracks the building floor it lies on (`0x62AE90`, `0x5FBA40`; docs/re/drawing.md,
+    // "Buildings: masks and layers") so closed roofs hide items on upper floors.
+    commands.queue(move |world: &mut World| {
+        let Some(heights) = world.get_resource::<Heights>() else {
+            return;
+        };
+        let layered = crate::buildings::Layered::at(heights, at.x, at.z, level);
+        let visibility = world
+            .get_resource::<crate::buildings::Buildings>()
+            .map_or(Visibility::Inherited, |buildings| {
+                layered.visibility(buildings)
+            });
+        if let Ok(mut entity) = world.get_entity_mut(id) {
+            entity.insert((layered, visibility));
+        }
+    });
+    id
 }
 
 /// A drop as a save keeps it (#1959; the original's object manager keeps the items lying,
@@ -1807,10 +1847,7 @@ fn level_on(heights: &Heights, at: Vec3, floor: u8) -> Level {
         return None;
     }
     let cell = crate::paths::cell_of(at.x, at.z);
-    let floor = usize::from(floor);
-    heights
-        .building_on_floor(cell, floor)
-        .and_then(|building| heights.floor_level(building, floor))
+    heights.on_floor(cell, usize::from(floor))
 }
 
 /// Recovers a resting drop's layer from its saved height `at.y` when it lies on a building cell:
@@ -2121,11 +2158,11 @@ fn piles_from_hits(
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
-    (heights, crowd, passes): (
+    (heights, buildings): (
         Option<Res<Heights>>,
-        Option<Res<crowd::Crowd>>,
-        crate::hero::HeroPasses,
+        Option<Res<crate::buildings::Buildings>>,
     ),
+    (crowd, passes): (Option<Res<crowd::Crowd>>, crate::hero::HeroPasses),
     heroes: Query<(Entity, &Transform, &Body), Without<Flying>>,
     mut flying: Query<(Entity, &mut Flying, &mut Lying, &mut Transform)>,
 ) {
@@ -2184,11 +2221,16 @@ fn fly(
                 "drops: {} lies at {:.0},{:.0},{:.0}",
                 lying.dropped.item, at.x, at.y, at.z
             );
-            // At rest, it sinks under a liquid's surface ([`put`], #3065).
+            // At rest, it sinks under a liquid's surface ([`put`], #3065), and carries the
+            // building layer of its landing cell (`0x5FCCB0`, `0x62AE90`).
+            let layered = crate::buildings::Layered::at(&heights, at.x, at.z, lying.level);
+            let visibility = buildings
+                .as_deref()
+                .map_or(Visibility::Inherited, |b| layered.visibility(b));
             commands
                 .entity(entity)
                 .remove::<Flying>()
-                .insert(models::Sinks);
+                .insert((models::Sinks, layered, visibility));
         }
     }
 }
@@ -3301,5 +3343,90 @@ mod tests {
         // `DropAll = 1001` fires BEFORE killer check: even when killed by another creature, throws
         // slots 13 (1712), 12 (1200), and 1 (4001), leaving slot 0 (4002) untouched.
         assert_eq!(run(1001, true), vec![1200, 1712, 4001]);
+    }
+
+    #[test]
+    fn dropped_items_on_building_floor_carry_layered_and_toggle_visibility() {
+        // docs/re/drawing.md, "Buildings: masks and layers" (`0x62AE90`, `0x5FBA40`, `0x5FCCB0`):
+        // items dropped on floor 1 carry `Layered` and `Visibility`, hiding while the building is
+        // in state `OUTSIDE` and showing when the hero enters floor 1 (`INSIDE`).
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(Heights::built_house())
+            .init_resource::<crate::buildings::Buildings>()
+            .insert_resource(Tables::of_items(&[]))
+            .insert_resource(Dice(crate::seed::dice(1)))
+            .add_systems(Update, (fly, crate::buildings::enter).chain());
+
+        let floor1 = app
+            .world()
+            .resource::<Heights>()
+            .on_floor((5, 5), 1)
+            .expect("built_house has floor 1 at (5, 5)");
+        let at = iso::ground(5.5, 5.5);
+        let item_entity = {
+            let assets = app.world().resource::<AssetServer>().clone();
+            let mut commands = app.world_mut().commands();
+            let tables = Tables::of_items(&[]);
+            let mut dice = Dice(crate::seed::dice(1));
+            let heights = Heights::built_house();
+            drop_at(
+                &mut commands,
+                (&assets, &tables, Some(&heights), &mut dice),
+                ((5, 5), Some(floor1)),
+                Dropped {
+                    kind: Kind::Other,
+                    item: 1,
+                    level: 1,
+                    key: 0,
+                    quality: 0,
+                    amount: 1,
+                    values: None,
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+            )
+        };
+        app.world_mut().flush();
+
+        // Starts hidden while building state is OUTSIDE.
+        let layered = app
+            .world()
+            .get::<crate::buildings::Layered>(item_entity)
+            .copied()
+            .expect("dropped item has Layered");
+        assert_eq!(layered.building, Some((4, 4)));
+        assert_eq!(layered.layer, 1);
+        assert_eq!(
+            app.world().get::<Visibility>(item_entity).copied(),
+            Some(Visibility::Hidden)
+        );
+
+        // Hero standing outside keeps it hidden through `buildings::enter`.
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(iso::ground(1.5, 1.5)),
+                Body::standing(),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(item_entity).copied(),
+            Some(Visibility::Hidden)
+        );
+
+        // Hero enters floor 1: building flips to INSIDE and item becomes visible.
+        app.world_mut().entity_mut(hero).insert((
+            Transform::from_translation(at),
+            Body::standing_on(Some(floor1)),
+        ));
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(item_entity).copied(),
+            Some(Visibility::Inherited)
+        );
     }
 }
