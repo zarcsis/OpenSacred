@@ -70,7 +70,7 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         placed,
         (at, way, ridden, corpse, changed),
         health,
-        dying,
+        (dying, talk),
         (on_death, queue),
         (follows, owned, rises, marked),
     ) in standing.iter(world)
@@ -79,8 +79,13 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         let Some(level) = level_of(way, ridden, corpse) else {
             continue;
         };
-        let stood =
-            stood_of((at, level), health, dying, heights).map(|stood| Stood { marked, ..stood });
+        let stood = stood_of(
+            (at, level),
+            health,
+            (dying, body_held(talk, corpse)),
+            heights,
+        )
+        .map(|stood| Stood { marked, ..stood });
         // A kept one leaves the death's functions it still has, as [`keep`] notes them, and the
         // scripts' mark to rise again as a hero's strike may have cleared it or Sharifa taken it
         // (`fight::marked_after`, #3294).
@@ -158,8 +163,9 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
 }
 
 /// The `Enter` creatures of the sectors in `world`, by their placements, as a save keeps them
-/// (#3761): where each living one stands, or its body lies that its dialogue holds, and none for
-/// each that is not in the world, killed; a follower goes with the hero.
+/// (#3761): where each living one stands, or its body lies that its dialogue or `undead::LIES_ON`
+/// holds ([`body_held`]), and none for each that is not in the world, killed; a follower goes
+/// with the hero.
 pub(super) fn entered_of(world: &mut bevy::prelude::World) -> Vec<(usize, Option<Stood>)> {
     let mut made = world.query_filtered::<(
         &PlacementIndex,
@@ -189,10 +195,17 @@ pub(super) fn entered_of(world: &mut bevy::prelude::World) -> Vec<(usize, Option
                 .is_some_and(|placement| placement.made.0 && !placement.object)
         })
         .map(
-            |(index, (at, way, ridden, corpse, changed), health, (dying, held, marked))| {
+            |(index, (at, way, ridden, corpse, changed), health, (dying, talk, marked))| {
                 let way = way.or_else(|| changed.map(crate::spells::Changed::way));
                 let stood = level_of(way, ridden, corpse)
-                    .and_then(|level| stood_of((at, level), health, (dying, held), heights))
+                    .and_then(|level| {
+                        stood_of(
+                            (at, level),
+                            health,
+                            (dying, body_held(talk, corpse)),
+                            heights,
+                        )
+                    })
                     .map(|stood| Stood { marked, ..stood });
                 (index.0, stood)
             },
@@ -485,8 +498,8 @@ pub struct SavedBody {
 
 /// The dead creatures' bodies in `world` as a save keeps them (#3762): every named one that lies
 /// or dies, but a follower's, which goes with the hero ([`following`]), and a kept placement's
-/// whose dialogue holds it, which its sector keeps ([`Kept`], #2457); a dying one lies as its
-/// fall will end.
+/// held by its dialogue or `undead::LIES_ON` ([`body_held`]), which its sector keeps ([`Kept`],
+/// #2457); a dying one lies as its fall will end.
 pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
     let mut dead = world.query_filtered::<(
         Entity,
@@ -506,7 +519,9 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
         (mind, way, talk),
     ) in dead.iter(world)
     {
-        if named.is_none() || (talk && placed.is_some_and(|placed| placed.kept().is_some())) {
+        if named.is_none()
+            || (body_held(talk, corpse) && placed.is_some_and(|placed| placed.kept().is_some()))
+        {
             continue;
         }
         let Some(mind) = stashed.map(|stashed| &stashed.mind).or(mind) else {

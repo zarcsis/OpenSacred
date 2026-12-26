@@ -152,6 +152,10 @@ pub struct Saved {
     /// none in a save that kept none.
     #[serde(default, serialize_with = "crate::saves::sorted::map")]
     pub near: HashMap<u16, (u32, fight::Played)>,
+    /// The sectors whose one-shot `FillRegion` slices have already run ([`Npcs::region_filled`]),
+    /// none in a save that kept none.
+    #[serde(default, serialize_with = "crate::saves::sorted::set")]
+    pub region_filled: HashSet<(u32, u32)>,
 }
 
 /// Where a record ran: in a sector's `Enter`, whose creatures and objects are made again at each

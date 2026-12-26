@@ -332,6 +332,7 @@ impl Npcs {
             emptied: self.emptied.clone(),
             laid: self.laid.clone(),
             near: self.near.clone(),
+            region_filled: self.region_filled.clone(),
         }
     }
 
@@ -341,7 +342,8 @@ impl Npcs {
     /// objects' triggers, icons, states, groups and moves), none in the world yet, their
     /// creatures placed as their sectors come in (`area` the area of a sector); then the triggers
     /// open, marked and locked, the quests' items taken and the containers emptied as they stood,
-    /// and the levels that the lying items were made at (#1125).
+    /// the levels that the lying items were made at (#1125), the regions entered, and the sectors
+    /// whose one-shot `FillRegion` slices already ran.
     pub fn resume(&mut self, saved: Saved, area: impl Fn((u32, u32)) -> Option<u8>) {
         for records in &saved.records {
             let born = match self.add(records, &area) {
@@ -369,6 +371,7 @@ impl Npcs {
         self.emptied = saved.emptied;
         self.laid = saved.laid;
         self.near = saved.near;
+        self.region_filled = saved.region_filled;
     }
 
     /// Puts back what the sectors of a loaded save kept of their creatures (#1959), on the
@@ -560,15 +563,33 @@ impl Npcs {
                 && name != HERO
                 && let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y))
             {
-                for (index, placement) in self.placements.iter_mut().enumerate() {
-                    if placement.name.as_ref() == Some(&name) && !self.kept.out.contains(&index) {
-                        placement.cell = (x, y);
-                        placement.layer = layer;
-                        if let Some(degrees) = heading {
-                            placement.heading = f32::from(degrees);
-                        }
-                        self.left.remove(&index);
+                let side = u32::try_from(SIDE).unwrap_or(64);
+                let to = (x / side, y / side);
+                let indices: Vec<usize> = self
+                    .placements
+                    .iter()
+                    .enumerate()
+                    .filter(|&(index, placement)| {
+                        placement.name.as_ref() == Some(&name) && !self.kept.out.contains(&index)
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
+                for index in indices {
+                    let placement = &mut self.placements[index];
+                    placement.cell = (x, y);
+                    placement.layer = layer;
+                    if let Some(degrees) = heading {
+                        placement.heading = f32::from(degrees);
                     }
+                    self.left.remove(&index);
+                    if let Some(Some(stood)) = self.kept.went.get_mut(&index) {
+                        stood.cell = (x, y);
+                        stood.layer = layer;
+                        if let Some(degrees) = heading {
+                            stood.heading = f32::from(degrees);
+                        }
+                    }
+                    self.file_under(index, to);
                 }
             }
             moves.push(Moved {

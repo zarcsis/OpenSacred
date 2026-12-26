@@ -334,11 +334,11 @@ pub(super) fn stood_kept(placed: &Placed, stood: Option<Stood>) -> Option<Stood>
 }
 
 /// Notes what a placed creature leaves as it goes with its sector, or with the game (#329): a
-/// kept one's place, floor and health, or where its body lies that its dialogue holds (#2457),
-/// or that it was killed, the death's functions it still has (#656), the scripts' mark to rise
-/// again as the play left it, and the steps of its script queue and what it did ([`leave`]),
-/// which it takes again as it comes back, as a save keeps them (#5300, #5293); a fill's living
-/// one, with its sector.
+/// kept one's place, floor and health, or where its body lies that its dialogue or the kept-body
+/// bit (`undead::LIES_ON`, `0x4956D2`–`0x4956F1`) holds (#2457), or that it was killed, the
+/// death's functions it still has (#656), the scripts' mark to rise again as the play left it,
+/// and the steps of its script queue and what it did ([`leave`]), which it takes again as it
+/// comes back, as a save keeps them (#5300, #5293); a fill's living one, with its sector.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -368,7 +368,7 @@ pub(super) fn keep(
             transform,
             (way, ridden, corpse, changed),
             health,
-            dying,
+            (dying, talk),
             (on_death, queue),
             (remade, marked, rises),
         )),
@@ -402,8 +402,13 @@ pub(super) fn keep(
     }
     let stood = stood_kept(
         placed,
-        stood_of((transform, level), health, dying, heights.as_deref())
-            .map(|stood| Stood { marked, ..stood }),
+        stood_of(
+            (transform, level),
+            health,
+            (dying, body_held(talk, corpse)),
+            heights.as_deref(),
+        )
+        .map(|stood| Stood { marked, ..stood }),
     );
     // Its queue's steps and what it did, which the original's spared object keeps off the timer
     // and takes up at its sector's return (docs/re/movement.md, "The active sectors"): a quest's
@@ -523,9 +528,16 @@ pub(crate) fn level_of(
         .or_else(|| corpse.map(|corpse| corpse.level))
 }
 
+/// Whether a dead creature's body is held by a dialogue or the kept-body bit (`+0x1F4` bit
+/// `0x2000`, `0x4956D2`–`0x4956F1`; docs/re/ai.md, "The kept body's bit"; docs/re/spawning.md,
+/// "The sectors' functions").
+pub(super) fn body_held(talk: bool, corpse: Option<&Corpse>) -> bool {
+    talk || corpse.is_some_and(|corpse| corpse.flags & opensacred_rules::undead::LIES_ON != 0)
+}
+
 /// Where a creature at `transform` on `level` stands as it goes, on its floor with its `health`;
-/// none once killed or dying, but a dead one's body that its dialogue holds (`dying` with a
-/// dialogue: the dying action's hold, `0x53ECA0`; #2457), which lies there with no health
+/// none once killed or dying, but a dead one's body held by a dialogue or `undead::LIES_ON`
+/// (`0x53ECA0`, `0x4956D2`–`0x4956F1`; [`body_held`], #2457), which lies there with no health
 /// ([`Stood::lies`]).
 pub(super) fn stood_of(
     (transform, level): (&Transform, Level),
