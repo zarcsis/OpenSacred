@@ -26,6 +26,9 @@ pub struct Templates {
     /// `Balance.bin`'s `MinLevelFactor` (`0xAD55AC`, default `0.8`), which sets the item maker's
     /// level cap (`216 / MinLevelFactor`) and word-39 floor (`0x5D5080`).
     pub(super) min_level_factor: f32,
+    /// Item slots of category 16 (books/scrolls) or 28 (runes), which `0x5D5080` step 2 leaves
+    /// unchanged even when a template exists for them.
+    pub(super) unmade: std::collections::HashSet<u32>,
 }
 
 impl Default for Templates {
@@ -38,6 +41,7 @@ impl Default for Templates {
             records: HashMap::new(),
             spawn: [25.0, 275.0],
             min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
+            unmade: std::collections::HashSet::new(),
         }
     }
 }
@@ -118,7 +122,20 @@ impl Templates {
             records,
             spawn: [25.0, 275.0],
             min_level_factor: crate::equipment::MIN_LEVEL_FACTOR,
+            unmade: std::collections::HashSet::new(),
         }
+    }
+
+    /// Marks item types of category 16 (books/scrolls) and 28 (runes) from `items.pak` so
+    /// [`Self::make`] and [`Self::make_or_kept`] leave them unchanged (`0x5D5080` step 2).
+    #[must_use]
+    pub fn with_items(mut self, items: &[opensacred_data::tables::Item]) -> Self {
+        self.unmade = items
+            .iter()
+            .filter(|item| matches!(item.words_14[6].to_le_bytes()[2], 16 | 28))
+            .map(|item| item.slot)
+            .collect();
+        self
     }
 
     /// The templates with the effects' records of `balance`, which the magic bonus holds its
@@ -407,8 +424,10 @@ impl Templates {
         damage_kind: u8,
         rng: &mut D,
     ) -> Option<ItemValues> {
-        // Not followed (#6411): 0x5D5080 step 2 leaves category 16 (books/scrolls) and 28 (runes)
-        // unchanged.
+        // `0x5D5080` step 2 leaves category 16 (books/scrolls) and 28 (runes) unchanged.
+        if self.unmade.contains(&item) || self.unmade.contains(&self.resolved(item)) {
+            return None;
+        }
         let words = self.of(item)?;
         if words[38] == 29 {
             return None;

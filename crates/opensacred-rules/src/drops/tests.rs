@@ -3759,3 +3759,34 @@ fn catalogue_choose_compares_template_word_40_unsigned() {
         Some(1714)
     );
 }
+
+#[test]
+fn rules_drop_all_reads_balance_and_rolls_below_threshold() {
+    use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
+
+    // Shipped default `DropAll = 0` never triggers even when `R(0, 1000)` returns 0.
+    let default_rules = Rules::default();
+    assert!(!default_rules.drop_all(&mut script(&[0])));
+
+    let with_drop_all = |value: i32| {
+        let mut balance = Balance::default();
+        balance.variables.push(BalanceVariable {
+            name: "DropAll".into(),
+            offset: 0,
+            value: BalanceValue::I32(value),
+        });
+        Rules::of(Some(&balance))
+    };
+
+    let half = with_drop_all(500);
+    assert!(half.drop_all(&mut script(&[499])));
+    assert!(!half.drop_all(&mut script(&[500])));
+    assert!(!half.drop_all(&mut script(&[1000])));
+
+    let thousand = with_drop_all(1000);
+    assert!(thousand.drop_all(&mut script(&[999])));
+    assert!(!thousand.drop_all(&mut script(&[1000])));
+
+    let always = with_drop_all(1001);
+    assert!(always.drop_all(&mut script(&[1000])));
+}

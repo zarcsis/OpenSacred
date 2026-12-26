@@ -49,6 +49,10 @@ const BESIDE: f32 = 25.0;
 const PICK_STOP: f32 = 50.0;
 /// A hero's reach of an item it takes (`0x53A170`: 100 for an id up to 16).
 const REACH: f32 = 100.0;
+/// A non-hero creature's reach of an item it takes (`0x53A170`: 200 for an id above 16).
+const NPC_REACH: f32 = 200.0;
+/// Category 14 (`0x558080` branch 8), skipped by creatures without an inventory entry.
+const CATEGORY_14: u8 = 14;
 /// The sounds of the items taken (docs/re/sound.md, "Items, gold and levels"): gold
 /// (`GOLD01`), an item into the pack (`PICKUP01`) and a quest's item (`UI_QUESTBOOK_WRITING`);
 /// an item put on in a hand or a slot sounds its category's put (`held::put_sound`).
@@ -81,9 +85,22 @@ pub(crate) fn gold_sound() -> sfx::Play {
     }
 }
 
-/// The item that the hero was sent to by a click, which it takes as it stands near.
+/// The item that a creature was sent to take, which it picks up once it stands near.
 #[derive(Component)]
 pub struct Picks(Entity);
+
+/// A queued AI state-1 target (`+0x138` with `+0x13C == 1234`, `0x53A170`; docs/re/items.md,
+/// "The take"): when a mounted hero clicks an item with `PICKUPANIM` on, it dismounts first with
+/// the item queued and its horse saved in `then`, then picks up the item and hands the horse back
+/// to state 1 when the pick-up clip ends.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct QueuedTarget {
+    /// The target handed back to state 1 next (`+0x138`).
+    pub(crate) target: Entity,
+    /// While waiting for dismount to end, the horse that becomes [`Self::target`] once the queued
+    /// item's pick-up starts.
+    pub(crate) then: Option<Entity>,
+}
 
 impl Picks {
     /// The hero sent to take `item`, for the other modules' tests.
@@ -897,13 +914,16 @@ pub(crate) fn pick(
     mut commands: Commands,
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
-    (aim, heights, buildings): (
-        Res<Aim>,
+    (aim, settings): (Res<Aim>, Option<Res<crate::settings::Settings>>),
+    (heights, buildings): (
         Option<Res<Heights>>,
         Option<Res<crate::buildings::Buildings>>,
     ),
     items: Query<(&GlobalTransform, &Lying)>,
-    mut heroes: Query<(Entity, &mut Body), Without<crate::hero::Deaf>>,
+    mut heroes: Query<
+        (Entity, &mut Body, Option<&crate::riding::Seat>),
+        Without<crate::hero::Deaf>,
+    >,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;
@@ -917,8 +937,10 @@ pub(crate) fn pick(
     }
     // Any press ends the order, a pick-up under way with it: its clip given up, the item left
     // lying where the clip had not reached its half; and the collecting.
-    for (hero, _) in &heroes {
-        commands.entity(hero).remove::<(Picks, Picking, Collects)>();
+    for (hero, ..) in &heroes {
+        commands
+            .entity(hero)
+            .remove::<(Picks, Picking, Collects, QueuedTarget)>();
     }
     if pointer.0.is_none() || aim.0 {
         return;
@@ -930,10 +952,104 @@ pub(crate) fn pick(
         return;
     };
     let target_level = walk_level(heights.as_deref(), buildings.as_deref(), at, item_level);
-    for (hero, mut body) in &mut heroes {
+    for (hero, mut body, seat) in &mut heroes {
+        if let Some(crate::riding::Seat::Riding { horse, .. }) = seat
+            && animated(settings.as_deref())
+        {
+            let horse = *horse;
+            debug!("pickup: mounted hero dismounts from {horse} to take {item}");
+            commands.queue(move |world: &mut World| {
+                crate::riding::get_off(world, hero, (true, true));
+            });
+            commands
+                .entity(hero)
+                .remove::<Opens>()
+                .insert(QueuedTarget {
+                    target: item,
+                    then: Some(horse),
+                });
+            continue;
+        }
         debug!("pickup: the hero goes to take {item}");
         body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
         commands.entity(hero).remove::<Opens>().insert(Picks(item));
+    }
+}
+
+/// After a mounted hero finishes dismounting for a queued pick-up (`0x53A170`), sends the hero to
+/// the queued item and moves its horse into [`QueuedTarget::target`] so [`picking`] hands the
+/// horse back to state 1 at the clip's end.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub(crate) fn resume_queued(
+    mut commands: Commands,
+    (heights, buildings): (
+        Option<Res<Heights>>,
+        Option<Res<crate::buildings::Buildings>>,
+    ),
+    items: Query<(&GlobalTransform, &Lying)>,
+    mut heroes: Query<
+        (
+            Entity,
+            &mut Body,
+            &mut QueuedTarget,
+            Option<&crate::riding::Seat>,
+        ),
+        (Without<Picks>, Without<Picking>),
+    >,
+) {
+    for (hero, mut body, mut queued, seat) in &mut heroes {
+        let Some(next) = queued.then else {
+            continue;
+        };
+        if seat.is_some() {
+            continue;
+        }
+        let item = queued.target;
+        let Ok((at, lying)) = items.get(item) else {
+            commands.entity(hero).remove::<QueuedTarget>();
+            continue;
+        };
+        let at = at.translation();
+        let target_level = walk_level(heights.as_deref(), buildings.as_deref(), at, lying.level);
+        debug!("pickup: dismount finished; the hero goes to take {item}");
+        body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
+        queued.target = next;
+        queued.then = None;
+        commands.entity(hero).insert(Picks(item));
+    }
+}
+
+/// Hands a queued state-1 target (`+0x138` with `+0x13C == 1234`, `0x53A170`) back to AI state 1
+/// when a pick-up finishes: remounts a living un-ridden horse (`riding::ride`), or walks to a
+/// lying item (`Picks`); goes idle when the target is gone.
+fn hand_to_state_one(world: &mut World, hero: Entity, target: Entity) {
+    let is_horse = world.get::<crate::riding::Horse>(target).is_some()
+        && world.get::<crate::npcs::Dies>(target).is_none()
+        && world.get::<crate::riding::Ridden>(target).is_none();
+    if is_horse {
+        let _ = crate::riding::ride(world, Some(target));
+        return;
+    }
+    if let Some(item_level) = world.get::<Lying>(target).map(|lying| lying.level)
+        && let Some(at) = world
+            .get::<GlobalTransform>(target)
+            .map(GlobalTransform::translation)
+    {
+        let target_level = walk_level(
+            world.get_resource::<Heights>(),
+            world.get_resource::<crate::buildings::Buildings>(),
+            at,
+            item_level,
+        );
+        if let Some(mut body) = world.get_mut::<Body>(hero) {
+            body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
+        }
+        if let Ok(mut entity) = world.get_entity_mut(hero) {
+            entity.insert(Picks(target));
+        }
     }
 }
 
@@ -967,7 +1083,7 @@ pub fn take_nearest(world: &mut World) -> Result<String, String> {
     body.send_onto(at + Vec3::new(BESIDE, 0.0, BESIDE), target_level);
     world
         .entity_mut(hero)
-        .remove::<(Opens, Collects)>()
+        .remove::<(Opens, Collects, QueuedTarget)>()
         .insert(Picks(item));
     Ok(format!(
         "the hero goes to take {:?} {} x{}, {:.0} away",
@@ -1448,19 +1564,20 @@ pub(crate) fn take(
         &mut Transform,
         &mut Body,
         &Picks,
+        Option<&QueuedTarget>,
         Option<&fight::Combat>,
         Option<&fight::Frenzy>,
         Option<&crate::effects::Effects>,
     )>,
 ) {
     let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
-    // Not followed (#6424): non-hero creatures in state 1 sub-state 3 or state 12 equip items via
-    // 0x54ACC0/sdk_EQUIP, and creatures with id >= 32 in 0x558080 can take gold or equip into a
-    // hand/slot.
-    for (hero, mut transform, mut body, picks, combat, frenzy, effects) in &mut heroes {
+    for (hero, mut transform, mut body, picks, queued, combat, frenzy, effects) in &mut heroes {
         let Ok(at) = places.get(picks.0) else {
             if body.target().is_none() && !body.ordered() {
-                taking.commands.entity(hero).remove::<Picks>();
+                taking
+                    .commands
+                    .entity(hero)
+                    .remove::<(Picks, QueuedTarget)>();
             }
             continue;
         };
@@ -1485,6 +1602,7 @@ pub(crate) fn take(
             })
         {
             debug!("pickup: the hero cannot reach {}", picks.0);
+            taking.commands.entity(hero).remove::<QueuedTarget>();
             continue;
         }
         // It turns to the item and plays its pick-up, taking the item at the clip's half
@@ -1504,6 +1622,256 @@ pub(crate) fn take(
             continue;
         }
         taking.take(picks.0, (hero, level));
+        if let Some(queued) = queued.filter(|queued| queued.then.is_none()) {
+            let target = queued.target;
+            taking.commands.entity(hero).remove::<QueuedTarget>();
+            taking
+                .commands
+                .queue(move |world: &mut World| hand_to_state_one(world, hero, target));
+        }
+    }
+}
+
+/// Equips `item` directly onto a non-hero creature (`0x54ACC0`, `sdk_EQUIP`; docs/re/items.md,
+/// "The take"), despawning the ground item without `0x558080`, clips, or floating lines; returns
+/// the [`crate::npcs::Rearms`] change when the item fit an equipment hand or slot.
+fn equip_npc_item(
+    commands: &mut Commands,
+    tables: &crate::drops::Tables,
+    (item, dropped): (Entity, &Dropped),
+    occupied: &mut (bool, bool),
+) -> Option<crate::npcs::Rearms> {
+    let category = tables.category(dropped.item);
+    let kind = Some(tables.weapon_kind(dropped.item));
+    let values = Some(tables.values(dropped));
+    let rearms =
+        crate::npcs::Rearms::equip_picked(dropped.item, category, kind, values, *occupied)?;
+    if category == WEAPON || category == 13 {
+        let prefers_left = category == 13
+            || TORCHES.contains(&dropped.item)
+            || matches!(kind, Some(BOW | CROSSBOW));
+        if prefers_left {
+            occupied.0 = true;
+        } else if !occupied.1 {
+            occupied.1 = true;
+        } else if !occupied.0 {
+            occupied.0 = true;
+        } else {
+            occupied.1 = true;
+        }
+    }
+    commands.entity(item).despawn();
+    Some(rearms)
+}
+
+/// Non-hero creatures standing after walking to a target item (AI state 1 sub-state 3, `0x53A170`;
+/// docs/re/items.md, "The take"): within [`NPC_REACH`] (200, no straight-line check), equips the
+/// item directly via `0x54ACC0` / `sdk_EQUIP` without playing a clip or posting a rising line.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub(crate) fn take_npcs(
+    mut commands: Commands,
+    tables: Option<Res<crate::drops::Tables>>,
+    items: Query<(&GlobalTransform, &Lying)>,
+    mut npcs: Query<
+        (
+            Entity,
+            &mut Transform,
+            &crate::npcs::Arms,
+            Option<&crate::npcs::Walk>,
+            &Picks,
+        ),
+        (Without<Body>, Without<crate::npcs::Dies>),
+    >,
+) {
+    let Some(tables) = tables else {
+        return;
+    };
+    for (npc, mut transform, arms, walk, picks) in &mut npcs {
+        if walk.is_some() {
+            continue;
+        }
+        commands.entity(npc).remove::<Picks>();
+        let Ok((at, lying)) = items.get(picks.0) else {
+            continue;
+        };
+        let (here, at) = (transform.translation, at.translation());
+        if !takes_within(here, at, NPC_REACH) {
+            continue;
+        }
+        transform.rotation = hero::facing((at - here).with_y(0.0));
+        let mut occupied = (arms.left().is_some(), arms.right().is_some());
+        if let Some(rearms) = equip_npc_item(
+            &mut commands,
+            &tables,
+            (picks.0, &lying.dropped),
+            &mut occupied,
+        ) {
+            commands.entity(npc).insert(rearms);
+        }
+    }
+}
+
+/// Outcome of `cCreature::pickupItem` (`0x558080`) for a creature without an inventory entry
+/// (`id >= 32`; docs/re/items.md, "What becomes of the item (`0x558080`)").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoInventoryOutcome {
+    /// Took a gold pile into the creature's purse (`0x57FD80`).
+    Gold(u32),
+    /// Equipped a usable item into an empty hand or class slot (hero-type creature).
+    Equipped,
+    /// Left a `SetOnCollect`, quest, element-stone, or category-14 item on the ground.
+    LeftOnGround,
+    /// Had no inventory entry to hold the item: jumped it where it lies (`0x5592B0`).
+    Jumped,
+}
+
+/// A creature's gold purse when it has no player inventory entry (`id >= 32`, stats word `+0x46`,
+/// `0x57FD80`).
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Purse(pub u32);
+
+/// Delivers `cCreature::pickupItem` (`0x558080`) for a non-hero creature without an inventory
+/// entry (`id >= 32`, docs/re/items.md, "What becomes of the item (`0x558080`)").
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NpcPickup {
+    pub creature: Entity,
+    pub item: Entity,
+}
+
+/// Runs `cCreature::pickupItem` (`0x558080`) for a creature without an inventory entry
+/// (`id >= 32`): takes gold into `gold` (clamped to [`MOST_GOLD`]), equips a usable item into an
+/// empty hand or class slot when the creature is of a hero's class (`1..=9`), leaves
+/// `SetOnCollect`, quest, element-stone, and category-14 items on the ground, and jumps any other
+/// item (`drops::Jump`).
+pub(crate) fn take_no_inventory(
+    commands: &mut Commands,
+    jumps: &mut MessageWriter<crate::drops::Jump>,
+    (tables, rules, wanted): (
+        &crate::drops::Tables,
+        &opensacred_rules::fight::Rules,
+        Option<&Wanted>,
+    ),
+    (npc, arms, level, gold, formed): (Entity, &crate::npcs::Arms, u32, &mut u32, bool),
+    (item, lying, quest, counted): (Entity, &Lying, bool, bool),
+) -> NoInventoryOutcome {
+    let dropped = &lying.dropped;
+    // Branch 1: `SetOnCollect` requires an inventory entry; an inventoryless creature skips it.
+    if !counted && wanted.is_some_and(|wanted| wanted.wants(dropped.item)) {
+        return NoInventoryOutcome::LeftOnGround;
+    }
+    commands.entity(item).insert(Counted);
+    let category = tables.category(dropped.item);
+    // Branches 2 & 8: quest items, element stones, and category 14 require an inventory entry.
+    if quest || tables.is_element_stone(dropped.item) || category == CATEGORY_14 {
+        return NoInventoryOutcome::LeftOnGround;
+    }
+    // Branch 4: gold (`0x57FD80`), held below `0x7FFF_FFFF`.
+    if dropped.kind == Kind::Gold {
+        let next = i64::from(*gold).saturating_add(i64::from(dropped.amount));
+        *gold = u32::try_from(next.clamp(0, MOST_GOLD)).unwrap_or(*gold);
+        commands.entity(item).despawn();
+        return NoInventoryOutcome::Gold(dropped.amount);
+    }
+    // Branch 5: hero-type creatures (`1..=9`, `0x426650`) may equip usable items into an empty hand
+    // or class slot when not transformed (`+0x200` lacks `0x600000`).
+    let creature = arms.creature_id();
+    if !formed && (1..=9).contains(&creature) {
+        let skills = arms.skills(level);
+        let wearer = opensacred_rules::equipment::Wearer {
+            creature,
+            level,
+            attributes: None,
+            skills: Some(&skills),
+        };
+        let asks = tables.asks(dropped, rules);
+        let values = Some(tables.values(dropped));
+        if asks.category == WEAPON {
+            let hands_empty = arms.left().is_none() && arms.right().is_none();
+            if hands_empty && opensacred_rules::equipment::may_use(&wearer, &asks) {
+                let left = TORCHES.contains(&asks.item) || matches!(asks.kind, BOW | CROSSBOW);
+                commands.entity(npc).insert(crate::npcs::Rearms::equip_hand(
+                    dropped.item,
+                    left,
+                    values,
+                ));
+                commands.entity(item).despawn();
+                return NoInventoryOutcome::Equipped;
+            }
+        } else if opensacred_rules::equipment::slot_on_pickup(&wearer, &asks, |slot| {
+            !arms.wears_in_slot(slot)
+        })
+        .is_some()
+        {
+            commands.entity(npc).insert(crate::npcs::Rearms::equip_worn(
+                dropped.item,
+                asks.category,
+                values,
+            ));
+            commands.entity(item).despawn();
+            return NoInventoryOutcome::Equipped;
+        }
+    }
+    // Branch 10: no inventory entry — item jumps where it lies (`0x5592B0`).
+    jumps.write(crate::drops::Jump(item));
+    NoInventoryOutcome::Jumped
+}
+
+/// Handles [`NpcPickup`] messages for non-hero creatures without an inventory entry (`id >= 32`),
+/// routing each through [`take_no_inventory`].
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
+fn npc_pickup(
+    mut commands: Commands,
+    mut messages: MessageReader<NpcPickup>,
+    mut jumps: MessageWriter<crate::drops::Jump>,
+    (tables, rules, wanted): (
+        Option<Res<crate::drops::Tables>>,
+        Option<Res<crate::fight::Rules>>,
+        Option<Res<Wanted>>,
+    ),
+    items: Query<(&Lying, Has<QuestItem>, Has<Counted>)>,
+    mut npcs: Query<
+        (
+            &crate::npcs::Arms,
+            &crate::ai::Mind,
+            Option<&mut Purse>,
+            Option<&crate::effects::Effects>,
+        ),
+        (Without<Body>, Without<crate::npcs::Dies>),
+    >,
+) {
+    let (Some(tables), Some(rules)) = (tables, rules) else {
+        messages.clear();
+        return;
+    };
+    for &NpcPickup { creature, item } in messages.read() {
+        let Ok((arms, mind, mut purse, effects)) = npcs.get_mut(creature) else {
+            continue;
+        };
+        let Ok((lying, quest, counted)) = items.get(item) else {
+            continue;
+        };
+        let formed = effects.is_some_and(|effects| {
+            effects.holds(opensacred_rules::arts::BFG)
+                || effects.holds(opensacred_rules::arts::RAILGUN)
+        });
+        let mut fallback = 0_u32;
+        let gold = purse
+            .as_deref_mut()
+            .map_or(&mut fallback, |purse| &mut purse.0);
+        let outcome = take_no_inventory(
+            &mut commands,
+            &mut jumps,
+            (&tables, &rules, wanted.as_deref()),
+            (creature, arms, mind.level, gold, formed),
+            (item, lying, quest, counted),
+        );
+        debug!("pickup: inventoryless {creature} on {item}: {outcome:?}");
     }
 }
 
@@ -1618,16 +1986,19 @@ pub(crate) fn picking(
     mut taking: Taking,
     clips: Option<Res<hero::Clips>>,
     players: Query<(&AnimationPlayer, &AnimationTransitions)>,
-    mut heroes: Query<(Entity, &mut Picking, Option<&Body>)>,
+    mut heroes: Query<(Entity, &mut Picking, Option<&Body>, Option<&QueuedTarget>)>,
 ) {
-    for (hero, mut picking, body) in &mut heroes {
+    for (hero, mut picking, body, queued) in &mut heroes {
         let active = clips
             .as_deref()
             .and_then(|clips| clips.player)
             .and_then(|player| players.get(player).ok())
             .and_then(|(player, transitions)| playing(player, transitions, picking.node));
         let Some((time, finished)) = active else {
-            taking.commands.entity(hero).remove::<Picking>();
+            taking
+                .commands
+                .entity(hero)
+                .remove::<(Picking, QueuedTarget)>();
             continue;
         };
         if !picking.taken && time >= picking.length / 2.0 {
@@ -1635,9 +2006,16 @@ pub(crate) fn picking(
             taking.take(picking.item, (hero, body.and_then(Body::level)));
         }
         if finished {
-            // Not followed (#6423): at the pick-up clip's end, 0x53A170 hands a queued target at
-            // +0x138 (with +0x13C == 1234) to AI state 1.
-            taking.commands.entity(hero).remove::<Picking>();
+            taking
+                .commands
+                .entity(hero)
+                .remove::<(Picking, QueuedTarget)>();
+            if let Some(queued) = queued.filter(|queued| queued.then.is_none()) {
+                let target = queued.target;
+                taking
+                    .commands
+                    .queue(move |world: &mut World| hand_to_state_one(world, hero, target));
+            }
         }
     }
 }
@@ -1700,7 +2078,7 @@ fn send_collecting(
         info!("pickup: the hero collects the items about it");
         commands
             .entity(hero)
-            .remove::<(Picks, Picking, Opens)>()
+            .remove::<(Picks, Picking, Opens, QueuedTarget)>()
             .insert(Collects(Collecting::Seeking));
     }
 }
@@ -1719,7 +2097,7 @@ pub fn start_collecting(world: &mut World) -> Result<String, String> {
     }
     world
         .entity_mut(hero)
-        .remove::<(Picks, Picking, Opens)>()
+        .remove::<(Picks, Picking, Opens, QueuedTarget)>()
         .insert(Collects(Collecting::Seeking));
     Ok("the hero collects the items about it".into())
 }
@@ -1945,10 +2323,136 @@ fn take_about(
     !about.is_empty()
 }
 
+/// Steps each collecting non-hero creature on (AI state 12, `0x4EC560`, `Without<Body>`;
+/// docs/re/items.md, "The automatic pick-up (the AI's state 12)"): searches square rings out to
+/// [`COLLECTS_WITHIN`] on its layer for equippable items, walks within [`COLLECT_STOP`], and
+/// equips every equippable item on the 3 × 3 cells about it directly via `0x54ACC0` / `sdk_EQUIP`
+/// with no clip or rising line.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub(crate) fn collect_npcs(
+    mut commands: Commands,
+    (heights, tables): (Res<Heights>, Option<Res<crate::drops::Tables>>),
+    lying: Query<(Entity, &GlobalTransform, &Lying, Option<&Flying>)>,
+    mut npcs: Query<
+        (
+            Entity,
+            &Transform,
+            &crate::ai::Mind,
+            &crate::npcs::Arms,
+            Option<&crate::crowd::InTheWay>,
+            Option<&crate::npcs::Walk>,
+            &mut Collects,
+            Has<crate::npcs::Dies>,
+        ),
+        Without<Body>,
+    >,
+) {
+    let Some(tables) = tables else {
+        return;
+    };
+    for (npc, transform, mind, arms, way, walk, mut collects, dying) in &mut npcs {
+        if dying {
+            commands.entity(npc).remove::<Collects>();
+            continue;
+        }
+        let here = transform.translation;
+        let level = way.and_then(|way| way.level);
+        let occupied = (arms.left().is_some(), arms.right().is_some());
+        let equippable = |dropped: &Dropped| {
+            crate::npcs::Rearms::equip_picked(
+                dropped.item,
+                tables.category(dropped.item),
+                Some(tables.weapon_kind(dropped.item)),
+                None,
+                occupied,
+            )
+            .is_some()
+        };
+        let on_layer_items = || {
+            lying
+                .iter()
+                .map(|(item, at, lying, flying)| (item, at.translation(), lying, flying))
+                .filter(|&(_, at, _, flying)| {
+                    on_layer(&heights, level, at, flying.map(Flying::level))
+                })
+                .map(|(item, at, lying, _)| (item, at, lying))
+                .collect::<Vec<_>>()
+        };
+        match collects.0 {
+            Collecting::Seeking => match next_item(
+                here,
+                on_layer_items()
+                    .into_iter()
+                    .filter(|(_, _, lying)| equippable(&lying.dropped))
+                    .map(|(item, at, _)| (item, at)),
+            ) {
+                Some((item, at)) => {
+                    commands
+                        .entity(npc)
+                        .insert(crate::npcs::Walk::to(at, level, mind.speed).within(COLLECT_STOP));
+                    collects.0 = Collecting::Walking(item);
+                }
+                None => {
+                    commands.entity(npc).remove::<Collects>();
+                }
+            },
+            Collecting::Walking(item) => {
+                let Ok((at, ..)) = lying.get(item).map(|(_, at, ..)| (at.translation(),)) else {
+                    collects.0 = Collecting::Seeking;
+                    continue;
+                };
+                if (at - here).xz().length() <= COLLECT_STOP {
+                    commands.entity(npc).remove::<crate::npcs::Walk>();
+                } else if walk.is_some() {
+                    continue;
+                }
+                let centre = paths::cell_of(here.x, here.z);
+                let mut hands = occupied;
+                let mut pending: Option<crate::npcs::Rearms> = None;
+                for (nearby, at, lying) in on_layer_items() {
+                    let cell = paths::cell_of(at.x, at.z);
+                    if (cell.0 - centre.0).abs() <= 1
+                        && (cell.1 - centre.1).abs() <= 1
+                        && let Some(rearms) = equip_npc_item(
+                            &mut commands,
+                            &tables,
+                            (nearby, &lying.dropped),
+                            &mut hands,
+                        )
+                    {
+                        match &mut pending {
+                            Some(merged) => merged.merge(rearms),
+                            None => pending = Some(rearms),
+                        }
+                    }
+                }
+                if let Some(rearms) = pending {
+                    commands.entity(npc).insert(rearms);
+                    collects.0 = Collecting::Seeking;
+                } else {
+                    commands.entity(npc).remove::<Collects>();
+                }
+            }
+            Collecting::Picking { .. } => {
+                collects.0 = Collecting::Seeking;
+            }
+        }
+    }
+}
+
+/// Whether a creature standing at `picker` takes the item at `item`: within `reach` on the ground,
+/// the integer root rounded to the nearest (`0x53A170`, `0x53C8E5`–`0x53C934`).
+fn takes_within(picker: Vec3, item: Vec3, reach: f32) -> bool {
+    (item - picker).xz().length().round() <= reach
+}
+
 /// Whether a hero standing at `hero` takes the item at `item`: within [`REACH`] of it on the
 /// ground, the integer root rounded to the nearest (`0x53A170`, `0x53C8E5`–`0x53C934`).
 fn takes(hero: Vec3, item: Vec3) -> bool {
-    (item - hero).xz().length().round() <= REACH
+    takes_within(hero, item, REACH)
 }
 
 /// The items that the hero's template carries in its backpack at the start (`heroes.ron`,
@@ -2026,6 +2530,7 @@ impl Plugin for PickupPlugin {
             .add_message::<TakenPlaced>()
             .add_message::<TakenToRun>()
             .add_message::<Given>()
+            .add_message::<NpcPickup>()
             .add_systems(OnEnter(AppState::InGame), start)
             .add_systems(
                 Update,
@@ -2039,11 +2544,15 @@ impl Plugin for PickupPlugin {
                         .after(attack::aim)
                         .after(hero::steer)
                         .after(crate::doors::pick),
+                    resume_queued.after(hero::run).before(take),
                     take.after(hero::run),
+                    take_npcs.after(hero::run),
+                    npc_pickup.after(take_npcs),
                     picking.after(take),
                     kneel.after(take).before(picking),
                     send_collecting.before(collect),
                     collect.after(picking),
+                    collect_npcs.after(take_npcs),
                 )
                     .in_set(Unpaused)
                     .in_set(Step::HeroMove),
@@ -3191,6 +3700,439 @@ mod tests {
         assert_eq!(
             walk_level(Some(&heights), Some(&on_second), inside_pos, first),
             second
+        );
+    }
+
+    #[test]
+    fn mounted_pick_dismounts_and_picking_hands_queued_target_back_to_state_one() {
+        // 1. Mounted hero clicking a lying item with `PICKUPANIM` on queues the item with its
+        // horse saved in `then`, dismounts, then `resume_queued` starts `Picks(item)` keeping
+        // `QueuedTarget { target: horse, then: None }`.
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Aim>()
+            .insert_resource(Pointer(Some(Vec2::new(100.0, 100.0))))
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .add_systems(Update, (pick, resume_queued.after(pick)));
+        let horse = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                GlobalTransform::default(),
+                crate::riding::Horse { class: 1 },
+                fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                Body::standing(),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        let item = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 10),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_xyz(80.0, 0.0, 0.0),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursor>()
+            .0 = Some(item);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        // `get_off` has no dismount clip here, so `Seat` was removed when queued commands ran on
+        // the first frame; next frame `resume_queued` starts `Picks(item)` and moves `horse` into
+        // `QueuedTarget::target`.
+        assert!(app.world().get::<crate::riding::Seat>(hero).is_none());
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset(MouseButton::Left);
+        app.update();
+        assert_eq!(
+            app.world().get::<Picks>(hero).map(|picks| picks.0),
+            Some(item)
+        );
+        assert_eq!(
+            app.world().get::<QueuedTarget>(hero).copied(),
+            Some(QueuedTarget {
+                target: horse,
+                then: None,
+            })
+        );
+
+        // 2. At `picking` clip end, a queued state-1 target (`+0x138`, `+0x13C == 1234`) is handed
+        // back to state 1 (`Picks(second_item)`).
+        let mut pick_app = App::new();
+        pick_app
+            .add_plugins((
+                MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                bevy::animation::AnimationPlugin,
+            ))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(600),
+            ))
+            .init_resource::<Pack>()
+            .init_resource::<Wanted>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<fight::Rules>()
+            .add_message::<Taken>()
+            .add_message::<sfx::Play>()
+            .add_message::<TakenPlaced>()
+            .add_message::<TakenToRun>()
+            .add_message::<TakenForQuest>()
+            .add_message::<TakenForCollect>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::Jump>()
+            .add_systems(Update, picking);
+        let mut clip = AnimationClip::default();
+        clip.set_duration(0.4);
+        let clip_handle = pick_app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(clip);
+        let (graph, graph_node) = AnimationGraph::from_clip(clip_handle.clone());
+        let graph_handle = pick_app
+            .world_mut()
+            .resource_mut::<Assets<AnimationGraph>>()
+            .add(graph);
+        let mut player = AnimationPlayer::default();
+        let mut trans = AnimationTransitions::new();
+        trans.play(&mut player, graph_node, Duration::ZERO);
+        let player_ent = pick_app
+            .world_mut()
+            .spawn((player, trans, AnimationGraphHandle(graph_handle)))
+            .id();
+        let mut hero_clips = hero::Clips::played_by(player_ent);
+        hero_clips.pickup = Some((graph_node, clip_handle));
+        pick_app.insert_resource(hero_clips);
+        let first_item = pick_app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 25),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_xyz(10.0, 0.0, 0.0),
+            ))
+            .id();
+        let second_item = pick_app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Gold, 5132, 50),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_xyz(60.0, 0.0, 0.0),
+            ))
+            .id();
+        let hero2 = pick_app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                Body::standing(),
+                Picking {
+                    item: first_item,
+                    node: graph_node,
+                    length: 0.4,
+                    taken: false,
+                },
+                QueuedTarget {
+                    target: second_item,
+                    then: None,
+                },
+            ))
+            .id();
+        // `Time<Virtual>` caps `dt` at 0.25s: tick 1 dt=0; tick 2 PostUpdate -> 0.25s (>= half
+        // 0.2s, not finished); tick 3 Update takes gold (25), PostUpdate -> 0.4s (finished);
+        // tick 4 Update sees `is_finished` and hands `second_item` back to state 1.
+        pick_app.update();
+        pick_app.update();
+        pick_app.update();
+        assert_eq!(pick_app.world().resource::<Pack>().gold, 25);
+        assert!(pick_app.world().get::<Picking>(hero2).is_some());
+        pick_app.update();
+        assert!(pick_app.world().get::<Picking>(hero2).is_none());
+        assert!(pick_app.world().get::<QueuedTarget>(hero2).is_none());
+        assert_eq!(
+            pick_app.world().get::<Picks>(hero2).map(|picks| picks.0),
+            Some(second_item)
+        );
+        assert!(pick_app.world().get::<Body>(hero2).unwrap().ordered());
+    }
+
+    #[test]
+    fn non_hero_creatures_equip_items_and_inventoryless_pickup_follows_0x558080() {
+        // 1. State 1 sub-state 3 (`take_npcs`): non-hero within `NPC_REACH` (150 <= 200) equips
+        // directly via `Rearms` without clip/line; beyond `NPC_REACH` (205 > 200) leaves it.
+        let mut app = App::new();
+        let tables = crate::drops::Tables::of_items(&[
+            (1712, WEAPON, 0),
+            (1200, 13, 0),
+            (4001, 6, 0),
+            (5132, 0, 0),
+            (9999, CATEGORY_14, 0),
+        ])
+        .with_weapon_kinds(&[(1712, 1)]);
+        app.insert_resource(tables)
+            .insert_resource(Heights::row(&[0x40; 20]))
+            .add_systems(Update, (take_npcs, collect_npcs.after(take_npcs)));
+
+        let sword_near = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Weapon, 1712, 1),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_xyz(150.0, 0.0, 0.0),
+            ))
+            .id();
+        let sword_far = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Weapon, 1712, 1),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_xyz(205.0, 0.0, 0.0),
+            ))
+            .id();
+        let npc_near = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                crate::npcs::Arms::for_test(opensacred_rules::fight::Base::default(), &[], &[]),
+                Picks(sword_near),
+            ))
+            .id();
+        let npc_far = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                crate::npcs::Arms::for_test(opensacred_rules::fight::Base::default(), &[], &[]),
+                Picks(sword_far),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<crate::npcs::Rearms>(npc_near).is_some());
+        assert!(app.world().get_entity(sword_near).is_err());
+        assert!(app.world().get::<crate::npcs::Rearms>(npc_far).is_none());
+        assert!(app.world().get_entity(sword_far).is_ok());
+
+        // 2. State 12 (`collect_npcs`): seeks equippable item, walks to it, and equips both a
+        // sword and armour on the 3x3 cells about it in one merged `Rearms`.
+        let cell_pos = crate::iso::ground(5.5, 0.5);
+        let c_sword = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Weapon, 1712, 1),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_translation(cell_pos),
+            ))
+            .id();
+        let c_armour = app
+            .world_mut()
+            .spawn((
+                Lying {
+                    dropped: dropped(Kind::Armour, 4001, 1),
+                    resting: true,
+                    level: None,
+                },
+                GlobalTransform::from_translation(cell_pos + Vec3::new(10.0, 0.0, 0.0)),
+            ))
+            .id();
+        let collector = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(cell_pos),
+                crate::ai::Mind::new(cell_pos, 0, (false, false), None, [70.0, 180.0], (76, 2)),
+                crate::npcs::Arms::for_test(opensacred_rules::fight::Base::default(), &[], &[]),
+                Collects::seeking(),
+            ))
+            .id();
+        // Tick 1: Seeking -> Walking; Tick 2: already within COLLECT_STOP -> equips both!
+        app.update();
+        app.update();
+        assert!(app.world().get::<crate::npcs::Rearms>(collector).is_some());
+        assert!(app.world().get_entity(c_sword).is_err());
+        assert!(app.world().get_entity(c_armour).is_err());
+
+        // 3. `take_no_inventory` (`0x558080` for creatures with `id >= 32`):
+        // - takes gold into purse
+        // - equips usable weapon for hero-class creature (id 1) into empty hand
+        // - leaves `SetOnCollect`, quest, element stone, and category 14 on ground
+        // - jumps items that cannot be equipped (e.g., non-hero creature or hands full)
+        let mut inv_app = App::new();
+        inv_app
+            .add_message::<crate::drops::Jump>()
+            .insert_resource(
+                crate::drops::Tables::of_items(&[
+                    (1712, WEAPON, 0),
+                    (5132, 0, 0),
+                    (9999, CATEGORY_14, 0),
+                    (6008, 15, 0),
+                ])
+                .with_weapon_kinds(&[(1712, 1)])
+                .with_element_stones(&[6008]),
+            )
+            .insert_resource(fight::Rules::default())
+            .insert_resource(Wanted(vec![(vec![1712], 1)]));
+
+        #[derive(Resource, Default)]
+        struct Results(Vec<NoInventoryOutcome>, u32);
+        inv_app.init_resource::<Results>();
+
+        fn run_no_inv(
+            mut commands: Commands,
+            mut jumps: MessageWriter<crate::drops::Jump>,
+            tables: Res<crate::drops::Tables>,
+            rules: Res<fight::Rules>,
+            wanted: Res<Wanted>,
+            mut out: ResMut<Results>,
+        ) {
+            let hero_base = opensacred_rules::fight::Base {
+                id: 1,
+                ..Default::default()
+            };
+            let goblin_base = opensacred_rules::fight::Base {
+                id: 76,
+                ..Default::default()
+            };
+            let hero_arms = crate::npcs::Arms::for_test(hero_base, &[], &[]);
+            let goblin_arms = crate::npcs::Arms::for_test(goblin_base, &[], &[]);
+            let npc_h = commands.spawn_empty().id();
+            let npc_g = commands.spawn_empty().id();
+            let mut gold = 0_u32;
+
+            // Gold -> Gold(75)
+            let g_ent = commands.spawn_empty().id();
+            let g_lying = Lying {
+                dropped: dropped(Kind::Gold, 5132, 75),
+                resting: true,
+                level: None,
+            };
+            out.0.push(take_no_inventory(
+                &mut commands,
+                &mut jumps,
+                (&tables, &rules, Some(&wanted)),
+                (npc_g, &goblin_arms, 5, &mut gold, false),
+                (g_ent, &g_lying, false, false),
+            ));
+
+            // SetOnCollect wanted item -> LeftOnGround
+            let w_ent = commands.spawn_empty().id();
+            let w_lying = Lying {
+                dropped: dropped(Kind::Weapon, 1712, 1),
+                resting: true,
+                level: None,
+            };
+            out.0.push(take_no_inventory(
+                &mut commands,
+                &mut jumps,
+                (&tables, &rules, Some(&wanted)),
+                (npc_h, &hero_arms, 5, &mut gold, false),
+                (w_ent, &w_lying, false, false),
+            ));
+
+            // Category 14 -> LeftOnGround
+            let c14_ent = commands.spawn_empty().id();
+            let c14_lying = Lying {
+                dropped: dropped(Kind::Other, 9999, 1),
+                resting: true,
+                level: None,
+            };
+            out.0.push(take_no_inventory(
+                &mut commands,
+                &mut jumps,
+                (&tables, &rules, None),
+                (npc_h, &hero_arms, 5, &mut gold, false),
+                (c14_ent, &c14_lying, false, false),
+            ));
+
+            // Element stone -> LeftOnGround
+            let es_ent = commands.spawn_empty().id();
+            let es_lying = Lying {
+                dropped: dropped(Kind::Other, 6008, 1),
+                resting: true,
+                level: None,
+            };
+            out.0.push(take_no_inventory(
+                &mut commands,
+                &mut jumps,
+                (&tables, &rules, None),
+                (npc_h, &hero_arms, 5, &mut gold, false),
+                (es_ent, &es_lying, false, false),
+            ));
+
+            // Hero-class creature with empty hands takes usable sword -> Equipped
+            let eq_ent = commands.spawn_empty().id();
+            out.0.push(take_no_inventory(
+                &mut commands,
+                &mut jumps,
+                (&tables, &rules, None),
+                (npc_h, &hero_arms, 5, &mut gold, false),
+                (eq_ent, &w_lying, false, false),
+            ));
+
+            // Non-hero creature (goblin 76) cannot equip via branch 5 -> Jumped
+            let jp_ent = commands.spawn_empty().id();
+            out.0.push(take_no_inventory(
+                &mut commands,
+                &mut jumps,
+                (&tables, &rules, None),
+                (npc_g, &goblin_arms, 5, &mut gold, false),
+                (jp_ent, &w_lying, false, false),
+            ));
+            out.1 = gold;
+        }
+        inv_app.add_systems(Update, run_no_inv);
+        inv_app.update();
+        let res = inv_app.world().resource::<Results>();
+        assert_eq!(
+            res.0,
+            vec![
+                NoInventoryOutcome::Gold(75),
+                NoInventoryOutcome::LeftOnGround,
+                NoInventoryOutcome::LeftOnGround,
+                NoInventoryOutcome::LeftOnGround,
+                NoInventoryOutcome::Equipped,
+                NoInventoryOutcome::Jumped,
+            ]
+        );
+        assert_eq!(res.1, 75);
+        assert_eq!(
+            inv_app
+                .world_mut()
+                .resource_mut::<Messages<crate::drops::Jump>>()
+                .drain()
+                .count(),
+            1
         );
     }
 }

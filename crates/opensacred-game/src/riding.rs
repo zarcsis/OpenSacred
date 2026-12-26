@@ -1339,7 +1339,7 @@ fn leave(world: &mut World, me: Entity) {
 /// too, `0x53ECA0`): its model off the horse's bone, the horse back in the way, standing; the
 /// hero stands at the point by the horse where `by_horse`, else where it is, and plays its
 /// dismount where `clip`; a horse gone leaves it where it is.
-fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bool)) {
+pub(crate) fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bool)) {
     let Some(Seat::Riding { horse, .. }) = world.get::<Seat>(me).copied() else {
         return;
     };

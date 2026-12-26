@@ -594,6 +594,82 @@ pub struct AgainstClass {
 }
 
 impl AgainstClass {
+    /// Applies `Creature.pak`'s six opponent-class bonus slots (`0x43AD80`, `0x43ADC0`, `0x568D70`;
+    /// docs/re/items.md, "The slots against a class of opponents (`0x568D70`)"): matches
+    /// `bonus_class[i] == opponent_class` strictly and skips `[0, 0]`; kind 0 adds/subtracts
+    /// `val * 0.01` on damage multipliers (targets 1–4 / 9–12) and resistance factors (5–8 / 13–16);
+    /// kinds 8–14 (unarmed/melee, `!ranged`) add `val * stat * 0.0001` on targets 1–8; kind 15
+    /// (`ranged`) adds `val * 0.01` to all four damage multipliers; kinds 16–22 (`ranged`) add
+    /// `val * stat * 0.0001` on targets 1–4. Kinds 1–7 are overwritten in `0x568D70` and do nothing.
+    #[must_use]
+    pub fn with_creature_bonuses(
+        mut self,
+        base: &Base,
+        (attributes, level, ranged): ([f32; 6], u32, bool),
+        opponent_class: u8,
+    ) -> Self {
+        let ten_thousandth = f64::from(0.0001_f32);
+        let a = attributes.map(whole);
+        let stat = |offset: u8| -> f64 {
+            match offset {
+                0 => f64::from(a[0]),
+                1 => f64::from(a[1]),
+                2 => f64::from(a[3]),
+                3 => f64::from(a[4]),
+                4 => f64::from(a[2]),
+                5 => f64::from(a[5]),
+                6 => f64::from(level),
+                _ => 0.0,
+            }
+        };
+        for i in 0..6 {
+            if base.bonus_class[i] != opponent_class {
+                continue;
+            }
+            let [kind, target] = base.bonus[i];
+            let val = f64::from(base.bonus_value[i]);
+            match kind {
+                0 => {
+                    let delta = stored(val * HUNDREDTH);
+                    match target {
+                        1..=4 => self.multipliers[usize::from(target - 1)] += delta,
+                        5..=8 => self.resistance_factors[usize::from(target - 5)] += delta,
+                        9..=12 => self.multipliers[usize::from(target - 9)] -= delta,
+                        13..=16 => self.resistance_factors[usize::from(target - 13)] -= delta,
+                        _ => {}
+                    }
+                }
+                8..=14 if !ranged => {
+                    let delta = val * stat(kind - 8) * ten_thousandth;
+                    match target {
+                        1..=4 => {
+                            let slot = &mut self.multipliers[usize::from(target - 1)];
+                            *slot = stored(f64::from(*slot) + delta);
+                        }
+                        5..=8 => {
+                            let slot = &mut self.resistance_factors[usize::from(target - 5)];
+                            *slot = stored(f64::from(*slot) + delta);
+                        }
+                        _ => {}
+                    }
+                }
+                15 if ranged => {
+                    let delta = val * HUNDREDTH;
+                    for slot in &mut self.multipliers {
+                        *slot = stored(f64::from(*slot) + delta);
+                    }
+                }
+                16..=22 if ranged && (1..=4).contains(&target) => {
+                    let delta = val * stat(kind - 16) * ten_thousandth;
+                    let slot = &mut self.multipliers[usize::from(target - 1)];
+                    *slot = stored(f64::from(*slot) + delta);
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
     /// These slots with the purple potions' part in the record (`0x569A29`–`0x569D72`;
     /// docs/re/items.md, "The slots against a class of opponents (`0x568D70`)", #3483): a holder
     /// that bears the potions of the values `own` against an undead, `opponent_undead`, takes
@@ -642,8 +718,6 @@ pub fn counts_against_class(condition: u16, effect: u32) -> bool {
 /// against `at` ([`HurledAt`], its `thrower` the holder's type), its value by the holder's
 /// stored attributes `attributes` (`0x568C40`), in the order of the items and their slots.
 pub fn against_class(items: &[ItemValues], attributes: [f32; 6], at: HurledAt) -> AgainstClass {
-    // Not followed (#6413): 0x568D70 applies Creature.pak opponent-class bonuses of kinds 0 and
-    // 8–22 (all shipped records are class 0 kinds 1, 2, 5, which do nothing).
     let a = attributes.map(whole);
     let mut add = AgainstClass::default();
     for bonus in items.iter().flat_map(|item| item.bonuses) {

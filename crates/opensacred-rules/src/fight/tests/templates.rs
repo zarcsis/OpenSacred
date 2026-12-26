@@ -294,3 +294,87 @@ fn min_level_factor_and_word_39_level_floor_govern_cap_triples_and_magic_bonus()
         .unwrap();
     assert!(at_300_half.damage[0][1] > at_300_default.damage[0][1]);
 }
+
+#[test]
+fn templates_make_leaves_category_16_and_28_unchanged() {
+    use opensacred_data::tables::{Item, Weapon, WeaponModifier};
+
+    let item_rec = |slot: u32, category: u8| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: String::new(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let weapon_rec = |id: u32, parent: u32, dmg: u16| {
+        let mut words_84 = vec![0_u16; 65];
+        words_84[12] = dmg;
+        words_84[16] = dmg;
+        Weapon {
+            id,
+            parent,
+            name: String::new(),
+            floats_00: [0.0; 5],
+            bytes_14: [0; 4],
+            float_18: 0.0,
+            bytes_1c: [0; 8],
+            words_84,
+        }
+    };
+    let make_tpl = |id: u32| {
+        let mut words = vec![0_u32; 53];
+        words[0] = id;
+        words[5] = 1;
+        words[6] = 60;
+        words[8..11].copy_from_slice(&[100, 100, 100]);
+        WeaponModifier {
+            words,
+            entries: Vec::new(),
+        }
+    };
+    let items = [item_rec(1712, 5), item_rec(4097, 16), item_rec(5400, 28)];
+    let weapons = [
+        weapon_rec(1712, 0, 11),
+        weapon_rec(4097, 0, 17),
+        weapon_rec(5400, 0, 23),
+        weapon_rec(2100, 4097, 19),
+        weapon_rec(2101, 1712, 13),
+    ];
+    let templates = Templates::new(&[make_tpl(1712), make_tpl(4097), make_tpl(5400)], &weapons)
+        .with_items(&items);
+
+    // Weapon (category 5) and its derived type 2101 are made by the item maker.
+    assert!(
+        templates
+            .make(1712, 10, (Difficulty::Bronze, 0), &mut Rng::of(1, 2, 3))
+            .is_some()
+    );
+    assert!(
+        templates
+            .make(2101, 10, (Difficulty::Bronze, 0), &mut Rng::of(1, 2, 3))
+            .is_some()
+    );
+
+    // Category 16 (book/scroll), category 28 (rune), and derived item 2100 -> 4097 return None
+    // from `make` and keep their static Weapon.pak record in `make_or_kept`.
+    for (id, static_dmg) in [(4097, 17.0), (5400, 23.0), (2100, 19.0)] {
+        assert!(
+            templates
+                .make(id, 10, (Difficulty::Bronze, 0), &mut Rng::of(1, 2, 3))
+                .is_none(),
+            "id={id}"
+        );
+        let kept = templates
+            .make_or_kept(id, 10, (Difficulty::Bronze, 0), &mut Rng::of(1, 2, 3))
+            .expect("static record kept");
+        assert_eq!(kept.damage[0], [static_dmg, static_dmg], "id={id}");
+    }
+}

@@ -248,7 +248,9 @@ impl Tables {
                     .collect()
             })
             .unwrap_or_default();
-        let templates = fight::Templates::new(modifiers, weapons).with_balance(balance);
+        let templates = fight::Templates::new(modifiers, weapons)
+            .with_balance(balance)
+            .with_items(items);
         // The runes that the drops draw from (#1183), none from assets made before them.
         let runes: Vec<u32> = shared
             .tables
@@ -617,13 +619,20 @@ impl Tables {
     }
 
     /// The highest level of the items in the sockets of `dropped`, each of its values as it went
-    /// in (`0x5D3AB0` with the item's object, which works them out anew of their records); 0
-    /// with its sockets empty. An item's level is at least it (#1661).
+    /// in (`0x5D3AB0` with the item's object, which works them out anew of their records and
+    /// forces category-28 runes to level 1); 0 with its sockets empty. An item's level is at least
+    /// it (#1661).
     pub fn sockets_level(&self, dropped: &Dropped, rules: &opensacred_rules::fight::Rules) -> u32 {
         dropped
             .socketed
             .iter()
-            .map(|socket| opensacred_rules::fight::item_level(&socket.values, rules))
+            .map(|socket| {
+                if self.category(socket.item.item) == RUNE_CATEGORY {
+                    1
+                } else {
+                    opensacred_rules::fight::item_level(&socket.values, rules)
+                }
+            })
             .max()
             .unwrap_or(0)
     }
@@ -651,8 +660,9 @@ impl Tables {
         dropped: &Dropped,
         rules: &opensacred_rules::fight::Rules,
     ) -> u32 {
-        // Not followed (#6414): 0x5D3AB0 forces category-28 runes to level 1, clears asked
-        // attributes (+0x15..+0x18), and clears skill (+0x1A) on types 1820 and 3268.
+        if self.category(dropped.item) == RUNE_CATEGORY {
+            return 1;
+        }
         let own = if self.worked_out(dropped) {
             opensacred_rules::fight::item_level(&self.own_values(dropped), rules)
         } else {
@@ -665,12 +675,16 @@ impl Tables {
     /// use's test weighs (`0x5BEB30`) and its tooltip tells, the one of the other (#2742): of its
     /// level ([`Self::item_level`], `0x5D3AB0`, #1303; seen: the sword 1712 of the level 30 asked
     /// 22, #1709; the sword 1764 asked 21 and the shield 1202 asked 6 where their files hold 5 and
-    /// 1, #2743), a potion's, a book's and a gold pile's as its file holds it.
+    /// 1, #2743), a rune's forced to 1, and a potion's, a book's and a gold pile's as its file
+    /// holds it.
     pub(crate) fn asked_level(
         &self,
         dropped: &Dropped,
         rules: &opensacred_rules::fight::Rules,
     ) -> u32 {
+        if self.category(dropped.item) == RUNE_CATEGORY {
+            return 1;
+        }
         if self.worked_out(dropped) {
             opensacred_rules::equipment::asked_level(
                 self.item_level(dropped, rules),
@@ -684,9 +698,11 @@ impl Tables {
     /// What `dropped` asks of the hero that would use it (#1288): the classes' bits of its record
     /// as the tooltip tells them, a made item's its maker's ([`Self::record_of`], #2266), its
     /// type's weapon's kind, its category, the level it asks as its tooltip tells it
-    /// ([`Self::asked_level`], #2742), the attributes that its type's record asks, the skill that
-    /// the tooltip tells at its level (#2410), and the group of its class's variants (#1516), a
-    /// fixed item's (the types 2000 to 2999 and 6500 to 7999) its root's (`0x43CA20`).
+    /// ([`Self::asked_level`], #2742), the attributes that its type's record asks (cleared by
+    /// `0x5D3AB0` on every worked-out item), the skill that the tooltip tells at its level
+    /// (#2410, cleared on types 1820 and 3268 by `0x5D3AB0`), and the group of its class's
+    /// variants (#1516), a fixed item's (the types 2000 to 2999 and 6500 to 7999) its root's
+    /// (`0x43CA20`).
     pub fn asks(
         &self,
         dropped: &Dropped,
@@ -699,8 +715,16 @@ impl Tables {
             .or_else(|| self.records.get(&slot))
             .map_or(0, |&(_, kind, _)| kind);
         let record = self.record_of(dropped);
-        let [strength, dexterity, charisma, endurance, ..] = self.record(dropped.item).requirements;
-        let [.., skill, skill_level] = record.requirements;
+        let worked = self.worked_out(dropped);
+        let [strength, dexterity, charisma, endurance, ..] = if worked {
+            [0; 6]
+        } else {
+            self.record(dropped.item).requirements
+        };
+        let [mut skill, skill_level] = [record.requirements[4], record.requirements[5]];
+        if worked && matches!(dropped.item, 1820 | 3268) {
+            skill = 0;
+        }
         let fixed = (2000..=2999).contains(&dropped.item) || (6500..=7999).contains(&dropped.item);
         let switched = if fixed { slot } else { dropped.item };
         opensacred_rules::equipment::Asks {
@@ -1928,6 +1952,24 @@ fn dies(
         debug!("drops: {} drops nothing: it died suddenly", died.entity);
         return;
     }
+    let hero = heroes
+        .iter()
+        .next()
+        .and_then(|(base, health, ..)| hero_of(base, health, experience.level));
+    if let Some(why) = kept(mind, follower, hero.as_ref()) {
+        debug!("drops: {} drops nothing: {why}", died.entity);
+        return;
+    }
+    // `DropAll` (`0x533BA8`, `0x4E9900`): runs after the companion/hostility/side/spider/rising
+    // guards and before the killer check, throwing up to three held or worn items.
+    if tables.rules.drop_all(&mut dice.0) {
+        let entity = died.entity;
+        commands.queue(move |world: &mut World| {
+            for _ in 0..3 {
+                crate::npcs::disarm(world, entity);
+            }
+        });
+    }
     let treasure = heroes.iter().next().map_or(0, |(_, _, effects, _)| {
         treasure(effects, hero_arts.as_deref())
     });
@@ -1945,14 +1987,6 @@ fn dies(
         debug!("drops: {} drops nothing: a creature killed it", died.entity);
         return;
     };
-    let hero = heroes
-        .iter()
-        .next()
-        .and_then(|(base, health, ..)| hero_of(base, health, experience.level));
-    if let Some(why) = kept(mind, follower, hero.as_ref()) {
-        debug!("drops: {} drops nothing: {why}", died.entity);
-        return;
-    }
     let Some(mut hero) = hero else {
         return;
     };
@@ -3064,5 +3098,208 @@ mod tests {
             .expect("item still flying after restarted jump");
         assert_eq!(flying.flight.velocity, [0.0, 0.0, 100.0]);
         assert!(flying.marked);
+    }
+
+    #[test]
+    fn item_level_sockets_level_and_asks_apply_0x5d3ab0_overrides() {
+        let mut custom_bal = opensacred_data::tables::Balance::default();
+        custom_bal
+            .variables
+            .push(opensacred_data::tables::BalanceVariable {
+                name: "MinLevelFactor".into(),
+                offset: 0,
+                value: opensacred_data::tables::BalanceValue::F32(1.5),
+            });
+        let high_rules = opensacred_rules::fight::Rules::of(Some(&custom_bal));
+        let default_rules = opensacred_rules::fight::Rules::of(None);
+
+        // 1. Category-28 rune forces level 1 in `item_level`, `asked_level` (even with
+        // MinLevelFactor = 1.5), and `sockets_level` when socketed into another item.
+        let high_vals = fight::ItemValues {
+            damage: [[80.0, 100.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            scale: 50,
+            ..fight::ItemValues::default()
+        };
+        let mut tables = tables_of(
+            (5400, 0, RUNE_CATEGORY),
+            high_vals,
+            [20, 0, 0, 0, 0, 30, 0, 0],
+            50,
+        );
+        tables.categories.insert(1712, 5);
+        let rune = tables.held_item(5400, 0, None);
+        assert_eq!(tables.item_level(&rune, &high_rules), 1);
+        assert_eq!(tables.asked_level(&rune, &high_rules), 1);
+
+        let mut sword = tables.held_item(1712, 1, None);
+        sword.socketed.push(opensacred_rules::smith::Socketed {
+            item: rune.clone(),
+            values: high_vals,
+            tier: 1,
+        });
+        assert_eq!(tables.sockets_level(&sword, &default_rules), 1);
+
+        // 2. Worked-out items clear asked attributes (+0x15..+0x18), while potions keep theirs;
+        // types 1820 and 3268 also clear asked skill (+0x1A) while other weapons keep theirs.
+        let attrs_and_skill = [10, 20, 30, 40, 50, 12, 7, 15];
+        for special in [1820_u32, 3268] {
+            let t = tables_of((special, 0, 5), high_vals, attrs_and_skill, 50);
+            let dropped = t.held_item(special, 0, None);
+            let asks = t.asks(&dropped, &default_rules);
+            assert_eq!(asks.attributes, [0, 0, 0, 0]);
+            assert_eq!(asks.skill[0], 0);
+        }
+        let normal = tables_of((1712, 0, 5), high_vals, attrs_and_skill, 50);
+        let normal_asks = normal.asks(&normal.held_item(1712, 0, None), &default_rules);
+        assert_eq!(normal_asks.attributes, [0, 0, 0, 0]);
+        assert_eq!(normal_asks.skill, [7, 15]);
+
+        let potion = tables_of((5171, 0, 9), high_vals, attrs_and_skill, 50);
+        let potion_asks = potion.asks(&potion.held_item(5171, 0, None), &default_rules);
+        assert_eq!(potion_asks.attributes, [20, 30, 40, 50]);
+        assert_eq!(potion_asks.skill, [7, 15]);
+    }
+
+    #[test]
+    fn drop_all_throws_up_to_three_held_or_worn_items_on_death() {
+        let run = |drop_all_val: i32, by_creature: bool| -> Vec<u32> {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+            let mut bal = opensacred_data::tables::Balance::default();
+            bal.variables
+                .push(opensacred_data::tables::BalanceVariable {
+                    name: "DropAll".into(),
+                    offset: 0,
+                    value: opensacred_data::tables::BalanceValue::I32(drop_all_val),
+                });
+            let mut tables =
+                Tables::of_items(&[(1712, 5, 0), (1200, 13, 0), (4001, 6, 0), (4002, 17, 0)]);
+            tables.rules = Rules::of(Some(&bal));
+            let items = [
+                opensacred_data::tables::Item {
+                    slot: 1712,
+                    kind: 2,
+                    class: 0,
+                    subclass: 0,
+                    name: String::new(),
+                    texture: 0,
+                    sprite: 0,
+                    byte_03: 0,
+                    words_08: [0; 2],
+                    words_14: [0, 0, 0, 0, 0, 0, 5 << 16, 0],
+                    bytes_34: [0; 3],
+                    byte_57: 0,
+                    words_58: [0; 10],
+                },
+                opensacred_data::tables::Item {
+                    slot: 1200,
+                    kind: 2,
+                    class: 0,
+                    subclass: 0,
+                    name: String::new(),
+                    texture: 0,
+                    sprite: 0,
+                    byte_03: 0,
+                    words_08: [0; 2],
+                    words_14: [0, 0, 0, 0, 0, 0, 13 << 16, 0],
+                    bytes_34: [0; 3],
+                    byte_57: 0,
+                    words_58: [0; 10],
+                },
+                opensacred_data::tables::Item {
+                    slot: 4001,
+                    kind: 2,
+                    class: 0,
+                    subclass: 0,
+                    name: String::new(),
+                    texture: 0,
+                    sprite: 0,
+                    byte_03: 0,
+                    words_08: [0; 2],
+                    words_14: [0, 0, 0, 0, 0, 0, 6 << 16, 0],
+                    bytes_34: [0; 3],
+                    byte_57: 0,
+                    words_58: [0; 10],
+                },
+                opensacred_data::tables::Item {
+                    slot: 4002,
+                    kind: 2,
+                    class: 0,
+                    subclass: 0,
+                    name: String::new(),
+                    texture: 0,
+                    sprite: 0,
+                    byte_03: 0,
+                    words_08: [0; 2],
+                    words_14: [0, 0, 0, 0, 0, 0, 17 << 16, 0],
+                    bytes_34: [0; 3],
+                    byte_57: 0,
+                    words_58: [0; 10],
+                },
+            ];
+            tables.catalogue = Catalogue::new(&items, &[], &[], &tables.templates);
+            app.insert_resource(tables)
+                .insert_resource(Dice(Rng::of(1, 2, 3)))
+                .init_resource::<LastJewel>()
+                .init_resource::<Survival>()
+                .init_resource::<fight::Experience>()
+                .init_resource::<crate::pickup::Pack>()
+                .add_message::<crate::sfx::Play>()
+                .add_observer(dies);
+            // Spawn a living hero.
+            app.world_mut().spawn((
+                Body::standing(),
+                fight::Base::default(),
+                fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 5,
+                },
+            ));
+            // Spawn a hostile NPC holding right sword (1712), left shield (1200), armour (4001,
+            // slot 1) and helmet (4002, slot 0): 4 items total, so 3 disarm calls throw 1712, 1200,
+            // and 4001 while leaving 4002.
+            let npc = app
+                .world_mut()
+                .spawn((
+                    mind(76, 0x1),
+                    fight::Health {
+                        current: 0,
+                        most: 100,
+                        level: 5,
+                    },
+                    fight::Ranked(fight::Rank::Common),
+                    fight::Worth([10, 10]),
+                    Transform::from_xyz(100.0, 0.0, 100.0),
+                    GlobalTransform::from_xyz(100.0, 0.0, 100.0),
+                    crate::npcs::Arms::for_test(
+                        opensacred_rules::fight::Base::default(),
+                        &[(1712, 5, Some(1)), (1200, 13, None)],
+                        &[(4001, 6), (4002, 17)],
+                    ),
+                ))
+                .id();
+            let death_mark = if by_creature {
+                Dies::by_creature()
+            } else {
+                Dies::default()
+            };
+            app.world_mut().entity_mut(npc).insert(death_mark);
+            app.update();
+            let mut thrown: Vec<u32> = app
+                .world_mut()
+                .query::<&Lying>()
+                .iter(app.world())
+                .map(|lying| lying.dropped.item)
+                .collect();
+            thrown.sort_unstable();
+            thrown
+        };
+
+        // Default `DropAll = 0` (killed by creature so no normal drops): nothing thrown.
+        assert!(run(0, true).is_empty());
+        // `DropAll = 1001` fires BEFORE killer check: even when killed by another creature, throws
+        // slots 13 (1712), 12 (1200), and 1 (4001), leaving slot 0 (4002) untouched.
+        assert_eq!(run(1001, true), vec![1200, 1712, 4001]);
     }
 }

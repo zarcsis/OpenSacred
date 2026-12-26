@@ -3356,3 +3356,73 @@ fn opponent_marks_ridden_horse_as_mounted_for_class_0x81_bonuses() {
         0.0
     );
 }
+
+#[test]
+fn records_applies_creature_pak_opponent_class_bonuses_on_hero_and_npc() {
+    let damage_against = |target_class: u8, bonus_class: u8| -> u32 {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        // Hero carries a Creature.pak bonus of +100% physical damage (kind 0, target 1, val 100)
+        // against `bonus_class`.
+        let mut base = opensacred_rules::fight::Base::default();
+        base.bonus_class[0] = bonus_class;
+        base.bonus[0] = [0, 1];
+        base.bonus_value[0] = 100;
+        world.entity_mut(hero).insert(Base(base));
+        let mut hc = world.get_mut::<Combat>(hero).unwrap();
+        hc.0.damage = [[10.0, 10.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+        hc.0.multipliers = [1.0; 4];
+        hc.0.attack = 10_000.0;
+        hc.0.attack_base = 10_000.0;
+
+        let foe = creatures_of(world, 2, 1)[0];
+        world.get_mut::<crate::ai::Mind>(foe).unwrap().class = target_class;
+        world.get_mut::<Combat>(foe).unwrap().0.resistance = [0.0; 4];
+        world.get_mut::<Health>(foe).unwrap().current = 500;
+        world.get_mut::<Health>(foe).unwrap().most = 500;
+
+        world.write_message(hit_of(hero, foe, None));
+        app.update();
+        500 - app.world().get::<Health>(foe).unwrap().current
+    };
+
+    // Matching opponent Creature.pak class (5 == 5) doubles physical damage vs non-matching (2 != 5).
+    let unmatched = damage_against(2, 5);
+    let matched = damage_against(5, 5);
+    assert!(
+        matched > unmatched,
+        "matched={matched} unmatched={unmatched}"
+    );
+
+    // Defender NPC's `Arms.base` bonus against hero class (1) raises its physical resistance.
+    let npc_dmg_taken = |bonus_class: u8| -> u32 {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = hero_in(world);
+        let mut hc = world.get_mut::<Combat>(hero).unwrap();
+        hc.0.damage = [[50.0, 50.0], [0.0; 2], [0.0; 2], [0.0; 2]];
+        hc.0.multipliers = [1.0; 4];
+        hc.0.attack = 10_000.0;
+        hc.0.attack_base = 10_000.0;
+
+        let foe = creatures_of(world, 2, 1)[0];
+        let mut npc_base = opensacred_rules::fight::Base::default();
+        npc_base.bonus_class[0] = bonus_class;
+        npc_base.bonus[0] = [0, 5]; // +200% physical resistance factor
+        npc_base.bonus_value[0] = 200;
+        world
+            .entity_mut(foe)
+            .insert(crate::npcs::Arms::for_test(npc_base, &[], &[]));
+        let mut fc = world.get_mut::<Combat>(foe).unwrap();
+        fc.0.resistance = [50.0, 0.0, 0.0, 0.0];
+        fc.0.resistance_factors = [1.0; 4];
+        world.get_mut::<Health>(foe).unwrap().current = 500;
+        world.get_mut::<Health>(foe).unwrap().most = 500;
+
+        world.write_message(hit_of(hero, foe, None));
+        app.update();
+        500 - app.world().get::<Health>(foe).unwrap().current
+    };
+    assert!(npc_dmg_taken(opensacred_rules::minds::HEROES) < npc_dmg_taken(5));
+}
