@@ -1365,10 +1365,11 @@ pub(super) fn pursue(
             }
             // Made a cast above.
             Pursues::Aids { .. } => {}
-            // A hold that the hero's set 52 turns (#3437): cast toward the hero still, at the
-            // caster itself or at the hero's nearest hostile; with none listed it casts nothing
-            // (**hypothesis**: the launch test refuses an order at no creature), and no level's
-            // test (**hypothesis**: the launch test lets the caster through).
+            // A hold that the hero's set 52 turns (`0x4D53F9`; docs/re/sets.md, "The holds turned
+            // by set 52"): cast toward the hero still, at the caster itself or at the hero's
+            // nearest hostile; with none listed it casts nothing rather than reading a stale id
+            // (docs/decisions/ai.md, "Set 52's turned hold reads current hostiles without stale
+            // list entries").
             Pursues::HoldsTurned { spell, onto } => {
                 transform.rotation = crate::hero::facing(hero - here);
                 mind.orders(spell, true);

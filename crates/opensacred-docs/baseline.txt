@@ -348,7 +348,7 @@ header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 138
-line docs/re/arts.md 321
+line docs/re/arts.md 320
 line docs/re/blacksmith.md 19
 line docs/re/character.md 29
 line docs/re/containers.md 22
@@ -367,7 +367,7 @@ line docs/re/motions.md 45
 line docs/re/movies.md 1
 line docs/re/objects.md 7
 line docs/re/questbook.md 38
-line docs/re/sets.md 16
+line docs/re/sets.md 14
 line docs/re/traces.md 1
 line docs/re/trade.md 8
 line docs/re/underworld.md 15

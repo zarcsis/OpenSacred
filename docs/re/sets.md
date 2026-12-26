@@ -4,7 +4,7 @@ What wearing pieces of an item set gives the hero in Sacred Gold 2.28, and what 
 **Confirmed** by code unless marked otherwise; a claim seen in the running original says so.
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
-Implemented in `opensacred-game` (`daemon`, `demon_forms`, `equipment`, `fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells/acting`, `spells/sets`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight/strikes`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai/pursuit`, `daemon`, `demon_forms`, `equipment`, `fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells/acting`, `spells/sets`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight/strikes`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## 1. Counting the pieces: the recomputation and `0x5711F0`
 
@@ -15,17 +15,21 @@ The recomputation `0x5796A0(text, flag)` (a `__thiscall` on the stats, `ret 8`) 
 2. The arts' bonus bytes (`+7` of each 22-byte record of the art list `+0x102`/`+0x106`) and the skills' bonus bytes (`+0x34…+0x3B`) are cleared (`0x579CB8`, `0x579CCF`).
 3. The item loop (`0x579D22`–`0x57AD55`) over the slots −1 to 18: −1 the ridden mount's slot 0 (`0x552660`: the creature's `+0x1EC` while its `+0x14` bit 2 is set, of a type `0x4266F0` accepts), and 0 to 18 the creature's 19 slots `+0x1A4 + 4·i` (`0x556F50`; the hands `+0x1D4`, `+0x1D8` are slots 12 and 13).
    An item whose type passes `0x426550` (`items.pak` bit 25, cosmetic default models; docs/re/items.md, "The bonus slots in the values (`0x5796A0`)") is skipped.
-   For each item, the item itself (k = −1) and each of its sockets k (`0x5BE990` their count, `0x5BE9E0(k)` filled, `0x5BEB30(k)` the socketed item's data):
+   For each item, the item itself (k = −1) and each filled socket k (`0x5BE990` the filled-socket count, `0x5BE9E0(k)` socket k's non-zero kind, `0x5BEB30(k)` the socketed item's `0x82`-byte record; `0x5BE9C0` is the total socket count):
    - its type's `Weapon.pak` record (`0x434030`) with a set number `+0x23` ≠ 0 is a set piece; its type (the object's `+0x10` where the data's type is below 1000) is appended to `0xAD4224` unless the list already holds it (the list holds distinct types, at most 100), and the object's id to `0xAD4008`;
-   - for a socket k whose piece's set equals the set of the item that holds it, the byte `+0x154 + set` takes the bit `1 << k` (sets 60–65 test this byte for 7: sockets 0, 1 and 2 of a piece of the same set each hold another piece);
-   - for the item itself only: the dominance counters (below), the items' damages and resistances, its bonus slots (the list `0xAD4218` at `0x57A42D`, local hero only) and its skills' and arts' bonuses (`0x57A9D3`, `0x57AA32`, `0x57AAC2`, `0x57ACD3`, `0x57AD17`).
+   - for a socket k whose piece's set equals the host item's set, the byte `+0x154 + set` takes `1 << k` by `or` across every worn piece of that set (`0x579EE2`–`0x579F35`).
+     Sets 60–65 test this byte for exact equality with 7 in both text and apply modes (`0x5784E8`–`0x578D8C`), so a fourth same-set socket (`mask = 15`) fails the test; stock weapons of sets 60–65 hold three static sockets (`3, 2, 1`) and their rings none;
+   - for the item itself only (`k = −1`, skipped for sockets at `0x57A19C`): the dominance counters (`0x57A1A7`–`0x57A2C3`), damages (`0x57A2EA`–`0x57A398`), resistances (`0x57A398`–`0x57A3F4`) and `A`/`D` (`0x57A3F7`–`0x57A424`);
+   - for both the item itself and every filled socket (`0x57A427`–`0x57AD24`): its eight bonus slots, including the local hero's bonus list `0xAD4218` (`0x57A4A0`), attributes 815–820 (`0x57A91A`–`0x57A988`), skills (`0x57A9D3`, `0x57AD17`) and arts (`0x57AA32`, `0x57AAC2`, `0x57ACD3`).
 4. The carried pieces of set 23 (`0x57AD5B`): for a creature with a player's inventory (`0x5DEBC0(id)` → `0x5DEC90`, `ItemDataMgr`'s `cInventoryEntry`), its 256 backpack entries (`0x5DA2D0(i, 0)`; docs/re/inventory.md) are searched for the types 5101 to 5106 (`0x13ED`–`0x13F2`), each appended once.
 5. Only for a creature whose id is at most 16 (a player; `0x57AE56`): the creature's `+0x1FC` bits 4 and 8 are cleared, then `0x5711F0(&counters, 0xAD4224, 0)` applies the bonuses (`0x57AE80`) and, when `text` is given, `0x5711F0(&counters, 0xAD4224, text)` writes their text (`0x57AE9D`).
    A creature of a higher id (every NPC) gets no set bonus.
 6. Right after (`0x57AEA2`–`0x57B09B`), for the local hero: set 23's count above 5 (all six) sets the creature's `+0x1FC` bit 1, else clears it, and a change of the bit calls `0x54D760(0x11A)` at the end; a Mage (type 3) with `+0x1FC` bit 8 (set 32) takes the effect 40 (`0x28`; `0x582D50(0x28, 0, 0, 1.5, 0x1F, …)`) once and the effect 11's record `+0x18` = 10.0, losing both without the bit; a Gladiator (type 2) with `+0x148` bit `0x20000` (set 43) takes the effect 40 with 1.5 and the art 1015 (`0x3F7`), losing it without the bit.
-7. The rest of the recomputation follows: the attributes' parts (`0x57B32A` on), so the sets' attribute points count in them, and the skills' effects (`0x566070` at `0x57C658`), so the sets' skill bonuses count in their curves.
-   At its end (`0x57D148`–`0x57D2B6`, after `0x5711F0`) it applies the speed caps and floors of `+0x3C`, `+0x3E`, `+0x40` unconditionally: floor 80 at `0x57D1C0` for creature type 5 (Wood Elf) and 100 at `0x57D299` for every other (docs/re/fight.md, "The speeds' bounds").
-   Then follow the events of the flags that changed against the saved ones: set 39's bit `0x2` (a weather event at `0x57D21B`), bit `0x40000000` (the effects keyed 1097 removed at `0x57C1B3`) and bit `0x40000` at `0x57D38D`.
+7. The rest of the recomputation follows: the items' 815–820 attribute bonuses `g_i` (`0x57B09B`–`0x57B13E`, each clamped to `≥ −a_i`), then the attributes' parts of `A`, `D` and the four flat resistances (`0x57B142`–`0x57B269`), so the sets' attribute points count in `A`, `D` and flat resistances.
+   The damage and resistance multipliers `W_k`, `S_k` and `R_k` (`0x57B2BF`–`0x57B579`) read `b_i`, `e_i` and `g_i` alone, so set attribute bonuses count in no multiplier (docs/re/fight.md, "An NPC's attack, defence and damage").
+   The skills' effects follow (`0x566070` at `0x57C658`), so the sets' skill bonuses count in their curves.
+   At its end (`0x57D148`–`0x57D2C0`, after `0x5711F0`) it applies the speed caps and floors of `+0x3C`, `+0x3E`, `+0x40` unconditionally: floor 80 inline at `0x57D1B1`–`0x57D1E3` for creature type 5 (Wood Elf) and floor 100 out-of-line at `0x57D299`–`0x57D2C0` for every other (docs/re/fight.md, "The speeds' bounds").
+   Then follow the events of the flags that changed against the saved ones: set 39's bit `0x2` (checked after both speed floors at `0x57D21B`, cleared branch `0x57D21B`–`0x57D294`, set branch `0x57D2C5`–`0x57D35A`, weather event sent at `0x57D362`), bit `0x40000000` (the effects keyed 1097 removed at `0x57C1B3`) and bit `0x40000` at `0x57D38D`.
 
 The vector itself: 100 zeroed bytes allocated for a creature whose id is below 16 as it is set up (`0x52E287`: `+0x4F8` the buffer, `+0x4F4` = 100); index `n` holds set n's count.
 Its readers test the index against the size and read a dummy byte `0xAB78A0` (`0xAD3EEC` at `0x54A71D`) when it is out of range.
@@ -54,7 +58,10 @@ Callers of `0x5711F0`: `0x57AE80` and `0x57AE9D` in the recomputation, and `0x6B
   The lines use `0x672C90(id)` (a text by number, `T<id>` below) and `0x672CF0(key)` (a text by key, `K:<key>`) and `swprintf` (`0x84B7E4`); the formats are in the table's text column (the D0 line, then the D4 line).
 - The switch is over `set − 1` up to 64 (sets 1–65, jump table `0x578DC0`); 23 and every number above 65 have no case; 33 to 37 share one.
 - The answer is 1 for sets 1–22 once the first threshold is reached, else 0; nothing uses it.
-- Adders: a skill's bonus goes to the first slot holding the skill (`0x5827E0(skill, v, 0)` or an inline search of `+0x24…+0x2B` and `0x5824A0(slot, v, 0)`), its byte `+0x34 + slot` held within 0 and 255, nothing where no slot holds it; an art's to its record's byte `+7` (`0x581F80(i, v, 0, 0)`, i the index in the art list, the arts found by their id `+4`; a bonus that would pass 255 is refused, not clamped); the flags by `or`.
+- Adders: a skill's bonus goes to the first slot holding the skill (`0x5827E0(skill, v, 0)` or an inline search of `+0x24…+0x2B` and `0x5824A0(slot, v, 0)`), clamping `+0x34 + slot` to `0..=255` on every call (so negative bonuses clamp to 0 before later items or sets add), doing nothing where no slot holds it.
+  An art's bonus goes to its record's byte `+7` via `0x581F80(i, v, 0, 0)`, called per set in ascending set order after the entire item loop (including 845 at `0x57AA32` and 846 at `0x57AAC2`, which pass `skip_linked = 1`), refusing any single call whose sum exceeds 255 without clamping.
+  Sets 19 at 5 (`0x574560`), 42 at 4 (`0x576481` by night, `0x57653A` by day) and 47 at 4 (`0x576E49`) pass `skip_linked = 0` in their all-arts loops, raising every mutually linked art pair twice (notably the Vampiress's eight day/night pairs under her sets 19 and 42).
+  Flags apply by `or`.
 - No case writes the items' bonus list `0xAD4218` or any global (no write leaves the stats block, the count vector and the creature's `+0x1FC`): the list holds only the items' own bonus slots, 12-byte entries `{condition, effect, Σ value}`.
 
 ## 3. The table of `0x571710`, per set and pieces
@@ -136,7 +143,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 17 | 5 | — (text only in 0x571710) | — | 6% {K:TOOLTIP_LEBEN_ABSAUGUNG2} ; 14% {K:TOOLTIP_LEBEN_ABSAUGUNG2} | Text only; its leech's reader never heals (the dead block, §4). |
 | 18 | 3 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
 | 18 | 5 | skill 2's bonus | +⌊3·D⌋ (3/4/5/6/7) | {T9401}: +3 ; {T9401}: +7<br>{T9404}: +3 ; {T9404}: +7 |  |
-| 18 | 5 | skill 3's bonus | +⌊3·D⌋ (3/4/5/6/7) | 〃 |  |
+| 18 | 5 | skill 3's bonus | +⌊3·D⌋ (3/4/5/6/7) | 〃 | Text names skill 5 (`T9404`, `0x57430B`); apply mode raises skill 3 (`0x5743EE`). |
 | 18 | 7 | skill 11's bonus | +⌊3·D⌋ (3/4/5/6/7) | {T9410}: +3 ; {T9410}: +7<br>+30% {K:UI_RARE_EXORZIST} ; +70% {K:UI_RARE_EXORZIST} | The exorcism line is read at the death with count > 7 (M5), unreachable: set 18 has 7 pieces. |
 | 19 | 2 | — (text only in 0x571710) | — | 3% {T1127} ; 7% {T1127} | Text only here; effect 842 + 3·D (M21). |
 | 19 | 4 | — (text only in 0x571710) | — | 6% {K:TOOLTIP_LEBEN_ABSAUGUNG2} ; 14% {K:TOOLTIP_LEBEN_ABSAUGUNG2} | Text only; its leech's reader never heals (the dead block, §4). |
@@ -157,7 +164,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 24 | 3 | fire spell mult. n (+0xBA) | +0.3·D (0.3/0.402/0.501/0.6/0.702) | 〃 |  |
 | 24 | 3 | magic spell mult. n (+0xBE) | +0.3·D (0.3/0.402/0.501/0.6/0.702) | 〃 |  |
 | 24 | 3 | poison spell mult. n (+0xC2) | +0.3·D (0.3/0.402/0.501/0.6/0.702) | 〃 |  |
-| 24 | 5 | phys. least (+0x86) and phys. most (+0x76) | +⌊a0·⌊40·D⌋/100⌋ (as a float) | {T1154}: +40% {T1090} ; {T1154}: +93% {T1090} | Strength part: ⌊a0·⌊40·D⌋/100⌋ added to the physical least and most (see the row). |
+| 24 | 5 | phys. least (+0x86) and phys. most (+0x76) | +⌊a0·⌊40·D⌋/100⌋ (as a float) | {T1154}: +40% {T1090} ; {T1154}: +93% {T1090} | Strength part (`0x574B61`): reads `a0` at `0x57AE80` before items' 815 are added at `0x57B09B` (seeing base, spent points and sets 1–23 alone). |
 | 24 | 6 | spells' regeneration speed (+0xEE) | +0.2·D (0.2/0.268/0.334/0.4/0.468) | {T1148}: +20% ; {T1148}: +46%<br>{T798}: +10 ; {T798}: +23 | The art 13 found by its id in the art list. |
 | 24 | 6 | arts 13: bonus byte | +⌊10·D⌋ (10/13/16/20/23) | 〃 |  |
 | 25 | 3 | phys. spell mult. n (+0xB6) | +0.2·D (0.2/0.268/0.334/0.4/0.468) | {T1076}: +20 ; {T1076}: +46 |  |
@@ -197,27 +204,27 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 32 | 5 | magic damage mult. m (+0x9E) | +0.4·D (0.4/0.536/0.668/0.8/0.936) | 40% {T1085} {T1080} ; 93% {T1085} {T1080} |  |
 | 32 | 6 | — (text only in 0x571710) | — | {T1138}: +3 ; {T1138}: +7 | Text only; no reader of set 32. |
 | 32 | 7 | creature +0x1FC bit(s) | or 0x8 | {T835} ; {T835} | creature +0x1FC bit 8; read by the recomputation for the Mage (type 3): effect 40 (0x28). |
-| 33 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Sets 33–37 share one case. Applied by the shared code at 0x575CA3 (33–37) and 0x575F32 (38); the values replace whatever the items gave. |
+| 33 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Sets 33–37 share one case (`0x575CA3`, text `0x575A8A`); replaces item values, reading `a0` and `a1` before items' 815/817 at `0x57B09B` (sets `< s` in apply mode, all sets 1–65 in text mode at `0x57AE9D`). |
 | 33 | 3 | all four least damages (+0x86…+0x92) | = ⌊a0/2⌋ | 〃 |  |
 | 33 | 3 | all four resistances (+0x66…+0x72) | = a1 | 〃 |  |
-| 34 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Applied by the shared code at 0x575CA3 (33–37) and 0x575F32 (38); the values replace whatever the items gave. |
+| 34 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Shared case `0x575CA3` (text `0x575A8A`); replaces item values using pre-`0x57B09B` `a0` and `a1` (see set 33). |
 | 34 | 3 | all four least damages (+0x86…+0x92) | = ⌊a0/2⌋ | 〃 |  |
 | 34 | 3 | all four resistances (+0x66…+0x72) | = a1 | 〃 |  |
-| 35 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Applied by the shared code at 0x575CA3 (33–37) and 0x575F32 (38); the values replace whatever the items gave. |
+| 35 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Shared case `0x575CA3` (text `0x575A8A`); replaces item values using pre-`0x57B09B` `a0` and `a1` (see set 33). |
 | 35 | 3 | all four least damages (+0x86…+0x92) | = ⌊a0/2⌋ | 〃 |  |
 | 35 | 3 | all four resistances (+0x66…+0x72) | = a1 | 〃 |  |
-| 36 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Applied by the shared code at 0x575CA3 (33–37) and 0x575F32 (38); the values replace whatever the items gave. |
+| 36 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Shared case `0x575CA3` (text `0x575A8A`); replaces item values using pre-`0x57B09B` `a0` and `a1` (see set 33). |
 | 36 | 3 | all four least damages (+0x86…+0x92) | = ⌊a0/2⌋ | 〃 |  |
 | 36 | 3 | all four resistances (+0x66…+0x72) | = a1 | 〃 |  |
-| 37 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Applied by the shared code at 0x575CA3 (33–37) and 0x575F32 (38); the values replace whatever the items gave. |
+| 37 | 3 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Shared case `0x575CA3` (text `0x575A8A`); replaces item values using pre-`0x57B09B` `a0` and `a1` (see set 33). |
 | 37 | 3 | all four least damages (+0x86…+0x92) | = ⌊a0/2⌋ | 〃 |  |
 | 37 | 3 | all four resistances (+0x66…+0x72) | = a1 | 〃 |  |
-| 38 | 5 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Applied by the shared code at 0x575CA3 (33–37) and 0x575F32 (38); the values replace whatever the items gave. |
+| 38 | 5 | all four most damages (+0x76…+0x82) | = a0 (set, not added) | 8 lines `\c%x%s: %d-%d` (T1078–T1081, colours 0xFFFFFFA0, 0xFFFFA0A0, 0xFFA0A0FF, 0xFFA0FFA0, values ⌊a0/2⌋ and a0) and `\c%x%s: %d` (K INVENTAR_RES_PHYSICAL/_FIRE/_MAGIC/_POISON, value a1) | Applied at `0x575F32` (text `0x575D19`); replaces item values using pre-`0x57B09B` `a0` and `a1` (sets `< 38` in apply mode, all sets 1–65 in text mode at `0x57AE9D`). |
 | 38 | 5 | all four least damages (+0x86…+0x92) | = ⌊a0/2⌋ | 〃 |  |
 | 38 | 5 | all four resistances (+0x66…+0x72) | = a1 | 〃 |  |
 | 39 | 2 | skill 14's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9413}: +5 ; {T9413}: +11 |  |
 | 39 | 4 | a4 (+0x18) | +⌊10·D⌋ (10/13/16/20/23) | {T1094}: +10 ; {T1094}: +23 |  |
-| 39 | 6 | flags +0x148 bit(s) | or 0x2 | {K:SET_SNOWEVER} ; {K:SET_SNOWEVER}<br>6% {K:FROSTSCHADEN} ; 14% {K:FROSTSCHADEN} | Bit 0x2 is one of 0x7C2: the strike multiplies the whole damage by D (docs/re/items.md); its change starts or ends a weather event (0x57D21B). The text says 6 %·D. |
+| 39 | 6 | flags +0x148 bit(s) | or 0x2 | {K:SET_SNOWEVER} ; {K:SET_SNOWEVER}<br>6% {K:FROSTSCHADEN} ; 14% {K:FROSTSCHADEN} | Bit 0x2 is one of 0x7C2: the strike multiplies the whole damage by D (docs/re/items.md); its change starts or ends a weather event (`0x57D21B`–`0x57D362`). The text says 6 %·D. |
 | 40 | 2 | — (text only in 0x571710) | — | {T1151}: 6% ; {T1151}: 14% | Text only here; open wounds ⌊6·D⌋ % (M15). |
 | 40 | 4 | flags +0x148 bit(s) | or 0x2000 | {K:TIERSCHRECK} ; {K:TIERSCHRECK} |  |
 | 40 | 6 | flags +0x148 bit(s) | or 0x80000 | 4% {T1073} ; 9% {T1073} | Bit 0x80000: the most health ×104/100 (0x565B51, docs/re/fight.md), not ×D. |
@@ -243,7 +250,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 45 | 5 | flags +0x148 bit(s) | or 0x200 | 6% {K:GEHEIMSCHADEN} ; 14% {K:GEHEIMSCHADEN} | Bit 0x200 (of 0x7C2). |
 | 46 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 46 | 3 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
-| 46 | 4 | the four resistance factors (+0xD6…+0xE2) | +curve(R…Ph/Fe/Ma/Gi, L)/100 (0.12 each at L 1) | {T9410}: +1 ; {T9410}: +1 | The Resistance skill's (11) curves at L = max(1, ⌊level/4⌋): each resistance factor += curve(R…k)/100, pace = ⌊pace + curve(R…SP)⌋ (0x565D70 with RoffPh/R__sPh/R__wPh … RoffSP/R_s_SP/R_w_SP). Values shown at level 0 (L 1); at level 40 (L 10): +0.8461, +0.69356 ×3, pace +3. |
+| 46 | 4 | the four resistance factors (+0xD6…+0xE2) | +curve(R…Ph/Fe/Ma/Gi, L)/100 (0.12 each at L 1) | {T9410}: +{L} ; {T9410}: +{L} | Resistance skill (11) curves at L = max(1, ⌊level/4⌋), text mode printing +{L} (`0x576ACA`–`0x576AE4`): each factor += curve(R…k)/100, pace = ⌊pace + curve(R…SP)⌋ (`0x565D70`). At level 0 (L 1): +0.12, pace +1; at level 40 (L 10): +0.8461, +0.69356 ×3, pace +3. |
 | 46 | 4 | pace (+0x40) | = ⌊pace + curve(R…SP, L)⌋ (+1 at L 1) | 〃 |  |
 | 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1: the bearer's teleport at a creature teleports that creature along the line from him instead (0x52278F, §5, "Set 46's teleport"). |
 | 47 | 2 | skill 26's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9425}: +5 ; {T9425}: +11 |  |
@@ -253,7 +260,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 48 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 48 | 3 | a2 (+0x14) | +⌊10·D⌋ (10/13/16/20/23) | {T1092}: +10 ; {T1092}: +23 |  |
 | 48 | 4 | — (text only in 0x571710) | — | {T1151}: 6% ; {T1151}: 14% | Text only here; open wounds ⌊6·D⌋ % (M15). |
-| 48 | 6 | A multiplier (+0xE6) | +curve(FEK…AW, L)/100 (0.09 at L 1) | {K:EWT_FERNKAMPF}:+1 ; {K:EWT_FERNKAMPF}:+1 | Only while 0x54A2A0 holds (a hand's item of category 5 whose weapon kind, 0x427ED0, is 7, 12, 13 or 14: bow, crossbow, pistol or musket; docs/re/fight.md). L = max(1, ⌊level/3⌋): A multiplier += curve(FEKoffAW, L, FEK_s_AW, FEK_w_AW)/100, attack speed = ⌊speed + curve(FEKoffSP, L, FEK_s_SP, FEK_w_SP)⌋. Values at level 0; at level 40 (L 13): +0.63581, +42. |
+| 48 | 6 | A multiplier (+0xE6) | +curve(FEK…AW, L)/100 (0.09 at L 1) | {K:EWT_FERNKAMPF}:+{L} ; {K:EWT_FERNKAMPF}:+{L} | Text mode prints +{L} unconditionally at 6 pieces without testing `0x54A2A0` (`0x576F67`–`0x576FA9`); apply mode gates on `0x54A2A0` (category-5 weapon of kind 7, 12, 13 or 14 via `0x427ED0` or `0x427E80`; `0x576FDE`–`0x57709B`). L = max(1, ⌊level/3⌋): A multiplier += curve(FEK…AW, L)/100, attack speed = ⌊speed + curve(FEK…SP, L)⌋. At level 0 (L 1): +0.09, +6; at level 40 (L 13): +0.63581, +42. |
 | 48 | 6 | attack speed (+0x3C) | = ⌊speed + curve(FEK…SP, L)⌋ (+6 at L 1) | 〃 |  |
 | 49 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 49 | 3 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
@@ -265,7 +272,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 50 | 6 | flags +0x148 bit(s) | or 0x200000 | +15% {K:UI_RARE_SCHOCK} ; +35% {K:UI_RARE_SCHOCK} | Stun +0.15·D (M18 reads set 50 at 5, the bit comes at 6). |
 | 51 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 51 | 3 | A multiplier (+0xE6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15% {T1074} ; +35% {T1074} |  |
-| 51 | 4 | pace (+0x40) | = ⌊pace × 1.15·D⌋ | +15 {T1100} ; +35 {T1100} | pace = ⌊pace × 1.15·D⌋ (0x55E0F0(1.15) times the pace); the text announces +⌊15·D⌋ attack speed (T1100). |
+| 51 | 4 | pace (+0x40) | = ⌊pace × 1.15·D⌋ | +15 {T1100} ; +35 {T1100} | pace = ⌊pace × 1.15·D⌋ (`0x55E0F0(1.15)` times pace; `0x57753B`–`0x57755F`); text announces +⌊15·D⌋ attack speed (T1100). Runs after set 46 in `0x5711F0`'s ascending loop, multiplying set 46 at 4's pace curve by 1.15·D when a Battle Mage wears four pieces of both sets (eight distinct slots). |
 | 51 | 6 | flags +0x148 bit(s) | or 0x10000 | 40 {T1098} ; 40 {T1098} | Bit 0x10000: the stored speeds capped at 260 in place of 220 (reader 0x57D153 in the recomputation; docs/re/fight.md, "The speeds' bounds"). |
 | 52 | 2 | skill 31's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9430}: +5 ; {T9430}: +11 |  |
 | 52 | 3 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
@@ -342,13 +349,13 @@ Creature kinds: `0x426A80`, `0x426B70`, `0x426B20` test the creature type's `Cre
 | M2 | 3 ≥ 8; 9 ≥ 7; 21 ≥ 6; 53 ≥ 7 | the luck `0x564A60` (`0x564AB3`, `0x564B4B`, `0x564BE6`, `0x564C81`), for a player creature (id below 16), the counts read from the local hero (`0x603E30`) | each in turn: ℓ = ⌊ℓ·(1 + 0.2·D) + 0.5⌋ | 0.2·D; set 21 has 5 pieces, so its test never holds |
 | M3 | 4 ≥ 4; 44 ≥ 4; 50 ≥ 4; 56 ≥ 5; 61 ≥ 3; 63 ≥ 3; 7 ≥ 7; 20 ≥ 4; 27 ≥ 5; 29 ≥ 5 | the strike (`0x56E8CC`–`0x56EE25`), attacker local | the attacker's effect 859 (`0x35B`, its text 1132) against the target (`0x570ED0`) plus, in that order: 5·D, 9·D, 15·D, 9·D, 6·D, 6·D, 10·D, 10·D, 5·D, 6·D; then a roll `rand() % 101` below min(cap, (1 − a/(b + v))·100 + 0.5) (`0x5F23A0(0x35B)` gives a, b and the cap): critical hit `⌊m·d/10⌋` and red 856 flash (docs/re/fight.md, "The rare effects") | as written |
 | M4 | 16 ≥ 6 | the strike (`0x56D83F`), the defender local | the defender's effect 866 (`0x362`, text 1134) + 30·D | 30·D |
-| M5 | 1 ≥ 6 (`> 5`); 18 ≥ 8 (`> 7`) | the death (`0x532C6F`, `0x532CD6`), the local player's killer | the undead's rising chance c (docs/re/fight.md) = ⌊c·(100 − 30·D)·0.01⌋ for each, then at least 0 | set 18 has 7 pieces: never |
+| M5 | 1 ≥ 6 (`> 5`); 18 ≥ 8 (`> 7`) | the death (`0x532C6F`, `0x532CD6`), the local player's killer | `c = max(0, ⌊c·(100 − 30·D)·0.01⌋)` for each (`30.0_f32` `0x890F18`, `100.0_f32` `0x890998`, `0.01_f32` `0x890CB0`, `__ftol`: Bronze 90/50/100 → 62/34/69, Platinum 90/45/100 → 35/17/39; docs/re/fight.md) | set 18 has 7 pieces: never |
 | M6 | 19 ≥ 5 | the experience of a kill (`0x57DDE3`) | ×(1 + 0.1·D) | 0.1·D |
 | M7 | 22 ≥ 5 | the drop (`0x559CA9`), the local hero | in one case of ten a potion: 5137, 5138, 5144 or 5146 in a case of ten each, else 5140 (docs/re/items.md) | — |
 | M8 | 23 ≥ 6 (`> 5`) | the recomputation (`0x57AEB8`–`0x57AF02`), the local hero | the creature's `+0x1FC` bit 1, set where the count is above 5 and cleared else, a change calling `0x54D760(0x11A)`; its reader, a creature's step (`0x639080` at `0x63918C`), places an object 878 (`FX_SMALLFIRE`, docs/re/arts.md, "The objects' hits") at the walker's place `+0x18` (`0x639222`, where its hits gather), while FX event `0x65` moves only its particle system to the foot in place of the footprint, its sound played as ever (docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)") | — |
 | M9 | 26 ≥ 7 | the creature's update (`0x5396DB`) and the query `0x54A6D0` (`0x54A71D`) | a Dark Elf (type 4) whose action `+0x150` is 0, 1 or 2 and whose AI state `+0xFC` is not 4, 6, 8 or 11: the update gives it the effect 63 (`0x3F`) where it has none, by which it is drawn as a figure of light ("The effect 63" below); the query answers 1, by which the creatures pass it over | — |
 | M10 | 26 ≥ 6; 62 ≥ 4 | the strike (`0x56E178`, `0x56E1F4`) | the attacker's effect 867 (`0x363`, text 1135) + 0.1·D, + 0.2·D | as written |
-| M11 | 28 ≥ 4 | the strike (`0x56B6D1`), on the stats of the struck one | against an attacker holding a ranged weapon (`0x54A2A0`) or a missile whose type passes `0x427E80` (its weapon's kind `+0x1E` 12 or 14, a crossbow or a musket, docs/re/spawning.md): the defence `D` of its attack record (`[esp+0x198]`, the record's `+0x54` that `0x568D70` fills from the stats' `+0x5E`) ×(1 + 0.5·D) | 0.5·D |
+| M11 | 28 ≥ 4 | the strike (`0x56B6D1`), on the stats of the struck one | where `record +0x18 != 17`, `attacker != 0`, and the resolved `cWeapon3D` (`record +0x04`, else attacker's slot 13 then 12, `0x56B340`–`0x56B405`) is non-null, and `0x54A2A0(attacker)` (kind 7/12/13/14) or `0x427E80(weapon->type)` (`+0x1E` 12 or 14, crossbow or musket) holds: attack-record `D` (`[esp+0x198]`, `+0x54` from stats' `+0x5E` via `0x568D70`) × (1 + 0.5·D) | 0.5·D |
 | M12 | 28 ≥ 6 | the survival bonus: `0x47D2C3`, `0x48468C`, `0x551126` (the creatures' levels: the whole per cent of the tenth of the curve plus `D`, truncated), `0x56A598`, `0x56C240` (the strike), `0x6A7D34`, `0x6A83C5` (`0x6A82F0`), `0x6AA0C4` (`0x6AA062`, read by `0x6A6550`) (the statistics window; docs/re/character.md); `0x5374B7` reads the size and drops it | combat (`0x56A598`, `0x56C240`) and the art panel (`0x6A82F0`) take `curve·LongivityCombatFactor + 10·D` (`+ 100` where in per cent); `0x6AA062`/`0x6AA0C4` adds `10·D` to the unscaled curve without `LongivityCombatFactor`, and the selected art's line (`0x6A6550`) scales both by `LongivityCombatFactor` | 10·D |
 | M13 | 29 ≥ 3; 52 ≥ 4 or 57 ≥ 6 | the map and overview lens's creature-sight radius on both axes (`0x6CE916`–`0x6CE94F`, `0x6CE9B0`, `0x6CEA26`; docs/re/maps.md): base 650 (day), 350 (night) or 300 (dungeon) plus the local hero's effect 853 (`0x355`) times 8 | + 50·D; + 100·D (either of the two; text 1130) | as written |
 | M14 | 30 ≥ 5 | the strike (`0x56F68F`) | the attacker's effect 856 (gold from a hit, text 1143) + 10·D | 10·D |
@@ -383,7 +390,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | bit | sets ≥ pieces | key of the line | readers |
 |---|---|---|---|
 | `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F`, the teleport's act: the bearer's teleport at a creature teleports that creature along the line from him instead (below, "Set 46's teleport") |
-| `0x2` | 39 ≥ 6 | `SET_SNOWEVER`, `FROSTSCHADEN` | the 0x7C2 group: the strike's whole damage × D (`0x56D0C9`) and the damage's two numbers (`0x5321AD`), the second blue (`0x532237`; below, "The damage's two numbers"); the weather event on change (`0x57D21B`), and snow 100 on sector change while query `0x4E` answers (`0x5FCB70`; docs/re/weather.md) |
+| `0x2` | 39 ≥ 6 | `SET_SNOWEVER`, `FROSTSCHADEN` | the 0x7C2 group: the strike's whole damage × D (`0x56D0C9`) and the damage's two numbers (`0x5321AD`), the second blue (`0x532237`; below, "The damage's two numbers"); the weather event on change (`0x57D21B`–`0x57D362`), and snow 100 on sector change while query `0x4E` answers (`0x5FCB70`; docs/re/weather.md) |
 | `0x10` | 56 ≥ 7 | `NOPOISEN` | `0x582DA6`, the effects' adder `0x582D50`: the effect 30, the poison, is refused unless its whole value and its value are both 0, its clear (docs/re/arts.md, "The effects"), so that the bearer is never poisoned |
 | `0x40` | 44 ≥ 5 | `BLUTSCHADEN` | 0x7C2 group; the second number red (`0x5322C1`) |
 | `0x80` | 49 ≥ 6 | `GOTTSCHADEN` | 0x7C2 group; the second number pale yellow (`0x53234B`) |
@@ -411,10 +418,36 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`: the Daemon's form 1097 for good (below, "Set 55's form"); the recomputation that clears the bit takes the form's effects and its 1014 off (`0x57C1B3` to `0x57C265`) |
 | `0x80000000` | 3 ≥ 4 | `UI_KNOW_ENEMY` | `0x62737F`, `0x62759D`, `0x6279E8`: the values of the foe that the mouse picks on its label while Alt is held (docs/re/interface.md, "The labels on Alt") |
 | creature `+0x1FC` 1 | 23 = 6 | — | `0x63918C`, the step's small fires (M8); `0x57AEE4` is the writer's own test |
-| creature `+0x1FC` 4 | 27 ≥ 6, 31 ≥ 5 | T788 | `0x56E0A4`, in the strike's resolution: a strike of the bearer's, of a hit's kind other than 17 and 18, where the bearer's fire damage passes the struck one's fire resistance (`0x56E0B1`), gives the struck creature the effect 38 (`0x26`), keyed by the bearer's id, its values by a share of the strike's held at 20 (`0x56E0B1` to `0x56E158`, not read further; **seen**, docs/re/arts.md, "The Daemon's"); the one giver of that effect, which the Daemon's breath's fires test (docs/re/arts.md, "The Daemon's", 1102) |
+| creature `+0x1FC` 4 | 27 ≥ 6, 31 ≥ 5 | T788 | `0x56E087`–`0x56E158`: gives effect 38 (`0x26`) on fire strikes (`+0x18` ≠ 17, 18) whose fire exceeds fire resistance; burns in `0x560DAD`–`0x561045` (below, "Sets 27 and 31's burn (effect 38)"; docs/re/arts.md, "The Daemon's", 1102) |
 | creature `+0x1FC` 8 | 32 ≥ 7 | T835 | `0x57AF1E` (the Mage's effect 40), `0x586EBC` (below, "Set 32's spring") |
 
 `0x4E1058` and `0x519A64` test the second byte (`test ch, 0x40`, `test ah, 0x80`) and read `0x4000` and `0x8000`, the rows of sets 58 and 59, not `0x40` and `0x80` (**confirmed** by code).
+
+### Sets 27 and 31's burn (effect 38)
+
+- **Creation (`0x56E087`–`0x56E158` in `0x56B130`)**: skipped when the strike record's second word (`+0x18`) is `17` (`0x11`: bleeding 23, poison 30, effect 38, Daemon 55) or `18` (`0x12`: burn 62).
+  Fires when the attacker creature exists, holds `+0x1FC` bit `4` (set 27 at 6 or set 31 at 5), and its pre-resistance fire damage `fire_rolled` (`[esp + 0xD8]`) is strictly greater than the defender's fire resistance `fire_res` (`[esp + 0x158]`, `0x56E0A4`–`0x56E0C4`, comparison at `0x56E0B1`).
+  Let `r = fire_rolled / fire_res` (computed on x87, stored as `f32` for `seconds`, full x87 `r` kept for `whole` and `art`):
+  - `seconds`: `r` as `f32`; if `> 10.0_f32` (`0x89076C`), replaced by `s · 0.5_f32 + 10.0_f32` (`0x890670`, `0x89076C`); then capped at `20.0_f32` (`0x890798`, `0x41A00000`).
+  - `value`: `(fire_after_res · 0.1_f32)` as `f32` (`[esp + 0x1C] · [0x890D9C]`), where `fire_after_res` is the strike's fire damage after resistance, M1 and survival scaling.
+  - `whole`: `⌊r · 5.0_f32⌋` (`__ftol` of unclamped `r · [0x890754]`).
+  - `art` (`+0x1C`, initial accumulator): `⌊r⌋` (unclamped `r`, clamped by `0x582D6F`–`0x582D91` to `0xFFFF`/`0xEFFF` above `0xFFFF`).
+  Calls `0x582D50(38, whole, value, seconds, art, 1, attacker_id, 0)` on the defender's stats (`0x56E158`).
+- **Adder (`0x582D50` case 38, `0x583173`–`0x583480`)**: walks existing effect-38 entries on the defender.
+  An existing entry with the same source (`words[0] == attacker_id`, `0x58320C`) discards the new call without refreshing seconds, value or flames.
+  An existing entry with a different source merges doses as poison 30 does: let `new_dose = new_seconds · new_value`, replacing `existing.words[0]` with `attacker_id` if `existing.seconds · existing.value < new_dose`.
+  If `new_seconds > existing.seconds`, `existing.value` scales by `existing.seconds / new_seconds` and `existing.seconds` becomes `new_seconds`; then `existing.value += new_dose / existing.seconds`, pushing no second entry.
+  Sets defender `+0x1F4 |= 0x4000000` (enabling `0x560340` in `0x537F07`) and `+0xB0 |= 0x20000000` (`0x58335E`–`0x583378`).
+  Spawns `FX_BURNING_BONE` (object 788, `0x314`) on every existing bone `0..49` of the defender's model (`0x583379`–`0x58346E`, with no `rand()` roll unlike burn 62), via FX event `0x14` with bone `i + 1`, `+0x34 = 100.0_f32` and `+0x3C = ⌊seconds · 10.0_f32⌋`.
+  When not merged, appends the entry at `0x584F66` and recomputes stats (`0x5796A0`).
+- **Burn tick (`0x560DAD`–`0x561045` in `0x560340`, `dt` capped at `0.3 s`)**: runs only on the bearer's owning client (`bearer + 0x39 == local_player_id`, `0x560DBD`–`0x560DCF`).
+  When bearer health (`0x549460(2)`) `≤ 0`, sets `entry.seconds = 0.001_f32` (`0x3A83126F`, `0x560DE6`) and skips sending the strike (`0x560FA4` tests `0x549080`).
+  Accumulates into `entry + 0x1C` (`art`, u32): `acc = ⌊dt · entry.value · 100.0_f32 + acc⌋` (`0x560DFB`–`0x560E26`, `100.0_f32` at `0x890998`).
+  Fires only when `acc >= 100` (unsigned, `0x560E23`) and `acc > entry.value · 99.0_f32` (`0x560E40`–`0x560E58`, `99.0_f32` at `0x891258`).
+  Sends event 5 directly to the bearer's vtable `+0x18` (`0x560E5E`–`0x561016`): source = `entry.words[0]` else bearer's id (`+0xC`), fixed fire damage (`+0x0E`) = `max(1, acc / 100)` when `acc != 0` (`0x560F77`–`0x560F92`), hit kind (`+0x14`) = `0`, second word (`+0x18`) = `17` (`0x11`, `0x560F9C`, bypassing resistances at `0x56B6AA` and effect 38 at `0x56E08A`), factor = `1.0`.
+  Stores remainder `entry + 0x1C = acc % 100` (`0x561023`–`0x561041`).
+- **Expiry (`0x586D80` at `0x58796C`–`0x587998`)**: clears bearer `+0x1F4 &= ~0x4000000` and `+0xB0 &= ~0x20000000` and returns `0`.
+- **Seen**: strikes of a Daemon in set 27 gave effect 38 with `whole` 18–21, `value` 2.0–2.5 and 3.7–4.3 s (docs/re/evidence/arts.md, "The Daemon's strikes under set 27 give the effect 38").
 
 **Set 46's teleport** (**confirmed** by code; **seen** where marked):
 
@@ -558,11 +591,13 @@ The only writes to `+0x148`/`+0x4F0` on the stats are the stats' maker `0x55E29E
 - Completing set 32 while a cast spring holds leaves two effects 11 active — the cast's shortened to 10 s and renewed each second, and the set's 835's own effect 11 — both counted in his regeneration speeds (**seen**, docs/re/evidence/sets.md, "Set 32's spring on a Mage").
   When the cast's effect `0x22` expires, its removal swaps the list's last entry (the second effect 11) into its slot (`0x562E05` to `0x562E4A`), so the second becomes first and is renewed while the cast's expires 10 s later (**seen**, docs/re/evidence/sets.md, "Set 32's spring on a Mage").
 - Thus the whole set gives the Mage the spring, its regeneration and its sight, for as long as he wears it, from the moment it is complete and whether he casts it or not, and a cast of it meanwhile does nothing (**seen**, docs/re/evidence/sets.md, "Set 32's spring on a Mage").
-  Not seen: a Mage who has not learnt the spell 31, whose set's 835 would give the spring at the level of the items' bonus alone (**hypothesis**); and a cast spring's effect 11 standing second in the list as the piece is taken off, which the removal would leave to run out.
+  A Mage who has not learnt spell 31 holds no art entry for items to raise, so `0x580A10` leaves the level at 0.
+  Both the adder's case 40 (`0x58370E`–`0x58373F`) and the taker's renewal case 40 (`0x58703D`–`0x58705E`) clamp that level to `1..=100` before storing it in object 835's `+0xE4`, so object 835's action 6 (`0x5B5ADE`–`0x5B5B3F`) grants the spring at level 1 (`value = 1.00`, `72 s`).
+  Not seen: a cast spring's effect 11 standing second in the list as the seventh piece is taken off, which the removal leaves to run out.
 
 The creature's query handler (`0x55D260`) reads three bits more as answers: the query `0x4E` the bit `0x2`, which `0x5FCB70` (`0x5FCC0F`) asks of the local hero to send snow 100 on sector change (docs/re/weather.md), the query `0x4F` the bit `0x800` and the query `0x50` the bit `0x1000` (the table above).
 
-**The holds turned by set 52** (**confirmed** by code; what the turned casts do in play is a **hypothesis** until seen).
+**The holds turned by set 52** (**confirmed** by code).
 The five askers of the query `0x4F` are all in the fight's specials (`0x4D4E50`, docs/re/ai.md, "The creatures' spells"), each where it orders a hold of the spell 25 (the flesh to stone) or 40 (the plant cage), and each asks it of the creature that the order is at, the fight's target (the order block's `+0x104` as the specials read it before they write the order).
 
 | asker | mark (types) | spell | what a yes does |
@@ -578,10 +613,15 @@ The five askers of the query `0x4F` are all in the fight's specials (`0x4D4E50`,
 - The roll is `rand() % 3`, 0 turning the cast (the ice druid's `0x443B20(0, 2)`, the same `rand() % 3`).
 - The coin is `rand() % 2` (`and 0x80000001`; the ice druid's `0x443B20(0, 1)`): an odd `rand()` makes the order's target (`+0x100`) the caster's own id (`+0xC`), an even one the id at the head of the hero's list of hostiles (`0xAD3CE0`), the creature hostile to the hero nearest him (docs/re/motions.md, "The fight stance").
 - Nothing else of the order changes: the spell, its caster, the state 6, the deadline `+0x24D`, whom it fights after (`+0x110`) and the order's point, sector's word and floor (`+0x104` to `+0x114`), all written from the first target before the query, stay.
-  The cast (`0x51E110`) turns the caster to that point, the hero's place (the cage's case at `0x520352`, by `0x4DBC10` or `0x44DD90`; the stone's alike), and the cage's act (`0x522480` at `0x52634B`) puts its cages about the creature that the order's target names (`0x5FE000` of the action block's first word, the order's `+0x100` that the state 6 copies to `+0x154`, `0x51CFD0`), as many and for as long as at the hero, the caster's level and spell unchanged.
-  So the caster casts toward the hero, and the cages hold the caster itself or the hero's nearest hostile in his stead (**hypothesis**: the launch test `0x51D840` letting the caster through as its own target, its levels' test passing since `0.4·l + 5·L` is above `l`, and the stone's act taking its target as the cage's does, not read).
-- The list empty: the hero's look writes the list's entries only where it finds a hostile and keeps the count apart (docs/re/motions.md, "The fight stance"), so that the coin's even side then takes the id that the last look put first, which may name a creature gone, dead or far off, or 0 where no look has found one since the process started.
-  A 0, or an id that names nothing, is refused by the cast's launch test (the launch type 1 asks a target), and the cast ends without a hold (**hypothesis**, not read further).
+  The cast (`0x51E110`) runs `0x51D840(order, 1)` on the local client for both spells (`0x51E177`–`0x51E1C5`) and turns the caster to the kept point, the hero's place (`0x520352`, `0x4DBC10` or `0x44DD90`).
+  In `0x51D840`, an NPC caster (`id > 16`) skips the hostility check `0x549000`, so self-targeting and allied-creature targeting pass `case 1` (`0x51DD38`–`0x51DE18`).
+  That check still requires the target to exist, live (`0x549080`), stand on the caster's floor (`0x449930`), have LOS (`0x4FCC80`) or a path (`0x4F7710`), lack an effect keyed by the spell (`0x51DA71`, `0x582B00`), and pass the levels' test `target_eff ≤ 0.4·l + 5·L` (`0x51D905`–`0x51D9E3`).
+  There `target_eff` is `⌊1.3 · target_level⌋` for a boss (`+0x1F4 & 0x80000`) else `target_level`, and `L` is `0x580A10`'s `⌊l/5⌋ + 1` scaled by `SpellFakBoss` (`1.4` at `0xAD56A0`) or `SpellFakChamp` (`1.2` at `0xAD56A4`).
+  The levels' test always passes when the caster targets itself (common, champion or boss at every level `l ≥ 1`), and can refuse the hero's nearest hostile when its effective level exceeds `0.4·l + 5·L`.
+  At the act (`0x522480`), both plant cage 40 (`0x52634B`) and flesh to stone 25 (`0x52494F`–`0x524A68`, which also refuses big types via `0x426CB0`) read the creature id at action block `+0x154` (copied from order `+0x100` at `0x51CFD0`) and apply the hold to that creature.
+- The list empty: `0x547070` writes `[0xAD3CE0 + 8·i]` only when it finds a hostile and never zeroes `0xAD3CE0` when the count is 0, and hero save and load (`0x54B615`, `0x54BB5F`) keep `0xAD3CE0` as-is (docs/re/motions.md, "The fight stance").
+  An empty scan therefore leaves 0 (before any hostile has been seen) or the stale id from the last non-empty scan.
+  `0x51D840` `case 1` refuses 0 or any missing, dead, other-floor or unreachable creature (ending the cast without a hold), and accepts a stale living creature on the same floor with LOS or a path that passes the levels' and already-held tests.
   The list is seldom empty here: the hold's caster stands within 1,500 of the hero, and the look lists the hero's hostiles within its range of him, at most about 2,625 (docs/re/motions.md, "The fight stance"), the caster usually among them.
 - In the chooser (`0x4D3524` to `0x4D3573`) the coin's write is lost: the chooser's end looks up its target again from `+0x104` (`0x4D38FB`), which the coin left alone, and writes the order's target, point, sector's word and floor from it (`0x4D3A8F` to `0x4D3B62`).
   The cage it chooses therefore goes at its first target whatever the coin gave, and the turn costs only its `rand()`s; the four other paths write their order before the query and leave the turn standing.
@@ -594,13 +634,13 @@ The flags `+0x148` are cleared at the start of each recomputation for the local 
 - Thresholds: set 4 (skill 2 shown at 2, applied at 3), 6 (a3 shown at 3, applied at 4), 7 (effect 859 shown at 8, applied at 7), 50 (shown at 5, applied at 4), 53 (luck shown at 6, applied at 7), 54 (shown at 4, applied at 5), 18 and 21 (applied only at a count above their pieces: never).
 - Values: the stun's sets (42: `+5` shown, `0.05·D` applied; 49 and 50: `+15%`, `0.15·D`; 64: `+9`, `0.9·D`), set 1 (fire vs kind 5: 50 % shown, 60 % applied), 3 (luck 25 % shown, 20 % applied), 12 and 13 (skills ⌊3·D⌋ shown, ⌊2·D⌋ applied), 51 (attack speed +⌊15·D⌋ shown, the pace × 1.15·D applied), and 60 (open wounds 9 % shown, 10 % applied).
   Also set 40 (health 4 %·D shown, ×1.04 applied), 39/41/44/45/47/49 (a 6 %·D damage of a kind shown, all damage × D applied), and sets 26 at 6 and 62 at 4 (M10: `+10%` and `+20%` `T1135` shown, `0.1·D` and `0.2·D` added to effect 867, 100× smaller; docs/re/fight.md, "The rare effects").
-- Kinds: set 54 (fire shown, poison applied); set 2 (a life leech shown, skill 10 raised); set 51 at 4 (attack speed shown, pace applied).
+- Kinds: set 18 at 5 (skill 5 shown, skill 3 applied); set 54 (fire shown, poison applied); set 2 (a life leech shown, skill 10 raised); set 51 at 4 (attack speed shown, pace applied).
 - Shown and applied nowhere: every life leech line (sets 2, 8, 9, 15, 17, 19, 21, 53, 57, 60; their reader's dead block, §4), set 3's T1143 at 6, 12's T1138, 14's and 43's all arts, 30's luck, 32's T1138, 45's T1138, and 59's T1138.
   Also set 40 at 4 (`TIERSCHRECK`, `0x2000`: `0x543E4D` tests the animal creature rather than the Wood Elf, never taking effect) and set 64 at 4 (`15% {T861}`: its bolts fan about a zero vector on the ground and strike nothing).
 - Applied and shown nowhere: set 6's arts at 9, set 22's potion drop (M7, no text in the game), set 23 at 6 (M8 fiery steps: header only in `0x571710`, no string in `global.res`), and set 58 at 6 (`UI_SET_FLUCHT` key absent from `global.res`).
 - Shown as a per cent or skill, applied otherwise: open wounds' `10·D` or `6·D` % (M15), applied as `(⌊10·D⌋ + 1)/101` or `(⌊6·D⌋ + 1)/101`; set 41 at 4's `⌊20·D⌋` % (M16), applied as `⌊20·D⌋` of 101; and the critical-hit sets' `%` (M3: 10 sets), applied as a value added to effect 859.
   Magic defence's `15·D` % or `10·D` % (M17), applied as `15·D` or `10·D` added to effect 858; exorcism's `15·D` % or `30·D` % (M20), applied as `0.15·D` or `0.3·D` added to effect 863; and wounds' `+10%` or `+20%` (M10: sets 26 at 6 and 62 at 4), applied as `0.1·D` or `0.2·D` added to effect 867.
-  Set 42's night form at 6 (`0.4·D` more shown, `1.4·D` times as long applied), and sets 46 at 4 and 48 at 6 (shown as skill `+1`, applied as level-scaled curves).
+  Set 42's night form at 6 (`0.4·D` more shown, `1.4·D` times as long applied), and sets 46 at 4 and 48 at 6 (shown as skill `+max(1, ⌊level/4⌋)` or `+max(1, ⌊level/3⌋)`, applied as level-scaled curves; set 48's text omits its ranged-weapon gate).
 
 ## 7. Not read
 
