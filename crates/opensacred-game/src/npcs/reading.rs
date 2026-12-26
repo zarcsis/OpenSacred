@@ -288,19 +288,31 @@ impl Npcs {
             })
             .collect();
         let Sectors { values, fills } = sectors(tree);
-        // `FillRegion` records from `StartCode` and `Region<n>Init` clipped per overlapping
-        // sector (`0x47C610`).
-        let mut region_fills: HashMap<(u32, u32), Vec<RegionFill>> = HashMap::new();
-        for record in &records {
-            if record.kind != FILL_REGION {
-                continue;
+        // Whole-box `FillRegion` records from `StartCode`, `Region<n>Init` and `Sector*` functions
+        // (`0x47C610`), each running once over its entire rectangle without per-sector clipping.
+        let mut region_fills: Vec<(FillTrigger, RegionFill)> = Vec::new();
+        for record in &tree.start {
+            if record.kind == FILL_REGION
+                && let Body::Operands(ops) = &record.body
+                && let Some(region_fill) = fill_region_of(ops, &places)
+            {
+                region_fills.push((FillTrigger::Start, region_fill));
             }
-            let Body::Operands(ops) = &record.body else {
+        }
+        for function in tree.functions.iter().filter(|f| of_sectors(&f.name)) {
+            let trigger = if let Some(region) = region_init(&function.name) {
+                FillTrigger::Region(region)
+            } else if let Some(sector) = sector_function(&function.name) {
+                FillTrigger::Sector(sector)
+            } else {
                 continue;
             };
-            if let Some(region_fill) = fill_region_of(ops, &places) {
-                for (sector, slice) in clip_region_fill(&region_fill) {
-                    region_fills.entry(sector).or_default().push(slice);
+            for record in &function.records {
+                if record.kind == FILL_REGION
+                    && let Body::Operands(ops) = &record.body
+                    && let Some(region_fill) = fill_region_of(ops, &places)
+                {
+                    region_fills.push((trigger, region_fill));
                 }
             }
         }
@@ -311,7 +323,7 @@ impl Npcs {
         for creature in fills
             .values()
             .flatten()
-            .chain(region_fills.values().flatten().map(|r| &r.fill))
+            .chain(region_fills.iter().map(|(_, r)| &r.fill))
             .flat_map(spawning::types)
             .chain(swimmers)
         {
@@ -485,8 +497,9 @@ impl Npcs {
             values,
             fills,
             region_fills,
-            region_filled: HashSet::new(),
+            region_fills_done: HashSet::new(),
             pending_fills: Vec::new(),
+            region_fill_runs: 0,
             templates,
             types,
             classes,

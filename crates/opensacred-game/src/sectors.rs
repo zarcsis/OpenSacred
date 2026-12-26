@@ -226,6 +226,34 @@ impl Streamer {
         }
     }
 
+    /// Reads sector `at`'s terrain cells into `heights` when absent and not already marked
+    /// missing; returns `true` when new cells were added so callers can apply trigger patches.
+    pub(crate) fn ensure_cells(&mut self, at: (u32, u32), heights: &mut Heights) -> bool {
+        let side = i32::try_from(SIDE).unwrap_or(64);
+        let first = (
+            i32::try_from(at.0).unwrap_or(0).saturating_mul(side),
+            i32::try_from(at.1).unwrap_or(0).saturating_mul(side),
+        );
+        if self.missing.contains(&at) || heights.holds(first) {
+            return false;
+        }
+        match terrain::read_sector(&self.shared.assets, &self.shared.world, at) {
+            Ok(Some(sector)) => {
+                heights.add(&sector);
+                true
+            }
+            Ok(None) => {
+                self.missing.insert(at);
+                false
+            }
+            Err(e) => {
+                error!("sector {},{}: its cells: {e:#}", at.0, at.1);
+                self.missing.insert(at);
+                false
+            }
+        }
+    }
+
     /// Takes sector `at` out as it goes, as the original's exit takes what stands in its sector,
     /// whatever made it (`0x4954C0`; docs/re/spawning.md, "The sectors' functions"): answers what
     /// goes with it, what it adopted and each of the creatures `adopted` by another sector that

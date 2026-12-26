@@ -299,6 +299,7 @@ impl Following {
 pub(super) enum Made {
     Kept((u32, u32), usize),
     Filled((u32, u32), Box<Placement>),
+    RegionFilled((u32, u32), Box<Placement>),
     Roams {
         creature: u32,
         rank: fight::Rank,
@@ -519,9 +520,7 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
         (mind, way, talk),
     ) in dead.iter(world)
     {
-        if named.is_none()
-            || (body_held(talk, corpse) && placed.is_some_and(|placed| placed.kept().is_some()))
-        {
+        if named.is_none() || (body_held(talk, corpse) && placed.is_some_and(Placed::persistent)) {
             continue;
         }
         let Some(mind) = stashed.map(|stashed| &stashed.mind).or(mind) else {
@@ -697,6 +696,10 @@ pub(super) fn made_of(
             at,
             source: Source::Filled(placement),
         }) => Made::Filled(*at, placement.clone()),
+        Some(Placed {
+            at,
+            source: Source::RegionFilled(placement),
+        }) => Made::RegionFilled(*at, placement.clone()),
         None => Made::Roams {
             creature: mind.creature,
             rank: ranked.map_or(fight::Rank::Common, |ranked| ranked.0),
@@ -850,6 +853,11 @@ pub(super) fn respawn_following(
             let source = Source::Filled(placement);
             (made, Some(Placed { at, source }))
         }
+        Made::RegionFilled(at, placement) => {
+            let made = (*placement).clone();
+            let source = Source::RegionFilled(placement);
+            (made, Some(Placed { at, source }))
+        }
         Made::Roams {
             creature,
             rank,
@@ -976,7 +984,7 @@ pub(super) fn named(
             Ok(index) => Id::Placed(index),
             Err(_) => return,
         },
-        Source::Filled(placement) => {
+        Source::Filled(placement) | Source::RegionFilled(placement) => {
             Id::Born(*placement.born.get_or_insert_with(|| npcs.kept.mint()))
         }
     };

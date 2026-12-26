@@ -552,14 +552,15 @@ pub struct Npcs {
     /// region 0 (`0x465280`, #1028).
     region_talks: HashMap<u32, String>,
     /// The sectors' values, which their creatures' levels take, and their fills ([`sectors()`]),
-    /// the clipped `FillRegion` records (`0x47C610`) by sector, which sectors have run their
-    /// one-shot `FillRegion`s, and runtime `FillRegion`s waiting for already-loaded sectors, and
-    /// what each type they make is placed as.
+    /// the whole-box `FillRegion` records (`0x47C610`) from start/init scripts, which of them have
+    /// already run, runtime `FillRegion` records queued to run on the next placing tick, the
+    /// monotone counter of runtime runs, and what each type they make is placed as.
     values: HashMap<(u32, u32), spawning::SpawnValues>,
     fills: HashMap<(u32, u32), Vec<spawning::Fill>>,
-    region_fills: HashMap<(u32, u32), Vec<RegionFill>>,
-    region_filled: HashSet<(u32, u32)>,
-    pending_fills: Vec<((u32, u32), RegionFill)>,
+    region_fills: Vec<(FillTrigger, RegionFill)>,
+    region_fills_done: HashSet<usize>,
+    pending_fills: Vec<RegionFill>,
+    region_fill_runs: usize,
     templates: HashMap<u32, Placement>,
     /// What each creature type with a model is made of, from which a template of a type that no
     /// fill makes is made when a command spawns one ([`Npcs::template`]).
@@ -646,8 +647,14 @@ impl Placed {
     pub(crate) fn kept(&self) -> Option<usize> {
         match self.source {
             Source::Kept(index) => Some(index),
-            Source::Filled(_) => None,
+            Source::Filled(_) | Source::RegionFilled(_) => None,
         }
+    }
+
+    /// Whether its creature persists across sector exits and area changes (`Source::Kept` or
+    /// `Source::RegionFilled`, lacking the `Enter` fill mark `+0x2B8` bit `0x80`).
+    pub(crate) fn persistent(&self) -> bool {
+        matches!(self.source, Source::Kept(_) | Source::RegionFilled(_))
     }
 
     #[cfg(test)]
@@ -698,10 +705,15 @@ enum Source {
     /// or `Enter`, or a quest or play-time script), the placement of that index: placed once, it
     /// keeps where it stands and its health, and a killed one does not come back.
     Kept(usize),
-    /// A creature that a sector's fill made: the sector it stands in keeps it as that goes, while
-    /// it lives, and puts it back at its next coming in while the area that filled last is its
-    /// own (`0x4954C0`, `0x4939F0`, [`Kept::enter`]).
+    /// A creature that a sector's fill (`FillSector`) made: the sector it stands in keeps it as
+    /// that goes, while it lives, and puts it back at its next coming in while the area that
+    /// filled last is its own (`0x4954C0`, `0x4939F0`, [`Kept::enter`]).
     Filled(Box<Placement>),
+    /// A creature that a `FillRegion` (`0x47C610`, outside an `Enter`) made: lacks the `Enter`
+    /// fill mark (`+0x2B8` bit `0x80`, `0x4811B7`), so the sector it stands in keeps it across
+    /// sector exits, area changes and saves (`Kept::region_kept`), never evicted by `FillSector`
+    /// and never respawned once killed.
+    RegionFilled(Box<Placement>),
 }
 
 /// A global cell and a floor (or a layer), as the scripts give a position: `(x, y, floor)`.

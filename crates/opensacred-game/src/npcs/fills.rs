@@ -655,44 +655,31 @@ pub(super) fn fill_region_of(
     })
 }
 
-/// Clips a [`RegionFill`]'s cell rectangle into one slice per overlapping 64 × 64 sector.
-pub(super) fn clip_region_fill(region: &RegionFill) -> Vec<((u32, u32), RegionFill)> {
-    let (Ok(w), Ok(h)) = (i32::try_from(region.size.0), i32::try_from(region.size.1)) else {
+/// Every 64 × 64 sector overlapped by a cell box `(origin, size)` expanded by `margin` cells on
+/// each side (so pack followers placed within ±2 cells of a leader also see loaded terrain).
+pub(super) fn box_sectors(origin: (i32, i32), size: (u32, u32), margin: i32) -> Vec<(u32, u32)> {
+    let side = i32::try_from(SIDE).unwrap_or(64);
+    let (Ok(w), Ok(h)) = (i32::try_from(size.0), i32::try_from(size.1)) else {
         return Vec::new();
     };
-    if w <= 0 || h <= 0 || region.origin.0 < 0 || region.origin.1 < 0 {
+    if w <= 0 || h <= 0 {
         return Vec::new();
     }
-    let (min_x, max_x) = (region.origin.0, region.origin.0 + w - 1);
-    let (min_y, max_y) = (region.origin.1, region.origin.1 + h - 1);
-    let (sx0, sx1) = (min_x / 64, max_x / 64);
-    let (sy0, sy1) = (min_y / 64, max_y / 64);
-    let mut slices = Vec::new();
+    let min_x = origin.0.saturating_sub(margin).max(0);
+    let min_y = origin.1.saturating_sub(margin).max(0);
+    let max_x = origin.0.saturating_add(w - 1).saturating_add(margin).max(0);
+    let max_y = origin.1.saturating_add(h - 1).saturating_add(margin).max(0);
+    let (sx0, sx1) = (min_x / side, max_x / side);
+    let (sy0, sy1) = (min_y / side, max_y / side);
+    let mut sectors = Vec::new();
     for sy in sy0..=sy1 {
         for sx in sx0..=sx1 {
-            let (Ok(usx), Ok(usy)) = (u32::try_from(sx), u32::try_from(sy)) else {
-                continue;
-            };
-            let cx0 = min_x.max(sx * 64);
-            let cx1 = max_x.min(sx * 64 + 63);
-            let cy0 = min_y.max(sy * 64);
-            let cy1 = max_y.min(sy * 64 + 63);
-            let (Ok(cw), Ok(ch)) = (u32::try_from(cx1 - cx0 + 1), u32::try_from(cy1 - cy0 + 1))
-            else {
-                continue;
-            };
-            slices.push((
-                (usx, usy),
-                RegionFill {
-                    origin: (cx0, cy0),
-                    size: (cw, ch),
-                    levels: region.levels,
-                    fill: region.fill.clone(),
-                },
-            ));
+            if let (Ok(usx), Ok(usy)) = (u32::try_from(sx), u32::try_from(sy)) {
+                sectors.push((usx, usy));
+            }
         }
     }
-    slices
+    sectors
 }
 
 /// The balance's factors of the fills' density (`SpawnAnimalsSP`, `SpawnEnemysSP`), 0.8 and 1.2

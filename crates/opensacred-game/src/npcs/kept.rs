@@ -38,6 +38,16 @@ impl Stood {
     }
 }
 
+/// A creature made by a `FillRegion` (`0x47C610`, outside an `Enter`) waiting for its sector to
+/// come in: spawned anew at `level` on first entry (`stood == None`), or respawned where it stood
+/// (`stood == Some(stood)`) after sector exits and saves, persisting across area changes.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct RegionCreature {
+    pub(super) placement: Placement,
+    pub(super) level: u32,
+    pub(super) stood: Option<Stood>,
+}
+
 /// What became of the placed creatures ([`Placed`]) that went with their sectors
 /// (docs/decisions/spawning.md, "Sectors' fills kept through a save").
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -55,6 +65,11 @@ pub(super) struct Kept {
     /// The living creatures of the fills that stood in each sector as it went.
     #[serde(serialize_with = "crate::saves::sorted::map")]
     pub(super) filled: HashMap<(u32, u32), Vec<(Placement, Stood)>>,
+    /// The persistent creatures made by `FillRegion` (`0x47C610`, outside an `Enter`) waiting for
+    /// their sectors, by sector: never evicted by `FillSector` area switches (`0x94E080`), never
+    /// setting a sector's fill time (`+0x59C`), and dropped once killed.
+    #[serde(default, serialize_with = "crate::saves::sorted::map")]
+    pub(super) region_kept: HashMap<(u32, u32), Vec<RegionCreature>>,
     /// The sectors that kept a time, keeping a fill's living creature as they went (`+0x59C`).
     #[serde(serialize_with = "crate::saves::sorted::set")]
     pub(super) times: HashSet<(u32, u32)>,
@@ -256,6 +271,22 @@ impl Kept {
                     self.times.insert(sector);
                 }
             }
+            Source::RegionFilled(placement) => {
+                // Lacks the `Enter` fill mark (`+0x2B8` bit `0x80`, `0x4811B7`): persists across
+                // sector exits and area changes in the sector it stood in without setting a
+                // sector fill time.
+                if let Some(stood) = stood {
+                    let sector = stood.sector();
+                    self.region_kept
+                        .entry(sector)
+                        .or_default()
+                        .push(RegionCreature {
+                            placement: (**placement).clone(),
+                            level: stood.health.level,
+                            stood: Some(stood),
+                        });
+                }
+            }
         }
     }
 
@@ -380,7 +411,7 @@ pub(super) fn keep(
     // What it did as it went ([`leave`]), kept below where it goes living.
     let left = match placed.source {
         Source::Kept(index) => npcs.left.remove(&index),
-        Source::Filled(_) => None,
+        Source::Filled(_) | Source::RegionFilled(_) => None,
     };
     // A creature changed into an animal stands where it is hidden (#3767).
     let way = way.or_else(|| changed.map(crate::spells::Changed::way));

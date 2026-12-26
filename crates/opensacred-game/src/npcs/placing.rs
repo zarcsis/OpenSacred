@@ -805,9 +805,17 @@ pub(super) fn spread_cell(
     }))
 }
 
-/// One `FillSector` or `FillRegion` (`0x47C610`) run's sector, cell box and fill parameters.
+/// One `FillSector` or `FillRegion` (`0x47C610`) run's reference sector, `MakeGroup` rules
+/// sector, persistence mode, cell box and fill parameters.
 struct FillRun<'a> {
+    /// Sector for RNG seeding, pack group IDs, and corner dungeon check (`0x63D1C0`).
     at: (u32, u32),
+    /// Sector whose `MakeGroup` rules apply (`Some(at)` for `FillSector`, `npcs.last_enter` for
+    /// `FillRegion` outside an `Enter`).
+    rules_at: Option<(u32, u32)>,
+    /// True for `FillRegion` (outside an `Enter`: creatures lack `+0x2B8` bit `0x80` and persist
+    /// across sector exits and area changes via `Source::RegionFilled` / `Kept::region_kept`).
+    persistent: bool,
     origin: (i32, i32),
     size: (u32, u32),
     fill: &'a spawning::Fill,
@@ -816,13 +824,34 @@ struct FillRun<'a> {
     group_index: usize,
 }
 
-/// Spawns one `FillSector` or `FillRegion` (`0x47C610`) run into its sector over its cell box.
+/// Ensures `heights` holds the terrain cells of every sector overlapped by `(origin, size)` plus
+/// a 2-cell follower margin so a whole-box `FillRegion` (`0x47C610`) can test walkability and
+/// cell flags across sectors not yet loaded in the active 3 × 3.
+fn ensure_box_heights(
+    origin: (i32, i32),
+    size: (u32, u32),
+    npcs: &Npcs,
+    streamer: &mut Streamer,
+    heights: &mut Heights,
+) {
+    for sector in box_sectors(origin, size, 2) {
+        if streamer.ensure_cells(sector, heights) {
+            apply_trigger_patches(npcs, heights, sector);
+        }
+    }
+}
+
+/// Runs one `FillSector` or `FillRegion` (`0x47C610`) over its whole cell box: `FillSector`
+/// spawns immediately into `at` as `Source::Filled`; `FillRegion` (`persistent`) ensures terrain
+/// cells for the full box, spawns creatures in already-spawned sectors immediately as
+/// `Source::RegionFilled`, and parks those in unloaded sectors in `Kept::region_kept` to spawn
+/// on first sector entry.
 fn spawn_fill_run(
     commands: &mut Commands,
     npcs: &mut Npcs,
     streamer: &mut Streamer,
     (heights, states, assets, dungeons): (
-        &Heights,
+        &mut Heights,
         &buildings::Buildings,
         &AssetServer,
         &daynight::Dungeons,
@@ -832,6 +861,8 @@ fn spawn_fill_run(
 ) {
     let FillRun {
         at,
+        rules_at,
+        persistent,
         origin,
         size,
         fill,
@@ -839,6 +870,9 @@ fn spawn_fill_run(
         seed_index,
         group_index,
     } = run;
+    if persistent {
+        ensure_box_heights(origin, size, npcs, streamer, heights);
+    }
     let side = u32::try_from(SIDE).unwrap_or(64);
     let fill = &*spawning::at_detail(fill, detail);
     // Deterministic sector-seeded roll (docs/decisions/spawning.md, "Sectors' creatures kept and
@@ -882,14 +916,18 @@ fn spawn_fill_run(
         };
         let mut placement = template.clone();
         placement.cell = (cx, cy);
+        placement.made = (!persistent, false);
         // A black rider's horse (`0x47E863`–`0x47EFA5`, #2288) takes no `MakeGroup` items,
         // spells or names, clears its `+0x1F4` flags word to `0` (not `HOSTILE`), and takes
         // the undead's side before bringing its rider (`black_rider`).
         let black = made.creature == minds::BLACK_HORSE;
         if !black {
-            // Its items by the sector's rules, in its hands, and its clips by what it holds; a
-            // crossbow its model cannot shoot another weapon of the run's level (#1217).
-            let rules = npcs.rules.get(&at).map(Vec::as_slice).unwrap_or_default();
+            // Its items by the active `Enter`'s rules, in its hands, and its clips by what it
+            // holds; a crossbow its model cannot shoot another weapon of the run's level (#1217).
+            let rules = rules_at
+                .and_then(|sector| npcs.rules.get(&sector))
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             let weapon = |kind, rng: &mut spawning::Rng| {
                 armoury.and_then(|armoury| armoury.weapon(kind, shared, rng))
             };
@@ -978,6 +1016,38 @@ fn spawn_fill_run(
         // `FillSector` (`0x47D34B`, `0x47F8E0`) makes all its creatures' items at the fill run's
         // shared level (at most 300), before per-creature dungeon/sector/rank levelling.
         placement.fill_items_level = Some(shared.min(300));
+        let cell = placement.cell;
+        let heading = placement.heading;
+        if persistent && !npcs.spawned.contains(&cell_sector) {
+            npcs.kept
+                .region_kept
+                .entry(cell_sector)
+                .or_default()
+                .push(RegionCreature {
+                    placement,
+                    level,
+                    stood: None,
+                });
+            if black
+                && let Some((rider, rider_level)) = build_black_rider(
+                    npcs,
+                    (cell, heading, (false, false)),
+                    (shared, cell_values.as_ref(), &mut rng),
+                )
+            {
+                npcs.kept
+                    .region_kept
+                    .entry(cell_sector)
+                    .or_default()
+                    .push(RegionCreature {
+                        placement: rider,
+                        level: rider_level,
+                        stood: None,
+                    });
+            }
+            continue;
+        }
+        let target_sector = if persistent { cell_sector } else { at };
         let entity = spawn(
             commands,
             &placement,
@@ -991,25 +1061,81 @@ fn spawn_fill_run(
                 &npcs.horses,
             ),
         );
-        let cell = placement.cell;
-        let heading = placement.heading;
+        let source = if persistent {
+            Source::RegionFilled(Box::new(placement))
+        } else {
+            Source::Filled(Box::new(placement))
+        };
         let placed = Placed {
-            at,
-            source: Source::Filled(Box::new(placement)),
+            at: target_sector,
+            source,
         };
         npcs.kept.spawned(&placed);
         commands.entity(entity).insert(placed);
-        streamer.adopt(commands, at, entity);
+        streamer.adopt(commands, target_sector, entity);
         if black {
             black_rider(
                 commands,
                 (npcs, streamer),
-                (at, cell, heading, entity),
+                (target_sector, cell, heading, entity, persistent),
                 (shared, cell_values.as_ref(), &mut rng),
                 (heights, states, assets),
             );
         }
     }
+}
+
+/// Runs one whole-box `FillRegion` (`0x47C610`) persistently over its full rectangle, using its
+/// origin corner sector for `SpawnValues` (falling back to `0x33` levels), dungeon check
+/// (`0x63D1C0`), RNG seed, and pack group IDs.
+fn run_region_fill(
+    commands: &mut Commands,
+    npcs: &mut Npcs,
+    streamer: &mut Streamer,
+    (heights, states, assets, dungeons): (
+        &mut Heights,
+        &buildings::Buildings,
+        &AssetServer,
+        &daynight::Dungeons,
+    ),
+    region_fill: &RegionFill,
+    (seed_index, group_index): (usize, usize),
+    (hero, time, detail, armoury): (u32, fight::Played, u8, Option<Armoury>),
+) {
+    let side = i32::try_from(SIDE).unwrap_or(64);
+    let (Ok(sx), Ok(sy)) = (
+        u32::try_from(region_fill.origin.0 / side),
+        u32::try_from(region_fill.origin.1 / side),
+    ) else {
+        return;
+    };
+    let corner = (sx, sy);
+    let mut values = npcs.values.get(&corner).copied().unwrap_or_default();
+    if values.highest == u32::MAX
+        && let Some((lowest, highest)) = region_fill.levels
+    {
+        values.lowest = lowest;
+        values.highest = highest;
+    }
+    let rules_at = npcs.last_enter;
+    spawn_fill_run(
+        commands,
+        npcs,
+        streamer,
+        (heights, states, assets, dungeons),
+        FillRun {
+            at: corner,
+            rules_at,
+            persistent: true,
+            origin: region_fill.origin,
+            size: region_fill.size,
+            fill: &region_fill.fill,
+            values,
+            seed_index,
+            group_index,
+        },
+        (hero, time, detail, armoury),
+    );
 }
 
 impl Npcs {
@@ -1113,35 +1239,6 @@ pub fn place(
             &mut streamer,
         );
     }
-    // Runtime `FillRegion` records targeting already-loaded sectors (`0x47C610`).
-    for (index, (at, region_fill)) in std::mem::take(&mut npcs.pending_fills)
-        .into_iter()
-        .enumerate()
-    {
-        let mut values = npcs.values.get(&at).copied().unwrap_or_default();
-        if values.highest == u32::MAX
-            && let Some((lowest, highest)) = region_fill.levels
-        {
-            values.lowest = lowest;
-            values.highest = highest;
-        }
-        spawn_fill_run(
-            &mut commands,
-            npcs,
-            &mut streamer,
-            (&heights, &states, &assets, &dungeons),
-            FillRun {
-                at,
-                origin: region_fill.origin,
-                size: region_fill.size,
-                fill: &region_fill.fill,
-                values,
-                seed_index: 20_000 + index,
-                group_index: 80 + index,
-            },
-            (hero, time, detail, armoury),
-        );
-    }
     let loaded: Vec<(u32, u32)> = streamer.sectors().collect();
     // Only sectors inside the active 3 × 3 about the hero enter and populate (`0x6263B0`,
     // `0x492880`, `0x47CCEC`–`0x47CDEF`); sectors pre-warmed in the outer 5 × 5 ring at wide
@@ -1161,6 +1258,56 @@ pub fn place(
         .map(|&at| streamer.area(at).unwrap_or(0))
         .collect();
     npcs.come_near(coming, (hero, time));
+    // Whole-box start/init `FillRegion` records (`0x47C610`, e.g. `Region20Init`): each runs once
+    // when its trigger fires, placing creatures into `Kept::region_kept` (or spawning immediately
+    // into already-spawned sectors) so they persist across sector exits and area changes.
+    let due_region_fills: Vec<(usize, RegionFill, (u32, fight::Played))> = npcs
+        .region_fills
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| !npcs.region_fills_done.contains(idx))
+        .filter_map(|(idx, (trigger, fill))| {
+            let when = match *trigger {
+                FillTrigger::Start if !active.is_empty() => {
+                    (fight::HERO_LEVEL, fight::Played::default())
+                }
+                FillTrigger::Region(region) => npcs.near.get(&region).copied()?,
+                FillTrigger::Sector(sector)
+                    if npcs.spawned.contains(&sector) || active.contains(&sector) =>
+                {
+                    (hero, time)
+                }
+                _ => return None,
+            };
+            Some((idx, fill.clone(), when))
+        })
+        .collect();
+    for (idx, region_fill, (fill_hero, fill_time)) in due_region_fills {
+        npcs.region_fills_done.insert(idx);
+        run_region_fill(
+            &mut commands,
+            npcs,
+            &mut streamer,
+            (&mut heights, &states, &assets, &dungeons),
+            &region_fill,
+            (10_000 + idx, 50 + idx),
+            (fill_hero, fill_time, detail, armoury),
+        );
+    }
+    // Runtime `FillRegion` records run once over their whole box (`0x47C610`).
+    for region_fill in std::mem::take(&mut npcs.pending_fills) {
+        let serial = npcs.region_fill_runs;
+        npcs.region_fill_runs = npcs.region_fill_runs.saturating_add(1);
+        run_region_fill(
+            &mut commands,
+            npcs,
+            &mut streamer,
+            (&mut heights, &states, &assets, &dungeons),
+            &region_fill,
+            (20_000 + serial, 80 + serial),
+            (hero, time, detail, armoury),
+        );
+    }
     for &at in &active {
         if npcs.spawned.contains(&at) {
             continue;
@@ -1183,6 +1330,72 @@ pub fn place(
                 (armoury, made),
                 &mut streamer,
             );
+        }
+        // Persistent `FillRegion` creatures waiting in this sector (`0x47C610`, `0x4811B7`):
+        // spawned on first arrival or respawned where they stood, unaffected by `FillSector`
+        // area eviction or the respawn gate.
+        if let Some(region_kept) = npcs.kept.region_kept.remove(&at) {
+            let horses: Vec<(u32, u32)> = region_kept
+                .iter()
+                .filter(|c| c.placement.creature.0 == minds::BLACK_HORSE)
+                .map(|c| c.stood.map_or(c.placement.cell, |stood| stood.cell))
+                .collect();
+            let mut horses_back = Vec::new();
+            let mut riders_back = Vec::new();
+            for RegionCreature {
+                mut placement,
+                level,
+                stood,
+            } in region_kept
+            {
+                let cell = stood.map_or(placement.cell, |stood| stood.cell);
+                if placement.rides && !horses.contains(&cell) {
+                    on_foot(&mut placement, &npcs.slots);
+                }
+                let (horse, rider) = (placement.creature.0 == minds::BLACK_HORSE, placement.rides);
+                let entity = match stood {
+                    Some(stood) => respawn(
+                        &mut commands,
+                        &placement,
+                        stood,
+                        (&heights, &states, &assets),
+                        (&npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
+                    ),
+                    None => spawn(
+                        &mut commands,
+                        &placement,
+                        &heights,
+                        &states,
+                        &assets,
+                        (
+                            level,
+                            &npcs.fight,
+                            (&npcs.items, &npcs.sockets),
+                            &npcs.horses,
+                        ),
+                    ),
+                };
+                let placed = Placed {
+                    at,
+                    source: Source::RegionFilled(Box::new(placement)),
+                };
+                npcs.kept.spawned(&placed);
+                commands.entity(entity).insert(placed);
+                streamer.adopt(&mut commands, at, entity);
+                if horse {
+                    horses_back.push((cell, entity));
+                } else if rider {
+                    riders_back.push((cell, entity));
+                }
+            }
+            for (cell, rider) in riders_back {
+                if let Some(i) = horses_back.iter().position(|&(pos, _)| pos == cell) {
+                    let (_, horse) = horses_back.swap_remove(i);
+                    commands.queue(move |world: &mut bevy::prelude::World| {
+                        seat_rider(world, rider, horse);
+                    });
+                }
+            }
         }
         // The fills' creatures that went with the sector come back where they stood, or it fills
         // anew, by the area that filled last (#1107).
@@ -1253,39 +1466,6 @@ pub fn place(
                     .queue(move |world: &mut bevy::prelude::World| seat_rider(world, rider, horse));
             }
         }
-        // One-shot `FillRegion` slices clipped to this sector (`0x47C610`; e.g. `Region20Init`):
-        // run once on first entry when no kept creatures returned.
-        if !had_back
-            && !npcs.region_filled.contains(&at)
-            && let Some(region_fills) = npcs.region_fills.get(&at).cloned()
-        {
-            npcs.region_filled.insert(at);
-            for (index, region_fill) in region_fills.iter().enumerate() {
-                let mut values = npcs.values.get(&at).copied().unwrap_or_default();
-                if values.highest == u32::MAX
-                    && let Some((lowest, highest)) = region_fill.levels
-                {
-                    values.lowest = lowest;
-                    values.highest = highest;
-                }
-                spawn_fill_run(
-                    &mut commands,
-                    npcs,
-                    &mut streamer,
-                    (&heights, &states, &assets, &dungeons),
-                    FillRun {
-                        at,
-                        origin: region_fill.origin,
-                        size: region_fill.size,
-                        fill: &region_fill.fill,
-                        values,
-                        seed_index: 10_000 + index,
-                        group_index: 50 + index,
-                    },
-                    (hero, time, detail, armoury),
-                );
-            }
-        }
         if !entered.fill {
             continue;
         }
@@ -1312,9 +1492,11 @@ pub fn place(
                 &mut commands,
                 npcs,
                 &mut streamer,
-                (&heights, &states, &assets, &dungeons),
+                (&mut heights, &states, &assets, &dungeons),
                 FillRun {
                     at,
+                    rules_at: Some(at),
+                    persistent: false,
                     origin: (x0, y0),
                     size: (64, 64),
                     fill,
@@ -1703,7 +1885,7 @@ mod tests {
                 hostile: true,
                 word: 0,
             };
-            let heights = make_heights(&[((0, 0), &|_, _| true)]);
+            let mut heights = make_heights(&[((0, 0), &|_, _| true)]);
             let states = buildings::Buildings::default();
             let dungeons = daynight::Dungeons::default();
             let assets = app.world().resource::<AssetServer>().clone();
@@ -1714,9 +1896,11 @@ mod tests {
                     &mut commands,
                     &mut npcs,
                     &mut streamer,
-                    (&heights, &states, &assets, &dungeons),
+                    (&mut heights, &states, &assets, &dungeons),
                     FillRun {
                         at: (0, 0),
+                        rules_at: Some((0, 0)),
+                        persistent: false,
                         origin: (0, 0),
                         size: (64, 64),
                         fill: &fill,
@@ -1771,7 +1955,7 @@ mod tests {
             // Border strip: box `(126..128, 10..20)` in `(1, 0)` has `c >= 60` walkable in `(1, 0)`
             // (so 3-in-a-row along `-x` succeeds) and `c <= 2` walkable in `(2, 0)`, so followers
             // placed within `±2` cells of the leader cross into `(2, 0)`.
-            let heights = make_heights(&[
+            let mut heights = make_heights(&[
                 ((1, 0), &|c, r| (10..20).contains(&r) && c >= 60),
                 ((2, 0), &|c, r| (8..22).contains(&r) && c <= 2),
             ]);
@@ -1802,9 +1986,11 @@ mod tests {
                     &mut commands,
                     &mut npcs,
                     &mut streamer,
-                    (&heights, &states, &assets, &dungeons),
+                    (&mut heights, &states, &assets, &dungeons),
                     FillRun {
                         at: (1, 0),
+                        rules_at: Some((1, 0)),
+                        persistent: false,
                         origin: (126, 10),
                         size: (2, 10),
                         fill: &fill,
@@ -1872,7 +2058,7 @@ mod tests {
                 hostile: true,
                 word: 0,
             };
-            let heights = make_heights(&[((3, 0), &|_, _| true)]);
+            let mut heights = make_heights(&[((3, 0), &|_, _| true)]);
             let states = buildings::Buildings::default();
             let dungeons = daynight::Dungeons::default();
             let assets = app.world().resource::<AssetServer>().clone();
@@ -1883,9 +2069,11 @@ mod tests {
                     &mut commands,
                     &mut npcs,
                     &mut streamer,
-                    (&heights, &states, &assets, &dungeons),
+                    (&mut heights, &states, &assets, &dungeons),
                     FillRun {
                         at: (3, 0),
+                        rules_at: Some((3, 0)),
+                        persistent: false,
                         origin: (192, 0),
                         size: (64, 64),
                         fill: &fill,
@@ -2140,9 +2328,11 @@ mod tests {
                 &mut commands,
                 &mut npcs,
                 &mut streamer,
-                (&heights, &states, &assets, &dungeons),
+                (&mut heights, &states, &assets, &dungeons),
                 FillRun {
                     at: (4, 0),
+                    rules_at: Some((4, 0)),
+                    persistent: false,
                     origin: (256, 0),
                     size: (64, 64),
                     fill: &fill,
@@ -2193,5 +2383,330 @@ mod tests {
         assert!(rider_mind.hostile());
         assert_eq!(rider_mind.side, UNDEAD_SIDE);
         assert!(matches!(seat, Some(crate::riding::Seat::Riding { .. })));
+    }
+
+    #[test]
+    fn fill_region_runs_once_over_whole_box_and_persists_across_area_changes() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::{Cell, Sector, SectorEntry};
+
+        let entry = |x, y, area| SectorEntry {
+            x,
+            y,
+            id: x + 100 * y,
+            file: String::new(),
+            music: 0,
+            area,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let walkable_sector = |x, y| Sector {
+            x,
+            y,
+            id: 0,
+            liquids: [0, 0],
+            cells: vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+
+        // 1. A 2 × 2 multi-sector `RegionFill` (`128 × 128 = 16384` cells) with
+        // `per_area = (1, 1, 16384)` must spawn exactly 1 creature across all four sectors (not 4
+        // per-sector clipped slices), and a 12-creature leader-class run over the same box shares
+        // one run level and one leader cap of 1 (at most one pack group across all four sectors).
+        let region_id = quests::region(10);
+        let mut app = App::new();
+        app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_resource::<buildings::Buildings>()
+            .init_resource::<daynight::Dungeons>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<drops::Survival>();
+
+        let mut heights = Heights::default();
+        for sy in 10..=11 {
+            for sx in 10..=11 {
+                heights.add(&walkable_sector(sx, sy));
+            }
+        }
+        heights.add(&walkable_sector(20, 20));
+        app.insert_resource(heights);
+
+        let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: vec![
+                    entry(10, 10, 10),
+                    entry(11, 10, 10),
+                    entry(10, 11, 10),
+                    entry(11, 11, 10),
+                    entry(20, 20, 20),
+                ],
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        }));
+        let anchor = app.world_mut().spawn_empty().id();
+        {
+            let mut commands = app.world_mut().commands();
+            streamer.adopt(&mut commands, (10, 10), anchor);
+        }
+        app.insert_resource(streamer);
+        app.world_mut().flush();
+
+        let mut npcs = super::super::tests::bare_npcs();
+        npcs.factors = spawning::Factors {
+            animals: 1.0,
+            enemies: 1.0,
+        };
+        // Non-pack creature 200 (class 1) for exact single-creature box count test, and pack
+        // creature 300 (class 14, leader every 3–4) for shared leader cap test.
+        for (id, class) in [(200_u32, 1_u8), (300_u32, 14_u8)] {
+            npcs.classes.insert(id, class);
+            npcs.templates.insert(
+                id,
+                Placement {
+                    creature: (id, 0, 0),
+                    class,
+                    ..Placement::default()
+                },
+            );
+        }
+        let values = spawning::SpawnValues {
+            density: 0,
+            lowest: 5,
+            highest: 15,
+        };
+        for sy in 10..=11 {
+            for sx in 10..=11 {
+                npcs.values.insert((sx, sy), values);
+            }
+        }
+        npcs.values.insert((20, 20), values);
+        npcs.region_fills.push((
+            FillTrigger::Region(region_id),
+            RegionFill {
+                origin: (640, 640),
+                size: (128, 128),
+                levels: None,
+                fill: spawning::Fill {
+                    per_area: (1, 1, 16_384),
+                    entries: vec![spawning::Entry {
+                        creature: 200,
+                        weight: 100,
+                        hostile: true,
+                    }],
+                    hostile: true,
+                    word: 1,
+                },
+            },
+        ));
+        npcs.region_fills.push((
+            FillTrigger::Region(region_id),
+            RegionFill {
+                origin: (640, 640),
+                size: (128, 128),
+                levels: None,
+                fill: spawning::Fill {
+                    per_area: (12, 12, 16_384),
+                    entries: vec![spawning::Entry {
+                        creature: 300,
+                        weight: 100,
+                        hostile: true,
+                    }],
+                    hostile: true,
+                    word: 1,
+                },
+            },
+        ));
+        // Also put a regular `FillSector` on (20, 20) in area 20 to trigger an area change.
+        npcs.fills.insert(
+            (20, 20),
+            vec![spawning::Fill {
+                per_area: (1, 1, 4096),
+                entries: vec![spawning::Entry {
+                    creature: 200,
+                    weight: 100,
+                    hostile: true,
+                }],
+                hostile: true,
+                word: 0,
+            }],
+        );
+        app.insert_resource(npcs);
+
+        // Entering sector (10, 10) brings `region_id` near: both whole-box `FillRegion`s run once.
+        app.world_mut().run_system_once(place).unwrap();
+
+        let spawned_200 = app
+            .world_mut()
+            .query::<(&Placed, &ai::Mind)>()
+            .iter(app.world())
+            .filter(|(_, m)| m.creature == 200)
+            .count();
+        let kept_200: usize = app
+            .world()
+            .resource::<Npcs>()
+            .kept
+            .region_kept
+            .values()
+            .flatten()
+            .filter(|c| c.placement.creature.0 == 200)
+            .count();
+        assert_eq!(
+            spawned_200 + kept_200,
+            1,
+            "1-creature FillRegion over 4 sectors must make 1 total creature, not 4"
+        );
+
+        let mut groups_300: HashSet<u32> = app
+            .world_mut()
+            .query::<&ai::Mind>()
+            .iter(app.world())
+            .filter(|m| m.creature == 300)
+            .filter_map(|m| m.group)
+            .collect();
+        for c in app
+            .world()
+            .resource::<Npcs>()
+            .kept
+            .region_kept
+            .values()
+            .flatten()
+            .filter(|c| c.placement.creature.0 == 300)
+        {
+            if let Some(group) = c.placement.group {
+                groups_300.insert(group);
+            }
+        }
+        assert_eq!(
+            groups_300.len(),
+            1,
+            "whole-box FillRegion must share a single leader cap (one pack group), got {groups_300:?}"
+        );
+        assert_eq!(app.world().resource::<Npcs>().region_fills_done.len(), 2);
+
+        // 2. Simulate sector (10, 10) leaving with a wounded FillRegion creature and a FillSector
+        // creature, then entering area 20's FillSector (evicting area 10 from `kept.filled`), and
+        // returning to (10, 10): the FillRegion creature must persist wounded while the FillSector
+        // creature is evicted.
+        {
+            let mut npcs = app.world_mut().resource_mut::<Npcs>();
+            let region_p = Placed {
+                at: (10, 10),
+                source: Source::RegionFilled(Box::new(Placement {
+                    creature: (200, 0, 1),
+                    class: 1,
+                    cell: (645, 645),
+                    ..Placement::default()
+                })),
+            };
+            let fill_p = Placed {
+                at: (10, 10),
+                source: Source::Filled(Box::new(Placement {
+                    creature: (200, 0, 1),
+                    class: 1,
+                    cell: (646, 646),
+                    ..Placement::default()
+                })),
+            };
+            let wounded = Stood {
+                cell: (645, 645),
+                layer: 0,
+                heading: 90.0,
+                health: fight::Health {
+                    current: 5,
+                    most: 40,
+                    level: 7,
+                },
+                marked: false,
+            };
+            npcs.kept.gone(&region_p, Some(wounded));
+            npcs.kept.gone(
+                &fill_p,
+                Some(Stood {
+                    cell: (646, 646),
+                    ..wounded
+                }),
+            );
+            // A killed FillRegion creature (`stood == None`) is dropped permanently.
+            npcs.kept.gone(&region_p, None);
+            assert!(npcs.kept.filled.contains_key(&(10, 10)));
+            assert!(npcs.kept.region_kept.contains_key(&(10, 10)));
+            // Area 20 enters and fills, evicting area 10 from `kept.filled` but not `region_kept`.
+            let entered = npcs.kept.enter((20, 20), Some(20), 300.0, |s| {
+                if s == (20, 20) { 20 } else { 10 }
+            });
+            assert!(entered.fill);
+            assert!(!npcs.kept.filled.contains_key(&(10, 10)));
+            let survived: Vec<&RegionCreature> = npcs
+                .kept
+                .region_kept
+                .get(&(10, 10))
+                .into_iter()
+                .flatten()
+                .filter(|c| c.stood == Some(wounded))
+                .collect();
+            assert_eq!(
+                survived.len(),
+                1,
+                "living FillRegion creature must survive area change; killed one must not"
+            );
+        }
+
+        // 3. `Saved` + `resume` preserves `region_fills_done` and clears `pending_fills` so
+        // play-time `FillRegion` records in `saved.records` do not double-spawn on load.
+        {
+            let mut npcs = app.world_mut().resource_mut::<Npcs>();
+            npcs.records.push(vec![opensacred_data::netscript::Record {
+                kind: FILL_REGION,
+                body: opensacred_data::netscript::Body::Operands(vec![
+                    opensacred_data::netscript::Operand {
+                        tag: 0x04,
+                        value: opensacred_data::netscript::Value::I32x3([640, 640, 0]),
+                    },
+                    opensacred_data::netscript::Operand {
+                        tag: 0x0D,
+                        value: opensacred_data::netscript::Value::I32x3([767, 767, 0]),
+                    },
+                    opensacred_data::netscript::Operand {
+                        tag: 0x35,
+                        value: opensacred_data::netscript::Value::I32x3([1, 1, 16_384]),
+                    },
+                    opensacred_data::netscript::Operand {
+                        tag: 0x19,
+                        value: opensacred_data::netscript::Value::I32x3([200, 100, 1]),
+                    },
+                ]),
+            }]);
+            let saved = npcs.saved();
+            let mut loaded = super::super::tests::bare_npcs();
+            loaded.resume(saved, |_| None);
+            assert_eq!(loaded.region_fills_done.len(), 2);
+            assert!(
+                loaded.pending_fills.is_empty(),
+                "resume must not re-queue already-run play-time FillRegion records"
+            );
+        }
     }
 }

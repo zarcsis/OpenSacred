@@ -349,7 +349,9 @@ pub(super) fn morph(
                 .flatten();
             let placement = match (placed.map(|placed| &placed.source), remakes) {
                 (Some(Source::Kept(index)), _) => npcs.placements.get(*index).cloned(),
-                (Some(Source::Filled(placement)), _) => Some((**placement).clone()),
+                (Some(Source::Filled(placement) | Source::RegionFilled(placement)), _) => {
+                    Some((**placement).clone())
+                }
                 (None, Some(remakes)) => Some((*remakes.0).clone()),
                 (None, None) => None,
             };
@@ -482,6 +484,7 @@ pub(super) fn morph(
                     let source = match &placed.source {
                         Source::Kept(index) => Source::Kept(*index),
                         Source::Filled(_) => Source::Filled(Box::new(placement)),
+                        Source::RegionFilled(_) => Source::RegionFilled(Box::new(placement)),
                     };
                     commands.entity(made).insert(Placed {
                         at: placed.at,
