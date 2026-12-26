@@ -449,13 +449,19 @@ impl Weighing<'_, '_> {
         };
         let skills = self.arts.as_deref().map_or(&[][..], |arts| &arts.skills);
         let creature = self.arts.as_deref().map_or(1, |arts| arts.kind);
-        // Whether what the hero holds and wears marks it for the getter of the special effects
-        // (`fight::is_marked`, `0x57A5AC`), and the life leech's factor of the game's difficulty
-        // (#1759).
+        // Whether what the hero holds and wears, or any bonus across the hovered host item and its
+        // unmerged sockets, marks the hero for the special effects' getter (`fight::is_marked`,
+        // `0x57A5AC`), and the life leech's factor of the game's difficulty (#1759).
+        let bonuses_mark = |bonuses: &[opensacred_rules::fight::Bonus]| {
+            bonuses.iter().any(|bonus| {
+                bonus.holds(creature) && opensacred_rules::fight::marks(bonus.effect & 0xFFFF)
+            })
+        };
         let marked =
             self.holding.iter().next().is_some_and(|holding| {
                 opensacred_rules::fight::is_marked(&holding.0.items, creature)
-            });
+            }) || bonuses_mark(&item.values.bonuses)
+                || left.iter().any(|bonuses| bonuses_mark(bonuses));
         let leech = self.difficulty.as_deref().map_or(1.0, |d| d.0.leech());
         let hero = self.heroes.iter().next().map(|combat| lines::Hero {
             creature,
@@ -485,12 +491,14 @@ impl Weighing<'_, '_> {
         };
         for (socket, bonuses) in dropped.socketed.iter().zip(left) {
             let kind = socket.item.item;
+            let socket_record = tables.record_of(&socket.item);
             let item = lines::Item {
                 item: kind,
                 name: "",
                 category: tables.category(kind),
                 record: crate::drops::Record {
-                    word: tables.record(kind).word,
+                    word: socket_record.word,
+                    kind: socket_record.kind,
                     ..crate::drops::Record::default()
                 },
                 price: 0,
@@ -504,7 +512,7 @@ impl Weighing<'_, '_> {
                 asked: 0,
                 drink: None,
                 sockets: (0, 0),
-                takers: None,
+                takers: tables.asks(&socket.item, &self.rules).takers,
                 set: None,
             };
             shown.extend(lines::socket_lines(&item, &hero, &words));
@@ -3026,5 +3034,176 @@ mod tests {
         );
         assert!(!strings.iter().any(|s| s.ends_with(": 55-110")));
         assert!(!strings.iter().any(|s| s.ends_with(": 88")));
+    }
+
+    #[test]
+    fn socketed_tooltip_checks_made_classes_takers_and_combined_alchemy_marking() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_rules::fight::{ALCHEMY, Bonus, ItemValues};
+
+        let make_bonus = |effect: u32, value: i16| Bonus {
+            condition: 0,
+            effect,
+            value,
+        };
+        let fill = |effects: &[(u32, i16)]| {
+            let mut bonuses = [Bonus::default(); 8];
+            for (slot, &(effect, value)) in bonuses.iter_mut().zip(effects) {
+                *slot = make_bonus(effect, value);
+            }
+            ItemValues {
+                bonuses,
+                ..ItemValues::default()
+            }
+        };
+        // Fill all 8 distinct non-merging bonus slots on the host so socket bonuses overflow into
+        // `left`.
+        let host_fillers = [
+            (809, 1),
+            (810, 1),
+            (811, 1),
+            (812, 1),
+            (813, 1),
+            (814, 1),
+            (815, 1),
+            (816, 1),
+        ];
+        let mark_effect = 843; // marks the hero for the special effects getter
+
+        let run_case = |host_values: ItemValues,
+                        sockets: Vec<opensacred_rules::smith::Socketed>,
+                        tables: Tables| {
+            let mut dropped = tables.held_item(1712, 10, Some(host_values));
+            dropped.socketed = sockets;
+            let texts = Texts::of(&format!(
+                "{} = Cannot use\n{} = Alchemy\n",
+                opensacred_data::text::message("UI_ITEM_CANTUSE"),
+                opensacred_data::text::message("UI_RARE_ALCHEMIE"),
+            ));
+            let mut world = World::new();
+            world.insert_resource(tables);
+            world.insert_resource(Rules::default());
+            world.insert_resource(Experience::default());
+            world.spawn((
+                Body::standing(),
+                Combat(opensacred_rules::fight::Combat {
+                    attack: 100.0,
+                    defence: 10.0,
+                    damage: [[0.0; 2]; 4],
+                    resistance: [0.0; 4],
+                    damping: [0; 4],
+                    speed: 140.0,
+                    pace: 130.0,
+                    multipliers: [1.0; 4],
+                    resistance_factors: [1.0; 4],
+                    spells: [1.0; 4],
+                    cast: opensacred_rules::fight::CAST_SPEED,
+                    attributes: [0.0; 6],
+                    attack_factor: 1.0,
+                    defence_factor: 1.0,
+                    attack_base: 100.0,
+                    defence_base: 10.0,
+                }),
+                crate::fight::Holding(opensacred_rules::fight::Holds::default()),
+            ));
+            let lines = world
+                .run_system_once(move |weighing: Weighing| {
+                    weighing.lines(
+                        &dropped,
+                        "Sword",
+                        Some(&texts),
+                        (
+                            false,
+                            Ask {
+                                flags: 0x5F,
+                                view: false,
+                            },
+                        ),
+                    )
+                })
+                .expect("Weighing runs");
+            lines
+                .iter()
+                .map(|line| {
+                    line.0
+                        .iter()
+                        .map(|piece| match piece {
+                            Piece::Text(text, _) => text.as_str(),
+                            Piece::Image(..) => "",
+                        })
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let make_tables = || Tables::of_items(&[(1712, 5, 0), (3500, 8, 0), (3501, 8, 0)]);
+        let make_ring = |item: u32, classes: u32, sock_values: ItemValues| {
+            let mut ring = make_tables().held_item(
+                item,
+                5,
+                Some(ItemValues {
+                    classes,
+                    ..ItemValues::default()
+                }),
+            );
+            ring.values.as_mut().unwrap().classes = classes;
+            opensacred_rules::smith::Socketed {
+                item: ring,
+                values: sock_values,
+                tier: 1,
+            }
+        };
+
+        // 1. Socketed made ring with Gladiator-only `values.classes = 1 << 1` (static word == 0)
+        // viewed by Seraphim (1), with marking bonus (843) on host and alchemy (868) overflowing
+        // into `left[0]`: emits both UI_ITEM_CANTUSE and UI_RARE_ALCHEMIE.
+        let host_marked = fill(&[
+            (mark_effect, 5),
+            (810, 1),
+            (811, 1),
+            (812, 1),
+            (813, 1),
+            (814, 1),
+            (815, 1),
+            (816, 1),
+        ]);
+        let sock_alch = make_ring(3500, 1 << 1, fill(&[(ALCHEMY, 10)]));
+        let out = run_case(host_marked, vec![sock_alch], make_tables());
+        assert!(
+            out.iter().any(|s| s == "Cannot use"),
+            "socketed made ring class refusal missing: {out:?}"
+        );
+        assert!(
+            out.iter().any(|s| s.contains("Alchemy")),
+            "alchemy line should show when host marks and socket holds alchemy: {out:?}"
+        );
+
+        // 2. Reverse: alchemy (868) on host and marking bonus (843) in `left[0]`.
+        let host_alch = fill(&[
+            (ALCHEMY, 10),
+            (810, 1),
+            (811, 1),
+            (812, 1),
+            (813, 1),
+            (814, 1),
+            (815, 1),
+            (816, 1),
+        ]);
+        let sock_mark = make_ring(3500, 0, fill(&[(mark_effect, 5)]));
+        let out_rev = run_case(host_alch, vec![sock_mark], make_tables());
+        assert!(
+            out_rev.iter().any(|s| s.contains("Alchemy")),
+            "alchemy line should show when socket marks and host holds alchemy: {out_rev:?}"
+        );
+
+        // 3. Across two sockets: marking bonus in `left[0]` and alchemy in `left[1]`.
+        let host_full = fill(&host_fillers);
+        let s0 = make_ring(3500, 0, fill(&[(mark_effect, 5)]));
+        let s1 = make_ring(3501, 0, fill(&[(ALCHEMY, 10)]));
+        let out_two = run_case(host_full, vec![s0, s1], make_tables());
+        assert!(
+            out_two.iter().any(|s| s.contains("Alchemy")),
+            "alchemy line should show when one socket marks and another holds alchemy: {out_two:?}"
+        );
     }
 }

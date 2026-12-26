@@ -791,16 +791,7 @@ impl Tables {
             .or_else(|| self.records.get(&slot))
             .map_or(0, |&(_, kind, _)| kind);
         let record = self.record_of(dropped);
-        let worked = self.worked_out(dropped);
-        let [strength, dexterity, charisma, endurance, ..] = if worked {
-            [0; 6]
-        } else {
-            self.record(dropped.item).requirements
-        };
-        let [mut skill, skill_level] = [record.requirements[4], record.requirements[5]];
-        if worked && matches!(dropped.item, 1820 | 3268) {
-            skill = 0;
-        }
+        let [strength, dexterity, charisma, endurance, skill, skill_level] = record.requirements;
         let fixed = (2000..=2999).contains(&dropped.item) || (6500..=7999).contains(&dropped.item);
         let switched = if fixed { slot } else { dropped.item };
         opensacred_rules::equipment::Asks {
@@ -923,7 +914,7 @@ impl Tables {
             }
         }
         for socket in &dropped.socketed {
-            let asked = self.record(socket.item.item).requirements;
+            let asked = self.record_of(&socket.item).requirements;
             for (own, other) in record.requirements.iter_mut().zip(asked).take(4) {
                 *own = (*own).max(other);
             }
@@ -931,6 +922,14 @@ impl Tables {
             if level > record.requirements[5] {
                 record.requirements[4] = skill;
                 record.requirements[5] = level;
+            }
+        }
+        // `0x5D3AB0` clears static attribute requirements (and types 1820/3268's skill) on every
+        // worked-out item, after socket merging (`0x5C0810`), so tooltips and `asks` agree.
+        if self.worked_out(dropped) {
+            record.requirements[..4].fill(0);
+            if matches!(dropped.item, 1820 | 3268) {
+                record.requirements[4] = 0;
             }
         }
         record
@@ -3037,7 +3036,26 @@ mod tests {
 
     #[test]
     fn record_of_clears_static_requirements_and_updates_quality_and_family_on_made_items() {
-        // Static Weapon.pak record with non-zero requirements, quality 15, and family 9.
+        // Non-worked-out category (potion, category 9) keeps static requirements in both
+        // `record_of` and `asks`.
+        let rules = fight::Rules::default();
+        let potion_tables = tables_of(
+            (5171, 0x000F_0901, 9),
+            fight::ItemValues::default(),
+            [10, 20, 30, 40, 50, 12, 7, 15],
+            30,
+        );
+        let potion = potion_tables.held_item(5171, 0, None);
+        let potion_rec = potion_tables.record_of(&potion);
+        assert_eq!(potion_rec.requirements, [20, 30, 40, 50, 7, 15]);
+        assert_eq!(
+            potion_tables.asks(&potion, &rules).attributes,
+            [20, 30, 40, 50]
+        );
+
+        // Static Weapon.pak record (worked-out category 5) with non-zero requirements, quality 15,
+        // and family 9: `record_of` and `asks` both clear static attributes while keeping static
+        // skill, quality, and family on an unmade item.
         let static_word = 0x000F_0901;
         let tables = tables_of(
             (1712, static_word, 5),
@@ -3045,12 +3063,23 @@ mod tests {
             [10, 20, 30, 40, 50, 12, 7, 15],
             30,
         );
-        // Unmade item keeps static requirements, quality, and family.
         let plain = tables.held_item(1712, 0, None);
         let plain_rec = tables.record_of(&plain);
-        assert_eq!(plain_rec.requirements, [20, 30, 40, 50, 7, 15]);
+        assert_eq!(plain_rec.requirements, [0, 0, 0, 0, 7, 15]);
+        assert_eq!(tables.asks(&plain, &rules).attributes, [0, 0, 0, 0]);
+        assert_eq!(tables.asks(&plain, &rules).skill, [7, 15]);
         assert_eq!((plain_rec.word >> 8) & 0xFF, 9);
         assert_eq!((plain_rec.word >> 16) & 0xF, 15);
+        // Types 1820 and 3268 also clear static skill id on worked-out items in `record_of`.
+        let cleared_tables = tables_of(
+            (1820, static_word, 5),
+            fight::ItemValues::default(),
+            [10, 20, 30, 40, 50, 12, 7, 15],
+            30,
+        );
+        let cleared = cleared_tables.held_item(1820, 0, None);
+        assert_eq!(cleared_tables.record_of(&cleared).requirements[4], 0);
+        assert_eq!(cleared_tables.asks(&cleared, &rules).skill[0], 0);
         // Made item with `skill == [0, 0]` clears static requirements and takes quality/family
         // from `values`.
         let made_values = fight::ItemValues {
@@ -3065,6 +3094,71 @@ mod tests {
         assert_eq!(made_rec.requirements, [0, 0, 0, 0, 0, 0]);
         assert_eq!((made_rec.word >> 8) & 0xFF, 31);
         assert_eq!((made_rec.word >> 16) & 0xF, 4);
+    }
+
+    #[test]
+    fn record_of_and_asks_recurse_into_made_socketed_items() {
+        let rules = fight::Rules::default();
+        let mut tables = Tables::of_items(&[(1712, 5, 0), (3500, 8, 0), (3501, 8, 0)]);
+        // Ring 3500 has no static skill; ring 3501 has static skill [7, 15].
+        tables.requirements.insert(3500, [0, 0, 0, 0, 0, 1, 0, 0]);
+        tables.requirements.insert(3501, [0, 0, 0, 0, 0, 1, 7, 15]);
+
+        // 1. Socketed made ring with `values.skill = [11, 5]` propagates into host `record_of` and
+        // `asks`.
+        let made_ring = Dropped {
+            kind: Kind::Other,
+            item: 3500,
+            level: 5,
+            key: 16,
+            quality: 1,
+            amount: 1,
+            values: Some(fight::ItemValues {
+                skill: [11, 5],
+                ..fight::ItemValues::default()
+            }),
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut sword = tables.held_item(1712, 10, Some(fight::ItemValues::default()));
+        sword.socketed.push(opensacred_rules::smith::Socketed {
+            item: made_ring,
+            values: fight::ItemValues::default(),
+            tier: 1,
+        });
+        assert_eq!(tables.record_of(&sword).requirements[4..6], [11, 5]);
+        assert_eq!(tables.asks(&sword, &rules).skill, [11, 5]);
+
+        // 2. Socketed made ring whose static skill `[7, 15]` was cleared to `[0, 0]` does not leak
+        // its static skill back onto the host.
+        let cleared_ring = Dropped {
+            kind: Kind::Other,
+            item: 3501,
+            level: 5,
+            key: 16,
+            quality: 1,
+            amount: 1,
+            values: Some(fight::ItemValues {
+                skill: [0, 0],
+                ..fight::ItemValues::default()
+            }),
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let mut sword_cleared = tables.held_item(1712, 10, Some(fight::ItemValues::default()));
+        sword_cleared
+            .socketed
+            .push(opensacred_rules::smith::Socketed {
+                item: cleared_ring,
+                values: fight::ItemValues::default(),
+                tier: 1,
+            });
+        assert_eq!(tables.record_of(&sword_cleared).requirements[4..6], [0, 0]);
+        assert_eq!(tables.asks(&sword_cleared, &rules).skill, [0, 0]);
     }
 
     #[test]
