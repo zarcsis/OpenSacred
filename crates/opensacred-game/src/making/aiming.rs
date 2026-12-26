@@ -209,6 +209,17 @@ pub(crate) fn aim(
                 follower.master == hero && way.is_none_or(|way| way.level == body.level())
             })
         });
+        let riding = crate::riding::riding_with(seat, holding);
+        // From the saddle an art that may not be made on horseback reaches the horse before any
+        // rider target check, starting its trample where it may (`0x52FEEB`, `trample`;
+        // docs/re/horses.md, "Fighting from horseback").
+        if let Some(bow) = riding
+            && arts.arts.get(art).is_some()
+            && !arts.on_horseback(art, bow)
+        {
+            tramples.write(crate::trample::Start);
+            continue;
+        }
         let aimed = arts::aim(
             art,
             launch,
@@ -239,18 +250,8 @@ pub(crate) fn aim(
             }
             Aim::Nothing => continue,
         };
-        let riding = crate::riding::riding_with(seat, holding);
         // The class of what the hero holds, which the launch test asks (`0x546F80(0)`).
         let class = holding.map_or(0, |holding| holding.class);
-        // From the saddle an art that may not be made on horseback reaches the horse, whose
-        // trample it starts where it may (`0x52FEEB`, `trample`).
-        if let Some(bow) = riding
-            && arts.arts.get(art).is_some()
-            && !arts.on_horseback(art, bow)
-        {
-            tramples.write(crate::trample::Start);
-            continue;
-        }
         // An art not ready asks no launch test: it walks him to its target's place, or under
         // Ctrl does nothing; a ready one the launch test refuses stops him where he stands,
         // nothing played, nothing told (`arts::click`).

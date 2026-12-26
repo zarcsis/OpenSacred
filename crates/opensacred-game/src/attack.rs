@@ -770,6 +770,25 @@ fn engage(
                 commands.entity(hero).remove::<Striking>();
                 continue;
             };
+            // On horseback, plain strikes (`0x4E65D5`) and shots (`0x4DD7CC`) turn the mount at
+            // each tick while playing/aiming as well as at start (docs/re/horses.md, "Fighting
+            // from horseback").
+            let turn_mount = |transform: &mut Transform, toward: Vec3| {
+                let turn = if ranged {
+                    opensacred_rules::horses::MountTurn::Shot
+                } else {
+                    opensacred_rules::horses::MountTurn::Strike
+                };
+                let rider = arts.as_deref().map_or(0, |arts| arts.kind);
+                if let Some(facing) =
+                    crate::riding::mount_facing(toward - here, turn, (rider, mount))
+                {
+                    transform.rotation = facing;
+                }
+            };
+            if ticked && riding {
+                turn_mount(&mut transform, target.unwrap_or(attack.point));
+            }
             let done = active.seek_time() / striking.length;
             // A shot of arrows: its arrow its one hit.
             let arrow = ranged && !gun && striking.bolt.is_none();
@@ -913,6 +932,9 @@ fn engage(
                 debug!("attack: the hero's held shot turns to {foe} under the cursor");
                 attack.target = Some(foe);
                 target = Some(at);
+                if riding {
+                    turn_mount(&mut transform, at);
+                }
             }
             // Its shot, the button held and its target alive and hostile, or its flag set whatever
             // both, no art's arrow and its bolts' effect still on it, goes on: at the first tick
