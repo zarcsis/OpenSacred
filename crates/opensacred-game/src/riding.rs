@@ -223,7 +223,11 @@ impl HorseSheet<'_, '_> {
         texts: Option<&crate::lines::Texts>,
     ) -> Option<Vec<crate::tooltip::Line>> {
         let (kind, mind, trampling) = self.horses.get(horse).ok()?;
-        let row = self.npcs.as_deref()?.horse_row(kind.class);
+        let row = self
+            .npcs
+            .as_deref()
+            .map(|npcs| npcs.horse_row(kind.class))
+            .unwrap_or_default();
         let balance = self
             .data
             .as_deref()
@@ -296,23 +300,31 @@ impl HorseOwners<'_, '_> {
         let owner = if self.owned.0 == Some(horse) {
             Owner::Hero
         } else if let Some(stabled) = stabled {
-            let trader = self
+            // Matches `stables::opened` (`0x6BE6E0`): a stabled horse whose owner is not in the
+            // world, or is a horse trader, is for sale; only a spawned non-trader owner is another
+            // NPC's horse to steal or refuse.
+            let another = self
                 .names
                 .iter()
                 .find(|(name, _)| name.0.eq_ignore_ascii_case(&stabled.trader))
-                .and_then(|(_, trades)| trades)
-                .is_some_and(|trades| trades.0 & opensacred_rules::quests::TRADER != 0);
-            if trader {
-                Owner::Trader
-            } else {
+                .is_some_and(|(_, trades)| {
+                    trades.is_none_or(|trades| trades.0 & opensacred_rules::quests::TRADER == 0)
+                });
+            if another {
                 Owner::Another
+            } else {
+                Owner::Trader
             }
         } else {
             Owner::None
         };
         let hero = self.hero.as_deref()?;
         let (kind_of_hero, riding) = rider(hero, self.arts.as_deref());
-        let row = self.npcs.as_deref()?.horse_row(kind.class);
+        let row = self
+            .npcs
+            .as_deref()
+            .map(|npcs| npcs.horse_row(kind.class))
+            .unwrap_or_default();
         Some((owner, horses::rides(kind_of_hero, riding, &row)))
     }
 }
@@ -342,33 +354,61 @@ fn truncated(x: f32) -> u32 {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OwnHorse;
 
+/// Removes the bridle from `horse`'s slot 0 and throws it on the ground wherever it wears one
+/// (`0x55C640`, `0x4E9900(0)`; docs/decisions/horses.md,
+/// "The old horse's bridle thrown by its own slot").
+pub(crate) fn throw_bridle(world: &mut World, horse: Entity) {
+    let Ok(mut entity) = world.get_entity_mut(horse) else {
+        return;
+    };
+    let thrown = entity.take::<Bridle>();
+    let place = entity
+        .get::<GlobalTransform>()
+        .map(GlobalTransform::translation)
+        .or_else(|| entity.get::<Transform>().map(|at| at.translation));
+    let floor = entity
+        .get::<crate::crowd::InTheWay>()
+        .and_then(|way| way.level);
+    if let (Some(Bridle(bridle)), Some(at)) = (thrown, place) {
+        info!(
+            "riding: {horse}, let go, throws down its bridle {}",
+            bridle.item
+        );
+        if let Err(error) =
+            world.run_system_cached_with(crate::drops::throw_down, (bridle, (at, floor)))
+        {
+            warn!("riding: the bridle is not thrown down: {error}");
+        }
+    }
+}
+
 /// Makes `horse` the hero's own (the owners linked both ways, `0x55C640`): no sector keeps it
 /// any longer, no stable's any longer, and it goes with the game alone. A horse owned before is no
-/// longer, and throws down its bridle, its slot 0's, wherever it wears one (`0x55C640`,
-/// `0x4E9900(0)`; docs/decisions/horses.md, "The old horse's bridle thrown by its own slot").
+/// longer, returns to its sector's streamer, and throws down its bridle, its slot 0's, wherever it
+/// wears one ([`throw_bridle`]; docs/decisions/horses.md,
+/// "The old horse's bridle thrown by its own slot").
 pub fn own(world: &mut World, horse: Entity) {
     let before = world.get_resource::<Owned>().and_then(|owned| owned.0);
     if let Some(before) = before.filter(|&before| before != horse)
-        && let Ok(mut entity) = world.get_entity_mut(before)
+        && world.get_entity(before).is_ok()
     {
-        entity.remove::<OwnHorse>();
-        let thrown = entity.take::<Bridle>();
-        let place = entity
-            .get::<GlobalTransform>()
-            .map(GlobalTransform::translation);
-        let floor = entity
-            .get::<crate::crowd::InTheWay>()
-            .and_then(|way| way.level);
-        if let (Some(Bridle(bridle)), Some(at)) = (thrown, place) {
-            info!(
-                "riding: {before}, let go, throws down its bridle {}",
-                bridle.item
-            );
-            if let Err(error) =
-                world.run_system_cached_with(crate::drops::throw_down, (bridle, (at, floor)))
-            {
-                warn!("riding: the bridle is not thrown down: {error}");
-            }
+        if let Ok(mut entity) = world.get_entity_mut(before) {
+            entity.remove::<OwnHorse>();
+        }
+        throw_bridle(world, before);
+        let at = world
+            .get::<GlobalTransform>(before)
+            .map(GlobalTransform::translation)
+            .or_else(|| world.get::<Transform>(before).map(|at| at.translation));
+        if let Some(at) = at
+            && world.contains_resource::<crate::sectors::Streamer>()
+        {
+            let sector = crate::music::sector_of(at.x, at.z);
+            world.resource_scope(|world, mut streamer: Mut<crate::sectors::Streamer>| {
+                let mut commands = world.commands();
+                streamer.adopt(&mut commands, sector, before);
+            });
+            world.flush();
         }
     }
     world.insert_resource(Owned(Some(horse)));
@@ -1940,5 +1980,75 @@ mod tests {
         assert_eq!(world.resource::<Owned>().0, Some(horse));
         assert!(world.get::<OwnHorse>(horse).is_some());
         assert!(world.get::<crate::stables::Stabled>(horse).is_none());
+    }
+
+    #[test]
+    fn own_readopts_abandoned_horse_into_streamer() {
+        let streamer =
+            crate::sectors::Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+                assets: std::path::PathBuf::new(),
+                world: opensacred_data::world::World {
+                    sectors: Vec::new(),
+                    sheets: Vec::new(),
+                    atlases: Vec::new(),
+                    assembled_from: Vec::new(),
+                },
+                sprites: opensacred_data::world::Sprites {
+                    sprites: Vec::new(),
+                },
+                tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                shadows: None,
+            }));
+        let mut world = World::new();
+        world.insert_resource(streamer);
+        let old = world
+            .spawn((
+                Transform::from_xyz(100.0, 0.0, 200.0),
+                GlobalTransform::from_xyz(100.0, 0.0, 200.0),
+                OwnHorse,
+            ))
+            .id();
+        world.insert_resource(Owned(Some(old)));
+        let new = world.spawn(Transform::default()).id();
+        own(&mut world, new);
+        assert!(world.get::<OwnHorse>(old).is_none());
+        assert!(world.get::<crate::sectors::InSector>(old).is_some());
+    }
+
+    #[test]
+    fn horse_owners_treats_unspawned_trader_as_trader_matching_stables() {
+        let mut world = World::new();
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = 2;
+        world.insert_resource(hero);
+        world.init_resource::<Owned>();
+        let horse = world
+            .spawn((
+                Horse { class: 1 },
+                crate::stables::Stabled {
+                    trader: "res:17317".into(),
+                },
+            ))
+            .id();
+        let owner_of = |world: &mut World| {
+            world
+                .run_system_cached_with(
+                    |In(horse): In<Entity>, owners: HorseOwners| owners.of(horse),
+                    horse,
+                )
+                .unwrap()
+        };
+        // Trader not spawned yet: matches `stables::opened` (`State::Buy` -> `Owner::Trader`).
+        assert_eq!(owner_of(&mut world), Some((Owner::Trader, true)));
+        // Spawned non-trader NPC owner: `Owner::Another`.
+        let npc = world
+            .spawn(crate::npcs::ScriptName("res:17317".into()))
+            .id();
+        assert_eq!(owner_of(&mut world), Some((Owner::Another, true)));
+        // Spawned horse trader (`TRADER` flag): `Owner::Trader`.
+        world
+            .entity_mut(npc)
+            .insert(crate::npcs::Trades(opensacred_rules::quests::TRADER));
+        assert_eq!(owner_of(&mut world), Some((Owner::Trader, true)));
     }
 }

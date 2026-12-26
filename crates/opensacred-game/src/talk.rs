@@ -512,6 +512,7 @@ pub(crate) fn pick(
             (
                 Option<&crate::crowd::InTheWay>,
                 Has<crate::stables::Stabled>,
+                Has<crate::riding::Ridden>,
             ),
         ),
         Without<Dies>,
@@ -524,6 +525,7 @@ pub(crate) fn pick(
             &mut Body,
             Option<&Talking>,
             Option<&Size>,
+            Option<&crate::riding::Seat>,
         ),
         Without<crate::hero::Deaf>,
     >,
@@ -531,7 +533,7 @@ pub(crate) fn pick(
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
-    for (hero, _, _, talking, _) in &heroes {
+    for (hero, _, _, talking, _, _) in &heroes {
         if talking.is_some_and(|talking| !talking.open) {
             commands.entity(hero).remove::<Talking>();
         }
@@ -541,17 +543,26 @@ pub(crate) fn pick(
     }
     let under = under.0;
     let living = under.and_then(|entity| {
-        let (_, at, mind, health, talk, trades, (way, stabled)) = creatures.get(entity).ok()?;
+        let (_, at, mind, health, talk, trades, (way, stabled, ridden)) =
+            creatures.get(entity).ok()?;
         if health.current == 0 {
             return None;
         }
-        // A stable's horse's talk stamp opens the horse window (#2300).
+        // A stable's horse's talk stamp opens the horse window (#2300), except while ridden
+        // (`0x529930`).
         let dialogue = if stabled {
+            if ridden {
+                return None;
+            }
             Speech::Horses
         } else {
-            speech_of((talk, mind, trades), npcs.as_deref(), || {
+            let speech = speech_of((talk, mind, trades), npcs.as_deref(), || {
                 lines.line(entity, mind)
-            })?
+            })?;
+            if ridden && matches!(speech, Speech::Horses) {
+                return None;
+            }
+            speech
         };
         Some((
             entity,
@@ -571,7 +582,11 @@ pub(crate) fn pick(
         return;
     };
     aim.0 = true;
-    for (hero, hero_at, mut body, _, size) in &mut heroes {
+    for (hero, hero_at, mut body, _, size, seat) in &mut heroes {
+        // `0x529930` refuses opening the horse window while the hero is mounted.
+        if matches!(dialogue, Speech::Horses) && seat.is_some_and(|seat| seat.ridden().is_some()) {
+            continue;
+        }
         let hero_size = size.map_or(minds::SIZE, |size| size.0);
         let threatened = creatures.iter().any(|(_, hostile_at, mind, health, ..)| {
             health.current > 0
@@ -640,40 +655,55 @@ fn approach(
         &mut Body,
         &mut Talking,
         Option<&Size>,
+        Option<&crate::riding::Seat>,
     )>,
     mut creatures: Query<
-        (&mut Transform, &mut Mind, &Health, &crate::crowd::InTheWay),
+        (
+            &mut Transform,
+            &mut Mind,
+            &Health,
+            &crate::crowd::InTheWay,
+            Has<crate::riding::Ridden>,
+        ),
         (Without<Body>, Without<Dies>),
     >,
     corpses: Query<(&Transform, &Corpse), (With<Talk>, With<Dies>, Without<Body>)>,
 ) {
-    for (hero, mut transform, mut body, mut talking, size) in &mut heroes {
+    for (hero, mut transform, mut body, mut talking, size, seat) in &mut heroes {
         if talking.open {
             continue;
         }
         let size = size.map_or(minds::SIZE, |size| size.0);
-        let (mut theirs, mut their_mind, reach, level) = match creatures.get_mut(talking.creature) {
-            Ok((theirs, mind, health, way)) if health.current > 0 => {
-                let reach = minds::reach_f32(size, mind.size());
-                (Some(theirs), Some(mind), reach, way.level)
-            }
-            Ok(_) => {
-                commands.entity(hero).remove::<Talking>();
-                continue;
-            }
-            Err(_) => match corpses.get(talking.creature) {
-                Ok((_, corpse)) => (
-                    None,
-                    None,
-                    minds::reach_f32(size, minds::size(corpse.creature, false)),
-                    corpse.level,
-                ),
-                Err(_) => {
+        let (mut theirs, mut their_mind, reach, level, ridden) =
+            match creatures.get_mut(talking.creature) {
+                Ok((theirs, mind, health, way, ridden)) if health.current > 0 => {
+                    let reach = minds::reach_f32(size, mind.size());
+                    (Some(theirs), Some(mind), reach, way.level, ridden)
+                }
+                Ok(_) => {
                     commands.entity(hero).remove::<Talking>();
                     continue;
                 }
-            },
-        };
+                Err(_) => match corpses.get(talking.creature) {
+                    Ok((_, corpse)) => (
+                        None,
+                        None,
+                        minds::reach_f32(size, minds::size(corpse.creature, false)),
+                        corpse.level,
+                        false,
+                    ),
+                    Err(_) => {
+                        commands.entity(hero).remove::<Talking>();
+                        continue;
+                    }
+                },
+            };
+        if matches!(talking.dialogue, Speech::Horses)
+            && (ridden || seat.is_some_and(|seat| seat.ridden().is_some()))
+        {
+            commands.entity(hero).remove::<Talking>();
+            continue;
+        }
         let Some(there) = theirs
             .as_ref()
             .map(|theirs| theirs.translation)
@@ -3007,5 +3037,117 @@ mod tests {
         assert_eq!(plays[0].sound, crate::sfx::Of::Id(9001));
         assert_eq!(plays[0].at, Some(speaker));
         assert_eq!(plays[0].rate, (0.5, crate::sfx::Roll::None));
+    }
+
+    #[test]
+    fn horse_talk_refused_while_mounted_or_on_ridden_horse() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .init_resource::<Aim>()
+            .init_resource::<Atmospheres>()
+            .add_systems(Update, (pick, approach).chain());
+        let world = app.world_mut();
+        let trader = world
+            .spawn((
+                Transform::default(),
+                GlobalTransform::default(),
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (301, 7)),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Trades(opensacred_rules::quests::TRADER),
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        let horse = world
+            .spawn((
+                Transform::default(),
+                GlobalTransform::default(),
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (551, 4)),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::stables::Stabled {
+                    trader: "res:17317".into(),
+                },
+                crate::crowd::InTheWay::of(0, 0, None),
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                Transform::default(),
+                GlobalTransform::default(),
+                Body::standing(),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [100.0, 200.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world
+            .entity_mut(horse)
+            .insert(crate::riding::Ridden::by(hero, None));
+
+        // 1. Mounted hero clicking a horse trader does not start `Talking` or open `stables::Opened`.
+        world.resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::ZERO);
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(trader);
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().get::<Talking>(hero).is_none());
+        assert!(
+            app.world()
+                .get_resource::<crate::stables::Opened>()
+                .is_none()
+        );
+
+        // 2. Unmounted hero clicking a `Ridden` stabled horse does not start `Talking`.
+        let world = app.world_mut();
+        world.entity_mut(hero).remove::<crate::riding::Seat>();
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(horse);
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().get::<Talking>(hero).is_none());
+        assert!(
+            app.world()
+                .get_resource::<crate::stables::Opened>()
+                .is_none()
+        );
+
+        // 3. `approach` cancels `Talking { dialogue: Speech::Horses }` if target is `Ridden` or
+        //    hero is mounted.
+        let world = app.world_mut();
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        world.entity_mut(hero).insert(Talking {
+            creature: horse,
+            dialogue: Speech::Horses,
+            open: false,
+            walks: None,
+            stops: 0,
+            first: false,
+        });
+        app.update();
+        assert!(app.world().get::<Talking>(hero).is_none());
+        assert!(
+            app.world()
+                .get_resource::<crate::stables::Opened>()
+                .is_none()
+        );
     }
 }
