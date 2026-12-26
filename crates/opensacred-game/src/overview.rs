@@ -273,7 +273,7 @@ fn show(
     crate::minimap::spawn_fog(
         &mut commands,
         plane,
-        (&land, &mut pictures),
+        (&minimaps, &land, &mut pictures),
         (point, Vec2::ZERO),
         (interface.explore_map, None),
     );
@@ -656,7 +656,9 @@ mod tests {
             .init_asset::<Font>()
             .init_resource::<Overview>()
             .init_resource::<UiImages>()
-            .init_resource::<crate::minimap::Minimaps>()
+            .insert_resource(crate::minimap::Minimaps::for_test_grid(
+                (47..=53).flat_map(|x| (36..=42).map(move |y| (x, y))),
+            ))
             .init_resource::<crate::explored::Land>()
             .init_resource::<crate::terrain::Heights>()
             .add_systems(Update, (show, refresh).chain());
