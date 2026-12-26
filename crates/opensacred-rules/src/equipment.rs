@@ -507,10 +507,26 @@ pub fn refusal(wearer: &Wearer, asks: &Asks) -> Option<Refusal> {
 }
 
 /// The slot that an item of the category `category` sent from the grid goes into (the UI event
-/// `0x2C` of the sub-kind 1, `0x6B6690`): the first of the window's slots 0 to 18 that takes it and
-/// is empty, else the first that takes it; none where none takes it.
+/// `0x2C` of the sub-kind 1, `0x6B6690`): the first of the slots 0 to 18 that takes it and is
+/// empty, else the first that takes it; none where none takes it.
 pub fn slot_for(category: u8, empty: impl Fn(u8) -> bool) -> Option<u8> {
     let taking: Vec<u8> = (0..SLOTS).filter(|&slot| takes(slot, category)).collect();
+    taking
+        .iter()
+        .copied()
+        .find(|&slot| empty(slot))
+        .or_else(|| taking.first().copied())
+}
+
+/// The slot of the hero class `creature`'s window ([`frames`]) that an item of `category` sent
+/// from the grid goes into (the UI event `0x2C` of sub-kind 1, `0x6B6690`): the first of that
+/// class's frames in slot order (`0..SLOTS`) that takes it and is `empty`, else the first of that
+/// class's frames that takes it; none where the window has no frame that takes it.
+pub fn slot_for_class(creature: u32, category: u8, empty: impl Fn(u8) -> bool) -> Option<u8> {
+    let shown = frames(creature);
+    let taking: Vec<u8> = (0..SLOTS)
+        .filter(|&slot| shown.iter().any(|frame| frame.slot == slot) && takes(slot, category))
+        .collect();
     taking
         .iter()
         .copied()
@@ -1108,6 +1124,32 @@ mod tests {
         assert_eq!(slot_for(8, |slot| slot != 8), Some(9));
         assert_eq!(slot_for(8, |_| false), Some(8));
         assert_eq!(slot_for(9, |_| true), None);
+    }
+
+    #[test]
+    fn slot_for_class_skips_slots_absent_from_class_frames() {
+        // Seraphim (1) lacks gloves (4), greaves (16), and cannon (14), has wings (17).
+        assert_eq!(slot_for_class(1, 24, |_| true), None);
+        assert_eq!(slot_for_class(1, 24, |_| false), None);
+        assert_eq!(slot_for_class(1, 23, |_| true), None);
+        assert_eq!(slot_for_class(1, 33, |_| true), None);
+        assert_eq!(slot_for_class(1, 25, |_| true), Some(17));
+        // Gladiator (2) has gloves (4) and greaves (16), lacks wings (17).
+        assert_eq!(slot_for_class(2, 24, |_| true), Some(4));
+        assert_eq!(slot_for_class(2, 23, |_| false), Some(16));
+        assert_eq!(slot_for_class(2, 25, |_| true), None);
+        // Dwarf (8) lacks arms (5) and greaves (16), has cannon (14).
+        assert_eq!(slot_for_class(8, 22, |_| true), None);
+        assert_eq!(slot_for_class(8, 23, |_| true), None);
+        assert_eq!(slot_for_class(8, 33, |_| true), Some(14));
+        // Battle Mage (3) and Wood Elf (5) lack shoulders (15).
+        assert_eq!(slot_for_class(3, 21, |_| true), None);
+        assert_eq!(slot_for_class(5, 21, |_| true), None);
+        // A category no slot takes (potion, 9) returns None.
+        assert_eq!(slot_for_class(1, 9, |_| true), None);
+        // Rings (8): first empty shown ring slot, else first shown ring slot.
+        assert_eq!(slot_for_class(1, 8, |slot| slot != 8), Some(9));
+        assert_eq!(slot_for_class(1, 8, |_| false), Some(8));
     }
 
     #[test]
