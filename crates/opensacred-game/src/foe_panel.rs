@@ -55,8 +55,10 @@ const CHAMPION: Color = Color::linear_rgb(135.0 / 255.0, 206.0 / 255.0, 250.0 / 
 const BOSS: Color = Color::linear_rgb(242.0 / 255.0, 250.0 / 255.0, 108.0 / 255.0);
 /// The interface's images of the kinds' icons, physical, fire, magic and poison (`0x9EC5CC`).
 const ICONS: [u32; 4] = [209, 210, 211, 212];
-/// The creatures' classes' names (`0x8EB79C`, by the class of `Creature.pak +0x04`): each the
-/// game's text of its number's string, none for the classes 0, 14 and 15.
+/// The creatures' classes' names (`0x8EB778`, the 17-entry table `{u32 index, char name[32],
+/// u32 text_id}` whose `+0x24` text ID `0x43D0E0` reads at `0x8EB79C + 0x28·c`, indexed by
+/// `Creature.pak +0x04`): each the game's text of its number's string, none for classes 0, 14 and
+/// 15.
 const CLASS_NAMES: [u32; 16] = [
     0, 1184, 1187, 1178, 1196, 1180, 1179, 1185, 1186, 1182, 1181, 1188, 1189, 1183, 0, 0,
 ];

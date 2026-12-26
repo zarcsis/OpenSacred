@@ -95,7 +95,8 @@ pub(crate) fn cell_under(at: Vec2) -> Option<(u8, u8)> {
 }
 
 /// The cell, column and row, under the point `at` from the top left of a grid of `columns` ×
-/// `rows`, where it lies on it.
+/// `rows`, where it lies on it (docs/decisions/interface.md, "Grid cell hit test includes the left
+/// and top border pixel").
 pub(crate) fn cell_in(at: Vec2, (columns, rows): (u8, u8)) -> Option<(u8, u8)> {
     let size = Vec2::new(f32::from(columns), f32::from(rows)) * CELL;
     if at.x < 0.0 || at.y < 0.0 || at.x >= size.x || at.y >= size.y {

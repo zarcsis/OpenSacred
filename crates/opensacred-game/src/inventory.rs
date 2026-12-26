@@ -95,7 +95,7 @@ const TAB_TOP: f32 = -43.0;
 const TAB_BAR: f32 = 24.0;
 const TAB_GAP: f32 = 18.0;
 const TAB_FONT: f32 = 15.0;
-/// A tab's label's colours (the tab control's draw `0x728800`, `0x728D2A`–`0x728DDD`): on the
+/// A tab's label's colours (the tab control's draw `0x728800`, `0x728D2A`–`0x728DF0`): on the
 /// selected page's tab, under the pointer, and otherwise.
 const TAB_CHOSEN: Color = Color::WHITE;
 const TAB_POINTED: Color = Color::srgb_u8(0xF6, 0xE6, 0xBA);

@@ -26,7 +26,7 @@ The talk that opens the traders' windows is docs/re/arts.md, "The combat master"
   - the weapons: 5;
   - the armour: 6, 13, 17, 19, 21, 25, 23, 18, 22, 24, 29 and 33;
   - the rest: 8, 16, 28, 20, 9, 9, 9, 8 and 30 (the potions three times and the rings twice, each with its weight).
-- Its draw (`0x6DAA70`) draws the grid as the backpack's (`cInventoryEntry_render`, docs/re/inventory.md, §3: the items' blue, red for an item the hero cannot use) with `0xFFFF00` on the items that cost more gold than the hero has, and the hovered item's tooltip with the flags `0x5F` and the price as bought (`0x5DEE60(item, 1)`) at the cell's right.
+- Its draw (`0x6DAA70`) draws the grid via `cInventoryEntry_render` (`0x5DC430`, docs/re/inventory.md §3: blue on usable items, red on unusable ones, and `0xFFFF00` on usable items whose buy price from `0x5BECF0` exceeds the hero's gold) and the hovered item's tooltip via `0x5C5360` with flags `0x5F` and the buy price (`0x43C350`, matching `0x5DEE60(item, 1)`) at the cell's right.
   **Seen**: with no gold every item yellow but the red ones; with 5,000 gold the items blue but a few armours above it.
 - Its show plays the sound event (14, 2, `0x1F`) and switches each item to the local hero's class's variant of its type (`0x5C7370`, docs/re/items.md, "A pass: making the item").
 
