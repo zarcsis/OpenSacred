@@ -525,6 +525,7 @@ fn choose(
     let mut item = None;
     let mut foe_under = None;
     let mut container_under = None;
+    let mut described_horse = None;
     let mut under = Under::default();
     let look = match ray {
         Some(ray) if in_game && window.is_none() && !over_interface => {
@@ -588,11 +589,9 @@ fn choose(
                 .and_then(|(.., seat)| seat)
                 .is_some_and(|seat| seat.ridden().is_some());
             let shift = keys.pressed(crate::controls::Action::Walk);
-            described.set_if_neq(Described(
-                horse
-                    .filter(|(_, (owner, _))| *owner != crate::riding::Owner::Hero)
-                    .map(|(entity, _)| entity),
-            ));
+            described_horse = horse
+                .filter(|(_, (owner, _))| *owner != crate::riding::Owner::Hero)
+                .map(|(entity, _)| entity);
             let horse = horse.map(|(_, (owner, may))| horse_look(owner, may, rides, shift));
             // A dead creature whose dialogue holds its body shows the speech bubble (`0x611E70`,
             // docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
@@ -665,6 +664,7 @@ fn choose(
     named.set_if_neq(Named(item.filter(|_| look == Look::Hand)));
     foe_shown.set_if_neq(Foe(foe_under));
     highlit.set_if_neq(Highlit(foe_under.or(container_under)));
+    described.set_if_neq(Described(described_horse));
     let in_world = ray.is_some() && in_game && window.is_none() && !over_interface;
     let glows = in_world
         && pack.as_ref().is_none_or(|pack| pack.held.is_none())
@@ -1318,5 +1318,96 @@ mod tests {
             .0 = Some(hero_horse);
         app.update();
         assert_eq!(app.world().resource::<Foe>().0, None);
+    }
+
+    #[test]
+    fn described_horse_clears_over_ui_and_outside_the_world() {
+        use crate::frame::HoldsControl as _;
+        use bevy::camera::CameraProjection as _;
+        #[derive(Resource, Default)]
+        struct OverUi(bool);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame);
+        crate::frame::held_back(&mut app);
+        let mut hero = crate::hero::Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = opensacred_rules::horses::DWARF;
+        app.init_resource::<OverUi>()
+            .hold_clicks(|over: Res<OverUi>| !over.0)
+            .insert_resource(hero)
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        let horse = world
+            .spawn((
+                GlobalTransform::default(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (551, 4)),
+                crate::riding::Horse { class: 1 },
+            ))
+            .id();
+
+        // Hovering a living non-owned horse in the world sets `Described`.
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(horse);
+        app.update();
+        assert_eq!(app.world().resource::<Described>().0, Some(horse));
+        assert_eq!(app.world().resource::<Shown>().0, Look::CantRide);
+
+        // Moving onto a UI window (e.g. town stash or inventory) clears `Described` even if the
+        // pick had not changed yet.
+        app.world_mut().resource_mut::<OverUi>().0 = true;
+        app.update();
+        assert_eq!(app.world().resource::<Described>().0, None);
+        assert_eq!(app.world().resource::<Shown>().0, Look::Arrow);
+
+        // Returning to the world re-sets `Described`; losing the pointer clears it.
+        app.world_mut().resource_mut::<OverUi>().0 = false;
+        app.update();
+        assert_eq!(app.world().resource::<Described>().0, Some(horse));
+        app.world_mut().resource_mut::<Pointer>().0 = None;
+        app.update();
+        assert_eq!(app.world().resource::<Described>().0, None);
+
+        // Leaving `InGame` clears `Described`.
+        app.world_mut().resource_mut::<Pointer>().0 = Some(Vec2::new(400.0, 300.0));
+        app.update();
+        assert_eq!(app.world().resource::<Described>().0, Some(horse));
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert_eq!(app.world().resource::<Described>().0, None);
     }
 }
