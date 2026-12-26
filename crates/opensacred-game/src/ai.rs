@@ -713,12 +713,13 @@ pub(crate) struct SwoopPassed {
 const CREATURES_CAGE_HOLDS: f32 = 3.0;
 
 /// The terror of each swooping flyer's pass on its target after its strike (`0x4E25E0`–`0x4E28A4`;
-/// docs/re/ai.md, "The flyers", #3597; [`minds::pass_terror`]): where the target's items give
-/// the effect 855, or set 41's four pieces on it make `R(0, 100)` fall below `⌊20·D⌋` (M16), the
-/// flyer stops what it does and is set down at once ([`minds::Mind::set_down`], `flight`); with
-/// 855 a second `R(0, 100)` below its value makes ten plant cages about it, silent, their caster
-/// the target: a hero's of the spell 40's value 0 at a third of its level, else 3 s
-/// (`plant_cages`).
+/// docs/re/ai.md, "The flyers", docs/re/items.md, "The bonus effects that the code reads", #3597;
+/// [`minds::pass_terror`]): checks both hero [`crate::fight::Holding`] and NPC [`crate::npcs::Arms`];
+/// where the target's items give the effect 855, or set 41's four pieces on it make `R(0, 100)`
+/// fall below `⌊20·D⌋` (M16), the flyer stops what it does and is set down at once
+/// ([`minds::Mind::set_down`], `flight`); with 855 a second `R(0, 100)` below its value makes ten
+/// plant cages about it, silent, their caster the target: a hero's of the spell 40's value 0 at a
+/// third of its level, else 3 s (`plant_cages`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -730,7 +731,8 @@ fn pass_terror(
     arts: Option<Res<crate::arts::HeroArts>>,
     targets: Query<(
         Option<&crate::fight::Base>,
-        &crate::fight::Holding,
+        Option<&crate::fight::Holding>,
+        Option<&crate::npcs::Arms>,
         Option<&crate::fight::Combat>,
         Option<&crate::fight::Health>,
         Has<Body>,
@@ -738,10 +740,19 @@ fn pass_terror(
     mut flyers: Query<&mut Mind, Without<crate::npcs::Dies>>,
 ) {
     for pass in passes.read() {
-        let Ok((base, holding, combat, health, hero)) = targets.get(pass.target) else {
+        let Ok((base, holding, arms, combat, health, hero)) = targets.get(pass.target) else {
             continue;
         };
         let Ok(mut mind) = flyers.get_mut(pass.flyer) else {
+            continue;
+        };
+        let npc_items;
+        let (items, faces) = if let Some(holding) = holding {
+            (holding.0.items.as_slice(), holding.0.sets.terror_faces())
+        } else if let Some(arms) = arms {
+            npc_items = arms.item_values();
+            (npc_items.as_slice(), 0)
+        } else {
             continue;
         };
         let holder = base.map_or_else(
@@ -755,13 +766,12 @@ fn pass_terror(
             |base| base.id,
         );
         let caging = opensacred_rules::fight::item_effect(
-            &holding.0.items,
+            items,
             holder,
             opensacred_rules::fight::CAGING,
             crate::drops::attributes_of(combat),
             None,
         );
-        let faces = holding.0.sets.terror_faces();
         let terror = if caging > 0.0 {
             0
         } else {

@@ -891,15 +891,31 @@ fn steal(world: &mut World, opened: &Opened) {
 /// And makes each animal a foe of the hero while its items carry the bonus 864, but the hero's
 /// followers (`opensacred_rules::fight::foes_of_animals`, `opensacred_rules::minds::animals_foe`,
 /// #3395).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 fn provoke(
-    heroes: Query<(&crate::effects::Effects, Option<&crate::fight::Holding>), With<Body>>,
+    heroes: Query<
+        (
+            &crate::effects::Effects,
+            Option<&crate::fight::Holding>,
+            Option<&crate::fight::Base>,
+        ),
+        With<Body>,
+    >,
     mut minds: Query<(&mut Mind, Has<crate::followers::Follower>)>,
 ) {
     let theft = heroes
         .iter()
-        .any(|(effects, _)| effects.holds(horses::THEFT));
-    let animals = heroes.iter().any(|(_, holding)| {
-        holding.is_some_and(|holding| opensacred_rules::fight::foes_of_animals(&holding.0.items))
+        .any(|(effects, _, _)| effects.holds(horses::THEFT));
+    let animals = heroes.iter().any(|(_, holding, base)| {
+        holding.is_some_and(|holding| {
+            opensacred_rules::fight::foes_of_animals(
+                &holding.0.items,
+                base.map_or(0, |base| base.0.id),
+            )
+        })
     });
     for (mut mind, follows) in &mut minds {
         let provoked = theft && mind.side == opensacred_rules::minds::SOLDIERS;

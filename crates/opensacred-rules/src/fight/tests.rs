@@ -1878,7 +1878,7 @@ fn the_spent_points_add_to_the_attribute_that_a_bonus_grows_by() {
     };
     assert_eq!(skill_bonuses(&base, 2, &by_a0(601))[1], 5);
     assert_eq!(art_bonuses(&base, 2, &by_a0(1001)), vec![(1001, 5)]);
-    assert_eq!(concentration(&base, 2, &by_a0(CONCENTRATION)), 5);
+    assert_eq!(concentration(&base, 2, &by_a0(CONCENTRATION)), vec![5]);
     // The regeneration of `a3` with 10 spent on it is that of 10 more.
     let rules = Rules::default();
     let spent = Base {
@@ -4060,12 +4060,12 @@ fn an_item_of_the_bonus_864_makes_its_bearer_a_foe_of_the_animals() {
             ..ItemValues::default()
         }
     };
-    assert!(!foes_of_animals(&[]));
-    assert!(foes_of_animals(&[item(0, LUCK), item(0, ANIMALS_FOE)]));
-    assert!(foes_of_animals(&[item(13, ANIMALS_FOE | 1 << 16)]));
+    assert!(!foes_of_animals(&[], 1));
+    assert!(foes_of_animals(&[item(0, LUCK), item(0, ANIMALS_FOE)], 1));
+    assert!(foes_of_animals(&[item(13, ANIMALS_FOE | 1 << 16)], 1));
     // A slot against a class of opponents counts in no recomputation.
-    assert!(!foes_of_animals(&[item(6, ANIMALS_FOE)]));
-    assert!(!foes_of_animals(&[item(0, ANIMALS_FOE + 1)]));
+    assert!(!foes_of_animals(&[item(6, ANIMALS_FOE)], 1));
+    assert!(!foes_of_animals(&[item(0, ANIMALS_FOE + 1)], 1));
 }
 
 #[test]
@@ -4122,10 +4122,11 @@ fn the_items_effects_850_and_851_slow_the_clocks_night_and_day() {
             ..ItemValues::default()
         }
     };
-    assert_eq!(clock_rates(&[], [0.0; 6]), [1.0, 1.0]);
+    assert_eq!(clock_rates(&[], 1, [0.0; 6]), [1.0, 1.0]);
     // A tenth of 851's 3 off the day's, of 850's 5 off the night's.
     let rates = clock_rates(
         &[item(&[(DAY_SLOWER, 0, 3)]), item(&[(NIGHT_SLOWER, 13, 5)])],
+        1,
         [0.0; 6],
     );
     assert!(
@@ -4134,17 +4135,21 @@ fn the_items_effects_850_and_851_slow_the_clocks_night_and_day() {
     );
     // A slot against a class of opponents counts not; another effect none.
     assert_eq!(
-        clock_rates(&[item(&[(DAY_SLOWER, 7, 3), (LUCK, 0, 9)])], [0.0; 6]),
+        clock_rates(&[item(&[(DAY_SLOWER, 7, 3), (LUCK, 0, 9)])], 1, [0.0; 6]),
         [1.0, 1.0]
     );
     // Each slot through the setter: 9 makes 0.1, which it makes 1.0, and the next 3 then 0.7;
     // a negative value speeds it, up to 5.0.
-    let rates = clock_rates(&[item(&[(DAY_SLOWER, 0, 9), (DAY_SLOWER, 0, 3)])], [0.0; 6]);
+    let rates = clock_rates(
+        &[item(&[(DAY_SLOWER, 0, 9), (DAY_SLOWER, 0, 3)])],
+        1,
+        [0.0; 6],
+    );
     assert!((rates[0] - 0.7).abs() < 1e-6, "{rates:?}");
-    let rates = clock_rates(&[item(&[(NIGHT_SLOWER, 0, -20)])], [0.0; 6]);
+    let rates = clock_rates(&[item(&[(NIGHT_SLOWER, 0, -20)])], 1, [0.0; 6]);
     assert!((rates[1] - 3.0).abs() < 1e-6, "{rates:?}");
     assert_eq!(
-        clock_rates(&[item(&[(NIGHT_SLOWER, 0, -41)])], [0.0; 6]),
+        clock_rates(&[item(&[(NIGHT_SLOWER, 0, -41)])], 1, [0.0; 6]),
         [1.0, 1.0]
     );
     // The setter's bounds.

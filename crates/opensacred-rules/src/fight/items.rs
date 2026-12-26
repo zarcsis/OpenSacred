@@ -112,14 +112,15 @@ pub fn of_no_opponents(condition: u16) -> bool {
     NO_OPPONENTS.contains(&condition.to_le_bytes()[0])
 }
 
-/// Whether the items `items` make their bearer a foe of the animals: one of their bonus slots of
-/// no class of opponents carries [`ANIMALS_FOE`], whatever its value (the stats' recomputation,
-/// `0x57A9AD`).
-pub fn foes_of_animals(items: &[ItemValues]) -> bool {
+/// Whether the items `items` make their bearer of `Creature.pak` type `holder` a foe of the
+/// animals: one of their bonus slots admitted for the holder ([`Bonus::holds`]) carries
+/// [`ANIMALS_FOE`], whatever its value (the stats' recomputation, `0x57A9AD`; docs/re/items.md,
+/// "The bonus slots in the values (`0x5796A0`)").
+pub fn foes_of_animals(items: &[ItemValues], holder: u32) -> bool {
     items
         .iter()
         .flat_map(|item| item.bonuses)
-        .any(|bonus| bonus.effect & 0xFFFF == ANIMALS_FOE && of_no_opponents(bonus.condition))
+        .any(|bonus| bonus.effect & 0xFFFF == ANIMALS_FOE && bonus.holds(holder))
 }
 
 /// The items' effects that slow the clock (docs/re/daynight.md, "The clock", #3496): 850 its
@@ -137,18 +138,20 @@ pub fn clock_rate(rate: f32) -> f32 {
     }
 }
 
-/// The clock's rates of the day and of the night that the local hero's items `items` of the
-/// stored attributes `attributes` give (the stats' recomputation `0x5796A0`): each 1.0
-/// (`0x579C58`–`0x579C6D`), then each of their bonus slots of no class of opponents of
-/// [`DAY_SLOWER`] takes a tenth of its value off the day's and of [`NIGHT_SLOWER`] off the
-/// night's, each through its setter ([`clock_rate`]; `0x57ABC4`, `0x57AB65`).
-pub fn clock_rates(items: &[ItemValues], attributes: [f32; 6]) -> [f32; 2] {
+/// The clock's rates of the day and of the night that the local hero of `Creature.pak` type
+/// `holder` gets from its items `items` and pre-item stored attributes `attributes` (the stats'
+/// recomputation `0x5796A0`; docs/re/items.md, "The bonus slots in the values (`0x5796A0`)"):
+/// each 1.0 (`0x579C58`–`0x579C6D`), then each of their bonus slots admitted for the holder
+/// ([`Bonus::holds`]) of [`DAY_SLOWER`] takes a tenth of its value off the day's and of
+/// [`NIGHT_SLOWER`] off the night's, each through its setter ([`clock_rate`]; `0x57ABC4`,
+/// `0x57AB65`).
+pub fn clock_rates(items: &[ItemValues], holder: u32, attributes: [f32; 6]) -> [f32; 2] {
     let a = attributes.map(whole);
     let rate = |effect: u32| {
         items
             .iter()
             .flat_map(|item| item.bonuses)
-            .filter(|bonus| bonus.effect & 0xFFFF == effect && of_no_opponents(bonus.condition))
+            .filter(|bonus| bonus.effect & 0xFFFF == effect && bonus.holds(holder))
             .fold(1.0, |rate, bonus| clock_rate(rate - 0.1 * bonus.value(a)))
     };
     [rate(DAY_SLOWER), rate(NIGHT_SLOWER)]
@@ -392,18 +395,13 @@ pub(super) fn whole_u32(x: f64) -> u32 {
 /// The modifier of the hero's sight on the maps' lens (the text 1130).
 pub(super) const FAR_SIGHT: u32 = 853;
 
-/// The world units by which the sight on the maps' lens of a hero holding `holds` grows
-/// (`0x6CE9B0`, `0x6CEA26`; docs/re/maps.md): 8 for each point of its items' modifier 853 over
-/// its slots, and its sets' (`set_bonuses::Stats::sight`, #1727).
-pub fn sight_bonus(holds: &Holds) -> f32 {
-    let far: f32 = holds
-        .items
-        .iter()
-        .flat_map(|item| item.bonuses)
-        .filter(|bonus| bonus.effect & 0xFFFF == FAR_SIGHT)
-        .map(|bonus| f32::from(bonus.value))
-        .sum();
-    8.0 * far + holds.sets.sight()
+/// The world units by which the sight on the maps' lens of a hero of `Creature.pak` type
+/// `holder` and stored attributes `attributes` holding `holds` grows (`0x6CE9B0`, `0x6CEA26`,
+/// through `0x570ED0`; docs/re/maps.md; docs/re/items.md, "The bonus effects that the code
+/// reads"): 8 for each point of its items' modifier 853 ([`item_effect`]), and its sets'
+/// (`set_bonuses::Stats::sight`, #1727).
+pub fn sight_bonus(holds: &Holds, holder: u32, attributes: [f32; 6]) -> f32 {
+    8.0 * item_effect(&holds.items, holder, FAR_SIGHT, attributes, None) + holds.sets.sight()
 }
 
 /// How many sockets an item's record has.

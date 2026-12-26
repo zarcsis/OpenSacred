@@ -573,10 +573,6 @@ pub fn first_hand(category: u8, kind: u8, item: u32) -> Option<u8> {
     }
 }
 
-/// The types held as two-handed weapons of the right hand whatever their kind, by their record's
-/// parent, else their own type (`0x5CEC00`, `0x5CECD0`).
-const BOTH_HANDS: [u32; 6] = [4067, 4068, 4069, 4070, 4071, 4072];
-
 /// How a creature holds an item: whether it goes into the right hand (`0x5CEC00`'s 2 and 3),
 /// else the left, and whether it takes both hands (`0x5CECD0`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -586,19 +582,15 @@ pub struct Grip {
 }
 
 /// How a creature holds a weapon of the kind `kind` (`Weapon.pak +0x1E`) whose record's parent,
-/// else its own type, is `root` (`0x5CEC00`, `0x5CECD0`): the kinds 3, 7 and 12 in the left hand,
-/// the others in the right; the kinds 2, 3, 4, 7 and 12 and the types of [`BOTH_HANDS`] in both.
-/// A shield goes into the left hand alone (its grip 1, `0x6D6760`): [`Grip::default`].
+/// else its own type, is `root` (`0x5CEC00`, `0x5CECD0`; [`crate::sets::hands`],
+/// [`crate::sets::two_handed`]; docs/decisions/items.md, "Muskets held in both hands"): the kinds
+/// 3, 7 and 12 in the left hand, the others in the right; the kinds 2, 3, 4, 7, 12 and 14
+/// (muskets) and the fist weapons 4067 to 4072 in both. A shield goes into the left hand alone
+/// (its grip 1, `0x6D6760`): [`Grip::default`].
 pub fn grip(kind: u8, root: u32) -> Grip {
-    if BOTH_HANDS.contains(&root) {
-        return Grip {
-            right: true,
-            both: true,
-        };
-    }
     Grip {
-        right: !matches!(kind, 3 | 7 | 12),
-        both: matches!(kind, 2 | 3 | 4 | 7 | 12),
+        right: !matches!(crate::sets::hands(kind, root), crate::sets::Hands::Left),
+        both: crate::sets::two_handed(kind, root),
     }
 }
 
@@ -1008,6 +1000,14 @@ mod tests {
         );
         assert_eq!(
             grip(5, 4069),
+            Grip {
+                right: true,
+                both: true
+            }
+        );
+        // Muskets (weapon kind 14) are two-handed in the right hand.
+        assert_eq!(
+            grip(14, 1853),
             Grip {
                 right: true,
                 both: true

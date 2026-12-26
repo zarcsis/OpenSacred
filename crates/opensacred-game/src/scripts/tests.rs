@@ -817,6 +817,65 @@ fn collect_and_take_for_quest_record_items_and_order_take_after_collect() {
 }
 
 #[test]
+fn taken_for_quest_does_not_trigger_set_on_collect_and_chains_after_collect() {
+    let runtime = runtime(&[(
+        "start.luau",
+        "local F = {}\n\
+             F[\"StartCode\"] = function()\n\
+             return true\n\
+             end\n\
+             F[\"gather\"] = function()\n\
+             set_on_collect { _02 = 6048, _0B = 1, _41 = \"oc_6048\" }\n\
+             set_var { _01 = \"oc_ran\", _0B = 0 }\n\
+             return true\n\
+             end\n\
+             F[\"oc_6048\"] = function()\n\
+             set_var { _01 = \"oc_ran\", _0B = 1 }\n\
+             return true\n\
+             end\n\
+             return F",
+    )]);
+    let mut live = live(runtime);
+    live.run_named("gather");
+    let initial_wanted = live.wanted_collect();
+    let mut app = bevy::app::App::new();
+    app.world_mut().insert_non_send(live);
+    app.init_resource::<ObjStates>()
+        .init_resource::<BuildingStates>()
+        .init_resource::<Healths>()
+        .init_resource::<WorldRecords>()
+        .init_resource::<HeroHome>()
+        .init_resource::<Infos>()
+        .init_resource::<Popups>()
+        .insert_resource(crate::pickup::Wanted(initial_wanted))
+        .add_message::<ScriptSound>()
+        .add_message::<ScriptLine>()
+        .add_message::<Partikel>()
+        .add_message::<crate::knockouts::KnockOut>()
+        .add_message::<crate::effects::ScriptBleeding>()
+        .add_message::<crate::compass::GroupAsked>()
+        .add_message::<Remark>()
+        .add_message::<crate::pickup::Given>()
+        .add_message::<crate::stashes::RandomItem>()
+        .add_message::<crate::rewards::QuestWon>()
+        .add_message::<crate::pickup::TakenForCollect>()
+        .add_message::<crate::pickup::TakenForQuest>()
+        .add_systems(Update, (collect, take_for_quest).chain());
+    // Branch 2 (`TakenForQuest`) adds the item to `live.state.items` without running `SetOnCollect`.
+    app.world_mut().write_message(crate::pickup::TakenForQuest {
+        item: 6048,
+        take: None,
+        index: Some(0),
+        name: Some("res:6048".into()),
+    });
+    app.update();
+    let live = app.world().non_send::<Live>();
+    assert_eq!(live.variable("oc_ran"), 0);
+    assert_eq!(live.quests_items(), [(6048, "res:6048".to_owned())]);
+    assert!(!app.world().resource::<crate::pickup::Wanted>().0.is_empty());
+}
+
+#[test]
 fn a_counts_line_is_the_types_name_the_count_done_the_middle_and_the_count_asked() {
     use opensacred_data::text::message;
     let texts = crate::lines::Texts::of(&format!(

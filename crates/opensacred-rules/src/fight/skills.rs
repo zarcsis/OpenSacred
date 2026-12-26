@@ -150,22 +150,31 @@ pub const RESISTANCES: u32 = 847;
 /// (`0x57AC29`).
 pub const DAMAGES: u32 = 860;
 
-/// The bonus of the items of `holds` to every weapon art of a creature of `base` at level `level`
-/// (`0x5796A0` at `0x57A9E3`): each slot of the effect [`CONCENTRATION`] that holds for it, its
-/// value grown by its attribute and truncated, summed, at least 0;
-/// [`crate::arts::Arts::set_bonuses`] gives it to each weapon art but 1019.
-pub fn concentration(base: &Base, level: u32, holds: &Holds) -> u16 {
+/// The pre-item grown attributes `a0..a5` of a creature of `base` at level `level` (`0x5796A0`
+/// before the item-bonus loop; docs/re/items.md, "The bonus slots in the values (`0x5796A0`)"):
+/// each `grown_by(base.attributes[i], level) + base.extras[i]`.
+pub fn grown_attributes(base: &Base, level: u32) -> [f32; 6] {
+    let attributes = base.attributes.map(u32::from);
+    std::array::from_fn(|i| to_f32(grown_by(attributes[i], level) + u32::from(base.extras[i])))
+}
+
+/// The per-slot bonuses of the items of `holds` to every weapon art of a creature of `base` at
+/// level `level` (`0x5796A0` at `0x57A9E3`; docs/re/items.md, "The bonus effects that the code
+/// reads"): each slot of the effect [`CONCENTRATION`] that holds for it, its value grown by its
+/// attribute and truncated, as a word; negative values, which `0x581F80` masks to `u16` and
+/// refuses past 255, are omitted; [`crate::arts::Arts::set_bonuses`] applies each slot in turn
+/// to every weapon art except 1019.
+pub fn concentration(base: &Base, level: u32, holds: &Holds) -> Vec<u16> {
     let attributes = base.attributes.map(u32::from);
     let grown: [u32; 6] =
         std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
-    let sum: i32 = holds
+    holds
         .items
         .iter()
         .flat_map(|item| item.bonuses)
         .filter(|bonus| bonus.holds(base.id) && bonus.effect & 0xFFFF == CONCENTRATION)
-        .map(|bonus| whole_signed(bonus.value(grown)))
-        .sum();
-    u16::try_from(sum.max(0)).unwrap_or(u16::MAX)
+        .filter_map(|bonus| u16::try_from(whole_signed(bonus.value(grown))).ok())
+        .collect()
 }
 
 /// A value truncated toward zero into an `i32`, as the client's `__ftol` stores a bonus.

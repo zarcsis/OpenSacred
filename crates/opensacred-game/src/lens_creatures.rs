@@ -165,20 +165,20 @@ type Seen = (
     ),
 );
 
+/// The hero components read by [`Creatures`].
+type SeenHero = (
+    Entity,
+    &'static GlobalTransform,
+    Option<&'static crate::fight::Base>,
+    Option<&'static crate::fight::Holding>,
+    Option<&'static crate::fight::Combat>,
+);
+
 /// The world's creatures as the lens reads them.
 #[derive(SystemParam)]
 pub(crate) struct Creatures<'w, 's> {
     creatures: Query<'w, 's, Seen>,
-    heroes: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static GlobalTransform,
-            Option<&'static crate::fight::Holding>,
-        ),
-        With<crate::hero::Body>,
-    >,
+    heroes: Query<'w, 's, SeenHero, With<crate::hero::Body>>,
     clock: Option<Res<'w, crate::daynight::Clock>>,
     land: Res<'w, crate::explored::Land>,
     sectors: Res<'w, crate::explored::MapSectors>,
@@ -211,7 +211,7 @@ impl Creatures<'_, '_> {
             );
         }
         let mut marks = Vec::new();
-        let Some((hero_entity, hero, holding)) = self.heroes.iter().next() else {
+        let Some((hero_entity, hero, base, holding, combat)) = self.heroes.iter().next() else {
             return marks;
         };
         let hero = hero.translation().xz();
@@ -220,9 +220,14 @@ impl Creatures<'_, '_> {
             .clock
             .as_deref()
             .is_some_and(|clock| clock.phase() != crate::daynight::Phase::Day);
-        // The hero's items' and sets' far sight (#1727).
+        // The hero's items' and sets' far sight (`0x570ED0`; docs/re/items.md, "The bonus effects
+        // that the code reads", #1727).
         let bonus = holding.map_or(0.0, |holding| {
-            opensacred_rules::fight::sight_bonus(&holding.0)
+            opensacred_rules::fight::sight_bonus(
+                &holding.0,
+                base.map_or(0, |base| base.0.id),
+                crate::drops::attributes_of(combat),
+            )
         });
         let dungeon = self
             .dungeons
