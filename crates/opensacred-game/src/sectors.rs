@@ -794,13 +794,21 @@ pub fn stream(
                 shadows: shadows.as_deref(),
             },
         ));
-        entities.extend(lights.into_iter().map(|(position, radius)| {
-            commands
-                .spawn((
-                    Transform::from_translation(position),
-                    daynight::Light(radius),
-                ))
-                .id()
+        entities.extend(lights.into_iter().map(|source| {
+            let mut entity = commands.spawn((
+                Transform::from_translation(source.at),
+                Visibility::default(),
+                daynight::Light(source.radius),
+            ));
+            if let Some((building, mask)) = source.part {
+                let visibility = if mask == crate::buildings::OUTSIDE {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                entity.insert((crate::buildings::Part { building, mask }, visibility));
+            }
+            entity.id()
         }));
         entities.extend(falls.into_iter().map(|position| {
             commands

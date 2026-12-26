@@ -445,6 +445,23 @@ impl Anchors {
     pub(crate) fn effects(&self) -> &[Vec4] {
         &self.effects
     }
+
+    /// Allocates an anchor slot for tests without running `ModelsPlugin`.
+    #[cfg(test)]
+    pub(crate) fn claim(&mut self) -> u32 {
+        let slot = u32::try_from(self.anchors.len()).expect("slot fits in u32");
+        self.anchors.push(Vec4::ZERO);
+        self.floors.push(Vec4::ZERO);
+        self.lights.push(PLAIN_LIGHT);
+        slot
+    }
+
+    /// Reads the world light colour stored for `slot`, for tests.
+    #[cfg(test)]
+    pub(crate) fn colour_of(&self, slot: u32) -> Vec3 {
+        let light = self.lights[usize::try_from(slot).expect("slot fits in usize")];
+        Vec3::new(light.y, light.z, light.w)
+    }
 }
 
 impl FromWorld for Anchors {

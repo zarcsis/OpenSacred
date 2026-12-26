@@ -533,7 +533,7 @@ fn colour_models(
             continue;
         };
         let colour = camera
-            .world_to_viewport(view, place.translation())
+            .world_to_viewport(view, ground(place))
             .map_or(Vec3::ONE, |p| {
                 night.colour_at(Vec2::new(p.x / size.x, p.y / size.y))
             });
@@ -722,7 +722,7 @@ pub fn shadows(
     } else {
         shadow_alpha(clock.minutes())
     };
-    for handle in [&shadows.list1, &shadows.with_sprites, &shadows.on_floors] {
+    for handle in shadows.all() {
         if materials.get(handle).is_some_and(|m| m.tint.w != alpha)
             && let Some(mut material) = materials.get_mut(handle)
         {
@@ -744,10 +744,23 @@ pub fn lamp(radius: f32) -> (Transform, Visibility, Light) {
     (Transform::IDENTITY, Visibility::default(), Light(radius))
 }
 
+/// A static light source of a sector: its ground point at height 0, its radius, and its building
+/// part when the static is gated by a building's mask (`0x62FF60`, `0x62E410`;
+/// docs/re/drawing.md, "Buildings: masks and layers").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Source {
+    /// World point on the ground (height 0) where the lamp shines.
+    pub at: Vec3,
+    /// Light radius in the original's screen pixels (`items.pak +0x32`).
+    pub radius: f32,
+    /// Building anchor and visibility mask when gated by a building's state.
+    pub part: Option<(crate::buildings::Anchor, u8)>,
+}
+
 /// The light sources among `sector`'s static objects: where they stand on the ground (at height
-/// 0) and their radii.
-pub fn sources(sector: &Sector, types: &LightTypes) -> Vec<(Vec3, f32)> {
-    fn walk(objects: &[StaticObject], types: &LightTypes, out: &mut Vec<(Vec3, f32)>) {
+/// 0), their radii, and their building parts when gated by a building's state.
+pub fn sources(sector: &Sector, types: &LightTypes) -> Vec<Source> {
+    fn walk(sector: &Sector, objects: &[StaticObject], types: &LightTypes, out: &mut Vec<Source>) {
         for object in objects {
             if object.type_flags & LIGHT != 0
                 && let Some(&radius) = types.0.get(&object.kind)
@@ -755,13 +768,17 @@ pub fn sources(sector: &Sector, types: &LightTypes) -> Vec<(Vec3, f32)> {
                 // `48 (cx − cy)` and `24 (cx + cy)` back to the cell.
                 let (across, down) = (object.x as f32 / 48.0, object.y as f32 / 24.0);
                 let (cx, cy) = ((across + down) / 2.0, (down - across) / 2.0);
-                out.push((crate::iso::ground(cx, cy), radius));
+                out.push(Source {
+                    at: crate::iso::ground(cx, cy),
+                    radius,
+                    part: crate::statics::part_of(object, sector),
+                });
             }
-            walk(&object.children, types, out);
+            walk(sector, &object.children, types, out);
         }
     }
     let mut out = Vec::new();
-    walk(&sector.statics, types, &mut out);
+    walk(sector, &sector.statics, types, &mut out);
     out
 }
 
@@ -841,9 +858,10 @@ fn ground(at: &GlobalTransform) -> Vec3 {
 }
 
 /// The light sources of `lights` that shine, where each lights the ground and its radius: those
-/// drawn, and the statics', which have no visibility. One hidden, as with its look on a storey
-/// that its building's state hides, gives none, as the original adds an FX object's light by its
-/// draw alone (`0x5AA27E`; docs/re/effects.md, "Lights").
+/// drawn, and unmasked statics, which have no visibility. One hidden — such as an effect's lamp
+/// or an indoor `LIGHT` static (`buildings::Part`) on a storey that its building's state hides —
+/// gives none, as the original adds a light only when drawn (`0x5AA27E`, `0x62FF60`, `0x62E410`;
+/// docs/re/effects.md, "Lights"; docs/re/drawing.md, "Buildings: masks and layers").
 fn shining<'a>(
     lights: impl IntoIterator<
         Item = (
@@ -1095,7 +1113,14 @@ mod tests {
             buildings: Vec::new(),
         };
         let found = sources(&sector, &types);
-        assert_eq!(found, [(crate::iso::ground(10.0, 4.0), 300.0)]);
+        assert_eq!(
+            found,
+            [Source {
+                at: crate::iso::ground(10.0, 4.0),
+                radius: 300.0,
+                part: None,
+            }]
+        );
         assert_eq!(hero_radius(Phase::Day, 0.0, false, (true, false)), 700.0);
         assert_eq!(
             hero_radius(Phase::Night, 255.0, false, (false, false)),
@@ -1351,5 +1376,190 @@ mod tests {
             (got[0] - 0.75).abs() < 1e-6 && (got[1] - 0.6).abs() < 1e-6,
             "holder 3 should admit holder-3 night slot: {got:?}"
         );
+    }
+
+    #[test]
+    fn colour_models_projects_ground_height_zero_for_airborne_models() {
+        // docs/re/drawing.md, "The models' light" (`0x62FF60`, `0x41B3C0` -> `0x41B510`): world
+        // light colour `g` is sampled at the object's ground `(x, z)` at height 0, so a grounded
+        // model and an airborne model at the same `(x, z)` receive the exact same colour.
+        use bevy::asset::AssetApp;
+        use bevy::prelude::{AssetPlugin, MinimalPlugins, OrthographicProjection, UVec2};
+        use bevy::render::storage::ShaderBuffer;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<ShaderBuffer>()
+            .init_resource::<crate::models::Anchors>()
+            .add_systems(Update, colour_models);
+
+        let ground_pos = crate::iso::ground(10.5, 10.5);
+        let view = GlobalTransform::from(
+            Transform::from_translation(ground_pos - crate::iso::forward() * crate::iso::DISTANCE)
+                .looking_at(ground_pos, Vec3::Y),
+        );
+        use bevy::camera::CameraProjection;
+        let mut camera = Camera::default();
+        let mut proj = OrthographicProjection {
+            scaling_mode: bevy::camera::ScalingMode::FixedVertical {
+                viewport_height: crate::iso::SCREEN_HEIGHT / crate::iso::PIXELS_PER_UNIT,
+            },
+            near: 0.0,
+            far: crate::iso::DISTANCE * 2.0,
+            ..OrthographicProjection::default_3d()
+        };
+        proj.update(1024.0, 768.0);
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        camera.computed.clip_from_view = proj.get_clip_from_view();
+        // Midnight with one light source right at screen centre (where `ground_pos` projects),
+        // so shifting y up-screen moves off the light's centre and lowers `colour_at`.
+        let mut night = Night {
+            params: Vec4::new(0.0, 1.0, 0.0, 1.0),
+            scale: Vec4::new(1024.0, 768.0, 0.0, 0.0),
+            ..Night::default()
+        };
+        night.lights[0] = Vec4::new(0.5, 0.5, 200.0, 0.0);
+
+        let (slot_ground, slot_air, slot_shifted) = {
+            let mut anchors = app.world_mut().resource_mut::<crate::models::Anchors>();
+            (anchors.claim(), anchors.claim(), anchors.claim())
+        };
+        app.world_mut().spawn((camera, view, night));
+        app.world_mut().spawn((
+            crate::models::Ordered::with_slot(slot_ground),
+            GlobalTransform::from_translation(ground_pos),
+        ));
+        app.world_mut().spawn((
+            crate::models::Ordered::with_slot(slot_air),
+            GlobalTransform::from_translation(ground_pos + Vec3::Y * 120.0),
+        ));
+        app.world_mut().spawn((
+            crate::models::Ordered::with_slot(slot_shifted),
+            GlobalTransform::from_translation(crate::iso::ground(6.5, 6.5)),
+        ));
+
+        app.update();
+        let anchors = app.world().resource::<crate::models::Anchors>();
+        let c_ground = anchors.colour_of(slot_ground);
+        let c_air = anchors.colour_of(slot_air);
+        let c_shifted = anchors.colour_of(slot_shifted);
+        assert_eq!(c_ground, c_air);
+        assert_ne!(c_ground, c_shifted);
+    }
+
+    #[test]
+    fn indoor_light_static_carries_building_part_and_shines_only_when_entered() {
+        // docs/re/drawing.md, "Buildings: masks and layers"; docs/re/daynight.md, "The light"
+        // (`0x62FF60`, `0x62E410`): a `LIGHT` static flagged `0x8` with `mask = 2` on a building
+        // cell carries `buildings::Part`, stays hidden while the building is `OUTSIDE` (1), and
+        // shines when the building is `INSIDE` (2).
+        use opensacred_data::world::{Cell, SIDE};
+        let mut types = LightTypes::default();
+        types.0.insert(1000, 300.0);
+        let mut cells = vec![
+            Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: 0x40,
+            };
+            SIDE * SIDE
+        ];
+        // Building anchored at (4, 4); cell (5, 5) carries BUILDING_CELL flag 0x1 with offset (-1, -1).
+        let idx = 5 * SIDE + 5;
+        cells[idx].flags = crate::buildings::BUILDING_CELL;
+        cells[idx].offsets = [-1, -1];
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: vec![StaticObject {
+                kind: 1000,
+                type_flags: LIGHT,
+                cell: u16::try_from(idx).unwrap(),
+                x: 0,
+                y: 264,
+                record: 0,
+                flags: 0x8,
+                mask: 2,
+                sprite: 0,
+                miniature: None,
+                shadow: None,
+                floor: None,
+                children: Vec::new(),
+            }],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let found = sources(&sector, &types);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].part, Some(((4, 4), 2)));
+
+        use bevy::asset::AssetApp;
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::prelude::AssetPlugin::default(),
+            bevy::transform::TransformPlugin,
+            bevy::camera::visibility::VisibilityPlugin,
+        ))
+        .init_asset::<bevy::prelude::Mesh>()
+        .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+        .insert_resource(crate::terrain::Heights::built_house())
+        .init_resource::<crate::buildings::Buildings>()
+        .add_systems(Update, crate::buildings::enter);
+
+        let source = found[0];
+        let (building, mask) = source.part.unwrap();
+        let light_entity = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(source.at),
+                Visibility::Hidden,
+                Light(source.radius),
+                crate::buildings::Part { building, mask },
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(crate::iso::ground(1.5, 1.5)),
+                crate::hero::Body::standing(),
+            ))
+            .id();
+
+        app.update();
+        let active = |app: &mut App| -> usize {
+            let mut q = app
+                .world_mut()
+                .query::<(&GlobalTransform, &Light, Option<&InheritedVisibility>)>();
+            shining(q.iter(app.world())).count()
+        };
+        assert_eq!(active(&mut app), 0, "hidden while building is OUTSIDE");
+
+        // Hero enters floor 1 (building state becomes INSIDE = 2).
+        let floor1 = app
+            .world()
+            .resource::<crate::terrain::Heights>()
+            .on_floor((5, 5), 1)
+            .expect("built_house has floor 1 at (5, 5)");
+        app.world_mut().entity_mut(hero).insert((
+            Transform::from_translation(crate::iso::ground(5.5, 5.5)),
+            crate::hero::Body::standing_on(Some(floor1)),
+        ));
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(light_entity).copied(),
+            Some(Visibility::Inherited)
+        );
+        assert_eq!(active(&mut app), 1, "shines once building is INSIDE");
     }
 }

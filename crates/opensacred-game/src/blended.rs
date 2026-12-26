@@ -50,6 +50,9 @@ pub enum Layer {
     Underlays,
     /// The statics' shadows of list 1 (`0x631EB0`).
     StaticShadows,
+    /// The statics' shadows drawn right before their sprites in list 2 (entries of kind `0x11`,
+    /// `0x62FF60`; docs/re/drawing.md, "The statics' shadows").
+    LateUnderlayShadows,
     /// The sprites of list 2.
     LateUnderlays,
     /// The health rings on the ground, which the original lays with their creatures in list 3,
@@ -57,16 +60,20 @@ pub enum Layer {
     /// shadow, which darkens them (`health_rings`, #2701).
     Rings,
     /// The models' shadows, which the original draws with their models, in list 3
-    /// (`cGranny::renderShadow`), and the shadows that it draws right before their statics in
-    /// their lists (entries of kind `0x11`).
+    /// (`cGranny::renderShadow`), and the shadows that it draws right before their list-3 statics
+    /// (entries of kind `0x11`).
     Shadows,
-    /// The sprites of lists 3 and 4, and the models' translucent texels, which the original draws
-    /// with their models, in list 3 (`models::Pass::Fringe`).
+    /// The sprites of list 3, and the models' translucent texels, which the original draws with
+    /// their models, in list 3 (`models::Pass::Fringe`).
     Objects,
     /// The lamps' glows, which the original draws over their lamps (`0x62FF60`).
     Glows,
-    /// The FX objects of list 4, the chimneys' smokes, which the original draws last, over every
-    /// sprite (`0x62AE90`, `fx::Particles`, #3286).
+    /// The statics' shadows drawn right before their sprites in list 4 (entries of kind `0x11`,
+    /// `0x62FF60`; docs/re/drawing.md, "The statics' shadows").
+    OverlayShadows,
+    /// The sprites and FX objects of list 4 (the overlays and chimneys' smokes), which the
+    /// original draws last, over every list-3 sprite and glow (`0x62AE90`, `fx::Particles`,
+    /// #3286).
     Overlays,
 }
 
@@ -79,12 +86,14 @@ impl Layer {
             Layer::Liquids => 0.0,
             Layer::Underlays => 1.0,
             Layer::StaticShadows => 2.0,
-            Layer::LateUnderlays => 3.0,
-            Layer::Rings => 4.0,
-            Layer::Shadows => 5.0,
-            Layer::Objects => 6.0,
-            Layer::Glows => 7.0,
-            Layer::Overlays => 8.0,
+            Layer::LateUnderlayShadows => 3.0,
+            Layer::LateUnderlays => 4.0,
+            Layer::Rings => 5.0,
+            Layer::Shadows => 6.0,
+            Layer::Objects => 7.0,
+            Layer::Glows => 8.0,
+            Layer::OverlayShadows => 9.0,
+            Layer::Overlays => 10.0,
         }
     }
 }
@@ -222,11 +231,13 @@ mod tests {
             Layer::Liquids,
             Layer::Underlays,
             Layer::StaticShadows,
+            Layer::LateUnderlayShadows,
             Layer::LateUnderlays,
             Layer::Rings,
             Layer::Shadows,
             Layer::Objects,
             Layer::Glows,
+            Layer::OverlayShadows,
             Layer::Overlays,
         ];
         for pair in layers.windows(2) {
