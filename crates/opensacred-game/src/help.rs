@@ -371,7 +371,11 @@ impl Plugin for HelpPlugin {
             .add_systems(OnExit(crate::game::AppState::InGame), clear)
             .add_systems(
                 PreUpdate,
-                keys.after(InputSystems).after(crate::console::keys),
+                keys.after(InputSystems)
+                    .after(crate::console::keys)
+                    .before(crate::world_map::toggle)
+                    .before(crate::quest_book::toggle)
+                    .before(crate::inventory::toggle),
             )
             .add_systems(Update, show.after(crate::help_boxes::choose));
     }
@@ -672,5 +676,68 @@ mod tests {
             .set(crate::game::AppState::Menu);
         app.update();
         assert!(!app.world().resource::<Help>().shown);
+    }
+
+    #[test]
+    fn escape_closes_help_alone_over_world_map_quest_book_and_inventory() {
+        let mut map = crate::world_map::Map::default();
+        map.shown = true;
+        let mut book = crate::quest_book::Book::default();
+        book.shown = true;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_state::<crate::game::AppState>()
+        .init_state::<crate::pause::Play>()
+        .add_sub_state::<crate::pause::Exporting>()
+        .add_message::<crate::sfx::Play>()
+        .insert_resource(crate::hud::Pointer::default())
+        .insert_resource(UiScale(1.0))
+        .insert_resource(crate::bar::UiImages::default())
+        .insert_resource(map)
+        .insert_resource(crate::pause::Still::default())
+        .insert_resource(book)
+        .insert_resource(crate::inventory::Shown(true))
+        .insert_resource(crate::inventory::Page(0))
+        .insert_resource(crate::inventory::Opening::default())
+        .insert_resource(crate::inventory::PendingPageSound::default())
+        // Register the three window toggles BEFORE `HelpPlugin`'s `keys` to verify the explicit
+        // `.before(...)` ordering closes Help alone on Escape.
+        .add_systems(
+            PreUpdate,
+            (
+                crate::world_map::toggle,
+                crate::quest_book::toggle,
+                crate::inventory::toggle,
+            )
+                .chain()
+                .after(InputSystems)
+                .run_if(in_state(crate::game::AppState::InGame)),
+        )
+        .add_plugins(HelpPlugin);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<crate::game::AppState>>()
+            .set(crate::game::AppState::InGame);
+        app.update();
+
+        app.world_mut().resource_mut::<Help>().shown = true;
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::Escape,
+            logical_key: Key::Escape,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+
+        assert!(!app.world().resource::<Help>().shown);
+        assert!(app.world().resource::<crate::world_map::Map>().shown);
+        assert!(app.world().resource::<crate::quest_book::Book>().shown);
+        assert!(app.world().resource::<crate::inventory::Shown>().0);
     }
 }

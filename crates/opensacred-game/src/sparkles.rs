@@ -132,12 +132,14 @@ struct Root;
 
 /// A sparkle: its rectangle on the original's screen, or on its tab's for a tab's flash, its
 /// seconds, whether it goes as the inventory's windows hide (the grid's and the statistics
-/// window's close button's), and whether it is a tab's flash.
+/// window's close button's), whether it belongs to the items' page (`inventory::Page(0)`) alone,
+/// and whether it is a tab's flash.
 #[derive(Component)]
 struct Sparkle {
     rect: Rect,
     t: f32,
     windows: bool,
+    items_page: bool,
     flash: bool,
 }
 
@@ -204,9 +206,10 @@ struct Making<'w, 's> {
 }
 
 impl Making<'_, '_> {
-    /// Spawns a sparkle over `rect`, which goes as the inventory's windows hide where `windows`;
-    /// none where the sparks' textures are lacking.
-    fn sparkle(&mut self, commands: &mut Commands, rect: Rect, windows: bool) {
+    /// Spawns a sparkle over `rect`, which goes as the inventory's windows hide where `windows`
+    /// and as the items' page hides where `items_page`; none where the sparks' textures are
+    /// lacking.
+    fn sparkle(&mut self, commands: &mut Commands, rect: Rect, windows: bool, items_page: bool) {
         let Some(materials) = self.materials(commands) else {
             return;
         };
@@ -236,6 +239,7 @@ impl Making<'_, '_> {
                 rect,
                 t: 0.0,
                 windows,
+                items_page,
                 flash: false,
             },
             &materials,
@@ -318,7 +322,7 @@ fn told(
             Told::BookButton => {
                 let (index, corner) = bar::BOOK_BUTTON;
                 let rect = Rect::from_corners(corner, corner + making.images.size(index));
-                making.sparkle(&mut commands, rect, false);
+                making.sparkle(&mut commands, rect, false, false);
             }
             Told::SpellsTab => {
                 if flashes.iter().any(|sparkle| sparkle.flash)
@@ -362,6 +366,7 @@ fn told(
                         rect: Rect::from_corners(Vec2::ZERO, size),
                         t: 0.0,
                         windows: true,
+                        items_page: false,
                         flash: true,
                     },
                     &materials,
@@ -373,26 +378,28 @@ fn told(
     }
 }
 
-/// The items used up sparkle where they lay in the grid while the page shows, and the potions on
-/// their kinds' slots of the belt.
+/// The items used up sparkle where they lay in the grid while the items' page (`Page(0)`) shows,
+/// and the potions on their kinds' slots of the belt.
 fn begin(
     mut commands: Commands,
     mut pack: ResMut<Pack>,
-    shown: Option<Res<Shown>>,
+    (shown, selected): (Option<Res<Shown>>, Option<Res<crate::inventory::Page>>),
     mut making: Making,
 ) {
     if pack.used.is_empty() {
         return;
     }
     let used = std::mem::take(&mut pack.used);
-    let page = shown.is_some_and(|shown| shown.0);
+    let items_page =
+        shown.is_some_and(|shown| shown.0) && selected.is_some_and(|selected| selected.0 == 0);
     for (placed, item) in used {
-        if page {
+        if items_page {
             let at = Vec2::new(f32::from(placed.at.0), f32::from(placed.at.1)) * CELL;
             let size = Vec2::new(f32::from(placed.size.0), f32::from(placed.size.1)) * CELL;
             making.sparkle(
                 &mut commands,
                 Rect::from_corners(GRID + at, GRID + at + size),
+                true,
                 true,
             );
         }
@@ -402,6 +409,7 @@ fn begin(
             making.sparkle(
                 &mut commands,
                 Rect::from_corners(*slot, *slot + bar::BELT_SIDE),
+                false,
                 false,
             );
         }
@@ -422,13 +430,13 @@ fn level_up(
     *last = Some(level);
     if risen && shown.is_some_and(|shown| shown.0) {
         let rect = crate::statistics::close_button(&making.images);
-        making.sparkle(&mut commands, rect, true);
+        making.sparkle(&mut commands, rect, true, false);
     }
 }
 
 /// Each sparkle at its time: its glow and its sparks laid out, each spark at a point of its
 /// rectangle drawn anew, a flash's rows at its step's; gone after a second, a flash after its 32
-/// steps or as its page is selected, the grid's as the page hides.
+/// steps or as its page is selected, the grid's as the items' page hides.
 fn play(
     mut commands: Commands,
     time: Res<Time<Real>>,
@@ -440,10 +448,15 @@ fn play(
 ) {
     let dice = dice.get_or_insert_with(|| crate::seed::dice(1272));
     let page = shown.is_some_and(|shown| shown.0);
+    let items_page = page && selected.as_deref().is_some_and(|selected| selected.0 == 0);
     let spells = selected.is_some_and(|selected| selected.0 == SPELLS_PAGE);
     for (entity, mut sparkle, children) in &mut sparkles {
         let (t, over) = sparkle.time();
-        if over || (sparkle.windows && !page) || (sparkle.flash && spells) {
+        if over
+            || (sparkle.windows && !page)
+            || (sparkle.items_page && !items_page)
+            || (sparkle.flash && spells)
+        {
             commands.entity(entity).despawn();
             continue;
         }
@@ -515,6 +528,7 @@ mod tests {
                 rect: Rect::default(),
                 t,
                 windows: false,
+                items_page: false,
                 flash,
             }
             .time()
@@ -539,5 +553,78 @@ mod tests {
         assert!(spark_half(0.0).abs() < 1e-5);
         assert!((spark_half(0.5) - 9.0).abs() < 1e-5);
         assert!(spark_half(1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn grid_sparkles_require_items_page_and_clear_on_page_switch() {
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Spark>()
+            .insert_resource(Time::<Real>::default())
+            .insert_resource(UiImages::test_files(&[
+                (SPARK, "spark.png"),
+                (SPARK_HALF, "spark_half.png"),
+            ]))
+            .insert_resource(Shown(true))
+            .insert_resource(crate::inventory::Page(1))
+            .insert_resource(Pack::default())
+            .insert_resource(crate::fight::Experience::default())
+            .add_systems(Update, (begin, level_up, play).chain());
+
+        let placed = opensacred_rules::inventory::Placed {
+            key: 1,
+            at: (0, 0),
+            size: (1, 1),
+        };
+        // Prime `level_up`'s `last` level at 1 and queue a non-belt item on Page(1): no grid
+        // sparkle spawns.
+        app.world_mut()
+            .resource_mut::<Pack>()
+            .used
+            .push((placed, 4097));
+        app.update();
+        let on_spells: Vec<_> = app
+            .world_mut()
+            .query::<&Sparkle>()
+            .iter(app.world())
+            .collect();
+        assert!(
+            on_spells.is_empty(),
+            "grid sparkle must not spawn on Page(1)"
+        );
+
+        // Switch to Page(0), use an item and level up: both grid sparkle and close-button sparkle
+        // spawn.
+        app.world_mut().resource_mut::<crate::inventory::Page>().0 = 0;
+        app.world_mut()
+            .resource_mut::<Pack>()
+            .used
+            .push((placed, 4097));
+        app.world_mut()
+            .resource_mut::<crate::fight::Experience>()
+            .0
+            .level = 2;
+        app.update();
+        let on_items: Vec<_> = app
+            .world_mut()
+            .query::<&Sparkle>()
+            .iter(app.world())
+            .map(|s| (s.windows, s.items_page))
+            .collect();
+        assert_eq!(on_items.len(), 2);
+        assert!(on_items.contains(&(true, true)));
+        assert!(on_items.contains(&(true, false)));
+
+        // Switch back to Page(1): grid sparkle despawns while close-button level-up sparkle stays.
+        app.world_mut().resource_mut::<crate::inventory::Page>().0 = 1;
+        app.update();
+        let after_switch: Vec<_> = app
+            .world_mut()
+            .query::<&Sparkle>()
+            .iter(app.world())
+            .map(|s| (s.windows, s.items_page))
+            .collect();
+        assert_eq!(after_switch, vec![(true, false)]);
     }
 }
