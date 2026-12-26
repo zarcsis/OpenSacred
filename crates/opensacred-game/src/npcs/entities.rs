@@ -553,6 +553,7 @@ pub(super) fn spawn(
             models::Unposed,
         ));
         // A horse, of its class (`+0x400`, 1 where none, #2299).
+        // Not followed (#6552): boat 1879 (`horses::BOAT`) is mounted, controlled, and allowed onto water nibble 2 (`0x90`, `0xA0`) wherever a horse is (`0x4EBCA0`, `0x54FC20`).
         if placement.class == HORSES_CLASS {
             entity.insert(crate::riding::Horse {
                 class: opensacred_rules::horses::class(placement.horse_class),

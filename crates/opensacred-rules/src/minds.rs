@@ -1330,8 +1330,9 @@ pub struct Mind {
     /// Riding a horse (out of the world with a mount, `+0x14` bit 2 and `+0x1EC`). The
     /// original's horse bends its rider's come-on about the hero within 600 one way or the other
     /// by its id's parity (`0x4F4A85`), a bend that the game's rider, shooting nearer than 800
-    /// from its horse's place, never reaches (docs/re/fight.md, "A rider at range", #2288,
-    /// #4310). Saved as the older saves hold it ([`saved_rides`]).
+    /// from its horse's place, never reaches (docs/re/fight.md, "A rider at range";
+    /// docs/decisions/spawning.md, "Black riders carried by their horses", #2288, #4310). Saved
+    /// as the older saves hold it ([`saved_rides`]).
     #[serde(with = "saved_rides")]
     pub rides: bool,
     /// Its charge's step, a riding black rider's (#2288) or the hornet hunter's (#2562).

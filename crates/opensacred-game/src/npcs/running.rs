@@ -484,6 +484,8 @@ pub(crate) fn script_records(
                 if state.stocked {
                     mind.dialogue = false;
                 }
+                // Each horse keeps its own trader link without unlinking the trader's previous
+                // horse (docs/decisions/interface.md, "Horse window of its own state").
                 if let Some(trader) = &state.stock
                     && !own_horse
                 {
@@ -1420,6 +1422,7 @@ pub(crate) fn script_records(
             } else {
                 // Lands directly on the cell (docs/decisions/netscript.md, "Creatures' script
                 // teleports land on their cell").
+                // Not followed (#6558): script `Teleport` refuses dungeon cells for a creature whose `+0x1EC` or `+0x570` names a player (`0x4921BE`–`0x49225B`).
                 let mut at = to;
                 if let Some(y) = heights.standing(at.x, at.z, level) {
                     at.y = y;

@@ -234,6 +234,8 @@ impl State {
         if self.stocked {
             placement.dialogue = false;
         }
+        // Each horse keeps its own trader link without unlinking the trader's previous horse
+        // (docs/decisions/interface.md, "Horse window of its own state").
         if self.stock.is_some() {
             placement.stock.clone_from(&self.stock);
         }

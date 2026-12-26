@@ -73,7 +73,7 @@ pub fn bridle_again(world: &mut World, bridle: Option<opensacred_rules::drops::D
 #[derive(Message, Clone, Copy, Debug)]
 pub struct PutBridle(pub u32);
 
-/// The hero's own horse, the owners linked both ways at the mount's end (`+0x570`, `0x555300`):
+/// The hero's own horse, the owners linked both ways at the mount's end (`+0x570`, `0x55C640`):
 /// the portraits' column shows its button and the mount's bar while the hero owns it, ridden or
 /// not (`0x6D7A5C`); its death under the hero loses it (`0x5375C0`), one left alone keeps the
 /// link. No sector keeps it: it stays in the world wherever it is left, as the original's
@@ -342,7 +342,7 @@ fn truncated(x: f32) -> u32 {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OwnHorse;
 
-/// Makes `horse` the hero's own (the owners linked both ways, `0x555300`): no sector keeps it
+/// Makes `horse` the hero's own (the owners linked both ways, `0x55C640`): no sector keeps it
 /// any longer, no stable's any longer, and it goes with the game alone. A horse owned before is no
 /// longer, and throws down its bridle, its slot 0's, wherever it wears one (`0x55C640`,
 /// `0x4E9900(0)`; docs/decisions/horses.md, "The old horse's bridle thrown by its own slot").
@@ -800,6 +800,7 @@ fn pick(
                     continue;
                 }
                 aim.0 = true;
+                // Not followed (#6553): mounting (`0x53A170` sub-state 0) rejects horses with `+0x1F4 & 0xF0` and mount points (`0x59A3E0`) on cells of nibbles 3 or 5 to 10.
                 let (kind, riding) = rider(&hero, arts.as_deref());
                 if !horses::rides(kind, riding, &npcs.horse_row(class)) {
                     debug!("riding: the hero may not ride {horse}");
@@ -903,6 +904,7 @@ fn approach(
             .is_some_and(|target| (target - point).xz().length() > FOLLOWS_BY);
         let stopped = body.target().is_none() && body.moving().is_none();
         let near = (transform.translation - now).xz().length() <= horses::MOUNTS_WITHIN;
+        // Not followed (#6554): after more than 3 stuck approach tries a player nudges the horse aside within ±50 instead of cancelling on the first stop (`0x53A170` sub-state 4).
         if elsewhere || (stopped && !near && (now - point).xz().length() <= FOLLOWS_BY) {
             commands.entity(me).remove::<Seat>();
             continue;
@@ -951,7 +953,7 @@ fn approach(
 /// How far a horse's point may move before the hero walking to it is sent after it anew.
 const FOLLOWS_BY: f32 = 10.0;
 
-/// Seats a hero whose mount has played on its horse (`0x5559E0`): the hero takes the horse's place
+/// Seats a hero whose mount has played on its horse (`0x53A170` sub-state 4): the hero takes the horse's place
 /// and heading, the horse, held out of the way since the clip's start ([`hold`]), becomes the
 /// hero's own ([`own`]), and the hero goes at the horse's speeds, its `Creature.pak` walk and run
 /// times its class's pace (the horse data's first word) times the game's speed (`0x4F75F0`),
@@ -991,7 +993,7 @@ fn mount(
             speeds,
             offset: Vec3::ZERO,
         };
-        // The owners linked both ways (`0x555300`): the hero's own horse, which no sector keeps.
+        // The owners linked both ways (`0x55C640`): the hero's own horse, which no sector keeps.
         commands.entity(horse).insert(Steered(None));
         commands.queue(move |world: &mut World| own(world, horse));
         if let Some(clips) = clips.as_ref()
@@ -1330,7 +1332,8 @@ pub(crate) fn throw_off(world: &mut World, me: Entity) {
 }
 
 /// Gets the hero `me` off its horse at once where it stands, without its dismount's clip, as a
-/// script's `Teleport` puts it elsewhere on foot (#2798).
+/// script's `Teleport` puts it elsewhere on foot (docs/decisions/netscript.md, "Mounted hero
+/// dismounted by a teleport", #2798).
 fn leave(world: &mut World, me: Entity) {
     get_off(world, me, (false, false));
 }
@@ -1463,6 +1466,7 @@ pub fn ride(world: &mut World, id: Option<Entity>) -> Result<String, String> {
             row.riding
         ));
     }
+    // Not followed (#6553): mounting (`0x53A170` sub-state 0) rejects horses with `+0x1F4 & 0xF0` and mount points (`0x59A3E0`) on cells of nibbles 3 or 5 to 10.
     let (point, heading) = place(world, horse, false).ok_or("the horse has no place yet")?;
     if let Some(mut body) = world.get_mut::<Body>(me) {
         body.send_onto(point, None);

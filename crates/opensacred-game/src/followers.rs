@@ -1397,6 +1397,7 @@ fn keep(
         // At the master's gait, its last step's as it stands, and a run before its first
         // (`0x4F6100`). Its walk stops within `minds::ARRIVES` (170) of its master on the
         // master's floor (`+0x160 == +0x24`, `0x4F4770`, `0x5987E8`).
+        // Not followed (#6555): a mounted follower's horse walks to its master once farther than 270, to within 200, at the master's gait (`0x4F4770`).
         let runs = body.gait() != Some(Gait::Walk);
         let master_entity = follower.master;
         let master_level = body.level();

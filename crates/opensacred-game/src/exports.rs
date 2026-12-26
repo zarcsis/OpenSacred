@@ -88,6 +88,7 @@ pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     ensure!(slot < SLOTS, "a hero's slot is 0 to {}", SLOTS - 1);
     let dir = directory(world).context("no directory for the heroes")?;
     let (_, mut character, _) = saves::gather(world, "export", &mut crate::names::Refs::default())?;
+    // Not followed (#6557): hero export appends the hero's owned horse and bridle after the 19 slots and `loadHero` restores it unmounted and linked (`0x604C85`–`0x604D06`, `0x6058A0`).
     // A Vampiress exported in night form starts imported games in day form with day base
     // attributes (`0x6058A0` at `0x605B04`; docs/re/underworld.md, "What the hero's file
     // carries").
