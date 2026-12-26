@@ -612,6 +612,7 @@ mod tests {
                 horse: foe,
                 point: Vec3::ZERO,
                 heading: Vec3::X,
+                tries: 0,
             });
         assert_eq!(look(&mut app), (false, false));
         app.world_mut()

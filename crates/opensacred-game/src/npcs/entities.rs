@@ -552,14 +552,19 @@ pub(super) fn spawn(
             arrows::Size(placement.size),
             models::Unposed,
         ));
-        // A horse, of its class (`+0x400`, 1 where none, #2299).
-        // Not followed (#6552): boat 1879 (`horses::BOAT`) is mounted, controlled, and allowed onto water nibble 2 (`0x90`, `0xA0`) wherever a horse is (`0x4EBCA0`, `0x54FC20`).
-        if placement.class == HORSES_CLASS {
+        // A horse, of its class (`+0x400`, 1 where none, #2299), or boat 1879 (`horses::BOAT`;
+        // docs/re/horses.md, "The types and the links", `0x4EBCA0`, `0x54FC20`).
+        if placement.class == HORSES_CLASS || creature == opensacred_rules::horses::BOAT {
             entity.insert(crate::riding::Horse {
                 class: opensacred_rules::horses::class(placement.horse_class),
             });
+            if creature == opensacred_rules::horses::BOAT {
+                entity.insert(crate::riding::Boat);
+            }
             // A stable's, of its trader (#2300).
-            if let Some(trader) = &placement.stock {
+            if placement.class == HORSES_CLASS
+                && let Some(trader) = &placement.stock
+            {
                 entity.insert(crate::stables::Stabled {
                     trader: trader.clone(),
                 });
@@ -653,4 +658,40 @@ pub(super) const LIST_4: u32 = 0x80_0000;
 /// An item's category (`items.pak +0x2E`, the third byte of the word at `+0x2C`).
 pub(crate) fn category(item: &Item) -> u8 {
     item.words_14[6].to_le_bytes()[2]
+}
+
+/// Spawns a bare creature of type `creature` and `Creature.pak` `class` at `(0, 0)` for tests in
+/// other modules.
+#[cfg(test)]
+pub(crate) fn spawn_creature_for_test(
+    world: &mut bevy::prelude::World,
+    creature: u32,
+    class: u8,
+) -> Entity {
+    let placement = Placement {
+        creature: (creature, 0, 0),
+        class,
+        cell: (0, 0),
+        speed: [100.0, 200.0],
+        ..Placement::default()
+    };
+    let mut state = bevy::ecs::system::SystemState::<(
+        Commands,
+        Res<Npcs>,
+        Res<Heights>,
+        Res<buildings::Buildings>,
+        Res<AssetServer>,
+    )>::new(world);
+    let (mut commands, npcs, heights, states, assets) =
+        state.get_mut(world).expect("spawn_creature_for_test state");
+    let entity = spawn(
+        &mut commands,
+        &placement,
+        &heights,
+        &states,
+        &assets,
+        (1, &npcs.fight, (&npcs.items, &npcs.sockets), &npcs.horses),
+    );
+    state.apply(world);
+    entity
 }

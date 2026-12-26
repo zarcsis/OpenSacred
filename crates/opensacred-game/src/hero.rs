@@ -1735,38 +1735,42 @@ pub fn land(
 }
 
 /// How the hero tests step passability (`0x4F7E10`, `0x4EBCA0`, `0x54A6D0`): whether mounted,
-/// trampling, unseen, able to wade in Daemon form 1094, and holding a stamped `Popup` dialogue
-/// (`+0x245 > 0`, `0x5498F0`).
+/// trampling, riding boat `1879`, unseen, able to wade in Daemon form 1094, and holding a
+/// stamped `Popup` dialogue (`+0x245 > 0`, `0x5498F0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HeroPass {
     pub entity: Entity,
     pub riding: bool,
     pub charging: bool,
+    pub boat: bool,
     pub unseen: bool,
     pub wades: bool,
     pub popup_stamped: bool,
 }
 
 impl HeroPass {
-    /// Default unmounted hero passability (not riding, not trampling, not unseen, not wading, no
-    /// stamped `Popup` dialogue).
+    /// Default unmounted hero passability (not riding, not trampling, not boating, not unseen,
+    /// not wading, no stamped `Popup` dialogue).
     pub(crate) fn on_foot(entity: Entity) -> Self {
         Self {
             entity,
             riding: false,
             charging: false,
+            boat: false,
             unseen: false,
             wades: false,
             popup_stamped: false,
         }
     }
 
-    /// Builds [`HeroPass`] from the hero's components and whether its ridden horse tramples.
+    /// Builds [`HeroPass`] from the hero's components, whether its ridden mount tramples, and
+    /// whether it rides boat `1879` (`opensacred_rules::horses::BOAT`).
     pub(crate) fn of(
         entity: Entity,
         kind: Option<u32>,
-        (seat, charging, effects): (
+        (seat, charging, boat, effects): (
             Option<&crate::riding::Seat>,
+            bool,
             bool,
             Option<&crate::effects::Effects>,
         ),
@@ -1778,6 +1782,7 @@ impl HeroPass {
         ),
     ) -> Self {
         let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+        let boat = riding && boat;
         let unseen = !riding && crate::ai::unseen_hero(kind, (unseen, holding), activity);
         // The Daemon in her form of 1094 wades on foot only (`0x4EBCA0` at `0x4EBD62`; a ridden
         // horse never wades).
@@ -1787,6 +1792,7 @@ impl HeroPass {
             entity,
             riding,
             charging,
+            boat,
             unseen,
             wades,
             popup_stamped,
@@ -1800,9 +1806,15 @@ impl HeroPass {
             return Self::on_foot(entity);
         };
         let seat = hero.get::<crate::riding::Seat>();
-        let charging = seat
-            .and_then(crate::riding::Seat::ridden)
-            .is_some_and(|horse| world.get::<crate::trample::Trampling>(horse).is_some());
+        let ridden = seat.and_then(crate::riding::Seat::ridden);
+        let charging =
+            ridden.is_some_and(|horse| world.get::<crate::trample::Trampling>(horse).is_some());
+        let boat = ridden.is_some_and(|horse| {
+            world.get::<crate::riding::Boat>(horse).is_some()
+                || world
+                    .get::<crate::ai::Mind>(horse)
+                    .is_some_and(|mind| mind.creature == opensacred_rules::horses::BOAT)
+        });
         let talking = hero.get::<crate::talk::Talking>();
         let activity = crate::ai::hero_activity(
             hero.contains::<crate::attack::Striking>(),
@@ -1815,7 +1827,7 @@ impl HeroPass {
         Self::of(
             entity,
             kind,
-            (seat, charging, hero.get::<crate::effects::Effects>()),
+            (seat, charging, boat, hero.get::<crate::effects::Effects>()),
             (
                 hero.get::<crate::spells::Unseen>(),
                 hero.get::<crate::fight::Holding>(),
@@ -1833,8 +1845,9 @@ impl HeroPass {
     /// Whether terrain and triggers at `(cell, level)` allow this hero to stand/step
     /// (`0x4EBCA0`, `0x4F7E10` rider bar).
     pub(crate) fn open(self, heights: &Heights, cell: paths::Cell, level: Level) -> bool {
-        // Not followed (#6552): boat 1879 (`horses::BOAT`) is allowed onto water nibble 2 (`0x90`, `0xA0`) (`0x4EBCA0`).
-        (heights.walkable_on(cell, level) || (self.wades && heights.wadable_on(cell, level)))
+        (heights.walkable_on(cell, level)
+            || (self.wades && heights.wadable_on(cell, level))
+            || (self.boat && heights.boat_water_on(cell, level)))
             && !(self.riding && heights.barred_to_riders(cell, level))
     }
 
@@ -1907,7 +1920,7 @@ pub(crate) struct HeroPasses<'w, 's> {
         ),
         With<Body>,
     >,
-    tramplers: Query<'w, 's, (), With<crate::trample::Trampling>>,
+    mounts: Query<'w, 's, (Has<crate::trample::Trampling>, Has<crate::riding::Boat>)>,
 }
 
 impl HeroPasses<'_, '_> {
@@ -1919,15 +1932,16 @@ impl HeroPasses<'_, '_> {
         else {
             return HeroPass::on_foot(entity);
         };
-        let charging = seat
-            .and_then(crate::riding::Seat::ridden)
-            .is_some_and(|horse| self.tramplers.contains(horse));
+        let ridden = seat.and_then(crate::riding::Seat::ridden);
+        let (charging, boat) = ridden
+            .and_then(|horse| self.mounts.get(horse).ok())
+            .unwrap_or((false, false));
         let activity = crate::ai::hero_activity(striking, attack, making, playing, talking);
         let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(entity));
         HeroPass::of(
             entity,
             kind,
-            (seat, charging, effects),
+            (seat, charging, boat, effects),
             (unseen, holding, activity, popup_stamped),
         )
     }
@@ -2055,14 +2069,21 @@ pub fn run(
         });
         // Its horse trampling, no living creature stops its steps (`+0x2B7` bit `0x10`,
         // `trample`).
-        let charging =
-            ridden.is_some_and(|horse| mounts.get(horse).is_ok_and(|(trampling, ..)| trampling));
+        let (charging, boat) = ridden.and_then(|horse| mounts.get(horse).ok()).map_or(
+            (false, false),
+            |(trampling, mind, _)| {
+                (
+                    trampling,
+                    mind.is_some_and(|mind| mind.creature == opensacred_rules::horses::BOAT),
+                )
+            },
+        );
         let activity = crate::ai::hero_activity(striking, attack, ordering, making, talking);
         let popup_stamped = talking.is_some_and(|talk| talk.is_hero_popup(me));
         let pass = HeroPass::of(
             me,
             Some(hero.creature),
-            (seat, charging, effects),
+            (seat, charging, boat, effects),
             (unseen, holding, activity, popup_stamped),
         );
         let through = pass.through();
@@ -2075,6 +2096,7 @@ pub fn run(
         );
         let picking = picking || collects.is_some_and(crate::pickup::Collects::picks_up);
         let wades = pass.wades;
+        let boat = pass.boat;
         let mut moving = None;
         if body.unplaced
             && let Some(y) =
@@ -2171,6 +2193,7 @@ pub fn run(
                 let open = |cell, at| {
                     (heights.walkable_on(cell, at)
                         || (wades && heights.wadable_on(cell, at))
+                        || (boat && heights.boat_water_on(cell, at))
                         || (!riding && doors.at(cell, at).is_some()))
                         && !(riding && heights.barred_to_riders(cell, at))
                 };
