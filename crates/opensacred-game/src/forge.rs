@@ -207,13 +207,17 @@ fn tooltip(
 /// window where it shows as his (`0x6B6E71`: the event `0x12`).
 fn press(
     mut commands: Commands,
-    (mouse, shown): (Res<ButtonInput<MouseButton>>, Res<Shown>),
+    (mouse, shown, modals): (
+        Res<ButtonInput<MouseButton>>,
+        Res<Shown>,
+        crate::inventory::Modals,
+    ),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
     (hero, experience): (Dwarf, Option<Res<Experience>>),
     (others, mut smith): (Others, Option<ResMut<Blacksmith>>),
 ) {
-    if !shown.0 || !mouse.just_pressed(MouseButton::Left) {
+    if modals.blocks() || !shown.0 || !mouse.just_pressed(MouseButton::Left) {
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
@@ -243,7 +247,7 @@ impl Plugin for ForgePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (press, draw, tooltip)
+            (press.in_set(crate::frame::Unpaused), draw, tooltip)
                 .chain()
                 .after(crate::inventory::Opened)
                 .run_if(in_state(AppState::InGame)),
@@ -293,5 +297,44 @@ mod tests {
         assert!(!shows(&mut app));
         app.insert_resource(crate::town_stash::Opened(Some(Entity::PLACEHOLDER)));
         assert!(shows(&mut app));
+    }
+
+    #[test]
+    fn modals_block_forge_press() {
+        let mut hero = crate::hero::Hero::new(
+            String::new(),
+            [String::new(), String::new(), String::new()],
+            Vec3::ZERO,
+        );
+        hero.creature = opensacred_rules::horses::DWARF;
+        let mut arts = crate::arts::HeroArts::default();
+        arts.skills.push((FORGE_LORE, 5));
+        let images = UiImages::for_test_entries(&[(1607, [0, 0, 32, 31], [false; 2])]);
+        let target = rect(&images).center();
+        let mut mouse = ButtonInput::<MouseButton>::default();
+        mouse.press(MouseButton::Left);
+
+        let mut app = App::new();
+        app.add_message::<crate::sfx::Play>()
+            .insert_resource(mouse)
+            .insert_resource(Shown(true))
+            .insert_resource(Pointer(Some(target)))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(images)
+            .insert_resource(hero)
+            .insert_resource(arts)
+            .insert_resource(Experience::default())
+            .insert_resource(crate::purchase::Asking {
+                ask: crate::purchase::Ask::Buy,
+                price: 5,
+            })
+            .add_systems(Update, press);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut().spawn(crate::hero::Body::standing());
+        app.update();
+        assert!(!app.world().contains_resource::<Blacksmith>());
     }
 }

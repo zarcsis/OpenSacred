@@ -153,6 +153,41 @@ pub(crate) struct EquipmentWindow;
 #[derive(Resource, Default)]
 pub struct Shown(pub bool);
 
+/// Covering modals and pause states that block inventory, equipment, statistics, belt, rune,
+/// weapon-set, and forge input (`0x75893C`–`0x758A9D`, `0x7572C0`; docs/re/window.md,
+/// "A press's way through the windows").
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Modals<'w, 's> {
+    esc_menu: Query<'w, 's, (), With<crate::esc_menu::Window>>,
+    saves: Option<Res<'w, crate::saves_window::Listing>>,
+    options: Option<Res<'w, crate::options::Draft>>,
+    busy: Option<Res<'w, crate::pause::Busy>>,
+    exporting: Option<Res<'w, State<crate::pause::Exporting>>>,
+    asking: Option<Res<'w, crate::purchase::Asking>>,
+    play: Option<Res<'w, State<crate::pause::Play>>>,
+    halt: Option<Res<'w, crate::pause::Halt>>,
+}
+
+impl Modals<'_, '_> {
+    /// Whether a pause or covering modal currently holds input over the inventory's windows.
+    pub(crate) fn blocks(&self) -> bool {
+        !self.esc_menu.is_empty()
+            || self.saves.is_some()
+            || self.options.is_some()
+            || self.busy.as_deref().is_some_and(|busy| busy.0)
+            || self
+                .exporting
+                .as_deref()
+                .is_some_and(|state| *state.get() == crate::pause::Exporting::Shown)
+            || self.asking.is_some()
+            || self
+                .play
+                .as_deref()
+                .is_some_and(|state| *state.get() == crate::pause::Play::Paused)
+            || self.halt.as_deref().is_some_and(|halt| halt.held())
+    }
+}
+
 /// The page of the inventory's tab sheet that shows (`cUI_TabSheet`): 0 the items', 1 the
 /// spells' (`spells_page`), 2 the combos'; the items' each time the windows show (`0x6C5A50`,
 /// `0x729940(0)`).
@@ -294,13 +329,14 @@ fn sort(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (shown, page, images): (Res<Shown>, Res<Page>, Res<UiImages>),
+    modals: Modals,
     (mut pack, mut by_rows): (ResMut<crate::pickup::Pack>, ResMut<SortByRows>),
     (tables, mut sounds): (
         Option<Res<crate::drops::Tables>>,
         MessageWriter<crate::sfx::Play>,
     ),
 ) {
-    if !shown.0 || page.0 != 0 || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks() || !shown.0 || page.0 != 0 || !buttons.just_pressed(MouseButton::Left) {
         return;
     }
     let corner = INVENTORY.min + SORT.1;
@@ -419,15 +455,11 @@ pub(crate) fn toggle(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
-    (mut shown, map, asking): (
-        ResMut<Shown>,
-        Res<crate::world_map::Map>,
-        Option<Res<crate::purchase::Asking>>,
-    ),
+    (mut shown, map, modals): (ResMut<Shown>, Res<crate::world_map::Map>, Modals),
     (mut page, mut opening, mut pending): (ResMut<Page>, ResMut<Opening>, ResMut<PendingPageSound>),
     mut sounds: MessageWriter<sfx::Play>,
 ) {
-    if map.shown || asking.is_some() {
+    if map.shown || modals.blocks() {
         return;
     }
     let wanted = [
@@ -840,11 +872,11 @@ fn choose_tab(page: Res<Page>, mut tabs: Query<(&Tab, &mut SheetTab)>) {
 /// A left or right click on a tab shows its page (`cUI_TabControl`, `0x728350`, `0x729260`).
 fn select(
     buttons: Res<ButtonInput<MouseButton>>,
-    (shown, mut page): (Res<Shown>, ResMut<Page>),
+    (shown, mut page, modals): (Res<Shown>, ResMut<Page>, Modals),
     (pointer, windows): (Res<Pointer>, Query<&Window>),
     tabs: Query<(&Tab, &ComputedNode, &UiGlobalTransform)>,
 ) {
-    if !shown.0 || !tab_pressed(&buttons) {
+    if modals.blocks() || !shown.0 || !tab_pressed(&buttons) {
         return;
     }
     // The pointer in the window's physical pixels, as the interface's nodes lie.
@@ -981,11 +1013,16 @@ impl Plugin for InventoryPlugin {
                 Update,
                 (
                     show.in_set(Opened),
-                    select.in_set(Opened).after(show),
+                    select
+                        .in_set(Opened)
+                        .in_set(crate::frame::Unpaused)
+                        .after(show),
                     page_sounds.after(Opened),
                     (choose_tab, tint_tabs).chain().after(Opened),
                     tile_tabs.after(Opened),
-                    (sort, sort_picture).chain().after(Opened),
+                    (sort.in_set(crate::frame::Unpaused), sort_picture)
+                        .chain()
+                        .after(Opened),
                     sort_tip.after(Opened),
                 )
                     .run_if(in_state(AppState::InGame)),
@@ -1628,5 +1665,105 @@ mod tests {
         // Opening directly (stash or merchant) emits only the 4 SHEET_SHOWS sounds.
         app.world_mut().resource_mut::<Shown>().0 = true;
         assert_eq!(step(&mut app), ids(&[7112, 7000, 7000, 7112]));
+    }
+
+    #[test]
+    fn modals_and_pause_block_toggle_sort_and_select() {
+        let base_app = || {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+                .insert_state(AppState::InGame)
+                .add_sub_state::<crate::pause::Play>()
+                .add_sub_state::<crate::pause::Exporting>()
+                .insert_resource(UiImages::for_test_entries(&[(
+                    usize::try_from(SORT.0).unwrap(),
+                    [0, 0, 34, 34],
+                    [false; 2],
+                )]))
+                .insert_resource(Shown(true))
+                .insert_resource(Page(0))
+                .init_resource::<SortByRows>()
+                .init_resource::<Opening>()
+                .init_resource::<PendingPageSound>()
+                .init_resource::<crate::world_map::Map>()
+                .init_resource::<crate::pickup::Pack>()
+                .insert_resource(crate::drops::Tables::of_items(&[]))
+                .insert_resource(UiScale(1.0))
+                .add_message::<sfx::Play>();
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            app.world_mut().spawn((
+                Tab(1),
+                ComputedNode {
+                    size: Vec2::new(128.0, 24.0),
+                    inverse_scale_factor: 1.0,
+                    ..ComputedNode::DEFAULT
+                },
+                UiGlobalTransform::from_xy(208.0, 360.0),
+            ));
+            app.update();
+            app
+        };
+
+        let check_blocked = |setup: fn(&mut App)| {
+            let mut app = base_app();
+            setup(&mut app);
+
+            // Key I and Esc leave Shown(true).
+            for code in [KeyCode::KeyI, KeyCode::Escape] {
+                let mut keys = ButtonInput::<KeyCode>::default();
+                keys.press(code);
+                app.insert_resource(keys);
+                app.insert_resource(ButtonInput::<MouseButton>::default());
+                app.insert_resource(Pointer(None));
+                app.world_mut().run_system_cached(toggle).unwrap();
+                assert!(app.world().resource::<Shown>().0, "{code:?}");
+            }
+
+            // Left-click on sort button leaves SortByRows false.
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.insert_resource(Pointer(Some(INVENTORY.min + SORT.1 + Vec2::splat(10.0))));
+            app.world_mut().run_system_cached(sort).unwrap();
+            assert!(!app.world().resource::<SortByRows>().0);
+
+            // Left-click on Spells tab leaves Page(0).
+            app.insert_resource(Pointer(Some(Vec2::new(208.0, 360.0))));
+            app.world_mut().run_system_cached(select).unwrap();
+            assert_eq!(app.world().resource::<Page>().0, 0);
+        };
+
+        check_blocked(|app| {
+            app.world_mut()
+                .resource_mut::<NextState<crate::pause::Play>>()
+                .set(crate::pause::Play::Paused);
+            app.update();
+        });
+        check_blocked(|app| {
+            app.world_mut().spawn(crate::esc_menu::Window);
+        });
+        check_blocked(|app| {
+            app.insert_resource(crate::pause::Busy(true));
+        });
+        check_blocked(|app| {
+            app.insert_resource(crate::options::Draft::of(
+                crate::settings::Settings::default(),
+            ));
+        });
+        check_blocked(|app| {
+            app.world_mut()
+                .resource_mut::<NextState<crate::pause::Exporting>>()
+                .set(crate::pause::Exporting::Shown);
+            app.update();
+        });
+        check_blocked(|app| {
+            app.insert_resource(crate::purchase::Asking {
+                ask: crate::purchase::Ask::Sell,
+                price: 10,
+            });
+        });
     }
 }

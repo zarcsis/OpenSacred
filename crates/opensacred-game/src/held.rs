@@ -95,9 +95,9 @@ fn click(
     (mut pack, art): (ResMut<Pack>, Option<Res<crate::art_slots::HeldArt>>),
     tables: Option<Res<Tables>>,
     mut sounds: MessageWriter<sfx::Play>,
-    asking: Option<Res<crate::purchase::Asking>>,
+    modals: crate::inventory::Modals,
 ) {
-    if !shown.0 || asking.is_some() || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks() || !shown.0 || !buttons.just_pressed(MouseButton::Left) {
         return;
     }
     // Not followed (#6668): in hardcore mode (0x182EE50) after a death (0x4246F0 != 0), ignore
@@ -365,15 +365,15 @@ fn drop_shifted(
         Option<Res<crate::merchant::Merchant>>,
         Res<crate::town_stash::Opened>,
     ),
-    asking: Option<Res<crate::purchase::Asking>>,
+    modals: crate::inventory::Modals,
     (heights, heroes): (
         Res<Heights>,
         Query<(&Transform, &Body, Option<&crate::fight::Holding>)>,
     ),
     (assets, tables, mut dice): (Res<AssetServer>, Option<Res<Tables>>, ResMut<Dice>),
 ) {
-    if !shown.0
-        || asking.is_some()
+    if modals.blocks()
+        || !shown.0
         || merchant.is_some()
         || stash.0.is_some()
         || pack.held.is_some()
@@ -440,8 +440,8 @@ impl Plugin for HeldPlugin {
         app.add_systems(
             Update,
             (
-                click.in_set(Click).before(show),
-                drop_shifted.in_set(Click),
+                click.in_set(Click).in_set(Unpaused).before(show),
+                drop_shifted.in_set(Click).in_set(Unpaused),
                 (show, follow, cursor)
                     .chain()
                     .before(backpack::layer)
@@ -576,5 +576,49 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn modals_block_backpack_click() {
+        let mut pack = Pack::default();
+        assert!(pack.put(
+            opensacred_rules::drops::Dropped {
+                kind: opensacred_rules::drops::Kind::Other,
+                item: 5171,
+                level: 1,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            (0, 0),
+            (1, 1),
+        ));
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        let mut app = App::new();
+        app.add_message::<sfx::Play>()
+            .insert_resource(Shown(true))
+            .insert_resource(crate::inventory::Page(0))
+            .insert_resource(buttons)
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(crate::controls::Controls::default())
+            .insert_resource(Pointer(Some(crate::backpack::GRID + Vec2::splat(16.0))))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(pack)
+            .insert_resource(crate::pause::Busy(true))
+            .add_systems(Update, click);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.update();
+        let pack = app.world().resource::<Pack>();
+        assert!(pack.held.is_none());
+        assert!(pack.grid.at((0, 0)).is_some());
     }
 }
