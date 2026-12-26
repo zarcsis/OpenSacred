@@ -2799,6 +2799,7 @@ fn settle(
         Res<Assets<StandardMaterial>>,
         ResMut<Assets<model_effects::FigureMaterial>>,
     ),
+    (images, server): (Res<Assets<Image>>, Option<Res<AssetServer>>),
     (mut graphs, mut making): (ResMut<Assets<AnimationGraph>>, model_effects::Making),
 ) {
     // Not followed (#6476): cUI_NetGranny's third orthographic draw (0x40FDA0) and network lobby
@@ -2819,7 +2820,7 @@ fn settle(
                 continue;
             };
             let material = bands.map_or(&material.0, |bands| &bands.0);
-            let Some(own) = materials.get(material).cloned() else {
+            let Some(mut own) = materials.get(material).cloned() else {
                 continue;
             };
             // A mesh over an effect waits for its textures, drawn as it is meanwhile.
@@ -2833,9 +2834,28 @@ fn settle(
                     .remove::<MeshMaterial3d<StandardMaterial>>()
                     .insert((MeshMaterial3d(own), Owned));
             } else {
+                // Plain glTF figure materials inherit `AlphaMode::Opaque`, whereas `cGranny::render`
+                // (`0x405C90`; docs/re/drawing.md, "The models") alpha-tests at `models::CUTOFF`
+                // and blends translucent texels with depth write; kind-9 `Bands` keeps `AlphaMode::Add`.
+                let extension = if bands.is_some() {
+                    model_effects::TwoLights::default()
+                } else {
+                    let Some(blended) =
+                        crate::models::semi_transparent(&own, &images, server.as_deref())
+                    else {
+                        continue;
+                    };
+                    if blended {
+                        own.alpha_mode = AlphaMode::Blend;
+                        model_effects::TwoLights::blended()
+                    } else {
+                        own.alpha_mode = AlphaMode::Mask(crate::models::CUTOFF);
+                        model_effects::TwoLights::default()
+                    }
+                };
                 let own = figure_materials.add(model_effects::FigureMaterial {
                     base: own,
-                    extension: model_effects::TwoLights::default(),
+                    extension,
                 });
                 shades.materials.push(Shaded::Plain(own.clone()));
                 commands

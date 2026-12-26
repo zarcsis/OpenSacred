@@ -68,11 +68,11 @@ const SHADER: &str = "embedded://opensacred_game/models.wesl";
 const PREPASS: &str = "embedded://opensacred_game/prepass.wesl";
 
 /// A model's place in its cell (`order.wesl`; docs/decisions/drawing.md, "Models among the
-/// sprites by cell depth"): after the statics of the cell's chain, which take the places from 0,
-/// short of the next cell of the diagonal, at 33.8. The model's own depth spreads it half a unit
-/// either way (`models.wesl`), over the places of a few cells of its diagonal, and far from the
-/// next diagonal's.
-pub(crate) const PLACE: f32 = 24.0;
+/// sprites by cell depth"): after the statics of the cell's chain, which take the places `0..=31`,
+/// short of `fx::LAST_PLACE` (33.0) and the next cell of the diagonal, at 33.8. The model's own
+/// depth spreads it half a unit either way (`models.wesl`), over the places of a few cells of its
+/// diagonal, and far from the next diagonal's.
+pub(crate) const PLACE: f32 = 32.0;
 
 /// The original's alpha test of a model's texels, which drops those of alpha 64 or less:
 /// `cGranny::render` (`0x405C90`) turns it on for every model, at the device's `ALPHAREF` 64 and
@@ -120,8 +120,8 @@ pub enum Pass {
     /// glow's colours under the texture's by its alpha, as the original's passes lay them.
     Effect,
     /// All of them added over the model's effect, which lies under them blended at half its
-    /// alpha (`model_effects`, the kind 8, #1850), in the objects' layer of the blended things,
-    /// their depth tested and not written: the original's effect pass and its main pass added
+    /// alpha (`model_effects`, the kind 8, #1850), drawn on `iso::UNTINTED` after the night's
+    /// pass, their depth tested and written: the original's effect pass and its main pass added
     /// (`ONE`, `ONE`) laid in one, its colour the effect's by its half alpha plus the texture's,
     /// over what lies behind by the rest (premultiplied).
     Hologram,
@@ -303,7 +303,10 @@ impl MaterialExtension for InOrder {
                 };
             }
         }
-        if (key.bind_group_data.fringe || key.bind_group_data.water || key.bind_group_data.vision)
+        if (key.bind_group_data.fringe
+            || key.bind_group_data.hologram
+            || key.bind_group_data.water
+            || key.bind_group_data.vision)
             && let Some(depth) = descriptor.depth_stencil.as_mut()
         {
             depth.depth_write_enabled = Some(true);
@@ -421,6 +424,22 @@ impl Anchors {
         }
     }
 
+    /// Reads the ambient share stored for `slot`, for tests.
+    #[cfg(test)]
+    pub(crate) fn light_of(&self, slot: u32) -> f32 {
+        self.lights[usize::try_from(slot).expect("slot fits in usize")].x
+    }
+
+    /// Allocates an anchor slot without running `ModelsPlugin`, for tests.
+    #[cfg(test)]
+    pub(crate) fn claim_slot(&mut self) -> u32 {
+        let slot = u32::try_from(self.anchors.len()).expect("slot fits in u32");
+        self.anchors.push(Vec4::ZERO);
+        self.floors.push(Vec4::ZERO);
+        self.lights.push(PLAIN_LIGHT);
+        slot
+    }
+
     /// The effects' lights as the shader takes them ([`Self::effect_lights`]).
     #[cfg(test)]
     pub(crate) fn effects(&self) -> &[Vec4] {
@@ -469,6 +488,12 @@ impl Ordered {
     /// The model's slot of the [`Anchors`], which the tags of the meshes at its place name.
     pub fn slot(&self) -> Option<u32> {
         self.0
+    }
+
+    /// Constructs an [`Ordered`] bound to `slot`, for tests.
+    #[cfg(test)]
+    pub(crate) fn with_slot(slot: u32) -> Self {
+        Self(Some(slot))
     }
 }
 
@@ -602,10 +627,10 @@ pub struct Pulse(pub Handle<Image>);
 #[derive(Component, Clone, Debug)]
 pub struct Bands(pub Handle<StandardMaterial>);
 
-/// A mesh of the kind 9's bands ([`Bands`]) while they show, drawn after the night's pass, which
-/// leaves it as it is, and its own render layers, which it takes again without them: the original
-/// draws the bands unlit and added in one white vertex colour, which no night's light darkens
-/// (`0x406576`, `0x406EDA`; docs/re/drawing.md, "The band by night", #3720).
+/// A mesh of the kind 9's bands ([`Bands`]) or kind 8's hologram ([`Pass::Hologram`]) while their
+/// effect shows, drawn after the night's pass on [`iso::UNTINTED`], and its own render layers,
+/// which it takes again when the effect hides at detail 0 (`0x406576`, `0x406EDA`, `0x406510`;
+/// docs/re/drawing.md, "The band by night", "The models' effects", #3720).
 #[derive(Component, Clone, Debug)]
 struct AfterNight(Option<RenderLayers>);
 
@@ -663,6 +688,42 @@ pub struct EffectMaterials(pub Vec<(AssetId<ModelMaterial>, u8)>);
 /// Whether some texels of `base` are translucent, of alpha under 1 and so drawn in two passes:
 /// those of its colour, or of its texture's image (`None` while the image loads; an image that
 /// failed to load has none).
+/// Whether `image` has any semi-transparent texel (`65..=254`) that needs blending in addition to
+/// `cGranny::render`'s (`0x405C90`) alpha test (`CUTOFF`): RGBA8 images inspect their alpha bytes,
+/// BC7 has none, and any other format or missing data is treated as blended.
+pub(crate) fn has_semi_transparent_texels(image: &Image) -> bool {
+    match (image.texture_descriptor.format, &image.data) {
+        (TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm, Some(data)) => data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|&[.., alpha]| (65..u8::MAX).contains(&alpha)),
+        (TextureFormat::Bc7RgbaUnormSrgb | TextureFormat::Bc7RgbaUnorm, _) => false,
+        _ => true,
+    }
+}
+
+/// Whether a glTF material `base` has any semi-transparent texels (`65..=254`), returning `None`
+/// while its base texture is still loading (`choice::settle`).
+pub(crate) fn semi_transparent(
+    base: &StandardMaterial,
+    images: &Assets<Image>,
+    server: Option<&AssetServer>,
+) -> Option<bool> {
+    if base.base_color.alpha() < 1.0 {
+        return Some(true);
+    }
+    let Some(texture) = &base.base_color_texture else {
+        return Some(false);
+    };
+    match images.get(texture) {
+        Some(image) => Some(has_semi_transparent_texels(image)),
+        None if server.is_some_and(|server| server.load_state(texture).is_loading()) => None,
+        None => Some(false),
+    }
+}
+
+/// Whether `base` has translucent texels (`alpha < 255`) in its colour or image.
 fn translucent(
     base: &StandardMaterial,
     images: &Assets<Image>,
@@ -1229,6 +1290,10 @@ pub fn convert(
             // Over its effect: one pass of every texel, opaque (#1834) or the hologram's (#1850);
             // the kind 9's bands in place of the first primitive, added (#1309).
             let over = if let Some(effect) = effect {
+                let is_hologram = effect.kind == crate::model_effects::HOLOGRAM;
+                if is_hologram {
+                    banded.push(entity);
+                }
                 let key = material.0.id();
                 let over = converted
                     .1
@@ -1236,7 +1301,7 @@ pub fn convert(
                     .copied()
                     .and_then(|id| materials.get_strong_handle(id))
                     .unwrap_or_else(|| {
-                        let pass = if effect.kind == crate::model_effects::HOLOGRAM {
+                        let pass = if is_hologram {
                             Pass::Hologram
                         } else {
                             Pass::Effect
@@ -1969,10 +2034,20 @@ mod tests {
             shader_constant(ORDER, "CHAIN"),
             shader_constant(ORDER, "ACROSS"),
         );
-        // The place: after a chain of 16 statics, short of the next cell of the diagonal, a
-        // cell's diagonal apart along the screen's right.
+        // The place: after a chain of 32 statics (`0..=31`), short of the next cell of the
+        // diagonal, a cell's diagonal apart along the screen's right.
         let next = across * iso::CELL * std::f32::consts::SQRT_2;
-        assert!(chain * 16.0 < chain * PLACE && chain * PLACE < next);
+        assert!(chain * 31.0 < chain * PLACE && chain * PLACE < next);
+        let cell = iso::ground(10.5, 10.5);
+        let next_cell = iso::ground(11.5, 9.5);
+        assert!(
+            statics::nearness([cell.x, 0.0, cell.z, 31.0])
+                < statics::nearness([cell.x, 0.0, cell.z, PLACE])
+        );
+        assert!(
+            statics::nearness([cell.x, 0.0, cell.z, PLACE])
+                < statics::nearness([next_cell.x, 0.0, next_cell.z, 0.0])
+        );
         // A model 80 units deep, half of it either way of its place, stays far from the places
         // of the next diagonal, a cell along the grid further back.
         let half = squeeze * 40.0;
@@ -2328,6 +2403,79 @@ mod tests {
         assert!(
             !block.contains("1.0 - over"),
             "Pass::Effect must not darken unlit effect/glow areas in night.wesl"
+        );
+    }
+
+    #[test]
+    fn hologram_pass_uses_untinted_render_layer_and_writes_depth() {
+        // docs/re/drawing.md, "The models' effects" (`0x406510`): kind-8 `Pass::Hologram` runs on
+        // `iso::UNTINTED` (avoiding `night.wesl` darkening its unlit effect and double-darkening
+        // its lit main pass) and enables depth write in `InOrder::specialize`.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<ModelMaterial>()
+            .init_asset::<ShaderBuffer>()
+            .init_resource::<Anchors>()
+            .init_resource::<Converted>()
+            .init_resource::<EffectMaterials>()
+            .add_systems(Update, convert);
+
+        let std_mat = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let tex = app
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .add(Image::default());
+        let slot = app.world_mut().resource_mut::<Anchors>().claim_slot();
+        let root = app
+            .world_mut()
+            .spawn((Ordered::with_slot(slot), Unplaced))
+            .id();
+        let mesh = app
+            .world_mut()
+            .spawn((
+                ChildOf(root),
+                Mesh3d::default(),
+                MeshMaterial3d(std_mat),
+                Effect {
+                    kind: crate::model_effects::HOLOGRAM,
+                    effect: tex,
+                    glow: None,
+                },
+            ))
+            .id();
+
+        app.update();
+        assert_eq!(
+            app.world().get::<RenderLayers>(mesh),
+            Some(&RenderLayers::layer(iso::UNTINTED))
+        );
+        let mat_handle = &app
+            .world()
+            .get::<MeshMaterial3d<ModelMaterial>>(mesh)
+            .expect("converted to ModelMaterial")
+            .0;
+        let mat = app
+            .world()
+            .resource::<Assets<ModelMaterial>>()
+            .get(mat_handle)
+            .expect("hologram material");
+        let key = InOrderKey::from(&mat.extension);
+        assert!(key.hologram);
+        assert!(!key.lit_opaque && !key.lit_blended);
+        let src = include_str!("models.rs");
+        let spec = src
+            .split("if (key.bind_group_data.fringe")
+            .nth(1)
+            .and_then(|s| s.split("depth_write_enabled = Some(true)").next())
+            .expect("depth_write_enabled block");
+        assert!(
+            spec.contains("key.bind_group_data.hologram"),
+            "Pass::Hologram must enable depth_write_enabled: {spec}"
         );
     }
 }

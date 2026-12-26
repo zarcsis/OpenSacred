@@ -53,9 +53,9 @@ fn slot_of(entity: Entity, roots: &Query<&Ordered>, children: &Query<&Children>)
 }
 
 /// Gives each model its light's ambient share: the pulse for the one under the cursor, else its
-/// plain share by its type's category (`0x631B59`–`0x631C51`, mirrored at `0x62FDE9`), a
-/// creature's by its mind, none for an object, a container's among them; the hero's 0.3, since
-/// heroes 1..=9 have category 3 (`items.pak +0x2E`).
+/// plain share by its type's category (`0x631B59`–`0x631C51`, mirrored at `0x62FDE9`), reading
+/// `ai::Mind`, dead corpses' `npcs::Stashed`, or `fliers::Flier`, and none for a non-creature
+/// object; the hero's 0.3, since heroes 1..=9 have category 3 (`items.pak +0x2E`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -65,7 +65,13 @@ fn shares(
     (time, tables): (Res<Time>, Option<Res<crate::drops::Tables>>),
     highlit: Res<Highlit>,
     (models, roots, children): (
-        Query<(&Ordered, Option<&Mind>, Has<crate::hero::Body>)>,
+        Query<(
+            &Ordered,
+            Option<&Mind>,
+            Option<&crate::npcs::Stashed>,
+            Option<&crate::fliers::Flier>,
+            Has<crate::hero::Body>,
+        )>,
         Query<&Ordered>,
         Query<&Children>,
     ),
@@ -74,7 +80,7 @@ fn shares(
         .0
         .and_then(|entity| slot_of(entity, &roots, &children));
     let pulse = share(time.elapsed().as_millis());
-    for (ordered, mind, is_hero) in &models {
+    for (ordered, mind, stashed, flier, is_hero) in &models {
         let Some(slot) = ordered.slot() else {
             continue;
         };
@@ -86,8 +92,11 @@ fn shares(
             anchors.light(slot, CREATURES_PLAIN);
             continue;
         }
-        let category = mind
+        let creature = mind
             .map(|mind| mind.thinks.creature)
+            .or_else(|| stashed.map(|stashed| stashed.mind.thinks.creature))
+            .or_else(|| flier.map(|flier| flier.kind));
+        let category = creature
             .zip(tables.as_deref())
             .map(|(creature, tables)| tables.category(creature));
         anchors.light(slot, plain(category));
@@ -124,5 +133,63 @@ mod tests {
         for other in [None, Some(2), Some(0x20), Some(4)] {
             assert_eq!(plain(other), 0.8);
         }
+    }
+
+    #[test]
+    fn corpses_and_fliers_keep_creature_ambient_share_without_mind() {
+        // docs/re/drawing.md, "The models' light" (`0x631B59`–`0x631C51`, `0x62FDE9`): ambient
+        // share `0.3` depends on `items.pak +0x2E == 3` regardless of alive/dead state, so dead
+        // corpses (`npcs::Stashed`) and weather crows/bats (`fliers::Flier`) stay at `0.3`.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<Anchors>()
+            .init_resource::<Highlit>()
+            .insert_resource(crate::drops::Tables::of_items(&[
+                (76, CREATURES, 0),
+                (513, CREATURES, 0),
+                (900, 4, 0),
+            ]))
+            .add_systems(Update, shares);
+
+        let (creature_slot, flier_slot, chest_slot) = {
+            let mut anchors = app.world_mut().resource_mut::<Anchors>();
+            (
+                anchors.claim_slot(),
+                anchors.claim_slot(),
+                anchors.claim_slot(),
+            )
+        };
+        let mind = Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        let creature = app
+            .world_mut()
+            .spawn((Ordered::with_slot(creature_slot), mind.clone()))
+            .id();
+        app.world_mut().spawn((
+            Ordered::with_slot(flier_slot),
+            crate::fliers::Flier::for_test(513),
+        ));
+        app.world_mut().spawn(Ordered::with_slot(chest_slot));
+
+        app.update();
+        let anchors = app.world().resource::<Anchors>();
+        assert_eq!(anchors.light_of(creature_slot), CREATURES_PLAIN);
+        assert_eq!(anchors.light_of(flier_slot), CREATURES_PLAIN);
+        assert_eq!(anchors.light_of(chest_slot), PLAIN);
+
+        // Creature dies: `Mind` is removed and moved into `npcs::Stashed`; share stays 0.3.
+        app.world_mut()
+            .entity_mut(creature)
+            .remove::<Mind>()
+            .insert(crate::npcs::Stashed {
+                mind,
+                way: crate::crowd::InTheWay::object(None),
+                lain: 0.0,
+            });
+        app.update();
+        assert_eq!(
+            app.world().resource::<Anchors>().light_of(creature_slot),
+            CREATURES_PLAIN
+        );
     }
 }
