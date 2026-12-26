@@ -648,6 +648,7 @@ pub(super) fn place_index(
     } else {
         plain_item(placement.creature.0)
     };
+    let item_level = super::entities::placement_level(placement, heights);
     // A quest's item lies to be picked up as a drop, its taking's function with it (#1256).
     if let Some(take) = &placement.quest {
         commands.entity(entity).insert((
@@ -659,6 +660,7 @@ pub(super) fn place_index(
             drops::Lying {
                 dropped: laid.clone(),
                 resting: true,
+                level: item_level,
             },
         ));
     }
@@ -678,6 +680,7 @@ pub(super) fn place_index(
                     ..laid.clone()
                 },
                 resting: true,
+                level: item_level,
             },
         ));
     }

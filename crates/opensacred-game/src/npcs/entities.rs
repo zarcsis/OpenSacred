@@ -35,6 +35,28 @@ pub(super) type HorseRows = [(u32, [u32; 7])];
 /// shadow, its clips, its walk and its place in the others' way. An object that has no model (an
 /// effect, a piece of the Pong, a summoning, an element of the forge, a dwarves' magic, a prison,
 /// a sound's loop) is spawned as its own component at its point instead.
+/// Resolves a placement's standing [`Level`] (`0x5FCCB0`, `0x5FCEE9`–`0x5FCF5E`;
+/// docs/re/movement.md, "Changing layers"): its requested building floor, or floor 1 when lifted
+/// off a building's mass (nibble 1 or 2) outside [`FX_NO_LIFT`].
+pub(super) fn placement_level(placement: &Placement, heights: &Heights) -> Level {
+    let (x, y) = placement.cell;
+    let floor = usize::try_from(placement.layer).ok().filter(|&f| f > 0);
+    let on_floor = match (i32::try_from(x), i32::try_from(y), floor) {
+        (Ok(cx), Ok(cy), Some(floor)) => heights.building_on_floor((cx, cy), floor),
+        _ => None,
+    };
+    let massed = match (i32::try_from(x), i32::try_from(y), placement.layer) {
+        (Ok(cx), Ok(cy), 0) if !FX_NO_LIFT.contains(&placement.creature.0) => {
+            heights.lifted_onto((cx, cy))
+        }
+        _ => None,
+    };
+    match (on_floor, floor) {
+        (Some(building), Some(floor)) => heights.floor_level(building, floor),
+        _ => massed,
+    }
+}
+
 pub(super) fn spawn(
     commands: &mut Commands,
     placement: &Placement,
@@ -68,10 +90,7 @@ pub(super) fn spawn(
         }
         _ => None,
     };
-    let level = match (on_floor, floor) {
-        (Some(building), Some(floor)) => heights.floor_level(building, floor),
-        _ => massed,
-    };
+    let level = placement_level(placement, heights);
     position.y = heights
         .standing(position.x, position.z, level)
         .unwrap_or(0.0);

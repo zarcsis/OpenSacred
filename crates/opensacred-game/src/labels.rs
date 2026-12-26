@@ -960,6 +960,7 @@ mod tests {
                         script: None,
                     },
                     resting: true,
+                    level: None,
                 },
                 GlobalTransform::from_xyz(50.0, 0.0, 0.0),
                 InheritedVisibility::HIDDEN,

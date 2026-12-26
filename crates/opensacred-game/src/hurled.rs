@@ -433,6 +433,7 @@ fn fly(
             Lying {
                 dropped: flight.item.clone(),
                 resting: true,
+                level: flight.level,
             },
             models::Sinks,
         ));

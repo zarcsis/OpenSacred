@@ -62,6 +62,10 @@ pub struct Tables {
     /// The types that glitter lying on the ground: their `items.pak` record's first word's bit
     /// 19, the byte `+0x02` bit 3 (`0x428460`; #1382, `glitter`).
     glittering: std::collections::HashSet<u32>,
+    /// The item slots that pass the element-stone predicate (`0x428680`,
+    /// [`opensacred_data::tables::Item::is_element_stone`]), routing into main quest items on
+    /// pick-up and passing every collect mode.
+    element_stones: std::collections::HashSet<u32>,
     /// Each weapon's record's parent (`Weapon.pak +0x24`) and each slot's effect of the second
     /// model renderer (`Item::model_effect`'s kind), by which an item's model draws its own glows
     /// (`own_glows`, #2091).
@@ -175,6 +179,7 @@ impl Tables {
             records: HashMap::new(),
             prices: HashMap::new(),
             glittering: std::collections::HashSet::new(),
+            element_stones: std::collections::HashSet::new(),
             parents: HashMap::new(),
             effects: HashMap::new(),
             requirements: HashMap::new(),
@@ -214,6 +219,13 @@ impl Tables {
         for &item in items {
             self.set_names.insert(item, 1);
         }
+        self
+    }
+
+    /// Marks each `item` as an element stone (`0x428680`), for other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_element_stones(mut self, stones: &[u32]) -> Self {
+        self.element_stones.extend(stones.iter().copied());
         self
     }
 
@@ -321,6 +333,11 @@ impl Tables {
         let glittering = items
             .iter()
             .filter(|item| item.subclass & GLITTERS != 0)
+            .map(|item| item.slot)
+            .collect();
+        let element_stones = items
+            .iter()
+            .filter(|item| item.is_element_stone())
             .map(|item| item.slot)
             .collect();
         let parents = weapons
@@ -484,6 +501,7 @@ impl Tables {
             weapon_lists,
             prices,
             glittering,
+            element_stones,
             parents,
             effects,
         })
@@ -505,6 +523,13 @@ impl Tables {
     pub fn glitters(&self, item: u32) -> bool {
         let slot = self.catalogue.slot(item).unwrap_or(item);
         self.glittering.contains(&item) || self.glittering.contains(&slot)
+    }
+
+    /// Whether an item of the type `item` is an element stone (`0x428680`), by its own or its
+    /// derived type's root `items.pak` record.
+    pub fn is_element_stone(&self, item: u32) -> bool {
+        let slot = self.catalogue.slot(item).unwrap_or(item);
+        self.element_stones.contains(&item) || self.element_stones.contains(&slot)
     }
 
     /// What the model of an item of the type `item` draws of its own
@@ -1008,11 +1033,16 @@ impl Survival {
     }
 }
 
-/// A drop: what it is, and whether it rests on the ground.
+/// A drop: what it is, whether it rests on the ground, and the layer it lies on (`+0x21` /
+/// `0x53A170`).
 #[derive(Component, Clone, Debug)]
 pub struct Lying {
+    /// The dropped item's data.
     pub dropped: Dropped,
+    /// Whether the drop's flight has come to rest.
     pub resting: bool,
+    /// The terrain or building-floor layer the drop lies on (`None` for ground).
+    pub level: Level,
 }
 
 /// A drop in flight, the level it flies on, whether it stays upright, and whether it is the
@@ -1337,18 +1367,28 @@ fn death(
 const DOLL: u32 = 3140;
 
 /// Throws the drops of a creature at `at`, on `level`: each its model, if it was converted, with
-/// its texture, at the throw's height and turn.
+/// its texture, at the throw's height and turn (`Flight::treasure` for a boss treasure's two keyed
+/// items, `Flight::thrown` for the rest).
 fn throw(
     commands: &mut Commands,
     assets: &AssetServer,
     tables: &Tables,
     dice: &mut Rng,
     (at, level): (Vec3, Level),
-    made: Vec<Dropped>,
+    made: Vec<drops::Thrown>,
 ) {
-    for dropped in made {
-        let flight = Flight::thrown(at.x, at.z, dice);
-        lay(commands, (assets, tables), (flight, level, false), dropped);
+    for thrown in made {
+        let flight = if thrown.treasure {
+            Flight::treasure(at.x, at.z, dice)
+        } else {
+            Flight::thrown(at.x, at.z, dice)
+        };
+        lay(
+            commands,
+            (assets, tables),
+            (flight, level, false),
+            thrown.dropped,
+        );
     }
 }
 
@@ -1385,6 +1425,13 @@ pub(crate) fn hero_forced(
         &mut dice.0,
     );
     let types = made.iter().map(|dropped| dropped.item).collect();
+    let made = made
+        .into_iter()
+        .map(|dropped| drops::Thrown {
+            dropped,
+            treasure: false,
+        })
+        .collect();
     throw(commands, assets, tables, &mut dice.0, (at, level), made);
     types
 }
@@ -1551,6 +1598,7 @@ fn jump(
             flight.at[2] - ground
         );
         lying.resting = false;
+        lying.level = level;
         commands
             .entity(item)
             .remove::<models::Sinks>()
@@ -1577,6 +1625,7 @@ fn lay(
     let lying = Lying {
         dropped,
         resting: false,
+        level,
     };
     let entity = put(commands, (assets, tables), transform, lying);
     commands.entity(entity).insert(Flying {
@@ -1690,9 +1739,18 @@ fn lay_again(
         let transform = Transform::from_translation(laid.at)
             .with_rotation(laid.turn)
             .with_scale(Vec3::splat(iso::MODEL_SCALE));
+        let level = match laid.flight {
+            Some((_, floor, _)) => heights
+                .as_deref()
+                .and_then(|heights| level_on(heights, laid.at, floor)),
+            None => heights
+                .as_deref()
+                .and_then(|heights| resting_level(heights, laid.at)),
+        };
         let lying = Lying {
             dropped: laid.dropped.clone(),
             resting: laid.flight.is_none(),
+            level,
         };
         let entity = put(&mut commands, (&assets, &tables), transform, lying);
         // Its name in the save's list, by which the save's orders find it (#3763).
@@ -1706,10 +1764,7 @@ fn lay_again(
                 .entity(entity)
                 .insert(crate::pickup::KeptUse(function.clone()));
         }
-        if let Some((flight, floor, marked)) = laid.flight {
-            let level = heights
-                .as_deref()
-                .and_then(|heights| level_on(heights, laid.at, floor));
+        if let Some((flight, _, marked)) = laid.flight {
             commands.entity(entity).insert(Flying {
                 flight,
                 level,
@@ -1734,6 +1789,22 @@ fn level_on(heights: &Heights, at: Vec3, floor: u8) -> Level {
         .and_then(|building| heights.floor_level(building, floor))
 }
 
+/// Recovers a resting drop's layer from its saved height `at.y` when it lies on a building cell:
+/// picks the building floor (or ground) whose standing height is closest to `at.y`.
+fn resting_level(heights: &Heights, at: Vec3) -> Level {
+    let cell = crate::paths::cell_of(at.x, at.z);
+    let building = heights.building_at(cell)?;
+    let floors = heights.floor_count(building);
+    std::iter::once(None)
+        .chain((1..=floors).filter_map(|floor| heights.floor_level(building, floor).map(Some)))
+        .filter_map(|level| {
+            let standing = heights.standing(at.x, at.z, level)?;
+            Some((level, (standing - at.y).abs()))
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .and_then(|(level, _)| level)
+}
+
 /// Drops `dropped` off the cursor at the centre of the cell `cell` on `level`
 /// (`cEngine::dropItem`, `0x611620`; docs/re/items.md, "On the ground"): it rises from 60 over
 /// the ground (`ground + 60`) on [`Flight::dropped`].
@@ -1753,8 +1824,8 @@ pub(crate) fn drop_at(
 }
 
 /// The line of the log of a creature's drops, a made item's sockets' kinds with it.
-fn listed(made: &[Dropped]) -> String {
-    made.iter()
+fn listed<'a>(made: impl IntoIterator<Item = &'a Dropped>) -> String {
+    made.into_iter()
         .map(|d| match d.kind {
             Kind::Gold => format!("gold {} x{}", d.item, d.amount),
             kind => {
@@ -1932,7 +2003,7 @@ fn dies(
             died.entity,
             mind.creature,
             health.level,
-            listed(&made)
+            listed(made.iter().map(|thrown| &thrown.dropped))
         );
     }
     // Only randomly rolled runes sound `DROPRUNE` (`0x559BF0` at `0x55A4BD`; #1167), never forced
@@ -1996,7 +2067,10 @@ fn piles_from_hits(
             &tables,
             &mut dice.0,
             (transform.translation, way.and_then(|way| way.level)),
-            vec![dropped],
+            vec![drops::Thrown {
+                dropped,
+                treasure: false,
+            }],
         );
     }
 }
@@ -2032,7 +2106,9 @@ fn fly(
                 .standing(x, y, level)
                 .map_or(0.0, |height| height / up(1.0))
         };
-        flying.flight.step(dt, ground);
+        flying.flight.step(dt, ground, |x, y| {
+            heights.walkable_on(crate::paths::cell_of(x, y), level)
+        });
         transform.translation = world(flying.flight.at);
         transform.rotation = if flying.upright {
             Quat::IDENTITY
@@ -2041,6 +2117,7 @@ fn fly(
         };
         if flying.flight.resting {
             lying.resting = true;
+            lying.level = level;
             if flying.marked
                 && let Some((the_hero, hero, body)) = heroes.iter().next()
                 && {
@@ -2066,6 +2143,7 @@ fn fly(
                     lying.dropped.item, at.x, at.z
                 );
                 transform.translation = hero.translation;
+                lying.level = body.level();
             }
             let at = transform.translation;
             debug!(
@@ -2231,7 +2309,10 @@ pub fn throw_item(
         &tables,
         &mut dice.0,
         request.at,
-        vec![dropped],
+        vec![drops::Thrown {
+            dropped,
+            treasure: false,
+        }],
     );
     Ok(line)
 }
@@ -2313,13 +2394,16 @@ fn make_nearest(
     );
     let mut made = Vec::new();
     for _ in 0..times.0 {
-        made.extend(drops::drops(
-            &death,
-            (&tables.rules, &tables.catalogue, &tables.templates),
-            &[],
-            &mut last.0,
-            &mut dice.0,
-        ));
+        made.extend(
+            drops::drops_with_random_runes(
+                &death,
+                (&tables.rules, &tables.catalogue, &tables.templates),
+                &[],
+                &mut last.0,
+                &mut dice.0,
+            )
+            .0,
+        );
     }
     let line = format!(
         "creature {} of level {} drops {} in {} deaths{}{}",
@@ -2328,7 +2412,7 @@ fn make_nearest(
         made.len(),
         times.0,
         if made.is_empty() { "" } else { ": " },
-        listed(&made)
+        listed(made.iter().map(|thrown| &thrown.dropped))
     );
     let level = way.and_then(|way| way.level);
     throw(
@@ -2389,6 +2473,7 @@ mod tests {
         let lying = |amount| Lying {
             dropped: drops::gold_pile(amount),
             resting: true,
+            level: None,
         };
         world.spawn((Transform::default(), lying(5)));
         world.spawn((Transform::default(), lying(9)));
@@ -2484,6 +2569,7 @@ mod tests {
             records: HashMap::from([(item, (word, 0, values))]),
             prices: HashMap::new(),
             glittering: std::collections::HashSet::new(),
+            element_stones: std::collections::HashSet::new(),
             parents: HashMap::new(),
             effects: HashMap::new(),
             requirements: HashMap::from([(item, bytes)]),
@@ -2637,6 +2723,7 @@ mod tests {
                 script: None,
             },
             resting: true,
+            level: None,
         };
         let near = nearest(
             Vec3::ZERO,
@@ -2757,6 +2844,7 @@ mod tests {
                     Lying {
                         dropped,
                         resting: false,
+                        level: None,
                     },
                     Transform::from_translation(item_pos),
                 ))
@@ -2957,6 +3045,7 @@ mod tests {
                 Lying {
                     dropped: drops::gold_pile(10),
                     resting: false,
+                    level: None,
                 },
                 Flying {
                     flight: existing,
