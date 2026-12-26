@@ -627,7 +627,10 @@ pub fn skill_effects(
             };
             let damage = ftol(100.0 * (1.0 + 0.01 * r).powf(1.5) + 0.5);
             let time = (1.0 + 0.01 * r) * effects.horse_time;
-            let share = ftol(curve(effects.riding, level) + 0.5);
+            // Mounted combat (`0x5796A0` at `0x57C549`–`0x57C634`) evaluates the riding curve at
+            // `level.min(255) + 1` (docs/decisions/horses.md, "Riding skill tooltip matches
+            // mounted combat attack multiplier").
+            let share = ftol(curve(effects.riding, level.min(255) + 1) + 0.5);
             vec![
                 EffectLine::Colon(text("UI_EFFECTIVE_UEBERREITEN"), effective.to_string()),
                 EffectLine::Colon(text("UI_SCHADEN_UEBERREITEN"), format!("{damage:+}%")),
@@ -672,5 +675,38 @@ pub fn skill_effects(
             ]
         }
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn riding_skill_tooltip_attack_multiplier_uses_level_plus_one_capped_at_255() {
+        let mut rules = Rules::default();
+        let share = |rules: &Rules, level| {
+            skill_effects(22, level, 10, false, rules)
+                .into_iter()
+                .find_map(|line| match line {
+                    EffectLine::Colon(key, value) if key == "1166" => Some(value),
+                    _ => None,
+                })
+                .expect("riding tooltip line 1166")
+        };
+        assert_eq!(share(&rules, 1), "69%");
+        assert_eq!(share(&rules, 8), "81%");
+        assert_eq!(
+            skill_effects(22, 30, 10, false, &rules),
+            vec![
+                EffectLine::Colon("UI_EFFECTIVE_UEBERREITEN".into(), "13".into()),
+                EffectLine::Colon("UI_SCHADEN_UEBERREITEN".into(), "+136%".into()),
+                EffectLine::Colon("UI_DAUER_UEBERREITEN".into(), "12.3s".into()),
+                EffectLine::Colon("1166".into(), "100%".into()),
+            ]
+        );
+        // Verify the `level.min(255)` cap matches `combat_with` (`0x57C549`).
+        rules.effects.riding = [0.0, 500.0, 1_000.0];
+        assert_eq!(share(&rules, 255), share(&rules, 300));
     }
 }
