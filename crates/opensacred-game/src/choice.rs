@@ -2800,7 +2800,11 @@ fn settle(
         ResMut<Assets<model_effects::FigureMaterial>>,
     ),
     (images, server): (Res<Assets<Image>>, Option<Res<AssetServer>>),
-    (mut graphs, mut making): (ResMut<Assets<AnimationGraph>>, model_effects::Making),
+    (mut graphs, mut making, mut effect_materials): (
+        ResMut<Assets<AnimationGraph>>,
+        model_effects::Making,
+        Option<ResMut<model_effects::Materials>>,
+    ),
 ) {
     // Not followed (#6476): cUI_NetGranny's third orthographic draw (0x40FDA0) and network lobby
     // figure makers (0x6FCDA0, 0x705920; docs/re/drawing.md, "The models' light").
@@ -2857,6 +2861,11 @@ fn settle(
                     base: own,
                     extension,
                 });
+                if bands.is_some()
+                    && let Some(effects) = effect_materials.as_deref_mut()
+                {
+                    effects.track_figure_band(own.id());
+                }
                 shades.materials.push(Shaded::Plain(own.clone()));
                 commands
                     .entity(entity)

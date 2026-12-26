@@ -46,6 +46,9 @@ pub enum Layer {
     LiquidBeds,
     /// The liquids' surfaces (`0x62DD00`).
     Liquids,
+    /// Footprints and water ripples (`0x62FF60`, `0x639B50`; docs/re/drawing.md, "The rows",
+    /// "The footprints"): drawn after liquid surfaces and before list 0.
+    Footprints,
     /// The sprites of list 0.
     Underlays,
     /// The statics' shadows of list 1 (`0x631EB0`).
@@ -84,16 +87,17 @@ impl Layer {
             Layer::UnderLiquids => -2.0,
             Layer::LiquidBeds => -1.0,
             Layer::Liquids => 0.0,
-            Layer::Underlays => 1.0,
-            Layer::StaticShadows => 2.0,
-            Layer::LateUnderlayShadows => 3.0,
-            Layer::LateUnderlays => 4.0,
-            Layer::Rings => 5.0,
-            Layer::Shadows => 6.0,
-            Layer::Objects => 7.0,
-            Layer::Glows => 8.0,
-            Layer::OverlayShadows => 9.0,
-            Layer::Overlays => 10.0,
+            Layer::Footprints => 1.0,
+            Layer::Underlays => 2.0,
+            Layer::StaticShadows => 3.0,
+            Layer::LateUnderlayShadows => 4.0,
+            Layer::LateUnderlays => 5.0,
+            Layer::Rings => 6.0,
+            Layer::Shadows => 7.0,
+            Layer::Objects => 8.0,
+            Layer::Glows => 9.0,
+            Layer::OverlayShadows => 10.0,
+            Layer::Overlays => 11.0,
         }
     }
 }
@@ -229,6 +233,7 @@ mod tests {
             Layer::UnderLiquids,
             Layer::LiquidBeds,
             Layer::Liquids,
+            Layer::Footprints,
             Layer::Underlays,
             Layer::StaticShadows,
             Layer::LateUnderlayShadows,

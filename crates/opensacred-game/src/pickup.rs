@@ -892,11 +892,7 @@ fn walk_level(
     }
     let anchor = heights.building_at(cell)?;
     let state = buildings.map_or(0, |b| b.state(anchor));
-    let floor = if state == 0 {
-        0
-    } else {
-        crate::buildings::layer(state)
-    };
+    let floor = crate::buildings::layer(state);
     usize::try_from(floor)
         .ok()
         .filter(|&f| f > 0)

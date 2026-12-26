@@ -1342,10 +1342,11 @@ pub fn spawn(
 }
 
 /// The rotation that turns a model facing +X in its bind pose, as `SERAPHIM.GRN` does (docs/02
-/// §4.5), toward `direction` on the ground.
+/// §4.5), toward `direction` on the ground; a zero vector turns it to face screen right (0°,
+/// `+FRAC_PI_4`, `0x44DBF0`; docs/re/drawing.md, "The models' turn").
 pub fn facing(direction: Vec3) -> Quat {
     if direction.xz().length_squared() < f32::EPSILON {
-        return Quat::from_rotation_y(-FRAC_PI_4);
+        return Quat::from_rotation_y(FRAC_PI_4);
     }
     Quat::from_rotation_y((-direction.z).atan2(direction.x))
 }
@@ -4602,6 +4603,19 @@ mod tests {
         assert!(
             (played_speed - 1.5).abs() < 1e-5,
             "expected 1.25 * 1.2 = 1.5, got {played_speed}"
+        );
+    }
+
+    #[test]
+    fn facing_zero_vector_turns_to_screen_right() {
+        // docs/re/drawing.md, "The models' turn" (`0x44DBF0`): a zero-length vector turns a model
+        // to face screen right (0°, `+FRAC_PI_4`).
+        let zero = facing(Vec3::ZERO);
+        let right = facing(crate::npcs::heading(0.0));
+        assert!(zero.abs_diff_eq(right, 1e-5), "{zero:?} vs {right:?}");
+        assert!(
+            zero.abs_diff_eq(Quat::from_rotation_y(FRAC_PI_4), 1e-5),
+            "{zero:?}"
         );
     }
 }

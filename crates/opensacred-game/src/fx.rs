@@ -1315,8 +1315,8 @@ impl Orders<'_, '_> {
         Some(InOrder::in_list_0(position, self.looked()?))
     }
 
-    /// Translation along the line of sight that adjusts a stationary list-0 mesh built with
-    /// [`InOrder::in_list_0_local`] at `origin` for the current camera position.
+    /// Translation along the line of sight that adjusts a stationary footprint mesh built with
+    /// [`InOrder::in_footprints_local`] at `origin` for the current camera position.
     pub(crate) fn list_0_shift(&self, origin: Vec3) -> Option<Vec3> {
         Some(InOrder::list_0_shift(origin, self.looked()?))
     }
@@ -1392,7 +1392,30 @@ const LAST_PLACE: f32 = 33.0;
 const _: () = assert!(32.0 < LAST_PLACE && crate::models::PLACE < LAST_PLACE);
 const _: () = assert!(CHAIN * LAST_PLACE < ACROSS * iso::CELL * std::f32::consts::SQRT_2);
 
+/// How far back along the line of sight footprints lie (`0x62FF60`, `0x639B50`; docs/re/
+/// drawing.md, "The rows", "The footprints"): strictly in front of the liquids' surfaces
+/// (`liquids::BACK`) and strictly behind every static of list 0 (`statics::LIST_0_BACK`).
+pub(crate) const FOOTPRINTS_BACK: f32 = 4_200.0;
+const _: () = assert!(
+    crate::statics::LIST_0_BACK < FOOTPRINTS_BACK && FOOTPRINTS_BACK < crate::liquids::BACK
+);
+
 impl InOrder {
+    /// The order of a footprint on the ground at `position`, the camera looking at `looked`
+    /// (`0x62FF60`, `0x639B50`; docs/re/drawing.md, "The footprints"): over liquids and before
+    /// list 0.
+    pub(crate) fn in_footprints(position: Vec3, looked: Vec3) -> Self {
+        let place = crate::models::place_of(position);
+        let anchor = Vec4::new(place.x, 0.0, place.z, 0.0);
+        Self::of(anchor, FOOTPRINTS_BACK, anchor.xyz(), looked, 0.0)
+    }
+
+    /// Static footprint order anchored at `position` with `looked = position`, paired with
+    /// [`Self::list_0_shift`] so stationary footprint meshes are built once.
+    pub(crate) fn in_footprints_local(position: Vec3) -> Self {
+        Self::in_footprints(position, position)
+    }
+
     /// The order of an FX object of list 0 on the ground at `position`, the camera looking at
     /// `looked` ([`Orders::in_list_0`]).
     pub(crate) fn in_list_0(position: Vec3, looked: Vec3) -> Self {
@@ -1407,14 +1430,8 @@ impl InOrder {
         )
     }
 
-    /// Static list-0 order anchored at `position` with `looked = position`, paired with
-    /// [`Self::list_0_shift`] so stationary list-0 meshes (such as footprints) are built once.
-    pub(crate) fn in_list_0_local(position: Vec3) -> Self {
-        Self::in_list_0(position, position)
-    }
-
-    /// View-dependent shift along the line of sight matching [`Self::in_list_0`] at `looked`
-    /// when added to vertices built with [`Self::in_list_0_local`] at `origin`.
+    /// View-dependent shift along the line of sight matching [`Self::in_footprints`] at `looked`
+    /// when added to vertices built with [`Self::in_footprints_local`] at `origin`.
     pub(crate) fn list_0_shift(origin: Vec3, looked: Vec3) -> Vec3 {
         iso::forward() * (ACROSS * (looked - origin).dot(iso::right()))
     }

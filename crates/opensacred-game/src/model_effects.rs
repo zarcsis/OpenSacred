@@ -494,6 +494,7 @@ const SPEED_UP: f32 = 1.3;
 #[derive(Resource, Default)]
 pub struct Materials {
     running_bands: HashMap<(AssetId<StandardMaterial>, String), AssetId<StandardMaterial>>,
+    figure_bands: Vec<AssetId<FigureMaterial>>,
     textures: HashMap<String, AssetId<Image>>,
 }
 
@@ -563,6 +564,13 @@ impl Materials {
         self.running_bands.insert(key, handle.id());
         Some(handle)
     }
+
+    /// Registers a hero-choice [`FigureMaterial`] cloned from a kind-9 running-bands pass so
+    /// [`run`] animates its `uv_transform` by real time (`0x6F1B30`, `0x4068B9`;
+    /// docs/re/drawing.md, "The models' effects").
+    pub fn track_figure_band(&mut self, id: AssetId<FigureMaterial>) {
+        self.figure_bands.push(id);
+    }
 }
 
 /// Whether `mesh` is its model's first primitive, the first rendering state that the kind 9
@@ -627,8 +635,11 @@ fn run(
         Res<crate::models::Converted>,
         ResMut<EffectMaterials>,
     ),
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut models: ResMut<Assets<crate::models::ModelMaterial>>,
+    (mut materials, mut models): (
+        ResMut<Assets<StandardMaterial>>,
+        ResMut<Assets<crate::models::ModelMaterial>>,
+    ),
+    mut figures: ResMut<Assets<FigureMaterial>>,
     (mut apart, mut aparts, mut dice): (
         ResMut<Apart>,
         ResMut<Assets<ApartMaterial>>,
@@ -693,7 +704,7 @@ fn run(
         }
         true
     });
-    if effects.running_bands.is_empty() {
+    if effects.running_bands.is_empty() && effects.figure_bands.is_empty() {
         return;
     }
     let offset = Affine2::from_translation(running_bands(t));
@@ -711,6 +722,17 @@ fn run(
                 .get(model)
                 .is_some_and(|current| current.base.uv_transform != offset)
             && let Some(mut material) = models.get_mut(model)
+        {
+            material.base.uv_transform = offset;
+        }
+        true
+    });
+    effects.figure_bands.retain(|&id| {
+        let Some(current) = figures.get(id) else {
+            return false;
+        };
+        if current.base.uv_transform != offset
+            && let Some(mut material) = figures.get_mut(id)
         {
             material.base.uv_transform = offset;
         }
@@ -1027,5 +1049,55 @@ mod tests {
             (ui_c - c).abs() < 1.0 / 255.0,
             "expected straight sRGB {c}, got {ui_c}"
         );
+    }
+
+    #[test]
+    fn run_animates_kind_9_running_bands_on_figure_materials() {
+        use std::time::Duration;
+
+        use bevy::asset::AssetApp;
+
+        // docs/re/drawing.md, "The models' effects" (`0x6F1B30`, `0x4068B9`): hero choice figures
+        // animate kind-9 running bands by real time `t` on their `FigureMaterial`.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<crate::models::ModelMaterial>()
+            .init_asset::<ApartMaterial>()
+            .init_asset::<FigureMaterial>()
+            .init_resource::<Materials>()
+            .init_resource::<crate::models::Converted>()
+            .init_resource::<EffectMaterials>()
+            .init_resource::<Apart>()
+            .add_systems(Update, run);
+
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<FigureMaterial>>()
+            .add(FigureMaterial {
+                base: StandardMaterial {
+                    alpha_mode: AlphaMode::Add,
+                    ..default()
+                },
+                extension: TwoLights::default(),
+            });
+        app.world_mut()
+            .resource_mut::<Materials>()
+            .track_figure_band(handle.id());
+
+        app.world_mut()
+            .resource_mut::<Time<bevy::time::Real>>()
+            .advance_by(Duration::from_millis(256));
+        app.update();
+
+        let actual = app
+            .world()
+            .resource::<Assets<FigureMaterial>>()
+            .get(&handle)
+            .expect("FigureMaterial")
+            .base
+            .uv_transform;
+        assert_eq!(actual, Affine2::from_translation(running_bands(256)));
     }
 }
