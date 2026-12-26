@@ -1187,7 +1187,7 @@ fn times(length: f32, step: f32) -> u16 {
 /// `M` shows and hides the map, the bar's map button (`UI_TB_MAP`) shows it, and its close button
 /// and Esc hide it; its show pauses the game and hides the inventory and the book, its hide goes
 /// on.
-fn toggle(
+pub(crate) fn toggle(
     mut keys: crate::controls::KeysMut,
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),

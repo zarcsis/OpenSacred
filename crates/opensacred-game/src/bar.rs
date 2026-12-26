@@ -421,6 +421,18 @@ impl UiImages {
         self.files.get(name).map(String::as_str)
     }
 
+    /// A `UiImages` holding only the named texture files, for tests.
+    #[cfg(test)]
+    pub(crate) fn test_files(files: &[(&str, &str)]) -> Self {
+        Self {
+            files: files
+                .iter()
+                .map(|&(name, file)| (name.to_owned(), file.to_owned()))
+                .collect(),
+            ..Self::default()
+        }
+    }
+
     /// The image `index`: its texture's file and its part in it, its left, top, width and height
     /// in whole pixels.
     pub(crate) fn pixels(&self, index: u32) -> Option<(&str, [u16; 4])> {

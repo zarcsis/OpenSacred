@@ -295,8 +295,17 @@ pub(crate) fn script_records(
             .as_deref()
             .is_some_and(|items| items.category(item) == KEY)
         {
-            bevy::log::info!("npcs: the scripts give the key {item} to the hero's keys");
-            npcs.taken.insert(index);
+            if pack
+                .as_deref()
+                .is_some_and(|pack| pack.grid.first_fit(size).is_some())
+            {
+                bevy::log::info!("npcs: the scripts give the key {item} to the hero's keys");
+                npcs.taken.insert(index);
+            } else {
+                bevy::log::info!(
+                    "npcs: no room in the hero's backpack for key {item}, which lies where its record put it"
+                );
+            }
         } else if pack
             .as_deref_mut()
             .is_some_and(|pack| pack.give_marked(dropped, size, uses))
@@ -1883,5 +1892,125 @@ mod tests {
             app.world().get::<Transform>(npc).unwrap().translation,
             dungeon_at
         );
+    }
+
+    #[test]
+    fn script_records_checks_backpack_room_before_consuming_key() {
+        let filler = || opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item: 5171,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let run_case = |pack: crate::pickup::Pack| {
+            let mut npcs = Npcs::bare(&[]);
+            npcs.makers.items.insert(
+                9014,
+                opensacred_data::tables::Item {
+                    slot: 9014,
+                    kind: 34,
+                    class: 1,
+                    subclass: 8,
+                    name: "key.grn".into(),
+                    texture: 0,
+                    sprite: 0,
+                    byte_03: 0,
+                    words_08: [0; 2],
+                    words_14: [0, 0, 0, 0, 0, 0, u32::from(KEY) << 16, 0],
+                    bytes_34: [0; 3],
+                    byte_57: 0,
+                    words_58: [0; 10],
+                },
+            );
+            npcs.makers
+                .models
+                .insert("KEY.GRN".to_owned(), "models/key.glb".to_owned());
+
+            let mut app = App::new();
+            app.add_plugins(bevy::prelude::MinimalPlugins)
+                .insert_resource(npcs)
+                .insert_resource(Heights::default())
+                .insert_resource(Streamer::empty(std::sync::Arc::new(
+                    crate::sectors::Shared {
+                        assets: std::path::PathBuf::new(),
+                        world: opensacred_data::world::World {
+                            sectors: Vec::new(),
+                            sheets: Vec::new(),
+                            atlases: Vec::new(),
+                            assembled_from: Vec::new(),
+                        },
+                        sprites: opensacred_data::world::Sprites {
+                            sprites: Vec::new(),
+                        },
+                        tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                        shadows: None,
+                    },
+                )))
+                .insert_resource(crate::drops::Tables::of_items(&[(9014, KEY, 0)]))
+                .insert_resource(pack)
+                .init_resource::<AreaChanges>()
+                .init_resource::<Morphs>()
+                .init_resource::<ScriptAttacks>()
+                .init_resource::<crate::creature_casts::PendingCasts>()
+                .init_resource::<fight::Experience>()
+                .init_resource::<crate::scripts::WorldRecords>()
+                .init_resource::<WorldTick>()
+                .add_message::<crate::scripts::ScriptLine>()
+                .add_message::<crate::pickup::Taken>()
+                .add_message::<sfx::Play>()
+                .add_systems(Update, script_records);
+
+            app.world_mut()
+                .resource_mut::<crate::scripts::WorldRecords>()
+                .0 = vec![Record {
+                kind: CREATE_OBJ,
+                body: Body::Operands(vec![
+                    Operand {
+                        tag: 0x01,
+                        value: Value::Str("quest_key".into()),
+                    },
+                    Operand {
+                        tag: 0x02,
+                        value: Value::I32(9014),
+                    },
+                    Operand {
+                        tag: 0x04,
+                        value: Value::I32x3([10, 10, 0]),
+                    },
+                    Operand {
+                        tag: TO_PACK,
+                        value: Value::Marker,
+                    },
+                ]),
+            }];
+            app.update();
+            let taken = app.world().resource::<Npcs>().taken.contains(&0);
+            let grid_len = app
+                .world()
+                .resource::<crate::pickup::Pack>()
+                .grid
+                .items
+                .len();
+            (taken, grid_len)
+        };
+
+        // Full backpack: key is NOT consumed into `npcs.taken` (stays in world).
+        let mut full = crate::pickup::Pack::default();
+        while full.take(filler(), (1, 1)) {}
+        let full_count = full.grid.items.len();
+        assert_eq!(run_case(full), (false, full_count));
+
+        // Backpack with a free 1×1 cell: key IS consumed into `npcs.taken` without occupying a
+        // grid cell.
+        let mut spare = crate::pickup::Pack::default();
+        assert!(spare.take(filler(), (1, 1)));
+        assert_eq!(run_case(spare), (true, 1));
     }
 }
