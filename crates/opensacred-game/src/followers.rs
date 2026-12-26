@@ -1176,12 +1176,22 @@ fn flight(
     Walk::run(Vec3::new(to.x, here.y, to.y), level, run).onto(onto)
 }
 
+/// Distance beyond which a mounted follower's horse starts walking to its master (`0x4F4770`;
+/// docs/re/horses.md, "The control and the gait").
+const MOUNTED_FOLLOWS_FROM: f32 = 270.0;
+
+/// Distance within which a mounted follower's horse stops when following its master (`0x4F4770`;
+/// docs/re/horses.md, "The control and the gait").
+const MOUNTED_ARRIVES: f32 = 200.0;
+
 /// Each follower that does not fight keeps by its master, at every tick of the world, as the
 /// rules decide (`opensacred_rules::minds::keeps`, `on_the_way`, `Mind::helps`), its home kept:
 /// it is sent at a creature that comes at the master within 350 (600 at range), else, standing while the master attacks, at the second of the hero's hostiles near the
 /// master or at the master's target; else it is put near the master from farther than 1,500,
 /// walks or runs to it from farther than 240 as the master goes, and steps off from nearer than
-/// 150, on its way heading for the master again from farther than 270 and stopping within 170.
+/// 150, on its way heading for the master again from farther than 270 and stopping within 170;
+/// a mounted follower's horse walks to its master once farther than [`MOUNTED_FOLLOWS_FROM`], to
+/// within [`MOUNTED_ARRIVES`], at the master's gait (`0x4F4770`).
 #[expect(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -1215,7 +1225,10 @@ fn keep(
             &mut Mind,
             &mut Follower,
             Option<&Walk>,
-            Has<crate::creature_casts::Casting>,
+            (
+                Has<crate::creature_casts::Casting>,
+                Option<&crate::riding::Seat>,
+            ),
         ),
         (Without<Body>, Without<Dies>),
     >,
@@ -1235,7 +1248,7 @@ fn keep(
     let mut listed: Vec<Alerted> = followers
         .iter()
         .map(
-            |(entity, transform, _, mind, follower, walk, casting)| Alerted {
+            |(entity, transform, _, mind, follower, walk, (casting, _))| Alerted {
                 entity,
                 master: follower.master,
                 at: transform.translation,
@@ -1265,7 +1278,7 @@ fn keep(
                 .is_some_and(|((_, _, _, mind, ..), (_, _, comer))| mind.hates(comer))
         },
     );
-    for (entity, transform, way, mut mind, mut follower, walk, casting) in &mut followers {
+    for (entity, transform, way, mut mind, mut follower, walk, (casting, seat)) in &mut followers {
         let Ok((master_at, body, attack, making, playing, wounds)) = masters.get(follower.master)
         else {
             continue;
@@ -1396,12 +1409,49 @@ fn keep(
         }
         // At the master's gait, its last step's as it stands, and a run before its first
         // (`0x4F6100`). Its walk stops within `minds::ARRIVES` (170) of its master on the
-        // master's floor (`+0x160 == +0x24`, `0x4F4770`, `0x5987E8`).
-        // Not followed (#6555): a mounted follower's horse walks to its master once farther than 270, to within 200, at the master's gait (`0x4F4770`).
+        // master's floor (`+0x160 == +0x24`, `0x4F4770`, `0x5987E8`), or for a mounted follower
+        // once farther than [`MOUNTED_FOLLOWS_FROM`] (270) to within [`MOUNTED_ARRIVES`] (200)
+        // (`0x4F4770`; docs/re/horses.md, "The control and the gait").
         let runs = body.gait() != Some(Gait::Walk);
         let master_entity = follower.master;
         let master_level = body.level();
         let same_floor = way.level == master_level;
+        let mounted = seat.and_then(crate::riding::Seat::ridden).is_some();
+        if mounted {
+            let d = (master - here).xz().length();
+            let to_master_mounted = || {
+                let walk = if runs {
+                    Walk::run(master, way.level, mind.run)
+                } else {
+                    Walk::to(master, way.level, mind.speed)
+                };
+                walk.onto(master_level)
+                    .within(MOUNTED_ARRIVES)
+                    .tracking(master_entity)
+            };
+            let nearest_hostile = (!nearest.hostiles.is_empty()).then_some(nearest.distance);
+            let reaims = !follower.escorted || minds::escort_reaimed(nearest_hostile);
+            if minds::keeps(spot(here), spot(master)) == Keeps::PutNear {
+                if follower.escorted && mind.is_child() {
+                    mind.partner_far(d, &mut dice.0);
+                } else {
+                    put_near(&mut commands);
+                }
+            } else if walk.is_some() {
+                if d <= MOUNTED_ARRIVES && same_floor {
+                    commands.entity(entity).remove::<Walk>();
+                } else if (d > MOUNTED_FOLLOWS_FROM || !same_floor) && reaims {
+                    commands.entity(entity).insert(to_master_mounted());
+                }
+            } else if d > MOUNTED_FOLLOWS_FROM || !same_floor {
+                debug!(
+                    "followers: mounted {entity} walks to {} from {d:.0}",
+                    follower.master
+                );
+                commands.entity(entity).insert(to_master_mounted());
+            }
+            continue;
+        }
         let to_master = || {
             let walk = if runs {
                 Walk::run(master, way.level, mind.run)
@@ -3240,5 +3290,68 @@ mod tests {
             0,
             "sudden death spawned knockout butterflies for {sudden}"
         );
+    }
+
+    #[test]
+    fn mounted_follower_walks_to_master_past_270_to_within_200_at_masters_gait() {
+        // docs/re/horses.md, "The control and the gait" (`0x4F4770`): a mounted follower's horse
+        // follows its master once farther than 270, stopping within 200, at the master's gait.
+        let run_case = |distance: f32, walk_gait: bool, already_walking: bool| -> Option<bool> {
+            let mut app = App::new();
+            app.add_plugins(bevy::prelude::MinimalPlugins)
+                .insert_resource(Dice(Rng::of(0, 0, 1)))
+                .insert_resource(Heights::default())
+                .init_resource::<Nearest>()
+                .init_resource::<List>()
+                .add_systems(Update, keep);
+            let body = if walk_gait {
+                Body::stood_after(Gait::Walk)
+            } else {
+                Body::stood_after(Gait::Run)
+            };
+            let hero = app
+                .world_mut()
+                .spawn((Transform::from_translation(Vec3::ZERO), body))
+                .id();
+            let horse = app
+                .world_mut()
+                .spawn(Transform::from_xyz(distance, 0.0, 0.0))
+                .id();
+            let mut cmd = app.world_mut().spawn((
+                Mind::new(
+                    Vec3::new(distance, 0.0, 0.0),
+                    0,
+                    (false, false),
+                    None,
+                    [110.0, 220.0],
+                    (256, 2),
+                ),
+                Follower::of(hero),
+                Transform::from_xyz(distance, 0.0, 0.0),
+                InTheWay::of(0, 0, None),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [110.0, 220.0],
+                    offset: Vec3::ZERO,
+                },
+            ));
+            if already_walking {
+                cmd.insert(Walk::run(Vec3::ZERO, None, 220.0).within(MOUNTED_ARRIVES));
+            }
+            let follower = cmd.id();
+            app.update();
+            app.world().get::<Walk>(follower).map(Walk::runs)
+        };
+
+        // At 260 (<= 270): stands still, does not start walking.
+        assert_eq!(run_case(260.0, false, false), None);
+        // At 280 (> 270), master running: starts running walk.
+        assert_eq!(run_case(280.0, false, false), Some(true));
+        // At 280 (> 270), master walking: walks at master's walk gait.
+        assert_eq!(run_case(280.0, true, false), Some(false));
+        // Walking at 195 (<= 200): stops on arrival within 200.
+        assert_eq!(run_case(195.0, false, true), None);
+        // Walking at 220 (> 200, <= 270): continues walking until within 200.
+        assert!(run_case(220.0, false, true).is_some());
     }
 }

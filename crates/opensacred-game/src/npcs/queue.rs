@@ -798,7 +798,11 @@ fn sync_teleported_party(
 pub(super) fn take_steps(
     mut commands: Commands,
     tick: Res<WorldTick>,
-    (heights, real): (Res<Heights>, Res<Time<bevy::time::Real>>),
+    (heights, real, dungeons): (
+        Res<Heights>,
+        Res<Time<bevy::time::Real>>,
+        Option<Res<crate::daynight::Dungeons>>,
+    ),
     (mut due, mut sounds, mut made, mut states, mut particles): (
         Option<ResMut<crate::scripts::Due>>,
         MessageWriter<sfx::Play>,
@@ -842,7 +846,12 @@ pub(super) fn take_steps(
                     Has<crate::creature_arts::Makes>,
                 ),
             ),
-            (Option<&mut Stashed>, Has<Dies>),
+            (
+                Option<&mut Stashed>,
+                Has<Dies>,
+                Has<crate::riding::OwnHorse>,
+                Option<&crate::riding::Ridden>,
+            ),
         ),
         (Without<hero::Body>, Without<crate::sectors::OffTimer>),
     >,
@@ -867,7 +876,7 @@ pub(super) fn take_steps(
         layered,
         mut walk,
         (clip, plays, striking, phasing, (ordered, casting, makes)),
-        (mut stashed, dead),
+        (mut stashed, dead, own_horse, ridden),
     ) in &mut creatures
     {
         let walking = walk.is_some();
@@ -931,30 +940,44 @@ pub(super) fn take_steps(
                 level,
                 heading: turn,
             }) => {
-                // Not followed (#6558): script `Teleport` refuses dungeon cells for a creature whose `+0x1EC` or `+0x570` names a player (`0x4921BE`–`0x49225B`).
-                let mut at = to;
-                if let Some(y) = heights.standing(at.x, at.z, level) {
-                    at.y = y;
+                // `0x4921BE`–`0x49225B` (docs/re/horses.md, "Saves, loads and teleports"):
+                // script `Teleport` refuses dungeon cells for a player-owned or hero-ridden horse.
+                let player_horse =
+                    own_horse || ridden.is_some_and(|ridden| heroes.contains(ridden.rider));
+                if player_horse
+                    && dungeons
+                        .as_deref()
+                        .is_some_and(|dungeons| dungeons.holds(to.x, to.z))
+                {
+                    bevy::log::info!(
+                        "npcs: queued Teleport of {entity} refused: dungeon cell for player horse"
+                    );
+                    true
+                } else {
+                    let mut at = to;
+                    if let Some(y) = heights.standing(at.x, at.z, level) {
+                        at.y = y;
+                    }
+                    transform.translation = at;
+                    if let Some(degrees) = turn {
+                        transform.rotation = hero::facing(heading(f32::from(degrees)));
+                    }
+                    if let Some(mut way) = way {
+                        way.level = level;
+                    } else if let Some(stashed) = stashed.as_deref_mut() {
+                        stashed.way.level = level;
+                    }
+                    if let Some(mut layered) = layered {
+                        *layered = buildings::Layered::at(&heights, at.x, at.z, level);
+                    }
+                    let facing = transform.rotation;
+                    commands.queue(move |world: &mut bevy::prelude::World| {
+                        sync_teleported_party(world, entity, at, facing, level);
+                    });
+                    // Its next step tested (`0x492267`).
+                    commands.entity(entity).remove::<Walk>().insert(JustPlaced);
+                    true
                 }
-                transform.translation = at;
-                if let Some(degrees) = turn {
-                    transform.rotation = hero::facing(heading(f32::from(degrees)));
-                }
-                if let Some(mut way) = way {
-                    way.level = level;
-                } else if let Some(stashed) = stashed.as_deref_mut() {
-                    stashed.way.level = level;
-                }
-                if let Some(mut layered) = layered {
-                    *layered = buildings::Layered::at(&heights, at.x, at.z, level);
-                }
-                let facing = transform.rotation;
-                commands.queue(move |world: &mut bevy::prelude::World| {
-                    sync_teleported_party(world, entity, at, facing, level);
-                });
-                // Its next step tested (`0x492267`).
-                commands.entity(entity).remove::<Walk>().insert(JustPlaced);
-                true
             }
             // A one-off clip ordered or playing, the scripts' or an instrument's, makes it wait
             // (`0x59E151`); a walk does not, its walk overwritten. A dead creature plays the clip

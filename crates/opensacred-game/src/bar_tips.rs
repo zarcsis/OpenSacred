@@ -126,9 +126,9 @@ fn column_control(images: &UiImages, at: Vec2, entries: usize, horse: bool) -> O
         return Some(Control::Bonuses);
     }
     // The horse's button and the mount's bar while the hero owns a horse (#2301).
-    let (_, button) = bar::HORSE_BUTTON;
+    let (button_image, button) = bar::HORSE_BUTTON;
     let (bar_image, bar_at) = bar::MOUNT_FRAME;
-    if horse && Rect::from_corners(button, button + bar::HORSE_BUTTON_SIZE).contains(at) {
+    if horse && Rect::from_corners(button, button + images.size(button_image)).contains(at) {
         return Some(Control::HorseButton);
     }
     if horse && Rect::from_corners(bar_at, bar_at + images.size(bar_image)).contains(at) {
@@ -466,14 +466,19 @@ mod tests {
             column_control(&images, Vec2::new(940.0, 160.0), 1, false),
             None
         );
-        // The horse's button over the ring while the hero owns a horse, the ring else.
-        let button = bar::HORSE_BUTTON.1 + Vec2::splat(10.0);
+        // The horse's button over the ring while the hero owns a horse, the ring else, sized from
+        // `ui_images.ron`.
+        let button_images =
+            UiImages::for_test_entry(usize::try_from(bar::HORSE_BUTTON.0).unwrap(), [52, 46]);
+        let button = bar::HORSE_BUTTON.1 + Vec2::new(45.0, 40.0);
         assert_eq!(
-            column_control(&images, button, 1, true),
+            column_control(&button_images, button, 1, true),
             Some(Control::HorseButton)
         );
+        assert_eq!(column_control(&button_images, button, 1, false), None);
+        let over_ring = bar::HORSE_BUTTON.1 + Vec2::splat(10.0);
         assert_eq!(
-            column_control(&images, button, 1, false),
+            column_control(&button_images, over_ring, 1, false),
             Some(Control::Health(0))
         );
     }

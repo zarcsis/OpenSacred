@@ -1253,7 +1253,12 @@ fn calls(far: f32, riding: bool, upstairs: bool, in_dungeon: bool) -> bool {
 fn press_horse(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
-    (pointer, ui_scale, windows): (Res<crate::hud::Pointer>, Res<UiScale>, Query<&Window>),
+    (pointer, ui_scale, windows, images): (
+        Res<crate::hud::Pointer>,
+        Res<UiScale>,
+        Query<&Window>,
+        Res<crate::bar::UiImages>,
+    ),
     (owned, mut dice): (Res<Owned>, ResMut<crate::drops::Dice>),
     (heroes, mut horses): (
         Query<(Entity, &Transform, &Body, Option<&Seat>), (Without<Horse>, Without<Dies>)>,
@@ -1281,7 +1286,8 @@ fn press_horse(
     let Some(horse) = owned.0 else {
         return;
     };
-    let (corner, size) = (crate::bar::HORSE_BUTTON.1, crate::bar::HORSE_BUTTON_SIZE);
+    let (button_image, corner) = crate::bar::HORSE_BUTTON;
+    let size = images.size(button_image);
     if !crate::bar::column_point(&pointer, &ui_scale, &windows)
         .is_some_and(|at| Rect::from_corners(corner, corner + size).contains(at))
     {
@@ -1401,7 +1407,12 @@ fn bridle(
 fn unbridle(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
-    (pointer, ui_scale, windows): (Res<crate::hud::Pointer>, Res<UiScale>, Query<&Window>),
+    (pointer, ui_scale, windows, images): (
+        Res<crate::hud::Pointer>,
+        Res<UiScale>,
+        Query<&Window>,
+        Res<crate::bar::UiImages>,
+    ),
     owned: Res<Owned>,
     (mut pack, tables): (
         ResMut<crate::pickup::Pack>,
@@ -1415,7 +1426,8 @@ fn unbridle(
     let (Some(horse), Some(tables)) = (owned.0, tables) else {
         return;
     };
-    let (corner, size) = (crate::bar::HORSE_BUTTON.1, crate::bar::HORSE_BUTTON_SIZE);
+    let (button_image, corner) = crate::bar::HORSE_BUTTON;
+    let size = images.size(button_image);
     if !crate::bar::column_point(&pointer, &ui_scale, &windows)
         .is_some_and(|at| Rect::from_corners(corner, corner + size).contains(at))
     {
@@ -2423,6 +2435,10 @@ mod tests {
                 .init_resource::<ButtonInput<MouseButton>>()
                 .init_resource::<crate::hud::Pointer>()
                 .init_resource::<UiScale>()
+                .insert_resource(crate::bar::UiImages::for_test_entry(
+                    usize::try_from(crate::bar::HORSE_BUTTON.0).unwrap(),
+                    [34, 34],
+                ))
                 .add_message::<crate::sfx::Play>()
                 .add_systems(Update, press_horse);
             if let Some(dungeons) = dungeons {
@@ -2458,7 +2474,7 @@ mod tests {
                 me_cmd.insert(seat);
             }
             let me = me_cmd.id();
-            let button = crate::bar::HORSE_BUTTON.1 + crate::bar::HORSE_BUTTON_SIZE * 0.5;
+            let button = crate::bar::HORSE_BUTTON.1 + Vec2::splat(17.0);
             world.resource_mut::<crate::hud::Pointer>().0 = Some(button);
             world
                 .resource_mut::<ButtonInput<MouseButton>>()
@@ -2701,5 +2717,127 @@ mod tests {
             .filter_map(|(_, item)| (item.item == 3197 || item.item == 3198).then_some(item.item))
             .collect();
         assert_eq!(swapped, vec![3197]);
+    }
+
+    #[test]
+    fn press_horse_and_unbridle_hit_test_using_ui_images_horse_button_size() {
+        // Custom image 365 size `[52, 46]` (beyond old hardcoded `34x34`) accepts click at `+45, +40`.
+        let custom_images = || {
+            crate::bar::UiImages::for_test_entry(
+                usize::try_from(crate::bar::HORSE_BUTTON.0).unwrap(),
+                [52, 46],
+            )
+        };
+        let hit_point = crate::bar::HORSE_BUTTON.1 + Vec2::new(45.0, 40.0);
+
+        // 1. `press_horse` triggers call/mount on click at `+45, +40` with `[52, 46]` table.
+        let mut app = App::new();
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = 2;
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(hero)
+            .insert_resource(open())
+            .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 1,
+            )))
+            .insert_resource(custom_images())
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<UiScale>()
+            .add_message::<crate::sfx::Play>()
+            .add_systems(Update, press_horse);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Default::default()
+        });
+        let at = Vec3::new(200.0, 0.0, 200.0);
+        let horse = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at + Vec3::new(60.0, 0.0, 0.0)),
+                GlobalTransform::from_translation(at + Vec3::new(60.0, 0.0, 0.0)),
+                Horse { class: 1 },
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Mind::new(at, 0, (false, false), None, [70.0, 180.0], (551, 4)),
+                InTheWay::of(0, 0, None),
+                crate::buildings::Layered {
+                    building: None,
+                    layer: 0,
+                    open: false,
+                },
+            ))
+            .id();
+        app.world_mut().insert_resource(Owned(Some(horse)));
+        let me = app
+            .world_mut()
+            .spawn((Transform::from_translation(at), Body::standing()))
+            .id();
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(hit_point);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(matches!(
+            app.world().get::<Seat>(me),
+            Some(Seat::Approaching { horse: h, .. }) if *h == horse
+        ));
+
+        // 2. `unbridle` removes bridle on right-click at `+45, +40` with `[52, 46]` table.
+        let mut unbridle_app = App::new();
+        unbridle_app
+            .add_plugins(MinimalPlugins)
+            .insert_resource(custom_images())
+            .insert_resource(crate::drops::Tables::of_items(&[(3197, 16, 0)]))
+            .insert_resource(crate::pickup::Pack::default())
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<UiScale>()
+            .add_systems(Update, unbridle);
+        unbridle_app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Default::default()
+        });
+        let bridle = opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Armour,
+            item: 3197,
+            level: 1,
+            key: 1,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let horse2 = unbridle_app
+            .world_mut()
+            .spawn((Horse { class: 1 }, Bridle(bridle)))
+            .id();
+        unbridle_app
+            .world_mut()
+            .insert_resource(Owned(Some(horse2)));
+        unbridle_app
+            .world_mut()
+            .resource_mut::<crate::hud::Pointer>()
+            .0 = Some(hit_point);
+        unbridle_app
+            .world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        unbridle_app.update();
+        assert!(unbridle_app.world().get::<Bridle>(horse2).is_none());
+        assert_eq!(
+            unbridle_app
+                .world()
+                .resource::<crate::pickup::Pack>()
+                .items
+                .len(),
+            1
+        );
     }
 }

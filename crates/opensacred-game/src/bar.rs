@@ -285,9 +285,7 @@ const EXPERIENCE_WIDTH: f32 = 73.0;
 /// horse (`riding::Owned`, #2301).
 pub(crate) const MOUNT_FRAME: (u32, Vec2) = (77, Vec2::new(940.0, 133.0));
 const MOUNT_FILL: (u32, Vec2) = (78, Vec2::new(940.0, 133.0));
-const MOUNT_WIDTH: f32 = 72.0;
 pub(crate) const HORSE_BUTTON: (u32, Vec2) = (365, Vec2::new(986.0, 86.0));
-pub(crate) const HORSE_BUTTON_SIZE: Vec2 = Vec2::splat(34.0);
 /// The followers' entries under the hero's, 132 pixels apart, four at most (`0x6D6430`).
 pub(crate) const ENTRY_STEP: f32 = 132.0;
 const MOST_FOLLOWERS: usize = 4;
@@ -1243,8 +1241,8 @@ fn experience_flash(
 }
 
 /// The horse's button and the mount's bar while the hero owns a horse, ridden or not
-/// (`0x6D7A5C`–`0x6D7AE0`): the bar's fill ⌊72·f⌋ pixels of `f` the horse's health over its most
-/// (`0x55C630`), cut as the experience's.
+/// (`0x6D7A5C`–`0x6D7AE0`): the bar's fill `⌊w·f⌋` pixels of image 78's width `w` (`tables/ui_images.ron`)
+/// times `f`, the horse's health over its most (`0x55C630`), cut as the experience's.
 fn mount_pieces(
     images: Res<UiImages>,
     owned: Option<Res<crate::riding::Owned>>,
@@ -1264,10 +1262,10 @@ fn mount_pieces(
         visibility.set_if_neq(shown);
     }
     let share = health.map_or(0.0, health_share);
-    let width = (MOUNT_WIDTH * share).floor();
     if let (Some((_, f)), Ok((mut visibility, mut image, mut node))) =
         (images.part(MOUNT_FILL.0), fills.single_mut())
     {
+        let width = (f.width() * share).floor();
         visibility.set_if_neq(shown);
         let cut = Some(Rect::new(f.min.x, f.min.y, f.min.x + width, f.max.y));
         if image.rect != cut {
@@ -2173,5 +2171,38 @@ mod tests {
         world.run_system_once(mount_pieces).unwrap();
         assert_eq!(world.get::<Visibility>(button), Some(&Visibility::Hidden));
         assert_eq!(world.get::<Visibility>(fill), Some(&Visibility::Hidden));
+    }
+
+    #[test]
+    fn mount_pieces_reads_mount_fill_width_from_ui_images() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        // Custom width 108 (not hardcoded 72) at 50% health -> 54 px.
+        world.insert_resource(UiImages::for_test_entry(
+            usize::try_from(MOUNT_FILL.0).unwrap(),
+            [108, 15],
+        ));
+        let horse = world
+            .spawn(Health {
+                current: 50,
+                most: 100,
+                level: 1,
+            })
+            .id();
+        world.insert_resource(crate::riding::Owned(Some(horse)));
+        let fill = world
+            .spawn((
+                MountFill,
+                Visibility::Hidden,
+                ImageNode::default(),
+                Node::default(),
+            ))
+            .id();
+        world.run_system_once(mount_pieces).unwrap();
+        assert_eq!(world.get::<Node>(fill).unwrap().width, Val::Px(54.0));
+        assert_eq!(
+            world.get::<ImageNode>(fill).unwrap().rect,
+            Some(Rect::new(0.0, 0.0, 54.0, 15.0))
+        );
     }
 }
