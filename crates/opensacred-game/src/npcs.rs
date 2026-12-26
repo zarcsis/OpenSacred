@@ -620,6 +620,9 @@ pub struct Npcs {
     /// The seed of the game being played, which the roll of a `CreateNPC`'s level takes with its
     /// cell ([`level_dice`], #3875).
     game: crate::seed::Game,
+    /// Random headings for `CreateNPC` records without an explicit heading (`0x482510`;
+    /// docs/re/drawing.md, "The models' turn").
+    headings: spawning::Rng,
 }
 
 /// Where a creature came from, which decides what becomes of it when its sector goes, as the

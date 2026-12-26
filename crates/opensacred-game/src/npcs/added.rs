@@ -112,7 +112,7 @@ impl Npcs {
                 ops,
                 Origin::default(),
                 (&self.places, &targets),
-                &mut self.slots,
+                (&mut self.slots, &mut self.headings),
             )?
             else {
                 continue;
