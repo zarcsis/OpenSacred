@@ -541,8 +541,9 @@ pub(crate) fn hovered(
 enum Pending {
     /// The item of `key` on the page `page`, at `price`.
     Buy { page: Page, key: u32, price: i64 },
-    /// The item taken off the cursor, of `size`, at `price`.
+    /// The item taken off the cursor, keeping its pack `key`, of `size`, at `price`.
     Sell {
+        key: u32,
         dropped: Box<Dropped>,
         size: (u8, u8),
         price: i64,
@@ -689,6 +690,7 @@ fn press_page(
         pack.held = None;
         let price = trading.fetches(&held.dropped);
         commands.insert_resource(Pending::Sell {
+            key: held.key,
             dropped: Box::new(held.dropped),
             size: held.size,
             price,
@@ -750,17 +752,28 @@ fn answer(
             }
             (
                 Pending::Sell {
+                    key,
                     dropped,
                     size,
                     price,
                 },
                 true,
             ) => {
+                pack.release_use(key);
                 let page = trading.page_of(&dropped);
                 sell(&mut wares, &mut pack, (*dropped, size, price, page));
             }
-            (Pending::Sell { dropped, size, .. }, false) => {
-                pack.hold(*dropped, size);
+            (
+                Pending::Sell {
+                    key, dropped, size, ..
+                },
+                false,
+            ) => {
+                pack.restore_held(crate::pickup::Held {
+                    key,
+                    dropped: *dropped,
+                    size,
+                });
             }
             (Pending::Buy { .. }, false) => {}
         }
@@ -793,20 +806,41 @@ fn sell_shifted(
     let Some(placed) = pack.grid.at(cell).copied() else {
         return;
     };
-    let Some(index) = pack.items.iter().position(|(k, _)| *k == placed.key) else {
+    let Some((_, dropped)) = pack.take_out(placed.key) else {
         return;
     };
-    pack.grid.remove(placed.key);
-    let (_, dropped) = pack.items.remove(index);
     let price = trading.fetches(&dropped);
     let page = trading.page_of(&dropped);
     sell(&mut wares, &mut pack, (dropped, placed.size, price, page));
 }
 
-/// Forgets a trade that waits as the window goes.
-fn forget(mut commands: Commands, merchant: Option<Res<Merchant>>, pending: Option<Res<Pending>>) {
-    if merchant.is_none() && pending.is_some() {
+/// Forgets a trade that waits as the window goes, returning any pending sold item to the pack
+/// and closing any stranded purchase dialog (`0x6C5A50`).
+fn forget(
+    mut commands: Commands,
+    merchant: Option<Res<Merchant>>,
+    pending: Option<Res<Pending>>,
+    asking: Option<Res<Asking>>,
+    mut pack: ResMut<Pack>,
+) {
+    if merchant.is_some() {
+        return;
+    }
+    if let Some(pending) = pending {
+        if let Pending::Sell {
+            key, dropped, size, ..
+        } = pending.as_ref()
+        {
+            pack.restore_held(crate::pickup::Held {
+                key: *key,
+                dropped: (**dropped).clone(),
+                size: *size,
+            });
+        }
         commands.remove_resource::<Pending>();
+    }
+    if asking.is_some() {
+        commands.remove_resource::<Asking>();
     }
 }
 
@@ -837,5 +871,119 @@ impl Plugin for MerchantPlugin {
                     .after(crate::inventory::Opened)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_dropped(item: u32) -> Dropped {
+        Dropped {
+            kind: opensacred_rules::drops::Kind::Weapon,
+            item,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        }
+    }
+
+    #[test]
+    fn forgetting_merchant_restores_pending_sell_with_use_and_clears_asking() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let mut pack = Pack::default();
+        assert!(pack.hold(sample_dropped(6081), (1, 1)));
+        pack.bind_use("use_barrel".into());
+        let held = pack.held.take().unwrap();
+        let key = held.key;
+        app.insert_resource(pack);
+        app.insert_resource(Pending::Sell {
+            key,
+            dropped: Box::new(held.dropped),
+            size: held.size,
+            price: 15,
+        });
+        app.insert_resource(Asking {
+            ask: Ask::Sell,
+            price: 15,
+        });
+        app.add_systems(Update, forget);
+        app.update();
+
+        assert!(app.world().get_resource::<Pending>().is_none());
+        assert!(app.world().get_resource::<Asking>().is_none());
+        let pack = app.world().resource::<Pack>();
+        let restored = pack.held.as_ref().expect("pending item restored to cursor");
+        assert_eq!(restored.key, key);
+        assert_eq!(restored.dropped.item, 6081);
+        assert_eq!(pack.use_of(key), Some("use_barrel"));
+    }
+
+    #[test]
+    fn pending_sell_cancel_keeps_use_and_accept_or_shift_sell_clears_uses() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Answered>()
+            .init_resource::<Wares>()
+            .init_resource::<crate::fight::Experience>();
+        let mut pack = Pack::default();
+        assert!(pack.hold(sample_dropped(6081), (1, 1)));
+        pack.bind_use("use_barrel".into());
+        let held = pack.held.take().unwrap();
+        let key = held.key;
+        app.insert_resource(pack);
+        app.insert_resource(Pending::Sell {
+            key,
+            dropped: Box::new(held.dropped),
+            size: held.size,
+            price: 25,
+        });
+        app.add_systems(Update, answer);
+
+        // Answering No returns the item to `pack.held` keeping its key and `Use:` binding.
+        app.world_mut().write_message(Answered {
+            ask: Ask::Sell,
+            yes: false,
+        });
+        app.update();
+        {
+            let pack = app.world().resource::<Pack>();
+            let held = pack.held.as_ref().expect("item returned on No");
+            assert_eq!(held.key, key);
+            assert_eq!(pack.use_of(key), Some("use_barrel"));
+        }
+
+        // Answering Yes completes the sale and removes the `pack.uses` entry.
+        let held = app.world_mut().resource_mut::<Pack>().held.take().unwrap();
+        app.insert_resource(Pending::Sell {
+            key: held.key,
+            dropped: Box::new(held.dropped),
+            size: held.size,
+            price: 25,
+        });
+        app.world_mut().write_message(Answered {
+            ask: Ask::Sell,
+            yes: true,
+        });
+        app.update();
+        let pack = app.world().resource::<Pack>();
+        assert!(pack.held.is_none());
+        assert_eq!(pack.gold, 25);
+        assert!(pack.uses.is_empty());
+
+        // `Pack::take_out` (used by `sell_shifted`) clears `pack.uses` immediately too.
+        let mut pack = Pack::default();
+        assert!(pack.take(sample_dropped(6081), (1, 1)));
+        pack.bind_use("use_shifted".into());
+        let k = pack.items[0].0;
+        assert!(pack.take_out(k).is_some());
+        assert!(pack.uses.is_empty());
     }
 }

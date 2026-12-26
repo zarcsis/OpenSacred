@@ -2677,6 +2677,7 @@ pub(crate) fn close_button(images: &UiImages) -> Rect {
 fn close(
     buttons: Res<ButtonInput<MouseButton>>,
     shown: Option<ResMut<Shown>>,
+    asking: Option<Res<crate::purchase::Asking>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
     mut sounds: MessageWriter<crate::sfx::Play>,
@@ -2684,7 +2685,7 @@ fn close(
     let Some(mut shown) = shown.filter(|shown| shown.0) else {
         return;
     };
-    if !buttons.just_pressed(MouseButton::Left) {
+    if asking.is_some() || !buttons.just_pressed(MouseButton::Left) {
         return;
     }
     let button = close_button(&images);
@@ -3362,5 +3363,28 @@ mod tests {
     fn the_shares_are_of_the_greatest() {
         assert_eq!(shares([3.0, 2.0, 0.0, 0.0]), [255, 170, 0, 0]);
         assert_eq!(shares([0.0; 4]), [0; 4]);
+    }
+
+    #[test]
+    fn close_button_is_ignored_while_purchase_asking_is_open() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin))
+            .add_message::<crate::sfx::Play>()
+            .init_resource::<UiScale>()
+            .init_resource::<UiImages>()
+            .insert_resource(Shown(true))
+            .insert_resource(crate::purchase::Asking {
+                ask: crate::purchase::Ask::Sell,
+                price: 10,
+            })
+            .add_systems(Update, close);
+        app.world_mut().spawn(Window::default());
+        let target = WINDOW.min + CLOSE.1 + Vec2::splat(2.0);
+        app.insert_resource(Pointer(Some(target)));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert!(app.world().resource::<Shown>().0);
     }
 }

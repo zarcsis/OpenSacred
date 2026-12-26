@@ -611,11 +611,51 @@ impl Pack {
     /// Takes the item of the key `key` out of the grid for good with no sparkle, as a `Use:`
     /// function's item leaves it (`0x5DA630`, #1272): its place and the item.
     pub fn take_out(&mut self, key: u32) -> Option<(Placed, Dropped)> {
+        self.uses.retain(|(k, _)| *k != key);
+        self.move_out(key)
+    }
+
+    /// Moves the item of the key `key` out of the grid without clearing its `Use:` function
+    /// (for example when transferring it into the town stash while preserving its key).
+    pub fn move_out(&mut self, key: u32) -> Option<(Placed, Dropped)> {
         let index = self.items.iter().position(|(k, _)| *k == key)?;
         let placed = self.grid.remove(key)?;
-        self.uses.retain(|(k, _)| *k != key);
         self.marked.retain(|&k| k != key);
         Some((placed, self.items.remove(index).1))
+    }
+
+    /// Takes `dropped` of `size` into the grid at its first fit keeping `key` (or rebinding its
+    /// `Use:` entry to a fresh key if `key` is already in use).
+    pub fn take_with_key(&mut self, key: u32, dropped: Dropped, size: (u8, u8)) -> bool {
+        let target = if self.items.iter().any(|(k, _)| *k == key) {
+            let fresh = self.next;
+            self.next += 1;
+            for (k, _) in &mut self.uses {
+                if *k == key {
+                    *k = fresh;
+                }
+            }
+            fresh
+        } else {
+            self.next = self.next.max(key.saturating_add(1));
+            key
+        };
+        if self.grid.take(target, size).is_none() {
+            return false;
+        }
+        self.items.push((target, dropped));
+        true
+    }
+
+    /// Restores a previously held item onto the cursor preserving its key and `Use:` binding, or
+    /// into the grid if the cursor is already occupied.
+    pub fn restore_held(&mut self, held: Held) {
+        self.next = self.next.max(held.key.saturating_add(1));
+        if self.held.is_none() {
+            self.held = Some(held);
+        } else {
+            let _ = self.take_with_key(held.key, held.dropped, held.size);
+        }
     }
 
     /// The items that the pack holds: in the grid, worn, or on the cursor.

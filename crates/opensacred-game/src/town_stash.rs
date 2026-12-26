@@ -338,7 +338,7 @@ fn click(
         let Some(index) = chest.items.iter().position(|(key, _)| *key == placed.key) else {
             return;
         };
-        if pack.take(chest.items[index].1.clone(), placed.size) {
+        if pack.take_with_key(placed.key, chest.items[index].1.clone(), placed.size) {
             chest.grid.remove(placed.key);
             let (_, dropped) = chest.items.remove(index);
             debug!("town stash: {} into the backpack", dropped.item);
@@ -404,7 +404,7 @@ fn send_shifted(
     if chest.grid.take(placed.key, placed.size).is_none() {
         return;
     }
-    match pack.take_out(placed.key) {
+    match pack.move_out(placed.key) {
         Some((_, dropped)) => {
             debug!("town stash: {} from the backpack", dropped.item);
             chest.items.push((placed.key, dropped));
@@ -500,5 +500,50 @@ mod tests {
             .set(AppState::InGame);
         app.update();
         assert_eq!(*app.world().resource::<Chest>(), Chest::default());
+    }
+
+    #[test]
+    fn shift_transfer_to_and_from_stash_preserves_use_binding() {
+        let mut pack = Pack::default();
+        let mut chest = Chest::default();
+        assert!(pack.take(
+            Dropped {
+                kind: opensacred_rules::drops::Kind::Weapon,
+                item: 6081,
+                level: 1,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            },
+            (1, 1),
+        ));
+        pack.bind_use("use_barrel".into());
+        let key = pack.items[0].0;
+
+        // Pack -> Chest via `move_out` (as `send_shifted` calls it) preserves `pack.uses`.
+        let placed = *pack.grid.at((0, 0)).unwrap();
+        assert!(chest.grid.take(placed.key, placed.size).is_some());
+        let (_, dropped) = pack.move_out(placed.key).unwrap();
+        chest.items.push((placed.key, dropped));
+        assert_eq!(pack.use_of(key), Some("use_barrel"));
+
+        // Chest -> Pack via `take_with_key` (as Shift-click calls it) restores the same key and `Use:`.
+        let stashed = *chest.grid.at((0, 0)).unwrap();
+        let index = chest
+            .items
+            .iter()
+            .position(|(k, _)| *k == stashed.key)
+            .unwrap();
+        assert!(pack.take_with_key(stashed.key, chest.items[index].1.clone(), stashed.size));
+        chest.grid.remove(stashed.key);
+        chest.items.remove(index);
+        let returned_key = pack.items[0].0;
+        assert_eq!(returned_key, key);
+        assert_eq!(pack.use_of(returned_key), Some("use_barrel"));
     }
 }

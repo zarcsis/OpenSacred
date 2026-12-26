@@ -393,11 +393,15 @@ pub(crate) fn toggle(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
-    (mut shown, map): (ResMut<Shown>, Res<crate::world_map::Map>),
+    (mut shown, map, asking): (
+        ResMut<Shown>,
+        Res<crate::world_map::Map>,
+        Option<Res<crate::purchase::Asking>>,
+    ),
     (mut page, mut opening, mut pending): (ResMut<Page>, ResMut<Opening>, ResMut<PendingPageSound>),
     mut sounds: MessageWriter<sfx::Play>,
 ) {
-    if map.shown {
+    if map.shown || asking.is_some() {
         return;
     }
     let wanted = [
