@@ -331,11 +331,12 @@ fn slot_at(at: Vec2, count: usize) -> Option<usize> {
 fn choose(
     keys: crate::controls::Keys,
     buttons: Res<ButtonInput<MouseButton>>,
-    (pointer, ui_scale, console, inventory): (
+    (pointer, ui_scale, console, inventory, modals): (
         Res<crate::hud::Pointer>,
         Res<UiScale>,
         Option<Res<crate::console::Console>>,
         Option<Res<crate::inventory::Shown>>,
+        crate::inventory::Modals,
     ),
     windows: Query<&Window>,
     (shown, pack, sets, locked, tables): (
@@ -345,12 +346,19 @@ fn choose(
         Option<Res<Locked>>,
         Option<Res<Tables>>,
     ),
-    (wearing, rules): (crate::equipment::Wearing, Res<crate::fight::Rules>),
+    (wearing, rules, heroes): (
+        crate::equipment::Wearing,
+        Res<crate::fight::Rules>,
+        Query<&crate::fight::Health, (With<crate::hero::Body>, Without<crate::npcs::Dies>)>,
+    ),
     (mut sounds, mut refusals): (
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::voices::NotMine>,
     ),
 ) {
+    if modals.blocks() {
+        return;
+    }
     let (Some(shown), Some(mut sets)) = (shown, sets) else {
         return;
     };
@@ -358,6 +366,7 @@ fn choose(
     // inventory, equipment, gold-line and weapon-set clicks (0x6C01E7, 0x6B6B4D, 0x6A629E,
     // 0x6E1E0C).
     let locked = locked.is_some_and(|locked| locked.0);
+    let alive = heroes.iter().any(|health| health.current > 0);
     let clicked = buttons
         .just_pressed(MouseButton::Left)
         .then(|| crate::inventory::screen_point(&pointer, &ui_scale, &windows))
@@ -371,7 +380,7 @@ fn choose(
             at,
             shown.0,
             &mut sets,
-            locked,
+            locked || !alive,
             &mut pack,
             &tables,
             (&wearer, &rules),
@@ -386,6 +395,7 @@ fn choose(
         .position(|&action| keys.just_pressed(action))
         .filter(|_| console.is_none_or(|console| !console.is_open()));
     if !locked
+        && alive
         && let Some(set) = clicked
             .map(|(set, _)| set)
             .or(keyed)
@@ -624,7 +634,11 @@ fn edit(
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
 )]
 fn send(
-    (shown, page): (Res<crate::inventory::Shown>, Res<crate::inventory::Page>),
+    (shown, page, modals): (
+        Res<crate::inventory::Shown>,
+        Res<crate::inventory::Page>,
+        crate::inventory::Modals,
+    ),
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale): (Res<crate::hud::Pointer>, Res<UiScale>),
     windows: Query<&Window>,
@@ -634,14 +648,21 @@ fn send(
         Option<Res<Locked>>,
         Option<Res<Tables>>,
     ),
-    (wearing, rules): (crate::equipment::Wearing, Res<crate::fight::Rules>),
+    (wearing, rules, heroes): (
+        crate::equipment::Wearing,
+        Res<crate::fight::Rules>,
+        Query<&crate::fight::Health, (With<crate::hero::Body>, Without<crate::npcs::Dies>)>,
+    ),
     (mut sounds, mut refusals, mut remarks): (
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::voices::NotMine>,
         MessageWriter<crate::remarks::Remark>,
     ),
 ) {
-    if locked.is_some_and(|locked| locked.0) {
+    if modals.blocks()
+        || locked.is_some_and(|locked| locked.0)
+        || !heroes.iter().any(|health| health.current > 0)
+    {
         return;
     }
     let (true, true, Some(mut pack), Some(mut sets), Some(tables), Some(wearer)) = (
@@ -1308,7 +1329,14 @@ mod tests {
             ..default()
         });
         app.world_mut().spawn(BarRoot);
-        app.world_mut().spawn(crate::hero::Body::standing());
+        app.world_mut().spawn((
+            crate::hero::Body::standing(),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
 
         // Locked: hotkey 2 does not switch selected set, right-click send does not move weapon.
         app.update();
@@ -1392,7 +1420,14 @@ mod tests {
                 resolution: (1024, 768).into(),
                 ..default()
             });
-            app.world_mut().spawn(crate::hero::Body::standing());
+            app.world_mut().spawn((
+                crate::hero::Body::standing(),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ));
             app.update();
             let world = app.world_mut();
             let pack = world.remove_resource::<crate::pickup::Pack>().unwrap();
@@ -1435,5 +1470,165 @@ mod tests {
         assert!(after_fail.marked(original.key));
         assert_eq!(after_fail.use_of(original.key), Some("use_sword"));
         assert_eq!(sets_fail.halves[0][1].as_ref().map(|d| d.item), Some(7902));
+    }
+
+    #[test]
+    fn dead_or_dying_hero_and_modals_block_choose_edit_and_send() {
+        let run_choose = |health: u32, dies: bool, held: Option<Dropped>, asking: bool| {
+            let mut pack = crate::pickup::Pack::default();
+            if let Some(dropped) = held {
+                pack.hold(dropped, (1, 2));
+            }
+            let mut sets = WeaponSets::default();
+            sets.halves[0][1] = Some(weapon_dropped(7900));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            let at = bar::weapon_slot(0, 3) + Vec2::splat(16.0);
+            let mut app = App::new();
+            app.add_message::<crate::sfx::Play>()
+                .add_message::<crate::voices::NotMine>()
+                .insert_resource(crate::controls::Controls::default())
+                .insert_resource(ButtonInput::<KeyCode>::default())
+                .insert_resource(buttons)
+                .insert_resource(crate::hud::Pointer(Some(at)))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(crate::inventory::Shown(true))
+                .insert_resource(bar::Shown(3))
+                .insert_resource(Locked(false))
+                .insert_resource(sets)
+                .insert_resource(pack)
+                .insert_resource(test_hero(1))
+                .insert_resource(crate::fight::Rules::default())
+                .insert_resource(crate::fight::Experience::default())
+                .insert_resource(crate::arts::HeroArts::default())
+                .insert_resource(Tables::of_items(&[(7900, WEAPON, 0), (7901, WEAPON, 0)]))
+                .add_systems(Update, choose);
+            if asking {
+                app.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 5,
+                });
+            }
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            let mut body = app.world_mut().spawn((
+                crate::hero::Body::standing(),
+                crate::fight::Health {
+                    current: health,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+            if dies {
+                body.insert(crate::npcs::Dies::default());
+            }
+            app.update();
+            let held_after = app.world().resource::<crate::pickup::Pack>().held.is_some();
+            let slot_item = app.world().resource::<WeaponSets>().halves[0][1]
+                .as_ref()
+                .map(|d| d.item);
+            let sounds = app.world().resource::<Messages<crate::sfx::Play>>().len();
+            let refusals: Vec<bool> = app
+                .world_mut()
+                .resource_mut::<Messages<crate::voices::NotMine>>()
+                .drain()
+                .map(|r| r.level)
+                .collect();
+            (held_after, slot_item, sounds, refusals)
+        };
+
+        // Dead hero (health 0) and dying hero (Dies):
+        // (1) empty cursor: no take-out, no sound, no refusal.
+        assert_eq!(
+            run_choose(0, false, None, false),
+            (false, Some(7900), 0, vec![])
+        );
+        assert_eq!(
+            run_choose(50, true, None, false),
+            (false, Some(7900), 0, vec![])
+        );
+        // (2) usable held sword: stays held, slot unchanged, emits NotMine { level: false }.
+        assert_eq!(
+            run_choose(0, false, Some(weapon_dropped(7901)), false),
+            (true, Some(7900), 0, vec![false])
+        );
+        assert_eq!(
+            run_choose(50, true, Some(weapon_dropped(7901)), false),
+            (true, Some(7900), 0, vec![false])
+        );
+        // (3) held sword failing requirements alone (skill level): emits NotMine { level: true }.
+        let mut high_req = weapon_dropped(7901);
+        high_req.values = Some(opensacred_rules::fight::ItemValues {
+            skill: [5, 50],
+            ..Default::default()
+        });
+        assert_eq!(
+            run_choose(0, false, Some(high_req), false),
+            (true, Some(7900), 0, vec![true])
+        );
+        // (4) Asking modal: blocked completely with no refusal sound.
+        assert_eq!(
+            run_choose(100, false, Some(weapon_dropped(7901)), true),
+            (true, Some(7900), 0, vec![])
+        );
+
+        // (5) `send` is also blocked when hero is dead, dying, or under Asking.
+        for (health, dies, asking) in [(0, false, false), (50, true, false), (100, false, true)] {
+            let mut pack = crate::pickup::Pack::default();
+            assert!(pack.put(weapon_dropped(7900), (0, 0), (1, 2)));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+            let mut app = App::new();
+            app.add_message::<crate::sfx::Play>()
+                .add_message::<crate::voices::NotMine>()
+                .add_message::<crate::remarks::Remark>()
+                .insert_resource(buttons)
+                .insert_resource(crate::hud::Pointer(Some(
+                    backpack::GRID + Vec2::splat(16.0),
+                )))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(crate::inventory::Shown(true))
+                .insert_resource(crate::inventory::Page(0))
+                .insert_resource(Locked(false))
+                .insert_resource(WeaponSets::default())
+                .insert_resource(pack)
+                .insert_resource(test_hero(1))
+                .insert_resource(crate::fight::Rules::default())
+                .insert_resource(crate::fight::Experience::default())
+                .insert_resource(Tables::of_items(&[(7900, WEAPON, 0)]))
+                .add_systems(Update, send);
+            if asking {
+                app.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 5,
+                });
+            }
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            let mut body = app.world_mut().spawn((
+                crate::hero::Body::standing(),
+                crate::fight::Health {
+                    current: health,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+            if dies {
+                body.insert(crate::npcs::Dies::default());
+            }
+            app.update();
+            assert!(
+                app.world()
+                    .resource::<crate::pickup::Pack>()
+                    .grid
+                    .at((0, 0))
+                    .is_some()
+            );
+            assert!(app.world().resource::<WeaponSets>().halves[0][1].is_none());
+        }
     }
 }

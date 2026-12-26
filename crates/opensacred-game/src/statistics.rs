@@ -2677,7 +2677,7 @@ pub(crate) fn close_button(images: &UiImages) -> Rect {
 fn close(
     buttons: Res<ButtonInput<MouseButton>>,
     shown: Option<ResMut<Shown>>,
-    asking: Option<Res<crate::purchase::Asking>>,
+    modals: crate::inventory::Modals,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
     mut sounds: MessageWriter<crate::sfx::Play>,
@@ -2685,7 +2685,7 @@ fn close(
     let Some(mut shown) = shown.filter(|shown| shown.0) else {
         return;
     };
-    if asking.is_some() || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks() || !buttons.just_pressed(MouseButton::Left) {
         return;
     }
     let button = close_button(&images);
@@ -2712,7 +2712,7 @@ const GOLD_THROW: (u32, u32) = (20, 31);
 fn drop_gold(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
-    shown: Option<Res<Shown>>,
+    (shown, modals): (Option<Res<Shown>>, crate::inventory::Modals),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     mut pack: ResMut<Pack>,
     heroes: Query<(&Transform, &Body)>,
@@ -2722,7 +2722,10 @@ fn drop_gold(
         ResMut<crate::drops::Dice>,
     ),
 ) {
-    if !shown.is_some_and(|shown| shown.0) || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || !shown.is_some_and(|shown| shown.0)
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
@@ -2789,10 +2792,10 @@ impl Plugin for StatisticsPlugin {
                 (
                     (
                         leave_learning,
-                        close,
+                        close.in_set(crate::frame::Unpaused),
                         toggle.run_if(crate::cinema::free),
                         spend,
-                        drop_gold,
+                        drop_gold.in_set(crate::frame::Unpaused),
                         show,
                     )
                         .chain(),
@@ -3391,5 +3394,41 @@ mod tests {
             .press(MouseButton::Left);
         app.update();
         assert!(app.world().resource::<Shown>().0);
+    }
+
+    #[test]
+    fn modals_block_drop_gold() {
+        let mut pack = Pack::default();
+        pack.gold = 500;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::input::InputPlugin,
+        ))
+        .init_resource::<UiScale>()
+        .insert_resource(Shown(true))
+        .insert_resource(pack)
+        .insert_resource(crate::drops::Tables::of_items(&[]))
+        .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+            0, 0, 1,
+        )))
+        .insert_resource(crate::purchase::Asking {
+            ask: crate::purchase::Ask::Sell,
+            price: 10,
+        })
+        .add_systems(Update, drop_gold);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut()
+            .spawn((Transform::default(), Body::standing()));
+        app.insert_resource(Pointer(Some(Vec2::new(760.0, 375.0))));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert_eq!(app.world().resource::<Pack>().gold, 500);
     }
 }

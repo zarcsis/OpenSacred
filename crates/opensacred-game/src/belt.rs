@@ -138,13 +138,20 @@ fn drink(
     ),
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
-    (shown, page): (Res<Shown>, Res<crate::inventory::Page>),
+    (shown, page, modals): (
+        Res<Shown>,
+        Res<crate::inventory::Page>,
+        crate::inventory::Modals,
+    ),
     mut pack: ResMut<Pack>,
     (healing, mut combos): (
         Option<Res<Potions>>,
         Option<ResMut<crate::combos::HeroCombos>>,
     ),
-    mut heroes: Query<(Entity, &mut Health, Option<&crate::riding::Seat>), With<Body>>,
+    mut heroes: Query<
+        (Entity, &mut Health, Option<&crate::riding::Seat>),
+        (With<Body>, Without<crate::npcs::Dies>),
+    >,
     mut followers: Query<
         (Entity, &Follower, &mut Health),
         (
@@ -172,8 +179,8 @@ fn drink(
         })
         .map(|&(_, kind, given)| (kind, given))
         .reduce(|first, _| first);
-    // The open console takes the keys and the clicks (#1554).
-    if console.is_some_and(|console| console.is_open()) {
+    // Covering modals and the open console take the keys and the clicks (#1554).
+    if modals.blocks() || console.is_some_and(|console| console.is_open()) {
         return;
     }
     let Ok((hero, health, seat)) = heroes.single_mut() else {
@@ -770,5 +777,57 @@ mod tests {
         assert!(pack.used.is_empty());
         assert_eq!(app.world().get::<Health>(dying).unwrap().current, 50);
         assert_eq!(app.world().get::<Health>(dead).unwrap().current, 0);
+    }
+
+    #[test]
+    fn drink_requires_living_hero_and_yields_to_asking() {
+        let run = |health: u32, dies: bool, asking: bool| {
+            let mut pack = Pack::default();
+            assert!(pack.put(potion_dropped(5171), (0, 0), (1, 1)));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+            let mut app = App::new();
+            app.add_message::<KeyboardInput>()
+                .add_message::<sfx::Play>()
+                .add_message::<crate::pickup::Spent>()
+                .insert_resource(ButtonInput::<KeyCode>::default())
+                .insert_resource(crate::controls::Controls::default())
+                .insert_resource(buttons)
+                .insert_resource(Pointer(Some(crate::backpack::GRID + Vec2::splat(16.0))))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(Shown(true))
+                .insert_resource(crate::inventory::Page(0))
+                .insert_resource(pack)
+                .insert_resource(Potions(potions::Potions::default()))
+                .add_systems(Update, drink);
+            if asking {
+                app.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 5,
+                });
+            }
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            let mut entity = app.world_mut().spawn((
+                Body::standing(),
+                Health {
+                    current: health,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+            if dies {
+                entity.insert(crate::npcs::Dies::default());
+            }
+            app.update();
+            app.world().resource::<Pack>().grid.at((0, 0)).is_some()
+        };
+
+        assert!(run(0, false, false));
+        assert!(run(50, true, false));
+        assert!(run(50, false, true));
+        assert!(!run(50, false, false));
     }
 }

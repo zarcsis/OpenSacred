@@ -464,12 +464,17 @@ fn tint(
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
 )]
 fn click(
-    (shown, page): (Res<Shown>, Res<crate::inventory::Page>),
+    (shown, page, modals): (
+        Res<Shown>,
+        Res<crate::inventory::Page>,
+        crate::inventory::Modals,
+    ),
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale): (Res<Pointer>, Res<UiScale>),
     windows: Query<&Window>,
     mut pack: ResMut<Pack>,
     (wearing, rules, tables): (Wearing, Res<Rules>, Option<Res<Tables>>),
+    heroes: Query<&crate::fight::Health, (With<Body>, Without<crate::npcs::Dies>)>,
     frames: Query<&SlotFrame>,
     (mut sounds, mut refusals, mut bridles): (
         MessageWriter<sfx::Play>,
@@ -481,9 +486,15 @@ fn click(
         buttons.just_pressed(MouseButton::Left),
         buttons.just_pressed(MouseButton::Right),
     );
-    let (true, true, Some(wearer), Some(tables)) =
-        (shown.0, left || right, wearing.wearer(), tables)
-    else {
+    let alive = heroes.iter().any(|health| health.current > 0);
+    let (false, true, true, true, Some(wearer), Some(tables)) = (
+        modals.blocks(),
+        alive,
+        shown.0,
+        left || right,
+        wearing.wearer(),
+        tables,
+    ) else {
         return;
     };
     // Not followed (#6668): in hardcore mode (0x182EE50) after a death (0x4246F0 != 0), ignore
@@ -1134,7 +1145,14 @@ impl Plugin for EquipmentPlugin {
         app.add_systems(
             Update,
             (
-                (show, hide, click, lay_out, lay_icons, tint)
+                (
+                    show,
+                    hide,
+                    click.in_set(crate::frame::Unpaused),
+                    lay_out,
+                    lay_icons,
+                    tint,
+                )
                     .chain()
                     .after(crate::inventory::Opened)
                     .before(backpack::layer),
@@ -1639,7 +1657,14 @@ mod tests {
                 resolution: (1024, 768).into(),
                 ..default()
             });
-            app.world_mut().spawn(Body::standing());
+            app.world_mut().spawn((
+                Body::standing(),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ));
             app.update();
 
             let pack = app.world().resource::<Pack>();
@@ -1654,5 +1679,84 @@ mod tests {
         assert_eq!(click_gloves(1), (false, true, 0, 0));
         // Gladiator (2) has slot 4: the same gloves equip cleanly.
         assert_eq!(click_gloves(2), (true, false, 1, 0));
+    }
+
+    #[test]
+    fn click_requires_living_hero_and_yields_to_modals() {
+        let run = |health: u32, dies: bool, asking: bool, busy: bool| {
+            let mut pack = Pack::default();
+            assert!(pack.put(
+                opensacred_rules::drops::Dropped {
+                    kind: opensacred_rules::drops::Kind::Armour,
+                    item: 4200,
+                    level: 1,
+                    key: 16,
+                    quality: 0,
+                    amount: 1,
+                    values: None,
+                    named: None,
+                    socketed: Vec::new(),
+                    name_key: 0,
+                    script: None,
+                },
+                (0, 0),
+                (2, 1),
+            ));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Right);
+            let mut hero = Hero::new(
+                String::new(),
+                [String::new(), String::new(), String::new()],
+                Vec3::ZERO,
+            );
+            hero.creature = 2;
+            let mut app = App::new();
+            app.add_message::<sfx::Play>()
+                .add_message::<NotMine>()
+                .add_message::<crate::riding::PutBridle>()
+                .insert_resource(Shown(true))
+                .insert_resource(crate::inventory::Page(0))
+                .insert_resource(buttons)
+                .insert_resource(Pointer(Some(crate::backpack::GRID + Vec2::splat(16.0))))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(pack)
+                .insert_resource(Rules::default())
+                .insert_resource(Experience::default())
+                .insert_resource(hero)
+                .insert_resource(Tables::of_items(&[(4200, 24, 0)]))
+                .add_systems(Update, click);
+            if asking {
+                app.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Sell,
+                    price: 5,
+                });
+            }
+            if busy {
+                app.insert_resource(crate::pause::Busy(true));
+            }
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            let mut body = app.world_mut().spawn((
+                Body::standing(),
+                crate::fight::Health {
+                    current: health,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+            if dies {
+                body.insert(crate::npcs::Dies::default());
+            }
+            app.update();
+            app.world().resource::<Pack>().worn[4].is_some()
+        };
+
+        assert!(!run(0, false, false, false));
+        assert!(!run(50, true, false, false));
+        assert!(!run(100, false, true, false));
+        assert!(!run(100, false, false, true));
+        assert!(run(100, false, false, false));
     }
 }
