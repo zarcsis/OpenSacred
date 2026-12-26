@@ -70,13 +70,14 @@ fn plus(x: f32) -> String {
 }
 
 /// The lines of the kinds `dominance` reaches and of the sets of `worn` on `difficulty`: each
-/// kind's resistance and its factor's share more, then a set's name, its pieces of `pieces` (each
-/// set's types, by its number) and its bonuses' lines, an empty line between two sets and after
-/// the kinds.
+/// kind's resistance and its factor's share more, then a set's name (from `set_name`, falling
+/// back to `SetName{set}` only where absent), its pieces of `pieces` (each set's types, by its
+/// number) and its bonuses' lines, an empty line between two sets and after the kinds.
 pub(crate) fn lines(
     (worn, dominance): (&Worn, [bool; KINDS]),
     difficulty: Difficulty,
     pieces: &dyn Fn(u8) -> Vec<u32>,
+    set_name: &dyn Fn(u8) -> Option<String>,
     wearer: &Wearer,
     words: &Words,
 ) -> Vec<Line> {
@@ -98,7 +99,8 @@ pub(crate) fn lines(
         if !lines.is_empty() {
             lines.push(Line::default());
         }
-        lines.extend(wrapped(&words.of(&format!("SetName{set}")), CODE, SET_NAME));
+        let header = set_name(set).unwrap_or_else(|| words.of(&format!("SetName{set}")));
+        lines.extend(wrapped(&header, CODE, SET_NAME));
         for item in pieces(set) {
             let colour = if worn.wears(item) { SET_PIECE } else { RED };
             lines.extend(wrapped(&words.of(&item.to_string()), CODE, colour));
@@ -195,6 +197,22 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
         // Set 23's fiery steps at 6, which no text of the game tells: the project's own words that
         // the converter adds (docs/decisions/interface.md, "Set list of what the code applies").
         Told::FierySteps => white(words.of(opensacred_data::text::SET_FIERY_STEPS)),
+        // Set 46's line at 5 (`0x571710`'s `{K:GEGNERTELEPORT}`).
+        Told::SendsAway => white(words.of("GEGNERTELEPORT")),
+        // Set 39's snow line at 6 (`0x571710`'s `{K:SET_SNOWEVER}`).
+        Told::Snows => white(words.of("SET_SNOWEVER")),
+        // Set 56's line at 7 (`0x571710`'s `{K:NOPOISEN}`).
+        Told::NoPoison => white(words.of("NOPOISEN")),
+        // Set 52's line at 6 (`0x571710`'s `33% {K:NOROOT}`).
+        Told::Uncaged(per_cent) => white(format!("{per_cent}% {}", words.of("NOROOT"))),
+        // Set 55's line at 8 (`0x571710`'s `66% {K:NOSTUNN}`).
+        Told::Steady(per_cent) => white(format!("{per_cent}% {}", words.of("NOSTUNN"))),
+        // Set 43's line at 6 (`0x571710`'s `{T8220}`).
+        Told::KeepsBoon => white(n(8220)),
+        // Sets 27 at 6 and 31 at 5 (`0x571710`'s `{T788}`).
+        Told::MarksForFire => white(n(788)),
+        // Set 32's line at 7 (`0x571710`'s `{T835}`).
+        Told::KeepsSpring => white(n(835)),
         // The original's own line of set 26 at 7 (`0x571710`), the Dark Elf's stealth.
         Told::Unseen => white(n(783)),
         // Set 3's line at 4 (`0x571710`'s `{K:UI_KNOW_ENEMY}`), the foes' values on their labels.
@@ -409,6 +427,7 @@ mod tests {
             (&worn, [false; KINDS]),
             Difficulty::Gold,
             &pieces,
+            &|_| None,
             &wearer,
             &words(),
         );
@@ -449,6 +468,7 @@ mod tests {
             (&worn, [true, false, false, true]),
             Difficulty::Bronze,
             &pieces,
+            &|_| None,
             &wearer,
             &words(),
         );
@@ -467,10 +487,34 @@ mod tests {
             (&Worn::default(), [false, true, false, false]),
             Difficulty::Bronze,
             &pieces,
+            &|_| None,
             &wearer,
             &words(),
         );
         assert_eq!(texts(&alone), ["<INVENTAR_RES_FIRE> +15%"]);
+    }
+
+    #[test]
+    fn set_header_uses_resolved_name_when_present() {
+        let rules = Rules::default();
+        let wearer = Wearer {
+            level: 1,
+            attributes: [0.0; 6],
+            rules: &rules,
+            night: false,
+        };
+        let worn = Worn::of([(4066, 3)]);
+        let pieces = |_: u8| vec![4066];
+        let listed = lines(
+            (&worn, [false; KINDS]),
+            Difficulty::Bronze,
+            &pieces,
+            &|set| (set == 3).then(|| "Patched Set Name".to_owned()),
+            &wearer,
+            &words(),
+        );
+        assert_eq!(texts(&listed), ["Patched Set Name", "<4066>"]);
+        assert_eq!(listed[0], Line::of("Patched Set Name", SET_NAME));
     }
 
     #[test]
@@ -508,6 +552,14 @@ mod tests {
         assert_eq!(told(Told::Binds(30)), ["30% <UI_SET_ROOTEN>"]);
         assert_eq!(told(Told::Potions(10.0)), ["<OPENSACRED_SET_POTIONS>: 10%"]);
         assert_eq!(told(Told::FierySteps), ["<OPENSACRED_SET_FIERY_STEPS>"]);
+        assert_eq!(told(Told::SendsAway), ["<GEGNERTELEPORT>"]);
+        assert_eq!(told(Told::Snows), ["<SET_SNOWEVER>"]);
+        assert_eq!(told(Told::NoPoison), ["<NOPOISEN>"]);
+        assert_eq!(told(Told::Uncaged(33)), ["33% <NOROOT>"]);
+        assert_eq!(told(Told::Steady(66)), ["66% <NOSTUNN>"]);
+        assert_eq!(told(Told::KeepsBoon), ["<8220>"]);
+        assert_eq!(told(Told::MarksForFire), ["<788>"]);
+        assert_eq!(told(Told::KeepsSpring), ["<835>"]);
         assert_eq!(
             told(Told::Bonus(Bonus::Multiplier(
                 Array::Spells,

@@ -83,6 +83,9 @@ pub struct Tables {
     /// The `global.res` id of the name of each set's piece's set, by the piece's type (`sets.bin`,
     /// its hash's low 31 bits; #1700).
     set_names: HashMap<u32, u32>,
+    /// The `global.res` id of each set's name, by its set number (`sets.bin`, its hash's low 31
+    /// bits).
+    set_hashes: HashMap<u8, u32>,
     /// The number of each set's piece's set, by the piece's type (`sets.bin`'s byte 1, which the
     /// loader `0x42C3E0` writes to the piece's `Weapon.pak +0x23`; #1727).
     set_numbers: HashMap<u32, u8>,
@@ -186,6 +189,7 @@ impl Tables {
             worths: opensacred_rules::trade::worth::Prices::of(None),
             weapon_lists: Vec::new(),
             set_names: HashMap::new(),
+            set_hashes: HashMap::new(),
             set_numbers: HashMap::new(),
             switches: Vec::new(),
             switch_of: HashMap::new(),
@@ -251,6 +255,67 @@ impl Tables {
         self
     }
 
+    /// Populates `set_names`, `set_hashes`, `set_numbers`, and `set_pieces` from `sets`, for
+    /// other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn with_item_sets(mut self, sets: &[opensacred_data::tables::ItemSet]) -> Self {
+        let (set_names, set_hashes, set_numbers, set_pieces) = Self::set_maps(sets);
+        self.set_names.extend(set_names);
+        self.set_hashes.extend(set_hashes);
+        self.set_numbers.extend(set_numbers);
+        self.set_pieces.extend(set_pieces);
+        self
+    }
+
+    /// Extracts the four set lookup maps (`set_names`, `set_hashes`, `set_numbers`, `set_pieces`)
+    /// from `sets` (`tables/item_sets.ron`), using `ItemSet::hash & 0x7FFF_FFFF` for every name id.
+    #[expect(
+        clippy::type_complexity,
+        reason = "the four maps read once from `sets` by `read` and `with_item_sets`"
+    )]
+    fn set_maps(
+        sets: &[opensacred_data::tables::ItemSet],
+    ) -> (
+        HashMap<u32, u32>,
+        HashMap<u8, u32>,
+        HashMap<u32, u8>,
+        HashMap<u8, Vec<u32>>,
+    ) {
+        let set_names = sets
+            .iter()
+            .flat_map(|set| {
+                set.items
+                    .into_iter()
+                    .filter(|&item| item != 0)
+                    .map(move |item| (item, set.hash & 0x7FFF_FFFF))
+            })
+            .collect();
+        let set_hashes = sets
+            .iter()
+            .filter(|set| set.bytes[1] != 0)
+            .map(|set| (set.bytes[1], set.hash & 0x7FFF_FFFF))
+            .collect();
+        let set_numbers = sets
+            .iter()
+            .filter(|set| set.bytes[1] != 0)
+            .flat_map(|set| {
+                set.items
+                    .into_iter()
+                    .filter(|&item| item != 0)
+                    .map(move |item| (item, set.bytes[1]))
+            })
+            .collect();
+        let set_pieces = sets
+            .iter()
+            .filter(|set| set.bytes[1] != 0)
+            .map(|set| {
+                let pieces = set.items.into_iter().filter(|&item| item != 0).collect();
+                (set.bytes[1], pieces)
+            })
+            .collect();
+        (set_names, set_hashes, set_numbers, set_pieces)
+    }
+
     /// Marks each `item` as an element stone (`0x428680`), for other modules' tests.
     #[cfg(test)]
     pub(crate) fn with_element_stones(mut self, stones: &[u32]) -> Self {
@@ -296,15 +361,7 @@ impl Tables {
         let catalogue = Catalogue::new(items, weapons, sets, &templates)
             .with_type_names(type_names)
             .with_runes(runes);
-        let set_names = sets
-            .iter()
-            .flat_map(|set| {
-                set.items
-                    .into_iter()
-                    .filter(|&item| item != 0)
-                    .map(move |item| (item, set.hash & 0x7FFF_FFFF))
-            })
-            .collect();
+        let (set_names, set_hashes, set_numbers, set_pieces) = Self::set_maps(sets);
         // The classes' variants (#1516), none from assets made before them.
         let switches: Vec<Vec<[u32; 2]>> = shared
             .tables
@@ -341,24 +398,6 @@ impl Tables {
             })
             .collect();
         let catalogue = catalogue.with_takers(takers);
-        let set_numbers = sets
-            .iter()
-            .filter(|set| set.bytes[1] != 0)
-            .flat_map(|set| {
-                set.items
-                    .into_iter()
-                    .filter(|&item| item != 0)
-                    .map(move |item| (item, set.bytes[1]))
-            })
-            .collect();
-        let set_pieces = sets
-            .iter()
-            .filter(|set| set.bytes[1] != 0)
-            .map(|set| {
-                let pieces = set.items.into_iter().filter(|&item| item != 0).collect();
-                (set.bytes[1], pieces)
-            })
-            .collect();
         let models = npcs::model_files(assets)?;
         let textures = npcs::texture_files(assets)?;
         let glittering = items
@@ -525,6 +564,7 @@ impl Tables {
             requirements,
             worths,
             set_names,
+            set_hashes,
             set_numbers,
             switches,
             switch_of,
@@ -824,6 +864,12 @@ impl Tables {
     /// of no set (`SetName<n>`, the set's number `n` at its pieces' `Weapon.pak +0x23`; #1700).
     pub(crate) fn set_name(&self, item: u32) -> Option<u32> {
         self.set_names.get(&item).copied()
+    }
+
+    /// The `global.res` id of the name of the set `set` (`sets.bin`, its hash's low 31 bits),
+    /// none where no set record has that number.
+    pub(crate) fn set_name_of(&self, set: u8) -> Option<u32> {
+        self.set_hashes.get(&set).copied()
     }
 
     /// The number of the set whose piece `item` is, none for an item of no set (#1727).
@@ -2674,6 +2720,7 @@ mod tests {
             worths: opensacred_rules::trade::worth::Prices::of(None),
             weapon_lists: Vec::new(),
             set_names: HashMap::new(),
+            set_hashes: HashMap::new(),
             set_numbers: HashMap::new(),
             switches: Vec::new(),
             switch_of: HashMap::new(),

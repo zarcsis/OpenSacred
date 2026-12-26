@@ -245,6 +245,12 @@ impl Weighing<'_, '_> {
             (&holding.0.sets.worn, holding.0.sets.dominance),
             difficulty,
             &|set| tables.set_pieces(set),
+            &|set| {
+                tables
+                    .set_name_of(set)
+                    .and_then(|id| texts.and_then(|texts| texts.id(id)))
+                    .map(str::to_owned)
+            },
             &wearer,
             &words,
         )
@@ -2827,6 +2833,87 @@ mod tests {
                 .iter()
                 .any(|line| format!("{line:?}").contains("UI_RARE_ALCHEMIE")),
             "alchemy must show for Gladiator when 0x0200 840 marks it: {shown_gladiator:?}"
+        );
+    }
+
+    #[test]
+    fn set_header_and_item_tooltip_both_resolve_from_item_set_hash() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let default_hash = opensacred_data::text::sacred_hash(b"SetName3");
+        let patched_id = 7777;
+        assert_ne!(patched_id, default_hash);
+        let item_set = opensacred_data::tables::ItemSet {
+            slot: 3,
+            items: [4066, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            hash: 0x8000_0000 | patched_id,
+            bytes: [1, 3, 0, 0],
+        };
+        let tables = Tables::of_items(&[(4066, 5, 0)]).with_item_sets(&[item_set]);
+        let dropped = tables.held_item(4066, 1, None);
+        let texts = Texts::of(&format!(
+            "id-{default_hash} = Default SetName3\nid-{patched_id} = Patched Set\nid-4066 = Piece\n"
+        ));
+        let worn = opensacred_rules::set_bonuses::Worn::of([(4066, 3)]);
+        let holding = opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::stats(
+                &worn,
+                opensacred_rules::drops::Difficulty::Bronze,
+                false,
+            ),
+            ..Default::default()
+        };
+
+        let mut world = World::new();
+        world.insert_resource(tables);
+        world.insert_resource(Rules::default());
+        world.insert_resource(Experience::default());
+        world.spawn((
+            Body::standing(),
+            Combat(opensacred_rules::fight::Combat {
+                attack: 100.0,
+                defence: 10.0,
+                damage: [[0.0; 2]; 4],
+                resistance: [0.0; 4],
+                damping: [0; 4],
+                speed: 140.0,
+                pace: 130.0,
+                multipliers: [1.0; 4],
+                resistance_factors: [1.0; 4],
+                spells: [1.0; 4],
+                cast: opensacred_rules::fight::CAST_SPEED,
+                attributes: [0.0; 6],
+                attack_factor: 1.0,
+                defence_factor: 1.0,
+                attack_base: 100.0,
+                defence_base: 10.0,
+            }),
+            crate::fight::Holding(holding),
+        ));
+
+        let (set_lines, item_lines) = world
+            .run_system_once(move |weighing: Weighing| {
+                let set_lines = weighing.set_lines(Some(&texts));
+                let item_lines = weighing.lines(
+                    &dropped,
+                    "Piece",
+                    Some(&texts),
+                    (
+                        false,
+                        Ask {
+                            flags: 0x5F,
+                            view: false,
+                        },
+                    ),
+                );
+                (set_lines, item_lines)
+            })
+            .expect("Weighing runs");
+
+        assert_eq!(set_lines[0], Line::of("Patched Set", lines::SET_NAME));
+        assert!(
+            item_lines.contains(&Line::of("Patched Set", lines::SET_NAME)),
+            "item tooltip should resolve set name from ItemSet::hash: {item_lines:?}"
         );
     }
 }
