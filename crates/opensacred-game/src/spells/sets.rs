@@ -1,6 +1,7 @@
 //! The sets' boons that act as spells: set 43's kept rings ([`set_boon`], [`RingsKept`], [`boon`]),
 //! set 61's fireballs ([`set_fireballs`]), set 64's bolts ([`set_bolts`]) and set 32's mana spring
-//! ([`set_spring`], [`SpringKept`]) (docs/re/sets.md, "The blows' fireball and bolts").
+//! ([`set_spring`], [`SpringKept`]) (docs/re/sets.md, "Set 43's 1015", "The blows' fireball and
+//! bolts", "Set 32's spring").
 
 use super::*;
 
@@ -285,8 +286,8 @@ pub(super) fn set_spring(
             if marked {
                 continue;
             }
-            // A Mage who has not learnt the spell makes it at his items' bonus alone
-            // (**hypothesis**, docs/re/sets.md, "Set 32's spring").
+            // A Mage who has not learnt the spell makes it at level 0 (docs/re/sets.md, "Set 32's
+            // spring").
             let level = arts
                 .arts
                 .level_in_play(

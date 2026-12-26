@@ -8,7 +8,7 @@ Distances are in world units, 53.66563 a cell; "straight" is the distance of `0x
 Status: **confirmed** on the code unless marked otherwise; where it says so, also by the vectors that `opensacred-oracle` records by running the functions themselves (docs/03 §3.4).
 The creature's fields are those of docs/re/ai.md: the AI's state `+0xFC` (sub-state `+0xFE`), the action's `+0x150` (`+0x152`), the target `+0x104`, the gait `+0x1F8` (1 walk, 2 run), the level `+0x3FE`.
 The balance's values are named by their keys and read from the image of `bin/Balance.bin` (docs/02 §6.3, `tables/balance.ron`); the difficulty is the int `0x182EE44`, 0 to 4, bronze to niobium ("The difficulty" below), and a balance row of six takes the sixth value for 0, else the value `0x182EE44 − 1`.
-Implemented in `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`), `opensacred-game` (`ai`, `ai/pursuit`, `ai/struck`, `arrows`, `attack`, `bodies`, `choice`, `creature_arts`, `crowd`, `debug`, `doors`, `effects`, `fight`, `followers`, `game`, `health_rings`, `hero`, `hero_defence`, `hit_clips`, `hurled`, `knock_down`, `lens_creatures`, `level_sparks`, `npcs`, `npcs/animating`, `npcs/arms`, `npcs/doors`, `npcs/dying`, `npcs/levels`, `npcs/queue`, `npcs/reading`, `npcs/records`, `npcs/striking`, `npcs/tests/hunting`, `rank_symbols`, `skins`, `spells`, `spells/kills`, `splits`, `talk`, `terrain`, `undead`), `opensacred-oracle` (`fight`, `main`) and `opensacred-rules` (`arrows`, `arts`, `arts/bolts`, `arts/clips`, `arts/vampiress`, `drops`, `equipment`, `fight`, `fight/base`, `fight/combat`, `fight/experience`, `fight/items`, `fight/levels`, `fight/ranks`, `fight/rare`, `fight/rings`, `fight/rules`, `fight/skills`, `fight/split`, `fight/strikes`, `fight/tests/guns`, `fight/tests/hero_kills`, `fight/tests/multipliers`, `hero`, `kills`, `minds`, `minds/tests/dodging`, `particles/bodies`, `particles/bolts`, `particles/bursts`, `quests`, `set_bonuses`, `spells`, `undead`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`), `opensacred-game` (`ai`, `ai/pursuit`, `ai/struck`, `arrows`, `attack`, `bodies`, `choice`, `creature_arts`, `crowd`, `debug`, `doors`, `effects`, `fight`, `followers`, `game`, `health_rings`, `hero`, `hero_defence`, `hit_clips`, `hurled`, `knock_down`, `lens_creatures`, `level_sparks`, `npcs`, `npcs/animating`, `npcs/arms`, `npcs/doors`, `npcs/dying`, `npcs/levels`, `npcs/queue`, `npcs/reading`, `npcs/records`, `npcs/striking`, `npcs/tests/hunting`, `rank_symbols`, `skins`, `spells`, `spells/kills`, `splits`, `talk`, `terrain`, `tooltip/set`, `undead`), `opensacred-oracle` (`fight`, `main`) and `opensacred-rules` (`arrows`, `arts`, `arts/bolts`, `arts/clips`, `arts/vampiress`, `drops`, `equipment`, `fight`, `fight/base`, `fight/combat`, `fight/experience`, `fight/items`, `fight/levels`, `fight/ranks`, `fight/rare`, `fight/rings`, `fight/rules`, `fight/skills`, `fight/split`, `fight/strikes`, `fight/tests/guns`, `fight/tests/hero_kills`, `fight/tests/multipliers`, `hero`, `kills`, `minds`, `minds/tests/dodging`, `particles/bodies`, `particles/bolts`, `particles/bursts`, `quests`, `set_bonuses`, `spells`, `undead`) (generated from the code's citations of this note).
 
 ## Who fights: the test of the levels
 
@@ -1247,7 +1247,7 @@ Each record adds its holder's items' bonus slots against the opponent's class, t
 - Then the attacker's own factors (`0x56D06E`–`0x56D184`):
   - an attacker of the type 189 or 334 striking one of the type 188 or 245 has the sum times 1000.0 (the float at `0x890B54`; `0x56D06E`–`0x56D09F`);
   - a record whose `+0x14` and `+0x18` are both `0xFF` sets the sum to 100,000 (`0x56D0A3`–`0x56D0B9`);
-  - the factors of the attacker's `+0x4F0` bits `0x7C2` (`0x56D0C9`–`0x56D11E`), not read;
+  - where the attacker's `+0x4F0` holds any bit of `0x7C2`, the sum is multiplied by the difficulty's factor `D` (`0x56D0C9`–`0x56D11E`; docs/re/sets.md §5);
   - `Multipfeil^n` ("The archers" above, `0x56D11E`–`0x56D184`).
 - Then the sum is times the event's factor (`+0x1C`: the hit's share of a strike, halved with two weapons, or a combat art's factor, docs/re/arts.md) where that is above 0, below 500 and not 1 (`0x56D187`–`0x56D1B9`).
   The three skips of the factor (0 or below, 500 or above, or 1.0) all jump to the hold (`0x56D195`, `0x56D1A5`, `0x56D1AE` to `0x56D1BB`): a sum below 1.0 becomes 1.0 whatever the factor (`0x56D1BB`–`0x56D1CC`; the floats 0.0 at `0x890668`, 1.0 at `0x89066C`, 500.0 at `0x8910D0`).
@@ -1664,7 +1664,7 @@ The recomputation `0x5796A0` (also from `CreateNPC` and some forty other places:
   The parts' code reads the base and the spent points (`0x57B2BF`–`0x57B3E8`), then `g_i` (`0x57B434`–`0x57B4CD`; "The multipliers' arithmetic" below).
   It is the sum of two of the stats' arrays of floats: `P_k` (`+0x96 + 4k`, `k` 0 to 3 the physical, the fire, the magic and the poison), 1 plus the items' bonuses 805 to 808 of no condition's bit and the effects 3 to 6 and 33, and `W_k` (`+0xA6 + 4k`), the attributes' parts, the items' bonuses of the condition's bit 14 and the weapon lore's (skill 2, `WK…`) curve over 100.
   The spells' objects take `P_k` plus a third array instead, `S_k` (`+0xB6 + 4k`; "The spells' cast" in docs/re/arts.md).
-  `S_k` holds the items' bonuses of the condition's bit 13, the sets' 0.15 and 0.3 for every kind (`0x578D31`, `0x574B06`), the magic part of the base and the spent points for every kind, without the items' `g4`, and the magic lore's (skill 14, `MK…`, 12, 50 and 200) curve over 100 for every kind.
+  `S_k` holds the items' bonuses of the condition's bit 13, the sets' 0.15, 0.2 and 0.3 for every kind (`0x578D31`, `0x574B06`; docs/re/sets.md), the magic part of the base and the spent points for every kind, without the items' `g4`, and the magic lore's (skill 14, `MK…`, 12, 50 and 200) curve over 100 for every kind.
   **Seen**: the Mage of a new game had `+0xB6` 0.527, 0.927, 0.527 and 0.527, the magic part 0.407 and the magic lore's 0.12 for every kind, and his staff's 806 of 40 with the bit 13 on the fire (docs/re/evidence/fight.md, "The spells' multipliers: the Mage's stats").
 - The resistances: physical `(a3 + a1)/BalanceResPh`, fire `a2/BalanceResFe`, magic `a4/BalanceResMa`, poison `(a5 + a1)/BalanceResGi`, plus the items', the effects' and the bonuses'; each times its factor `R_k` (`+0xD6 + 4k`), `1 + (F·b1/10 + e1 + g1)/BalChar{PR,FR,MR,GR}` with the items' and the skill 11's (`g1` as above).
   **Seen**: the Dwarf's factors 2.5464864, 2.0639439, 2.217646 and 2.5924351 (docs/re/evidence/fight.md, "The resistances' factors: the Dwarf's four").
@@ -1725,7 +1725,7 @@ The level's factor `F` stays on the unit, never stored: `((156 − BalStatOff)·
 
 1. 0 (`0x5799E8`).
 2. Each item slot of `805 + k` with the condition's bit 13 and neither 15 nor 14: `S_k + v·0.01` (`0x57A6CE`–`0x57A6E6`).
-3. The sets' 0.15 and 0.3 for every kind (`0x574B06`, `0x578D31`).
+3. The sets' 0.15, 0.2 and 0.3 for every kind (`0x574B06`, `0x578D31`; docs/re/sets.md).
 4. The magic part that `W_2`'s step 6 adds, `(b4·F·0.1 + e4)/BalCharMD`, unstored, to every kind, with no `g4` (`0x57B3FE`–`0x57B42E`).
 5. The skill 14: `S_k + v(s)·0.01` for every kind (`0x566479`–`0x5664B3`).
 6. Held at 0 (`0x57D061`).
@@ -2215,7 +2215,6 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - An arrow shot from the ground through an open door at a creature on the floor 1 inside, not seen; and whether the bolts (875) pass through `0x5FCCB0` as the arrows do ("Across a building's levels").
 - What the object flag `+0x14 & 4` that the arrows' gather skips is (`0x5FFED3`; "The archers").
 - Which of the Wood Elf's spells' strikes carried the multi-shot's factor, and her plain arrow's factor under the effect, not probed ("The archers").
-- The attacker's own factors of `+0x4F0` bits `0x7C2` (`0x56D0C9`–`0x56D11E`), not read ("A strike's resolution").
 - Whether a hero can hold a gun in the left hand (`+0x1D4`) too, so that the guns' fall-off weighs a strike twice ("A strike's resolution").
 - Whether the weapon that a `CreateObj` of an effect 54's name lays keeps, picked up and held, the id that the map of names keeps for it, so that its strikes pass (`0x56C48C`; quests 9011 and 11104 not played; "A strike's resolution").
 - Which strikes take the blend 0.5 (`0x4E6128`, `0x4E62D9`, `0x4E6474`; "The strikes' blends").

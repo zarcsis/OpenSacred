@@ -634,8 +634,7 @@ fn set_32_keeps_the_mages_spring_going_until_a_piece_is_taken_off() {
     use opensacred_rules::set_bonuses::SPRING_FLAG;
     let (mut world, hero) = spring_world(3, SPRING_FLAG);
     world.run_system_once(set_spring).unwrap();
-    // The marker for a second and the spring at the level 0, the items' bonus alone, held at
-    // 10 s.
+    // The marker for a second and the spring at level 0 (unlearnt), held at 10 s.
     assert_eq!(
         springs(&world, hero),
         [(40, 31, 0.0, 1.0), (11, 31, 0.95, 10.0)]

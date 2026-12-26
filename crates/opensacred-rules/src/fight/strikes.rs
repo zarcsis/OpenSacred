@@ -621,6 +621,8 @@ pub(super) const SPARED_MOST: f32 = 20.0;
 /// lasted 3.7 to 4.3 s of a fire of 26 to 31 against 7.09, and 1.84 s of a burn's 13; the code's
 /// share not read further), 20 against a resistance of 0; none where `f` does not pass `r`.
 pub fn spared_by_fire(landed: &Landed) -> Option<f32> {
+    // Not followed (#6608): effect 38's exact whole, value and seconds from 0x56E0B1–0x56E158
+    // (sets 27 and 31).
     let (fire, resistance) = (landed.rolled[FIRE_KIND], landed.resistance[FIRE_KIND]);
     if fire <= resistance {
         return None;

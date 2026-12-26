@@ -5,7 +5,8 @@
 //! [`TABLE`] holds the bonuses that the switch writes into the stats, and [`READERS`] those that
 //! other code applies by the counts (the strike, the luck, the death, docs/re/sets.md §4).
 //! [`told`] gives the lines of the equipment window's list of the sets (#1670) from the same
-//! values that [`stats`] applies.
+//! values that [`stats`] applies (docs/decisions/interface.md, "Set list of what the code
+//! applies").
 
 use std::collections::BTreeMap;
 
@@ -86,8 +87,8 @@ pub enum Give {
     /// Set 46's: the four resistance factors by the Resistance skill's (11) curves at the level
     /// `max(1, ⌊level/4⌋)`, over 100, and the pace by its pace's curve, truncated.
     ResistanceCurves,
-    /// Set 48's: with a bow or a crossbow in hand (`0x54A2A0`, **hypothesis** of the weapon
-    /// groups 7 and 13), `A`'s multiplier by the Ranged Combat skill's (6) curve at the level
+    /// Set 48's: with a ranged weapon in hand (`0x54A2A0`, weapon kinds 7, 12, 13 or 14;
+    /// docs/re/fight.md), `A`'s multiplier by the Ranged Combat skill's (7) curve at the level
     /// `max(1, ⌊level/3⌋)`, over 100, and the attack speed by its speed's curve, truncated.
     RangedCurves,
     /// A [`Give::Flag`] only while the set's three first sockets of one of its pieces each hold
@@ -326,7 +327,7 @@ pub const TABLE: &[Entry] = &[
     at(65, 4, ArtsSpeedWhenFilled(0.15)),
 ];
 
-/// The bits of a set's sockets that its filled bonuses ask (`0x5711F0`'s test of the byte
+/// The bits of a set's sockets that its filled bonuses ask (`0x571710`'s test of the byte
 /// `+0x154 + set` for 7): the sockets 0, 1 and 2 of its pieces holding pieces of it.
 pub const FILLED: u8 = 7;
 

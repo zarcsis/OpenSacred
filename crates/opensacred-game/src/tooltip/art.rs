@@ -1023,7 +1023,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         ],
         // The changeling's night form as long as it lasts at this time of the day, doubled but
         // by day (`opensacred_rules::arts::changeling_seconds`), where the original's line shows
-        // the day's alone (docs/decisions/arts.md, "Arts' tooltips tell every effect").
+        // the day's alone (docs/decisions/arts.md, "Arts' tooltips tell every effect", "Vampiress's
+        // form's time with set 42 told as applied").
         1022 | 1023 => {
             let w = v.weapon?;
             vec![seconds(

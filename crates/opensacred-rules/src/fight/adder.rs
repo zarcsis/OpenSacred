@@ -125,6 +125,8 @@ pub fn add_wound<E: TimedEffect>(
 /// Adds the effect [`SPARED_BY_FIRE`] from `source` for `seconds` (`0x56E0A4`): its own of that
 /// source takes the new seconds, else a new one at the list's end.
 pub fn add_spare<E: TimedEffect>(list: &mut Vec<E>, seconds: f32, source: E::Source) {
+    // Not followed (#6608): effect 38's exact whole, value and seconds from 0x56E0B1–0x56E158
+    // (sets 27 and 31).
     let held = list
         .iter_mut()
         .find(|timed| timed.effect().id == SPARED_BY_FIRE && timed.source() == Some(source));
