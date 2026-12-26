@@ -759,4 +759,12 @@ impl Npcs {
         );
         npcs
     }
+
+    /// The tables of no placement and no record of the tests with the horse balance rows `rows`
+    /// alone, each its class and its seven words (`Balance.bin` tail table 4).
+    pub(crate) fn with_horses(rows: &[(u32, [u32; 7])]) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.horses = rows.to_vec();
+        npcs
+    }
 }

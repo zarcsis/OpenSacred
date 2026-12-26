@@ -159,8 +159,9 @@ pub struct Doing {
     /// A creature that another carries in its hand (#3959).
     #[entities]
     carried: Option<crate::carried::Carried>,
-    #[entities]
     trampling: Option<crate::trample::Trampling>,
+    #[serde(default)]
+    trample_cooldown: Option<crate::trample::Cooldown>,
     phase: Option<crate::script_attacks::Phase>,
     glances: Option<crate::glance::Counts>,
     /// The creatures' casts and arts (#3766): a cast under way, a shot held, the summoner of a
@@ -252,6 +253,7 @@ impl Doing {
             flung: saved::<crate::backbreaker::Flung>(world, entity, &at),
             carried: saved::<crate::carried::Carried>(world, entity, &at),
             trampling: saved::<crate::trample::Trampling>(world, entity, &at),
+            trample_cooldown: saved::<crate::trample::Cooldown>(world, entity, &at),
             phase: saved::<crate::script_attacks::Phase>(world, entity, &at),
             glances: saved::<crate::glance::Counts>(world, entity, &at),
             casting: saved::<crate::creature_casts::Casting>(world, entity, &at),
@@ -355,6 +357,7 @@ impl Doing {
         put::<crate::backbreaker::Flung>(&mut creature, self.flung, &at);
         put::<crate::carried::Carried>(&mut creature, self.carried, &at);
         put::<crate::trample::Trampling>(&mut creature, self.trampling, &at);
+        put::<crate::trample::Cooldown>(&mut creature, self.trample_cooldown, &at);
         put::<crate::script_attacks::Phase>(&mut creature, self.phase, &at);
         put::<crate::glance::Counts>(&mut creature, self.glances, &at);
         put::<crate::creature_casts::Casting>(&mut creature, self.casting, &at);
@@ -628,6 +631,7 @@ pub const SAVED: &[&str] = &[
     "opensacred_game::backbreaker::Flung",
     "opensacred_game::carried::Carried",
     "opensacred_game::trample::Trampling",
+    "opensacred_game::trample::Cooldown",
     "opensacred_game::script_attacks::Phase",
     "opensacred_game::glance::Counts",
     "opensacred_game::creature_casts::Casting",

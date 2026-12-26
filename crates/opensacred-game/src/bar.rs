@@ -1437,10 +1437,10 @@ fn art_icon(
         Option<Res<crate::art_slots::HeldArt>>,
         Option<Res<crate::inventory::Shown>>,
     ),
-    (arts, combos, timer, riders, forms): (
+    (arts, combos, cooldowns, riders, forms): (
         Option<Res<HeroArts>>,
         Option<Res<crate::combos::HeroCombos>>,
-        Option<Res<crate::trample::Timer>>,
+        Query<&crate::trample::Cooldown>,
         Query<
             (Option<&crate::riding::Seat>, Option<&crate::fight::Holding>),
             With<crate::hero::Body>,
@@ -1458,17 +1458,17 @@ fn art_icon(
         return;
     };
     let editing = inventory.is_some_and(|inventory| inventory.0);
-    // Riding, whether with a bow or a crossbow in hand, and the share of the trample's timer.
-    let horse = riders
-        .iter()
-        .next()
-        .and_then(|(seat, holding)| crate::riding::riding_with(seat, holding))
-        .map(|bow| {
-            (
-                bow,
-                timer.as_deref().map_or(1.0, crate::trample::Timer::share),
-            )
-        });
+    // Riding, whether with a bow or a crossbow in hand, and the share of the ridden horse's
+    // trample regeneration timer (docs/decisions/horses.md,
+    // "Art-slot trample bar reads the ridden horse's cooldown").
+    let horse = riders.iter().next().and_then(|(seat, holding)| {
+        let bow = crate::riding::riding_with(seat, holding)?;
+        let share = seat
+            .and_then(crate::riding::Seat::ridden)
+            .and_then(|horse| cooldowns.get(horse).ok())
+            .map_or(1.0, crate::trample::Cooldown::share);
+        Some((bow, share))
+    });
     let takes = held.and_then(|held| held.0).is_some_and(|art| {
         !crate::combos::is_combo(art) && (crate::art_slots::is_spell(art) || editing)
     });
