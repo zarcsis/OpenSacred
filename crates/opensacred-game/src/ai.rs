@@ -277,6 +277,13 @@ impl Mind {
         self.opening.is_some()
     }
 
+    /// Marks the mind as currently opening `door` (AI state 1, test helper).
+    #[cfg(test)]
+    pub(crate) fn opening_door_for_test(mut self, door: Entity) -> Self {
+        self.opening = Some(door);
+        self
+    }
+
     /// Whether it is walking through a door into or out of a building (AI sub-states 2 and 3,
     /// `0x4F3356` / `0x4F34B9`; docs/re/movement.md, "Searching again (`0x4F4770`)").
     pub(crate) fn in_door_substate(&self) -> bool {
@@ -1083,12 +1090,14 @@ pub(crate) fn way_onto(
 }
 
 /// Order-time `0x4F7710` gates for an NPC (`id > 16`; docs/re/movement.md, "Searching again
-/// (`0x4F4770`)"): non-follower unowned NPCs whose own cell fails `0x4EBCA0` get no way, and
-/// non-follower townsfolk (`+0x1F4 & 0x408`) ordered beyond 1,300 get no way.
+/// (`0x4F4770`)"): when `+0x152` is 0, non-follower unowned NPCs whose own cell fails `0x4EBCA0`
+/// get no way (`0x4F7750`–`0x4F77E1`); non-follower townsfolk (`+0x1F4 & 0x408`) ordered beyond
+/// 1,300 get no way. Standing probes (`0x544217`, `0x4E48F1`) normally run with `+0x152` 1 and
+/// pass `exempt_start: true`.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct WayGate {
-    /// Whether the creature is exempt from the unwalkable-start refusal (local player's follower
-    /// or owned creature).
+    /// Whether the creature bypasses the own-cell `0x4EBCA0` check (local player's follower,
+    /// owned creature, or `+0x152 != 0`).
     pub(crate) exempt_start: bool,
     /// Whether the creature is a follower of the local player (exempt from the 1,300-unit
     /// townsperson limit).
@@ -1336,12 +1345,11 @@ fn think(
     tick: Res<crate::frame::WorldTick>,
     mut minds: ResMut<Minds>,
     nearest: Res<Nearest>,
-    (heights, dungeons, lists, crowd, owned_horse): (
+    (heights, dungeons, lists, crowd): (
         Res<Heights>,
         Option<Res<crate::daynight::Dungeons>>,
         Option<Res<crate::groups::Lists>>,
         Option<Res<Crowd>>,
-        Option<Res<crate::riding::Owned>>,
     ),
     (balance, rules): (Res<FightRules>, Option<Res<crate::fight::Rules>>),
     experience: Res<crate::fight::Experience>,
@@ -1664,12 +1672,12 @@ fn think(
             found.is_some()
         };
         // A way to its target, round the cells that may not be walked on and through the doors
-        // (`0x4F7710` at `0x544217`).
+        // (`0x4F7710` at `0x544217`). Standing in action 0 leaves `+0x152` 1, bypassing `0x4F7750`'s
+        // own-cell `0x4EBCA0` check (docs/re/movement.md, "Searching again (`0x4F4770`)").
         let radius = opensacred_rules::ways::radius(mind.creature);
         let hero_follower = follower.is_some_and(|follower| heroes.contains(follower.master));
-        let owned = owned_horse.as_deref().and_then(|owned| owned.0) == Some(entity);
         let gate = WayGate {
-            exempt_start: hero_follower || owned,
+            exempt_start: true,
             hero_follower,
             flags: mind.flags,
         };

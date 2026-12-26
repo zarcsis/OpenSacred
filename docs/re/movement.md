@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28.
 The cell record is in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `ai/partners`, `buildings`, `crowd`, `effects`, `fight`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/kept`, `npcs/levels`, `npcs/states`, `npcs/tests/spawns_and_orders`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `scripts`, `sectors`, `spells/teleporting`, `talk`, `terrain`) and `opensacred-rules` (`fight/combat`, `minds`, `timers`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `ai/partners`, `ai/pursuit`, `buildings`, `crowd`, `effects`, `fight`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/kept`, `npcs/levels`, `npcs/states`, `npcs/tests/spawns_and_orders`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `scripts`, `sectors`, `spells/teleporting`, `talk`, `terrain`) and `opensacred-rules` (`fight/combat`, `minds`, `timers`, `ways`) (generated from the code's citations of this note).
 
 ## Which cells may be walked on
 
@@ -298,7 +298,10 @@ In `0x5960BB`–`0x5964B0` and `0x593CE0` (**seen** where marked), once its new 
 The moving action's sub-states (`+0x152`): 0 an order, 1 moving, 2 the end (then the action 2), 3 a run along the points with no search.
 
 - **The order** sets the gait (the hero's by Shift, a follower's its master's, a 0 made a walk, a run for a hero), ends where the walker stands on its target, clears `+0x175` (`0x4F536A`), notes the frame (`+0x385`, the counter `0xCD7A50`) and searches (`0x4F7710` at `0x4F5399`, its last argument 0), or takes the straight mode where `+0x164` is 1.
-  A way found keeps its target (`+0x391`, `+0x395`, the action's target as the search left it) and sets `+0x175` to `0x7B` for a way of three points or more, else 0 (`0x4F543C`); with none, the sub-state 2, and in the AI's states 2 and 4 one try more at the target moved by `rand() % 101 − 50` along each axis (the flag `+0x124`), then the action 0 at once (`0x4F562E`).
+  A way found keeps its target (`+0x391`, `+0x395`, the action's target as the search left it) and sets `+0x175` to `0x7B` for a way of three points or more, else 0 (`0x4F543C`).
+  When `0x4F7710` returns 0, `0x4F53A9` writes `+0x152` to 2; outside the AI's states 2 and 4 it jumps straight to `0x4F56F0` and ends the walk into action 2 on the next tick (`0x4F53B2`–`0x4F53BC`, `0x4F7136`).
+  In the AI's states 2 and 4 with `+0x124` 0 (`0x4F53C2`–`0x4F5408`), it sets `+0x124` to 1, shifts `+0x158` and `+0x15C` by `rand() % 101 − 50` along each axis, and loops back to `0x4F5162` with `+0x152` still 2 and the pre-switch target copy (`0x4F4F9C`–`0x4F4FD1`) unchanged, calling `0x4F7710` once more in the same frame.
+  If that second try also returns 0 (`+0x124` not 0, `0x4F562E`–`0x4F56F0`), state 4 hostile to the local hero (`0x549000`) tries the door search `0x4D4800` first and returns on a door; otherwise it sets `+0x150` and `+0x152` to 0 without stepping, keeping `+0xFC` and `+0xFE`, and clears `+0x124` outside the casters' band (`+0x128` 1 and `+0x129` below 30).
 - **Moving**, it ends where the walker stands on the action's target, within its distance to stop (`+0x174`, in the AI's states 1, 4, 10 and 12), or, a follower, within 170 of its master (a player's follower beyond 1,500 is put near its master, `0x4EBF20`).
   The distance to stop is `+0x176`, and the mode byte `+0x174` chooses whether it is tested (`0x4F597A`–`0x4F5E62`; **seen**, docs/re/fight.md, "Where a creature that comes on stops").
   - A mode or a distance of 0 skips every test of this list (`0x4F599C`–`0x4F59B6`).
@@ -331,9 +334,13 @@ The moving action's sub-states (`+0x152`): 0 an order, 1 moving, 2 the end (then
   Its order-time check (`0x4F52BA`–`0x4F5357`) filters for dead kind 1 and always stays 0.
   So a way once searched is searched again, never taken straight.
 - **Without a queue** nothing sets the far target again, so a walk toward a target beyond the window ends at its first leg (**confirmed** by code, not seen); a queue's walk sets it at each tick (docs/re/netscript.md, "The anim mode and the creatures' queues"), so that the first test above fires at every tick and the leg moves on with the walker, never reached.
-- `0x4F7710` gives no way, at an order, to a creature of an id above 16 that is neither the local player's follower nor owned and whose own cell fails `0x4EBCA0`; stops one of `+0x1F4 & 0x408` (the townsfolk's modes 8 and `0x400`) sent beyond 1,300, no player's follower, with no way (`0x54E6D0(1, 0)`); and gives the two points to one already in the target's cell on its floor.
+- `0x4F7710` tests the walker's own cell with `0x4EBCA0` (`0x4F7750`–`0x4F77E1`) only when `+0x152` is 0, regardless of `+0x150`, returning 0 for a creature of id above 16 that is neither the local player's follower (`+0x251`) nor owned (`+0x1EC`) when that test fails.
+  Moving re-searches (`+0x152` 1 at `0x4F6426`), standing path probes (`0x544217` in `0x542B20` and `0x4E48F1` in `0x4E0300` while `+0x152` is not 0), and `0x4F4770`'s AI-2/4 retry (`+0x152` 2 at `0x4F53A9`–`0x4F5408`) therefore bypass the own-cell check.
+  Standing leaves `+0x152` 1 once `0x544890` (`0x5453D7`, `0x545416`), `0x54E6D0` (`0x54E794`) or `0x546690` (`0x5466A3`) runs, whereas transitions writing `+0x150` and `+0x152` to 0 (such as `0x4F562E` or `0x4E06EF`) expose `+0x152` 0 to the next tick's AI switch (`0x539833`) before the action switch (`0x539918`).
+  `0x4F7710` also stops one of `+0x1F4 & 0x408` (the townsfolk's modes 8 and `0x400`) sent beyond 1,300, no player's follower, with no way (`0x54E6D0(1, 0)`), and gives the two points to one already in the target's cell on its floor.
 
 **Seen**: an open-ground click made no search (straight mode), while walking round an obstacle re-searched about once a cell at world ticks (0.1–0.35 s for the hero, 0.42–0.65 s for monsters) via the first-point test rather than the 0.5 s or 2.5 s intervals (docs/re/evidence/movement.md, "Re-search frequency and hero's way round the barrel").
+**Seen**: Bundin (type 670, spawned on unwalkable `0xD2` cell 2277,3860) passed `0x544217` with `+0x152` 1, failed his first `0x4F4770` order at `0x4F77D8` with `+0x152` 0, bypassed `0x4F7750` on the same-frame AI-4 retry with `+0x152` 2, stepped off the cell and attacked (docs/re/evidence/movement.md, "Bundin leaving unwalkable 2277,3860 via 0x4F4770 retry").
 
 ### The walk backwards
 

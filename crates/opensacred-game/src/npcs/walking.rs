@@ -601,39 +601,24 @@ pub fn walk(
                 && !(!flies && barred_from_stairs && heights.barred_to_riders(cell, at))
         };
         // `0x4F7710`: stops a non-follower townsperson (`+0x1F4 & 0x408`) ordered beyond 1,300
-        // (`0x54E6D0(1, 0)`), and refuses orders for non-follower unowned NPCs whose own cell
-        // fails `0x4EBCA0` (docs/re/movement.md, "Searching again (`0x4F4770`)").
-        if walk.course.is_none() {
-            if ways::townsperson_order_too_far(flags, hero_follower, (target - here).xz().length())
-            {
-                commands.entity(entity).remove::<Walk>();
-                if let Some(mind) = mind.as_deref_mut() {
-                    mind.stop();
-                }
-                if !flies {
-                    stand(
-                        npc,
-                        &mut players,
-                        speed.0,
-                        graphs.as_deref(),
-                        factors.as_deref(),
-                    );
-                }
-                continue;
+        // (`0x54E6D0(1, 0)`; docs/re/movement.md, "Searching again (`0x4F4770`)").
+        if walk.course.is_none()
+            && ways::townsperson_order_too_far(flags, hero_follower, (target - here).xz().length())
+        {
+            commands.entity(entity).remove::<Walk>();
+            if let Some(mind) = mind.as_deref_mut() {
+                mind.stop();
             }
-            if !hero_follower && !owned && !cell_passable(cell, level) {
-                commands.entity(entity).remove::<Walk>();
-                if !flies {
-                    stand(
-                        npc,
-                        &mut players,
-                        speed.0,
-                        graphs.as_deref(),
-                        factors.as_deref(),
-                    );
-                }
-                continue;
+            if !flies {
+                stand(
+                    npc,
+                    &mut players,
+                    speed.0,
+                    graphs.as_deref(),
+                    factors.as_deref(),
+                );
             }
+            continue;
         }
         // A rider whose horse charges, the effect 24 on it, is stopped by no living creature, as
         // the hero's trampling horse is (`0x4F803E`, `0x4F82AE`, #2338).
@@ -660,13 +645,14 @@ pub fn walk(
         let plan = |here: Vec3,
                     target: Vec3,
                     old: Option<paths::Planned<Floored>>,
-                    force_window: bool| {
+                    force_window: bool,
+                    check_start: bool| {
             let from_cell = paths::cell_of(here.x, here.z);
             let target_cell = paths::cell_of(target.x, target.z);
             if !ways::in_world(from_cell) || !ways::in_world(target_cell) {
                 return None;
             }
-            if !hero_follower && !owned && !cell_passable(from_cell, level) {
+            if check_start && !hero_follower && !owned && !cell_passable(from_cell, level) {
                 return None;
             }
             if ways::townsperson_order_too_far(flags, hero_follower, (target - here).xz().length())
@@ -861,26 +847,54 @@ pub fn walk(
             paths::OTHERS_AGAIN
         };
         let research = at_leg(&walk.course, target);
+        let unwalkable_start = !hero_follower && !owned && !cell_passable(cell, level);
         if walk.course.is_none() || research {
             let force_window = std::mem::take(&mut walk.steered_searched);
             if research || walk.moved {
                 walk.searched = true;
             }
-            let mut found = plan(here, target, None, force_window);
-            // `0x4F562E`: on initial order search failure in AI states 2 and 4, retry once with
-            // the target moved by `rand() % 101 - 50` along each axis.
+            // `0x4F7750`–`0x4F77E1`: only an initial order (`+0x152 == 0`, `!research`) enforces
+            // the own-cell `0x4EBCA0` check; leg re-searches (`+0x152 == 1`) and the AI-2/4
+            // same-frame retry (`0x4F53A9`–`0x4F5408`, `+0x152 == 2`) bypass it.
+            let mut found = plan(here, target, None, force_window, !research);
+            // `0x4F53A9`–`0x4F5408`: on initial order search failure in AI states 2 and 4
+            // (`!walk.idle`, neither opening a door nor fighting at range), retry once in the
+            // same frame with `+0x152 = 2` (bypassing `0x4F7750`). An unwalkable-start refusal
+            // retries the original target (`0x4F4F9C`); a walkable-start failure shifts the
+            // target by `rand() % 101 - 50` along each axis.
             let retry_eligible = !research
+                && !walk.idle
                 && mind
                     .as_deref()
                     .is_none_or(|m| !m.is_opening_door() && (!m.fighting() || !m.thinks.ranged));
             if found.is_none() && retry_eligible {
-                let (dx, dz) = ways::order_retry_offset(retry_rng.below(101), retry_rng.below(101));
-                let jittered = Vec3::new(target.x + dx, target.y, target.z + dz);
-                if let Some(retried) = plan(here, jittered, None, force_window) {
-                    walk.target = jittered;
-                    target = jittered;
-                    found = Some(retried);
+                if unwalkable_start {
+                    found = plan(here, target, None, force_window, false);
+                } else {
+                    let (dx, dz) =
+                        ways::order_retry_offset(retry_rng.below(101), retry_rng.below(101));
+                    let jittered = Vec3::new(target.x + dx, target.y, target.z + dz);
+                    if let Some(retried) = plan(here, jittered, None, force_window, false) {
+                        walk.target = jittered;
+                        target = jittered;
+                        found = Some(retried);
+                    }
                 }
+            }
+            if !research && unwalkable_start && found.is_none() {
+                // Non-AI-2/4 refusal (`0x4F53B2` to `0x4F56F0`) or boxed-in AI-2/4 double
+                // failure (`0x4F562E`): end the walk without stepping.
+                commands.entity(entity).remove::<Walk>();
+                if !flies {
+                    stand(
+                        npc,
+                        &mut players,
+                        speed.0,
+                        graphs.as_deref(),
+                        factors.as_deref(),
+                    );
+                }
+                continue;
             }
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
@@ -891,7 +905,7 @@ pub fn walk(
             let fallback = planned.fallback;
             walk.searched = true;
             let old = (!fallback).then(|| walk.course.take()).flatten();
-            let found = plan(here, target, old, false);
+            let found = plan(here, target, old, false, false);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );
@@ -904,7 +918,7 @@ pub fn walk(
                 .is_some_and(|planned| !planned.is_unreachable())
         {
             walk.searched = true;
-            let found = plan(here, target, None, false);
+            let found = plan(here, target, None, false, false);
             walk.course = Some(
                 found.unwrap_or_else(|| no_way_fallback(here, &mut walk, &mut target, &mut onto)),
             );
