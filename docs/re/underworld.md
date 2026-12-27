@@ -2,7 +2,7 @@
 
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise; texts are named by their keys.
 The choice of the hero's screen itself is in docs/re/menus.md, "The choice of the hero"; the heroes' file format in docs/02-data-formats.md §9.
-Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`) and `opensacred-game` (`choice`, `exports`, `forms`, `game`, `npcs`, `npcs/placing`, `pause`, `saves`, `scripts`, `scripts/tags`, `shipped_heroes`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`), `opensacred-formats` (`amh`), `opensacred-game` (`choice`, `exports`, `forms`, `game`, `npcs`, `npcs/placing`, `pause`, `saves`, `scripts`, `scripts/tags`, `shipped_heroes`) and `opensacred-rules` (`explored`) (generated from the code's citations of this note).
 
 ## The heroes of `save/hero*.pax`
 

@@ -94,6 +94,14 @@ impl Effects {
         }
     }
 
+    /// Clears every effect's source entity (used when exporting a hero into a standalone character
+    /// file that carries no world entity references).
+    pub fn clear_sources(&mut self) {
+        for timed in &mut self.0 {
+            timed.source = None;
+        }
+    }
+
     /// Adds `effect` from `source` for `seconds` at the list's end, held alone as
     /// [`opensacred_rules::fight::add_effect`] holds it.
     pub fn add_from(&mut self, effect: Effect, seconds: f32, source: Entity) {
