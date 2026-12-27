@@ -212,6 +212,7 @@ fn sector() -> Sector {
             type_flags,
             mask: 0,
             sprite,
+            animation: None,
             miniature: None,
             shadow: None,
             floor: None,
