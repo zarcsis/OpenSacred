@@ -476,7 +476,7 @@ impl Rearms {
                     let model = arming
                         .equipment
                         .iter()
-                        .find(|held| held.item == item && held.mount == Mount::Worn)
+                        .find(|held| held.item == item && !held.mount.handed())
                         .cloned();
                     (item, category, model, None)
                 })
@@ -678,6 +678,13 @@ impl KeptItems {
             .filter(|(by, piece)| by.0 == entity && !piece.mount.handed())
             .map(|(_, piece)| piece.clone())
             .collect();
+        let mut shouldered = world.query::<(&Shouldered, &models::OrderedWith, &Piece)>();
+        models.extend(
+            shouldered
+                .iter(world)
+                .filter(|(_, by, piece)| by.0 == entity && !piece.mount.handed())
+                .map(|(_, _, piece)| piece.clone()),
+        );
         if let Some(equipment) = world.get::<Equipment>(entity) {
             models.extend(
                 equipment
@@ -811,6 +818,7 @@ fn unwield_hand(world: &mut bevy::prelude::World, entity: Entity, hand: Hand) {
 pub(crate) fn strip(world: &mut bevy::prelude::World, entity: Entity) {
     let mut wielded = world.query::<(Entity, &Wielded, &models::OrderedWith)>();
     let mut pieces = world.query::<(Entity, &WornBy, &Piece)>();
+    let mut shouldered = world.query::<(Entity, &Shouldered, &models::OrderedWith)>();
     let models: Vec<Entity> = wielded
         .iter(world)
         .filter(|(_, _, by)| by.0 == entity)
@@ -819,6 +827,12 @@ pub(crate) fn strip(world: &mut bevy::prelude::World, entity: Entity) {
             pieces
                 .iter(world)
                 .filter(|(_, by, _)| by.0 == entity)
+                .map(|(model, ..)| model),
+        )
+        .chain(
+            shouldered
+                .iter(world)
+                .filter(|(_, _, by)| by.0 == entity)
                 .map(|(model, ..)| model),
         )
         .collect();

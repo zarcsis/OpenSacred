@@ -5,6 +5,46 @@
 
 use super::*;
 
+/// Builds the NPC gear table for every `Items.pak` slot and `extra_slots` (`0x4257A0`,
+/// `0x55571A`), setting `Gear::ogre` via `0x43CED0` (`type_names` first, else for ids in
+/// `1..opensacred_rules::drops::TABLE` the resolved `Items.pak` model filename when it contains
+/// `".grn"` or `".GRN"`).
+pub(super) fn build_gear<'a>(
+    items: &'a HashMap<u32, &Item>,
+    weapons: &[opensacred_data::tables::Weapon],
+    kinds: &HashMap<u32, u8>,
+    switches: &[Vec<[u32; 2]>],
+    files: (&HashMap<String, String>, &HashMap<u32, String>),
+    type_names: &HashMap<u32, String>,
+    extra_slots: impl IntoIterator<Item = &'a u32>,
+) -> HashMap<u32, Gear> {
+    let mut gear = gear_table(
+        items,
+        weapons,
+        kinds,
+        switches,
+        files,
+        items.keys().chain(extra_slots),
+    );
+    let resolved = opensacred_rules::drops::resolve_item_slots(items.keys().copied(), weapons);
+    for (&id, entry) in &mut gear {
+        entry.ogre = if let Some(name) = type_names.get(&id) {
+            name.contains(OGRE)
+        } else if (1..opensacred_rules::drops::TABLE).contains(&id) {
+            resolved
+                .get(&id)
+                .and_then(|root| items.get(root))
+                .is_some_and(|item| {
+                    (item.name.contains(".grn") || item.name.contains(".GRN"))
+                        && item.name.contains(OGRE)
+                })
+        } else {
+            false
+        };
+    }
+    gear
+}
+
 impl Npcs {
     /// Whether the item `item` put in a left hand goes into an empty right hand where its model
     /// lacks the left hand's socket ([`moves_right`]).
@@ -182,6 +222,10 @@ impl Npcs {
                 .collect(),
             kinds: kinds.clone(),
             parents: weapons.iter().map(|w| (w.id, w.parent)).collect(),
+            resolved: Some(opensacred_rules::drops::resolve_item_slots(
+                items.keys().copied(),
+                weapons,
+            )),
             models: models.clone(),
             textures: textures.clone(),
             speeds: speeds.clone(),
@@ -345,16 +389,20 @@ impl Npcs {
         // The scripts' pools, which `wea.bin`'s lists replace (#2651).
         let groups = tables.weapon_groups().ok();
         let pools = with_groups(pools(&records), groups);
-        // The pools' items, the weapons that an archer takes to melee and back (#396), the
-        // hero's (#486), and every type of a `Weapon.pak` record: the bows and the weapons of
-        // kind 1 that a crossbow its holder cannot shoot becomes (#1217), and whatever weapon,
-        // shield or piece the hero picks up and puts into its hands or on (#1416).
-        let mut gear = gear_table(
+        let mut type_names = HashMap::new();
+        for name in tables.type_names()? {
+            type_names.insert(name.kind, name.name.clone());
+        }
+        // Include every `Items.pak` slot (including recordless items, `0x55571A`) alongside pools,
+        // `SWITCHED`, hero worn items, `Weapon.pak` records and armour switch variants, and mark
+        // `_OGRE` via `0x43CED0` (`type_names` first, else `.grn`/`.GRN` model name in `1..TABLE`).
+        let gear = build_gear(
             &items,
             weapons,
             &kinds,
             &makers.switches,
             (&models, &textures),
+            &type_names,
             pools
                 .values()
                 .flatten()
@@ -363,15 +411,6 @@ impl Npcs {
                 .chain(weapons.iter().map(|w| &w.id))
                 .chain(makers.switches.iter().flatten().map(|[_, v]| v)),
         );
-        let mut type_names = HashMap::new();
-        for name in tables.type_names()? {
-            type_names.insert(name.kind, name.name.clone());
-            if name.name.contains(OGRE)
-                && let Some(gear) = gear.get_mut(&name.kind)
-            {
-                gear.ogre = true;
-            }
-        }
         let side = u32::try_from(SIDE)?;
         let mut by_sector: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
         for (index, placement) in placements.iter().enumerate().filter(|(_, p)| !p.ended) {

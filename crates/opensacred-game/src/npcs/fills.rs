@@ -464,7 +464,7 @@ pub(super) fn arm_by_rules(
             model: worn.model.clone()?,
             texture: worn.texture.clone(),
             hand: Hand::Right,
-            mount: Mount::Worn,
+            mount: non_hand_mount(worn.category),
             slot: opensacred_rules::equipment::slot_for(worn.category, |_| false),
         })
     });

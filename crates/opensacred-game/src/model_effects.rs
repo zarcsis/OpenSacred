@@ -85,24 +85,10 @@ impl Table {
                 by_slot.insert(item.slot, (kind, file.clone()));
             }
         }
-        let mut slots: HashMap<u32, u32> =
-            items.iter().map(|item| (item.slot, item.slot)).collect();
-        for weapon in weapons {
-            let (id, parent) = (weapon.id, weapon.parent);
-            if !(1..opensacred_rules::drops::TABLE).contains(&id)
-                || !(1..opensacred_rules::drops::TABLE).contains(&parent)
-            {
-                continue;
-            }
-            match slots.get(&parent).copied() {
-                Some(root) => {
-                    slots.insert(id, root);
-                }
-                None => {
-                    slots.remove(&id);
-                }
-            }
-        }
+        let slots = opensacred_rules::drops::resolve_item_slots(
+            items.iter().map(|item| item.slot),
+            weapons,
+        );
         let mut by_item = HashMap::new();
         for (item, root) in slots {
             if let Some(effect) = by_slot.get(&root) {

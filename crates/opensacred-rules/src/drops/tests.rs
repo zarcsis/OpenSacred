@@ -3892,3 +3892,53 @@ fn catalogue_is_empty_and_is_usable_rune_enforce_all_gates() {
     // Rejected: unknown item not in catalogue.
     assert!(!cat.is_usable_rune(9999));
 }
+
+#[test]
+fn resolve_item_slots_follows_0x4257a0_order_overwrite_clear_and_bounds() {
+    use opensacred_data::tables::Weapon;
+
+    let weapon = |id, parent| Weapon {
+        id,
+        parent,
+        name: String::new(),
+        floats_00: [0.0; 5],
+        bytes_14: [0; 4],
+        float_18: 0.0,
+        bytes_1c: [0; 8],
+        words_84: Vec::new(),
+    };
+    let slots = resolve_item_slots(
+        [1, 10, 20, 21, 1773, 500, TABLE - 1],
+        &[
+            // Overwrites occupied child slot 20 with parent 10.
+            weapon(20, 10),
+            // Clears occupied child slot 21 because parent 99 has no entry.
+            weapon(21, 99),
+            // Multi-hop in file order: 7908 -> 7803 -> 1773.
+            weapon(7803, 1773),
+            weapon(7908, 7803),
+            // Forward parent reference: 7910 appears before derived parent 7804 -> cleared.
+            weapon(7910, 7804),
+            weapon(7804, 1773),
+            // Exact 1..TABLE bounds: 0 and TABLE skipped; 1 and TABLE - 1 admitted.
+            weapon(0, 10),
+            weapon(500, 0),
+            weapon(TABLE, 10),
+            weapon(500, TABLE),
+            weapon(TABLE - 2, 1),
+            weapon(2, TABLE - 1),
+        ],
+    );
+    assert_eq!(slots.get(&10), Some(&10));
+    assert_eq!(slots.get(&20), Some(&10));
+    assert_eq!(slots.get(&21), None);
+    assert_eq!(slots.get(&7803), Some(&1773));
+    assert_eq!(slots.get(&7908), Some(&1773));
+    assert_eq!(slots.get(&7804), Some(&1773));
+    assert_eq!(slots.get(&7910), None);
+    assert_eq!(slots.get(&0), None);
+    assert_eq!(slots.get(&500), Some(&500));
+    assert_eq!(slots.get(&TABLE), None);
+    assert_eq!(slots.get(&(TABLE - 2)), Some(&1));
+    assert_eq!(slots.get(&2), Some(&(TABLE - 1)));
+}

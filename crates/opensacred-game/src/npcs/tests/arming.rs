@@ -672,6 +672,7 @@ fn recordless_defaults_zero_speeds_and_still_category_apply_to_any_creature_type
         ]),
         kinds: HashMap::new(),
         parents: HashMap::new(),
+        resolved: None,
         models: HashMap::from([
             ("HERO8.GRN".into(), "models/hero8.glb".into()),
             ("MODFISH.GRN".into(), "models/modfish.glb".into()),
@@ -889,4 +890,286 @@ fn a_bow_a_crossbow_or_a_musket_in_a_hand_is_a_ranged_weapon() {
         (1732, WEAPON, Some(BOW)),
     ]));
     assert!(!ranged(&[(3074, 27, Some(BOW))]));
+}
+
+#[test]
+fn amulets_wear_on_skeleton_and_wings_mount_on_back_across_npcs_and_rearms() {
+    let make_item = |slot: u32, category: u8, name: &str| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: name.into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let (mut makers, _) = soldiers();
+    for (slot, cat, file, glb) in [
+        (3219, 17, "cowl.grn", "models/cowl.glb"),
+        (4776, 20, "brooch.grn", "models/brooch.glb"),
+        (4006, 25, "wings.grn", "models/wings.glb"),
+        (1001, 8, "ring.grn", "models/ring.glb"),
+    ] {
+        makers.items.insert(slot, make_item(slot, cat, file));
+        makers
+            .models
+            .insert(file.to_ascii_uppercase(), glb.to_owned());
+    }
+    let cowl = makers
+        .worn_model(3219, &makers.items[&3219])
+        .expect("helmet");
+    let brooch = makers
+        .worn_model(4776, &makers.items[&4776])
+        .expect("amulet");
+    let wings = makers
+        .worn_model(4006, &makers.items[&4006])
+        .expect("wings");
+    assert_eq!((cowl.mount, cowl.slot), (Mount::Worn, Some(0)));
+    assert_eq!((brooch.mount, brooch.slot), (Mount::Worn, Some(6)));
+    assert_eq!((wings.mount, wings.slot), (Mount::Back, Some(17)));
+    assert!(makers.worn_model(1001, &makers.items[&1001]).is_none());
+
+    // `fills::arm_by_rules` wears amulets on skeleton, mounts wings on back, and drops rings.
+    let gear_of = |category: u8, model: &str| Gear {
+        category,
+        kind: None,
+        parent: 0,
+        model: Some(model.to_owned()),
+        texture: None,
+        counts: true,
+        sound: 0,
+        size: 50.0,
+        group: 0,
+        ogre: false,
+    };
+    let gear = HashMap::from([
+        (4776, gear_of(20, "models/brooch.glb")),
+        (4006, gear_of(25, "models/wings.glb")),
+        (1001, gear_of(8, "models/ring.glb")),
+    ]);
+    for (item, expected) in [
+        (4776, Some((Mount::Worn, Some(6)))),
+        (4006, Some((Mount::Back, Some(17)))),
+        (1001, None),
+    ] {
+        let mut placement = Placement::default();
+        let rule = Rule {
+            types: vec![1],
+            items: [(0, 0), (0, 0), (1, 100)],
+            spells: Vec::new(),
+            name: None,
+        };
+        let pools = HashMap::from([(1, vec![item])]);
+        arm_by_rules(
+            &mut placement,
+            (&[rule], 1),
+            (&pools, &gear, &[], &HashMap::new(), &HashMap::new()),
+            (false, |_, _| None, |_| None),
+            (1, 1),
+            &mut spawning::Rng::of(1, 2, 3),
+        );
+        let got = placement
+            .equipment
+            .first()
+            .map(|held| (held.mount, held.slot));
+        assert_eq!(got, expected, "item={item}");
+    }
+
+    // `Rearms::equipping` preserves `Mount::Back` models.
+    let arming = makers.arming(&[4776, 4006], 1);
+    let rearms = Rearms::equipping(&arming, &[]);
+    assert_eq!(
+        rearms
+            .wears
+            .iter()
+            .map(|(id, cat, held, _)| (*id, *cat, held.as_ref().map(|h| h.mount)))
+            .collect::<Vec<_>>(),
+        [(4776, 20, Some(Mount::Worn)), (4006, 25, Some(Mount::Back)),]
+    );
+
+    // `KeptItems::of` retains and `strip` despawns a spawned `Shouldered` wings entity.
+    let mut world = bevy::prelude::World::new();
+    let npc = world
+        .spawn(Arms {
+            base: fight::Base::default(),
+            plain: false,
+            model: String::new(),
+            holding: Vec::new(),
+            worn: vec![(4006, 25, None)],
+            mounted: false,
+        })
+        .id();
+    let wings_entity = world
+        .spawn((Shouldered, models::OrderedWith(npc), wings.piece()))
+        .id();
+    let kept = KeptItems::of(&mut world, npc);
+    assert_eq!(kept.worn.len(), 1);
+    assert_eq!(
+        kept.worn[0]
+            .2
+            .as_ref()
+            .map(|h| (h.item, h.mount, h.model.as_str())),
+        Some((4006, Mount::Back, "models/wings.glb"))
+    );
+    strip(&mut world, npc);
+    assert!(world.get_entity(wings_entity).is_err());
+    assert!(world.get::<Arms>(npc).unwrap().worn.is_empty());
+}
+
+#[test]
+fn gear_table_and_makers_record_follow_0x4257a0_load_order_copy() {
+    let make_item = |slot: u32, category: u8, name: &str| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: name.into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let weapon = |id, parent| opensacred_data::tables::Weapon {
+        id,
+        parent,
+        name: String::new(),
+        floats_00: [0.0; 5],
+        bytes_14: [0; 4],
+        float_18: 0.0,
+        bytes_1c: [0; 8],
+        words_84: Vec::new(),
+    };
+    let table = opensacred_rules::drops::TABLE;
+    let base_items = [
+        make_item(10, WEAPON, "parent.grn"),
+        make_item(20, SHIELD, "child_own.grn"),
+        make_item(21, SHIELD, "cleared_own.grn"),
+        make_item(1773, WEAPON, "root.grn"),
+        make_item(30, WEAPON, "kept_own.grn"),
+    ];
+    let items_map: HashMap<u32, &Item> = base_items.iter().map(|i| (i.slot, i)).collect();
+    let weapons = [
+        // Child 20 with own slot overwritten by parent 10.
+        weapon(20, 10),
+        // Child 21 with missing parent 99 cleared.
+        weapon(21, 99),
+        // Multi-hop in file order succeeds; forward ref clears.
+        weapon(7803, 1773),
+        weapon(7908, 7803),
+        weapon(7910, 7804),
+        weapon(7804, 1773),
+        // Bounds >= TABLE skipped.
+        weapon(table, 10),
+        weapon(30, table),
+        weapon(0, 10),
+    ];
+    let models = HashMap::from([
+        ("PARENT.GRN".to_owned(), "models/parent.glb".to_owned()),
+        ("ROOT.GRN".to_owned(), "models/root.glb".to_owned()),
+        ("KEPT_OWN.GRN".to_owned(), "models/kept_own.glb".to_owned()),
+    ]);
+    let gear = gear_table(
+        &items_map,
+        &weapons,
+        &HashMap::new(),
+        &[],
+        (&models, &HashMap::new()),
+        &[10, 20, 21, 7908, 7910, table, 30, 0],
+    );
+    assert_eq!(gear[&20].category, WEAPON);
+    assert_eq!(gear[&20].model.as_deref(), Some("models/parent.glb"));
+    assert!(!gear.contains_key(&21));
+    assert_eq!(gear[&7908].model.as_deref(), Some("models/root.glb"));
+    assert!(!gear.contains_key(&7910));
+    assert!(!gear.contains_key(&table));
+    assert_eq!(gear[&30].model.as_deref(), Some("models/kept_own.glb"));
+    assert!(!gear.contains_key(&0));
+
+    let (mut makers, _) = soldiers();
+    makers.items = base_items.into_iter().map(|i| (i.slot, i)).collect();
+    makers.resolved = Some(opensacred_rules::drops::resolve_item_slots(
+        makers.items.keys().copied(),
+        &weapons,
+    ));
+    assert_eq!(
+        makers.record(20).map(|i| i.name.as_str()),
+        Some("parent.grn")
+    );
+    assert!(makers.record(21).is_none());
+    assert_eq!(
+        makers.record(7908).map(|i| i.name.as_str()),
+        Some("root.grn")
+    );
+    assert!(makers.record(7910).is_none());
+    assert!(makers.record(table).is_none());
+    assert_eq!(
+        makers.record(30).map(|i| i.name.as_str()),
+        Some("kept_own.grn")
+    );
+}
+
+#[test]
+fn build_gear_includes_recordless_items_and_0x43ced0_ogre_fallback() {
+    let make_item = |slot: u32, category: u8, name: &str| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: name.into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let table = opensacred_rules::drops::TABLE;
+    let records = [
+        make_item(9001, WEAPON, "sword.grn"),
+        make_item(9002, WEAPON, "test_OGRE.grn"),
+        make_item(9003, WEAPON, "test_OGRE.bin"),
+        make_item(9004, WEAPON, "test_OGRE.grn"),
+        make_item(9005, WEAPON, "test_OGRE.GRN"),
+        make_item(table, WEAPON, "test_OGRE.grn"),
+        make_item(9006, 8, "ring.grn"),
+    ];
+    let items_map: HashMap<u32, &Item> = records.iter().map(|i| (i.slot, i)).collect();
+    let type_names = HashMap::from([(9004, "TYPE_WEAPON_PLAIN".to_owned())]);
+    let gear = reading::build_gear(
+        &items_map,
+        &[],
+        &HashMap::new(),
+        &[],
+        (&HashMap::new(), &HashMap::new()),
+        &type_names,
+        &[],
+    );
+    let bone_of = |item: u32| {
+        let g = gear.get(&item);
+        right_bone(
+            item,
+            g.map(|entry| entry.category),
+            g.is_some_and(|entry| entry.ogre),
+            Some(202),
+        )
+    };
+    assert_eq!(bone_of(9001), Some(RightBone::Own));
+    assert_eq!(bone_of(9002), Some(RightBone::Hand));
+    assert_eq!(bone_of(9003), Some(RightBone::Own));
+    assert_eq!(bone_of(9004), Some(RightBone::Own));
+    assert_eq!(bone_of(9005), Some(RightBone::Hand));
+    assert_eq!(bone_of(table), Some(RightBone::Own));
+    assert_eq!(bone_of(9006), None);
 }

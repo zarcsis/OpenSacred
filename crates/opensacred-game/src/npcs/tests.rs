@@ -1023,21 +1023,28 @@ fn a_derived_weapon_sounds_as_its_parent() {
         bytes_1c: [0; 8],
         words_84: Vec::new(),
     };
-    // The Seraphim's starting sword 7901, of the parent 1724, the sword's profile 500; a
-    // type with a slot and a profile of its own keeps them.
-    let (sword, own) = (item(1724, 500), item(1712, 501));
-    let items = HashMap::from([(1724, &sword), (1712, &own)]);
-    let weapons = [weapon(7901, 1724), weapon(1724, 0), weapon(1712, 1724)];
+    // The Seraphim's starting sword 7901 (parent 1724) and an occupied child slot 1713
+    // (parent 1724) both take parent 1724's profile 500 (`0x4257A0` overwrites occupied child
+    // slots); a base type 1712 (`parent == 0`) keeps its own profile 501.
+    let (sword, own, overridden) = (item(1724, 500), item(1712, 501), item(1713, 502));
+    let items = HashMap::from([(1724, &sword), (1712, &own), (1713, &overridden)]);
+    let weapons = [
+        weapon(7901, 1724),
+        weapon(1724, 0),
+        weapon(1712, 0),
+        weapon(1713, 1724),
+    ];
     let gear = gear_table(
         &items,
         &weapons,
         &HashMap::new(),
         &[],
         (&HashMap::new(), &HashMap::new()),
-        &[7901, 1712],
+        &[7901, 1712, 1713],
     );
     assert_eq!(gear[&7901].sound, 500);
     assert_eq!(gear[&1712].sound, 501);
+    assert_eq!(gear[&1713].sound, 500);
 }
 
 #[test]
@@ -1116,6 +1123,7 @@ fn soldiers() -> (Makers, HashMap<String, motions::Slots>) {
         assets: std::path::PathBuf::new(),
         switches: Vec::new(),
         parents: HashMap::new(),
+        resolved: None,
         items: HashMap::from([
             (279, item(279, "soldier.grn", 0)),
             (276, item(276, "renegade.grn", 0)),
@@ -4392,16 +4400,17 @@ fn a_hero_wears_what_it_neither_holds_nor_carries_on_a_bone() {
         group: 0,
         ogre: false,
     };
-    // A sword in the hand, a hood, a ring and wings for the back.
+    // A sword in the hand, a hood, an amulet, a ring and wings for the back.
     let gear: HashMap<u32, Gear> = [
         (7904, gear(WEAPON, "staff.glb")),
         (3219, gear(17, "cowl.glb")),
+        (4776, gear(20, "brooch.glb")),
         (1001, gear(8, "ring.glb")),
         (4006, gear(25, "wings.glb")),
     ]
     .into_iter()
     .collect();
-    let worn: Vec<Worn> = [7904, 3219, 1001, 4006]
+    let worn: Vec<Worn> = [7904, 3219, 4776, 1001, 4006]
         .into_iter()
         .map(|item| Worn {
             id: 0,
@@ -4417,11 +4426,14 @@ fn a_hero_wears_what_it_neither_holds_nor_carries_on_a_bone() {
     assert_eq!(
         wears
             .iter()
-            .map(|held| held.model.as_str())
+            .map(|held| (held.model.as_str(), held.mount, held.slot))
             .collect::<Vec<_>>(),
-        ["cowl.glb"]
+        [
+            ("cowl.glb", Mount::Worn, Some(0)),
+            ("brooch.glb", Mount::Worn, Some(6)),
+            ("wings.glb", Mount::Back, Some(17)),
+        ]
     );
-    assert_eq!(wears[0].mount, Mount::Worn);
 }
 
 #[test]
@@ -4775,6 +4787,7 @@ pub(super) fn bare_npcs() -> Npcs {
             items: HashMap::new(),
             kinds: HashMap::new(),
             parents: HashMap::new(),
+            resolved: None,
             models: HashMap::new(),
             textures: HashMap::new(),
             speeds: HashMap::new(),
