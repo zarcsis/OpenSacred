@@ -1,9 +1,37 @@
 use super::*;
 
+/// The original eight-class pedestal order from `0x9E3248` (`tables/figures.ron`), used by tests.
+const DEFAULT_CLASSES: [Class; 8] = [
+    Class::Gladiator,
+    Class::Seraphim,
+    Class::Daemon,
+    Class::Dwarf,
+    Class::WoodElf,
+    Class::Mage,
+    Class::DarkElf,
+    Class::Vampiress,
+];
+
+fn class_look(pedestal: usize, class: Class) -> Look {
+    Look {
+        stand: Stand { class, saved: None },
+        pedestal,
+        window: Rect::from_corners(Vec2::ZERO, Vec2::splat(100.0)),
+        place: Transform::IDENTITY,
+        model: None,
+        idle: String::new(),
+        held: Vec::new(),
+    }
+}
+
 #[test]
 fn the_arrows_choose_the_figures_in_the_screens_order() {
     let class = |chosen: Option<Class>, by| {
-        ORDER[step(chosen.and_then(|c| ORDER.iter().position(|&o| o == c)), by)]
+        DEFAULT_CLASSES[step(
+            chosen.and_then(|c| DEFAULT_CLASSES.iter().position(|&o| o == c)),
+            DEFAULT_CLASSES.len(),
+            by,
+        )]
     };
     assert_eq!(class(None, 1), Class::Gladiator);
     assert_eq!(class(None, -1), Class::Vampiress);
@@ -142,14 +170,14 @@ fn a_new_game_after_a_load_begins_from_the_command_lines_game() {
         ..crate::game::NewGame::default()
     }));
     let mut choice = Choice {
-        stands: ORDER.map(|class| Some(Stand { class, saved: None })),
+        stands: DEFAULT_CLASSES.map(|class| Some(Stand { class, saved: None })),
         ..Choice::default()
     };
     choose(&mut choice, &Words::default(), 3);
     app.insert_resource(choice);
     app.world_mut().run_system_cached(start).unwrap();
     let request = &app.world().resource::<Request>().0;
-    assert_eq!(request.class, Some(ORDER[3]));
+    assert_eq!(request.class, Some(DEFAULT_CLASSES[3]));
     assert_eq!(request.sector, None);
     assert_eq!(request.difficulty, Some(Difficulty::Bronze));
     assert_eq!(request.zoom, Some(1.5));
@@ -243,6 +271,14 @@ fn the_arrows_choose_a_hero_whose_name_the_keys_type_and_enter_starts_it() {
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<Request>();
     crate::frame::held_back(&mut app);
+    app.insert_resource(Figures(Some(Lineup {
+        classes: DEFAULT_CLASSES
+            .into_iter()
+            .enumerate()
+            .map(|(pedestal, class)| class_look(pedestal, class))
+            .collect(),
+        ..Lineup::default()
+    })));
     app.update();
     app.world_mut()
         .resource_mut::<NextState<Screen>>()
@@ -863,4 +899,249 @@ fn settle_applies_alpha_test_and_blend_while_preserving_bands_add() {
     let bands = mat_of(bands_mesh);
     assert_eq!(bands.base.alpha_mode, AlphaMode::Add);
     assert!(!bands.extension.is_blended());
+}
+
+#[test]
+fn free_pedestal_labels_derive_from_figure_windows_including_erased_slots_6_and_7() {
+    // Original `0x9E3248` pedestal windows (`docs/re/menus.md`, "The choice's controls"):
+    // slot 6 `(755..855, 250..470)` middle `(805, 360)` and slot 7 `(855..955, 370..630)` middle
+    // `(905, 500)`; `0x6F15A0` top-aligns font 3 at `window.center().y`, putting the midline
+    // `+17` px below (`(805, 377)` and `(905, 517)`, not stale `(807, 455)` / `(905, 637)`).
+    let slot6 = Rect::from_corners(Vec2::new(755.0, 250.0), Vec2::new(855.0, 470.0));
+    let slot7 = Rect::from_corners(Vec2::new(855.0, 370.0), Vec2::new(955.0, 630.0));
+    assert_eq!(free_label_center(slot6), Vec2::new(805.0, 377.0));
+    assert_eq!(free_label_center(slot7), Vec2::new(905.0, 517.0));
+    let slot1 = Rect::from_corners(Vec2::new(170.0, 260.0), Vec2::new(270.0, 470.0));
+    assert_eq!(free_label_center(slot1), Vec2::new(220.0, 382.0));
+}
+
+#[test]
+fn class_screen_derives_stands_from_tables_figures_not_hardcoded_order() {
+    let looks = vec![
+        class_look(0, Class::Seraphim),
+        class_look(1, Class::Gladiator),
+    ];
+    let stands = stands_of_classes(&looks);
+    assert_eq!(stands[0].as_ref().map(|s| s.class), Some(Class::Seraphim));
+    assert_eq!(stands[1].as_ref().map(|s| s.class), Some(Class::Gladiator));
+    assert!(stands[2].is_none());
+}
+
+#[test]
+fn erase_tip_is_suppressed_in_export_mode_dropped_on_exit_and_bordered_at_712_546() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::state::app::StatesPlugin,
+        AssetPlugin::default(),
+    ))
+    .init_asset::<Font>()
+    .init_asset::<Image>()
+    .init_state::<AppState>()
+    .add_sub_state::<Screen>()
+    .init_state::<Exporting>()
+    .init_resource::<Words>()
+    .insert_resource(UiScale(1.0))
+    .insert_resource(crate::hud::Pointer(Some(Vec2::new(688.0, 586.0))))
+    .insert_resource(UiImages::for_test_entries(&[
+        (21, [0, 0, 16, 6], [false; 2]),
+        (34, [0, 0, 6, 16], [false; 2]),
+        (55, [0, 0, 38, 18], [false; 2]),
+    ]))
+    .add_systems(Update, erase_tip.run_if(choosing_saved))
+    .add_systems(OnExit(Exporting::Shown), drop_tips);
+
+    app.world_mut().spawn(Window {
+        resolution: bevy::window::WindowResolution::new(1024, 768),
+        ..default()
+    });
+    let saved = Stand {
+        class: Class::Dwarf,
+        saved: Some(Saved {
+            name: "Hero".into(),
+            level: 29,
+            highest: 0,
+            slot: 6,
+            version: crate::saves::VERSION,
+        }),
+    };
+
+    // 1. Export mode: resting over `(680..696, 578..594)` past `TIP_AFTER` must NOT spawn a tip.
+    let mut export_choice = Choice {
+        exporting: true,
+        scope: Some(Scope::Export),
+        chosen: Some(6),
+        ..Choice::default()
+    };
+    export_choice.stands[6] = Some(saved.clone());
+    app.insert_resource(export_choice);
+    app.world_mut()
+        .resource_mut::<NextState<Exporting>>()
+        .set(Exporting::Shown);
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_secs_f32(0.1));
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_secs_f32(0.5));
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::tooltip::TipRoot>>()
+            .iter(app.world())
+            .count(),
+        0,
+        "Export mode must not spawn a phantom erase tooltip"
+    );
+
+    // Leaving `Exporting::Shown` despawns any `TipRoot`.
+    app.world_mut().spawn(crate::tooltip::TipRoot);
+    app.world_mut()
+        .resource_mut::<NextState<Exporting>>()
+        .set(Exporting::Hidden);
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::tooltip::TipRoot>>()
+            .iter(app.world())
+            .count(),
+        0,
+        "OnExit(Exporting::Shown) must despawn any TipRoot"
+    );
+
+    // 2. Underworld mode: resting over the erase button spawns a bordered style-0x0B panel at
+    // top-left `(712, 546)` (clamped 16 px inside `1024 × 768`).
+    let mut uw_choice = Choice {
+        scope: Some(Scope::Menu(Screen::Underworld)),
+        chosen: Some(6),
+        ..Choice::default()
+    };
+    uw_choice.stands[6] = Some(saved);
+    app.insert_resource(uw_choice);
+    app.world_mut()
+        .resource_mut::<NextState<Screen>>()
+        .set(Screen::Underworld);
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_secs_f32(0.1));
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_secs_f32(0.5));
+    app.update();
+
+    let roots: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::tooltip::TipRoot>>()
+        .iter(app.world())
+        .collect();
+    assert_eq!(roots.len(), 1);
+    let panel = app
+        .world()
+        .get::<Children>(roots[0])
+        .expect("TipRoot has panel child")[0];
+    let border_images = app
+        .world()
+        .get::<Children>(panel)
+        .expect("panel has children")
+        .iter()
+        .filter(|&child| app.world().get::<ImageNode>(child).is_some())
+        .count();
+    assert_eq!(border_images, 8, "erase tooltip must carry 8 border pieces");
+
+    app.world_mut().entity_mut(panel).insert(ComputedNode {
+        unrounded_size: Vec2::new(100.0, 30.0),
+        size: Vec2::new(100.0, 30.0),
+        inverse_scale_factor: 1.0,
+        ..ComputedNode::DEFAULT
+    });
+    crate::tooltip::run_centre_tips(app.world_mut());
+    let node = app.world().get::<Node>(panel).unwrap();
+    assert_eq!((node.left, node.top), (Val::Px(712.0), Val::Px(546.0)));
+
+    // A 400 px wide panel clamps 16 px from the right edge (`1024 - 16 - 400 = 608`).
+    app.world_mut().entity_mut(panel).insert(ComputedNode {
+        unrounded_size: Vec2::new(400.0, 30.0),
+        size: Vec2::new(400.0, 30.0),
+        inverse_scale_factor: 1.0,
+        ..ComputedNode::DEFAULT
+    });
+    crate::tooltip::run_centre_tips(app.world_mut());
+    let node = app.world().get::<Node>(panel).unwrap();
+    assert_eq!(node.left, Val::Px(608.0));
+}
+
+#[test]
+fn esc_closes_choice_question_before_leaving_underworld_or_import() {
+    for (screen, expected_exit) in [
+        (Screen::Underworld, Screen::Main),
+        (Screen::Import, Screen::Heroes),
+    ] {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<bevy::shader::Shader>()
+        .init_state::<AppState>()
+        .add_message::<KeyboardInput>()
+        .add_plugins((menu::MenuPlugin, ChoicePlugin))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::hud::Pointer>()
+        .init_resource::<UiScale>()
+        .init_resource::<Request>();
+        crate::frame::held_back(&mut app);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(screen);
+        app.update();
+        app.world_mut().spawn((Question, DespawnOnExit(screen)));
+        app.update();
+
+        // First Esc dismisses `Question` and keeps the choice screen open.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::Escape);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<Question>>()
+                .iter(app.world())
+                .count(),
+            0,
+            "first Esc must despawn choice::Question on {screen:?}"
+        );
+        assert_eq!(
+            *app.world().resource::<State<Screen>>().get(),
+            screen,
+            "first Esc must keep {screen:?} open"
+        );
+
+        // Second Esc leaves the choice screen cleanly.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<Screen>>().get(),
+            expected_exit
+        );
+    }
 }

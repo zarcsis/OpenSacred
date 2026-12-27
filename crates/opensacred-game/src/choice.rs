@@ -57,6 +57,7 @@ use bevy::text::{FontSize, LetterSpacing, LineBreak, LineHeight};
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial};
 use bevy::window::PrimaryWindow;
 
+use clap::ValueEnum as _;
 use opensacred_data::tables::{FIGURES as FIGURES_TABLE, Figure as Showcase};
 
 use bevy_kira_audio::prelude::{AudioChannel, AudioControl};
@@ -80,18 +81,6 @@ use crate::{files, hud, model_effects, motions, npcs};
 const FIGURES: usize = 1;
 /// The shader that lays the figures on the interface, embedded in the binary.
 const SHADER: &str = "embedded://opensacred_game/figures.wesl";
-
-/// The figures in the screen's order, left to right, as the client's table stands them.
-const ORDER: [Class; 8] = [
-    Class::Gladiator,
-    Class::Seraphim,
-    Class::Daemon,
-    Class::Dwarf,
-    Class::WoodElf,
-    Class::Mage,
-    Class::DarkElf,
-    Class::Vampiress,
-];
 
 /// The slots of a hero's that the table's eight items go into (`0x70C710`): the right hand, the
 /// left hand, the body, none (the boots, never shown), the head, the hands, the belt and the
@@ -135,7 +124,7 @@ fn texts(class: Class) -> (&'static str, &'static str) {
 
 /// The names of the texts this screen shows (`menu::Words`).
 pub fn names() -> impl Iterator<Item = &'static str> {
-    ORDER
+    Class::value_variants()
         .iter()
         .flat_map(|&class| {
             let (name, description) = texts(class);
@@ -176,19 +165,12 @@ const BACK: &str = "UI_NET_BACK";
 /// The word of a free pedestal of the Underworld campaign (the saves' `<empty>`, the same text).
 const EMPTY: &str = "UI_SAVE_EMPTY";
 
-/// The centres of the Underworld campaign's labels, a pedestal's each, measured on the original's
-/// frames: six free pedestals', then the places of the two heroes that the installation ships.
-const PEDESTALS: [Vec2; 8] = [
-    Vec2::new(94.0, 496.0),
-    Vec2::new(220.0, 382.0),
-    Vec2::new(360.0, 391.0),
-    Vec2::new(527.0, 447.0),
-    Vec2::new(637.0, 372.0),
-    Vec2::new(716.0, 427.0),
-    Vec2::new(807.0, 455.0),
-    Vec2::new(905.0, 637.0),
-];
-/// The aliases the original's driver gives the pedestals' windows, in the order of [`PEDESTALS`]
+/// Vertical offset from a pedestal window's middle (`window_y + window_h / 2`) to the visible
+/// midline of a free pedestal's `<empty>` label (`0x6F15A0`; docs/re/underworld.md, "The
+/// pedestals"): font 3 (27 px glyph cell) is drawn with `flags = 1` (horizontally centred,
+/// top-aligned without bit `0x80`), placing the visible ink midline ~17 px below `window.center().y`.
+const FREE_LABEL_OFFSET: f32 = 17.0;
+/// The aliases the original's driver gives the pedestals' windows, in pedestal order
 /// (docs/re/menus.md, "The choice's controls").
 const PEDESTAL_NAMES: [&str; 8] = [
     "pedestal0",
@@ -232,10 +214,10 @@ const EXPORT_COLOUR: u32 = 0xFFFF_FF80;
 /// the middle of the panel's framed box and 5 over its top.
 const ERASE: u32 = 129;
 const ERASE_AT: Vec2 = Vec2::new(680.0, 578.0);
-/// Half the side of its image, 16 by 16, from its corner to its middle, and how far over its top
-/// its tooltip's middle stands.
+/// Half the side of its image, 16 by 16, and the offset from the erase button's top-left corner
+/// to its tooltip's top-left corner (`0x70FD95`: `button.x + 32, button.y - 32` -> `(712, 546)`).
 const ERASE_HALF: f32 = 8.0;
-const TIP_ABOVE: f32 = 20.0;
+const ERASE_TIP_OFFSET: Vec2 = Vec2::new(32.0, -32.0);
 /// The difficulties' texts, bronze's first (`0x710190`).
 const DIFFICULTIES: [&str; 5] = [
     "UI_DIFFICULTY_BRONZE",
@@ -663,10 +645,12 @@ const MARKED: Color = LIT;
 /// How long the name's caret shows, and then hides, in milliseconds of real time.
 const BLINK: u128 = 300;
 
-/// The pedestal of the arrows' next choice from `chosen`, `step` figures on in the screen's
-/// order.
-fn step(chosen: Option<usize>, step: isize) -> usize {
-    let count = ORDER.len();
+/// The pedestal of the arrows' next choice from `chosen`, `step` figures on among `count`
+/// pedestals in the screen's order.
+fn step(chosen: Option<usize>, count: usize, step: isize) -> usize {
+    if count == 0 {
+        return 0;
+    }
     match chosen {
         Some(at) => {
             let signed = isize::try_from(at).unwrap_or(0) + step;
@@ -675,6 +659,23 @@ fn step(chosen: Option<usize>, step: isize) -> usize {
         None if step < 0 => count - 1,
         None => 0,
     }
+}
+
+/// Builds the eight pedestal stands of `Screen::Heroes` from `lineup.classes` (`tables/figures.ron`).
+fn stands_of_classes(looks: &[Look]) -> [Option<Stand>; 8] {
+    let mut stands = [const { None }; 8];
+    for look in looks {
+        if let Some(slot) = stands.get_mut(look.pedestal) {
+            *slot = Some(look.stand.clone());
+        }
+    }
+    stands
+}
+
+/// The centre of a free pedestal's `<empty>` label box for its pedestal `window` (`0x6F15A0`;
+/// docs/re/underworld.md, "The pedestals").
+fn free_label_center(window: Rect) -> Vec2 {
+    Vec2::new(window.center().x, window.center().y + FREE_LABEL_OFFSET)
 }
 
 /// Chooses the figure on `pedestal`, lit: a class's, its name the class's own; a saved hero of
@@ -1032,13 +1033,17 @@ fn screen(
     mut choice: ResMut<Choice>,
     mut ripples: Ripples,
 ) {
+    let looks = figures
+        .0
+        .as_ref()
+        .map_or(&[][..], |lineup| lineup.classes.as_slice());
     // A choice made anew, after the import's Back too (docs/decisions/interface.md, "The choice
     // cleared after the import's Back").
     *choice = Choice {
         scope: Some(Scope::Menu(Screen::Heroes)),
+        stands: stands_of_classes(looks),
         ..default()
     };
-    choice.stands = ORDER.map(|class| Some(Stand { class, saved: None }));
     // The difficulty that the command line named, not a loaded game's (#2712).
     let named = launch.0.difficulty;
     choice.difficulty = named.unwrap_or_default();
@@ -1049,10 +1054,6 @@ fn screen(
         (&mut targets, &assets),
         (Screen::Heroes, &pond(&images, true)),
     );
-    let looks = figures
-        .0
-        .as_ref()
-        .map_or(&[][..], |lineup| lineup.classes.as_slice());
     let layer = stage(
         &mut commands,
         (Scope::Menu(Screen::Heroes), looks, height),
@@ -1171,13 +1172,16 @@ fn saved_screen(
         ));
         for (pedestal, &window) in windows.iter().enumerate() {
             spotted(picture, pedestal, window);
-        }
-        for (pedestal, &at) in PEDESTALS.iter().enumerate() {
             match looks.iter().find(|look| look.pedestal == pedestal) {
                 Some(look) => {
                     hero_label(picture, (look, &words, &label_font), (&ui_images, &assets))
                 }
-                None => free_label(picture, pedestal, at, (&words, &font)),
+                None => free_label(
+                    picture,
+                    pedestal,
+                    free_label_center(window),
+                    (&words, &font),
+                ),
             }
         }
         panel(picture, &atlases, &words, &font, kind);
@@ -1215,11 +1219,10 @@ fn erase_button(picture: &mut ChildSpawnerCommands, (images, assets): (&UiImages
         });
 }
 
-/// The erase button's tooltip (#2556): `UI_CHAR_ERASE_TOOLTIP` once the cursor has rested on the
-/// shown button for the controls' rest (`tooltip::TIP_AFTER`, `0x7327B0`), centred 20 over the
-/// middle of its top as the bar's controls' are (**hypothesis**, docs/re/interface.md), gone as
-/// the cursor leaves it; the cursor's place is tested, as the tooltip over the button
-/// would take the button's hover.
+/// The erase button's tooltip (modes 4 and 7 alone, `0x70FD95`, `0x75B430`, `0x7327B0`;
+/// docs/re/underworld.md, "Import and Delete"): `UI_CHAR_ERASE_TOOLTIP` once the cursor has
+/// rested on the shown button for `tooltip::TIP_AFTER`, top-left at `(712, 546)` (`+32, -32`) in
+/// style `0x0B` (bordered, clamped 16 px inside `1024 × 768`), gone as the cursor leaves it.
 fn erase_tip(
     mut commands: Commands,
     (time, choice): (Res<Time<Real>>, Res<Choice>),
@@ -1228,12 +1231,15 @@ fn erase_tip(
         Res<UiScale>,
         Query<&bevy::window::Window>,
     ),
-    (assets, words): (Res<AssetServer>, Res<Words>),
+    (assets, words, ui_images): (Res<AssetServer>, Res<Words>, Option<Res<UiImages>>),
+    questions: Query<(), With<Question>>,
     tips: Query<Entity, With<crate::tooltip::TipRoot>>,
     mut rest: Local<crate::tooltip::Rest>,
 ) {
     let button = Rect::from_corners(ERASE_AT, ERASE_AT + Vec2::splat(2.0 * ERASE_HALF));
-    let on = chosen_slot(&choice).is_some()
+    let on = !choice.exporting
+        && questions.is_empty()
+        && chosen_slot(&choice).is_some()
         && crate::inventory::screen_point(&pointer, &ui_scale, &windows)
             .is_some_and(|at| button.contains(at));
     let (gone, due) = rest.step(on.then_some(0), time.elapsed_secs());
@@ -1244,12 +1250,15 @@ fn erase_tip(
     }
     if due.is_some() {
         let text = words.get(ERASE_TIP).unwrap_or("Delete");
-        crate::tooltip::spawn_tip(
+        let panel = crate::tooltip::spawn_tip_left_in(
             &mut commands,
             &assets,
-            text,
-            ERASE_AT + Vec2::new(ERASE_HALF, -TIP_ABOVE),
+            (text, ERASE_AT + ERASE_TIP_OFFSET),
+            crate::tooltip::Frame::Screen,
         );
+        if let Some(images) = ui_images.as_deref() {
+            crate::tooltip::add_border(&mut commands, (images, &assets), panel);
+        }
     }
 }
 
@@ -1285,7 +1294,7 @@ fn title(
 /// A question of the choice's in the busy dialog, OK and Cancel, and its answers: erase the hero
 /// of a slot, export the hero over the slot's, or nothing.
 #[derive(Component)]
-struct Question;
+pub(crate) struct Question;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
     Erase(u8),
@@ -2361,6 +2370,21 @@ fn leave_export(export: &mut NextState<Exporting>) {
     export.set(Exporting::Hidden);
 }
 
+/// Esc on Underworld or Import choice dismisses an open confirmation dialog ([`Question`])
+/// instead of leaving the screen (`0x70EE60`; docs/re/underworld.md, "Import and Delete").
+fn question_keys(
+    mut commands: Commands,
+    mut keys: crate::controls::KeysMut,
+    questions: Query<Entity, With<Question>>,
+) {
+    if questions.is_empty() || !keys.take(crate::controls::Action::Back) {
+        return;
+    }
+    for question in &questions {
+        commands.entity(question).despawn();
+    }
+}
+
 /// Esc in the export closes its question as Cancel does, else leaves the export for the menu
 /// over the game, which pauses it (`pause::Play`; seen), before the pause takes the key.
 fn export_keys(
@@ -2527,11 +2551,11 @@ fn keys(
         }
         match &input.logical_key {
             Key::ArrowRight | Key::ArrowDown => {
-                let pedestal = step(choice.chosen, 1);
+                let pedestal = step(choice.chosen, choice.stands.len(), 1);
                 choose(&mut choice, &words, pedestal);
             }
             Key::ArrowLeft | Key::ArrowUp => {
-                let pedestal = step(choice.chosen, -1);
+                let pedestal = step(choice.chosen, choice.stands.len(), -1);
                 choose(&mut choice, &words, pedestal);
             }
             Key::Enter => commands.run_system_cached(start),
@@ -3110,6 +3134,16 @@ impl Plugin for ChoicePlugin {
         .add_systems(Update, checked)
         .add_systems(OnExit(Screen::Underworld), drop_tips)
         .add_systems(OnExit(Screen::Import), drop_tips)
+        .add_systems(OnExit(Exporting::Shown), drop_tips)
+        .add_systems(
+            Update,
+            question_keys
+                .in_set(crate::frame::Menus)
+                .before(crate::menu::MenuKeys)
+                .run_if(|screen: Option<Res<State<Screen>>>| {
+                    screen.is_some_and(|s| matches!(s.get(), Screen::Underworld | Screen::Import))
+                }),
+        )
         .add_systems(
             OnEnter(Exporting::Shown),
             (read_figures, saved_screen).chain(),
