@@ -354,7 +354,7 @@ fn show_layers(
     let scale = ui_scale.0 * windows.single().map_or(1.0, Window::scale_factor);
     let names = &mut *names;
     if names.font.is_none() {
-        names.font = crate::files::read(crate::game::FONT)
+        names.font = crate::files::read(crate::files::path(crate::game::FONT))
             .inspect_err(|e| warn!("world map: no font for the places' names: {e}"))
             .ok();
     }

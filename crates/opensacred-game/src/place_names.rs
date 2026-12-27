@@ -305,7 +305,8 @@ pub struct Ink {
 impl Ink {
     /// The backdrop of the texture file `file` of the assets, an 8-bit RGBA one.
     pub fn read(file: &str) -> anyhow::Result<Self> {
-        let data = crate::files::read(file).map_err(|e| anyhow::anyhow!("reading {file}: {e}"))?;
+        let data = crate::files::read(crate::files::path(file))
+            .map_err(|e| anyhow::anyhow!("reading {file}: {e}"))?;
         let texture = opensacred_data::texture::read(&data)
             .map_err(|e| anyhow::anyhow!("decoding {file}: {e}"))?;
         Self::new(texture.width, texture.height, &texture.pixels)
