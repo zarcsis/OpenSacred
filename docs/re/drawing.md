@@ -291,6 +291,35 @@ The anchor on screen is `sx = (entry.x − 512) / zoom + 512` and `sy = (entry.y
   Every record has `rot = 0`, `frames = cols · rows` and non-zero parameters: 2,818 have `(4, 4, 0, 2, 16)` (2,635 light sources of bit `0x20000`, types 1053–1055), 14 have `(2, 2, 0, 2, 4)`, and 3 have `(2, 2, 0, 1, 4)`.
   Thirteen carry type bit `0x4` (list 0, types 1038, 1039 and 1050), nine of them in `WATERA` or `WATERB` cells (`0x62E410`), and none carries `0x800000`, `0x10` or `0x10000`.
 
+## Animated sprites
+
+Regular static sprites (`mixed.pak`, entry kind 1 or `0x11`) animate independently of miniatures through identical code in `0x62FF60` (`0x630290`–`0x630365`) and `0x62E410` (`0x62E672`–`0x62E740`).
+`0x62AE90` does not inspect `Items.pak +0x2C`, `+0x30` or flag `0x40000`.
+The `mixed.pak` sprite accessors (`0x41FF90`, `0x41FFB0`) have no other callers in the binary, and static sprites use no UV scrolling or separate FX spawning for animation.
+
+- **Clock**: reads real-time milliseconds from `0x6413E0` on the global `cTimer` (`0xCD7A4C`), whose `QueryPerformanceCounter` snapshot (`0x641520`, called at `0x60E439`, `0x60E72C`, `0x7570E1`, `0x757165`) updates once per rendered frame without checking the pause byte `*timer`.
+  Only the fixed-rate video-capture flag `0x17E7F50` (`0x66EAF0`) substitutes a fixed 24 fps step.
+  `0x6413E0` returns `t_ms = (u32)(*(i64*)(timer + 0x10) * 1000 / *(i64*)(timer + 0x20))` using `QueryPerformanceFrequency` (fallback 1,000), so animated sprites keep running while the game is paused, with no per-object phase offset.
+- **Gate**: tests `*(u16*)(item + 0x2C) > 1` (`frames`) and reads `*(u8*)(item + 0x30)` (`delay`, in 10 ms units).
+  It does not test `Items.pak +0x00` bit `0x40000`, though on file bit `0x40000` matches `+0x2C > 1` 1:1 (90 types; none has `+0x2C == 1` or `+0x30 != 0` with `+0x2C <= 1`).
+- **Frame selection**: computes `period_ms = (i32)(delay * frames * 10)`, `frame = (((i32)t_ms % period_ms) * frames) / period_ms` with signed 32-bit division, and `sprite = *(u32*)(item + 0x10) + frame`.
+  For non-negative `t_ms` this steps once every `delay * 10` ms across `0..frames - 1`; `delay == 0` would divide by zero (never 0 on file).
+- **Render states and bounds** (`0x630365`–`0x630730`): identical to still sprites — alpha test `GREATER` 64, point filter, `SRCALPHA`/`INVSRCALPHA`, depth off unless `0x200`, night vertex tinting, and shadow pass when `0x10000`.
+  Each frame's `mixed.pak` pieces are placed at `static.(x, y) + piece.rect` without applying `dx, dy` (`0x630479`–`0x6304DF`).
+  On file, 44 of the 90 types (including 24 of the 30 `WAFA_*` types) vary bounding box and piece rectangles from frame to frame.
+- **World census** (**confirmed** on `Items.pak` and `Static.PAK`): 90 item types, 76 placed, 9,480 instances in all (every instance has `Static.PAK` flags `0x0` and mask 1):
+
+| Family | Item IDs | Types (placed) | Instances | `frames` (`+0x2C`) | `delay` (`+0x30`) | `Items.pak` flags |
+|---|---|---:|---:|---:|---:|---|
+| `WAFA_*` waterfalls | `15531`–`15560` | 30 (30) | 6,559 | 50 | 10 (27), 15 (`15540`, `15550`, `15560`) | `0x00040009` (26, list 3), `0x0004000D` (`15556`–`15559`, list 0) |
+| `BasaltRiss*` lava cracks | `15497`–`15509` | 13 (13) | 2,556 | 6 | 20 | `0x0004000D` (list 0) |
+| `Lavastromrand*` lava banks | `15510`–`15524` (excl. `15513`, `15523`) | 13 (13) | 196 | 4 | 20 | `0x0004000D` (list 0) |
+| `OrcBanner01`–`10` | `15487`–`15496` | 10 (10) | 94 | 20 | 10 | `0x00050009` (list 3, shadow) |
+| Gibbets and scarecrows | `10306`, `10332`–`10337`, `10409`–`10410` | 9 (7) | 56 | 8 | 29–32 | `0x00040009` (list 3) |
+| `Fountain01` | `10407` | 1 (1) | 17 | 3 | 32 | `0x00040009` (list 3) |
+| `Corpse01`–`09` | `10398`–`10406` | 9 (2: `10405`, `10406`) | 2 | 5–11 | 32 | `0x00040009` (list 3) |
+| `ELEMENTARHOLDER_04A`–`04E` | `15526`–`15530` | 5 (0) | 0 | 7 | 20 | `0x0004000D` (list 0) |
+
 ## The statics' shadows
 
 The shadows are not painted into the sprites: the trees' and the bushes' sprites have no half-transparent texels.

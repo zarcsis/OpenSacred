@@ -14,8 +14,10 @@
 //! and what its building's part draws after it stays in front of it ([`Standing`]), as do the
 //! models standing on it ([`Floor`]). The sprites of one page share one mesh.
 //! Miniatures (flag 0x20) are squares cut from their type's atlas, the miniatures of one atlas
-//! one mesh; the animated ones (flag 0x40) step through their grid frames by game time
-//! ([`animate_miniatures`]).
+//! one mesh; animated ones (flag 0x40) step via [`animate_miniatures`] and animated regular
+//! sprites (`Items.pak +0x2C/+0x30`, docs/re/drawing.md, "Animated sprites") via
+//! [`animate_sprites`], both on virtual time (docs/decisions/drawing.md, "Animated static sprites
+//! pause with the game").
 //!
 //! The original blends a sprite by its alpha, after an alpha test (docs/re/drawing.md,
 //! "Blending"). A mesh is drawn twice here (docs/decisions/drawing.md, "Sprites' opaque and
@@ -66,8 +68,8 @@ use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
 use opensacred_data::texture;
 use opensacred_data::world::{
-    SIDE, SPRITE_ALIGN, SPRITE_LEVELS, Sector, Shadow, Sprite, Sprites, StaticObject, World,
-    sprite_image,
+    SIDE, SPRITE_ALIGN, SPRITE_LEVELS, Sector, Shadow, Sprite, SpriteAnimation, Sprites,
+    StaticObject, World, sprite_image,
 };
 
 use crate::blended::{self, Layer};
@@ -485,6 +487,108 @@ fn sort_fading(
     }
 }
 
+/// Frame index of an animated regular static sprite at `ms` milliseconds (`0x630290`,
+/// `0x62E672`; docs/re/drawing.md, "Animated sprites"): each frame holds for `delay * 10` ms,
+/// looping over `frames` consecutive `mixed.pak` sprites. Driven from the game's virtual time so
+/// pausing stops the animation (docs/decisions/drawing.md, "Animated static sprites pause with
+/// the game").
+fn sprite_frame(ms: u128, frames: u16, delay: u8) -> Option<u16> {
+    if frames <= 1 || delay == 0 {
+        return None;
+    }
+    let step_ms = u128::from(delay) * 10;
+    u16::try_from((ms / step_ms) % u128::from(frames)).ok()
+}
+
+/// One pre-baked frame quad of an animated regular static sprite inside an [`AnimatedBatch`].
+#[derive(Clone, Copy, Debug)]
+struct AnimatedSlot {
+    /// Place in the draw order ([`nearness`]), sorted far to near at build time.
+    near: f64,
+    /// First vertex index of this quad in the batch's mesh (`first..first + 4`).
+    first: u32,
+    /// Index into [`AnimatedSprites::cycles`].
+    cycle: u16,
+    /// Frame index (`0..frames`) at which this quad is shown.
+    frame: u16,
+}
+
+/// One batch of animated regular static sprites sharing a sprite page, building part, layer and
+/// drain state: every frame's vertices live in `batch` once, and [`animate_sprites`] rewrites the
+/// shared mesh's triangle indices whenever a cycle advances.
+struct AnimatedBatch {
+    batch: Batch,
+    slots: Vec<AnimatedSlot>,
+    /// Distinct `(frames, delay)` cycles referenced by `slots`.
+    cycles: Vec<(u16, u8)>,
+}
+
+/// Drives one spawned [`AnimatedBatch`]'s shared mesh (`Pass::Body` and `Pass::Fringe`), rewriting
+/// its triangle indices only when a cycle's active frame changes on the game's virtual time
+/// (docs/decisions/drawing.md, "Animated static sprites pause with the game").
+#[derive(bevy::prelude::Component)]
+struct AnimatedSprites {
+    mesh: Handle<Mesh>,
+    slots: Vec<AnimatedSlot>,
+    cycles: Vec<(u16, u8)>,
+    /// Last frame shown per entry in `cycles`; empty until synced on the first frame.
+    shown: Vec<u16>,
+}
+
+/// Triangle indices of the animated quads active for `shown` (one frame per cycle), in far-to-near
+/// order; a single degenerate triangle when none is active on this page so the renderer never sees
+/// an empty index buffer (#1203).
+fn active_indices(slots: &[AnimatedSlot], shown: &[u16]) -> Vec<u32> {
+    let mut indices = Vec::new();
+    for slot in slots {
+        if shown.get(usize::from(slot.cycle)).copied() == Some(slot.frame) {
+            let first = slot.first;
+            indices.extend([first, first + 2, first + 1, first, first + 3, first + 2]);
+        }
+    }
+    if indices.is_empty() {
+        indices.extend([0, 0, 0]);
+    }
+    indices
+}
+
+/// Advances animated regular static sprites on the game's virtual time (`0x630290`, `0x62E672`;
+/// docs/decisions/drawing.md, "Animated static sprites pause with the game").
+fn animate_sprites(
+    time: Res<Time>,
+    mut animated: Query<&mut AnimatedSprites>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let ms = time.elapsed().as_millis();
+    for mut group in &mut animated {
+        let up_to_date = group.shown.len() == group.cycles.len()
+            && group
+                .cycles
+                .iter()
+                .enumerate()
+                .all(|(i, &(frames, delay))| {
+                    group.shown[i] == sprite_frame(ms, frames, delay).unwrap_or(0)
+                });
+        if up_to_date {
+            continue;
+        }
+        let AnimatedSprites {
+            mesh,
+            slots,
+            cycles,
+            shown,
+        } = &mut *group;
+        shown.clear();
+        for &(frames, delay) in cycles.iter() {
+            shown.push(sprite_frame(ms, frames, delay).unwrap_or(0));
+        }
+        let Some(mut mesh) = meshes.get_mut(&*mesh) else {
+            continue;
+        };
+        mesh.insert_indices(Indices::U32(active_indices(slots, shown)));
+    }
+}
+
 /// The sprites' material and its shader.
 pub struct StaticsPlugin;
 
@@ -494,7 +598,14 @@ impl Plugin for StaticsPlugin {
         app.add_plugins(MaterialPlugin::<SpriteMaterial>::default())
             .init_resource::<Fade>()
             .add_systems(Startup, make_shadows)
-            .add_systems(Update, animate_miniatures.in_set(crate::frame::Playing));
+            .add_systems(
+                Update,
+                (
+                    animate_miniatures,
+                    animate_sprites.after(crate::frame::Step::Sectors),
+                )
+                    .in_set(crate::frame::Playing),
+            );
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app
                 .init_resource::<SpriteOrders>()
@@ -513,6 +624,7 @@ impl Plugin for StaticsPlugin {
 #[derive(Default)]
 pub struct Statics {
     batches: Vec<Batch>,
+    animated: Vec<AnimatedBatch>,
     pages: Vec<Staged>,
     /// The floors that the quads of the buildings' parts stand on, for the models.
     floors: Vec<Floor>,
@@ -962,20 +1074,66 @@ fn pack(sprites: &BTreeMap<u32, Assembled>, spread: Spread) -> (Vec<Page>, Place
     (pages, placed)
 }
 
-/// The sprite of an object, if it has one with an image and is drawn as a sprite.
-fn sprite_of<'a>(object: &StaticObject, sprites: &'a Sprites) -> Option<(u32, &'a Sprite)> {
+/// The animation of a drawn regular static sprite, if it has 2 or more frames and a non-zero
+/// delay (`Items.pak +0x2C`, `+0x30`; `0x630290`, `0x62E672`).
+fn animation_of(object: &StaticObject) -> Option<SpriteAnimation> {
     if object.flags & (HIDDEN | MINIATURE) != 0 || object.sprite == 0 {
         return None;
     }
-    let sprite = sprites
-        .sprites
-        .get(usize::try_from(object.sprite).ok()?)?
-        .as_ref()?;
-    Some((object.sprite, sprite))
+    object
+        .animation
+        .filter(|animation| animation.frames > 1 && animation.delay > 0)
 }
 
-/// The quad of an object: its assembled sprite on its page, or its miniature's square; none
-/// when the object has neither or is not drawn.
+/// Every sprite of `object` that has an image and is drawn as a sprite: one for a still sprite,
+/// or every frame of an animated regular static sprite (`0x630290`, `0x62E672`).
+fn sprites_of<'a>(
+    object: &StaticObject,
+    sprites: &'a Sprites,
+) -> impl Iterator<Item = (u32, &'a Sprite)> {
+    let (base, frames) = if object.flags & (HIDDEN | MINIATURE) != 0 || object.sprite == 0 {
+        (0, 0)
+    } else {
+        (
+            object.sprite,
+            animation_of(object).map_or(1u32, |animation| u32::from(animation.frames)),
+        )
+    };
+    (0..frames).filter_map(move |offset| {
+        let id = base.checked_add(offset)?;
+        let sprite = sprites.sprites.get(usize::try_from(id).ok()?)?.as_ref()?;
+        Some((id, sprite))
+    })
+}
+
+/// The quad of sprite `sprite_id` on its packed page, if assembled.
+fn sprite_quad(
+    sprite_id: u32,
+    fades: bool,
+    assembled: &BTreeMap<u32, Assembled>,
+    placed: &Placed,
+) -> Option<Quad> {
+    let sprite = assembled.get(&sprite_id)?;
+    let &(page, x, y) = placed.get(&sprite_id)?;
+    let [x0, y0, x1, y1] = sprite.rect.map(|v| v as f32);
+    let (u0, v0) = (x as f32, y as f32);
+    Some(Quad {
+        texture: Texture::Page(page),
+        corners: [
+            Vec2::new(x0, y0),
+            Vec2::new(x1, y0),
+            Vec2::new(x1, y1),
+            Vec2::new(x0, y1),
+        ],
+        source: [u0, v0, u0 + sprite.width as f32, v0 + sprite.height as f32],
+        size: None,
+        fades,
+        anim: None,
+    })
+}
+
+/// The quad of a non-animated object: its assembled sprite on its page, or its miniature's
+/// square; none when the object has neither or is not drawn.
 fn quad(
     object: &StaticObject,
     assembled: &BTreeMap<u32, Assembled>,
@@ -1032,23 +1190,12 @@ fn quad(
             anim,
         });
     }
-    let sprite = assembled.get(&object.sprite)?;
-    let &(page, x, y) = placed.get(&object.sprite)?;
-    let [x0, y0, x1, y1] = sprite.rect.map(|v| v as f32);
-    let (u0, v0) = (x as f32, y as f32);
-    Some(Quad {
-        texture: Texture::Page(page),
-        corners: [
-            Vec2::new(x0, y0),
-            Vec2::new(x1, y0),
-            Vec2::new(x1, y1),
-            Vec2::new(x0, y1),
-        ],
-        source: [u0, v0, u0 + sprite.width as f32, v0 + sprite.height as f32],
-        size: None,
-        fades: object.type_flags & FADES != 0,
-        anim: None,
-    })
+    sprite_quad(
+        object.sprite,
+        object.type_flags & FADES != 0,
+        assembled,
+        placed,
+    )
 }
 
 /// The bit of a type's flags whose statics cast a shadow, and the static's flag that takes it
@@ -1070,10 +1217,10 @@ enum Entry {
 }
 
 /// The shadow quad of `object` and where it goes, for an object of a type that casts one, without
-/// flag `0x800`, of mask 1, or of mask 2 or more drawn as a sprite (`quad`); built unconditionally
-/// and hidden at `detail == 0` by `daynight::shadows` (`0x62BA03`). A shadow of size 0 draws
-/// nothing.
-fn shadow_of(object: &StaticObject, quad: Option<&Quad>) -> Option<(Quad, Entry)> {
+/// flag `0x800`, of mask 1, or of mask 2 or more drawn as a sprite (`is_sprite`); built
+/// unconditionally and hidden at `detail == 0` by `daynight::shadows` (`0x62BA03`). A shadow of
+/// size 0 draws nothing.
+fn shadow_of(object: &StaticObject, is_sprite: bool) -> Option<(Quad, Entry)> {
     let shadow = object.shadow?;
     if object.type_flags & CASTS_SHADOW == 0
         || object.flags & (NO_SHADOW | HIDDEN) != 0
@@ -1083,7 +1230,7 @@ fn shadow_of(object: &StaticObject, quad: Option<&Quad>) -> Option<(Quad, Entry)
     }
     let entry = match object.mask {
         1 => Entry::List1,
-        2.. if quad.is_some_and(|q| matches!(q.texture, Texture::Page(_))) => Entry::WithSprite,
+        2.. if is_sprite => Entry::WithSprite,
         _ => return None,
     };
     Some((shadow_quad(&shadow), entry))
@@ -1298,6 +1445,8 @@ struct Pending {
     /// The object's position.
     position: Vec2,
     spot: Spot,
+    /// For a frame of an animated regular static sprite: its cycle and frame index (`0..frames`).
+    animation: Option<(SpriteAnimation, u16)>,
 }
 
 /// Stands the quads of each building's part on its first upper storey's floor in the order of
@@ -1347,11 +1496,21 @@ fn stand_on_floors(pending: &mut [Pending]) -> Vec<Floor> {
             .filter(|&(place, _)| place > floor)
             .collect();
         on.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (k, &(_, i)) in on.iter().enumerate() {
+        // Frames of one animated sprite share a `place`, so rank unique places once.
+        let mut places: Vec<f64> = on.iter().map(|&(place, _)| place).collect();
+        places.dedup_by(|a, b| a.to_bits() == b.to_bits());
+        let count = places.len();
+        let mut rank = 0usize;
+        let mut prev: Option<u64> = None;
+        for &(place, i) in &on {
+            if prev.is_some_and(|bits| bits != place.to_bits()) {
+                rank += 1;
+            }
+            prev = Some(place.to_bits());
             pending[i].spot.standing = Some(Standing {
                 height,
                 back,
-                raise: raise(k as f32 + 0.5, on.len()),
+                raise: raise(rank as f32 + 0.5, count),
                 cells,
             });
         }
@@ -1359,24 +1518,16 @@ fn stand_on_floors(pending: &mut [Pending]) -> Vec<Floor> {
             part,
             height,
             back,
-            places: on.into_iter().map(|(place, _)| place).collect(),
+            places,
         });
     }
     floors
 }
 
-/// Adds the quad of `pending` to its batch.
-fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result<()> {
-    let Pending {
-        key,
-        texture,
-        size,
-        quad,
-        position,
-        spot,
-    } = pending;
+/// An empty [`Batch`] for `key`, `texture`, and `size`.
+fn empty_batch(key: BatchKey, texture: BatchTexture, size: (f32, f32)) -> Batch {
     let (_, part, layer, drain, anim) = key;
-    let batch = batches.entry(key).or_insert(Batch {
+    Batch {
         texture,
         part,
         layer,
@@ -1397,7 +1548,18 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
         fringe: Vec::new(),
         sprites: Vec::new(),
         fading: Vec::new(),
-    });
+    }
+}
+
+/// Pushes one quad's four vertices into `batch`, returning its first vertex index, its placed
+/// anchor, and its four screen corners.
+fn push_quad(
+    batch: &mut Batch,
+    size: (f32, f32),
+    quad: &Quad,
+    position: Vec2,
+    spot: &Spot,
+) -> Result<(u32, [f32; 4], [Vec2; 4])> {
     // The texels map onto the quad one to one; the shader samples only the texels whose centres
     // lie within the quad's source, where filtering would blend in the texels around them.
     let [u0, v0, u1, v1] = quad.source;
@@ -1435,6 +1597,24 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
         (v1 - 0.5).floor(),
     ];
     batch.sources.extend([texels; 4]);
+    Ok((first, placed, screens))
+}
+
+/// Adds the quad of `pending` to its static batch.
+fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result<()> {
+    let Pending {
+        key,
+        texture,
+        size,
+        quad,
+        position,
+        spot,
+        animation: _,
+    } = pending;
+    let batch = batches
+        .entry(key)
+        .or_insert_with(|| empty_batch(key, texture, size));
+    let (first, placed, screens) = push_quad(batch, size, &quad, position, &spot)?;
     batch.quads.push((nearness(placed), first, quad.fades));
     // A fading sprite at the place the shader takes, its first corner's.
     if quad.fades && matches!(quad.texture, Texture::Page(_)) {
@@ -1447,6 +1627,45 @@ fn add_quad(batches: &mut BTreeMap<BatchKey, Batch>, pending: Pending) -> Result
             rect: [low.x, low.y, high.x, high.y],
         });
     }
+    Ok(())
+}
+
+/// Adds one animated frame quad of `pending` to its animated batch.
+fn add_animated_quad(
+    animated: &mut BTreeMap<BatchKey, AnimatedBatch>,
+    pending: Pending,
+    animation: SpriteAnimation,
+    frame: u16,
+) -> Result<()> {
+    let Pending {
+        key,
+        texture,
+        size,
+        quad,
+        position,
+        spot,
+        animation: _,
+    } = pending;
+    let group = animated.entry(key).or_insert_with(|| AnimatedBatch {
+        batch: empty_batch(key, texture, size),
+        slots: Vec::new(),
+        cycles: Vec::new(),
+    });
+    let (first, placed, _) = push_quad(&mut group.batch, size, &quad, position, &spot)?;
+    let cycle_key = (animation.frames, animation.delay);
+    let cycle_index = match group.cycles.iter().position(|&c| c == cycle_key) {
+        Some(index) => index,
+        None => {
+            group.cycles.push(cycle_key);
+            group.cycles.len() - 1
+        }
+    };
+    group.slots.push(AnimatedSlot {
+        near: nearness(placed),
+        first,
+        cycle: u16::try_from(cycle_index)?,
+        frame,
+    });
     Ok(())
 }
 
@@ -1465,10 +1684,10 @@ pub fn build(
     let dir = assets.join("world");
     let mut objects = Vec::new();
     flatten(&sector.statics, &mut objects);
-    // Each sprite of the sector read once, then packed into pages.
+    // Each sprite of the sector read once, then packed into pages (every frame for animated ones).
     let wanted: BTreeMap<u32, &Sprite> = objects
         .iter()
-        .filter_map(|object| sprite_of(object, sprites))
+        .flat_map(|object| sprites_of(object, sprites))
         .collect();
     let assembled: BTreeMap<u32, Assembled> =
         parallel::map(wanted.into_iter().collect(), spread, |(id, sprite)| {
@@ -1481,6 +1700,7 @@ pub fn build(
         .map(|path| texture_size(&assets.join(path)))
         .transpose()?;
     let mut batches: BTreeMap<BatchKey, Batch> = BTreeMap::new();
+    let mut animated: BTreeMap<BatchKey, AnimatedBatch> = BTreeMap::new();
     let mut glows: BTreeMap<Option<(buildings::Anchor, u8)>, Glows> = BTreeMap::new();
     let mut sizes: BTreeMap<u32, (f32, f32)> = BTreeMap::new();
     // The size of a quad's texture and the batch's texture.
@@ -1516,14 +1736,34 @@ pub fn build(
     let mut pending = Vec::new();
     let mut drawn = 0;
     for object in &objects {
-        let quad = quad(object, &assembled, &placed);
-        let shadow = shadows.and_then(|_| shadow_of(object, quad.as_ref()));
-        if quad.is_none() && shadow.is_none() {
+        let animation = animation_of(object);
+        let animated_frames: Vec<(u16, Quad)> = if let Some(animation) = animation {
+            let fades = object.type_flags & FADES != 0;
+            (0..animation.frames)
+                .filter_map(|frame| {
+                    let id = object.sprite.checked_add(u32::from(frame))?;
+                    Some((frame, sprite_quad(id, fades, &assembled, &placed)?))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let static_quad = animation
+            .is_none()
+            .then(|| quad(object, &assembled, &placed))
+            .flatten();
+        let has_quad = !animated_frames.is_empty() || static_quad.is_some();
+        let is_sprite = !animated_frames.is_empty()
+            || static_quad
+                .as_ref()
+                .is_some_and(|q| matches!(q.texture, Texture::Page(_)));
+        let shadow = shadows.and_then(|_| shadow_of(object, is_sprite));
+        if !has_quad && shadow.is_none() {
             continue;
         }
         let place = chains.entry(object.cell).or_default();
         let chain = f32::from(*place);
-        if quad.is_some() {
+        if has_quad {
             *place = place.saturating_add(1);
         }
         let cell = &sector.cells[usize::from(object.cell)];
@@ -1583,9 +1823,29 @@ pub fn build(
                 quad: shadow,
                 position,
                 spot,
+                animation: None,
             });
         }
-        let Some(quad) = quad else {
+        if let Some(animation) = animation {
+            if animated_frames.is_empty() {
+                continue;
+            }
+            for (frame, frame_quad) in animated_frames {
+                let (size, source) = texture_of(frame_quad.texture)?;
+                pending.push(Pending {
+                    key: (frame_quad.texture, part, layer, None, None),
+                    texture: source,
+                    size,
+                    quad: frame_quad,
+                    position,
+                    spot: Spot::new(cx, cy, back, chain).on_floor(object.floor),
+                    animation: Some((animation, frame)),
+                });
+            }
+            drawn += 1;
+            continue;
+        }
+        let Some(quad) = static_quad else {
             continue;
         };
         let spot = Spot::new(cx, cy, back, chain).on_floor(object.floor);
@@ -1634,6 +1894,7 @@ pub fn build(
                 },
                 position,
                 spot: dry_spot,
+                animation: None,
             });
         }
         pending.push(Pending {
@@ -1649,12 +1910,22 @@ pub fn build(
             quad,
             position,
             spot,
+            animation: None,
         });
         drawn += 1;
     }
     let floors = stand_on_floors(&mut pending);
     for quad in pending {
-        add_quad(&mut batches, quad)?;
+        if let Some((animation, frame)) = quad.animation {
+            add_animated_quad(&mut animated, quad, animation, frame)?;
+        } else {
+            add_quad(&mut batches, quad)?;
+        }
+    }
+    for group in animated.values_mut() {
+        group.slots.sort_by(|a, b| a.near.total_cmp(&b.near));
+        let initial = vec![0u16; group.cycles.len()];
+        group.batch.indices = active_indices(&group.slots, &initial);
     }
     for batch in batches.values_mut() {
         batch.fading.sort_by(|a, b| a.near.total_cmp(&b.near));
@@ -1697,6 +1968,7 @@ pub fn build(
         .collect::<Result<Vec<_>>>()?;
     Ok(Statics {
         batches: batches.into_values().collect(),
+        animated: animated.into_values().collect(),
         pages,
         floors,
         glows: glows.into_values().collect(),
@@ -2167,10 +2439,15 @@ pub fn spawn(
         } else {
             Vec::new()
         };
-        let fringe = (split && !batch.fringe.is_empty())
-            .then(|| meshes.add(batch_mesh(&batch, batch.fringe.clone())));
+        let fringe = (split && !batch.fringe.is_empty()).then(|| {
+            meshes.add(batch_mesh(
+                &batch,
+                batch.fringe.clone(),
+                RenderAssetUsages::RENDER_WORLD,
+            ))
+        });
         let indices = std::mem::take(&mut batch.indices);
-        let mesh = meshes.add(batch_mesh(&batch, indices));
+        let mesh = meshes.add(batch_mesh(&batch, indices, RenderAssetUsages::RENDER_WORLD));
         let veil =
             veil.map(|material| (material, Some(RenderLayers::layer(crate::veil::VEIL_LAYER))));
         let fringe_material = passes.get(1).cloned();
@@ -2211,82 +2488,142 @@ pub fn spawn(
             {
                 entity.insert(fading);
             }
-            // A building's parts show while its state is their mask, the shells' outside;
-            // drainable material-13 miniatures additionally toggle with `liquids::drain`.
-            match (batch.part, batch.drain) {
-                (Some((building, mask)), None) => {
-                    let visibility = if mask == buildings::OUTSIDE {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    };
-                    entity.insert((buildings::Part { building, mask }, visibility));
-                    entities.push(entity.id());
-                }
-                (None, Some(when_drained)) => {
-                    let visibility = if liquids::is_drained() == when_drained {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    };
-                    if when_drained {
-                        entity.insert((liquids::Drained, visibility));
-                    } else {
-                        entity.insert((liquids::Drains, visibility));
-                    }
-                    entities.push(entity.id());
-                }
-                (Some((building, mask)), Some(when_drained)) => {
-                    let part_vis = if mask == buildings::OUTSIDE {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    };
-                    let drain_vis = if liquids::is_drained() == when_drained {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    };
-                    if when_drained {
-                        entity.insert((liquids::Drained, drain_vis));
-                    } else {
-                        entity.insert((liquids::Drains, drain_vis));
-                    }
-                    let mesh_id = entity.id();
-                    let parent = commands
-                        .spawn((
-                            Transform::IDENTITY,
-                            buildings::Part { building, mask },
-                            part_vis,
-                        ))
-                        .id();
-                    commands.entity(mesh_id).insert(ChildOf(parent));
-                    entities.push(parent);
-                }
-                (None, None) => {
-                    entities.push(entity.id());
-                }
+            let mesh_id = entity.id();
+            entities.push(gate_entity(commands, mesh_id, batch.part, batch.drain));
+        }
+    }
+    for mut group in statics.animated {
+        let passes = match group.batch.texture.clone() {
+            BatchTexture::Page(page) => sprite_passes(
+                materials,
+                pages[page].clone(),
+                fade,
+                group.batch.layer,
+                true,
+                group.batch.on_floor,
+            ),
+            BatchTexture::Atlas(path) => sprite_passes(
+                materials,
+                assets.load_tracked(path),
+                fade,
+                group.batch.layer,
+                false,
+                group.batch.on_floor,
+            ),
+            BatchTexture::Shadows => continue,
+        };
+        let indices = std::mem::take(&mut group.batch.indices);
+        let mesh = meshes.add(batch_mesh(
+            &group.batch,
+            indices,
+            RenderAssetUsages::default(),
+        ));
+        let mut driver = Some(AnimatedSprites {
+            mesh: mesh.clone(),
+            slots: group.slots,
+            cycles: group.cycles,
+            shown: Vec::new(),
+        });
+        for material in passes {
+            let mut entity = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material)));
+            if let Some(driver) = driver.take() {
+                entity.insert(driver);
             }
+            let mesh_id = entity.id();
+            entities.push(gate_entity(
+                commands,
+                mesh_id,
+                group.batch.part,
+                group.batch.drain,
+            ));
         }
     }
     entities
 }
 
+/// Attaches building-part and drain-state gating to `mesh_id`, returning the top-level entity to
+/// register with the sector.
+fn gate_entity(
+    commands: &mut Commands,
+    mesh_id: Entity,
+    part: Option<(buildings::Anchor, u8)>,
+    drain: Option<bool>,
+) -> Entity {
+    match (part, drain) {
+        (Some((building, mask)), None) => {
+            let visibility = if mask == buildings::OUTSIDE {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            commands
+                .entity(mesh_id)
+                .insert((buildings::Part { building, mask }, visibility));
+            mesh_id
+        }
+        (None, Some(when_drained)) => {
+            let visibility = if liquids::is_drained() == when_drained {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if when_drained {
+                commands
+                    .entity(mesh_id)
+                    .insert((liquids::Drained, visibility));
+            } else {
+                commands
+                    .entity(mesh_id)
+                    .insert((liquids::Drains, visibility));
+            }
+            mesh_id
+        }
+        (Some((building, mask)), Some(when_drained)) => {
+            let part_vis = if mask == buildings::OUTSIDE {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            let drain_vis = if liquids::is_drained() == when_drained {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if when_drained {
+                commands
+                    .entity(mesh_id)
+                    .insert((liquids::Drained, drain_vis));
+            } else {
+                commands
+                    .entity(mesh_id)
+                    .insert((liquids::Drains, drain_vis));
+            }
+            let parent = commands
+                .spawn((
+                    Transform::IDENTITY,
+                    buildings::Part { building, mask },
+                    part_vis,
+                ))
+                .id();
+            commands.entity(mesh_id).insert(ChildOf(parent));
+            parent
+        }
+        (None, None) => mesh_id,
+    }
+}
+
 /// The mesh of `batch`'s vertices, of the triangles `indices`.
-fn batch_mesh(batch: &Batch, indices: Vec<u32>) -> Mesh {
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, batch.positions.clone())
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, batch.uvs.clone())
-    .with_inserted_attribute(ATTRIBUTE_ANCHOR, batch.anchors.clone())
-    .with_inserted_attribute(ATTRIBUTE_SOURCE, batch.sources.clone())
-    .with_inserted_attribute(ATTRIBUTE_SCREEN, batch.screens.clone())
-    .with_inserted_attribute(ATTRIBUTE_FADE, batch.fades.clone())
-    .with_inserted_attribute(ATTRIBUTE_FLOOR, batch.floors.clone())
-    .with_inserted_attribute(ATTRIBUTE_FOOTPRINT, batch.footprints.clone())
-    .with_inserted_indices(Indices::U32(indices))
+fn batch_mesh(batch: &Batch, indices: Vec<u32>, usage: RenderAssetUsages) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, usage)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, batch.positions.clone())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, batch.uvs.clone())
+        .with_inserted_attribute(ATTRIBUTE_ANCHOR, batch.anchors.clone())
+        .with_inserted_attribute(ATTRIBUTE_SOURCE, batch.sources.clone())
+        .with_inserted_attribute(ATTRIBUTE_SCREEN, batch.screens.clone())
+        .with_inserted_attribute(ATTRIBUTE_FADE, batch.fades.clone())
+        .with_inserted_attribute(ATTRIBUTE_FLOOR, batch.floors.clone())
+        .with_inserted_attribute(ATTRIBUTE_FOOTPRINT, batch.footprints.clone())
+        .with_inserted_indices(Indices::U32(indices))
 }
 
 /// The mesh of the quads of one sprite of `batch` whose first vertices are `firsts`, its vertices
@@ -2562,6 +2899,7 @@ pub(crate) mod tests {
             type_flags,
             mask: 4,
             sprite,
+            animation: None,
             miniature: None,
             shadow: None,
             floor,
@@ -2814,6 +3152,7 @@ pub(crate) mod tests {
             type_flags,
             mask,
             sprite: 1,
+            animation: None,
             miniature: None,
             shadow: None,
             floor: None,
@@ -2961,6 +3300,7 @@ pub(crate) mod tests {
             type_flags,
             mask: 0,
             sprite: 0,
+            animation: None,
             miniature: Some(opensacred_data::world::Miniature {
                 atlas: 0,
                 params: [0, 0, 32, 0, 0],
@@ -3043,6 +3383,7 @@ pub(crate) mod tests {
             type_flags: UNDERLAY,
             mask: 0,
             sprite: 0,
+            animation: None,
             miniature: Some(opensacred_data::world::Miniature {
                 atlas: 0,
                 params: [0, 0, size, 0, 0],
@@ -3163,6 +3504,7 @@ pub(crate) mod tests {
             type_flags: 0,
             mask: 0,
             sprite: 1,
+            animation: None,
             miniature: None,
             shadow: None,
             floor: None,
@@ -3476,6 +3818,7 @@ pub(crate) mod tests {
             type_flags: 0,
             mask: 0,
             sprite: 1,
+            animation: None,
             miniature: None,
             shadow: None,
             floor: None,
@@ -3587,6 +3930,7 @@ pub(crate) mod tests {
             type_flags: CASTS_SHADOW | 9,
             mask,
             sprite,
+            animation: None,
             miniature: None,
             shadow: Some(shadow),
             floor: None,
@@ -3819,6 +4163,7 @@ pub(crate) mod tests {
             flags: 0,
             mask,
             sprite: 1,
+            animation: None,
             miniature: None,
             shadow: Some(shadow),
             floor: None,
@@ -3927,6 +4272,7 @@ pub(crate) mod tests {
                 flags: MINIATURE,
                 mask: 1,
                 sprite: 0,
+                animation: None,
                 miniature: Some(opensacred_data::world::Miniature {
                     atlas: 0,
                     params: [0, 0, 16, 0, 0],
@@ -3960,6 +4306,7 @@ pub(crate) mod tests {
             flags: MINIATURE,
             mask: 1,
             sprite: 0,
+            animation: None,
             miniature: Some(opensacred_data::world::Miniature {
                 atlas: 0,
                 params: [0, 0, 16, 0, 0],
@@ -4099,6 +4446,7 @@ pub(crate) mod tests {
                     flags: MINIATURE | ANIMATED,
                     mask: 1,
                     sprite: 0,
+                    animation: None,
                     miniature: Some(opensacred_data::world::Miniature {
                         atlas: 0,
                         params: [4, 4, 0, 2, 16],
@@ -4118,6 +4466,7 @@ pub(crate) mod tests {
                     flags: MINIATURE | ANIMATED,
                     mask: 1,
                     sprite: 0,
+                    animation: None,
                     miniature: Some(opensacred_data::world::Miniature {
                         atlas: 0,
                         params: [2, 2, 0, 1, 4],
@@ -4137,6 +4486,7 @@ pub(crate) mod tests {
                     flags: MINIATURE,
                     mask: 1,
                     sprite: 0,
+                    animation: None,
                     miniature: Some(opensacred_data::world::Miniature {
                         atlas: 0,
                         params: [0, 0, 32, 0, 0],
@@ -4291,5 +4641,191 @@ pub(crate) mod tests {
             offsets(&mut app, Some(swirl)),
             vec![Vec4::new(0.5, 0.0, 128.0, 0.0); 4]
         );
+    }
+
+    #[test]
+    fn animated_sprite_frame_follows_delay_and_loops() {
+        // 50 frames at delay 10 (100 ms/frame, 5,000 ms loop; `WAFA_*` waterfalls).
+        assert_eq!(sprite_frame(0, 50, 10), Some(0));
+        assert_eq!(sprite_frame(99, 50, 10), Some(0));
+        assert_eq!(sprite_frame(100, 50, 10), Some(1));
+        assert_eq!(sprite_frame(199, 50, 10), Some(1));
+        assert_eq!(sprite_frame(4_900, 50, 10), Some(49));
+        assert_eq!(sprite_frame(4_999, 50, 10), Some(49));
+        assert_eq!(sprite_frame(5_000, 50, 10), Some(0));
+        // 50 frames at delay 15 (150 ms/frame, 7,500 ms loop; spray waterfalls).
+        assert_eq!(sprite_frame(149, 50, 15), Some(0));
+        assert_eq!(sprite_frame(150, 50, 15), Some(1));
+        assert_eq!(sprite_frame(7_350, 50, 15), Some(49));
+        assert_eq!(sprite_frame(7_500, 50, 15), Some(0));
+        // Non-animated or degenerate delay returns None.
+        assert_eq!(sprite_frame(0, 0, 10), None);
+        assert_eq!(sprite_frame(0, 1, 10), None);
+        assert_eq!(sprite_frame(0, 50, 0), None);
+    }
+
+    #[test]
+    fn animated_static_sprite_packs_all_frames_and_advances_on_virtual_time() {
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-statics-anim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("world")).unwrap();
+        write_atlas(&dir.join("shadows.ktx2"), 512, 512, [0, 0, 0, 170]);
+        let world = World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        // Three frames with distinct bounding rects (as 44 of the 90 animated types have).
+        let sprites = Sprites {
+            sprites: vec![
+                None,
+                Some(Sprite {
+                    width: 16,
+                    height: 16,
+                    rect: [0, 0, 16, 16],
+                }),
+                Some(Sprite {
+                    width: 24,
+                    height: 32,
+                    rect: [2, 4, 24, 32],
+                }),
+                Some(Sprite {
+                    width: 32,
+                    height: 20,
+                    rect: [4, 0, 32, 20],
+                }),
+            ],
+        };
+        write_sprites(&dir, &sprites);
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let shadow = Shadow {
+            cell: 74,
+            foot: [8, 16],
+            size: 16,
+            leaning: false,
+        };
+        let sector = Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: vec![StaticObject {
+                cell: 5 * u16::try_from(SIDE).unwrap() + 5,
+                kind: 15_487,
+                flags: 0,
+                x: 100,
+                y: 200,
+                record: 1,
+                type_flags: CASTS_SHADOW | 9,
+                mask: 1,
+                sprite: 1,
+                animation: Some(SpriteAnimation {
+                    frames: 3,
+                    delay: 10,
+                }),
+                miniature: None,
+                shadow: Some(shadow),
+                floor: None,
+                children: Vec::new(),
+            }],
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let mut built = build(
+            &dir,
+            &world,
+            &sprites,
+            Some("shadows.ktx2"),
+            &sector,
+            Spread::Alone,
+        )
+        .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        // Counted once in `drawn`, shadow emitted in list 1, animated sprite in `animated`.
+        assert_eq!(built.drawn, 1);
+        assert_eq!(built.batches.len(), 1);
+        assert!(matches!(built.batches[0].texture, BatchTexture::Shadows));
+        assert_eq!(built.animated.len(), 1);
+        let group = built.animated.pop().unwrap();
+        assert_eq!(group.slots.len(), 3);
+        assert_eq!(group.cycles, vec![(3, 10)]);
+        // Frame 1's quad uses its own rect `[2, 4, 24, 32]` offset from `(100, 200)`.
+        let frame1 = group.slots.iter().find(|s| s.frame == 1).unwrap().first as usize;
+        assert_eq!(group.batch.screens[frame1], [102.0, 204.0]);
+        assert_eq!(group.batch.screens[frame1 + 2], [124.0, 232.0]);
+        // Degenerate triangle when no frame is active on a page.
+        assert_eq!(active_indices(&group.slots, &[99]), vec![0, 0, 0]);
+
+        // Drive `animate_sprites` through a Bevy `App` on virtual time, including a pause.
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(Assets::<Mesh>::default())
+            .add_systems(Update, animate_sprites);
+        let initial = group.batch.indices.clone();
+        let mesh = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(batch_mesh(
+                &group.batch,
+                initial,
+                RenderAssetUsages::default(),
+            ));
+        let slots = group.slots.clone();
+        app.world_mut().spawn(AnimatedSprites {
+            mesh: mesh.clone(),
+            slots: group.slots,
+            cycles: group.cycles,
+            shown: Vec::new(),
+        });
+        let current_first = |app: &App| -> u32 {
+            let Some(Indices::U32(indices)) = app
+                .world()
+                .resource::<Assets<Mesh>>()
+                .get(&mesh)
+                .and_then(Mesh::indices)
+            else {
+                panic!("missing u32 indices");
+            };
+            indices[0]
+        };
+        let frame_first = |frame: u16| slots.iter().find(|s| s.frame == frame).unwrap().first;
+        // t = 0 -> frame 0.
+        app.update();
+        assert_eq!(current_first(&app), frame_first(0));
+        // Advance 100 ms -> frame 1.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.update();
+        assert_eq!(current_first(&app), frame_first(1));
+        // Pause (advance by 0) -> stays on frame 1.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::ZERO);
+        app.update();
+        assert_eq!(current_first(&app), frame_first(1));
+        // Advance 100 ms -> frame 2, then another 100 ms -> wraps to frame 0.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.update();
+        assert_eq!(current_first(&app), frame_first(2));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        app.update();
+        assert_eq!(current_first(&app), frame_first(0));
     }
 }
