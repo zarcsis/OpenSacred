@@ -902,6 +902,16 @@ pub(crate) fn refit_now(world: &mut World) -> Result<(), String> {
 #[derive(Component, Clone, Debug, Default)]
 pub struct Worn(pub Vec<fight::ItemValues>);
 
+/// Incremented on `OnExit(AppState::InGame)` so [`refit`] and [`dress`] discard their `Local`
+/// caches across game transitions and reloads with identical worn items.
+#[derive(Resource, Default)]
+struct ResetEpoch(u64);
+
+/// Marks the leaving game's [`refit`] and [`dress`] caches stale.
+fn leave(mut epoch: ResMut<ResetEpoch>) {
+    epoch.0 = epoch.0.wrapping_add(1);
+}
+
 /// Makes the hero's fight anew as the items it wears in the window change (`0x5796A0`): its
 /// arms' items and the worn ones' values, its effects, at its level.
 #[expect(
@@ -911,7 +921,12 @@ pub struct Worn(pub Vec<fight::ItemValues>);
 fn refit(
     mut commands: Commands,
     pack: Res<Pack>,
-    (experience, rules, tables): (Res<Experience>, Res<Rules>, Option<Res<Tables>>),
+    (experience, rules, tables, epoch): (
+        Res<Experience>,
+        Res<Rules>,
+        Option<Res<Tables>>,
+        Option<Res<ResetEpoch>>,
+    ),
     (weapon_sets, difficulty, arsenal): (
         Option<Res<crate::sets::WeaponSets>>,
         Option<Res<crate::game::Difficulty>>,
@@ -931,9 +946,10 @@ fn refit(
         ),
         With<Body>,
     >,
-    (bridles, mut seen, mut seen_bridle, mut seen_hands, mut carried, mut scratch): (
+    (bridles, mut seen, mut seen_hero, mut seen_bridle, mut seen_hands, mut carried, mut scratch): (
         Query<&crate::riding::Bridle>,
         Local<Vec<(u32, usize)>>,
+        Local<Option<(u64, Entity)>>,
         Local<Option<Option<opensacred_rules::drops::Dropped>>>,
         Local<Option<Vec<opensacred_rules::drops::Dropped>>>,
         Local<Vec<u32>>,
@@ -943,6 +959,10 @@ fn refit(
     let Some(tables) = tables else {
         return;
     };
+    let Some(hero_entity) = heroes.iter().next().map(|(entity, ..)| entity) else {
+        return;
+    };
+    let epoch = epoch.map_or(0, |epoch| epoch.0);
     // The Vampiress by night, her type 7, whose set 42 raises every art she holds; her change of
     // form makes her values anew, as the original's (#2930).
     let night = hero
@@ -1001,7 +1021,8 @@ fn refit(
             .chain(borne.map(|effect| (effect, usize::MAX - 5))),
     );
     let bridle_now = bridle.cloned();
-    if *seen == *scratch
+    if *seen_hero == Some((epoch, hero_entity))
+        && *seen == *scratch
         && seen_bridle.as_ref() == Some(&bridle_now)
         && seen_hands.as_ref() == Some(&hands_now)
     {
@@ -1090,6 +1111,7 @@ fn refit(
         );
     }
     seen.clone_from(&scratch);
+    *seen_hero = Some((epoch, hero_entity));
     *seen_bridle = Some(bridle_now);
     *seen_hands = Some(hands_now);
 }
@@ -1102,6 +1124,9 @@ fn shows(slot: u8) -> bool {
     matches!(slot, 0..=7 | 14..=17)
 }
 
+/// Last dressed `(ResetEpoch, worn (slot, item))` snapshot cached by [`dress`].
+type SeenWorn = Option<(u64, Vec<(u8, u32)>)>;
+
 /// Dresses the hero in the items it wears in the window as they change (#1307): each one's model
 /// and texture on it ([`shows`]), its template's items in their slots taken off and given back
 /// as the slots empty, as the classes' defaults are (`0x556A30`).
@@ -1109,12 +1134,14 @@ fn dress(
     pack: Res<Pack>,
     tables: Option<Res<Tables>>,
     hero: Option<ResMut<Hero>>,
+    epoch: Option<Res<ResetEpoch>>,
     assets: Res<AssetServer>,
-    mut seen: Local<Vec<(u8, u32)>>,
+    mut seen: Local<SeenWorn>,
 ) {
     let (Some(tables), Some(mut hero)) = (tables, hero) else {
         return;
     };
+    let epoch = epoch.map_or(0, |epoch| epoch.0);
     let worn: Vec<(u8, u32)> = pack
         .worn
         .iter()
@@ -1122,7 +1149,11 @@ fn dress(
         .filter(|&(_, slot)| shows(slot))
         .filter_map(|(worn, slot)| Some((slot, worn.as_ref()?.1.item)))
         .collect();
-    if *seen == worn {
+    if !hero.is_added()
+        && seen
+            .as_ref()
+            .is_some_and(|(seen_epoch, prev)| *seen_epoch == epoch && *prev == worn)
+    {
         return;
     }
     let wears = worn
@@ -1139,7 +1170,7 @@ fn dress(
         .collect();
     debug!("equipment: the hero is dressed in {worn:?}");
     hero.dress(wears, &assets);
-    *seen = worn;
+    *seen = Some((epoch, worn));
 }
 
 /// The equipment window's slots.
@@ -1147,30 +1178,32 @@ pub struct EquipmentPlugin;
 
 impl Plugin for EquipmentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
+        app.init_resource::<ResetEpoch>()
+            .add_systems(OnExit(AppState::InGame), leave)
+            .add_systems(
+                Update,
                 (
-                    show,
-                    hide,
-                    click.in_set(crate::frame::Unpaused),
-                    lay_out,
-                    lay_icons,
-                    tint,
+                    (
+                        show,
+                        hide,
+                        click.in_set(crate::frame::Unpaused),
+                        lay_out,
+                        lay_icons,
+                        tint,
+                    )
+                        .chain()
+                        .after(crate::inventory::Opened)
+                        .before(backpack::layer),
+                    refit
+                        .after(click)
+                        .after(crate::frame::Step::HeroSpawn)
+                        .after(crate::saves::Import)
+                        .before(crate::frame::Step::Npcs),
+                    dress.after(click),
+                    tips.after(click),
                 )
-                    .chain()
-                    .after(crate::inventory::Opened)
-                    .before(backpack::layer),
-                refit
-                    .after(click)
-                    .after(crate::frame::Step::HeroSpawn)
-                    .after(crate::saves::Import)
-                    .before(crate::frame::Step::Npcs),
-                dress.after(click),
-                tips.after(click),
-            )
-                .run_if(in_state(AppState::InGame)),
-        );
+                    .run_if(in_state(AppState::InGame)),
+            );
     }
 }
 
@@ -1841,5 +1874,99 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn refit_waits_for_hero_body_and_recomputes_for_new_hero_entity() {
+        let mut pack = Pack::default();
+        let mut helm = plain(4000);
+        helm.values = Some(fight::ItemValues {
+            defence: 25.0,
+            ..fight::ItemValues::default()
+        });
+        pack.worn[0] = Some((1, helm));
+
+        let mut app = App::new();
+        app.insert_resource(pack)
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(Tables::of_items(&[(4000, 17, 0)]))
+            .insert_resource(ResetEpoch::default())
+            .add_systems(Update, refit);
+
+        // Frame 1 with no hero `Body` yet: must not poison the `Local` cache.
+        app.update();
+
+        let base = opensacred_rules::fight::Base::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let spawn_hero = |world: &mut World| {
+            world
+                .spawn((
+                    Body::standing(),
+                    Base(base),
+                    Holding::default(),
+                    Combat(opensacred_rules::fight::combat(
+                        &base,
+                        1,
+                        opensacred_rules::fight::Holds::default(),
+                        &[],
+                        &rules,
+                    )),
+                    Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+                ))
+                .id()
+        };
+
+        let first = spawn_hero(app.world_mut());
+        app.update();
+        assert!(app.world().get::<Worn>(first).is_some());
+        assert!(app.world().get::<Combat>(first).unwrap().0.defence >= 25.0);
+
+        // Despawn hero and spawn a second hero with identical worn pack (reload/new game):
+        // must refit the new entity even without changing `Pack`.
+        app.world_mut().despawn(first);
+        let second = spawn_hero(app.world_mut());
+        app.update();
+        assert!(app.world().get::<Worn>(second).is_some());
+        assert!(app.world().get::<Combat>(second).unwrap().0.defence >= 25.0);
+    }
+
+    #[test]
+    fn dress_reapplies_identical_worn_gear_after_epoch_reset() {
+        let mut pack = Pack::default();
+        pack.worn[0] = Some((1, plain(4000)));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(pack)
+            .insert_resource(Tables::of_items(&[(4000, 17, 0)]))
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .insert_resource(ResetEpoch::default())
+            .add_systems(Update, dress);
+
+        app.update();
+        let after_first = app
+            .world()
+            .get_resource_ref::<Hero>()
+            .unwrap()
+            .last_changed();
+
+        // Second frame with unchanged pack and epoch skips redressing.
+        app.update();
+        let after_second = app
+            .world()
+            .get_resource_ref::<Hero>()
+            .unwrap()
+            .last_changed();
+        assert_eq!(after_first, after_second);
+
+        // Leaving InGame increments `ResetEpoch`: next frame must redress even with identical pack.
+        app.world_mut().resource_mut::<ResetEpoch>().0 += 1;
+        app.update();
+        let after_reset = app
+            .world()
+            .get_resource_ref::<Hero>()
+            .unwrap()
+            .last_changed();
+        assert_ne!(after_second, after_reset);
     }
 }

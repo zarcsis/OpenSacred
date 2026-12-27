@@ -3947,3 +3947,51 @@ fn balance_spawn_item_updates_live_weights_and_survives_save_round_trip() {
     let loaded: Saved = ron::from_str(&text).expect("deserialize Saved");
     assert_eq!(loaded.state.spawn_item.0, [15, 82, 20, 1, 40, 40, 1, 1]);
 }
+
+#[test]
+fn end_clears_all_queued_script_command_resources() {
+    let mut world = World::new();
+    world.insert_resource(Mode {
+        anim: true,
+        cinema: true,
+    });
+    world.insert_resource(crate::pickup::Wanted(vec![(vec![1], 2)]));
+    world.insert_resource(ObjStates(vec![ObjState {
+        name: "chest".into(),
+        barred: Some(true),
+        open: None,
+        signal: false,
+        trigger: false,
+    }]));
+    world.insert_resource(BuildingStates(vec![((1, 2), 3)]));
+    world.insert_resource(Healths(vec![SetHealth {
+        name: Some("hero".into()),
+        share: 50,
+    }]));
+    world.insert_resource(WorldRecords(vec![Record {
+        kind: 1,
+        body: opensacred_data::netscript::Body::Operands(Vec::new()),
+    }]));
+    world.insert_resource(HeroHome(Some(Teleport {
+        cell: (10, 20),
+        layer: 0,
+        heading: None,
+    })));
+    world.insert_resource(Infos(vec![(1, "hello".into())]));
+    world.insert_resource(Popups(vec![Begins::Own("hi".into())]));
+    world.insert_resource(Due(vec!["fn_a".into()]));
+
+    end(&mut world);
+
+    assert!(!world.resource::<Mode>().anim);
+    assert!(!world.resource::<Mode>().cinema);
+    assert!(world.resource::<crate::pickup::Wanted>().0.is_empty());
+    assert!(world.resource::<ObjStates>().0.is_empty());
+    assert!(world.resource::<BuildingStates>().0.is_empty());
+    assert!(world.resource::<Healths>().0.is_empty());
+    assert!(world.resource::<WorldRecords>().0.is_empty());
+    assert_eq!(world.resource::<HeroHome>().0, None);
+    assert!(world.resource::<Infos>().0.is_empty());
+    assert!(world.resource::<Popups>().0.is_empty());
+    assert!(world.resource::<Due>().0.is_empty());
+}
