@@ -49,6 +49,8 @@ pub fn registry() -> clap::Command {
     Line::command()
 }
 
+// Replaces the original console's internal developer tools and code-gated cheats with open tool
+// commands (docs/decisions/interface.md, "Console commands replace the original's cheats").
 #[derive(Subcommand, Debug)]
 enum Command {
     /// End the game, if any, and start a new one, with the command line's options of a game
@@ -2429,6 +2431,8 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             Ok(Outcome::of(lines))
         }
         Command::Win => {
+            // Marks only the current difficulty won (docs/decisions/interface.md, "Console
+            // commands replace the original's cheats").
             in_game(world)?;
             let difficulty = world
                 .get_resource::<crate::game::Difficulty>()

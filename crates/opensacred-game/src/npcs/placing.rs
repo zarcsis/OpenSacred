@@ -304,7 +304,8 @@ pub(super) fn hero_riding(arts: Option<Res<crate::arts::HeroArts>>, mut npcs: Re
     }
 }
 
-/// The riding's skill, whose level raises a script's horse (`0x4266F0`).
+/// The riding's skill, whose level raises a script's horse (`0x582450`;
+/// docs/re/spawning.md, "`CreateNPC`'s level").
 pub(crate) const RIDING: u8 = 22;
 
 /// Spawns the creatures of `request`, as `CreateNPC` makes its own (awake when hostile),
