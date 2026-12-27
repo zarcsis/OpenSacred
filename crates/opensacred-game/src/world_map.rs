@@ -121,7 +121,7 @@ const WON: u32 = 0xFF00_FF00;
 const LOST: u32 = 0xFFFF_0000;
 const TIP_BOX: f32 = 16.0;
 /// The tooltip: the titles in the font 2, Carolingia 12, at the pointer's right, over grey at half
-/// its alpha (**hypothesis** for its offsets).
+/// its alpha (`0x6C9A60`; docs/re/maps.md, "The render (`0x6C9F60`)").
 const TIP_RIGHT: f32 = 34.0;
 const TIP_SIZE: f32 = 18.0;
 const TIP_GROUND: u32 = 0x7F7F_7F7F;
@@ -907,6 +907,9 @@ pub(crate) fn lens_quests(
         .collect();
     let mut listed: Vec<(usize, LensQuest)> = Vec::new();
     for entry in quests.book() {
+        // Resolves live creature/object targets and dungeon entrances directly (docs/decisions/interface.md,
+        // "Every quest in a dungeon shown at its way in", "Quest book's picture where its creature
+        // stands").
         let Some(at) = quests
             .compass(entry.quest)
             .and_then(|compass| seek.shown_at(live, entry.quest, compass))
@@ -1231,7 +1234,7 @@ pub(crate) fn toggle(
     map.shown = !map.shown;
     map.pin_mode = false;
     if map.shown {
-        // The hero at the screen's middle (**hypothesis**: the show centres it).
+        // The hero at the screen's middle (`0x6C7BB0`; docs/re/maps.md, "The window").
         if let Some(hero) = heroes.iter().next() {
             let at = pixel(hero.translation().xz());
             map.scroll = clamped(at - bar::SCREEN / 2.0);
@@ -1579,8 +1582,9 @@ fn follow(
         else {
             continue;
         };
-        // The compass's cell, its middle (`0x497540`), the way into a hidden sector for a target
-        // there (#3419).
+        // The compass's cell, its middle (`0x497540`), resolving live creature/object targets and
+        // hidden-sector entrances directly (docs/decisions/interface.md, "Every quest in a dungeon
+        // shown at its way in", "Quest book's picture where its creature stands").
         let middle = crate::paths::centre(crate::paths::cell_of(at.x, at.y));
         let (image, colour) = icon(entry);
         let side = icon_side(images.size(image).x);

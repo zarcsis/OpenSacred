@@ -16,8 +16,8 @@ use crate::paths;
 #[derive(Resource, Default, Debug, Deref, DerefMut)]
 pub struct Land(pub Explored);
 
-/// The sectors the hero has seen and entered, which the world map's names and frontier follow
-/// (#1567, `0x6263B0`).
+/// The sectors the hero has seen, entered, and visited (`0x1000`, `0x6263B0`), which drive the
+/// world map's names, frontier, portals, and `entered_count`.
 #[derive(Resource, Default, Debug, Deref, DerefMut)]
 pub struct MapSectors(pub Sectors);
 
