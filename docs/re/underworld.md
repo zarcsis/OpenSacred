@@ -34,7 +34,8 @@ Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`), `o
 
 ### When the original writes one
 
-- **Export**, the menu over a game's item (`0x6BBBD0` posts the window `UI_CHARACTER`), opens the choice's screen in its export mode: its show (`0x70E8A0`) sets mode 5 while a game runs (`0xAD6EF8` not 0), else mode 7 in a single player's Underworld campaign, else mode 0, the classes (**confirmed**).
+- **Export**, the menu over a game's item (`0x6BBBD0` posts the window `UI_CHARACTER`), opens the choice's screen in its export mode (**confirmed**).
+  Its show (`0x70E8A0`) normalizes its previous mode (`1 → 0`, `7 → 0`, `2 → 4`), then sets mode `5` while a game runs (`0xAD6EF8` not 0), else mode `7` in a single player's Underworld campaign (`0x182EBEC` 0 and `0x182EE48` 1), else keeps the normalized mode (`0`, the classes, in single-player Ancaria, or `4` in network play) (**confirmed**).
   The export screen shows the pedestals with the saved heroes and the free ones, a title naming local export, Back, and Export (`UI_EXPORT`, on Start Game's button `+0x398`), greyed until a pedestal is chosen; any pedestal may be chosen (**seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").
   The title is `UI_CHAR_EXPORT_LOKAL` (`0x70F450` in modes 5 and 6), where the Underworld campaign's level title stands, in `0xFFFFFF80` (**confirmed**).
   A chosen pedestal shows neither the name field nor the difficulty bar, and its water has no reflection; the figures idle on, and a free pedestal's word chooses it as its window does (**seen**, docs/re/evidence/underworld.md, "Export, delete and Underworld choice on pedestals").

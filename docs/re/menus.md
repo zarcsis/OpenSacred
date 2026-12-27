@@ -48,11 +48,12 @@ What each item does:
 
 Escape on the main menu asks instead (`cUI_MainMenu`'s handler `0x712410`, the 14th entry of its table `0x897004`; **confirmed** by code, **seen** in docs/re/evidence/menus.md, "Escape on the main menu asks to quit"):
 
-- With the menu's page `+0x154` at 3 it goes back to 2 with the sound event `(14, 1)`, and at 2 back to the main menu, 0; the key is passed over while a counter that `0x6A1FB0` counts down at each press is not 0 (**hypothesis** for what sets it).
+- With the menu's page `+0x154` at 3 it goes back to 2 with the sound event `(14, 1)`, and at 2 back to the main menu, 0 (**confirmed**).
+  `0x712410` calls the movie player's `0x6A1FB0` (`0x17E9FC8 +4`, incremented by `playVideo` `0x6A0EA0` at `0x6A146E`–`0x6A1479` whenever a movie is skipped early) and returns early while `+4` stays non-zero after `WindowProc` (`0x812F9A`) and `0x712410` (`0x71243E`) each decrement it by 1 (**confirmed**).
 - On the main menu the busy dialog asks one of eight questions at random, `UI_BUSY_REALLY_QUIT1` to `8` (`⌊rand()/32767 · 7 + 1⌋`, the 8 for the largest roll alone, `0x71248D`), in its mode 3, OK closing the window (the reaction 5) and Cancel doing nothing (the reaction 0).
 - **Seen**: docs/re/evidence/menus.md, "Escape on the main menu asks to quit".
 
-The main menu takes no click for a few seconds after it first shows.
+`cUI_MainMenu` has no initial click-ignore delay or fade-in block (`0x7125B0`, `0x754D30`): `cUI_Manager_receiveEvent` (`0x757840`, `0x75785E`) drops all UI events only for the first two rendered frames of the process while `u16 [0x9EC530]` (initialized to `2`) counts down to `0` in `cUI_Manager_render` (`0x758EF1`–`0x758EFA`) (**confirmed**).
 
 ### The main menu's controls
 
@@ -65,7 +66,9 @@ The status of this part: **confirmed** by code (the layout `0x713670`, the input
 - Every label keeps its flag 1, shown, on every page: all fifteen read the flags `0x80605` on the main page, so the flag does not tell which page shows.
 - A label is 256 × 30 from the column 384, its top at `238 + 32 · row`; 188 in place of 238 where `0x81F5E0` answers yes, which also takes the first game's water textures (`0x711EE0`; that answer not read).
 - The input sets the Underworld campaign's flag `0x182EE48` to 1 before it hands the press to `UI_LABEL_NEWADDON` and to 0 before `UI_LABEL_NEWGAME`, so the label that takes the press leaves the campaign chosen.
-- The credits' Cancel is a `cUI_Button2` embedded in the window at `+0x18C`, named `DEFAULT_BUTTON`, at (844, 704) 76 × 37 with no parent; it stays flagged shown on every page, and its press acts on the page 3 alone, turning it to 2.
+- The credits' Cancel is a `cUI_Button2` embedded in the window at `+0x18C` (`0x711A65`–`0x711A70`, constructed by `0x72A8F0` with click sound `UI_CLICK01` `7000` at `+0x18`), named `DEFAULT_BUTTON`, at (844, 704) 76 × 37 with no parent and text offset `(0, −3)` (`0x715DFA`–`0x715EDB`, `0x715ED3` passes 0 for `dx`) (**confirmed**).
+  It stays flagged 5 (shown and takes input) on every page, and `cUI_MainMenu`'s input (`0x7125B0`, at `0x712705`–`0x71275F`) dispatches every event to `+0x18C`'s virtual input slot (`+0x10`, `cUI_Button2::0x72B560`) unconditionally before testing `+0x154 == 3` (**confirmed**).
+  A left press inside `(844..=920, 704..=741)` therefore plays `UI_CLICK01` (`7000`) on every main-menu page, while closing the credits (posting `(14, 1, 0)` and switching `+0x154` to 2) on page 3 alone (**confirmed**; **seen**, docs/re/evidence/menus.md, "Credits' Cancel plays UI_CLICK01 on page 3 and off-page").
 - **Seen**: page 0 holds its seven labels, Multiplayer its four, Extras its four and Credits the Cancel button; a press at the middle of `UI_LABEL_NEWGAME` showed the choice of the hero, and one at Cancel brought Extras back (docs/re/evidence/menus.md, "The driver's list of the main menu's pages").
 - No control holds the version's text: none of the window's children, vectors or embedded controls is it.
 
@@ -95,7 +98,8 @@ The Extras' Credits put the main menu into its state 3 (`cUI_MainMenu +0x154`, `
   The lines are drawn over the picture and its water.
 - The end: once the top is above minus the lines' height and four lines' more, 25 times the count and 4, the menu goes back to the Extras (its state 2), about 266 seconds after the start.
 - The Cancel button at the bottom right (`+0x18C`, made at `0x715DFA`): the images 280 to 282, its middle's corner at (844, 704), image 281's width twice wide and its height high, its word `UI_CANCEL` white, `0xFFFFFF80` under the cursor; a click brings the Extras back at once, as Esc does (seen, the Credits then the first of the Extras' items).
-- The sound: the show posts the sound event (14, 1, 1) and each end (14, 1, 0), which the sound manager's handler passes over (`0x67A7A0`: its kind 14 acts on the sub-kind 2 alone), so the menus' music plays on and nothing else sounds (no music of the credits is in the manifest).
+- The sound: the show posts the sound event `(14, 1, 1)` and each end `(14, 1, 0)`, which the sound manager's handler passes over (`0x67A7A0`: its kind 14 acts on the sub-kind 2 alone), so the menus' music plays on and no music of the credits is in the manifest (**confirmed**).
+  Clicking the credits' Cancel plays `UI_CLICK01` (`7000`) through `cUI_Button2`'s input (`0x712705`, `0x72B560`), whereas closing by Esc or the scroll's end plays no click (**confirmed**; **seen**, docs/re/evidence/menus.md, "Credits' Cancel plays UI_CLICK01 on page 3 and off-page").
 
 ## The choice of the hero
 
@@ -153,7 +157,8 @@ So a press that comes with the cursor's move onto it, before a drawing has found
 A press with the cursor left 0.5 s outside the list chose nothing (**seen**, docs/re/evidence/menus.md, "The difficulty's list: a press on Back takes the row found before it").
 The choice's window handles a press on its buttons (Back, Start Game, Import, the erase button) and its figures only when none of its controls took it (`cUI_Character`'s `0x70EE60`), so the press that closes the list does nothing else (**confirmed**).
 **Seen**: docs/re/evidence/menus.md, "The difficulty's list: clicks over Import and Back close the list alone".
-Once the list has opened, the name's field shows no caret: none of eight frames taken after the list opened and closed shows it (**seen**; **hypothesis**: the caret follows the focus, which the list takes and does not give back as it closes).
+Opening the difficulty list (`cUI_Combobox::0x730280` → `0x732630(1)`) broadcasts UI event `0x10` (`FOCUS`), which `cUI_Character::0x70EE60` (`0x70F2B7`) forwards to `UI_EDIT_NAME` (`cUI_EditControl::0x737AC0` → `0x731CE0`), clearing `UI_EDIT_NAME`'s focus bit `0x8000`; closing the list clears only the combo box's own `0x8000` without returning focus (**confirmed**).
+Until `UI_EDIT_NAME` is clicked (calling `0x732630(1)`) or a pedestal is clicked again, the name field hides its caret (`0x7382F0`) and ignores all typed characters and Backspace (`0x737AC0`) (**confirmed**; **seen**, docs/re/evidence/menus.md, "UI_EDIT_NAME focus loss, 63-character cap, and class re-click/double-click").
 While the cursor is on a figure, the panel's upper part shows that class's description in place of these, a few lines of white serif text: `res:1060` the Gladiator's, 1061 the Seraphim's, 1062 the Dark Elf's, 1063 the Wood Elf's, 1064 the Battle Mage's, 1065 the Vampiress's, 1066 the Daemon's and 1067 the Dwarf's (the Dwarf's seen; the Daemon's and the Dwarf's are also `UI_DEFAULT_DAEMONIN_INFO` and `UI_DEFAULT_ZWERG_INFO`, the Dwarf's the same string).
 The descriptions mark words to stand out with `<colorw=FFFFFF80>`, the colour of the next word.
 A description stands in a box of 390 × 150 pixels from the column 316 and the row 562, in the panel's letters, its first line's foot on the row 580 and a line every 20 pixels, of the colour (198, 202, 187), its marked words (255, 255, 128), the tag's `FFFF80` (**seen**).
@@ -207,14 +212,17 @@ The panel's controls by their fields and rectangles on the 1024 × 768 screen (*
 | `+0x3BC` | `UI_EDIT_NAME_RO` | `cUI_EditControl` | (380, 575) 264 × 24 |
 | `+0x3C0` | the buttons' default name, `DEFAULT_BUTTON` (`0x72A8F0`), its tooltip `UI_CHAR_RENAME` | `cUI_Button2` | (320, 578) 16 × 16 |
 
+- `UI_EDIT_NAME` (`+0x3B8`) sets its `cUI_EditControl` max-length byte `+0x484` to `63` (`0x3F`, `0x710D78`, scrolling horizontally across its 264 px width) (**confirmed**; **seen**, docs/re/evidence/menus.md, "UI_EDIT_NAME focus loss, 63-character cap, and class re-click/double-click").
+  `cUI_EditControl`'s constructor (`0x736E00`) defaults `+0x484` to `255` (`0xFF`), and `UI_EDIT_NAME_RO` (`+0x3BC`) keeps that default with read-only bit `0x800000` (`0x710E45`) (**confirmed**).
 - A button's flag 4 takes a press: the export's Export has it clear until a pedestal is chosen, as Start Game until a hero is (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
 - `UI_FRAME_SEP` is a frame of the style 2 that the layout places with its flag 4 alone, its flag 1 clear (`0x710784`); it is the rule across the panel over the buttons ("The choice of the hero" above) (**confirmed**; its rectangle and flags **seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
 - The choice's draw renders it every frame in every mode (`0x70FA40`), the field's one reader besides the layout (**confirmed**: `0x7107A5` stores it, `0x7107F1` pushes it to `+0x90`); the rule showed in the modes 0, 1, 5 and 7 (**seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
 - A press on a pedestal (`0x70EE60`, the loop `0x70F216` to `0x70F259` over the pedestals whose window takes the point) chooses it (`0x70CA30`) and, where the event's byte `+0x12` is set, runs the accept (`0x70EC50`) as Start Game's press does (**confirmed** by code); a pedestal whose byte `0x17EA3D0 + slot` is set takes no press (not read further).
   - The byte is a double click's (**confirmed** by code): the program's window class takes double clicks (its style `0xB`, `CS_DBLCLKS` among it, `0x813BB7`; its procedure `0x812BF0`).
     Its `WM_LBUTTONDOWN` posts the mouse's down event `cEvent_mouseButton` (`0x71BD10`, the virtual table `0x89704C`) with the byte 0 (`0x812358` to `0x812369`), its `WM_LBUTTONDBLCLK` the same event with the byte 1 (`0x8124F7` to `0x812508`).
-  - So a double click's first press chooses the pedestal, and its second, the `WM_LBUTTONDBLCLK`, chooses it again and accepts, as Start Game would then (**confirmed** by code; not seen).
-  - On a class's figure in the mode 0 or 1 the game of that class starts, with the name in the field and the difficulty in the box: the choice turns the mode 0 into 1 (`0x70CD50(1)`), and the accept's action 1 (`SINGLE_GO`) runs where the pedestal chosen holds its `+0x2F8` (`0x70EC60` to `0x70EC85`).
+  - So a double click's first press chooses the pedestal, and its second, the `WM_LBUTTONDBLCLK`, calls `0x70CA30` again and then accepts (`0x70EC50`), as Start Game would (**confirmed**; **seen** for a class figure, docs/re/evidence/menus.md, "UI_EDIT_NAME focus loss, 63-character cap, and class re-click/double-click").
+  - On a class's figure in mode 0 or 1, every click — including a re-click or a double click's second press on the already-chosen figure — runs `0x70CD50(1)` and `0x710190(1)`, overwriting `UI_EDIT_NAME` with `UI_DEFAULT_<CLASS>` and resetting `UI_COMBOBOX_DIFFICULTY` to Bronze (`0`, `0x7309B0(0)`) (**confirmed**).
+    `SINGLE_GO` then runs where the pedestal chosen holds its `+0x2F8` (`0x70EC60`–`0x70EC85`), so double-clicking a class figure always starts with the class's default name on Bronze (**confirmed**; **seen**, docs/re/evidence/menus.md, "UI_EDIT_NAME focus loss, 63-character cap, and class re-click/double-click").
   - On a saved hero of the Import (the mode 7) the accept runs the action that the pedestal holds at `+0x2F8` with its slot (`0x70ED89` to `0x70EDB4`), as Start Game does.
   - In the Underworld campaign (`0x182EE48` 1) the choice refuses a hero below the level 25 and keeps the pedestal chosen before (`0x70CA63` to `0x70CA83`), and the press accepts all the same: a double click on such a hero, another chosen, starts the game of the one chosen.
 - The eight pedestals are windows of their own, `cUI_NetGranny` named `UI_WND_GRANNY`, at `+0x1B4 + 4 · slot` (**confirmed**).
@@ -239,7 +247,9 @@ The modes 2 to 4 are the network game's choice, none reachable offline (**confir
 
 - The network's window (`cUI_Network`, `UI_WND_NETWORK`) keeps a choice of its own at `+0x170`, made by `0x70BF10` in the mode 4, which its page 5 (`+0x158`) shows.
 - The window's kind `+0x154` comes with the interface's event (5, `0x36`, 2, kind): the main menu's LAN sends 3 (`0x71492A`), the closed internet 4 (`0x714B38`) and the open internet 6 (`0x714D3E`); connected, they become 1, 2 and 5.
-- The choice's show (`0x70E8A0`) turns the mode 2 into 4, and 1 and 7 into 0.
+- When shown (`0x70E8A0`), `cUI_Character` clears its selection (`0x70CA30(-1)`), calls `0x6F10F0(0)`, and normalizes its previous mode `+0x390` (`1 → 0`, `7 → 0`, `2 → 4`) (**confirmed**).
+  It then overrides `+0x390` to mode `5` while a game runs (`0xAD6EF8 != 0`), else to mode `7` in a single-player Underworld campaign (`0x182EBEC == 0` and `0x182EE48 == 1`), else keeps the normalized mode (`0` in single-player Ancaria, `4` in `cUI_Network`).
+  Finally it enables water reflection (`UI_CHAR_REF.TGA`) for modes `0`–`2` alone and records `+0x394 = +0x390`.
 - **The mode 4**, the network's heroes (`0x70D2A9`): Back reads `UI_NET_LOGOUT` and the second button `UI_NET_PLAYER_NEW`.
   - On the closed internet it posts the profile's event (`0x7F06F0`), labels Start Game `UI_NET_LOBBY`, empties the pedestals (`0x70C6A0(1)`) and takes the heroes from the interface's events of the kind `0xB` (`0x70C7E0`).
   - On a LAN or the open internet it labels Start Game `UI_NET_LOBBY_LAN` and reads `save/` (`0x70C6A0(5)`); on the open internet it also calls `0x7DC240` and `0x7F3020`.
@@ -257,7 +267,7 @@ The modes 2 to 4 are the network game's choice, none reachable offline (**confir
 
 ### Open
 
-- A double click on a figure or a saved hero, which the code reads as Start Game's press ("The choice's controls" above), not seen.
+- A double click on a saved hero (mode 7) or export pedestal (mode 5), which the code reads as Start Game's or Export's press ("The choice's controls" above), not seen.
 - What the two empty statics embedded in the choice at `+0x1E0` and `+0x25C` are for ("The choice's controls" above).
 
 ## The water
@@ -284,7 +294,9 @@ The menus' water is one effect, `cConsoleFX` (built at `0x75E6E0`), which each s
 - The draw has no depth test and no lighting and blends by the source's alpha, in three passes over the grid (**confirmed**):
   1. The bed: the grid at its heights, its texture at (x + 20 Tx) / 64 + 0.5, (z + 20 Tz) / 64 + 0.5, where T = −0.7502 (V + 0.8817 N), V the unit vector from the point to (0, −60, 0) and N the point's normal, (gx, 1, gz) normalized, gx and gz the sums of three height differences across it, its row's and the two diagonals' (the sign of the differences is not read, **hypothesis**: the downhill side's).
      The client builds a table of the refraction by Snell's law at 1/1.333 whose lookup always lands on its first entry, which gives those two numbers.
-  2. The reflection, where the screen has one: the grid flat, its texture over it whole, colour and alpha the texture's, each point moved by (Rx, Rz) t, where R = −0.7502 (0.8817 N + (0, 1, 0)) and t is where R from the point meets a sphere of radius 35 about (0, 20, 0), 0 where it does not; so the reflection wobbles in the middle, by up to several points, and stays at the rim.
+  2. The reflection, where the screen has one: the grid flat (`y = 0`), its texture over it whole, colour and alpha the texture's, each vertex moved to `(x + Rx·t, 0, z + Rz·t)` (`0x75F010` at `0x75F5A2`–`0x75F6F5`, **confirmed**).
+     With unnormalized `R = −0.7502 · (0.8817 · N + (0, 1, 0))`, `P' = (x, height − 20, z)`, and `c = |P'|² − 1225` (sphere of radius 35 about `(0, 20, 0)`), `t = 0` whenever `c >= 0`, and otherwise `t = (sqrt(b² − 4c) − b) / 2` with `b = 2 · dot(R, P')` (omitting `|R|²` from the quadratic).
+     So the reflection wobbles inside the disc `x² + z² < 825` and stays fixed at the rim.
   3. The highlights: the moved grid again, untextured and added, each point grey of 196 / (k + 1) of 255, k four times the square of the area of its moved cell cut to a whole number, 0 from k = 16: a still surface takes 39, a pale veil; a ring brightens where it squeezes the reflection and darkens where it stretches it.
 - The detail of the settings (`DETAILLEVEL`, 2 in the installation) takes the steps, the drops and the highlights away at 0, and the reflection below 2.
 - A second timer of 30 to 60 seconds is read by nothing.
@@ -300,7 +312,9 @@ The menus' water is one effect, `cConsoleFX` (built at `0x75E6E0`), which each s
 - While the menus show, every half a second one chance in five plays an idle sound: on the main menu one in four `SOUND_FX_IDLEFX_WOOD01` to `20` (16160 to 16179), else `SOUND_FX_IDLEFX_GLOBAL01` to `10` (16120 to 16129); on the choices one in three `SOUND_FX_IDLEFX_DUNGEON01` to `16` (16220 to 16235), else the global ones; panned 0.3 to 0.7 and at a rate of 0.8 to 1.2 at random, at the effects' volume (`0x69B770`; **confirmed**, **seen**: 122 in five minutes, 2.44 seconds apart on the mean).
   There is no loop of ambience.
 - On the choice of the hero, the cursor resting on a figure for half a second plays its class's introduction, stopped as it leaves the figures or the screen: `SOUND_FX_1060` (17000) the Gladiator's, `1061` (18120) the Seraphim's, `1062` (16600) the Dark Elf's, `1063` (17370) the Wood Elf's, `1064` (17750) the Battle Mage's, `1065` (18510) the Vampiress's, `SOUND_FX_STARTUP_DEMON` (21219) and `SOUND_FX_STARTUP_DWARF` (21545), at the middle and the sample's rate (**confirmed**; **seen** for the Gladiator).
-- The items make no sound under the cursor or as they are clicked (**seen**); the buttons hold `SOUND_FX_UI_CLICK01` (7000) for a press but none played.
+- The main menu's labels (`cUI_StaticText64FX`) make no sound under the cursor or when clicked (**seen**, docs/re/evidence/sound.md, "Button clicks in game and in the menus").
+  The credits' Cancel button (`+0x18C`) plays `SOUND_FX_UI_CLICK01` (`7000`) on left press (`0x712705`, `0x72B560`; **confirmed**; **seen**, docs/re/evidence/menus.md, "Credits' Cancel plays UI_CLICK01 on page 3 and off-page").
+  The hero choice's buttons hold `7000` at `+0x18` without playing it because `cUI_Character` tests their rectangles directly without calling `0x72B560` (`0x70EE60`; **confirmed**).
 
 ## The menu over a game (Esc)
 
@@ -315,7 +329,8 @@ The menus' water is one effect, `cConsoleFX` (built at `0x75E6E0`), which each s
   Save Game stands red while the interface allows no save (`0x75ADB0`; **seen** under the first window of a new game: its letters (255, 51, 51) on the frame, the other items' (230, 214, 170)).
 - Options opens `UI_WND_OPTIONS`, Save Game `UI_WND_SAVEGAME` (both through the window's events, `0x6BBBD0`; the options' window below), Export the game's choice of the hero in its export mode, the menu hidden (docs/re/underworld.md, "When the original writes one"), Continue closes the menu, and Quit asks first in `DEFAULT_BUSYDLG` (`cUI_BusyDlg`, the text `UI_BUSY_2MAINMENU`).
   Opening the window plays `UI_CLICK01` (7000) once (`0x6BB70D`), while closing by Esc or clicking any of its five `cUI_StaticText64` entries (`0x754390`) plays no `7000` click (**confirmed**; **seen**, docs/re/evidence/sound.md, "All five Esc menu entries play no click").
-- That dialog darkens the whole screen (`UI_STATIC_BG`, 1024 × 768), lays its dark box (288, 288)–(736, 480) with the same frame about (320, 320)–(704, 448), its question in white in the middle, and two buttons of the choice of the hero's kind under it, OK (the text 1024) and Cancel (1025): OK leaves the game for the main menu, and Cancel closes the dialog alone, the menu staying (**seen**).
+- That dialog darkens the whole screen (`UI_STATIC_BG`, 1024 × 768), lays its dark box (288, 288)–(736, 480) with the same frame about (320, 320)–(704, 448), its question in white in the middle, and two buttons of the choice of the hero's kind under it, OK (`UI_NET_OK`) and Cancel (`UI_NET_CANCEL`).
+  OK leaves the game for the main menu, and Cancel closes the dialog alone, the menu staying (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
 
 ## The busy dialog (`DEFAULT_BUSYDLG`)
 
@@ -325,6 +340,7 @@ The menus' water is one effect, `cConsoleFX` (built at `0x75E6E0`), which each s
 - The modes lay the buttons out against the window's rectangle `(x, y, w, h)` (`0x7208F0`), at the row `y + h − 24`: 1 and 7 the first button (`+0x238`) alone, centred along the window; 2, 5 and 6 the second (`+0x17C`) alone, centred; 3 and 8 the first from `x + 64` and the second ending at `x + w − 64`.
 - Before it lays the buttons out, `0x7208F0` makes the dialog's layout anew (`0x722500`), of a kind by the mode: 2 for the modes 5 and 6, 3 for 7, 8 and 9, 1 for the others.
   The kinds 1 and 3 set both buttons' flags 5 (shown, and bit 2), the kind 2 the second's alone, clearing the first's.
+  `0x722500` labels `+0x238` (OK) with `UI_NET_OK` (`0x9E35AC`, at `0x722BEE`–`0x722BFB`) in kinds `1` and `3`, and `+0x17C` (Cancel) with `UI_NET_CANCEL` (`0x9E4D10`, at `0x7228AD`–`0x7228BA`, `0x722B08`–`0x722B15`) in kinds `1`, `2`, and `3`, never `1024` or `1025` (**confirmed**).
   So in the modes 1, 2 and 7 the button that the mode does not lay out stays flagged shown where the layout put it: the kind 1 the second at `(512 − b, 400)` and the first at `(384 − b, 400)`, `b` half a button's width, the kind 3 both 64 lower; the input offers it no press (docs/re/window.md, "The windows' own controls").
 - The mode 9 is kept as 8, after the kind 3's layout, with `+0x640` set and the controls at `+0x30C` and `+0x3BC` flagged 5 (**hypothesis**: a list box and its scroll bar, by the layout's log `lbxScroll`); any other mode clears `+0x640` and their 5.
 - The dialog's draw (`0x721B10`) turns the mode 1 into 7 where the height that its font's measure of the line gives (`0x721DC2`) is above 1 (`0x721DD9`; **hypothesis**: the measured rectangle's height); the mode 7 lays out nothing anew, its buttons the mode 1's.
@@ -359,9 +375,10 @@ The menus' water is one effect, `cConsoleFX` (built at `0x75E6E0`), which each s
   A horizontal `UI_STATIC_TEXTBAR` rule (`0x725870` style 2, images 296, 294, and 297 at `0x9F3EE8`, `0x9F3F3C`, `0x9F3F90`) spans `(364, 174)`, 296 × 17.
   Only the Cancel button (`+0x17C`, `UI_NET_CANCEL`, images 280–282 at `0x9F2B0C`–`0x9F2B34`, 76 × 37) is shown and active, placed at `(474, 580)` in single-player or `(474, 612)` in multiplayer (`x = 512 − w/2`, `y = inner_y + inner_h − 24`); OK (`+0x238`) is hidden.
 - **Typography, rows, and colours (`0x721B10`, `0x721380`).**
-  Text uses font 3 (`getCharHeight('A') = 26` px, row stride `char_h + 4 = 30` px **seen**, docs/re/evidence/menus.md, "The portal dialog in Ancaria and the Underworld").
-  The title `UI_PORTAL_TITLE` is centred in `(384, 144, 256, 26)` in `0xFFFFFF80`.
-  Starting at `y = 160` and advancing `y += char_h + 4` before each row, rows `i = 0..12` (single-player, 13 rows) or `0..13` (multiplayer, 14 rows) occupy `x ∈ [384, 640]`, `y ∈ [190 + 30·i, 216 + 30·i]` (inclusive).
+  Text uses font 3 (`getCharHeight('A') = 25` px, `tmHeight` at `+0x200C6` via `0x64DCB0`/`0x651780`, row stride `char_h + 4 = 29` px; **confirmed**; **seen**, docs/re/evidence/menus.md, "Portal row boundaries confirm font 3 height 25 and pitch 29").
+  The title `UI_PORTAL_TITLE` is centred in `(384, 144, 256, 25)` in `0xFFFFFF80` (**confirmed**).
+  Starting at `y = 160` and advancing `y += char_h + 4` (`+29`) before each row, rows `i = 0..12` (single-player, 13 rows) or `0..13` (multiplayer, 14 rows) occupy `x ∈ [384, 640]`, `y ∈ [189 + 29·i, 214 + 29·i]` (inclusive, 26 pixel rows with a 3-pixel gap between rows).
+  Both hover (`0x722023`–`0x722101`) and click (`0x72193A`–`0x721A14`) use those bounds (**confirmed**; **seen**, docs/re/evidence/menus.md, "Portal row boundaries confirm font 3 height 25 and pitch 29").
   Locked entries draw in `0xFF3F3F3F`, unlocked entries in `0xFFFFFFFF`, and the hovered unlocked entry in `0xFFFFFF80` (**seen**, docs/re/evidence/menus.md, "The portal dialog in Ancaria and the Underworld").
 - **Text keys and Underworld mode-6 layout.**
   Mode 5 caches its 14 keys at `0x17EA420`–`0x17EA454` (guard `0x17EA418` bit 0): `UI_PORTAL_SCHOENBLICK`, `UI_PORTAL_KERNLAND`, `UI_PORTAL_NGRENZEN`, `UI_PORTAL_LINDWURM`, `UI_PORTAL_WWALDER`, `UI_PORTAL_WKERNLAND`, and `UI_PORTAL_CAPITAL_ORC` for ids 0–6.
@@ -402,7 +419,8 @@ The menus' water is one effect, `cConsoleFX` (built at `0x75E6E0`), which each s
   Three rows show, the first held at most at the list's length less 2 in a game and less 3 from the menus (`0x71C2B0`), so that a game's list ends with one empty row, its fields `UI_SAVE_EMPTY` and its picture a translucent grey, and the menus' ends on the last save.
   The arrows and the wheel over the list scroll a row an event; the bar's place runs to the list's length less 1 while the view stops short of it, so that at the end one or two rows up change nothing (seen); after a scroll the selection stays on its place on the screen.
 - **The selection** (`0x71C360`): its group's words `0xFFFFFF80` and four corners of 32 × 32 in its rectangle's corners (the images 278, 276, 279 and 277); Load and Delete only where it holds a save, Save in a game for the list's rows alone; in a game the selected row's name's field takes the keys.
-- **The name's field** (`0x737AC0`): each character from `0x20` up added at its end, up to 40, Backspace taking the last, no cursor's moving, an underscore blinking 0.3 s; it holds the row's name, or `UI_SAVE_EMPTY`, until typed into, so that the typing goes after what it showed (seen), and a new save never typed into is named by the placeholder.
+- **The name's field** (`0x737AC0`): each character from `0x20` up is added at its end while below the control's `+0x484` cap (`0xFF` by default in `0x736E00`, set to `40` by `cUI_Savegame::0x71EFE0` on its four fields), Backspace takes the last, Enter confirms in save mode, Esc returns to the caller, with no cursor moving and an underscore blinking 0.3 s (**confirmed**).
+  It holds the row's name, or `UI_SAVE_EMPTY`, until typed into, so that the typing goes after what it showed (**seen**, docs/re/evidence/menus.md, "The saves' window from the main menu and in a game"), and a new save never typed into is named by the placeholder.
 - **Its actions** (`0x71CC90`): Save over a save asks `UI_BUSY_SAVE_OVERWRITE` and into the empty row saves at once, into the first free slot from 1 (`0x619B80`), named by the field; Load asks `UI_BUSY_LOAD_SURE`; Delete asks `UI_BUSY_SAVE_ERASE`, erases the file and reads the list anew; the questions are the busy dialog's mode 3, OK and Cancel; Enter saves a row whose name was typed and else loads; a double press on a save loads, asking; Back and Escape close the window, which from the menus shows the main menu and in a game goes on with no menu over it.
   A save hides the window and saves behind `PAK\SAVEGAME.BMP`, the game going on; a load hides it for the loading screen.
   The load, after its OK, runs `cCommand_armaPlay::execute` (`0x7561E0`, from `0x71D41D`) with its mode 1 and the slot, which logs `cCommand_armaPlay::execute() load [N]` and posts the message `0x8002` that makes the engine anew (**confirmed** by code).
@@ -563,14 +581,14 @@ Every place above is **confirmed** in `0x718CA0` and agrees with the frame (the 
 
 | Control | `Settings.cfg` key (getter, default where missing) | Values | Written at OK | When it takes effect |
 |---|---|---|---|---|
-| detail low / medium / high | `DETAILLEVEL` (the byte `0x182EE78`, read at the start by `loadSettings`, `0x814152`) | 0, 1, 2 | the key and the byte (`0x717DB3`–`0x717EF9`) | at OK: every reader reads the byte when it runs ("What the settings change in play" below) |
+| detail low / medium / high | `DETAILLEVEL` (the byte `0x182EE78`, statically 2 at `0x8185F0`, overridden if present by `loadSettings` `0x814152`, clamping `>= 3` to `2`) | 0, 1, 2 | the key and the byte (`0x717DB3`–`0x717EF9`) | at OK: every reader reads the byte when it runs ("What the settings change in play" below) |
 | map transparency | `MINIMAP_ALPHA` (`0x81B8A0`, 127) | 0–254 | the slider's position (`0x81BA50`) | at OK: the overview map's render reads it every frame (`0x6C6CF2` in `0x6C6C50`), its show too (`0x6C7330`) |
 | SFX, speech, music | `SFXVOLUME`, `VOICEVOLUME`, `MUSICVOLUME` (`0x81AEC0`, `0x81ACE0`, `0x81B0A0`, 64) | 0–125 | the sliders' positions | at once while dragged: `0x716E00` gives the sound system `p / 126` (`0x677A60` the effects', `0x677FB0` the speech's, `0x677750` the music's) at every step; at the start `initApp` gives it the key's value times 1/128 (`0x8906F8`), 0.5 where missing |
 | atmospheric animation | `PICKUPANIM` (`0x81A690`, 1) | 0, 1 | the tick | at OK |
 | collect everything / gold and uniques / gold | `PICKUPAUTO` (`0x81A4E0`, 0) | 0, 1, 2 | the choice | at OK |
 | sound | `SOUND` (`0x819C00`, 1; it first passes the key `SOUND3D` to `0x6634C0`, **hypothesis**: dropping an old key) | 0, 1 | the tick | at once at the click: the window gives the sound system `0x6902F0(not on)`, `0x678180(on)` and `0x6781A0(on)` (`0x717696`); at the start `initApp` gives `0x6902F0(not SOUND)` |
 | sound quality low / all effects / 3D | `SOUNDQUALITY` (`0x819E20`, 2) | 0, 1, 2 | the choice | at OK, where it changed: `0x6780C0(quality)` (`0x7182A7`); at the start `initApp` (`0x81727B`) |
-| follow opponents | `AUTOTRACKENEMY` (`0x81A330`, 0) | 0, 1 | the tick | at OK |
+| follow opponents | `AUTOTRACKENEMY` (`loadSettings` `0x813CB0` writes 1 when missing; getter `0x81A330`'s missing-key fallback 0 is unreachable after `loadSettings`) | 0, 1 | the tick | at OK |
 | autosave | `AUTOSAVE` (`0x81B6F0`, 0; it answers yes the once it writes the default, docs/re/saves.md) | 0, 1 | the tick | at OK |
 | fog of war on the map | `EXPLOREMAP` (`0x81B540`, 1) | 0, 1 | the tick | at OK |
 | violence | `VIOLENCE` (`0x819FD0`, 0) | 0, 1; 2 hides the option | the tick, only where `VIOLENCE` is not 2 (`0x81A180`) | at OK |
@@ -642,6 +660,7 @@ Every place above is **confirmed** in `0x718CA0` and agrees with the frame (the 
 - `0x692B60`'s test for the 3D choice.
 - `NETWORK_SPEEDSETTINGS`' reader `0x7EDEA0` and `setNetSpeedMode`.
 - Whether the live volume kept after Cancel is heard in the running original (docs/re/sound.md, "The volumes").
+- Whether the pristine GOG 2.28 installer's shipped `Settings.cfg` sets `SOUNDQUALITY : 1` or omits it (leaving `0x819E20`'s default `2`), since `goggame-1207658688.hashdb` does not hash `Settings.cfg` and `Config.exe` does not write `SOUNDQUALITY`.
 
 ## The buttons' words (`cUI_Button2`)
 
@@ -650,8 +669,11 @@ Every place above is **confirmed** in `0x718CA0` and agrees with the frame (the 
 - A `cUI_Button2` keeps its word's text (`+0xA4`) and font (`+0xA0`), which `0x72B4D0` sets, its word's offset in columns (`+0xB0`) and rows (`+0xB2`), which `0x72B4B0` sets, and its word's colours, plain (`+0xA8`) and under the cursor (`+0xAC`), which `0x72B490` sets.
 - Its draw (`0x72B700`, the word at `0x72C16F`–`0x72C2A4`) takes the button's rectangle (x, y, w, h) (`0x732350`), moves it by the offset (dx, dy), and puts the word's rectangle's top at T = y + dy + ⌊h/2⌋ − ⌊H/2⌋, where H is the font's virtual `+0x28` asked with `A`, which answers the font's `tmHeight` whatever the character (`0x651780`): 20 for the font 1 (docs/re/interface.md, "The wrapped texts' lines (`cFontTTF2`)").
   The word's rectangle keeps the button's width and height, and the font's pen (its virtual `+0x18`, `0x64E9C0`) writes the word centred across it (the flag 1), its glyphs' cells from the rectangle's top row.
-  The cursor's test for the lit colour takes that moved rectangle; a button that takes no input (its flag 4 clear) draws its word `0xFF7F7F7F`.
-- The offsets the windows give (the calls of `0x72B4B0`): (0, −4) the saves' window's four buttons (`0x71EFE0`, at `0x71F751`, `0x71F81F`, `0x71F8EF` and `0x71F9BA`), the choice of the hero's buttons (`cUI_Character`'s layout `0x710270`, at `0x710954`, `0x710ADC` and `0x710C4F`) and the busy dialog's (`0x722500`, at `0x7228C5`, `0x722B20` and `0x722C06`); (0, −3) the options window's OK and Cancel (`0x718CA0`, at `0x7198A6` and `0x719A23`); a rise of 3 the credits' Cancel (`0x715ED6`, its columns' offset a register not read).
+  The cursor's test for the lit colour (`0x72C1C1`–`0x72C241`) uses that word-draw rectangle `[x + dx, x + dx + w] × [T, T + h]` (inclusive, 2–5 px below `[y, y + h]` for font 1), while click hit-testing (`0x72B560`, `0x732420`; docs/re/window.md, "A press within a window") tests the unshifted `[x, x + w] × [y, y + h]` (inclusive).
+  The top 2–5 px of a button therefore click without lighting, and the 2–5 px below it light without clicking (**confirmed**; **seen**, docs/re/evidence/menus.md, "cUI_Button2 hover rectangle is shifted downward relative to click hit-test").
+  A button that takes no input (its flag 4 clear) draws its word `0xFF7F7F7F` (**confirmed**).
+- The offsets the windows give (the calls of `0x72B4B0`): `(0, −4)` the saves' window's four buttons (`0x71EFE0`, at `0x71F751`, `0x71F81F`, `0x71F8EF` and `0x71F9BA`), the choice of the hero's buttons (`cUI_Character`'s layout `0x710270`, at `0x710954`, `0x710ADC` and `0x710C4F`), and the busy dialog's (`0x722500`, at `0x7228C5`, `0x722B20` and `0x722C06`).
+  `(0, −3)` is given to the options window's OK and Cancel (`0x718CA0`, at `0x7198A6` and `0x719A23`) and to the credits' Cancel (`0x715ED3`–`0x715ED6`).
   The network's windows (`cUI_NetAccount`, `cUI_NetLan`, `cUI_NetLobby`, `cUI_NetLogin`, `cUI_NetPassword`) give rises of 3 and 4, not traced further.
 - **Measured** on the frames, the font 1's letters stand alike under T in both windows: the ascenders' tops (`d`, `k`) on T + 4, the capitals' on T + 5, each of them an antialiased row before the first full one, the lower-case letters' tops on T + 10, and the feet of the letters without descenders on T + 18, the last full row, a faint antialiased row under it on T + 19.
   So the baseline lies between the rows T + 18 and T + 19, the feet 18 rows under the word's rectangle's top, as the choice of the hero's description's first line's foot stands 18 rows under its box's top ("The choice of the hero").

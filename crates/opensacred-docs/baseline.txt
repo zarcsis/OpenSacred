@@ -84,7 +84,7 @@ address crates/opensacred-game/src/rank_symbols.rs 3
 address crates/opensacred-game/src/remarks.rs 4
 address crates/opensacred-game/src/rewards.rs 1
 address crates/opensacred-game/src/riding.rs 2
-address crates/opensacred-game/src/ripples.rs 3
+address crates/opensacred-game/src/ripples.rs 1
 address crates/opensacred-game/src/runes.rs 1
 address crates/opensacred-game/src/saves_window.rs 1
 address crates/opensacred-game/src/script_particles.rs 2
@@ -340,7 +340,7 @@ line docs/re/fight.md 202
 line docs/re/horses.md 9
 line docs/re/items.md 37
 line docs/re/liquids.md 1
-line docs/re/menus.md 23
+line docs/re/menus.md 22
 line docs/re/movies.md 1
 line docs/re/objects.md 7
 line docs/re/questbook.md 7
@@ -359,7 +359,7 @@ seen docs/re/cursor.md 19
 seen docs/re/effects.md 27
 seen docs/re/equipment.md 2
 seen docs/re/items.md 8
-seen docs/re/menus.md 24
+seen docs/re/menus.md 21
 seen docs/re/movement.md 4
 seen docs/re/objects.md 2
 seen docs/re/questbook.md 5
