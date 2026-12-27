@@ -1,13 +1,12 @@
-//! The overview map (#1562; docs/re/maps.md, "The overview map"): while Tab or the middle button
+//! The overview map (docs/re/maps.md, "The overview map"): while Tab or the middle button
 //! is held (`cUI_OverviewMap`, `UI_WND_OVERVIEWMAP`, `0x6C6C50`), unless the world map shows or
 //! the game is paused, the lens over the world in a view of 700 × 525 at (162, 120) about the
-//! middle of the hero's cell: the minimap's ground at the alpha 255 less `MINIMAP_ALPHA`
-//! (`[interface] map_alpha`, 127 by default, so 128), at least 96, its fog of war over the land
-//! explored, opaque with `EXPLOREMAP` (`[interface] explore_map`) and half black without, the
-//! quests' icons and
-//! titles, and the compass's markers' arrows on the view's edges; over it the hero's cross, the
-//! difficulty's name, and the dialogue's frame about the view. The game goes on, and the clicks
-//! reach the world.
+//! hero's raised camera point (`hero_point`, `raised`): the minimap's ground at the alpha 255
+//! less `MINIMAP_ALPHA` (`[interface] map_alpha`, 127 by default, so 128), at least 96, its fog
+//! of war over the land explored, opaque with `EXPLOREMAP` (`[interface] explore_map`) and half
+//! black without, the quests' icons and titles, and the compass's markers' arrows on the view's
+//! edges; over it the hero's cross, the difficulty's name, and the dialogue's frame about the
+//! view. The game goes on, and the clicks reach the world.
 //!
 //! The region's line under the difficulty's name: the region of the hero's area, the kills that
 //! remain in it and its total (#1574, `regions`).
@@ -48,6 +47,8 @@ const CROSS: [(Vec2, Vec2); 2] = [
 /// (**measured**), and the difficulties' names (`0x182EE44`).
 const TEXT_AT: Vec2 = Vec2::new(170.0, 124.0);
 const TEXT_SIZE: f32 = 24.0;
+/// Vertical nudge (`y = 126` vs original `124`) to match font 3's baseline in Bevy's text layout
+/// (docs/decisions/interface.md, "Texts placed by Bevy's layout").
 const TEXT_DROP: f32 = 2.0;
 const TEXT_COLOUR: u32 = 0xFFFF_FF80;
 const TEXT_STEP: f32 = 25.0;
@@ -168,8 +169,9 @@ type Heroes<'w, 's> = Query<
 >;
 
 /// The camera's point on the iso plane, which the lens shows (`0x6113C0`, `0x6113D0`;
-/// docs/re/maps.md, "The overview map", #3730): the hero's point, which the camera looks at
-/// (`hero::follow`, `hero::seen_at`), raised on the screen by its height.
+/// docs/re/maps.md, "The overview map"; docs/decisions/drawing.md, "Camera on the hero at the
+/// grid's rim", "Camera without the view's lag and offset"): the hero's point, which the camera
+/// looks at (`hero::follow`, `hero::seen_at`), raised on the screen by its height.
 fn hero_point(heroes: &Heroes, heights: &crate::terrain::Heights) -> Option<Vec2> {
     let (at, body, leaping) = heroes.iter().next()?;
     Some(raised(crate::hero::seen_at(
@@ -374,7 +376,9 @@ fn show(
         .spawn((line(0.0), Text::new(name), lettering()))
         .id();
     commands.entity(root).add_child(text);
-    // The region's line under it, written as the counts change (#1574).
+    // Not followed (#6905): draw UI_TOOLTIP_HARDCORE between the difficulty line and the region
+    // line when hardcore mode (0x182EE50) is set (0x6C6C50; docs/re/maps.md, "The overview map").
+    // The region's line under it, written as the counts change.
     let region = commands
         .spawn((RegionLine, line(1.0), Text::default(), lettering()))
         .id();

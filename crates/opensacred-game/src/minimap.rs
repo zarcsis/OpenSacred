@@ -10,11 +10,11 @@
 //! quest, a view of (556, 204) 256 × 256, matches these pictures so laid to the pixel). The 25
 //! sectors within three steps of the point's are drawn, a sector without a picture black.
 //!
-//! The fog of war over them (`0x638F30`, #1568): each sector's explored bitmap
-//! (`opensacred_rules::explored`) as a texture of 32 × 32, black where a bit is clear and
-//! clear where it is set, laid on the sector's own diamond, (0, 128), (256, 0), (512, 128) and
-//! (256, 256) of its picture's corner, its texels along the sector's x from the top corner to
-//! the right one and along its y to the left one.
+//! The fog of war over them (`0x638F30`; docs/re/maps.md, "The lens and the fog of war"): each
+//! sector's explored bitmap (`opensacred_rules::explored`) as a texture of 32 × 32, black where
+//! a bit is clear and clear where it is set, laid on the sector's own diamond, (0, 128), (256, 0),
+//! (512, 128) and (256, 256) of its picture's corner, its texels along the sector's x from the
+//! top corner to the right one and along its y to the left one.
 //!
 //! The world map's lens draws the hidden sectors black (#3479). A sector's picture fades toward
 //! the places of the grid that lack a sector about it (`0x6CD327`–`0x6CD3C2`, the outcode's
