@@ -21,7 +21,8 @@ pub(super) const GUARDS_WEAPONS: [u32; 5] = [3651, 3652, 3655, 3656, 3657];
 /// The creature type that holds [`GUARDS_WEAPONS`] as any weapon (`0x555868`'s test of `+0x10`).
 pub(super) const GUARDS_BY_HAND: u32 = 207;
 /// The categories of the items that a creature does not wear on its skeleton but holds or carries
-/// on a bone of its own: the weapons and the shields, the rings, the amulets and the back's
+/// on a bone of its own: the weapons and the shields, the rings (not drawn:
+/// docs/decisions/items.md, "Rings not drawn on hands"), the amulets and the back's
 /// (docs/re/equipment.md, "The bones").
 pub(super) const ATTACHED: [u8; 5] = [WEAPON, SHIELD, 8, 20, 25];
 /// The flag of a creature that casts no shadow (`Creature.pak +0x06`, `0x426D30`).
@@ -79,6 +80,9 @@ impl Mount {
     /// Where an item of the category `category` goes that its holder holds: a shield on the
     /// forearm, the rest in the hand.
     pub(super) fn held(category: u8) -> Self {
+        // Not followed (#6733): fist weapons 4067..=4072 and their derived types are worn on the
+        // skeleton via GrannyWearSequence (0x43EE30, 0x44C980) rather than rigidly attached in a
+        // hand.
         if category == SHIELD {
             Self::Forearm
         } else {
@@ -507,6 +511,10 @@ pub(super) fn showcase(gear: &HashMap<u32, Gear>, slots: &[(u8, u32)]) -> (u8, V
         let Some(gear) = gear.get(&item) else {
             continue;
         };
+        // Not followed (#6733): fist weapons 4067..=4072 and their derived types are worn on the
+        // skeleton via GrannyWearSequence (0x43EE30, 0x6F3E90) rather than rigidly attached in a
+        // hand.
+        // Rings (slots 8 to 11) are omitted (docs/decisions/items.md, "Rings not drawn on hands").
         let (hand, mount) = match slot {
             RIGHT_HAND => (Hand::Right, Mount::Hand),
             LEFT_HAND => (Hand::Left, Mount::held(gear.category)),

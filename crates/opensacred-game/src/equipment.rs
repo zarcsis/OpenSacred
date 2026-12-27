@@ -1092,7 +1092,7 @@ fn refit(
 /// Whether the hero shows the item worn in the slot `slot` of its equipment (#1307): those of
 /// the slots 0 to 7 and 14 to 16 on its skeleton, the amulets of 6 and 7 among them (#1334), and
 /// the wings of 17 on its back; the rings (8 to 11), which the original carries on its fingers,
-/// not.
+/// are omitted (docs/decisions/items.md, "Rings not drawn on hands").
 fn shows(slot: u8) -> bool {
     matches!(slot, 0..=7 | 14..=17)
 }
