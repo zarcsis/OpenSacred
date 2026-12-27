@@ -218,6 +218,7 @@ type Creatures<'w, 's> = Query<
         Has<crate::npcs::Dies>,
         Has<crate::riding::Ridden>,
         Has<crate::dryad_ghosts::Dummy>,
+        Option<&'static crate::riding::Seat>,
     ),
     Without<crate::hero::Body>,
 >;
@@ -225,7 +226,7 @@ type Creatures<'w, 's> = Query<
 /// The other objects drawn: the hero, the items lying, the containers, the doors, the active
 /// stargates, the dead lying, the specials and the scripts' events.
 type Objects<'w, 's> = (
-    Query<'w, 's, Place, With<crate::hero::Body>>,
+    Query<'w, 's, (Place, Option<&'static crate::riding::Seat>), With<crate::hero::Body>>,
     Query<'w, 's, Place, With<crate::drops::Lying>>,
     Query<'w, 's, Place, With<crate::containers::Container>>,
     Query<'w, 's, Place, With<crate::npcs::Door>>,
@@ -280,7 +281,12 @@ fn choose(
     let model =
         |entity: Entity, at: Vec3| view.model_with(at, || points.bounds_points(entity, &meshes));
     let mut drawn: Vec<(Entity, Class, Rect)> = Vec::new();
-    for ((entity, at, visibility), mind, health, dies, ridden, dummy) in &creatures {
+    for ((entity, at, visibility), mind, health, dies, ridden, dummy, seat) in &creatures {
+        // A mounted rider has no pick box of its own: only its halved horse is picked (`0x44CF20`,
+        // `0x44D3FF`; docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
+        if seat.is_some_and(|seat| seat.ridden().is_some()) {
+            continue;
+        }
         let alive = !dies && health.current > 0;
         // A dryad ghost's dummy draws nothing and is picked while it lives (`0x44CF20`).
         if !shown(visibility) && !(dummy && alive) {
@@ -301,7 +307,9 @@ fn choose(
         drawn.extend(rect.map(|rect| (entity, class, rect)));
     }
     let class = arts.as_deref().map_or(1, |arts| arts.kind);
-    for (entity, at, _) in heroes.iter().filter(|&(.., visibility)| shown(visibility)) {
+    for ((entity, at, _), _) in heroes.iter().filter(|&((.., visibility), seat)| {
+        shown(visibility) && seat.is_none_or(|seat| seat.ridden().is_none())
+    }) {
         drawn.extend(
             view.creature(at.translation(), class, false)
                 .map(|rect| (entity, Class::Other, rect)),
@@ -490,5 +498,148 @@ mod tests {
         assert_eq!(view.event(Vec3::ZERO, [0, 0, 0, 20]), None);
         assert!(view.event(Vec3::ZERO, [-10, 0, 0, 0]).is_some());
         assert!(view.event(Vec3::ZERO, [0, 0, 10, 0]).is_some());
+    }
+
+    #[test]
+    fn mounted_riders_emit_no_pick_box_beside_their_halved_horses() {
+        use bevy::camera::CameraProjection as _;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<UnderCursor>()
+            .init_resource::<UnderCursorRect>()
+            .init_resource::<crate::hud::Pointer>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<UiScale>()
+            .init_resource::<crate::labels::Shown>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_systems(Update, choose);
+
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        let eye = GlobalTransform::from(
+            Transform::from_xyz(0.0, 0.0, 500.0).looking_at(Vec3::ZERO, Vec3::Y),
+        );
+        world.spawn((
+            camera.clone(),
+            eye,
+            Projection::Orthographic(projection.clone()),
+        ));
+
+        let view = View::new((&camera, &eye, &Projection::Orthographic(projection)), 1.0);
+        let horse_rect = view.creature(Vec3::ZERO, 551, true).expect("horse rect");
+        let hero_rect = view.creature(Vec3::ZERO, 1, false).expect("hero rect");
+        assert!(hero_rect.at[1] < horse_rect.at[1]);
+
+        let horse = world
+            .spawn((
+                GlobalTransform::default(),
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (551, 4)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                GlobalTransform::default(),
+                crate::hero::Body::standing(),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [70.0, 180.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world
+            .entity_mut(horse)
+            .insert(crate::riding::Ridden::by(hero, None));
+
+        // Inside the halved horse box picks the horse, not the hero.
+        let inside_horse = Vec2::new(
+            horse_rect.at[0] + horse_rect.size[0] * 0.5,
+            horse_rect.at[1] + 2.0,
+        );
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(inside_horse);
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(horse));
+
+        // Above the halved horse box (still inside the unhalved rider box) picks nothing.
+        let above_horse = Vec2::new(
+            hero_rect.at[0] + hero_rect.size[0] * 0.5,
+            hero_rect.at[1] + 1.0,
+        );
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(above_horse);
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, None);
+
+        // Repeat with a mounted hostile NPC rider and its ridden horse.
+        let world = app.world_mut();
+        world.entity_mut(hero).despawn();
+        world.entity_mut(horse).despawn();
+        let foe_horse = world
+            .spawn((
+                GlobalTransform::default(),
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (56, 4)),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ))
+            .id();
+        let mut foe_mind =
+            crate::ai::Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (279, 0));
+        foe_mind.provoked = true;
+        let rider = world
+            .spawn((
+                GlobalTransform::default(),
+                foe_mind,
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                crate::riding::Seat::Riding {
+                    horse: foe_horse,
+                    speeds: [70.0, 180.0],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        world
+            .entity_mut(foe_horse)
+            .insert(crate::riding::Ridden::by(rider, None));
+
+        let foe_horse_rect = view.creature(Vec3::ZERO, 56, true).expect("foe horse rect");
+        let rider_rect = view.creature(Vec3::ZERO, 279, false).expect("rider rect");
+        assert!(rider_rect.at[1] < foe_horse_rect.at[1]);
+
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::new(
+            foe_horse_rect.at[0] + foe_horse_rect.size[0] * 0.5,
+            foe_horse_rect.at[1] + 2.0,
+        ));
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, Some(foe_horse));
+
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 = Some(Vec2::new(
+            rider_rect.at[0] + rider_rect.size[0] * 0.5,
+            rider_rect.at[1] + 1.0,
+        ));
+        app.update();
+        assert_eq!(app.world().resource::<UnderCursor>().0, None);
     }
 }
