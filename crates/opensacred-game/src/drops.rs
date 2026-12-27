@@ -1195,6 +1195,12 @@ impl Flying {
     pub(crate) fn is_marked(&self) -> bool {
         self.marked
     }
+
+    /// The arc destination on the ground, when flying along [`Flight::to_point`].
+    #[cfg(test)]
+    pub(crate) fn arc_to(&self) -> Option<[f32; 2]> {
+        self.flight.arc.map(|arc| arc.to)
+    }
 }
 
 /// World units of the height of `height` units of the models' height (`terrain`).
@@ -1304,11 +1310,24 @@ pub(crate) fn contained(
     (dice, difficulty): (&mut Dice, drops::Difficulty),
     (item, level, key): (u32, u32, u8),
 ) -> Option<Dropped> {
+    contained_with(tables, (&mut dice.0, difficulty), (item, level, key))
+}
+
+/// [`contained`] drawing from an arbitrary `dice` (such as a container's chest-seeded `Rng`,
+/// `0x4A0705`, `0x5D57C0`).
+pub(crate) fn contained_with(
+    tables: &Tables,
+    (dice, difficulty): (
+        &mut impl opensacred_rules::spawning::Dice,
+        drops::Difficulty,
+    ),
+    (item, level, key): (u32, u32, u8),
+) -> Option<Dropped> {
     drops::contained(
         (&tables.catalogue, &tables.templates),
         (tables.rules.sockets(), difficulty),
         (item, level, key),
-        &mut dice.0,
+        dice,
     )
 }
 

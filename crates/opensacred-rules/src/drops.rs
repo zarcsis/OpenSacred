@@ -700,8 +700,9 @@ impl Rules {
         self.rune_range(hero, given, true)
     }
 
-    /// [`Self::quest_rune_range`] as `0x5595A0(1000, fifth)` takes it: with `fifth` false (a
-    /// container's rune, `FillChest`), `x⁴` where `x` is below `p`'s 1, else `x⁵`.
+    /// [`Self::quest_rune_range`] as `0x5595A0(1000, fifth)` takes it: with `fifth` true (both
+    /// side-quest rewards `0x45FC60` and `FillChest` `0x4A03AF`), `x⁵`; with `fifth` false, `x⁴`
+    /// where `v` is below `per_level`, else `x⁵`.
     pub fn rune_range(&self, hero: &Hero, given: &mut u32, fifth: bool) -> i64 {
         let (mut runes, mut arts) = (hero.runes, hero.arts);
         let carried = runes.saturating_add(arts);
@@ -743,6 +744,17 @@ impl Rules {
             range => between(0, range.max(1), dice),
         };
         to_f64(roll) < f64::from(self.runes.chance)
+    }
+
+    /// Whether a roll of 0 to `range` keeps a `FillChest` `0x02` rune (`0x4A03AF`–`0x4A05E0`):
+    /// `roll <= UpgradeDrop` (`0..=50`), the roll 0 for a range of 0, and a range below 0 taken as
+    /// 1.
+    pub fn chest_rune_kept(&self, range: i64, dice: &mut impl Dice) -> bool {
+        let roll = match range {
+            0 => 0,
+            range => between(0, range.max(1), dice),
+        };
+        to_f64(roll) <= f64::from(self.runes.chance)
     }
 
     /// The level `E` of a creature of level `level` on bronze's scale on `difficulty`

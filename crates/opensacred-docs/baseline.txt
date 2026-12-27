@@ -122,7 +122,7 @@ address crates/opensacred-rules/src/arts/dwarf.rs 3
 address crates/opensacred-rules/src/arts/gladiator.rs 11
 address crates/opensacred-rules/src/arts/vampiress.rs 1
 address crates/opensacred-rules/src/casts.rs 13
-address crates/opensacred-rules/src/containers.rs 11
+address crates/opensacred-rules/src/containers.rs 9
 address crates/opensacred-rules/src/drops.rs 14
 address crates/opensacred-rules/src/drops/names.rs 1
 address crates/opensacred-rules/src/drops/quality.rs 5

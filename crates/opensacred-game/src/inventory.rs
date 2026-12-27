@@ -930,8 +930,9 @@ type BesideWindows<'w> = (
 );
 
 /// Whether the pointer is off the windows that show, whose clicks do not reach the world: the
-/// inventory with its individual tabs above it, the equipment and the statistics (#1521), and a
-/// stash's or a trader's window beside them.
+/// inventory with its individual tabs above it, the equipment and the statistics (#1521), and any
+/// modal beside-window (`UI_WND_CHEST`, `UI_WND_MERCHANT`, blacksmith, `UI_WND_MASTER`), which
+/// swallows all world clicks screen-wide (`0x618090` -> `0x75AED0`).
 fn off_the_windows(
     shown: Option<Res<Shown>>,
     (images, by_rows): (Res<UiImages>, Option<Res<SortByRows>>),
@@ -941,6 +942,15 @@ fn off_the_windows(
 ) -> bool {
     if !shown.is_some_and(|shown| shown.0) {
         return true;
+    }
+    // `0x618090` -> `0x75AED0`: while any modal beside-window is open, no click reaches the world.
+    // Not followed (#6662): multiplayer `UI_WND_TRADE` (`+0xD8`) is not implemented yet.
+    if stash.is_some_and(|stash| stash.0.is_some())
+        || master.is_some()
+        || merchant.is_some()
+        || smith.is_some()
+    {
+        return false;
     }
     let Ok(window) = windows.single() else {
         return true;
@@ -953,20 +963,12 @@ fn off_the_windows(
         .filter_map(|(node, transform)| tab_click_rect(node, transform, window, ui_scale.0))
         .collect();
     let sort_size = images.size(sort_image(by_rows.as_deref().is_some_and(|b| b.0)));
-    let over_stash =
-        stash.is_some_and(|stash| stash.0.is_some()) && crate::town_stash::WINDOW.contains(at);
-    let over_master = master.is_some() && crate::master::WINDOW.contains(at);
-    let over_merchant = merchant.is_some() && crate::merchant::WINDOW.contains(at);
-    let over_smith = smith.is_some() && crate::blacksmith::WINDOW.contains(at);
-    !(over_windows(
+    !over_windows(
         at,
         crate::statistics::close_button(&images),
         sort_size,
         &tab_rects,
-    ) || over_stash
-        || over_master
-        || over_merchant
-        || over_smith)
+    )
 }
 
 /// Whether `at` is over the windows that show with the inventory: the inventory, its individual
@@ -1559,6 +1561,39 @@ mod tests {
                 "{inside}"
             );
         }
+
+        // `0x618090` -> `0x75AED0` (#6805): any open modal beside-window blocks world clicks
+        // screen-wide, even at the open world gap (550, 360), while `Shown(false)` still allows
+        // world clicks.
+        app.add_message::<crate::sfx::Play>();
+        app.world_mut()
+            .insert_resource(Pointer(Some(Vec2::new(550.0, 360.0))));
+        let dummy = app.world_mut().spawn_empty().id();
+
+        app.world_mut()
+            .insert_resource(crate::town_stash::Opened(Some(dummy)));
+        assert!(!app.world_mut().run_system_cached(off_the_windows).unwrap());
+        app.world_mut().resource_mut::<Shown>().0 = false;
+        assert!(app.world_mut().run_system_cached(off_the_windows).unwrap());
+        app.world_mut().resource_mut::<Shown>().0 = true;
+        app.world_mut()
+            .remove_resource::<crate::town_stash::Opened>();
+
+        app.world_mut()
+            .insert_resource(crate::master::Master::showing(dummy));
+        assert!(!app.world_mut().run_system_cached(off_the_windows).unwrap());
+        app.world_mut().remove_resource::<crate::master::Master>();
+
+        crate::merchant::open(app.world_mut(), dummy);
+        assert!(!app.world_mut().run_system_cached(off_the_windows).unwrap());
+        app.world_mut()
+            .remove_resource::<crate::merchant::Merchant>();
+
+        crate::blacksmith::open(app.world_mut(), dummy);
+        assert!(!app.world_mut().run_system_cached(off_the_windows).unwrap());
+        app.world_mut()
+            .remove_resource::<crate::blacksmith::Blacksmith>();
+        assert!(app.world_mut().run_system_cached(off_the_windows).unwrap());
     }
 
     #[test]

@@ -42,12 +42,7 @@ use crate::pickup::Pack;
 use crate::purchase::{Answered, Ask, Asking};
 use crate::tooltip::argb;
 
-/// The window on the original's screen: its rectangle down to its pages' bottom, and its panel
-/// (`UI_STATIC_BG`, 128 wide and 12 less than the window high) and its tint.
-pub(crate) const WINDOW: Rect = Rect {
-    min: Vec2::ZERO,
-    max: Vec2::new(640.0, 340.0),
-};
+/// The panel (`UI_STATIC_BG`, 128 wide and 12 less than the window high) and its tint.
 const PANEL: Rect = Rect {
     min: Vec2::new(512.0, 16.0),
     max: Vec2::new(640.0, 340.0),
