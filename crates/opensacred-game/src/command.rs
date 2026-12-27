@@ -1057,6 +1057,9 @@ pub(crate) fn teleport(
         .next()
         .ok_or("the hero is not in the world yet")?;
     body.put(&mut transform, position, arrival);
+    if body.take_finale_shaddar() {
+        crate::npcs::ensure_finale_shaddar(world);
+    }
     Ok(())
 }
 

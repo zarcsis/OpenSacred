@@ -149,6 +149,34 @@ const FAR_CLOCK: f32 = -3.0;
 /// The flags whose creatures their own timers' firings wake: the hostile ones and the townsfolk
 /// (`0x53949A`, `0x5394EE`).
 const TIMED: u32 = 0x3 | 0x408;
+/// Delay in seconds between melee disarm (`0x4EA7DD`–`0x4EA855`) and event `0x214` weapon
+/// recovery (`0x531D23`; docs/re/ai.md, "The writers of bit 0").
+pub const DISARM_RECOVERY_DELAY: f32 = 2.0;
+/// Reach in world units within which AI state 13 picks up its thrown weapon (`0x531D23`).
+pub const DISARM_PICKUP_REACH: f32 = 80.0;
+
+/// What event `0x214` (`0x531D23`; docs/re/ai.md, "The writers of bit 0") orders a disarmed
+/// creature to do once its 2 s recovery delay elapses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisarmRecovery {
+    /// Left hand (slot 12) is empty and right hand (slot 13) holds a weapon: move slot 13 into
+    /// slot 12 (AI state 13 sub-state 4).
+    SwapRightToLeft,
+    /// Otherwise set `+0x1F4` bit 0 and enter AI state 13 sub-state 0 to walk back and pick up
+    /// the thrown weapon.
+    RecoverDropped,
+}
+
+/// Decides event `0x214`'s recovery action (`0x531D23`): move right hand (slot 13) into empty
+/// left hand (slot 12), or walk back to recover the thrown item.
+pub fn disarm_recovery(left_occupied: bool, right_occupied: bool) -> DisarmRecovery {
+    if !left_occupied && right_occupied {
+        DisarmRecovery::SwapRightToLeft
+    } else {
+        DisarmRecovery::RecoverDropped
+    }
+}
+
 /// How long a knocked-back creature is held, its timer set to fire then (`0x531AF7`: `+0x208`
 /// set to `+0x204` less the float 3.0 at `0x890768`; [`Mind::knocked`]).
 const HELD: f32 = 3.0;
@@ -1750,6 +1778,13 @@ impl Mind {
     /// attacker turns on it too ([`Self::turns_on`]).
     pub fn struck(&mut self) {
         self.flags |= crate::ways::HOSTILE;
+    }
+
+    /// Enters AI state 13 sub-state 0 weapon recovery (`0x531D88` in `0x531D23`; docs/re/ai.md,
+    /// "The writers of bit 0"): sets `+0x1F4` bit 0 (`ways::HOSTILE`) and wakes the creature.
+    pub fn wake_for_recovery(&mut self) {
+        self.flags |= crate::ways::HOSTILE;
+        self.awake = true;
     }
 
     /// Struck by an attacker it is hostile to, a creature hostile to the local hero or that hero's

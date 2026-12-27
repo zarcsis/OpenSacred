@@ -1263,10 +1263,108 @@ fn apply_hit(
     }
     // Effect 49's second event 5 in 0x4EA3F0 is omitted (docs/decisions/fight.md, "Unreachable
     // effect 49 double-strike branch omitted").
-    // Not followed (#7027): melee disarming by skill 23 against target skill 2
-    // (0x4EA702–0x4EA7D7) and delayed event 0x214 / AI state 13 weapon recovery
-    // (0x4EA7DD–0x4EA855, 0x531D23).
+    // Melee disarming by skill 23 (Disarming) against target skill 2 (Weapon Lore)
+    // (`0x4EA702`–`0x4EA855`; docs/re/objects.md, "Making creatures, kills and drops").
+    maybe_melee_disarm(commands, &strike, health.current > 0, around, dice);
     damage
+}
+
+/// Rolls melee disarming at the end of `0x4EA3F0` melee strike handling (`0x4EA702`–`0x4EA855`;
+/// docs/re/objects.md, "Making creatures, kills and drops", docs/re/fight.md, "The disarming",
+/// docs/re/ai.md, "The writers of bit 0"): throws a random occupied hand slot (`12` or `13`,
+/// falling back to the other) via `npcs::throw_hand` (refusing heroes, followers, and `RisesAgain`
+/// without `-1` stat penalties) and queues 2 s delayed `0x214` weapon recovery when a living
+/// creature drops an item.
+fn maybe_melee_disarm(
+    commands: &mut Commands,
+    strike: &Strike,
+    target_alive: bool,
+    around: &Around,
+    dice: &mut Dice,
+) {
+    let hit = strike.hit;
+    let is_melee = !hit.ranged
+        && !hit.object
+        && !hit.skips_dot_triggers()
+        && hit.fixed_damages().is_none()
+        && matches!(hit.kind, Kind::Plain | Kind::Art);
+    if !is_melee || strike.struck.hero || strike.struck.followed || strike.struck.rises {
+        return;
+    }
+    let Some(target_arms) = strike.struck.arms else {
+        return;
+    };
+    let attacker_disarming = if strike.striker.hero {
+        around
+            .bases
+            .get(hit.attacker)
+            .ok()
+            .map(|base| {
+                let held = strike
+                    .striker
+                    .holding
+                    .map(|h| &h.0)
+                    .cloned()
+                    .unwrap_or_default();
+                hero_skills(&base.0, strike.striker.level, &held)
+                    .into_iter()
+                    .find(|&(skill, _)| skill == opensacred_rules::fight::DISARMING_SKILL)
+                    .map_or(0, |(_, level)| u8::try_from(level).unwrap_or(u8::MAX))
+            })
+            .unwrap_or(0)
+    } else {
+        strike.striker.arms.map_or(0, |arms| {
+            u8::try_from(arms.skill_level(
+                strike.striker.level,
+                opensacred_rules::fight::DISARMING_SKILL,
+            ))
+            .unwrap_or(u8::MAX)
+        })
+    };
+    let target_weapon_lore = u8::try_from(target_arms.skill_level(
+        strike.struck.level,
+        opensacred_rules::fight::WEAPON_LORE_SKILL,
+    ))
+    .unwrap_or(u8::MAX);
+    let chance =
+        opensacred_rules::fight::melee_disarm_chance(attacker_disarming, target_weapon_lore);
+    if chance == 0 {
+        return;
+    }
+    let roll = dice.0.below(opensacred_rules::fight::DISARM_ROLL_FACES);
+    if !opensacred_rules::fight::melee_disarms(attacker_disarming, target_weapon_lore, roll) {
+        return;
+    }
+    let first = if dice.0.below(2) != 0 {
+        opensacred_rules::equipment::RIGHT_HAND
+    } else {
+        opensacred_rules::equipment::LEFT_HAND
+    };
+    let second = if first == opensacred_rules::equipment::RIGHT_HAND {
+        opensacred_rules::equipment::LEFT_HAND
+    } else {
+        opensacred_rules::equipment::RIGHT_HAND
+    };
+    let slot = if target_arms.in_hand(first).is_some() {
+        first
+    } else if target_arms.in_hand(second).is_some() {
+        second
+    } else {
+        return;
+    };
+    let target = hit.target;
+    commands.queue(move |world: &mut World| {
+        if let Some(thrown) = crate::npcs::throw_hand(world, target, slot)
+            && target_alive
+            && world.get::<Dies>(target).is_none()
+            && world
+                .get::<Health>(target)
+                .is_none_or(|health| health.current > 0)
+            && let Ok(mut entity) = world.get_entity_mut(target)
+        {
+            entity.insert(crate::ai::DisarmRecovery::pending(thrown));
+        }
+    });
 }
 
 /// What a hit reads of its target's query before it takes the target's health: the attacker's

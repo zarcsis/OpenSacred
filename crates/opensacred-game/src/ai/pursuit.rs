@@ -89,6 +89,7 @@ pub(super) fn pursue(
             Without<crate::making::Knocked>,
             Without<crate::backbreaker::Flung>,
             Without<crate::sectors::OffTimer>,
+            Without<RecoveringWeapon>,
         ),
     >,
     (real, experience, rules, difficulty, arts, npcs, mut pushes): (

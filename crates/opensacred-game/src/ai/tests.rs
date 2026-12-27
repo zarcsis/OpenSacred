@@ -5573,3 +5573,5 @@ fn mounted_black_rider_turns_mount_by_mount_facing_on_strikes_refused_and_shots(
         "Shoots: actual={shot_rot:?} expected={expected_shot:?}"
     );
 }
+
+mod disarm;

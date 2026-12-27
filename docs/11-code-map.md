@@ -132,6 +132,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/ai/partners.rs`: The townsfolk's partners as their followers find them
 - `crates/opensacred-game/src/ai/pursuit.rs`: The pursuit of the awake hostile creatures
 - `crates/opensacred-game/src/ai/struck.rs`: The creatures that a strike turns on its attacker
+- `crates/opensacred-game/src/ai/tests/disarm.rs`: Tests of post-disarm weapon recovery
 - `crates/opensacred-game/src/ambience.rs`: The world's ambience of the sound manager
 - `crates/opensacred-game/src/arrow_elements.rs`: The arrows' elements
 - `crates/opensacred-game/src/arrow_sights.rs`: The Wood Elf's special arrows' sights where they strike

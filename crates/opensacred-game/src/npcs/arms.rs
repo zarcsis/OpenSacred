@@ -450,6 +450,12 @@ impl Rearms {
         self.damage_kind
     }
 
+    /// Whether this rearm applies `fight::disarmed`'s `-1` slot stat multipliers.
+    #[cfg(test)]
+    pub(crate) fn is_disarmed_penalty(&self) -> bool {
+        self.disarmed
+    }
+
     /// The items that `arms` holds and wears, each into its hand or put on with its values, a split
     /// creature's for its new one, whose hands are empty (`0x56F26A`–`0x56F50B`, #4409); the
     /// worn ones of no model.
@@ -514,13 +520,35 @@ impl Rearms {
         }
     }
 
-    /// A disarming (`0x4E9900`, #2298): what `hand` holds thrown away, else nothing more where
-    /// it took a worn item off ([`disarm`]), its values made anew of what it holds then, of which
-    /// it keeps a share alone.
+    /// A disarming (`0x4E9900`, slot `-1`, #2298): what `hand` holds thrown away, else nothing
+    /// more where it took a worn item off ([`disarm`]), its values made anew of what it holds
+    /// then, of which it keeps a share alone.
     pub(super) fn disarm(hand: Option<Hand>) -> Self {
         Self {
             away: hand.into_iter().collect(),
             disarmed: true,
+            ..Self::default()
+        }
+    }
+
+    /// Empties `hand` without applying the `-1` slot `fight::disarmed` stat multipliers
+    /// (`0x4E9900(slot)` for explicit hand slots 12/13: melee disarming at `0x4EA7D0` and
+    /// limb-severing at `0x550610`/`0x550655`).
+    pub(super) fn empty_hand(hand: Hand) -> Self {
+        Self {
+            away: vec![hand],
+            disarmed: false,
+            ..Self::default()
+        }
+    }
+
+    /// Moves the right-hand weapon (slot 13) into the empty left hand (slot 12) for AI state 13
+    /// sub-state 4 weapon recovery (`0x531D23`; docs/re/ai.md, "The writers of bit 0").
+    pub(crate) fn move_right_to_left(item: u32, values: Option<fight::ItemValues>) -> Self {
+        Self {
+            away: vec![Hand::Right],
+            takes: vec![(item, Hand::Left, values)],
+            disarmed: false,
             ..Self::default()
         }
     }
@@ -639,7 +667,8 @@ impl Rearms {
 /// takes off what it wears of the slot 1, else the slot 0 (the armour, the helmet; #2816), from
 /// its neck's bone ([`disarm_worn`]).
 pub(crate) fn disarm(world: &mut bevy::prelude::World, entity: Entity) {
-    if world.get::<crate::followers::Follower>(entity).is_some()
+    if world.get::<crate::hero::Body>(entity).is_some()
+        || world.get::<crate::followers::Follower>(entity).is_some()
         || world.get::<RisesAgain>(entity).is_some()
     {
         return;
@@ -657,26 +686,33 @@ pub(crate) fn disarm(world: &mut bevy::prelude::World, entity: Entity) {
         disarm_worn(world, entity);
         return;
     };
-    throw_held(world, entity, (held, values));
+    let _ = throw_held(world, entity, (held, values), true);
 }
 
-/// Throws down what `entity`'s hand of the equipment's slot `slot` holds, as its disarming does
-/// ([`disarm`]): a skeleton warrior's item of the arm it loses as it changes its type (`0x550580`
-/// calling `0x4E9900` with the slot, `undead::change`, #3402); nothing where that hand holds
-/// none.
-pub(crate) fn throw_hand(world: &mut bevy::prelude::World, entity: Entity, slot: u8) {
-    let Some(hand) = Hand::of_slot(slot) else {
-        return;
-    };
+/// Throws down what `entity`'s hand of the equipment's slot `slot` holds (`0x4E9900(slot)` for
+/// melee disarming at `0x4EA7D0` and limb-severing at `0x550580`; docs/re/fight.md, "The
+/// disarming"): refuses heroes, player followers, and [`RisesAgain`] creatures, skips the `-1`
+/// branch's `fight::disarmed` stat multipliers, and returns the spawned ground item entity when an
+/// item was thrown.
+pub(crate) fn throw_hand(
+    world: &mut bevy::prelude::World,
+    entity: Entity,
+    slot: u8,
+) -> Option<Entity> {
+    if world.get::<crate::hero::Body>(entity).is_some()
+        || world.get::<crate::followers::Follower>(entity).is_some()
+        || world.get::<RisesAgain>(entity).is_some()
+    {
+        return None;
+    }
+    let hand = Hand::of_slot(slot)?;
     let held = world.get::<Arms>(entity).and_then(|arms| {
         arms.holding
             .iter()
             .find(|(held, _)| held.hand == hand)
             .map(|&(held, values)| (held, values))
-    });
-    if let Some(held) = held {
-        throw_held(world, entity, held);
-    }
+    })?;
+    throw_held(world, entity, held, false)
 }
 
 /// What a creature holds in its hands and wears, each item with its values, those it is to take
@@ -768,12 +804,14 @@ impl KeptItems {
     }
 }
 
-/// Throws down the item `held` with its values from `entity`'s hand ([`disarm`]).
+/// Throws down the item `held` with its values from `entity`'s hand ([`disarm`], [`throw_hand`]).
+/// Applies `fight::disarmed`'s `-1` stat multipliers only when `apply_penalty` is true.
 pub(super) fn throw_held(
     world: &mut bevy::prelude::World,
     entity: Entity,
     (held, values): (InHand, Option<fight::ItemValues>),
-) {
+    apply_penalty: bool,
+) -> Option<Entity> {
     let level = world.get::<ai::Mind>(entity).map_or(1, |mind| mind.level);
     let floor = world
         .get::<crowd::InTheWay>(entity)
@@ -787,23 +825,28 @@ pub(super) fn throw_held(
         world
             .get::<GlobalTransform>(entity)
             .map(GlobalTransform::translation)
-    });
-    let Some(at) = at else {
-        return;
-    };
+    })?;
     bevy::log::debug!("npcs: {entity} is disarmed of {}", held.item);
     if world.get::<Dies>(entity).is_some() {
         unwield_hand(world, entity, held.hand);
-    } else {
+    } else if apply_penalty {
         world
             .entity_mut(entity)
             .insert(Rearms::disarm(Some(held.hand)));
+    } else {
+        world
+            .entity_mut(entity)
+            .insert(Rearms::empty_hand(held.hand));
     }
-    if let Err(error) = world.run_system_cached_with(
+    match world.run_system_cached_with(
         crate::drops::throw_disarmed,
         ((held.item, level, values), (at, floor)),
     ) {
-        bevy::log::warn!("npcs: {entity}'s weapon is not thrown down: {error}");
+        Ok(item) => item,
+        Err(error) => {
+            bevy::log::warn!("npcs: {entity}'s weapon is not thrown down: {error}");
+            None
+        }
     }
 }
 

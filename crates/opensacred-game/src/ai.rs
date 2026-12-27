@@ -2581,6 +2581,135 @@ fn names(
     }
 }
 
+/// Delayed event `0x214` / AI state 13 weapon recovery after melee disarming
+/// (`0x4EA7DD`–`0x4EA855`, `0x531D23`; docs/re/ai.md, "The writers of bit 0"): waits
+/// `minds::DISARM_RECOVERY_DELAY` (2 s), then either moves slot 13 into empty slot 12 (AI state
+/// 13 sub-state 4) or sets `+0x1F4` bit 0 and walks back to pick up `item` (sub-state 0).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DisarmRecovery {
+    /// Virtual seconds remaining before event `0x214` fires.
+    pub(crate) delay: f32,
+    /// Thrown ground item entity to recover if slot 13 is not moved into empty slot 12.
+    pub(crate) item: Entity,
+    /// Whether event `0x214` has fired and the creature is walking to recover `item`.
+    pub(crate) walking: bool,
+}
+
+impl DisarmRecovery {
+    /// Queues a 2,000 ms delayed `0x214` recovery event for `item` (`0x4EA7DD`–`0x4EA855`).
+    pub(crate) fn pending(item: Entity) -> Self {
+        Self {
+            delay: minds::DISARM_RECOVERY_DELAY,
+            item,
+            walking: false,
+        }
+    }
+}
+
+/// Marker held while a disarmed creature is actively walking in AI state 13 sub-state 0 to pick
+/// up its thrown weapon (`0x531D23`), keeping [`pursue`] from overwriting its walk.
+#[derive(Component)]
+pub(super) struct RecoveringWeapon;
+
+/// Advances delayed `0x214` weapon recovery (`0x531D23`; docs/re/ai.md, "The writers of bit 0"):
+/// after 2 s moves slot 13 to empty slot 12, or sets `+0x1F4` bit 0 and walks to pick up the
+/// thrown weapon, re-equipping it once within [`minds::DISARM_PICKUP_REACH`].
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
+fn recover_weapon(
+    mut commands: Commands,
+    time: Res<Time<Virtual>>,
+    tables: Option<Res<crate::drops::Tables>>,
+    mut creatures: Query<
+        (
+            Entity,
+            &mut DisarmRecovery,
+            &Transform,
+            &InTheWay,
+            &mut Mind,
+            &crate::npcs::Arms,
+            Option<&Walk>,
+        ),
+        Without<crate::npcs::Dies>,
+    >,
+    items: Query<(
+        &Transform,
+        &crate::drops::Lying,
+        Option<&crate::drops::Flying>,
+    )>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut recovery, at, way, mut mind, arms, walk) in &mut creatures {
+        if !recovery.walking {
+            recovery.delay -= dt;
+            if recovery.delay > 0.0 {
+                continue;
+            }
+            match minds::disarm_recovery(arms.left().is_some(), arms.right().is_some()) {
+                minds::DisarmRecovery::SwapRightToLeft => {
+                    if let Some((item, values)) = arms.right() {
+                        commands
+                            .entity(entity)
+                            .remove::<(DisarmRecovery, RecoveringWeapon)>()
+                            .insert(Rearms::move_right_to_left(item, values));
+                    } else {
+                        commands
+                            .entity(entity)
+                            .remove::<(DisarmRecovery, RecoveringWeapon)>();
+                    }
+                    continue;
+                }
+                minds::DisarmRecovery::RecoverDropped => {
+                    mind.thinks.wake_for_recovery();
+                    recovery.walking = true;
+                    commands.entity(entity).insert(RecoveringWeapon);
+                }
+            }
+        }
+        let Ok((item_at, lying, flying)) = items.get(recovery.item) else {
+            commands
+                .entity(entity)
+                .remove::<(DisarmRecovery, RecoveringWeapon)>();
+            continue;
+        };
+        let distance = (item_at.translation - at.translation).xz().length();
+        if flying.is_none() && distance <= minds::DISARM_PICKUP_REACH {
+            let values = lying
+                .dropped
+                .values
+                .or_else(|| tables.as_deref().map(|t| t.values(&lying.dropped)));
+            let rearm = tables
+                .as_deref()
+                .and_then(|tables| {
+                    let category = tables.category(lying.dropped.item);
+                    let kind = Some(tables.weapon_kind(lying.dropped.item));
+                    Rearms::equip_picked(
+                        lying.dropped.item,
+                        category,
+                        kind,
+                        values,
+                        (arms.left().is_some(), arms.right().is_some()),
+                    )
+                })
+                .unwrap_or_else(|| {
+                    let left = arms.right().is_some() && arms.left().is_none();
+                    Rearms::equip_hand(lying.dropped.item, left, values)
+                });
+            commands
+                .entity(entity)
+                .remove::<(Walk, DisarmRecovery, RecoveringWeapon)>()
+                .insert(rearm);
+            commands.entity(recovery.item).despawn();
+        } else if walk.is_none() {
+            commands
+                .entity(entity)
+                .insert(Walk::to(item_at.translation, way.level, mind.speed));
+        }
+    }
+}
+
 /// The struck creatures' answers to the tick's hits, in the order of the original's handler of a
 /// strike's event: the strikes at a group's members noted as they come ([`note_hits`]), the
 /// tail's turn on the attacker ([`turn_on_attackers`], `0x535A72`–`0x535C45`), a swooping flyer's
@@ -2616,6 +2745,7 @@ impl Plugin for AiPlugin {
                     .in_set(Step::Crowd)
                     .run_if(crate::frame::ticked),
             )
+            .add_systems(Update, recover_weapon.in_set(Step::Crowd).before(think))
             .add_systems(Update, struck_answers().in_set(Step::Crowd).before(think))
             .add_message::<SwoopPassed>()
             .add_message::<Push>()
