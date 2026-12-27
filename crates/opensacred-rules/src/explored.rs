@@ -338,22 +338,42 @@ impl Sectors {
     /// one entered, its row from 1 and its column from 0 below 100, and the bits of its entered
     /// neighbours in [`NEIGHBOURS`]' order.
     pub fn frontier(&self) -> Vec<((u16, u16), u8)> {
+        self.frontier_filtered(|_| false, |_| true)
+    }
+
+    /// The frontier of the land walked (`0x6331D0`, `0x6333F0`), filtered by the world's sectors:
+    /// dungeon sectors (`dungeon`, `0x622E20`, `0x6332A2`–`0x6332A9`) do not contribute to the
+    /// frontier, and non-existent neighbour sectors (`!exists`, `0x633367`–`0x63338A`) are
+    /// omitted.
+    pub fn frontier_filtered(
+        &self,
+        dungeon: impl Fn((u16, u16)) -> bool,
+        exists: impl Fn((u16, u16)) -> bool,
+    ) -> Vec<((u16, u16), u8)> {
         let mut sectors = std::collections::BTreeSet::new();
         for &(x, y) in &self.entered {
+            if dungeon((x, y)) {
+                continue;
+            }
             for (dx, dy) in NEIGHBOURS {
                 let (nx, ny) = (i32::from(x) + dx, i32::from(y) + dy);
                 if (0..GRID).contains(&nx) && (1..GRID).contains(&ny) {
-                    sectors.insert((nx, ny));
+                    let (Ok(nx), Ok(ny)) = (u16::try_from(nx), u16::try_from(ny)) else {
+                        continue;
+                    };
+                    if exists((nx, ny)) {
+                        sectors.insert((nx, ny));
+                    }
                 }
             }
         }
         sectors
             .into_iter()
-            .filter_map(|(x, y)| {
-                let sector = (u16::try_from(x).ok()?, u16::try_from(y).ok()?);
+            .filter_map(|sector @ (x, y)| {
                 if self.entered(sector) {
                     return None;
                 }
+                let (x, y) = (i32::from(x), i32::from(y));
                 let bits = NEIGHBOURS
                     .iter()
                     .enumerate()
@@ -362,7 +382,7 @@ impl Sectors {
                         u16::try_from(nx)
                             .ok()
                             .zip(u16::try_from(ny).ok())
-                            .is_some_and(|neighbour| self.entered(neighbour))
+                            .is_some_and(|neighbour| !dungeon(neighbour) && self.entered(neighbour))
                     })
                     .fold(0_u8, |bits, (k, _)| bits | 1 << k);
                 Some((sector, bits))
@@ -415,6 +435,47 @@ mod tests {
         let frontier = sectors.frontier();
         assert!(!frontier.iter().any(|(sector, _)| *sector == (51, 39)));
         assert!(frontier.contains(&((51, 40), 1 | 1 << 1)));
+    }
+
+    #[test]
+    fn frontier_filtered_skips_dungeon_sectors_and_missing_neighbours() {
+        let mut sectors = Sectors::default();
+        // Entering a dungeon sector emits no frontier entries.
+        sectors.enter((40, 2));
+        assert!(
+            sectors
+                .frontier_filtered(|s| s == (40, 2), |_| true)
+                .is_empty()
+        );
+
+        // Entering an overworld sector emits frontier entries only for existing neighbours, and
+        // an adjacent entered dungeon sector contributes no bit to shared neighbours.
+        sectors.enter((50, 39));
+        sectors.enter((52, 39));
+        let is_dungeon = |s| s == (40, 2) || s == (52, 39);
+        let exists = |s| s != (49, 39);
+        let frontier = sectors.frontier_filtered(is_dungeon, exists);
+        assert!(!frontier.iter().any(|(s, _)| *s == (49, 39)));
+        assert!(!frontier.iter().any(|(s, _)| s.0 == 40 || s.0 == 41));
+        assert_eq!(
+            frontier.iter().find(|(s, _)| *s == (51, 39)).copied(),
+            Some(((51, 39), 1 << 3)),
+            "only the overworld neighbour (50, 39), not dungeon (52, 39), sets a bit on (51, 39)"
+        );
+
+        // Grid boundaries: row 0 and columns/rows >= 100 are excluded even when `exists` is true.
+        let mut edge = Sectors::default();
+        edge.enter((0, 1));
+        edge.enter((99, 99));
+        let edge_frontier = edge.frontier_filtered(|_| false, |_| true);
+        assert!(
+            edge_frontier
+                .iter()
+                .all(|&((x, y), _)| x < 100 && (1..100).contains(&y)),
+            "{edge_frontier:?}"
+        );
+        assert!(!edge_frontier.iter().any(|(s, _)| s.1 == 0));
+        assert!(!edge_frontier.iter().any(|(s, _)| s.0 >= 100 || s.1 >= 100));
     }
 
     #[test]

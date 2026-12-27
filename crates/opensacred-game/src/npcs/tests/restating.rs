@@ -697,3 +697,68 @@ fn state_level_clears_fled_remakes_hostile_boss_items_and_honours_rank_big_and_m
     state_level(app.world_mut(), away, 80);
     assert_eq!(app.world().get::<fight::Health>(away).unwrap().level, 50);
 }
+
+#[test]
+fn raised_level_clamps_grade_to_most_level() {
+    let mut world = bevy::prelude::World::new();
+    world.insert_resource(bare_npcs());
+    let entity = world
+        .spawn((
+            ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 140.0],
+                (76, 2),
+            ),
+            fight::Health {
+                current: 50,
+                most: 100,
+                level: 1,
+            },
+            fight::Combat(opensacred_rules::fight::Combat {
+                attack: 10.0,
+                defence: 10.0,
+                damage: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+                resistance: [0.0; 4],
+                damping: [0; 4],
+                speed: 100.0,
+                pace: 100.0,
+                multipliers: [1.0; 4],
+                resistance_factors: [1.0; 4],
+                spells: [1.0; 4],
+                cast: opensacred_rules::fight::CAST_SPEED,
+                attributes: [0.0; 6],
+                attribute_blue: 0,
+                attack_factor: 1.0,
+                defence_factor: 1.0,
+                attack_base: 10.0,
+                defence_base: 10.0,
+            }),
+            Arms {
+                base: fight::Base::default(),
+                plain: false,
+                model: String::new(),
+                holding: Vec::new(),
+                worn: Vec::new(),
+                mounted: false,
+            },
+            Npc::for_test(),
+        ))
+        .id();
+
+    raised_level(&mut world, entity, 300);
+    assert_eq!(
+        world.get::<fight::Health>(entity).unwrap().level,
+        opensacred_rules::fight::MOST_LEVEL
+    );
+    assert_eq!(
+        world.get::<ai::Mind>(entity).unwrap().level,
+        opensacred_rules::fight::MOST_LEVEL
+    );
+
+    raised_level(&mut world, entity, 20);
+    assert_eq!(world.get::<fight::Health>(entity).unwrap().level, 20);
+    assert_eq!(world.get::<ai::Mind>(entity).unwrap().level, 20);
+}

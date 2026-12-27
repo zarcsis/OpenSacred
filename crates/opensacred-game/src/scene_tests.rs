@@ -371,6 +371,8 @@ fn spawn_scene(
             &assets,
             &mut meshes,
             &mut materials,
+            2,
+            None,
         );
     }
     if let Some(statics) = scene.statics.take() {

@@ -271,11 +271,10 @@ pub(crate) fn summonings_again(world: &mut World, summonings: Vec<SavedSummoning
     }
 }
 
+use opensacred_rules::fight::MOST_LEVEL;
 /// How long a summoning takes to make its creature: its phase, at 2 a second, passing 3.0
 /// (`0x769C60`).
 const SUMMONS: f32 = 1.5;
-/// The highest level that a summoning gives (`0x564D60`).
-const MOST_LEVEL: u32 = 250;
 /// The side a hiring gives a follower of the animals' side 6 or hostile to its master, a friend
 /// of the heroes' (`0x54CF70`).
 pub(crate) const HIRED_SIDE: u8 = 3;
@@ -887,9 +886,9 @@ fn raise_dead(world: &mut World, master: Entity, corpse: Entity, level: u32, sec
 /// The corpse itself rises as `master`'s follower (`sdk_HIRE(target, 0, 1)` at `0x5110E1`): its
 /// mind and place in the way back from what it kept aside, out of its fight, its mark cleared to
 /// its `0xF000` bits (`opensacred_rules::minds::Mind::raised`); its level set to `level` clamped
-/// to `1..=MOST_LEVEL`, a boss common, a champion still one, its type's arms, items and look its
-/// own still (`npcs::raised_level`); hired with no entry in the column, of the flags' bit
-/// `0x2000000`, and the effect 29 for `seconds` where given.
+/// to `1..=opensacred_rules::fight::MOST_LEVEL`, a boss common, a champion still one, its type's
+/// arms, items and look its own still (`npcs::raised_level`); hired with no entry in the column,
+/// of the flags' bit `0x2000000`, and the effect 29 for `seconds` where given.
 fn stand_up(
     world: &mut World,
     (master, corpse): (Entity, Entity),

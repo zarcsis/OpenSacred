@@ -140,8 +140,9 @@ pub const BOSS_TAG: u32 = 1000;
 /// The type whose level the level's setter holds at 300 wherever it stands (`0x565473`).
 pub(super) const AT_MOST_300: u32 = 701;
 
-/// The highest level the level's setter leaves a horse (`0x56550C`).
-pub(super) const HORSES_MOST: u32 = 250;
+/// The highest level the level's setter leaves a horse or a raised/summoned creature
+/// (`0x5654EB`–`0x56551F`).
+pub const MOST_LEVEL: u32 = 250;
 
 /// The level that the level's setter (`0x564D60`, docs/re/spawning.md, "The level's setter")
 /// leaves a creature of type `creature`, a horse or not, set to `level` without its scaling, as
@@ -160,7 +161,7 @@ pub fn held_level(
     rules: &Rules,
 ) -> u32 {
     if horse {
-        return level.min(HORSES_MOST);
+        return level.min(MOST_LEVEL);
     }
     level.max(1).min(most_level(values, creature, rules))
 }

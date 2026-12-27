@@ -479,7 +479,7 @@ pub(crate) fn raised_level(world: &mut bevy::prelude::World, entity: Entity, gra
             }
         }
         let regenerates = relevel(
-            grade,
+            grade.min(opensacred_rules::fight::MOST_LEVEL),
             rank,
             (&mut *mind, &mut *health, &mut *combat, &mut *npc),
             arms,
