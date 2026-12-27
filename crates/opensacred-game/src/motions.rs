@@ -233,12 +233,25 @@ pub fn own_idle(kind: u32, class: u8) -> Option<OwnIdle> {
     }
 }
 
-/// The fight stance's slot of the hero of the type `kind` holding `class` by its own cases
-/// (#3892): the Vampiress by day (6) bare-handed the slot 15, `VMPD_FIDLE_1H`, not 14.
-pub fn own_stance(kind: u32, class: u8) -> Option<u16> {
-    // Not followed (#6768): 0x5467A0 redirects Wood Elf (type 5) holding crossbow (class 12) from
-    // stance (action 3) to standing (action 0).
-    (kind == 6 && class == 0).then_some(15)
+/// What a hero takes for its fight stance by its own cases (`0x5467A0` from `0x546971`;
+/// docs/re/motions.md, "The heroes' own cases").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnStance {
+    /// The clip of this slot in place of the class's stance slot.
+    Slot(u16),
+    /// Redirects stance (action 3) to standing (action 0), so no separate stance clip plays.
+    Stand,
+}
+
+/// The fight stance's own case for the hero of the type `kind` holding `class` (`0x5467A0` from
+/// `0x546971`): the Vampiress by day (6) bare-handed plays slot 15 (`VMPD_FIDLE_1H`), not 14; the
+/// Wood Elf (5) holding a crossbow (class 12) redirects stance (action 3) to standing (action 0).
+pub fn own_stance(kind: u32, class: u8) -> Option<OwnStance> {
+    match (kind, class) {
+        (6, 0) => Some(OwnStance::Slot(15)),
+        (5, 12) => Some(OwnStance::Stand),
+        _ => None,
+    }
 }
 
 /// The slot a creature plays for `action` holding `class`, of a model that has the slots `has`,
@@ -358,37 +371,10 @@ impl Slots {
         slots.iter().find_map(|&slot| self.slot(slot))
     }
 
-    /// The attack's own clips for `class`, the slots 79 + 5 · class to 4 more where the model has
-    /// them (`0x5467A0`, the action 4; class 13's its own 241 alone, #2820, class 14 taking 12's;
-    /// docs/re/motions.md).
-    fn own_attacks(&self, class: u8) -> Vec<String> {
-        let of = |first: u16, count: u16| {
-            (first..first + count)
-                .filter_map(|slot| self.slot(slot).map(str::to_owned))
-                .collect::<Vec<_>>()
-        };
-        match class {
-            13 => of(Self::attack_slot(13), 1),
-            _ => of(Self::attack_slot(class), 5),
-        }
-    }
-
-    /// An NPC's attack's clips for `class` ([`Attacks`]): its class's own, whose slot the
-    /// original names whether its model has it or not (`0x5467A0`'s action 4 for an NPC); where
-    /// the model has none of them, the clip of the first of the slots 89, 84 and 79 that it has,
-    /// which the models' clip getter gives in the slot's place (`0x4118B0`,
-    /// `opensacred_rules::minds::stand_ins`; docs/re/motions.md, "Where the model lacks the
-    /// slot", #3314), none where it has none of them either: a grave's skeleton warrior holding
-    /// a dagger swings its slot 84's clip.
-    pub fn attacks(&self, class: u8) -> Attacks {
-        let clips = self.own_attacks(class);
-        if !clips.is_empty() {
-            return Attacks {
-                clips,
-                stand_in: false,
-            };
-        }
-        let clips = opensacred_rules::minds::stand_ins(Self::attack_slot(class))
+    /// The first stand-in clip of `minds::stand_ins(first)` (`0x4118B0`), marked `stand_in: true`,
+    /// or empty when the model lacks all stand-ins (or `first` is outside 79..=153).
+    fn stand_in_attacks(&self, first: u16) -> Attacks {
+        let clips = opensacred_rules::minds::stand_ins(first)
             .iter()
             .find_map(|&slot| self.slot(slot))
             .map(|name| vec![name.to_owned()])
@@ -399,20 +385,43 @@ impl Slots {
         }
     }
 
+    /// An NPC's attack clip for `class` ([`Attacks`]): only the class's single first slot
+    /// (`0x5467A0`'s action 4, `0x956F80[class]`), never scanning `first + 1..first + 4`; where
+    /// the model lacks that slot, the first of 89, 84 and 79 that it fills (`0x4118B0`,
+    /// `opensacred_rules::minds::stand_ins`; docs/re/motions.md, "Where the model lacks the
+    /// slot", #3314), none where it has none of them either.
+    pub fn attacks(&self, class: u8) -> Attacks {
+        let first = Self::attack_slot(class);
+        if first != 0
+            && let Some(name) = self.slot(first)
+        {
+            return Attacks {
+                clips: vec![name.to_owned()],
+                stand_in: false,
+            };
+        }
+        self.stand_in_attacks(first)
+    }
+
     /// The hero's attack's clips for `class`, the first first (`0x5467A0`'s heroes' case of the
-    /// action 4, docs/re/motions.md, "The heroes' own cases"; #3893): the slots that its model
-    /// fills one after another from its class's first, at most five (one of the class 13); where
-    /// it fills not the first, the stand-in that the models' clip getter gives in its place, as
-    /// an NPC's ([`Slots::attacks`]), timed as its is by the motions' record 0 ([`LACKING`],
-    /// #3921), none where it has none either. No class 0's.
+    /// action 4; docs/re/motions.md, "The heroes' own cases"; #3893): the slots that its model
+    /// fills one after another from its class's first, at most five (including 241 and 242 for
+    /// class 13); where it fills not the first, the stand-in that the models' clip getter gives
+    /// in its place (`0x4118B0`), timed by the motions' record 0 ([`LACKING`], #3921), none where
+    /// it has none either. No class 0's.
     pub fn hero_attacks(&self, class: u8) -> Attacks {
         let first = Self::attack_slot(class);
-        let most = if class == 13 { 1 } else { 5 };
-        let own: Vec<String> = (first..first + most)
+        if first == 0 {
+            return Attacks {
+                clips: Vec::new(),
+                stand_in: true,
+            };
+        }
+        let own: Vec<String> = (first..first + 5)
             .map_while(|slot| self.slot(slot).map(str::to_owned))
             .collect();
         if own.is_empty() {
-            self.attacks(class)
+            self.stand_in_attacks(first)
         } else {
             Attacks {
                 clips: own,
@@ -422,24 +431,26 @@ impl Slots {
     }
 
     /// The attack's first slot for `class` (`0x5467A0`'s action 4, the table `0x956E40`): 79 + 5 ·
-    /// class, 241 for class 13, class 14 taking 12's.
+    /// class for 0..=12, 241 for class 13, 139 for class 14, and 0 for classes 15 and above.
     pub fn attack_slot(class: u8) -> u16 {
         match class {
+            0..=12 => 79 + 5 * u16::from(class),
             13 => 241,
             14 => 79 + 5 * 12,
-            _ => 79 + 5 * u16::from(class.min(12)),
+            _ => 0,
         }
     }
 
     /// The defending slot of a model of these slots for `class` (`0x5467A0`'s action 5): 53 +
-    /// class, 239 for class 13, class 14 taking 12's; none where the model lacks it, where the
-    /// original's falls back on a standing slot and so does not parry (`0x4E4F26`–`0x4E4F4E`,
-    /// #2487).
+    /// class for 0..=12, 239 for class 13, 65 for class 14, and none for classes 15 and above or
+    /// where the model lacks it, where the original's falls back on a standing slot
+    /// (`0x4E4F26`–`0x4E4F4E`, #2487).
     pub fn defend_slot(&self, class: u8) -> Option<u16> {
         let slot = match class {
+            0..=12 => 53 + u16::from(class),
             13 => 239,
             14 => 53 + 12,
-            _ => 53 + u16::from(class.min(12)),
+            _ => return None,
         };
         self.slot(slot).map(|_| slot)
     }
@@ -584,7 +595,7 @@ mod tests {
             assert_eq!(own_stance(6, class), None);
         }
         assert_eq!(own_idle(6, 0), None);
-        assert_eq!(own_stance(6, 0), Some(15));
+        assert_eq!(own_stance(6, 0), Some(OwnStance::Slot(15)));
         assert_eq!(own_idle(7, 1), None);
         assert_eq!(own_stance(7, 0), None);
         // The others none.
@@ -737,7 +748,11 @@ mod tests {
             (114, "BOW_A"),
         ]);
         assert_eq!(skeleton.attacks(0), own(&["BH_A"]));
-        assert_eq!(skeleton.attacks(1), own(&["1H_A", "1H_B"]));
+        // Non-hero NPCs play only the class's first slot (84), never scanning 85 (`0x5467A0`).
+        assert_eq!(skeleton.attacks(1), own(&["1H_A"]));
+        // Lacking the first slot (89) while filling 90 still takes the stand-in (84), not 90.
+        let gap = Slots::of([(84, "1H_A"), (90, "2H_B")]);
+        assert_eq!(gap.attacks(2), stand_in(&["1H_A"]));
         // The dagger's 104 lacking: the slot 84's, as the getter gives it, not 89, not 79.
         assert_eq!(skeleton.attacks(5), stand_in(&["1H_A"]));
         // 89 before 84 and 79; 79 last.
@@ -746,11 +761,25 @@ mod tests {
         assert_eq!(Slots::of([(79, "BH_A")]).attacks(5), stand_in(&["BH_A"]));
         assert_eq!(Slots::default().attacks(5), stand_in(&[]));
         // Class 13's attack is its own 241 alone, not class 12's, with no stand-in; 14 takes 12's.
-        let gunner = Slots::of([(79, "BH_A"), (139, "XBOW_A"), (140, "XBOW_B"), (241, "GUN")]);
-        assert_eq!(gunner.attacks(13), own(&["GUN"]));
-        assert_eq!(gunner.attacks(12), own(&["XBOW_A", "XBOW_B"]));
-        assert_eq!(gunner.attacks(14), own(&["XBOW_A", "XBOW_B"]));
+        let gunner = Slots::of([
+            (1, "IDLE"),
+            (65, "DEF_12"),
+            (79, "BH_A"),
+            (139, "XBOW_A"),
+            (140, "XBOW_B"),
+            (241, "GUN_A"),
+            (242, "GUN_B"),
+        ]);
+        assert_eq!(gunner.attacks(13), own(&["GUN_A"]));
+        assert_eq!(gunner.attacks(12), own(&["XBOW_A"]));
+        assert_eq!(gunner.attacks(14), own(&["XBOW_A"]));
         assert_eq!(Slots::of([(79, "BH_A")]).attacks(13), stand_in(&[]));
+        // Classes >= 15 return 0 / None and never scan standing slots 1..=4 (`0x956E40`).
+        assert_eq!(Slots::attack_slot(15), 0);
+        assert_eq!(Slots::attack_slot(200), 0);
+        assert_eq!(gunner.defend_slot(15), None);
+        assert_eq!(gunner.attacks(15), stand_in(&[]));
+        assert_eq!(gunner.hero_attacks(15), stand_in(&[]));
     }
 
     #[test]
@@ -768,6 +797,24 @@ mod tests {
         assert_eq!(clips(1), ["1H_A"]);
         assert_eq!(clips(2), ["2H_A"]);
         assert!(!hero.hero_attacks(2).stand_in);
+        // Hero pistol attacks (class 13) include slot 242 alongside 241.
+        let pistol = Slots::of([(241, "PIST_A"), (242, "PIST_B")]);
+        assert_eq!(
+            pistol.hero_attacks(13),
+            Attacks {
+                clips: vec!["PIST_A".to_owned(), "PIST_B".to_owned()],
+                stand_in: false,
+            }
+        );
+        // Lacking the class's first slot (89) while filling 90 uses stand-in 84 with stand_in=true.
+        let gap = Slots::of([(84, "1H_A"), (90, "2H_B")]);
+        assert_eq!(
+            gap.hero_attacks(2),
+            Attacks {
+                clips: vec!["1H_A".to_owned()],
+                stand_in: true,
+            }
+        );
         // Its class's first not filled, the stand-in, the first of 89, 84 and 79, not class 0's.
         assert_eq!(clips(5), ["2H_A"]);
         // A stand-in, timed by the motions' record 0 (#3921).
@@ -775,6 +822,10 @@ mod tests {
         let bare = Slots::of([(79, "BH_A"), (80, "BH_B")]);
         assert_eq!(bare.hero_attacks(5).clips, ["BH_A"]);
         assert!(Slots::default().hero_attacks(5).clips.is_empty());
+        // Wood Elf (type 5) with crossbow (class 12) redirects stance to standing (`0x5467A0`).
+        assert_eq!(own_stance(5, 12), Some(OwnStance::Stand));
+        assert_eq!(own_stance(6, 0), Some(OwnStance::Slot(15)));
+        assert_eq!(own_stance(1, 12), None);
     }
 
     #[test]

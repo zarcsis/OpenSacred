@@ -897,10 +897,16 @@ pub fn clips_of(
     // `0x546971`, #3891, #3892): the Gladiator's stance with the class 2, the Vampiress's day's
     // idle with the classes 1 and 2 and her bare hands' stance.
     if let Some(slots) = slots.as_ref() {
-        if let Some(slot) = motions::own_stance(kind, class)
-            && let Some(name) = slots.slot(slot)
-        {
-            stance = Some(name.to_owned());
+        match motions::own_stance(kind, class) {
+            Some(motions::OwnStance::Slot(slot)) => {
+                if let Some(name) = slots.slot(slot) {
+                    stance = Some(name.to_owned());
+                }
+            }
+            Some(motions::OwnStance::Stand) => {
+                stance = None;
+            }
+            None => {}
         }
         match motions::own_idle(kind, class) {
             Some(motions::OwnIdle::Stance) => {

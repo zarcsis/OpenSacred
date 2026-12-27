@@ -4420,7 +4420,7 @@ impl Mind {
         if near || !sight.levels_meet {
             return Pursues::Refused;
         }
-        Pursues::Strikes(Some(rng.below(5)))
+        Pursues::Strikes(true)
     }
 
     /// What a creature that fights the hero does next, by what it sees (`0x4E0300`): farther
@@ -4592,7 +4592,7 @@ impl Mind {
                         self.deciding = true;
                         return Some(Pursues::Refused);
                     }
-                    return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
+                    return Some(Pursues::Strikes(!striking));
                 }
                 self.comes = self.comes.wrapping_add(1);
                 self.mirrors = self.mirrors.wrapping_add(1);
@@ -4616,7 +4616,7 @@ impl Mind {
             } else if d < lo && !heroes {
                 self.mirrored(here, hero)
             } else {
-                Pursues::Strikes((!striking).then(|| rng.below(5)))
+                Pursues::Strikes(!striking)
             });
         }
         // Stopped after its step back, still in the sub-state 2 (`0x4E43C5`), it decides nothing
@@ -4630,7 +4630,7 @@ impl Mind {
                 self.deciding = true;
                 return Some(Pursues::Refused);
             }
-            return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
+            return Some(Pursues::Strikes(!striking));
         }
         // Where [`Self::decides_first`] did not ask them, a decision of the sub-state 6 flips its
         // dodge's bit and may dodge (`0x4E0C93`–`0x4E0EF4`, #4423), and a wounded one may flee.
@@ -4669,11 +4669,11 @@ impl Mind {
             Some(walk) if walk.comes_on && levels_meet && heroes && d.round() < lo => {
                 Some(Pursues::Pushes {
                     to: push_off(here, hero, reach),
-                    choice: (!striking).then(|| rng.below(5)),
+                    starts: !striking,
                 })
             }
             Some(walk) if walk.comes_on && levels_meet && (lo..=hi).contains(&d.round()) => {
-                Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
+                Some(Pursues::Strikes(!striking))
             }
             // Coming on, it follows the hero as it moves; any other walk it ends first (#387).
             Some(walk) if walk.comes_on && (walk.target - hero).length() > BAND => {
@@ -4691,9 +4691,7 @@ impl Mind {
                 runs: walk.runs,
                 within,
             }),
-            Some(_) if stepped && d.round() >= lo => {
-                Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
-            }
+            Some(_) if stepped && d.round() >= lo => Some(Pursues::Strikes(!striking)),
             Some(_) if stepped => Some(self.mirrored(here, hero)),
             // Any other walk runs on, of its sub-state 6 or its flight, and it decides after its
             // end ([`Self::walk_goes_on`], #4361); a come-on's end leaves it in the sub-state 2.
@@ -4714,7 +4712,7 @@ impl Mind {
                 self.stepped = true;
                 Some(Pursues::StepsBack(step_off(here, hero, reach, rng)))
             }
-            None => Some(Pursues::Strikes((!striking).then(|| rng.below(5)))),
+            None => Some(Pursues::Strikes(!striking)),
         }
     }
 
@@ -4988,7 +4986,7 @@ impl Mind {
                 .then(|| dryads_far_art(rng))
                 .flatten();
             if (SHOOTS.0..=SHOOTS.1).contains(&d) {
-                return Some(self.shoot(rng));
+                return Some(self.shoot());
             }
             if let Some(art) = art {
                 // Its art's end leaves it idle, as a shot's does.
@@ -5007,7 +5005,7 @@ impl Mind {
         // target stands, with no give-up, no rider's test and no move (`0x4DC5FC`–`0x4DC627`,
         // #4403); a target of no object, the original's other case, no creature of the game takes.
         if self.class == HEROES_CLASS {
-            return Some(self.shoot(rng));
+            return Some(self.shoot());
         }
         if d > GIVES_UP {
             self.leaves_fight();
@@ -5016,7 +5014,7 @@ impl Mind {
         // A rider shoots nearer than 800 at once, its shot cutting a walk, whatever its line: it
         // never backs off nor goes round (`0x4DC693`–`0x4DC698`, #4310).
         if self.rides && d < RIDER_SHOOTS {
-            return Some(self.shoot(rng));
+            return Some(self.shoot());
         }
         if d < KEEPS.0 && !self.fled && self.mirrors < BACKS_OFF {
             if walk.is_some() {
@@ -5056,7 +5054,7 @@ impl Mind {
                 within: GOES_ROUND_WITHIN,
             });
         }
-        Some(self.shoot(rng))
+        Some(self.shoot())
     }
 
     /// Whether its last pursuit made a decision at range, the state 8's sub-state 0
@@ -5077,14 +5075,13 @@ impl Mind {
             && d.floor() >= 2.0 * reach_f32(self.size(), hero_size).floor()
     }
 
-    /// A shot (the action 5, `0x4DCB80`): the choice of its attack's clip and the factor of its
-    /// speed by its chain; it decides again after it.
-    fn shoot(&mut self, rng: &mut impl Dice) -> Pursues {
+    /// A shot (the action 5, `0x4DCB80`): the factor of its speed by its chain; it decides again
+    /// after it (non-hero NPCs always take their single first attack slot, `0x5467A0`).
+    fn shoot(&mut self) -> Pursues {
         self.deciding = true;
         self.shot = true;
         self.mirrors = 0;
         Pursues::Shoots {
-            choice: rng.below(5),
             chain: self.shots.factor,
         }
     }
@@ -6037,16 +6034,16 @@ pub enum Pursues {
         runs: bool,
         backwards: bool,
     },
-    /// Of the heroes' class, moving nearer than its band to its target, it strikes at once by
-    /// the choice of its attack's clip, as [`Pursues::Strikes`] does, and sends its target an
-    /// order to walk to the point ([`push_off`], `0x4E4589`–`0x4E4672`, #4156).
-    Pushes { to: Spot, choice: Option<u32> },
+    /// Of the heroes' class, moving nearer than its band to its target, it strikes at once
+    /// (`starts` true unless already striking), as [`Pursues::Strikes`] does, and sends its target
+    /// an order to walk to the point ([`push_off`], `0x4E4589`–`0x4E4672`, #4156).
+    Pushes { to: Spot, starts: bool },
     /// Too far from home, it walks home and leaves the fight ([`Mind::leash`], which the caller
     /// asks).
     GoesBack,
-    /// In the band, turned to the hero, it strikes by the choice of its attack's clip (one of
-    /// five), unless it strikes already.
-    Strikes(Option<u32>),
+    /// In the band, turned to the hero, it starts its single attack clip (`true`), unless it
+    /// strikes already (`false`; `0x5467A0`).
+    Strikes(bool),
     /// A caster casts its spell of the variant at its target (#1852, [`Mind::cast`]); a heal or a
     /// shield ([`casts::on_a_friend`]) of a magician's type's choice on the friend of the least
     /// share of health or of the greatest ([`casts::by_share`]).
@@ -6126,9 +6123,9 @@ pub enum Pursues {
     /// At range, without a straight line to the hero, it goes round to the point, at a run or
     /// not, stopping within `within` of it.
     GoesRound { to: Spot, runs: bool, within: f32 },
-    /// At range, it stops, turns to the hero and shoots by the choice of its attack's clip (one
-    /// of five), at its attack speed times `chain`.
-    Shoots { choice: u32, chain: f32 },
+    /// At range, it stops, turns to the hero and shoots its single attack clip (`0x4DCB80`,
+    /// `0x5467A0`), at its attack speed times `chain`.
+    Shoots { chain: f32 },
     /// In melee, it walks to its place about the hero for a tick, at a run or not, stopping
     /// within `within` of it.
     TakesPlace { to: Spot, runs: bool, within: f32 },

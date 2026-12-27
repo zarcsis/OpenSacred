@@ -1056,7 +1056,7 @@ pub(super) fn pursue(
             }
             // In the band, turned to the hero (or by `mount_facing` while mounted, `0x4E50CC`),
             // it strikes, its walk to its place ended.
-            Pursues::Strikes(choice) | Pursues::Pushes { choice, .. } => {
+            Pursues::Strikes(starts) | Pursues::Pushes { starts, .. } => {
                 let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
                 transform.rotation = if ridden.is_some() || mind.rides {
                     let mount = ridden
@@ -1075,7 +1075,7 @@ pub(super) fn pursue(
                 } else {
                     crate::hero::facing(hero - here)
                 };
-                if let Some(choice) = choice {
+                if starts {
                     let chains = std::mem::take(&mut mind.chains);
                     // A parry (`opensacred_rules::minds::parry`, #2487), at a target that fights
                     // (the hero attacking, a creature fighting) along its walk's line: it plays
@@ -1109,7 +1109,7 @@ pub(super) fn pursue(
                     commands
                         .entity(entity)
                         .remove::<Walk>()
-                        .insert(Strikes::at(aimed, choice).opening(!chains));
+                        .insert(Strikes::at(aimed, 0).opening(!chains));
                 }
             }
             // Its strike refused by the attack's start, nearer than its band (#4582): turned to
@@ -1187,7 +1187,7 @@ pub(super) fn pursue(
             }
             // It stops where it stands, turns to the hero (or by `mount_facing` while mounted,
             // `0x4DCF82`), and shoots.
-            Pursues::Shoots { choice, chain } => {
+            Pursues::Shoots { chain } => {
                 let d = (hero - here).xz().length();
                 debug!("ai: {entity} shoots at {aimed} from {d:.0}, its chain {chain:.1}");
                 let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
@@ -1223,11 +1223,10 @@ pub(super) fn pursue(
                 // Its start writes its arrows' or bolts' count into its dodge's word
                 // (`0x4DD097`–`0x4DD367`).
                 mind.counts(fires.map_or(1, opensacred_rules::arts::Bolt::count));
-                commands.entity(entity).remove::<Walk>().insert(
-                    Strikes::shot(aimed, choice, chain)
-                        .bolts(bolt)
-                        .firing(fires),
-                );
+                commands
+                    .entity(entity)
+                    .remove::<Walk>()
+                    .insert(Strikes::shot(aimed, 0, chain).bolts(bolt).firing(fires));
             }
             // It stops where it stands and changes its weapons (`npcs::rearm`).
             Pursues::ToMelee(weapon) => {
@@ -1754,13 +1753,7 @@ pub(super) fn ranged_creature(mind: &Mind) -> bool {
 pub(super) fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
     matches!(
         pursued,
-        Some(
-            Pursues::Strikes(Some(_))
-                | Pursues::Pushes {
-                    choice: Some(_),
-                    ..
-                }
-        )
+        Some(Pursues::Strikes(true) | Pursues::Pushes { starts: true, .. })
     )
 }
 
