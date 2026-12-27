@@ -338,7 +338,7 @@ fn tint(
 /// into the backpack where it fits; with the cursor empty, the item onto the cursor; with an item,
 /// put where it fits, with its sound, or in place of the one item under it.
 fn click(
-    (shown, opened): (Res<Shown>, Res<Opened>),
+    (shown, opened, modals): (Res<Shown>, Res<Opened>, crate::inventory::Modals),
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, ui_scale): (Res<Pointer>, Res<UiScale>),
     windows: Query<&Window>,
@@ -346,7 +346,7 @@ fn click(
     tables: Option<Res<Tables>>,
     mut sounds: MessageWriter<sfx::Play>,
 ) {
-    if !showing(&shown, &opened) || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks() || !showing(&shown, &opened) || !buttons.just_pressed(MouseButton::Left) {
         return;
     }
     let Some(at) = on_grid(&pointer, &ui_scale, &windows) else {
@@ -407,13 +407,14 @@ fn click(
 /// `0x5DECC0` of the reference `0x11`), before the backpack's own press takes it onto the cursor;
 /// an item that fits nowhere stays.
 fn send_shifted(
-    (shown, opened): (Res<Shown>, Res<Opened>),
+    (shown, opened, modals): (Res<Shown>, Res<Opened>, crate::inventory::Modals),
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, ui_scale, page): (Res<Pointer>, Res<UiScale>, Res<crate::inventory::Page>),
     windows: Query<&Window>,
     (mut chest, mut pack): (ResMut<Chest>, ResMut<Pack>),
 ) {
-    if !showing(&shown, &opened)
+    if modals.blocks()
+        || !showing(&shown, &opened)
         || pack.held.is_some()
         || !buttons.just_pressed(MouseButton::Left)
         || !keys.pressed(crate::controls::Action::SendItem)
@@ -621,5 +622,72 @@ mod tests {
             app.world().get::<BackgroundColor>(cell).unwrap().0,
             Color::NONE
         );
+    }
+
+    #[test]
+    fn click_and_send_shifted_ignore_input_while_modal_blocks() {
+        // `#6792`: modal dialogs (such as `P` pause `BusyDlg`) block town-stash grid clicks and
+        // Shift+left backpack transfers.
+        let sample = |item: u32| Dropped {
+            kind: opensacred_rules::drops::Kind::Weapon,
+            item,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let run = |modal_busy: bool| {
+            let mut app = App::new();
+            let mut chest = Chest::default();
+            assert!(chest.grid.take(1, (1, 1)).is_some());
+            chest.items.push((1, sample(1712)));
+            let mut pack = Pack::default();
+            assert!(pack.take(sample(1713), (1, 1)));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::ShiftLeft);
+            app.insert_resource(Shown(true))
+                .insert_resource(Opened(Some(Entity::PLACEHOLDER)))
+                .insert_resource(crate::pause::Busy(modal_busy))
+                .insert_resource(chest)
+                .insert_resource(pack)
+                .insert_resource(buttons)
+                .insert_resource(keys)
+                .insert_resource(Pointer(Some(GRID + Vec2::splat(16.0))))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(crate::inventory::Page::default())
+                .add_message::<sfx::Play>()
+                .add_systems(Update, (click, send_shifted));
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            app.update();
+            let chest_after_grid = app.world().resource::<Chest>().items.len();
+
+            // Now move pointer onto backpack cell (0, 0) and Shift+left click again.
+            app.world_mut().resource_mut::<Pointer>().0 = Some(backpack::GRID + Vec2::splat(16.0));
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .reset(MouseButton::Left);
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            let pack_len = app.world().resource::<Pack>().items.len();
+            let held = app.world().resource::<Pack>().held.is_some();
+            let chest_len = app.world().resource::<Chest>().items.len();
+            (chest_after_grid, pack_len, held, chest_len)
+        };
+        // Blocked by modal: neither stash click nor Shift+left backpack transfer moves any item.
+        assert_eq!(run(true), (1, 1, false, 1));
+        // Unblocked: first click moves stash item -> pack (0 in chest), second moves pack(0,0) -> chest.
+        assert_eq!(run(false), (0, 1, false, 1));
     }
 }

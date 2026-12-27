@@ -2305,12 +2305,13 @@ fn fly(
                 && {
                     let pass = passes.of(the_hero);
                     let hero_level = body.level();
-                    // Terrain/triggers alone on the item's cell (`0x4EBCA0`); creatures on the
-                    // line stop it per the hero's step rules (`0x44F6C6`).
+                    // Terrain/triggers alone on the item's cell on its own layer (`0x4EBCA0`,
+                    // `+0x2C`); creatures on the line stop it per the hero's step rules
+                    // (`0x44F6C6`).
                     out_of_reach(
                         hero.translation.xz(),
                         transform.translation.xz(),
-                        |cell| pass.open(&heights, cell, hero_level),
+                        |cell| pass.open(&heights, cell, level),
                         |cell| {
                             heights
                                 .straight_level(cell, hero_level)
@@ -3792,5 +3793,77 @@ mod tests {
             .collect();
         // 5776 (removed dead rune) is skipped; 5767 keeps its saved Drop(1) index.
         assert_eq!(kept, vec![(5767, crate::names::Id::Drop(1))]);
+    }
+
+    #[test]
+    fn marked_landing_checks_open_cell_on_items_own_layer_not_hero_layer() {
+        // `0x4EBCA0` (#6790): marked landing tests the item's cell on its own layer (`+0x2C`),
+        // not on `hero_level`. When `(7, 5)` is occupied on `floor1` (`level`) yet open on ground
+        // (`hero_level == None`), the landing item is out of reach and moves to the hero on ground.
+        let mut heights = Heights::built_house();
+        let floor1 = heights
+            .on_floor((5, 5), 1)
+            .expect("built_house has floor 1 at (5, 5)");
+        heights.occupy((7, 5), Some(floor1));
+        assert!(!heights.walkable_on((7, 5), Some(floor1)));
+        assert!(heights.walkable_on((7, 5), None));
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(250),
+            ))
+            .insert_resource(heights)
+            .init_resource::<crate::buildings::Buildings>()
+            .add_systems(Update, fly);
+
+        let hero_at = iso::ground(8.5, 5.5);
+        app.world_mut()
+            .spawn((Transform::from_translation(hero_at), Body::standing()));
+
+        let land_at = iso::ground(7.5, 5.5);
+        let item = app
+            .world_mut()
+            .spawn((
+                Flying {
+                    flight: opensacred_rules::drops::Flight::to_point(
+                        [land_at.x, land_at.z],
+                        [land_at.x, land_at.z],
+                    ),
+                    level: Some(floor1),
+                    upright: false,
+                    marked: true,
+                },
+                Lying {
+                    dropped: Dropped {
+                        kind: Kind::Other,
+                        item: 1,
+                        level: 1,
+                        key: 0,
+                        quality: 0,
+                        amount: 1,
+                        values: None,
+                        named: None,
+                        socketed: Vec::new(),
+                        name_key: 0,
+                        script: None,
+                    },
+                    resting: false,
+                    level: Some(floor1),
+                },
+                Transform::from_translation(land_at),
+            ))
+            .id();
+
+        // Virtual time clamps each tick to 250 ms; five ticks cover the 0.9 s flight.
+        for _ in 0..5 {
+            app.update();
+        }
+
+        let lying = app.world().get::<Lying>(item).unwrap();
+        let transform = app.world().get::<Transform>(item).unwrap();
+        assert!(lying.resting);
+        assert_eq!(lying.level, None);
+        assert!((transform.translation - hero_at).length() < 1e-3);
     }
 }
