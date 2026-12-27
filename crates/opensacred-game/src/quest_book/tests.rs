@@ -933,3 +933,77 @@ fn model_reads_art_icon_height_from_ui_images() {
     assert_eq!(model_64.first - model_128.first, 3);
     assert!(model_128.text_pages >= model_64.text_pages);
 }
+
+#[test]
+fn foe_tip_displays_custom_name_over_creature_type() {
+    use opensacred_data::text::{message, sacred_hash};
+
+    let ftl = format!(
+        "{} = Goblin\n{} = Boss Custom\n",
+        message("76"),
+        message("BOSS_CUSTOM"),
+    );
+    let mut kills = crate::statistics::Kills::default();
+    kills.record(
+        crate::statistics::Foe {
+            creature: 76,
+            name: sacred_hash(b"BOSS_CUSTOM"),
+            level: 4,
+            health: 100,
+            ..Default::default()
+        },
+        (70, 30),
+    );
+    kills.record(
+        crate::statistics::Foe {
+            creature: 76,
+            name: 0,
+            level: 2,
+            health: 50,
+            ..Default::default()
+        },
+        (80, 20),
+    );
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .insert_resource(Book {
+            shown: true,
+            tab: TABS - 1,
+            ..Book::default()
+        })
+        .insert_resource(kills)
+        .insert_resource(Texts::of(&ftl))
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Pointer(None))
+        .add_systems(Update, foe_tip);
+    app.world_mut().spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    let tip_text = |app: &mut App| -> Vec<String> {
+        app.world_mut()
+            .query::<&TextSpan>()
+            .iter(app.world())
+            .map(|span| span.0.clone())
+            .collect()
+    };
+
+    // Row 0 is the latest kill (`name == 0`), which falls back to creature type 76 ("Goblin").
+    let at = |row: u8| {
+        Vec2::new(
+            (FOE_TIP_X[0] + FOE_TIP_X[1]) / 2.0,
+            LATEST_ROWS + STATS_ROW * f32::from(row) + (FOE_TIP_Y[0] + FOE_TIP_Y[1]) / 2.0,
+        )
+    };
+    app.insert_resource(Pointer(Some(at(0))));
+    app.update();
+    assert_eq!(tip_text(&mut app), ["Goblin"]);
+
+    // Row 1 has the same creature type (76) with a custom `sdk_REFKEY` name ("Boss Custom").
+    app.insert_resource(Pointer(Some(at(1))));
+    app.update();
+    assert_eq!(tip_text(&mut app), ["Boss Custom"]);
+}

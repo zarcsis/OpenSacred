@@ -2890,15 +2890,15 @@ fn foe_tip(
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (images, assets, texts): (Option<Res<UiImages>>, Res<AssetServer>, Option<Res<Texts>>),
     tips: Query<Entity, With<FoeTip>>,
-    mut shown: Local<Option<(usize, u32)>>,
+    mut shown: Local<Option<(usize, u32, u32)>>,
 ) {
-    let foes: Vec<u32> = kills
+    let foes: Vec<crate::statistics::Foe> = kills
         .as_deref()
         .filter(|_| book.shown && book.tab == TABS - 1)
-        .map(|kills| kills.latest().map(|foe| foe.creature).collect())
+        .map(|kills| kills.latest().copied().collect())
         .unwrap_or_default();
     let over = screen_point(&pointer, &ui_scale, &windows).and_then(|at| foe_under(at, foes.len()));
-    let current = over.and_then(|(row, _)| foes.get(row).map(|&creature| (row, creature)));
+    let current = over.and_then(|(row, _)| foes.get(row).map(|foe| (row, foe.creature, foe.name)));
     if current == *shown {
         return;
     }
@@ -2912,7 +2912,7 @@ fn foe_tip(
     let Some(name) = texts
         .as_deref()
         .zip(foes.get(row))
-        .and_then(|(texts, creature)| texts.named(&creature.to_string()))
+        .and_then(|(texts, foe)| foe.display_name(texts))
     else {
         return;
     };

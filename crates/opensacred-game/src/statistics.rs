@@ -215,9 +215,14 @@ impl Kills {
             .copied()
     }
 
-    /// The latest foes the tab lists, the newest first (`0x6DDCC0`, the records 15 down to 6).
+    /// The latest foes the tab lists, the newest first, stopping at the first empty record
+    /// (`0x6DDCC0`, `0x6DDF8D`, records 15 down to 6).
     pub(crate) fn latest(&self) -> impl Iterator<Item = &Foe> {
-        self.latest.iter().rev().take(LISTED)
+        self.latest
+            .iter()
+            .rev()
+            .take(LISTED)
+            .take_while(|foe| foe.creature != 0)
     }
 
     /// The types killed most that the tab lists, by their counts, the lower type first among
@@ -273,14 +278,13 @@ impl LevelRecord {
 }
 
 /// The game's history (the statistics object's records from `+0x32E4`, one a level from 1, and
-/// `+0x56E8` the highest kept, #1613): as the hero rises, the record of the moment for each level
-/// it passes, from its old level up to the new one less 1 (`0x424CA0`).
+/// `+0x56E8` the highest kept, #1613): as the hero rises, [`crate::fight::level_up`] records the
+/// hero's pre-level-up values for each level it passes, from its old level up to the new one less
+/// 1 (`0x424CA0`, `0x57F150`–`0x57F3AF`).
 #[derive(Resource, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct History {
     levels: Vec<LevelRecord>,
-    /// The hero's level last seen, none before the game's first.
-    seen: Option<u32>,
 }
 
 /// The levels a history keeps (`0x424CA0`: below 256).
@@ -306,33 +310,6 @@ impl History {
         let mut points = self.levels.clone();
         points.push(now);
         points
-    }
-}
-
-/// Keeps a record of the game's history for each level the hero passes as it rises.
-fn record_levels(
-    experience: Res<crate::fight::Experience>,
-    pack: Option<Res<crate::pickup::Pack>>,
-    heroes: Query<(&crate::fight::Combat, Option<&crate::fight::Holding>), With<crate::hero::Body>>,
-    mut history: ResMut<History>,
-) {
-    let level = experience.level;
-    match history.seen {
-        Some(seen) if seen < level => {
-            let Some((combat, holding)) = heroes.iter().next() else {
-                return;
-            };
-            let gold = pack.as_deref().map_or(0, |pack| pack.gold);
-            let share = holding.map_or(1.0, |holding| holding.0.share());
-            history.rise(
-                seen,
-                level,
-                LevelRecord::of(combat.damage, combat.resistance, gold, share),
-            );
-            history.seen = Some(level);
-        }
-        Some(_) => {}
-        None => history.seen = Some(level),
     }
 }
 
@@ -406,12 +383,16 @@ fn count_wins(
 }
 
 /// A foe as the player's statistics keep it (`0x424250`, a record of `0x24` bytes of the 16 at
-/// `+0x30A4`): its type, level and health, its attack and defence, its damage (`0x564800`: each
-/// kind's most, or its least where the most is 0) and its resistances' sum (`0x553A00`), and each
-/// kind's share of those times 255 (`0x564470`, `0x564740`), the icons' alphas.
+/// `+0x30A4`): its type, custom name key (`+0x04`, `sdk_REFKEY` `0x44A1C0`), bronze-scale level
+/// (`0x5522D0`) and health, its attack and defence, its damage (`0x564800`: each kind's most, or
+/// its least where the most is 0) and its resistances' sum (`0x553A00`), and each kind's share of
+/// those times 255 (`0x564470`, `0x564740`), the icons' alphas.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Foe {
     pub creature: u32,
+    /// Custom `sdk_REFKEY` text hash (`+0x04`, `0x44A1C0`), or `0` to fall back to creature type.
+    #[serde(default)]
+    pub name: u32,
     pub level: u32,
     pub health: u32,
     pub attack: f32,
@@ -423,23 +404,49 @@ pub(crate) struct Foe {
 }
 
 impl Foe {
-    /// The record of a foe of the type `creature`, of `health` and its own values `combat`, as the
-    /// hero kills it: its most health (**seen**), and its attack and defence as the getters give
+    /// Resolves a creature's custom `sdk_REFKEY` text hash (`0x44A1C0`): its `ScriptName`
+    /// resource key hash if present, else its `Called` text hash, else `0` (falling back to the
+    /// creature type name at display time).
+    pub(crate) fn refkey(
+        script: Option<&crate::npcs::ScriptName>,
+        called: Option<&crate::npcs::Called>,
+    ) -> u32 {
+        script
+            .map(|key| opensacred_data::text::sacred_hash(crate::talk::resource(&key.0).as_bytes()))
+            .or_else(|| called.map(|called| called.0))
+            .unwrap_or(0)
+    }
+
+    /// Displays the foe's custom name key (`0x44A1C0`) if stored and resolved, else its creature
+    /// type's name.
+    pub(crate) fn display_name<'a>(&self, texts: &'a Texts) -> Option<&'a str> {
+        (self.name != 0)
+            .then(|| texts.id(self.name))
+            .flatten()
+            .or_else(|| texts.named(&self.creature.to_string()))
+    }
+
+    /// The record of a foe of the type `creature`, custom name key `name` ([`Self::refkey`]),
+    /// `health`, and its own values `combat`, as the hero kills it: its level on bronze's scale
+    /// (`0x5522D0`), its most health (**seen**), and its attack and defence as the getters give
     /// them, times their factors `getters` (`ProzAW` and its rank's,
     /// `opensacred_rules::fight::Rules::getters`) and cut to whole numbers (`0x5348D7`, the
     /// record's words).
     pub(crate) fn of(
         creature: u32,
+        name: u32,
         health: &Health,
         combat: &opensacred_rules::fight::Combat,
         [aw, vw]: [f32; 2],
+        rules: &opensacred_rules::fight::Rules,
     ) -> Self {
         let damages = combat
             .damage
             .map(|[least, most]| if most <= 0.001 { least } else { most });
         Self {
             creature,
-            level: health.level,
+            name,
+            level: rules.on_bronze(health.level),
             health: health.most,
             attack: (combat.attack * aw).trunc(),
             defence: (combat.defence * vw).trunc(),
@@ -1403,9 +1410,9 @@ fn sheet(
         .map(|&r| i64::from(whole(r + 0.5)))
         .sum();
     let hit = foe.map_or(0, |foe| chance(combat.attack, foe.defence));
-    // The last foe's panel: its name its type's text (`0x44A1C0`).
+    // The last foe's panel: its custom name key before its type's text (`0x44A1C0`).
     let foe_panel = foe.map_or_else(FoePanel::default, |foe| FoePanel {
-        name: text(&foe.creature.to_string()),
+        name: foe.display_name(texts).unwrap_or_default().to_owned(),
         level: foe.level,
         health: foe.health,
         hit,
@@ -2800,7 +2807,7 @@ impl Plugin for StatisticsPlugin {
                         show,
                     )
                         .chain(),
-                    (play, record_levels).in_set(crate::frame::Playing),
+                    play.in_set(crate::frame::Playing),
                 )
                     .run_if(in_state(AppState::InGame)),
             );
@@ -3431,5 +3438,115 @@ mod tests {
             .press(MouseButton::Left);
         app.update();
         assert_eq!(app.world().resource::<Pack>().gold, 500);
+    }
+
+    #[test]
+    fn foe_of_converts_level_to_bronze_scale_and_resolves_custom_name_keys() {
+        use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
+        use opensacred_data::text::{message, sacred_hash};
+        use opensacred_rules::drops::Difficulty;
+
+        let balance = Balance {
+            variables: vec![
+                BalanceVariable {
+                    name: "BaseOffLevel".to_owned(),
+                    offset: 0,
+                    value: BalanceValue::I32(0),
+                },
+                BalanceVariable {
+                    name: "OffLevelProz".to_owned(),
+                    offset: 24,
+                    value: BalanceValue::I32(0),
+                },
+            ],
+            image: vec![1, 3, 5, 8, 8, 0, 9, 14, 20, 25, 25, 0],
+            ..Balance::default()
+        };
+        let bronze = opensacred_rules::fight::Rules::at(Some(&balance), Difficulty::Bronze);
+        let silver = opensacred_rules::fight::Rules::at(Some(&balance), Difficulty::Silver);
+        assert_eq!(silver.on_bronze(5), 4);
+
+        let health = Health {
+            current: 0,
+            most: 120,
+            level: 5,
+        };
+        let base = opensacred_rules::fight::Base::default();
+        let combat = opensacred_rules::fight::combat(&base, 1, Default::default(), &[], &bronze);
+        let script = crate::npcs::ScriptName("res:BOSS_CUSTOM".to_owned());
+        let called = crate::npcs::Called(sacred_hash(b"CALLED_FOE"));
+
+        // `ScriptName` wins over `Called`, `Called` over type fallback `0`.
+        assert_eq!(
+            Foe::refkey(Some(&script), Some(&called)),
+            sacred_hash(b"BOSS_CUSTOM")
+        );
+        assert_eq!(Foe::refkey(None, Some(&called)), sacred_hash(b"CALLED_FOE"));
+        assert_eq!(Foe::refkey(None, None), 0);
+
+        let on_bronze = Foe::of(76, 0, &health, &combat, [1.0, 1.0], &bronze);
+        let on_silver = Foe::of(
+            76,
+            Foe::refkey(Some(&script), Some(&called)),
+            &health,
+            &combat,
+            [1.0, 1.0],
+            &silver,
+        );
+        assert_eq!(on_bronze.level, 5);
+        assert_eq!(on_silver.level, 4);
+        assert_eq!(on_silver.name, sacred_hash(b"BOSS_CUSTOM"));
+
+        let ftl = format!(
+            "{} = Goblin\n{} = Boss Custom\n{} = Called Foe\n",
+            message("76"),
+            message("BOSS_CUSTOM"),
+            message("CALLED_FOE"),
+        );
+        let texts = Texts::of(&ftl);
+        assert_eq!(on_bronze.display_name(&texts), Some("Goblin"));
+        assert_eq!(on_silver.display_name(&texts), Some("Boss Custom"));
+        let called_foe = Foe {
+            creature: 76,
+            name: sacred_hash(b"CALLED_FOE"),
+            ..Foe::default()
+        };
+        assert_eq!(called_foe.display_name(&texts), Some("Called Foe"));
+        let unknown_name = Foe {
+            creature: 76,
+            name: sacred_hash(b"MISSING_KEY"),
+            ..Foe::default()
+        };
+        assert_eq!(unknown_name.display_name(&texts), Some("Goblin"));
+
+        // `sheet` puts the custom name on the last-foe panel instead of the creature type name.
+        let mut kills = Kills::default();
+        kills.record(on_silver, (70, 30));
+        let built = sheet(
+            &texts,
+            "Hero",
+            (&opensacred_rules::fight::Experience::default(), 0),
+            (&Base(base), &Combat(combat), &health),
+            (&Pack::default(), &opensacred_rules::fight::Holds::default()),
+            (kills.last_foe(), 0, silver.longevity_combat()),
+            (false, false, true),
+        );
+        assert_eq!(built.foe_panel.name, "Boss Custom");
+        assert_eq!(built.foe_panel.level, 4);
+    }
+
+    #[test]
+    fn kills_latest_stops_at_creature_zero_sentinel() {
+        let foe = |creature| Foe {
+            creature,
+            level: 1,
+            ..Foe::default()
+        };
+        let kills = Kills {
+            latest: std::collections::VecDeque::from([foe(76), foe(0), foe(40)]),
+            ..Kills::default()
+        };
+        let listed: Vec<u32> = kills.latest().map(|foe| foe.creature).collect();
+        assert_eq!(listed, [40]);
     }
 }
