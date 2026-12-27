@@ -2784,6 +2784,7 @@ impl Plugin for SavesPlugin {
                 Update,
                 restore
                     .after(Step::HeroSpawn)
+                    .before(Step::Npcs)
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<Restore>)
                     .run_if(|ready: Option<Res<crate::hero::Ready>>| ready.is_some_and(|r| r.0)),

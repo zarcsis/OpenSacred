@@ -4617,10 +4617,17 @@ impl Plugin for FightPlugin {
                     die_suddenly,
                     level_up,
                     keep_health,
-                    age,
-                    rise.before(crate::lines::lay_out),
                 )
-                    .chain(),
+                    .chain()
+                    .in_set(crate::frame::Playing)
+                    .in_set(crate::frame::Unpaused),
+            )
+            .add_systems(
+                Update,
+                (age, rise.before(crate::lines::lay_out))
+                    .chain()
+                    .after(keep_health)
+                    .in_set(crate::frame::Playing),
             )
             .add_systems(Update, vanish.in_set(crate::frame::Unpaused))
             .add_systems(Update, calm.in_set(crate::frame::Unpaused))

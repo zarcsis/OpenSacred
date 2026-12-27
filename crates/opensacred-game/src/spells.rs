@@ -295,7 +295,8 @@ impl Plugin for SpellsPlugin {
                 )
                     .chain()
                     .after(Step::Npcs)
-                    .in_set(Playing),
+                    .in_set(Playing)
+                    .in_set(crate::frame::Unpaused),
             );
     }
 }

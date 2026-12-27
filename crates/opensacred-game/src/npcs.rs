@@ -1112,6 +1112,9 @@ impl Plugin for NpcsPlugin {
                             .in_set(crate::fixed_step::Builds)
                             .run_if(bevy::prelude::not(
                                 bevy::prelude::resource_exists::<crate::saves::Chosen>,
+                            ))
+                            .run_if(bevy::prelude::not(
+                                bevy::prelude::resource_exists::<crate::saves::Restore>,
                             )),
                         take_up,
                     )
@@ -1141,8 +1144,19 @@ impl Plugin for NpcsPlugin {
                     .chain()
                     .in_set(Step::Npcs),
             )
-            .add_systems(Update, first_fight.before(fight::resolve))
-            .add_systems(Update, earn.after(fight::resolve));
+            .add_systems(
+                Update,
+                first_fight
+                    .before(fight::resolve)
+                    .in_set(crate::frame::Playing)
+                    .in_set(crate::frame::Unpaused),
+            )
+            .add_systems(
+                Update,
+                earn.after(fight::resolve)
+                    .in_set(crate::frame::Playing)
+                    .in_set(crate::frame::Unpaused),
+            );
     }
 }
 

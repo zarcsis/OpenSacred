@@ -2746,7 +2746,13 @@ impl Plugin for AiPlugin {
                     .run_if(crate::frame::ticked),
             )
             .add_systems(Update, recover_weapon.in_set(Step::Crowd).before(think))
-            .add_systems(Update, struck_answers().in_set(Step::Crowd).before(think))
+            .add_systems(
+                Update,
+                struck_answers()
+                    .in_set(Step::Crowd)
+                    .in_set(crate::frame::Unpaused)
+                    .before(think),
+            )
             .add_message::<SwoopPassed>()
             .add_message::<Push>()
             .add_systems(Update, take_pushes.in_set(Step::Crowd).after(pursue))
