@@ -39,6 +39,16 @@ pub(crate) struct TakenUp {
     rotation: Quat,
 }
 
+impl TakenUp {
+    #[cfg(test)]
+    pub(crate) fn for_test(by: Entity) -> Self {
+        Self {
+            by,
+            rotation: Quat::IDENTITY,
+        }
+    }
+}
+
 impl bevy::ecs::entity::MapEntities for TakenUp {
     fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
         self.by = mapper.get_mapped(self.by);

@@ -21,6 +21,12 @@ impl ScriptQueue {
         self.0.is_empty()
     }
 
+    /// A non-empty script queue for unit tests.
+    #[cfg(test)]
+    pub(crate) fn non_empty() -> Self {
+        Self(std::collections::VecDeque::from([Queued::Other(0)]))
+    }
+
     /// Its steps as a save keeps them ([`SavedQueue`]), the real clock at `now` seconds.
     pub fn saved(&self, now: f64) -> SavedQueue {
         SavedQueue(self.0.iter().map(|step| step.saved(now)).collect())
@@ -318,6 +324,8 @@ impl crate::doings::Saves for ScriptClip {
             ticks: saved.ticks,
             held_shift: 0.0,
             unblended: false,
+            blend: CLIP_IN.as_secs_f32(),
+            blended_in: 0.0,
             played_rate: 1.0,
         })
     }
@@ -351,6 +359,13 @@ pub struct ScriptClip {
     /// Whether the clip cuts in without a blend (`Duration::ZERO`; `0x5930B0` for carried slot
     /// 175).
     pub(super) unblended: bool,
+    /// Wanted blend passed to `opensacred_rules::arts::clip_blend` (`0x593320`): `0.25` by
+    /// default (`CLIP_IN`), `0.2` (`RIDER_BLEND`) for creature spells `1..=72` and teleports
+    /// (`0x521C14`).
+    pub(super) blend: f32,
+    /// Actual blend duration in seconds computed when this clip started playing (`0.0` when
+    /// unblended), used to gate [`ClipActs`] and [`ArtHit`] until blend-in finishes (`0x51D472`).
+    pub(super) blended_in: f32,
     /// The clip speed factor (before `GameSpeed`) applied when this clip started playing, used to
     /// convert defending cutoff and remaining-time caps between clip seconds and game seconds
     /// (`0x544C58`).
@@ -417,6 +432,8 @@ impl ScriptClip {
             ticks: false,
             held_shift: 0.0,
             unblended: false,
+            blend: CLIP_IN.as_secs_f32(),
+            blended_in: 0.0,
             played_rate: 1.0,
         }
     }
@@ -554,17 +571,36 @@ impl ScriptClip {
         }
     }
 
-    /// A creature's cast's clip of the slot `slot`, once, its spell acting by its own timer: a
-    /// script's teleport's (`script_attacks`, #2753).
-    pub(crate) fn cast(slot: u16) -> Self {
-        Self::new(slot, 1)
+    /// A creature's cast's clip of the slot `slot`, once at its cast speed `rate` and wanted
+    /// blend `0.2`, its spell acting by its own timer: a script's teleport's (`script_attacks`,
+    /// `0x521C14`).
+    pub(crate) fn cast(slot: u16, rate: f32) -> Self {
+        Self {
+            rate: Some(rate),
+            blend: opensacred_rules::arts::RIDER_BLEND,
+            ..Self::new(slot, 1)
+        }
     }
 
-    /// A creature's cast's clip of the slot `slot`, once, its spell acting once the share `played`
-    /// of the clip has played (`creature_casts`, #1852).
-    pub(crate) fn casting(slot: u16, played: f32) -> Self {
+    /// A creature's spell cast clip (`1..=72`) of the slot `slot`, once at its cast speed `rate`
+    /// (`+0x3E / 100`) and wanted blend `0.2` (`0x51E110`, `0x521C14`), its spell acting once the
+    /// share `played` of the clip has played (`creature_casts`).
+    pub(crate) fn casting(slot: u16, played: f32, rate: f32) -> Self {
         Self {
             acts_at: Some(played),
+            rate: Some(rate),
+            blend: opensacred_rules::arts::RIDER_BLEND,
+            ..Self::new(slot, 1)
+        }
+    }
+
+    /// A creature's state-9 coming-on pseudo-spell clip (`SPIDER_SHOT`, `DRAGON_FIRE`,
+    /// `GHOUL_FIREBALL`, `SPIT`) of the slot `slot`, once at rate `1.0` and wanted blend `0.25`
+    /// (`0x4E3464`), acting once the share `played` of the clip has played (`creature_casts`).
+    pub(crate) fn special_cast(slot: u16, played: f32) -> Self {
+        Self {
+            acts_at: Some(played),
+            rate: Some(1.0),
             ..Self::new(slot, 1)
         }
     }
