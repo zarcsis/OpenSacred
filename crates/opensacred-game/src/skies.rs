@@ -57,12 +57,13 @@ const RAIN_SOUND: u32 = 205;
 const FULL_RAIN: f32 = 3_000.0;
 const THUNDERS: [u32; 5] = [200, 201, 202, 203, 204];
 /// A lightning's flash: the grey of `0xCC` added over the screen (the quad `+0x3A8`, blended
-/// `ONE`, `ONE`), and how long it lasts, 3 to 8 of the original's frames at the 60 a second it
-/// draws.
+/// `ONE`, `ONE`), and how long it lasts, 3 to 8 of the original's frames scaled at 60 Hz
+/// (docs/decisions/weather.md, "Snow drift and lightning flash timed at 60 Hz").
 const FLASH: f32 = 0.8;
 const FLASH_FRAMES: (f32, f32) = (3.0, 8.0);
 const FRAME: f32 = 1.0 / 60.0;
-/// The original's frames a second, at which its snow drifts by the slant at each frame.
+/// The original's 60 Hz rate at which snow drift per frame is scaled into seconds
+/// (docs/decisions/weather.md, "Snow drift and lightning flash timed at 60 Hz").
 const FRAMES: f32 = 60.0;
 /// The snow's flakes kept (`+0x4B4`), their sizes 2 to 10, how fast they fall and sway by their
 /// size, and the height past which a flake's place on the screen wraps (`& 0x3FF`).
@@ -108,7 +109,8 @@ struct Skies {
     #[storage(6, read_only)]
     cells: Handle<ShaderBuffer>,
     /// The world's light, the world camera's, of which the drops and the flakes are where they
-    /// fall (`0x41B510`).
+    /// fall (`0x41B510`; docs/decisions/weather.md,
+    /// "Rain and snow lit in zoom-1 world-locked coordinates").
     #[uniform(7)]
     night: daynight::Night,
 }
@@ -396,7 +398,8 @@ fn draw(
             audio.play_noted(sample, &played).miles(1.0, 0.0);
         }
     };
-    // A lightning: a flash and one of the thunders, but in a dungeon.
+    // A lightning: a flash (docs/decisions/weather.md, "Snow drift and lightning flash timed at
+    // 60 Hz") and one of the thunders, but in a dungeon.
     let lightnings = std::mem::take(&mut weather.lightnings);
     if lightnings > 0 && !underground {
         let frames =
@@ -465,6 +468,8 @@ fn draw(
     if let Some(flakes) = flakes.as_deref_mut()
         && count > 0
     {
+        // Scale per-frame drift at 60 Hz (docs/decisions/weather.md,
+        // "Snow drift and lightning flash timed at 60 Hz").
         flakes.fall(count, dt, slant(minutes) * FRAMES * dt, screen);
         let (entries, cells, cols, rows) = flakes.grid(count, zoom, screen);
         if entries.len() > layer.flakes_cap {
@@ -518,6 +523,8 @@ fn draw(
             tint: fog_tint.extend(flash),
             snow: grid,
         };
+        // World-camera light uniform (docs/decisions/weather.md,
+        // "Rain and snow lit in zoom-1 world-locked coordinates").
         material.night = nights.iter().next().copied().unwrap_or_default();
     }
 }

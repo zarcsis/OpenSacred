@@ -210,7 +210,7 @@ impl Weather {
     /// The fliers over the camera at the time `now` (seconds of real time; docs/decisions/
     /// weather.md, "Fliers share the real-time clock with weather") in a sector whose
     /// fliers' byte is `byte` (`0x625290`'s end): in a sector of any byte but 0 their timer runs,
-    /// first armed `rand() % 161 + 20` seconds on by the rolls `rolls`, which the weather's
+    /// first armed `b % 161 + 20` seconds on by the rolls `rolls`, which the weather's
     /// timers share; once it is passed, the flier of the byte is due, a crow (513) for `0x10` or
     /// a bat (514) for `0x80`, none for the rest, and the timer is armed anew. The caller sends
     /// it but by night (`0x41BAB0`) and while a place of its pool of eight is free (`0x637060`).
