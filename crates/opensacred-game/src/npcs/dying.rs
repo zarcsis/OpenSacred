@@ -142,7 +142,7 @@ pub struct Corpse {
     pub spell: u8,
 }
 
-/// A creature whose `+0x2B7` bit 8 a script's `0x6B` above 0 set ([`RISES`]): a follower of the
+/// A creature whose `+0x2B7` bit 8 a script's `0x6B` above 0 set ([`opensacred_rules::quests::npcs::RISES`]): a follower of the
 /// hero rises 20 s after its death (`0x53FB40`, `followers::rise_again`, #2459), and at once as
 /// it is let go, dead or alive (`followers::let_go`); the strikes leave one that follows no hero,
 /// but where a hero's strike clears the mark (`fight::marked_after`, #3294).
