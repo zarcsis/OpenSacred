@@ -1862,8 +1862,9 @@ impl Stashes {
     /// `MouseEvent` (94, `0x4A6950`): an event at the cell (`x`, `y`) and the floor `floor` of the
     /// function `function` and the text `text` (a `res:` name's key, none where empty), of one
     /// use where `once` (`0x66`), else endless; the flags 1 (`0x10`) show nothing, the flags 2
-    /// (`0x0F`) the stash's blink, neither the sparks; of the box `boxed` where its first or its
-    /// third number is not 0 (`0x62CF8D`).
+    /// (`0x0F`) the stash's blink, neither the sparks; of the box `boxed` whenever any of its four
+    /// numbers (`x0`, `y0`, `x1`, `y1`) is non-zero (`0x4A6560`; screen pick-box emission tests
+    /// `x0 != 0 || x1 != 0` at `0x62CF8D`).
     pub fn mouse_event(
         &mut self,
         (x, y, floor): (i32, i32, i32),
@@ -1885,11 +1886,7 @@ impl Stashes {
             text: text_key(text).to_owned(),
             uses: if once { 1 } else { ENDLESS },
             look,
-            // Not followed (#6809): Stashes::mouse_event checks x0 != 0 || x1 != 0 (0x62CF8D) for
-            // boxedness and drops y0/y1 when both are 0, whereas 0x4A6560 omits any event with x0,
-            // y0, x1 or y1 non-zero from unboxed lookup (0 shipped records have
-            // x0 == 0 && x1 == 0 && (y0 != 0 || y1 != 0)).
-            boxed: (boxed[0] != 0 || boxed[2] != 0).then_some(boxed),
+            boxed: boxed.iter().any(|&v| v != 0).then_some(boxed),
         });
     }
 

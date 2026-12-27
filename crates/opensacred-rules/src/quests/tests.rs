@@ -1249,6 +1249,22 @@ fn stashes_search_matches_both_cell_and_floor() {
 }
 
 #[test]
+fn mouse_event_keeps_box_when_any_of_the_four_corners_is_nonzero() {
+    // `0x4A6560` (#6809): all four corners `(x0, y0, x1, y1)` decide boxedness.
+    let mut events = Stashes::default();
+    events.mouse_event((1, 1, 0), ("a", ""), (Some(1), true, [0, 0, 0, 0]));
+    events.mouse_event((2, 1, 0), ("b", ""), (Some(1), true, [0, 0, 0, 20]));
+    events.mouse_event((3, 1, 0), ("c", ""), (Some(1), true, [0, -10, 0, 0]));
+    events.mouse_event((4, 1, 0), ("d", ""), (Some(1), true, [-5, 0, 0, 0]));
+    events.mouse_event((5, 1, 0), ("e", ""), (Some(1), true, [0, 0, 5, 0]));
+    assert_eq!(events.0[0].boxed, None);
+    assert_eq!(events.0[1].boxed, Some([0, 0, 0, 20]));
+    assert_eq!(events.0[2].boxed, Some([0, -10, 0, 0]));
+    assert_eq!(events.0[3].boxed, Some([-5, 0, 0, 0]));
+    assert_eq!(events.0[4].boxed, Some([0, 0, 5, 0]));
+}
+
+#[test]
 fn a_quest_bit_is_its_difficultys_own_and_bits_past_159_or_difficulties_past_niobium_are_none() {
     let mut bits = QuestBits::default();
     bits.set(1, 102, true);

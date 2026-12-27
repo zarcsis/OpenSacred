@@ -56,6 +56,10 @@ use crate::terrain::Heights;
 /// How near the event's cell, in cells, the hero's stands for it to search the event without a
 /// walk (`0x53B7A6`: the distance between the cells, its whole square root rounded, below 2).
 const NO_WALK_WITHIN: i32 = 2;
+/// How near the event's point a mouse-event walk stops (`0x53B7A6`–`0x53B945`, `+0x176`): 80
+/// world units for an unboxed event, 25 for an event with any non-zero box corner.
+const STOP_UNBOXED: f32 = 80.0;
+const STOP_BOXED: f32 = 25.0;
 /// The function that runs as the hero arrives wherever it stands, its name compared case aside
 /// (`0x53BBC5`; the air's element of the ancestors' forge).
 const ANYWHERE: &str = "NimmtElementLuft";
@@ -346,8 +350,6 @@ fn pick(
             // building's floor is found (docs/decisions/movement.md, "Mouse events reached by a
             // searched way").
             let level = if event.floor == 0 { None } else { body.level() };
-            // Not followed (#6802): mouse-event walks do not stop at 0x53B7A6–0x53B945's stop
-            // distances (80 unboxed, 25 boxed), walking all the way to event_point.
             body.send_onto(Vec3::new(point.x, here.y, point.y), level);
         } else {
             body.stop();
@@ -364,29 +366,43 @@ fn walks_to(hero: (i32, i32), event: (i32, i32)) -> bool {
     (dx * dx + dy * dy).sqrt().round() >= f64::from(NO_WALK_WITHIN)
 }
 
-/// The hero that stands, once its way to a stash it was sent to ends, wherever it ends (the
-/// original's arrival tests no distance, `0x53BA29`): it searches the stash where it reaches the
-/// event's point ([`reaches`]) or the event's function runs anywhere ([`ANYWHERE`]); a finite-use
-/// event loses a use and leaves the scripts' list at 0 while endless events remain, and its
-/// function runs (`scripts::run_function`); out of its reach it gives up, the stash kept (#3086).
+/// The hero walking to or arriving at a stash it was sent to (`0x53B7A6`–`0x53B945`, `0x53BA29`):
+/// stops the walk once on the stash's floor within [`STOP_UNBOXED`] (80) or [`STOP_BOXED`] (25)
+/// of the event's point; once standing, wherever its walk ended, it searches the stash where it
+/// reaches the event's point ([`reaches`]) or the event's function runs anywhere ([`ANYWHERE`]); a
+/// finite-use event loses a use and leaves the scripts' list at 0 while endless events remain, and
+/// its function runs (`scripts::run_function`); out of its reach it gives up, the stash kept
+/// (#3086).
 fn search(
     mut commands: Commands,
     heights: Res<Heights>,
     stashes: Query<&Stash>,
-    heroes: Query<(Entity, &Transform, &Body, &Searches)>,
+    mut heroes: Query<(Entity, &Transform, &mut Body, &Searches)>,
 ) {
-    for (hero, transform, body, searches) in &heroes {
-        // Its walk there, ordered for the world's next tick or begun (`hero::Body`).
-        if body.target().is_some() || body.ordered() {
-            continue;
-        }
-        commands.entity(hero).remove::<Searches>();
+    for (hero, transform, mut body, searches) in &mut heroes {
         let Ok(stash) = stashes.get(searches.0) else {
+            if body.target().is_none() && !body.ordered() {
+                commands.entity(hero).remove::<Searches>();
+            }
             continue;
         };
         let cell = stash.cell;
         let level = body.level();
         let floor = floor_of(&heights, level);
+        let point = event_point(cell, stash.boxed);
+        let stop = if stash.boxed.is_some() {
+            STOP_BOXED
+        } else {
+            STOP_UNBOXED
+        };
+        let walking = body.target().is_some() || body.ordered();
+        if walking && stash.floor == floor && (point - transform.translation.xz()).length() <= stop
+        {
+            body.stop();
+        } else if walking {
+            continue;
+        }
+        commands.entity(hero).remove::<Searches>();
         if stash.floor != floor {
             info!(
                 "stashes: the hero on floor {floor} cannot search the stash at {cell:?} on floor {}",
@@ -398,15 +414,11 @@ fn search(
             info!("stashes: the hero's layer does not hold the stash at {cell:?}");
             continue;
         }
-        let reached = reaches(
-            transform.translation.xz(),
-            event_point(cell, stash.boxed),
-            |cell| {
-                heights
-                    .straight_level(cell, level)
-                    .is_some_and(|at| heights.walkable_on(cell, at))
-            },
-        );
+        let reached = reaches(transform.translation.xz(), point, |cell| {
+            heights
+                .straight_level(cell, level)
+                .is_some_and(|at| heights.walkable_on(cell, at))
+        });
         commands.queue(move |world: &mut World| {
             let anywhere = world.get_non_send::<Live>().is_some_and(|live| {
                 live.stashes()
@@ -1328,5 +1340,77 @@ mod tests {
         let restored = Searches::again(mapped(saved, &mut loading), &moment);
         assert_eq!(loading.lost, 0);
         assert_eq!(restored.map(|s| s.0), Some(loaded_stash));
+    }
+
+    #[test]
+    fn search_stops_walk_at_80_for_unboxed_and_25_for_boxed_events() {
+        // `0x53B7A6`–`0x53B945` (#6802): walking hero stops and searches within 80 units of an
+        // unboxed event's point and within 25 units of a boxed event's point, and keeps walking
+        // outside those distances.
+        let run = |boxed: bool, distance: f32| {
+            let script = if boxed {
+                "local F = {}\n\
+                 F[\"lay\"] = function()\n\
+                 mouse_event { _04 = { 5, 0, 0 }, _0C = { -10, 0, 0 }, _0D = { 10, 0, 0 }, _10 = true, _1E = \"E\", _41 = \"USE\", _66 = true }\n\
+                 return true\n\
+                 end\n\
+                 F[\"USE\"] = function()\n\
+                 return true\n\
+                 end\n\
+                 return F"
+            } else {
+                "local F = {}\n\
+                 F[\"lay\"] = function()\n\
+                 mouse_event { _04 = { 5, 0, 0 }, _10 = true, _1E = \"E\", _41 = \"USE\", _66 = true }\n\
+                 return true\n\
+                 end\n\
+                 F[\"USE\"] = function()\n\
+                 return true\n\
+                 end\n\
+                 return F"
+            };
+            let mut live = Live::for_test(&[("functions/events.luau", script)]);
+            live.run_named("lay");
+            let mut app = App::new();
+            app.insert_resource(Heights::row(&[0x40; 16]))
+                .init_resource::<crate::scripts::Infos>()
+                .init_resource::<crate::scripts::Popups>()
+                .init_resource::<crate::scripts::ObjStates>()
+                .init_resource::<crate::scripts::BuildingStates>()
+                .init_resource::<crate::scripts::Healths>()
+                .init_resource::<crate::scripts::WorldRecords>()
+                .insert_non_send(live)
+                .add_systems(Update, (place, search).chain());
+            app.update();
+
+            let stash = app
+                .world_mut()
+                .query_filtered::<Entity, With<Stash>>()
+                .single(app.world())
+                .expect("placed stash");
+            let point = event_point((5, 0), boxed.then_some([-10, 0, 10, 0]));
+            let mut body = Body::standing();
+            body.send_onto(Vec3::new(point.x, 0.0, point.y), None);
+            let hero = app
+                .world_mut()
+                .spawn((
+                    Transform::from_xyz(point.x - distance, 0.0, point.y),
+                    body,
+                    Searches(stash),
+                ))
+                .id();
+            app.update();
+            (
+                app.world().non_send::<Live>().stashes().len(),
+                app.world().get::<Searches>(hero).is_some(),
+                app.world().get::<Body>(hero).unwrap().ordered(),
+            )
+        };
+        // Unboxed: 85 > 80 keeps walking; 75 <= 80 stops and consumes.
+        assert_eq!(run(false, 85.0), (1, true, true));
+        assert_eq!(run(false, 75.0), (0, false, false));
+        // Boxed: 40 > 25 keeps walking; 20 <= 25 stops and consumes.
+        assert_eq!(run(true, 40.0), (1, true, true));
+        assert_eq!(run(true, 20.0), (0, false, false));
     }
 }

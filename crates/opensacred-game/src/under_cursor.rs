@@ -171,8 +171,13 @@ impl<'a> View<'a> {
     }
 
     /// A scripts' event's rectangle, its box `boxed` about its cell's point `at`, at the zoom
-    /// 1 in pixels (`0x62CF20`).
+    /// 1 in pixels (`0x62CF20`): emits a pick box only when `x0 != 0 || x1 != 0` (`0x62CF8D`),
+    /// whereas any non-zero corner still marks the event boxed for walk-stop and unboxed cell
+    /// searches (`0x4A6560`).
     pub(crate) fn event(&self, at: Vec3, boxed: [i16; 4]) -> Option<Rect> {
+        if boxed[0] == 0 && boxed[2] == 0 {
+            return None;
+        }
         let point = self.point(at)?;
         Some(crate::stashes::box_rect(point, boxed, self.zoom))
     }
@@ -434,5 +439,27 @@ mod tests {
                 on_screen
             )
         );
+    }
+
+    #[test]
+    fn event_emits_pick_box_only_when_x0_or_x1_is_nonzero() {
+        let mut camera = Camera::default();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        let projection = Projection::Orthographic(OrthographicProjection::default_3d());
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        let eye = GlobalTransform::from(
+            Transform::from_xyz(0.0, 0.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
+        );
+        let view = View::new((&camera, &eye, &projection), 1.0);
+
+        // `y0`/`y1`-only non-zero still marks the event boxed (`0x4A6560`), while `0x62CF8D`
+        // skips emitting a screen pick box when both `x0` and `x1` are zero.
+        assert_eq!(view.event(Vec3::ZERO, [0, -10, 0, 20]), None);
+        assert_eq!(view.event(Vec3::ZERO, [0, 0, 0, 20]), None);
+        assert!(view.event(Vec3::ZERO, [-10, 0, 0, 0]).is_some());
+        assert!(view.event(Vec3::ZERO, [0, 0, 10, 0]).is_some());
     }
 }
