@@ -253,7 +253,6 @@ A window that keeps controls apart offers a press to them by its own input, befo
 ### Open
 
 - What sets the manager's bit 4 (`0x10`) other than its own named event, and what the word at `0x9EC530` is.
-- The inputs of `cUI_EditControl` (`0x737AC0`) and `cUI_Combobox` (`0x730280`), not read.
 - Whether the menu over a game's button embedded at `+0x168` (its log names it the exit button, `0x9E0AE8`) is drawn and where.
 - What keeps the equipment's input from taking the presses inside its rectangle while the window is hidden: past its show's test it tests its bit 2 alone (`0x6B67D5`), and the hidden busy dialog kept its bit 2.
 

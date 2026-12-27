@@ -115,8 +115,10 @@ impl Item {
         }
     }
 
-    /// Whether it does anything yet: multiplayer waits for M9.
+    /// Whether it does anything yet.
     fn works(self) -> bool {
+        // Not followed (#6888): Multiplayer submenu entries (Local Network, Closed Internet, Open
+        // Internet) open `UI_WND_NETWORK` (`0x71492A`, `0x714B38`, `0x714D3E`).
         !matches!(
             self,
             Self::LocalNetwork | Self::ClosedInternet | Self::OpenInternet
@@ -290,7 +292,8 @@ const ITEM_SIZE: f32 = 29.0;
 /// The main menu's font, Carolingia (`font/CAROLING.TTF`).
 pub(crate) const MENU_FONT: &str = "ui/fonts/caroling.ttf";
 /// The items' gold, an item lit, one that does nothing yet and their dark outline, in the frame's
-/// sRGB values (`hud`): the middle of the original's gold, which darkens down the letters.
+/// sRGB values (`hud`): flat midpoint gold instead of the original's vertical gradient
+/// (docs/decisions/interface.md, "Main menu items in flat gold").
 const ITEM_GOLD: Color = Color::linear_rgb(0.94, 0.70, 0.26);
 const ITEM_LIT: Color = Color::linear_rgb(1.0, 0.96, 0.72);
 pub(crate) const ITEM_GREY: Color = Color::linear_rgb(0.52, 0.48, 0.42);
@@ -329,7 +332,8 @@ fn item<'a>(
 }
 
 /// The main menu or a submenu: the original's picture over its water, with the column of the
-/// screen's items, the first that does anything chosen, and the game's version in its corner.
+/// screen's items (docs/decisions/interface.md, "Texts placed by Bevy's layout", "Main menu items
+/// in flat gold"), the first that does anything chosen, and the game's version in its corner.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources one by one"
@@ -672,7 +676,7 @@ pub(crate) struct MenuKeys;
 
 /// The arrows move the choice among the items that do anything, Enter does it, Esc goes back from
 /// a submenu or the heroes to the main menu, from the import to the classes, from the credits to
-/// the Extras (`0x7125B0`, seen; docs/decisions/interface.md, "Menus' scale and keys"), and on
+/// the Extras (`0x712410`, seen; docs/decisions/interface.md, "Menus' scale and keys"), and on
 /// the main menu asks whether to quit ([`ask_to_quit`]); while the question shows, the menu takes
 /// no key.
 #[expect(

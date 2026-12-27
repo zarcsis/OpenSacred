@@ -139,7 +139,7 @@ fn glitters(
     let (Some(handles), Some(tables)) = (handles, tables) else {
         return;
     };
-    // The sparks of the options' detail, 3, 5 or 8 (`0x5BB87E`).
+    // The sparks of the options' detail, 3, 5 or 8 (`0x408E06`, `0x409F96`).
     let sparks = GLITTER_SPARKS[usize::from(crate::settings::detail(settings.as_deref()))];
     let (mut coloured, mut grey) = (Quads::default(), Quads::default());
     let (mut under_coloured, mut under_grey) = (Quads::default(), Quads::default());

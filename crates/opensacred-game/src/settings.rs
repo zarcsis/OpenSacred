@@ -249,7 +249,7 @@ pub struct Gameplay {
     /// `bodies`, #2516; a burst's body parts, `body_parts`, #1935) and a blow's bleed leaves its
     /// splashes on the ground (`blow_sights`, #2773), the original's `VIOLENCE` of
     /// `Settings.cfg`, off as the GOG installation's file holds it and as it reads where the file
-    /// lacks it (`0x819FD0`).
+    /// lacks it (`0x819FD0`; docs/decisions/interface.md, "Options' violence toggle always shown").
     pub violence: bool,
     /// Whether the hero takes items up, mounts and dismounts by its clips, the original's
     /// `PICKUPANIM` (the atmospheric animation), on as the installation's (`0x81A690`; the
@@ -272,10 +272,12 @@ impl Default for Gameplay {
 }
 
 /// Whether the options' sound quality is its lowest, 0, at which the original's sound manager
-/// plays none of ten kinds of sound (`+0x82`, `0x6780C0`; docs/re/sound.md, "The quality
-/// (`SOUNDQUALITY`)", #3333): the creatures' voices with the hero's fight comments, the idle
-/// noises, the footsteps, the objects' opening and closing, the fires' and the water's loops, the
-/// quake's rumble, the hero's breath and its comment on the foes' flight, and `REJECTNQ`.
+/// plays none of its silenced kinds (`+0x82`, `0x6780C0`; docs/re/sound.md, "The quality
+/// (`SOUNDQUALITY`)", #3333): the creatures' voices with the hero's fight comments, critical hit
+/// cry (`0x6852B0`), hero death (`MUSIC_DEATH`, `ENEMYKILLME`, fight-music end and peace-stream
+/// turn at `0x6852E2`), the idle noises, the footsteps, the objects' opening and closing, the
+/// fires' and the water's loops, the quake's rumble, the hero's breath and its comment on the
+/// foes' flight, and `REJECTNQ`.
 pub fn low_sound(settings: Option<&Settings>) -> bool {
     settings.is_some_and(|settings| settings.sound.quality == 0)
 }

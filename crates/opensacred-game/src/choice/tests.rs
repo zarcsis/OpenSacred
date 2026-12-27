@@ -904,14 +904,15 @@ fn settle_applies_alpha_test_and_blend_while_preserving_bands_add() {
 #[test]
 fn free_pedestal_labels_derive_from_figure_windows_including_erased_slots_6_and_7() {
     // Original `0x9E3248` pedestal windows (`docs/re/menus.md`, "The choice's controls"):
-    // slot 6 `(755..855, 250..470)` middle `(805, 360)` and slot 7 `(855..955, 370..630)` middle
-    // `(905, 500)`; `0x6F15A0` top-aligns font 3 at `window.center().y`, putting the midline
-    // `+17` px below (`(805, 377)` and `(905, 517)`, not stale `(807, 455)` / `(905, 637)`).
-    let slot6 = Rect::from_corners(Vec2::new(755.0, 250.0), Vec2::new(855.0, 470.0));
-    let slot7 = Rect::from_corners(Vec2::new(855.0, 370.0), Vec2::new(955.0, 630.0));
+    // slot 1 `(170..270, 220..510)` middle `(220, 365)`, slot 6 `(760..850, 250..470)` middle
+    // `(805, 360)`, and slot 7 `(860..950, 345..655)` middle `(905, 500)`; `0x6F15A0` top-aligns
+    // font 3 at `window.center().y`, putting the midline `+17` px below (`(220, 382)`, `(805, 377)`
+    // and `(905, 517)`).
+    let slot6 = Rect::from_corners(Vec2::new(760.0, 250.0), Vec2::new(850.0, 470.0));
+    let slot7 = Rect::from_corners(Vec2::new(860.0, 345.0), Vec2::new(950.0, 655.0));
     assert_eq!(free_label_center(slot6), Vec2::new(805.0, 377.0));
     assert_eq!(free_label_center(slot7), Vec2::new(905.0, 517.0));
-    let slot1 = Rect::from_corners(Vec2::new(170.0, 260.0), Vec2::new(270.0, 470.0));
+    let slot1 = Rect::from_corners(Vec2::new(170.0, 220.0), Vec2::new(270.0, 510.0));
     assert_eq!(free_label_center(slot1), Vec2::new(220.0, 382.0));
 }
 

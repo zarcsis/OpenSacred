@@ -73,10 +73,12 @@ const TITLES: [(Vec2, (&str, &str)); 6] = [
     (Vec2::new(152.0, 480.0), ("UI_CFG_VARIOUS", "Other")),
     (Vec2::new(632.0, 480.0), ("UI_CFG_WAN", "Multiplayer")),
 ];
-/// The font 7's size, as the saves' window's labels.
+/// The font 7's size, as the saves' window's labels (docs/decisions/interface.md, "Texts placed
+/// by Bevy's layout").
 const TITLE_SIZE: f32 = 13.0;
 /// The font 3, AntiquaSSK 16, at the size the overview writes it, and how much lower than Bevy
-/// sets them the original sets its letters (`overview`).
+/// sets them the original sets its letters (`overview`; docs/decisions/interface.md, "Texts
+/// placed by Bevy's layout").
 const LABEL_SIZE: f32 = 24.0;
 const LABEL_DROP: f32 = 2.0;
 
@@ -90,7 +92,8 @@ enum Align {
 /// The labels: their rectangles' corners, their widths, how they stand and their texts. The 3D
 /// sound's row, (752, 408), stays empty: the original's line there, `UI_LABEL_SNDQ_NO3D`, tells
 /// of a 3D sound card it finds none of, and the game looks for none (docs/decisions/interface.md,
-/// "Options' 3D sound never offered").
+/// "Options' 3D sound never offered"). The violence label and toggle always show
+/// (docs/decisions/interface.md, "Options' violence toggle always shown").
 const LABELS: [(Vec2, f32, Align, (&str, &str)); 25] = [
     (
         Vec2::new(64.0, 116.0),
@@ -261,7 +264,8 @@ enum Tick {
 }
 
 impl Tick {
-    /// The ticks and their corners.
+    /// The ticks and their corners (docs/decisions/interface.md, "Options' violence toggle always
+    /// shown").
     const ALL: [(Self, Vec2); 7] = [
         (Self::Animation, Vec2::new(416.0, 276.0)),
         (Self::Sound, Vec2::new(896.0, 276.0)),
@@ -777,6 +781,8 @@ fn slider_pieces(
         bar::piece(ui, assets, KNOB, Vec2::new(x, y), Vec2::ZERO),
         Pickable::IGNORE,
     ));
+    // Not followed (#6890): `cUI_Scrollbar` moves ±5 on Page Up/Page Down, to 0 on Home, and to
+    // the last position on End (`0x752A60`).
     screen
         .spawn((slider, choice::place(rect), Pickable::default()))
         .observe(

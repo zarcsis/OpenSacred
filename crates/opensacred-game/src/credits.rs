@@ -4,7 +4,7 @@
 //! the font 3, centred, 25 pixels apart, a heading white and a name `0xFFFFFF80`, each line's
 //! text the game's text its key names, empty where none (`0x7128D0`); once the lines and four
 //! more have passed the screen's top the Extras come back, as a click on the Cancel button at the
-//! bottom right (`+0x18C`, images 280 to 282) or Esc brings them at once (`0x7125B0`).
+//! bottom right (`+0x18C`, images 280 to 282, `0x7125B0`) or Esc (`0x712410`) brings them at once.
 
 use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
 use bevy::picking::pointer::PointerButton;

@@ -3,8 +3,8 @@
 //! the foe it attacks, each scroll of the view by the hero moves the system's cursor as far on the
 //! screen as it moves the world, so that the cursor stays on the foe it pointed at
 //! (`cEngine_scrollViewAndWarpCursor`, `0x6105B0`, `GetCursorPos`, `SetCursorPos`). The original
-//! does it while neither the saves' window, the options nor its third window shows, which pause
-//! the game here.
+//! does it while neither the saves' window, the options nor the world map (`cUI_Megamap`, `+0x94`)
+//! shows, which pause the game here.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -42,6 +42,8 @@ fn follow(
     let on = settings
         .as_deref()
         .is_some_and(|settings| settings.interface.follow_foe);
+    // Not followed (#6891): `cEngine_scrollViewAndWarpCursor` (`0x6105B0`) also warps the cursor
+    // while walking toward a spell or combat-art target (`+0x158`, AI states 6 and 11).
     let walks_to_foe =
         attack.is_some_and(|attack| attack.target().is_some()) && body.moving().is_some();
     if !(on && walks_to_foe) {
