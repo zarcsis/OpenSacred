@@ -4,17 +4,17 @@ use super::*;
 fn a_chain_goes_on_into_a_strike_at_once_and_ends_at_any_other_order() {
     // docs/re/fight.md, "The strike's end and its chain": the chained strike is the attack
     // action's next at once; a come-on, a flight, a give-up or the leash ends it.
-    assert!(chain_goes_on(Some(&Pursues::Strikes(Some(2)))));
+    assert!(chain_goes_on(Some(&Pursues::Strikes(true))));
     assert!(chain_goes_on(Some(&Pursues::Pushes {
         to: Spot::default(),
-        choice: Some(0),
+        starts: true,
     })));
     for ended in [
         None,
-        Some(Pursues::Strikes(None)),
+        Some(Pursues::Strikes(false)),
         Some(Pursues::Pushes {
             to: Spot::default(),
-            choice: None,
+            starts: false,
         }),
         Some(Pursues::ComesOn {
             runs: true,

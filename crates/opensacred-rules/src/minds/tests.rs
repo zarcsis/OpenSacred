@@ -2951,26 +2951,26 @@ fn a_dryad_with_a_bow_orders_its_far_art_at_its_decision_outside_its_shots_band(
     let next = shooter.pursue(&at_range(700.0, None), || true, &mut Script::new(vec![0]));
     assert_eq!(next, None);
     assert!(!shooter.shot && !shooter.deciding);
-    // At 400 the art rolled gives way to its plain shot, whose clip the next roll chooses.
-    let mut rolls = Script::new(vec![1, 0, 3]);
+    // At 400 the art rolled gives way to its plain shot, consuming no extra roll for the shot clip.
+    let mut rolls = Script::new(vec![1, 0]);
     assert_eq!(
         dryad().pursue(&at_range(400.0, None), || true, &mut rolls),
-        Some(Pursues::Shoots {
-            choice: 3,
-            chain: 1.0
-        })
+        Some(Pursues::Shoots { chain: 1.0 })
     );
-    // From twice its reach on, which lies in the band, its roll taken before its shot's; not
-    // nearer.
+    assert_eq!(rolls.taken(), 2);
+    // From twice its reach on, which lies in the band, its far-art rolls are taken before the
+    // shot; nearer, zero rolls are taken.
     let reach = reach_f32(dryad().size(), SIZE).floor();
     let rolls = || Script::new(vec![1, 0, 3, 0, 0]);
-    for (d, choice) in [(2.0 * reach, 3), (2.0 * reach - 1.0, 1)] {
+    for (d, taken) in [(2.0 * reach, 2), (2.0 * reach - 1.0, 0)] {
         assert!((250.0..=650.0).contains(&d), "{d}");
+        let mut script = rolls();
         assert_eq!(
-            dryad().pursue(&at_range(d, None), || true, &mut rolls()),
-            Some(Pursues::Shoots { choice, chain: 1.0 }),
+            dryad().pursue(&at_range(d, None), || true, &mut script),
+            Some(Pursues::Shoots { chain: 1.0 }),
             "{d}"
         );
+        assert_eq!(script.taken(), taken, "{d}");
     }
     // None landed (`0x210`), of a mark set to 0, of another type, or between its decisions.
     let mut landed = dryad();
@@ -3523,18 +3523,18 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
     );
     assert_eq!(mage.stands, 0);
     assert!(mage.fled());
-    // Fled already, it strikes at once wherever it stands, by its clip's choice.
+    // Fled already, it strikes at once wherever it stands, consuming no attack clip roll.
     mage.stands = 2;
     assert_eq!(
-        decide(&mut mage, &sight(300.0, true), 12, vec![3]),
-        Some(Pursues::Strikes(Some(3)))
+        decide(&mut mage, &sight(300.0, true), 12, vec![]),
+        Some(Pursues::Strikes(true))
     );
     // By the coin's 0 it strikes; a target one level above it, a boss and a target that makes an
     // art or a spell draw no coin.
     let mut mage = mage_of(266);
     assert_eq!(
-        decide(&mut mage, &sight(300.0, true), 12, vec![0, 4]),
-        Some(Pursues::Strikes(Some(4)))
+        decide(&mut mage, &sight(300.0, true), 12, vec![0]),
+        Some(Pursues::Strikes(true))
     );
     for (level, boss, makes) in [(11, false, false), (12, true, false), (12, false, true)] {
         let mut mage = mage_of(266);
@@ -3544,8 +3544,8 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
             ..sight(300.0, true)
         };
         assert_eq!(
-            decide(&mut mage, &sight, level, vec![2]),
-            Some(Pursues::Strikes(Some(2)))
+            decide(&mut mage, &sight, level, vec![]),
+            Some(Pursues::Strikes(true))
         );
         assert!(!mage.fled());
     }
@@ -3579,11 +3579,11 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
             ..sight(300.0, true)
         };
         let decided = if strikes {
-            Pursues::Strikes(Some(2))
+            Pursues::Strikes(true)
         } else {
             Pursues::Refused
         };
-        assert_eq!(decide(&mut mage, &off, 1, vec![2]), Some(decided));
+        assert_eq!(decide(&mut mage, &off, 1, vec![]), Some(decided));
     }
 }
 
@@ -4954,13 +4954,19 @@ fn an_archer_attacked_from_near_goes_to_melee_in_one_case_of_two_as_it_decides_o
 fn a_creature_that_went_to_melee_from_its_bow_takes_one_beyond_its_reach_and_100() {
     let mut rng = Rng::of(48, 38, 5);
     let mut bandit = archer();
-    while !matches!(
-        bandit.pursue(&attacked(190.0), || true, &mut rng),
-        Some(Pursues::ToMelee(Some(_)))
-    ) || !bandit.takes_bow
-    {
+    let mut switched = false;
+    for _ in 0..1_000 {
+        if matches!(
+            bandit.pursue(&attacked(190.0), || true, &mut rng),
+            Some(Pursues::ToMelee(Some(_)))
+        ) && bandit.takes_bow
+        {
+            switched = true;
+            break;
+        }
         bandit = archer();
     }
+    assert!(switched, "archer never switched to melee with takes_bow");
     // In melee now: it comes on at the hero within its reach + 100.
     assert!(matches!(
         bandit.pursue(&attacked(230.0), || true, &mut rng),
@@ -5428,7 +5434,7 @@ fn the_heroes_class_coming_on_nearer_than_its_band_strikes_and_pushes_its_target
     // the hero, 15 beyond the hero's place.
     assert!(matches!(
         hero_like.pursue(&coming(at(100.0, 0.0)), || true, &mut rng),
-        Some(Pursues::Pushes { to, choice: Some(_) }) if to == at(-15.0, 0.0)
+        Some(Pursues::Pushes { to, starts: true }) if to == at(-15.0, 0.0)
     ));
     // At 114.6, 115 by the nearest whole unit, it strikes in the band and pushes nothing.
     assert!(matches!(
@@ -5442,7 +5448,7 @@ fn the_heroes_class_coming_on_nearer_than_its_band_strikes_and_pushes_its_target
     };
     assert!(matches!(
         hero_like.pursue(&busy, || true, &mut rng),
-        Some(Pursues::Pushes { choice: None, .. })
+        Some(Pursues::Pushes { starts: false, .. })
     ));
     // Another class pushes none; nor does the heroes' class standing, or with its target on
     // another level.
@@ -5878,7 +5884,7 @@ fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
     };
     assert_eq!(
         goblin().pursue(&busy, || true, &mut Rng::of(7, 0, 3)),
-        Some(Pursues::Strikes(None))
+        Some(Pursues::Strikes(false))
     );
     // Beyond the band, at 145.6, it walks on; its target on another level, it strikes not.
     let mut goblin = goblin();
@@ -5967,7 +5973,7 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     );
     assert!(matches!(
         near.pursue(&stepping(114.6, 0.0), || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     let mut apart = goblin();
     assert!(matches!(
@@ -5990,7 +5996,7 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     ));
     assert!(matches!(
         far.pursue(&stepping(145.4, 0.0), || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     // Stopped short of the band, it strikes where it stands, the second of the hero's
     // hostiles too, deciding no place anew (the sub-state 2).
@@ -6006,7 +6012,7 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     ));
     assert!(matches!(
         short.pursue(&stopped, || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     // Then, at the strike's end, it decides anew.
     assert!(matches!(
@@ -6025,7 +6031,7 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     assert!((128.0..=130.0).contains(&step), "{step}");
     assert!(matches!(
         risen.pursue(&on_the_hero, || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     // So does the second of the hero's hostiles there, whose place lies within its band.
     let mut second = goblin();
@@ -6034,7 +6040,7 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     assert!((128.0..=130.0).contains(&step), "{step}");
     assert!(matches!(
         second.pursue(&crowded, || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
 }
 
@@ -6149,7 +6155,7 @@ fn the_steps_counters_strike_nearer_than_the_band_is_refused_unless_of_the_heroe
         if refused {
             assert_eq!(next, Some(Pursues::Refused), "{x}");
         } else {
-            assert!(matches!(next, Some(Pursues::Strikes(Some(_)))), "{x}");
+            assert!(matches!(next, Some(Pursues::Strikes(true))), "{x}");
         }
         assert_eq!((goblin.comes, goblin.mirrors), (0, 0), "{x}");
     }
@@ -6160,7 +6166,7 @@ fn the_steps_counters_strike_nearer_than_the_band_is_refused_unless_of_the_heroe
     };
     assert!(matches!(
         hero_like.pursue(&at_x(50.0), || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     let mut striking = counted();
     let sight = Pursuit {
@@ -6169,7 +6175,7 @@ fn the_steps_counters_strike_nearer_than_the_band_is_refused_unless_of_the_heroe
     };
     assert_eq!(
         striking.pursue(&sight, || true, &mut rng),
-        Some(Pursues::Strikes(None))
+        Some(Pursues::Strikes(false))
     );
     // Standing after its step back, its strike is marked a near one and passes nearer too.
     let mut standing = Mind {
@@ -6179,7 +6185,7 @@ fn the_steps_counters_strike_nearer_than_the_band_is_refused_unless_of_the_heroe
     let stands = listed(at(60.0, 0.0), 0, at(60.0, 0.0));
     assert!(matches!(
         standing.pursue(&stands, || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
 }
 
@@ -6218,7 +6224,7 @@ fn an_unmarked_strike_at_a_target_on_another_layer_is_refused() {
         if refused {
             assert_eq!(next, Some(Pursues::Refused), "{x}");
         } else {
-            assert!(matches!(next, Some(Pursues::Strikes(Some(_)))), "{x}");
+            assert!(matches!(next, Some(Pursues::Strikes(true))), "{x}");
         }
     }
     // A strike under way is not refused.
@@ -6232,7 +6238,7 @@ fn an_unmarked_strike_at_a_target_on_another_layer_is_refused() {
     };
     assert_eq!(
         striking.pursue(&sight, || true, &mut rng),
-        Some(Pursues::Strikes(None))
+        Some(Pursues::Strikes(false))
     );
     // Its place held, the hero on another layer within its band, it comes on rather than strikes.
     let mut placing = Mind {
@@ -6662,7 +6668,7 @@ fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
         };
         assert!(matches!(
             second.pursue(&walking, || true, &mut rng),
-            Some(Pursues::Strikes(Some(_)))
+            Some(Pursues::Strikes(true))
         ));
     }
     assert!((70..130).contains(&runs), "{runs}");
@@ -6704,13 +6710,13 @@ fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
     let mut third = goblin();
     assert!(matches!(
         third.pursue(&listed(by_its_place, 1, at(30.0, 100.0)), || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     // The first itself fights as the others.
     let mut nearest = goblin();
     assert!(matches!(
         nearest.pursue(&listed(first, 0, first), || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
 }
 
@@ -6760,7 +6766,7 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
     let band = listed(at(-120.0, 0.0), 0, at(-120.0, 0.0));
     assert!(matches!(
         warrior.pursue(&band, || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     // Out of its fight as its strike ends, it clears `active` and waits for nothing.
     let mut done = goblin();
@@ -6833,7 +6839,7 @@ fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_a
     assert_eq!(walker.takes_up(), TakeUp::Acts);
     assert!(matches!(
         walker.pursue(&band, || true, &mut rng),
-        Some(Pursues::Strikes(Some(_)))
+        Some(Pursues::Strikes(true))
     ));
     // Once only: at the tick after, it acts again.
     walker.walk_goes_on(false);
@@ -13203,4 +13209,68 @@ fn unlevelled_clears_fled_mark_set_by_levelled() {
     assert!(mind.fled());
     mind.unlevelled();
     assert!(!mind.fled());
+}
+
+#[test]
+fn npc_strikes_pushes_and_shots_consume_no_attack_clip_rng() {
+    // `0x5467A0(4)` returns only the single first/fixed slot for non-hero NPCs (`+0x200` bit
+    // `0x40` clear), never rolling `_rand()` for attack clip selection: `pursue` draws only its
+    // single flight roll (`taken() == 1`, matching `striking: true`), and `at_range` draws none.
+    use crate::spawning::Script;
+    let mut melee_rng = Script::new(vec![]);
+    let mut warrior = goblin();
+    warrior.creature = 77;
+    let in_band = Pursuit {
+        listed: None,
+        ..listed(at(130.0, 0.0), 0, at(130.0, 0.0))
+    };
+    assert_eq!(
+        warrior.pursue(&in_band, || true, &mut melee_rng),
+        Some(Pursues::Strikes(true))
+    );
+    assert_eq!(melee_rng.taken(), 1);
+
+    let mut busy_rng = Script::new(vec![]);
+    let mut busy_warrior = goblin();
+    busy_warrior.creature = 77;
+    assert_eq!(
+        busy_warrior.pursue(
+            &Pursuit {
+                striking: true,
+                ..in_band
+            },
+            || true,
+            &mut busy_rng
+        ),
+        Some(Pursues::Strikes(false))
+    );
+    assert_eq!(busy_rng.taken(), melee_rng.taken());
+
+    let mut push_rng = Script::new(vec![]);
+    let mut hero_like = goblin();
+    hero_like.creature = 77;
+    hero_like.class = HEROES_CLASS;
+    let coming = Pursuit {
+        listed: None,
+        walk: Some(Walking {
+            target: Spot::default(),
+            next: Spot::default(),
+            comes_on: true,
+            runs: true,
+        }),
+        ..listed(at(100.0, 0.0), 0, at(100.0, 0.0))
+    };
+    assert!(matches!(
+        hero_like.pursue(&coming, || true, &mut push_rng),
+        Some(Pursues::Pushes { starts: true, .. })
+    ));
+    assert_eq!(push_rng.taken(), 1);
+
+    let mut shot_rng = Script::new(vec![]);
+    let mut shooter = archer();
+    assert_eq!(
+        shooter.pursue(&at_range(400.0, None), || true, &mut shot_rng),
+        Some(Pursues::Shoots { chain: 1.0 })
+    );
+    assert_eq!(shot_rng.taken(), 0);
 }

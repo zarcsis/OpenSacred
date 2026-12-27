@@ -226,7 +226,7 @@ fn some_types_strike_by_their_fixed_slots_clip_or_its_stand_in() {
         (vec!["1H_A".to_owned()], 84)
     );
     let armed = ClipNames::of(&slots, 1).of_creature(315);
-    assert_eq!(armed.attacks.len(), 3);
+    assert_eq!(armed.attacks, ["1H_A"]);
     assert_eq!(armed.attack_slot, 84);
     // Another type by its class's own; a rider by its own, the rider's case first.
     assert_eq!(ClipNames::of(&slots, 0).of_creature(70).attacks, ["BH_A"]);

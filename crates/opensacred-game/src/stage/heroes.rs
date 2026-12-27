@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Listing, Subject};
 use crate::game::Class;
-use crate::motions::{self, Action, OwnIdle, Slots};
+use crate::motions::{self, Action, OwnIdle, OwnStance, Slots};
 use crate::sectors::Shared;
 
 /// The last weapon set, the class 13 of slots of its own; the set 0 is bare hands.
@@ -52,11 +52,11 @@ pub struct SetClips {
 /// `slots`, held by the weapons `items`.
 fn set_clips(creature: u32, slots: &Slots, set: u8, items: Option<Vec<u32>>) -> SetClips {
     let owned = |name: Option<&str>| name.map(str::to_owned);
-    let stance = owned(
-        motions::own_stance(creature, set)
-            .and_then(|slot| slots.slot(slot))
-            .or_else(|| slots.stance(set)),
-    );
+    let stance = match motions::own_stance(creature, set) {
+        Some(OwnStance::Slot(slot)) => owned(slots.slot(slot).or_else(|| slots.stance(set))),
+        Some(OwnStance::Stand) => None,
+        None => owned(slots.stance(set)),
+    };
     let own = match motions::own_idle(creature, set) {
         Some(OwnIdle::Stance) => stance.clone(),
         Some(OwnIdle::Slot(slot)) => owned(slots.slot(slot)),
