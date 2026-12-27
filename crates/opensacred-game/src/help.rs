@@ -67,9 +67,69 @@ impl Row {
 type Place = (&'static str, &'static [(Row, &'static str)]);
 
 /// The keys and what they do, by where they work, the places in two columns side by side, so
-/// that the help keeps within the screen's height (#1952): everywhere and in the game, then in the
+/// that the help keeps within the screen's height (#1952): in the game, then everywhere, in the
 /// menus and in the console.
 pub const KEYS: [&[Place]; 2] = [
+    &[(
+        "help-in-the-game",
+        &[
+            (of(&[Action::Help]), "help-help"),
+            (words("help-left-button"), "help-run"),
+            (of(&[Action::Walk]), "help-walk"),
+            (words("help-left-button-on-a-foe"), "help-strike"),
+            (
+                Row {
+                    before: "",
+                    actions: &[Action::StrikeAtOnce],
+                    after: "help-and-left-button",
+                },
+                "help-strike-at-once",
+            ),
+            (words("help-right-button-on-a-foe"), "help-make-art"),
+            (words("help-glowing-cursor"), "help-art-ready"),
+            (of(&[Action::Labels]), "help-labels"),
+            (of(&[Action::Inventory]), "help-inventory"),
+            (of(&[Action::QuestBook]), "help-quest-book"),
+            (of(&[Action::WorldMap]), "help-world-map"),
+            (of(&[Action::Overview]), "help-overview"),
+            (of(&[Action::CombatArts]), "help-combat-arts"),
+            (of(&[Action::Combos]), "help-combos"),
+            (of(&[Action::ZoomIn, Action::ZoomOut]), "help-zoom-keys"),
+            (of(&[Action::ZoomBack]), "help-zoom-back"),
+            (of(&WEAPON_SETS), "help-weapon-sets"),
+            (of(&ART_SLOTS), "help-art-slots"),
+            (of(&ART_KEYS), "help-art-keys"),
+            (words("help-the-same-over-an-art"), "help-bind"),
+            (of(&[Action::BeltPotion]), "help-belt-potion"),
+            (
+                of(&[
+                    Action::PurplePotion,
+                    Action::BluePotion,
+                    Action::GreenPotion,
+                    Action::YellowPotion,
+                ]),
+                "help-potions",
+            ),
+            (of(&[Action::FollowerPotion]), "help-follower-potion"),
+            (of(&[Action::Collect]), "help-collect"),
+            (
+                Row {
+                    before: "",
+                    actions: &[Action::SendItem],
+                    after: "help-and-click-on-an-item",
+                },
+                "help-send-item",
+            ),
+            (words("help-wheel"), "help-zoom-wheel"),
+            (of(&[Action::Pause]), "help-pause"),
+            (of(&[Action::QuickSave]), "help-quick-save"),
+            (of(&[Action::QuickLoad]), "help-quick-load"),
+            (of(&[Action::Saves]), "help-saves"),
+            (of(&[Action::Options]), "help-options"),
+            (of(&[Action::Screenshot]), "help-screenshot"),
+            (of(&[Action::Back]), "help-pause-menu"),
+        ],
+    )],
     &[
         (
             "help-everywhere",
@@ -81,67 +141,6 @@ pub const KEYS: [&[Place]; 2] = [
                 (of(&[Action::SkipMovie]), "help-skip-movie"),
             ],
         ),
-        (
-            "help-in-the-game",
-            &[
-                (of(&[Action::Help]), "help-help"),
-                (words("help-left-button"), "help-run"),
-                (of(&[Action::Walk]), "help-walk"),
-                (words("help-left-button-on-a-foe"), "help-strike"),
-                (
-                    Row {
-                        before: "",
-                        actions: &[Action::StrikeAtOnce],
-                        after: "help-and-left-button",
-                    },
-                    "help-strike-at-once",
-                ),
-                (words("help-right-button-on-a-foe"), "help-make-art"),
-                (words("help-glowing-cursor"), "help-art-ready"),
-                (of(&[Action::Labels]), "help-labels"),
-                (of(&[Action::Inventory]), "help-inventory"),
-                (of(&[Action::QuestBook]), "help-quest-book"),
-                (of(&[Action::WorldMap]), "help-world-map"),
-                (of(&[Action::Overview]), "help-overview"),
-                (of(&[Action::CombatArts]), "help-combat-arts"),
-                (of(&[Action::Combos]), "help-combos"),
-                (of(&[Action::ZoomIn, Action::ZoomOut]), "help-zoom-keys"),
-                (of(&[Action::ZoomBack]), "help-zoom-back"),
-                (of(&WEAPON_SETS), "help-weapon-sets"),
-                (of(&ART_SLOTS), "help-art-slots"),
-                (of(&ART_KEYS), "help-art-keys"),
-                (words("help-the-same-over-an-art"), "help-bind"),
-                (of(&[Action::BeltPotion]), "help-belt-potion"),
-                (
-                    of(&[
-                        Action::PurplePotion,
-                        Action::BluePotion,
-                        Action::GreenPotion,
-                        Action::YellowPotion,
-                    ]),
-                    "help-potions",
-                ),
-                (of(&[Action::FollowerPotion]), "help-follower-potion"),
-                (of(&[Action::Collect]), "help-collect"),
-                (
-                    Row {
-                        before: "",
-                        actions: &[Action::SendItem],
-                        after: "help-and-click-on-an-item",
-                    },
-                    "help-send-item",
-                ),
-                (words("help-wheel"), "help-zoom-wheel"),
-                (of(&[Action::Pause]), "help-pause"),
-                (of(&[Action::QuickSave]), "help-quick-save"),
-                (of(&[Action::QuickLoad]), "help-quick-load"),
-                (of(&[Action::Saves]), "help-saves"),
-                (of(&[Action::Options]), "help-options"),
-                (of(&[Action::Back]), "help-pause-menu"),
-            ],
-        ),
-    ],
-    &[
         (
             "help-in-the-menus",
             &[
@@ -170,6 +169,7 @@ pub const KEYS: [&[Place]; 2] = [
                     ]),
                     "help-scroll-list",
                 ),
+                (of(&[Action::MenuScreenshot]), "help-screenshot"),
                 (of(&[Action::Back]), "help-back"),
             ],
         ),

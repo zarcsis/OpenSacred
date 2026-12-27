@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
+use bevy::window::WindowFocused;
 use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioTween};
 
 use crate::frame::Unpaused;
@@ -76,6 +77,31 @@ impl Halt {
             asked: None,
             held: true,
         }
+    }
+}
+
+/// Pauses world time, [`Unpaused`] systems, and audio when an interactive window loses OS focus
+/// (`WM_ACTIVATEAPP` flag `0x20000`, `0x812BF0`, `0x60E350`, `0x757060`; docs/re/window.md, "The
+/// window procedure and the focus"). Automated runs leave `enabled` false so they keep running
+/// unfocused.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FocusPause {
+    enabled: bool,
+    paused: bool,
+}
+
+impl FocusPause {
+    /// Enables focus-loss pausing for an interactive player window.
+    pub fn interactive() -> Self {
+        Self {
+            enabled: true,
+            paused: false,
+        }
+    }
+
+    /// Whether focus loss currently holds world simulation and audio paused.
+    pub fn paused(&self) -> bool {
+        self.paused
     }
 }
 
@@ -149,7 +175,12 @@ pub(crate) fn toggle(
 /// [`Unpaused`] systems without entering [`Play::Paused`], setting [`Still`], or pausing audio, so
 /// pressing Esc during `GameActive 0` opens the Esc menu and closing it restores `GameActive 0`
 /// (`0x475D50`; docs/re/netscript.md, "Dialogues").
-fn halt(mut halt: ResMut<Halt>, play: Res<State<Play>>, mut time: ResMut<Time<Virtual>>) {
+fn halt(
+    mut halt: ResMut<Halt>,
+    play: Res<State<Play>>,
+    focus: Res<FocusPause>,
+    mut time: ResMut<Time<Virtual>>,
+) {
     let Some(active) = halt.asked.take() else {
         return;
     };
@@ -158,8 +189,43 @@ fn halt(mut halt: ResMut<Halt>, play: Res<State<Play>>, mut time: ResMut<Time<Vi
         time.pause();
     } else if halt.held {
         halt.held = false;
-        if *play.get() == Play::Running {
+        if *play.get() == Play::Running && !focus.paused {
             time.unpause();
+        }
+    }
+}
+
+/// Pauses virtual time and all audio channels when an interactive window loses focus, and resumes
+/// them on focus restore without overriding an active [`Play::Paused`] or [`Halt`] pause
+/// (`WM_ACTIVATEAPP`, `0x812BF0`, `0x60E350`, `0x757060`; docs/re/window.md, "The window
+/// procedure and the focus").
+fn focus(
+    mut events: MessageReader<WindowFocused>,
+    mut state: ResMut<FocusPause>,
+    play: Option<Res<State<Play>>>,
+    halt: Res<Halt>,
+    mut time: ResMut<Time<Virtual>>,
+    channels: Channels,
+) {
+    if !state.enabled {
+        events.clear();
+        return;
+    }
+    let Some(focused) = events.read().last().map(|event| event.focused) else {
+        return;
+    };
+    if !focused && !state.paused {
+        state.paused = true;
+        time.pause();
+        hold_all(&channels, true);
+    } else if focused && state.paused {
+        state.paused = false;
+        let user_paused = play.is_some_and(|play| *play.get() == Play::Paused);
+        if !user_paused {
+            if !halt.held {
+                time.unpause();
+            }
+            hold_all(&channels, false);
         }
     }
 }
@@ -186,11 +252,18 @@ fn pause(mut time: ResMut<Time<Virtual>>, channels: Channels) {
     hold_all(&channels, true);
 }
 
-fn resume(halt: Res<Halt>, mut time: ResMut<Time<Virtual>>, channels: Channels) {
-    if !halt.held {
+fn resume(
+    halt: Res<Halt>,
+    focus: Res<FocusPause>,
+    mut time: ResMut<Time<Virtual>>,
+    channels: Channels,
+) {
+    if !halt.held && !focus.paused {
         time.unpause();
     }
-    hold_all(&channels, false);
+    if !focus.paused {
+        hold_all(&channels, false);
+    }
 }
 
 /// The pause: its state, Esc, the time and the sound.
@@ -198,23 +271,28 @@ pub struct PausePlugin;
 
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
-        app.add_sub_state::<Play>()
+        app.add_message::<WindowFocused>()
+            .add_sub_state::<Play>()
             .add_sub_state::<Exporting>()
             .init_resource::<Still>()
             .init_resource::<Busy>()
             .init_resource::<Halt>()
+            .init_resource::<FocusPause>()
             .configure_sets(
                 Update,
                 Unpaused
                     .run_if(in_state(Play::Running))
-                    .run_if(|halt: Res<Halt>| !halt.held),
+                    .run_if(|halt: Res<Halt>| !halt.held)
+                    .run_if(|focus: Res<FocusPause>| !focus.paused()),
             )
             .configure_sets(
                 PostUpdate,
                 Unpaused
                     .run_if(in_state(Play::Running))
-                    .run_if(|halt: Res<Halt>| !halt.held),
+                    .run_if(|halt: Res<Halt>| !halt.held)
+                    .run_if(|focus: Res<FocusPause>| !focus.paused()),
             )
+            .add_systems(Update, focus.before(crate::frame::Menus).before(Unpaused))
             .add_systems(
                 Update,
                 (
@@ -237,9 +315,13 @@ impl Plugin for PausePlugin {
             )
             .add_systems(
                 OnExit(AppState::InGame),
-                |mut halt: ResMut<Halt>, mut time: ResMut<Time<Virtual>>| {
+                |mut halt: ResMut<Halt>,
+                 focus: Res<FocusPause>,
+                 mut time: ResMut<Time<Virtual>>| {
                     *halt = Halt::default();
-                    time.unpause();
+                    if !focus.paused {
+                        time.unpause();
+                    }
                 },
             );
     }
@@ -436,5 +518,86 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Running);
+    }
+
+    #[test]
+    fn focus_loss_pauses_interactive_window_and_preserves_user_and_script_pauses() {
+        #[derive(Resource, Default)]
+        struct Ticks(u32);
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .insert_resource(FocusPause::interactive())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Ticks>()
+            .add_systems(
+                Update,
+                (|mut ticks: ResMut<Ticks>| ticks.0 += 1).in_set(Unpaused),
+            );
+        app.update();
+        let before = app.world().resource::<Ticks>().0;
+        assert!(before > 0);
+        assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+
+        // Losing focus pauses virtual time and halts `Unpaused` systems.
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        });
+        app.update();
+        assert!(app.world().resource::<FocusPause>().paused());
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+        let stopped = app.world().resource::<Ticks>().0;
+        app.update();
+        assert_eq!(app.world().resource::<Ticks>().0, stopped);
+
+        // Regaining focus resumes simulation.
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: true,
+        });
+        app.update();
+        assert!(!app.world().resource::<FocusPause>().paused());
+        assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+        assert!(app.world().resource::<Ticks>().0 > stopped);
+
+        // User `Play::Paused` stays paused across focus loss and regain.
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        });
+        app.update();
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: true,
+        });
+        app.update();
+        assert!(!app.world().resource::<FocusPause>().paused());
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+    }
+
+    #[test]
+    fn automated_window_stays_unpaused_when_unfocused() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .init_resource::<ButtonInput<KeyCode>>();
+        app.update();
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        });
+        app.update();
+        assert!(!app.world().resource::<FocusPause>().paused());
+        assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     }
 }

@@ -1108,8 +1108,8 @@ fn pressed(
         listing.mode,
         line,
         &[
-            (yes, busy_dialog::OK_BESIDE, ("UI_NET_OK", "OK")),
-            (no, busy_dialog::CANCEL, ("UI_NET_CANCEL", "Cancel")),
+            (yes, busy_dialog::ok_beside(&ui), ("UI_NET_OK", "OK")),
+            (no, busy_dialog::cancel(&ui), ("UI_NET_CANCEL", "Cancel")),
         ],
     );
 }
@@ -1166,7 +1166,7 @@ fn unreadable(
         ),
         &[(
             Answer::Load(false),
-            busy_dialog::OK_ALONE,
+            busy_dialog::ok_alone(&ui),
             ("UI_NET_CANCEL", "Cancel"),
         )],
     );

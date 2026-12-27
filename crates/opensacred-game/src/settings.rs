@@ -14,7 +14,9 @@ use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
 use bevy::prelude::*;
-use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowPosition};
+use bevy::window::{
+    CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode, WindowPosition,
+};
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, TableLike};
 
@@ -543,6 +545,25 @@ fn display(
     }
 }
 
+/// Confines the pointer to the primary window while visible, focused, and in borderless
+/// fullscreen, releasing it in windowed mode or when unfocused (`ClipCursor`, docs/re/window.md,
+/// "The window procedure and the focus").
+fn confine_cursor(mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>) {
+    for (window, mut cursor) in &mut windows {
+        let wanted = if window.visible
+            && window.focused
+            && matches!(window.mode, WindowMode::BorderlessFullscreen(_))
+        {
+            CursorGrabMode::Confined
+        } else {
+            CursorGrabMode::None
+        };
+        if cursor.grab_mode != wanted {
+            cursor.grab_mode = wanted;
+        }
+    }
+}
+
 /// Hands the options' detail to the particle systems as it changes: the systems started from
 /// then on emit at its factor (`opensacred_rules::particles::set_detail`, #2352).
 fn particles(settings: Res<Settings>) {
@@ -557,8 +578,10 @@ pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, report)
-            .add_systems(Update, ((toggle, display).chain(), particles));
+        app.add_systems(Startup, report).add_systems(
+            Update,
+            ((toggle, display, confine_cursor).chain(), particles),
+        );
     }
 }
 
@@ -858,6 +881,63 @@ mod tests {
         assert_eq!(
             win.position,
             WindowPosition::Centered(MonitorSelection::Current)
+        );
+    }
+
+    #[test]
+    fn cursor_confines_only_when_visible_focused_and_borderless_fullscreen() {
+        let mut app = App::new();
+        app.add_systems(Update, confine_cursor);
+        let entity = app
+            .world_mut()
+            .spawn((
+                PrimaryWindow,
+                Window {
+                    mode: WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
+                    focused: true,
+                    visible: true,
+                    ..Window::default()
+                },
+                CursorOptions::default(),
+            ))
+            .id();
+
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::Confined
+        );
+
+        app.world_mut().get_mut::<Window>(entity).unwrap().focused = false;
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::None
+        );
+
+        app.world_mut().get_mut::<Window>(entity).unwrap().focused = true;
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::Confined
+        );
+
+        app.world_mut().get_mut::<Window>(entity).unwrap().mode = WindowMode::Windowed;
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::None
+        );
+
+        {
+            let mut win = app.world_mut().get_mut::<Window>(entity).unwrap();
+            win.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Primary);
+            win.visible = false;
+        }
+        app.update();
+        assert_eq!(
+            app.world().get::<CursorOptions>(entity).unwrap().grab_mode,
+            CursorGrabMode::None
         );
     }
 }

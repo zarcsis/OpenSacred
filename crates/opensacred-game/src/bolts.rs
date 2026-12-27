@@ -1853,7 +1853,7 @@ mod tests {
             remaining: 0.0,
         };
         let mut hero_arts = crate::arts::HeroArts::new_game(
-            std::path::Path::new("no assets"),
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
             1,
             &[entry(1018, 3), entry(1019, 4)],
             Vec::new(),

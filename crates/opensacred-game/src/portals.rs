@@ -50,8 +50,13 @@ const ROW_HEIGHT: f32 = 25.0;
 const ROW_STEP: f32 = 29.0;
 /// Font 3 size (`AntiquaSSK 16`, 24 px em matching `overview` and `choice`).
 const ROW_FONT: f32 = 24.0;
-/// Cancel button rectangle in single-player mode (`(474, 580)`, `76 × 37`, `0x7208F0`).
-const CANCEL_RECT: Rect = Rect::from_corners(Vec2::new(474.0, 580.0), Vec2::new(550.0, 617.0));
+/// Cancel button rectangle in single-player mode (`y = FRAMED.max.y - 24`, centred on `FRAMED`,
+/// size `2 × w(281) × h(281)`, `0x7208F0`).
+fn cancel_rect(ui: &bar::UiImages) -> Rect {
+    let size = busy_dialog::button_size(ui, 2.0);
+    let min = Vec2::new(FRAMED.center().x - size.x / 2.0, FRAMED.max.y - 24.0);
+    Rect::from_corners(min, min + size)
+}
 /// Cancel button text size and vertical raise (`0x722500`, matching `busy_dialog`).
 const BUTTON_FONT: f32 = 20.0;
 const BUTTON_RISE: f32 = 4.0;
@@ -303,12 +308,13 @@ fn show(
                                 .observe(click_row);
                         }
                     }
-                    choice::button_pieces(picture, &atlases, CANCEL_RECT);
+                    let cancel = cancel_rect(&ui);
+                    choice::button_pieces(picture, &atlases, cancel);
                     picture
                         .spawn((
                             CancelButton,
                             UiName::new("UI_NET_CANCEL"),
-                            word_node(CANCEL_RECT, BUTTON_RISE),
+                            word_node(cancel, BUTTON_RISE),
                             Pickable::default(),
                             children![(
                                 Text::new(word(texts, CANCEL_TEXT)),
@@ -712,10 +718,17 @@ mod tests {
             .query_filtered::<&Node, With<CancelButton>>()
             .single(app.world())
             .expect("Cancel button spawned");
-        assert_eq!(cancel_node.left, Val::Px(CANCEL_RECT.min.x));
-        assert_eq!(cancel_node.top, Val::Px(CANCEL_RECT.min.y));
-        assert_eq!(cancel_node.height, Val::Px(CANCEL_RECT.height()));
+        let default_cancel = cancel_rect(&bar::UiImages::default());
+        assert_eq!(default_cancel, Rect::new(474.0, 580.0, 550.0, 617.0));
+        assert_eq!(cancel_node.left, Val::Px(default_cancel.min.x));
+        assert_eq!(cancel_node.top, Val::Px(default_cancel.min.y));
+        assert_eq!(cancel_node.height, Val::Px(default_cancel.height()));
         assert_eq!(cancel_node.width, Val::Px(76.0));
+        let custom_ui = bar::UiImages::for_test_entries(&[(281, [0, 0, 50, 44], [false; 2])]);
+        assert_eq!(
+            cancel_rect(&custom_ui),
+            Rect::new(462.0, 580.0, 562.0, 624.0)
+        );
 
         assert_eq!(TITLE_RECT, Rect::new(384.0, 144.0, 640.0, 169.0));
 

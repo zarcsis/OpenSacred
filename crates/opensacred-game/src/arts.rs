@@ -6,16 +6,14 @@
 //! art's use, which starts the regeneration of every art of its kind as the hero's own making of
 //! it does (`making`, #509).
 
-use std::path::Path;
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use opensacred_data::heroes::HeroArt;
-use opensacred_data::tables::{ARTS, Arts as Tables, Balance};
+use opensacred_data::tables::{Arts as Tables, Balance};
 use opensacred_rules::arts::{Arts, Context, Shortening, Speeds, Table};
 
 use crate::fight::{Base, Experience, Holding};
-use crate::files;
 use crate::hero::Body;
 
 /// The hero's arts, and what teaching one more needs.
@@ -73,48 +71,46 @@ impl HeroArts {
     }
 
     /// The arts of a new game of the hero of creature type `kind` and skills `skills`, of its
-    /// template's `template`; the tables of `assets`, or none where `tables/arts.ron` is lacking
+    /// template's `template`; the tables of `tables`, or none where `tables/arts.ron` is lacking
     /// (assets of a converter before #505), the arts then keeping their template's times; the
     /// skills' curves of `balance`, the original's without it.
     pub fn new_game(
-        assets: &Path,
+        tables: &crate::tables::Tables,
         kind: u32,
         template: &[HeroArt],
         skills: Vec<(u8, u32)>,
         balance: Option<&Balance>,
     ) -> Self {
-        let mut hero = Self::loaded(assets, kind, skills, balance);
+        let mut hero = Self::loaded(tables, kind, skills, balance);
         hero.arts = Arts::new_game(template, &hero.context());
         hero
     }
 
     /// A saved hero file's arts (`0x6058A0` → `0x585260`; `Arts::of_hero`), retaining every entry
-    /// regardless of `TAUGHT` (bit 0) and recomputing their times from `assets` and `balance`.
+    /// regardless of `TAUGHT` (bit 0) and recomputing their times from `tables` and `balance`.
     pub fn of_hero(
-        assets: &Path,
+        tables: &crate::tables::Tables,
         kind: u32,
         arts: &[HeroArt],
         skills: Vec<(u8, u32)>,
         balance: Option<&Balance>,
     ) -> Self {
-        let mut hero = Self::loaded(assets, kind, skills, balance);
+        let mut hero = Self::loaded(tables, kind, skills, balance);
         hero.arts = Arts::of_hero(arts, &hero.context());
         hero
     }
 
-    /// Builds a [`HeroArts`] shell with `assets`'s `tables/arts.ron` and `balance`'s shortening.
-    fn loaded(assets: &Path, kind: u32, skills: Vec<(u8, u32)>, balance: Option<&Balance>) -> Self {
-        let path = assets.join("tables").join(ARTS);
-        let tables = match files::read_to_string(&path) {
-            Ok(text) => ron::from_str::<Tables>(&text).unwrap_or_else(|e| {
-                warn!("arts: {}: {e}", path.display());
-                Tables::default()
-            }),
-            Err(e) => {
-                warn!("arts: {}: {e}", path.display());
-                Tables::default()
-            }
-        };
+    /// Builds a [`HeroArts`] shell with `tables`'s `tables/arts.ron` and `balance`'s shortening.
+    fn loaded(
+        tables: &crate::tables::Tables,
+        kind: u32,
+        skills: Vec<(u8, u32)>,
+        balance: Option<&Balance>,
+    ) -> Self {
+        let tables = tables.arts().cloned().unwrap_or_else(|e| {
+            warn!("arts: {e}");
+            Tables::default()
+        });
         Self {
             arts: Arts::default(),
             kind,
@@ -451,7 +447,8 @@ mod tests {
             factor: 1.0,
             remaining: 0.0,
         }];
-        let mut arts = HeroArts::new_game(Path::new("no assets"), 1, &template, Vec::new(), None);
+        let no_assets = crate::tables::Tables::new(std::path::Path::new("no assets"));
+        let mut arts = HeroArts::new_game(&no_assets, 1, &template, Vec::new(), None);
         assert_eq!(
             arts.lines(),
             ["art 1071 level 1 time 15.0 s, factor 1, to run 0.0 s"]
@@ -475,7 +472,7 @@ mod tests {
             remaining: 0.0,
         };
         let template = [entry(1047, 10.0), entry(1049, 20.0), entry(1067, 30.0)];
-        let mut elf = HeroArts::new_game(Path::new("no assets"), 4, &template, Vec::new(), None);
+        let mut elf = HeroArts::new_game(&no_assets, 4, &template, Vec::new(), None);
         elf.start(1047);
         let left: Vec<f32> = elf.arts.entries.iter().map(|e| e.remaining).collect();
         assert_eq!(left, [10.0, 10.0, 0.0]);
@@ -506,7 +503,8 @@ mod tests {
             factor: 0.5,
             remaining: 7.125,
         }];
-        let mut arts = HeroArts::new_game(Path::new("no assets"), 1, &template, Vec::new(), None);
+        let no_assets = crate::tables::Tables::new(std::path::Path::new("no assets"));
+        let mut arts = HeroArts::new_game(&no_assets, 1, &template, Vec::new(), None);
         arts.learn(18, 2).unwrap();
         // A factor of its own, which a new game and a learning make anew.
         arts.arts.entries[0].factor = 0.5;
@@ -556,7 +554,13 @@ mod tests {
             classes,
             flags: 0,
         };
-        let mut seraphim = HeroArts::new_game(Path::new("no assets"), 1, &[], Vec::new(), None);
+        let mut seraphim = HeroArts::new_game(
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
+            1,
+            &[],
+            Vec::new(),
+            None,
+        );
         seraphim.tables = Arc::new(Tables {
             spells: Vec::new(),
             weapon_arts: vec![weapon_art(1071, 1), weapon_art(1057, 2)],
@@ -590,7 +594,8 @@ mod tests {
             remaining: 10.0,
         }];
         let mut world = World::new();
-        let mut arts = HeroArts::new_game(Path::new("no assets"), 1, &template, Vec::new(), None);
+        let no_assets = crate::tables::Tables::new(std::path::Path::new("no assets"));
+        let mut arts = HeroArts::new_game(&no_assets, 1, &template, Vec::new(), None);
         arts.arts.entries[0].remaining = 10.0;
         let mut combos = crate::combos::HeroCombos::default();
         combos.0[0].time = 20.0;
@@ -646,7 +651,7 @@ mod tests {
         app.init_resource::<crate::frame::WorldTick>()
             .init_resource::<Experience>()
             .insert_resource(HeroArts::new_game(
-                Path::new("no assets"),
+                &crate::tables::Tables::new(std::path::Path::new("no assets")),
                 1,
                 &template,
                 Vec::new(),

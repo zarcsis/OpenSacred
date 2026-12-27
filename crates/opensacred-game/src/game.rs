@@ -772,7 +772,7 @@ fn load(
     // Its template's combat arts not marked new to the spells page, with their records' times
     // shortened by its skills (#506, #507).
     let arts = arts::HeroArts::new_game(
-        assets,
+        tables,
         class.creature(),
         template.as_ref().map_or(&[][..], |hero| &hero.arts),
         skills.clone(),

@@ -1525,7 +1525,7 @@ fn ctrl_makes_the_wood_elfs_bow_rundum_on_bare_ground_and_without_it_nothing() {
         remaining: 0.0,
     };
     let mut arts = HeroArts::new_game(
-        std::path::Path::new("no assets"),
+        &crate::tables::Tables::new(std::path::Path::new("no assets")),
         5,
         &[entry],
         Vec::new(),
@@ -1665,7 +1665,7 @@ impl Stage {
             remaining: 0.0,
         };
         let mut arts = HeroArts::new_game(
-            std::path::Path::new("no assets"),
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
             kind,
             &[entry],
             Vec::new(),
@@ -3392,7 +3392,7 @@ fn right_button(here: Vec3, over: Vec3, heights: crate::terrain::Heights) -> (Ap
         remaining: 0.0,
     };
     let mut arts = HeroArts::new_game(
-        std::path::Path::new("no assets"),
+        &crate::tables::Tables::new(std::path::Path::new("no assets")),
         2,
         &[entry],
         Vec::new(),
@@ -3566,7 +3566,7 @@ fn a_launch_type_3_art_keeps_the_creature_under_the_cursor_and_does_not_refuse_a
         remaining: 0.0,
     };
     let mut arts = HeroArts::new_game(
-        std::path::Path::new("no assets"),
+        &crate::tables::Tables::new(std::path::Path::new("no assets")),
         4,
         &[entry(2, 1043), entry(1, 39)],
         Vec::new(),
@@ -3652,7 +3652,7 @@ fn a_launch_type_5_art_over_a_peaceful_creature_targets_the_hero_with_no_turn_an
         remaining: 0.0,
     };
     let mut arts = HeroArts::new_game(
-        std::path::Path::new("no assets"),
+        &crate::tables::Tables::new(std::path::Path::new("no assets")),
         4,
         &[entry(1047), entry(1050)],
         Vec::new(),

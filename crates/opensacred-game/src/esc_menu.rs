@@ -287,10 +287,10 @@ fn ask(commands: &mut Commands, ui: &UiImages, assets: &AssetServer, texts: Opti
             ("UI_BUSY_2MAINMENU", "Do you want to quit the game?"),
         ),
         &[
-            (Answer::Ok, busy_dialog::OK_BESIDE, busy_dialog::OK),
+            (Answer::Ok, busy_dialog::ok_beside(ui), busy_dialog::OK),
             (
                 Answer::Cancel,
-                busy_dialog::CANCEL,
+                busy_dialog::cancel(ui),
                 busy_dialog::CANCEL_TEXT,
             ),
         ],

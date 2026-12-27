@@ -3602,7 +3602,7 @@ mod tests {
         world.insert_resource(rules);
         world.insert_resource(fight::Experience::default());
         world.insert_resource(crate::arts::HeroArts::new_game(
-            std::path::Path::new("no assets"),
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
             8,
             &[],
             Vec::new(),

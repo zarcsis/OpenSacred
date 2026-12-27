@@ -1317,10 +1317,14 @@ fn ask(
     (line, yes): ((&str, &str), Answer),
 ) {
     let buttons = [
-        (yes, crate::busy_dialog::OK_BESIDE, crate::busy_dialog::OK),
+        (
+            yes,
+            crate::busy_dialog::ok_beside(ui),
+            crate::busy_dialog::OK,
+        ),
         (
             Answer::Cancel,
-            crate::busy_dialog::CANCEL,
+            crate::busy_dialog::cancel(ui),
             crate::busy_dialog::CANCEL_TEXT,
         ),
     ];
