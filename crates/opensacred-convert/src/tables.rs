@@ -9,7 +9,7 @@
 //! `weapons.ron` and `type_names.ron` ([`non_working_runes`]; docs/decisions/items.md,
 //! "Non-working runes removed").
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -43,6 +43,12 @@ const RUNE_CATEGORY: u8 = 28;
 const HERO_CLASSES: u32 = 0x00C0_003F;
 /// Excluded / no-class bit in `Weapon.pak +0x84` (`0x4340B0`, `0x5BF810`).
 const EXCLUDED_ITEM: u32 = 0x40;
+/// Offset of the category byte (`+0x2E`) and 32-bit destination slot (`+0x76`) inside an
+/// `Items.pak` record (`0x429190`).
+const ITEM_CATEGORY: usize = 0x2E;
+const ITEM_OWN_SLOT: usize = 0x76;
+/// Slots in the `Items.pak` table (`0x429190`).
+const ITEM_SLOTS: usize = 32_768;
 
 /// The category-28 runes in `items` (post-`item_patches`) that no hero class can learn
 /// (docs/decisions/items.md, "Non-working runes removed"): those whose `+0x6A` art id is 0 or
@@ -171,38 +177,70 @@ fn item(slot: usize, r: items::Record) -> Result<Item> {
 }
 
 /// The used slots of `Items.pak`, with the client's changes made to them as it loads its table
-/// (`item_patches`), and those of the overlay `Items03.pak` in slots the base leaves empty.
+/// (`0x429190`, `0x4293B0`, `0x429950`; `item_patches`), and those of the overlay `Items03.pak`.
 fn items(game_dir: &Path) -> Result<Vec<Item>> {
     let base_data = read(game_dir, "PAK/Items.pak")?;
     let base = Items::parse(&base_data).context("PAK/Items.pak")?;
     let overlay_data = read(game_dir, "PAK/Items03.pak")?;
     let overlay = Items::parse(&overlay_data).context("PAK/Items03.pak")?;
-    let mut out = Vec::new();
-    for slot in 0..base.len().max(overlay.len()) {
-        let used = slot < base.len() && base.get(slot).context("PAK/Items.pak")?.is_some();
-        let record = if used {
-            let mut bytes = base.bytes(slot).context("PAK/Items.pak")?.to_vec();
-            crate::item_patches::apply(u32::try_from(slot)?, &mut bytes);
-            Some(items::parse_record(&bytes, slot).context("PAK/Items.pak")?)
-        } else {
-            None
-        };
-        // The overlay's record, its textures in the client's one numbering (#1152).
-        let extra =
-            if slot < overlay.len() && overlay.get(slot).context("PAK/Items03.pak")?.is_some() {
-                let mut bytes = overlay.bytes(slot).context("PAK/Items03.pak")?.to_vec();
-                crate::item_patches::overlay(&mut bytes, opensacred_data::texture::TEXTURE03_BASE);
-                Some(items::parse_record(&bytes, slot).context("PAK/Items03.pak")?)
-            } else {
-                None
-            };
-        anyhow::ensure!(
-            record.is_none() || extra.is_none(),
-            "PAK/Items03.pak: slot {slot} is used in PAK/Items.pak too"
-        );
-        if let Some(r) = record.or(extra) {
-            out.push(item(slot, r)?);
+    merge_items(&base, &overlay)
+}
+
+/// Merges `base` (`PAK/Items.pak`) and `overlay` (`PAK/Items03.pak`) as `0x429190`, `0x4293B0`,
+/// and `0x429950` do: skips records whose category (`+0x2E`) is 0, runs pre-overlay patches on
+/// base entries, lays each overlay entry onto the 32-bit slot named at `+0x76` (overwriting any
+/// occupied base entry with a warning, offsetting `+0x08`/`+0x66` and clearing `+0x70`), and runs
+/// post-overlay patches on all resulting entries.
+fn merge_items(base: &Items<'_>, overlay: &Items<'_>) -> Result<Vec<Item>> {
+    let mut records: BTreeMap<usize, [u8; 128]> = BTreeMap::new();
+    for slot in 0..base.len() {
+        if base.get(slot).context("PAK/Items.pak")?.is_none() {
+            continue;
         }
+        let mut bytes: [u8; 128] = base
+            .bytes(slot)
+            .context("PAK/Items.pak")?
+            .try_into()
+            .context("PAK/Items.pak record size")?;
+        if bytes[ITEM_CATEGORY] == 0 {
+            continue;
+        }
+        crate::item_patches::apply_pre_overlay(u32::try_from(slot)?, &mut bytes);
+        records.insert(slot, bytes);
+    }
+    for index in 0..overlay.len() {
+        if overlay.get(index).context("PAK/Items03.pak")?.is_none() {
+            continue;
+        }
+        let mut bytes: [u8; 128] = overlay
+            .bytes(index)
+            .context("PAK/Items03.pak")?
+            .try_into()
+            .context("PAK/Items03.pak record size")?;
+        if bytes[ITEM_CATEGORY] == 0 {
+            continue;
+        }
+        let dest_u32 = u32::from_le_bytes(
+            bytes[ITEM_OWN_SLOT..ITEM_OWN_SLOT + 4]
+                .try_into()
+                .context("PAK/Items03.pak destination slot")?,
+        );
+        let dest = usize::try_from(dest_u32)?;
+        anyhow::ensure!(
+            dest < ITEM_SLOTS,
+            "PAK/Items03.pak: record {index} names slot {dest}, past the table"
+        );
+        if records.contains_key(&dest) {
+            eprintln!("PAK/Items03.pak: record {index} overwrites base slot {dest}");
+        }
+        crate::item_patches::overlay(&mut bytes, opensacred_data::texture::TEXTURE03_BASE);
+        records.insert(dest, bytes);
+    }
+    let mut out = Vec::with_capacity(records.len());
+    for (slot, mut bytes) in records {
+        crate::item_patches::apply_post_overlay(u32::try_from(slot)?, &mut bytes);
+        let r = items::parse_record(&bytes, slot).context("PAK/Items.pak")?;
+        out.push(item(slot, r)?);
     }
     Ok(out)
 }
@@ -1431,5 +1469,84 @@ mod tests {
         for out in runs {
             fs::remove_dir_all(out).unwrap();
         }
+    }
+
+    fn build_items_pak(entries: &[(usize, [u8; 128])]) -> Vec<u8> {
+        let count = entries.iter().map(|(slot, _)| *slot + 1).max().unwrap_or(0);
+        let dir_offset = 0x100usize;
+        let data_start = dir_offset + count * 12;
+        let mut out = vec![0u8; data_start];
+        out[0..3].copy_from_slice(&items::MAGIC);
+        out[3] = items::VERSION;
+        out[4..8].copy_from_slice(&u32::try_from(count).unwrap().to_le_bytes());
+        for &(slot, ref record) in entries {
+            let offset = u32::try_from(out.len()).unwrap();
+            let dir_at = dir_offset + slot * 12;
+            out[dir_at..dir_at + 4].copy_from_slice(&2u32.to_le_bytes());
+            out[dir_at + 4..dir_at + 8].copy_from_slice(&offset.to_le_bytes());
+            out[dir_at + 8..dir_at + 12].copy_from_slice(&128u32.to_le_bytes());
+            out.extend_from_slice(record);
+        }
+        out
+    }
+
+    fn raw_item(category: u8, own_slot: u32, name: &[u8]) -> [u8; 128] {
+        let mut record = [0u8; 128];
+        record[ITEM_CATEGORY] = category;
+        record[0x37..0x37 + name.len()].copy_from_slice(name);
+        record[ITEM_OWN_SLOT..ITEM_OWN_SLOT + 4].copy_from_slice(&own_slot.to_le_bytes());
+        record
+    }
+
+    #[test]
+    fn merge_items_follows_0x429190_slot_filter_overwrite_and_post_overlay_patches() {
+        let mut base_10 = raw_item(5, 10, b"base10.grn");
+        base_10[0x08..0x0C].copy_from_slice(&7u32.to_le_bytes());
+        let base_cat0 = raw_item(0, 11, b"zero_base.grn");
+        let base_12 = raw_item(5, 12, b"base12.grn");
+        let base_buf = build_items_pak(&[(10, base_10), (11, base_cat0), (12, base_12)]);
+
+        // Category-0 overlay pointing at slot 12 is ignored (base slot 12 kept).
+        let ov_cat0 = raw_item(0, 12, b"zero_ov.grn");
+        // Category-9 overlay at index 5 targeting slot 10 via 32-bit +0x76 overwrites base 10.
+        let mut ov_10 = raw_item(9, 10, b"ov10.grn");
+        ov_10[0x08..0x0C].copy_from_slice(&3u32.to_le_bytes());
+        ov_10[0x66..0x6A].copy_from_slice(&4u32.to_le_bytes());
+        ov_10[0x70..0x74].copy_from_slice(&99u32.to_le_bytes());
+        // Overlays targeting 3240 and 802 receive post-overlay patches (category 22, FLAG_26).
+        let ov_3240 = raw_item(6, 3240, b"ov3240.grn");
+        let ov_802 = raw_item(2, 802, b"ov802.grn");
+        let ov_buf = build_items_pak(&[(1, ov_cat0), (5, ov_10), (6, ov_3240), (7, ov_802)]);
+
+        let base = Items::parse(&base_buf).unwrap();
+        let overlay = Items::parse(&ov_buf).unwrap();
+        let merged = merge_items(&base, &overlay).unwrap();
+
+        let by_slot: HashMap<u32, &Item> = merged.iter().map(|i| (i.slot, i)).collect();
+        // Category-0 base slot 11 skipped; base slot 12 untouched by category-0 overlay.
+        assert!(!by_slot.contains_key(&11));
+        assert_eq!(by_slot[&12].name, "base12.grn");
+
+        // Slot 10 overwritten by overlay record from index 5, textures offset, model +0x70 cleared.
+        let ten = by_slot[&10];
+        assert_eq!(ten.name, "ov10.grn");
+        assert_eq!(ten.category(), 9);
+        assert_eq!(
+            ten.words_08[0],
+            3 + opensacred_data::texture::TEXTURE03_BASE
+        );
+        // +0x66 sits in the upper 16 bits of words_58[3] and lower 16 bits of words_58[4].
+        let effects = (ten.words_58[3] >> 16) | (ten.words_58[4] << 16);
+        assert_eq!(effects, 4 + opensacred_data::texture::TEXTURE03_BASE);
+        assert_eq!(ten.words_58[6], 0);
+
+        // Post-overlay patches applied to overlay entries 3240 and 802.
+        assert_eq!(by_slot[&3240].category(), 22);
+        assert_ne!(by_slot[&802].byte_03 & 0x04, 0);
+
+        // Out-of-range 32-bit destination slot is rejected rather than truncated.
+        let bad_ov_buf = build_items_pak(&[(0, raw_item(9, 0x0001_000A, b"bad.grn"))]);
+        let bad_ov = Items::parse(&bad_ov_buf).unwrap();
+        assert!(merge_items(&base, &bad_ov).is_err());
     }
 }
