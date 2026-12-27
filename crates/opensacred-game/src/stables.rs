@@ -1199,14 +1199,11 @@ fn restock(world: &mut World) {
     }
 }
 
-/// Whether the pointer is off the open window, whose presses do not reach the world.
-fn off_the_window(
-    opened: Option<Res<Opened>>,
-    (pointer, ui_scale, windows): (Res<crate::hud::Pointer>, Res<UiScale>, Query<&Window>),
-) -> bool {
+/// Whether no horse window is open: while [`Opened`] is present, mouse presses anywhere on
+/// screen are held back from the world (`0x75893C`–`0x758A9D`; docs/re/window.md, "A press's way
+/// through the windows").
+fn off_the_window(opened: Option<Res<Opened>>) -> bool {
     opened.is_none()
-        || !crate::inventory::screen_point(&pointer, &ui_scale, &windows)
-            .is_some_and(|at| PANEL.contains(at))
 }
 
 /// The horse window.
@@ -1712,5 +1709,40 @@ mod tests {
             displayed_price(State::Buy, 762_603, 762_603),
             (762_603, YELLOW)
         );
+    }
+
+    #[test]
+    fn open_horse_window_holds_clicks_outside_panel_while_keeping_menus_free() {
+        use crate::frame::{FramePlugin, HeldBack, HoldsControl, Menus};
+        #[derive(Resource, Default)]
+        struct MenusRan(u32);
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+            FramePlugin,
+        ))
+        .insert_state(AppState::InGame)
+        .init_resource::<MenusRan>()
+        .insert_resource(crate::hud::Pointer(Some(Vec2::new(10.0, 10.0))))
+        .insert_resource(UiScale(1.0))
+        .hold_clicks(off_the_window)
+        .add_systems(
+            Update,
+            (|mut ran: ResMut<MenusRan>| ran.0 += 1).in_set(Menus),
+        );
+        let win = opened(app.world_mut(), None, None);
+        app.insert_resource(win);
+        app.update();
+        assert!(!app.world_mut().run_system_cached(off_the_window).unwrap());
+        assert!(app.world().resource::<HeldBack>().held());
+        assert_eq!(app.world().resource::<MenusRan>().0, 1);
+
+        app.world_mut().remove_resource::<Opened>();
+        app.update();
+        assert!(app.world_mut().run_system_cached(off_the_window).unwrap());
+        assert!(!app.world().resource::<HeldBack>().held());
+        assert_eq!(app.world().resource::<MenusRan>().0, 2);
     }
 }

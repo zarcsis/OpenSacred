@@ -1266,10 +1266,7 @@ pub(crate) fn toggle(
         Res<UiImages>,
     ),
     modals: crate::inventory::Modals,
-    (portals, talk): (
-        Option<Res<crate::portals::Menu>>,
-        Option<Res<crate::talk::Shown>>,
-    ),
+    talk: Option<Res<crate::talk::Shown>>,
     mut map: ResMut<Map>,
     (mut inventory, mut book): (
         ResMut<crate::inventory::Shown>,
@@ -1283,7 +1280,7 @@ pub(crate) fn toggle(
     ),
 ) {
     if !map.shown {
-        if modals.blocks() || portals.is_some_and(|portals| portals.0.is_some()) {
+        if modals.blocks() {
             return;
         }
         let clicked = buttons.just_pressed(MouseButton::Left)

@@ -799,6 +799,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         icons::IconsPlugin,
         info_lines::InfoLinesPlugin,
         inventory::InventoryPlugin,
+        iso::IsoPlugin,
         item_glows::ItemGlowsPlugin,
         item_pictures::ItemPicturesPlugin,
         journal::JournalPlugin,
@@ -999,14 +1000,7 @@ fn run(cli: Cli) -> Result<AppExit> {
     .insert_resource(choice::Images::find(&assets))
     .insert_resource(saves_window::Images::find(&assets))
     .insert_resource(options::Images::find(&assets))
-    .insert_resource(game::LoadingScreen::find(&assets))
-    .add_systems(
-        Update,
-        (iso::zoom, iso::zoom_keys)
-            .in_set(frame::Step::Zoom)
-            .in_set(frame::Unpaused)
-            .in_set(frame::Control),
-    );
+    .insert_resource(game::LoadingScreen::find(&assets));
     if let Some(shadows) = shadows {
         app.insert_resource(statics::ShadowAtlas(shadows));
     }

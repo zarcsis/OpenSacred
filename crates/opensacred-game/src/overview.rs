@@ -139,17 +139,12 @@ fn arrow_corner(at: Vec2) -> Vec2 {
 
 /// Tab or the middle button held shows the overview, unless the world map shows, the game is
 /// paused (`cEngine_receiveEvent`), the console, portals, cinema, or a covering modal holds input.
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system takes its resources and queries as arguments, grouped"
-)]
 fn hold(
     keys: crate::controls::Keys,
     buttons: Res<ButtonInput<MouseButton>>,
     (map, play): (Res<crate::world_map::Map>, Res<State<Play>>),
-    (console, portals, cinema): (
+    (console, cinema): (
         Option<Res<crate::console::Console>>,
-        Option<Res<crate::portals::Menu>>,
         Option<Res<crate::cinema::Look>>,
     ),
     modals: crate::inventory::Modals,
@@ -161,7 +156,6 @@ fn hold(
         && *play.get() == Play::Running
         && !console.is_some_and(|console| console.is_open())
         && !modals.blocks()
-        && !portals.is_some_and(|portals| portals.0.is_some())
         && crate::cinema::free(cinema);
     let shown = held && free;
     if overview.shown != shown {

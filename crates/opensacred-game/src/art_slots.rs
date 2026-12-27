@@ -175,15 +175,11 @@ fn choose(
         Option<Res<crate::console::Console>>,
     ),
     modals: crate::inventory::Modals,
-    (map, portals): (
-        Option<Res<crate::world_map::Map>>,
-        Option<Res<crate::portals::Menu>>,
-    ),
+    map: Option<Res<crate::world_map::Map>>,
     (mut slots, mut held): (ResMut<ArtSlots>, ResMut<HeldArt>),
 ) {
     if modals.blocks()
         || map.is_some_and(|map| map.shown)
-        || portals.is_some_and(|portals| portals.0.is_some())
         || console.is_some_and(|console| console.is_open())
     {
         return;

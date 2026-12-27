@@ -511,10 +511,15 @@ fn toggle(
 /// Puts the display's settings on the window when they change: the mode, and for a window its
 /// size, centred on its monitor (docs/decisions/interface.md, "Borderless fullscreen and resizable
 /// physical-pixel window").
-fn display(settings: Res<Settings>, mut window: Single<&mut Window, With<PrimaryWindow>>) {
-    if !settings.is_changed() {
+fn display(
+    settings: Res<Settings>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+    mut last: Local<Option<Display>>,
+) {
+    if last.as_ref() == Some(&settings.display) {
         return;
     }
+    *last = Some(settings.display.clone());
     let display = &settings.display;
     let size = (display.width, display.height);
     let sized = (
@@ -794,6 +799,65 @@ mod tests {
         assert_eq!(
             display.window_mode(MonitorSelection::Primary),
             WindowMode::Windowed
+        );
+    }
+
+    #[test]
+    fn unrelated_settings_change_keeps_manually_resized_window() {
+        let settings = Settings {
+            display: Display {
+                mode: Mode::Windowed,
+                width: 1920,
+                height: 1080,
+            },
+            ..Settings::default()
+        };
+        let mut app = App::new();
+        app.insert_resource(settings).add_systems(Update, display);
+        let mut initial = Window {
+            mode: WindowMode::Windowed,
+            position: WindowPosition::At(IVec2::new(50, 60)),
+            ..Window::default()
+        };
+        initial.resolution.set_physical_resolution(1920, 1080);
+        let entity = app.world_mut().spawn((PrimaryWindow, initial)).id();
+        app.update();
+
+        // Player manually resizes and moves the window.
+        {
+            let mut win = app.world_mut().get_mut::<Window>(entity).unwrap();
+            win.resolution.set_physical_resolution(1280, 720);
+            win.position = WindowPosition::At(IVec2::new(80, 90));
+        }
+
+        // Toggling an unrelated setting leaves the manually resized window untouched.
+        app.world_mut().resource_mut::<Settings>().debug.overlay = true;
+        app.update();
+        let win = app.world().get::<Window>(entity).unwrap();
+        assert_eq!(
+            (
+                win.resolution.physical_width(),
+                win.resolution.physical_height()
+            ),
+            (1280, 720)
+        );
+        assert_eq!(win.position, WindowPosition::At(IVec2::new(80, 90)));
+
+        // Changing settings.display resizes and re-centres the window.
+        app.world_mut().resource_mut::<Settings>().display.width = 1600;
+        app.world_mut().resource_mut::<Settings>().display.height = 900;
+        app.update();
+        let win = app.world().get::<Window>(entity).unwrap();
+        assert_eq!(
+            (
+                win.resolution.physical_width(),
+                win.resolution.physical_height()
+            ),
+            (1600, 900)
+        );
+        assert_eq!(
+            win.position,
+            WindowPosition::Centered(MonitorSelection::Current)
         );
     }
 }
