@@ -853,6 +853,16 @@ impl Npc {
         }
     }
 
+    /// An NPC of no model whose clip names come from `slots` for `class` and `creature`, for the
+    /// tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn with_slots(slots: &motions::Slots, class: u8, creature: u32) -> Self {
+        Self {
+            names: ClipNames::of(slots, class).of_creature(creature),
+            ..Self::with_player(Entity::PLACEHOLDER)
+        }
+    }
+
     /// An NPC of no model whose clips `player` plays, its dying clip the slot 173 at `node`, for
     /// the tests of other modules.
     #[cfg(test)]

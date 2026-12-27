@@ -1113,7 +1113,8 @@ pub(super) const STANCE_WITHIN: f32 = 550.0;
 /// over [`HALT_BLEND`] where a far shot stopped its walk ([`Halted`]). One knocked back keeps a standing clip in play, its
 /// standing action refused while it is held (`0x5448CA`), and takes it at once, with no blend,
 /// where its stop ended another (`crate::making::stop`, `0x54E778`). A standing one that talks ([`Talks`]) or plays its
-/// instrument ([`Plays`]) plays that clip first, a flyer aloft its flight's, and a horse under its
+/// instrument ([`Plays`]) plays that clip first, a flyer aloft or with its flying bit set
+/// (`opensacred_rules::minds::Mind::flying`, non-hornets) its flight's, and a horse under its
 /// rider its walk or its run as [`Steered`] tells.
 #[expect(
     clippy::type_complexity,
@@ -1131,6 +1132,7 @@ pub fn stance(
             Option<&Plays>,
             (
                 Has<crate::flight::Aloft>,
+                Option<&crate::ai::Mind>,
                 Option<&Steered>,
                 Has<Halted>,
                 Has<ClipEnded>,
@@ -1147,7 +1149,9 @@ pub fn stance(
     ),
 ) {
     let fight = nearest.distance < STANCE_WITHIN;
-    for (entity, npc, walk, talks, plays, (aloft, steered, halted, clip_ended, knocked)) in &npcs {
+    for (entity, npc, walk, talks, plays, (aloft, mind, steered, halted, clip_ended, knocked)) in
+        &npcs
+    {
         if halted {
             commands.entity(entity).remove::<Halted>();
         }
@@ -1214,7 +1218,14 @@ pub fn stance(
             Some(None) => None,
             None => walk.and_then(|walk| clips.moving(walk)),
         };
-        let flying = clips.fly.filter(|_| aloft);
+        // A standing flyer whose flying bit is set (`+0x1F4` bit `0x200000`, e.g. bats on the
+        // ground; `0x5467A0`) or that is still coming down aloft (`0x598F44`) plays its flight's
+        // clip (hornets 190, 335 and 336 never play slot 179).
+        let hornet =
+            mind.is_some_and(|mind| opensacred_rules::casts::HORNETS.contains(&mind.creature));
+        let flying = clips
+            .fly
+            .filter(|_| !hornet && (aloft || mind.is_some_and(|mind| mind.flying)));
         let wanted = match (moving, flying, fight, clips.stance) {
             (Some(moving), ..) => moving,
             (None, Some(fly), ..) => fly,

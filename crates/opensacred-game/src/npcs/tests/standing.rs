@@ -1253,3 +1253,185 @@ fn hero_talk_clip_blends_over_capped_0_2_seconds() {
         "expected ~0.50 talk weight at 0.10 s / 0.20 s blend, got {talk_weight}"
     );
 }
+
+#[test]
+fn standing_bat_and_descending_flyer_play_fly_loop_while_hornet_stands_idle() {
+    // `0x5467A0` plays slot 179 whenever `+0x1F4` bit `0x200000` (`mind.flying`) is set for
+    // non-hornets (including bats on the ground without `Aloft`), and `0x598F44` keeps slot 179
+    // while a descending flyer still carries `Aloft` with `mind.flying == false` (#6760).
+    let node = AnimationNodeIndex::new;
+    let (idle, fly) = (node(0), node(1));
+    let mut world = bevy::ecs::world::World::new();
+    world.insert_resource(Time::<()>::default());
+    world.insert_resource(crowd::Nearest::default());
+    world.insert_resource(hero::GameSpeed::default());
+    let spawn = |world: &mut bevy::ecs::world::World, creature: u32, flying: bool, aloft: bool| {
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, idle, Duration::ZERO).repeat();
+        let player = world.spawn((player, transitions)).id();
+        let clips = Clips {
+            graph: Handle::default(),
+            idle,
+            walk: None,
+            run: None,
+            fly: Some(fly),
+            stance: None,
+            idle_again: node(2),
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: Vec::new(),
+            dying: Vec::new(),
+            scripted: HashMap::new(),
+            layered: None,
+        };
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (creature, 0),
+        );
+        mind.flying = flying;
+        let mut entity = world.spawn((
+            Npc {
+                gltf: Handle::default(),
+                model: String::new(),
+                names: ClipNames::default(),
+                graph: Some(clips),
+                player: Some(player),
+                hands_empty: true,
+                instrument: None,
+                hits: Hits {
+                    class: 0,
+                    share: 1.0,
+                },
+                pace: 1.0,
+                time: 1.0,
+                stilled: None,
+            },
+            mind,
+        ));
+        if aloft {
+            entity.insert(crate::flight::Aloft { height: 40.0 });
+        }
+        player
+    };
+    let bat = spawn(&mut world, 514, true, false);
+    let descending = spawn(&mut world, 60, false, true);
+    let hornet = spawn(&mut world, opensacred_rules::casts::HORNET, true, false);
+    world.run_system_once(stance).ok();
+    let main = |player| {
+        world
+            .get::<AnimationTransitions>(player)
+            .and_then(AnimationTransitions::get_main_animation)
+    };
+    assert_eq!(main(bat), Some(fly));
+    assert_eq!(main(descending), Some(fly));
+    assert_eq!(main(hornet), Some(idle));
+}
+
+#[test]
+fn mounted_parry_slot_169_plays_to_completion_without_defending_early_cutoff() {
+    // `0x545204`'s 0.2 s early cutoff applies only to defending slots 53..=65; mounted parry
+    // slot 169 bypasses it and plays to completion (`0x544F06`, #6755).
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        50,
+    )))
+    .insert_resource(hero::GameSpeed(1.0))
+    .init_asset::<Gltf>()
+    .insert_resource(bare_npcs())
+    .init_resource::<WorldTick>()
+    .init_resource::<crate::motions::Factors>()
+    .add_message::<ArtHit>()
+    .add_systems(Update, script_clips);
+    let mut anim = AnimationClip::default();
+    anim.set_duration(1.0);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim);
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let [idle, idle_again, ride_node, def_node] =
+        [(); 4].map(|()| graph.add_clip(handle.clone(), 1.0, root));
+    let graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    let spawn_parry = |app: &mut App, slot: u16, node: AnimationNodeIndex| {
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, node, Duration::ZERO);
+        let player = app
+            .world_mut()
+            .spawn((player, transitions, AnimationGraphHandle(graph.clone())))
+            .id();
+        let mut clip = ScriptClip::parry(slot);
+        clip.playing = Some((node, handle.clone()));
+        clip.played_rate = 1.0;
+        let clips = Clips {
+            graph: graph.clone(),
+            idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: Vec::new(),
+            dying: Vec::new(),
+            scripted: HashMap::from([(slot, (node, handle.clone()))]),
+            layered: None,
+        };
+        app.world_mut()
+            .spawn((
+                Npc {
+                    gltf: Handle::default(),
+                    model: String::new(),
+                    names: ClipNames::default(),
+                    graph: Some(clips),
+                    player: Some(player),
+                    hands_empty: true,
+                    instrument: None,
+                    hits: Hits {
+                        class: 0,
+                        share: 1.0,
+                    },
+                    pace: 1.0,
+                    time: 1.0,
+                    stilled: None,
+                },
+                clip,
+            ))
+            .id()
+    };
+    let mounted = spawn_parry(&mut app, RIDE_IDLE, ride_node);
+    let on_foot = spawn_parry(&mut app, 54, def_node);
+    // Advance 0.85 s seen in `Update` (`0.15 s < 0.2 s` remaining): slot 54 cuts off early,
+    // while slot 169 stays.
+    for _ in 0..19 {
+        app.world_mut().resource_mut::<WorldTick>().gather(0.2);
+        app.update();
+    }
+    assert!(app.world().get::<ScriptClip>(on_foot).is_none());
+    assert!(app.world().get::<ScriptClip>(mounted).is_some());
+    // Advance another 0.25 s past full 1.0 s duration: slot 169 completes and clears.
+    for _ in 0..5 {
+        app.world_mut().resource_mut::<WorldTick>().gather(0.2);
+        app.update();
+    }
+    assert!(app.world().get::<ScriptClip>(mounted).is_none());
+}

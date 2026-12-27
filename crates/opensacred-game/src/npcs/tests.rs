@@ -178,25 +178,35 @@ fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
 #[test]
 fn the_small_spider_plays_its_walk_for_every_action() {
     let names = ClipNames {
-        stand: Some("STAND".to_owned()),
-        walk: Some("WALK".to_owned()),
+        stand: Some("SMSP_IDLE_BH".to_owned()),
+        walk: Some("SMSP_WALK_BH".to_owned()),
         run: Some("RUN".to_owned()),
-        attacks: vec!["ATTACK".to_owned()],
-        dying: vec![(173, "DIE".to_owned())],
+        talk: Some("TALK".to_owned()),
+        fun: [Some("FUN0".to_owned()), None, None, None],
+        fun_slots: 1,
+        attacks: vec!["SMSP_ATTACK_BH_A".to_owned()],
+        dying: vec![(173, "SMSP_DYING_A".to_owned())],
         attack_slot: 79,
         ..ClipNames::default()
     };
     let spider = names.clone().of_creature(SMALL_SPIDER);
-    let walk = Some("WALK".to_owned());
+    let walk = Some("SMSP_WALK_BH".to_owned());
     assert_eq!(
-        (&spider.stand, &spider.run, &spider.stance),
-        (&walk, &walk, &walk)
+        (&spider.stand, &spider.walk, &spider.run, &spider.stance),
+        (&walk, &walk, &walk, &walk)
     );
-    assert_eq!(
-        (spider.attacks, spider.dying),
-        (vec!["WALK".to_owned()], vec![(173, "WALK".to_owned())])
-    );
+    assert_eq!(spider.attacks, vec!["SMSP_WALK_BH".to_owned()]);
+    assert!(!spider.stand_in);
     assert_eq!((spider.attack_slot, spider.defend), (27, Some(27)));
+    assert_eq!(
+        minds::parry(false, true, || true, || 1, spider.defend),
+        None
+    );
+    // Paths outside `0x5467A0` keep their own slots: dying (`173`), talk, and fun slots (#6772).
+    assert_eq!(spider.dying, vec![(173, "SMSP_DYING_A".to_owned())]);
+    assert_eq!(spider.talk.as_deref(), Some("TALK"));
+    assert_eq!(spider.fun[0].as_deref(), Some("FUN0"));
+    assert_eq!(spider.fun_slots, 1);
     // Any other creature's as they are.
     assert_eq!(names.clone().of_creature(70).stand, names.stand);
 }
