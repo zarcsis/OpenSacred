@@ -1999,8 +1999,15 @@ fn put_character(
     }
     world.insert_resource(PruneUnknown);
     // Saved weapon sets are kept as written (including a musket beside a shield until the player
-    // changes the set; docs/decisions/items.md, "Muskets held in both hands").
+    // changes the set; docs/decisions/items.md, "Muskets held in both hands"). Save loads
+    // (`0x6058A0`) preserve both occupied hands without running `0x6E1690`, whereas an imported
+    // hero's taskbar (`0x6E0070`) runs `0x6E1690` and swaps a socketless left-hand weapon.
     world.insert_resource(hero.sets.clone());
+    world.insert_resource(crate::sets::Reequip::of(if health.is_some() {
+        crate::sets::Mode::Loaded
+    } else {
+        crate::sets::Mode::Select
+    }));
     world.insert_resource(hero.tally);
     // An import's game keeps no kills by type and no levels' records: the original's new game
     // clears its statistics record, and its hero's file carries neither (docs/re/underworld.md,

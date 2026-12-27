@@ -147,6 +147,42 @@ struct Model {
 #[derive(Component)]
 struct Scene;
 
+/// How a pending weapon-set re-equip evaluates socketless left-hand weapons in [`arm`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// Set selection, re-selection, active-set edit or exported-hero import (`0x6E1690`,
+    /// `0x6E0070`): equips half 0 while slot 13 is empty, swapping halves whenever half 0 lacks
+    /// `Bone_weapon_02`.
+    Select,
+    /// Save load (`0x6058A0`): all 19 saved slots are restored before attach, so half 0 moves
+    /// into half 1 only when half 1 is empty.
+    Loaded,
+}
+
+/// Pending socketless-weapon evaluation mode for [`arm`].
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Reequip(pub(crate) Option<Mode>);
+
+impl Reequip {
+    /// Creates a pending re-equip in `mode`.
+    pub(crate) fn of(mode: Mode) -> Self {
+        Self(Some(mode))
+    }
+}
+
+/// Last armed state tracked by [`arm`], cleared on entering and leaving `InGame`.
+#[derive(Resource, Default)]
+struct ArmState {
+    held: Option<([Option<Dropped>; HALVES], u8, usize)>,
+    loading: Option<(u32, Handle<bevy::gltf::Gltf>)>,
+}
+
+/// Clears transient arming state when leaving `InGame` so a later game starts fresh.
+fn leave(mut commands: Commands) {
+    commands.insert_resource(ArmState::default());
+    commands.insert_resource(Reequip::default());
+}
+
 /// The hero's weapon sets at each game's start: the template's items in its hands in the first
 /// set, of their records' values, the first selected.
 fn start(mut commands: Commands, starting: Option<Res<Starting>>, tables: Option<Res<Tables>>) {
@@ -178,6 +214,8 @@ fn start(mut commands: Commands, starting: Option<Res<Starting>>, tables: Option
     }
     commands.insert_resource(sets);
     commands.insert_resource(Locked(false));
+    commands.insert_resource(ArmState::default());
+    commands.insert_resource(Reequip::default());
 }
 
 /// Makes the sets' camera and their picture over the bar's left slots once the bar is made.
@@ -339,12 +377,13 @@ fn choose(
         crate::inventory::Modals,
     ),
     windows: Query<&Window>,
-    (shown, pack, sets, locked, tables): (
+    (shown, pack, sets, locked, tables, reequip): (
         Option<Res<bar::Shown>>,
         Option<ResMut<crate::pickup::Pack>>,
         Option<ResMut<WeaponSets>>,
         Option<Res<Locked>>,
         Option<Res<Tables>>,
+        Option<ResMut<Reequip>>,
     ),
     (wearing, rules, heroes): (
         crate::equipment::Wearing,
@@ -373,7 +412,7 @@ fn choose(
         .flatten()
         .and_then(|at| Some((slot_at(at, shown.0)?, at)));
     let editing = inventory.is_some_and(|inventory| inventory.0);
-    if let (Some((set, at)), true, Some(mut pack), Some(tables), Some(wearer)) =
+    let edited = if let (Some((set, at)), true, Some(mut pack), Some(tables), Some(wearer)) =
         (clicked, editing, pack, tables, wearing.wearer())
         && edit(
             set,
@@ -385,11 +424,14 @@ fn choose(
             &tables,
             (&wearer, &rules),
             &mut refusals,
-        )
-    {
+        ) {
         sounds.write(put_sound());
-    }
-    // The keys that choose the weapon sets 1 to 5 (`0x6E1BC0`).
+        Some(set)
+    } else {
+        None
+    };
+    // The keys that choose the weapon sets 1 to 5 (`0x6E1BC0`); clicking or keying the already
+    // selected set also re-runs `0x6E1690`.
     let keyed = crate::controls::WEAPON_SETS
         .iter()
         .position(|&action| keys.just_pressed(action))
@@ -400,10 +442,18 @@ fn choose(
             .map(|(set, _)| set)
             .or(keyed)
             .filter(|&set| set < shown.0)
-        && set != sets.selected
     {
-        sets.selected = set;
-        info!("sets: the weapon set {} chosen", set + 1);
+        if set != sets.selected {
+            sets.selected = set;
+            info!("sets: the weapon set {} chosen", set + 1);
+        }
+        if let Some(mut reequip) = reequip {
+            reequip.0 = Some(Mode::Select);
+        }
+    } else if edited == Some(sets.selected)
+        && let Some(mut reequip) = reequip
+    {
+        reequip.0 = Some(Mode::Select);
     }
 }
 
@@ -642,11 +692,12 @@ fn send(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale): (Res<crate::hud::Pointer>, Res<UiScale>),
     windows: Query<&Window>,
-    (pack, sets, locked, tables): (
+    (pack, sets, locked, tables, reequip): (
         Option<ResMut<crate::pickup::Pack>>,
         Option<ResMut<WeaponSets>>,
         Option<Res<Locked>>,
         Option<Res<Tables>>,
+        Option<ResMut<Reequip>>,
     ),
     (wearing, rules, heroes): (
         crate::equipment::Wearing,
@@ -720,6 +771,9 @@ fn send(
     }
     let item = dropped.item;
     sets.halves[set] = made;
+    if let Some(mut reequip) = reequip {
+        reequip.0 = Some(Mode::Select);
+    }
     sounds.write(put_sound());
     info!("sets: {item} sent into the set {}", set + 1);
 }
@@ -841,42 +895,50 @@ fn put_sound() -> crate::sfx::Play {
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 fn arm(
-    sets: Option<ResMut<WeaponSets>>,
-    locked: Option<Res<Locked>>,
+    (sets, locked, reequip, state): (
+        Option<ResMut<WeaponSets>>,
+        Option<Res<Locked>>,
+        Option<ResMut<Reequip>>,
+        Option<ResMut<ArmState>>,
+    ),
     maker: Option<Res<crate::arsenal::Maker>>,
     npcs: Option<Res<crate::npcs::Npcs>>,
     tables: Option<Res<Tables>>,
     mut rearms: MessageWriter<crate::arsenal::Rearm>,
     mut hurled: MessageReader<Hurled>,
     mut bodies: Query<&mut crate::hero::Body>,
-    mut held: Local<Option<([Option<Dropped>; HALVES], u8, usize)>>,
-    (assets, gltfs, nodes, mut loading): (
+    (assets, gltfs, nodes): (
         Res<AssetServer>,
         Res<Assets<bevy::gltf::Gltf>>,
         Res<Assets<bevy::gltf::GltfNode>>,
-        Local<Option<(u32, Handle<bevy::gltf::Gltf>)>>,
     ),
 ) {
     let thrown = hurled.read().count() > 0;
     if locked.is_some_and(|locked| locked.0) {
         return;
     }
-    let (Some(mut sets), Some(maker), Some(npcs)) = (sets, maker, npcs) else {
+    let (Some(mut sets), Some(maker), Some(npcs), Some(mut state)) = (sets, maker, npcs, state)
+    else {
         return;
     };
     let selected = sets.selected;
-    let chosen = held
-        .as_ref()
-        .is_some_and(|(_, _, before)| *before != selected);
+    let mode = reequip.as_deref().and_then(|r| r.0);
+    let swap_allowed = match mode {
+        Some(Mode::Select) => true,
+        Some(Mode::Loaded) => sets.halves[selected][1].is_none(),
+        None => state.held.as_ref().is_some_and(|(before, _, before_sel)| {
+            *before_sel != selected || before != &sets.halves[selected]
+        }),
+    };
     if let Some(left) = sets.halves[selected][0].as_ref().map(|left| left.item)
-        && chosen
+        && swap_allowed
         && npcs.moves_right(left)
         && let Some(model) = npcs.model_of(left)
     {
-        if loading.as_ref().is_none_or(|(item, _)| *item != left) {
-            *loading = Some((left, assets.load_tracked(model.to_owned())));
+        if state.loading.as_ref().is_none_or(|(item, _)| *item != left) {
+            state.loading = Some((left, assets.load_tracked(model.to_owned())));
         }
-        let Some((_, handle)) = loading.as_ref() else {
+        let Some((_, handle)) = state.loading.as_ref() else {
             return;
         };
         match gltfs.get(handle) {
@@ -893,7 +955,10 @@ fn arm(
             None => {}
         }
     }
-    *loading = None;
+    state.loading = None;
+    if let Some(mut reequip) = reequip {
+        reequip.0 = None;
+    }
     let hands = sets.halves[selected].clone();
     // An item with its sockets filled holds its values with theirs (#1661); each in its half's
     // hand (#3964).
@@ -908,14 +973,26 @@ fn arm(
             _ => (half, item.item, item.values),
         })
         .collect();
-    let Some((before, class, _)) = held.clone() else {
-        // The game's start: the hero holds its first set's items as its template does.
-        let (class, _) = maker.arms(&npcs, &items);
-        *held = Some((hands, class, selected));
+    let Some((before, class, _)) = state.held.clone() else {
+        if mode.is_none() {
+            // The game's start: the hero holds its first set's items as its template does.
+            let (class, _) = maker.arms(&npcs, &items);
+            state.held = Some((hands, class, selected));
+            return;
+        }
+        let (now, mut arms) = maker.arms(&npcs, &items);
+        arms.holds.items.extend(
+            hands
+                .iter()
+                .flatten()
+                .flat_map(|item| opensacred_rules::smith::bonuses(&item.socketed)),
+        );
+        rearms.write(crate::arsenal::Rearm(arms));
+        state.held = Some((hands, now, selected));
         return;
     };
     if before == hands {
-        *held = Some((hands, class, selected));
+        state.held = Some((hands, class, selected));
         return;
     }
     let (now, mut arms) = maker.arms(&npcs, &items);
@@ -936,7 +1013,7 @@ fn arm(
             body.halt();
         }
     }
-    *held = Some((hands, now, selected));
+    state.held = Some((hands, now, selected));
 }
 
 /// The taskbar's weapon sets.
@@ -945,9 +1022,12 @@ pub struct SetsPlugin;
 impl Plugin for SetsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Locked>()
+            .init_resource::<ArmState>()
+            .init_resource::<Reequip>()
             .add_message::<SetLock>()
             .add_message::<Hurled>()
             .add_systems(OnEnter(AppState::InGame), start)
+            .add_systems(OnExit(AppState::InGame), leave)
             .add_systems(
                 Update,
                 apply_lock
@@ -1631,5 +1711,195 @@ mod tests {
             );
             assert!(app.world().resource::<WeaponSets>().halves[0][1].is_none());
         }
+    }
+
+    #[test]
+    fn arm_and_choose_handle_socketless_swaps_for_edit_reselect_load_and_import() {
+        use bevy::asset::AssetApp;
+
+        let make_app = || {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<bevy::gltf::Gltf>()
+                .init_asset::<bevy::gltf::GltfNode>()
+                .add_message::<crate::arsenal::Rearm>()
+                .add_message::<Hurled>()
+                .add_message::<crate::sfx::Play>()
+                .add_message::<crate::voices::NotMine>()
+                .insert_resource(crate::controls::Controls::default())
+                .insert_resource(ButtonInput::<KeyCode>::default())
+                .insert_resource(ButtonInput::<MouseButton>::default())
+                .insert_resource(crate::hud::Pointer(None))
+                .insert_resource(UiScale(1.0))
+                .insert_resource(bar::Shown(5))
+                .insert_resource(Locked(false))
+                .insert_resource(ArmState::default())
+                .insert_resource(Reequip::default())
+                .insert_resource(crate::fight::Rules::default())
+                .insert_resource(crate::fight::Experience::default())
+                .insert_resource(test_hero(4))
+                .insert_resource(crate::npcs::Npcs::with_test_weapons(&[
+                    (1711, 1, "models/dwarf_warhammer.glb"),
+                    (7903, 1, "models/sword.glb"),
+                ]))
+                .insert_resource(crate::arsenal::Maker {
+                    assets: std::path::PathBuf::new(),
+                    model: String::new(),
+                    presets: ["", "", ""],
+                    kind: 4,
+                    record: opensacred_data::tables::Creature {
+                        id: 4,
+                        class: 0,
+                        flags: 0,
+                        experience: [0, 0],
+                        base: [0; 6],
+                        skills: [0; 2],
+                        skills_extra: [0; 16],
+                        speed: [100, 200],
+                        bonus: [[0; 2]; 6],
+                        bonus_value: [0; 6],
+                        bonus_class: [0; 6],
+                        damping: [[0; 5]; 4],
+                    },
+                    hits: std::collections::HashMap::new(),
+                    points: std::collections::HashMap::new(),
+                    worn: Vec::new(),
+                    words: std::collections::HashMap::new(),
+                })
+                .add_systems(Update, (choose, arm).chain());
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            });
+            app.world_mut().spawn((
+                crate::hero::Body::standing(),
+                crate::fight::Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+            ));
+            let empty_gltf = app
+                .world_mut()
+                .resource_mut::<Assets<bevy::gltf::Gltf>>()
+                .add(bevy::gltf::Gltf {
+                    scenes: Vec::new(),
+                    named_scenes: Default::default(),
+                    meshes: Vec::new(),
+                    named_meshes: Default::default(),
+                    materials: Vec::new(),
+                    named_materials: Default::default(),
+                    nodes: Vec::new(),
+                    named_nodes: Default::default(),
+                    skins: Vec::new(),
+                    named_skins: Default::default(),
+                    default_scene: None,
+                    animations: Vec::new(),
+                    named_animations: Default::default(),
+                    source: None,
+                });
+            (app, empty_gltf)
+        };
+        let ids = |sets: &WeaponSets, slot: usize| {
+            [
+                sets.halves[slot][0].as_ref().map(|d| d.item),
+                sets.halves[slot][1].as_ref().map(|d| d.item),
+            ]
+        };
+
+        // 1. Active-set edit (`sets.halves[0]` changed while `selected == 0`) swaps halves.
+        let (mut app, socketless) = make_app();
+        let mut init = WeaponSets::default();
+        init.halves[0] = [None, Some(weapon_dropped(7903))];
+        app.insert_resource(init);
+        app.update(); // Initial template frame (`ArmState.held` initialized to set 0).
+        app.world_mut().resource_mut::<WeaponSets>().halves[0] =
+            [Some(weapon_dropped(1711)), Some(weapon_dropped(7903))];
+        app.world_mut().resource_mut::<ArmState>().loading = Some((1711, socketless.clone()));
+        app.update();
+        assert_eq!(
+            ids(app.world().resource::<WeaponSets>(), 0),
+            [Some(7903), Some(1711)]
+        );
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<crate::arsenal::Rearm>>()
+                .drain()
+                .count(),
+            1
+        );
+
+        // 2. Save load (`Mode::Loaded`) with `selected = 2` (`!= 0`) and both hands occupied
+        //    does NOT swap, then pressing active-set key `3` (`choose`) re-runs `0x6E1690` and swaps.
+        let (mut app, socketless) = make_app();
+        let mut template = WeaponSets::default();
+        template.halves[0] = [None, Some(weapon_dropped(7903))];
+        app.insert_resource(template);
+        app.update(); // `ArmState.held` now holds `(template, _, 0)` as before `HeroSpawn`.
+        let mut loaded = WeaponSets {
+            selected: 2,
+            ..WeaponSets::default()
+        };
+        loaded.halves[2] = [Some(weapon_dropped(1711)), Some(weapon_dropped(7903))];
+        app.insert_resource(loaded);
+        app.insert_resource(Reequip::of(Mode::Loaded));
+        app.world_mut().resource_mut::<ArmState>().loading = Some((1711, socketless.clone()));
+        app.update();
+        assert_eq!(
+            ids(app.world().resource::<WeaponSets>(), 2),
+            [Some(1711), Some(7903)]
+        );
+        // Active-set re-key `3` (`Digit3`) swaps set 2's halves.
+        app.world_mut()
+            .resource_mut::<Messages<crate::arsenal::Rearm>>()
+            .clear();
+        app.world_mut().resource_mut::<ArmState>().loading = Some((1711, socketless.clone()));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit3);
+        app.update();
+        assert_eq!(
+            ids(app.world().resource::<WeaponSets>(), 2),
+            [Some(7903), Some(1711)]
+        );
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<crate::arsenal::Rearm>>()
+                .drain()
+                .count(),
+            1
+        );
+
+        // 3. Save load (`Mode::Loaded`) with `selected = 0` and `[Some(1711), None]` moves 1711
+        //    into half 1 so `WeaponSets` stays aligned with `0x555300`.
+        let (mut app, socketless) = make_app();
+        app.insert_resource(WeaponSets::default());
+        app.update();
+        let mut loaded_alone = WeaponSets::default();
+        loaded_alone.halves[0] = [Some(weapon_dropped(1711)), None];
+        app.insert_resource(loaded_alone);
+        app.insert_resource(Reequip::of(Mode::Loaded));
+        app.world_mut().resource_mut::<ArmState>().loading = Some((1711, socketless.clone()));
+        app.update();
+        assert_eq!(
+            ids(app.world().resource::<WeaponSets>(), 0),
+            [None, Some(1711)]
+        );
+
+        // 4. Exported-hero import (`Mode::Select`) with `selected = 0` and `[Some(1711), Some(7903)]`
+        //    swaps halves (`0x6E0070` -> `0x6E1690`).
+        let (mut app, socketless) = make_app();
+        app.insert_resource(WeaponSets::default());
+        app.update();
+        let mut imported = WeaponSets::default();
+        imported.halves[0] = [Some(weapon_dropped(1711)), Some(weapon_dropped(7903))];
+        app.insert_resource(imported);
+        app.insert_resource(Reequip::of(Mode::Select));
+        app.world_mut().resource_mut::<ArmState>().loading = Some((1711, socketless));
+        app.update();
+        assert_eq!(
+            ids(app.world().resource::<WeaponSets>(), 0),
+            [Some(7903), Some(1711)]
+        );
     }
 }
