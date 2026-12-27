@@ -1363,6 +1363,9 @@ impl Taking<'_, '_> {
             self.commands.entity(item).despawn();
             return;
         }
+        // Not followed (#6800): hero pickup omits cCreature::pickupItem branch 8 (0x558D76) for
+        // category-14 keys (256-entry keys list +0xD5C and object destruction; no shipped item has
+        // category 14).
         // Branch 2 sets `+0x14` bit `0x4000` before testing `0x8E` or room, so an item left on the
         // ground when the backpack is full never triggers `SetOnCollect` on a later pickup.
         self.commands.entity(item).insert(Counted);

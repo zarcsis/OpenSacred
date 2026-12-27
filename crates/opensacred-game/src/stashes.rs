@@ -1,12 +1,14 @@
 //! The hidden stashes (#1518; docs/re/containers.md, "The hidden stashes"): the places that the
 //! scripts' `MachVersteck`s lay (`scripts::Live::stashes`) stand in the world as stashes, at their
 //! cells' centres; the cursor shows the hand and the stash's text over one (`cursors`), a left
-//! click sends the hero there, and as it stands near (`0x53BA29`) the stash's function runs
+//! click sends the hero there, and as it arrives within reach (`0x53BA29`) the stash's function runs
 //! (`VERSTECK`) and the stash is gone, searched for good. The function's `CreateObj` of `0x54`
 //! and no type makes a random item for the hero (`0x4863D4`, `opensacred_rules::drops::
 //! script_item`), which this module makes and throws to the hero's feet. Each stash blinks
-//! (#1519, `0x40A230`): for the first 1,024 milliseconds of each 8,192 of the game's clock, all
-//! together, a square of `PARTICLE_SPARK07` grows from its cell's centre on its ground (#1788) and
+//! (#1519, `0x40A230`): for the first 1,024 milliseconds of each 8,192 of the paused virtual clock
+//! (docs/decisions/drawing.md, "Stash blinks and event sparks pause with the game"), all
+//! together, a square of `PARTICLE_SPARK07` grows from its cell's centre on its ground
+//! (docs/decisions/drawing.md, "Stash blinks and event sparks at cell ground height") and
 //! shrinks again as it turns, tinted `0xBB9360`, and a grey one of half its side over it, both
 //! added to the frame, at its cell's last place in the original's order of drawing, after the
 //! cell's statics and objects (`0x62CF12`, `fx::Orders::after_statics`, #2220).
@@ -102,14 +104,12 @@ fn reaches(hero: Vec2, point: Vec2, walkable: impl Fn(crate::paths::Cell) -> boo
             <= 1
 }
 
-/// How high above its cell's ground a stash is picked, in world units (**estimate**: about the
-/// middle of a bush).
-pub(crate) const PICKED_ABOVE: f32 = 40.0;
 /// How far about the hero a random item lands, along each axis (as a container's, `R(20, 50)`).
 const LANDS_FROM: u32 = 20;
 const LANDS_TO: u32 = 50;
 /// The blink (`0x40A230`): its texture (the glitter's grey one, `0x401030`'s `+0xC0`), its period
-/// and its length in milliseconds of the game's clock, its square's largest half side in the
+/// and its length in milliseconds (paused with the game: docs/decisions/drawing.md, "Stash blinks
+/// and event sparks pause with the game"), its square's largest half side in the
 /// glitter's units of two world units (`glitter`), the square's tint and the grey of the half
 /// square over it.
 const BLINK_TEXTURE: &str = "particle_spark07";
@@ -253,7 +253,7 @@ fn place(
                 look: listed.look,
                 boxed: listed.boxed,
             },
-            Transform::from_xyz(point.x, ground + PICKED_ABOVE, point.y),
+            Transform::from_xyz(point.x, ground, point.y),
             Visibility::Hidden,
             DespawnOnExit(AppState::InGame),
         ));
@@ -326,6 +326,8 @@ fn pick(
             // building's floor is found (docs/decisions/movement.md, "Mouse events reached by a
             // searched way").
             let level = if event.floor == 0 { None } else { body.level() };
+            // Not followed (#6802): mouse-event walks do not stop at 0x53B7A6–0x53B945's stop
+            // distances (80 unboxed, 25 boxed), walking all the way to event_point.
             body.send_onto(Vec3::new(point.x, here.y, point.y), level);
         } else {
             body.stop();
@@ -344,9 +346,9 @@ fn walks_to(hero: (i32, i32), event: (i32, i32)) -> bool {
 
 /// The hero that stands, once its way to a stash it was sent to ends, wherever it ends (the
 /// original's arrival tests no distance, `0x53BA29`): it searches the stash where it reaches the
-/// event's point ([`reaches`]) or the event's function runs anywhere ([`ANYWHERE`]): the stash
-/// leaves the scripts' list and its function runs (`scripts::run_function`); out of its reach it
-/// gives up, the stash kept (#3086).
+/// event's point ([`reaches`]) or the event's function runs anywhere ([`ANYWHERE`]); a finite-use
+/// event loses a use and leaves the scripts' list at 0 while endless events remain, and its
+/// function runs (`scripts::run_function`); out of its reach it gives up, the stash kept (#3086).
 fn search(
     mut commands: Commands,
     heights: Res<Heights>,
@@ -627,7 +629,8 @@ fn begin_blink(
     commands.insert_resource(BlinkMesh(mesh));
 }
 
-/// The blink's half side and its turn at `ms` milliseconds of the game's clock (`0x40A230`): none
+/// The blink's half side and its turn at `ms` milliseconds (`0x40A230`; paused with the game,
+/// docs/decisions/drawing.md, "Stash blinks and event sparks pause with the game"): none
 /// past the first 1,024 of each 8,192; else `10 sin(πs)` and `2s` radians, `s` the share of the
 /// 1,024 passed.
 fn blink_at(ms: u128) -> Option<(f32, f32)> {
@@ -640,10 +643,10 @@ fn blink_at(ms: u128) -> Option<(f32, f32)> {
 }
 
 /// Where a stash or an event of the place `at` (`place`) draws its blink or its sparks: its
-/// cell's centre on the cell's ground, which the original's flat ground stands at the height 0
-/// (`0x62FF60`; #1788), brought toward the camera.
+/// cell's centre on the cell's ground (`0x62FF60`; docs/decisions/drawing.md, "Stash blinks and
+/// event sparks at cell ground height"), brought toward the camera.
 pub(crate) fn drawn_at(at: &Transform) -> Vec3 {
-    at.translation - Vec3::Y * PICKED_ABOVE - iso::forward() * BLINK_TOWARD
+    at.translation - iso::forward() * BLINK_TOWARD
 }
 
 /// Lays every stash's blink out at the frame's time: its square at its cell's centre on its
@@ -834,7 +837,7 @@ mod tests {
     #[test]
     fn a_blink_lies_on_its_cells_ground() {
         // A stash placed over the ground at 300 draws on it, toward the camera, not at 0.
-        let at = Transform::from_xyz(100.0, 300.0 + PICKED_ABOVE, 200.0);
+        let at = Transform::from_xyz(100.0, 300.0, 200.0);
         let drawn = drawn_at(&at);
         let toward = -iso::forward() * BLINK_TOWARD;
         assert!((drawn - Vec3::new(100.0, 300.0, 200.0) - toward).length() < 1e-3);

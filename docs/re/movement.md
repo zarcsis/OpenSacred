@@ -237,7 +237,7 @@ The byte `+0x399` has three stores and four reads in the executable, all inside 
 - So a search reads the cells within 27 cells of the walker along each axis, 28 for a wide walker's squares: those of two sectors along each axis at the most, the walker's and the next toward its target, and the floors of the buildings in them.
 - **A sector freed and brought back.**
   The cache frees no sector of the 3 × 3 (docs/02 §5.1), and one that it reads anew from its file has its objects linked into its cells' chains anew and its cells' flags of the scripts set anew (`0x637790` → `0x637AF0`).
-  Each object in the world whose `+0x18` names the sector is taken out of its chain (`0x5FC8B0`) and put at its own place (`0x5FCCB0`); `0x493440` sets the bit 2 of the cells that the runs of `TriggerPatch` named in the sector ("The objects in the way" below) and the bit `0x80` of those of the scripts' list at `+0x370` (not read).
+  Each object in the world whose `+0x18` names the sector is taken out of its chain (`0x5FC8B0`) and put at its own place (`0x5FCCB0`); `0x493440` sets the bit 2 of the cells that the runs of `TriggerPatch` named in the sector ("The objects in the way" below) and the bit `0x80` of those of the scripts' list at `+0x370` (docs/re/containers.md, "The mark of an event's cell").
   So a sector freed under a walker loses nothing that the tests of its cells read.
 - A sector whose `Init` has not run holds none of what that `Init` makes, its objects and the trigger cells that its own `TriggerPatch`es close (docs/re/spawning.md, "The sectors' functions").
   However, `StartCode`'s 49,241 `TriggerPatch`es ("The chests' cells" below) are already in `0xAB44C8` and re-applied by `0x493440` on every sector read.

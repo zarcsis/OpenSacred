@@ -357,8 +357,9 @@ fn open(
     }
 }
 
-/// The record of `FillChest` (`0x4A02A0`) and its operands' tags: a container's name, a type, the
-/// value, the count of books and the count of random items.
+/// The record of `FillChest` (`0x4A02A0`) and its operands' tags: a container's name (`0x01`), a
+/// type (`0x02`), the value (`0x53`), the count of books (`0x86`), the count of random items
+/// (`0x57`), and the forced key-15 flag (`0x9E`).
 const FILL_CHEST: u16 = 78;
 const NAME: u8 = 0x01;
 const ITEM: u8 = 0x02;
@@ -369,7 +370,7 @@ const FORCED: u8 = 0x9E;
 /// How far about the hero a container's items land, along each axis (`0x5C9BA0`: `R(20, 50)`).
 const LANDS_FROM: u32 = 20;
 const LANDS_TO: u32 = 50;
-/// The id that a container's seed takes for the local hero's (**hypothesis**: the player's).
+/// The id that a container's seed takes for the local hero's (`0x70D6E0`, `0x71CC90`).
 const HERO_ID: u32 = 1;
 /// The record of a container's rolls, by which its seed's generator is made.
 const FILL_ROLL: usize = 0x4A02;
@@ -377,6 +378,9 @@ const FILL_ROLL: usize = 0x4A02;
 /// Takes the `FillChest`s that a container's function ran out of the world's records, which a
 /// container's fill carries out (`fill`).
 fn take_fills(world: &mut World) -> Vec<Record> {
+    // Not followed (#6798): FillChest operand 0x01 does not look up a target container by name
+    // (0x464BD0), and FillChest records emitted outside a container's Take: function are dropped
+    // by npcs::running::script_records.
     let Some(mut records) = world.get_resource_mut::<crate::scripts::WorldRecords>() else {
         return Vec::new();
     };
@@ -409,6 +413,8 @@ fn fill_of(record: &Record) -> Fill {
         randoms: number(RANDOMS)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0),
+        // Not followed (#6798): FillChest operand 0x01 discards the target container's name string
+        // rather than looking it up via 0x464BD0.
         named: ops.iter().any(|op| op.tag == NAME),
         forced: ops.iter().any(|op| op.tag == FORCED),
     }

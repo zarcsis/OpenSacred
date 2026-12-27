@@ -13,8 +13,9 @@
 //!
 //! The mouse events that neither hide nor blink (the cursed gold, #1587) draw the same squares
 //! by `0x409D00` (`opensacred_rules::particles::event_sparks`): at their cell's centre on its
-//! ground (the original's height 0 over its flat ground), brought toward the camera as a stash's
-//! blink is, with no phase.
+//! ground (docs/decisions/drawing.md, "Stash blinks and event sparks at cell ground height"),
+//! brought toward the camera as a stash's blink is, with no phase, paused with the game
+//! (docs/decisions/drawing.md, "Stash blinks and event sparks pause with the game").
 //!
 //! Each item's sparks lie at its place in the original's order of drawing, as its object draws
 //! them (`fx::Orders::at` or `fx::Orders::sunk_at`, #2220), in the one mesh of all of them; an
@@ -38,7 +39,9 @@ use crate::stashes::Stash;
 /// The textures of a spark's two squares.
 const COLOURED: &str = "particle_spark04";
 const GREY: &str = "particle_spark07";
-/// The glitter's time runs at half the game's seconds, each object's ahead by its phase.
+/// The glitter's time runs at half the paused virtual clock's seconds
+/// (docs/decisions/drawing.md, "Stash blinks and event sparks pause with the game"), each object's
+/// ahead by its phase.
 const RATE: f32 = 0.5;
 const PHASE: f32 = 0.1 * RATE;
 /// The world's units of a unit of the glitter's space, into which the draw halves the object's

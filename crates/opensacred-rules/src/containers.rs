@@ -12,6 +12,9 @@ use crate::drops::{self, Catalogue, Hero, Kind, Wanted, between};
 use crate::fight;
 use crate::spawning::{Dice, SpawnValues};
 
+// Not followed (#6797): BalanceSpawnItem (107, 0x475EBE) is not read from the scripts; SPAWN_ITEM
+// hardcodes the 20-tree values instead of starting from 0x4614CB's default
+// [25, 45, 30, 10, 50, 50, 50, 50] and applying script updates.
 /// `BalanceSpawnItem` (107), as the start script of every tree gives it (`0x475EBE`; the
 /// interpreter's `+0x7684` to `+0x76A0`): the share in 101 that gives nothing, the share below
 /// which the run makes no more items, the gold's per cent of the value, the share that raises an

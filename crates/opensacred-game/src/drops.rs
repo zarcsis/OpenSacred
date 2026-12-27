@@ -56,8 +56,8 @@ pub struct Tables {
     /// Each type's record's classes' bits (`+0x04`), weapon's kind (`+0x1E`) and values, which
     /// the use's test asks (#1288).
     records: HashMap<u32, (u32, u8, fight::ItemValues)>,
-    /// Each type's price, its record's `+0x08` (`Weapon.pak +0x88`), which a container's run of
-    /// items takes off its value (`0x4A0C42`; #1381).
+    /// Each type's base price from `Weapon.pak +0x88` (note: a container's run of items at
+    /// `0x4A0C42` subtracts the made item's `+0x08` worth via [`Self::worth`]).
     prices: HashMap<u32, i64>,
     /// The types that glitter lying on the ground: their `items.pak` record's first word's bit
     /// 19, the byte `+0x02` bit 3 (`0x428460`; #1382, `glitter`).
