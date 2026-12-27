@@ -105,7 +105,8 @@ pub struct Interface {
     /// the installation's and its default (`0x81B540`; the options window).
     pub explore_map: bool,
     /// Whether the cursor follows the foe as the view scrolls by the hero walking to it, the
-    /// original's `AUTOTRACKENEMY`, on as the installation's (`0x81A330`; the options window).
+    /// original's `AUTOTRACKENEMY`, on as `loadSettings` writes it when missing (`0x813CB0`,
+    /// `0x81A330`; the options window).
     pub follow_foe: bool,
 }
 

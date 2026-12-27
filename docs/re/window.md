@@ -128,7 +128,7 @@ A tooltip's window stays listed as shown under the menu over a game, which is dr
 
 The manager's input (`cUI_Manager_receiveEvent`, `0x757840`) offers an event to its windows one after another, each by its input (its table's `+0x10`), and stops at the first that returns non-zero, the event then taken (`0x758CEB`).
 
-- While the word at `0x9EC530` is not 0, every event is taken before any window sees it.
+- `u16 [0x9EC530]` starts at `2` in `.data`, decrements once per `cUI_Manager_render` (`0x758EF1`–`0x758EFA`) until `0`, and causes `cUI_Manager_receiveEvent` (`0x75785E`) to drop UI events on the first two frames alone (**confirmed**).
 - While bit 7 (`0x80`) of the manager's flags (`+0x08`) is set, every key and mouse event (the kinds 1 to 4) is taken so.
 - The busy dialog (`+0x144`, `cUI_BusyDlg`) is offered every event first, shown or hidden; while it is shown it takes every key and mouse event, whatever its input returns.
 - Once the busy dialog has taken an event, no other window is offered it: each branch below tests the taken byte first (`0x757B6C`, `0x757BA9`, `0x757C48`).
@@ -212,6 +212,7 @@ A control takes a press by its class's input (its table's `+0x10`):
 
 - A button's press plays its sound (`0x6770E0`), toggles its bit 4 (`0x10`, pushed) and runs its command, `+0x88` where the bit was clear and `+0x8C` where it was set.
 - The point test of `cUI_Control2` (`0x732420`, the table's `+0x1C` of `cUI_Static2` and `cUI_Button2` too) holds a point from the control's absolute left to its left plus its width and from its top to its top plus its height, both edges included; it tests no flag.
+  **Seen** for `cUI_Button2` clicks: docs/re/evidence/menus.md, "cUI_Button2 hover rectangle is shifted downward relative to click hit-test".
 - **seen**: the bar's children were offered a press at (416, 722) in their vector's order, its housing's `cUI_Static2` (397, 680, 231 × 87) first, and `UI_TB_INVENTORY` (`cUI_Button2`, 399, 705, 34 × 34) took it, the buttons after it offered it too (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
 
 ### The windows' own controls
@@ -252,7 +253,7 @@ A window that keeps controls apart offers a press to them by its own input, befo
 
 ### Open
 
-- What sets the manager's bit 4 (`0x10`) other than its own named event, and what the word at `0x9EC530` is.
+- What sets the manager's bit 4 (`0x10`) other than its own named event.
 - Whether the menu over a game's button embedded at `+0x168` (its log names it the exit button, `0x9E0AE8`) is drawn and where.
 - What keeps the equipment's input from taking the presses inside its rectangle while the window is hidden: past its show's test it tests its bit 2 alone (`0x6B67D5`), and the hidden busy dialog kept its bit 2.
 
@@ -269,7 +270,7 @@ What the driver reports as the screen (observed on the main menu, a new game, th
 
 Observed on 2026-10-21 (the window's pixels, 1024 × 768; the host's `new-game`, `save` and `load`):
 
-- The main menu: Ancaria Campaign, Underworld Campaign, Multiplayer, Options, Load Game, Extras and Quit, centred, one under another; it takes clicks a few seconds after it first appears.
+- The main menu: Ancaria Campaign, Underworld Campaign, Multiplayer, Options, Load Game, Extras and Quit, centred, one under another (takes clicks after the first two rendered frames; docs/re/menus.md, "The main menu").
 - The Ancaria campaign's hero choice: eight figures, left to right the Gladiator, the Seraphim, the Daemon, the Dwarf, the Wood Elf, the Battle Mage, the Dark Elf and the Vampiress; the one clicked lights up and gives its name to the name's field below (the name is the class's until typed); the difficulty's drop-down list offers the levels the hero has unlocked (bronze and silver to a new hero, **seen**; docs/re/fight.md, "What opens the levels", #1747); Import, Back and Start Game.
 - A new game opens on a window with OK and Skip Tutorial, centred, of a height that depends on the class's text (its buttons 573 pixels down for the Dwarf, 624 for the Seraphim, 497 for the Daemon); Enter is its OK; after OK the tutorial's first tip has OK and No more Tips, its buttons 462 pixels down.
   These are a tooltip's links (above): the host's `ui` lists them by their functions, and `ui press` presses one.

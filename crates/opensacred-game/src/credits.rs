@@ -114,7 +114,8 @@ struct Column;
 #[derive(Component)]
 struct Cancel;
 
-/// The credits' lines over the main menu's picture, and the Cancel button.
+/// The credits' lines over the main menu's picture, and the Cancel button
+/// (docs/decisions/interface.md, "Credits' Cancel silent off the credits page").
 fn show(
     mut commands: Commands,
     (assets, ui, texts): (Res<AssetServer>, Option<Res<UiImages>>, Option<Res<Texts>>),
@@ -227,7 +228,7 @@ fn show(
 }
 
 /// The Cancel button: its pieces, the middle stretched over its size, and its word, which a click
-/// presses.
+/// presses (docs/decisions/interface.md, "Credits' Cancel silent off the credits page").
 fn cancel(
     picture: &mut ChildSpawnerCommands,
     (ui, assets, font): (&UiImages, &AssetServer, &Handle<Font>),

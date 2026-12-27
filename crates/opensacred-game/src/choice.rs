@@ -684,8 +684,9 @@ fn free_label_center(window: Rect) -> Vec2 {
 
 /// Chooses the figure on `pedestal`, lit: a class's, its name the class's own; a saved hero of
 /// the Underworld's level, or of any level for the import, its name its own and the difficulties
-/// offered by those it won (`0x70CA30`). A free pedestal, or a hero below that level in the
-/// Underworld campaign's choice, is not chosen; the export takes any pedestal.
+/// offered by those it won (`0x70CA30`; docs/decisions/interface.md, "Choice keeps difficulty
+/// across class clicks"). A free pedestal, or a hero below that level in the Underworld
+/// campaign's choice, is not chosen; the export takes any pedestal.
 fn choose(choice: &mut Choice, words: &Words, pedestal: usize) {
     let Some(stand) = choice.stand(pedestal).cloned() else {
         // The export takes a free pedestal too (seen).
@@ -1849,8 +1850,8 @@ fn lettering(font: &Handle<Font>) -> (TextFont, LineHeight, LetterSpacing) {
 }
 
 /// A button: its pieces about its middle `rect`, its word centred over the middle with its foot
-/// on the row `foot` (docs/decisions/interface.md, "Texts placed by Bevy's layout"), greyed out
-/// where `greyed`, and what a click on it does.
+/// on the row `foot` (docs/decisions/interface.md, "Texts placed by Bevy's layout", "Text buttons
+/// light over their own rectangle"), greyed out where `greyed`, and what a click on it does.
 fn button(
     parent: &mut ChildSpawnerCommands,
     atlases: &Atlases,
@@ -2541,10 +2542,10 @@ fn launch_chosen(
 
 /// On `Screen::Heroes`, the arrows choose the next figure or the one before, a key types the
 /// chosen hero's name and Backspace takes its last character back, and Enter starts the game
-/// (docs/decisions/interface.md, "Menus' scale and keys"). Held back with
-/// [`crate::frame::Control`], by the open console among others, its keys read and dropped so that
-/// none typed into the console reaches the name once it closes; the tools' keys type nothing, the
-/// console's among them (#2666).
+/// (docs/decisions/interface.md, "Menus' scale and keys", "Choice name field keeps focus after
+/// picking difficulty"). Held back with [`crate::frame::Control`], by the open console among
+/// others, its keys read and dropped so that none typed into the console reaches the name once it
+/// closes; the tools' keys type nothing, the console's among them (#2666).
 fn keys(
     mut commands: Commands,
     (mut input, keys, held): (
@@ -2702,7 +2703,8 @@ fn show(
 }
 
 /// The name with its caret after it, the caret shown and hidden in turns of `BLINK` of real time,
-/// as the original's edit control's; the Underworld campaign's plain field shows none (seen).
+/// as the original's edit control's (docs/decisions/interface.md, "Choice name field keeps focus
+/// after picking difficulty"); the Underworld campaign's plain field shows none (seen).
 fn caret(
     time: Res<Time<Real>>,
     (choice, screen): (Res<Choice>, Option<Res<State<Screen>>>),
