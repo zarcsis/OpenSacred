@@ -66,7 +66,8 @@ The sound events `(9, 0x16)` and `(9, 0x17)` have no case in `0x67A7A0` and play
 ## The contents (`FillChest`)
 
 `CreateObj` keeps its `0x41` as the name `Take:` and the function (`0x4862C3`) in the interpreter's map at `+0x358` (entries of 0x44 bytes, `0x48856A` to `0x4885EE`) and sets the object's `+0x14` bit 1.
-`0x4A71F0` runs a `Take:` name that holds `Fill`, `fill`, `FILL`, `Chest`, `chest` or `CHEST` for an object of the category 4, with the container as the function's object.
+`0x4A71F0` runs a `Take:` entry for the container with the container as the function's object, its first pass (`0x4A7250`–`0x4A739A`) accepting every `Take:` name on an object of category 4 (`0x428440`).
+The six substrings `Fill`, `fill`, `FILL`, `Chest`, `chest` and `CHEST` only demote matching `Take:` names on non-containers to its second-pass fallback (`0x4A73C9`–`0x4A742E`).
 So a container's `fillchest_<name>` runs as it opens (**confirmed** by code; **seen**: docs/re/evidence/containers.md, "Opening a chest and a barrel in start-seraphim"; docs/re/netscript.md's quest 10260).
 Its `FillChest` records (78, `0x4A02A0`, the walker's case `0x475B0D`) act on the function's object where they name none (`[esp + 0x320]`, `0x4A0607`).
 
@@ -74,7 +75,8 @@ Its `FillChest` records (78, `0x4A02A0`, the walker's case `0x475B0D`) act on th
 Its operands (the jump table `0x4A14C4`, the byte table `0x4A14E4`):
 
 - `0x01`: a container by its name (`0x464BD0`; logged where none is found);
-- `0x02`: a type `T`; a rune, for a hero above level 2, is replaced where `R(0, n)` passes `UpgradeDrop` (50), `n = 0x5595A0(1000)` (docs/re/netscript.md, "The rewards"): in 1 case of 26 one of the icons 5101 to 5106, or the potion 5171 where an icon lies in the world, else one of the instruments 5108 to 5112;
+- `0x02`: a type `T`, parsed before container lookup (`0x4A0607`) and before `0x4A0705` seeds `srand` (so under the global `rand()`, even when `0x01` or `0x53` is also present).
+  A rune (`0x4A03AF`–`0x4A05E0`), for a hero above level 2, is kept where `R(0, n) ≤ UpgradeDrop` (50) and replaced where `R(0, n) > UpgradeDrop`, `n = 0x5595A0(1000, 1)` (docs/re/netscript.md, "The rewards"): in 1 case of 26 one of the icons 5101 to 5106, or the potion 5171 where an icon lies in the world, else one of the instruments 5108 to 5112;
 - `0x53`: the value `v + R(0, ⌊v/10⌋ + 1)`;
 - `0x57`: a count of random items; `0x86`: a count of books; `0x9E`: the key 15;
 - `0x54`, `0x55`, `0x56` and `0x6C` are read and ignored (`0x4A05E0`).
@@ -88,15 +90,17 @@ In this order (`0x4A0711` on), with `B` the eight numbers of `BalanceSpawnItem` 
 3. else, for the local hero, a run of items (`0x4A08BE`) while `R(0, 100) ≥ B[1]` (19 cases in 101), each:
    - of a category by `R(0, 100)`: the weapons below `B[4]`, else one of 6, 13, 17, 18, 19, 21 to 25 below `B[5]`, else a rune below `B[6]`, else one of 7, 8, 9, 15, 16, 20, 29, 30, 31 below `B[7]`, else rolled again;
    - its type chosen at the hero's level, 1 or 2 above where `R(0, 100) < B[3]`;
-   - its type `0x5C7FA0(category, level, 100, 15, 0, 2 or 0, 1, 14)`, then `0x43CA20` of the hero's type, which gives a type below 32 no variant (docs/re/items.md, "A pass: what it makes"), so that it stays; in 2 cases of 1,001 an icon 5101 to 5106 where none lies in the world;
+   - its type `0x5C7FA0(category, level, 100, 15, 0, 2 or 0, 1, 14)`, then `0x43CA20` of the hero's type, which gives a type below 32 no variant (docs/re/items.md, "A pass: what it makes"), so that it stays; in 2 cases of 1,001 an icon 5101 to 5106 where none lies in the world.
+    The loose argument (`2` or `0`, `0x4A0AA3`–`0x4A0AB3`) comes from a flag initialized to 0 once before the loop (`0x4A061B`), set to `rand() % 3 != 0` in the weapons (`0x4A0A0E`) and armour (`0x4A0A29`) branches alone, and carried over unchanged across iterations into runes (`0x4A0A53`) and jewels (`0x4A0A5A`);
    - made by the item maker of the contents, `0x5D57C0(type, the container's sector, −1)`, of the key 15 where the fill has `0x9E` (below, "The item maker of the contents");
    - its price (`0x5BEB30(−1) + 8`) taken off the value, and appended (the sub-kind 3); a value of 0 or less ends the run without gold;
 4. at the run's end a pile of gold (`0x4A0CE5`): 5132 for a value below 10,000, 5133 below 100,000, 5134 below 1,000,000, else 5135.
    Its amount is first `v·B[2]/100`, then, where the hero's sector is found (`0x634840`), `g = a + (b − a)·L/100` of `GoldProLevel` (20 and 2,000) with `L` the hero's level held to the sector's highest (`+0xD5`) plus `LevelKap`, and the amount `R(⌊g/2⌋, g + ⌊g/2⌋)`: the value decides whether items come first, not the gold;
 5. `0x86` makes that many books, each `4100 + R(0, 202)` (a missing type passed over), in 1 case of 3 `4613 + R(0, 26)`, in 1 of 91 `5150 + R(0, 10)`;
-6. `T` without a name or a value makes `T` (the sub-kind 4, `0x4A124E`);
-   the container makes the books and `T` as it takes them, by the item maker of the contents with the key −1 (`0x5C998C`), so that a pile of gold named comes as its record holds it, its price (`Weapon.pak +0x88`, 600 for the piles) its amount: quest 203's chest gives six piles of 600 and a random item;
-7. `0x57` makes that many items, each of a random category (`0x43B090(0)`, the table `0x890B60`), its type chosen at the level `⌊rand()/32768·(L − 1) + 1⌋` (`0x5C7FA0` with the hero's luck `0x564A60` and its type) and made by the item maker of the contents with the key −1.
+6. `T` without a name or a value makes `T` (the sub-kind 4, `0x4A124E`–`0x4A1283`).
+   The container makes the books (`0x4A11C7`) and `T` synchronously via a direct virtual call to `cChest3D::receive` (`0x5C998C`, while `0x4A0705`'s seed is still active before `0x4A1439` reseeds from time), by the item maker of the contents with the key −1.
+   A named gold pile therefore keeps its record's price (`Weapon.pak +0x88`, 600) as its amount (quest 203's chest gives six piles of 600 and a random item);
+7. `0x57` makes that many items (sub-kind 3, `0x4A13CC`), each of a random category (`0x43B090(0)`, the table `0x890B60`), its type chosen at the level `⌊rand()/32768·(L − 1) + 1⌋` by `0x5C7FA0(category, level, hero's luck 0x564A60 or 100, 15, hero's type or 0, 0, 1, 14)` (`0x4A135D`–`0x4A13A5`, `L = 25` without a local hero) and made by the item maker of the contents with the key −1.
 
 **The item maker of the contents (`0x5D57C0`).**
 It makes the object of the type and, for a game with a local hero, makes it again (**confirmed** by code; the levels **seen**: docs/re/evidence/containers.md, "Container item levels on bronze at hero level 30").
@@ -124,7 +128,9 @@ Each item goes into the world at the container's point (`0x5FCCB0`), is lifted (
 - with an opener, to the opener's point `±R(20, 50)` along each axis (`0x44DED0(x, y, 0, −1000, 80, 0.9)`): the −1000 makes `0x44DFE0` fly it from where it stands to that point in 0.9 s, along an arc peaking at 80 (`80·(1 − 4(s − ½)²)`), to the hero's feet;
 - without one, at `(±R(20, 50), ±R(20, 50), 100)` and turning `R(−6, 6)`.
 
-Landed (`0x44F4D0`), the piles and the runes stand upright; gold tells the quests' manager (`0x4AEBD0`) and a rune counts in the statistics.
+At the throw (`0x5C9BA0`), a gold pile (`0x43AF50`, `0x5C9EC4`–`0x5C9F25`) calls `0x4AEBD0(amount, type, pos)`, which for types other than `0x7E60` only calls `rand()` once and discards it (`0x4AEBFA`–`0x4AEC19`; no quest state changes).
+A rune (category 28, `0x426220 == 0x1C`, `0x5C9F2A`–`0x5C9F51`) increments the active player's runes-given counter at `+0x5710` via `0x424690` (capped at `0xFFFE`, read by `0x5595A0`).
+Landed (`0x44F4D0`), the gold piles, runes and other upright types (`5120..=5135` and `5375..=5631`) stand upright (`GrannySetSequenceOrientationM`).
 
 The local player's marked item (`+0xB0` bit `0x8000000`), once it lands, is tested from the local hero (`0x603E30`, at `0x44F62C`, **confirmed** by code):
 
@@ -138,11 +144,16 @@ Besides the container's throw (`0x5C9E9C`), the bit is set by the jump of an ite
 
 The `0x29` of a container's `CreateObj` is its own trigger (`+0x34`), made closed without cells; its cell is patched to `chestTrigger`, so opening the own trigger frees no cell.
 In the Seraphim's tree: 1,883 containers with their own trigger and a function, the 43 town stashes 5200 (`chest_<town>`) with their own trigger and no function, 9 dwarves' chests 5195 whose `0x29` is `chestTrigger` itself with `super_kiste`, and quest 1111's chest 5201 without a trigger.
-So opening a dwarves' chest opens `chestTrigger`, freeing every container's cell, until another closes it, and a second one, finding it open, closes it, runs `super_kiste` again and stays unemptied (**hypothesis**, by the code).
+Opening a dwarves' chest sets `chestTrigger` (`0x0` → `0x1`, the first trigger ID kept by `0x464760`), freeing every container's cell in the world (**seen**: docs/re/evidence/containers.md, "Dwarves' chests 5195 and shared chestTrigger").
+While `chestTrigger` stays non-zero, any unloaded dwarves' chest whose sector enters spawns already open and emptied (`+0x14` bit `0x4000`, with no `Take:` entry; `0x495185`–`0x494919`).
+An already-loaded second dwarves' chest (such as `(835, 4437)` loaded beside `(844, 4359)` across adjacent sectors 13,68 and 13,69) closes `chestTrigger` (`0x1` → `0x0`), runs `super_kiste` once and stays unemptied.
+A second click on it then opens `chestTrigger` again, runs `super_kiste` a second time and empties it (**seen**: docs/re/evidence/containers.md, "Dwarves' chests 5195 and shared chestTrigger").
 A container without a trigger is emptied by the event `0x21` before its function runs, which then fills nothing; quest 1111's alone, whose function fills nothing.
 
-`SetObjState` on a container (`0x48AE90`): `0x06` and `0x07` bar and unbar its trigger (`+0x0A` bit `0x8000`); `0x0F` and `0x10` open and close it with its sound (`0x48B278`) and the slot 170 or 171, and empty nothing; in the Seraphim's tree it names one chest, `chestR1_03`, from its own fill, after its trigger opened, to no effect.
-A barred container's click leaves its trigger shut and sounds `(9, 0x17)`, but its function fills it at each click (**hypothesis**: the same items by the seed); unbarred, one opening throws them all.
+`SetObjState` on a container (`0x48AE90`): `0x06` and `0x07` bar and unbar its trigger (`+0x0A` bit `0x8000`); `0x0F` and `0x10` open and close it with its sound (`0x48B278`) and the slot 170 or 171, and empty nothing.
+Across all 20 script trees, `SetObjState` names only two containers (`chestR1_03`, barred from its own fill after its trigger opened, leaving it `0x8001` so it empties normally, and quest 1111's triggerless `res:17538`), and `SetTriggerState` names none.
+A barred closed container (`0x8000`) leaves its trigger shut with no clip or sound on each click (`0x44BE12`), runs its `Take:` function into `+0x1E4` (the same items while the hero's experience stays unchanged), and sends sub-kind 2 (`(9, 0x17)`) without setting bit `0x4000`, so unbarring and opening it throws all accumulated copies plus one final fill.
+A script-opened unbarred container (`0x0001`) toggles shut, fills and stays unemptied on click 1, then opens, fills again, throws both copies and empties on click 2; a barred open container (`0x8001`) refuses the close, fills, throws and empties normally.
 The test `0x81` (`IsLocked`) reads the bit `0x8000`; no record of the Seraphim's tree tests it.
 Triggers of the flags `0x44` (`+4`) want a key item (`+0x0C`) or sound 331 or 332 (`0x415F00`); the containers' triggers have the flags 0.
 
@@ -167,6 +178,9 @@ Status: **confirmed** by code unless marked otherwise.
 ## The town stash (5200)
 
 A town stash always opens, its emptied bit kept only while its window shows: the AI passes over the bit for it, and its open sets the bit and shows `UI_WND_CHEST` with the inventory.
+While `UI_WND_CHEST` (`cUI_Manager` `+0xC0`) is shown, `0x75AED0` swallows all world mouse presses and releases in `cEngine::cEngine_receiveEvent` (`0x618090`, before `0x75AA90` and `0x6172C0`), so no world click reaches the open stash or the ground (**seen**: docs/re/evidence/containers.md, "World clicks while UI_WND_CHEST is shown").
+The same `0x75AED0` guard covers `UI_WND_MERCHANT` (`+0x90`), the smith's (`+0x8C`), `UI_WND_MASTER` (`+0xB8`) and `UI_WND_TRADE` (`+0xD8`).
+On the AI path alone, if an order 7 reaches an already-open town stash, `0x53A863` and `0x53BF1E` let type 5200 through bit `0x4000`, and `0x44BCD0` toggles its open trigger shut (slot 171, close sound, `0x416280`) while leaving `UI_WND_CHEST` open and bit `0x4000` set.
 Its window closing clears the bit and sends the event `0x21` without an opener, which closes its trigger with the slot 171 and the closing sound.
 
 The window (**confirmed** by code; **seen**: docs/re/evidence/containers.md, "The town stash window at (3435, 2580)"):
@@ -186,7 +200,9 @@ The window (**confirmed** by code; **seen**: docs/re/evidence/containers.md, "Th
 Status: **confirmed** by code unless marked otherwise (**seen**: docs/re/evidence/containers.md, "Hidden stashes in the Seraphim's new game").
 
 - The start function lays the stashes' places into named pools: `AddPoolPos` (108) adds a cell to the pool of its name, `Versteck_<region>` (`Versteck_uw<region>` in the underworld), and `SetVar` sets each region's count `MaxVerstecke_r<region>` (30 for the region 1).
-- `MachVersteck` (140, `0x4B0C00`) takes up to five names (the tags `0x01`, `0x1D`, `0x1E`) and a count (`0x0B`): the mouse-over's text, the pool, the function and the count's variable; without a count it reads the count from the variable of the fourth name (the interpreter's variables at `+0x7550`, entries of 0x24 bytes).
+- `MachVersteck` (140, `0x4B0C00`) reads up to five names from `0x01`, `0x1D` or `0x1E` into sequential slots (`0..5`, the fifth slot never read) and an optional count (`0x0B`, default −1).
+  Slot 0 is the mouse-over text's key, slot 1 the pool, slot 2 the function, and slot 3 the count's variable (`this+0x7550`, entries of 0x24 bytes), read only when `count == -1` and exactly four names were given (which drops `name_count` to 3).
+  It runs only when `count > 0` and `name_count == 3` (`0x4B0E1A`–`0x4B0E29`), so five names or a non-`-1` `0x0B` with four names do nothing (`0x0B` does not override slot 3); all 668 records across the 20 trees carry four `0x01` names alone.
 - It then picks that many places one by one: of the scripts' pools' list (`+0x334`, entries of 100 bytes, the kind 2 a pool's place, its name at `+4` and its cell at `+0x44`, `+0x48`) the places of the pool, at most 100, one at random (`rand() % n`), which leaves the pool.
 - Each place becomes a mouse event (`0x4AB160`, an entry of 0x58 bytes at `+0x370` and in the list at `0xAB45B8`: its cell and floor, the function's name at `+0x18`, flags at `+0x14`, the mouse-over's text), and its cell, the ground's (`0x634AF0`) or its floor's (`0x6354D0`, `0x634C50`), takes the bit `0x80` of its flags `+0x1E` ("The mark of an event's cell" below).
   The client logs `versteck x, y, floor` for each (819 in the Seraphim's tree; **seen**: docs/re/evidence/containers.md, "Hidden stashes in the Seraphim's new game").
@@ -222,7 +238,7 @@ Status: **confirmed** by code unless marked otherwise.
   Its handler keeps the event (`+0x104` a boxed one's id, `+0x10C` to `+0x114` its cell and the mark 11 of one without; `0x52FDA2`–`0x52FDD8`), and the AI's state 1 (`0x53A170`) takes it.
   Its sub-state 0 finds the event, a boxed one by its index, another by its cell on the hero's floor (`0x4A6560`), and keeps its cell in `+0x10C` and `+0x110`.
   Unless the hero's cell (its place over a cell's side, truncated) lies less than 2 from the event's cell (the integer square root of the squared difference, rounded), it sends the hero walking (the action 1) to the event's point (`0x53B7A6`–`0x53B945`).
-  That point is the cell's centre, `(c + 0.5)·53.66563` of each axis truncated, moved by `⌊3·y1/2⌋` along both axes where the box's `y0` or `y1` is not 0, with a stop distance of 80, or 25 for an event of a box.
+  That point is the cell's centre, `(c + 0.5)·53.66563` of each axis truncated, moved by `3·y1/2` truncated toward 0 along both axes (`0x53B90C`–`0x53B93F`, `0x53BAF8`–`0x53BB15`) where the box's `y0` or `y1` is not 0, with a stop distance of 80, or 25 for an event with any non-zero box corner (`x0`, `y0`, `x1` or `y1`).
   It then takes the sub-state 6, the arrival below, which waits while the hero moves (its action 1) and tests no distance.
   So the hero walks not to the cell under the cursor but to the event's own point; for an event whose box hangs below its cell's point on the screen, over a statue drawn there, the point lies in front of the statue, toward the viewer.
 - As the hero arrives (`0x53A170`, at `0x53BA29`), with a straight way from it to the event's point (`0x4FCC80`, else `0x52E460`; the point moved by 3/2 of the box's fourth number along both axes where the box has one), or for a function named `NimmtElementLuft` (compared case aside), the event's function runs with the hero as its object (`0x46BF40`).
@@ -230,12 +246,13 @@ Status: **confirmed** by code unless marked otherwise.
   `0x52E460` (**confirmed** by code, `0x53BA9E`–`0x53BBC5`), asked where `0x4FCC80` fails, passes a hero within 129 of the point (the distance's whole root, rounded) of whose cells about its own at most one may be walked on (`0x636C10`), the cramped place.
   Its scan adds each offset of the 3 × 3 to the one before, so that it tests four cells up and left of the hero's, each twice, and the hero's own last (a quirk).
 - The blink (above) is drawn only for an event without the flags 1: so no `MouseEvent` of `0x10` blinks; one of neither flag shows the sparks of `0x409D00`.
-- The cell's lookup (`0x4A6560`) of the cursor (`0x612909`) and of the click (`0x617A5B`) leaves out the events with a box.
+- The cell's lookup (`0x4A6560`) of the cursor (`0x612909`) and of the click (`0x617A5B`) leaves out any event with a non-zero box corner (`x0`, `y0`, `x1` or `y1`).
 - An event with a box is reached by it alone (**confirmed** by code; **seen**: docs/re/evidence/containers.md, "Well pick box at the Seraphim's start"): as the world view's row walk meets a ground's cell of the bit `0x80` (`0x62CF12`), it looks up the cell's event of the floor 0 with the boxed ones (`0x4A6560(x, y, 0, 1)`, `0x62CF4C`).
   For one whose box's first or third number is not 0 (`0x62CF8D`), it lays an entry into the list that the mouse picks from and the labels lay out (`+0x96B30`, docs/re/interface.md, "The labels on Alt"): its index with the bit `0x80000000`, at the walk's point of the cell on the screen plus `(x0, y0)`, `(x1 − x0)` wide and `(y1 − y0)` high, each over the view's zoom (`+0xB60`).
   The cursor over it shows the hand and the text (a picked id with the bit 31, docs/re/cursor.md), and a click on it sends the hero there.
   **Seen**: docs/re/evidence/containers.md, "Well pick box at the Seraphim's start".
-- In all the trees 35,208 records, 34,273 of `0x10`, 31 of `0x0F`, 904 of neither; in the Seraphim's start function 2,116: the gravestones (`setvar_*`, `setvar_uw*`), the stones (`F_Stein_*`), the well (`BRUNNEN`, `BRUNNENuw`), the cursed gold (`F_Gold`, `F_GoldUW`, of neither flag), the powerups (`Powerup*`), a signpost and a few others.
+- In all 20 trees there are 35,208 records (34,273 of `0x10`, 31 of `0x0F`, 904 of neither), with 1,267 in the Ancaria Seraphim's start function (1,311 in the whole tree) and 2,116 in the Underworld and multiplayer start functions.
+  They cover the gravestones (`setvar_*`, `setvar_uw*`), the stones (`F_Stein_*`), the well (`BRUNNEN`, `BRUNNENuw`), the cursed gold (`F_Gold`, `F_GoldUW`, of neither flag), the powerups (`Powerup*`), a signpost and a few others.
 - The well at the Seraphim's start (3252, 2524, of a box and one use): `BRUNNEN` rolls 1 to 100 and makes at the hero the item 5056 below 50, 5057 below 90, else 5058, the healing potions, which the object maker makes the vials 5171, 5145 and 5140 (docs/re/netscript.md).
   So the well gives one potion a game and does not blink (**seen**: docs/re/evidence/containers.md, "The well at the Seraphim's start").
 
@@ -247,7 +264,7 @@ Status: **confirmed** by code unless marked otherwise.
   The start function's entry of `Dialog_Statue` holds the values 772 and 1025, the second its picture (`+0x48`, `0x401`, the interface's image `0x412`), the statue drawn at the window's left.
   Its function shows the text `STEIN_0010` (`STEIN_` and `SNr` in four digits) and the one button `res:1024`, OK, of the function `stein_ok`.
   The window has no name of its own: its heading is the text's own first line, the object's name, which an empty line and the inscription follow in `global.res`.
-- `stein_ok` acts only for the stone 86 while the bit 1 of `TYPE_WEAPON_09`, set at the start, holds: it makes the item 2009 at the hero in white sparks and clears the bit; for every other stone and statue the button only closes the window.
+- `stein_ok` acts only for the stone 86 while the bit 1 of `TYPE_WEAPON_09`, set at the start, holds: it makes the item 2009 at the hero (carrying `0x79` without `0x54`, so with no sparks, `0x4878CA`) and clears the bit; for every other stone and statue the button only closes the window.
 - **Closing** (**seen**: docs/re/evidence/containers.md, "The statue at 3236,2529: walks and closing"): OK closes the window and runs `stein_ok`; Enter closes it and runs button 0, OK (`0x726FF0` → `0x6E7460`, **confirmed**; docs/re/netscript.md, "Dialogues").
   Esc opens the menu over the game with the window staying; a left click on the ground beside it neither moves the hero nor closes it; the game's clock goes on while it shows.
 - **Seen**: docs/re/evidence/containers.md, "The statue at 3236,2529: walks and closing".
@@ -256,7 +273,8 @@ The Seraphim's tree's start function lays 1,267 `MouseEvent`s, and its functions
 
 - 126 stones and statues, `F_Stein_0001` to `F_Stein_0126`, on 125 cells, each with a box: 93 open `Dialog_Statue` and 33 `Dialog_Stein` (its values 771 and 1024, the picture `0x400`, the interface's image `0x411`); the third entry, `Dialog_Sonnenuhr` (773 and 1026, the picture `0x402`, the image `0x417`), no event of the tree opens;
 - 22 statues of the power-ups (7 of `Powerup1`, 3 of `Powerup2`, 4 of `Powerup3`, 1 of `Powerup4` and 7 of `Powerup5`, each with a box; `Powerup0` none), whose `Popup` of `Powerup_Statue` shows `STATUE_POWERUP_0` and the number, its OK `statue_ok` giving the power-up (docs/re/netscript.md, "The anim mode and the creatures' queues", `Partikel`);
-- 924 gravestones' events on 899 cells (the 420 functions `setvar_*`, 29 of the events with a box), each function setting `GNr` and `GTO` and calling `grabsteintake`, which opens `grabsteintext` or the one of `GTO`'s number, and the two of `special_R2` (`grabstein_special_R2a`); and 96 of the Underworld (`setvar_uw*`), whose `grabsteintake_uw` the add-on's trees hold;
+- 924 gravestones' events on 899 cells (the 420 functions `setvar_*`, 29 of the events with a box), the two of `special_R2` (`grabstein_special_R2a`), and 96 of the Underworld (`setvar_uw*`, whose `grabsteintake_uw` the add-on's trees hold).
+  Of the 420 `setvar_*` functions, 264 set `GNr` and `GTO` and call `grabsteintake` (which opens `grabsteintext` or, once `grabstein_dialog_+Var(GNr)` is 1, `grabsteintext_+Var(GTO)`), 155 set `GNr = 1`, `GNr2` and `GTO = 2` and call `grabsteintake_2` (`grabsteintext2` or `grabsteintext_+Var(GTO)`), and `setvar_374` opens `grabsteintext_374` directly;
 - 2 signposts' events (`Wegweiser_SD_F`, the `Popup` of `Wegweiser_SD`).
 
 The wells (66, `BRUNNEN`) and the cursed gold (29, `F_Gold`) open none.
@@ -288,4 +306,4 @@ The mark is a cell's (the ground's or a floor's; docs/re/cursor.md), not a stati
 ## Not read
 
 Whether the flight stops at a blocked cell; `cChest3D`'s `+0x44` (`0x5C9800`) and `0x608080`.
-To see in the running original: the same chest's contents after a reload and after the hero gains experience; the share of containers that give nothing and the gold's range over many; the graves' and the shrines' ghosts; a dwarves' chest and the cells of the barrels after it; a chest against a wall; quest 1111's chest.
+To see in the running original: the same chest's contents after a reload and after the hero gains experience; the share of containers that give nothing and the gold's range over many; the graves' and the shrines' ghosts; a chest against a wall; quest 1111's chest.

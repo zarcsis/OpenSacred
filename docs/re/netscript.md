@@ -102,7 +102,8 @@ The strings' handler of `01 29 63 68 69 6A 9D` (`0x472C4D`) and the texts' of `1
 For a `+Var(NAME)` whose variable is found in `[0xAB44D0..0xAB44D4]` (`0x859690` at `0x4607FC`, exact length at `0x46081E`), it formats the signed 32-bit integer in base 10 via `_itoa` (`0x854059` at `0x4608D1`: `0` as `"0"`, negative values as `"-N"`), zeroes the spare bytes and shifts any suffix left (`0x460858`–`0x46090C`).
 When `NAME` has never been set, it deletes the entire `+Var(NAME)` span (`0x460851`–`0x460897`, `0x460911`–`0x46092A`), expanding to the empty string `""` rather than `"0"`.
 A bare `+` without `VAR(` after it strips only the `+` itself (`0x46092C`–`0x46095B`), which joins literal suffixes such as `+_+Var(…)`, while a `+Var(` with no closing `)` jumps back to the `+` search without advancing (`0x4607A3`), looping indefinitely on malformed input.
-So a function's name of `CallFunktion`, a dialogue's of `Popup`, a button's function and a text's key are built so: the gravestones' `grabsteintake` sets `GNr` and opens `grabsteintext`, whose text is `GRAB_+Var(GNr)`, and its `grab_ok` calls `grab_+Var(GNr)` (`grab_11` and the others) or opens `grabsteintext_+Var(GTO)`.
+So a function's name of `CallFunktion`, a dialogue's of `Popup`, a button's function and a text's key are built so: the gravestones' `setvar_*` sets `GNr` and `GTO` and calls `grabsteintake` (or sets `GNr2` and calls `grabsteintake_2`), which tests `grabstein_dialog_+Var(GNr)` (or `GNr2`) and opens `grabsteintext` (whose text is `GRAB_+Var(GNr)`), `grabsteintext2` or `grabsteintext_+Var(GTO)`.
+Its `grab_ok` opens `grabsteintext_+Var(GTO)` (`GTO < 5`), spawns a random item (`GTO == 5`), or calls `grab_+Var(GNr)` (`grab_11` and the others).
 Each Ancaria tree calls 8 such names 97 times, each Underworld tree `grab_uw_+Var(GNr_uw)`.
 
 **Variable references.**

@@ -2408,6 +2408,9 @@ impl Host for Recorder<'_> {
             }
             // The hidden stashes (`MachVersteck`, 140, `0x4B0C00`; #1518): a count, else the
             // value of the variable of the fourth name, of places drawn from the pool.
+            // Not followed (#6808): MachVersteck (0x4B0C00) also accepts tags 0x1D and 0x1E in its
+            // name slots and falls back to the fourth name's variable when 0x0B is -1 (all 668
+            // shipped records use four 0x01 operands).
             "make_hiding_place" => {
                 let names = tags.texts("_01");
                 let count = match (tags.numbers("_0B").first(), names.as_slice()) {
