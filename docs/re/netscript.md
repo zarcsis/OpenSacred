@@ -888,7 +888,7 @@ The first three pairs are in all 20 trees, the fourth in the ten Underworld tree
   Nothing else runs them: `0x416F00` is reached only from the clock's advance (`0x4176C0`), so the timers stand while the clock stands, at rates of 0 that only a write past the clock's setters makes (**confirmed** by code; docs/re/daynight.md, "The clock").
   The function runs by its name (`0x46BF40`), so only while its quest is set up (`0x46BA90`); an id of `0x10000000` or more names a creature, with which the function runs, after the quests' hook `0x471790` with the event 6.
 - `DelTimer` (57, `0x4985E0`, `0x4177E0`) takes the first timer of its id (`0B`) out, the list's last moved into its place.
-- So `38` is in minutes of the game's clock: 1,440 a day, 4,320 three days, 10,080 seven (a day of the game an hour of play is docs/re/daynight.md's **hypothesis**).
+- So `38` is in minutes of the game's clock: 1,440 a day, 4,320 three days, 10,080 seven (a game day lasts 1 hour of unpaused play at rate 1.0; docs/re/daynight.md, "The clock").
 - The count takes months of 30 days and years of 12, but the date's carry (`0x416DA0`) makes eleven months of 29 days and the fifth of 34.
   So the count leaps a day ahead at the end of each other month, falls four days behind at the end of the fifth, and 31 days ahead at the end of the year: a timer across such an end runs a day early, four days late, or at once (not yet seen in the running original).
 - The `IF` tags `0x49` and `0x4A` test that a variable's bit is set or clear, both false where the variable is missing (`0x4987B0`).

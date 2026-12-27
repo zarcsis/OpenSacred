@@ -27,6 +27,6 @@ The claims it bears: docs/re/daynight.md, "The glows".
 
 ## Ridden horse light beside the rider on foot
 
-**Seen** 2026-11-19 for #2909 in the running original by night (a Seraphim of level 1 at 23:30 by her start, on a horse 551 and then off it at the same place): although `0x54A7B0` gives a ridden horse its rider's radius, the light about her was the same, the mean brightness in rings 40 to 300 pixels about her feet within 3 of 255 of each other, the horse's light at its rider's place adding nothing that shows.
+**Seen** 2026-11-19 for #2909 in the running original by night (a Seraphim of level 1 at 23:30 by her start, on a horse 551 and then off it at the same place): although `0x54A7B0` gives a ridden horse its rider's radius, the light about her was the same, the mean brightness in rings 40 to 300 pixels about her feet within 3 of 255 of each other.
 
 The claims it bears: docs/re/daynight.md, "The light".

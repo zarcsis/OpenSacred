@@ -473,7 +473,8 @@ Two kinds, by their pixels: white with an alpha mask, tinted by the vertices' co
   The draw (`0x5A9C50`, the virtual `+0x14` of `cObjectFX`'s table `0x89199C`) is reached from the draw lists alone, and adds the light at `0x5AA27E`.
   So an object on a storey that its building's state hides gives no light: the lists take a building's floor objects only for the state's layer, an open building's every floor (docs/re/drawing.md, "Buildings: masks and layers"), and the table is filled anew each frame as they draw (docs/re/daynight.md, "The light").
   The radii the classes' starts set: the fires 280, 370 and 530 (variants 10, 11, 12) and the fire smokes alike (4, 5, 6), the magic fire 230, a weapon's glow (776) 250, the fireball (778) 200, the burning bone 150, the dwarf's magic 350 or 400, the gates and the spells others (the catalogue).
-- The draw lists' path for an object of the type flag `2` (`0x631358`) adds a light only for a creature (a cast to `cCreature`, then `0x54A7B0`), so the items table's radius of an FX type (`+0x32` with the flag `0x20000`) gives no light; nor are FX types statics, whose radius `0x41B170` takes.
+- The draw lists' path for an object of the type flag `2` (`0x631358`) adds a light only for a creature (a cast to `cCreature`, then `0x54A7B0`), so the items table's radius of an FX type (`+0x32` with the flag `0x20000`) gives no light.
+  The 31 FX-type records placed in `Static.PAK` cell chains (types 778, 799 and 897 to 899) all carry bit `0x10` of `0x290` and are skipped by `0x62AE90`, so none reaches `0x41B170` (**confirmed** on code and `Static.PAK`).
 - The torch's flame gives none of its own: the torch's light is the hero's rule (docs/re/daynight.md: 300 in a dungeon, half as much again outside, from the types `0x1600` and `0x1601` in the creature's objects).
 
 ### The systems' Direct3D lights

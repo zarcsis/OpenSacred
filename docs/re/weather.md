@@ -100,7 +100,7 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
 | 3 | the fog, its alpha 2 · value | the choice; `setfog`; the restore |
 | 5 | the snow, 30 · value flakes, up to 3,000 | the choice; `setsnow`; the restore; the item set 39 |
 | 7 | a quake of the screen | the combat arts and the effects; `setquake`; the restore |
-| 8 | the night's level and its flag `0x20` | `0x41C2D0` (docs/re/daynight.md) |
+| 8 | the night's level (`+0x12E54`, unclamped) and flag `0x20` (value 0 clears `+0x9DBC` by mistake) | none found (`0x41C2D0` writes `+0x12E54` and `+0x10` directly; docs/re/daynight.md) |
 | 9 | a lightning, ended by its own event of value 0 | the storm's timer |
 | 10 | the butterflies of a sector made | a sector's `Enter` |
 | 11 | the butterflies of a sector taken out | a sector's going |
@@ -124,7 +124,7 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
   - The byte is the sector's `sectors.keyx +0x1D8` (docs/02 §5.1; **confirmed** by a trace of `0x626017` in the running original: `0x40` in 50,39, `0x10` in 51,51).
   - In a sector whose byte is not 0, a timer of the game's clock `m_SimSec` (`0xCD7A60`), stored as a float at `0xAD77BC` (`0x626067`, `0x626081`, `0x626109`), is first armed `b % 161 + 20` seconds on by the weather's rolls (`0x95FA84`, whose index `0xAD77C0` the weather's timers share) (**confirmed** by code).
     Once it passes, the byte's flier is sent and the timer armed anew the same way; another byte sends none but runs the timer.
-  - It is sent but by night (`0x41BAB0`, 22:20 to 03:20), while `0x637060` finds a free place among its eight (`+0x828C`, `0x34` bytes each), and while a value of the world view (`0x6413E0`'s `+8`) is under 10 (not read).
+  - It is sent but by night (`0x41BAB0`, 22:21 to 03:19, `t < 200` or `t > 1340`; docs/re/daynight.md, "The phases"), while `0x637060` finds a free place among its eight (`+0x828C`, `0x34` bytes each), and while a value of the world view (`0x6413E0`'s `+8`) is under 10 (not read).
   - It lives 20 s (`0x41F180`).
     As it is made (`0x41F400`), it takes its type's model and the clip of the motion slot 179 (`CROW_FLY_LOOP`, `BATX_FLY_LOOP`) and starts at even odds 1,124 world units behind the camera's point or 1,024 ahead of it along the world's x, at `rand() % 1536 − 768` along y, for a point as far on the other side and its own `rand() % 1536 − 768`, both turned into the models' space, 240 of its units up; it faces its way and flies straight along it at 115 of those units a second (`0x41F1B0`).
   - It calls first `trunc(rand()/32767 · 25 + 5)` seconds after it is made; at each call's time a roll of `trunc(rand()/32767 · 100)` above 60 silences it for good, else it calls in the middle at the volume 1 and a rate's factor of 0.5, the crow `ANIMAL_CROW01` (126), the bat `ANIMAL_BAT04` or `05` (103, 104) at even odds, and calls again `trunc(rand()/32767 · 20 + 10)` seconds on (`0x41F1B0`, its switch `0x41F3A4` by the type).
