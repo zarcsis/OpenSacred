@@ -65,6 +65,12 @@ pub fn grown_by(b: u32, level: u32) -> u32 {
     u32::try_from(b + b * (i64::from(level) - 1) / 10).unwrap_or(0)
 }
 
+/// The pre-item grown attributes `a0..a5` of `base` at level `level` (`0x5796A0` before the
+/// item-bonus loop, applying Platinum/Niobium `b3` hardening via [`Base::attribute`]).
+fn grown_whole(base: &Base, level: u32) -> [u32; 6] {
+    std::array::from_fn(|i| grown_by(base.attribute(i), level) + u32::from(base.extras[i]))
+}
+
 /// The bonuses of the items and the sets of `holds` to the skills of `base`'s slots at level
 /// `level` (the stats' `+0x34 + i`, cleared as the recomputation starts, `0x5796A0` at
 /// `0x57AC6E`): each bonus that holds for the creature, its value grown by its attribute and
@@ -74,9 +80,7 @@ pub fn grown_by(b: u32, level: u32) -> u32 {
 /// 0..=255 immediately.
 pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
     let items = &holds.items;
-    let attributes = base.attributes.map(u32::from);
-    let grown: [u32; 6] =
-        std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
+    let grown = grown_whole(base, level);
     let mut sums = [0_u8; SLOTS];
     let add = |sum: &mut u8, delta: i64| {
         *sum = u8::try_from((i64::from(*sum) + delta).clamp(0, 255)).unwrap_or(0);
@@ -118,9 +122,7 @@ pub fn skill_bonuses(base: &Base, level: u32, holds: &Holds) -> [u8; SLOTS] {
 /// then the sets' separate steps in ascending set order (`0x571710`). Their entries take them by
 /// [`crate::arts::Arts::set_bonuses`].
 pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<arts::ArtBonus> {
-    let attributes = base.attributes.map(u32::from);
-    let grown: [u32; 6] =
-        std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
+    let grown = grown_whole(base, level);
     holds
         .items
         .iter()
@@ -154,10 +156,9 @@ pub const DAMAGES: u32 = 860;
 
 /// The pre-item grown attributes `a0..a5` of a creature of `base` at level `level` (`0x5796A0`
 /// before the item-bonus loop; docs/re/items.md, "The bonus slots in the values (`0x5796A0`)"):
-/// each `grown_by(base.attributes[i], level) + base.extras[i]`.
+/// each `grown_by(base.attribute(i), level) + base.extras[i]`.
 pub fn grown_attributes(base: &Base, level: u32) -> [f32; 6] {
-    let attributes = base.attributes.map(u32::from);
-    std::array::from_fn(|i| to_f32(grown_by(attributes[i], level) + u32::from(base.extras[i])))
+    grown_whole(base, level).map(to_f32)
 }
 
 /// The per-slot bonuses of the items of `holds` to every weapon art of a creature of `base` at
@@ -167,9 +168,7 @@ pub fn grown_attributes(base: &Base, level: u32) -> [f32; 6] {
 /// refuses past 255, are omitted; [`crate::arts::Arts::set_bonuses`] applies each slot in turn
 /// to every weapon art except 1019.
 pub fn concentration(base: &Base, level: u32, holds: &Holds) -> Vec<u16> {
-    let attributes = base.attributes.map(u32::from);
-    let grown: [u32; 6] =
-        std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
+    let grown = grown_whole(base, level);
     holds
         .items
         .iter()
@@ -641,8 +640,15 @@ pub fn skill_effects(
             ]
         }
         23 => {
-            let share = |of: f32| to_f32_i64(ftol(100.0 * 1.1 * l / of)) * 0.01;
-            let (low, high) = (share(h + 1.0), share(h / 3.0 + 1.0));
+            // `0x566070` case 23 evaluates on the render thread's 53-bit x87 unit using the
+            // single-precision constants `1.1f`, `1/3f`, and `0.01f`.
+            const SCALE: f32 = 1.1;
+            const THIRD: f32 = 1.0 / 3.0;
+            const CENT: f32 = 0.01;
+            let numerator = f64::from(l) * f64::from(SCALE);
+            let share = |denom: f64| (numerator / denom * 100.0).trunc() * f64::from(CENT);
+            let h = f64::from(h);
+            let (low, high) = (share(h + 1.0), share(h * f64::from(THIRD) + 1.0));
             vec![EffectLine::Colon(
                 text("UI_TT_ENTWAFFNEN"),
                 format!("{low:.2}% - {high:.2}%"),
@@ -826,5 +832,76 @@ mod tests {
                 arts::ArtBonus::All(5),
             ]
         );
+    }
+
+    #[test]
+    fn disarming_skill_effects_match_53_bit_x87_with_f32_constants() {
+        let rules = Rules::default();
+        // `0x566070` case 23: `(3, 2)` and `(5, 2)` catch f32 low rounding, and `(17, 8)` catches
+        // both f32 and pure f64 high rounding (`5.10%` vs `5.09%`).
+        for ((level, hero_level), expected) in [
+            ((1, 1), "0.55% - 0.82%"),
+            ((3, 2), "1.10% - 1.98%"),
+            ((5, 2), "1.83% - 3.30%"),
+            ((17, 8), "2.07% - 5.09%"),
+        ] {
+            assert_eq!(
+                skill_effects(23, level, hero_level, false, &rules),
+                vec![EffectLine::Colon(
+                    "UI_TT_ENTWAFFNEN".into(),
+                    expected.into()
+                )],
+                "disarming ({level}, {hero_level})",
+            );
+        }
+    }
+
+    #[test]
+    fn skill_and_art_bonuses_apply_platinum_and_niobium_b3_hardening() {
+        let mut skills = [0; SLOTS];
+        skills[0] = 2;
+        let mut base = Base {
+            attributes: [10, 10, 10, 20, 10, 10],
+            skills,
+            ..Base::default()
+        };
+        let mut item = ItemValues::default();
+        item.bonuses[0] = Bonus {
+            condition: 0,
+            effect: 601 | (4 << 16),
+            value: 10,
+        };
+        item.bonuses[1] = Bonus {
+            condition: 0,
+            effect: 1001 | (4 << 16),
+            value: 10,
+        };
+        item.bonuses[2] = Bonus {
+            condition: 0,
+            effect: CONCENTRATION | (4 << 16),
+            value: 10,
+        };
+        let holds = Holds {
+            items: vec![item],
+            ..Holds::default()
+        };
+
+        for (hardened, attr, bonus) in [
+            (Hardened::No, 20.0, 2),
+            (Hardened::Platinum, 30.0, 3),
+            (Hardened::Niobium, 40.0, 4),
+        ] {
+            base.hardened = hardened;
+            assert_eq!(grown_attributes(&base, 1)[3], attr);
+            assert_eq!(skill_bonuses(&base, 1, &holds)[0], bonus);
+            assert_eq!(
+                art_bonuses(&base, 1, &holds),
+                vec![
+                    arts::ArtBonus::Single(1001, u16::from(bonus)),
+                    arts::ArtBonus::WeaponArts(u16::from(bonus)),
+                ]
+            );
+            assert_eq!(concentration(&base, 1, &holds), vec![u16::from(bonus)]);
+        }
     }
 }
