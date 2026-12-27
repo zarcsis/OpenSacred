@@ -1348,7 +1348,8 @@ pub fn saving(world: &bevy::prelude::World) -> bool {
 /// keeps its name inside its slot's file (`GAME%.2d.PAK`, docs/re/saves.md), the hero's values
 /// as they stand (docs/decisions/saves.md, "Cheater check left out").
 pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) -> Result<PathBuf> {
-    // Not followed (#6895): saving writes behind `PAK\SAVEGAME.BMP` (`0x619BF0`).
+    // Saving writes directly without the original's splash screen (docs/decisions/saves.md,
+    // "Saving splash screen omitted").
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
     let path = file(&dir, stem)?;
     let mut refs = Refs::default();

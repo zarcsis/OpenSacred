@@ -323,7 +323,8 @@ fn answered(
     }
 }
 
-/// Esc while the dialog asks closes it, as Cancel does, before the pause takes the key.
+/// Esc while the dialog asks closes it, as Cancel does, before the pause takes the key
+/// (docs/decisions/interface.md, "Esc dismisses confirmation dialogs").
 fn keys(
     mut commands: Commands,
     mut keys: crate::controls::KeysMut,

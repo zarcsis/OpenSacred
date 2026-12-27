@@ -638,7 +638,8 @@ impl Default for Questions {
 
 /// Asks the main menu's question before it quits in the busy dialog: one of
 /// `UI_BUSY_REALLY_QUIT1` to `8` at random over OK and Cancel (docs/re/menus.md, "The main menu",
-/// #3421); OK quits, Cancel closes it.
+/// #3421; docs/decisions/interface.md, "Action buttons fire on pointer release"); OK quits, Cancel
+/// closes it.
 fn ask_to_quit(
     commands: &mut Commands,
     (ui, assets, texts): (&crate::bar::UiImages, &AssetServer, Option<&Texts>),
@@ -693,8 +694,9 @@ pub(crate) struct MenuKeys;
 /// The arrows move the choice among the items that do anything, Enter does it, Esc goes back from
 /// a submenu or the heroes to the main menu, from the import to the classes, from the credits to
 /// the Extras (`0x712410`, seen; docs/decisions/interface.md, "Menus' scale and keys"), and on
-/// the main menu asks whether to quit ([`ask_to_quit`]); while the question shows, the menu takes
-/// no key.
+/// the main menu asks whether to quit ([`ask_to_quit`]); while the question shows, Esc dismisses
+/// it as Cancel (docs/decisions/interface.md, "Esc dismisses confirmation dialogs") and other keys
+/// do nothing.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -707,7 +709,7 @@ fn keys(
     mut next: ResMut<NextState<Screen>>,
     mut chosen: ResMut<Chosen>,
     items: Query<(&Item, &Place)>,
-    asking: Query<(), With<Asking>>,
+    asking: Query<Entity, With<Asking>>,
     choice_questions: Query<(), With<crate::choice::Question>>,
     saves_questions: Query<(), With<crate::saves_window::Question>>,
     (ui, assets, texts, mut questions): (
@@ -717,7 +719,15 @@ fn keys(
         ResMut<Questions>,
     ),
 ) {
-    if !asking.is_empty() || !choice_questions.is_empty() || !saves_questions.is_empty() {
+    if !asking.is_empty() {
+        if keys.just_pressed(crate::controls::Action::Back) {
+            for question in &asking {
+                commands.entity(question).despawn();
+            }
+        }
+        return;
+    }
+    if !choice_questions.is_empty() || !saves_questions.is_empty() {
         return;
     }
     if keys.just_pressed(crate::controls::Action::Back)
@@ -1131,6 +1141,29 @@ mod tests {
         app.world_mut().entity_mut(question).despawn();
         app.update();
         press(&mut app, KeyCode::Escape);
+        assert_eq!(screen(&app), Screen::Main);
+    }
+
+    #[test]
+    fn esc_dismisses_the_main_menus_quit_dialog_without_exiting() {
+        let mut app = menu_app();
+        app.insert_resource(crate::bar::UiImages::default())
+            .add_message::<AppExit>();
+        assert_eq!(screen(&app), Screen::Main);
+        assert_eq!(
+            app.world_mut().query::<&Asking>().iter(app.world()).count(),
+            0
+        );
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(
+            app.world_mut().query::<&Asking>().iter(app.world()).count(),
+            1
+        );
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(
+            app.world_mut().query::<&Asking>().iter(app.world()).count(),
+            0
+        );
         assert_eq!(screen(&app), Screen::Main);
     }
 }

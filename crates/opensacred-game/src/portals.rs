@@ -1,6 +1,7 @@
 //! Quick-travel waypoint portals (docs/re/netscript.md, "Quick-travel portals (`Teleporter`,
 //! `EE_USEPORTAL`)"; docs/re/menus.md, "Portal selection (modes 5 and 6)"; docs/re/cursor.md,
-//! "The stargates"): tracks the hero's unlocked portal bitmask ([`Unlocked`], `cCreature +0x578`),
+//! "The stargates"; docs/decisions/interface.md, "Action buttons fire on pointer release"): tracks
+//! the hero's unlocked portal bitmask ([`Unlocked`], `cCreature +0x578`),
 //! consumes NetScript `Teleporter` (130) triggers ([`Pending`]) to unlock bits, stop movement, and
 //! open `DEFAULT_BUSYDLG` in mode 5 (Ancaria) or mode 6 (Underworld) ([`Menu`]), handles active
 //! stargate clicks (docs/decisions/interface.md, "Clicking an active stargate walks to its portal
