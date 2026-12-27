@@ -1173,3 +1173,585 @@ fn build_gear_includes_recordless_items_and_0x43ced0_ogre_fallback() {
     assert_eq!(bone_of(table), Some(RightBone::Own));
     assert_eq!(bone_of(9006), None);
 }
+
+fn equip_test_app() -> App {
+    use bevy::asset::AssetApp;
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+    ))
+    .init_asset::<Gltf>()
+    .init_asset::<GltfNode>()
+    .init_asset::<WorldAsset>()
+    .init_asset::<Image>()
+    .add_systems(Update, equip);
+    app
+}
+
+fn test_gltf(
+    app: &mut App,
+    node_names: &[&str],
+    loaded_world: bool,
+) -> (Handle<Gltf>, Handle<WorldAsset>) {
+    let scene = if loaded_world {
+        app.world_mut()
+            .resource_mut::<Assets<WorldAsset>>()
+            .add(WorldAsset::new(bevy::prelude::World::new()))
+    } else {
+        app.world()
+            .resource::<Assets<WorldAsset>>()
+            .reserve_handle()
+    };
+    let nodes: Vec<Handle<GltfNode>> = node_names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            app.world_mut()
+                .resource_mut::<Assets<GltfNode>>()
+                .add(GltfNode {
+                    index,
+                    name: (*name).to_owned(),
+                    children: Vec::new(),
+                    mesh: None,
+                    skin: None,
+                    transform: Transform::IDENTITY,
+                    is_animation_root: false,
+                    extras: None,
+                })
+        })
+        .collect();
+    let gltf = app.world_mut().resource_mut::<Assets<Gltf>>().add(Gltf {
+        scenes: vec![scene.clone()],
+        named_scenes: Default::default(),
+        meshes: Vec::new(),
+        named_meshes: Default::default(),
+        materials: Vec::new(),
+        named_materials: Default::default(),
+        nodes,
+        named_nodes: Default::default(),
+        skins: Vec::new(),
+        named_skins: Default::default(),
+        default_scene: Some(scene.clone()),
+        animations: Vec::new(),
+        named_animations: Default::default(),
+        source: None,
+    });
+    (gltf, scene)
+}
+
+fn spawn_skeleton(
+    world: &mut bevy::prelude::World,
+    holder: Entity,
+    bone_names: &[&str],
+) -> HashMap<String, Entity> {
+    let mut bones = HashMap::new();
+    for &name in bone_names {
+        let bone = world
+            .spawn((Name::new(name.to_owned()), ChildOf(holder)))
+            .id();
+        bones.insert(name.to_owned(), bone);
+    }
+    bones
+}
+
+fn ready_equip(piece: Piece, gltf: Handle<Gltf>) -> Equip {
+    Equip {
+        piece,
+        gltf,
+        texture: None,
+        ready: true,
+        waits: 0,
+    }
+}
+
+fn test_gear(category: u8, kind: Option<u8>, parent: u32, ogre: bool) -> Gear {
+    Gear {
+        category,
+        kind,
+        parent,
+        model: Some("models/item.glb".to_owned()),
+        texture: None,
+        counts: true,
+        sound: 0,
+        size: 1.0,
+        group: 0,
+        ogre,
+    }
+}
+
+/// Moving a socketless non-ranged left-hand weapon into an empty right hand waits until the item's
+/// `WorldAsset` is loaded and then updates `Arms::holding` to match `Wielded(Hand::Right)` (#6730).
+#[test]
+fn equip_move_right_updates_arms_holding_after_world_is_ready() {
+    let mut app = equip_test_app();
+    let mut npcs = bare_npcs();
+    npcs.gear.insert(1711, test_gear(WEAPON, Some(1), 0, false));
+    app.insert_resource(npcs);
+
+    let (gltf, scene) = test_gltf(&mut app, &["Bone_weapon_01", ROOT_BONE], false);
+    let piece = Piece {
+        item: 1711,
+        model: "models/dwarf_warhammer.glb".into(),
+        texture: None,
+        hand: Hand::Left,
+        mount: Mount::Hand,
+    };
+    let npc = app
+        .world_mut()
+        .spawn((
+            Arms {
+                base: fight::Base::default(),
+                plain: false,
+                model: String::new(),
+                holding: vec![(
+                    InHand {
+                        item: 1711,
+                        category: WEAPON,
+                        kind: Some(1),
+                        hand: Hand::Left,
+                    },
+                    None,
+                )],
+                worn: Vec::new(),
+                mounted: false,
+            },
+            Equipment(vec![ready_equip(piece, gltf)]),
+        ))
+        .id();
+    let skel = spawn_skeleton(app.world_mut(), npc, &["Bip01 R Hand", ROOT_BONE]);
+
+    // Before `WorldAsset` is loaded, neither `Equipment` nor `Arms` is mutated.
+    app.update();
+    assert_eq!(
+        app.world().get::<Equipment>(npc).unwrap().0[0].piece.hand,
+        Hand::Left
+    );
+    assert_eq!(app.world().get::<Arms>(npc).unwrap().left(), Some(1711));
+    assert_eq!(app.world().get::<Arms>(npc).unwrap().right(), None);
+
+    // Once `WorldAsset` loads, `equip` moves both `Wielded` and `Arms::holding` to `Hand::Right`.
+    app.world_mut()
+        .resource_mut::<Assets<WorldAsset>>()
+        .insert(&scene, WorldAsset::new(bevy::prelude::World::new()))
+        .unwrap();
+    app.update();
+
+    let mut q = app
+        .world_mut()
+        .query::<(Entity, &Wielded, &ChildOf, &models::OrderedWith)>();
+    let spawned: Vec<_> = q
+        .iter(app.world())
+        .filter(|(_, _, _, by)| by.0 == npc)
+        .map(|(e, w, c, _)| (e, w.0, c.parent()))
+        .collect();
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(spawned[0].1, Hand::Right);
+    assert_eq!(spawned[0].2, skel["Bip01 R Hand"]);
+    assert_eq!(app.world().get::<Arms>(npc).unwrap().left(), None);
+    assert_eq!(
+        app.world().get::<Arms>(npc).unwrap().right(),
+        Some((1711, None))
+    );
+
+    // Unequipping the right hand despawns the moved model and clears `Arms::holding`.
+    unwield(app.world_mut(), npc, equipment::RIGHT_HAND);
+    assert!(app.world().get_entity(spawned[0].0).is_err());
+    assert_eq!(app.world().get::<Arms>(npc).unwrap().left(), None);
+    assert_eq!(app.world().get::<Arms>(npc).unwrap().right(), None);
+}
+
+/// Dwarf (creature 8) attaches left-hand shields to `Shildbone` (falling back to `Bip01 L Forearm`
+/// and `Bip01 L ForeArm`), while left-hand weapons still attach to `Bone_weapon_02`, on heroes
+/// carrying `hero::Body` + `ItemType(8)` without `ai::Mind` (#6732).
+#[test]
+fn dwarf_shields_attach_to_shildbone_and_fall_back_to_left_forearm() {
+    assert_eq!(
+        bones(Hand::Left, Mount::Forearm, None, Some(8)),
+        Some(("Bone_weapon_02", Some("Shildbone"), "Bip01 L Forearm"))
+    );
+    assert_eq!(
+        bones(Hand::Left, Mount::Forearm, None, Some(1)),
+        Some(("Bone_weapon_02", None, "Bip01 L Forearm"))
+    );
+
+    let mut app = equip_test_app();
+    let (shield_gltf, _) = test_gltf(&mut app, &["Bone_weapon_02"], true);
+    let (weapon_gltf, _) = test_gltf(&mut app, &["Bone_weapon_02"], true);
+    let shield_piece = Piece {
+        item: 1200,
+        model: "models/shield.glb".into(),
+        texture: None,
+        hand: Hand::Left,
+        mount: Mount::Forearm,
+    };
+    let weapon_piece = Piece {
+        item: 1848,
+        model: "models/hammer.glb".into(),
+        texture: None,
+        hand: Hand::Left,
+        mount: Mount::Hand,
+    };
+
+    // Dwarf hero with `Shildbone`, `Bip01 L Forearm`, and `Bone_weapon_02`.
+    let dwarf = app
+        .world_mut()
+        .spawn((
+            crate::hero::Body::standing(),
+            crate::model_effects::ItemType(8),
+            Equipment(vec![
+                ready_equip(shield_piece.clone(), shield_gltf.clone()),
+                ready_equip(weapon_piece, weapon_gltf),
+            ]),
+        ))
+        .id();
+    let dwarf_bones = spawn_skeleton(
+        app.world_mut(),
+        dwarf,
+        &[
+            "Bip01 L Forearm",
+            "Shildbone",
+            "Bone_weapon_02",
+            "Bip01 L Hand",
+        ],
+    );
+
+    // Dwarf hero lacking `Shildbone`: falls back to `Bip01 L Forearm`.
+    let fallback = app
+        .world_mut()
+        .spawn((
+            crate::hero::Body::standing(),
+            crate::model_effects::ItemType(8),
+            Equipment(vec![ready_equip(shield_piece.clone(), shield_gltf.clone())]),
+        ))
+        .id();
+    let fallback_bones = spawn_skeleton(app.world_mut(), fallback, &["Bip01 L Forearm"]);
+
+    // Spelling fallback: `Bip01 L ForeArm` (`0x44C670`) when `Bip01 L Forearm` is absent.
+    let alt = app
+        .world_mut()
+        .spawn((
+            crate::hero::Body::standing(),
+            crate::model_effects::ItemType(8),
+            Equipment(vec![ready_equip(shield_piece, shield_gltf)]),
+        ))
+        .id();
+    let alt_bones = spawn_skeleton(app.world_mut(), alt, &["Bip01 L ForeArm"]);
+
+    app.update();
+
+    let mut q = app
+        .world_mut()
+        .query::<(&Piece, &ChildOf, &models::OrderedWith)>();
+    let attached: HashMap<(Entity, u32), Entity> = q
+        .iter(app.world())
+        .map(|(p, c, by)| ((by.0, p.item), c.parent()))
+        .collect();
+    assert_eq!(attached[&(dwarf, 1200)], dwarf_bones["Shildbone"]);
+    assert_eq!(attached[&(dwarf, 1848)], dwarf_bones["Bone_weapon_02"]);
+    assert_eq!(
+        attached[&(fallback, 1200)],
+        fallback_bones["Bip01 L Forearm"]
+    );
+    assert_eq!(attached[&(alt, 1200)], alt_bones["Bip01 L ForeArm"]);
+}
+
+/// Fist weapons (`4067..=4072` and their derived types, `0x43EE30`) mount as `Mount::HandWorn`,
+/// skip `moves_right`, stay counted in `showcase`'s weapon class with `slot: None`, spawn with
+/// both `WornBy` and `Wielded`, and despawn cleanly on `unwield` and `strip` (#6733).
+#[test]
+fn fist_weapons_wear_on_skeleton_keep_wielded_and_skip_move_right() {
+    let mut npcs = bare_npcs();
+    npcs.gear.insert(4067, test_gear(WEAPON, Some(0), 0, false));
+    npcs.gear.insert(4072, test_gear(WEAPON, Some(0), 0, false));
+    npcs.gear
+        .insert(2885, test_gear(WEAPON, Some(0), 4067, false));
+    npcs.gear.insert(1777, test_gear(WEAPON, Some(0), 0, false));
+    npcs.gear.insert(1729, test_gear(WEAPON, Some(1), 0, false));
+
+    // `moves_right` skips fist weapons (direct and derived) while admitting non-fist kind-0 1777.
+    assert!(!npcs.moves_right(4067));
+    assert!(!npcs.moves_right(4072));
+    assert!(!npcs.moves_right(2885));
+    assert!(npcs.moves_right(1777));
+
+    // `hero_gear`: fist weapons mount as `Mount::HandWorn`, non-fist 1777 as `Mount::Hand`.
+    let worn_of = |item| {
+        [Worn {
+            id: 1,
+            item,
+            words: Vec::new(),
+            socketed: Vec::new(),
+            name: 0,
+            half: None,
+        }]
+    };
+    for fist in [4067, 4072, 2885] {
+        let (_, held) = npcs.hero_gear(&worn_of(fist));
+        assert_eq!(held.len(), 1, "{fist}");
+        assert_eq!(held[0].mount, Mount::HandWorn, "{fist}");
+    }
+    let (_, non_fist) = npcs.hero_gear(&worn_of(1777));
+    assert_eq!(non_fist[0].mount, Mount::Hand);
+
+    // `Makers::arming`: fist weapons 4067, 4072 and derived 2885 mount as `Mount::HandWorn`.
+    let (mut makers, _) = soldiers();
+    let weapon_item = |slot| Item {
+        slot,
+        kind: 2,
+        class: 0,
+        subclass: 0,
+        name: "fist.grn".into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0, 0, 0, 0, 0, 0, u32::from(WEAPON) << 16, 0],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    makers
+        .models
+        .insert("FIST.GRN".into(), "models/fist.glb".into());
+    makers.items.insert(4067, weapon_item(4067));
+    makers.items.insert(4072, weapon_item(4072));
+    makers.items.insert(1777, weapon_item(1777));
+    makers.parents.insert(2885, 4067);
+    for fist in [4067, 4072, 2885] {
+        let arming = makers.arming(&[fist], 1);
+        assert_eq!(arming.equipment.len(), 1, "{fist}");
+        assert_eq!(arming.equipment[0].mount, Mount::HandWorn, "{fist}");
+    }
+    assert_eq!(makers.arming(&[1777], 1).equipment[0].mount, Mount::Hand);
+
+    // `showcase`: fist weapon 4067 in slot 13 paired with sword 1729 in slot 12 yields class 8,
+    // `Mount::HandWorn`, and `slot == None`.
+    let (class, shown) = showcase(&npcs.gear, &[(RIGHT_HAND, 4067), (LEFT_HAND, 1729)]);
+    assert_eq!(class, 8);
+    let fist_shown = shown.iter().find(|h| h.item == 4067).unwrap();
+    assert_eq!(fist_shown.mount, Mount::HandWorn);
+    assert_eq!(fist_shown.slot, None);
+    let (_, shown_derived) = showcase(&npcs.gear, &[(RIGHT_HAND, 2885)]);
+    assert_eq!(shown_derived[0].mount, Mount::HandWorn);
+    assert_eq!(shown_derived[0].slot, None);
+
+    // `equip` spawns `Mount::HandWorn` with `WornBy(npc)` + `Wielded(hand)` under `ChildOf(npc)`;
+    // `KeptItems::of` keeps it in `held` (not `worn`), and `unwield` / `strip` despawn it cleanly.
+    let mut app = equip_test_app();
+    let (gltf, _) = test_gltf(&mut app, &[], true);
+    let fist_piece = Piece {
+        item: 4067,
+        model: "models/fist.glb".into(),
+        texture: None,
+        hand: Hand::Right,
+        mount: Mount::HandWorn,
+    };
+    let npc = app
+        .world_mut()
+        .spawn((
+            Arms {
+                base: fight::Base::default(),
+                plain: false,
+                model: String::new(),
+                holding: vec![(
+                    InHand {
+                        item: 4067,
+                        category: WEAPON,
+                        kind: Some(0),
+                        hand: Hand::Right,
+                    },
+                    None,
+                )],
+                worn: Vec::new(),
+                mounted: false,
+            },
+            Equipment(vec![ready_equip(fist_piece.clone(), gltf.clone())]),
+        ))
+        .id();
+    app.update();
+    let mut q = app
+        .world_mut()
+        .query::<(Entity, &WornBy, &Wielded, &ChildOf)>();
+    let spawned: Vec<_> = q
+        .iter(app.world())
+        .filter(|(_, by, _, _)| by.0 == npc)
+        .map(|(e, _, w, c)| (e, w.0, c.parent()))
+        .collect();
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(spawned[0].1, Hand::Right);
+    assert_eq!(spawned[0].2, npc);
+
+    let kept = KeptItems::of(app.world_mut(), npc);
+    assert!(kept.worn.is_empty());
+    assert_eq!(kept.held.len(), 1);
+    assert_eq!(kept.held[0].0, 4067);
+
+    unwield(app.world_mut(), npc, equipment::RIGHT_HAND);
+    assert!(app.world().get_entity(spawned[0].0).is_err());
+    assert!(app.world().get::<Arms>(npc).unwrap().holding.is_empty());
+
+    // `strip` deduplicates entities carrying both `Wielded` and `WornBy`.
+    let npc2 = app
+        .world_mut()
+        .spawn(Equipment(vec![ready_equip(fist_piece, gltf)]))
+        .id();
+    app.update();
+    let fist2 = app
+        .world_mut()
+        .query::<(Entity, &WornBy, &Wielded)>()
+        .iter(app.world())
+        .find(|(_, by, _)| by.0 == npc2)
+        .map(|(e, ..)| e)
+        .unwrap();
+    strip(app.world_mut(), npc2);
+    assert!(app.world().get_entity(fist2).is_err());
+}
+
+/// Choice and export figures (`Showcase`) attach by `cUI_NetGranny` (`0x6F3E90`) rules instead of
+/// `0x555300` world rules (#6736).
+#[test]
+fn showcase_figures_attach_by_cui_netgranny_0x6f3e90_rules() {
+    let mut app = equip_test_app();
+    let mut npcs = bare_npcs();
+    npcs.gear.insert(1711, test_gear(WEAPON, Some(1), 0, false));
+    npcs.gear.insert(1800, test_gear(WEAPON, Some(1), 0, true));
+    npcs.gear.insert(3651, test_gear(WEAPON, Some(1), 0, false));
+    npcs.gear
+        .insert(1743, test_gear(WEAPON, Some(BOW), 0, false));
+    npcs.gear.insert(3096, test_gear(SHIELD, None, 0, false));
+    app.insert_resource(npcs);
+
+    let (both_sockets, _) = test_gltf(
+        &mut app,
+        &["Bone_weapon_01", "Bone_weapon_02", ROOT_BONE],
+        true,
+    );
+    let (socketless_left, _) = test_gltf(&mut app, &["Bone_weapon_01", ROOT_BONE], true);
+    let piece = |item, hand, mount| Piece {
+        item,
+        model: format!("models/{item}.glb"),
+        texture: None,
+        hand,
+        mount,
+    };
+
+    // Figure 1: full Dwarf skeleton with `Shildbone`, `Bone_weapon_02`, `Bone_weapon_01`, hands,
+    // forearm, and `__Root`.
+    let fig1 = app
+        .world_mut()
+        .spawn((
+            Showcase,
+            crate::model_effects::ItemType(8),
+            Equipment(vec![
+                ready_equip(piece(1743, Hand::Left, Mount::Hand), both_sockets.clone()),
+                ready_equip(
+                    piece(3096, Hand::Left, Mount::Forearm),
+                    both_sockets.clone(),
+                ),
+                ready_equip(piece(1800, Hand::Right, Mount::Hand), both_sockets.clone()),
+            ]),
+        ))
+        .id();
+    let skel1 = spawn_skeleton(
+        app.world_mut(),
+        fig1,
+        &[
+            "Bip01 L Hand",
+            "Bone_weapon_02",
+            "Bip01 L Forearm",
+            "Shildbone",
+            "Bip01 R Hand",
+            "Bone_weapon_01",
+            ROOT_BONE,
+        ],
+    );
+
+    // Figure 2: Dwarf shield with `Bip01 L ForeArm` spelling fallback (no `Bip01 L Forearm`).
+    let fig2 = app
+        .world_mut()
+        .spawn((
+            Showcase,
+            crate::model_effects::ItemType(8),
+            Equipment(vec![ready_equip(
+                piece(3096, Hand::Left, Mount::Forearm),
+                both_sockets.clone(),
+            )]),
+        ))
+        .id();
+    let skel2 = spawn_skeleton(
+        app.world_mut(),
+        fig2,
+        &["Bip01 L ForeArm", "Shildbone", ROOT_BONE],
+    );
+
+    // Figure 3: socketless left-hand 1711 with an empty right hand (not moved right, skipped) and
+    // missing target forearm bone for 3096 (skipped instead of `__Root`).
+    let fig3 = app
+        .world_mut()
+        .spawn((
+            Showcase,
+            Equipment(vec![
+                ready_equip(piece(1711, Hand::Left, Mount::Hand), socketless_left),
+                ready_equip(
+                    piece(3096, Hand::Left, Mount::Forearm),
+                    both_sockets.clone(),
+                ),
+            ]),
+        ))
+        .id();
+    spawn_skeleton(
+        app.world_mut(),
+        fig3,
+        &["Bip01 L Hand", "Bip01 R Hand", "Bone_weapon_01", ROOT_BONE],
+    );
+
+    // Figure 4: right-hand 3651 (`GUARDS_WEAPONS`) without `Bone_weapon_01` attaches to
+    // `Bip01 R Hand` (not `__Root`).
+    let fig4 = app
+        .world_mut()
+        .spawn((
+            Showcase,
+            Equipment(vec![ready_equip(
+                piece(3651, Hand::Right, Mount::Hand),
+                both_sockets,
+            )]),
+        ))
+        .id();
+    let skel4 = spawn_skeleton(app.world_mut(), fig4, &["Bip01 R Hand", ROOT_BONE]);
+
+    app.update();
+
+    let mut q = app
+        .world_mut()
+        .query::<(&Piece, &Wielded, &ChildOf, &models::OrderedWith)>();
+    let attached: HashMap<(Entity, u32), (Hand, Entity)> = q
+        .iter(app.world())
+        .map(|(p, w, c, by)| ((by.0, p.item), (w.0, c.parent())))
+        .collect();
+
+    // 1. Left-hand weapon attaches to `Bip01 L Hand` (not `Bone_weapon_02`).
+    assert_eq!(attached[&(fig1, 1743)], (Hand::Left, skel1["Bip01 L Hand"]));
+    // 2. Dwarf shield attaches to `Bip01 L Forearm` (not `Shildbone`), and falls back to `Bip01 L ForeArm`.
+    assert_eq!(
+        attached[&(fig1, 3096)],
+        (Hand::Left, skel1["Bip01 L Forearm"])
+    );
+    assert_eq!(
+        attached[&(fig2, 3096)],
+        (Hand::Left, skel2["Bip01 L ForeArm"])
+    );
+    // 3. Socketless 1711 is not moved right and is skipped; missing target bone for 3096 is skipped.
+    assert!(!attached.contains_key(&(fig3, 1711)));
+    assert!(!attached.contains_key(&(fig3, 3096)));
+    // 4. Right-hand `_OGRE` 1800 attaches to `Bone_weapon_01`; right-hand `GUARDS_WEAPONS` 3651
+    //    without `Bone_weapon_01` attaches to `Bip01 R Hand` (not `__Root`).
+    assert_eq!(
+        attached[&(fig1, 1800)],
+        (Hand::Right, skel1["Bone_weapon_01"])
+    );
+    assert_eq!(
+        attached[&(fig4, 3651)],
+        (Hand::Right, skel4["Bip01 R Hand"])
+    );
+}

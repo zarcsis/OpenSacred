@@ -819,7 +819,7 @@ pub(crate) fn strip(world: &mut bevy::prelude::World, entity: Entity) {
     let mut wielded = world.query::<(Entity, &Wielded, &models::OrderedWith)>();
     let mut pieces = world.query::<(Entity, &WornBy, &Piece)>();
     let mut shouldered = world.query::<(Entity, &Shouldered, &models::OrderedWith)>();
-    let models: Vec<Entity> = wielded
+    let mut models: Vec<Entity> = wielded
         .iter(world)
         .filter(|(_, _, by)| by.0 == entity)
         .map(|(model, ..)| model)
@@ -836,6 +836,8 @@ pub(crate) fn strip(world: &mut bevy::prelude::World, entity: Entity) {
                 .map(|(model, ..)| model),
         )
         .collect();
+    models.sort_unstable();
+    models.dedup();
     for model in models {
         world.despawn(model);
     }
@@ -900,7 +902,7 @@ pub(super) fn disarm_worn(world: &mut bevy::prelude::World, entity: Entity) {
     let mut pieces = world.query::<(Entity, &WornBy, &Piece)>();
     let models: Vec<Entity> = pieces
         .iter(world)
-        .filter(|(_, by, piece)| by.0 == entity && piece.item == item)
+        .filter(|(_, by, piece)| by.0 == entity && !piece.mount.handed() && piece.item == item)
         .map(|(model, ..)| model)
         .collect();
     for model in models {
@@ -1058,7 +1060,7 @@ pub(super) fn rearm(
                     model: model.clone(),
                     texture: gear.texture.clone(),
                     hand,
-                    mount: Mount::held(gear.category),
+                    mount: Mount::held(item, gear.parent, gear.category),
                 };
                 equips.push(Equip::taken(piece, &assets, settled));
             }

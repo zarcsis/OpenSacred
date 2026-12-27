@@ -486,7 +486,7 @@ pub(super) fn arm_by_rules(
                     model: g.model.clone()?,
                     texture: g.texture.clone(),
                     hand: hand?,
-                    mount: Mount::held(g.category),
+                    mount: Mount::held(item, g.parent, g.category),
                     slot: None,
                 })
             })

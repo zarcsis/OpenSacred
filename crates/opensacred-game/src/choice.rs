@@ -978,6 +978,7 @@ fn stage(
             },
             crate::model_effects::ItemType(look.stand.class.creature()),
             Shades::default(),
+            npcs::Showcase,
             npcs::equipment(assets, &look.held),
             look.place,
             Visibility::default(),

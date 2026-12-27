@@ -46,7 +46,7 @@ pub(super) fn build_black_rider(
                 model,
                 texture: gear.texture.clone(),
                 hand,
-                mount: Mount::held(gear.category),
+                mount: Mount::held(weapon, gear.parent, gear.category),
                 slot: None,
             })
             .into_iter()
