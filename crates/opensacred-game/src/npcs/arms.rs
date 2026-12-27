@@ -1117,6 +1117,22 @@ pub(super) fn rearm(
                 ClipNames::of(slots, class)
             }
             .of_creature(mind.creature);
+            if !mind.rides {
+                let speeds = npc
+                    .names
+                    .speeds(npcs.speeds_of(mind.creature).map(f32::from));
+                let scale = npc.pace * npc.time;
+                if scale <= f32::EPSILON {
+                    mind.speed = 0.0;
+                    mind.run = 0.0;
+                    if let Some((before, ref mut stilled)) = npc.stilled {
+                        *stilled = [speeds[0] * before, speeds[1] * before, stilled[2]];
+                    }
+                } else {
+                    mind.speed = speeds[0] * scale;
+                    mind.run = speeds[1] * scale;
+                }
+            }
             npc.graph = None;
             if let Some(player) = npc.player.take() {
                 commands

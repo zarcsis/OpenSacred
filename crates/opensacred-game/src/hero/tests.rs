@@ -1755,3 +1755,42 @@ fn spawn_faces_hero_heading_from_items_table() {
         );
     }
 }
+
+#[test]
+fn clips_standing_respects_shooed_and_hero_applies_gait_fallback_speeds() {
+    // `#6763`: `Clips::standing` honours `shooed` (`in_stance`) even with no hostile nearby.
+    let stance = AnimationNodeIndex::new(7);
+    let clips = Clips::played_by(Entity::PLACEHOLDER).with_stance(stance, Handle::default());
+    let nearest = crate::crowd::Nearest::default();
+    assert_eq!(
+        clips.standing(&nearest, None, (false, None, false)),
+        clips.idle
+    );
+    assert_eq!(clips.standing(&nearest, None, (false, None, true)), stance);
+
+    // `#6757`: `clips_of_slots` records `0x5467A0` walk/run gait fallbacks and `Hero` applies
+    // them through `set_gait_fallbacks`, `set_speeds`, and `set_pace`.
+    let hits = std::collections::HashMap::new();
+    let points = std::collections::HashMap::new();
+    let presets = ["IDLE", "WALK", "RUN"];
+    let run_only = crate::motions::Slots::of([(1, "IDLE"), (40, "RUN")]);
+    let run_clips =
+        crate::game::clips_of_slots(Some(&run_only), presets, (1, 0, false), &hits, &points);
+    assert_eq!(run_clips.gait_fallbacks, [true, false]);
+
+    let walk_only = crate::motions::Slots::of([(1, "IDLE"), (27, "WALK")]);
+    let walk_clips =
+        crate::game::clips_of_slots(Some(&walk_only), presets, (1, 0, false), &hits, &points);
+    assert_eq!(walk_clips.gait_fallbacks, [false, true]);
+
+    let mut hero = Hero::new("hero.glb".into(), Default::default(), Vec3::ZERO);
+    hero.set_gait_fallbacks(run_clips.gait_fallbacks);
+    hero.set_speeds([70, 180], 1.0, 1.0);
+    assert_eq!(hero.speeds, [180.0, 180.0]);
+    hero.set_pace(1.5);
+    assert_eq!(hero.speeds, [270.0, 270.0]);
+
+    hero.set_gait_fallbacks(walk_clips.gait_fallbacks);
+    hero.set_speeds([70, 180], 1.0, 1.0);
+    assert_eq!(hero.speeds, [70.0, 70.0]);
+}

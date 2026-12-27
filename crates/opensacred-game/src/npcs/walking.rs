@@ -1090,6 +1090,11 @@ pub(crate) struct Halted;
 #[derive(Component)]
 pub struct ClipEnded;
 
+/// Marks an NPC whose shot clip just ended (`0x4DCB80` sub-state 2), so that its next [`stance`]
+/// blends back into standing over [`minds::SHOT_END_BLEND`] (`0.2 s`).
+#[derive(Component)]
+pub struct ShotClipEnded;
+
 /// How long a standing creature's clip blends into the next (`0x593320`), its gaits' too
 /// (docs/decisions/motions.md, "Gaits' and stances' clips blended over 0.15 s").
 pub(super) const BLEND: Duration = Duration::from_millis(150);
@@ -1136,6 +1141,7 @@ pub fn stance(
                 Option<&Steered>,
                 Has<Halted>,
                 Has<ClipEnded>,
+                Has<ShotClipEnded>,
                 Has<crate::making::Knocked>,
             ),
         ),
@@ -1149,14 +1155,23 @@ pub fn stance(
     ),
 ) {
     let fight = nearest.distance < STANCE_WITHIN;
-    for (entity, npc, walk, talks, plays, (aloft, mind, steered, halted, clip_ended, knocked)) in
-        &npcs
+    for (
+        entity,
+        npc,
+        walk,
+        talks,
+        plays,
+        (aloft, mind, steered, halted, clip_ended, shot_ended, knocked),
+    ) in &npcs
     {
         if halted {
             commands.entity(entity).remove::<Halted>();
         }
         if clip_ended {
             commands.entity(entity).remove::<ClipEnded>();
+        }
+        if shot_ended {
+            commands.entity(entity).remove::<ShotClipEnded>();
         }
         let (Some(clips), Some(player)) = (&npc.graph, npc.player) else {
             continue;
@@ -1254,6 +1269,8 @@ pub fn stance(
                 Duration::ZERO
             } else if clip_ended {
                 CLIP_BACK
+            } else if shot_ended {
+                Duration::from_secs_f32(minds::SHOT_END_BLEND)
             } else if halted {
                 HALT_BLEND
             } else {

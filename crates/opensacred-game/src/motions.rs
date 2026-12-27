@@ -212,6 +212,21 @@ fn table(action: Action, class: u8) -> u16 {
     }
 }
 
+/// Adjusts `[walk, run]` speeds for `0x5467A0`'s walk/run gait fallback (docs/re/motions.md,
+/// "Where the model lacks the slot"): falling back from walk to run slots 40 to 42 writes gait 2
+/// (run speed) into `+0x1F8`, and falling back from run to walk slots 27 to 29 writes gait 1
+/// (walk speed).
+pub(crate) fn gait_speeds<T: Copy>(
+    [walk, run]: [T; 2],
+    walk_runs: bool,
+    run_walks: bool,
+) -> [T; 2] {
+    [
+        if walk_runs { run } else { walk },
+        if run_walks { walk } else { run },
+    ]
+}
+
 /// What a hero stands in by its own cases where its class's idle is not it (`0x5467A0` from
 /// `0x546971`; docs/re/motions.md, "The heroes' own cases").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

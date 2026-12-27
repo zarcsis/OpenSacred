@@ -70,6 +70,7 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         making,
         holding,
         riding,
+        shooed,
         here,
         clips,
         ref mut body,
@@ -177,7 +178,7 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let (stance, clip) = match clips.fight_stance() {
         Some(stance) => stance,
         None => {
-            let stance = clips.standing(nearest, holding, (riding, None));
+            let stance = clips.standing(nearest, holding, (riding, None, shooed));
             let Some(clip) = clips.clip_at(stance).cloned() else {
                 end(commands);
                 return;

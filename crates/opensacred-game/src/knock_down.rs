@@ -245,6 +245,7 @@ fn pushed(
             Option<&crate::fight::Holding>,
             Option<&crate::riding::Seat>,
             Option<&crate::effects::Effects>,
+            Has<crate::ai::Shoos>,
             (
                 Has<crate::attack::Attack>,
                 Has<crate::attack::Striking>,
@@ -258,8 +259,16 @@ fn pushed(
 ) {
     let empty_nearest = crate::crowd::Nearest::default();
     let nearest = nearest.as_deref().unwrap_or(&empty_nearest);
-    for (hero, mut body, health, holding, seat, effects, (attack, striking, making, playing)) in
-        &mut heroes
+    for (
+        hero,
+        mut body,
+        health,
+        holding,
+        seat,
+        effects,
+        shooed,
+        (attack, striking, making, playing),
+    ) in &mut heroes
     {
         let idle = body.moving().is_none()
             && !body.ordered()
@@ -279,7 +288,8 @@ fn pushed(
             && let Some(player) = clips.player
             && let Ok((mut player, mut transitions)) = players.get_mut(player)
         {
-            let standing = clips.standing(nearest, holding, (seat.is_some(), effects));
+            let riding = seat.and_then(crate::riding::Seat::ridden).is_some();
+            let standing = clips.standing(nearest, holding, (riding, effects, shooed));
             if transitions.get_main_animation() != Some(standing) {
                 // Unblended knock-stop exception (docs/decisions/motions.md, "Gaits' and stances'
                 // clips blended over 0.15 s").
@@ -551,7 +561,11 @@ mod tests {
                 .seek_to(0.25);
             let player = app.world_mut().spawn((anim_player, transitions)).id();
             let clips = Clips::played_by(player);
-            let idle = clips.standing(&crate::crowd::Nearest::default(), None, (false, None));
+            let idle = clips.standing(
+                &crate::crowd::Nearest::default(),
+                None,
+                (false, None, false),
+            );
             app.insert_resource(clips);
             let mut body = Body::standing();
             if moving {
@@ -793,5 +807,71 @@ mod tests {
             app.world().get::<Transform>(hero).unwrap().translation,
             edge
         );
+    }
+
+    #[test]
+    fn pushed_uses_seat_ridden_not_approaching_and_forwards_shooed_to_standing() {
+        // `0x5467A0` plays the riding clip only while mounted (`Seat::ridden`, #6762) and
+        // respects `+0x200` bit `0x8000` (`ai::Shoos`, #6763).
+        let run = |seat: Option<crate::riding::Seat>, shooed: bool| -> Option<AnimationNodeIndex> {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(crate::hero::GameSpeed(1.0))
+                .init_resource::<crate::crowd::Nearest>()
+                .add_systems(Update, pushed);
+            let mut player = AnimationPlayer::default();
+            let mut transitions = AnimationTransitions::new();
+            let walk_node = AnimationNodeIndex::new(9);
+            transitions.play(&mut player, walk_node, Duration::ZERO);
+            let player_entity = app.world_mut().spawn((player, transitions)).id();
+            let (stance, ride) = (AnimationNodeIndex::new(2), AnimationNodeIndex::new(3));
+            let clips = crate::hero::Clips::played_by(player_entity)
+                .with_stance(stance, Handle::default())
+                .with_riding(ride, Handle::default());
+            app.insert_resource(clips);
+
+            let sender = app.world_mut().spawn_empty().id();
+            let mut body = Body::standing();
+            body.send(Vec3::new(100.0, 0.0, 0.0));
+            let mut entity = app.world_mut().spawn((
+                body,
+                Pushed {
+                    by: sender,
+                    left: 100.0,
+                },
+            ));
+            if let Some(seat) = seat {
+                entity.insert(seat);
+            }
+            if shooed {
+                entity.insert(crate::ai::Shoos { toward: Vec3::X });
+            }
+            app.update();
+            app.world()
+                .get::<AnimationTransitions>(player_entity)
+                .and_then(AnimationTransitions::get_main_animation)
+        };
+
+        let horse = Entity::from_bits(42);
+        let approaching = crate::riding::Seat::Approaching {
+            horse,
+            point: Vec3::ZERO,
+            heading: Vec3::X,
+            tries: 0,
+        };
+        let riding = crate::riding::Seat::Riding {
+            horse,
+            speeds: [100.0, 200.0],
+            offset: Vec3::ZERO,
+        };
+        assert_eq!(
+            run(Some(approaching), false),
+            Some(AnimationNodeIndex::new(0))
+        );
+        assert_eq!(
+            run(Some(approaching), true),
+            Some(AnimationNodeIndex::new(2))
+        );
+        assert_eq!(run(Some(riding), false), Some(AnimationNodeIndex::new(3)));
     }
 }

@@ -247,7 +247,21 @@ pub(super) fn dismount_ridden(world: &mut bevy::prelude::World, horse: Entity) {
             .get::<ai::Mind>(rider)
             .map(|mind| mind.creature)
             .zip(world.get_resource::<Npcs>())
-            .map(|(creature, npcs)| npcs.speeds_of(creature).map(f32::from));
+            .map(|(creature, npcs)| {
+                let speeds = npcs.speeds_of(creature).map(f32::from);
+                let names = world.get::<Arms>(rider).and_then(|arms| {
+                    let slots = npcs.slots.get(&arms.model)?;
+                    let in_hands: Vec<InHand> =
+                        arms.holding.iter().map(|&(held, _)| held).collect();
+                    Some(ClipNames::of(slots, class_of(&in_hands)).of_creature(creature))
+                });
+                match names {
+                    Some(names) => names.speeds(speeds),
+                    None => world
+                        .get::<Npc>(rider)
+                        .map_or(speeds, |npc| npc.names.speeds(speeds)),
+                }
+            });
         let scale = world
             .get::<Npc>(rider)
             .map_or(1.0, |npc| npc.pace * npc.time);

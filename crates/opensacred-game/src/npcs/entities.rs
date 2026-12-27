@@ -503,10 +503,13 @@ pub(super) fn spawn(
             entity.insert(Dies::unkilled());
         }
         let (values, hits) = arms.fight(grade, rules);
-        // Its walk and run by its computed pace (`0x4F75F0`, `0x585070`, #599).
+        let names = placement.clips.clone().of_creature(creature);
+        let [walk_speed, run_speed] = names.speeds(placement.speed);
+        // Its walk and run by its computed pace and `0x5467A0`'s gait fallback (`0x4F75F0`,
+        // `0x585070`, #599).
         let pace = values.0.pace_factor();
-        mind.speed = placement.speed[0] * pace;
-        mind.run = placement.speed[1] * pace;
+        mind.speed = walk_speed * pace;
+        mind.run = run_speed * pace;
         mind.fly = minds::FLIES_AT * pace;
         if placement.rank != fight::Rank::Common {
             bevy::log::debug!(
@@ -537,7 +540,7 @@ pub(super) fn spawn(
             Npc {
                 gltf: assets.load_tracked(placement.model.clone()),
                 model: placement.model.clone(),
-                names: placement.clips.clone().of_creature(creature),
+                names,
                 graph: None,
                 player: None,
                 hands_empty: placement.equipment.is_empty(),

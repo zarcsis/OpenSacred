@@ -35,6 +35,9 @@ const CHANGE_SOUND: u32 = 2085;
 #[derive(Clone, Debug, Default)]
 pub struct Clips {
     pub moving: [String; 3],
+    /// Whether `0x5467A0` fell back from walk to run (`[0]`) or run to walk (`[1]`) for this
+    /// weapon class (`docs/re/motions.md`, "Where the model lacks the slot").
+    pub gait_fallbacks: [bool; 2],
     pub stance: Option<String>,
     pub attacks: Vec<(String, [f32; 2])>,
     /// The shots' clips of the bolts, the railgun's (slot 164) and the BFG's (145), with their
