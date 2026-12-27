@@ -32,8 +32,6 @@
 //! button's picture 1606 and its upgrades; his check of the levels refuses an item above his
 //! level and a quarter of his skill (`opensacred_rules::smith::Smith::allows`), so that nothing
 //! waits for its work, and the grid's refused item's tooltip shows its level red.
-//!
-//! A network game's events wait for the multiplayer (M9, ADR-09).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
@@ -82,8 +80,8 @@ const SIDES_FROM: f32 = 20.0;
 const PIECES: u8 = 10;
 const ALONG: u8 = 20;
 const ALONG_APART: f32 = 32.0;
-/// The title (`UI_BLACKSMITH_MAKE` in the font 1), in its rectangle (**seen**: its letters from
-/// 37 to 53 down).
+/// The title (`UI_BLACKSMITH_MAKE` in the font 1), in its rectangle (docs/decisions/interface.md,
+/// "Texts placed by Bevy's layout").
 const MAKE: &str = "UI_BLACKSMITH_MAKE";
 const TITLE: Rect = Rect {
     min: Vec2::new(16.0, 32.0),
@@ -713,6 +711,7 @@ fn work(
     };
     pack.add_gold(-price);
     for socket in waiting {
+        // Not followed (#6969): in a network game, filling a socket sends event 0x16C (0x5C0810).
         if let Some(refused) = tables.fill(item, socket, tier) {
             info!("blacksmith: {} refused by the sockets", refused.item);
         }
@@ -1001,8 +1000,8 @@ fn show(
             (colour, SMALL, JustifyContent::Center),
         );
     }
-    // The lines of what waits, each in a row as high as the title's rectangle, so that its text
-    // stands in it as the title's does.
+    // The lines of what waits, each in a row as high as the title's rectangle
+    // (docs/decisions/interface.md, "Texts placed by Bevy's layout").
     let (places, size) = waiting_places(look.waiting.len());
     let high = TITLE.height();
     for (line, at) in look.waiting.iter().zip(places) {
