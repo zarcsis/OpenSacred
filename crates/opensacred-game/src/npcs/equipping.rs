@@ -397,8 +397,9 @@ pub(super) fn own_bone(
 /// Attaches each NPC's equipment, once its scene is ready and the item's glTF and its scene are
 /// loaded: the item's socket bone (see [`bones`]) goes onto the NPC's own bone that holds it
 /// ([`own_bone`]), a weapon in the left hand whose model lacks [`LEFT_SOCKET`] in the right where
-/// the holder holds nothing there ([`moves_right`]), still on the left hand's bone where its
-/// skeleton has no `Bone_weapon_01` (`0x5555F3`–`0x55571A`). The item's scene is spawned
+/// the holder holds nothing there ([`moves_right`]), attached to `Bip01 R Hand` when the holder's
+/// skeleton lacks `Bone_weapon_01` (`0x5555F3`–`0x55571A`; docs/decisions/items.md, "Moved
+/// left-hand weapon attaches to Bip01 R Hand"). The item's scene is spawned
 /// only once it is loaded, so that it spawns at once: a spawn put off to a later frame panics in
 /// Bevy's spawner when its holder is despawned meanwhile, as a hero's is by a new game started at
 /// once (#488).
@@ -462,8 +463,9 @@ pub fn equip(
             }
             // A weapon in the left hand whose model lacks its socket goes into an empty right hand
             // (`0x5555F3`–`0x55560B`): it hangs by its `Bone_weapon_01` on the holder's own, else
-            // on the left hand's bone, as the original's attach goes on with the bone the left
-            // hand gave (docs/decisions/items.md, "Left hand's weapon moved without the kind's write").
+            // on `Bip01 R Hand` (docs/decisions/items.md, "Left hand's weapon moved without the
+            // kind's write"; docs/decisions/items.md, "Moved left-hand weapon attaches to Bip01 R
+            // Hand").
             let moved = item.piece.hand == Hand::Left
                 && item.piece.mount == Mount::Hand
                 && !right_held
@@ -492,11 +494,6 @@ pub fn equip(
                 // Its model is made, and joined to nothing (`0x44C670` refusing no bone).
                 bevy::log::debug!("npcs: {npc}'s right hand holds no {}", item.piece.item);
                 return false;
-            };
-            // A weapon moved keeps the left hand's bone where its own socket fails it.
-            let holder = match bones(Hand::Left, Mount::Hand, None) {
-                Some((_, _, left)) if moved && right != Some(RightBone::Forced) => left,
-                _ => holder,
             };
             // A bone that a model lacks is its bone 0, its root, which the join takes as it takes
             // a socket (`0x44C670`, Granny's search of a name; #3964): a great axe or a hammer

@@ -26,7 +26,7 @@ Thus an NPC equipped by `0x54B130` holds a great axe or a hammer of kind 3 in it
 
 **A hero's weapon sets** put their items in the hands by their halves, not by `0x54ACC0`:
 
-- the set's change (`0x6E1690`, the taskbar's) takes both hands off (`0x556A30` of 12 and 13), then equips the set's half 0 into the left hand (`sdk_EQUIP(12)`) and its half 1 into the right (`sdk_EQUIP(13)`; into the left where the right still holds an item, `+0x1D8`);
+- the set's change (`0x6E1690`, called on set selection, active-set re-selection, every set edit via `0x6E14C0`/`0x6E0E30`, and taskbar creation `0x6E0070`) takes both hands off (`0x556A30` of 12 and 13), then equips half 0 into the left hand (`sdk_EQUIP(12)`) and half 1 into the right (`sdk_EQUIP(13)`; into the left where the right still holds an item, `+0x1D8`);
 - the sets' rule puts a weapon of the hands 1, the kinds 3, 7 and 12, into the half 0 (docs/re/inventory.md §5), so a hero holds a great axe or a hammer of the kind 3 in the left hand, as a bow, where an NPC's goes in the right;
 - **Seen**: the shipped Dwarf's key 1 (set 0) equipped heavy hammer 1848 into slot 12 with slot 13 empty (docs/re/evidence/equipment.md, "The shipped Dwarf's sets and heavy hammer 1848 in slot 12").
 
@@ -42,7 +42,8 @@ The start script's soldiers carry a sword and a kite shield, or a crossbow; its 
 - **The creature's bone** (`0x401AE0`, by the slot and the item's category):
   - in a hand, the hand, `Bip01 L Hand` or `Bip01 R Hand`, for the categories 5 (the weapons) and 7 (the objects 5100 to 5112), the forearm, `Bip01 L Forearm` or `Bip01 R Forearm`, for a shield (13), and none for another category;
   - `0x44C670` tries the spelling `Bip01 L ForeArm` when the first is missing;
-  - a ring's (category 8) is `Bip01 L Finger31` or `Bip01 R Finger31`; an amulet's (category 20) `Bip01 Neck`; the back's (category 25, the Seraphim's wings) `Bip01 Spine2`; a horse's `horse_bone`, whatever its category.
+  - a ring's (category 8, slots 8–11) is `Bip01 L Finger31` or `Bip01 R Finger31`; the back's (category 25, slot 17, the Seraphim's wings) `Bip01 Spine2`; a horse's (slot 18) `horse_bone`, whatever its category.
+    `0x401AE0` also returns `Bip01 Neck` for slots 6–7 with category 20 (amulets), but that branch is unreachable dead code: `0x401A70` routes slots 6–7 to `GrannyWearSequence` in both `0x555300` and `0x6F3E90`, and neither `0x4FF0B0` nor any caller of `0x4E9900` ever passes slot 6 or 7.
 - `0x555300` puts the creature's own `Bone_weapon_02` or `Bone_weapon_01` in the hand's place for some items: in the left hand for any weapon (below), in the right by the item's category, its type and the creature's type ("The right hand's bone" below).
 - A left-hand item that is not a ranged weapon and whose model lacks `Bone_weapon_02` goes to the right hand when that is empty ("The move into the right hand" below).
 - Of the heroes' skeletons, the Gladiator's, the Wood Elf's, the Dwarf's and the Daemon's have both sockets, the Seraphim's `Bone_weapon_01` alone, and the Battle Mage's, the Dark Elf's and the Vampiress's neither (**confirmed** on the data: docs/re/evidence/equipment.md, "The weapons whose model lacks the left hand's socket").
@@ -71,11 +72,12 @@ The scales of the nodes above a socket still place it: eleven items' sockets lie
 
 `0x555300` joins an item of the slot 13 (`0x55571A`) by its socket `Bone_weapon_01`, which it does not look for in the item's model, onto a creature's bone that it chooses in three steps, the last that holds naming it (**confirmed** by code):
 
-1. `0x401AE0`'s bone, by the category (`+0x2E`) of the item's type's entry in the items table (`0x425EA0`): `Bip01 R Hand` for the categories 5 and 7, `Bip01 R Forearm` for 13, none for any other.
+1. `0x401AE0`'s bone, by the category (`+0x2E`) of the item's type's entry in the items table (`0x425EA0`, without requiring a `Weapon.pak` record; `0x555481`, `0x555725`): `Bip01 R Hand` for the categories 5 and 7, `Bip01 R Forearm` for 13, none for any other.
 2. For the category 5 alone, the creature's own `Bone_weapon_01`, where its skeleton has one (`0x403600` on the creature's model, its `+0x40` and `+0x44`, answering 0 where Granny finds the name) and the name that `0x43CED0` gives the item's type (at `0x555843`; docs/02 §6.9) does not hold `_OGRE`.
 3. For the item types 3651, 3652, 3655, 3656 and 3657 (`0xE43`, `0xE44`, `0xE47` to `0xE49`, tested from `0x555868`), the creature's `Bone_weapon_01` whether its skeleton has one or not, unless the creature's type (`+0x10`) is 207 (`0xCF`).
 
 - The name's test is the C library's `strstr` (`0x84A760`), so that the case counts.
+  Where a type has no static catalog entry, `0x43CED0` falls back to its `items.pak +0x37` model name only when that name contains `.grn` or `.GRN` (docs/02 §6.9).
 - `0x44C670` then joins the two ("The bones" above), and answers no at once where it is given no creature's bone: an item of the slot 13 of a category other than 5, 7 and 13, and not of the five types, is joined to nothing, and `0x555300` makes its model anew (`0x44D7B0`).
 - A name that the creature's skeleton lacks gives its bone 0 ("The bones" above), so that step 3 holds one of the five types at the root of a creature without `Bone_weapon_01`.
 - An item moved into the slot 13 from the slot 12 takes steps 2 and 3 alone, its step 1 the left hand's bone, the Dwarf's `Shildbone` where he has one ("The move into the right hand" below).
@@ -92,6 +94,7 @@ What the data make of the two exceptions (**confirmed** on the data: docs/re/evi
 - So the `_OGRE` test changes the bone of the Fetzers alone: the ogres' weapon that their own list makes of any first item, 1800, 1803 or 1804, hangs by its `Bone_weapon_01` from their `Bip01 R Hand`, not from their own `Bone_weapon_01`.
 - A Fetzer's `Bone_weapon_01` is a child of its `Bip01 R Hand`, 12.5 units off it (11.06, 5.88 and −0.63 along the hand's axes) and turned 10° about the hand's X, where the hand stands 37.2 units along the forearm.
 - The Fetzers' rules give a first item at 23 % (the pool 203; 471 rules of each of the three types in the Seraphim's tree), and the general maker may give one by their models' slots `0x54` and `0x59` (docs/re/spawning.md, "`MakeGroup`").
+- **Seen**: in sector (12, 5), Fetzers of types 202, 344 and 359 attached their ogres' weapons 1800 and 1804 onto `Bip01 R Hand` rather than their own `Bone_weapon_01` (docs/re/evidence/equipment.md, "Fetzers holding ogres' weapons on Bip01 R Hand").
 - The five types of step 3 are the princes' guards' weapons, the axes 3651 and 3652 and the swords 3655 to 3657, of the category 5 and the kind 1; 3653 and 3654 between them are the guards' shields (the category 13), which go in the left hand.
 - None of the five names holds `_OGRE`, so step 2 gives them a creature's own `Bone_weapon_01` where it has one, and step 3 changes the bone only of a creature without it.
 - Their holders: the guards 187, 205 to 208, 253 to 255 and 330 to 332 and the hell golem 204 by their own list, which makes any first item one of the five, and the hell golem warrior 350 by its rules' pool 203; no `CreateNPC` or `EquipNPC` names one, and their records' flag `0x40` keeps them from the heroes and the drops.
@@ -108,9 +111,10 @@ The test reads nothing of the creature, so that it holds for the hero, a followe
   - its model, loaded where it is not, has no bone `Bone_weapon_02` (`0x44CA30` at `0x5555D7`, which answers no where Granny's lookup fails);
   - its type has a `Weapon.pak` record (`0x434030` at `0x5555EA`);
   - the slot 12 holds an item and the slot 13 none (`0x5555F3` to `0x555603`).
-- The move: the slot 13 takes the item and the slot 12 empties (`0x555605`, `0x55560B`), 1 is written into the kind (`+0x1E`) of the type's record (`0x555611`), and the attach goes on as the right hand's (`0x55571A`).
+- The move: the slot 13 takes the item and the slot 12 empties (`0x555605`, `0x55560B`), 1 is written into the kind (`+0x1E`) of the type's record (`0x555611`), and the attach goes on as the right hand's (`0x55561D` to `0x55571A`).
 - So the item hangs by its `Bone_weapon_01`, a weapon on the creature's own `Bone_weapon_01` by "The right hand's bone" above, else on the bone that the left hand gave: `Bip01 L Hand`, the Dwarf's `Shildbone` where he has one, a shield's `Bip01 L Forearm`.
   A hero without `Bone_weapon_01`, the Battle Mage, the Dark Elf or the Vampiress, so holds the moved weapon in the slot 13 but at the left hand.
+  **Seen**: on a Dark Elf (no `Bone_weapon_01`), dropping 1711 into active set 0's half 0 beside 7903 moved 1711 to slot 13 while attaching both (`Bone_weapon_01` and `Bone_weapon_02`) to `Bip01 L Hand`, leaving the right hand empty until key 1 re-equipped it onto `Bip01 R Hand` (docs/re/evidence/equipment.md, "Socketless weapon 1711 moved on set edit and preserved on hero load").
 - The record written is the type's own (docs/02 §6.2), which every item of the type reads: `0x434030` answers the table's record itself, and the store is that answer's only use.
 - The table is read once, at the program's start (`0x434100` from `0x4257A0`, which `initApp` alone calls), so the kind stays 1 through new games and loads until the program ends.
 - No other code stores a record's kind (**confirmed**: docs/re/evidence/equipment.md, "The weapons whose model lacks the left hand's socket").
@@ -142,7 +146,8 @@ Which items of the data reach the move (**confirmed** on the data: docs/re/evide
   13 ranged weapons lack it too, 7 pistols and 6 muskets, which the test leaves in the left hand.
 - 1777's record has the flag `0x40`: no hero may use it and no drop makes it (docs/re/inventory.md, "Who may use an item (`0x54ABE0`, `0x5BF810`)"; docs/re/items.md, "Drops").
 - The hero holds one of them in the left hand only by a weapon set: the half 0 takes a one-handed weapon of the grip 3 beside another in the half 1, with the skill 6 (docs/re/inventory.md §5), so the four of the kind 1 alone; a staff's grip is 2, its hands two.
-  The set's change equips the half 0 first, while the right hand is empty (`0x6E1690`), so such a weapon goes into the right hand and the half 1's into the left; the bar's draw then writes the hands back into the set, its two halves swapped (docs/re/inventory.md §5).
+  Any set change or edit of the active set (`0x6E14C0`/`0x6E0E30` → `0x6E1690`) equips half 0 first while the right hand is empty, so such a weapon goes into the right hand and half 1's into the left.
+  The bar's draw (`0x6E29E0`) then writes the hands back into the set (`0x5D8730`), swapping its two halves (**seen**: docs/re/evidence/equipment.md, "Socketless weapon 1711 moved on set edit and preserved on hero load"; docs/re/inventory.md §5).
 - A follower with the skill 6 takes a weapon of the grip 3 into the left hand only beside the right hand's item (docs/re/ai.md, "A hireling's hands"); the player's press with the cursor empty then takes the right hand's item first, which may leave one of the four in the left with the right empty, to move at its next attach.
 - An NPC holds a weapon in the left hand only beside a right hand's (`0x54B130`): in the scripts, the skeleton warrior 32's `CreateNPC` of the axe 1722 (the kind 1) and the staff 1775 (11 records), and no `MakeGroup` rule's second item from a pool that holds one of these types; the general maker's pair of the kind 1 may be two of the four.
 - So wherever the move happens in play, the type is of the kind 1 already and the store changes nothing; the staves and the polearms would change only on an NPC whose right hand empties while its left holds one (**hypothesis**: no path of the game empties it so and attaches the left again).
@@ -154,19 +159,20 @@ The move is tested at each attach of the slot 12:
 | `sdk_EQUIP` (`0x5560F3`) | an item equipped into the slot 12, by the set's change (`0x6E1690`), `0x54B130` and a follower's press among others |
 | `0x5559E0` | a creature's model loaded, every slot attached in the order 0 to 18, so the slot 12 before the slot 13 |
 | `0x555C50` | a creature's slots' models made anew, in the same order: the hero's load (`0x606D01`) and the let-go of the Gladiator's hold among others (docs/re/arts.md, "The Gladiator's") |
-| `0x6058A0` (`0x606E4B`) | the hero's load, slot by slot |
+| `0x6058A0` (`0x606E4B`) | the hero's load, slot by slot after chunk `0xC2` has already restored all 19 saved slot refs (so slot 12 moves on load only when slot 13 was saved empty; **seen**: docs/re/evidence/equipment.md, "Socketless weapon 1711 moved on set edit and preserved on hero load") |
 | `cCreature_render` (`0x59A2EB`) | a frame drawn, for a slot's item whose `+0x14` bit `0x1000` is clear, not attached |
 
 ## The item's model
 
 - An item is drawn with the model that its type's items-table entry names at `+0x37` (`0x426250`) and the texture of its `+0x08` (`0x4262B0`), loaded by `cObject3D::grnSequenceLoad` (`0x44C330`); the draw of an object (`0x44B230`) sets that texture again as the draw's texture override where none is set (**confirmed**).
-- A fixed item's entry is its root's: the items table's loader (`0x4257A0`) copies each record's parent's entry of 128 bytes into the child's, in `Weapon.pak`'s order, keeping the child's `+0x18` and `+0x20` (**confirmed**).
+- A fixed item's entry is its root's: in `Weapon.pak`'s order, the items table's loader (`0x4257A0`, `0x425A1A`–`0x425AB3`) checks that both `parent` (`+0x24`) and `id` (`+0x80`) lie in `1..0x7E60` (signed) and unconditionally copies the parent's 128-byte entry into the child's (**confirmed**).
+  This overwrites any occupied child slot and clears it where the parent's slot is empty, while keeping the child's `+0x18` and its `+0x20` (or setting `+0x20` to `id` where it was 0).
   **Seen**: the Daemon's 7908 draws `ORCHIDEE.GRN` (7908 → 7803 → 1773) with texture 8578 in her right hand, and the Vampiress's 7906 draws `SWORD.GRN` with texture 8639 on her `Bip01 R Hand`, her skeleton having no `Bone_weapon_01` (docs/re/evidence/equipment.md, "New-game item model and attach trace across all classes").
   The claws' sockets stand a quarter turn about their blades off every other hand weapon's, so that she holds the blades fanned from the back of her hand to her palm, and at the gauntlet's back, so that its grip lies under her fingers.
 - The class's variant that `0x555300` asks of `0x43CA20` before attaching an item never substitutes a hero's model: for hero keys below 32, `0x43CA20` returns 0 (keep original) when the key is listed and `0x7E60` (refused by `0x5BF810`) when unlisted (docs/re/inventory.md, "Who may use an item (`0x54ABE0`, `0x5BF810`)").
   Thus `bin/Rust.bin`'s entries for hero types 1 to 6 gate hero usability without substituting models, while types 8 and 9 have no entries (**confirmed**; **seen**: docs/re/evidence/inventory.md, "Armour 3080 and helmet 3084 refused by 0x43CA20 on the Seraphim").
-- The overlays `PAK\ITEMS%.2d.PAK` are loaded by `0x429190` inside `0x4293B0` (before its post-overlay patches on types 3240, 4304, 5776, 5635 and 5769).
-  Each record of a category other than 0 is written into the slot named at its `+0x76` over any base entry with a logged warning, with its `+0x08` and `+0x66` raised by its pak's texture offset and its `+0x70` cleared; `Items03.pak` has one such record, 3999 (**confirmed**).
+- Inside `0x4293B0` (before its post-overlay patches on types 3240, 4304, 5776, 5635, 5769 and 802), `0x429190` loads the overlays `PAK\ITEMS00.PAK` to `PAK\ITEMS15.PAK` (**confirmed**).
+  Each entry whose category (`+0x2E`) is not 0 goes into the slot named by its 32-bit `+0x76` (overwriting an occupied base entry with a logged warning), has its `+0x08` and `+0x66` unconditionally raised by its pak's texture offset, and has its `+0x70` cleared; `Items03.pak` holds one such record, slot 3999.
 
 ## Worn items and the classes' defaults
 
@@ -188,8 +194,12 @@ Each entry holds `+0x00` the class, `+0x04`…`+0x20` eight item types, `+0x24`�
 The position is of a world of Z up, X to the screen's right and Y towards the camera; the turn turns the figure about Z, its model's front, its +X, facing the camera at 0 and turning to the screen's left as the turn grows (the orientation that `0x6F3E90` gives the figure; **confirmed** by the frames).
 The figures' camera (`0x6F50B0`) has its eye 100 units from the origin, a little below it at a pitch of −0.0592 rad, looking at it with Z up, a horizontal angle of 69.7°, a vertical one of 0.75 of that, its near plane at 10 and its far one at 1000, over the whole screen; so the Gladiator's feet at (−100, −82.5, −59) stand at the pixel (101, 663) (**confirmed** by code and by the frames).
 The code at `0x70C710` puts the eight types into the slots 13, 12, 1, none, 0, 4, 2 and 17, so the fourth (the boots) is never shown, and `0x6F4E60` fills an empty slot 0 or 2 with the class's default.
-`0x6F3E90` loads the models without textures and wears the slots 0–7 and 14–16 and the fist weapons onto the figure.
-It attaches slot 13 on the figure's own `Bone_weapon_01` where its skeleton has one, else `Bip01 R Hand`; slot 12 on `Bip01 L Forearm` for a shield, else on `Bip01 L Hand`, by the item's `Bone_weapon_02`; and slot 17 by the item's `Bone_spine` on `Bip01 Spine2`; the draw (`0x6F1B30`) gives each item its type's texture.
+`0x6F3E90` loads the models without textures, wears the slots 0–7 and 14–16 (`0x401A70 == 1`) and the fist weapons (`0x43EE30`) onto the figure via `GrannyWearSequence`, and attaches the bone slots directly via `GrannyAttachSequence` (`0x6F418A`), bypassing `0x555300` and `0x44C670` (**confirmed**).
+Slot 13 (category 5 alone) takes the figure's own `Bone_weapon_01` where its skeleton has one, else `Bip01 R Hand`, with neither `_OGRE` nor `0xE43`–`0xE49` overrides (`0x6F4044`–`0x6F4086`).
+Slot 12 takes `Bip01 L Forearm` (or `Bip01 L ForeArm`) for a shield (`0x427CD0`), else `Bip01 L Hand` (`0x401AE0`), by the item's `Bone_weapon_02`, never the figure's own `Bone_weapon_02`, Dwarf's `Shildbone`, or `0x555300`'s move-right (`0x6F40BF`–`0x6F4131`).
+Slot 17 attaches by the item's `Bone_spine` onto `Bip01 Spine2`, and rings (slots 8–11) by `Bone_weapon_01` onto `Bip01 L Finger31` and `Bip01 R Finger31`; where either `GrannyGetBoneIndexFromName` lookup fails, `0x6F3E90` skips `GrannyAttachSequence` rather than falling back to `__Root` (`0x6F4158`–`0x6F4162`).
+The draw (`0x6F1B30`) gives each item its type's texture.
+**Seen**: on the choice screen the Wood Elf's bow 1743 attached to `Bip01 L Hand` (bone 29, not `Bone_weapon_02` bone 70), and on Import the shipped Dwarf's shield 3096 attached to `Bip01 L Forearm` (bone 11, not `Shildbone` bone 108) (docs/re/evidence/equipment.md, "Choice and import figures' attachment bones (0x6F3E90)").
 So the Seraphim's figure wears her `SeraWings01.grn` (4006, category 25) on her back, which no hero wears in a new game.
 
 | Figure | Slot 13 | Slot 12 | Slots 1, 0, 4 and 2 | Slot 17 |
@@ -210,5 +220,3 @@ The motions turn the figures as they play: the Dwarf's turns him from the camera
 ## Open
 
 - Whether an NPC's right hand ever empties while its left holds a staff or a polearm without `Bone_weapon_02`, and the left is attached again, so that the store changes a type's kind in play: no path is known, none read.
-- The hero's weapon set of one of the four types of the kind 1 in its half 0, its hands and its bar's halves swapped at the set's change: read in the code, not seen.
-- A Fetzer's ogres' weapon on its `Bip01 R Hand` rather than its own `Bone_weapon_01` ("The right hand's bone"): read in the code and the data, not seen.
