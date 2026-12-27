@@ -826,7 +826,11 @@ impl Makers {
                     model: model.clone(),
                     texture,
                     hand: hand?,
-                    mount: Mount::held(category(item)),
+                    mount: Mount::held(
+                        id,
+                        self.parents.get(&id).copied().unwrap_or(0),
+                        category(item),
+                    ),
                     slot: None,
                 })
             })

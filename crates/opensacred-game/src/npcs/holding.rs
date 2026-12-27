@@ -80,6 +80,10 @@ pub(super) enum Mount {
     Hand,
     /// On its hand's forearm: a shield.
     Forearm,
+    /// Worn on its skeleton as a held weapon (fist weapons `4067..=4072` and their derived types;
+    /// `0x43EE30`, `0x44C980`, `0x6F3E90`): skinned meshes bind to the wearer's bones
+    /// ([`bind_worn`]) while the item stays a [`Wielded`] hand item.
+    HandWorn,
     /// On its back, by the item's socket `Bone_spine` on its `Bip01 Spine2`, as the choice of the
     /// hero's figures carry their slot 17 (the Seraphim's wings; `0x6F3E90`, #1130).
     Back,
@@ -90,14 +94,14 @@ pub(super) enum Mount {
 }
 
 impl Mount {
-    /// Where an item of the category `category` goes that its holder holds: a shield on the
-    /// forearm, the rest in the hand.
-    pub(super) fn held(category: u8) -> Self {
-        // Not followed (#6733): fist weapons 4067..=4072 and their derived types are worn on the
-        // skeleton via GrannyWearSequence (0x43EE30, 0x44C980) rather than rigidly attached in a
-        // hand.
+    /// Where an item of type `item` (with `Weapon.pak` parent `parent`, 0 for none) and category
+    /// `category` goes that its holder holds: a shield on the forearm, a fist weapon worn on the
+    /// skeleton (`0x43EE30`), the rest in the hand.
+    pub(super) fn held(item: u32, parent: u32, category: u8) -> Self {
         if category == SHIELD {
             Self::Forearm
+        } else if category == WEAPON && opensacred_rules::sets::is_fist(item, parent) {
+            Self::HandWorn
         } else {
             Self::Hand
         }
@@ -105,7 +109,7 @@ impl Mount {
 
     /// Whether it goes in or on a hand, which putting the hand's items away takes off.
     pub(super) fn handed(self) -> bool {
-        matches!(self, Self::Hand | Self::Forearm)
+        matches!(self, Self::Hand | Self::Forearm | Self::HandWorn)
     }
 }
 
@@ -517,13 +521,17 @@ pub(super) fn showcase(gear: &HashMap<u32, Gear>, slots: &[(u8, u32)]) -> (u8, V
         let Some(gear) = gear.get(&item) else {
             continue;
         };
-        // Not followed (#6733): fist weapons 4067..=4072 and their derived types are worn on the
-        // skeleton via GrannyWearSequence (0x43EE30, 0x6F3E90) rather than rigidly attached in a
-        // hand.
         // Rings (slots 8 to 11) are omitted (docs/decisions/items.md, "Rings not drawn on hands").
         let (hand, mount) = match slot {
-            RIGHT_HAND => (Hand::Right, Mount::Hand),
-            LEFT_HAND => (Hand::Left, Mount::held(gear.category)),
+            RIGHT_HAND => (
+                Hand::Right,
+                if gear.category == WEAPON && opensacred_rules::sets::is_fist(item, gear.parent) {
+                    Mount::HandWorn
+                } else {
+                    Mount::Hand
+                },
+            ),
+            LEFT_HAND => (Hand::Left, Mount::held(item, gear.parent, gear.category)),
             BACK => (Hand::Right, Mount::Back),
             0..=7 | 14..=16 => (Hand::Right, Mount::Worn),
             _ => continue,

@@ -32,12 +32,13 @@ fn a_left_hands_weapon_of_no_ranged_kind_moves_right_where_its_model_lacks_the_s
     // docs/re/equipment.md, "The move into the right hand": a `Weapon.pak` record's type of no
     // ranged kind; a bow, a crossbow, a gun or a type of no record stays.
     for kind in [0, 1, 3, 4, 10] {
-        assert!(moves_right(Some(kind)), "{kind}");
+        assert!(moves_right(Some(kind), false), "{kind}");
     }
     for kind in [BOW, CROSSBOW, GUNS[0], GUNS[1]] {
-        assert!(!moves_right(Some(kind)), "{kind}");
+        assert!(!moves_right(Some(kind), false), "{kind}");
     }
-    assert!(!moves_right(None));
+    assert!(!moves_right(Some(0), true));
+    assert!(!moves_right(None, false));
 }
 
 #[test]
@@ -3566,7 +3567,7 @@ fn an_undead_made_again_wears_what_it_wore_and_none_of_its_types() {
     world.spawn((
         WornBy(old),
         Piece {
-            mount: Mount::held(WEAPON),
+            mount: Mount::held(5002, 0, WEAPON),
             ..piece(5002)
         },
     ));
@@ -5312,7 +5313,7 @@ fn a_right_hand_holds_a_weapon_by_its_own_socket_but_the_ogres_and_the_guards_by
     );
     assert_eq!(right_bone(42, Some(8), false, None), None);
     // The bones of each.
-    let right = |bone| bones(Hand::Right, Mount::Hand, bone);
+    let right = |bone| bones(Hand::Right, Mount::Hand, bone, None);
     assert_eq!(
         right(Some(RightBone::Hand)),
         Some(("Bone_weapon_01", None, "Bip01 R Hand"))
@@ -5328,11 +5329,11 @@ fn a_right_hand_holds_a_weapon_by_its_own_socket_but_the_ogres_and_the_guards_by
     assert_eq!(right(None), None);
     // The forearm, the left hand and the back know no such rule.
     assert_eq!(
-        bones(Hand::Right, Mount::Forearm, None),
+        bones(Hand::Right, Mount::Forearm, None, None),
         Some(("Bone_weapon_01", None, "Bip01 R Forearm"))
     );
-    assert!(bones(Hand::Left, Mount::Hand, None).is_some());
-    assert!(bones(Hand::Left, Mount::Back, None).is_some());
+    assert!(bones(Hand::Left, Mount::Hand, None, None).is_some());
+    assert!(bones(Hand::Left, Mount::Back, None, None).is_some());
 }
 
 #[test]

@@ -49,9 +49,12 @@ impl Npcs {
     /// Whether the item `item` put in a left hand goes into an empty right hand where its model
     /// lacks the left hand's socket ([`moves_right`]).
     pub(crate) fn moves_right(&self, item: u32) -> bool {
-        self.gear
-            .get(&item)
-            .is_some_and(|gear| moves_right(gear.kind))
+        self.gear.get(&item).is_some_and(|gear| {
+            moves_right(
+                gear.kind,
+                gear.category == WEAPON && opensacred_rules::sets::is_fist(item, gear.parent),
+            )
+        })
     }
 
     /// How a holder of the creature type `creature` (none for a hero) holds the item `item` in
@@ -830,7 +833,7 @@ impl Npcs {
                     model: gear.model.clone()?,
                     texture: gear.texture.clone(),
                     hand: held.hand,
-                    mount: Mount::held(held.category),
+                    mount: Mount::held(held.item, gear.parent, held.category),
                     slot: None,
                 })
             })
