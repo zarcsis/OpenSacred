@@ -1142,6 +1142,30 @@ impl Npcs {
         }
         npcs
     }
+
+    /// Bare tables holding only the given `(item, kind, model)` weapon entries, for the other
+    /// modules' tests.
+    pub(crate) fn with_test_weapons(weapons: &[(u32, u8, &str)]) -> Self {
+        let mut npcs = tests::bare_npcs();
+        for &(item, kind, model) in weapons {
+            npcs.gear.insert(
+                item,
+                Gear {
+                    category: WEAPON,
+                    kind: Some(kind),
+                    parent: 0,
+                    model: Some(model.to_owned()),
+                    texture: None,
+                    counts: true,
+                    sound: 0,
+                    size: 50.0,
+                    group: 0,
+                    ogre: false,
+                },
+            );
+        }
+        npcs
+    }
 }
 
 #[cfg(test)]
