@@ -300,7 +300,8 @@ Column element details:
   It triggers once as the hero's `f` drops below `WARNING_LEVEL × 0.01` from at or above it on the previous frame (`+0x938`; default 0.25 when absent, `0x81D2E0`, shipped 25).
 - Hero portraits (`0x435D30`): 1 Seraphim 1255, 2 Gladiator 1257, 3 Mage 1256, 4 Dark Elf 1260, 5 Wood Elf 1261, 6 and 7 Vampiress 1259 (`GUI_PORTRAIT00` (0, 0), (128, 0), (64, 0), (64, 71), (128, 71), (0, 71), 64 × 71, 1261 65 wide), 8 Dwarf 1438 and 9 Daemon 1437 (`GUI_PORTRAIT15` (192, 0), (128, 0)).
 - Experience bar: `e` is experience into the level over level span, texture cut to match so it grows from the left; empty at level 1; message `(5, 0x29, 2)` for a creature flashes it with the glow from 1 fading over 1 s.
-- Horse's button (`0x6D7A5C`–`0x6D7AE0`): left click mounts within 250 (creature event 7) or calls the horse (`0x116`), right click takes the horse's slot 0 item into the backpack; hover shows its own text in style `0x20B` (`0x6D7AB4`), top-right corner at `(990, y0 + 96)` (**measured**; call point is window corner plus `(200, 24)`).
+- Horse's button (`0x6D7A5C`–`0x6D7AE0`): left click mounts within 250 (creature event 7) or calls the horse (`0x116`), and right click takes the horse's slot 0 item into the backpack.
+  Hover shows its own text in style `0x20B` (`0x6D7AB4`) with top-left call point `(button.x + 200, button.y + 24)`, which overflows `1024 − 16` so style bit `8` clamps the borderless panel's right edge to `x = 992` (`0x6E7AF0`, **confirmed**).
 - The ring draws before the portrait: its middle is grey 204 at alpha 85, which over the portrait would pale the face by about a third toward grey (182, 170, 158), whereas frames show the portrait's own mean face colour (172, 155, 137; **measured**).
 - The portrait is alpha-blended (background black at alpha 0 to 0.47), so the world shows through about the head (**seen**, docs/re/evidence/interface.md, "The bar in the original's frames of #1087").
 
@@ -343,11 +344,11 @@ Item lines are in docs/re/inventory.md, §9.
 - The manager's tooltip (`UI_WND_TOOLTIP`) is shown by `0x75B390(x, y, text, item, style, raise)`: it sets style bits (`0x6E8860`), corner `(x, y)` (`+0x24`, `+0x28`), text (`0x6E6EA0`) and item id (`0x6E81C0`, `+0x21D0`), whose sockets draw under the text (`0x5C0A70`).
   `0x75B430` is its twin by text key (`0x6E6FB0`, kept at `+0x2178`), taking font 3 rather than 7 with style bit `0x8000` (the quest book's latest foes, docs/re/questbook.md, "The statistics' book (type 3, `cUI_StatsTab`)").
 - Style bits (`+0x154`): bit 1 makes the tooltip last the frame it was shown in (show stamps frame counter `0xCD7A50` at `+0x21D4`, `0x6E8876`; draw `0x6E76C0` hides it undrawn if the count moved on, else draws and hides it so callers re-show each frame).
-  Bit 2 sets `(x, y)` as top left (else centre); bit 8 keeps it 16 pixels within 1024 × 768; bit `0x20` places it at screen centre; grid items take style `0xB` (`0x6C1480`).
+  Bit 2 sets `(x, y)` as top left (else centre); bit 8 keeps it 16 pixels within `1024 × 768` (`x = 992 − w` or `y = 736 − h` on overflow); bit `0x20` places it at screen centre; bit `0x200` draws the panel without a border (skipping `0x727B30`); grid items take style `0xB` (`0x6C1480`).
 - Layout (`0x6E7AF0`): width is text width in its font (`+0x158`) + 8; height is lines × font height of `A` + 4; with sockets, +40 height and at least 40/socket + 16 width; an own image (`+0x21DC`) adds its width + 16.
 - Draw (`0x6E76C0`): window panel and border (`cUI_Window2_render`, `0x7277B0`), then text from 4 pixels in.
 - Font and colour: `0x75B390` clears style bits, sets the new ones and sets font (`+0x158`, `0x6E69E0`) to interface font 1, or 7 with style bit `0x8000`.
-  Draw writes via font virtual `+0x10` (`cFontTTF2` `0x650E60` -> `0x64E9C0`) in white (`0xFFFFFFFF`), flags `0x400`, plus 1 for style `0x10`, `0x100` for `0x100`, and `0x10` for `0x4000`.
+  Draw writes via font virtual `+0x10` (`cFontTTF2` `0x650E60` -> `0x64E9C0`) in white (`0xFFFFFFFF`), flags `0x400`, plus `1` for style `0x10` (inert because `0x400` bypasses bit `1` at `0x64F0B6`), `0x100` for `0x100`, and `0x10` for `0x4000` (**confirmed**).
   Under flag `0x10` the font ignores `\c` and `\w` while keeping `\d`, so a `0x408B` text keeps its `\d` colour throughout.
 - Lines (`0x64E9C0` called by layout with flags `0x200`, or `0x300` with style `0x100`): width is the widest line (`0x650F70`); without `0x100`, line count is one per line break plus one unless ending with a break (empty text = 1 line).
   Thus a trailing break adds no height, and two consecutive breaks make a blank line.

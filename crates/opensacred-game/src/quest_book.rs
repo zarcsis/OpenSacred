@@ -76,8 +76,9 @@ const TAKES: Rect = Rect {
 };
 /// The pages' parchment: four images of a set (`GUI_BOOK_SHEET1A` …, the images `0x5A7` on, four
 /// a set), at (0, 0) and (0, 256) of each page, 256 wide, and at (256, 0) and (256, 256), 128
-/// wide; the left page from x 128, the right from 512 (`0x6AF440`). A page's set is rolled once:
-/// one of the first three (`rand() / 32767 · 3`).
+/// wide; the left page from x 128, the right from 512 (`0x6AF440`). A page's set is rolled once,
+/// uniformly from the first three (docs/decisions/interface.md, "Quest book parchment and bookmark
+/// rolls uniform").
 const SHEETS_FROM: u32 = 0x5A7;
 const SHEET_SETS: u32 = 3;
 const SHEET_AT: [Vec2; 4] = [
@@ -109,8 +110,9 @@ const TAB_TIPS: [&str; TABS] = [
 const CLOSE: (u32, Vec2) = (0x167, Vec2::new(861.0, 129.0));
 const CLOSE_SIDE: f32 = 34.0;
 /// The chapters' bookmarks (`0x6B3F90`): the first five down the left edge from (86, 184), the
-/// last two down the right from (866, 184), 80 apart, each moved left by a roll of 0 to 3
-/// (`rand() / 32767 · 4`); their images and lit images (`0x9E075C`).
+/// last two down the right from (866, 184), 80 apart, each moved left by a uniform roll of 0 to 3
+/// (docs/decisions/interface.md, "Quest book parchment and bookmark rolls uniform"); their images
+/// and lit images (`0x9E075C`).
 const CHAPTERS: usize = 7;
 const LEFT_MARKS: usize = 5;
 const MARKS: [(u32, u32); CHAPTERS] = [
@@ -309,10 +311,10 @@ const TURNS: u32 = 7106;
 /// glyphs"): 6, Carolingia 18, for the titles and the counts; 5, Carolingia 16, for a main
 /// quest's row; 1, AntiquaSSK 13, for a side quest's row and the text. Their sizes here, at which
 /// their words are about the original's width, their lines, the height of an 'A' of the
-/// original's (**measured**: the text's lines 20 apart, the right page's one line of title making
-/// its text start 8 lower), and how much lower than Bevy sets them the original sets its letters
-/// in their lines. And 7, AntiquaSSK 8, for the game history's legend (and fallback labels when
-/// `FONT_SYSTEM` is absent), at the same scale.
+/// original's (**measured**: the text's lines 20 apart, an empty or one-line title starting the
+/// right page's picture and text at y 204), and how much lower than Bevy sets them the original
+/// sets its letters in their lines. And 7, AntiquaSSK 8, for the game history's legend (and
+/// fallback labels when `FONT_SYSTEM` is absent), at the same scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Style {
     Title,
@@ -393,7 +395,8 @@ pub struct Book {
 }
 
 impl Book {
-    /// A game's book, its rolls made by `dice` (`0x6AF440`, `0x6B3F90`).
+    /// A game's book, its rolls made uniformly by `dice` (`0x6AF440`, `0x6B3F90`;
+    /// docs/decisions/interface.md, "Quest book parchment and bookmark rolls uniform").
     fn rolled(dice: &mut Rng) -> Self {
         let sheets = [dice.below(SHEET_SETS), dice.below(SHEET_SETS)];
         let shifts =

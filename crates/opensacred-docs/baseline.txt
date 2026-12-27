@@ -81,7 +81,7 @@ address crates/opensacred-game/src/paths.rs 2
 address crates/opensacred-game/src/pickup.rs 2
 address crates/opensacred-game/src/plant_healings.rs 1
 address crates/opensacred-game/src/purchase.rs 2
-address crates/opensacred-game/src/quest_book.rs 4
+address crates/opensacred-game/src/quest_book.rs 2
 address crates/opensacred-game/src/rank_symbols.rs 3
 address crates/opensacred-game/src/remarks.rs 4
 address crates/opensacred-game/src/rewards.rs 1
@@ -128,7 +128,7 @@ address crates/opensacred-rules/src/drops.rs 14
 address crates/opensacred-rules/src/drops/names.rs 1
 address crates/opensacred-rules/src/drops/quality.rs 5
 address crates/opensacred-rules/src/equipment.rs 2
-address crates/opensacred-rules/src/explored.rs 3
+address crates/opensacred-rules/src/explored.rs 2
 address crates/opensacred-rules/src/fight.rs 5
 address crates/opensacred-rules/src/fight/experience.rs 2
 address crates/opensacred-rules/src/fight/items.rs 10
@@ -361,7 +361,7 @@ line docs/re/menus.md 35
 line docs/re/motions.md 45
 line docs/re/movies.md 1
 line docs/re/objects.md 7
-line docs/re/questbook.md 12
+line docs/re/questbook.md 7
 line docs/re/sets.md 14
 line docs/re/traces.md 1
 line docs/re/trade.md 8
