@@ -656,7 +656,8 @@ pub struct Glow(pub Handle<blended::Veiled>);
 /// The type flag of the light sources (`items.pak +0x00`), whose miniatures glow.
 const LIGHT: u32 = 0x2_0000;
 /// How far forward a glow comes, in world units, past the sprites of its cell (`sprites.wesl`
-/// brings them forward a few units at most): over its own lamp, under the next diagonal's.
+/// brings them forward a few units at most; docs/decisions/drawing.md, "Effects dimmed by the
+/// faded sprites before them"): over its own lamp, under the next diagonal's.
 const GLOW_FORWARD: f32 = 8.0;
 
 /// `dir/relative` with `..` resolved, relative to `root`, with `/` separators.
@@ -1851,7 +1852,8 @@ pub fn build(
         let spot = Spot::new(cx, cy, back, chain).on_floor(object.floor);
         let (size, source) = texture_of(quad.texture)?;
         // A lamp's glow: each corner of its miniature moved out by its size, so three times it
-        // across and down, the whole texture over it (`0x62FF60`).
+        // across and down, the whole texture over it (`0x62FF60`; docs/decisions/drawing.md,
+        // "Effects dimmed by the faded sprites before them").
         if object.type_flags & LIGHT != 0
             && let Some(size) = quad.size
         {
