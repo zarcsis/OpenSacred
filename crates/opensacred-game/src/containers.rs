@@ -205,27 +205,29 @@ pub(crate) fn pick(
     }
 }
 
-/// Whether the hero at `hero` walks to a container at `container` to open it: farther than 100
-/// from it (`0x53A856`).
+/// Whether the hero at `hero` walks to a container at `container` to open it: `0x4B2710`'s
+/// rounded Euclidean distance farther than 100 (`0x53A856`).
 fn walks_to(hero: Vec3, container: Vec3) -> bool {
-    (container - hero).xz().length() > NO_WALK_WITHIN
+    (container - hero).xz().length().round() > NO_WALK_WITHIN
 }
 
-/// The hero that stands, once its way to a container it was sent to ends: within 300 of the
-/// container's logical position (`npcs::Object`), with a straight way to it ([`opens_from`]), it
-/// opens it, else it gives up. The opening plays the container's clip and its sound, opens its
-/// own trigger, runs its `Take:` function (`scripts::run_function`) and the function's
-/// `FillChest`s, which fill the container and throw what it holds to the hero ([`fill`], #1381),
-/// and empties it; a town stash shows its window instead, emptied while the window shows.
+/// The hero that stands, once its way to a container it was sent to ends: on a layer that does not
+/// meet the container's (`0x53BD9D`, `opensacred_rules::minds::meets`) it stops and gives up;
+/// within 300 of the container's logical position (`npcs::Object`), with a straight way to it
+/// ([`opens_from`]), it turns to face it (`0x44DD90`) and opens it, else it gives up. The opening
+/// plays the container's clip and its sound, opens its own trigger, runs its `Take:` function
+/// (`scripts::run_function`) and the function's `FillChest`s, which fill the container and throw
+/// what it holds to the hero ([`fill`], #1381), and empties it; a town stash shows its window
+/// instead, emptied while the window shows.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 fn open(
     mut commands: Commands,
-    mut containers: Query<(&Object, &mut Container)>,
+    mut containers: Query<(&Object, Option<&crate::buildings::Layered>, &mut Container)>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
-    mut heroes: Query<(Entity, &Transform, &Body, &mut Opens)>,
+    mut heroes: Query<(Entity, &mut Transform, &mut Body, &mut Opens)>,
     (mut npcs, mut heights, crowd, passes): (
         ResMut<Npcs>,
         ResMut<Heights>,
@@ -242,16 +244,38 @@ fn open(
         Option<Res<crate::settings::Settings>>,
     ),
 ) {
-    for (hero, transform, body, mut opens) in &mut heroes {
+    for (hero, mut transform, mut body, mut opens) in &mut heroes {
+        let Ok((at, container_layered, mut container)) = containers.get_mut(opens.0) else {
+            commands.entity(hero).remove::<Opens>();
+            continue;
+        };
+        // Sub-state 2 (`0x53BD9D`, shared with doors): abort to idle if the target container lies
+        // on another layer (layers 0 and 1 count as one).
+        let hero_layer = crate::buildings::Layered::at(
+            &heights,
+            transform.translation.x,
+            transform.translation.z,
+            body.level(),
+        )
+        .layer;
+        let container_layer = container_layered.map_or_else(
+            || crate::buildings::Layered::at(&heights, at.at.x, at.at.z, at.level).layer,
+            |layered| layered.layer,
+        );
+        if !opensacred_rules::minds::meets(hero_layer, container_layer) {
+            debug!(
+                "containers: the hero on the layer {hero_layer} stops short of {}",
+                opens.0
+            );
+            body.stop();
+            commands.entity(hero).remove::<Opens>();
+            continue;
+        }
         // Its walk there, ordered for the world's next tick or begun (`hero::Body`).
         if body.target().is_some() || body.ordered() {
             opens.1 = true;
             continue;
         }
-        let Ok((at, mut container)) = containers.get_mut(opens.0) else {
-            commands.entity(hero).remove::<Opens>();
-            continue;
-        };
         // Farther than 100, it walks there first (`0x53A856`).
         let near = !walks_to(transform.translation, at.at);
         if !opens.1 && !near && opens.2 < WALK_BEGINS_WITHIN {
@@ -269,6 +293,11 @@ fn open(
         };
         if !container.opens() || !opens_from(transform.translation, at.at, walkable) {
             continue;
+        }
+        // Turn the hero to face the container on opening (`0x44DD90`).
+        let toward = (at.at - transform.translation).with_y(0.0);
+        if toward.length_squared() > f32::EPSILON {
+            transform.rotation = hero::facing(toward);
         }
         debug!(
             "containers: the hero opens {} ({})",
@@ -972,5 +1001,198 @@ mod tests {
                 sfx::Of::Profile(605, sfx::CLOSE),
             ]
         );
+    }
+
+    #[test]
+    fn walks_to_uses_rounded_euclidean_root_100() {
+        // `0x53A856` / `0x4B2710` (#6784): rounded root `<= 100` opens without walking.
+        let hero = Vec3::new(1000.0, 0.0, 1000.0);
+        assert!(!walks_to(hero, Vec3::new(1100.4, 0.0, 1000.0)));
+        assert!(walks_to(hero, Vec3::new(1100.6, 0.0, 1000.0)));
+    }
+
+    #[test]
+    fn open_aborts_across_unmet_building_layers_and_opens_between_floor_1_and_ground() {
+        // `0x53BD9D` (#6785): floor 2 cannot open a ground container (both standing and walking),
+        // while floor 1 meets ground (`meets(1, 0)`).
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::{Building, Cell, Layer, LayerCell, SIDE, Sector};
+
+        let make_heights = || {
+            let mut cells = vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ];
+            for x in 4..=6_i8 {
+                for y in 4..=6_i8 {
+                    let idx =
+                        usize::try_from(y).unwrap_or(0) * SIDE + usize::try_from(x).unwrap_or(0);
+                    cells[idx].flags = 0x1;
+                    cells[idx].offsets = [4 - x, 4 - y];
+                }
+            }
+            let floor_cells = vec![
+                LayerCell {
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0xD0,
+                };
+                16
+            ];
+            let sector = Sector {
+                x: 0,
+                y: 0,
+                id: 0,
+                liquids: [0; 2],
+                cells,
+                statics: Vec::new(),
+                layers: vec![
+                    Layer {
+                        x: 4,
+                        y: 4,
+                        width: 4,
+                        height: 4,
+                        cells: floor_cells.clone(),
+                    },
+                    Layer {
+                        x: 4,
+                        y: 4,
+                        width: 4,
+                        height: 4,
+                        cells: floor_cells,
+                    },
+                ],
+                buildings: vec![Building {
+                    cell: u16::try_from(4 * SIDE + 4).unwrap_or_default(),
+                    floors: vec![1, 2],
+                    heights: vec![0, 100],
+                    open: false,
+                }],
+            };
+            let mut heights = Heights::default();
+            heights.add(&sector);
+            heights
+        };
+
+        let run = |floor: usize, walking: bool| {
+            let heights = make_heights();
+            let hero_level = heights
+                .on_floor((5, 5), floor)
+                .expect("test building has requested floor");
+            let mut world = World::new();
+            world.insert_resource(Npcs::bare(&[]));
+            world.insert_resource(hero::GameSpeed(1.0));
+            world.init_resource::<crate::town_stash::Opened>();
+            world.init_resource::<Shown>();
+            world.insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 0,
+            )));
+            world.init_resource::<Messages<sfx::Play>>();
+            world.insert_resource(hero::Hero::new(
+                String::new(),
+                Default::default(),
+                Vec3::ZERO,
+            ));
+            let chest_pos = crate::iso::ground(6.5, 5.5);
+            let hero_pos = crate::iso::ground(5.5, 5.5);
+            let chest_layered = crate::buildings::Layered::of(&heights, None, 0);
+            world.insert_resource(heights);
+            let chest = world
+                .spawn((
+                    Object {
+                        at: chest_pos,
+                        level: None,
+                    },
+                    chest_layered,
+                    Container::new(5201, Handle::default(), (None, None), 0, false),
+                ))
+                .id();
+            let mut body = Body::standing_on(Some(hero_level));
+            if walking {
+                body.send_onto(chest_pos, Some(hero_level));
+            }
+            let hero = world
+                .spawn((
+                    Transform::from_translation(hero_pos),
+                    body,
+                    Opens(chest, !walking, 0),
+                ))
+                .id();
+            world.run_system_once(open).unwrap();
+            (
+                world.get::<Container>(chest).unwrap().emptied,
+                world.get::<Opens>(hero).is_some(),
+                world.get::<Body>(hero).unwrap().ordered(),
+            )
+        };
+        // Floor 2 standing within 100 of ground chest: aborts without opening.
+        assert_eq!(run(2, false), (false, false, false));
+        // Floor 2 walking toward ground chest: stops walk and removes `Opens`.
+        assert_eq!(run(2, true), (false, false, false));
+        // Floor 1 standing within 100 of ground chest: meets(1, 0), opens cleanly.
+        assert_eq!(run(1, false), (true, false, false));
+    }
+
+    #[test]
+    fn open_turns_hero_to_face_container_and_town_stash() {
+        // `0x44DD90` (#6786): opening a regular container or town stash rotates hero to face it.
+        use bevy::ecs::system::RunSystemOnce;
+
+        for kind in [5201_u32, STASH] {
+            let mut world = World::new();
+            world.insert_resource(Npcs::bare(&[]));
+            world.insert_resource(hero::GameSpeed(1.0));
+            world.init_resource::<crate::town_stash::Opened>();
+            world.init_resource::<Shown>();
+            world.insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 0,
+            )));
+            world.init_resource::<Messages<sfx::Play>>();
+            world.insert_resource(hero::Hero::new(
+                String::new(),
+                Default::default(),
+                Vec3::ZERO,
+            ));
+            let heights = Heights::row(&[0x40; 8]);
+            let hero_pos = crate::iso::ground(2.5, 0.5);
+            let chest_pos = crate::iso::ground(1.5, 0.5);
+            let layered = crate::buildings::Layered::of(&heights, None, 0);
+            world.insert_resource(heights);
+            let chest = world
+                .spawn((
+                    Object {
+                        at: chest_pos,
+                        level: None,
+                    },
+                    layered,
+                    Container::new(kind, Handle::default(), (None, None), 0, false),
+                ))
+                .id();
+            let hero = world
+                .spawn((
+                    Transform::from_translation(hero_pos),
+                    Body::standing(),
+                    Opens(chest, true, 0),
+                ))
+                .id();
+            world.run_system_once(open).unwrap();
+            assert!(world.get::<Container>(chest).unwrap().emptied);
+            let expected = hero::facing((chest_pos - hero_pos).with_y(0.0));
+            let actual = world.get::<Transform>(hero).unwrap().rotation;
+            assert!(
+                actual.angle_between(expected) < 1e-4,
+                "kind {kind}: actual {actual:?} vs expected {expected:?}"
+            );
+        }
     }
 }
