@@ -65,30 +65,33 @@ pub(super) const SMALL_SPIDER: u32 = 71;
 pub(super) const SCUTTLE: u16 = 27;
 
 impl ClipNames {
-    /// These clips for the creature of the type `creature`: the small spider's every action on
-    /// its walk's clip, its slot 27, whatever it does, so that its legs always scuttle (`0x5467A0`,
-    /// before its table; docs/re/motions.md, "The other cases"); any other's as they are. Its
-    /// walk's speed by its gait and its strike's hits by the walk's clip (**hypothesis**: neither
-    /// is read).
+    /// These clips for the creature of the type `creature`: the small spider's actions 0 to 5 on
+    /// its walk's clip, its slot 27, so that its legs always scuttle (`0x5467D3`–`0x5467E3`;
+    /// docs/re/motions.md, "The other cases"), while paths outside `0x5467A0` (dying, talk, fun)
+    /// keep their own slots; hornets 190, 335 and 336 clear `fly` (`0x5467A0`, never slot 179);
+    /// any other's as they are.
     pub(super) fn of_creature(self, creature: u32) -> Self {
-        let Some(walk) = self.walk.clone().filter(|_| creature == SMALL_SPIDER) else {
-            return self.fixed_attack(creature);
-        };
-        Self {
-            stand: Some(walk.clone()),
-            run: Some(walk.clone()),
-            stance: Some(walk.clone()),
-            talk: Some(walk.clone()),
-            fun: [None, None, None, None],
-            fun_slots: 0,
-            attacks: vec![walk.clone()],
-            stand_in: false,
-            dying: vec![(opensacred_rules::undead::DYING_A, walk.clone())],
-            attack_slot: SCUTTLE,
-            defend: Some(SCUTTLE),
-            walk: Some(walk),
-            ..self
+        if creature == SMALL_SPIDER
+            && let Some(walk) = self.walk.clone()
+        {
+            return Self {
+                stand: Some(walk.clone()),
+                run: Some(walk.clone()),
+                stance: Some(walk.clone()),
+                attacks: vec![walk.clone()],
+                stand_in: false,
+                attack_slot: SCUTTLE,
+                defend: Some(SCUTTLE),
+                walk: Some(walk),
+                ..self
+            };
         }
+        let clips = if opensacred_rules::casts::HORNETS.contains(&creature) {
+            Self { fly: None, ..self }
+        } else {
+            self
+        };
+        clips.fixed_attack(creature)
     }
 
     /// These clips with the attack slot that the chooser fixes for the type `creature`, where it
@@ -116,13 +119,17 @@ impl ClipNames {
     }
 
     /// The clips of a rider of a model of `slots` holding what is of `class`, on its horse
-    /// (`0x5467A0` on horseback; docs/re/horses.md, "The control and the gait"): standing, walking and
-    /// running its slot 169, else 166, its strike the rider's of its weapon's class
-    /// (`motions::Slots::riding_attack`), its dying clips 168 and those of a creature on foot,
-    /// rolled as a rider's; no stance, fidgets or juggling.
+    /// (`0x5467A0` on horseback; docs/re/horses.md, "The control and the gait"): standing, walking,
+    /// running and defending its slot 169, else 166 (never on-foot defending slots 53 to 65), its
+    /// strike the rider's of its weapon's class (`motions::Slots::riding_attack`), its dying clips
+    /// 168 and those of a creature on foot, rolled as a rider's; no stance, fidgets or juggling.
     pub(super) fn riding(slots: &motions::Slots, class: u8) -> Self {
         let named = |slot| slots.slot(slot).map(str::to_owned);
         let ride = named(RIDE_IDLE).or_else(|| named(RIDE));
+        let defend = slots
+            .slot(RIDE_IDLE)
+            .map(|_| RIDE_IDLE)
+            .or_else(|| slots.slot(RIDE).map(|_| RIDE));
         Self {
             stand: ride.clone(),
             walk: ride.clone(),
@@ -140,6 +147,7 @@ impl ClipNames {
                 .collect(),
             fun: [None, None, None, None],
             fun_slots: 0,
+            defend,
             // The rider's case comes first (`0x5467A0`).
             fixed: None,
             ..Self::of(slots, class)
@@ -231,7 +239,7 @@ pub(super) const INSTRUMENTS: [(u32, u16); 4] =
 pub(super) const FUN: u16 = 180;
 /// The slot of a flyer's clip aloft (`0x546ABF`, `0x5967C0`): the crows' `CROW_FLY_LOOP`, the
 /// bats' `BATX_FLY_LOOP`.
-pub(super) const FLY: u16 = 179;
+pub(crate) const FLY: u16 = 179;
 
 /// An NPC's animation graph: its idle clip, and its walk, run and stance clips if it has them.
 #[derive(Clone)]
@@ -1087,5 +1095,39 @@ mod tests {
         assert_eq!(clips.stand.as_deref(), Some("RIDE_MOVE"));
         assert_eq!(clips.walk.as_deref(), Some("RIDE_MOVE"));
         assert_eq!(clips.run.as_deref(), Some("RIDE_MOVE"));
+    }
+
+    #[test]
+    fn riding_clips_defend_with_169_or_166_never_on_foot_slots() {
+        // `0x5467A0(5)` on horseback returns 169 else 166, never 53..=65 (#6755).
+        let with_both = motions::Slots::of([
+            (54, "DEF_1H"),
+            (RIDE_IDLE, "RIDE_IDLE"),
+            (RIDE, "RIDE_MOVE"),
+        ]);
+        let clips = ClipNames::riding(&with_both, 1);
+        assert_eq!(clips.defend, Some(RIDE_IDLE));
+        assert!(!ScriptClip::parry(RIDE_IDLE).defends());
+
+        let with_ride = motions::Slots::of([(54, "DEF_1H"), (RIDE, "RIDE_MOVE")]);
+        let clips = ClipNames::riding(&with_ride, 1);
+        assert_eq!(clips.defend, Some(RIDE));
+        assert!(!ScriptClip::parry(RIDE).defends());
+
+        let on_foot_only = motions::Slots::of([(54, "DEF_1H")]);
+        let clips = ClipNames::riding(&on_foot_only, 1);
+        assert_eq!(clips.defend, None);
+    }
+
+    #[test]
+    fn hornets_clear_slot_179_fly_clip_while_bats_keep_it() {
+        // `0x5467A0` excludes hornets 190, 335 and 336 from flight slot 179 (#6760).
+        let slots = motions::Slots::of([(FLY, "FLY_LOOP")]);
+        for hornet in opensacred_rules::casts::HORNETS {
+            let clips = ClipNames::of(&slots, 0).of_creature(hornet);
+            assert_eq!(clips.fly, None, "hornet {hornet} should not keep slot 179");
+        }
+        let bat = ClipNames::of(&slots, 0).of_creature(514);
+        assert_eq!(bat.fly.as_deref(), Some("FLY_LOOP"));
     }
 }

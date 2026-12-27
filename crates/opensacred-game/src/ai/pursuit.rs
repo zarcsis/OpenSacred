@@ -742,6 +742,7 @@ pub(super) fn pursue(
                     sight.health,
                 )
             });
+        let was_flying = mind.flying;
         let pursued = if first.is_some() {
             first
         } else if leashed {
@@ -1058,7 +1059,8 @@ pub(super) fn pursue(
             // it strikes, its walk to its place ended.
             Pursues::Strikes(choice) | Pursues::Pushes { choice, .. } => {
                 let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
-                transform.rotation = if ridden.is_some() || mind.rides {
+                let mounted = ridden.is_some() || mind.rides;
+                transform.rotation = if mounted {
                     let mount = ridden
                         .and_then(|horse| {
                             mount_types.get(&horse).copied().or_else(|| {
@@ -1090,8 +1092,14 @@ pub(super) fn pursue(
                         target_fights,
                         walked,
                         || minds.rng.below(4),
-                        clips.get(entity).ok().and_then(|npc| npc.defend_slot()),
+                        parry_slot(clips.get(entity).ok(), mind.creature, mounted, was_flying),
                     ) {
+                        // `0x4E4F85` returns before `0x4E4FE8` clears flight, keeping a flying
+                        // creature aloft when parry triggers.
+                        if was_flying {
+                            mind.flying = true;
+                            mind.descends = false;
+                        }
                         debug!("ai: {entity} parries {aimed} by its slot {slot}");
                         commands
                             .entity(entity)
@@ -1117,7 +1125,8 @@ pub(super) fn pursue(
             // decides again at its next update; it does not speak.
             Pursues::Refused => {
                 let ridden = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
-                transform.rotation = if ridden.is_some() || mind.rides {
+                let mounted = ridden.is_some() || mind.rides;
+                transform.rotation = if mounted {
                     let mount = ridden
                         .and_then(|horse| {
                             mount_types.get(&horse).copied().or_else(|| {
@@ -1144,8 +1153,12 @@ pub(super) fn pursue(
                     target_fights,
                     walked,
                     || minds.rng.below(4),
-                    clips.get(entity).ok().and_then(|npc| npc.defend_slot()),
+                    parry_slot(clips.get(entity).ok(), mind.creature, mounted, was_flying),
                 ) {
+                    if was_flying {
+                        mind.flying = true;
+                        mind.descends = false;
+                    }
                     debug!("ai: {entity} parries {aimed} by its slot {slot}");
                     commands
                         .entity(entity)
@@ -1744,6 +1757,25 @@ pub(super) fn pursue(
 /// Mage's type ([`MAGE`]).
 pub(super) fn ranged_creature(mind: &Mind) -> bool {
     mind.ranged || mind.creature == MAGE
+}
+
+/// The parry slot that `0x5467A0(5)` returns for a creature starting an unchained strike
+/// (`0x4E4CF0`, `0x4E4F21`–`0x4E4F85`; docs/re/fight.md, "The parry"): a mounted rider takes its
+/// riding slot (`defend_slot`, 169 or 166), an aloft flyer other than the hornets takes slot 179
+/// where its model fills it (else none, never on-foot 53), and any other creature takes its
+/// `defend_slot`.
+fn parry_slot(
+    npc: Option<&crate::npcs::Npc>,
+    creature: u32,
+    mounted: bool,
+    was_flying: bool,
+) -> Option<u16> {
+    let npc = npc?;
+    if !mounted && was_flying && !opensacred_rules::casts::HORNETS.contains(&creature) {
+        npc.has_fly_slot().then_some(crate::npcs::FLY)
+    } else {
+        npc.defend_slot()
+    }
 }
 
 /// Whether a strike that chained goes on into the pursuit's order `pursued`: a strike ordered at
@@ -2470,6 +2502,125 @@ mod tests {
         assert!(
             pursue_app.world().get::<Walk>(boxed).is_none(),
             "melee creature boxed in on all 8 sides should still give up at 0x4E48F1"
+        );
+    }
+
+    #[test]
+    fn aloft_flyers_parry_with_slot_179_never_on_foot_53_and_stay_flying() {
+        // `0x5467A0(5)` returns slot 179 while `+0x1F4` bit `0x200000` is set for non-hornets,
+        // and `0x4E4F21`–`0x4E4F85` runs before `0x4E4FE8` clears flight, playing 179 once with
+        // no `2x D` (`#6771`).
+        let run_seeds = |creature: u32,
+                         slots: crate::motions::Slots,
+                         make_heights: fn() -> Heights,
+                         hero_at: Vec3,
+                         level: crate::terrain::Level| {
+            let mut parried = 0u32;
+            let sample = Mind::new(
+                hero_at,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (creature, 0),
+            );
+            let reach = minds::reach_f32(sample.thinks.size(), minds::SIZE);
+            let npc_at = hero_at + Vec3::new(reach - 1.0, 0.0, 0.0);
+            for seed in 0u32..32 {
+                let mut app = App::new();
+                app.add_plugins(MinimalPlugins)
+                    .add_message::<crate::voices::Speak>()
+                    .add_message::<Push>()
+                    .add_message::<crate::fight::Hit>()
+                    .add_message::<crate::sfx::Blow>()
+                    .add_message::<SwoopPassed>()
+                    .add_message::<crate::fight::DecidesAtRange>()
+                    .insert_resource(Minds {
+                        rng: crate::spawning::Rng::of(seed, 1, 2),
+                        ..Default::default()
+                    })
+                    .init_resource::<Crowd>()
+                    .init_resource::<Nearest>()
+                    .insert_resource(make_heights())
+                    .add_systems(Update, pursue);
+                app.world_mut().spawn((
+                    Transform::from_translation(hero_at),
+                    Body::standing_on(level),
+                    crate::attack::Striking::stand_in(),
+                ));
+                let mut mind = Mind::new(
+                    npc_at,
+                    0x1,
+                    (false, true),
+                    None,
+                    [70.0, 180.0],
+                    (creature, 0),
+                );
+                mind.side = 2;
+                mind.flying = true;
+                assert!(mind.send_at_hero());
+                let flyer = app
+                    .world_mut()
+                    .spawn((
+                        mind,
+                        Transform::from_translation(npc_at),
+                        InTheWay::of(0, 0, level),
+                        crate::buildings::Layered {
+                            building: level.map(|(x, y, _)| (x, y)),
+                            layer: level.map_or(0, |(_, _, l)| i32::from(l)),
+                            open: false,
+                        },
+                        crate::npcs::Npc::with_slots(&slots, 0, creature),
+                    ))
+                    .id();
+                app.update();
+                if let Some(clip) = app.world().get::<crate::npcs::ScriptClip>(flyer) {
+                    assert_eq!(clip.slot(), crate::npcs::FLY);
+                    assert!(!clip.defends());
+                    let mind = app.world().get::<Mind>(flyer).unwrap();
+                    assert!(mind.flying && !mind.descends);
+                    parried += 1;
+                }
+            }
+            parried
+        };
+
+        // 1. Bat 514 with slots 53 and 179 parries with 179 (never 53), no `2x D`, stays flying.
+        let bat_slots = crate::motions::Slots::of([(53, "BATX_DEFEND_BH"), (179, "BATX_FLY_LOOP")]);
+        assert!(
+            run_seeds(
+                514,
+                bat_slots,
+                crate::ai::tests::open_field,
+                crate::iso::ground(10.0, 10.0),
+                None,
+            ) > 0
+        );
+
+        // 2. Aloft gargoyle 60 off the ground (`!ground`, floor 1) parries with 179, stays flying.
+        let garg_slots =
+            crate::motions::Slots::of([(53, "GARG_DEFEND_BH"), (179, "GARG_FLY_LOOP")]);
+        assert!(
+            run_seeds(
+                60,
+                garg_slots,
+                Heights::built_house,
+                crate::iso::ground(5.0, 5.0),
+                Some((0, 0, 1)),
+            ) > 0
+        );
+
+        // 3. Flying bat lacking slot 179 never falls back to on-foot slot 53.
+        let no_fly_slots = crate::motions::Slots::of([(53, "BATX_DEFEND_BH")]);
+        assert_eq!(
+            run_seeds(
+                514,
+                no_fly_slots,
+                crate::ai::tests::open_field,
+                crate::iso::ground(10.0, 10.0),
+                None,
+            ),
+            0
         );
     }
 }
