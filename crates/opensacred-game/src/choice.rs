@@ -58,10 +58,10 @@ use bevy::ui_render::prelude::{MaterialNode, UiMaterial};
 use bevy::window::PrimaryWindow;
 
 use clap::ValueEnum as _;
-use opensacred_data::tables::{FIGURES as FIGURES_TABLE, Figure as Showcase};
 
 use bevy_kira_audio::prelude::{AudioChannel, AudioControl};
 
+use opensacred_data::tables::Figure as Showcase;
 use opensacred_rules::drops::Difficulty;
 
 use crate::bar::{self, UiImages};
@@ -75,7 +75,7 @@ use crate::pause::Exporting;
 use crate::ripples::{self, Pond, Ripples};
 use crate::sfx::Sfx;
 use crate::ui_tree::UiName;
-use crate::{files, hud, model_effects, motions, npcs};
+use crate::{hud, model_effects, motions, npcs};
 
 /// The figures' scene, which the main camera does not see.
 const FIGURES: usize = 1;
@@ -618,6 +618,7 @@ const DIFFICULTY_ROW: f32 = 627.0;
 /// the next.
 const LIST_SIDES: [f32; 2] = [440.0, 584.0];
 const LIST_TOP: f32 = 634.0;
+const LIST_ROW_HEIGHT: f32 = 21.0;
 const LIST_BOX: f32 = 8.0;
 const LIST_BOX_PITCH: f32 = 20.0;
 const LIST_FIRST: f32 = 652.0;
@@ -740,12 +741,7 @@ fn read_figures(
     };
     let shared = &data.0;
     let assets = &shared.assets;
-    let path = assets.join("tables").join(FIGURES_TABLE);
-    let table: Vec<Showcase> = match files::read_to_string(&path)
-        .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))
-        .and_then(|text| {
-            ron::from_str(&text).map_err(|e| anyhow::anyhow!("parsing {}: {e}", path.display()))
-        }) {
+    let table = match shared.tables.figures() {
         Ok(table) => table,
         Err(e) => {
             warn!("choice: no figures: {e:#}");
@@ -1214,7 +1210,13 @@ fn saved_screen(
 fn erase_button(picture: &mut ChildSpawnerCommands, (images, assets): (&UiImages, &AssetServer)) {
     let (image, node) = bar::piece(images, assets, ERASE, ERASE_AT, Vec2::ZERO);
     picture
-        .spawn((Part::Erase, Visibility::Hidden, image, node))
+        .spawn((
+            Part::Erase,
+            UiName::new("UI_CHAR_ERASE_TOOLTIP"),
+            Visibility::Hidden,
+            image,
+            node,
+        ))
         .observe(|click: On<PointerClick>, mut commands: Commands| {
             if click.button == PointerButton::Primary {
                 commands.run_system_cached(ask_erase);
@@ -2058,10 +2060,20 @@ fn list(picture: &mut ChildSpawnerCommands, words: &Words, font: &Handle<Font>) 
                 BackgroundColor(LIST_SHADE),
             ));
             for (row, difficulty) in Difficulty::ALL.into_iter().enumerate() {
-                let foot = LIST_FIRST + LIST_PITCH * f32::from(u8::try_from(row).unwrap_or(0));
+                let top = LIST_TOP + LIST_PITCH * f32::from(u8::try_from(row).unwrap_or(0));
+                let row_rect = Rect::new(
+                    DIFFICULTY_BAR.min.x,
+                    top,
+                    DIFFICULTY_BAR.max.x,
+                    top + LIST_ROW_HEIGHT,
+                );
+                let text_top = LIST_FIRST - FOOT_ROW - LIST_TOP;
                 list.spawn((
                     Listed::Row(row),
-                    line(left, right, foot),
+                    Node {
+                        padding: UiRect::top(Val::Px(text_top)),
+                        ..place(row_rect)
+                    },
                     Text::new(difficulty_name(words, difficulty)),
                     lettering(font),
                     TextLayout::justify(Justify::Center),

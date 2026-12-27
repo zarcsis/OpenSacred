@@ -2058,6 +2058,7 @@ pub(crate) fn kneel(
         (
             Entity,
             &mut Body,
+            Option<&crate::riding::Seat>,
             Option<&fight::Combat>,
             Option<&fight::Frenzy>,
             Option<&crate::effects::Effects>,
@@ -2066,8 +2067,13 @@ pub(crate) fn kneel(
     >,
 ) {
     let kind = the_hero.as_deref().map_or(0, |hero| hero.creature);
-    for (hero, mut body, combat, frenzy, effects) in &mut heroes {
+    for (hero, mut body, seat, combat, frenzy, effects) in &mut heroes {
         commands.entity(hero).remove::<Kneels>();
+        // Statue power-ups (`0x4A9555`–`0x4A9573`) skip stopping and on-foot clip 172 while
+        // riding (`+0x14` bit 2).
+        if seat.and_then(crate::riding::Seat::ridden).is_some() {
+            continue;
+        }
         body.stop();
         let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
         if let Some((node, length)) = play_pickup(
@@ -4358,5 +4364,70 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn kneel_skips_stopping_and_pickup_clip_while_mounted() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::animation::AnimationPlugin,
+        ))
+        .init_resource::<hero::GameSpeed>()
+        .add_systems(Update, kneel);
+
+        let mut clip = AnimationClip::default();
+        clip.set_duration(0.4);
+        let clip_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(clip);
+        let (graph, graph_node) = AnimationGraph::from_clip(clip_handle.clone());
+        let graph_handle = app
+            .world_mut()
+            .resource_mut::<Assets<AnimationGraph>>()
+            .add(graph);
+        let player_ent = app
+            .world_mut()
+            .spawn((
+                AnimationPlayer::default(),
+                AnimationTransitions::new(),
+                AnimationGraphHandle(graph_handle),
+            ))
+            .id();
+        let mut hero_clips = hero::Clips::played_by(player_ent);
+        hero_clips.pickup = Some((graph_node, clip_handle));
+        app.insert_resource(hero_clips);
+
+        // Mounted hero: Kneels is cleared without stopping movement or starting Picking.
+        let horse = app.world_mut().spawn_empty().id();
+        let mut mounted_body = Body::standing();
+        mounted_body.send_onto(Vec3::new(400.0, 0.0, 400.0), None);
+        let mounted = app
+            .world_mut()
+            .spawn((
+                mounted_body,
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [200.0, 400.0],
+                    offset: Vec3::ZERO,
+                },
+                Kneels,
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Kneels>(mounted).is_none());
+        assert!(app.world().get::<Picking>(mounted).is_none());
+        assert!(app.world().get::<Body>(mounted).unwrap().ordered());
+
+        // Unmounted hero: Kneels stops movement and spawns Picking.
+        let mut foot_body = Body::standing();
+        foot_body.send_onto(Vec3::new(400.0, 0.0, 400.0), None);
+        let on_foot = app.world_mut().spawn((foot_body, Kneels)).id();
+        app.update();
+        assert!(app.world().get::<Kneels>(on_foot).is_none());
+        assert!(app.world().get::<Picking>(on_foot).is_some());
+        assert!(!app.world().get::<Body>(on_foot).unwrap().ordered());
     }
 }

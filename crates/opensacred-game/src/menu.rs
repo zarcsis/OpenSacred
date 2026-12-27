@@ -186,7 +186,7 @@ struct Place(usize);
 
 /// An item of the main menu's screens, which the original's gold and glow light.
 #[derive(Component)]
-struct Gilded;
+struct Gilded(Item, usize);
 
 /// The place of the item chosen on the screen: the one the mouse points at, or the arrows moved
 /// to.
@@ -285,8 +285,13 @@ impl Words {
 /// The original's screen, which the menus' pictures fill.
 pub const SCREEN: Vec2 = Vec2::new(1024.0, 768.0);
 
-/// The main menu's row 0's centre, the rows' pitch, and the items' size in Carolingia.
-const FIRST_ROW: f32 = 287.0;
+/// The main menu's label box (`0x713670`; `docs/re/menus.md`, "The main menu's controls"):
+/// `256 × 30` at `x = 384`, row `0` starting at `top = 270`, stepped every `32` rows, and the
+/// items' size in Carolingia.
+const LABEL_LEFT: f32 = 384.0;
+const LABEL_WIDTH: f32 = 256.0;
+const LABEL_HEIGHT: f32 = 30.0;
+const FIRST_ROW_TOP: f32 = 270.0;
 const ROW: f32 = 32.0;
 const ITEM_SIZE: f32 = 29.0;
 /// The main menu's font, Carolingia (`font/CAROLING.TTF`).
@@ -330,6 +335,16 @@ fn item<'a>(
         });
     entity
 }
+
+/// Marker for the `UI_MAINMENU` 1024 × 768 screen container so [`crate::credits`] parents its
+/// Cancel button inside `UI_MAINMENU`.
+#[derive(Component)]
+pub(crate) struct MainMenu;
+
+/// System set holding [`main_screen`] so [`crate::credits`] can parent its Cancel button under
+/// [`MainMenu`] after the screen spawns.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct MainScreen;
 
 /// The main menu or a submenu: the original's picture over its water, with the column of the
 /// screen's items (docs/decisions/interface.md, "Texts placed by Bevy's layout", "Main menu items
@@ -386,6 +401,7 @@ fn main_screen(
         ))
         .with_children(|root| {
             root.spawn((
+                MainMenu,
                 Node {
                     width: Val::Px(SCREEN.x),
                     height: Val::Px(SCREEN.y),
@@ -398,50 +414,50 @@ fn main_screen(
                 self::water(picture, water);
                 images.background.spawn(picture, &assets, ());
                 for (place, &(entry, row)) in items.iter().enumerate() {
-                    picture
-                        .spawn(Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(0.0),
-                            top: Val::Px(FIRST_ROW + ROW * f32::from(row) - ROW / 2.0),
-                            width: Val::Px(SCREEN.x),
-                            height: Val::Px(ROW),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        })
-                        .with_children(|line| {
-                            item(
-                                line,
-                                entry,
-                                place,
-                                (
-                                    Gilded,
-                                    UiName::new(entry.ui_name(screen)),
-                                    Text::new(words.of(entry)),
-                                    TextFont {
-                                        font: font.clone().into(),
-                                        font_size: FontSize::Px(ITEM_SIZE),
-                                        ..default()
-                                    },
-                                    TextColor(Color::NONE),
-                                    TextShadow {
-                                        offset: Vec2::splat(1.0),
-                                        color: Color::NONE,
-                                    },
-                                    Node {
-                                        padding: UiRect::horizontal(Val::Px(6.0)),
-                                        ..default()
-                                    },
-                                    BoxShadow::new(
-                                        Color::NONE,
-                                        Val::Px(0.0),
-                                        Val::Px(0.0),
-                                        Val::Px(GLOW_SPREAD),
-                                        Val::Px(GLOW_BLUR),
-                                    ),
+                    item(
+                        picture,
+                        entry,
+                        place,
+                        (
+                            UiName::new(entry.ui_name(screen)),
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(LABEL_LEFT),
+                                top: Val::Px(FIRST_ROW_TOP + ROW * f32::from(row)),
+                                width: Val::Px(LABEL_WIDTH),
+                                height: Val::Px(LABEL_HEIGHT),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            children![(
+                                Gilded(entry, place),
+                                Text::new(words.of(entry)),
+                                TextFont {
+                                    font: font.clone().into(),
+                                    font_size: FontSize::Px(ITEM_SIZE),
+                                    ..default()
+                                },
+                                TextColor(Color::NONE),
+                                TextShadow {
+                                    offset: Vec2::splat(1.0),
+                                    color: Color::NONE,
+                                },
+                                Node {
+                                    padding: UiRect::horizontal(Val::Px(6.0)),
+                                    ..default()
+                                },
+                                BoxShadow::new(
+                                    Color::NONE,
+                                    Val::Px(0.0),
+                                    Val::Px(0.0),
+                                    Val::Px(GLOW_SPREAD),
+                                    Val::Px(GLOW_BLUR),
                                 ),
-                            );
-                        });
+                                Pickable::IGNORE,
+                            )],
+                        ),
+                    );
                 }
                 picture.spawn((
                     Text::new(env!("OPENSACRED_VERSION")),
@@ -693,6 +709,7 @@ fn keys(
     items: Query<(&Item, &Place)>,
     asking: Query<(), With<Asking>>,
     choice_questions: Query<(), With<crate::choice::Question>>,
+    saves_questions: Query<(), With<crate::saves_window::Question>>,
     (ui, assets, texts, mut questions): (
         Option<Res<crate::bar::UiImages>>,
         Res<AssetServer>,
@@ -700,7 +717,7 @@ fn keys(
         ResMut<Questions>,
     ),
 ) {
-    if !asking.is_empty() || !choice_questions.is_empty() {
+    if !asking.is_empty() || !choice_questions.is_empty() || !saves_questions.is_empty() {
         return;
     }
     if keys.just_pressed(crate::controls::Action::Back)
@@ -752,8 +769,7 @@ fn keys(
 
 /// A main menu's item, its text's outline and its glow.
 type Gilt = (
-    &'static Item,
-    &'static Place,
+    &'static Gilded,
     &'static mut TextColor,
     &'static mut TextShadow,
     &'static mut BoxShadow,
@@ -768,14 +784,14 @@ fn light(
     chosen: Res<Chosen>,
     mut shown: ResMut<Shown>,
     movie: Option<Res<crate::movies::Movie>>,
-    mut gilded: Query<Gilt, With<Gilded>>,
+    mut gilded: Query<Gilt>,
 ) {
     if movie.is_none() {
         shown.0 += time.delta_secs();
     }
     let alpha = (shown.0 / FADE).clamp(0.0, 1.0);
-    for (item, place, mut text, mut outline, mut glow) in &mut gilded {
-        let on = place.0 == chosen.0 && item.works();
+    for (Gilded(item, place), mut text, mut outline, mut glow) in &mut gilded {
+        let on = *place == chosen.0 && item.works();
         let colour = if !item.works() {
             ITEM_GREY
         } else if on {
@@ -816,7 +832,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(Screen::Main), main_screen)
             .add_systems(OnEnter(Screen::Multiplayer), main_screen)
             .add_systems(OnEnter(Screen::Extras), main_screen)
-            .add_systems(OnEnter(Screen::Credits), main_screen)
+            .add_systems(OnEnter(Screen::Credits), main_screen.in_set(MainScreen))
             .add_systems(OnExit(AppState::Menu), forget_first_for_game)
             .add_systems(Update, forget_first)
             .add_systems(
@@ -1033,5 +1049,88 @@ mod tests {
                 (Item::Back, 6)
             ]
         );
+    }
+
+    #[test]
+    fn menu_items_sit_in_the_originals_256x30_rects_with_ui_names() {
+        let mut app = menu_app();
+        for (target, expected_names) in [
+            (
+                Screen::Main,
+                vec![
+                    "UI_LABEL_NEWGAME",
+                    "UI_LABEL_NEWADDON",
+                    "UI_LABEL_MULTIPLAYER",
+                    "UI_LABEL_OPTIONS",
+                    "UI_LABEL_LOADGAME",
+                    "UI_LABEL_EXTRAS",
+                    "UI_LABEL_QUIT",
+                ],
+            ),
+            (
+                Screen::Multiplayer,
+                vec![
+                    "UI_LABEL_MP_LAN",
+                    "UI_LABEL_MP_INET_CLOSED",
+                    "UI_LABEL_MP_INET_OPEN",
+                    "UI_LABEL_MP_BACK",
+                ],
+            ),
+            (
+                Screen::Extras,
+                vec![
+                    "UI_LABEL_XTR_CREDITS",
+                    "UI_LABEL_XTR_INTRO",
+                    "UI_LABEL_XTR_INTRO_UW",
+                    "UI_LABEL_XTR_BACK",
+                ],
+            ),
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<Screen>>()
+                .set(target);
+            app.update();
+            let mut found: Vec<(usize, &str, &Node)> = app
+                .world_mut()
+                .query::<(&Place, &UiName, &Node)>()
+                .iter(app.world())
+                .map(|(place, name, node)| (place.0, name.name, node))
+                .collect();
+            found.sort_unstable_by_key(|(place, ..)| *place);
+            let names: Vec<&str> = found.iter().map(|(_, name, _)| *name).collect();
+            assert_eq!(names, expected_names, "screen {target:?}");
+            for (index, (_, _, node)) in found.iter().enumerate() {
+                assert_eq!(node.left, Val::Px(384.0), "screen {target:?} item {index}");
+                assert_eq!(node.width, Val::Px(256.0), "screen {target:?} item {index}");
+                assert_eq!(node.height, Val::Px(30.0), "screen {target:?} item {index}");
+            }
+            let expected_rows = rows(target, &Movies::default());
+            for ((_, _, node), (_, row)) in found.iter().zip(expected_rows) {
+                let expected_top = 270.0 + 32.0 * f32::from(row);
+                assert_eq!(
+                    node.top,
+                    Val::Px(expected_top),
+                    "screen {target:?} row {row}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn esc_on_load_screen_does_not_leave_while_saves_question_is_open() {
+        let mut app = menu_app();
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Load);
+        app.update();
+        assert_eq!(screen(&app), Screen::Load);
+        let question = app.world_mut().spawn(crate::saves_window::Question).id();
+        app.update();
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(screen(&app), Screen::Load);
+        app.world_mut().entity_mut(question).despawn();
+        app.update();
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(screen(&app), Screen::Main);
     }
 }

@@ -1146,3 +1146,56 @@ fn esc_closes_choice_question_before_leaving_underworld_or_import() {
         );
     }
 }
+
+#[test]
+fn difficulty_list_rows_and_erase_button_match_original_geometry_and_ui_name() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>();
+    let assets = app.world().resource::<AssetServer>().clone();
+    let ui = UiImages::for_test_entries(&[(
+        usize::try_from(ERASE).unwrap(),
+        [0, 0, 16, 16],
+        [false; 2],
+    )]);
+    let words = Words::default();
+    let font = Handle::<Font>::default();
+
+    app.world_mut()
+        .commands()
+        .spawn(Node::default())
+        .with_children(|parent| {
+            list(parent, &words, &font);
+            erase_button(parent, (&ui, &assets));
+        });
+    app.world_mut().flush();
+
+    let mut rows: Vec<(usize, &Node)> = app
+        .world_mut()
+        .query::<(&Listed, &Node)>()
+        .iter(app.world())
+        .filter_map(|(listed, node)| match *listed {
+            Listed::Row(row) => Some((row, node)),
+            Listed::Box => None,
+        })
+        .collect();
+    rows.sort_unstable_by_key(|(row, _)| *row);
+    assert_eq!(rows.len(), Difficulty::ALL.len());
+    for (row, node) in rows {
+        assert_eq!(node.left, Val::Px(448.0), "row {row}");
+        assert_eq!(node.width, Val::Px(128.0), "row {row}");
+        assert_eq!(node.height, Val::Px(21.0), "row {row}");
+        let expected_top = 634.0 + 22.0 * f32::from(u8::try_from(row).unwrap());
+        assert_eq!(node.top, Val::Px(expected_top), "row {row}");
+        assert_eq!(node.padding.top, Val::Px(3.0), "row {row}");
+    }
+
+    let erase_names: Vec<&str> = app
+        .world_mut()
+        .query_filtered::<&UiName, With<Part>>()
+        .iter(app.world())
+        .map(|name| name.name)
+        .collect();
+    assert_eq!(erase_names, ["UI_CHAR_ERASE_TOOLTIP"]);
+}

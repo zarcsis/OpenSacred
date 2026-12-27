@@ -130,13 +130,14 @@ fn hold_all(channels: &Channels, pausing: bool) {
     hold(effects.as_deref(), pausing);
 }
 
-/// Esc pauses the game, and again goes on, but from the key P's pause.
+/// Esc pauses the game, and again goes on, but from the key P's pause or a modal saves dialog.
 pub(crate) fn toggle(
     keys: crate::controls::Keys,
     (play, busy): (Res<State<Play>>, Res<Busy>),
+    saves_questions: Query<(), With<crate::saves_window::Question>>,
     mut next: ResMut<NextState<Play>>,
 ) {
-    if keys.just_pressed(crate::controls::Action::Back) && !busy.0 {
+    if keys.just_pressed(crate::controls::Action::Back) && !busy.0 && saves_questions.is_empty() {
         next.set(match play.get() {
             Play::Running => Play::Paused,
             Play::Paused => Play::Running,
@@ -403,5 +404,37 @@ mod tests {
         app.update();
         assert_eq!(ask(&mut app, true), Play::Paused);
         assert!(app.world().resource::<Time<Virtual>>().is_paused());
+    }
+
+    #[test]
+    fn esc_does_not_unpause_while_saves_window_question_is_open() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .init_resource::<ButtonInput<KeyCode>>();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        let question = app.world_mut().spawn(crate::saves_window::Question).id();
+        app.update();
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        app.update();
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+
+        // Once the question is gone, Esc resumes play.
+        app.world_mut().entity_mut(question).despawn();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::Escape);
+        keys.clear();
+        keys.press(KeyCode::Escape);
+        app.update();
+        app.update();
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Running);
     }
 }

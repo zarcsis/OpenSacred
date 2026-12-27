@@ -379,7 +379,7 @@ struct Root;
 #[derive(Component)]
 struct Rows;
 #[derive(Component)]
-struct Question;
+pub(crate) struct Question;
 
 /// A question's answer and what it answers.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1245,10 +1245,13 @@ fn typing(
     mut input: MessageReader<KeyboardInput>,
     mut keys: crate::controls::KeysMut,
     listing: Option<ResMut<Listing>>,
+    questions: Query<(), With<Question>>,
     (texts, console): (Option<Res<Texts>>, Option<Res<crate::console::Console>>),
 ) {
     let typing = listing.filter(|listing| listing.mode == Mode::Save);
-    let Some(mut listing) = typing.filter(|_| crate::console::closed(console)) else {
+    let Some(mut listing) =
+        typing.filter(|_| questions.is_empty() && crate::console::closed(console))
+    else {
         input.clear();
         return;
     };
@@ -1796,5 +1799,59 @@ mod tests {
         assert_eq!(archive.read("picture.png").unwrap().unwrap(), sample.0);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn typing_is_ignored_while_a_confirmation_question_is_open() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin));
+        crate::frame::held_back(&mut app);
+        app.insert_resource(Listing {
+            mode: Mode::Save,
+            ..listing(1)
+        })
+        .add_systems(PreUpdate, typing.after(bevy::input::InputSystems));
+        app.update();
+
+        let question = app.world_mut().spawn(Question).id();
+        app.update();
+
+        let press_key = |app: &mut App, key_code: KeyCode, logical_key: Key, text: Option<&str>| {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                app.world_mut().write_message(KeyboardInput {
+                    key_code,
+                    logical_key: logical_key.clone(),
+                    state,
+                    text: text.map(Into::into),
+                    repeat: false,
+                    window: Entity::PLACEHOLDER,
+                });
+                app.update();
+            }
+        };
+
+        // Typing and Backspace do nothing while `Question` is open.
+        press_key(
+            &mut app,
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            Some("a"),
+        );
+        press_key(&mut app, KeyCode::Backspace, Key::Backspace, None);
+        assert_eq!(app.world().resource::<Listing>().typed, None);
+
+        // Once the confirmation dialog closes, typing works again.
+        app.world_mut().entity_mut(question).despawn();
+        app.update();
+        press_key(
+            &mut app,
+            KeyCode::KeyB,
+            Key::Character("b".into()),
+            Some("b"),
+        );
+        assert_eq!(
+            app.world().resource::<Listing>().typed,
+            Some("GAME01b".to_owned())
+        );
     }
 }

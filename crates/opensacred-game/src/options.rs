@@ -530,7 +530,8 @@ impl Draft {
 
 /// The settings that the window holds, from `draft` into `settings`.
 fn confirm(draft: &Settings, settings: &mut Settings) {
-    settings.graphics = draft.graphics.clone();
+    settings.graphics.detail = draft.graphics.detail;
+    settings.graphics.fsaa_filter = draft.graphics.fsaa_filter;
     settings.interface.map_alpha = draft.interface.map_alpha;
     settings.interface.explore_map = draft.interface.explore_map;
     settings.interface.follow_foe = draft.interface.follow_foe;
@@ -1157,16 +1158,24 @@ mod tests {
         *Slider::Music.slot(&mut draft) = 3;
         draft.display.width = 640;
         draft.interface.warning_level = 90;
+        draft.graphics.screen_quake = false;
+        draft.graphics.gpu = "Test GPU".into();
         let mut settings = Settings::default();
         confirm(&draft, &mut settings);
         assert_eq!(settings.gameplay, draft.gameplay);
         assert_eq!(settings.sound, draft.sound);
-        assert_eq!(settings.graphics, draft.graphics);
+        assert_eq!(settings.graphics.detail, draft.graphics.detail);
+        assert_eq!(settings.graphics.fsaa_filter, draft.graphics.fsaa_filter);
         assert_eq!(settings.network, draft.network);
         assert_eq!(settings.interface.map_alpha, draft.interface.map_alpha);
         // What the window does not hold stays.
         assert_eq!(settings.display, Settings::default().display);
         assert_eq!(settings.interface.warning_level, 25);
+        assert_eq!(
+            settings.graphics.screen_quake,
+            Settings::default().graphics.screen_quake
+        );
+        assert_eq!(settings.graphics.gpu, Settings::default().graphics.gpu);
     }
 
     #[test]
