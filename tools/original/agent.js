@@ -3322,7 +3322,7 @@ const PRESETS = {
     };
   } },
   // A kill's experience (0x57D860), its return the experience earned.
-  experience: { address: '0x57d860', abi: 'thiscall', args: ['ptr', 'u16', 'u16', 'int'], ret: 'int' },
+  experience: { address: '0x57d860', abi: 'thiscall', args: ['ptr', 'u16', 'u16', 'object'], ret: 'int' },
   // One call of a killed creature's drop (docs/re/items.md): the creature (ECX), then on the stack the type asked (0
   // any), the bonus, the value and the killer's id; the objects it makes (sdk_CREATE) with their types and, for gold,
   // its amount (+0x120).
@@ -3360,15 +3360,19 @@ const PRESETS = {
       },
     };
   } },
-  // The item maker (docs/re/items.md, 0x5D5080, cdecl): its type and level first.
-  item: { address: '0x5d5080', abi: 'cdecl', args: ['uint', 'uint', 'int', 'hex'] },
+  // The item maker (docs/re/items.md, 0x5D5080, cdecl): level, quality key, type, unused int.
+  item: { address: '0x5d5080', abi: 'cdecl', args: ['uint', 'uint', 'uint', 'uint'] },
   // The regeneration (docs/re/fight.md, "Health", on the world's tick of every living creature): a creature's health
   // as it changes.
   regen: { address: '0x562730', make: (trace, spec) => {
     const ids = new Set(spec.ids?.length ? spec.ids : [1]);
     return {
       onEnter() {
-        const creature = this.context.ecx;
+        const creature = this.context.ecx.add(4).readPointer();
+        if (creature.isNull()) {
+          this.watch = false;
+          return;
+        }
         this.watch = ids.has(creature.add(CREATURE.id).readU32());
         if (this.watch) {
           this.creature = ptr(creature.toString());
