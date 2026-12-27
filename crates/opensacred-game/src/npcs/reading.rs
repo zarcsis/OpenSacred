@@ -596,6 +596,8 @@ impl Npcs {
             waters: Vec::new(),
             drawn: HashSet::new(),
             riding: 0,
+            start_hero: super::default_start_hero(),
+            pending_start_hero: false,
             game,
             headings,
         })

@@ -630,12 +630,25 @@ pub struct Npcs {
     /// eighth of which a horse that `CreateNPC` makes takes ([`Self::scripted_level`]),
     /// [`hero_riding`] keeping it.
     riding: u32,
+    /// The hero's starting `(level, played, riding)` when the game began (`(1, 0, 0)` for a new
+    /// game, or the imported hero's values after `saves::import`; `0x60DB60` → `0x6058A0` before
+    /// `0x46F9B0`, docs/re/underworld.md, "The engine's start").
+    start_hero: (u32, fight::Played, u32),
+    /// Whether `saves::import` just loaded an imported hero whose post-equipment `(level, played,
+    /// riding)` should refresh `start_hero` and `default_view_near` before the first `place` pass.
+    pending_start_hero: bool,
     /// The seed of the game being played, which the roll of a `CreateNPC`'s level takes with its
     /// cell ([`level_dice`], #3875).
     game: crate::seed::Game,
     /// Random headings for `CreateNPC` records without an explicit heading (`0x482510`;
     /// docs/re/drawing.md, "The models' turn").
     headings: spawning::Rng,
+}
+
+pub(crate) use placing::RIDING;
+/// The hero's starting `(level, played, riding)` for a fresh level-1 new game.
+pub(super) fn default_start_hero() -> (u32, fight::Played, u32) {
+    (fight::HERO_LEVEL, fight::Played::default(), 0)
 }
 
 /// Where a creature came from, which decides what becomes of it when its sector goes, as the
@@ -1095,7 +1108,11 @@ impl Plugin for NpcsPlugin {
                     // The building's: the sectors' NPCs placed, their items given their models.
                     (
                         hero_riding,
-                        place.in_set(crate::fixed_step::Builds),
+                        place
+                            .in_set(crate::fixed_step::Builds)
+                            .run_if(bevy::prelude::not(
+                                bevy::prelude::resource_exists::<crate::saves::Chosen>,
+                            )),
                         take_up,
                     )
                         .chain(),

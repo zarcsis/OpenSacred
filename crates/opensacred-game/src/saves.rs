@@ -70,8 +70,8 @@ use anyhow::{Context, Result, ensure};
 use bevy::ecs::entity::MapEntities;
 use bevy::prelude::{
     App, Commands, Entity, IntoScheduleConfigs, NextState, OnEnter, OnExit, Plugin, PostUpdate,
-    Projection, Query, Real, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With,
-    in_state, info, not, resource_exists, warn,
+    Projection, Query, Real, Res, ResMut, Resource, SystemSet, Time, Transform, Update, Vec2, Vec3,
+    With, in_state, info, not, resource_exists, warn,
 };
 use opensacred_data::archive::{Archive, Writer};
 use opensacred_rules::arts::Arts;
@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 166;
+pub const VERSION: u32 = 167;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -2069,6 +2069,13 @@ fn fill(
     }
 }
 
+/// System set holding [`import`], ordered after [`Step::HeroSpawn`] and before `equipment::refit`
+/// and [`Step::Npcs`] so an imported hero's level, survival, riding, and equipment apply before
+/// any sector or start-script placement spawns (`0x60DB60` → `0x6058A0` before `0x46F9B0`;
+/// docs/re/underworld.md, "The engine's start").
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Import;
+
 /// The slot of the heroes' folder whose hero's character the game's hero takes once it stands
 /// ([`import`], `--chosen`, the choice of a saved hero; #2552, #4193).
 #[derive(Resource)]
@@ -2108,6 +2115,34 @@ fn import(world: &mut bevy::prelude::World) {
         return;
     }
     put_character(world, entity, &hero, None);
+    let level = hero.level();
+    let played = world
+        .get_resource::<drops::Survival>()
+        .map(|survival| survival.time(world.get::<crate::fight::Holding>(entity)))
+        .unwrap_or_default();
+    let riding = world
+        .get_resource::<arts::HeroArts>()
+        .and_then(|arts| {
+            arts.skills
+                .iter()
+                .find(|&&(skill, _)| skill == crate::npcs::RIDING)
+                .map(|&(_, level)| level)
+        })
+        .unwrap_or_else(|| {
+            world.get::<crate::fight::Base>(entity).map_or(0, |base| {
+                let empty = opensacred_rules::fight::Holds::default();
+                let holds = world
+                    .get::<crate::fight::Holding>(entity)
+                    .map_or(&empty, |holding| &holding.0);
+                crate::fight::hero_skills(base, level, holds)
+                    .into_iter()
+                    .find(|&(skill, _)| skill == crate::npcs::RIDING)
+                    .map_or(0, |(_, level)| level)
+            })
+        });
+    if let Some(mut npcs) = world.get_resource_mut::<crate::npcs::Npcs>() {
+        npcs.mark_imported_start(level, played, riding);
+    }
     if let Some(exported) = &hero.horse {
         let near = world
             .get::<Transform>(entity)
@@ -2602,7 +2637,9 @@ impl Plugin for SavesPlugin {
             .add_systems(
                 Update,
                 import
+                    .in_set(Import)
                     .after(Step::HeroSpawn)
+                    .before(Step::Npcs)
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<Chosen>)
                     .run_if(resource_exists::<crate::exports::Checked>)

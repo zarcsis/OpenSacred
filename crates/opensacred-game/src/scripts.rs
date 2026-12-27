@@ -626,13 +626,16 @@ impl Effects {
 /// they left; `area` the area of a sector of the world (`world.ron`), which makes its region, and
 /// `creatures` the types of the creatures, the `items.pak` slots of the categories 2, 3 and 32
 /// (`0x426610`), by which `SetDrop` tells its creature from its item; `seed` the game's, which
-/// their `rand()` starts from.
+/// their `rand()` starts from. `quest_bits`, where given (an imported hero, `0x60DB60` →
+/// `0x6058A0` before `0x46F9B0`; docs/re/underworld.md, "The engine's start"), seeds the hero's
+/// quest bits before `StartCode` runs.
 pub fn run(
     assets: &Path,
     (tree, difficulty): (&str, u8),
     area: impl Fn((u32, u32)) -> Option<u8>,
     creatures: HashSet<u32>,
     seed: crate::seed::Game,
+    quest_bits: Option<quests::QuestBits>,
 ) -> Result<Ran> {
     let started = Instant::now();
     let dir = assets.join("netscript").join(tree);
@@ -656,6 +659,9 @@ pub fn run(
     sectors.sort();
     let runtime = runtime(assets, tree, index)?;
     let mut state = new_state(difficulty, runtime.index());
+    if let Some(bits) = quest_bits {
+        state.quest_bits = bits;
+    }
     let mut rng = seed.dice(SEED);
     let (start, begins, infos, mut ran) = {
         let mut recorder = Recorder::new((tree, &creatures), runtime.index(), &mut state, &mut rng);

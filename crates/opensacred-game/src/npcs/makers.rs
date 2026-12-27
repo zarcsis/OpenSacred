@@ -161,6 +161,11 @@ pub struct Saved {
     /// ([`Npcs::region_fills_done`]), none in a save that kept none.
     #[serde(default, serialize_with = "crate::saves::sorted::set")]
     pub region_fills_done: HashSet<usize>,
+    /// The hero's starting `(level, played, riding)` when the game began (`0x60DB60` →
+    /// `0x6058A0` before `0x46F9B0`), `None` in saves before it (meaning level 1, survival 0,
+    /// riding 0).
+    #[serde(default)]
+    pub start_hero: Option<(u32, fight::Played, u32)>,
 }
 
 /// Where a record ran: in a sector's `Enter`, whose creatures and objects are made again at each
