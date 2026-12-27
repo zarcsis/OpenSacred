@@ -217,7 +217,6 @@ phrasing crates/opensacred-scripts/src/record.rs 1
 phrasing docs/decisions/fight.md 1
 phrasing docs/re/arts.md 1
 phrasing docs/re/blacksmith.md 19
-phrasing docs/re/cursor.md 37
 phrasing docs/re/liquids.md 6
 phrasing docs/re/movies.md 1
 phrasing docs/re/objects.md 12
@@ -333,7 +332,6 @@ header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 138
 line docs/re/arts.md 320
 line docs/re/blacksmith.md 19
-line docs/re/cursor.md 20
 line docs/re/effects.md 334
 line docs/re/fight.md 202
 line docs/re/horses.md 9
@@ -353,7 +351,6 @@ size crates/opensacred-rules/src/particles/tests.rs 1
 seen docs/re/ai.md 61
 seen docs/re/arts.md 120
 seen docs/re/blacksmith.md 15
-seen docs/re/cursor.md 19
 seen docs/re/effects.md 27
 seen docs/re/equipment.md 2
 seen docs/re/items.md 8

@@ -1,16 +1,18 @@
-//! What lies under the cursor (#2873; docs/re/cursor.md, "The chooser's tests, in order"): at each
-//! frame every object that the last frame drew, shown and in view, leaves its rectangle on the
-//! screen, in the original's pixels ([`View`]): a living creature its type's box about its feet
-//! (`opensacred_rules::pick::creature_rect`), a ridden horse's halved; the dead, the containers,
-//! the doors and the specials their models' bounds (`vertices::ModelPoints::bounds_points`), a
-//! container whose model is not drawn yet a chest's; an item the least square about its point; and
-//! a scripts' event of a box its box. Of them `opensacred_rules::pick::choose` takes one
-//! ([`UnderCursor`]): of the first class that holds the cursor, the hostile creatures, then the
-//! items and the events, then the rest, or the items first while Alt is held, the one whose middle
-//! lies nearest the cursor, none where it lies 100 pixels away; with none taken and Alt held, the
-//! last label under the cursor (`labels::Shown`, `0x6270A0`). The modules that take a click or show
-//! a look on the world read it: the hero's attacks, its arts, its talks, its pick-ups, the doors,
-//! the containers, the horses, the events and the cursor's look.
+//! What lies under the cursor (docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)"):
+//! at each frame every object that the last frame drew, shown and in view, leaves its rectangle on
+//! the screen, in the original's pixels ([`View`]): a living creature its type's box about its
+//! feet (`opensacred_rules::pick::creature_rect`), a ridden horse's halved; dryad ghosts' dummies
+//! (`dryad_ghosts::Dummy`); the dead, the containers, the doors and the specials their models'
+//! bounds (`vertices::ModelPoints::bounds_points`), a container whose model is not drawn yet a
+//! chest's; active stargates (`stargates::Gate`) their scaled `100 × 200` box; an item the least
+//! square about its point; and a scripts' event of a box its box. Of them
+//! `opensacred_rules::pick::choose` takes one ([`UnderCursor`]): of the first class that holds the
+//! cursor, the hostile creatures, then the items and the events, then the rest, or the items first
+//! while Alt is held, the one whose middle lies nearest the cursor, none where it lies 100 pixels
+//! away; with none taken and Alt held, the last label under the cursor (`labels::Shown`,
+//! `0x6270A0`). The modules that take a click or show a look on the world read it: the hero's
+//! attacks, its arts, its talks, its pick-ups, the doors, the containers, the horses, the
+//! stargates, the events and the cursor's look.
 
 use bevy::prelude::*;
 use opensacred_rules::pick::{self, Class, Rect};
@@ -162,7 +164,9 @@ impl<'a> View<'a> {
         Some(Rect::between(low.to_array(), high.to_array()).held())
     }
 
-    /// An active stargate's screen pick rectangle (`0x5B6680`; docs/re/cursor.md, "The stargates").
+    /// An active stargate's screen pick rectangle projected at terrain height `at` and scaled by
+    /// `1 / zoom` (`0x5B6680`; docs/re/cursor.md, "The stargates"; docs/decisions/interface.md,
+    /// "Clicking an active stargate walks to its portal cell").
     pub(crate) fn stargate(&self, at: Vec3) -> Option<Rect> {
         let point = self.point(at)?;
         let low = point - STARGATE_BOX / self.zoom;

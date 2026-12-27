@@ -311,7 +311,8 @@ impl HorseOwners<'_, '_> {
         let owner = if self.owned.0 == Some(horse) {
             Owner::Hero
         } else if let Some(stabled) = stabled {
-            // Matches `stables::opened` (`0x6BE6E0`): a stabled horse whose owner is not in the
+            // Matches `stables::opened` (`0x6BE6E0`; docs/decisions/interface.md,
+            // "Horse window of its own state"): a stabled horse whose owner is not in the
             // world, or is a horse trader, is for sale; only a spawned non-trader owner is another
             // NPC's horse to steal or refuse.
             let another = self
