@@ -2407,9 +2407,7 @@ fn autosave_now(world: &mut bevy::prelude::World, number: u32) {
 }
 
 /// The windows whose showing refuses a save (`0x75ADB0`): the merchant's, the smith's, the combat
-/// master's and the town stash's (the players' trade, its fifth, the game has not), and a
-/// dialogue's, one of the tooltips' windows of the manager's list `+0x124`, any of which shown
-/// refuses it too (#2878; seen: the quick save writes no file while a talk's window shows).
+/// master's, the town stash's, and a dialogue's (`+0x124`).
 pub type Refusing<'w> = (
     Option<Res<'w, crate::merchant::Merchant>>,
     Option<Res<'w, crate::blacksmith::Blacksmith>>,
@@ -2420,6 +2418,7 @@ pub type Refusing<'w> = (
 
 /// Whether the interface allows a save: none of the `refusing` windows shows (`0x75ADB0`).
 pub fn allowed((merchant, smith, master, stash, dialogue): &Refusing) -> bool {
+    // Not followed (#6662): refuse saves while UI_WND_TRADE (+0xD8) shows (0x75ADB0).
     merchant.is_none()
         && smith.is_none()
         && master.is_none()

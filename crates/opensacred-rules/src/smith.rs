@@ -158,7 +158,7 @@ pub struct Values {
     /// Each kind's least and most damage (`+0x1C…+0x2A`).
     pub least: [i16; KINDS],
     pub most: [i16; KINDS],
-    /// `A`, `D` and the word between them, not read (`+0x2C`, `+0x2E`, `+0x30`).
+    /// Attack (`+0x2C`), defence (`+0x2E`) and the word after them, not read (`+0x30`).
     pub attack: i16,
     pub defence: i16,
     pub word_30: i16,
