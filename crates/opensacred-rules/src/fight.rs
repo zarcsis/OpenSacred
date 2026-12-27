@@ -327,11 +327,6 @@ fn ftol(value: f32) -> i64 {
     truncated(f64::from(value))
 }
 
-/// A small whole number as a float.
-fn to_f32_i64(value: i64) -> f32 {
-    i16::try_from(value).map_or(0.0, f32::from)
-}
-
 mod adder;
 mod base;
 mod combat;
