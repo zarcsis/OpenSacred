@@ -276,7 +276,7 @@ The status of this part: **confirmed** (`0x6E4DF0`) and **seen**, the names, rec
   Taskbar input checks `COMBINE_SLOTS` on every press of `1`–`5` (`0x81CF80` at `0x6E21CF`–`0x6E228F`), answering `value != 0` or, when missing (as in the shipped `Settings.cfg`), writing 0 and answering yes.
   So the first press of `1`–`5` chooses the art slot too, every later press chooses the weapon set alone, and 0 is saved into `Settings.cfg`; no options control or `global.res` text names it.
   `SHOW_HEROINFO` is written alike, its 0 after a yes (`0x81D282`), where the other settings of the kind write the value they answer.
-- Taskbar messages (UI event 5, kind `0x2B`): 1 sets `n`; 2 sets edit mode; 3, 4 and 6 put a spell, weapon art or combo into the selected art slot; 5 equips a weapon (sounds (9, 3), (9, 4), (9, 7) or (8, 3)); 7 with 1 hides "+" and with 2 stops its glow (`0x581120`, `0x580E90`, docs/re/character.md); 8 shows "+".
+- Taskbar messages (UI event 5, kind `0x2B`): 1 sets `n`; 2 sets edit mode; 3, 4 and 6 put a spell, weapon art or combo into the selected art slot; 5 equips a weapon (sounds (9, 3), (9, 4), (9, 7) or (8, 3)); 7 with 1 hides "+" and with 2 stops its glow (`0x580E90`, `0x581120`, `0x5824A0`, docs/re/character.md); 8 shows "+".
   Message 9 toggles `0x5D8FB0` (inventory entry `+0x1162` bit 0 set on 0, cleared otherwise, refusing puts into weapon sets, docs/re/inventory.md, §5); `0x10` triggers a belt slot sparkle; kind `0x34` starts a compass sonar; kind `0x35` starts the burn.
 - The windows' own keys (I, M, Esc …) are not the taskbar's: not read here.
 

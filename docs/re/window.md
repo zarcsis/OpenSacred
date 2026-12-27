@@ -231,7 +231,7 @@ A window that keeps controls apart offers a press to them by its own input, befo
   a left one takes the mouse's own point (`0x655850`, `0x655860`) for the event's, and the first of its 32 slots' fields (`+0x15C` to `+0x1D8`) that holds a control whose point test holds it acts, shown or not: no flag is tested (`0x6B685D`–`0x6B688E`);
   else the smith's button (`+0x258`) acts for the Dwarf with the skill 33; its static `+0x1DC` takes none;
 - the statistics window (`cUI_StatisticsChar`, `0x6A6110`): its children first, a taker ending it; then, while it is shown, its close button (`+0x210`) alike;
-  then a press inside its rectangle goes to its header (`+0x154`), then to the skills' button's place at x 680 to 780 and y 50 to 70, which toggles the header's bit 4, either taking it (docs/re/character.md, "Spending the points (`0x6A6110`)");
+  then a press inside its rectangle goes to its header (`+0x154`, taking a left press on `(665..868, 49..70)`), then to x 680 to 780 and y 50 to 70 (toggling the header's bit 4 silently on any non-left press), neither testing or clearing `+0xF84`, either taking it (docs/re/character.md, "Spending the points (`0x6A6110`)");
   then the first "+" shown (`+0x2CC`, eight, `0xBC` bytes apart) whose point test holds acts on it and leaves it not taken, but where it calls `0x580E90`;
   elsewhere it takes a press only at the gold's line (docs/re/inventory.md §8); its buttons from `+0x8AC` and its backgrounds take none;
 - the main menu (`cUI_MainMenu`, `0x7125B0`): its children first; then, while it is shown, the credits' cancel (`+0x18C`) and the labels of its page (the vectors `+0x158`, `+0x164`, `+0x170`), the first taker stopping;
