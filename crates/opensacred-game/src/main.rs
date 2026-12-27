@@ -327,9 +327,12 @@ mod weather;
 mod world_map;
 mod zhadums;
 
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use bevy::log::{DEFAULT_FILTER, LogPlugin};
@@ -447,6 +450,17 @@ fn unpaced(cli: &Cli) -> bool {
     cli.benchmark.is_some() || cli.fixed_step.is_some()
 }
 
+/// Whether the command line drives the game automatically (screenshot, recording, benchmark,
+/// remote control, `--exec`, or `--script`), suppressing interactive prompts and dialogs.
+fn is_driven(cli: &Cli) -> bool {
+    cli.screenshot.is_some()
+        || cli.record.is_some()
+        || cli.benchmark.is_some()
+        || cli.remote.is_some()
+        || cli.exec.is_some()
+        || cli.script.is_some()
+}
+
 /// Threads of Bevy's compute pool, which runs the systems in parallel. Bevy gives it every
 /// logical core that its I/O and async pools leave, 24 of 32 on a development machine; with the
 /// main and render threads, the audio's and the rest of the system's there were more threads
@@ -486,6 +500,7 @@ fn run(cli: Cli) -> Result<AppExit> {
     // No single-instance mutex (docs/re/window.md; docs/decisions/interface.md, "Multiple
     // instances allowed").
     let unpaced = unpaced(&cli);
+    let driven = is_driven(&cli);
     let given = cli.assets.clone().unwrap_or_else(default_assets);
     let assets = std::path::absolute(&given)
         .map_err(|e| anyhow::anyhow!("resolving {}: {e}", given.display()))?;
@@ -522,7 +537,6 @@ fn run(cli: Cli) -> Result<AppExit> {
     // frames do not depend on the monitor.
     let fixed = cli.screenshot.is_some() || cli.record.is_some() || cli.benchmark.is_some();
     // A run driven by a script, from afar or for a frame plays no movie by itself (#1946).
-    let driven = fixed || cli.remote.is_some() || cli.exec.is_some() || cli.script.is_some();
     let movies = movies::Automatic(settings.movies.show && !driven);
     if cli.windowed || cli.hidden || fixed {
         settings.display.mode = settings::Mode::Windowed;
@@ -1075,7 +1089,14 @@ fn run(cli: Cli) -> Result<AppExit> {
     Ok(app.run())
 }
 
+/// Whether fatal errors and panics should display a native dialog (set for packaged interactive
+/// runs without `--hidden` or automation flags).
+static SHOW_DIALOG: AtomicBool = AtomicBool::new(false);
+/// Ensures at most one fatal dialog is shown per process even if multiple threads panic.
+static DIALOG_SHOWN: AtomicBool = AtomicBool::new(false);
+
 fn main() -> ExitCode {
+    install_panic_hook();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(e) => {
@@ -1085,6 +1106,8 @@ fn main() -> ExitCode {
             e.exit()
         }
     };
+    let interactive_packaged = cfg!(feature = "packaged") && !cli.hidden && !is_driven(&cli);
+    SHOW_DIALOG.store(interactive_packaged, Ordering::Release);
     // The packaged game's assets made first, or made again after an update (#1498).
     if cfg!(feature = "packaged")
         && cli.assets.is_none()
@@ -1105,27 +1128,108 @@ fn main() -> ExitCode {
         Ok(AppExit::Success) => ExitCode::SUCCESS,
         Ok(AppExit::Error(code)) => ExitCode::from(code.get()),
         Err(e) => {
-            eprintln!("error: {e:#}");
-            write_failure(&format!("error: {e:#}\n"));
+            let message = format!("{e:#}");
+            eprintln!("error: {message}");
+            let log = write_failure(&format_error(env!("OPENSACRED_VERSION"), &message));
+            if SHOW_DIALOG.load(Ordering::Acquire) {
+                show_error_dialog(&message, log.as_deref());
+            }
             ExitCode::FAILURE
         }
     }
 }
 
+/// Installs a panic hook that logs panics via `tracing` (into `opensacred.log` when initialized),
+/// appends the version, payload and source location to `opensacred-error.log` in packaged builds,
+/// and shows a native error dialog on packaged interactive runs (#7049).
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        previous(info);
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("non-string panic payload");
+        let location = info
+            .location()
+            .map(|loc| (loc.file(), loc.line(), loc.column()));
+        let entry = format_panic(env!("OPENSACRED_VERSION"), payload, location);
+        bevy::log::error!("{}", entry.trim_end());
+        let log = write_failure(&entry);
+        if SHOW_DIALOG.load(Ordering::Acquire) {
+            let summary = match location {
+                Some((file, line, col)) => format!("panic at {file}:{line}:{col}: {payload}"),
+                None => format!("panic: {payload}"),
+            };
+            show_error_dialog(&summary, log.as_deref());
+        }
+    }));
+}
+
+/// Formats one panic record for `opensacred-error.log` and `opensacred.log`.
+fn format_panic(version: &str, payload: &str, location: Option<(&str, u32, u32)>) -> String {
+    match location {
+        Some((file, line, col)) => {
+            format!("OpenSacred {version}: panic at {file}:{line}:{col}: {payload}\n")
+        }
+        None => format!("OpenSacred {version}: panic: {payload}\n"),
+    }
+}
+
+/// Formats one fatal startup error record for `opensacred-error.log`.
+fn format_error(version: &str, message: &str) -> String {
+    format!("OpenSacred {version}: error: {message}\n")
+}
+
+/// Builds the native error dialog body naming the failure and, when available, the error log path.
+fn dialog_description(message: &str, log: Option<&Path>) -> String {
+    match log {
+        Some(path) => format!(
+            "OpenSacred encountered a fatal error and had to close:\n\n{message}\n\nDetails were written to:\n{}",
+            path.display()
+        ),
+        None => format!("OpenSacred encountered a fatal error and had to close:\n\n{message}"),
+    }
+}
+
+/// Appends `text` to `path`, creating its parent directory if needed.
+fn append_error_log(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    file.write_all(text.as_bytes())
+}
+
 /// The packaged build, which may have no console (Windows' never has one, and a Linux one
-/// started from a desktop's launcher shows none), writes the error it ends with into
-/// `logs/opensacred-error.log` in the user's state directory, beside the log (#1495, #3876).
-fn write_failure(text: &str) {
+/// started from a desktop's launcher shows none), appends the error or panic it ends with into
+/// `logs/opensacred-error.log` in the user's state directory, beside the log (#1495, #3876, #7049).
+fn write_failure(text: &str) -> Option<PathBuf> {
     if !cfg!(feature = "packaged") {
+        return None;
+    }
+    let path = settings::state_dir().map(|dir| dir.join("logs").join("opensacred-error.log"))?;
+    // Nothing more can be told of a failure to write it.
+    append_error_log(&path, text).ok().map(|()| path)
+}
+
+/// Shows a native error dialog once per process on platforms with `rfd`.
+#[cfg(any(windows, target_os = "linux"))]
+fn show_error_dialog(message: &str, log: Option<&Path>) {
+    if DIALOG_SHOWN.swap(true, Ordering::AcqRel) {
         return;
     }
-    let Some(dir) = settings::state_dir().map(|dir| dir.join("logs")) else {
-        return;
-    };
-    // Nothing more can be told of a failure to write it.
-    let _ = std::fs::create_dir_all(&dir)
-        .and_then(|()| std::fs::write(dir.join("opensacred-error.log"), text));
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("OpenSacred")
+        .set_description(dialog_description(message, log))
+        .show();
 }
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn show_error_dialog(_message: &str, _log: Option<&Path>) {}
 
 #[cfg(test)]
 mod tests {
@@ -1140,5 +1244,55 @@ mod tests {
         assert!(!unpaced(&["--remote"]));
         assert!(unpaced(&["--fixed-step", "16"]));
         assert!(unpaced(&["--benchmark", "5"]));
+    }
+
+    #[test]
+    fn driven_detects_all_automated_cli_modes() {
+        let driven = |args: &[&str]| {
+            is_driven(&Cli::try_parse_from(["opensacred-game"].iter().chain(args)).unwrap())
+        };
+        assert!(!driven(&[]));
+        assert!(!driven(&["--hidden"]));
+        assert!(driven(&["--remote"]));
+        assert!(driven(&["--exec", "quit"]));
+        assert!(driven(&["--screenshot", "out.png"]));
+        assert!(driven(&["--record", "out.mkv"]));
+        assert!(driven(&["--benchmark", "2"]));
+        assert!(driven(&["--script", "run.txt"]));
+    }
+
+    #[test]
+    fn panic_and_error_logs_format_append_and_describe_dialog() {
+        assert_eq!(
+            format_panic("0.1.0", "gpu lost", Some(("src/main.rs", 42, 9))),
+            "OpenSacred 0.1.0: panic at src/main.rs:42:9: gpu lost\n"
+        );
+        assert_eq!(
+            format_panic("0.1.0", "boom", None),
+            "OpenSacred 0.1.0: panic: boom\n"
+        );
+        assert_eq!(
+            format_error("0.1.0", "missing assets"),
+            "OpenSacred 0.1.0: error: missing assets\n"
+        );
+
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-game-error-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("logs").join("opensacred-error.log");
+        append_error_log(&log, &format_error("0.1.0", "first")).unwrap();
+        append_error_log(&log, &format_panic("0.1.0", "second", Some(("a.rs", 1, 2)))).unwrap();
+        let content = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            content,
+            "OpenSacred 0.1.0: error: first\nOpenSacred 0.1.0: panic at a.rs:1:2: second\n"
+        );
+        let with_log = dialog_description("gpu lost", Some(&log));
+        assert!(with_log.contains("gpu lost"));
+        assert!(with_log.contains(&log.display().to_string()));
+        let without_log = dialog_description("gpu lost", None);
+        assert!(without_log.contains("gpu lost"));
+        assert!(!without_log.contains("Details were written to:"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
