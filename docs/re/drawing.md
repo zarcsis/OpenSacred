@@ -256,6 +256,41 @@ The ground takes the same switch: `0x62AE90` sets the state `0x800` by the same 
 Direct3D 7 has no sRGB formats or states (Direct3D 9 brought `SRGBTEXTURE` and `SRGBWRITEENABLE`): so the original's linear filter mixes the texels' stored values, and its stages' `MODULATE` and its blending take them and the frame's values as they are.
 **Seen** in the big demon's illusion, whose added light is that of its texture filtered by the stored values within 3 in 100 on the mean, and not that of its texture filtered by the texels' light (docs/re/effects.md, "The big demon's illusion").
 
+## The miniatures
+
+Miniatures (`Static.PAK +0x08` bit `0x20`, flags `& 0x290` clear) are queued by `0x62AE90` as entries of kind 2 into list 0 (type bit `0x4`, or the liquid cells' vector `0xAD7848` in a liquid cell), list 4 (type bit `0x800000`) or list 3, with no check of `DETAILLEVEL` (`0x182EE78`).
+Only two functions draw miniatures, with identical code: `0x62FF60` (`0x630A37`–`0x631175`) for the five draw lists and `0x62E410` (`0x62EE07`–`0x62F545`) for the liquid cells' vector.
+Both look up the static record (`0x635E50`), its `Items.pak` record (`0x425EA0`) and its type's 256 × 256 atlas (`items.pak +0x04`, through `0x65ED90`), and convert the unsigned bytes `+0x2E`, `+0x2F` and `+0x30` to floats.
+The anchor on screen is `sx = (entry.x − 512) / zoom + 512` and `sy = (entry.y − 384) / zoom + 384`, where `zoom` is the view's float at `+0xB60`.
+
+**Still miniatures** (`Static.PAK +0x08` bit `0x40` clear; `0x630CAA`–`0x630D83`, `0x62F075`–`0x62F14E`):
+- Local corners are `(0, 0)`, `(s, 0)`, `(0, s)`, `(s, s)` for `s = +0x30` pixels at zoom 1, with no rotation.
+- Texture coordinates are `u0 = x / 256`, `v0 = y / 256`, `u1 = (x + s) / 256`, `v1 = (y + s) / 256` for `x = +0x2E` and `y = +0x2F` (`0x89208C` = `1 / 256`), with no UV inset (`0x81CA30` is called only for sprites).
+
+**Animated miniatures** (`Static.PAK +0x08` bit `0x40` set; `0x630ADB`–`0x630CA5`, `0x62EEAE`–`0x62F070`):
+- The five bytes `+0x2E`…`+0x32` are `cols`, `rows`, `rot`, `timing` and `frames` (unsigned `u8`).
+- Frame dimensions are computed in floating point: `cell_w = 256.0 / float(cols)` and `cell_h = 256.0 / float(rows)` (`0x8907B8` = `256.0`).
+- Local corners before rotation are `(0, 0)`, `(cell_w, 0)`, `(0, cell_h)`, `(cell_w, cell_h)`.
+- When `rot != 0` (`0x630B45`–`0x630B8C`, `0x62EF18`–`0x62EF5F`), each corner `(x, y)` rotates about `(0, 0)` by `a = float(rot) · (2π / 256)` (`0x892130` = `0.024543693`): `x' = x·cos a + y·sin a`, `y' = y·cos a − x·sin a`.
+- **Frame clock** (`0x630B8E`–`0x630BF8`, `0x62EF61`–`0x62EFC3`): reads the render timer (`0x6413E0`), whose 64-bit `QueryPerformanceCounter` tick (`+0x10`) updates every rendered frame regardless of pause (`0x641520`), and computes `t_ms = (qpc_now · 1000) / qpc_freq` in signed 64-bit arithmetic (`0x84A2D0`, `0x84A220`).
+- The upper 32 bits of `t_ms` are discarded, the low 32 bits shift left by 2 (`t4 = (t_ms mod 2^32) << 2`, wrapping modulo `2^32`, every `2^30` ms or about 12.43 days), and unsigned 32-bit division yields `q = t4 / (timing · cols)` and `phase = q % 1000` (`0..=999`).
+- The integer frame index is `frame = (phase · frames) / 1000` (exact multiply-shift by `0x10624DD3`), giving a cycle of `250 · timing · cols` ms (2,000 ms for `4 × 4` with `timing = 2`, 1,000 ms for `2 × 2` with `timing = 2`, 500 ms for `2 × 2` with `timing = 1`).
+- No per-object phase offset enters the calculation, so all animated miniatures with the same `(cols, timing, frames)` step in lockstep.
+- **UVs** (`0x630BFA`–`0x630C5B`, `0x62EFC5`–`0x62F026`): integer grid indices `col = frame % cols` and `row = frame / cols` (`IDIV`) convert to floats to give `u0 = float(col) · cell_w / 256`, `v0 = float(row) · cell_h / 256`, `u1 = u0 + cell_w / 256`, `v1 = v0 + cell_h / 256`, with no UV inset.
+- **Edge cases**: `cols == 0` or `timing == 0` is unguarded and traps on integer `DIV` by `timing · cols == 0` (`cols == 0` also gives `+Inf` for `cell_w` and traps on `IDIV`).
+  `rows == 0` is unguarded and gives `+Inf` for `cell_h` (no integer division uses `rows`), producing `NaN` for `v0` when `row == 0` and `+Inf` for the bottom vertices' `y`.
+  `frames == 0` and `frames == 1` both evaluate to `frame = 0` without trapping, drawing cell `(0, 0)` still.
+  `frame` is never clamped to `cols · rows`, though `phase ≤ 999` and `frames ≤ 255` keep `frame < frames`; only `frames > cols · rows` can produce `row ≥ rows` (`v0 ≥ 1.0`, wrapped by Direct3D's default address mode).
+
+**Draw, lighting and data:**
+- Each corner `(x', y')` maps to `(sx + x' / zoom, sy + y' / zoom)` (`0x630D9B`–`0x630DC2`), and the quad is culled against `[0, 1024] × [0, 768]` with margin `m = cell_w / zoom` (`s / zoom` for still; `0x630DC4`–`0x630E2E`).
+- A type with bit `0x20000` registers a light at `(trunc(static.x + cell_w / 2), trunc(static.y + cell_h / 2))` (`0x630C6D`–`0x630CA5`; `s / 2` for still), keeps white vertices, and draws its `PARTICLE_GLOW01` quad expanded by `m` on every side by night or in a dungeon (docs/re/daynight.md, "The glows").
+- Other miniatures take vertex lighting from `0x41B510` at each corner by night or in a dungeon, and white otherwise (`0x630EB0`–`0x630F13`).
+- Both passes draw a 4-vertex `D3DPT_TRIANGLESTRIP` (FVF `0x1C4`), alpha-blended (`SRCALPHA`, `INVSRCALPHA`), depth test, depth write and alpha test off, linear-filtered only when `zoom > 1.2` ("Blending" above), and never read `DETAILLEVEL` (`0x182EE78`), so animated miniatures keep running at `DETAILLEVEL` 0 too.
+- **Confirmed** on `Static.PAK` and `Items.pak`: 2,835 of the 445,943 flag-`0x20` miniatures carry flag `0x40` (none carries `0x40` without `0x20` or with `0x290`), across 10 templates and 10 atlases (all 256 × 256).
+  Every record has `rot = 0`, `frames = cols · rows` and non-zero parameters: 2,818 have `(4, 4, 0, 2, 16)` (2,635 light sources of bit `0x20000`, types 1053–1055), 14 have `(2, 2, 0, 2, 4)`, and 3 have `(2, 2, 0, 1, 4)`.
+  Thirteen carry type bit `0x4` (list 0, types 1038, 1039 and 1050), nine of them in `WATERA` or `WATERB` cells (`0x62E410`), and none carries `0x800000`, `0x10` or `0x10000`.
+
 ## The statics' shadows
 
 The shadows are not painted into the sprites: the trees' and the bushes' sprites have no half-transparent texels.
