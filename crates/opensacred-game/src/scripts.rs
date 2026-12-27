@@ -1224,10 +1224,10 @@ impl Live {
         &self.state.stashes.0
     }
 
-    /// The event at `cell` used as the hero arrives: a use spent, the event gone with none left
-    /// (#1518, #1584).
-    pub fn search_stash(&mut self, cell: (i32, i32)) -> Option<quests::Stash> {
-        self.state.stashes.search(cell)
+    /// The event at `cell` on `floor` used as the hero arrives: a use spent, the event gone with
+    /// none left (`0x53BA29`, `0x4AB640`; #1518, #1584).
+    pub fn search_stash(&mut self, cell: (i32, i32), floor: i32) -> Option<quests::Stash> {
+        self.state.stashes.search(cell, floor)
     }
 
     /// Runs the function `function` found by its name case aside (`0x46BF40`, `0x460590`), as

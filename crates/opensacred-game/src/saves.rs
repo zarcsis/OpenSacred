@@ -111,7 +111,7 @@ use crate::{arts, drops, making};
 /// save is a ZIP of RON parts read by field name, and a load refuses one only where a part does
 /// not read, never for its version alone (docs/decisions/saves.md, "A save of any version
 /// loaded").
-pub const VERSION: u32 = 163;
+pub const VERSION: u32 = 164;
 
 /// Whether a save or exported hero written by layout `version` is newer than this game's
 /// ([`VERSION`]; docs/decisions/saves.md, "A save of any version loaded").
@@ -1572,7 +1572,7 @@ fn clean_loaded_effects(effects: &mut Effects) {
 /// its values made at its spawn: its values, items, arts, combos, statistics and the calendar,
 /// after the resets of a game's start, and the hero where it stood; then its world
 /// ([`restore_world`]).
-fn restore(world: &mut bevy::prelude::World) {
+pub(crate) fn restore(world: &mut bevy::prelude::World) {
     let mut heroes = world.query_filtered::<Entity, With<Body>>();
     let Some(entity) = heroes.iter(world).next() else {
         return;
@@ -1739,7 +1739,7 @@ fn hold(
 /// Gives a loaded save's creatures their doings back once the hero is back and the sectors about
 /// it are in, and every creature of a doing has come in or [`RESUME_WAIT`] frames have passed
 /// (#3756), then lets the game's time run that [`hold`] stood.
-fn resume(world: &mut bevy::prelude::World) {
+pub(crate) fn resume(world: &mut bevy::prelude::World) {
     let Some(mut resuming) = world.get_resource_mut::<Resuming>() else {
         return;
     };

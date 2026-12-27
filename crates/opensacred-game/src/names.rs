@@ -30,6 +30,9 @@ pub enum Id {
     /// An item lying or flying, by its place in a save's list of the drops (`drops::laid`),
     /// which its load lays again in that order (#3763).
     Drop(u32),
+    /// A hidden stash or mouse event (`stashes::Stash`), by its cell and floor, which
+    /// `stashes::place` makes again from the saved scripts' stashes (#6796).
+    Stash((i32, i32), i32),
 }
 
 /// The name of a creature or a thing.

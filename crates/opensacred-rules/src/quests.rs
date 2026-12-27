@@ -1912,10 +1912,13 @@ impl Stashes {
         }
     }
 
-    /// The event at `cell` used as the hero arrives (`0x53BA29`): it loses a use unless endless,
-    /// and leaves the list with none left (`0x4AB640`); the event as it stood before.
-    pub fn search(&mut self, cell: (i32, i32)) -> Option<Stash> {
-        let at = self.0.iter().position(|stash| stash.cell == cell)?;
+    /// The event at `cell` on `floor` used as the hero arrives (`0x53BA29`): it loses a use unless
+    /// endless, and leaves the list with none left (`0x4AB640`); the event as it stood before.
+    pub fn search(&mut self, cell: (i32, i32), floor: i32) -> Option<Stash> {
+        let at = self
+            .0
+            .iter()
+            .position(|stash| stash.cell == cell && stash.floor == floor)?;
         let event = self.0[at].clone();
         let left = &mut self.0[at].uses;
         if *left < ENDLESS {

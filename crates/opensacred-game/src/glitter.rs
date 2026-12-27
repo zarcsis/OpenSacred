@@ -182,10 +182,10 @@ fn glitters(
         }
     }
     let events = event_sparks(time.elapsed_secs() * RATE, sparks);
-    // An event on a floor sparks not (`0x62CF4C`, the floor 0's lookup).
+    // An event on a floor or without a function sparks not (`0x62CF12`, `0x62CF4C`).
     for (_, at) in stashes
         .iter()
-        .filter(|(stash, _)| stash.look == Look::Sparks && stash.floor == 0)
+        .filter(|(stash, _)| stash.has_function && stash.look == Look::Sparks && stash.floor == 0)
     {
         let point = crate::stashes::drawn_at(at);
         let (mut own_coloured, mut own_grey) = (Quads::default(), Quads::default());
@@ -360,5 +360,70 @@ mod tests {
             "expected sunk depth shift near {}, got {delta}",
             crate::statics::UNDER_LIQUIDS_BACK
         );
+    }
+
+    #[test]
+    fn text_only_stashes_emit_no_event_sparks() {
+        // `0x62CF12` (#6793): a floor-0 `Look::Sparks` event with `has_function = false` emits
+        // only `Quads::into_mesh`'s 4-vertex zero placeholder, while a functional one emits sparks.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<bevy::render::storage::ShaderBuffer>()
+            .init_resource::<crate::models::Anchors>()
+            .insert_resource(Tables::of_items(&[]))
+            .add_systems(Update, glitters);
+
+        let handles = {
+            let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+            Meshes {
+                untinted: [meshes.add(empty()), meshes.add(empty())],
+                under_liquids: [meshes.add(empty()), meshes.add(empty())],
+            }
+        };
+        let dry_coloured = handles.untinted[0].clone();
+        let dry_grey = handles.untinted[1].clone();
+        app.insert_resource(handles);
+
+        let point = Vec3::new(100.0, 0.0, 100.0);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(point - iso::forward() * iso::DISTANCE),
+        ));
+        app.world_mut().spawn((
+            Stash {
+                cell: (2, 2),
+                floor: 0,
+                has_function: false,
+                text: "SIGN".into(),
+                look: Look::Sparks,
+                boxed: None,
+            },
+            Transform::from_xyz(point.x, 0.0, point.z),
+        ));
+        app.update();
+
+        let placeholder = vec![[0.0; 3]; 4];
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        assert_eq!(positions(meshes, &dry_coloured), placeholder);
+        assert_eq!(positions(meshes, &dry_grey), placeholder);
+
+        app.world_mut().spawn((
+            Stash {
+                cell: (3, 3),
+                floor: 0,
+                has_function: true,
+                text: "GOLD".into(),
+                look: Look::Sparks,
+                boxed: None,
+            },
+            Transform::from_xyz(point.x, 0.0, point.z),
+        ));
+        app.update();
+        let expected_verts =
+            usize::from(GLITTER_SPARKS[usize::from(crate::settings::detail(None))]) * 4;
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        assert_eq!(positions(meshes, &dry_coloured).len(), expected_verts);
+        assert_eq!(positions(meshes, &dry_grey).len(), expected_verts);
     }
 }
