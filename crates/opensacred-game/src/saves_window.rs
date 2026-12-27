@@ -493,6 +493,10 @@ fn spawn(
                     ));
                 }
                 // The scroll bar's track between its arrows, and the arrows.
+                // Not followed (#6889): `cUI_Scrollbar` track and thumb respond to click and drag
+                // (`0x752A60`).
+                // Not followed (#6890): `cUI_Scrollbar` moves ±5 on Page Up/Page Down, to 0 on
+                // Home, and to the last position on End (`0x752A60`).
                 let up_size = ui.size(UP.0);
                 screen.spawn((
                     stretched(
@@ -1191,6 +1195,8 @@ fn save_selected(world: &mut World) {
     let pending_picture = world
         .get_resource::<crate::save_picture::Taken>()
         .is_some_and(crate::save_picture::Taken::pending);
+    // Not followed (#6895): saving hides `UI_WND_SAVEGAME` and writes behind `PAK\SAVEGAME.BMP`
+    // (`0x619BF0`).
     if pending_picture || saves::saving(world) {
         saves::wait_for_picture(world, stem, name);
     } else if let Err(e) = saves::save_in(world, &stem, &name) {

@@ -152,3 +152,99 @@ The claims it bears: docs/re/menus.md, "The main menu's controls".
 - In Underworld mode 6 with bits 14 and 15 unlocked, the same 320 × 504 panel showed `UI_PORTAL_TITLE`, rows 0–6 (row 0 lit yellow under hover at `(512, 205)`, row 1 white, rows 2–6 dim grey), then six empty rows of dark fill above Cancel.
 
 The claims it bears: docs/re/menus.md, "Portal selection (modes 5 and 6)".
+
+## Escape on the main menu asks to quit
+
+**Seen** 2026-11-22 for #3418: Escape on the main menu showed the darkened screen, the dialog's box with a question in white and OK and Cancel under it; Cancel hid it and left the menu as it was, and Escape again asked again.
+
+The claims it bears: docs/re/menus.md, "The main menu".
+
+## The difficulty's list: Import dimmed beneath the box
+
+Import is drawn whole beneath the list, its button and its word dimmed by the box as its blend gives: the word's white (255) shows at 101 and its yellow under the cursor (255, 255, 128) at (101, 101, 61), the button's middle within 3 levels of the blend, while the list's own words stand at their full colour over the box (**seen** 2026-11-30, the pixels measured against the frame with the list closed).
+
+The claims it bears: docs/re/menus.md, "The choice of the hero".
+
+## The difficulty's list: clicks over Import and Back close the list alone
+
+So a click on the row of Silver over Import chooses Silver and does not press Import; a click on Import's foot under the box (the row 682), which presses Import while the list is closed, only closes the list; a click on Back only closes it (**seen** 2026-11-30).
+
+The claims it bears: docs/re/menus.md, "The choice of the hero".
+
+## The menus' water drops and screens
+
+Read 2026-10-26 in the code (#1127) and seen with the driver of #448: 109 drops traced, the frames of the three screens.
+
+The claims it bears: docs/re/menus.md, "The water".
+
+## The menus' sounds and drops over five minutes
+
+Read 2026-10-26 in the code (#1128) and in the original's traces of `playSFX` (`0x693510`) and the drops, about five minutes over the three screens.
+
+The claims it bears: docs/re/menus.md, "The sound".
+
+## The menu over a game at the Seraphim's start
+
+Seen 2026-10-29 with the driver of #448 (#1410: the Seraphim's new game, its window's controls listed by `ui`, the cursor moved over each item) and read in the code where marked.
+
+The claims it bears: docs/re/menus.md, "The menu over a game (Esc)".
+
+## The busy dialog at the Seraphim's smith of 50,44
+
+Read 2026-11-01 (#1687), **confirmed** by code unless marked otherwise, and **seen** with the driver of #448 at the Seraphim's smith of 50,44.
+
+The claims it bears: docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)".
+
+## The pause dialog on P
+
+**Seen**: P shows the screen darkened, the box and frame of the quit's question, the line in white about the row 367 and an OK alone under it, centred at x 512 about the row 440; Esc does nothing under it; the OK and P again go on.
+
+The claims it bears: docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)".
+
+## The saves' window from the main menu and in a game
+
+Read 2026-11-04 for #1990 in the code (**confirmed** unless marked) and seen with the driver of #448: the main menu's Load Game, the menu over a game's Save Game and the key S, saves made, overwritten, loaded and erased through it (docs/re/saves.md for the files and the picture).
+
+The claims it bears: docs/re/menus.md, "The saves' window (`UI_WND_SAVEGAME`)".
+
+## The saves' list skips GAME00.PAK
+
+**Seen**: with `GAME00.PAK` (the quick save) and `GAME01.PAK` to `GAME46.PAK` in `save/`, the row 13 of the list counted from 0 loaded the slot 14 and the row 12 the slot 13.
+
+The claims it bears: docs/re/menus.md, "The saves' window (`UI_WND_SAVEGAME`)".
+
+## The options window opened from the main menu
+
+Read 2026-11-08 for #1096 in the code, with a frame of the running original's window (opened from the main menu) to check places by sight.
+
+The claims it bears: docs/re/menus.md, "The options window (`UI_WND_OPTIONS`, `cUI_Options`)".
+
+## Holding the plus button on an options slider
+
+**seen**: a trace of `0x752A60` while "+" was held gave the four sliders a press at each of the frames that the button stayed down, one after the input's own, and a click held for one frame moved the volume two positions, for two frames three;
+
+The claims it bears: docs/re/menus.md, "How the controls work".
+
+## Options OK and Cancel button words measured on a frame
+
+**Measured** 2026-11-29 (#3987): the frame's top line on the row 646 and its foot's lines on 671 and 673; the words' capitals from the row 654 (an antialiased row, the first full one 655) and their feet on 667, Cancel over the columns 626 to 675 and OK over 839 to 864, each centred on its button within half a pixel.
+
+The claims it bears: docs/re/menus.md, "The panels, the background and the buttons' looks".
+
+## The buttons' words measured in the saves' and options windows
+
+Read 2026-11-29 for #3987 in the code (**confirmed**) and measured on the original's frames at 1,024 × 768 under the driver of #448: the main menu's Load Game (the saves' window, its first save selected) and its Options.
+
+The claims it bears: docs/re/menus.md, "The buttons' words (`cUI_Button2`)".
+
+## The saves' window buttons' words measured on a frame
+
+**Measured**: Load (y 288) its `d` from the row 294, its `L` from 295, its `o` and `a` from 300, its feet on 308; Delete (416) its `D` and `l` from 423, its lower case from 428, its feet on 436; Back (672) its `k` from 678, its `B` from 679, its lower case from 684, its feet on 692.
+
+The claims it bears: docs/re/menus.md, "The buttons' words (`cUI_Button2`)".
+
+## Statue power-up kneel with PICKUPANIM off
+
+**Seen** 2026-11-22 for #3418: with `PICKUPANIM` turned off by the options window's tick and OK, the Seraphim's statue's dialogue `Powerup0` and its link `statue_ok` pressed played her slot 172 at once, its blend 0.25, once, at the rate 2.772, under the power-up's glow.
+
+The claims it bears: docs/re/menus.md, "What the settings change in play".

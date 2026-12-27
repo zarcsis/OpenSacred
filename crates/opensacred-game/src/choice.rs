@@ -346,7 +346,8 @@ struct Introduction {
     spoken: bool,
 }
 
-/// How long the cursor rests on a figure before it speaks, in seconds (`0x70C710`).
+/// How long the cursor rests on a figure before it speaks, in seconds (`0x70F9CA` inside
+/// `0x70F760`; docs/re/menus.md, "The sound"; docs/re/sound.md, "The hero's comments").
 const RESTS: f32 = 0.5;
 
 /// Each class's introduction, a sound id: `SOUND_FX_1060` to `1065`, `SOUND_FX_STARTUP_DEMON`
@@ -625,12 +626,14 @@ const LIST_SHADE: Color =
     Color::linear_rgba(31.0 / 255.0, 31.0 / 255.0, 31.0 / 255.0, 175.0 / 255.0);
 /// A difficulty of the list under the cursor: pure yellow, in the frame's values.
 const LIST_LIT: Color = Color::linear_rgb(1.0, 1.0, 0.0);
-/// Where a description stands: its lines from the column 317 to 706, its first line's letters'
-/// foot on the row 580, in the panel's box of 150 rows from the row 562.
+/// Where a description's Bevy node stands inside the original's `390 × 150` box at `(316, 562)`:
+/// columns 317 to 706, top shifted to `580 − FOOT_ROW` so the first line's baseline aligns with
+/// row 580 (docs/decisions/interface.md, "Texts placed by Bevy's layout").
 const DESCRIPTION: Rect = Rect::from_corners(Vec2::new(317.0, 565.0), Vec2::new(706.0, 712.0));
-/// The panel's font, as the original makes it: 17 pixels to the em, a line every 20 pixels, a
-/// letter's foot 15 rows under its line's top, and its letters a pixel further apart than the
-/// font's advances (docs/re/menus.md).
+/// The panel's font in Bevy's layout: 17 pixels to the em, a line every 20 pixels, baseline 15
+/// rows under Bevy's line top (where the original's font 1 stands 18 rows below the rectangle top
+/// at `0x64E1D0`; docs/re/menus.md, "The buttons' words (`cUI_Button2`)";
+/// docs/decisions/interface.md, "Texts placed by Bevy's layout"), and 1 px extra letter spacing.
 const TEXT_SIZE: f32 = 17.0;
 const LINE: f32 = 20.0;
 const FOOT_ROW: f32 = 15.0;
@@ -1844,7 +1847,8 @@ fn lettering(font: &Handle<Font>) -> (TextFont, LineHeight, LetterSpacing) {
 }
 
 /// A button: its pieces about its middle `rect`, its word centred over the middle with its foot
-/// on the row `foot`, greyed out where `greyed`, and what a click on it does.
+/// on the row `foot` (docs/decisions/interface.md, "Texts placed by Bevy's layout"), greyed out
+/// where `greyed`, and what a click on it does.
 fn button(
     parent: &mut ChildSpawnerCommands,
     atlases: &Atlases,
@@ -2198,6 +2202,8 @@ fn controls(
         export_controls(picture, atlases, (words, font));
         return;
     }
+    // Not followed (#6888): network choice modes 2–4 (`UI_BTN_HARDCORE`, `UI_CHAR_RENAME`,
+    // `0x70D2A9`–`0x70D391`) wait for M9.
     let ancaria = matches!(kind, Kind::Classes { .. });
     if !ancaria {
         name(picture, atlases, font, false);
@@ -2371,7 +2377,7 @@ fn leave_export(export: &mut NextState<Exporting>) {
 }
 
 /// Esc on Underworld or Import choice dismisses an open confirmation dialog ([`Question`])
-/// instead of leaving the screen (`0x70EE60`; docs/re/underworld.md, "Import and Delete").
+/// instead of leaving the screen (pending `#6893`).
 fn question_keys(
     mut commands: Commands,
     mut keys: crate::controls::KeysMut,

@@ -43,7 +43,6 @@ address crates/opensacred-game/src/foe_panel.rs 4
 address crates/opensacred-game/src/followers.rs 2
 address crates/opensacred-game/src/forge.rs 2
 address crates/opensacred-game/src/glad_sights.rs 1
-address crates/opensacred-game/src/glitter.rs 1
 address crates/opensacred-game/src/hover.rs 1
 address crates/opensacred-game/src/icebergs.rs 1
 address crates/opensacred-game/src/icons.rs 3
@@ -221,7 +220,6 @@ phrasing docs/re/blacksmith.md 19
 phrasing docs/re/cursor.md 37
 phrasing docs/re/liquids.md 6
 phrasing docs/re/maps.md 31
-phrasing docs/re/menus.md 39
 phrasing docs/re/movies.md 1
 phrasing docs/re/objects.md 12
 phrasing docs/re/traces.md 4
@@ -344,7 +342,7 @@ line docs/re/horses.md 9
 line docs/re/items.md 37
 line docs/re/liquids.md 1
 line docs/re/maps.md 33
-line docs/re/menus.md 35
+line docs/re/menus.md 23
 line docs/re/movies.md 1
 line docs/re/objects.md 7
 line docs/re/questbook.md 7
@@ -364,7 +362,7 @@ seen docs/re/effects.md 27
 seen docs/re/equipment.md 2
 seen docs/re/items.md 8
 seen docs/re/maps.md 22
-seen docs/re/menus.md 35
+seen docs/re/menus.md 24
 seen docs/re/movement.md 4
 seen docs/re/objects.md 2
 seen docs/re/questbook.md 5
