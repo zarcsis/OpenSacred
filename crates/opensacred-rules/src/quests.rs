@@ -1686,11 +1686,36 @@ pub struct Scripts {
     /// The places that the maps' lens draws (`SetMapIcon` of a kind, #2932).
     #[serde(default)]
     pub map_places: MapPlaces,
+    /// Container-fill balance weights initialized at `0x4614CB` and updated by `BalanceSpawnItem`
+    /// (107, `0x475EBE`; docs/re/containers.md, "The contents (`FillChest`)").
+    #[serde(default)]
+    pub spawn_item: SpawnItem,
     /// The hero's quest bits, which `HeroQBit` sets and clears and the `IF`s' tags `0x9B` and
     /// `0x9C` test at [`Self::difficulty`]: its character's, which carries them from game to game
     /// and keeps them in a save, not the scripts'.
     #[serde(skip)]
     pub quest_bits: QuestBits,
+}
+
+/// Live `BalanceSpawnItem` (107, `0x475EBE`) weights, defaulting to `0x4614CB`'s
+/// [`crate::containers::DEFAULT_SPAWN_ITEM`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpawnItem(pub [i64; 8]);
+
+impl Default for SpawnItem {
+    fn default() -> Self {
+        Self(crate::containers::DEFAULT_SPAWN_ITEM)
+    }
+}
+
+impl SpawnItem {
+    /// Updates the eight balance weights in order from `BalanceSpawnItem`'s `0x0B` operands
+    /// (`0x475EBE`).
+    pub fn set(&mut self, values: &[i32]) {
+        for (slot, &value) in self.0.iter_mut().zip(values) {
+            *slot = i64::from(value);
+        }
+    }
 }
 
 /// The hero's quest bits (the statistics' `+0x5724`; docs/re/saves.md, "The hero's quest bits"):

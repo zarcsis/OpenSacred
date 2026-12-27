@@ -12,14 +12,11 @@ use crate::drops::{self, Catalogue, Hero, Kind, Wanted, between};
 use crate::fight;
 use crate::spawning::{Dice, SpawnValues};
 
-// Not followed (#6797): BalanceSpawnItem (107, 0x475EBE) is not read from the scripts; SPAWN_ITEM
-// hardcodes the 20-tree values instead of starting from 0x4614CB's default
-// [25, 45, 30, 10, 50, 50, 50, 50] and applying script updates.
-/// `BalanceSpawnItem` (107), as the start script of every tree gives it (`0x475EBE`; the
+/// Default `BalanceSpawnItem` (107, `0x4614CB`, updated at runtime by `0x475EBE`; the
 /// interpreter's `+0x7684` to `+0x76A0`): the share in 101 that gives nothing, the share below
 /// which the run makes no more items, the gold's per cent of the value, the share that raises an
 /// item's level, and the shares of the weapons, the armour, the runes and the jewels.
-pub const SPAWN_ITEM: [i64; 8] = [15, 82, 20, 1, 40, 40, 1, 1];
+pub const DEFAULT_SPAWN_ITEM: [i64; 8] = [25, 45, 30, 10, 50, 50, 50, 50];
 
 /// The categories of the run's armour and jewels (`0x4A08D7`…, `0x4A0945`…), and the weapons'
 /// and the runes'.
@@ -76,9 +73,9 @@ pub enum Content {
 /// its sector's highest ([`fight::Rules::gold_level`]); the levels of the container's sector, none
 /// for a sector without them, and the rules that raise them by the difficulty
 /// ([`fight::Rules::contained_level`]); the opener's bonus of the survival counter and the luck
-/// ([`drops::Rules::opener_bonus`]); the drops' rules; whether the container raises a creature,
-/// whether an icon lies in the world, and the count of the class's runes given
-/// (`drops::Rules::rune_range`).
+/// ([`drops::Rules::opener_bonus`]); the drops' rules; the live `BalanceSpawnItem` weights
+/// ([`DEFAULT_SPAWN_ITEM`]); whether the container raises a creature, whether an icon lies in the
+/// world, and the count of the class's runes given (`drops::Rules::rune_range`).
 pub struct Opening<'a> {
     pub hero: &'a Hero,
     pub gold_level: u32,
@@ -86,6 +83,7 @@ pub struct Opening<'a> {
     pub levels: &'a fight::Rules,
     pub bonus: Option<u32>,
     pub rules: &'a drops::Rules,
+    pub spawn_item: [i64; 8],
     pub raises: bool,
     pub icon_in_world: bool,
     pub given: &'a mut u32,
@@ -140,7 +138,7 @@ pub fn seed(hero: (u32, u32, u64), container: (i32, i32, u32)) -> u64 {
 /// What one `FillChest` of `fill` puts in its container (`0x4A02A0`), in order, using `global`
 /// for the pre-seed `0x02` rune check (`0x4A03AF`–`0x4A05E0`) and chest-seeded `rolls` for
 /// everything after `0x4A0705`: a value `v + R(0, ⌊v/10⌋ + 1)`, or without a value, books or type
-/// the hero's level times 800; for a value above 0, nothing in [`SPAWN_ITEM`]`[0] + 1` cases of
+/// the hero's level times 800; for a value above 0, nothing in `opening.spawn_item[0] + 1` cases of
 /// 101 (a creature raised by a raising container), else the run of items (each made via `make`
 /// with `rolls` and deducting its made `+0x08` worth from `value`, `0x4A08BE`) and its gold; then
 /// the books; then the resolved `0x02` type, where there is no value and it names no container;
@@ -168,7 +166,7 @@ pub fn fill<T, R: Dice>(
         None => 0,
     };
     if value > 0 {
-        if between(0, 100, rolls) <= SPAWN_ITEM[0] {
+        if between(0, 100, rolls) <= opening.spawn_item[0] {
             if opening.raises
                 && let Some((built, _)) = make(Content::Creature(raised(rolls)), rolls)
             {
@@ -270,8 +268,9 @@ fn raised(dice: &mut impl Dice) -> u32 {
 }
 
 /// The run of items and its gold (`0x4A08BE`): while `R(0, 100)` is at least
-/// [`SPAWN_ITEM`]`[1]`, an item of a category rolled anew until a type of it is found at the hero's
-/// level, 1 or 2 above in a case of 101, made by the item maker ([`Opening::made`]), of the key 15
+/// `opening.spawn_item[1]`, an item of a category rolled anew until a type of it is found at the
+/// hero's level, 1 or 2 above in `opening.spawn_item[3]` cases of 101, made by the item maker
+/// ([`Opening::made`]), of the key 15
 /// where `forced`, its made `+0x08` worth (`0x4A08BE`) off the value, the run ending without gold
 /// at a value of 0 or less; at the run's end the gold. The type stays as it is chosen: the switch
 /// to the hero's class's variant (`0x43CA20`) gives a hero's type, below 32, none.
@@ -291,26 +290,27 @@ fn run<T, R: Dice>(
     // `0x4A061B`/`0x4A08BE` initializes `[ESP + 0x13]` once before the loop and assigns it in
     // `WEAPONS` and `ARMOUR` alone, carrying its value over into `RUNES` and `JEWELS`.
     let mut loose = false;
-    while between(0, 100, dice) >= SPAWN_ITEM[1] {
+    let spawn = opening.spawn_item;
+    while between(0, 100, dice) >= spawn[1] {
         let item = loop {
             let category = loop {
-                if between(0, 100, dice) < SPAWN_ITEM[4] {
+                if between(0, 100, dice) < spawn[4] {
                     loose = dice.below(3) != 0;
                     break WEAPONS;
                 }
-                if between(0, 100, dice) < SPAWN_ITEM[5] {
+                if between(0, 100, dice) < spawn[5] {
                     let category = ARMOUR[pick(ARMOUR.len(), dice)];
                     loose = dice.below(3) != 0;
                     break category;
                 }
-                if between(0, 100, dice) < SPAWN_ITEM[6] {
+                if between(0, 100, dice) < spawn[6] {
                     break RUNES;
                 }
-                if between(0, 100, dice) < SPAWN_ITEM[7] {
+                if between(0, 100, dice) < spawn[7] {
                     break JEWELS[pick(JEWELS.len(), dice)];
                 }
             };
-            let level = if between(0, 100, dice) < SPAWN_ITEM[3] {
+            let level = if between(0, 100, dice) < spawn[3] {
                 hero.level + dice.below(2) + 1
             } else {
                 hero.level
@@ -413,12 +413,19 @@ fn pick(len: usize, dice: &mut impl Dice) -> usize {
 mod tests {
     use super::*;
 
-    /// Dice that give the numbers of `rolls` in turn, 0 after them.
+    /// Dice that give the numbers of `rolls` in turn, 0 after them (panicking if an infinite loop
+    /// pulls more than 512 trailing zeros so mutation tests fail fast instead of timing out).
     struct Rolls(Vec<u32>);
 
     impl Dice for Rolls {
         fn below(&mut self, n: u32) -> u32 {
+            const EXHAUSTED: u32 = 0xDEAD_BEEF;
             if self.0.is_empty() {
+                self.0.push(EXHAUSTED);
+                0
+            } else if self.0[0] == EXHAUSTED {
+                assert!(self.0.len() < 512, "Rolls exhausted in infinite loop");
+                self.0.push(EXHAUSTED);
                 0
             } else {
                 self.0.remove(0).min(n.saturating_sub(1))
@@ -455,6 +462,7 @@ mod tests {
             levels,
             bonus: Some(0),
             rules,
+            spawn_item: [15, 82, 20, 1, 40, 40, 1, 1],
             raises,
             icon_in_world: false,
             given,
@@ -928,5 +936,165 @@ mod tests {
     fn the_shrines_and_the_graves_raise_where_a_value_gives_nothing() {
         assert!(Opening::raising(5216));
         assert!(!Opening::raising(5201));
+    }
+
+    #[test]
+    fn default_spawn_item_matches_engine_init_and_live_weights_govern_fill() {
+        assert_eq!(DEFAULT_SPAWN_ITEM, [25, 45, 30, 10, 50, 50, 50, 50]);
+
+        let (rules, levels) = (drops::Rules::default(), levels());
+        let hero = hero(10);
+        let catalogue = Catalogue::any_class(&[
+            (2149, WEAPONS),
+            (3005, ARMOUR[0]),
+            (5394, RUNES),
+            (4001, JEWELS[0]),
+        ]);
+
+        // Raising `spawn_item[0]` to 25 makes roll 20 yield nothing (whereas 15 would proceed).
+        let mut given = 0;
+        let mut op = Opening {
+            spawn_item: DEFAULT_SPAWN_ITEM,
+            ..opening(&hero, (&rules, &levels), false, &mut given)
+        };
+        let empty = fill_plain(
+            &Fill {
+                value: Some(500),
+                ..Fill::default()
+            },
+            &mut op,
+            &catalogue,
+            |_| 100,
+            &mut Rolls(vec![0, 20]),
+            &mut Rolls(vec![]),
+        );
+        assert!(empty.is_empty());
+
+        // `spawn_item[1] = 101` ends the item loop immediately and falls through to gold.
+        let mut given = 0;
+        let mut stop_now = Opening {
+            spawn_item: [0, 101, 20, 0, 50, 50, 50, 50],
+            icon_in_world: true,
+            ..opening(&hero, (&rules, &levels), false, &mut given)
+        };
+        let gold_only = fill_plain(
+            &Fill {
+                value: Some(500),
+                ..Fill::default()
+            },
+            &mut stop_now,
+            &catalogue,
+            |_| 100,
+            &mut Rolls(vec![0, 1, 100, 0]),
+            &mut Rolls(vec![]),
+        );
+        assert_eq!(gold_only.len(), 1);
+        assert!(matches!(gold_only[0], Content::Gold { .. }));
+
+        // Each category slot `[4..=7]` (`WEAPONS`, `ARMOUR`, `RUNES`, `JEWELS`) can be enabled
+        // individually via `opening.spawn_item`.
+        for (weights, rolls, expected) in [
+            (
+                [0, 0, 20, 0, 1, 0, 0, 0],
+                vec![0, 1, 0, 0, 0, 0, 0, 2, 0, 0],
+                2149_u32,
+            ),
+            (
+                [0, 0, 20, 0, 0, 1, 0, 0],
+                vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0],
+                3005_u32,
+            ),
+            (
+                [0, 0, 20, 0, 0, 0, 1, 0],
+                vec![0, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0],
+                5394_u32,
+            ),
+            (
+                [0, 0, 20, 0, 0, 0, 0, 1],
+                vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0],
+                4001_u32,
+            ),
+        ] {
+            let mut given = 0;
+            let mut op = Opening {
+                spawn_item: weights,
+                icon_in_world: true,
+                ..opening(&hero, (&rules, &levels), false, &mut given)
+            };
+            let got = fill_plain(
+                &Fill {
+                    value: Some(100),
+                    ..Fill::default()
+                },
+                &mut op,
+                &catalogue,
+                |_| 200,
+                &mut Rolls(rolls),
+                &mut Rolls(vec![]),
+            );
+            assert!(
+                matches!(got.as_slice(), [Content::Item { item, .. }] if *item == expected),
+                "weights {weights:?} yielded {got:?}"
+            );
+        }
+
+        // Boundary test for `spawn_item[7]` (`JEWELS`, `<` vs `<=` and `>`): with `WEAPONS = 10`
+        // and `JEWELS = 20`, roll 19 (< 20) takes `JEWELS` (4001), whereas roll 20 (not < 20)
+        // wraps to the next pass where roll 0 (< 10) takes `WEAPONS` (2149).
+        for (jewel_roll, expected) in [(19_u32, 4001_u32), (20_u32, 2149_u32)] {
+            let mut given = 0;
+            let mut op = Opening {
+                spawn_item: [0, 0, 20, 0, 10, 0, 0, 20],
+                icon_in_world: true,
+                ..opening(&hero, (&rules, &levels), false, &mut given)
+            };
+            let got = fill_plain(
+                &Fill {
+                    value: Some(100),
+                    ..Fill::default()
+                },
+                &mut op,
+                &catalogue,
+                |_| 200,
+                // Pass 1: value=0, empty=1, run=0, W=50, A=50, R=50, J=jewel_roll.
+                // If J matches: jewel_pick=0, level_roll=0, choose=0, icon=2, made=0,0.
+                // If J misses (pass 2): W=0 (<10), loose=0, level_roll=0, choose=0, icon=2, made=0,0.
+                &mut Rolls(vec![0, 1, 0, 50, 50, 50, jewel_roll, 0, 0, 0, 2, 0, 0]),
+                &mut Rolls(vec![]),
+            );
+            assert!(
+                matches!(got.as_slice(), [Content::Item { item, .. }] if *item == expected),
+                "jewel_roll {jewel_roll} yielded {got:?}"
+            );
+        }
+
+        // Boundary test for `spawn_item[3]` (level bump `<` vs `==`, `>`, `<=`): when the bump
+        // triggers, `dice.below(2)` consumes the `1` roll before `catalogue.choose` sees `0`
+        // (`2149`); when it does not trigger, `catalogue.choose` sees `1` (`2150`).
+        let two_weapons = Catalogue::any_class(&[(2149, WEAPONS), (2150, WEAPONS)]);
+        let bump_hero = Hero { level: 1, ..hero };
+        for (level_roll, expected) in [(10_u32, 2149_u32), (50_u32, 2150_u32)] {
+            let mut given = 0;
+            let mut bump_op = Opening {
+                spawn_item: [0, 0, 20, 50, 100, 0, 0, 0],
+                icon_in_world: true,
+                ..opening(&bump_hero, (&rules, &levels), false, &mut given)
+            };
+            let got = fill_plain(
+                &Fill {
+                    value: Some(100),
+                    ..Fill::default()
+                },
+                &mut bump_op,
+                &two_weapons,
+                |_| 200,
+                &mut Rolls(vec![0, 1, 0, 0, 0, level_roll, 1, 0, 2, 0, 0]),
+                &mut Rolls(vec![]),
+            );
+            assert!(
+                matches!(got.as_slice(), [Content::Item { item, .. }] if *item == expected),
+                "level_roll {level_roll} yielded {got:?}"
+            );
+        }
     }
 }

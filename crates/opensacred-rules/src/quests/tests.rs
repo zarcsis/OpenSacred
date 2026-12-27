@@ -1420,3 +1420,25 @@ fn quest_zero_is_neither_a_main_nor_a_trackable_side_quest() {
     );
     assert!(!quests.take_fresh());
 }
+
+#[test]
+fn spawn_item_defaults_updates_and_round_trips() {
+    let mut scripts = Scripts::default();
+    assert_eq!(scripts.spawn_item.0, crate::containers::DEFAULT_SPAWN_ITEM);
+    assert_eq!(scripts.spawn_item.0, [25, 45, 30, 10, 50, 50, 50, 50]);
+
+    // Prefix update leaves trailing entries intact; full 8-value update replaces all 8.
+    scripts.spawn_item.set(&[15, 82, 20]);
+    assert_eq!(scripts.spawn_item.0, [15, 82, 20, 10, 50, 50, 50, 50]);
+    scripts.spawn_item.set(&[15, 82, 20, 1, 40, 40, 1, 1, 999]);
+    assert_eq!(scripts.spawn_item.0, [15, 82, 20, 1, 40, 40, 1, 1]);
+
+    // Serde round-trip preserves updated weights and defaults older saves lacking `spawn_item`.
+    let text = serde_json::to_string(&scripts).unwrap();
+    let decoded: Scripts = serde_json::from_str(&text).unwrap();
+    assert_eq!(decoded.spawn_item.0, [15, 82, 20, 1, 40, 40, 1, 1]);
+    let mut map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&text).unwrap();
+    map.remove("spawn_item");
+    let legacy: Scripts = serde_json::from_value(serde_json::Value::Object(map)).unwrap();
+    assert_eq!(legacy.spawn_item.0, crate::containers::DEFAULT_SPAWN_ITEM);
+}

@@ -3877,3 +3877,27 @@ fn make_hiding_place_accepts_1d_1e_slots_and_var_fallback_count() {
     assert_eq!(live.state.stashes.0[0].text, "label_one");
     assert_eq!(live.state.stashes.0[1].text, "label_two");
 }
+
+#[test]
+fn balance_spawn_item_updates_live_weights_and_survives_save_round_trip() {
+    let mut live = live_of(&[(
+        "balance.luau",
+        "local F = {}\n\
+         F[\"set\"] = function()\n\
+           balance_spawn_item { _0B = { 15, 82, 20, 1, 40, 40, 1, 1 } }\n\
+           return true\n\
+         end\n\
+         return F",
+    )]);
+    assert_eq!(
+        live.spawn_item(),
+        opensacred_rules::containers::DEFAULT_SPAWN_ITEM
+    );
+    live.run_named("set");
+    assert_eq!(live.spawn_item(), [15, 82, 20, 1, 40, 40, 1, 1]);
+
+    let saved = live.saved();
+    let text = crate::saves::text_of(&saved).expect("serialize Saved");
+    let loaded: Saved = ron::from_str(&text).expect("deserialize Saved");
+    assert_eq!(loaded.state.spawn_item.0, [15, 82, 20, 1, 40, 40, 1, 1]);
+}
