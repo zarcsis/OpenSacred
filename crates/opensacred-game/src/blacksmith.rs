@@ -57,7 +57,8 @@ pub(crate) const WINDOW: Rect = Rect {
     min: Vec2::ZERO,
     max: Vec2::new(640.0, 352.0),
 };
-/// The panel (`UI_STATIC_BG`, from 16 to 28 above the window's bottom) and its tint.
+/// The panel (`UI_STATIC_BG`: `(0, 16)`, width `640`, height `352 − 28 = 324`, `y = 16..340`)
+/// and its tint (`0x6A4F30`).
 const PANEL: Rect = Rect {
     min: Vec2::new(0.0, 16.0),
     max: Vec2::new(640.0, 340.0),
@@ -65,9 +66,10 @@ const PANEL: Rect = Rect {
 const PANEL_TINT: Color = Color::srgba(0.0, 0.0, 0.0, 159.0 / 255.0);
 /// The frame (`0x6A4F30`): ten pieces of the image 34 down the divider, each at its third anchor
 /// right of 502, from 22; twenty along the top at 32 apart, the first 54, the last 55 and the rest
-/// 21, each at its second anchor above 18; twenty of the image 14 along the bottom at 340; and ten
-/// down each side from 20, the image 34 and the last 56 on the left at its third anchor less one,
-/// 34 and the last 57 on the right at its third anchor from the window's right edge.
+/// 21, each at its second anchor above 18; twenty of the image 14 along the bottom at 340 minus
+/// its second anchor (0 in the stock table, so 340); and ten down each side from 20, the image 34
+/// and the last 56 on the left at its third anchor less one, 34 and the last 57 on the right at
+/// its third anchor from the window's right edge.
 const EDGE: u32 = 34;
 const DIVIDER_AT: f32 = 502.0;
 const DIVIDER_FROM: f32 = 22.0;

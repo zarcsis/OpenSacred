@@ -158,7 +158,6 @@ address crates/opensacred-rules/src/quests.rs 10
 address crates/opensacred-rules/src/rewards.rs 8
 address crates/opensacred-rules/src/script_traps.rs 14
 address crates/opensacred-rules/src/set_bonuses.rs 4
-address crates/opensacred-rules/src/smith.rs 2
 address crates/opensacred-rules/src/spawning.rs 3
 address crates/opensacred-rules/src/spells.rs 2
 address crates/opensacred-rules/src/spells/dwarf.rs 3
