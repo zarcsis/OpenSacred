@@ -373,7 +373,8 @@ pub(super) fn turn_trigger(
 }
 
 /// Opens the trigger `name` of a container as it opens (`0x44BCD0`, #1380): its cells, if it has
-/// any (a dwarves' chest's `chestTrigger`), freed.
+/// any, freed; `containers::open` skips the shared `chestTrigger` so barrel and chest cells stay
+/// solid (docs/decisions/items.md, "Containers emptied by their placements").
 pub(crate) fn open_container_trigger(npcs: &mut Npcs, heights: &mut Heights, name: &str) {
     open_trigger(npcs, heights, name, true);
 }

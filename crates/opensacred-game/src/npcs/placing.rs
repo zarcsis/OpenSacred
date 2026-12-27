@@ -758,7 +758,8 @@ pub(super) fn place_index(
     {
         commands.entity(entity).insert(Swing::placed_open());
     }
-    // A container, emptied for good once opened (#1380).
+    // A container, emptied for good once opened (#1380; docs/decisions/items.md, "Containers
+    // emptied by their placements").
     if let Some(function) = &placement.container {
         commands
             .entity(entity)

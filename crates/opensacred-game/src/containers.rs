@@ -40,6 +40,11 @@ use crate::terrain::Heights;
 
 /// The town stash, which opens its window rather than throwing what it holds (`0x428760`).
 const STASH: u32 = 5200;
+/// Lower-cased shared trigger carried by the nine dwarves' chests (type 5195) and all barrel and
+/// chest `TriggerPatch` cells (docs/re/containers.md, "The triggers and the locks"). Skipped by
+/// [`open`] so barrel and chest cells stay solid across the world (docs/decisions/items.md,
+/// "Containers emptied by their placements").
+const SHARED_CHEST_TRIGGER: &str = "chesttrigger";
 
 /// A container: its type, by which it sounds, its model, its clips of opening (`*_ACTIVATE`) and
 /// of closing (`*_DEACTIVATE`) and its animation player once it has them, its `Take:` function
@@ -214,8 +219,11 @@ fn walks_to(hero: Vec3, container: Vec3) -> bool {
 /// The hero that stands, once its way to a container it was sent to ends: on a layer that does not
 /// meet the container's (`0x53BD9D`, `opensacred_rules::minds::meets`) it stops and gives up;
 /// within 300 of the container's logical position (`npcs::Object`), with a straight way to it
-/// ([`opens_from`]), it turns to face it (`0x44DD90`) and opens it, else it gives up. The opening
-/// plays the container's clip and its sound, opens its own trigger, runs its `Take:` function
+/// ([`opens_from`]), it turns to face it (`0x44DD90`) and opens it, else it gives up. A container
+/// whose trigger is barred and closed (`0x8000`) refuses opening without running `Take:`, and
+/// opening skips the shared [`SHARED_CHEST_TRIGGER`] so barrel and chest cells stay solid
+/// (docs/decisions/items.md, "Containers emptied by their placements"). The opening plays the
+/// container's clip and its sound, opens its own trigger, runs its `Take:` function
 /// (`scripts::run_function`) and the function's `FillChest`s, which fill the container and throw
 /// what it holds to the hero ([`fill`], #1381), and empties it; a town stash shows its window
 /// instead, emptied while the window shows.
@@ -294,6 +302,15 @@ fn open(
         if !container.opens() || !opens_from(transform.translation, at.at, walkable) {
             continue;
         }
+        // A barred closed container (`0x8000`) refuses opening without playing a clip/sound or
+        // running `Take:` (docs/decisions/items.md, "Containers emptied by their placements").
+        if container
+            .trigger
+            .as_deref()
+            .is_some_and(|trigger| npcs.trigger_barred_closed(trigger))
+        {
+            continue;
+        }
         // Turn the hero to face the container on opening (`0x44DD90`).
         let toward = (at.at - transform.translation).with_y(0.0);
         if toward.length_squared() > f32::EPSILON {
@@ -320,7 +337,11 @@ fn open(
                 rate: (0.45, sfx::Roll::Tenths),
             });
         }
-        if let Some(trigger) = &container.trigger {
+        if let Some(trigger) = container
+            .trigger
+            .as_deref()
+            .filter(|trigger| *trigger != SHARED_CHEST_TRIGGER)
+        {
             crate::npcs::open_container_trigger(&mut npcs, &mut heights, trigger);
         }
         if container.kind == STASH {
@@ -1651,5 +1672,231 @@ mod tests {
             .collect();
         assert_eq!(outside_thrown.len(), 1);
         assert!((outside_thrown[0].xz() - pos_b.xz()).length() < 1.0);
+    }
+
+    #[test]
+    fn shared_chest_trigger_stays_closed_and_barred_closed_container_refuses_opening() {
+        let mut app = App::new();
+        let mut npcs = Npcs::bare(&[]);
+        npcs.set_trigger_for_test("chesttrigger", vec![(6, 0, 0)], false, false);
+        npcs.set_trigger_for_test("own_trigger", vec![(7, 0, 0)], false, false);
+        npcs.set_trigger_for_test("barred_closed", vec![], false, true);
+        npcs.set_trigger_for_test("barred_open", vec![], true, true);
+
+        let mut heights = Heights::row(&[0x40; 8]);
+        heights.occupy((6, 0), None);
+        heights.occupy((7, 0), None);
+
+        let live = crate::scripts::live_of(&[(
+            "containers.luau",
+            "local F = {}\n\
+             F[\"take_barred\"] = function()\n\
+               set_var { _01 = \"barred_ran\", _0B = 1 }\n\
+               return true\n\
+             end\n\
+             F[\"take_open\"] = function()\n\
+               set_var { _01 = \"open_ran\", _0B = 1 }\n\
+               return true\n\
+             end\n\
+             return F",
+        )]);
+        app.insert_resource(npcs)
+            .insert_resource(heights)
+            .insert_resource(hero::GameSpeed(1.0))
+            .init_resource::<crate::town_stash::Opened>()
+            .init_resource::<Shown>()
+            .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                0, 0, 0,
+            )))
+            .init_resource::<crate::scripts::Infos>()
+            .init_resource::<crate::scripts::Popups>()
+            .init_resource::<crate::scripts::ObjStates>()
+            .init_resource::<crate::scripts::BuildingStates>()
+            .init_resource::<crate::scripts::Healths>()
+            .init_resource::<crate::scripts::WorldRecords>()
+            .add_message::<sfx::Play>()
+            .insert_non_send(live)
+            .add_systems(Update, open);
+
+        let hero_pos = crate::iso::ground(1.5, 0.5);
+        let chest_pos = crate::iso::ground(2.5, 0.5);
+        let dwarf_1 = app
+            .world_mut()
+            .spawn((
+                Object {
+                    at: chest_pos,
+                    level: None,
+                },
+                Container::new(
+                    5195,
+                    Handle::default(),
+                    (None, Some("chesttrigger".to_owned())),
+                    10,
+                    false,
+                ),
+            ))
+            .id();
+        let dwarf_2 = app
+            .world_mut()
+            .spawn((
+                Object {
+                    at: chest_pos,
+                    level: None,
+                },
+                Container::new(
+                    5195,
+                    Handle::default(),
+                    (None, Some("chesttrigger".to_owned())),
+                    11,
+                    false,
+                ),
+            ))
+            .id();
+        let own = app
+            .world_mut()
+            .spawn((
+                Object {
+                    at: chest_pos,
+                    level: None,
+                },
+                Container::new(
+                    5201,
+                    Handle::default(),
+                    (None, Some("own_trigger".to_owned())),
+                    12,
+                    false,
+                ),
+            ))
+            .id();
+        let barred_closed = app
+            .world_mut()
+            .spawn((
+                Object {
+                    at: chest_pos,
+                    level: None,
+                },
+                Container::new(
+                    5201,
+                    Handle::default(),
+                    (
+                        Some("take_barred".to_owned()),
+                        Some("barred_closed".to_owned()),
+                    ),
+                    13,
+                    false,
+                ),
+            ))
+            .id();
+        let barred_open = app
+            .world_mut()
+            .spawn((
+                Object {
+                    at: chest_pos,
+                    level: None,
+                },
+                Container::new(
+                    5201,
+                    Handle::default(),
+                    (Some("take_open".to_owned()), Some("barred_open".to_owned())),
+                    14,
+                    false,
+                ),
+            ))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(hero_pos), Body::standing()))
+            .id();
+
+        // 1. Two dwarves' chests sharing `chesttrigger` both empty cleanly without opening
+        // `chesttrigger` or freeing its `TriggerPatch` barrel cell `(6, 0)`.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Opens(dwarf_1, true, 0));
+        app.update();
+        assert!(app.world().get::<Container>(dwarf_1).unwrap().emptied);
+        assert!(
+            !app.world()
+                .resource::<Npcs>()
+                .trigger_open_for_test("chesttrigger")
+        );
+        assert!(
+            !app.world().resource::<Heights>().walkable_on((6, 0), None),
+            "chesttrigger barrel cell must remain solid"
+        );
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Opens(dwarf_2, true, 0));
+        app.update();
+        assert!(app.world().get::<Container>(dwarf_2).unwrap().emptied);
+        assert!(
+            !app.world()
+                .resource::<Npcs>()
+                .trigger_open_for_test("chesttrigger")
+        );
+
+        // 2. A container with its own dedicated trigger opens it and frees its cell `(7, 0)`.
+        app.world_mut().entity_mut(hero).insert(Opens(own, true, 0));
+        app.update();
+        assert!(app.world().get::<Container>(own).unwrap().emptied);
+        assert!(
+            app.world()
+                .resource::<Npcs>()
+                .trigger_open_for_test("own_trigger")
+        );
+        assert!(app.world().resource::<Heights>().walkable_on((7, 0), None));
+
+        // 3. A barred closed (`0x8000`) container refuses opening: no sound, no `Take:`, not emptied.
+        app.world_mut()
+            .resource_mut::<Messages<sfx::Play>>()
+            .clear();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Opens(barred_closed, true, 0));
+        app.update();
+        assert!(!app.world().get::<Container>(barred_closed).unwrap().emptied);
+        assert!(!app.world().resource::<Npcs>().emptied.contains(&13));
+        assert!(app.world().resource::<Messages<sfx::Play>>().is_empty());
+        assert_eq!(
+            app.world()
+                .non_send::<crate::scripts::Live>()
+                .variable("barred_ran"),
+            0
+        );
+
+        // 4. Once unbarred, the same container opens cleanly, plays sound, and runs `Take:` once.
+        app.world_mut().resource_mut::<Npcs>().set_trigger_for_test(
+            "barred_closed",
+            vec![],
+            false,
+            false,
+        );
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Opens(barred_closed, true, 0));
+        app.update();
+        assert!(app.world().get::<Container>(barred_closed).unwrap().emptied);
+        assert!(app.world().resource::<Npcs>().emptied.contains(&13));
+        assert!(!app.world().resource::<Messages<sfx::Play>>().is_empty());
+        assert_eq!(
+            app.world()
+                .non_send::<crate::scripts::Live>()
+                .variable("barred_ran"),
+            1
+        );
+
+        // 5. A barred open (`0x8001`) container still opens, runs `Take:`, and empties once.
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Opens(barred_open, true, 0));
+        app.update();
+        assert!(app.world().get::<Container>(barred_open).unwrap().emptied);
+        assert!(app.world().resource::<Npcs>().emptied.contains(&14));
+        assert_eq!(
+            app.world()
+                .non_send::<crate::scripts::Live>()
+                .variable("open_ran"),
+            1
+        );
     }
 }
