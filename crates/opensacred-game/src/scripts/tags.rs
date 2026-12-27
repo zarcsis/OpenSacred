@@ -310,8 +310,9 @@ impl Tags<'_> {
                 return Handled::Answer(false);
             }
             if key == "_52" {
+                let hero = hero_type(tree);
                 match operand {
-                    Operand::Text(name) if name.eq_ignore_ascii_case(tree) => continue,
+                    Operand::Text(name) if name.eq_ignore_ascii_case(hero) => continue,
                     Operand::Text(_) => return Handled::Answer(false),
                     _ => return Handled::Unknown,
                 }
@@ -439,4 +440,14 @@ pub(super) fn expand(name: &str, variables: &quests::Variables) -> String {
 )]
 pub(super) fn int(n: f64) -> Option<i32> {
     (n.fract() == 0.0 && n >= f64::from(i32::MIN) && n <= f64::from(i32::MAX)).then_some(n as i32)
+}
+
+/// The hero's creature-type name for `_52` tests (`0x43CED0`; docs/re/underworld.md, "The
+/// engine's start"): strips the `"addon-"` prefix carried by Underworld's converted script trees.
+fn hero_type(tree: &str) -> &str {
+    const PREFIX: &str = "addon-";
+    match tree.get(..PREFIX.len()) {
+        Some(head) if head.eq_ignore_ascii_case(PREFIX) => &tree[PREFIX.len()..],
+        _ => tree,
+    }
 }
