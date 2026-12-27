@@ -343,6 +343,8 @@ pub(super) fn turn_trigger(npcs: &mut Npcs, heights: &mut Heights, door: &Door, 
     if swing.by_hero {
         npcs.marked.insert(name.clone());
     }
+    // Not followed (#6801): turn_trigger does not enforce 0x415F00/0x416280's 1,000 ms 0x4000
+    // latch on triggers whose flag 0x44 is set (palisade gates 5676..=5679).
     open_trigger(npcs, heights, name, swing.open);
 }
 

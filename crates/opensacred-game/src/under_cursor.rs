@@ -38,9 +38,6 @@ const CONTAINER_BOX: Vec2 = Vec2::new(35.0, 57.0);
 /// An active stargate's pick box about its base on the screen at zoom 1 (`0x5B6680`: `x ± 50`,
 /// `y - 200..y`; docs/re/cursor.md, "The stargates").
 const STARGATE_BOX: Vec2 = Vec2::new(50.0, 200.0);
-/// How far a hidden stash stands above its cell's ground, its box's point on the ground below it
-/// (`stashes`).
-const STASH_ABOVE: f32 = crate::stashes::PICKED_ABOVE;
 
 /// The world box of a model of the points `points` about its place `at` (`0x44CF20`, the bounds
 /// that its draw grows from its meshes' vertices, `vertices::ModelPoints::bounds_points`): their
@@ -173,10 +170,10 @@ impl<'a> View<'a> {
         Some(Rect::between(low.to_array(), high.to_array()).held())
     }
 
-    /// A scripts' event's rectangle, its box `boxed` about its cell's point below `at`, at the zoom
+    /// A scripts' event's rectangle, its box `boxed` about its cell's point `at`, at the zoom
     /// 1 in pixels (`0x62CF20`).
     pub(crate) fn event(&self, at: Vec3, boxed: [i16; 4]) -> Option<Rect> {
-        let point = self.point(at - Vec3::Y * STASH_ABOVE)?;
+        let point = self.point(at)?;
         Some(crate::stashes::box_rect(point, boxed, self.zoom))
     }
 }

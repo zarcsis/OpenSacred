@@ -1588,6 +1588,9 @@ pub(super) fn script_states(
             state.barred,
             state.open
         );
+        // Not followed (#6801): SetObjState on palisade gates 5676..=5679 (0x48B079) does not set
+        // trigger flag 4 / clear flag 8, and turn_trigger does not enforce 0x415F00/0x416280's
+        // 1,000 ms 0x4000 latch.
         match state.barred {
             Some(true) => {
                 npcs.locked.insert(trigger.clone());

@@ -2992,6 +2992,9 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
+            // Not followed (#6797): BalanceSpawnItem (107, 0x475EBE) is not read from the scripts;
+            // SPAWN_ITEM hardcodes the 20-tree values instead of starting from 0x4614CB's default
+            // [25, 45, 30, 10, 50, 50, 50, 50] and applying script updates.
             _ => Handled::Done,
         }
     }
@@ -3221,6 +3224,8 @@ impl Tags<'_> {
             return Handled::Unknown;
         };
         let (variables, difficulty) = (&state.variables, state.difficulty);
+        // Not followed (#6799): IF test 0x81 (IsLocked, trigger bit 0x8000) is not handled in
+        // scripts::Tags::test.
         for (key, operand) in tags {
             // `0x40`: the named creature in the hero's list of followers (`+0x39C`) or its horse
             // (`+0x570`, `0x55C630`); a name that no creature has is false (#2440).
