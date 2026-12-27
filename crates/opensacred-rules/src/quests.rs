@@ -301,6 +301,11 @@ impl Quests {
                         Standing::Lost
                     };
                 }
+                // `0x46CBE0` (`0x46CD96`–`0x46CDD2`) clears the tracked side-quest slot `+0x3A8`
+                // on exit or loss while leaving `+0x3A4` (newest main quest) intact.
+                if self.newest[1] == Some(quest) {
+                    self.newest[1] = None;
+                }
                 None
             }
         }
