@@ -1,9 +1,9 @@
 //! The taskbar's points "+" (#1522; docs/re/interface.md, docs/re/character.md): the image 81 at
 //! (898, 10) of the original's screen, beside the hero's portrait, shown and glowing as the hero
-//! rises a level (the taskbar's message 8, `0x57EFCE`), its glow stopped by a point spent in the
-//! statistics window (the message 7 with 2) and hidden once no points of any kind remain (7 with
-//! 1); a click on it opens the inventory's windows. Its glow is the portrait's ring's
-//! (`0x732220`) at a = (sin 6T + 1) · 0.3.
+//! rises a level (the taskbar's message 8, `0x57EFCE`), its glow stopped as soon as the "+" is
+//! clicked (`0x6E1FA1`–`0x6E1FB3`) or a point is spent in the statistics window (the message 7 with
+//! 2) and hidden once no points of any kind remain (7 with 1); a click on it opens the inventory's
+//! windows. Its glow is the portrait's ring's (`0x732220`) at a = (sin 6T + 1) · 0.3.
 
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
@@ -165,16 +165,17 @@ fn draw(
     }
 }
 
-/// A left click on the shown "+" plays `UI_CLICK01` (`7000`; `0x6E1ECE`, `0x72B560`) and opens
-/// the inventory's windows (`inventory`), ignored while a covering modal, pause, or the world map
-/// holds input (`0x75893C`–`0x758A9D`, `0x757840`, `0x6E1BC0`) or while inventory is already open
-/// (docs/decisions/interface.md, "Points `+` ignores clicks while inventory is open").
+/// A left click on the shown "+" plays `UI_CLICK01` (`7000`; `0x6E1ECE`, `0x72B560`), clears its
+/// glow (`0x6E1FA1`–`0x6E1FB3`), and opens the inventory's windows (`inventory`), ignored while a
+/// covering modal, pause, or the world map holds input (`0x75893C`–`0x758A9D`, `0x757840`,
+/// `0x6E1BC0`) or while inventory is already open (docs/decisions/interface.md, "Points `+` ignores
+/// clicks while inventory is open").
 fn click(
     buttons: Res<ButtonInput<MouseButton>>,
     (modals, map): (crate::inventory::Modals, Option<Res<crate::world_map::Map>>),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     images: Res<UiImages>,
-    plus: Res<Plus>,
+    mut plus: ResMut<Plus>,
     mut shown: ResMut<Shown>,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
@@ -197,6 +198,7 @@ fn click(
         at: None,
         rate: (0.5, crate::sfx::Roll::None),
     });
+    plus.glowing = false;
     shown.0 = true;
 }
 
@@ -320,7 +322,7 @@ mod tests {
         assert!(press_at(&mut world, inside).is_empty());
         assert!(!world.resource::<Shown>().0);
 
-        // Clicking inside when shown plays UI_CLICK01 (7000) and opens the inventory.
+        // Clicking inside when shown plays UI_CLICK01 (7000), clears the glow, and opens inventory.
         world.resource_mut::<Plus>().shown = true;
         assert_eq!(
             press_at(&mut world, inside),
@@ -331,6 +333,8 @@ mod tests {
             )]
         );
         assert!(world.resource::<Shown>().0);
+        assert!(world.resource::<Plus>().shown);
+        assert!(!world.resource::<Plus>().glowing);
 
         // Clicking again while inventory is already open plays nothing.
         assert!(press_at(&mut world, inside).is_empty());

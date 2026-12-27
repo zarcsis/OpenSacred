@@ -326,8 +326,9 @@ fn keys(
         Option<Res<crate::saves_window::Listing>>,
         Option<Res<crate::options::Draft>>,
     ),
-    (busy, exporting): (
+    (busy, portals, exporting): (
         Option<Res<crate::pause::Busy>>,
+        Option<Res<crate::portals::Menu>>,
         Option<Res<State<crate::pause::Exporting>>>,
     ),
 ) {
@@ -336,6 +337,7 @@ fn keys(
         || listing.is_some()
         || draft.is_some()
         || busy.is_some_and(|busy| busy.0)
+        || portals.is_some_and(|portals| portals.0.is_some())
         || exporting.is_some_and(|state| *state.get() == crate::pause::Exporting::Shown);
     if !in_game || covered {
         return;
@@ -655,6 +657,17 @@ mod tests {
             },
         );
         check_modal(
+            "portals::Menu",
+            |world| {
+                world.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            },
+            |world| {
+                world.remove_resource::<crate::portals::Menu>();
+            },
+        );
+        check_modal(
             "pause::Exporting::Shown",
             |world| {
                 world
@@ -668,7 +681,7 @@ mod tests {
             },
         );
 
-        // Help opened before P-pause hides its Panel while pause::Busy(true) holds.
+        // Help opened before P-pause or the portal dialog hides its Panel while either holds.
         app.world_mut().resource_mut::<Help>().shown = true;
         app.update();
         assert!(panel_visible(&mut app));
@@ -676,6 +689,14 @@ mod tests {
         app.update();
         assert!(!panel_visible(&mut app));
         app.world_mut().remove_resource::<crate::pause::Busy>();
+        app.update();
+        assert!(panel_visible(&mut app));
+        app.world_mut().insert_resource(crate::portals::Menu(Some(
+            opensacred_rules::portals::Mode::Ancaria,
+        )));
+        app.update();
+        assert!(!panel_visible(&mut app));
+        app.world_mut().remove_resource::<crate::portals::Menu>();
         app.update();
         assert!(panel_visible(&mut app));
 

@@ -154,14 +154,15 @@ pub(crate) struct EquipmentWindow;
 pub struct Shown(pub bool);
 
 /// Covering modals and pause states that block inventory, equipment, statistics, belt, rune,
-/// weapon-set, forge, and quest-book input (`0x75893C`–`0x758A9D`, `0x7572C0`; docs/re/window.md,
-/// "A press's way through the windows").
+/// weapon-set, forge, and quest-book input (`0x757840`, `0x757B6C`–`0x757C48`,
+/// `0x75893C`–`0x758A9D`, `0x7572C0`; docs/re/window.md, "A press's way through the windows").
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Modals<'w, 's> {
     esc_menu: Query<'w, 's, (), With<crate::esc_menu::Window>>,
     saves: Option<Res<'w, crate::saves_window::Listing>>,
     options: Option<Res<'w, crate::options::Draft>>,
     busy: Option<Res<'w, crate::pause::Busy>>,
+    portals: Option<Res<'w, crate::portals::Menu>>,
     exporting: Option<Res<'w, State<crate::pause::Exporting>>>,
     asking: Option<Res<'w, crate::purchase::Asking>>,
     stables: Option<Res<'w, crate::stables::Opened>>,
@@ -171,12 +172,16 @@ pub(crate) struct Modals<'w, 's> {
 
 impl Modals<'_, '_> {
     /// Whether a window drawn above the world map currently holds input (`0x757840`,
-    /// `0x75893C`–`0x758A9D`; docs/re/maps.md, "The window").
+    /// `0x757B6C`–`0x757C48`, `0x75893C`–`0x758A9D`; docs/re/maps.md, "The window").
     pub(crate) fn covering_map(&self) -> bool {
         !self.esc_menu.is_empty()
             || self.saves.is_some()
             || self.options.is_some()
             || self.busy.as_deref().is_some_and(|busy| busy.0)
+            || self
+                .portals
+                .as_deref()
+                .is_some_and(|portals| portals.0.is_some())
     }
 
     /// Whether a pause or covering modal currently holds input over game UI windows.
@@ -1824,6 +1829,14 @@ mod tests {
         check_blocked(|app| {
             let opened = crate::stables::opened(app.world_mut(), None, None);
             app.insert_resource(opened);
+        });
+        check_blocked(|app| {
+            app.insert_resource(crate::portals::Menu(Some(
+                opensacred_rules::portals::Mode::Ancaria,
+            )));
+        });
+        check_blocked(|app| {
+            app.insert_resource(crate::saves_window::Listing::empty());
         });
     }
 }

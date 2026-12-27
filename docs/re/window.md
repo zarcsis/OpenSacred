@@ -1,7 +1,7 @@
 # The window, the focus and the frames
 
 Status: **confirmed** by code in GOG `Sacred.exe` 2.28 unless marked otherwise; **seen** where marked.
-Implemented in `opensacred-game` (`art_slots`, `inventory`, `main`, `screenshot`, `settings`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`art_slots`, `held`, `inventory`, `iso`, `main`, `screenshot`, `settings`, `stables`) (generated from the code's citations of this note).
 
 ## The start
 

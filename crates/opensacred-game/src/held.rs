@@ -453,29 +453,40 @@ fn drop_shifted(
     }
 }
 
+/// Restores the system's cursor when leaving a game so quitting to the menus while holding an
+/// item never leaves the cursor hidden (docs/re/window.md).
+fn restore_cursor(mut options: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+    for mut options in &mut options {
+        if !options.visible {
+            options.visible = true;
+        }
+    }
+}
+
 /// The cursor's item.
 pub struct HeldPlugin;
 
 impl Plugin for HeldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                click.in_set(Click).in_set(Unpaused).before(show),
-                drop_shifted.in_set(Click).in_set(Unpaused),
-                (show, follow, cursor)
-                    .chain()
-                    .before(backpack::layer)
-                    .after(crate::inventory::Opened),
-                drop_held
-                    .in_set(Control)
-                    .in_set(Unpaused)
-                    .before(attack::aim)
-                    .before(crate::making::aim)
-                    .before(hero::steer),
-            )
-                .run_if(in_state(AppState::InGame)),
-        );
+        app.add_systems(OnExit(AppState::InGame), restore_cursor)
+            .add_systems(
+                Update,
+                (
+                    click.in_set(Click).in_set(Unpaused).before(show),
+                    drop_shifted.in_set(Click).in_set(Unpaused),
+                    (show, follow, cursor)
+                        .chain()
+                        .before(backpack::layer)
+                        .after(crate::inventory::Opened),
+                    drop_held
+                        .in_set(Control)
+                        .in_set(Unpaused)
+                        .before(attack::aim)
+                        .before(crate::making::aim)
+                        .before(hero::steer),
+                )
+                    .run_if(in_state(AppState::InGame)),
+            );
     }
 }
 
@@ -748,5 +759,81 @@ mod tests {
             Visibility::Inherited
         );
         assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
+    }
+
+    #[test]
+    fn leaving_in_game_while_holding_item_restores_os_cursor() {
+        let mut pack = Pack::default();
+        let item = opensacred_rules::drops::Dropped {
+            item: 1711,
+            kind: opensacred_rules::drops::Kind::Weapon,
+            level: 1,
+            quality: 0,
+            key: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        assert!(pack.hold(item, (1, 1)));
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+            crate::frame::FramePlugin,
+            crate::pause::PausePlugin,
+            HeldPlugin,
+        ))
+        .init_state::<AppState>()
+        .init_asset::<Image>()
+        .init_asset::<Layer>()
+        .init_asset::<bevy::gltf::Gltf>()
+        .init_asset::<bevy::world_serialization::WorldAsset>()
+        .add_message::<sfx::Play>()
+        .insert_resource(pack)
+        .insert_resource(Tables::of_items(&[(1711, 5, 0)]))
+        .insert_resource(Dice(opensacred_rules::spawning::Rng::of(0, 0, 1)))
+        .insert_resource(Shown(false))
+        .insert_resource(crate::inventory::Page(0))
+        .insert_resource(Pointer(Some(Vec2::new(200.0, 200.0))))
+        .insert_resource(UiScale(1.0))
+        .insert_resource(crate::town_stash::Opened::default())
+        .insert_resource(Heights::default())
+        .insert_resource(Buildings::default())
+        .insert_resource(crate::pause::Halt::for_test_held());
+        app.world_mut()
+            .spawn((Camera::default(), GlobalTransform::default()));
+        let window = app
+            .world_mut()
+            .spawn((
+                PrimaryWindow,
+                Window {
+                    resolution: (1024, 768).into(),
+                    ..default()
+                },
+                CursorOptions {
+                    visible: true,
+                    ..default()
+                },
+            ))
+            .id();
+
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        assert!(!app.world().get::<CursorOptions>(window).unwrap().visible);
+
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
     }
 }
