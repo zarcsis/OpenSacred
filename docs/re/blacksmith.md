@@ -23,13 +23,15 @@ The talk that opens the traders' windows is docs/re/trade.md and docs/re/arts.md
 
 - Its constructor `0x6A1FD0`: at (0, 0), 640 × 352, the window `UI_WND_BLACKSMITH`; an inventory entry of its own (`0x5DEC90`) of 3 × 5 cells at (16, 64), the grid of the item it works on; a 3D view of an item (`cBsItem3D`, `0x5C9510`) for the tooltips; its layout `0x6A4F30`, its draw `0x6A33A0`, its input `0x6A4380`, its show `0x6A41F0`.
   Its 3 × 5 grid draws image 169 of 96 × 160 (docs/re/inventory.md, "Drawing it (`cInventoryEntry_render`, `0x5DC430`)").
-- Its layout (`0x6A4F30`): a panel `UI_STATIC_BG` from y 16 to 28 above the window's bottom, tinted `0x9F000000`, with pieces of a frame.
+- Its layout (`0x6A4F30`): a panel `UI_STATIC_BG` at (0, 16), 640 wide and `352 − 28 = 324` high (`y = 16..340`, `0x6A57C0`), tinted `0x9F000000`, with pieces of a frame.
   The smith's portrait sits at (524, 42) by his type (`0x4345C0`, indexing the 84-byte (`0x54`) interface images table at `0x9ECEB0` at its `+0x28` handle at `0x9ECED8`; docs/re/interface.md, "The images' table at run time", docs/02 §6.7), else the default (image 839).
   Three upgrade buttons sit at (512, 192), (576, 192) and (544, 256), and the work's button sits at (432, 232).
   Four sockets' cells run from x 16, 88 apart, at y 232, with an arrow from x 88, 88 apart, at y 256 (**hypothesis** for the cells' order: sockets 0 to 3 from left to right).
   Its images, named in code by `+0x28` of each 84-byte entry of the interface's table: buttons 259, 260 and 261, the work's button 258, the sockets' cells 202 and the arrows 251.
-  The frame lays ten pieces of 34 down the divider at x 502 and the piece's third anchor from y 22, twenty along the top 32 apart (the first 54, the last 55 and the rest 21, each at its second anchor above y 18), twenty of 14 along the bottom at y 340, and ten down each side from y 20 (34 and the last 56 on the left, 34 and the last 57 on the right).
-- Event `0x30` 8 keeps the smith's id (`+0x158`) and works out his tier (`+0x15C`, `0x6A2230`, below).
+  The frame lays ten pieces of 34 down the divider at x 502 and the piece's third anchor from y 22, twenty along the top 32 apart (the first 54, the last 55 and the rest 21, each at its second anchor above y 18), and ten down each side from y 20 (34 and the last 56 on the left, 34 and the last 57 on the right).
+  Along the bottom it lays twenty pieces of 14 at y `340` minus its second anchor (`0x9ED388`, `+0x40` of entry 14 at `0x9ED374`, 0 in the stock table, so y 340; `0x6A51F7`–`0x6A520B`).
+- Event `0x30` 8 keeps the smith's id (`+0x158`) and caches his tier (`+0x15C`, `0x6A2230`, its sole caller, capped at 5; below).
+  Raising or lowering skill 33 while the Dwarf's window stays open leaves `+0x15C` and the upgrade buttons' tier unchanged until the window reopens (**seen**, docs/re/evidence/blacksmith.md, "Dwarf smithing live skill 33 updates, waiting upgrade check and filled-socket tooltips").
   A smith of class 8 takes another picture for the third button (`0xA0DDA8`, image 1606, instead of `0x9F2454`, 261), as the Dwarf gives his own upgrades.
 - Its draw (`0x6A33A0`): the text `UI_BLACKSMITH_MAKE` draws in the rectangle (16, 32), 256 × 16, in font 1 (**seen**: its letters from y 37 to 53, docs/re/evidence/blacksmith.md, "The smith's window and socket work at 50,44").
   The three buttons show the pictures of the upgrades they give, and under the pointer show the upgrade's tooltip (the 3D view's, 48 right of and 16 below its button's corner).
@@ -37,23 +39,31 @@ The talk that opens the traders' windows is docs/re/trade.md and docs/re/arts.md
   The item in a socket (a socketed item or a waiting item) draws as its type's model (`0x426250`) at the cell's centre, an upgrade at 1.9 times its size.
   Under the pointer, an empty socket shows its hint (text `0x26DD`, 48 right of and 80 below its corner), and a filled socket shows its item's tooltip.
   With an item in the grid, the work's button draws lit (`0x9F22B0`, image 256) where the item has a socket, something waits to go in and the hero can pay, else dark (`0x9F2358`, 258), with its hint (`0x26D8`, 32 right of and 80 below its corner) under the pointer.
-  While something waits, the lines of what waits (the item's text of flags `0x11`) draw beside the grid from (124, 64) in two columns 180 apart beyond eight lines.
+  While something waits, the lines of what waits (the item's text of flags `0x11`) draw beside the grid from (124, 58) in a rectangle 160 high: up to seven lines in font 1, and eight or more in font 7 in two columns 180 apart (`0x6A33A0`, `0x6A3D21`–`0x6A3DEF`).
   The price (below) draws centred in the rectangle (429, 296), 64 × 24, in `0xFFFFFF80`, or in `0xFFFF0020` where the hero cannot pay it.
   Over the empty grid, the hint `0x26DC` draws 256 right of and 92 below the grid's corner.
   **Seen**: the window at (0, 0), 640 × 352, hides the sockets and work button while the grid is empty, shows two sockets and a dark work button for a two-socket dagger, lights the button at price 2,744 with upgrade 0 waiting, and fills the socket (docs/re/evidence/blacksmith.md, "The smith's window and socket work at 50,44").
 - Tooltips and waiting lines (`0x6A33A0`):
   - A button under the pointer shows the tooltip of its upgrade of the smith's tier: the window's item view (`cBsItem3D`, the global at `0x17E9FCC`) takes the upgrade's type and computes its values anew (`0x5C0A40`).
-    Its text of flags `0x5F` goes to the manager's tooltip of style `0xB` at 48 right and 16 down from the button's corner, with no item id and therefore no row of sockets.
-  - The view's class (`0x5C95C0`, the upgrades' objects' class too) writes, with flag 2, the text of its key or of its type's number (`0x44A250`) plain on a line of its own, then `0x5C5360`'s lines without flag 4 (no price, no damage's or protection's line).
-    **Seen**: upgrade 8000's tooltip has an empty first line (no text for its type's number in `global.res`), then its level, its `A`, the level it asks and its two bonuses (docs/re/evidence/blacksmith.md, "Blacksmith tooltips and waiting lines at 50,44").
-    The name of another item in a socket is a **hypothesis** by the same rule.
+    Its text of flags `0x5F` goes to `0x75B390` with style `0xB` at 48 right and 16 down from the button's corner, passing item id 0 (`0x6A39B2`) and therefore drawing no row of sockets.
+  - The view's class (`0x5C95C0`, the upgrades' objects' class too) writes, with flag 2, the text of `0x44A250` plain on line 1 (with no quality square or colour prefix), then `0x5C5360`'s lines without flag 4 (no price, no damage's or protection's line).
+    Because the shared view at `0x17E9FCC` keeps `+0x3C` at 0, `0x44A250` looks up `items.pak +0x20` (`0x428830`) and passes that key to `0x672C90`.
+    That key is 0 for all 36 category-26 upgrades (8000 to 8047), leaving line 1 blank even though those numbers exist in `global.res`.
+    **Seen**: upgrade 8000 and filled upgrade 8001 showed a blank line 1 before level, `A`, asked level and two bonuses (docs/re/evidence/blacksmith.md, "Blacksmith tooltips and waiting lines at 50,44" and "Dwarf smithing live skill 33 updates, waiting upgrade check and filled-socket tooltips").
+    For every ring (91), amulet (156), rune (123) and quest socketable (6), `items.pak +0x20` is non-zero with bit 31 clear (its slot id, except 4872 to 4871 and 5100 to 5095), printing its plain white base-type name (**seen** on filled ring 4864, docs/re/evidence/blacksmith.md, "Dwarf smithing live skill 33 updates, waiting upgrade check and filled-socket tooltips").
   - A socket under the pointer with an item: a filled one shows the view's tooltip of its type with that socket's record (`0x5BEB30`), and a waiting one shows the waiting object's own tooltip of flags `0x5F` (an upgrade's of the view's class).
-    Each stands 48 right and 16 down from the socket's corner, with no row of sockets; an empty socket with nothing waiting shows its hint, as above.
+    Each stands 48 right and 16 down from the socket's corner, and `0x6A33A0` passes item id 0 to `0x75B390` for filled sockets (`0x6A3B9B`) and waiting sockets (`0x6A3C26`) alike (as for upgrade buttons at `0x6A39B2`), so none draws a row of sockets.
+    An empty socket with nothing waiting shows its hint, as above.
   - The grid's item under the pointer shows its own tooltip of flags `0x5F` (`0x15F`, level red, where the Dwarf's check refuses it), with its id and its row of sockets, 48 right and 16 down from the corner of the grid's cell under the pointer (`0x5D9D60`, `0x5DD570`).
     **Seen**: hovering cell (1, 2) places the tooltip at (96, 144) (docs/re/evidence/blacksmith.md, "Blacksmith tooltips and waiting lines at 50,44").
   - The lines of what waits join each waiting object's text of flags `0x11` (no name's lines, no price, no damage's or protection's line, no hint) in sockets' order into one text.
-    Measured in font 7, up to seven lines draw in font 1 from (124, 58) of the window in a rectangle 160 high, and more draw in font 7 across that height with the rest 180 along (**seen**: the waiting upgrade's five lines 20 apart, letters from y 66, docs/re/evidence/blacksmith.md, "Blacksmith tooltips and waiting lines at 50,44").
+    Measured in font 7, up to seven lines draw in font 1 from (124, 58) of the window in a rectangle 160 high, and eight or more draw in font 7 across that height with the rest 180 along (`0x6A3D21`–`0x6A3DEF`; **seen**: the waiting upgrade's five lines 20 apart, letters from y 66, docs/re/evidence/blacksmith.md, "Blacksmith tooltips and waiting lines at 50,44").
+    **Seen**: adding a ring alongside a waiting upgrade for 11 lines total switched the waiting lines from font 1 to font 7 (docs/re/evidence/blacksmith.md, "Dwarf smithing live skill 33 updates, waiting upgrade check and filled-socket tooltips").
 - An upgrade on the cursor (cursor kind 5) shows as its button's picture, centred on the pointer, and a press on the backpack's grid leaves it on the cursor.
+  While cursor kind 5 is held, `cUI_Equipment::render` (`0x6B7700`) tints every equipment slot red (`0xAFFF0000`), and `cUI_Equipment::receiveEvent` (`0x6B6690`) ignores a left press on an equipment slot silently without unequipping or voicing a refusal, whereas a right press still unequips to the backpack.
+  A left press on a taskbar weapon set (`cUI_Taskbar2::receiveEvent`, `0x6E1BC0` to `0x6E14C0` to `0x6E0E30`) treats cursor kind 5 as no incoming item.
+  An occupied weapon set lifts its weapon onto the cursor (dropping the held upgrade), plays `(9, 3)` (sound 7005) and selects the set, whereas an empty set keeps kind 5 on the cursor, posts `(9, 4)` (`NOTMYITEM`, via `0x54ABE0(0)`) and selects the empty set.
+  **Seen**: holding upgrade 8000 tinted equipment slots red, left-clicking an occupied helmet slot stayed silent, clicking an occupied weapon set lifted its weapon with 7005, and clicking an empty weapon set kept kind 5 and played `NOTMYITEM` (docs/re/evidence/blacksmith.md, "Equipment slots and weapon sets while holding a smith upgrade").
 
 ## The work
 
@@ -76,7 +86,8 @@ Its sockets, the first four at most (`0x5BE9C0` counts those of a kind other tha
   The pressed socket's item, of a category other than 26, is made anew from its record and put onto the cursor, while an upgrade is lost, the items of the other sockets are lost, the sockets' kinds remain, and whatever else waited for the sockets is dropped.
   The record whose mark (`+0x04` bit 31) it then clears and whose worth it works out again (`0x5D3AB0`) is the pressed socket's, already out of the list, so the item's own worth stays what its last filling made it.
 
-The three buttons, with the cursor empty, put onto it an upgrade of the smith's tier `t` (0 to 5), not an object yet but its type alone (cursor kind 5), made only as it goes into a socket:
+The three buttons, with the cursor empty, put onto it an upgrade of the smith's tier `t` (0 to 5), not an object yet but its type alone (cursor kind 5), made only as it goes into a socket.
+Both `0x6A33A0` and `0x6A4380` read their upgrade types from two static `u32` tables: 3 × 6 entries at `0x9E00D0` (`8000..=8005`, `8020..=8025`, `8030..=8035`) and 6 entries at `0x9E0118` (`8042..=8047`) for button 2 when the smith's id is below 17:
 
 | Button | Types | Name |
 |---|---|---|
@@ -143,7 +154,11 @@ At the x87 unit's 53 bits a price that comes to a whole number in real numbers f
   **Seen**: the window shown with the Dwarf's own portrait and his third button's picture 1606, and hidden by the second press with the inventory open (docs/re/evidence/blacksmith.md, "Dwarf smithing button, tooltip and window at level 1 with skill 33 at 5").
 - His check (`0x6A2DF0`, whether anything waits, which the price, the work's button's light and the work ask): with a smith of class 8, the grid's item and each object waiting for a socket must pass the items' virtual `+0x3C` (`0x5C8E90`, of every item class's table) with the smith's level (`+0x3FE`) and his skill 33's value `s`.
   Each item's level (`+0x131`, its record's `+0x19`) must be at most `L + ⌊s/4⌋`, the `_ITEM` of the tooltip; else nothing waits, so no price, the work's button dark and the work refused, and the grid's item's tooltip shows its level red (`0x15F`).
-  An upgrade's object passes where its level is 0 (**hypothesis**: the object made of its type, `sdk_OBJ_CREATE_NPOS`, holds its record's level, not read).
+  `0x6A2B20` (price factor), `0x6A2DF0` (work check) and `0x6A33A0` (red level `0x15F`) read the Dwarf's live level (`+0x3FE`) and live effective skill 33 (`0x582450(0x21, 0)`, base plus worn item and set bonuses) on every draw and click.
+  **Seen**: raising skill 33 while the window stayed open updated the cap, tooltip colour and price live while the cached tier `+0x15C` stayed fixed until reopen (docs/re/evidence/blacksmith.md, "Dwarf smithing live skill 33 updates, waiting upgrade check and filled-socket tooltips").
+  If skill 33 drops to 0 while the window stays open, the window remains usable with live `s = 0` (cap `L`, price factor `100 / 79`, and the cached tier `+0x15C`), while `cUI_Equipment` (`0x6B7700`, `0x6B6690`) hides and ignores the Dwarf's forge button.
+  Waiting upgrade objects (`cBsItem3D`, `0x5C9510`, vtable `0x891B60`, `+0x3C = 0x5C8E90`) undergo the same check on their loaded `+0x19` level (`+0x131`), which is 1 for all 36 stock category-26 upgrades (8000 to 8047, total at most 8, below `SpawnWeaponMin` 25 after `0x5D3AB0`).
+  Every stock upgrade therefore passes at hero level 1 and above, whereas a higher-level category-26 upgrade is refused (**seen**: `0x5C8E90` called on waiting upgrade 8001, docs/re/evidence/blacksmith.md, "Dwarf smithing live skill 33 updates, waiting upgrade check and filled-socket tooltips").
 
 ## Not read
 
