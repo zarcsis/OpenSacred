@@ -469,15 +469,17 @@ pub(super) fn arm_by_rules(
         })
     });
     if !held.is_empty() {
-        let categories: Vec<(u8, Option<u8>)> =
-            held.iter().map(|(_, g)| (g.category, g.kind)).collect();
-        placement.holding = InHand::of(held.iter().map(|&(item, g)| (item, g.category, g.kind)));
+        let held_items: Vec<(u32, u8, Option<u8>)> = held
+            .iter()
+            .map(|&(item, g)| (item, g.category, g.kind))
+            .collect();
+        placement.holding = InHand::of(held_items.iter().copied());
         if placement.made.1 {
             placement.ruled.held = true;
         }
         placement.equipment = held
             .iter()
-            .zip(hands(&categories))
+            .zip(hands(&held_items))
             .filter_map(|(&(item, g), hand)| {
                 Some(Held {
                     item,
@@ -489,8 +491,8 @@ pub(super) fn arm_by_rules(
                 })
             })
             .collect();
-        placement.held = held_class(&categories);
-        placement.ranged = ranged(&categories);
+        placement.held = held_class(&held_items);
+        placement.ranged = ranged(&held_items);
         if let Some(slots) = slots.get(&placement.model) {
             placement.clips = ClipNames::of(slots, placement.held);
         }

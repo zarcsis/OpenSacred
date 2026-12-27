@@ -832,3 +832,61 @@ fn npc_armour_switch_resolves_groups_from_armour_switches_and_walks_fixed_parent
     assert_eq!(arming.worn, vec![(4201, 6)]);
     assert!(makers.arming(&[2100], 999).worn.is_empty());
 }
+
+#[test]
+fn items_go_in_the_hands_the_client_gives_them() {
+    use Hand::{Left, Right};
+    // A soldier's sword and shield, a crossbow, a dark elf's two blades, a third blade.
+    assert_eq!(
+        hands(&[(1729, WEAPON, Some(1)), (1200, SHIELD, Some(0))]),
+        [Some(Right), Some(Left)]
+    );
+    assert_eq!(hands(&[(1736, WEAPON, Some(CROSSBOW))]), [Some(Left)]);
+    assert_eq!(
+        hands(&[(1732, WEAPON, Some(BOW)), (1729, WEAPON, Some(1))]),
+        [Some(Left), Some(Right)]
+    );
+    assert_eq!(
+        hands(&[
+            (1724, WEAPON, Some(0)),
+            (1725, WEAPON, None),
+            (1862, WEAPON, Some(10)),
+        ]),
+        [Some(Right), Some(Left), None]
+    );
+    // A second shield finds its hand taken; a ring goes in no hand.
+    assert_eq!(
+        hands(&[(1200, SHIELD, None), (1201, SHIELD, None), (900, 8, None)]),
+        [Some(Left), None, None]
+    );
+    // Torches 5632 and 5633 take the left hand before weapon-kind tests and never fall back right.
+    for torch in opensacred_rules::equipment::TORCHES {
+        assert_eq!(hands(&[(torch, WEAPON, Some(0))]), [Some(Left)]);
+        assert_eq!(
+            hands(&[(torch, WEAPON, Some(0)), (1729, WEAPON, Some(1))]),
+            [Some(Left), Some(Right)]
+        );
+        assert_eq!(
+            hands(&[(1200, SHIELD, None), (torch, WEAPON, Some(0))]),
+            [Some(Left), None]
+        );
+    }
+}
+
+#[test]
+fn a_bow_a_crossbow_or_a_musket_in_a_hand_is_a_ranged_weapon() {
+    assert!(ranged(&[(1732, WEAPON, Some(BOW))]));
+    assert!(ranged(&[
+        (1729, WEAPON, Some(1)),
+        (1736, WEAPON, Some(CROSSBOW)),
+    ]));
+    assert!(ranged(&[(1853, WEAPON, Some(14))]));
+    // A sword and a shield; a bow whose hand a shield or torch took; arrows are no weapon.
+    assert!(!ranged(&[(1729, WEAPON, Some(1)), (1200, SHIELD, Some(0))]));
+    assert!(!ranged(&[(1200, SHIELD, None), (1732, WEAPON, Some(BOW))]));
+    assert!(!ranged(&[
+        (5632, WEAPON, Some(1)),
+        (1732, WEAPON, Some(BOW)),
+    ]));
+    assert!(!ranged(&[(3074, 27, Some(BOW))]));
+}

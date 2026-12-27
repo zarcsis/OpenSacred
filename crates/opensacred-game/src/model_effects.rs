@@ -52,10 +52,6 @@ use crate::models::{Effect, EffectMaterials};
 /// kind 1 (#1834).
 const MULTITEX_GLOW: u32 = 200;
 
-/// Maximum `Items.pak` / `Weapon.pak` item slot id (`0x4257A0`, matching
-/// `opensacred_rules::drops::Catalogue`).
-const ITEM_SLOTS: u32 = 10_000;
-
 /// The `Items.pak` or derived `Weapon.pak` item type id of a spawned model entity (`0x406510`,
 /// `0x426450`, `0x4262D0`, `0x426520`; docs/re/drawing.md, "The models' effects"), read by
 /// `npcs::retexture` so effects belong to the item type rather than its `.GRN` file.
@@ -93,7 +89,9 @@ impl Table {
             items.iter().map(|item| (item.slot, item.slot)).collect();
         for weapon in weapons {
             let (id, parent) = (weapon.id, weapon.parent);
-            if !(1..ITEM_SLOTS).contains(&id) || !(1..ITEM_SLOTS).contains(&parent) {
+            if !(1..opensacred_rules::drops::TABLE).contains(&id)
+                || !(1..opensacred_rules::drops::TABLE).contains(&parent)
+            {
                 continue;
             }
             match slots.get(&parent).copied() {
@@ -1099,5 +1097,50 @@ mod tests {
             .base
             .uv_transform;
         assert_eq!(actual, Affine2::from_translation(running_bands(256)));
+    }
+
+    #[test]
+    fn table_inherits_derived_effects_up_to_catalogue_limit() {
+        let base = Item {
+            slot: 3111,
+            kind: 0,
+            class: 0,
+            subclass: 0x10,
+            name: "SERAWINGS01.GRN".to_owned(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0; 8],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0, 0, 0, 194 << 16, 0, u32::from(MULTITEX) << 16, 0, 0, 0, 0],
+        };
+        let derived = |id| Weapon {
+            id,
+            parent: 3111,
+            name: String::new(),
+            floats_00: [0.0; 5],
+            bytes_14: [0; 4],
+            float_18: 0.0,
+            bytes_1c: [0; 8],
+            words_84: Vec::new(),
+        };
+        let texture = "textures/texture/00194-fx_multitex01.ktx2";
+        let table = Table::new(
+            &[base],
+            &[
+                derived(12_000),
+                derived(opensacred_rules::drops::TABLE - 1),
+                derived(opensacred_rules::drops::TABLE),
+            ],
+            &[(194, texture.to_owned())].into(),
+        );
+        assert_eq!(table.of(12_000), Some((MULTITEX, texture)));
+        assert_eq!(
+            table.of(opensacred_rules::drops::TABLE - 1),
+            Some((MULTITEX, texture))
+        );
+        assert_eq!(table.of(opensacred_rules::drops::TABLE), None);
     }
 }

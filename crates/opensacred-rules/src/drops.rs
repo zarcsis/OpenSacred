@@ -86,7 +86,7 @@ const EXCLUDED_TOO: u32 = 0x0010_0000;
 /// The items table's flags (`+0x00`) that keep a type out of the drops' lists.
 const UNLISTED: u32 = 0x0A00_0000;
 /// The types the items table holds room for (`0x425EA0`).
-const TABLE: u32 = 0x7E60;
+pub const TABLE: u32 = 0x7E60;
 /// The type whose category the loader of `Weapon.pak` sets, whatever `items.pak` says
 /// (`0x434100`): the gladiator's armour `gladarmor01.grn`, of the category 21 on file, 6.
 pub const RECATEGORISED: (u32, u8) = (4053, 6);

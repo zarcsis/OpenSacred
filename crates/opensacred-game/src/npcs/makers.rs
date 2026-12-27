@@ -691,21 +691,22 @@ impl Makers {
             if !self.admits_equip(&equipped, item) {
                 continue;
             }
-            let categories: Vec<(u8, Option<u8>)> = equipped
+            let held_items: Vec<(u32, u8, Option<u8>)> = equipped
                 .iter()
-                .map(|held| {
+                .map(|&held| {
                     (
-                        self.record(*held).map_or(0, category),
-                        self.kinds.get(held).copied(),
+                        held,
+                        self.record(held).map_or(0, category),
+                        self.kinds.get(&held).copied(),
                     )
                 })
                 .collect();
-            let in_hands = hands(&categories);
+            let in_hands = hands(&held_items);
             let mut kept = Vec::with_capacity(equipped.len());
-            for ((held, (category, kind)), hand) in equipped.iter().zip(&categories).zip(in_hands) {
-                let parent = self.parents.get(held).copied().unwrap_or(0);
-                if hand.is_none() || !taken_out(*held, parent, *category, *kind) {
-                    kept.push(*held);
+            for (&(held, category, kind), hand) in held_items.iter().zip(in_hands) {
+                let parent = self.parents.get(&held).copied().unwrap_or(0);
+                if hand.is_none() || !taken_out(held, parent, category, kind) {
+                    kept.push(held);
                 }
             }
             kept.push(item);
@@ -803,13 +804,14 @@ impl Makers {
             .iter()
             .filter_map(|&item| Some((item, self.record(item)?)))
             .collect();
-        let categories: Vec<(u8, Option<u8>)> = equipped
+        let held_items: Vec<(u32, u8, Option<u8>)> = equipped
             .iter()
-            .map(|&(item, record)| (category(record), self.kinds.get(&item).copied()))
+            .map(|&(item, record)| (item, category(record), self.kinds.get(&item).copied()))
             .collect();
+        let in_hands = hands(&held_items);
         let equipment = equipped
             .iter()
-            .zip(hands(&categories))
+            .zip(in_hands.iter().copied())
             .filter_map(|(&(id, item), hand)| {
                 let model = self.models.get(&item.name.to_ascii_uppercase())?;
                 let texture = match item.words_08[0] {
@@ -826,18 +828,12 @@ impl Makers {
                 })
             })
             .collect();
-        let holding = InHand::of(
-            equipped
-                .iter()
-                .map(|&(item, record)| (item, category(record), self.kinds.get(&item).copied())),
-        );
+        let holding = InHand::of(held_items.iter().copied());
         // The items that go into no hand it wears, as the armour switch makes them for its type
         // (`0x54B130`, `0x555300` asking `0x43CA20`, #2286); an item switched to nothing is gone.
         let mut equipment: Vec<Held> = equipment;
         let mut worn = Vec::new();
-        for ((&(item, _), hand), &(category, _)) in
-            equipped.iter().zip(hands(&categories)).zip(&categories)
-        {
+        for (&(item, category, _), hand) in held_items.iter().zip(in_hands) {
             if hand.is_some() || matches!(category, WEAPON | SHIELD) {
                 continue;
             }
@@ -878,8 +874,8 @@ impl Makers {
             equipment,
             holding,
             worn,
-            class: held_class(&categories),
-            ranged: ranged(&categories),
+            class: held_class(&held_items),
+            ranged: ranged(&held_items),
         }
     }
 
