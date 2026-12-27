@@ -256,14 +256,37 @@ impl Npcs {
             return level;
         }
         let raise = if horse {
-            // A start's horse by a first-level hero's riding, which no class's template holds.
-            let riding = if placement.started { 0 } else { self.riding };
+            // A start's horse by the hero's starting riding skill (0 for a new game, or the
+            // imported hero's riding skill after `0x6058A0`).
+            let riding = if placement.started {
+                self.start_hero.2
+            } else {
+                self.riding
+            };
             fight::Raise::Horse { riding }
         } else {
             fight::Raise::Played(played)
         };
         let mut dice = level_dice(placement.cell, self.game);
         fight::scripted_level(values, hero, raise, creature, &self.fight, &mut dice)
+    }
+
+    /// Sets the hero's starting `(level, played, riding)` from an imported hero (`0x60DB60` →
+    /// `0x6058A0` before `0x46F9B0`; docs/re/underworld.md, "The engine's start") and updates
+    /// pre-seeded `default_view_near` regions before the first sector spawns.
+    pub(crate) fn set_start_hero(&mut self, level: u32, played: fight::Played, riding: u32) {
+        self.start_hero = (level, played, riding);
+        self.riding = riding;
+        for value in self.near.values_mut() {
+            *value = (level, played);
+        }
+    }
+
+    /// Records an imported hero's starting stats on `Npcs` and flags the first `place` pass to
+    /// refresh them once `equipment::refit` has recomputed worn set and skill bonuses.
+    pub(crate) fn mark_imported_start(&mut self, level: u32, played: fight::Played, riding: u32) {
+        self.set_start_hero(level, played, riding);
+        self.pending_start_hero = true;
     }
 }
 
@@ -282,7 +305,7 @@ pub(super) fn hero_riding(arts: Option<Res<crate::arts::HeroArts>>, mut npcs: Re
 }
 
 /// The riding's skill, whose level raises a script's horse (`0x4266F0`).
-pub(super) const RIDING: u8 = 22;
+pub(crate) const RIDING: u8 = 22;
 
 /// Spawns the creatures of `request`, as `CreateNPC` makes its own (awake when hostile),
 /// holding its items ([`Spawn::items`]), kept by their sectors as a fill's are; the creatures.
@@ -397,7 +420,7 @@ pub(super) fn laid_item(
         &fight::Rules,
     ),
     (index, placement): (usize, &Placement),
-    (hero, made): (u32, Option<Laying>),
+    (hero, start_hero, made): (u32, u32, Option<Laying>),
 ) -> opensacred_rules::drops::Dropped {
     let item = placement.creature.0;
     let Some((tables, difficulty)) = made else {
@@ -412,11 +435,7 @@ pub(super) fn laid_item(
             ..plain_item(item)
         };
     }
-    let hero = if placement.started {
-        fight::HERO_LEVEL
-    } else {
-        hero
-    };
+    let hero = if placement.started { start_hero } else { hero };
     let level = if placement.made.0 {
         rules.script_level(hero, values)
     } else {
@@ -567,14 +586,14 @@ pub(super) fn place_index(
     } else {
         Again::Anew
     };
-    // Made anew, the level its record makes it at: the start's creature's as the game starts,
-    // with the hero of its first level and its survival counter at 0; a sector's function's as
-    // its sector comes in, and a region's `Init`'s as its region first came near (above), the
-    // function having run at the load (docs/decisions/netscript.md, "Sectors' and regions'
-    // functions run at the load").
+    // Made anew, the level its record makes it at: the start's creature's as the game starts
+    // (with the starting hero's level, survival, and riding — level 1 / 0 / 0 for a new game,
+    // or the imported hero's values after `0x6058A0`); a sector's function's as its sector comes
+    // in, and a region's `Init`'s as its region first came near (above), the function having run
+    // at the load (docs/decisions/netscript.md, "Sectors' and regions' functions run at the load").
     let made_at = matches!(again, Again::Anew).then(|| {
         if placement.started {
-            npcs.scripted_level(placement, fight::HERO_LEVEL, fight::Played::default())
+            npcs.scripted_level(placement, npcs.start_hero.0, npcs.start_hero.1)
         } else {
             npcs.scripted_level(placement, hero, time)
         }
@@ -656,7 +675,7 @@ pub(super) fn place_index(
         laid_item(
             (&mut npcs.laid, npcs.values.get(&at), &npcs.fight),
             (index, placement),
-            (hero, made),
+            (hero, npcs.start_hero.0, made),
         )
     } else {
         plain_item(placement.creature.0)
@@ -1204,6 +1223,22 @@ pub fn place(
         .as_deref()
         .map_or(2, |settings| settings.graphics.detail);
     let time = played.time(bodies.iter().next().and_then(|(.., holding)| holding));
+    if npcs.pending_start_hero {
+        let riding = bodies
+            .iter()
+            .next()
+            .map(|(_, base, holding)| {
+                let empty = fight::Holds::default();
+                let holds = holding.map_or(&empty, |holding| &holding.0);
+                fight::hero_skills(base, hero, holds)
+                    .into_iter()
+                    .find(|&(skill, _)| skill == RIDING)
+                    .map_or(0, |(_, level)| level)
+            })
+            .unwrap_or(npcs.riding);
+        npcs.set_start_hero(hero, time, riding);
+        npcs.pending_start_hero = false;
+    }
     let area_types = area_types.as_ref().map(|lists| &lists.0);
     let side = u32::try_from(SIDE).unwrap_or(64);
     // The weapons' choice, once the drops' tables are read, for the hero, or one of no class
@@ -1268,9 +1303,7 @@ pub fn place(
         .filter(|(idx, _)| !npcs.region_fills_done.contains(idx))
         .filter_map(|(idx, (trigger, fill))| {
             let when = match *trigger {
-                FillTrigger::Start if !active.is_empty() => {
-                    (fight::HERO_LEVEL, fight::Played::default())
-                }
+                FillTrigger::Start if !active.is_empty() => (npcs.start_hero.0, npcs.start_hero.1),
                 FillTrigger::Region(region) => npcs.near.get(&region).copied()?,
                 FillTrigger::Sector(sector)
                     if npcs.spawned.contains(&sector) || active.contains(&sector) =>
@@ -2785,5 +2818,249 @@ mod tests {
                 "resume must not re-queue already-run play-time FillRegion records"
             );
         }
+    }
+
+    #[test]
+    fn imported_hero_defers_placing_and_levels_start_placements_regions_and_fills() {
+        use bevy::prelude::{IntoScheduleConfigs, Update, not, resource_exists};
+        use opensacred_data::world::{Cell, Sector, SectorEntry};
+
+        let entry = |x, y, area| SectorEntry {
+            x,
+            y,
+            id: x + 100 * y,
+            file: String::new(),
+            music: 0,
+            area,
+            dungeon: false,
+            weather: Vec::new(),
+            nature: 0,
+            reach: None,
+        };
+        let walkable_sector = |x, y| Sector {
+            x,
+            y,
+            id: 0,
+            liquids: [0, 0],
+            cells: vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+
+        let mut app = App::new();
+        app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_resource::<buildings::Buildings>()
+            .init_resource::<daynight::Dungeons>()
+            .init_resource::<fight::Experience>()
+            .init_resource::<drops::Survival>();
+
+        let mut heights = Heights::default();
+        heights.add(&walkable_sector(10, 10));
+        app.insert_resource(heights);
+
+        let mut streamer = Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+            assets: std::path::PathBuf::new(),
+            world: opensacred_data::world::World {
+                sectors: vec![entry(10, 10, 10)],
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: opensacred_data::world::Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(std::path::Path::new("")),
+            shadows: None,
+        }));
+        let anchor = app.world_mut().spawn_empty().id();
+        {
+            let mut commands = app.world_mut().commands();
+            streamer.adopt(&mut commands, (10, 10), anchor);
+        }
+        app.insert_resource(streamer);
+        app.world_mut().flush();
+
+        let mut npcs = super::super::tests::bare_npcs();
+        // Pre-seed default-view regions (10 and 110) as `default_view_near` does at `game::load`.
+        npcs.near
+            .insert(10, (fight::HERO_LEVEL, fight::Played::default()));
+        npcs.near
+            .insert(110, (fight::HERO_LEVEL, fight::Played::default()));
+        npcs.factors = spawning::Factors {
+            animals: 1.0,
+            enemies: 1.0,
+        };
+        npcs.classes.insert(200, 1);
+        npcs.templates.insert(
+            200,
+            Placement {
+                creature: (200, 0, 0),
+                class: 1,
+                ..Placement::default()
+            },
+        );
+        // Sector (10, 10) spans levels 1..=60 so level 29 + survival 121 min (+5%) and riding 16
+        // (+2 horse levels) are clearly distinguished from hardcoded level 1 / 0 / 0.
+        npcs.values.insert(
+            (10, 10),
+            spawning::SpawnValues {
+                density: 0,
+                lowest: 1,
+                highest: 60,
+            },
+        );
+        // Start-script NPC and horse placements (`placement.started == true`), plus `FillTrigger::Start`.
+        let start_npc = Placement {
+            creature: (200, 0, 1),
+            class: 1,
+            cell: (645, 645),
+            started: true,
+            ..Placement::default()
+        };
+        let start_horse = Placement {
+            creature: (116, 0, 1),
+            class: HORSES_CLASS,
+            cell: (646, 646),
+            started: true,
+            ..Placement::default()
+        };
+        npcs.placements.push(start_npc.clone());
+        npcs.placements.push(start_horse.clone());
+        npcs.by_sector.insert((10, 10), vec![0, 1]);
+        npcs.region_fills.push((
+            FillTrigger::Start,
+            RegionFill {
+                origin: (640, 640),
+                size: (64, 64),
+                levels: None,
+                fill: spawning::Fill {
+                    per_area: (1, 1, 4096),
+                    entries: vec![spawning::Entry {
+                        creature: 200,
+                        weight: 100,
+                        hostile: true,
+                    }],
+                    hostile: true,
+                    word: 1,
+                },
+            },
+        ));
+        app.insert_resource(npcs);
+        app.insert_resource(crate::saves::Chosen(6));
+        app.add_systems(
+            Update,
+            place.run_if(not(resource_exists::<crate::saves::Chosen>)),
+        );
+
+        // Frame 1: `saves::Chosen` is still pending (`hero::Ready` not yet true) — `place` must
+        // not stamp `near` or spawn the starting sector / `FillTrigger::Start` at level 1.
+        app.update();
+        {
+            let npcs = app.world().resource::<Npcs>();
+            assert!(
+                npcs.spawned.is_empty(),
+                "place must defer sector spawning while saves::Chosen is pending"
+            );
+            assert!(
+                npcs.region_fills_done.is_empty(),
+                "place must defer FillTrigger::Start while saves::Chosen is pending"
+            );
+        }
+
+        // Frame 2: imported level-29 hero with survival 7_260 s (121 min, +5%) and riding 16 (+2).
+        let imported_level = 29;
+        let imported_survival = drops::Survival::of(7_260.0);
+        let imported_played = imported_survival.time(None);
+        assert_eq!(imported_played.minutes, 121);
+        assert!(imported_played.per_cent() > 0);
+        let imported_riding: u32 = 16;
+        let mut base = opensacred_rules::fight::Base::default();
+        base.skills[0] = RIDING;
+        base.levels[0] = 16;
+        app.world_mut().spawn((
+            hero::Body::standing(),
+            Transform::from_translation(crate::iso::ground(645.5, 645.5)),
+            crate::fight::Base(base),
+        ));
+        app.insert_resource(fight::Experience(
+            opensacred_rules::fight::Experience::of_creature(0, imported_level),
+        ));
+        app.insert_resource(imported_survival);
+        app.world_mut().resource_mut::<Npcs>().mark_imported_start(
+            imported_level,
+            imported_played,
+            imported_riding,
+        );
+        app.world_mut().remove_resource::<crate::saves::Chosen>();
+
+        app.update();
+
+        let npcs = app.world().resource::<Npcs>();
+        assert!(npcs.spawned.contains(&(10, 10)));
+        assert_eq!(npcs.region_fills_done.len(), 1);
+        // Both pre-seeded default-view regions (10 and 110) must hold the imported hero's stats.
+        assert_eq!(npcs.near.get(&10), Some(&(imported_level, imported_played)));
+        assert_eq!(
+            npcs.near.get(&110),
+            Some(&(imported_level, imported_played))
+        );
+        // Start-script NPC and horse levels must reflect imported level/survival/riding (not 1/0/0).
+        let npc_level = npcs.scripted_level(&start_npc, imported_level, imported_played);
+        let baseline_npc =
+            npcs.scripted_level(&start_npc, fight::HERO_LEVEL, fight::Played::default());
+        assert!(
+            npc_level > imported_level && npc_level > baseline_npc,
+            "start NPC level {npc_level} should include imported level {imported_level} + survival bonus (baseline {baseline_npc})"
+        );
+        let horse_level = npcs.scripted_level(&start_horse, imported_level, imported_played);
+        let mut riding_zero = super::super::tests::bare_npcs();
+        riding_zero.values = npcs.values.clone();
+        riding_zero.set_start_hero(imported_level, imported_played, 0);
+        let horse_no_riding =
+            riding_zero.scripted_level(&start_horse, imported_level, imported_played);
+        assert_eq!(
+            horse_level,
+            horse_no_riding + imported_riding / 8,
+            "start horse must gain riding/8 (+2) levels from imported riding skill"
+        );
+        // `FillTrigger::Start` spawned creature must have level >= imported_level (not level 1).
+        let spawned_levels: Vec<u32> = app
+            .world_mut()
+            .query::<(&Placed, &fight::Health)>()
+            .iter(app.world())
+            .filter(|(placed, _)| matches!(placed.source, Source::RegionFilled(_)))
+            .map(|(_, health)| health.level)
+            .collect();
+        assert_eq!(spawned_levels.len(), 1);
+        assert!(
+            spawned_levels[0] >= imported_level,
+            "FillTrigger::Start creature spawned at level {} instead of imported >= {imported_level}",
+            spawned_levels[0]
+        );
+        // `Saved` + `resume` round-trips `start_hero`.
+        let saved = app.world().resource::<Npcs>().saved();
+        assert_eq!(
+            saved.start_hero,
+            Some((imported_level, imported_played, imported_riding))
+        );
+        let mut reloaded = super::super::tests::bare_npcs();
+        reloaded.resume(saved, |_| None);
+        assert_eq!(
+            reloaded.start_hero,
+            (imported_level, imported_played, imported_riding)
+        );
     }
 }

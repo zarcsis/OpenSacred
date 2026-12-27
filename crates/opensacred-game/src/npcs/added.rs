@@ -305,7 +305,7 @@ impl Npcs {
         let laid = laid_item(
             (&mut self.laid, self.values.get(&at), &self.fight),
             (index, &placement),
-            (hero, made),
+            (hero, self.start_hero.0, made),
         );
         let dropped = opensacred_rules::drops::Dropped {
             script: placement.key.as_ref().map(|key| key.to_lowercase()),
@@ -327,6 +327,7 @@ impl Npcs {
             laid: self.laid.clone(),
             near: self.near.clone(),
             region_fills_done: self.region_fills_done.clone(),
+            start_hero: Some(self.start_hero),
         }
     }
 
@@ -371,6 +372,7 @@ impl Npcs {
         self.laid = saved.laid;
         self.near = saved.near;
         self.region_fills_done = saved.region_fills_done;
+        self.start_hero = saved.start_hero.unwrap_or_else(super::default_start_hero);
     }
 
     /// Puts back what the sectors of a loaded save kept of their creatures (#1959), on the

@@ -1156,7 +1156,11 @@ impl Plugin for EquipmentPlugin {
                     .chain()
                     .after(crate::inventory::Opened)
                     .before(backpack::layer),
-                refit.after(click).after(crate::frame::Step::HeroSpawn),
+                refit
+                    .after(click)
+                    .after(crate::frame::Step::HeroSpawn)
+                    .after(crate::saves::Import)
+                    .before(crate::frame::Step::Npcs),
                 dress.after(click),
                 tips.after(click),
             )

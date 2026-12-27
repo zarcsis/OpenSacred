@@ -4861,6 +4861,8 @@ pub(super) fn bare_npcs() -> Npcs {
         waters: Vec::new(),
         drawn: HashSet::new(),
         riding: 0,
+        start_hero: default_start_hero(),
+        pending_start_hero: false,
         game: crate::seed::Game::default(),
         headings: spawning::Rng::of(0, 0, 0x48_2510),
     }

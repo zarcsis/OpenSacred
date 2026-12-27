@@ -455,6 +455,7 @@ fn load(
     (game, seed): (&NewGame, crate::seed::Game),
     speed: f32,
     resume: Option<(crate::saves::Scripts, npcs::Creatures)>,
+    quest_bits: Option<opensacred_rules::quests::QuestBits>,
 ) -> Result<Loaded> {
     let assets = &shared.assets;
     let tables = &shared.tables;
@@ -482,6 +483,7 @@ fn load(
             |at| areas.get(&at).copied(),
             creature_types(tables)?,
             seed,
+            quest_bits,
         )?
     };
     let scripts::Ran {
@@ -1100,6 +1102,7 @@ fn begin(
     mut commands: Commands,
     request: Res<Request>,
     resume: Option<Res<crate::saves::Resume>>,
+    settings: Option<Res<crate::settings::SettingsFile>>,
     data: Res<Data>,
     index: Res<sound::Index>,
     speed: Res<hero::GameSpeed>,
@@ -1115,6 +1118,15 @@ fn begin(
         None => commands.remove_resource::<crate::saves::Chosen>(),
     }
     let (game, speed) = (request.0.clone(), speed.0);
+    // Pre-read an imported hero's quest bits when its file is already on disk so `StartCode`
+    // sees them (`0x60DB60` → `0x6058A0` before `0x46F9B0`; docs/re/underworld.md, "The engine's
+    // start").
+    let quest_bits = game.chosen.and_then(|slot| {
+        let dir = crate::exports::directory_of(settings.as_deref())?;
+        let hero = crate::exports::read(&crate::exports::file(&dir, slot)).ok()?;
+        let class = game.class.unwrap_or_default();
+        (hero.class == class).then_some(hero.quest_bits)
+    });
     let resume = resume.map(|resume| (resume.0.clone(), resume.1.clone()));
     commands.remove_resource::<crate::saves::Resume>();
     let seed = resume.as_ref().map_or_else(
@@ -1124,7 +1136,7 @@ fn begin(
     *games += 1;
     commands.insert_resource(seed);
     let task = AsyncComputeTaskPool::get()
-        .spawn(async move { load(&shared, &sound, (&game, seed), speed, resume) });
+        .spawn(async move { load(&shared, &sound, (&game, seed), speed, resume, quest_bits) });
     commands.insert_resource(Pending(task));
     let mut root = commands.spawn((
         DespawnOnExit(AppState::Loading),
