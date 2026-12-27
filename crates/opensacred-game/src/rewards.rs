@@ -154,7 +154,12 @@ impl Laying<'_> {
         &mut self,
         commands: &mut Commands,
         (at, floor): (Vec3, Level),
-        (base, level, pack): (&crate::fight::Base, u32, &Pack),
+        (base, level, holding, pack): (
+            &crate::fight::Base,
+            u32,
+            Option<&crate::fight::Holding>,
+            &Pack,
+        ),
     ) {
         let Some(tables) = self.tables.as_deref() else {
             return;
@@ -163,7 +168,7 @@ impl Laying<'_> {
             debug!("rewards: no set's piece of a least level up to {level}");
             return;
         };
-        let mut hero = crate::drops::hero(base, level);
+        let mut hero = crate::drops::hero(base, level, holding);
         crate::drops::carrying(
             &mut hero,
             (pack, self.chest.as_deref(), self.sets.as_deref()),
@@ -239,12 +244,18 @@ fn reward(
     npcs: Option<Res<Npcs>>,
     texts: Option<Res<Texts>>,
     mut laying: Laying,
-    heroes: Query<(Entity, &Transform, &crate::fight::Base, &Body)>,
+    heroes: Query<(
+        Entity,
+        &Transform,
+        &crate::fight::Base,
+        Option<&crate::fight::Holding>,
+        &Body,
+    )>,
 ) {
     if owed.0.is_empty() {
         return;
     }
-    let Some((hero, at, base, body)) = heroes.iter().next() else {
+    let Some((hero, at, base, holding, body)) = heroes.iter().next() else {
         return;
     };
     let records = std::mem::take(&mut owed.0);
@@ -284,7 +295,7 @@ fn reward(
                     laying.drop_piece(
                         &mut commands,
                         (at.translation, body.level()),
-                        (base, level, &pack),
+                        (base, level, holding, &pack),
                     );
                 }
                 let prize = Prize::of(&numbers);
@@ -308,7 +319,7 @@ fn reward(
                 let Some(tables) = laying.tables.as_deref() else {
                     continue;
                 };
-                let mut drops_hero = crate::drops::hero(base, level);
+                let mut drops_hero = crate::drops::hero(base, level, holding);
                 crate::drops::carrying(
                     &mut drops_hero,
                     (&pack, laying.chest.as_deref(), laying.sets.as_deref()),
@@ -351,15 +362,20 @@ fn quest_runes(
     experience: Res<Experience>,
     pack: Res<Pack>,
     mut laying: Laying,
-    heroes: Query<(&Transform, &crate::fight::Base, &Body)>,
+    heroes: Query<(
+        &Transform,
+        &crate::fight::Base,
+        Option<&crate::fight::Holding>,
+        &Body,
+    )>,
 ) {
     for &QuestWon(quest) in won.read() {
-        let (Some(tables), Some((at, base, body))) =
+        let (Some(tables), Some((at, base, holding, body))) =
             (laying.tables.as_deref(), heroes.iter().next())
         else {
             continue;
         };
-        let mut hero = crate::drops::hero(base, experience.0.level);
+        let mut hero = crate::drops::hero(base, experience.0.level, holding);
         crate::drops::carrying(
             &mut hero,
             (&pack, laying.chest.as_deref(), laying.sets.as_deref()),

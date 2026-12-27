@@ -484,18 +484,24 @@ fn give(
         Option<Res<crate::crowd::Crowd>>,
         crate::hero::HeroPasses,
     ),
-    heroes: Query<(Entity, &Transform, &crate::fight::Base, &Body)>,
+    heroes: Query<(
+        Entity,
+        &Transform,
+        &crate::fight::Base,
+        Option<&crate::fight::Holding>,
+        &Body,
+    )>,
 ) {
     let (pack, chest, sets) = carrying;
     let count = made.read().count();
-    let (Some(tables), Some(npcs), Some((hero_entity, at, base, body))) =
+    let (Some(tables), Some(npcs), Some((hero_entity, at, base, holding, body))) =
         (tables.as_deref(), npcs.as_deref(), heroes.iter().next())
     else {
         return;
     };
     let level = experience.0.level;
     let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
-    let mut hero = crate::drops::hero(base, level);
+    let mut hero = crate::drops::hero(base, level, holding);
     crate::drops::carrying(
         &mut hero,
         (&pack, chest.as_deref(), sets.as_deref()),

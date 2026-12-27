@@ -87,7 +87,7 @@ pub struct Click;
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
-fn click(
+pub(crate) fn click(
     (shown, page): (Res<Shown>, Res<crate::inventory::Page>),
     (buttons, keys): (Res<ButtonInput<MouseButton>>, crate::controls::Keys),
     (pointer, ui_scale): (Res<Pointer>, Res<UiScale>),
@@ -97,7 +97,11 @@ fn click(
     mut sounds: MessageWriter<sfx::Play>,
     modals: crate::inventory::Modals,
 ) {
-    if modals.blocks() || !shown.0 || !buttons.just_pressed(MouseButton::Left) {
+    if modals.blocks()
+        || !shown.0
+        || !buttons.just_pressed(MouseButton::Left)
+        || keys.pressed(crate::controls::Action::SendItem)
+    {
         return;
     }
     // Not followed (#6668): in hardcore mode (0x182EE50) after a death (0x4246F0 != 0), ignore
@@ -118,9 +122,7 @@ fn click(
         return;
     }
     let Some(held) = pack.held.clone() else {
-        // Shift's press goes to the shops, the stash or the ground (`0x6C0150`, [`drop_shifted`]),
-        // never onto the cursor.
-        if !keys.pressed(crate::controls::Action::SendItem) && pack.lift(cell) {
+        if pack.lift(cell) {
             debug!("held: the item at {cell:?} onto the cursor");
         }
         return;
