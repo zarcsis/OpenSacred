@@ -1503,7 +1503,8 @@ pub fn load_named(world: &mut bevy::prelude::World, name: &str) -> Result<Header
 
 /// Loads the save of the file `stem`: a game of its hero starts of its scripts and its sectors'
 /// creatures, whose hero and world [`restore`] puts back; logs a warning when a newer layout
-/// wrote the save (docs/decisions/saves.md, "A save of any version loaded").
+/// wrote the save (docs/decisions/saves.md, "A save of any version loaded", "Region kill counts
+/// reset on every load").
 pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
     let Parts {
