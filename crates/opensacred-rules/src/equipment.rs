@@ -578,6 +578,24 @@ pub const TORCHES: [u32; 2] = [5632, 5633];
 /// the bows, the crossbows, the pistols and the muskets.
 const LEFT_KINDS: [u8; 4] = [BOW, CROSSBOW, GUNS[0], GUNS[1]];
 
+/// The hand slot `0x54ACC0` picks for an item of type `item`, category `category`
+/// (`items.pak +0x2E`) and weapon kind `kind` (`Weapon.pak +0x1E`): the left hand
+/// ([`LEFT_HAND`]) for a torch ([`TORCHES`]), a shield (`13`), a bow ([`BOW`]) or a crossbow
+/// ([`CROSSBOW`]); the right hand ([`RIGHT_HAND`]) for any other weapon (including one without a
+/// `Weapon.pak` record); none for any other category (docs/re/equipment.md, "The hand an item
+/// goes in").
+pub fn equip_hand(item: u32, category: u8, kind: Option<u8>) -> Option<u8> {
+    if TORCHES.contains(&item) {
+        return Some(LEFT_HAND);
+    }
+    match category {
+        SHIELD => Some(LEFT_HAND),
+        WEAPON if matches!(kind, Some(BOW | CROSSBOW)) => Some(LEFT_HAND),
+        WEAPON => Some(RIGHT_HAND),
+        _ => None,
+    }
+}
+
 /// The hand whose slot is the first of the 19 to take the item of the type `item`, of the
 /// category `category` and the weapon kind `kind` (`Weapon.pak +0x1E`), as `sdk_EQUIP` puts a
 /// follower's own item back on (`0x43EFC0`, `0x5563D0`): the left for a shield, a torch and a
@@ -1302,5 +1320,26 @@ mod tests {
             glow(0, Some(&Asks { level: 5, ..helmet }), &Wearer::of(1, 1)),
             Glow::Red
         );
+    }
+
+    #[test]
+    fn equip_hand_routes_torches_shields_bows_and_crossbows_left() {
+        for torch in TORCHES {
+            assert_eq!(equip_hand(torch, WEAPON, Some(0)), Some(LEFT_HAND));
+            assert_eq!(equip_hand(torch, WEAPON, Some(1)), Some(LEFT_HAND));
+            assert_eq!(equip_hand(torch, 0, None), Some(LEFT_HAND));
+        }
+        assert_eq!(equip_hand(1200, SHIELD, None), Some(LEFT_HAND));
+        assert_eq!(equip_hand(1200, SHIELD, Some(0)), Some(LEFT_HAND));
+        assert_eq!(equip_hand(1732, WEAPON, Some(BOW)), Some(LEFT_HAND));
+        assert_eq!(equip_hand(1736, WEAPON, Some(CROSSBOW)), Some(LEFT_HAND));
+        // Guns (13, 14), melee kinds and recordless weapons go to the right hand (`0x54ACC0`).
+        assert_eq!(equip_hand(1856, WEAPON, Some(GUNS[0])), Some(RIGHT_HAND));
+        assert_eq!(equip_hand(1853, WEAPON, Some(GUNS[1])), Some(RIGHT_HAND));
+        assert_eq!(equip_hand(1729, WEAPON, Some(1)), Some(RIGHT_HAND));
+        assert_eq!(equip_hand(1729, WEAPON, None), Some(RIGHT_HAND));
+        // Non-hand categories take neither hand.
+        assert_eq!(equip_hand(900, 8, None), None);
+        assert_eq!(equip_hand(3005, 17, Some(BOW)), None);
     }
 }

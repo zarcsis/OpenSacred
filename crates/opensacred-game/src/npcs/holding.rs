@@ -206,10 +206,9 @@ impl InHand {
     /// The items of `items`, each of its type, category and kind, that go in a hand (`hands`).
     pub(super) fn of(items: impl IntoIterator<Item = (u32, u8, Option<u8>)>) -> Vec<Self> {
         let items: Vec<(u32, u8, Option<u8>)> = items.into_iter().collect();
-        let categories: Vec<(u8, Option<u8>)> = items.iter().map(|&(_, c, k)| (c, k)).collect();
         items
             .iter()
-            .zip(hands(&categories))
+            .zip(hands(&items))
             .filter_map(|(&(item, category, kind), hand)| {
                 Some(Self {
                     item,
@@ -304,19 +303,19 @@ pub(super) fn holds_kind(holding: &[InHand], kinds: &[u8]) -> bool {
         .any(|held| held.category == WEAPON && held.kind.is_some_and(|kind| kinds.contains(&kind)))
 }
 
-/// The hand each of an NPC's items goes in, as the client equips them in order (`0x54ACC0`,
-/// `0x54B130`), from each item's category and, for a weapon, its kind: a shield, a bow or a
-/// crossbow goes in the left hand, any other weapon in the right, or in the left when the right
-/// is taken. An item whose hand is taken, or that goes in no hand, is not held.
-pub(super) fn hands(items: &[(u8, Option<u8>)]) -> Vec<Option<Hand>> {
+/// The hand each of an NPC's items `(item, category, kind)` goes in, as the client equips them in
+/// order (`0x54ACC0`, `0x54B130`), via [`opensacred_rules::equipment::equip_hand`]: a torch
+/// (`5632`, `5633`), a shield, a bow or a crossbow goes in the left hand, any other weapon in the
+/// right, or in the left when the right is taken. An item whose hand is taken, or that goes in no
+/// hand, is not held.
+pub(super) fn hands(items: &[(u32, u8, Option<u8>)]) -> Vec<Option<Hand>> {
     let (mut left, mut right) = (false, false);
     items
         .iter()
-        .map(|&(category, kind)| {
-            let wanted = match (category, kind) {
-                (SHIELD, _) | (WEAPON, Some(BOW | CROSSBOW)) => Hand::Left,
-                (WEAPON, _) => Hand::Right,
-                _ => return None,
+        .map(|&(item, category, kind)| {
+            let wanted = match opensacred_rules::equipment::equip_hand(item, category, kind)? {
+                opensacred_rules::equipment::LEFT_HAND => Hand::Left,
+                _ => Hand::Right,
             };
             if wanted == Hand::Right && !right {
                 right = true;
@@ -350,20 +349,20 @@ pub(super) fn in_halves(worn: &[Worn], gear: &HashMap<u32, Gear>) -> Vec<InHand>
 
 /// Whether an NPC holds a ranged weapon in a hand (`hands`): a weapon of one of the kinds
 /// [`RANGED`] (`0x54A2A0`).
-pub(super) fn ranged(items: &[(u8, Option<u8>)]) -> bool {
+pub(super) fn ranged(items: &[(u32, u8, Option<u8>)]) -> bool {
     items
         .iter()
         .zip(hands(items))
-        .any(|(&(category, kind), hand)| {
+        .any(|(&(_, category, kind), hand)| {
             hand.is_some() && category == WEAPON && kind.is_some_and(|kind| RANGED.contains(&kind))
         })
 }
 
 /// The class of what an NPC holds (`motions::class`): its items' categories and kinds in the
 /// hands they go in (`hands`), a weapon without a kind of class 0.
-pub(super) fn held_class(items: &[(u8, Option<u8>)]) -> u8 {
+pub(super) fn held_class(items: &[(u32, u8, Option<u8>)]) -> u8 {
     let (mut left, mut right) = (None, None);
-    for (&(category, kind), hand) in items.iter().zip(hands(items)) {
+    for (&(_, category, kind), hand) in items.iter().zip(hands(items)) {
         match hand {
             Some(Hand::Left) => left = Some((category == SHIELD, kind.unwrap_or(0))),
             Some(Hand::Right) => right = Some(kind.unwrap_or(0)),

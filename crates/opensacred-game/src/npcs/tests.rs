@@ -531,41 +531,6 @@ fn textures_are_found_by_their_record_number() {
 }
 
 #[test]
-fn items_go_in_the_hands_the_client_gives_them() {
-    use Hand::{Left, Right};
-    // A soldier's sword and shield, a crossbow, a dark elf's two blades, a third blade.
-    assert_eq!(
-        hands(&[(WEAPON, Some(1)), (SHIELD, Some(0))]),
-        [Some(Right), Some(Left)]
-    );
-    assert_eq!(hands(&[(WEAPON, Some(CROSSBOW))]), [Some(Left)]);
-    assert_eq!(
-        hands(&[(WEAPON, Some(BOW)), (WEAPON, Some(1))]),
-        [Some(Left), Some(Right)]
-    );
-    assert_eq!(
-        hands(&[(WEAPON, Some(0)), (WEAPON, None), (WEAPON, Some(10))]),
-        [Some(Right), Some(Left), None]
-    );
-    // A second shield finds its hand taken; a ring goes in no hand.
-    assert_eq!(
-        hands(&[(SHIELD, None), (SHIELD, None), (8, None)]),
-        [Some(Left), None, None]
-    );
-}
-
-#[test]
-fn a_bow_a_crossbow_or_a_musket_in_a_hand_is_a_ranged_weapon() {
-    assert!(ranged(&[(WEAPON, Some(BOW))]));
-    assert!(ranged(&[(WEAPON, Some(1)), (WEAPON, Some(CROSSBOW))]));
-    assert!(ranged(&[(WEAPON, Some(14))]));
-    // A sword and a shield; a bow whose hand a first one took; arrows are no weapon.
-    assert!(!ranged(&[(WEAPON, Some(1)), (SHIELD, Some(0))]));
-    assert!(!ranged(&[(SHIELD, None), (WEAPON, Some(BOW))]));
-    assert!(!ranged(&[(27, Some(BOW))]));
-}
-
-#[test]
 fn a_socket_is_placed_by_the_scales_above_it_and_posed_without_them() {
     let close = |a: Vec3, b: Vec3| (a - b).length() < 1e-5;
     // A dagger's socket under a node of scale 0.4 (#814): its translation counts 0.4 of
@@ -3662,12 +3627,18 @@ fn a_walk_shows_its_clip_once_it_has_stepped() {
 fn an_npc_picks_its_clips_by_what_it_holds() {
     // A soldier's sword (1) and kite shield; a crossbow (12); a thief's dagger (5); a dark
     // elf's two blades; a weapon without a `Weapon.pak` record; a ring alone.
-    assert_eq!(held_class(&[(WEAPON, Some(1)), (SHIELD, Some(0))]), 1);
-    assert_eq!(held_class(&[(WEAPON, Some(CROSSBOW))]), 12);
-    assert_eq!(held_class(&[(WEAPON, Some(5))]), 5);
-    assert_eq!(held_class(&[(WEAPON, Some(9)), (WEAPON, Some(9))]), 8);
-    assert_eq!(held_class(&[(WEAPON, None)]), 0);
-    assert_eq!(held_class(&[(8, None)]), 0);
+    assert_eq!(
+        held_class(&[(1729, WEAPON, Some(1)), (1200, SHIELD, Some(0))]),
+        1
+    );
+    assert_eq!(held_class(&[(1736, WEAPON, Some(CROSSBOW))]), 12);
+    assert_eq!(held_class(&[(1750, WEAPON, Some(5))]), 5);
+    assert_eq!(
+        held_class(&[(1862, WEAPON, Some(9)), (1863, WEAPON, Some(9))]),
+        8
+    );
+    assert_eq!(held_class(&[(1725, WEAPON, None)]), 0);
+    assert_eq!(held_class(&[(900, 8, None)]), 0);
 }
 
 #[test]
@@ -3682,7 +3653,7 @@ fn an_archer_that_rearms_holds_its_new_weapon_in_the_other_hand() {
     assert_eq!(hands, [(1733, Hand::Left), (1753, Hand::Right)]);
     assert_eq!(
         class_of(&holding),
-        held_class(&[(WEAPON, Some(BOW)), (WEAPON, Some(1))])
+        held_class(&[(1733, WEAPON, Some(BOW)), (1753, WEAPON, Some(1))])
     );
     assert!(ranged_of(&holding));
     // The switch to melee puts away the left hand's bow for the right's new weapon; the

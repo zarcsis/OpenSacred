@@ -35,12 +35,12 @@ pub(super) fn build_black_rider(
     let coin = usize::try_from(rng.below(2)).unwrap_or(0);
     let weapon = BLACK_RIDER_WEAPONS[coin.min(1)];
     if let Some(gear) = npcs.gear.get(&weapon) {
-        let categories = [(gear.category, gear.kind)];
-        rider.holding = InHand::of([(weapon, gear.category, gear.kind)]);
+        let held_items = [(weapon, gear.category, gear.kind)];
+        rider.holding = InHand::of(held_items);
         rider.equipment = gear
             .model
             .clone()
-            .zip(hands(&categories).first().copied().flatten())
+            .zip(hands(&held_items).first().copied().flatten())
             .map(|(model, hand)| Held {
                 item: weapon,
                 model,
@@ -51,8 +51,8 @@ pub(super) fn build_black_rider(
             })
             .into_iter()
             .collect();
-        rider.held = held_class(&categories);
-        rider.ranged = ranged(&categories);
+        rider.held = held_class(&held_items);
+        rider.ranged = ranged(&held_items);
     }
     if let Some(slots) = npcs.slots.get(&rider.model) {
         rider.clips = ClipNames::riding(slots, rider.held);
