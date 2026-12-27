@@ -343,7 +343,7 @@ line docs/re/fight.md 202
 line docs/re/horses.md 9
 line docs/re/items.md 37
 line docs/re/liquids.md 1
-line docs/re/maps.md 34
+line docs/re/maps.md 33
 line docs/re/menus.md 35
 line docs/re/movies.md 1
 line docs/re/objects.md 7

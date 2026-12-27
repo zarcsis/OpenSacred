@@ -818,7 +818,7 @@ So an ordinary townsperson: in 26 rolls one partner, one animal, one partner and
 
 ### Times
 
-The dusk is 20:20 to 22:20 (`0x41BB50`), the night 22:20 to 03:20 (`0x41BAB0`, docs/re/daynight.md); the dawn counts as the day here.
+The dusk is 20:20 to 22:20 (`0x41BB50`), the night is 22:21 to 03:19 (`0x41BAB0`, `t < 200` or `t > 1340`; docs/re/daynight.md, "The phases"); the dawn counts as the day here.
 
 ## Groups
 
