@@ -245,7 +245,7 @@ impl Tab {
 
 /// The container of the windows, the original's screen centred along the window's width.
 #[derive(Component)]
-struct Screen;
+pub(crate) struct Screen;
 
 /// A piece of `count` at random from `first` (`rand()` / 32767 · count + first, truncated).
 fn at_random(dice: &mut impl Dice, (first, count): (u32, u32)) -> u32 {
@@ -452,6 +452,11 @@ fn sort_picture(
 #[derive(Resource, Default)]
 pub(crate) struct PendingPageSound(Option<u32>);
 
+/// Suppresses the next [`page_sounds`] emission once (set when another window switches `Page`
+/// while playing its own page-select sound, such as `blacksmith::open`).
+#[derive(Resource, Default)]
+pub(crate) struct SuppressPageSound(pub bool);
+
 /// `I` and the bar's inventory button show and hide the windows (`0x6C5A50`), and Esc hides
 /// them; F and C show them on the combat arts' and the combos' pages, the original's
 /// Quickstart's windows, or hide them from those pages (#1596); the keys taken from the game; not
@@ -526,7 +531,7 @@ pub(crate) fn screen_point(
 /// Makes the windows as they show, with their tab sheet's pages' sounds in its order, whichever
 /// way they show (a key, the bar's button, a stash's or a trader's window; seen, #1767), and
 /// takes them away as they hide, in silence.
-fn show(
+pub(crate) fn show(
     mut commands: Commands,
     (shown, mut page, mut opening, mut pending): (
         Res<Shown>,
@@ -909,19 +914,25 @@ fn select(
 /// `UI_INV_CLOSE01` (`0x6C00F0`, (14, 2, 1)), the spells' (`0x6C1E60`, (14, 2, 2)) and the
 /// combos' (`0x6BF3F0`, (14, 2, 3)) `UI_CLICK01`. The windows' show plays their tab sheet's
 /// ([`show`]), and their page's select its own ([`toggle`]).
-fn page_sounds(
+pub(crate) fn page_sounds(
     shown: Res<Shown>,
     page: Res<Page>,
+    mut suppress: Option<ResMut<SuppressPageSound>>,
     mut sounds: MessageWriter<sfx::Play>,
     mut last: Local<Option<u8>>,
 ) {
+    let suppressed = suppress
+        .as_mut()
+        .is_some_and(|suppress| std::mem::take(&mut suppress.0));
     if shown.is_changed() || !shown.0 {
         *last = None;
         return;
     }
-    match *last {
-        Some(was) if was != page.0 => play(&mut sounds, page_sound(page.0)),
-        _ => {}
+    if !suppressed
+        && let Some(was) = *last
+        && was != page.0
+    {
+        play(&mut sounds, page_sound(page.0));
     }
     *last = Some(page.0);
 }
@@ -1007,6 +1018,7 @@ impl Plugin for InventoryPlugin {
             .init_resource::<SortByRows>()
             .init_resource::<Opening>()
             .init_resource::<PendingPageSound>()
+            .init_resource::<SuppressPageSound>()
             .hold_clicks(off_the_windows)
             .add_systems(OnEnter(AppState::InGame), hide)
             .add_systems(
@@ -1728,6 +1740,7 @@ mod tests {
                 .init_resource::<SortByRows>()
                 .init_resource::<Opening>()
                 .init_resource::<PendingPageSound>()
+                .init_resource::<SuppressPageSound>()
                 .init_resource::<crate::world_map::Map>()
                 .init_resource::<crate::pickup::Pack>()
                 .insert_resource(crate::drops::Tables::of_items(&[]))

@@ -591,6 +591,11 @@ fn click(
         }
         return;
     };
+    // Cursor kind 5 (a held smith upgrade) is ignored silently (`0x6B6690`; docs/re/blacksmith.md,
+    // "The window (`cUI_Blacksmith`)").
+    if crate::blacksmith::holds_upgrade(&pack, &tables) {
+        return;
+    }
     let asks = tables.asks(&held.dropped, &rules);
     if let Some(why) = refusal(&wearer, &asks) {
         debug!("equipment: {} refused: {why:?}", held.dropped.item);
@@ -1762,5 +1767,79 @@ mod tests {
         assert!(!run(100, false, true, false));
         assert!(!run(100, false, false, true));
         assert!(run(100, false, false, false));
+    }
+
+    #[test]
+    fn clicking_an_occupied_slot_while_holding_a_high_level_smith_upgrade_is_ignored_silently() {
+        let worn_item = opensacred_rules::drops::Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item: 4200,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let upgrade = opensacred_rules::drops::Dropped {
+            item: 8000,
+            ..worn_item.clone()
+        };
+        let mut pack = Pack::default();
+        pack.worn[4] = Some((1, worn_item));
+        pack.hold(upgrade, (1, 1));
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = 2;
+        let at = EQUIPMENT.min + Vec2::splat(8.0);
+        let mut app = App::new();
+        app.add_message::<NotMine>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::riding::PutBridle>()
+            .insert_resource(Shown(true))
+            .insert_resource(crate::inventory::Page(0))
+            .insert_resource(buttons)
+            .insert_resource(Pointer(Some(at)))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(pack)
+            .insert_resource(Rules::default())
+            .insert_resource(Experience::default())
+            .insert_resource(hero)
+            .insert_resource(
+                Tables::of_items(&[(4200, 24, 0), (8000, opensacred_rules::smith::UPGRADES, 0)])
+                    .with_requirements(&[(8000, [50, 0, 0, 0, 0, 50, 0, 0])]),
+            )
+            .add_systems(Update, click);
+        app.world_mut().spawn(SlotFrame(
+            4,
+            Rect::from_corners(Vec2::ZERO, Vec2::splat(32.0)),
+        ));
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+        app.world_mut().spawn((
+            Body::standing(),
+            crate::fight::Health {
+                current: 100,
+                most: 100,
+                level: 1,
+            },
+        ));
+        app.update();
+        let pack = app.world().resource::<Pack>();
+        assert_eq!(pack.worn[4].as_ref().map(|(_, d)| d.item), Some(4200));
+        assert_eq!(pack.held.as_ref().map(|h| h.dropped.item), Some(8000));
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<NotMine>>()
+                .drain()
+                .count(),
+            0
+        );
     }
 }

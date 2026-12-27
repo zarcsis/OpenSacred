@@ -630,6 +630,28 @@ fn edit(
 ) -> bool {
     let tried = halves_tried(bar::weapon_slot(set, count), at);
     let halves = sets.halves[set].clone();
+    // Cursor kind 5 (a held smith upgrade) acts as no incoming item (`0x6E1BC0` -> `0x6E14C0` ->
+    // `0x6E0E30`; docs/re/blacksmith.md, "The window (`cUI_Blacksmith`)"): clicking an occupied
+    // unlocked set lifts its weapon onto the cursor (discarding the upgrade), while an empty or
+    // locked set keeps the upgrade and emits `NotMine { level: false }`.
+    if crate::blacksmith::holds_upgrade(pack, tables) {
+        if !locked
+            && let Some(half) = tried.into_iter().find(|&half| halves[half].is_some())
+            && let Some((left, taken)) = taken_out(tables, &halves, half)
+        {
+            sets.halves[set] = left;
+            pack.held = None;
+            pack.hold(taken.clone(), tables.size(taken.item));
+            info!(
+                "sets: {} taken out of the set {} over held upgrade",
+                taken.item,
+                set + 1
+            );
+            return true;
+        }
+        refusals.write(crate::voices::NotMine { level: false });
+        return false;
+    }
     let Some(held) = pack.held.clone() else {
         if locked {
             return false;
@@ -1901,5 +1923,90 @@ mod tests {
             ids(app.world().resource::<WeaponSets>(), 0),
             [Some(7903), Some(1711)]
         );
+    }
+
+    #[test]
+    fn clicking_a_weapon_set_while_holding_a_smith_upgrade_lifts_occupied_and_refuses_empty_or_locked()
+     {
+        let make_item = |item| Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        let tables =
+            Tables::of_items(&[(1711, 5, 0), (8000, opensacred_rules::smith::UPGRADES, 0)])
+                .with_requirements(&[(8000, [50, 0, 0, 0, 0, 50, 0, 0])]);
+        let rules = crate::fight::Rules::default();
+        let wearer = Wearer {
+            creature: 1,
+            level: 1,
+            attributes: Some([10.0; 6]),
+            skills: Some(&[]),
+        };
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::voices::NotMine>>();
+        let run = |world: &mut World,
+                   sets: &mut WeaponSets,
+                   locked: bool,
+                   pack: &mut crate::pickup::Pack| {
+            let count = sets.halves.len();
+            let slot = bar::weapon_slot(0, count);
+            let at = slot + Vec2::splat(16.0);
+            let mut state: bevy::ecs::system::SystemState<MessageWriter<crate::voices::NotMine>> =
+                bevy::ecs::system::SystemState::new(world);
+            let mut refusals = state.get_mut(world).expect("refusals");
+            let moved = edit(
+                0,
+                at,
+                count,
+                sets,
+                locked,
+                pack,
+                &tables,
+                (&wearer, &rules),
+                &mut refusals,
+            );
+            state.apply(world);
+            let not_mine: Vec<crate::voices::NotMine> = world
+                .resource_mut::<Messages<crate::voices::NotMine>>()
+                .drain()
+                .collect();
+            (moved, not_mine)
+        };
+
+        // 1. Occupied unlocked set: lifts weapon onto cursor, discards upgrade, no NotMine.
+        let mut sets = WeaponSets::default();
+        sets.halves[0][1] = Some(make_item(1711));
+        let mut pack = crate::pickup::Pack::default();
+        pack.hold(make_item(8000), (1, 1));
+        let (moved, refusals) = run(&mut world, &mut sets, false, &mut pack);
+        assert!(moved);
+        assert_eq!(pack.held.as_ref().map(|h| h.dropped.item), Some(1711));
+        assert!(sets.halves[0][1].is_none());
+        assert!(refusals.is_empty());
+
+        // 2. Empty set while holding high-level upgrade: keeps upgrade, emits NotMine { level: false }.
+        let mut pack = crate::pickup::Pack::default();
+        pack.hold(make_item(8000), (1, 1));
+        let (moved, refusals) = run(&mut world, &mut sets, false, &mut pack);
+        assert!(!moved);
+        assert_eq!(pack.held.as_ref().map(|h| h.dropped.item), Some(8000));
+        assert_eq!(refusals, [crate::voices::NotMine { level: false }]);
+
+        // 3. Locked occupied set while holding high-level upgrade: keeps upgrade, emits NotMine { level: false }.
+        sets.halves[0][1] = Some(make_item(1711));
+        let (moved, refusals) = run(&mut world, &mut sets, true, &mut pack);
+        assert!(!moved);
+        assert_eq!(pack.held.as_ref().map(|h| h.dropped.item), Some(8000));
+        assert_eq!(sets.halves[0][1].as_ref().map(|d| d.item), Some(1711));
+        assert_eq!(refusals, [crate::voices::NotMine { level: false }]);
     }
 }
