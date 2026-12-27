@@ -1377,6 +1377,9 @@ fn spawn_window(
                 align_items: AlignItems::Center,
                 ..default()
             },
+            // Above `world_map` (`GlobalZIndex(3)`) and below higher modals (`10..=21`)
+            // (`0x757840`, `0x75893C`–`0x758A9D`; docs/re/window.md).
+            GlobalZIndex(4),
             Pickable::IGNORE,
         ))
         .with_children(|screen| {
@@ -1513,9 +1516,78 @@ fn spawn_button(
         });
 }
 
+/// Whether a higher modal or non-world-map pause blocks dialogue input (`0x757840`,
+/// `0x75893C`–`0x758A9D`; docs/re/window.md): dialogues sit above `world_map` (`+0x94`) and below
+/// busy/portal dialogs, Esc/saves/options, purchase, stables, and hero export.
+fn higher_modal_blocks_world(world: &mut World) -> bool {
+    if world
+        .query_filtered::<Entity, With<crate::esc_menu::Window>>()
+        .iter(world)
+        .next()
+        .is_some()
+        || world
+            .get_resource::<crate::pause::Busy>()
+            .is_some_and(|busy| busy.0)
+        || world.contains_resource::<crate::saves_window::Listing>()
+        || world.contains_resource::<crate::options::Draft>()
+        || world
+            .get_resource::<crate::portals::Menu>()
+            .is_some_and(|menu| menu.0.is_some())
+        || world.contains_resource::<crate::purchase::Asking>()
+        || world.contains_resource::<crate::stables::Opened>()
+        || world
+            .get_resource::<State<crate::pause::Exporting>>()
+            .is_some_and(|state| *state.get() == crate::pause::Exporting::Shown)
+    {
+        return true;
+    }
+    let paused = world
+        .get_resource::<State<crate::pause::Play>>()
+        .is_some_and(|play| *play.get() == crate::pause::Play::Paused);
+    paused
+        && !world
+            .get_resource::<crate::world_map::Map>()
+            .is_some_and(|map| map.shown)
+}
+
+/// Higher modals and non-world-map pauses that sit above `+0x124` dialogues (`0x757840`,
+/// `0x75893C`–`0x758A9D`; docs/re/window.md).
+#[derive(bevy::ecs::system::SystemParam)]
+struct TalkModals<'w, 's> {
+    modals: crate::inventory::Modals<'w, 's>,
+    asking: Option<Res<'w, crate::purchase::Asking>>,
+    stables: Option<Res<'w, crate::stables::Opened>>,
+    exporting: Option<Res<'w, State<crate::pause::Exporting>>>,
+    play: Option<Res<'w, State<crate::pause::Play>>>,
+    map: Option<Res<'w, crate::world_map::Map>>,
+}
+
+impl TalkModals<'_, '_> {
+    fn blocks(&self) -> bool {
+        if self.modals.covering_map()
+            || self.asking.is_some()
+            || self.stables.is_some()
+            || self
+                .exporting
+                .as_deref()
+                .is_some_and(|state| *state.get() == crate::pause::Exporting::Shown)
+        {
+            return true;
+        }
+        let paused = self
+            .play
+            .as_deref()
+            .is_some_and(|play| *play.get() == crate::pause::Play::Paused);
+        paused && !self.map.as_deref().is_some_and(|map| map.shown)
+    }
+}
+
 /// A button chosen: the window closes, the talk ends, and its function runs with no creature
-/// (`0x6E74E0`, `0x499DA0`).
+/// (`0x6E74E0`, `0x499DA0`), ignored while a higher modal or non-world-map pause blocks input.
 fn choose(world: &mut World, index: usize) {
+    if higher_modal_blocks_world(world) {
+        return;
+    }
     let Some(shown) = world.get_resource::<Shown>().cloned() else {
         return;
     };
@@ -1609,26 +1681,24 @@ fn end(world: &mut World, hero: Entity, creature: Entity) {
 /// window and its buttons"); without buttons, closes on Enter or a mouse button press
 /// (`0x655920`); and closes any window once the hero and the creature stand farther than 1,500
 /// apart or the creature is gone, its body lying on (`0x5370B0`): a dead one's dialogue that takes
-/// its dialogue away (`DelDlg`) keeps its window to the end ([`corpse_speech`]). Input acts while
-/// [`crate::pause::Play::Running`] holds (including under `GameActive 0`), while the Esc menu and
-/// P-pause (`Play::Paused`, #2877) leave it.
+/// its dialogue away (`DelDlg`) keeps its window to the end ([`corpse_speech`]). Input acts when
+/// no higher modal or non-world-map pause covers `+0x124` (`0x757840`, `0x75893C`–`0x758A9D`;
+/// docs/re/window.md).
 fn dismiss(
     mut commands: Commands,
     shown: Option<Res<Shown>>,
     keys: crate::controls::Keys,
-    (buttons, play): (
-        Res<ButtonInput<MouseButton>>,
-        Option<Res<State<crate::pause::Play>>>,
-    ),
+    buttons: Res<ButtonInput<MouseButton>>,
+    modals: TalkModals,
     heroes: Query<&Transform, With<Body>>,
     creatures: Query<(&Transform, Has<Dies>, Has<Corpse>)>,
 ) {
     let Some(shown) = shown else {
         return;
     };
-    let running = play.is_none_or(|play| *play.get() == crate::pause::Play::Running);
-    let confirm = running && keys.just_pressed(crate::controls::Action::Confirm);
-    let mouse = running && buttons.get_just_pressed().next().is_some();
+    let active = !modals.blocks();
+    let confirm = active && keys.just_pressed(crate::controls::Action::Confirm);
+    let mouse = active && buttons.get_just_pressed().next().is_some();
     let apart = match (heroes.iter().next(), creatures.get(shown.creature)) {
         (Some(hero), Ok((creature, dies, has_corpse))) => {
             let ended = if shown.corpse {
@@ -3187,5 +3257,132 @@ mod tests {
                 .get_resource::<crate::stables::Opened>()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn talk_sits_above_world_map_and_blocks_under_higher_modals() {
+        let mut world = World::new();
+        let root = {
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let entity = {
+                let mut commands = Commands::new(&mut queue, &world);
+                spawn_window(
+                    &mut commands,
+                    &Handle::default(),
+                    (None, None),
+                    (&Vec::new(), &[]),
+                    Vec::new(),
+                )
+            };
+            queue.apply(&mut world);
+            entity
+        };
+        assert_eq!(world.get::<GlobalZIndex>(root).unwrap().0, 4);
+
+        let run_dismiss = |enter: bool, setup: fn(&mut World)| -> bool {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(crate::controls::Controls::default())
+                .add_systems(Update, dismiss);
+            let mut keys = ButtonInput::<KeyCode>::default();
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            if enter {
+                keys.press(KeyCode::Enter);
+            } else {
+                buttons.press(MouseButton::Left);
+            }
+            app.insert_resource(keys);
+            app.insert_resource(buttons);
+            let creature = app.world_mut().spawn(Transform::default()).id();
+            app.world_mut()
+                .spawn((Transform::default(), Body::standing()));
+            let ui_root = app.world_mut().spawn_empty().id();
+            app.insert_resource(Shown {
+                root: ui_root,
+                creature,
+                functions: Vec::new(),
+                corpse: false,
+                text: String::new(),
+                labels: Vec::new(),
+            });
+            setup(app.world_mut());
+            app.update();
+            app.world().contains_resource::<Shown>()
+        };
+
+        type Case = (&'static str, fn(&mut World));
+        let blocked_cases: [Case; 6] = [
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("paused_still_without_map", |w| {
+                w.insert_resource(State::new(crate::pause::Play::Paused));
+                w.insert_resource(crate::pause::Still(true));
+            }),
+            ("paused_esc_even_with_map", |w| {
+                w.insert_resource(State::new(crate::pause::Play::Paused));
+                let mut map = crate::world_map::Map::default();
+                map.shown = true;
+                w.insert_resource(map);
+                w.spawn(crate::esc_menu::Window);
+            }),
+        ];
+
+        for (name, setup) in blocked_cases {
+            assert!(
+                run_dismiss(true, setup),
+                "{name} must keep Shown open on Enter"
+            );
+            assert!(
+                run_dismiss(false, setup),
+                "{name} must keep Shown open on click"
+            );
+            // `choose` (button callback) must also stay blocked.
+            let mut w = World::new();
+            let ui_root = w.spawn_empty().id();
+            let creature = w.spawn_empty().id();
+            w.insert_resource(Shown {
+                root: ui_root,
+                creature,
+                functions: vec!["dummy".into()],
+                corpse: false,
+                text: String::new(),
+                labels: Vec::new(),
+            });
+            setup(&mut w);
+            choose(&mut w, 0);
+            assert!(
+                w.contains_resource::<Shown>(),
+                "{name} must block talk::choose"
+            );
+        }
+
+        // Under `world_map::Map { shown: true }` + `Play::Paused` (no higher modal), Enter and
+        // click dismiss `Shown`.
+        let world_map_only = |w: &mut World| {
+            w.insert_resource(State::new(crate::pause::Play::Paused));
+            let mut map = crate::world_map::Map::default();
+            map.shown = true;
+            w.insert_resource(map);
+        };
+        assert!(!run_dismiss(true, world_map_only));
+        assert!(!run_dismiss(false, world_map_only));
     }
 }

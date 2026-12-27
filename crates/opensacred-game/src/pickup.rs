@@ -2164,6 +2164,10 @@ type Busy = Or<(
 /// as the AI's state 12 without a target (`0x530C9F`), unless it is [`Busy`]. The click holds the
 /// button down (`bar::CollectDown`), the key leaves it be. The key works over the interface too,
 /// so it is not of `frame::Control`; the open console takes it (#1554).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its resources, queries and system params as arguments"
+)]
 fn send_collecting(
     mut commands: Commands,
     (buttons, keys, console): (
@@ -2177,10 +2181,14 @@ fn send_collecting(
         Res<Time<Real>>,
         Option<ResMut<crate::bar::CollectDown>>,
     ),
+    (modals, cinema): (crate::inventory::Modals, Option<Res<crate::cinema::Look>>),
     heroes: Query<Entity, With<Body>>,
     busy: Query<(), Busy>,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
+    if modals.blocks() || cinema.is_some_and(|cinema| cinema.shown()) {
+        return;
+    }
     let clicked = buttons.just_pressed(MouseButton::Left)
         && crate::inventory::screen_point(&pointer, &ui_scale, &windows).is_some_and(|at| {
             let (index, corner) = crate::bar::COLLECT_BUTTON;
@@ -2193,7 +2201,9 @@ fn send_collecting(
             down.press(real.elapsed());
         }
     }
+    // `0x618090` triggers Collect on `A` without Control (docs/re/window.md).
     let keyed = keys.just_pressed(crate::controls::Action::Collect)
+        && !keys.modifiers().control
         && !console.is_some_and(|console| console.is_open());
     if !(clicked || keyed) {
         return;
@@ -4429,5 +4439,93 @@ mod tests {
         assert!(app.world().get::<Kneels>(on_foot).is_none());
         assert!(app.world().get::<Picking>(on_foot).is_some());
         assert!(!app.world().get::<Body>(on_foot).unwrap().ordered());
+    }
+
+    #[test]
+    fn collect_blocks_under_modals_and_cinema_and_rejects_control_a() {
+        let run = |click: bool, keys_pressed: &[KeyCode], setup: fn(&mut World)| -> (bool, usize) {
+            let mut app = App::new();
+            let (btn_idx, btn_corner) = crate::bar::COLLECT_BUTTON;
+            let images = crate::bar::UiImages::for_test_entries(&[(
+                usize::try_from(btn_idx).unwrap(),
+                [0, 0, 34, 34],
+                [false; 2],
+            )]);
+            app.add_plugins(MinimalPlugins)
+                .add_message::<crate::sfx::Play>()
+                .insert_resource(images)
+                .insert_resource(crate::controls::Controls::default())
+                .insert_resource(UiScale(1.0))
+                .insert_resource(Pointer(Some(btn_corner + Vec2::new(10.0, 10.0))))
+                .add_systems(Update, send_collecting);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            if click {
+                buttons.press(MouseButton::Left);
+            }
+            app.insert_resource(buttons);
+            let mut keys = ButtonInput::<KeyCode>::default();
+            for &code in keys_pressed {
+                keys.press(code);
+            }
+            app.insert_resource(keys);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            let hero = app.world_mut().spawn(Body::standing()).id();
+            setup(app.world_mut());
+            app.update();
+            let collecting = app.world().get::<Collects>(hero).is_some();
+            let clicks = app
+                .world_mut()
+                .resource_mut::<Messages<crate::sfx::Play>>()
+                .drain()
+                .count();
+            (collecting, clicks)
+        };
+
+        type Case = (&'static str, fn(&mut World));
+        let cases: [Case; 5] = [
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(crate::purchase::Asking {
+                    ask: crate::purchase::Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("cinema", |w| {
+                w.insert_resource(crate::cinema::Look::for_test_shown());
+            }),
+        ];
+
+        for (name, setup) in cases {
+            assert_eq!(run(true, &[], setup), (false, 0), "{name} blocks click");
+            assert_eq!(
+                run(false, &[KeyCode::KeyA], setup),
+                (false, 0),
+                "{name} blocks A"
+            );
+        }
+
+        // Control+A must not trigger Collect, while plain A and unblocked click do.
+        assert_eq!(
+            run(false, &[KeyCode::ControlLeft, KeyCode::KeyA], |_| {}),
+            (false, 0)
+        );
+        assert_eq!(run(false, &[KeyCode::KeyA], |_| {}), (true, 0));
+        assert_eq!(run(true, &[], |_| {}), (true, 1));
     }
 }

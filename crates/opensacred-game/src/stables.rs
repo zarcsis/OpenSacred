@@ -199,6 +199,21 @@ pub(crate) struct Opened {
     sheet: Option<Sheet>,
 }
 
+#[cfg(test)]
+impl Opened {
+    /// A dummy open horse window for tests of modal blocking in other modules.
+    pub(crate) fn for_test(trader: Entity, horse: Entity) -> Self {
+        Self {
+            horse: Some(horse),
+            trader: Some(trader),
+            state: State::Buy,
+            title: String::new(),
+            portrait: None,
+            sheet: None,
+        }
+    }
+}
+
 /// The window's root.
 #[derive(Component)]
 struct WindowRoot;

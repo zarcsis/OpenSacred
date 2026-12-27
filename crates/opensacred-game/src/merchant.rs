@@ -483,10 +483,14 @@ fn select(
     (merchant, mut showing, mut wares): (Option<Res<Merchant>>, ResMut<Showing>, ResMut<Wares>),
     (pointer, windows, tables): (Res<Pointer>, Query<&Window>, Option<Res<Tables>>),
     tabs: Query<(&Tab, &ComputedNode, &UiGlobalTransform)>,
-    asking: Option<Res<Asking>>,
+    (asking, modals): (Option<Res<Asking>>, crate::inventory::Modals),
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
-    if merchant.is_none() || asking.is_some() || !crate::inventory::tab_pressed(&buttons) {
+    if modals.blocks()
+        || merchant.is_none()
+        || asking.is_some()
+        || !crate::inventory::tab_pressed(&buttons)
+    {
         return;
     }
     let (Some(at), Ok(window)) = (pointer.0, windows.single()) else {
@@ -672,6 +676,7 @@ fn press_page(
         Option<Res<crate::art_slots::HeldArt>>,
         MessageReader<Answered>,
     ),
+    modals: crate::inventory::Modals,
     trading: Trading,
 ) {
     let (left, right) = (
@@ -681,7 +686,7 @@ fn press_page(
     // The press that answered the purchase window goes no further.
     let answering = !answered.is_empty();
     answered.clear();
-    if merchant.is_none() || asking.is_some() || answering || !(left || right) {
+    if modals.blocks() || merchant.is_none() || asking.is_some() || answering || !(left || right) {
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {
@@ -803,10 +808,11 @@ fn sell_shifted(
     (merchant, page): (Option<Res<Merchant>>, Res<crate::inventory::Page>),
     (mut wares, mut pack): (ResMut<Wares>, ResMut<Pack>),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
-    asking: Option<Res<Asking>>,
+    (asking, modals): (Option<Res<Asking>>, crate::inventory::Modals),
     trading: Trading,
 ) {
-    if merchant.is_none()
+    if modals.blocks()
+        || merchant.is_none()
         || asking.is_some()
         || !buttons.just_pressed(MouseButton::Left)
         || !keys.pressed(crate::controls::Action::SendItem)
@@ -1327,5 +1333,158 @@ mod tests {
                 .next()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn covering_modals_block_merchant_select_press_page_and_sell_shifted() {
+        type Case = (&'static str, fn(&mut World));
+        let cases: [Case; 8] = [
+            ("paused", |w| {
+                w.insert_resource(State::new(crate::pause::Play::Paused));
+            }),
+            ("esc_menu", |w| {
+                w.spawn(crate::esc_menu::Window);
+            }),
+            ("busy", |w| {
+                w.insert_resource(crate::pause::Busy(true));
+            }),
+            ("portals", |w| {
+                w.insert_resource(crate::portals::Menu(Some(
+                    opensacred_rules::portals::Mode::Ancaria,
+                )));
+            }),
+            ("purchase", |w| {
+                w.insert_resource(Asking {
+                    ask: Ask::Buy,
+                    price: 10,
+                });
+            }),
+            ("stables", |w| {
+                w.insert_resource(crate::stables::Opened::for_test(
+                    Entity::PLACEHOLDER,
+                    Entity::PLACEHOLDER,
+                ));
+            }),
+            ("exporting", |w| {
+                w.insert_resource(State::new(crate::pause::Exporting::Shown));
+            }),
+            ("halt", |w| {
+                w.insert_resource(crate::pause::Halt::for_test_held());
+            }),
+        ];
+
+        // 1. `select` (tab click)
+        let run_select = |setup: fn(&mut World)| -> Page {
+            let mut app = App::new();
+            app.add_message::<crate::sfx::Play>()
+                .insert_resource(Merchant {
+                    creature: Entity::PLACEHOLDER,
+                    key: 1,
+                    kind: 76,
+                    level: 1,
+                    visiting: false,
+                })
+                .insert_resource(Showing(Page::Weapons))
+                .insert_resource(Wares::default())
+                .insert_resource(Pointer(Some(Vec2::new(200.0, 40.0))));
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            app.world_mut().spawn((
+                Tab(Page::Armour),
+                ComputedNode {
+                    size: Vec2::new(128.0, 20.0),
+                    inverse_scale_factor: 1.0,
+                    ..ComputedNode::DEFAULT
+                },
+                UiGlobalTransform::from_xy(200.0, 36.0),
+            ));
+            setup(app.world_mut());
+            app.world_mut().run_system_cached(select).unwrap();
+            app.world().resource::<Showing>().0
+        };
+        for (name, setup) in cases {
+            assert_eq!(run_select(setup), Page::Weapons, "{name} must block select");
+        }
+        assert_eq!(run_select(|_| {}), Page::Armour);
+
+        // 2. `press_page` (left-click with held item asks to sell; drains Answered even when blocked)
+        let run_page = |setup: fn(&mut World)| -> (bool, usize) {
+            let mut app = App::new();
+            app.add_message::<Answered>()
+                .insert_resource(Merchant {
+                    creature: Entity::PLACEHOLDER,
+                    key: 1,
+                    kind: 76,
+                    level: 1,
+                    visiting: false,
+                })
+                .insert_resource(Showing(Page::Weapons))
+                .insert_resource(Wares::default())
+                .insert_resource(crate::fight::Experience::default())
+                .insert_resource(UiScale(1.0))
+                .insert_resource(Pointer(Some(GRID + Vec2::new(16.0, 16.0))));
+            let mut pack = Pack::default();
+            assert!(pack.hold(sample_dropped(1711), (1, 1)));
+            app.insert_resource(pack);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            setup(app.world_mut());
+            app.world_mut().run_system_cached(press_page).unwrap();
+            let pending = app.world().contains_resource::<Pending>();
+            let left_answers = app.world().resource::<Messages<Answered>>().len();
+            (pending, left_answers)
+        };
+        for (name, setup) in cases {
+            assert!(!run_page(setup).0, "{name} must block press_page");
+        }
+        assert!(run_page(|_| {}).0);
+
+        // 3. `sell_shifted` (Shift+left sells backpack (0, 0))
+        let run_shift = |setup: fn(&mut World)| -> bool {
+            let mut app = App::new();
+            app.insert_resource(Merchant {
+                creature: Entity::PLACEHOLDER,
+                key: 1,
+                kind: 76,
+                level: 1,
+                visiting: false,
+            })
+            .insert_resource(crate::inventory::Page(0))
+            .insert_resource(Wares::default())
+            .insert_resource(crate::fight::Experience::default())
+            .insert_resource(crate::controls::Controls::default())
+            .insert_resource(UiScale(1.0))
+            .insert_resource(Pointer(Some(backpack::GRID + Vec2::new(16.0, 16.0))));
+            let mut pack = Pack::default();
+            assert!(pack.put(sample_dropped(1711), (0, 0), (1, 1)));
+            app.insert_resource(pack);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::ShiftLeft);
+            app.insert_resource(keys);
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            setup(app.world_mut());
+            app.world_mut().run_system_cached(sell_shifted).unwrap();
+            app.world().resource::<Pack>().grid.at((0, 0)).is_none()
+        };
+        for (name, setup) in cases {
+            assert!(!run_shift(setup), "{name} must block sell_shifted");
+        }
+        assert!(run_shift(|_| {}));
     }
 }
