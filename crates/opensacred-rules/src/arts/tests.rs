@@ -3779,3 +3779,39 @@ fn the_cannon_turns_and_shoots_only_after_its_flash() {
     assert_eq!(cannon_run(0.55, 0.0, rate, 100.0, false), CannonRun::Turn);
     assert_eq!(cannon_run(0.47, 0.0, rate, 100.0, false), CannonRun::Shoot);
 }
+
+#[test]
+fn window_level_factor_matches_strike_and_special_art_factors() {
+    let mut art = weapon_art(1001, [4.0, 0.5], 1);
+    art.factor = [1.2, 0.2];
+    art.value_58 = [1.5, 0.5];
+
+    // Regular weapon art: W50, halved when dual-wielding.
+    assert!((window_level_factor(1001, 4, &art, false) - 2.0).abs() < 1e-6);
+    assert!((window_level_factor(1001, 4, &art, true) - 1.0).abs() < 1e-6);
+
+    // Gladiator jump 1003: landing factor W58, halved when dual-wielding.
+    assert!((window_level_factor(1003, 4, &art, false) - 3.5).abs() < 1e-6);
+    assert!((window_level_factor(1003, 4, &art, true) - 1.75).abs() < 1e-6);
+
+    // Dwarf hurl 1083: hurl_factor (unhalved, two-handed).
+    assert!((window_level_factor(1083, 4, &art, false) - 3.5).abs() < 1e-6);
+    assert!((window_level_factor(1083, 4, &art, true) - 3.5).abs() < 1e-6);
+
+    // Vampiress dominate 1024/1025: sqrt(L)/value_58[1] + value_58[0], guarding step == 0.
+    assert!((window_level_factor(1024, 4, &art, false) - (2.0 / 0.5 + 1.5)).abs() < 1e-6);
+    let mut zero_step = art.clone();
+    zero_step.value_58 = [1.5, 0.0];
+    assert!((window_level_factor(1025, 4, &zero_step, false) - 1.5).abs() < 1e-6);
+
+    // Gladiator backbreaker 1010: backbreaker_factor (unhalved).
+    assert!(
+        (window_level_factor(1010, 4, &art, false) - f64::from(backbreaker_factor(4))).abs() < 1e-6
+    );
+    assert!(
+        (window_level_factor(1010, 4, &art, true) - f64::from(backbreaker_factor(4))).abs() < 1e-6
+    );
+
+    // Other ids yield 0.0.
+    assert_eq!(window_level_factor(1099, 4, &art, false), 0.0);
+}

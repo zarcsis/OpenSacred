@@ -27,10 +27,6 @@ use super::{Line, Piece, WHITE};
 /// The metres a unit of the world's distance tells, as the float `0x890E10` (docs/re/arts.md, "The
 /// art's tooltip").
 const UNIT_METRES: f32 = 0.02;
-/// The block's chance's own value a level of the art, and its base, which the hero's level is
-/// added to as well (`0x890754`, `0x890CB4`).
-const BLOCK_PER_LEVEL: f64 = 5.0;
-const BLOCK_BASE: f64 = 9.0;
 
 /// The colours: the restriction's red, the level line's, the grey of an art not held, and the
 /// damage's kinds' (fire, magic, poison; the physical in the line's own).
@@ -273,11 +269,12 @@ impl Values<'_> {
         per_cent(opensacred_rules::fight::art_attack_factor(self.level))
     }
 
-    /// The chance to block of the level `⌊100·min(1, n(5L + 9)/(H + 9 + n(5L + 9)))⌋`.
-    fn block(&self, n: f64) -> i64 {
-        let own = n * BLOCK_PER_LEVEL.mul_add(self.l(), BLOCK_BASE);
-        let chance = (own / (f64::from(self.hero.level) + BLOCK_BASE + own)).min(1.0);
-        ftol(100.0 * chance)
+    /// The chance to block of the level (`opensacred_rules::arrows::deflection_chance`).
+    fn block(&self, id: u16) -> i64 {
+        let level = u16::try_from(self.level).unwrap_or(u16::MAX);
+        let chance =
+            opensacred_rules::arrows::deflection_chance(level, u32::from(id), self.hero.level);
+        ftol(100.0 * f64::from(chance))
     }
 
     /// The kicks' reach's factor ([`arts::kick_ratio`]).
@@ -543,18 +540,17 @@ pub(crate) fn window_damage(
     }
     let weapon_art = weapon_art?;
     let (w50, w58) = (values.w50(), values.w58());
-    let l = f64::from(held);
-    let m = |k: usize| f64::from(hero.multipliers[k]);
-    // The Daemon's arts' kinds by her multipliers (`0x4D2250` to `0x4D22B0`), 1 of another.
-    let mu = |k: usize| if hero.kind == 9 { m(k) } else { 1.0 };
     let gamma = values.gun();
     let own = |d: f64| [d, d];
     let weapons = weapon.map(|ends| ends.map(f64::from));
     let mut d = [[0.0; 2]; KINDS];
     let f = match id {
-        1004 | 1009 | 1060 | 1064 | 1068 | 1072 | 1076 => {
+        // Kicks and piercing arrow take their strike factor (halved with two weapons, and using
+        // 1041's record factor rather than the original's hardcoded formula; docs/decisions/
+        // arts.md, "Arts' tooltips' numbers from their code").
+        1004 | 1009 | 1041 | 1060 | 1064 | 1068 | 1072 | 1076 => {
             d = weapons;
-            w50
+            values.strike()
         }
         // 1013 takes the hurled weapon's own damages by its glance factor and its strike factor;
         // 1054 takes the strike's damages by its strike factor, halved with two weapons as the
@@ -573,15 +569,11 @@ pub(crate) fn window_damage(
         }
         1008 => {
             d = weapons;
-            w58
+            f64::from(arts::blades(weapon_art, held).1)
         }
         1007 => {
             d = weapons;
             1.0
-        }
-        1041 => {
-            d = weapons;
-            ((0.1 * l + 0.5 + 1.0) * 100.0 - 100.0 + 0.5) * 0.01
         }
         1014 | 1015 | 1031 => 1.0,
         1030 => {
@@ -593,84 +585,87 @@ pub(crate) fn window_damage(
             1.0
         }
         1016 => {
-            let lore = 0.01 * hero.curve(2)
-                + f64::from(hero.attributes[0]) / f64::from(hero.rules.geschick());
-            d[0] = own((1.0 + lore) * w50);
+            let factor = hero.rules.glance_factor(hero.skills, hero.attributes[0]);
+            let strikes = arts::glance(weapon_art, held, factor)
+                .and_then(|boon| {
+                    boon.effects
+                        .first()
+                        .map(|(effect, _)| f64::from(effect.whole))
+                })
+                .unwrap_or(0.0);
+            d[0] = own(strikes);
             1.0
         }
         1032 => {
             d[1] = own(w58);
             1.0
         }
+        // The Dwarf's guns' damages as `arts::gun_damage` and `arts::cannon_damages` deal them
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         1085 => {
-            d[1] = own(w58 * m(1));
-            gamma
+            d[1] = own(f64::from(arts::gun_damage(
+                weapon_art.value_58,
+                held,
+                hero.multipliers[1],
+                gamma,
+            )));
+            1.0
         }
         1086 => {
-            d[0] = own(w50 * m(0));
-            d[1] = own(w58 * m(1));
-            gamma
+            d[0] = own(f64::from(arts::gun_damage(
+                weapon_art.factor,
+                held,
+                hero.multipliers[0],
+                gamma,
+            )));
+            d[1] = own(f64::from(arts::gun_damage(
+                weapon_art.value_58,
+                held,
+                hero.multipliers[1],
+                gamma,
+            )));
+            1.0
         }
         // The cannon's shot crosses physical `W50` with the fire multiplier and fire `W58` with
         // the physical multiplier (`arts::cannon_damages`; docs/decisions/arts.md, "Arts'
         // tooltips' numbers from their code").
         1087 => {
-            d[0] = own(w50 * m(1));
-            d[1] = own(w58 * m(0));
-            gamma
+            let shot = arts::cannon_damages(weapon_art, held, hero.multipliers, gamma, true);
+            d[0] = own(f64::from(shot[0]));
+            d[1] = own(f64::from(shot[1]));
+            1.0
         }
         1101 => {
-            d[3] = own(mu(3) * w50);
+            d[3] = own(f64::from(arts::ring_poison(
+                weapon_art,
+                held,
+                values.daemon(3),
+            )));
             1.0
         }
         1102 => {
-            d[1] = own(mu(1) * w50);
+            d[1] = own(f64::from(arts::ring_poison(
+                weapon_art,
+                held,
+                values.daemon(1),
+            )));
             1.0
         }
         1103 => {
-            d[0] = own(w50);
-            d[2] = own(mu(2) * w58);
+            d[0] = own(f64::from(arts::ring_poison(weapon_art, held, 1.0)));
+            d[2] = own(f64::from(arts::fan_magic(
+                weapon_art,
+                held,
+                values.daemon(2),
+            )));
             1.0
         }
         _ => {
             d = weapons;
-            level_factor(id, l, (w50, w58), weapon_art)
+            arts::window_level_factor(id, held, weapon_art, hero.halved)
         }
     };
     Some(d.map(|ends| ends.map(|end| f * end + 0.5)))
-}
-
-/// A weapon art's factor of its level (`0x4D1EB0`): `W50` of most, `W58` of 1003 and 1083,
-/// `√L/W5C + W58` of 1024 and 1025, `0.1·L + 1` of 1010, 0 of the rest; 1014's case of
-/// `0x4D1EB0` (`52 + 4·L`) is left to its own line, which reckons its values apart.
-fn level_factor(id: u16, l: f64, (w50, w58): (f64, f64), weapon: &WeaponArt) -> f64 {
-    match id {
-        1000..=1002
-        | 1012
-        | 1013
-        | 1015..=1017
-        | 1020
-        | 1031
-        | 1033
-        | 1038..=1040
-        | 1054
-        | 1057..=1059
-        | 1061..=1063
-        | 1065..=1067
-        | 1069..=1071
-        | 1073..=1075
-        | 1078..=1080
-        | 1084
-        | 1090..=1092 => w50,
-        1003 | 1083 => w58,
-        1024 | 1025 => {
-            let step = f64::from(weapon.value_58[1]);
-            let root = if step == 0.0 { 0.0 } else { l.sqrt() / step };
-            root + f64::from(weapon.value_58[0])
-        }
-        1010 => 0.1 * l + 1.0,
-        _ => 0.0,
-    }
 }
 
 /// The key of the line of where the art may not be made, from its records' flags (the spell's
@@ -789,7 +784,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         }
         20 => vec![dmg(v.damages(false)), duration(), whole(n(1104), v.v(1))],
         21 => vec![duration(), signed_pc(n(1166), v.e(4))],
-        22 => vec![pc(k("CHANCE4BLOCK"), v.block(2.0)), duration()],
+        22 => vec![pc(k("CHANCE4BLOCK"), v.block(id)), duration()],
         // The fire skin, the quickening, the speed, the shield wall and the mana's spring: every
         // effect that their objects' action 6 gives, from what gives it, where the original's lines
         // leave out the fire skin's defence, the quickening's and the speed's attack and the shield
@@ -797,7 +792,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         // regeneration (docs/decisions/arts.md, "Arts' tooltips tell every effect").
         24 => [
             vec![
-                pc(k("CHANCE4BLOCK"), v.block(1.0)),
+                pc(k("CHANCE4BLOCK"), v.block(id)),
                 dmg(v.damages(false)),
                 duration(),
             ],
@@ -808,7 +803,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         33 => vec![dmg(v.damages(false)), whole(n(1105), v.v(0))],
         27 | 31 | 37 => [vec![duration()], effect_lines()].concat(),
         28 => vec![
-            pc(k("CHANCE4BLOCK"), v.block(1.0)),
+            pc(k("CHANCE4BLOCK"), v.block(id)),
             dmg(v.damages(false)),
             duration(),
         ],
@@ -818,7 +813,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             whole(k("TOOLTIP_RUECKWURF_MAGE"), v.v(1)),
         ],
         30 => [
-            vec![pc(k("CHANCE4BLOCK"), v.block(1.0)), duration()],
+            vec![pc(k("CHANCE4BLOCK"), v.block(id)), duration()],
             effect_lines(),
         ]
         .concat(),
@@ -931,37 +926,54 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             lines
         }
         1004 | 1012 | 1017 => vec![signed_pc(n(1116), per_cent(v.strike()))],
-        1005 => vec![
-            seconds(n(1097), v.w60()),
-            whole(n(1105), ftol(v.w50() / v.w58())),
-            signed_pc(n(1074), v.attack()),
-        ],
-        1006 => vec![
-            whole(n(1105), if v.w68() == 0 { 0 } else { v.w60() / v.w68() }),
-            whole(
-                n(1070),
-                (5 * i64::from(v.level)).min(i64::from(v.hero.level)),
-            ),
-        ],
-        1007 => vec![whole(k("TOOLTIP_RUECKWURF_HELF"), v.w60())],
-        1008 => vec![
-            pc(n(1116), per_cent(v.w58())),
-            seconds(n(1097), ftol(v.w50())),
-        ],
+        1005 => {
+            let w = v.weapon?;
+            let (effect, secs) = arts::volley(w, v.level);
+            vec![
+                seconds(n(1097), ftol(f64::from(secs))),
+                whole(n(1105), i64::from(effect.whole)),
+                signed_pc(n(1074), v.attack()),
+            ]
+        }
+        1006 => {
+            let w = v.weapon?;
+            let (count, level) = arts::spiders(w, v.level, v.hero.level);
+            vec![
+                whole(n(1105), i64::from(count)),
+                whole(n(1070), i64::from(level)),
+            ]
+        }
+        1007 => {
+            let w = v.weapon?;
+            vec![whole(
+                k("TOOLTIP_RUECKWURF_HELF"),
+                i64::from(arts::club_knockback(w, v.level)),
+            )]
+        }
+        1008 => {
+            let w = v.weapon?;
+            let (secs, factor) = arts::blades(w, v.level);
+            vec![
+                pc(n(1116), per_cent(f64::from(factor))),
+                seconds(n(1097), ftol(f64::from(secs))),
+            ]
+        }
+        // Every kick, 1041 included, tells its strike factor from its record rather than the
+        // original's hardcoded `0.1·L + 1.5` for 1041 (docs/decisions/arts.md, "Arts' tooltips'
+        // numbers from their code").
         1009 | 1060 | 1064 | 1068 | 1072 | 1076 | 1093 | 1041 => {
             let base_60 = v.weapon.map_or(0.0, |w| f64::from(w.value_60[0]));
             let reach = metres(n(1083), f64::from(UNIT_METRES) * base_60 * v.kick());
-            let strike = if id == 1041 {
-                pc(
-                    n(1116),
-                    ftol((f64::from(0.1_f32) * v.l() + 0.5 + 1.0) * 100.0 - 100.0 + 0.5),
-                )
-            } else {
-                signed_pc(n(1116), per_cent(v.strike()))
-            };
-            vec![reach, strike, signed_pc(n(1074), v.attack())]
+            vec![
+                reach,
+                signed_pc(n(1116), per_cent(v.strike())),
+                signed_pc(n(1074), v.attack()),
+            ]
         }
-        1010 => vec![signed_pc(n(1116), ftol(10.0 * v.l() + 0.5))],
+        1010 => vec![signed_pc(
+            n(1116),
+            per_cent(f64::from(arts::backbreaker_factor(v.level))),
+        )],
         1011 => {
             let w = v.weapon;
             let value = w.map_or(0.0, |w| {
@@ -984,16 +996,12 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         }
         1021 | 1034 => vec![],
         1014 => {
-            let mage = v.weapon.map_or(0.0, |w| {
-                f64::from(UNIT_METRES)
-                    * ((f64::from(w.value_60[1]) + 1.0) * v.l() - f64::from(w.value_68[1])
-                        + f64::from(w.value_68[0])
-                        + f64::from(w.value_60[0]))
-            });
+            let w = v.weapon?;
+            let mage = f64::from(UNIT_METRES) * f64::from(arts::roar_knockback(w, v.level));
             vec![
-                whole(n(1104), ftol(v.w50())),
+                whole(n(1104), i64::from(arts::roar_radius(w, v.level))),
                 metres(k("TOOLTIP_RUECKWURF_MAGE"), mage),
-                seconds(n(1097), ftol(v.w58())),
+                seconds(n(1097), ftol(f64::from(arts::roar_hold(w, v.level)))),
             ]
         }
         1015 => vec![
@@ -1095,7 +1103,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         )],
         1044 => vec![plain(format!("{}: +{}", n(1073), v.v(1))), duration()],
         1045 | 1046 => vec![
-            pc(k("CHANCE4BLOCK"), v.block(1.0)),
+            pc(k("CHANCE4BLOCK"), v.block(id)),
             seconds(n(1097), ftol(v.w50())),
             signed_pc(n(1085), ftol(100.0 * v.w58() - 100.0)),
         ],
@@ -2108,8 +2116,9 @@ mod tests {
             weapon: Some(&tables.weapon_arts[0]),
         }
         .gun();
-        let expected_phys = gamma * 10.0 * 5.0 + 0.5;
-        let expected_fire = gamma * 4.0 * 2.0 + 0.5;
+        let shot = arts::cannon_damages(&tables.weapon_arts[0], 1, multipliers, gamma, true);
+        let expected_phys = f64::from(shot[0]) + 0.5;
+        let expected_fire = f64::from(shot[1]) + 0.5;
         let got = window_damage(1087, &hero, &tables, [[0.0; 2]; KINDS]).unwrap();
         assert!((got[0][0] - expected_phys).abs() < 1e-6);
         assert!((got[0][1] - expected_phys).abs() < 1e-6);
@@ -2117,9 +2126,108 @@ mod tests {
         assert!((got[1][1] - expected_fire).abs() < 1e-6);
         assert_eq!(got[2], [0.5, 0.5]);
         assert_eq!(got[3], [0.5, 0.5]);
-        // Matches `arts::cannon_damages` once truncated like `gun_damage`.
-        let shot = arts::cannon_damages(&tables.weapon_arts[0], 1, multipliers, gamma, true);
-        assert_eq!((got[0][0] - 0.5).trunc(), f64::from(shot[0]));
-        assert_eq!((got[1][0] - 0.5).trunc(), f64::from(shot[1]));
+    }
+
+    #[test]
+    fn vampiress_kick_1041_and_dual_wield_window_damage_match_strike_factor() {
+        let mut kick = weapon_art(1041);
+        kick.factor = [0.8, 0.1];
+        kick.value_60 = [100, 0];
+        let mut hardhit = weapon_art(1001);
+        hardhit.factor = [1.4, 0.2];
+        let mut jump = weapon_art(1003);
+        jump.value_58 = [1.8, 0.2];
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![kick, hardhit, jump],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1041, 1, 5.0),
+                entry(Table::WeaponArts, 1001, 1, 5.0),
+                entry(Table::WeaponArts, 1003, 1, 5.0),
+            ],
+        };
+        // Vampiress 1041 at level 1: factor 0.8 + 0.1 = 0.9 -> -10% single, -55% dual-wield.
+        let one = shown_of(7, 1041, (&arts, &tables), false, false, false);
+        let two = shown_of(7, 1041, (&arts, &tables), false, true, false);
+        assert!(one.contains(&"<1116>: -10%".to_owned()), "{one:?}");
+        assert!(two.contains(&"<1116>: -55%".to_owned()), "{two:?}");
+
+        let rules = opensacred_rules::fight::Rules::default();
+        let make_hero = |kind, halved| Hero {
+            kind,
+            level: 4,
+            arts: &arts,
+            speeds: Speeds {
+                spells: 1.0,
+                weapon_arts: 1.0,
+            },
+            multipliers: [1.0; KINDS],
+            spells: [1.0; KINDS],
+            attributes: [10.0; 6],
+            spent: [0; 6],
+            skills: &[],
+            ranged: false,
+            day: true,
+            rules: &rules,
+            halved,
+            thrown: Thrown::default(),
+            night_times: 1.0,
+            flight_times: 1.0,
+        };
+        let weapon = [[100.0, 200.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]];
+
+        // 1041 window_damage: 0.9 single, 0.45 dual-wield.
+        let d_1041_one = window_damage(1041, &make_hero(7, false), &tables, weapon).unwrap();
+        let d_1041_two = window_damage(1041, &make_hero(7, true), &tables, weapon).unwrap();
+        assert!((d_1041_one[0][0] - (90.0 + 0.5)).abs() < 1e-4);
+        assert!((d_1041_two[0][0] - (45.0 + 0.5)).abs() < 1e-4);
+
+        // 1001 window_damage: 1.6 single, 0.8 dual-wield.
+        let d_1001_one = window_damage(1001, &make_hero(2, false), &tables, weapon).unwrap();
+        let d_1001_two = window_damage(1001, &make_hero(2, true), &tables, weapon).unwrap();
+        assert!((d_1001_one[0][0] - (160.0 + 0.5)).abs() < 1e-4);
+        assert!((d_1001_two[0][0] - (80.0 + 0.5)).abs() < 1e-4);
+
+        // 1003 window_damage: 2.0 single, 1.0 dual-wield.
+        let d_1003_one = window_damage(1003, &make_hero(2, false), &tables, weapon).unwrap();
+        let d_1003_two = window_damage(1003, &make_hero(2, true), &tables, weapon).unwrap();
+        assert!((d_1003_one[0][0] - (200.0 + 0.5)).abs() < 1e-4);
+        assert!((d_1003_two[0][0] - (100.0 + 0.5)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn spiders_1006_and_roar_1014_respect_rule_clamps() {
+        let mut spiders = weapon_art(1006);
+        spiders.value_60 = [1, 0];
+        spiders.value_68 = [100, 0];
+        let mut roar = weapon_art(1014);
+        roar.factor = [150.0, 10.0];
+        roar.value_58 = [3.0, 0.5];
+        roar.value_60 = [1, 0];
+        roar.value_68 = [0, 50];
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![spiders, roar],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1006, 1, 5.0),
+                entry(Table::WeaponArts, 1014, 1, 5.0),
+            ],
+        };
+        // 1006 clamps spider count to at least 1 even when numerator < denominator.
+        let spider_lines = shown(1006, &arts, &tables);
+        assert!(
+            spider_lines.contains(&"<1105>: 1".to_owned()),
+            "{spider_lines:?}"
+        );
+        // 1014 clamps roar knockback to at least 10 world units (0.20 m).
+        let roar_lines = shown(1014, &arts, &tables);
+        assert!(
+            roar_lines.contains(&"<TOOLTIP_RUECKWURF_MAGE>: 0.20m".to_owned()),
+            "{roar_lines:?}"
+        );
     }
 }
