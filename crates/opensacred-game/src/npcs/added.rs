@@ -1146,6 +1146,39 @@ impl Npcs {
             .is_some_and(|name| self.locked.contains(name))
     }
 
+    /// Whether the trigger `name` is both barred (`0x8000`) and closed (bit 0 clear): a container
+    /// carrying it refuses opening without running `Take:` (docs/decisions/items.md, "Containers
+    /// emptied by their placements").
+    pub(crate) fn trigger_barred_closed(&self, name: &str) -> bool {
+        self.locked.contains(name) && !self.opened.contains(name)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_trigger_for_test(
+        &mut self,
+        name: &str,
+        spots: Vec<Spot>,
+        opened: bool,
+        locked: bool,
+    ) {
+        self.triggers.insert(name.to_owned(), spots);
+        if opened {
+            self.opened.insert(name.to_owned());
+        } else {
+            self.opened.remove(name);
+        }
+        if locked {
+            self.locked.insert(name.to_owned());
+        } else {
+            self.locked.remove(name);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn trigger_open_for_test(&self, name: &str) -> bool {
+        self.opened.contains(name)
+    }
+
     /// Lower-cased script names of objects for which `IF` test `0x81` (`IsLocked`, `0x4987B0`;
     /// docs/re/containers.md, "The triggers and the locks") holds: every registered named object
     /// ([`Self::named`]) whose trigger carries bar bit `0x8000` ([`Self::locked`]), plus every
