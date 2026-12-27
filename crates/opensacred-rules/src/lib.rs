@@ -36,6 +36,7 @@ pub mod equipment;
 pub mod exchange;
 pub mod explored;
 pub mod fight;
+pub(crate) mod fixed;
 pub mod flight;
 pub mod hero;
 pub mod horses;

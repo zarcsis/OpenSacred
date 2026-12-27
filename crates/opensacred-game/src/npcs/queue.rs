@@ -280,6 +280,7 @@ pub struct SavedScriptClip {
     pub(super) parry: bool,
     pub(super) hits: Option<Vec<f32>>,
     pub(super) half: bool,
+    #[serde(with = "crate::saves::fixed::index")]
     pub(super) passed: usize,
     #[serde(default)]
     pub(super) fidget: bool,

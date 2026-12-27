@@ -147,11 +147,11 @@ pub struct Saved {
     pub locked: HashSet<String>,
     #[serde(default, serialize_with = "crate::saves::sorted::set")]
     pub latching: HashSet<String>,
-    #[serde(serialize_with = "crate::saves::sorted::set")]
+    #[serde(with = "crate::saves::fixed::sorted_set")]
     pub taken: HashSet<usize>,
-    #[serde(serialize_with = "crate::saves::sorted::set")]
+    #[serde(with = "crate::saves::fixed::sorted_set")]
     pub emptied: HashSet<usize>,
-    #[serde(serialize_with = "crate::saves::sorted::map")]
+    #[serde(with = "crate::saves::fixed::sorted_map")]
     pub laid: HashMap<usize, u32>,
     /// The hero's level and survival counter as each region first came near ([`Npcs::near`]),
     /// none in a save that kept none.
@@ -159,7 +159,7 @@ pub struct Saved {
     pub near: HashMap<u16, (u32, fight::Played)>,
     /// Indices of start/init `FillRegion` records (`0x47C610`) that have already run
     /// ([`Npcs::region_fills_done`]), none in a save that kept none.
-    #[serde(default, serialize_with = "crate::saves::sorted::set")]
+    #[serde(default, with = "crate::saves::fixed::sorted_set")]
     pub region_fills_done: HashSet<usize>,
     /// The hero's starting `(level, played, riding)` when the game began (`0x60DB60` →
     /// `0x6058A0` before `0x46F9B0`), `None` in saves before it (meaning level 1, survival 0,

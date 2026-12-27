@@ -128,6 +128,7 @@ pub struct Course {
     pub slows: f32,
     pub life: f32,
     pub strikes: Strikes,
+    #[serde(with = "crate::saves::fixed::index")]
     pub look: usize,
     /// How near it strikes a creature, with the creature's size: its own size (`items.pak
     /// +0x14`, 50 for 0).

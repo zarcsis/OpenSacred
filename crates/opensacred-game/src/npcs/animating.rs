@@ -1061,6 +1061,7 @@ pub(super) fn big_demons_stand(
 /// plays on, one of the flag `0x10000000`.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plays {
+    #[serde(with = "crate::saves::fixed::index")]
     pub instrument: usize,
     pub on: bool,
 }

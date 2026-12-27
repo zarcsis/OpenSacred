@@ -632,6 +632,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/tests/items_high.rs`: Tests of [`Combat::striking_with`]
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
 - `crates/opensacred-rules/src/fight/tests/templates.rs`: Tests of [`Templates::make`]
+- `crates/opensacred-rules/src/fixed.rs`: Fixed-width `u32` serialization adapters for `usize` fields in saved rule structures
 - `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame
 - `crates/opensacred-rules/src/hero.rs`: The rules' own table of the hero
 - `crates/opensacred-rules/src/horses.rs`: The horses

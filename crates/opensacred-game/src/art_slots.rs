@@ -42,6 +42,7 @@ pub struct ArtSlots {
     pub arts: [Option<u16>; SLOTS],
     other: [Option<u16>; SLOTS],
     night: bool,
+    #[serde(with = "crate::saves::fixed::index")]
     pub selected: usize,
     seeded: bool,
 }
