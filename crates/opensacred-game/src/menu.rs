@@ -656,12 +656,12 @@ fn ask_to_quit(
         &[
             (
                 Quits::Yes,
-                crate::busy_dialog::OK_BESIDE,
+                crate::busy_dialog::ok_beside(ui),
                 ("UI_NET_OK", "OK"),
             ),
             (
                 Quits::No,
-                crate::busy_dialog::CANCEL,
+                crate::busy_dialog::cancel(ui),
                 ("UI_NET_CANCEL", "Cancel"),
             ),
         ],

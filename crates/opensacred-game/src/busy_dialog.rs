@@ -30,17 +30,51 @@ const LINE_SIZE: f32 = 19.0;
 /// by Bevy's layout").
 const WORDS: f32 = 20.0;
 const RISE: f32 = 4.0;
-/// The buttons' middles, their ends outside them: `76 × 37` on row `424` (`y + h − 24` in
-/// `0x7208F0`; docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)"; seen:
-/// docs/re/evidence/window.md, "The busy dialog's buttons by its mode"): OK and Cancel side by
-/// side in mode 3, and OK alone centred in modes 1 and 7 (mode 2 centres Cancel alone at the
-/// same box).
-pub(crate) const OK_BESIDE: Rect =
-    Rect::from_corners(Vec2::new(384.0, 424.0), Vec2::new(460.0, 461.0));
-pub(crate) const CANCEL: Rect =
-    Rect::from_corners(Vec2::new(564.0, 424.0), Vec2::new(640.0, 461.0));
-pub(crate) const OK_ALONE: Rect =
-    Rect::from_corners(Vec2::new(474.0, 424.0), Vec2::new(550.0, 461.0));
+/// The middle slice of the three-piece dialog button (`ui_images.ron` image 281, `38 × 37`,
+/// `0x722500`) and its fallback size in headless tests without `ui_images.ron`.
+pub(crate) const BUTTON_MIDDLE: u32 = 281;
+const DEFAULT_BUTTON_MIDDLE: Vec2 = Vec2::new(38.0, 37.0);
+
+/// The button middle sprite's dimensions from `ui` (image 281), falling back to the original
+/// `38 × 37` when `ui` lacks it.
+pub(crate) fn button_middle(ui: &bar::UiImages) -> Vec2 {
+    let size = ui.size(BUTTON_MIDDLE);
+    if size.x > 0.0 && size.y > 0.0 {
+        size
+    } else {
+        DEFAULT_BUTTON_MIDDLE
+    }
+}
+
+/// A three-piece dialog button's middle rectangle size: `multiplier` times image 281's width and
+/// its height (`0x7208F0`, `0x718CA0`, `0x715DFA`).
+pub(crate) fn button_size(ui: &bar::UiImages, multiplier: f32) -> Vec2 {
+    let middle = button_middle(ui);
+    Vec2::new(middle.x * multiplier, middle.y)
+}
+
+/// OK beside Cancel in mode 3 (`x + 64`, `y + h − 24`, width `2 × w(281)`, height `h(281)`;
+/// `0x7208F0`; docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)").
+pub(crate) fn ok_beside(ui: &bar::UiImages) -> Rect {
+    let size = button_size(ui, 2.0);
+    let min = Vec2::new(FRAMED.min.x + 64.0, FRAMED.max.y - 24.0);
+    Rect::from_corners(min, min + size)
+}
+
+/// Cancel beside OK in mode 3 (`x + w − 64 − width`, `y + h − 24`, width `2 × w(281)`, height
+/// `h(281)`; `0x7208F0`).
+pub(crate) fn cancel(ui: &bar::UiImages) -> Rect {
+    let size = button_size(ui, 2.0);
+    let min = Vec2::new(FRAMED.max.x - 64.0 - size.x, FRAMED.max.y - 24.0);
+    Rect::from_corners(min, min + size)
+}
+
+/// OK (or Cancel) alone centred along the dialog in modes 1, 2 and 7 (`0x7208F0`).
+pub(crate) fn ok_alone(ui: &bar::UiImages) -> Rect {
+    let size = button_size(ui, 2.0);
+    let min = Vec2::new(FRAMED.center().x - size.x / 2.0, FRAMED.max.y - 24.0);
+    Rect::from_corners(min, min + size)
+}
 /// The darkening of the screen behind the dialog (**estimate**, seen: the world dimmed by about
 /// half).
 const DARKENED: Color = Color::linear_rgba(0.0, 0.0, 0.0, 0.5);
@@ -238,7 +272,7 @@ fn show(
         &mut commands,
         (&ui, &assets, texts.as_deref()),
         (PauseWindow, PAUSE),
-        &[(GoOn, OK_ALONE, OK)],
+        &[(GoOn, ok_alone(&ui), OK)],
     );
     for (button, _) in buttons {
         commands.entity(button).observe(
@@ -429,13 +463,19 @@ mod tests {
     }
 
     #[test]
-    fn busy_dialog_button_rects_are_76x37_at_424_and_exclude_side_caps() {
-        assert_eq!(OK_BESIDE.min, Vec2::new(384.0, 424.0));
-        assert_eq!(OK_BESIDE.max, Vec2::new(460.0, 461.0));
-        assert_eq!(CANCEL.min, Vec2::new(564.0, 424.0));
-        assert_eq!(CANCEL.max, Vec2::new(640.0, 461.0));
-        assert_eq!(OK_ALONE.min, Vec2::new(474.0, 424.0));
-        assert_eq!(OK_ALONE.max, Vec2::new(550.0, 461.0));
+    fn busy_dialog_button_rects_follow_ui_images_and_keep_76x37_defaults() {
+        let empty = bar::UiImages::default();
+        assert_eq!(ok_beside(&empty).min, Vec2::new(384.0, 424.0));
+        assert_eq!(ok_beside(&empty).max, Vec2::new(460.0, 461.0));
+        assert_eq!(cancel(&empty).min, Vec2::new(564.0, 424.0));
+        assert_eq!(cancel(&empty).max, Vec2::new(640.0, 461.0));
+        assert_eq!(ok_alone(&empty).min, Vec2::new(474.0, 424.0));
+        assert_eq!(ok_alone(&empty).max, Vec2::new(550.0, 461.0));
+
+        let custom = bar::UiImages::for_test_entries(&[(281, [0, 0, 50, 44], [false; 2])]);
+        assert_eq!(ok_beside(&custom), Rect::new(384.0, 424.0, 484.0, 468.0));
+        assert_eq!(cancel(&custom), Rect::new(540.0, 424.0, 640.0, 468.0));
+        assert_eq!(ok_alone(&custom), Rect::new(462.0, 424.0, 562.0, 468.0));
 
         let mut app = App::new();
         app.add_plugins((
@@ -467,8 +507,9 @@ mod tests {
             .query_filtered::<&Node, With<GoOn>>()
             .single(app.world())
             .expect("pause dialog spawns OK button");
-        assert_eq!(node.left, Val::Px(OK_ALONE.min.x));
-        assert_eq!(node.top, Val::Px(OK_ALONE.min.y));
+        let expected = ok_alone(&empty);
+        assert_eq!(node.left, Val::Px(expected.min.x));
+        assert_eq!(node.top, Val::Px(expected.min.y));
         assert_eq!(node.width, Val::Px(76.0));
         assert_eq!(node.height, Val::Px(37.0));
         assert_eq!(OK.0, "UI_NET_OK");

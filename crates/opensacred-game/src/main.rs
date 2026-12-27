@@ -439,9 +439,10 @@ struct Cli {
 /// Whether the frames come as fast as the machine makes them: for a benchmark, which measures
 /// their rate, and under --fixed-step, whose frames step the game's time whatever the wall clock,
 /// so that a scripted run takes as long as the machine needs. Such a run presents without vsync
-/// and updates continuously without the focus too, which remote control opens the window
-/// without; another presents with vsync and, without the focus, updates at 60 Hz
-/// (`WinitSettings::game`).
+/// and updates continuously without the focus too; other automated runs (`--remote`, `--screenshot`,
+/// `--record`, `--exec`, `--script`, `--hidden`) keep `WinitSettings::game`, while an interactive
+/// run pauses simulation and audio on focus loss and drops unfocused updates to 100 ms low-power
+/// wait (`0x60E350`).
 fn unpaced(cli: &Cli) -> bool {
     cli.benchmark.is_some() || cli.fixed_step.is_some()
 }
@@ -569,13 +570,8 @@ fn run(cli: Cli) -> Result<AppExit> {
             .set(WindowPlugin {
                 // Borderless fullscreen or physical-pixel window (docs/re/window.md;
                 // docs/decisions/interface.md, "Borderless fullscreen and resizable physical-pixel
-                // window").
-                // Not followed (#6996): pausing world time, rendering and sound on
-                // WindowFocused(false) for interactive windows (WM_ACTIVATEAPP flag 0x20000,
-                // 0x812BF0, 0x60E350, 0x757060).
-                // Not followed (#6998): confining the pointer to the fullscreen window via
-                // CursorGrabMode::Confined when active (ClipCursor, docs/re/window.md, "The window
-                // procedure and the focus").
+                // window"). Interactive windows pause simulation/audio on focus loss (`pause`) and
+                // confine the cursor in borderless fullscreen (`settings`).
                 primary_window: Some(Window {
                     title: "OpenSacred".into(),
                     // The size in physical pixels, whatever the desktop's scaling.
@@ -1054,8 +1050,19 @@ fn run(cli: Cli) -> Result<AppExit> {
         script.push(command::script_lines(&text));
     }
     app.insert_resource(script);
+    let automated = unpaced || driven || cli.hidden;
     if unpaced {
         app.insert_resource(bevy::winit::WinitSettings::continuous());
+    } else if !automated {
+        // Interactive windows pause world time, audio, and rendering when unfocused (`0x812BF0`,
+        // `0x60E350`, `0x757060`; docs/re/window.md, "The window procedure and the focus").
+        app.insert_resource(pause::FocusPause::interactive());
+        app.insert_resource(bevy::winit::WinitSettings {
+            focused_mode: bevy::winit::UpdateMode::Continuous,
+            unfocused_mode: bevy::winit::UpdateMode::reactive_low_power(
+                std::time::Duration::from_millis(100),
+            ),
+        });
     }
     if let Some(ms) = cli.fixed_step {
         app.insert_resource(fixed_step::Fixed(std::time::Duration::from_millis(

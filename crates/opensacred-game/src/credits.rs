@@ -38,12 +38,10 @@ const DROP: f32 = 2.0;
 /// The colours of a heading (`TYPE`) and of a name (`SUB`) (`0x715F10`: -1 and `0xFFFFFF80`).
 const HEADING: u32 = 0xFFFF_FFFF;
 const NAME: u32 = 0xFFFF_FF80;
-/// The Cancel button: its middle's corner and size (image 281's width twice, its height), its
-/// pieces, its word's size and how far up its word's rectangle is raised, as the options window's
-/// buttons (`0x715DFA`, `0x715ED6`; `saves_window::word_node`), and its word's colours, white and
-/// `0xFFFFFF80` under the cursor.
+/// The Cancel button: its middle's corner (`0x715DFA`), its pieces (`2 × w(281)` by `h(281)`),
+/// its word's size and how far up its word's rectangle is raised (`0x715ED6`;
+/// `saves_window::word_node`), and its word's colours, white and `0xFFFFFF80` under the cursor.
 const CANCEL_AT: Vec2 = Vec2::new(844.0, 704.0);
-const CANCEL_SIZE: Vec2 = Vec2::new(76.0, 37.0);
 const BUTTON: [u32; 3] = [280, 281, 282];
 const WORDS: f32 = 20.0;
 const RISE: f32 = 3.0;
@@ -236,6 +234,7 @@ fn cancel(
     words: String,
 ) {
     let [left, middle, right] = BUTTON;
+    let cancel_size = crate::busy_dialog::button_size(ui, 2.0);
     picture.spawn((
         DespawnOnExit(Screen::Credits),
         bar::piece(
@@ -249,7 +248,7 @@ fn cancel(
     ));
     picture.spawn((
         DespawnOnExit(Screen::Credits),
-        stretched((ui, assets), middle, CANCEL_AT, CANCEL_SIZE),
+        stretched((ui, assets), middle, CANCEL_AT, cancel_size),
         Pickable::IGNORE,
     ));
     picture.spawn((
@@ -258,7 +257,7 @@ fn cancel(
             ui,
             assets,
             right,
-            CANCEL_AT + Vec2::new(CANCEL_SIZE.x, 0.0),
+            CANCEL_AT + Vec2::new(cancel_size.x, 0.0),
             Vec2::ZERO,
         ),
         Pickable::IGNORE,
@@ -267,7 +266,7 @@ fn cancel(
         .spawn((
             DespawnOnExit(Screen::Credits),
             UiName::aliased("DEFAULT_BUTTON", "cancel"),
-            word_node(Rect::from_corners(CANCEL_AT, CANCEL_AT + CANCEL_SIZE), RISE),
+            word_node(Rect::from_corners(CANCEL_AT, CANCEL_AT + cancel_size), RISE),
             Pickable::default(),
             children![(
                 Cancel,
@@ -455,5 +454,39 @@ mod tests {
         assert_eq!(sounds[0].sound, crate::sfx::Of::Id(crate::inventory::CLICK));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn credits_cancel_scales_with_ui_images_281() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_state::<crate::game::AppState>()
+        .add_sub_state::<Screen>()
+        .add_plugins(CreditsPlugin)
+        .insert_resource(UiImages::for_test_entries(&[
+            (280, [0, 0, 45, 44], [false; 2]),
+            (281, [0, 0, 50, 44], [false; 2]),
+            (282, [0, 0, 46, 44], [false; 2]),
+        ]));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Credits);
+        app.update();
+        let node = app
+            .world_mut()
+            .query::<(&UiName, &Node)>()
+            .iter(app.world())
+            .find(|(name, _)| name.name == "DEFAULT_BUTTON")
+            .map(|(_, node)| node)
+            .expect("credits Cancel spawned");
+        assert_eq!(node.width, Val::Px(100.0));
+        assert_eq!(node.height, Val::Px(44.0));
     }
 }

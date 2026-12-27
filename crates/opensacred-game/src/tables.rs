@@ -1,4 +1,4 @@
-//! The tables of `tables/` that the start and every game's load read (`items.ron`,
+//! The tables of `tables/` that the start and every game's load read (`arts.ron`, `items.ron`,
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
 //! `mercenaries.ron`, `stairs.ron`, `item_sets.ron`, `weapon_modifiers.ron`, `runes.ron`,
 //! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`, `voices.ron`,
@@ -13,11 +13,11 @@ use std::sync::OnceLock;
 
 use anyhow::{Result, anyhow};
 use opensacred_data::tables::{
-    ARMOUR_SWITCHES, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature, FIGURES, Figure,
-    IDLE_NOISES, ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES, MOTIONS, Mercenary,
-    Motion, PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName, UI_IMAGES, UiImage,
-    VOICES, Voices, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS, Weapon,
-    WeaponModifier,
+    ARMOUR_SWITCHES, ARTS, Arts, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature,
+    FIGURES, Figure, IDLE_NOISES, ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES,
+    MOTIONS, Mercenary, Motion, PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName,
+    UI_IMAGES, UiImage, VOICES, Voices, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS,
+    Weapon, WeaponModifier,
 };
 use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
@@ -37,6 +37,7 @@ pub struct Tables {
     /// The rules' own tables' directory, `rules/`.
     rules: PathBuf,
     hero: Parsed<Hero>,
+    arts: Parsed<Arts>,
     items: Parsed<Vec<Item>>,
     weapons: Parsed<Vec<Weapon>>,
     creatures: Parsed<Vec<Creature>>,
@@ -68,6 +69,7 @@ impl Tables {
             dir: assets.join("tables"),
             rules: assets.join("rules"),
             hero: OnceLock::new(),
+            arts: OnceLock::new(),
             items: OnceLock::new(),
             weapons: OnceLock::new(),
             creatures: OnceLock::new(),
@@ -90,6 +92,11 @@ impl Tables {
             weather_rolls: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
         }
+    }
+
+    /// `arts.ron`, the spells' and weapon arts' tables.
+    pub fn arts(&self) -> Result<&Arts> {
+        self.parsed(&self.arts, ARTS)
     }
 
     /// `items.ron`, `Items.pak`'s types.
@@ -467,5 +474,77 @@ mod tests {
         assert_eq!(empty.size(0), bevy::math::Vec2::ZERO);
         let empty_rolls = crate::weather::Rolls::read(&Tables::new(&dir)).unwrap();
         assert!(empty_rolls.as_slice().is_empty());
+    }
+
+    #[test]
+    fn arts_table_parses_once_caches_across_removal_and_falls_back_when_missing() {
+        use opensacred_data::tables::{Spell, WeaponArt};
+
+        let dir = std::env::temp_dir().join(format!(
+            "opensacred-game-tables-arts-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tables")).unwrap();
+        let sample = Arts {
+            spells: vec![Spell {
+                id: 18,
+                name: 0,
+                description: 0,
+                short_description: 0,
+                icon: String::new(),
+                sprites: [0; 3],
+                launch: 1,
+                regeneration: [12, 4],
+                effects: [[0; 2]; 13],
+                values: [[0; 2]; 3],
+                caps: [0; 3],
+                element: 0,
+                classes: 1,
+                flags: 0,
+            }],
+            weapon_arts: vec![WeaponArt {
+                id: 1071,
+                name: 0,
+                description: 0,
+                short_description: 0,
+                icon: String::new(),
+                sprites: [0; 3],
+                value_3c: 0,
+                regeneration: [10.0, 5.0],
+                distance: 130,
+                launch: 1,
+                factor: [0.75, 0.05],
+                value_58: [0.0; 2],
+                value_60: [0; 2],
+                value_68: [0; 2],
+                classes: 1,
+                flags: 0,
+            }],
+        };
+        std::fs::write(
+            dir.join("tables").join(ARTS),
+            ron::to_string(&sample).unwrap(),
+        )
+        .unwrap();
+
+        let tables = Tables::new(&dir);
+        let first = tables.arts().unwrap();
+        assert_eq!(first.spells.len(), 1);
+        assert_eq!(first.weapon_arts.len(), 1);
+        let from_new = crate::arts::HeroArts::new_game(&tables, 1, &[], Vec::new(), None);
+        let from_hero = crate::arts::HeroArts::of_hero(&tables, 1, &[], Vec::new(), None);
+        assert_eq!(from_new.tables.as_ref(), &sample);
+        assert_eq!(from_hero.tables.as_ref(), &sample);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(std::ptr::eq(first, tables.arts().unwrap()));
+        let after_removal = crate::arts::HeroArts::new_game(&tables, 1, &[], Vec::new(), None);
+        assert_eq!(after_removal.tables.as_ref(), &sample);
+
+        let missing = Tables::new(&dir);
+        assert!(missing.arts().is_err());
+        let fallback = crate::arts::HeroArts::new_game(&missing, 1, &[], Vec::new(), None);
+        assert_eq!(fallback.tables.as_ref(), &Arts::default());
     }
 }

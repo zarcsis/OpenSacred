@@ -198,6 +198,7 @@ The defaults of `controls.toml`, each action under its section, its keys named b
 | `[world]` | `quick_load` | `F8`, `Control+X` | load the quick save |
 | `[world]` | `saves` | `S` | the saves' window, where no trader's or stash's window shows |
 | `[world]` | `options` | `O` | the options window, and again close it |
+| `[world]` | `screenshot` | `Control+B` | take a screenshot in the game |
 | `[interface]` | `back` | `Escape` | close a window or go back; in the game, the pause menu |
 | `[interface]` | `confirm` | `Enter`, `NumpadEnter` | do the menu's choice; end a dialogue's line |
 | `[interface]` | `next` | `ArrowDown`, `ArrowRight` | the menu's next item |
@@ -207,6 +208,7 @@ The defaults of `controls.toml`, each action under its section, its keys named b
 | `[interface]` | `scroll_start` | `Home` | a list or slider to its start |
 | `[interface]` | `scroll_end` | `End` | a list or slider to its end |
 | `[interface]` | `send_item` | `Shift` | held with a click on an item: the stash's to the backpack, a potion to a follower |
+| `[interface]` | `screenshot` | `PrintScreen` | take a screenshot in the menus |
 | `[world]` | `help` | `H` | the keys' help |
 | `[tools]` | `overlay` | `F7` | the debug overlay |
 | `[tools]` | `log` | `F12` | the log |

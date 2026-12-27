@@ -381,15 +381,7 @@ fn every(
         .iter()
         .map(|sector| format!("{},{}", sector.x, sector.y))
         .collect();
-    let path = data
-        .0
-        .assets
-        .join("tables")
-        .join(opensacred_data::tables::ARTS);
-    let text = crate::files::read_to_string(&path)
-        .map_err(|e| format!("reading {}: {e}", path.display()))?;
-    let tables: opensacred_data::tables::Arts =
-        ron::from_str(&text).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    let tables = data.0.tables.arts().map_err(|e| format!("{e:#}"))?;
     let arts = tables
         .spells
         .iter()

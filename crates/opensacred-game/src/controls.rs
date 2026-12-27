@@ -97,6 +97,7 @@ pub enum Action {
     QuickLoad,
     Saves,
     Options,
+    Screenshot,
     Back,
     Confirm,
     Next,
@@ -106,6 +107,7 @@ pub enum Action {
     ScrollStart,
     ScrollEnd,
     SendItem,
+    MenuScreenshot,
     Help,
     Overlay,
     Log,
@@ -154,7 +156,7 @@ const QUOTED: [(&str, Action); 8] = [
 ];
 
 /// Each action: its section, its name in the file, its default keys and what it does.
-const ACTIONS: [(Action, Section, &str, &[&str], &str); 55] = [
+const ACTIONS: [(Action, Section, &str, &[&str], &str); 57] = [
     (
         Action::Walk,
         Section::World,
@@ -436,6 +438,13 @@ const ACTIONS: [(Action, Section, &str, &[&str], &str); 55] = [
         "the options window, and again close it",
     ),
     (
+        Action::Screenshot,
+        Section::World,
+        "screenshot",
+        &["Control+B"],
+        "take a screenshot in the game",
+    ),
+    (
         Action::Back,
         Section::Interface,
         "back",
@@ -497,6 +506,13 @@ const ACTIONS: [(Action, Section, &str, &[&str], &str); 55] = [
         "send_item",
         &["Shift"],
         "held with a click on an item: the stash's to the backpack, a potion to a follower",
+    ),
+    (
+        Action::MenuScreenshot,
+        Section::Interface,
+        "screenshot",
+        &["PrintScreen"],
+        "take a screenshot in the menus",
     ),
     (
         Action::Help,
@@ -1503,6 +1519,14 @@ mod tests {
         };
         assert!(defaults.is(Action::PurplePotion, &input, walking));
         assert!(defaults.pressed(Action::Walk, &keys(&[KeyCode::ShiftRight], KeyCode::KeyQ)));
+        // `Control+B` triggers `Action::Screenshot` and suppresses plain `B` (`FollowerPotion`).
+        let plain_b = keys(&[], KeyCode::KeyB);
+        let ctrl_b = keys(&[KeyCode::ControlLeft], KeyCode::KeyB);
+        assert!(defaults.just_pressed(Action::FollowerPotion, &plain_b));
+        assert!(!defaults.just_pressed(Action::Screenshot, &plain_b));
+        assert!(!defaults.just_pressed(Action::FollowerPotion, &ctrl_b));
+        assert!(defaults.just_pressed(Action::Screenshot, &ctrl_b));
+        assert!(defaults.just_pressed(Action::MenuScreenshot, &keys(&[], KeyCode::PrintScreen),));
     }
 
     #[test]

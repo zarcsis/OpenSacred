@@ -2053,7 +2053,7 @@ mod tests {
         };
         let template = [entry(1, 18, 24.0), entry(2, 1071, 15.0)];
         let mut arts = crate::arts::HeroArts::new_game(
-            std::path::Path::new("no assets"),
+            &crate::tables::Tables::new(std::path::Path::new("no assets")),
             1,
             &template,
             Vec::new(),
