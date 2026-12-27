@@ -340,6 +340,58 @@ fn an_exit_runs_its_section_before_it_finishes_the_quest() {
 }
 
 #[test]
+fn exit_and_lose_clear_tracked_side_quest_but_leave_main_quest_slot() {
+    let mut quests = Quests::default();
+    let mut ran = Vec::new();
+    let enter = |quests: &mut Quests, quest: u32, ran: &mut Vec<String>| {
+        quests.set_up(quest, &mut runtime(ran, true));
+        quests.trigger(quest, &mut runtime(ran, true));
+    };
+    let cell = |x, y| Compass {
+        target: Target::Cell(x, y),
+        radius: COMPASS_RADIUS,
+    };
+
+    // Main quest 1 and tracked side quest 150 entered.
+    enter(&mut quests, 1, &mut ran);
+    enter(&mut quests, 150, &mut ran);
+    assert_eq!(quests.tracked(), Some(150));
+    let _ = quests.take_fresh();
+
+    // Exiting tracked side quest 150 clears newest[1] and prevents spurious sonar on set_compass.
+    assert!(quests.exit(150, &mut runtime(&mut ran, true)));
+    assert_eq!(quests.tracked(), None);
+    assert_eq!(quests.newest[1], None);
+    quests.set_compass(Some(150), cell(10, 10));
+    assert!(!quests.take_fresh());
+
+    // Exiting an untracked older side quest 151 keeps tracked 152 intact.
+    enter(&mut quests, 151, &mut ran);
+    enter(&mut quests, 152, &mut ran);
+    assert_eq!(quests.tracked(), Some(152));
+    assert!(quests.exit(151, &mut runtime(&mut ran, true)));
+    assert_eq!(quests.tracked(), Some(152));
+
+    // Losing tracked side quest 152 clears newest[1] and suppresses sonar on set_compass.
+    let _ = quests.take_fresh();
+    assert!(quests.lose(152, &mut runtime(&mut ran, true)));
+    assert_eq!(quests.tracked(), None);
+    assert_eq!(quests.newest[1], None);
+    quests.set_compass(Some(152), cell(12, 12));
+    assert!(!quests.take_fresh());
+
+    // Exiting unpinned side quest 9000 also clears newest[1].
+    enter(&mut quests, 9000, &mut ran);
+    assert_eq!(quests.newest[1], Some(9000));
+    assert!(quests.exit(9000, &mut runtime(&mut ran, true)));
+    assert_eq!(quests.newest[1], None);
+
+    // Exiting main quest 1 leaves newest[0] intact (`0x46CBE0` never clears `+0x3A4`).
+    assert!(quests.exit(1, &mut runtime(&mut ran, true)));
+    assert_eq!(quests.newest[0], Some(1));
+}
+
+#[test]
 fn variables_are_set_by_name_kept_to_31_bytes() {
     let mut variables = Variables::default();
     assert_eq!((variables.get("gold"), variables.value("gold")), (None, 0));
