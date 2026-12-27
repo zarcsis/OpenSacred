@@ -319,37 +319,34 @@ fn answered(
     }
 }
 
-/// Esc while the dialog asks closes it, as Cancel does, before the pause takes the key; and a click
-/// on the taskbar's Options button pauses the game under the menu, or goes on (`UI_TB_OPTIONS`),
-/// but under the key P's pause, whose window covers the screen.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a Bevy system takes its resources and queries as arguments"
-)]
+/// Esc while the dialog asks closes it, as Cancel does, before the pause takes the key.
 fn keys(
     mut commands: Commands,
     mut keys: crate::controls::KeysMut,
-    buttons: Res<ButtonInput<MouseButton>>,
-    (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&bevy::window::Window>),
-    images: Res<UiImages>,
-    (play, mut next): (Res<State<Play>>, ResMut<NextState<Play>>),
-    (busy, exporting): (Res<Busy>, Option<Res<State<Exporting>>>),
     dialogs: Query<Entity, With<Dialog>>,
-    mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
     if keys.just_pressed(crate::controls::Action::Back) && !dialogs.is_empty() {
         keys.clear(crate::controls::Action::Back);
         for dialog in &dialogs {
             commands.entity(dialog).despawn();
         }
-        return;
     }
-    // Nor under the export's screen, which covers the bar.
-    let exported = exporting.is_some_and(|exporting| *exporting.get() == Exporting::Shown);
+}
+
+/// A left click on the taskbar's Options button (`UI_TB_OPTIONS`) pauses the game under the Esc
+/// menu while running without a covering modal or horse window (`0x757840`).
+fn options_button(
+    buttons: Res<ButtonInput<MouseButton>>,
+    (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&bevy::window::Window>),
+    images: Res<UiImages>,
+    mut next: ResMut<NextState<Play>>,
+    busy: Res<Busy>,
+    dialogs: Query<(), With<Dialog>>,
+    mut sounds: MessageWriter<crate::sfx::Play>,
+) {
     let clicked = buttons.just_pressed(MouseButton::Left)
         && dialogs.is_empty()
         && !busy.0
-        && !exported
         && crate::inventory::screen_point(&pointer, &ui_scale, &windows).is_some_and(|at| {
             let (index, corner) = bar::OPTIONS_BUTTON;
             Rect::from_corners(corner, corner + images.size(index)).contains(at)
@@ -357,10 +354,7 @@ fn keys(
     if clicked {
         // The button's click (`UI_TB_OPTIONS`, seen, #1767).
         crate::inventory::play(&mut sounds, crate::inventory::CLICK);
-        next.set(match play.get() {
-            Play::Running => Play::Paused,
-            Play::Paused => Play::Running,
-        });
+        next.set(Play::Paused);
     }
 }
 
@@ -375,6 +369,10 @@ impl Plugin for EscMenuPlugin {
                 Update,
                 (
                     keys.before(crate::pause::toggle),
+                    options_button
+                        .in_set(crate::frame::Menus)
+                        .run_if(in_state(Play::Running))
+                        .run_if(not(resource_exists::<crate::stables::Opened>)),
                     (light, unveil).run_if(in_state(Play::Paused)),
                 )
                     .run_if(in_state(AppState::InGame)),
@@ -554,5 +552,86 @@ mod tests {
             .run_system_cached_with(choose, Entry::Continue)
             .unwrap();
         assert!(drain_ids(&mut app).is_empty());
+    }
+
+    #[test]
+    fn options_button_is_blocked_while_modal_stables_or_paused_and_opens_when_running() {
+        use crate::frame::HoldsControl;
+
+        #[derive(Resource)]
+        struct ModalOpen(bool);
+
+        let (index, corner) = bar::OPTIONS_BUTTON;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_state(AppState::InGame)
+        .add_plugins((crate::pause::PausePlugin, EscMenuPlugin))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<choice::Images>()
+        .insert_resource(UiImages::for_test_entries(&[(
+            usize::try_from(index).unwrap(),
+            [0, 0, 34, 34],
+            [false; 2],
+        )]))
+        .insert_resource(Pointer(Some(corner + Vec2::new(10.0, 10.0))))
+        .insert_resource(UiScale(1.0))
+        .insert_resource(ModalOpen(true))
+        .add_message::<crate::sfx::Play>();
+        crate::frame::held_back(&mut app);
+        app.hold_control(|modal: Res<ModalOpen>| !modal.0);
+        app.world_mut().spawn(bevy::window::Window {
+            resolution: bevy::window::WindowResolution::new(1024, 768),
+            ..default()
+        });
+        app.update();
+
+        let click = |app: &mut App| {
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.press(MouseButton::Left);
+            app.update();
+            let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            buttons.release(MouseButton::Left);
+            buttons.clear();
+            app.update();
+        };
+        let play = |app: &App| *app.world().resource::<State<Play>>().get();
+
+        // Blocked while another modal holds control (e.g. Export, Purchase, Portals, Console).
+        click(&mut app);
+        assert_eq!(play(&app), Play::Running);
+
+        // Blocked while the horse-purchase window (`stables::Opened`) is open.
+        app.world_mut().resource_mut::<ModalOpen>().0 = false;
+        let stables = crate::stables::opened(app.world_mut(), None, None);
+        app.insert_resource(stables);
+        click(&mut app);
+        assert_eq!(play(&app), Play::Running);
+
+        // Allowed while running with no covering modal.
+        app.world_mut().remove_resource::<crate::stables::Opened>();
+        click(&mut app);
+        assert_eq!(play(&app), Play::Paused);
+
+        // Clicking UI_TB_OPTIONS while already paused (e.g. under Saves or Options) does not emit
+        // a second CLICK or re-open the Esc menu.
+        app.world_mut()
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .clear();
+        click(&mut app);
+        assert_eq!(play(&app), Play::Paused);
+        assert!(
+            app.world_mut()
+                .resource_mut::<Messages<crate::sfx::Play>>()
+                .drain()
+                .next()
+                .is_none()
+        );
     }
 }

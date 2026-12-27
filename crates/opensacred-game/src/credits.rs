@@ -14,8 +14,9 @@ use crate::bar::{self, UiImages};
 use crate::fixed_step::LoadTracked as _;
 use crate::game::FONT;
 use crate::lines::Texts;
-use crate::menu::{SCREEN, Screen};
+use crate::menu::{MainMenu, SCREEN, Screen};
 use crate::saves_window::{lettering, stretched, word_node};
+use crate::ui_tree::UiName;
 
 /// The credits' file among the converted assets: `Sacred.exe` reads `credits2.txt` alone
 /// (docs/02 §11).
@@ -117,8 +118,9 @@ struct Cancel;
 fn show(
     mut commands: Commands,
     (assets, ui, texts): (Res<AssetServer>, Option<Res<UiImages>>, Option<Res<Texts>>),
+    main_menu: Query<Entity, With<MainMenu>>,
 ) {
-    let lines = crate::files::read_to_string(FILE)
+    let lines = crate::files::read_to_string(crate::files::path(FILE))
         .map(|text| parse(&text))
         .unwrap_or_else(|e| {
             warn!("credits: reading {FILE}: {e}");
@@ -137,72 +139,91 @@ fn show(
             .to_owned()
     };
     let words = text("UI_CANCEL");
-    commands
-        .spawn((
-            DespawnOnExit(Screen::Credits),
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            GlobalZIndex(1),
-            Pickable::IGNORE,
-        ))
-        .with_children(|root| {
-            root.spawn((
+    let spawn_contents = |picture: &mut ChildSpawnerCommands| {
+        picture
+            .spawn((
+                DespawnOnExit(Screen::Credits),
                 Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
                     width: Val::Px(SCREEN.x),
                     height: Val::Px(SCREEN.y),
-                    flex_shrink: 0.0,
                     overflow: Overflow::clip(),
                     ..default()
                 },
                 Pickable::IGNORE,
             ))
-            .with_children(|picture| {
-                picture
-                    .spawn((
-                        Column,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            ..bar::placed(Vec2::new(0.0, START), Vec2::new(SCREEN.x, 0.0))
-                        },
-                        Pickable::IGNORE,
-                    ))
-                    .with_children(|column| {
-                        for line in &lines {
-                            let (words, colour) = match line {
-                                Line::Heading(key) => (text(key), HEADING),
-                                Line::Name(key) => (text(key), NAME),
-                                Line::Empty => (String::new(), HEADING),
-                            };
-                            column.spawn((
-                                Node {
-                                    width: Val::Px(SCREEN.x),
-                                    height: Val::Px(LINE),
-                                    flex_shrink: 0.0,
-                                    justify_content: JustifyContent::Center,
-                                    padding: UiRect::top(Val::Px(DROP)),
-                                    ..default()
-                                },
+            .with_children(|clip| {
+                clip.spawn((
+                    Column,
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        ..bar::placed(Vec2::new(0.0, START), Vec2::new(SCREEN.x, 0.0))
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(|column| {
+                    for line in &lines {
+                        let (words, colour) = match line {
+                            Line::Heading(key) => (text(key), HEADING),
+                            Line::Name(key) => (text(key), NAME),
+                            Line::Empty => (String::new(), HEADING),
+                        };
+                        column.spawn((
+                            Node {
+                                width: Val::Px(SCREEN.x),
+                                height: Val::Px(LINE),
+                                flex_shrink: 0.0,
+                                justify_content: JustifyContent::Center,
+                                padding: UiRect::top(Val::Px(DROP)),
+                                ..default()
+                            },
+                            Pickable::IGNORE,
+                            children![(
+                                Text::new(words),
+                                lettering(&font, SIZE),
+                                TextLayout::no_wrap(),
+                                TextColor(crate::tooltip::argb(colour)),
                                 Pickable::IGNORE,
-                                children![(
-                                    Text::new(words),
-                                    lettering(&font, SIZE),
-                                    TextLayout::no_wrap(),
-                                    TextColor(crate::tooltip::argb(colour)),
-                                    Pickable::IGNORE,
-                                )],
-                            ));
-                        }
-                    });
-                if let Some(ui) = ui.as_deref() {
-                    cancel(picture, (ui, &assets, &font), words);
-                }
+                            )],
+                        ));
+                    }
+                });
             });
-        });
+        if let Some(ui) = ui.as_deref() {
+            cancel(picture, (ui, &assets, &font), words);
+        }
+    };
+    if let Ok(menu_entity) = main_menu.single() {
+        commands.entity(menu_entity).with_children(spawn_contents);
+    } else {
+        commands
+            .spawn((
+                DespawnOnExit(Screen::Credits),
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                GlobalZIndex(1),
+                Pickable::IGNORE,
+            ))
+            .with_children(|root| {
+                root.spawn((
+                    Node {
+                        width: Val::Px(SCREEN.x),
+                        height: Val::Px(SCREEN.y),
+                        flex_shrink: 0.0,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(spawn_contents);
+            });
+    }
 }
 
 /// The Cancel button: its pieces, the middle stretched over its size, and its word, which a click
@@ -214,6 +235,7 @@ fn cancel(
 ) {
     let [left, middle, right] = BUTTON;
     picture.spawn((
+        DespawnOnExit(Screen::Credits),
         bar::piece(
             ui,
             assets,
@@ -224,10 +246,12 @@ fn cancel(
         Pickable::IGNORE,
     ));
     picture.spawn((
+        DespawnOnExit(Screen::Credits),
         stretched((ui, assets), middle, CANCEL_AT, CANCEL_SIZE),
         Pickable::IGNORE,
     ));
     picture.spawn((
+        DespawnOnExit(Screen::Credits),
         bar::piece(
             ui,
             assets,
@@ -239,13 +263,16 @@ fn cancel(
     ));
     picture
         .spawn((
-            word_node(Rect::from_corners(
-                CANCEL_AT - Vec2::new(0.0, RISE),
-                CANCEL_AT + CANCEL_SIZE - Vec2::new(0.0, RISE),
-            )),
+            DespawnOnExit(Screen::Credits),
+            UiName::aliased("DEFAULT_BUTTON", "cancel"),
+            word_node(Rect::from_corners(CANCEL_AT, CANCEL_AT + CANCEL_SIZE)),
             Pickable::default(),
             children![(
                 Cancel,
+                Node {
+                    top: Val::Px(-RISE),
+                    ..default()
+                },
                 Text::new(words),
                 lettering(font, WORDS),
                 TextColor(Color::WHITE),
@@ -301,7 +328,10 @@ pub struct CreditsPlugin;
 impl Plugin for CreditsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Shown>()
-            .add_systems(OnEnter(Screen::Credits), show)
+            .add_systems(
+                OnEnter(Screen::Credits),
+                show.after(crate::menu::MainScreen),
+            )
             .add_systems(Update, climb.run_if(in_state(Screen::Credits)));
     }
 }
@@ -336,5 +366,96 @@ mod tests {
         // No line ends after four lines' height.
         assert!(ended(-100.5, 0));
         assert!(!ended(-100.0, 0));
+    }
+
+    #[test]
+    fn credits_reads_layered_file_and_parents_cancel_under_ui_mainmenu() {
+        use bevy::picking::events::Pointer as PickingPointer;
+        use bevy::picking::pointer::{Location, PointerId};
+
+        let dir =
+            std::env::temp_dir().join(format!("opensacred-credits-layered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file_path = dir.join(FILE);
+        std::fs::create_dir_all(file_path.parent().unwrap()).unwrap();
+        std::fs::write(&file_path, "TYPE = CRED_HEAD\nSUB = CRED_NAME\nNEWLINE\n").unwrap();
+        crate::files::init(&dir).unwrap();
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_state::<crate::game::AppState>()
+        .add_plugins((crate::menu::MenuPlugin, CreditsPlugin))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::game::Request>()
+        .insert_resource(UiImages::for_test_entries(&[
+            (280, [0, 0, 45, 37], [false; 2]),
+            (281, [0, 0, 38, 37], [false; 2]),
+            (282, [0, 0, 46, 37], [false; 2]),
+        ]))
+        .add_message::<crate::sfx::Play>();
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Credits);
+        app.update();
+
+        assert_eq!(app.world().resource::<Shown>().count, 3);
+        let menu_root = app
+            .world_mut()
+            .query_filtered::<Entity, With<MainMenu>>()
+            .single(app.world())
+            .expect("UI_MAINMENU spawned");
+        let (cancel_entity, cancel_name, cancel_node, cancel_parent) = app
+            .world_mut()
+            .query::<(Entity, &UiName, &Node, &ChildOf)>()
+            .iter(app.world())
+            .find(|(_, name, ..)| name.name == "DEFAULT_BUTTON")
+            .expect("credits Cancel spawned with UiName DEFAULT_BUTTON");
+        assert_eq!(cancel_name.alias, Some("cancel"));
+        assert_eq!(cancel_parent.parent(), menu_root);
+        assert_eq!(cancel_node.left, Val::Px(844.0));
+        assert_eq!(cancel_node.top, Val::Px(704.0));
+        assert_eq!(cancel_node.width, Val::Px(76.0));
+        assert_eq!(cancel_node.height, Val::Px(37.0));
+
+        let location = Location {
+            target: bevy::camera::NormalizedRenderTarget::None {
+                width: 1024,
+                height: 768,
+            },
+            position: Vec2::ZERO,
+        };
+        let pointer = PickingPointer::new(PointerId::Mouse, location);
+        let hit = bevy::picking::backend::HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+        app.world_mut().trigger(PointerClick {
+            entity: cancel_entity,
+            pointer,
+            button: PointerButton::Primary,
+            hit,
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<Screen>>().get(),
+            Screen::Extras
+        );
+        let sounds: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .drain()
+            .collect();
+        assert_eq!(sounds.len(), 1);
+        assert_eq!(sounds[0].sound, crate::sfx::Of::Id(crate::inventory::CLICK));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

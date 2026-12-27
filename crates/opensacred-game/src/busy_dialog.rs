@@ -29,15 +29,16 @@ const LINE_SIZE: f32 = 19.0;
 /// by Bevy's layout").
 const WORDS: f32 = 20.0;
 const RISE: f32 = 4.0;
-/// The buttons' middles, their ends outside them: OK and Cancel side by side (**estimate**, seen
-/// 2026-10-29: 157 wide from the ends' outer edges, about the row 440), and an OK alone centred
-/// along the box (`0x7208F0`'s mode 1; seen 2026-11-01 under the pause's line).
+/// The buttons' middles, their ends outside them: `76 × 37` on row `424` (`y + h − 24` in
+/// `0x7208F0`; docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)"; seen:
+/// docs/re/evidence/window.md, "The busy dialog's buttons by its mode"): OK and Cancel side by
+/// side in mode 3, and OK alone centred in modes 1, 2 and 7.
 pub(crate) const OK_BESIDE: Rect =
-    Rect::from_corners(Vec2::new(389.0, 422.0), Vec2::new(455.0, 459.0));
+    Rect::from_corners(Vec2::new(384.0, 424.0), Vec2::new(460.0, 461.0));
 pub(crate) const CANCEL: Rect =
-    Rect::from_corners(Vec2::new(570.0, 422.0), Vec2::new(636.0, 459.0));
+    Rect::from_corners(Vec2::new(564.0, 424.0), Vec2::new(640.0, 461.0));
 pub(crate) const OK_ALONE: Rect =
-    Rect::from_corners(Vec2::new(479.0, 422.0), Vec2::new(545.0, 459.0));
+    Rect::from_corners(Vec2::new(474.0, 424.0), Vec2::new(550.0, 461.0));
 /// The darkening of the screen behind the dialog (**estimate**, seen: the world dimmed by about
 /// half).
 const DARKENED: Color = Color::linear_rgba(0.0, 0.0, 0.0, 0.5);
@@ -131,13 +132,13 @@ pub(crate) fn spawn<B: Component + Copy>(
                         )],
                     ));
                     for &(answer, rect, text) in buttons {
-                        let whole = choice::button_pieces(picture, &atlases, rect);
+                        choice::button_pieces(picture, &atlases, rect);
                         let button = picture
                             .spawn((
                                 answer,
                                 word_node(Rect::from_corners(
-                                    whole.min - Vec2::new(0.0, RISE),
-                                    whole.max - Vec2::new(0.0, RISE),
+                                    rect.min - Vec2::new(0.0, RISE),
+                                    rect.max - Vec2::new(0.0, RISE),
                                 )),
                                 Pickable::default(),
                                 children![(
@@ -424,5 +425,48 @@ mod tests {
             hit,
         });
         assert_eq!(app.world().get::<TextColor>(label).unwrap().0, Color::WHITE);
+    }
+
+    #[test]
+    fn busy_dialog_button_rects_are_76x37_at_424_and_exclude_side_caps() {
+        assert_eq!(OK_BESIDE.min, Vec2::new(384.0, 424.0));
+        assert_eq!(OK_BESIDE.max, Vec2::new(460.0, 461.0));
+        assert_eq!(CANCEL.min, Vec2::new(564.0, 424.0));
+        assert_eq!(CANCEL.max, Vec2::new(640.0, 461.0));
+        assert_eq!(OK_ALONE.min, Vec2::new(474.0, 424.0));
+        assert_eq!(OK_ALONE.max, Vec2::new(550.0, 461.0));
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_state(AppState::InGame)
+        .add_plugins((crate::pause::PausePlugin, BusyDialogPlugin))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<choice::Images>()
+        .insert_resource(bar::UiImages::for_test_entries(&[
+            (280, [0, 0, 45, 37], [false; 2]),
+            (281, [0, 0, 38, 37], [false; 2]),
+            (282, [0, 0, 46, 37], [false; 2]),
+        ]))
+        .add_message::<crate::sfx::Play>();
+        app.update();
+        app.world_mut().resource_mut::<Busy>().0 = true;
+        app.world_mut()
+            .resource_mut::<NextState<Play>>()
+            .set(Play::Paused);
+        app.update();
+        let node = app
+            .world_mut()
+            .query_filtered::<&Node, With<GoOn>>()
+            .single(app.world())
+            .expect("pause dialog spawns OK button");
+        assert_eq!(node.left, Val::Px(OK_ALONE.min.x));
+        assert_eq!(node.width, Val::Px(76.0));
     }
 }

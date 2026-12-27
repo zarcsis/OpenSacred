@@ -128,10 +128,10 @@ pub struct Graphics {
     /// The detail, 0 low, 1 medium and 2 high, the original's `DETAILLEVEL`, 2 as the
     /// installation's.
     pub detail: u8,
-    /// The original's `FSAA_FILTER`, on as the installation's: its client's ground tiles' texture
-    /// inset against the anti-aliasing's seams, which the game's ground does not show, so kept
-    /// for the window alone (`0x81C870`; docs/decisions/interface.md, "Options' FSAA filter and
-    /// data flow change nothing").
+    /// The original's `FSAA_FILTER`, off as the installation's and `0x81C870`'s default: its
+    /// client's ground tiles' texture inset against the anti-aliasing's seams, which the game's
+    /// ground does not show, so kept for the window alone (`0x81C870`;
+    /// docs/decisions/interface.md, "Options' FSAA filter and data flow change nothing").
     pub fsaa_filter: bool,
     /// Whether the screen quakes and jolts (the weather's kinds 7 and 12, docs/re/weather.md),
     /// the earthquake's sound with them, the original's `SCREEN_QUAKE` of `Settings.cfg`, on as
@@ -146,7 +146,7 @@ impl Default for Graphics {
     fn default() -> Self {
         Self {
             detail: 2,
-            fsaa_filter: true,
+            fsaa_filter: false,
             screen_quake: true,
             gpu: String::new(),
         }
@@ -587,6 +587,7 @@ mod tests {
         let (mut file, mut settings) = SettingsFile::read(Some(path.clone()));
         assert_eq!(settings, Settings::default());
         assert_eq!(settings.display.mode, Mode::Borderless);
+        assert!(!settings.graphics.fsaa_filter);
         assert!(file.warnings.is_empty());
         assert!(!path.exists());
         settings.display.mode = Mode::Windowed;
@@ -612,7 +613,7 @@ mod tests {
             },
             graphics: Graphics {
                 detail: 0,
-                fsaa_filter: false,
+                fsaa_filter: true,
                 screen_quake: false,
                 gpu: "RTX 4090".into(),
             },
