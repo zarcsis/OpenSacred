@@ -1529,13 +1529,12 @@ fn kept(at: Vec2, size: Vec2) -> Vec2 {
 #[derive(Component)]
 pub(crate) struct Tip(Vec2);
 
-/// A control's tooltip of the style `0x20B` (the horse's button's own text, `0x6D7AB4`): the
-/// top right corner of its window on the original's screen, kept 16 pixels within it (#2301).
+/// A control's tooltip anchored by its top right corner on the original's screen (the horse's
+/// button's own text, `0x6D7AB4`), kept 16 pixels within it (#2301).
 #[derive(Component)]
 struct TipRight(Vec2);
 
-/// [`spawn_live_tip_in`] of the style `0x20B`: the text's panel with its top right corner at
-/// `corner`.
+/// [`spawn_live_tip_in`] with its top right corner at `corner`.
 pub(crate) fn spawn_live_tip_right_in(
     commands: &mut Commands,
     assets: &AssetServer,
@@ -1550,8 +1549,9 @@ pub(crate) fn spawn_live_tip_right_in(
     tip
 }
 
-/// A control's tooltip of the style `0xB` (the inventory's sort button's, `0x6C63C0`): the top
-/// left corner of its window on the original's screen, kept 16 pixels within it (#2772).
+/// A control's tooltip of the styles `0xB` (the inventory's sort button's, `0x6C63C0`) and `0x20B`
+/// (the quest book's main tabs, `0x6AED40`): the top left corner of its window on the original's
+/// screen, kept 16 pixels within it (#2772).
 #[derive(Component)]
 struct TipLeft(Vec2);
 
@@ -1574,8 +1574,8 @@ pub(crate) fn spawn_lines_tip_beside(
     panel
 }
 
-/// [`spawn_tip_in`] of the style `0xB`: the text's panel with its top left corner at `corner`;
-/// the style's border is the caller's to add ([`add_border`]).
+/// [`spawn_tip_in`] of the styles `0xB` and `0x20B`: the text's panel with its top left corner at
+/// `corner`; a style without bit `0x200` adds the border ([`add_border`]).
 pub(crate) fn spawn_tip_left_in(
     commands: &mut Commands,
     assets: &AssetServer,
@@ -2038,6 +2038,13 @@ fn kept_corner(corner: Vec2, size: Vec2) -> Vec2 {
     corner
         .min(bar::SCREEN - Vec2::splat(MARGIN) - size)
         .max(Vec2::splat(MARGIN))
+}
+
+#[cfg(test)]
+pub(crate) fn run_centre_tips(world: &mut World) {
+    world
+        .run_system_cached(centre_tips)
+        .expect("centre_tips runs");
 }
 
 /// The items' and the arts' tooltip, and the controls' tooltips' places.
