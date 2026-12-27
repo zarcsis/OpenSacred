@@ -26,7 +26,7 @@ use crate::lines::Texts;
 use crate::tooltip::{Rest, TipRoot, spawn_tip};
 
 /// The smithing's skill.
-const FORGE_LORE: u8 = 33;
+pub(crate) const FORGE_LORE: u8 = 33;
 /// The button's corner in the equipment window.
 const AT: Vec2 = Vec2::new(190.0, 105.0);
 /// Its pictures: usable and greyed, each without and with a smith's window shown.

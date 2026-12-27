@@ -2,7 +2,7 @@
 
 The blacksmith window, socket filling and emptying, price calculation, and the Dwarf's smithing skill in Sacred Gold 2.28.
 Status: **confirmed** by code unless marked otherwise.
-Implemented in `opensacred-game` (`blacksmith`, `forge`) and `opensacred-rules` (`smith`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`blacksmith`, `equipment`, `forge`, `sets`, `tooltip`) and `opensacred-rules` (`smith`) (generated from the code's citations of this note).
 
 The items' sockets are docs/re/items.md: a record's `+0x0C…+0x13` hold eight sockets' kinds (0 none, 1 bronze, 2 silver, 3 gold), the item maker rolls them ("The sockets"), and the worth counts their kinds (`RareSlotBronze`, `RareSlotSilber`, `RareSlotGold`) and their items (`0x5D3AB0`).
 The talk that opens the traders' windows is docs/re/trade.md and docs/re/arts.md, "The combat master" (`0x52AB70`).

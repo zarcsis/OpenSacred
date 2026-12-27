@@ -53,6 +53,10 @@ pub struct Tables {
     categories: HashMap<u32, u8>,
     /// The combat art that each rune teaches (`items.pak +0x6A`, `0x43AF10`; #1315).
     rune_arts: HashMap<u32, u16>,
+    /// Each slot's `items.pak +0x20` name key (`Item::words_14[3]`, `0x428830`), stored verbatim
+    /// including explicit `0` entries (such as upgrades `8000..=8047`) so they stay blank in smith
+    /// views rather than falling back to a parent key.
+    name_keys: HashMap<u32, u32>,
     /// Each type's record's classes' bits (`+0x04`), weapon's kind (`+0x1E`) and values, which
     /// the use's test asks (#1288).
     records: HashMap<u32, (u32, u8, fight::ItemValues)>,
@@ -179,6 +183,7 @@ impl Tables {
                 .filter(|&&(.., art)| art != 0)
                 .map(|&(item, _, art)| (item, art))
                 .collect(),
+            name_keys: HashMap::new(),
             records: HashMap::new(),
             prices: HashMap::new(),
             glittering: std::collections::HashSet::new(),
@@ -548,6 +553,10 @@ impl Tables {
                 )
             })
             .collect();
+        let name_keys = items
+            .iter()
+            .map(|item| (item.slot, item.words_14[3]))
+            .collect();
         let poses = records
             .iter()
             .map(|(&id, weapon)| {
@@ -590,6 +599,7 @@ impl Tables {
             in_slot,
             categories,
             rune_arts,
+            name_keys,
             records: used,
             requirements,
             worths,
@@ -606,6 +616,44 @@ impl Tables {
             parents,
             effects,
         })
+    }
+
+    /// The `items.pak +0x20` name key (`Item::words_14[3]`, `0x428830`) of `item`, keeping
+    /// explicit `0` entries (all 36 upgrades) without falling back to a parent.
+    pub fn name_key(&self, item: u32) -> u32 {
+        if let Some(&key) = self.name_keys.get(&item) {
+            return key;
+        }
+        let slot = self.catalogue.slot(item).unwrap_or(item);
+        if let Some(&key) = self.name_keys.get(&slot) {
+            return key;
+        }
+        if self.categories.get(&item) == Some(&opensacred_rules::smith::UPGRADES) {
+            0
+        } else {
+            item
+        }
+    }
+
+    /// Sets explicit `items.pak +0x20` name keys for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_name_keys(mut self, keys: &[(u32, u32)]) -> Self {
+        self.name_keys.extend(keys.iter().copied());
+        self
+    }
+
+    /// Sets explicit `Weapon.pak +0x14..=+0x1B` requirement bytes for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_requirements(mut self, reqs: &[(u32, [u8; 8])]) -> Self {
+        self.requirements.extend(reqs.iter().copied());
+        self
+    }
+
+    /// Sets explicit item prices for unit tests.
+    #[cfg(test)]
+    pub(crate) fn with_prices(mut self, prices: &[(u32, i64)]) -> Self {
+        self.prices.extend(prices.iter().copied());
+        self
     }
 
     /// The key of the name that the item maker gave `dropped`, where it made it, of the names
@@ -2886,6 +2934,7 @@ mod tests {
             in_slot: HashMap::new(),
             categories: HashMap::from([(item, category)]),
             rune_arts: HashMap::new(),
+            name_keys: HashMap::new(),
             records: HashMap::from([(item, (word, 0, values))]),
             prices: HashMap::new(),
             glittering: std::collections::HashSet::new(),

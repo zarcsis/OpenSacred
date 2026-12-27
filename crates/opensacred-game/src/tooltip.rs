@@ -633,6 +633,22 @@ type Merchant<'w> = (
 /// window's grid's item, buttons' upgrades and sockets' items (`0x6A33A0`, #1821); and of the
 /// combat master's EXCHANGE page's runes (`0x6D49A0`, #1895); and of the town stash's window's
 /// grid's item as the backpack's (`0x75B390`, #3085).
+/// Base-type name for a smith-view tooltip (`0x5C95C0` -> `0x44A250` -> `0x428830`, `0x672C90`;
+/// docs/re/blacksmith.md, "The window (`cUI_Blacksmith`)"): reads `items.pak +0x20`
+/// (`Tables::name_key`): `0` is blank (all 36 upgrades), bit 31 set looks up raw hash
+/// `key & 0x7FFF_FFFF`, and bit 31 clear hashes the decimal string.
+fn smith_view_name<'a>(texts: &'a Texts, tables: Option<&Tables>, item: u32) -> Option<&'a str> {
+    let key = tables.map_or(item, |tables| tables.name_key(item));
+    if key == 0 {
+        return None;
+    }
+    if key & 0x8000_0000 != 0 {
+        texts.id(key & 0x7FFF_FFFF)
+    } else {
+        texts.named(&key.to_string())
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -941,13 +957,13 @@ fn grid(
             return;
         }
     };
-    // The smith's view's name is the text of its type's number, its key unset (`0x44A250`; seen
-    // empty for the upgrades, **hypothesis** for the other items in a socket).
+    // The smith's view's name comes from `items.pak +0x20` (`0x44A250` -> `0x428830`, `0x672C90`):
+    // blank for upgrades (`key == 0`), base-type name for filled sockets.
     let name = texts
         .as_deref()
         .and_then(|texts| {
             if view {
-                texts.id(dropped.item)
+                smith_view_name(texts, weighing.tables.as_deref(), dropped.item)
             } else {
                 item_name(texts, weighing.tables.as_deref(), &dropped, None)
             }
@@ -968,18 +984,19 @@ fn grid(
         view,
     };
     let lines = weighing.lines(&dropped, name, texts.as_deref(), (buying, ask));
-    // The sockets' kinds from the first, of a kind other than 0 (`0x5BE9C0`); none of the smith's
-    // view, whose tooltip names no item (`0x6A33A0`).
-    let kinds: Vec<u8> =
-        weighing
-            .tables
-            .as_deref()
-            .filter(|_| !view)
-            .map_or_else(Vec::new, |tables| {
-                let kinds = tables.own_values(&dropped).sockets;
-                let count = tables.sockets(&dropped);
-                kinds.into_iter().take(count).collect()
-            });
+    // The sockets' kinds from the first, of a kind other than 0 (`0x5BE9C0`); none for any
+    // blacksmith upgrade button or socket slot (filled or waiting, `0x6A33A0`, `0x6A3C26`),
+    // whose tooltip passes item id 0 to `0x75B390`.
+    let suppress_sockets = view || (source == Source::Smith && key >= 0x100);
+    let kinds: Vec<u8> = weighing
+        .tables
+        .as_deref()
+        .filter(|_| !suppress_sockets)
+        .map_or_else(Vec::new, |tables| {
+            let kinds = tables.own_values(&dropped).sockets;
+            let count = tables.sockets(&dropped);
+            kinds.into_iter().take(count).collect()
+        });
     let socketed: Vec<u32> = dropped
         .socketed
         .iter()
@@ -3217,5 +3234,127 @@ mod tests {
             out_two.iter().any(|s| s.contains("Alchemy")),
             "alchemy line should show when one socket marks and another holds alchemy: {out_two:?}"
         );
+    }
+
+    #[test]
+    fn smith_view_name_reads_items_pak_name_key_with_blank_upgrades_and_bit_31_raw_hash() {
+        use opensacred_data::text::{message, sacred_key};
+        let raw_hash = sacred_key(b"CUSTOM_RING");
+        let texts = Texts::of(&format!(
+            "{} = Ring A\n{} = Ring B\n{} = Upgrade Text\n{} = Custom Ring\n",
+            message("4864"),
+            message("4871"),
+            message("8000"),
+            message("CUSTOM_RING"),
+        ));
+        let tables = Tables::of_items(&[
+            (4864, 21, 0),
+            (4872, 21, 0),
+            (8000, opensacred_rules::smith::UPGRADES, 0),
+            (9000, 21, 0),
+        ])
+        .with_name_keys(&[
+            (4864, 4864),
+            (4872, 4871),
+            (8000, 0),
+            (9000, 0x8000_0000 | raw_hash),
+        ]);
+        assert_eq!(smith_view_name(&texts, Some(&tables), 4864), Some("Ring A"));
+        assert_eq!(smith_view_name(&texts, Some(&tables), 4872), Some("Ring B"));
+        assert_eq!(smith_view_name(&texts, Some(&tables), 8000), None);
+        assert_eq!(
+            smith_view_name(&texts, Some(&tables), 9000),
+            Some("Custom Ring")
+        );
+    }
+
+    #[test]
+    fn smith_waiting_socket_tooltip_suppresses_sockets_while_grid_item_keeps_them() {
+        let socketed_item = |item| {
+            let mut values = opensacred_rules::fight::ItemValues::default();
+            values.sockets[0] = 1;
+            Dropped {
+                kind: opensacred_rules::drops::Kind::Other,
+                item,
+                level: 1,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: Some(values),
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            }
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_asset::<crate::choice::Layer>()
+            .init_asset::<bevy::gltf::Gltf>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(crate::bar::UiImages::for_test_entries(&[(
+                249,
+                [0, 0, 64, 64],
+                [false, false],
+            )]))
+            .insert_resource(Shown(true))
+            .init_resource::<crate::inventory::Page>()
+            .init_resource::<Pack>()
+            .init_resource::<crate::merchant::Showing>()
+            .init_resource::<crate::merchant::Wares>()
+            .init_resource::<crate::master::RuneChoice>()
+            .init_resource::<crate::town_stash::Chest>()
+            .init_resource::<crate::town_stash::Opened>()
+            .init_resource::<crate::fight::Rules>()
+            .init_resource::<crate::fight::Experience>()
+            .insert_resource(crate::hero::Hero::new(
+                String::new(),
+                Default::default(),
+                Vec3::ZERO,
+            ))
+            .insert_resource(Tables::of_items(&[(1001, 5, 0), (1002, 21, 0)]))
+            .insert_resource(crate::blacksmith::Blacksmith::for_test_waiting(
+                socketed_item(1001),
+                socketed_item(1002),
+            ))
+            .insert_resource(Pointer(Some(
+                crate::blacksmith::socket_at(0) + Vec2::splat(10.0),
+            )))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, grid);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+
+        // Waiting socket (Source::Smith, key >= 0x100, view = false): socket row suppressed.
+        app.update();
+        let waiting_kinds = {
+            let world = app.world_mut();
+            world
+                .query::<&Panel>()
+                .single(world)
+                .expect("waiting panel")
+                .kinds
+                .clone()
+        };
+        assert!(waiting_kinds.is_empty());
+
+        // Grid item (Source::Smith, key < 0x100, view = false): socket row still populated.
+        app.world_mut().resource_mut::<Pointer>().0 =
+            Some(crate::blacksmith::GRID + Vec2::splat(10.0));
+        app.update();
+        let grid_kinds = {
+            let world = app.world_mut();
+            world
+                .query::<&Panel>()
+                .single(world)
+                .expect("grid panel")
+                .kinds
+                .clone()
+        };
+        assert_eq!(grid_kinds, [1]);
     }
 }
