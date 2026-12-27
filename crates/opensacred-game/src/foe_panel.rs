@@ -186,8 +186,11 @@ fn shows(
         _ => WORDS,
     };
     let alphas = combat.map_or([0; 4], |combat| shields(combat.0.resistance));
-    let share = f32::from(u16::try_from(health.current).unwrap_or(u16::MAX))
-        / (f32::from(u16::try_from(health.most).unwrap_or(u16::MAX)) + 1.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "health share is a ratio in [0, 1] whose f64 precision narrows safely to f32"
+    )]
+    let share = (f64::from(health.current) / (f64::from(health.most) + 1.0)) as f32;
     let shows = Shows {
         text,
         colour,
@@ -229,6 +232,14 @@ fn follow(
         &creatures,
     );
     let Some((shows, share)) = now else {
+        if inventory.0 {
+            panel.lingers = 0.0;
+            if let Some((_, root, _)) = panel.shown.take() {
+                commands.entity(root).despawn();
+                panel.bar = None;
+            }
+            return;
+        }
         panel.lingers -= time.delta_secs();
         if panel.lingers <= 0.0
             && let Some((_, root, _)) = panel.shown.take()
@@ -386,7 +397,7 @@ fn lay(
             &images,
             &assets,
             index,
-            Vec2::new(x, TOP + ICON_DOWN + 1.0),
+            Vec2::new(x, TOP + ICON_DOWN),
             Vec2::ZERO,
         );
         image.color = Color::linear_rgba(1.0, 1.0, 1.0, f32::from(alpha) / 255.0);
@@ -489,5 +500,144 @@ mod tests {
         assert!((room(220.0, false) - 222.0).abs() < f32::EPSILON);
         assert!((room(60.0, false) - 93.0).abs() < f32::EPSILON);
         assert!((room(220.0, true) - 333.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "query mirrors foe_panel::shows signature"
+    )]
+    fn health_bar_does_not_clamp_u32_health_to_u16_max() {
+        let mut world = World::new();
+        let creature = world
+            .spawn((
+                Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (10, 0)),
+                Health {
+                    current: 100_000,
+                    most: 200_000,
+                    level: 100,
+                },
+            ))
+            .id();
+        world.insert_resource(Foe(Some(creature)));
+        world.insert_resource(Texts::of(&format!(
+            "{} = Dragon\n",
+            opensacred_data::text::message("10")
+        )));
+        let share = world
+            .run_system_cached(
+                |foe: Res<Foe>,
+                 texts: Res<Texts>,
+                 creatures: Query<(
+                    &Mind,
+                    &Health,
+                    Option<&Combat>,
+                    Option<&Ranked>,
+                    (Option<&ScriptName>, Option<&Called>),
+                )>| {
+                    shows(&foe, (None, false), (Some(&texts), None), &creatures)
+                        .expect("shown")
+                        .1
+                },
+            )
+            .expect("shows runs");
+        let expected = 100_000.0_f32 / 200_001.0_f32;
+        assert!(
+            (share - expected).abs() < 1e-4,
+            "got share {share}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn resistance_icons_stand_at_y_624() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_resource::<UiImages>()
+            .init_resource::<Panel>()
+            .add_systems(Update, lay);
+        let root = app.world_mut().spawn_empty().id();
+        let text = app
+            .world_mut()
+            .spawn((
+                PanelText,
+                Node::default(),
+                Visibility::Hidden,
+                ComputedNode {
+                    size: Vec2::new(100.0, 20.0),
+                    inverse_scale_factor: 1.0,
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        app.world_mut().resource_mut::<Panel>().shown = Some((
+            Shows {
+                text: "[5] Goblin".to_owned(),
+                colour: WORDS,
+                widened: false,
+                alphas: [255, 0, 0, 0],
+            },
+            root,
+            text,
+        ));
+        app.update();
+        let world = app.world_mut();
+        let icon_node = world
+            .query_filtered::<&Node, With<ImageNode>>()
+            .single(world)
+            .expect("resistance icon");
+        assert_eq!(icon_node.top, Val::Px(624.0));
+    }
+
+    #[test]
+    fn panel_hides_immediately_when_inventory_opens_without_lingering() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(16),
+        ))
+        .insert_state(AppState::InGame)
+        .init_resource::<Foe>()
+        .init_resource::<crate::inventory::Shown>()
+        .init_resource::<UiImages>()
+        .add_plugins(FoePanelPlugin);
+        app.update();
+
+        let root = app.world_mut().spawn(DespawnOnExit(AppState::InGame)).id();
+        let text = app.world_mut().spawn(ChildOf(root)).id();
+        let bar = app.world_mut().spawn(ChildOf(root)).id();
+        *app.world_mut().resource_mut::<Panel>() = Panel {
+            shown: Some((
+                Shows {
+                    text: "[2] Foe".to_owned(),
+                    colour: WORDS,
+                    widened: false,
+                    alphas: [255, 0, 0, 0],
+                },
+                root,
+                text,
+            )),
+            bar: Some((bar, 100.0)),
+            lingers: LINGERS,
+        };
+
+        // Leaving the foe with inventory closed lingers for 0.1 s.
+        app.update();
+        assert!(app.world().resource::<Panel>().shown.is_some());
+        assert!(app.world().get_entity(root).is_ok());
+
+        // Opening the inventory hides and despawns the panel immediately on the same 16 ms tick.
+        app.world_mut().resource_mut::<crate::inventory::Shown>().0 = true;
+        app.update();
+        let panel = app.world().resource::<Panel>();
+        assert!(panel.shown.is_none());
+        assert!(panel.bar.is_none());
+        assert_eq!(panel.lingers, 0.0);
+        assert!(app.world().get_entity(root).is_err());
     }
 }

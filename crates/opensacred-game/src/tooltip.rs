@@ -1558,26 +1558,23 @@ pub(crate) fn spawn_live_tip_right_in(
 }
 
 /// A control's tooltip of the styles `0xB` (the inventory's sort button's, `0x6C63C0`) and `0x20B`
-/// (the quest book's main tabs, `0x6AED40`): the top left corner of its window on the original's
-/// screen, kept 16 pixels within it (#2772).
+/// (the quest book's main tabs, `0x6AED40`; the horse description, `0x611E70`, `0x75B390`): the
+/// top left corner of its window on the original's screen, kept 16 pixels within it (#2772).
 #[derive(Component)]
 struct TipLeft(Vec2);
 
-/// A tooltip anchored by the middle of its left side, kept 16 pixels within the screen.
-#[derive(Component)]
-struct TipBeside(Vec2);
-
-/// [`spawn_lines_tip_in`] beside the cursor: the panel's left side's middle at `point`.
-pub(crate) fn spawn_lines_tip_beside(
+/// [`spawn_lines_tip_in`] of the style `0x20B`: the panel with its top left corner at `corner`,
+/// kept 16 pixels within the original's screen (`0x75B390`).
+pub(crate) fn spawn_lines_tip_left(
     commands: &mut Commands,
     (images, assets): (&UiImages, &AssetServer),
-    (lines, point): (&[Line], Vec2),
+    (lines, corner): (&[Line], Vec2),
 ) -> Entity {
-    let panel = spawn_lines_tip_in(commands, (images, assets), (lines, point), Frame::Screen);
+    let panel = spawn_lines_tip_in(commands, (images, assets), (lines, corner), Frame::Screen);
     commands
         .entity(panel)
         .remove::<Tip>()
-        .insert(TipBeside(point));
+        .insert(TipLeft(corner));
     panel
 }
 
@@ -2000,13 +1997,12 @@ fn centre_tips(
         Option<&Tip>,
         Option<&TipRight>,
         Option<&TipLeft>,
-        Option<&TipBeside>,
         &ComputedNode,
         &mut Node,
         &mut Visibility,
     )>,
 ) {
-    for (tip, right, left, beside, computed, mut node, mut visibility) in &mut tips {
+    for (tip, right, left, computed, mut node, mut visibility) in &mut tips {
         // The layout's size before its rounding to the window's pixels, which does not change
         // with the panel's place: the rounded one did, by a pixel, and the panel placed by it
         // moved back and forth a pixel every frame (#3993).
@@ -2016,14 +2012,11 @@ fn centre_tips(
             // moved the frame after (#3993).
             continue;
         }
-        let corner = match (tip, right, left, beside) {
+        let corner = match (tip, right, left) {
             (Some(tip), ..) => tip_corner(tip.0, size),
             (None, Some(right), ..) => kept_corner(right.0 - Vec2::new(size.x, 0.0), size),
-            (None, None, Some(left), _) => kept_corner(left.0, size),
-            (None, None, None, Some(beside)) => {
-                kept_corner(beside.0 - Vec2::new(0.0, size.y / 2.0), size)
-            }
-            (None, None, None, None) => continue,
+            (None, None, Some(left)) => kept_corner(left.0, size),
+            (None, None, None) => continue,
         };
         if node.left != Val::Px(corner.x) {
             node.left = Val::Px(corner.x);

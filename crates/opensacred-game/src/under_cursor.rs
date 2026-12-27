@@ -23,6 +23,12 @@ use crate::game::AppState;
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnderCursor(pub Option<Entity>);
 
+/// The screen pick rectangle of [`UnderCursor`] in [`View`] pixels (`0x626C50`), or `None` when
+/// nothing is picked or the pick came from an Alt label (`0x6270A0`; docs/re/cursor.md,
+/// "The horses' looks").
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
+pub struct UnderCursorRect(pub Option<Rect>);
+
 /// How far beyond the screen an object's rectangle still goes into the list (the push's margin,
 /// `0x62FAD5`).
 pub(crate) const BEYOND: f32 = 200.0;
@@ -239,7 +245,7 @@ type Objects<'w, 's> = (
 
 /// Takes the object under the cursor ([`UnderCursor`]) from the rectangles of the objects in view.
 fn choose(
-    mut picked: ResMut<UnderCursor>,
+    (mut picked, mut picked_rect): (ResMut<UnderCursor>, Option<ResMut<UnderCursorRect>>),
     held: Option<Res<crate::frame::HeldBack>>,
     (pointer, keys, ui_scale, labels): (
         Res<crate::hud::Pointer>,
@@ -258,10 +264,16 @@ fn choose(
 ) {
     let Some(cursor) = pointer.0 else {
         picked.set_if_neq(UnderCursor(None));
+        if let Some(ref mut rect) = picked_rect {
+            rect.set_if_neq(UnderCursorRect(None));
+        }
         return;
     };
     if held.as_deref().is_some_and(crate::frame::HeldBack::held) {
         picked.set_if_neq(UnderCursor(None));
+        if let Some(ref mut rect) = picked_rect {
+            rect.set_if_neq(UnderCursorRect(None));
+        }
         return;
     }
     let view = View::new(*camera, ui_scale.0);
@@ -341,15 +353,27 @@ fn choose(
     }
     let alt = crate::labels::held(&keys);
     let mut under = pick::choose(&drawn, view.pixels(cursor).to_array(), alt);
+    let rect = under.and_then(|entity| {
+        drawn
+            .iter()
+            .find(|&&(e, ..)| e == entity)
+            .map(|&(_, _, rect)| rect)
+    });
     if under.is_none() && alt {
         under = labels.last_under(cursor);
     }
     picked.set_if_neq(UnderCursor(under));
+    if let Some(ref mut picked_rect) = picked_rect {
+        picked_rect.set_if_neq(UnderCursorRect(rect));
+    }
 }
 
 /// Clears the pick outside a game.
-fn clear(mut picked: ResMut<UnderCursor>) {
+fn clear(mut picked: ResMut<UnderCursor>, picked_rect: Option<ResMut<UnderCursorRect>>) {
     picked.set_if_neq(UnderCursor(None));
+    if let Some(mut picked_rect) = picked_rect {
+        picked_rect.set_if_neq(UnderCursorRect(None));
+    }
 }
 
 /// The step of `PreUpdate` that takes the pick, after the pointer's place and the frame's hold
@@ -363,6 +387,7 @@ pub struct UnderCursorPlugin;
 impl Plugin for UnderCursorPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UnderCursor>()
+            .init_resource::<UnderCursorRect>()
             .configure_sets(PreUpdate, Picking.after(crate::frame::Hold))
             .add_systems(
                 PreUpdate,

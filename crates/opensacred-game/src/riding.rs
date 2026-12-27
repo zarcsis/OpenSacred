@@ -289,7 +289,15 @@ pub(crate) enum Owner {
 /// (`stables::Stabled`), and whether the hero may ride it (`0x4267D0`).
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct HorseOwners<'w, 's> {
-    horses: Query<'w, 's, (&'static Horse, Option<&'static crate::stables::Stabled>)>,
+    horses: Query<
+        'w,
+        's,
+        (
+            &'static Horse,
+            Option<&'static crate::stables::Stabled>,
+            Option<&'static crate::ai::Mind>,
+        ),
+    >,
     names: Query<
         'w,
         's,
@@ -307,7 +315,7 @@ pub(crate) struct HorseOwners<'w, 's> {
 impl HorseOwners<'_, '_> {
     /// The owner of the horse `horse` and whether the hero may ride it; none for no horse.
     pub(crate) fn of(&self, horse: Entity) -> Option<(Owner, bool)> {
-        let (kind, stabled) = self.horses.get(horse).ok()?;
+        let (kind, stabled, mind) = self.horses.get(horse).ok()?;
         let owner = if self.owned.0 == Some(horse) {
             Owner::Hero
         } else if let Some(stabled) = stabled {
@@ -337,7 +345,8 @@ impl HorseOwners<'_, '_> {
             .as_deref()
             .map(|npcs| npcs.horse_row(kind.class))
             .unwrap_or_default();
-        Some((owner, horses::rides(kind_of_hero, riding, &row)))
+        let barred = mind.is_some_and(|mind| mind.flags & MOUNT_BARRED_FLAGS != 0);
+        Some((owner, !barred && horses::rides(kind_of_hero, riding, &row)))
     }
 }
 
@@ -2335,6 +2344,49 @@ mod tests {
             .entity_mut(npc)
             .insert(crate::npcs::Trades(opensacred_rules::quests::TRADER));
         assert_eq!(owner_of(&mut world), Some((Owner::Trader, true)));
+    }
+
+    #[test]
+    fn horse_owners_checks_mount_barred_flags() {
+        let mut world = World::new();
+        let mut hero = Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        hero.creature = 2;
+        world.insert_resource(hero);
+        world.init_resource::<Owned>();
+        let owner_of = |world: &mut World, horse: Entity| {
+            world
+                .run_system_cached_with(
+                    |In(horse): In<Entity>, owners: HorseOwners| owners.of(horse),
+                    horse,
+                )
+                .unwrap()
+        };
+        let spawn_horse = |world: &mut World, flags: u32| {
+            let mut mind =
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (551, 4));
+            mind.flags = flags;
+            world.spawn((Horse { class: 1 }, mind)).id()
+        };
+        let free = spawn_horse(&mut world, 0);
+        let barred_10 = spawn_horse(&mut world, 0x10);
+        let barred_80 = spawn_horse(&mut world, 0x80);
+        let npc = world
+            .spawn(crate::npcs::ScriptName("res:owner".into()))
+            .id();
+        let _ = npc;
+        let stolen_barred = spawn_horse(&mut world, 0x40);
+        world
+            .entity_mut(stolen_barred)
+            .insert(crate::stables::Stabled {
+                trader: "res:owner".into(),
+            });
+        assert_eq!(owner_of(&mut world, free), Some((Owner::None, true)));
+        assert_eq!(owner_of(&mut world, barred_10), Some((Owner::None, false)));
+        assert_eq!(owner_of(&mut world, barred_80), Some((Owner::None, false)));
+        assert_eq!(
+            owner_of(&mut world, stolen_barred),
+            Some((Owner::Another, false))
+        );
     }
 
     #[test]

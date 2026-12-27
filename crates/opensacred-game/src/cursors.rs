@@ -22,6 +22,7 @@
 
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
+use bevy::text::LineHeight;
 use opensacred_rules::drops::Dropped;
 use opensacred_rules::fight::Holds;
 use opensacred_rules::quests;
@@ -219,25 +220,27 @@ fn horse_look(owner: crate::riding::Owner, may: bool, rides: bool, shift: bool) 
     }
 }
 
-/// The horse under the cursor whose description shows beside it: one that is no hero's own
-/// (`0x426650`), alive (#2936).
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Described(pub Option<Entity>);
+/// The horse under the cursor whose description shows at its pick-box anchor (`0x611E70`,
+/// `0x426650`), alive and not the hero's own, with its top-left anchor in `Frame::Screen`
+/// coordinates.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Described(pub Option<(Entity, Vec2)>);
 
-/// Current horse-description anchor offset from the cursor, in the original's pixels.
-const DESCRIBED_AT: Vec2 = Vec2::new(24.0, -32.0);
+/// Fraction across a horse's screen pick box and pixels above its top edge for the horse
+/// description anchor (`0x611E70`, `0x89090C`; docs/re/cursor.md, "The horses' looks").
+const HORSE_TIP_FRAC: f32 = 0.75;
+const HORSE_TIP_UP: f32 = 32.0;
 
-/// The description of the horse under the cursor, beside it (`0x55C9F0`, the style `0x20B`),
-/// made as the horse comes under it and taken away as it leaves; the window's point the
-/// original's screen's.
+/// The description of the horse under the cursor, at its pick-box anchor (`0x55C9F0`, style
+/// `0x20B`, `0x75B390`), made as the horse comes under it and taken away as it leaves; anchored
+/// in `Frame::Screen` coordinates.
 #[derive(Component)]
 struct HorseTip;
 
-/// Shows the description of the horse that [`Described`] names beside the cursor.
+/// Shows the description of the horse that [`Described`] names at its pick-box anchor.
 fn describe_horse(
     mut commands: Commands,
     described: Res<Described>,
-    (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
     (images, assets, texts): (
         Res<crate::bar::UiImages>,
         Res<AssetServer>,
@@ -247,8 +250,7 @@ fn describe_horse(
     (parents, tips): (Query<&ChildOf>, Query<Entity, With<HorseTip>>),
     mut shown: Local<Option<(Entity, Vec2)>>,
 ) {
-    let at = crate::inventory::screen_point(&pointer, &ui_scale, &windows);
-    let wanted = described.0.zip(at);
+    let wanted = described.0;
     if wanted == *shown {
         return;
     }
@@ -263,11 +265,8 @@ fn describe_horse(
     let Some(lines) = sheet.lines(horse, texts.as_deref()) else {
         return;
     };
-    let panel = crate::tooltip::spawn_lines_tip_beside(
-        &mut commands,
-        (&images, &assets),
-        (&lines, at + DESCRIBED_AT),
-    );
+    let panel =
+        crate::tooltip::spawn_lines_tip_left(&mut commands, (&images, &assets), (&lines, at));
     commands.entity(panel).insert(HorseTip);
 }
 
@@ -389,6 +388,11 @@ pub(crate) fn item_name<'a>(
 /// as the tooltip's line of the same name).
 const NAME_OFFSET: Vec2 = Vec2::new(24.0, 16.0);
 const NAME_SIZE: f32 = crate::tooltip::FONT_SIZE;
+/// An unboxed mouse event's hover quad (`0x612973`–`0x612A6C`, `0x646580`): a 2-pixel padded
+/// `0x7F7F7F7F` quad from `(cx + 38, cy - 2)` behind white font-3 text at `(cx + 40, cy)`.
+const EVENT_OFFSET: Vec2 = Vec2::new(38.0, -2.0);
+const EVENT_PAD: f32 = 2.0;
+const EVENT_BG: u32 = 0x7F7F_7F7F;
 
 /// The node of the item's name beside the cursor.
 #[derive(Component)]
@@ -424,10 +428,11 @@ fn creature_look(trades: u32, dialogue: bool) -> Option<Look> {
 /// The cursor's look at each frame: the arrow outside a game, while a dialogue's window shows and
 /// over the interface; else by what `under_cursor` picks (`0x626C50`): a living foe its weapons'
 /// look, a horse its riding/owner look, another creature its trader or dialogue look, an item, a
-/// door, an active stargate (`stargates::Gate`), a container that opens, or a mouse event/hidden
-/// stash (`stashes::cell_at_zero` / `stashes::find_unboxed`; text-only events return
-/// `Look::Arrow` while keeping [`Named`]), then the teleport or stairs of the cell a click sends
-/// the hero to (`pick`); the pin or edge arrow while the world map's pin mode or edges hold.
+/// door, an active stargate (`stargates::Gate`), a container that opens, a boxed mouse event (hand
+/// alone, `0x611FB8`, `0x612CBC`), or with nothing picked an unboxed mouse event/hidden stash
+/// (`stashes::cell_at_zero` / `stashes::find_unboxed`; text-only events return `Look::Arrow` while
+/// keeping [`Named`]), then the teleport or stairs of the cell a click sends the hero to (`pick`);
+/// the pin or edge arrow while the world map's pin mode or edges hold.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -441,19 +446,24 @@ fn choose(
         ResMut<Foe>,
         ResMut<Highlit>,
     ),
-    (state, window, pointer, map): (
+    (state, window, pointer, map, ui_scale, windows): (
         Option<Res<State<AppState>>>,
         Option<Res<crate::talk::Shown>>,
         Res<Pointer>,
         Option<Res<crate::world_map::Map>>,
+        Option<Res<UiScale>>,
+        Query<&Window>,
     ),
     (hovered, nodes, held): (
         Option<Res<HoverMap>>,
         Query<(), With<Node>>,
         Option<Res<crate::frame::HeldBack>>,
     ),
-    (under_cursor, (hero_ids, followers, bearers), owners, mut described, keys): (
-        Res<crate::under_cursor::UnderCursor>,
+    ((under_cursor, under_rect), (hero_ids, followers, bearers), owners, mut described, keys): (
+        (
+            Res<crate::under_cursor::UnderCursor>,
+            Option<Res<crate::under_cursor::UnderCursorRect>>,
+        ),
         (
             Query<Entity, With<Body>>,
             Query<&crate::followers::Follower>,
@@ -592,9 +602,20 @@ fn choose(
                 .and_then(|(.., seat)| seat)
                 .is_some_and(|seat| seat.ridden().is_some());
             let shift = keys.pressed(crate::controls::Action::Walk);
+            let screen_offset = windows.single().ok().map_or(0.0, |window| {
+                let scale = ui_scale.as_deref().map_or(1.0, |scale| scale.0).max(0.01);
+                (window.width() / scale - crate::bar::SCREEN.x) / 2.0
+            });
+            let horse_anchor = match under_rect.as_deref().and_then(|rect| rect.0) {
+                Some(rect) => Vec2::new(
+                    (rect.at[0] + HORSE_TIP_FRAC * rect.size[0]).trunc() - screen_offset,
+                    rect.at[1] - HORSE_TIP_UP,
+                ),
+                None => Vec2::new(0.0, -HORSE_TIP_UP),
+            };
             described_horse = horse
                 .filter(|(_, (owner, _))| *owner != crate::riding::Owner::Hero)
-                .map(|(entity, _)| entity);
+                .map(|(entity, _)| (entity, horse_anchor));
             let horse = horse.map(|(_, (owner, may))| horse_look(owner, may, rides, shift));
             // A dead creature whose dialogue holds its body shows the speech bubble (`0x611E70`,
             // docs/re/cursor.md, "The chooser's tests, in order (`0x611E70`)").
@@ -624,25 +645,27 @@ fn choose(
                         Look::Hand
                     })
                 })
-                // An event of a box picked: the hand and its text (`0x612909`, #1586); with nothing
-                // picked, the event without one of the cell under the cursor at the height 0 on
-                // the hero's layer (`0x634C50`, `stashes::find_unboxed`, #1518, #3089). A text-only
-                // event (`!has_function`) keeps `Look::Arrow` while showing its text (`0x612A6F`).
+                // A boxed mouse event (`0x611FB8` -> `0x612CBC`) shows the hand alone without
+                // drawing hover text or checking `has_function`.
                 .or_else(|| {
-                    let stash = match picked {
-                        Some(entity) => stashes.get(entity).ok().map(|(_, stash)| stash),
-                        None => {
-                            let cell = crate::stashes::cell_at_zero(ray)?;
-                            let (_, _, body, ..) = hero?;
-                            crate::stashes::find_unboxed(
-                                heights.as_deref()?,
-                                body.level(),
-                                cell,
-                                stashes.iter(),
-                            )
-                            .map(|(_, stash)| stash)
-                        }
-                    }?;
+                    let entity = picked?;
+                    stashes.contains(entity).then_some(Look::Hand)
+                })
+                // With nothing picked, an unboxed mouse event or hidden stash at height 0 on the
+                // hero's layer (`0x612909`–`0x612A88`, `0x634C50`, `stashes::find_unboxed`): a
+                // text-only event (`!has_function`) keeps `Look::Arrow` while showing its text.
+                .or_else(|| {
+                    if picked.is_some() {
+                        return None;
+                    }
+                    let cell = crate::stashes::cell_at_zero(ray)?;
+                    let (_, _, body, ..) = hero?;
+                    let (_, stash) = crate::stashes::find_unboxed(
+                        heights.as_deref()?,
+                        body.level(),
+                        cell,
+                        stashes.iter(),
+                    )?;
                     item = Some((None, Some(stash.text.clone())));
                     if stash.has_function {
                         Some(Look::Hand)
@@ -812,17 +835,32 @@ fn choose(
     glow.set_if_neq(Glow(glows));
 }
 
-/// The item's name beside the cursor while the hand is over it (`0x611E70`, as it draws): its
-/// text of the game's texts by the name the scripts gave it, else by its type ([`Named::shown`]),
-/// in its name's colour (its query 2, as its tooltip's first line, #1777), 24 of the original's
-/// pixels right of the cursor and 16 down; none without a name.
+/// The item's name or unboxed mouse-event text beside the cursor (`0x611E70`, `0x612973`–`0x612A6C`):
+/// a lying item draws at `(cx + 24, cy + 16)` in font 1 (`NAME_SIZE`) in its item-name colour; an
+/// unboxed mouse event draws a 2-pixel padded `0x7F7F7F7F` quad at `(cx + 38, cy - 2)` behind white
+/// font-3 text (`place_names::SIZE` / `place_names::LINE`, no wrap).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 fn name_tag(
     mut commands: Commands,
     named: Res<Named>,
     pointer: Res<Pointer>,
     ui_scale: Res<UiScale>,
     (texts, tables, assets): (Option<Res<Texts>>, Option<Res<Tables>>, Res<AssetServer>),
-    mut tags: Query<(Entity, &mut Node, &mut Text, &mut TextColor), With<NameTag>>,
+    mut tags: Query<
+        (
+            Entity,
+            &mut Node,
+            &mut BackgroundColor,
+            &mut Text,
+            &mut TextFont,
+            &mut LineHeight,
+            &mut TextColor,
+        ),
+        With<NameTag>,
+    >,
 ) {
     let name = texts
         .as_deref()
@@ -833,22 +871,48 @@ fn name_tag(
         }
         return;
     };
-    let colour = named
-        .0
-        .as_ref()
-        .and_then(|(dropped, _)| dropped.as_ref())
-        .zip(tables.as_deref())
-        .map_or(Color::WHITE, |(dropped, tables)| {
-            crate::tooltip::argb(crate::tooltip::name_colour(tables, dropped))
-        });
+    let is_event = matches!(named.0, Some((None, Some(_))));
+    let (offset, padding, bg, colour, font_size, line_height) = if is_event {
+        (
+            EVENT_OFFSET,
+            UiRect::all(Val::Px(EVENT_PAD)),
+            BackgroundColor(crate::tooltip::argb(EVENT_BG)),
+            Color::WHITE,
+            FontSize::Px(crate::place_names::SIZE),
+            LineHeight::Px(crate::place_names::LINE),
+        )
+    } else {
+        let colour = named
+            .0
+            .as_ref()
+            .and_then(|(dropped, _)| dropped.as_ref())
+            .zip(tables.as_deref())
+            .map_or(Color::WHITE, |(dropped, tables)| {
+                crate::tooltip::argb(crate::tooltip::name_colour(tables, dropped))
+            });
+        (
+            NAME_OFFSET,
+            UiRect::ZERO,
+            BackgroundColor(Color::NONE),
+            colour,
+            FontSize::Px(NAME_SIZE),
+            LineHeight::default(),
+        )
+    };
     // The window's pixels in the interface's, which `UiScale` scales (`hud::scale`).
-    let at = at / ui_scale.0 + NAME_OFFSET;
-    if let Ok((_, mut node, mut text, mut text_colour)) = tags.single_mut() {
+    let at = at / ui_scale.0.max(0.01) + offset;
+    if let Ok((_, mut node, mut background, mut text, mut font, mut height, mut text_colour)) =
+        tags.single_mut()
+    {
         node.left = Val::Px(at.x);
         node.top = Val::Px(at.y);
+        node.padding = padding;
+        *background = bg;
         if text.0 != name {
             name.clone_into(&mut text.0);
         }
+        font.font_size = font_size;
+        *height = line_height;
         if text_colour.0 != colour {
             text_colour.0 = colour;
         }
@@ -860,15 +924,19 @@ fn name_tag(
             position_type: PositionType::Absolute,
             left: Val::Px(at.x),
             top: Val::Px(at.y),
+            padding,
             ..default()
         },
+        bg,
         Text::new(name),
         TextFont {
             font: assets.load_tracked(FONT).into(),
-            font_size: FontSize::Px(NAME_SIZE),
+            font_size,
             ..default()
         },
+        line_height,
         TextColor(colour),
+        TextLayout::no_wrap(),
         GlobalZIndex(10),
         Pickable::IGNORE,
         DespawnOnExit(AppState::InGame),
@@ -1400,7 +1468,10 @@ mod tests {
         // Hovering a living non-owned horse in the world sets `Described`.
         world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(horse);
         app.update();
-        assert_eq!(app.world().resource::<Described>().0, Some(horse));
+        assert_eq!(
+            app.world().resource::<Described>().0.map(|(e, _)| e),
+            Some(horse)
+        );
         assert_eq!(app.world().resource::<Shown>().0, Look::CantRide);
 
         // Moving onto a UI window (e.g. town stash or inventory) clears `Described` even if the
@@ -1413,7 +1484,10 @@ mod tests {
         // Returning to the world re-sets `Described`; losing the pointer clears it.
         app.world_mut().resource_mut::<OverUi>().0 = false;
         app.update();
-        assert_eq!(app.world().resource::<Described>().0, Some(horse));
+        assert_eq!(
+            app.world().resource::<Described>().0.map(|(e, _)| e),
+            Some(horse)
+        );
         app.world_mut().resource_mut::<Pointer>().0 = None;
         app.update();
         assert_eq!(app.world().resource::<Described>().0, None);
@@ -1421,7 +1495,10 @@ mod tests {
         // Leaving `InGame` clears `Described`.
         app.world_mut().resource_mut::<Pointer>().0 = Some(Vec2::new(400.0, 300.0));
         app.update();
-        assert_eq!(app.world().resource::<Described>().0, Some(horse));
+        assert_eq!(
+            app.world().resource::<Described>().0.map(|(e, _)| e),
+            Some(horse)
+        );
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::Menu);
@@ -1507,5 +1584,274 @@ mod tests {
             app.world().resource::<Named>().0,
             Some((None, Some("SIGN".into())))
         );
+    }
+
+    #[test]
+    fn boxed_mouse_event_shows_hand_without_text_or_has_function() {
+        use bevy::camera::CameraProjection as _;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .init_resource::<Shown>()
+            .init_resource::<Named>()
+            .init_resource::<Foe>()
+            .init_resource::<Highlit>()
+            .init_resource::<Glow>()
+            .init_resource::<Described>()
+            .init_resource::<crate::making::Selected>()
+            .init_resource::<crate::riding::Owned>()
+            .init_resource::<crate::talk::Atmospheres>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::under_cursor::UnderCursor>()
+            .insert_resource(Pointer(Some(Vec2::new(400.0, 300.0))))
+            .add_systems(Update, choose);
+
+        let world = app.world_mut();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(800.0, 600.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(800, 600),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        world.spawn((Transform::default(), Body::standing()));
+        let stash = world
+            .spawn(crate::stashes::Stash {
+                cell: (0, 0),
+                floor: 0,
+                has_function: true,
+                text: "MOUSEOVER_STEIN_0010".into(),
+                look: opensacred_rules::quests::Look::Hidden,
+                boxed: Some([-48, -17, 50, 185]),
+            })
+            .id();
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(stash);
+
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Hand);
+        assert_eq!(app.world().resource::<Named>().0, None);
+
+        app.world_mut()
+            .entity_mut(stash)
+            .get_mut::<crate::stashes::Stash>()
+            .expect("stash")
+            .has_function = false;
+        app.update();
+        assert_eq!(app.world().resource::<Shown>().0, Look::Hand);
+        assert_eq!(app.world().resource::<Named>().0, None);
+    }
+
+    #[test]
+    fn unboxed_mouse_event_label_uses_font_3_and_alpha_quad_and_switches_to_item() {
+        use opensacred_data::text::message;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .insert_resource(Texts::of(&format!(
+                "{} = Stash\n{} = Sword\n",
+                message("VERSTECKMOUSEOVER"),
+                message("100")
+            )))
+            .insert_resource(Named(Some((None, Some("VERSTECKMOUSEOVER".into())))))
+            .insert_resource(Pointer(Some(Vec2::new(368.0, 361.0))))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, name_tag);
+
+        app.update();
+        {
+            let world = app.world_mut();
+            let (node, bg, text, font, height, colour, layout) = world
+                .query_filtered::<(
+                    &Node,
+                    &BackgroundColor,
+                    &Text,
+                    &TextFont,
+                    &LineHeight,
+                    &TextColor,
+                    &TextLayout,
+                ), With<NameTag>>()
+                .single(world)
+                .expect("event name tag");
+            assert_eq!(text.0, "Stash");
+            assert_eq!(node.left, Val::Px(406.0));
+            assert_eq!(node.top, Val::Px(359.0));
+            assert_eq!(node.padding, UiRect::all(Val::Px(2.0)));
+            assert_eq!(bg.0, crate::tooltip::argb(0x7F7F_7F7F));
+            assert_eq!(colour.0, Color::WHITE);
+            assert_eq!(font.font_size, FontSize::Px(crate::place_names::SIZE));
+            assert_eq!(*height, LineHeight::Px(crate::place_names::LINE));
+            assert_eq!(layout.linebreak, bevy::text::LineBreak::NoWrap);
+        }
+
+        // Switching to a lying item updates position, font size, padding, and clears the quad.
+        app.world_mut().resource_mut::<Named>().0 = Some((
+            Some(Dropped {
+                kind: opensacred_rules::drops::Kind::Other,
+                item: 100,
+                level: 0,
+                key: 16,
+                quality: 0,
+                amount: 1,
+                values: None,
+                named: None,
+                socketed: Vec::new(),
+                name_key: 0,
+                script: None,
+            }),
+            None,
+        ));
+        app.update();
+        {
+            let world = app.world_mut();
+            let (node, bg, text, font) = world
+                .query_filtered::<(&Node, &BackgroundColor, &Text, &TextFont), With<NameTag>>()
+                .single(world)
+                .expect("item name tag");
+            assert_eq!(text.0, "Sword");
+            assert_eq!(node.left, Val::Px(392.0));
+            assert_eq!(node.top, Val::Px(377.0));
+            assert_eq!(node.padding, UiRect::ZERO);
+            assert_eq!(bg.0, Color::NONE);
+            assert_eq!(font.font_size, FontSize::Px(NAME_SIZE));
+        }
+    }
+
+    #[test]
+    fn horse_description_anchors_to_pick_rect_stays_stationary_and_clamps_alt_label() {
+        use bevy::camera::CameraProjection as _;
+
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Font>()
+        .insert_state(AppState::InGame)
+        .insert_resource(crate::hero::Hero::new(
+            String::new(),
+            Default::default(),
+            Vec3::ZERO,
+        ))
+        .init_resource::<crate::fight::Experience>()
+        .init_resource::<crate::bar::UiImages>()
+        .init_resource::<Shown>()
+        .init_resource::<Named>()
+        .init_resource::<Foe>()
+        .init_resource::<Highlit>()
+        .init_resource::<Glow>()
+        .init_resource::<Described>()
+        .init_resource::<crate::making::Selected>()
+        .init_resource::<crate::riding::Owned>()
+        .init_resource::<crate::talk::Atmospheres>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::under_cursor::UnderCursor>()
+        .insert_resource(crate::under_cursor::UnderCursorRect(Some(
+            opensacred_rules::pick::Rect {
+                at: [492.0, 295.0],
+                size: [230.0, 159.0],
+            },
+        )))
+        .insert_resource(Pointer(Some(Vec2::new(520.0, 350.0))))
+        .insert_resource(UiScale(1.0))
+        .add_systems(Update, (choose, describe_horse).chain());
+
+        let world = app.world_mut();
+        let window_entity = world
+            .spawn(Window {
+                resolution: (1024, 768).into(),
+                ..default()
+            })
+            .id();
+        let mut projection = OrthographicProjection {
+            far: 5_000.0,
+            ..OrthographicProjection::default_3d()
+        };
+        projection.update(1024.0, 768.0);
+        let mut camera = Camera::default();
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+            physical_size: UVec2::new(1024, 768),
+            scale_factor: 1.0,
+        });
+        world.spawn((
+            camera,
+            GlobalTransform::from(
+                Transform::from_xyz(0.0, 1_000.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z),
+            ),
+        ));
+        world.spawn((Transform::default(), Body::standing()));
+        let horse = world
+            .spawn((
+                GlobalTransform::default(),
+                Health {
+                    current: 100,
+                    most: 100,
+                    level: 1,
+                },
+                Mind::new(Vec3::ZERO, 0, (false, true), None, [70.0, 180.0], (551, 4)),
+                crate::riding::Horse { class: 1 },
+            ))
+            .id();
+        world.resource_mut::<crate::under_cursor::UnderCursor>().0 = Some(horse);
+
+        let lay_out_and_pos = |app: &mut App| {
+            let world = app.world_mut();
+            let tip = world
+                .query_filtered::<Entity, With<HorseTip>>()
+                .single(world)
+                .expect("horse tip");
+            world.entity_mut(tip).insert(ComputedNode {
+                unrounded_size: Vec2::new(200.0, 120.0),
+                size: Vec2::new(200.0, 120.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            });
+            crate::tooltip::run_centre_tips(world);
+            let node = world.get::<Node>(tip).expect("node");
+            (tip, node.left, node.top)
+        };
+
+        // At 1024x768, top-left anchor is (trunc(492 + 0.75*230), 295 - 32) = (664, 263), not
+        // shifted up by half height (203).
+        app.update();
+        let (first_tip, left, top) = lay_out_and_pos(&mut app);
+        assert_eq!((left, top), (Val::Px(664.0), Val::Px(263.0)));
+
+        // Moving pointer 80 px right keeps the same HorseTip entity stationary at (664, 263).
+        app.world_mut().resource_mut::<Pointer>().0 = Some(Vec2::new(600.0, 350.0));
+        app.update();
+        let (second_tip, left, top) = lay_out_and_pos(&mut app);
+        assert_eq!(second_tip, first_tip);
+        assert_eq!((left, top), (Val::Px(664.0), Val::Px(263.0)));
+
+        // At 1366x768 (16:9), Frame::Screen conversion subtracts (1366 - 1024) / 2 = 171.
+        app.world_mut()
+            .entity_mut(window_entity)
+            .get_mut::<Window>()
+            .expect("window")
+            .resolution = (1366, 768).into();
+        app.update();
+        let (_, left, top) = lay_out_and_pos(&mut app);
+        assert_eq!((left, top), (Val::Px(493.0), Val::Px(263.0)));
+
+        // Alt-label pick (UnderCursorRect(None)) anchors at (0, -32) and clamps to (16, 16).
+        app.world_mut()
+            .resource_mut::<crate::under_cursor::UnderCursorRect>()
+            .0 = None;
+        app.update();
+        let (_, left, top) = lay_out_and_pos(&mut app);
+        assert_eq!((left, top), (Val::Px(16.0), Val::Px(16.0)));
     }
 }
