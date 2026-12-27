@@ -86,7 +86,7 @@ fn script_clips_defending_cutoff_slot_172_rate_unblended_carried_and_50ms_stand_
             ))
             .id();
         let mut scripted = HashMap::new();
-        scripted.insert(slot, (node, handle));
+        scripted.insert(slot, (node, handle, false));
         let clips = Clips {
             graph: graph_handle.clone(),
             idle: n_idle,
@@ -508,4 +508,186 @@ fn script_states_plays_container_open_and_close_sounds_and_obeys_low_sound() {
             .next()
             .is_none()
     );
+}
+
+#[test]
+fn slot_clip_and_hero_script_clip_resolve_stand_ins_and_174_to_173() {
+    // `0x4118B0` and `0x593320` (#6766, #6764): lacking `79..=153` resolves `89 -> 84 -> 79`
+    // as a stand-in (suppressing `motions::Factors`), and lacking `174` resolves `173` as a
+    // normal non-stand-in (keeping `motions::Factors`).
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::ZERO,
+    ))
+    .init_asset::<Gltf>()
+    .init_resource::<hero::GameSpeed>()
+    .init_resource::<crate::motions::Factors>()
+    .init_resource::<WorldTick>()
+    .init_resource::<crowd::Nearest>()
+    .add_message::<ArtHit>()
+    .add_systems(Update, script_clips);
+
+    let mut anim = AnimationClip::default();
+    anim.set_duration(2.0);
+    let h_idle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim.clone());
+    let h_84 = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim.clone());
+    let h_173 = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim);
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(h_84.id(), 1.5);
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(h_173.id(), 1.5);
+
+    let gltf = app.world_mut().resource_mut::<Assets<Gltf>>().add(Gltf {
+        scenes: Vec::new(),
+        named_scenes: Default::default(),
+        meshes: Vec::new(),
+        named_meshes: Default::default(),
+        materials: Vec::new(),
+        named_materials: Default::default(),
+        nodes: Vec::new(),
+        named_nodes: Default::default(),
+        skins: Vec::new(),
+        named_skins: Default::default(),
+        default_scene: None,
+        animations: vec![h_84.clone(), h_173.clone()],
+        named_animations: [
+            ("ATK_1H".into(), h_84.clone()),
+            ("DIE_A".into(), h_173.clone()),
+        ]
+        .into_iter()
+        .collect(),
+        source: None,
+    });
+
+    let mut npcs = bare_npcs();
+    npcs.slots.insert(
+        "m.glb".into(),
+        motions::Slots::of([(84, "ATK_1H"), (173, "DIE_A")]),
+    );
+    app.insert_resource(npcs);
+
+    // Check `hero::Clips::script_clip` directly on lacking `104` (stand-in `84`) and `174` (`173`).
+    let mut hero_graph = AnimationGraph::new();
+    let hero_idle = hero_graph.add_clip(h_idle.clone(), 1.0, hero_graph.root);
+    let hero_graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(hero_graph);
+    let mut hero_clips =
+        hero::Clips::played_by(Entity::PLACEHOLDER).with_graph(hero_graph, hero_idle);
+    app.world_mut()
+        .resource_scope(|world, gltfs: bevy::prelude::Mut<Assets<Gltf>>| {
+            world.resource_scope(
+                |world, mut graphs: bevy::prelude::Mut<Assets<AnimationGraph>>| {
+                    let data = world.resource::<Npcs>();
+                    let (_, clip_104, stand_in_104) = hero_clips
+                        .script_clip(104, "m.glb", &gltf, data, (&gltfs, &mut graphs))
+                        .expect("slot 104 resolves to stand-in 84");
+                    assert_eq!(clip_104, h_84);
+                    assert!(stand_in_104);
+                    let (_, clip_174, stand_in_174) = hero_clips
+                        .script_clip(174, "m.glb", &gltf, data, (&gltfs, &mut graphs))
+                        .expect("slot 174 resolves to 173");
+                    assert_eq!(clip_174, h_173);
+                    assert!(!stand_in_174);
+                },
+            );
+        });
+
+    // Check NPC `script_clips`: lacking slot `104` suppresses `1.5` factor (`1.0`); lacking `174`
+    // falls back to `173` (non-stand-in) and applies `1.5`.
+    let spawn_npc = |world: &mut bevy::prelude::World, slot: u16| {
+        let mut graph = AnimationGraph::new();
+        let root = graph.root;
+        let idle = graph.add_clip(h_idle.clone(), 1.0, root);
+        let idle_again = graph.add_clip(h_idle.clone(), 1.0, root);
+        let graph_handle = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, idle, Duration::ZERO).repeat();
+        let player_ent = world
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id();
+        let clips = Clips {
+            graph: graph_handle,
+            idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: Vec::new(),
+            dying: Vec::new(),
+            scripted: HashMap::new(),
+            layered: None,
+        };
+        let npc_ent = world
+            .spawn((
+                Npc {
+                    gltf: gltf.clone(),
+                    model: "m.glb".into(),
+                    names: ClipNames::default(),
+                    graph: Some(clips),
+                    player: Some(player_ent),
+                    hands_empty: true,
+                    instrument: None,
+                    hits: Hits {
+                        class: 0,
+                        share: 1.0,
+                    },
+                    pace: 1.0,
+                    time: 1.0,
+                    stilled: None,
+                },
+                ScriptClip::played(slot, 1),
+            ))
+            .id();
+        (npc_ent, player_ent)
+    };
+    let (npc_104, player_104) = spawn_npc(app.world_mut(), 104);
+    let (npc_174, player_174) = spawn_npc(app.world_mut(), 174);
+
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+
+    let speed_of = |app: &App, npc_ent: Entity, player_ent: Entity| {
+        let (node, _) = app
+            .world()
+            .get::<ScriptClip>(npc_ent)
+            .unwrap()
+            .playing
+            .clone()
+            .unwrap();
+        app.world()
+            .get::<AnimationPlayer>(player_ent)
+            .unwrap()
+            .animation(node)
+            .unwrap()
+            .speed()
+    };
+    assert!((speed_of(&app, npc_104, player_104) - 1.0).abs() < 1e-4);
+    assert!((speed_of(&app, npc_174, player_174) - 1.5).abs() < 1e-4);
 }

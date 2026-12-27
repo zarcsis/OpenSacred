@@ -282,6 +282,7 @@ fn ready_once_spawned(player: bool, clips: bool) -> bool {
                 (Handle::default(), AnimationNodeIndex::new(2)),
             ],
             attacks: Vec::new(),
+            attacks_stand_in: false,
             bolts: [None, None],
             arts: Vec::new(),
             dying: Vec::new(),
@@ -416,6 +417,7 @@ fn the_hero_stands_in_its_stance_only_when_near_a_hostile() {
         stance,
         moving: [(Handle::default(), node(2)), (Handle::default(), node(3))],
         attacks: Vec::new(),
+        attacks_stand_in: false,
         bolts: [None, None],
         arts: Vec::new(),
         dying: Vec::new(),
@@ -465,6 +467,7 @@ fn the_daemon_soars_in_his_forms_clips_but_riding() {
         stance: Some((node(4), Handle::default())),
         moving: [(Handle::default(), node(2)), (Handle::default(), node(3))],
         attacks: Vec::new(),
+        attacks_stand_in: false,
         bolts: [None, None],
         arts: Vec::new(),
         dying: Vec::new(),
@@ -1793,4 +1796,96 @@ fn clips_standing_respects_shooed_and_hero_applies_gait_fallback_speeds() {
     hero.set_gait_fallbacks(walk_clips.gait_fallbacks);
     hero.set_speeds([70, 180], 1.0, 1.0);
     assert_eq!(hero.speeds, [70.0, 70.0]);
+}
+
+#[test]
+fn hero_animate_and_fall_scale_idle_and_dying_clips_by_motions_factors() {
+    // `0x413610` (#6764): `hero::animate` (idle) and `hero::fall` (dying + respawn idle) apply
+    // `motions::Factors`.
+    use bevy::asset::AssetApp;
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<AnimationClip>()
+        .init_asset::<AnimationGraph>()
+        .insert_resource(GameSpeed(1.25))
+        .init_resource::<Ready>()
+        .init_resource::<crate::motions::Factors>()
+        .insert_resource(Hero::new("hero.glb".into(), Default::default(), Vec3::ZERO))
+        .add_systems(Update, (animate, fall));
+
+    let h_idle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(AnimationClip::default());
+    let h_die = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(AnimationClip::default());
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(h_idle.id(), 1.5);
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(h_die.id(), 1.6);
+
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let idle = graph.add_clip(h_idle, 1.0, root);
+    let die = graph.add_clip(h_die, 1.0, root);
+    let graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+
+    let mut clips = Clips::played_by(Entity::PLACEHOLDER).with_graph(graph, idle);
+    clips.player = None;
+    clips.dying = vec![(opensacred_rules::undead::DYING_A, die)];
+    app.insert_resource(clips);
+
+    let body = app
+        .world_mut()
+        .spawn((Body::standing(), Transform::default()))
+        .id();
+    let player = app
+        .world_mut()
+        .spawn((AnimationPlayer::default(), ChildOf(body)))
+        .id();
+
+    // `hero::animate` starts idle at `GameSpeed * 1.5`.
+    app.update();
+    let idle_speed = app
+        .world()
+        .get::<AnimationPlayer>(player)
+        .unwrap()
+        .animation(idle)
+        .unwrap()
+        .speed();
+    assert!((idle_speed - 1.25 * 1.5).abs() < 1e-4, "{idle_speed}");
+
+    // `hero::fall` starts dying clip at `GameSpeed * 1.6`.
+    app.world_mut()
+        .entity_mut(body)
+        .insert(crate::npcs::Dies::default());
+    app.update();
+    let die_speed = app
+        .world()
+        .get::<AnimationPlayer>(player)
+        .unwrap()
+        .animation(die)
+        .unwrap()
+        .speed();
+    assert!((die_speed - 1.25 * 1.6).abs() < 1e-4, "{die_speed}");
+
+    // Respawn after `LIES` seconds starts idle at `GameSpeed * 1.5`.
+    app.world_mut().get_mut::<Fallen>(body).unwrap().lain = LIES + 1.0;
+    app.update();
+    let respawn_speed = app
+        .world()
+        .get::<AnimationPlayer>(player)
+        .unwrap()
+        .animation(idle)
+        .unwrap()
+        .speed();
+    assert!((respawn_speed - 1.25 * 1.5).abs() < 1e-4, "{respawn_speed}");
 }

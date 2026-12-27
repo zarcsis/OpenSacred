@@ -57,6 +57,7 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         tick,
         speed,
         animations,
+        factors,
         creatures,
         hits,
         blows,
@@ -187,16 +188,17 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
     };
     let blend = arts::clip_blend(arts::CLIP_BLEND, 1.0);
+    let played = speed.0 * factors.of(&clip);
     transitions
         .play(player, stance, Duration::from_secs_f32(blend))
-        .set_speed(speed.0);
+        .set_speed(played);
     let length = animations
         .get(&clip)
         .map_or(1.0, AnimationClip::duration)
         .max(0.01);
     playing.node = stance;
     playing.length = length;
-    playing.seconds = length / speed.0.max(f32::EPSILON);
+    playing.seconds = length / played.max(f32::EPSILON);
     playing.clip = Some(clip);
     playing.struck = 2;
     playing.act();

@@ -1205,8 +1205,14 @@ fn engage(
             minds::strike_clip_share(the_hero.creature, class, !attack.spoke)
         });
         // Times its motion's own factor, the bows' and the crossbows' of some classes
-        // (`0x413610`, #3567).
-        let factor = factors.of(clip);
+        // (`0x413610`, #3567); a stand-in reads `INVALID_MOTION` record 0 (factor `1.0`).
+        let attack_stand_in =
+            shot.is_none() && !riding && formed.is_none() && clips.attacks_stand_in;
+        let factor = if attack_stand_in {
+            1.0
+        } else {
+            factors.of(clip)
+        };
         let asked = rate(bolt) * if bolt.is_some() { 1.0 } else { share };
         let played = speed.0 * asked * factor;
         // Blended in over its blend over the rate it asks, its motion's own factor not in it, at

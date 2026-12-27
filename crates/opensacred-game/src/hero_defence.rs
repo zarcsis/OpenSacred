@@ -166,12 +166,13 @@ fn defend(
     keys: crate::controls::Keys,
     buttons: Res<ButtonInput<MouseButton>>,
     nearest: Res<crate::crowd::Nearest>,
-    (clips, speed, animations, the_hero, rules): (
+    (clips, speed, animations, the_hero, rules, factors): (
         Option<Res<Clips>>,
         Res<GameSpeed>,
         Res<Assets<AnimationClip>>,
         Option<Res<crate::hero::Hero>>,
         Option<Res<crate::fight::Rules>>,
+        Option<Res<crate::motions::Factors>>,
     ),
     mut heroes: Query<
         (
@@ -260,9 +261,10 @@ fn defend(
                     crate::fight::attack_speed(combat, frenzy, (kind, effects, rules.as_deref()))
                         / 100.0;
                 let blend = opensacred_rules::arts::clip_blend(BLEND, rate);
+                let factor = factors.as_deref().map_or(1.0, |factors| factors.of(&clip));
                 transitions
                     .play(&mut player, node, Duration::from_secs_f32(blend))
-                    .set_speed(speed.0 * rate);
+                    .set_speed(speed.0 * rate * factor);
                 defending.start(blend);
             }
             Next::Ends => {
@@ -723,6 +725,38 @@ mod tests {
                 .unwrap()
                 .get_main_animation(),
             Some(AnimationNodeIndex::new(5))
+        );
+    }
+
+    #[test]
+    fn defend_scales_clip_speed_by_motions_factors() {
+        // `0x413610` (#6764): defending clip speed is `GameSpeed * rate * factor`.
+        let node = AnimationNodeIndex::new(5);
+        let (mut app, _hero, player) = standing(154.0);
+        let clip_id = app
+            .world()
+            .resource::<Clips>()
+            .defend
+            .as_ref()
+            .unwrap()
+            .1
+            .id();
+        let mut factors = crate::motions::Factors::default();
+        factors.insert_for_test(clip_id, 1.5);
+        app.insert_resource(factors);
+        frame(&mut app, true);
+        frame(&mut app, true);
+        let speed = app
+            .world()
+            .get::<AnimationPlayer>(player)
+            .unwrap()
+            .animation(node)
+            .unwrap()
+            .speed();
+        assert!(
+            (speed - 1.25 * 1.54 * 1.5).abs() < 1e-4,
+            "expected {}, got {speed}",
+            1.25 * 1.54 * 1.5
         );
     }
 }

@@ -1050,11 +1050,12 @@ fn place_by(
 )]
 fn approach(
     mut commands: Commands,
-    (clips, hero, speed, settings): (
+    (clips, hero, speed, settings, factors): (
         Option<Res<Clips>>,
         Res<Hero>,
         Res<GameSpeed>,
         Option<Res<crate::settings::Settings>>,
+        Option<Res<crate::motions::Factors>>,
     ),
     (heights, mut dice): (
         Option<Res<crate::terrain::Heights>>,
@@ -1154,16 +1155,20 @@ fn approach(
             .as_ref()
             .filter(|_| crate::pickup::animated(settings.as_deref()))
             .and_then(|clips| clips.riding[0].clone());
+        let mount_rate = |clip: &Handle<AnimationClip>| {
+            speed.0 * factors.as_deref().map_or(1.0, |factors| factors.of(clip))
+        };
         let left = mount.as_ref().map_or(0.0, |(_, clip)| {
-            clip_assets.get(clip).map_or(0.0, AnimationClip::duration) / speed.0.max(f32::EPSILON)
+            clip_assets.get(clip).map_or(0.0, AnimationClip::duration)
+                / mount_rate(clip).max(f32::EPSILON)
         });
-        if let (Some((node, _)), Some(clips)) = (mount, clips.as_ref())
+        if let (Some((node, clip)), Some(clips)) = (mount, clips.as_ref())
             && let Some((mut player, mut transitions)) =
                 clips.player.and_then(|p| players.get_mut(p).ok())
         {
             transitions
                 .play(&mut player, node, Duration::ZERO)
-                .set_speed(speed.0);
+                .set_speed(mount_rate(&clip));
         }
         debug!("riding: the hero mounts {horse} for {left:.2} s");
         *seat = Seat::Mounting { horse, left };
@@ -1183,7 +1188,8 @@ const FOLLOWS_BY: f32 = 10.0;
 fn mount(
     mut commands: Commands,
     time: Res<Time>,
-    (npcs, speed, clips): (Option<Res<Npcs>>, Res<GameSpeed>, Option<Res<Clips>>),
+    (npcs, speed): (Option<Res<Npcs>>, Res<GameSpeed>),
+    (clips, factors): (Option<Res<Clips>>, Option<Res<crate::motions::Factors>>),
     mut heroes: Query<(Entity, &mut Transform, &mut Seat), Without<Horse>>,
     horses: Query<(&Transform, &Horse, &Mind, Option<&crate::fight::Combat>), Without<Dies>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -1221,14 +1227,15 @@ fn mount(
         commands.entity(horse).insert(Steered(None));
         commands.queue(move |world: &mut World| own(world, horse));
         if let Some(clips) = clips.as_ref()
-            && let Some((node, _)) = &clips.riding[1]
+            && let Some((node, clip)) = &clips.riding[1]
             && let Some((mut player, mut transitions)) =
                 clips.player.and_then(|p| players.get_mut(p).ok())
         {
+            let factor = factors.as_deref().map_or(1.0, |factors| factors.of(clip));
             transitions
                 .play(&mut player, *node, Duration::ZERO)
                 .repeat()
-                .set_speed(speed.0);
+                .set_speed(speed.0 * factor);
         }
         info!("riding: the hero rides {horse}, at {speeds:?}");
     }
@@ -1623,12 +1630,18 @@ pub(crate) fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bo
                 .and_then(|clips| clips.riding[2].clone())
         })
         .flatten();
+    let dismount_rate = speed
+        * dismount.as_ref().map_or(1.0, |(_, handle)| {
+            world
+                .get_resource::<crate::motions::Factors>()
+                .map_or(1.0, |factors| factors.of(handle))
+        });
     let left = dismount.as_ref().map_or(0.0, |(_, handle)| {
         world
             .get_resource::<Assets<AnimationClip>>()
             .and_then(|assets| assets.get(handle))
             .map_or(0.0, AnimationClip::duration)
-            / speed.max(f32::EPSILON)
+            / dismount_rate.max(f32::EPSILON)
     });
     if let Some((point, heading)) = placed {
         let level = world.get::<Body>(me).and_then(Body::level);
@@ -1658,7 +1671,7 @@ pub(crate) fn get_off(world: &mut World, me: Entity, (clip, by_horse): (bool, bo
         if let Some(mut animation) = entity.get_mut::<AnimationPlayer>() {
             transitions
                 .play(&mut animation, node, Duration::ZERO)
-                .set_speed(speed);
+                .set_speed(dismount_rate);
         }
         entity.insert(transitions);
     }

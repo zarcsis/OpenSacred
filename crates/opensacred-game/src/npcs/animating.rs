@@ -285,8 +285,8 @@ pub(super) struct Clips {
     /// The dying clips by their slots ([`ClipNames::dying`]).
     pub(super) dying: Vec<(u16, AnimationNodeIndex)>,
     /// The clips of the slots that the scripts' `PlayAnim`s played, added to its graph as they
-    /// come (#1277), each with its clip.
-    pub(super) scripted: HashMap<u16, (AnimationNodeIndex, Handle<AnimationClip>)>,
+    /// come (#1277), each with its clip and whether it is an `0x4118B0` stand-in.
+    pub(super) scripted: HashMap<u16, (AnimationNodeIndex, Handle<AnimationClip>, bool)>,
     /// Its hit clip's nodes laid over the clip in play, the first added the first time it plays,
     /// apart from the scripts' clips ([`hit_layer`], #3637).
     pub(super) layered: Option<crate::hit_clips::HitNodes>,
@@ -749,14 +749,22 @@ pub(super) fn script_clips(
         if !clip.turns(&tick) {
             continue;
         }
-        let name = data
+        let resolved = data
             .slots
             .get(&npc.model)
-            .and_then(|slots| slots.slot(clip.slot));
-        // An art's clip's hit points by its name, its half where it has none and asks it.
+            .and_then(|slots| slots.resolve_slot(clip.slot));
+        // An art's clip's hit points by its name (or `LACKING` record 0 for an `0x4118B0`
+        // stand-in), its half where it has none and asks it.
         if clip.hits.is_some() {
-            let floats = name
-                .and_then(|name| data.points.get(&name.to_ascii_uppercase()))
+            let floats = resolved
+                .and_then(|(name, stand_in)| {
+                    let key = if stand_in {
+                        motions::LACKING.to_owned()
+                    } else {
+                        name.to_ascii_uppercase()
+                    };
+                    data.points.get(&key)
+                })
                 .cloned()
                 .unwrap_or_default();
             let mut points = opensacred_rules::arts::hit_points(&floats);
@@ -769,7 +777,7 @@ pub(super) fn script_clips(
             continue;
         }
         let scripted = slot_clip(&mut npc, clip.slot, &data, (&gltfs, &mut graphs));
-        let Some((node, handle)) = scripted else {
+        let Some((node, handle, stand_in)) = scripted else {
             bevy::log::debug!(
                 "npcs: {entity} has no clip of the slot {} to play",
                 clip.slot
@@ -781,9 +789,10 @@ pub(super) fn script_clips(
             commands.entity(entity).remove::<ScriptClip>();
             continue;
         };
-        // Times its motion's own factor (`0x413610`, #3567), times 1.8 for slot 172 (`0x544B6A`,
-        // docs/re/netscript.md, "`PlayAnim`"); a standing-action clip with no prior clip starts
-        // unblended at 1.0, and carried slot 175 cuts in unblended (`0x5930B0`).
+        // Times its motion's own factor (`0x413610`, #3567; `1.0` for an `0x4118B0` stand-in),
+        // times 1.8 for slot 172 (`0x544B6A`, docs/re/netscript.md, "`PlayAnim`"); a
+        // standing-action clip with no prior clip starts unblended at 1.0, and carried slot 175
+        // cuts in unblended (`0x5930B0`).
         let no_prior = transitions.get_main_animation().is_none();
         let unblended_standing = no_prior && clip.ticks && clip.rate.is_none() && !clip.unblended;
         let slot_factor = if clip.slot == PICKUP_SLOT {
@@ -798,15 +807,16 @@ pub(super) fn script_clips(
                 .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
                 * slot_factor
         };
+        let factor = if stand_in { 1.0 } else { factors.of(&handle) };
         let rate = if unblended_standing {
             1.0
         } else {
-            raw_rate * factors.of(&handle)
+            raw_rate * factor
         };
         let blend_secs = if clip.unblended || unblended_standing {
             0.0
         } else {
-            opensacred_rules::arts::clip_blend(clip.blend, raw_rate)
+            opensacred_rules::arts::clip_blend(clip.blend, raw_rate * npc.time)
         };
         let active = transitions.play(&mut player, node, Duration::from_secs_f32(blend_secs));
         active.replay();
@@ -888,7 +898,7 @@ pub(super) fn hero_script_clips(
         let Some(gltf) = hero.gltf() else {
             continue;
         };
-        let Some((node, handle)) =
+        let Some((node, handle, stand_in)) =
             clips.script_clip(clip.slot, &hero.model, gltf, &data, (&gltfs, &mut graphs))
         else {
             commands.entity(entity).remove::<ScriptClip>();
@@ -903,7 +913,8 @@ pub(super) fn hero_script_clips(
             .rate
             .unwrap_or_else(|| combat.map_or(1.0, |combat| combat.0.speed / 100.0))
             * slot_factor;
-        let rate = raw_rate * factors.of(&handle);
+        let factor = if stand_in { 1.0 } else { factors.of(&handle) };
+        let rate = raw_rate * factor;
         let blend_secs = if clip.unblended {
             0.0
         } else {
@@ -920,14 +931,15 @@ pub(super) fn hero_script_clips(
     }
 }
 
-/// The node and the clip of the slot `slot` of an NPC's model in its graph, added to it the first
-/// time it is asked (#1277); none where it has no graph or its model lacks the slot.
+/// The node, clip, and whether it is an `0x4118B0` stand-in for `slot` of an NPC's model in its
+/// graph, added to it the first time it is asked (#1277; `motions::Slots::resolve_slot`); none
+/// where it has no graph or its model lacks the slot and any stand-in.
 pub(super) fn slot_clip(
     npc: &mut Npc,
     slot: u16,
     data: &Npcs,
     (gltfs, graphs): (&Assets<Gltf>, &mut Assets<AnimationGraph>),
-) -> Option<(AnimationNodeIndex, Handle<AnimationClip>)> {
+) -> Option<(AnimationNodeIndex, Handle<AnimationClip>, bool)> {
     let Npc {
         graph, model, gltf, ..
     } = npc;
@@ -935,13 +947,15 @@ pub(super) fn slot_clip(
     if let Some(scripted) = graph.scripted.get(&slot) {
         return Some(scripted.clone());
     }
-    // Not followed (#6766): 0x4118B0 substitutes 89/84/79 (timed by record 0) for lacking slots
-    // 79..=153, and 0x593320 falls back from lacking 174 to 173.
-    let name = data.slots.get(model.as_str())?.slot(slot)?;
+    let (name, stand_in) = data.slots.get(model.as_str())?.resolve_slot(slot)?;
     let handle = gltfs.get(&*gltf)?.named_animations.get(name)?.clone();
     let mut graph_asset = graphs.get_mut(&graph.graph)?;
     let root = graph_asset.root;
-    let added = (graph_asset.add_clip(handle.clone(), 1.0, root), handle);
+    let added = (
+        graph_asset.add_clip(handle.clone(), 1.0, root),
+        handle,
+        stand_in,
+    );
     graph.scripted.insert(slot, added.clone());
     Some(added)
 }

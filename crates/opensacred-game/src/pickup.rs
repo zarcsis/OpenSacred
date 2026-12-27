@@ -1626,12 +1626,13 @@ pub(crate) fn take(
         Option<Res<crate::crowd::Crowd>>,
         hero::HeroPasses,
     ),
-    (clips, speed, animations, the_hero, rules): (
+    (clips, speed, animations, the_hero, rules, factors): (
         Option<Res<hero::Clips>>,
         Res<hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
         Option<Res<hero::Hero>>,
         Option<Res<fight::Rules>>,
+        Option<Res<crate::motions::Factors>>,
     ),
     places: Query<&GlobalTransform, With<Lying>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -1687,8 +1688,13 @@ pub(crate) fn take(
         transform.rotation = hero::facing((at - here).with_y(0.0));
         let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
         let clips = clips.as_deref().filter(|_| animated(settings.as_deref()));
-        if let Some((node, length)) = play_pickup(clips, &mut players, &animations, (speed.0, rate))
-        {
+        if let Some((node, length)) = play_pickup(
+            clips,
+            &mut players,
+            &animations,
+            factors.as_deref(),
+            (speed.0, rate),
+        ) {
             taking.commands.entity(hero).insert(Picking {
                 item: picks.0,
                 node,
@@ -1975,6 +1981,7 @@ fn play_pickup(
     clips: Option<&hero::Clips>,
     players: &mut Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     animations: &Assets<AnimationClip>,
+    factors: Option<&crate::motions::Factors>,
     (speed, rate): (f32, f32),
 ) -> Option<(AnimationNodeIndex, f32)> {
     let ((node, clip), player) =
@@ -1984,9 +1991,10 @@ fn play_pickup(
     if length <= 0.0 || length > SANE {
         return None;
     }
+    let factor = factors.map_or(1.0, |factors| factors.of(&clip));
     transitions
         .play(&mut player, node, blend(rate))
-        .set_speed(speed * rate);
+        .set_speed(speed * rate * factor);
     Some((node, length))
 }
 
@@ -2004,12 +2012,13 @@ pub(crate) struct Kneels;
 )]
 pub(crate) fn kneel(
     mut commands: Commands,
-    (clips, speed, animations, the_hero, rules): (
+    (clips, speed, animations, the_hero, rules, factors): (
         Option<Res<hero::Clips>>,
         Res<hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
         Option<Res<hero::Hero>>,
         Option<Res<fight::Rules>>,
+        Option<Res<crate::motions::Factors>>,
     ),
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     mut heroes: Query<
@@ -2028,9 +2037,13 @@ pub(crate) fn kneel(
         commands.entity(hero).remove::<Kneels>();
         body.stop();
         let rate = hero_rate(combat, frenzy, (kind, effects, rules.as_deref()));
-        if let Some((node, length)) =
-            play_pickup(clips.as_deref(), &mut players, &animations, (speed.0, rate))
-        {
+        if let Some((node, length)) = play_pickup(
+            clips.as_deref(),
+            &mut players,
+            &animations,
+            factors.as_deref(),
+            (speed.0, rate),
+        ) {
             commands.entity(hero).insert(Picking {
                 item: Entity::PLACEHOLDER,
                 node,
@@ -2195,12 +2208,13 @@ pub fn start_collecting(world: &mut World) -> Result<String, String> {
 pub(crate) fn collect(
     mut taking: Taking,
     (heights, settings): (Res<Heights>, Option<Res<crate::settings::Settings>>),
-    (clips, speed, animations, the_hero, rules): (
+    (clips, speed, animations, the_hero, rules, factors): (
         Option<Res<hero::Clips>>,
         Res<hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
         Option<Res<hero::Hero>>,
         Option<Res<fight::Rules>>,
+        Option<Res<crate::motions::Factors>>,
     ),
     lying: Query<(Entity, &GlobalTransform, Option<&Flying>), With<Lying>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -2265,7 +2279,13 @@ pub(crate) fn collect(
                     (at - here).xz().length()
                 );
                 let clips = clips.as_deref().filter(|_| animated(settings.as_deref()));
-                match play_pickup(clips, &mut players, &animations, (speed.0, rate)) {
+                match play_pickup(
+                    clips,
+                    &mut players,
+                    &animations,
+                    factors.as_deref(),
+                    (speed.0, rate),
+                ) {
                     Some((node, length)) => {
                         collects.0 = Collecting::Picking {
                             node,
