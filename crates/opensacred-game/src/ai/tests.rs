@@ -5346,8 +5346,8 @@ fn idle_action_stroll_requires_clear_straight_way_before_ordering() {
             .insert_resource(crate::fight::Experience::default())
             .add_systems(Update, think);
         let at = at_cell(30.0, 20.0);
-        // Place hero within `RANGE` (1,000) and past the standing wake gate (300) with
-        // `looked = true`, so the hostile creature runs `idle_action` (`0x54EA30`) each tick.
+        // Place hero within `minds::RANGE` and past `WAKES` with `looked = true`, so the hostile
+        // creature runs `idle_action` (`0x54EA30`) each tick.
         app.world_mut().spawn((
             Transform::from_translation(at_cell(45.0, 20.0)),
             Body::standing(),

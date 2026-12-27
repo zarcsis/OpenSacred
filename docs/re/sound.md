@@ -626,6 +626,8 @@ Sound names are the client's table (`0x964870`); the profiles are `sndProfiles.p
 | `0x694510`, `0x694FE0` | `cMSS::playMusic`; a music once (docs/re/sound.md) | — |
 | `0x67A7A0` | the sound manager's events: (type, sub-command, values…) | 154 posts |
 
+**Seen**: during play, `0x67A7A0` is called about 1,500 times a second, mostly with event types 6 and 4 (docs/re/evidence/traces.md, "Fight, drop, and sound traces in a Seraphim new game").
+
 The events of `0x67A7A0` that play: 2 the region's music; 5 sub 1 an art's own cry and battle cry, 5 sub 2 the swing; 7 the runes' reading; 8 and 9 the hero's comments and the interface's and the items' sounds (below); 12 sub 2 the menus' music and 12 sub 8 load and movie suspension ("The switch (`SOUND`)" above); 13 the statics of a profile; 14 sub 2 the interface's windows.
 Event 9 handles sub-commands up to `0x15` by one switch (`0x15` sets `+0x84`, the volume at the listener, from 50 to 200, via `cWorldView_setZoom` and `addZoom`: zoom in hundredths, below) and `0x25` to `0x100` via byte table `0x684B58` and jump table `0x684AF8`.
 Only `0x25`, `0x26`, `0x30`, `0x35`, `0x3F`, `0x40`, `0x42`, `0x44`, `0x46`, `0x47`, `0x49`, `0x5C`, `0x5D`, `0x80`, `0x81`, `0x83`, `0x84`, `0x85`, `0xCA`, `0xCB`, `0xCC` and `0x100` have a case; `0x11`, `0x13`, `0x14`, `0x16`, `0x17`, `0x20`–`0x24`, `0x43`, `0x82`, `0xC0`, `0xC8` and `0xC9` are posted by the client and play nothing.
