@@ -975,7 +975,8 @@ pub fn clips_of(
         .as_ref()
         .and_then(|slots| slots.slot(opensacred_rules::fight::KNOCKED_DOWN_SLOT))
         .map(str::to_owned);
-    // The defending clip under Shift (`0x5467A0(5)`, #3392).
+    // The defending clip under Shift (`0x5467A0(5)`, #3392; docs/decisions/fight.md, "Hero Shift
+    // defence requires a defending slot (53–65)").
     let defend = slots.as_ref().and_then(|slots| {
         slots
             .defend_slot(class)

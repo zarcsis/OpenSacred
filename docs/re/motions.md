@@ -21,7 +21,9 @@ A table at `0x956E40` gives each action a row of 20 slots, one for each class of
 
 Class 13 has slots of its own (235 standing, 237 walking, 238 running, 236 the stance, 241 an attack, 239 defending), class 14 takes class 12's, and the rest of each row is 0.
 
-For an NPC (`+0x200` bit `0x40` clear) the attack's slot is the table's for its class whether its model has it or not (`0x5467A0`'s action 4, **confirmed** by code): no fallback as for standing and moving; the models' clip getter then gives the clip of another slot in its place ("Where the model lacks the slot" below).
+For an NPC (`+0x200` bit `0x40` clear) the attack's slot is the single fixed override ("The other cases" below) or the table's first slot for its class (`0x956F80[class]`) whether its model fills it or not (`0x5467A0` at `0x546AF0`–`0x546C44` and `0x546F4D`, **confirmed**).
+An NPC never scans or rolls among `first + 1` to `first + 4`, and neither `0x4E4CF0` nor `0x4DCB80` adds an offset to the slot `0x5467A0(4)` returns (**confirmed**).
+Where the model lacks that slot, the clip getter `0x4118B0` supplies a stand-in for slots 79 to 153 ("Where the model lacks the slot" below).
 A grave's skeleton warrior (`grab_21` and the like: the type 32 holding the dagger 1712, class 5 `DOLCH`) has no attack of its dagger's class: its model `SKEL_WARRIOR` fills the slots 79 (`SKLW_ATTACK_BH_A`), 84 and 85 (`SKLW_ATTACK_1H_A`, `_B`), 99 and 114 of the attacks, so that the getter gives it the slot 84's clip for the slot 104 ("Where the model lacks the slot" below).
 
 The classes agree with the names of the clips in the slots, over the 231 models in `Models.tmp` that have a slot 1: 0 `BH` (bare hands), 1 `1H`, 2 `2H`, 3 `2H_AXT`, 4 `STAB`, 5 `DOLCH`, 6 `WURF`, 7 `BOGEN`, 8 `2WAFFEN`, 9 `1H_KLINGE`, 10 `2H_KLINGE`, 12 `ARMBRUST`; no model has a clip named for class 11.
@@ -285,7 +287,9 @@ The other classes' executors take the same slots for their own `Rundum`, `Hardhi
 
 Before the table, `0x5467A0` decides some creatures' slots itself:
 
-- creature 71, the small spider, always plays slot 27 (its gait's speed and its strike's hits on that clip not read);
+- creature 71, the small spider, always returns slot 27 (`SMSP_WALK_BH`) from `0x5467A0` (`0x5467D3`–`0x5467E3`) without changing `+0x1F8` (gait), so `0x4F75F0` moves it at its `Creature.pak` walk speed 30 (`+0x1F8` 1) or run speed 200 (`+0x1F8` 2).
+  `0x4EA1F0` strikes once at 0.5 of `SMSP_WALK_BH` (whose `+0xA0` and `+0xA4` are 0, not its unused slot 79 `SMSP_ATTACK_BH_A` of 0.750564), and `0x4E4F26` rejects 27 (`<= 27`), so it never parries.
+  Paths that do not call `0x5467A0` keep their own slots: dying (`0x53EF90`–`0x53F37C`) plays its model's filled slot 173 (`SMSP_DYING_A`), talk (`0x4FC490`) asks its absent slot 177 (playing nothing), and fidgets (`0x54EA30`) test absent slots 180 to 192 before falling back to `0x5467A0(4)` (27) (**confirmed**).
 - a creature whose flag `+0x14` has bit 2 and whose owner (`+0x1EC`) is a creature that `0x4266F0` accepts (a rider on its horse, docs/re/horses.md) plays 169 where its model has it, else 166, the `*_HORSE_IDLE` and `*_HORSE_RIDE` clips, and 193 to 196 or 234 attacking, by its class;
 - a flyer aloft (`+0x1F4` bit `0x200000`, docs/re/ai.md, "The flyers") other than creatures 190, 335 and 336 plays 179, `MOTION_FLY_LOOP`; a rider plays 169, else 166 (docs/re/horses.md);
 - a standing creature whose flag `+0x200` has bit 6 clear takes the fight stance instead where its model has the stance's slot and the first value of a sorted list at `0xAD3CE4` is below 550 ("The fight stance" below);
@@ -339,7 +343,9 @@ For a creature of `+0x200` bit `0x40`, the player's hero ("The fight stance" bel
 - Its start and its end: the standing action asks for its slot at every update and changes the clip as the slot changes ("The fight stance" below); a move's start takes 148 or 149 through `0x593320` at blend 0.125, at its beginning.
   At each leg of its way (`0x4F695B`–`0x4F69A2`), the mover asks for its gait's slot and, where that is neither the slot in play (`+0x64`) nor the one blending in (`+0x241`), starts it at once with no blend, looped without end, at rate 1.0 times the time factor (virtual `+0x2C`, `0x5930B0`), at its beginning ("Where a clip starts in its loop" above).
   So as the effect goes, standing she blends to her ordinary idle or stance over 0.15 s, and walking she takes her ordinary walk at her next leg.
-- The rates are the actions': the standing's 1.0, the walk's and the run's the mover's pace (`0x585070` times `+0x2C9` over 100, "Where the model lacks the slot" above), the strike's the attack's (the attack speed over 100 times the chain, docs/re/fight.md, "Melee: the AI's state 4"), which hits once, at 0.269032 of 147 (its record's first fraction, its second 0, `MOTIONS.PAK`).
+- The rates are the actions': the standing's 1.0, the walk's and the run's the mover's pace (`0x585070` times `+0x2C9` over 100, "Where the model lacks the slot" above), and the strike's the attack's (the attack speed over 100 times the chain, docs/re/fight.md, "Melee: the AI's state 4").
+  Slot 147 (`DAEM_ATTACK_SPECIAL04`, `MOTIONS.PAK` `+0xA0` 0.269032 and `+0xA4` 0) hits once at 0.269032 with a single weapon, a two-handed weapon or bare hands (**confirmed**).
+  When she holds two weapons (class 8 from `0x546F80`), it hits twice at factor 0.5 each (first at 0.269032, second at the next tick), since `0x4EA1F0` (`0x4EA30E`–`0x4EA32E`) and `0x4EA3F0` test `0x546F80` without checking effect 50 (**confirmed**; docs/re/fight.md, "Melee: the AI's state 4").
 - **The lift** (`DAEMONIA.GRN`, nine samples of each clip; **confirmed** on the data): the form's clips raise her whole skeleton by its top bone `Bip01`, the node over `Bip01 Pelvis` that the skin does not list among its joints and that every clip moves; its height in model units, with her feet's bones' and her head's:
   - standing (`DAEM_IDLE_BH`): 41.5, the feet about 8.5, the head 66;
   - 145 (1.9 s): 63.5 to 70.9, the feet 33 to 49, the head 87 to 95;
@@ -368,7 +374,8 @@ The list at `0xAD3CE4` is the hero's, not the standing creature's: the distances
 - `0x547070` fills it, called only by the creatures' update `0x5375C0` (at `0x53918C`), only for the creature whose id is the local player's, the hero.
   It runs in the periodic block (`+0x204`: 0.3 s for the players' heroes, 5 s for the others, set by constructor `0x52DE40`), at the first world tick taking the timer above it and keeping the remainder (docs/re/ai.md, "The world's tick").
 - It takes the creatures (types of category 2 or 3, alive) of the hero's sector and its eight neighbours (`0x634340`) that are hostile to the hero (`0x548F30`, the hero first, or `+0x1F4` bit `0x40000`), whose list at `+0x588` is empty and whose distance is below a range.
-  That range is 1,500 in a network game and `(S + 45) · 25` in the single player's; it keeps at most 55, nearest first, by the distance `√(dx² + dy²)` in world units (550 is about 10 cells).
+  That range is 1,500 in a network game and `(S + 45) · 25` in the single player's.
+  It keeps at most 55, nearest first, each stored at `0xAD3CE4 + 8·i` as a 32-bit unsigned integer, `0x4B2710(dx² + dy²)` rounded to the nearest integer in world units (32,000 where `|dx|` or `|dy|` exceeds 32,000; `0x54721B`–`0x547268`, `0x547458`, `0x547484`, **confirmed**; 550 is about 10 cells).
   The range is `(S + 45)·1500/60` (the floats 45, 1,500 and 1/60 at `0x890EA8`, `0x890D64`, `0x891020`; `0x53916A`–`0x539189`), `S` the float at `+8` of the timer `0x6413E0` (its object `0xCD7A4C`).
   `S` is the smoothed rate of the drawn frames: `0x641520`, called once a frame by the render loop (`0x60E72C` in `cEngine_renderThreadRun`, `0x60E439` on the loading screen), sets `S` to `0.75·S + 0.25·f/Δ`, `f` the performance counter's frequency and `Δ` its counts since the last call, and to 1 where that falls below 1.
   The render loop holds its frames to 60 a second (`0x60A9F0(…, 60)` at `0x60EA69`, a spin on `Sleep(0)` until 1/60 s has passed since the last frame), unless the console's bit `0x4000` of `0x182EE3C` is set (`0x60EA47`).

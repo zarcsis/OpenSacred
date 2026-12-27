@@ -153,7 +153,8 @@ impl Defending {
     }
 }
 
-/// Orders, starts and ends the hero's defence.
+/// Orders, starts and ends the hero's defence (docs/decisions/fight.md, "Hero Shift defence
+/// requires a defending slot (53–65)").
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
