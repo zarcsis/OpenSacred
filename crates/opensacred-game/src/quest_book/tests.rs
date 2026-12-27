@@ -19,7 +19,7 @@ fn a_spot_is_lit_by_the_pointer_over_it() {
 #[test]
 fn the_statistics_block_is_alike_whatever_its_time() {
     let at = |played: &str| Stats {
-        class: "Seraphim".to_owned(),
+        class: Some("Seraphim".to_owned()),
         played: played.to_owned(),
         world: "0.03".to_owned(),
         kills: 0,
@@ -27,7 +27,10 @@ fn the_statistics_block_is_alike_whatever_its_time() {
     };
     assert_ne!(at("0:00:34"), at("0:00:35"));
     assert_eq!(at("0:00:34").timeless(), at("0:00:35").timeless());
-    assert_eq!(at("0:00:34").values()[PLAYED_ROW], "0:00:34");
+    assert_eq!(
+        at("0:00:34").rows()[1],
+        ("UI_STATS_PLAYTIME", "0:00:34".to_owned())
+    );
 }
 
 #[test]
@@ -52,15 +55,22 @@ fn the_circles_model_rocks_by_its_two_sines() {
 
 #[test]
 fn a_latest_foes_portrait_asks_its_tooltip_over_its_upper_16_rows() {
-    // The first row at y 211: from 209 to 225 and from x 550 to 574, the edges in.
-    assert_eq!(foe_under(Vec2::new(550.0, 209.0), 2), Some((0, 211.0)));
-    assert_eq!(foe_under(Vec2::new(574.0, 225.0), 2), Some((0, 211.0)));
+    // Latest foes header and rows (`0x6DDCC0`, seen): title at (550, 167), headers at y 191,
+    // first row at y 210: hitbox from 208 to 224 and x 550 to 574, edges inclusive.
+    assert_eq!(LATEST_TITLE.1, Vec2::new(550.0, 167.0));
+    assert_eq!(LATEST_HEADER_Y, 191.0);
+    let hit = foe_under(Vec2::new(550.0, 208.0), 2);
+    assert_eq!(hit, Some((0, 210.0)));
+    assert_eq!(foe_under(Vec2::new(574.0, 224.0), 2), Some((0, 210.0)));
     assert_eq!(foe_under(Vec2::new(549.0, 215.0), 2), None);
     assert_eq!(foe_under(Vec2::new(575.0, 215.0), 2), None);
-    assert_eq!(foe_under(Vec2::new(560.0, 208.0), 2), None);
-    assert_eq!(foe_under(Vec2::new(560.0, 226.0), 2), None);
+    assert_eq!(foe_under(Vec2::new(560.0, 207.0), 2), None);
+    assert_eq!(foe_under(Vec2::new(560.0, 225.0), 2), None);
+    // Tooltip top-left sits at (598, 216) for row 0.
+    let (_, y) = hit.unwrap();
+    assert_eq!(FOE_TIP_AT + Vec2::new(0.0, y), Vec2::new(598.0, 216.0));
     // The second row 24 below; a row the tab does not list asks none.
-    assert_eq!(foe_under(Vec2::new(560.0, 240.0), 2), Some((1, 235.0)));
+    assert_eq!(foe_under(Vec2::new(560.0, 240.0), 2), Some((1, 234.0)));
     assert_eq!(foe_under(Vec2::new(560.0, 240.0), 1), None);
 }
 
@@ -368,7 +378,7 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
         stale: false,
         ..Book::default()
     };
-    let model = Model::of(&book, Some(&texts), &Measures::default());
+    let model = Model::of(&book, Some(&texts), &Measures::default(), None);
     let row_of = |quest: u32| {
         model
             .rows
@@ -410,7 +420,7 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
         let book = world.resource::<Book>();
         assert!(!book.stale, "9000 must not dirty the book");
         assert_eq!(
-            book.selected.get(&0),
+            book.selected.get(&(0, 0)),
             None,
             "9000 must not select row {row_9000}"
         );
@@ -431,7 +441,7 @@ fn clicking_untrackable_9000_side_quest_does_not_track_dirty_or_select_row() {
     world.run_system_cached(click).unwrap();
     let book = world.resource::<Book>();
     assert!(book.stale);
-    assert_eq!(book.selected.get(&0), Some(&row_154));
+    assert_eq!(book.selected.get(&(0, 0)), Some(&row_154));
     assert_eq!(
         world.non_send::<crate::scripts::Live>().quests().tracked(),
         Some(154)
@@ -466,7 +476,7 @@ fn toggle_and_click_are_blocked_by_covering_modals_and_esc_menu() {
         stale: false,
         ..Book::default()
     };
-    let model = Model::of(&probe_book, Some(&texts), &Measures::default());
+    let model = Model::of(&probe_book, Some(&texts), &Measures::default(), None);
     let y_154 = model
         .rows
         .iter()
@@ -614,4 +624,312 @@ fn toggle_and_click_are_blocked_by_covering_modals_and_esc_menu() {
         let opened = crate::stables::opened(app.world_mut(), None, None);
         app.insert_resource(opened);
     });
+}
+
+#[test]
+fn rebuild_clamps_page_and_selection_resets_text_page_and_clamps_arrows() {
+    use opensacred_rules::quests::Quests;
+
+    let make_live = |count: u32| {
+        let mut quests = Quests::default();
+        for q in 150..(150 + count) {
+            quests.set_up(q, &mut |_| true);
+            quests.trigger(q, &mut |_| true);
+            quests.write(q, 0, q);
+            quests.set_chapter(q, 1);
+        }
+        crate::scripts::Live::for_test_quests(quests)
+    };
+
+    // Build a 2-page chapter (20 side quests exceed PAGE_DEPTH = 334 -> 2 pages).
+    let mut world = World::new();
+    world.init_resource::<Measures>();
+    world.init_resource::<Messages<sfx::Play>>();
+    world.insert_non_send(make_live(20));
+    let mut book = Book {
+        shown: true,
+        tab: 0,
+        chapter: 0,
+        stale: true,
+        ..Book::default()
+    };
+    world.insert_resource(book);
+    world.run_system_cached(build).unwrap();
+    {
+        let book = world.resource::<Book>();
+        let model = Model::of(book, None, &Measures::default(), None);
+        assert!(model.pages.len() >= 2);
+    }
+
+    // Select page 1, row 4, text_page 2, then shrink to 2 quests (1 page of 3 rows incl. ornament).
+    {
+        let mut book = world.resource_mut::<Book>();
+        book.page = 1;
+        book.selected.insert((0, 1), 4);
+        book.text_page = 2;
+        book.stale = true;
+    }
+    world.insert_non_send(make_live(2));
+    world.run_system_cached(build).unwrap();
+    {
+        let book = world.resource::<Book>();
+        assert_eq!(book.page, 0);
+        assert_eq!(book.selected(0), 0);
+        assert_eq!(book.text_page, 0);
+    }
+
+    // In-bounds page 0 / row 1 survives rebuild while text_page still resets to 0.
+    {
+        let mut book = world.resource_mut::<Book>();
+        book.page = 0;
+        book.selected.insert((0, 0), 1);
+        book.text_page = 2;
+        book.stale = true;
+    }
+    world.run_system_cached(build).unwrap();
+    {
+        let book = world.resource::<Book>();
+        assert_eq!(book.page, 0);
+        assert_eq!(book.selected(0), 1);
+        assert_eq!(book.text_page, 0);
+    }
+
+    // Even with stale unclamped indices on a 1-page / 1-text-page model, arrows stay hidden.
+    book = Book {
+        shown: true,
+        tab: 0,
+        chapter: 0,
+        page: 1,
+        text_page: 2,
+        entries: vec![entry(150, 1), entry(151, 1)],
+        ..Book::default()
+    };
+    let model = Model::of(&book, None, &Measures::default(), None);
+    assert_eq!(model.pages.len(), 1);
+    assert_eq!(model.text_pages, 1);
+    for arrow in 0..4 {
+        assert!(!arrow_shown(&book, &model, arrow), "arrow {arrow}");
+    }
+    let clamped_page = book.page.min(model.pages.len().saturating_sub(1));
+    assert_eq!(
+        format!("{}/{}", clamped_page + 1, model.pages.len().max(1)),
+        "1/1"
+    );
+}
+
+#[test]
+fn list_row_selection_is_isolated_per_chapter() {
+    let entries = vec![
+        entry(150, 1),
+        entry(151, 1),
+        entry(152, 1),
+        entry(160, 2),
+        entry(161, 2),
+        entry(162, 2),
+    ];
+    let book = Book {
+        shown: true,
+        tab: 0,
+        chapter: 0,
+        entries,
+        ..Book::default()
+    };
+    let model = Model::of(&book, None, &Measures::default(), None);
+    let y_row3 = model.rows[3].0;
+    let mark1 = mark_at(1, book.shifts[1]) + Vec2::splat(10.0);
+    let mark0 = mark_at(0, book.shifts[0]) + Vec2::splat(10.0);
+
+    let mut world = World::new();
+    world.insert_resource(book);
+    world.insert_resource(Measures::default());
+    world.insert_resource(UiScale(1.0));
+    world.insert_resource(Pointer(None));
+    world.insert_resource(ButtonInput::<MouseButton>::default());
+    world.init_resource::<Messages<sfx::Play>>();
+    world.spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    let click_at = |world: &mut World, at: Vec2| {
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        world.insert_resource(buttons);
+        world.insert_resource(Pointer(Some(at)));
+        world.run_system_cached(click).unwrap();
+    };
+
+    // Select row 3 in chapter 0 page 0.
+    click_at(
+        &mut world,
+        Vec2::new(LIST.x + BESIDE_ICON + 10.0, y_row3 + 4.0),
+    );
+    assert_eq!(world.resource::<Book>().selected(0), 3);
+
+    // Switch to chapter 1: selection must start at 0, not inherit chapter 0's row 3.
+    click_at(&mut world, mark1);
+    assert_eq!(world.resource::<Book>().chapter, 1);
+    assert_eq!(world.resource::<Book>().selected(0), 0);
+
+    // Returning to chapter 0 preserves chapter 0's own row 3 selection.
+    click_at(&mut world, mark0);
+    assert_eq!(world.resource::<Book>().chapter, 0);
+    assert_eq!(world.resource::<Book>().selected(0), 3);
+}
+
+#[test]
+fn foe_tip_refreshes_when_kills_latest_shifts_under_hovered_row() {
+    use opensacred_data::text::message;
+
+    let ftl = format!("{} = Goblin\n{} = Wolf\n", message("76"), message("40"));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .insert_resource(Texts::of(&ftl))
+        .insert_resource(Book {
+            shown: true,
+            tab: TABS - 1,
+            ..Book::default()
+        })
+        .insert_resource(UiScale(1.0))
+        .insert_resource(Pointer(Some(Vec2::new(560.0, 215.0))))
+        .add_systems(Update, foe_tip);
+    app.world_mut().spawn(Window {
+        resolution: (1024, 768).into(),
+        ..Window::default()
+    });
+
+    let mut kills = crate::statistics::Kills::default();
+    let foe = |creature: u32| crate::statistics::Foe {
+        creature,
+        level: 1,
+        health: 10,
+        ..Default::default()
+    };
+    kills.record(foe(76), (50, 50));
+    app.insert_resource(kills);
+    app.update();
+
+    let tip_spans = |world: &mut World| -> (Vec<Entity>, Vec<String>) {
+        let tips = world
+            .query_filtered::<Entity, With<FoeTip>>()
+            .iter(world)
+            .collect();
+        let spans = world
+            .query::<&TextSpan>()
+            .iter(world)
+            .map(|span| span.0.clone())
+            .collect();
+        (tips, spans)
+    };
+    let (tips_before, spans_before) = tip_spans(app.world_mut());
+    assert_eq!(tips_before.len(), 1);
+    assert_eq!(spans_before, vec!["Goblin".to_owned()]);
+
+    // Recording creature 40 shifts row 0 under the steady pointer from 76 to 40.
+    app.world_mut()
+        .resource_mut::<crate::statistics::Kills>()
+        .record(foe(40), (50, 50));
+    app.update();
+    let (tips_after, spans_after) = tip_spans(app.world_mut());
+    assert_eq!(tips_after.len(), 1);
+    assert_ne!(tips_after[0], tips_before[0]);
+    assert_eq!(spans_after, vec!["Wolf".to_owned()]);
+}
+
+#[test]
+fn stats_block_omits_character_row_when_no_local_hero_exists() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>();
+    let tally = crate::statistics::Tally {
+        kills: 7,
+        rises: 2,
+        played: 65.0,
+    };
+    let stats = Stats::of(None, None, &tally, (3, 100));
+    assert_eq!(stats.rows().len(), 4);
+    assert_eq!(stats.rows()[0].0, "UI_STATS_PLAYTIME");
+
+    let root = app.world_mut().spawn_empty().id();
+    app.world_mut()
+        .resource_scope(|world, assets: Mut<AssetServer>| {
+            let mut commands = world.commands();
+            stats_block(&mut commands, root, (&assets, None), &stats);
+        });
+    app.world_mut().flush();
+
+    let mut labels = app.world_mut().query::<(&Text, &Node)>();
+    let entries: Vec<(String, Val)> = labels
+        .iter(app.world())
+        .map(|(text, node)| (text.0.clone(), node.top))
+        .collect();
+    assert!(
+        !entries.iter().any(|(text, _)| text == "UI_STATS_CHARACTER"),
+        "character row must be omitted when no hero exists: {entries:?}"
+    );
+    let expected_row0_top = Val::Px(STATS_AT.y + STATS_FIRST + Style::Body.drop());
+    assert!(
+        entries
+            .iter()
+            .any(|(text, top)| text == "UI_STATS_PLAYTIME" && *top == expected_row0_top),
+        "UI_STATS_PLAYTIME must shift up to row 0: {entries:?}"
+    );
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<Played>>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn model_reads_art_icon_height_from_ui_images() {
+    let icon = 42_u32;
+    let leaf = Leaf {
+        title: "Art".to_owned(),
+        text: "Description".to_owned(),
+        picture: Picture::Icon(icon),
+    };
+    let book = Book {
+        shown: true,
+        tab: 1,
+        chapter: 2,
+        others: [
+            vec![
+                Chapter::default(),
+                Chapter::default(),
+                Chapter {
+                    leaves: vec![leaf],
+                    own: None,
+                },
+            ],
+            Vec::new(),
+        ],
+        ..Book::default()
+    };
+    let mut measures = Measures::default();
+    measures.0.insert((Style::Title, "Art".to_owned()), 1);
+    measures
+        .0
+        .insert((Style::Body, "Description".to_owned()), 20);
+
+    let icon_index = usize::try_from(icon).unwrap();
+    let images_64 = UiImages::for_test_entries(&[(icon_index, [0, 0, 64, 64], [false; 2])]);
+    let images_128 = UiImages::for_test_entries(&[(icon_index, [0, 0, 64, 128], [false; 2])]);
+    let model_64 = Model::of(&book, None, &measures, Some(&images_64));
+    let model_128 = Model::of(&book, None, &measures, Some(&images_128));
+
+    let (_, body_height) = body(1);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "small non-negative test line count"
+    )]
+    let expected_128 =
+        ((body_height - 128.0 - ICON_BELOW).max(0.0) / Style::Body.line()).floor() as usize;
+    assert_eq!(model_128.first, expected_128);
+    assert_eq!(model_64.first - model_128.first, 3);
+    assert!(model_128.text_pages >= model_64.text_pages);
 }
