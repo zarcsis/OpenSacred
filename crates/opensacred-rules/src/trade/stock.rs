@@ -230,6 +230,23 @@ impl Shelf {
         Some(key)
     }
 
+    /// Auto-sorts the page's grid in column-first mode 0 (`cInventoryEntry::autoSortItems(0)`,
+    /// `0x5DB6B0`, called by `cUI_Merchandise::onShow`, `0x6DAC40`), using `category` for each
+    /// item's `items.pak` category.
+    pub fn auto_sort(&mut self, category: impl Fn(u32) -> u8) {
+        if let Some(grid) = self.grid.sorted(
+            |key| {
+                self.items
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map_or(0, |(_, d)| category(d.item))
+            },
+            false,
+        ) {
+            self.grid = grid;
+        }
+    }
+
     /// Empties the page (`0x6D9B90(1)`).
     fn clear(&mut self) {
         self.items.clear();

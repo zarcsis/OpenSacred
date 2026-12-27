@@ -1251,7 +1251,7 @@ pub fn place(
             level: hero,
             ..opensacred_rules::drops::Hero::default()
         },
-        |(_, base, _)| drops::hero(base, hero),
+        |(_, base, holding)| drops::hero(base, hero, holding),
     );
     let hero_at = crate::sectors::hero_point(
         bodies.iter().map(|(at, ..)| at.translation),

@@ -543,7 +543,7 @@ fn fill(
         opensacred_rules::containers::DEFAULT_SPAWN_ITEM,
         crate::scripts::Live::spawn_item,
     );
-    let mut opener = crate::drops::hero(base, level);
+    let mut opener = crate::drops::hero(base, level, holding);
     crate::drops::carrying(
         &mut opener,
         (&pack, chest.as_deref(), sets.as_deref()),

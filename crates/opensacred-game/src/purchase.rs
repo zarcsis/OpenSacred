@@ -96,8 +96,40 @@ struct Root;
 #[derive(Component)]
 struct Button(bool);
 
-/// Makes the window as it shows, and takes it away as it goes: centred on 320 of the screen, as
-/// wide as its text and 32 by its room on either side.
+/// Covering modals and pause states drawn above `UI_WND_PURCHASE` (`0x757840`,
+/// `0x75893C`–`0x758A9D`; docs/re/window.md, "A press's way through the windows").
+#[derive(bevy::ecs::system::SystemParam)]
+struct HigherModals<'w, 's> {
+    modals: crate::inventory::Modals<'w, 's>,
+    portals: Option<Res<'w, crate::portals::Menu>>,
+    exporting: Option<Res<'w, State<crate::pause::Exporting>>>,
+    map: Option<Res<'w, crate::world_map::Map>>,
+    play: Option<Res<'w, State<crate::pause::Play>>>,
+    halt: Option<Res<'w, crate::pause::Halt>>,
+}
+
+impl HigherModals<'_, '_> {
+    fn blocks(&self) -> bool {
+        self.modals.covering_map()
+            || self
+                .portals
+                .as_deref()
+                .is_some_and(|portals| portals.0.is_some())
+            || self
+                .exporting
+                .as_deref()
+                .is_some_and(|state| *state.get() == crate::pause::Exporting::Shown)
+            || self.map.as_deref().is_some_and(|map| map.shown)
+            || self
+                .play
+                .as_deref()
+                .is_some_and(|state| *state.get() == crate::pause::Play::Paused)
+            || self.halt.as_deref().is_some_and(|halt| halt.held())
+    }
+}
+
+/// Makes the window as it shows, and takes it away as it goes: its left edge at `320 − w/2` and
+/// top at `114`, as wide as its text plus `32` (`0x6DCED0`).
 fn show(
     mut commands: Commands,
     asking: Option<Res<Asking>>,
@@ -134,8 +166,9 @@ fn show(
             GlobalZIndex(3),
         ))
         .id();
-    // A row across twice 320, which centres the panel on 320.
-    let mut row = bar::placed(Vec2::new(0.0, TOP), Vec2::new(2.0 * CENTRE, HEIGHT));
+    // A row across twice 320 starting at `ROOM / 2`, so a `(w + ROOM)`-wide panel's left edge
+    // lands at `320 − w/2` (`0x6DCED0`).
+    let mut row = bar::placed(Vec2::new(ROOM / 2.0, TOP), Vec2::new(2.0 * CENTRE, HEIGHT));
     row.justify_content = JustifyContent::Center;
     let row = commands.spawn((row, Pickable::IGNORE)).id();
     commands.entity(root).add_child(row);
@@ -226,11 +259,14 @@ fn show(
     }
 }
 
-/// A left press on a button answers (`0x6DD970`); a press elsewhere does nothing.
+/// A left press on a button (`0x6DD970`) or `Enter`/`NumpadEnter` (`0x6DD960` -> `0x6DD4A0`,
+/// confirming Yes on Buy/Sell and OK on Poor/Full) answers; blocked while a higher modal or pause
+/// holds input (`0x757840`, `0x75893C`–`0x758A9D`).
 fn press(
     mut commands: Commands,
-    buttons: Res<ButtonInput<MouseButton>>,
-    asking: Option<Res<Asking>>,
+    (buttons, mut keys): (Res<ButtonInput<MouseButton>>, crate::controls::KeysMut),
+    (asking, console): (Option<Res<Asking>>, Option<Res<crate::console::Console>>),
+    higher: HigherModals,
     (pointer, windows): (Res<Pointer>, Query<&Window>),
     nodes: Query<(&Button, &ComputedNode, &UiGlobalTransform)>,
     mut answers: MessageWriter<Answered>,
@@ -238,6 +274,21 @@ fn press(
     let Some(asking) = asking else {
         return;
     };
+    if higher.blocks() {
+        return;
+    }
+    if !console.is_some_and(|console| console.is_open())
+        && keys.take(crate::controls::Action::Confirm)
+    {
+        let yes = asking.ask.asks();
+        debug!("purchase: {:?} confirmed {yes} by key", asking.ask);
+        answers.write(Answered {
+            ask: asking.ask,
+            yes,
+        });
+        commands.remove_resource::<Asking>();
+        return;
+    }
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
@@ -260,16 +311,22 @@ fn press(
     commands.remove_resource::<Asking>();
 }
 
-/// Each button's words yellow while the pointer is over it, else white.
+/// Each button's words yellow while the pointer is over it and no higher modal blocks, else white.
 fn light(
     (pointer, windows): (Res<Pointer>, Query<&Window>),
+    higher: HigherModals,
     nodes: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Button>>,
     mut words: Query<&mut TextColor>,
 ) {
-    let point = pointer
-        .0
-        .zip(windows.single().ok())
-        .map(|(at, window)| at * window.scale_factor());
+    let blocked = higher.blocks();
+    let point = (!blocked)
+        .then(|| {
+            pointer
+                .0
+                .zip(windows.single().ok())
+                .map(|(at, window)| at * window.scale_factor())
+        })
+        .flatten();
     for (node, transform, children) in &nodes {
         let over = point.is_some_and(|point| node.contains_point(*transform, point));
         let colour = argb(if over { LIT } else { WHITE });
@@ -379,5 +436,249 @@ mod tests {
             [Ask::Buy, Ask::Poor, Ask::Sell, Ask::Full].map(Ask::text),
             ["1000", "1002", "1001", "1190"]
         );
+    }
+
+    #[test]
+    fn show_places_panel_at_320_minus_half_text_width_and_top_114() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .init_resource::<UiImages>()
+            .insert_resource(Asking {
+                ask: Ask::Buy,
+                price: 810,
+            })
+            .add_systems(Update, show);
+        app.update();
+
+        let root = app
+            .world_mut()
+            .query_filtered::<Entity, With<Root>>()
+            .single(app.world())
+            .unwrap();
+        let row_entity = app.world().get::<Children>(root).unwrap()[0];
+        let row = app.world().get::<Node>(row_entity).unwrap();
+        let panel_entity = app.world().get::<Children>(row_entity).unwrap()[0];
+        let panel = app.world().get::<Node>(panel_entity).unwrap();
+
+        let Val::Px(row_left) = row.left else {
+            panic!("row.left must be Px");
+        };
+        let Val::Px(row_top) = row.top else {
+            panic!("row.top must be Px");
+        };
+        let Val::Px(row_width) = row.width else {
+            panic!("row.width must be Px");
+        };
+        let Val::Px(panel_height) = panel.height else {
+            panic!("panel.height must be Px");
+        };
+        let (Val::Px(pad_l), Val::Px(pad_r)) = (panel.padding.left, panel.padding.right) else {
+            panic!("panel horizontal padding must be Px");
+        };
+        let panel_left = row_left + (row_width - (115.0 + pad_l + pad_r)) / 2.0;
+        assert!((panel_left - 262.5).abs() < 1e-4, "panel_left={panel_left}");
+        assert!((row_top - 114.0).abs() < 1e-4);
+        assert!((panel_height - 92.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn higher_modals_and_pause_block_purchase_clicks_and_hover_light() {
+        let base_app = || {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+                .insert_state(AppState::InGame)
+                .add_sub_state::<crate::pause::Play>()
+                .add_sub_state::<crate::pause::Exporting>()
+                .add_message::<Answered>()
+                .init_resource::<crate::controls::Controls>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(Asking {
+                    ask: Ask::Buy,
+                    price: 100,
+                })
+                .insert_resource(Pointer(Some(Vec2::new(300.0, 180.0))));
+            app.world_mut().spawn(Window {
+                resolution: (1024, 768).into(),
+                ..Window::default()
+            });
+            let word = app.world_mut().spawn(TextColor(argb(WHITE))).id();
+            app.world_mut()
+                .spawn((
+                    Button(true),
+                    ComputedNode {
+                        size: Vec2::new(60.0, 24.0),
+                        inverse_scale_factor: 1.0,
+                        ..ComputedNode::DEFAULT
+                    },
+                    UiGlobalTransform::from_xy(300.0, 180.0),
+                ))
+                .add_child(word);
+            app.update();
+            (app, word)
+        };
+
+        let check_blocked = |name: &str, setup: fn(&mut App)| {
+            let (mut app, word) = base_app();
+            setup(&mut app);
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            app.insert_resource(buttons);
+            app.world_mut().run_system_cached(press).unwrap();
+            app.world_mut().run_system_cached(light).unwrap();
+            assert!(
+                app.world().get_resource::<Asking>().is_some(),
+                "{name}: click dismissed Asking"
+            );
+            assert!(
+                app.world_mut()
+                    .resource_mut::<Messages<Answered>>()
+                    .drain()
+                    .next()
+                    .is_none(),
+                "{name}: click emitted Answered"
+            );
+            assert_eq!(
+                app.world().get::<TextColor>(word).unwrap().0,
+                argb(WHITE),
+                "{name}: hover lit button"
+            );
+        };
+
+        check_blocked("Busy", |app| {
+            app.insert_resource(crate::pause::Busy(true));
+        });
+        check_blocked("Play::Paused", |app| {
+            app.world_mut()
+                .resource_mut::<NextState<crate::pause::Play>>()
+                .set(crate::pause::Play::Paused);
+            app.update();
+        });
+        check_blocked("EscMenu", |app| {
+            app.world_mut().spawn(crate::esc_menu::Window);
+        });
+        check_blocked("Saves", |app| {
+            app.insert_resource(crate::saves_window::Listing::empty());
+        });
+        check_blocked("Options", |app| {
+            app.insert_resource(crate::options::Draft::of(
+                crate::settings::Settings::default(),
+            ));
+        });
+        check_blocked("Portals", |app| {
+            app.insert_resource(crate::portals::Menu(Some(
+                opensacred_rules::portals::Mode::Ancaria,
+            )));
+        });
+        check_blocked("Exporting", |app| {
+            app.world_mut()
+                .resource_mut::<NextState<crate::pause::Exporting>>()
+                .set(crate::pause::Exporting::Shown);
+            app.update();
+        });
+        check_blocked("Map", |app| {
+            let mut map = crate::world_map::Map::default();
+            map.shown = true;
+            app.insert_resource(map);
+        });
+        check_blocked("Halt", |app| {
+            app.insert_resource(crate::pause::Halt::for_test_held());
+        });
+
+        // With no higher blocker, hover lights yellow and left-clicking answers Yes.
+        let (mut app, word) = base_app();
+        app.insert_resource(ButtonInput::<MouseButton>::default());
+        app.world_mut().run_system_cached(light).unwrap();
+        assert_eq!(app.world().get::<TextColor>(word).unwrap().0, argb(LIT));
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        app.insert_resource(buttons);
+        app.world_mut().run_system_cached(press).unwrap();
+        assert!(app.world().get_resource::<Asking>().is_none());
+        let answered: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<Answered>>()
+            .drain()
+            .collect();
+        assert_eq!(
+            answered,
+            [Answered {
+                ask: Ask::Buy,
+                yes: true
+            }]
+        );
+    }
+
+    #[test]
+    fn enter_and_numpad_enter_confirm_or_dismiss_while_console_and_escape_do_not() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Answered>()
+            .init_resource::<crate::controls::Controls>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Pointer>()
+            .init_resource::<crate::console::Console>();
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..Window::default()
+        });
+
+        let run_key = |app: &mut App, code: KeyCode| {
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(code);
+            app.insert_resource(keys);
+            app.world_mut().run_system_cached(press).unwrap();
+            app.world_mut()
+                .resource_mut::<Messages<Answered>>()
+                .drain()
+                .collect::<Vec<_>>()
+        };
+
+        // 1. Enter on Ask::Buy confirms Yes.
+        app.insert_resource(Asking {
+            ask: Ask::Buy,
+            price: 100,
+        });
+        assert_eq!(
+            run_key(&mut app, KeyCode::Enter),
+            [Answered {
+                ask: Ask::Buy,
+                yes: true
+            }]
+        );
+        assert!(app.world().get_resource::<Asking>().is_none());
+
+        // 2. NumpadEnter on Ask::Poor dismisses with yes = false.
+        app.insert_resource(Asking {
+            ask: Ask::Poor,
+            price: 0,
+        });
+        assert_eq!(
+            run_key(&mut app, KeyCode::NumpadEnter),
+            [Answered {
+                ask: Ask::Poor,
+                yes: false
+            }]
+        );
+        assert!(app.world().get_resource::<Asking>().is_none());
+
+        // 3. Open console blocks Enter.
+        app.insert_resource(Asking {
+            ask: Ask::Sell,
+            price: 50,
+        });
+        app.world_mut()
+            .resource_mut::<crate::console::Console>()
+            .set_open(true);
+        assert!(run_key(&mut app, KeyCode::Enter).is_empty());
+        assert!(app.world().get_resource::<Asking>().is_some());
+
+        // 4. Closed console + Escape leaves Asking open.
+        app.world_mut()
+            .resource_mut::<crate::console::Console>()
+            .set_open(false);
+        assert!(run_key(&mut app, KeyCode::Escape).is_empty());
+        assert!(app.world().get_resource::<Asking>().is_some());
     }
 }

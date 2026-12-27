@@ -1276,18 +1276,29 @@ fn turn([x, y, z]: [f32; 3]) -> Quat {
     Quat::from_euler(EulerRot::YZX, z, y, x)
 }
 
-/// What the hero is to the drops, if it lives: its type, its level and its skills.
-fn hero_of(base: &fight::Base, health: &fight::Health, level: u32) -> Option<Hero> {
-    (health.current > 0).then(|| hero(base, level))
+/// What the hero is to the drops, if it lives: its type, its level and its effective skills
+/// (base plus worn item and set bonuses, `0x582450(skill, 0)`).
+fn hero_of(
+    base: &fight::Base,
+    health: &fight::Health,
+    level: u32,
+    holding: Option<&fight::Holding>,
+) -> Option<Hero> {
+    (health.current > 0).then(|| hero(base, level, holding))
 }
 
 /// What the hero of the values `base` at the level `level` is to the choice of an item's type:
-/// its type, its level and its skills.
-pub(crate) fn hero(base: &fight::Base, level: u32) -> Hero {
+/// its type, its level and its effective skills (`0x582450(skill, 0)` when `holding` is present,
+/// else base skills).
+pub(crate) fn hero(base: &fight::Base, level: u32, holding: Option<&fight::Holding>) -> Hero {
+    let skills = match holding {
+        Some(holding) => fight::hero_skills(base, level, &holding.0),
+        None => fight::skills(base, level, true),
+    };
     Hero {
         creature: base.id,
         level,
-        skills: fight::skills(base, level, true),
+        skills,
         ..Hero::default()
     }
 }
@@ -2198,7 +2209,9 @@ fn dies(
     let hero = heroes
         .iter()
         .next()
-        .and_then(|(base, health, ..)| hero_of(base, health, experience.level));
+        .and_then(|(base, health, _, (holding, _))| {
+            hero_of(base, health, experience.level, holding)
+        });
     if let Some(why) = kept(mind, follower, hero.as_ref()) {
         debug!("drops: {} drops nothing: {why}", died.entity);
         return;
@@ -2654,7 +2667,7 @@ fn make_nearest(
 ) -> Result<String, String> {
     let tables = tables.ok_or("the drops' tables are not read")?;
     let (base, hero_health, at, (holding, combat)) = heroes.iter().next().ok_or("no hero")?;
-    let hero = hero_of(base, hero_health, experience.level);
+    let hero = hero_of(base, hero_health, experience.level, holding);
     let (entity, mind, health, rank, worth, transform, way, follower) = creatures
         .iter()
         .filter(|(_, mind, ..)| mind.hostile())
@@ -3051,7 +3064,51 @@ mod tests {
             most: 100,
             level: 1,
         };
-        assert!(hero_of(&base, &dead, 1).is_none());
+        assert!(hero_of(&base, &dead, 1, None).is_none());
+
+        // Worn item/set +Trading bonus is reflected in `drops::hero` and `Buyer::keys()`.
+        let mut trader_base = fight::Base::default();
+        trader_base.0.skills[2] = opensacred_rules::trade::TRADING;
+        trader_base.0.levels[2] = 1;
+        let mut item_vals = opensacred_rules::fight::ItemValues::default();
+        item_vals.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: 599 + u32::from(opensacred_rules::trade::TRADING),
+            value: 6,
+        };
+        let mut holds = opensacred_rules::fight::Holds {
+            items: vec![item_vals],
+            ..opensacred_rules::fight::Holds::default()
+        };
+        holds
+            .sets
+            .skills
+            .push((opensacred_rules::trade::TRADING, 3));
+        let holding = fight::Holding(holds);
+        let with_bonus = super::hero(&trader_base, 9, Some(&holding));
+        assert!(
+            with_bonus
+                .skills
+                .contains(&(opensacred_rules::trade::TRADING, 10))
+        );
+        let buyer_with = opensacred_rules::trade::stock::Buyer {
+            hero: &with_bonus,
+            difficulty: opensacred_rules::drops::Difficulty::Bronze,
+            weapons: &[],
+        };
+        assert_eq!(buyer_with.keys(), (3, 12));
+        let without_bonus = super::hero(&trader_base, 9, None);
+        assert!(
+            without_bonus
+                .skills
+                .contains(&(opensacred_rules::trade::TRADING, 1))
+        );
+        let buyer_without = opensacred_rules::trade::stock::Buyer {
+            hero: &without_bonus,
+            difficulty: opensacred_rules::drops::Difficulty::Bronze,
+            weapons: &[],
+        };
+        assert_eq!(buyer_without.keys(), (0, 3));
     }
 
     #[test]
