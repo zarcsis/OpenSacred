@@ -414,12 +414,28 @@ impl Slider {
     }
 }
 
+/// Page step of `cUI_Scrollbar` on Page Up / Page Down (`0x752A60`).
+const PAGE_STEP: u8 = 5;
+
 /// One position along or back, within `0 .. positions`.
 fn step(position: u8, positions: u8, up: bool) -> u8 {
     if up {
         position.saturating_add(1).min(positions.saturating_sub(1))
     } else {
         position.saturating_sub(1)
+    }
+}
+
+/// Key movement on a `cUI_Scrollbar` (`0x752A60`): Page Up moves −5, Page Down +5, Home to 0, and
+/// End to the last position (`positions - 1`).
+fn scroll_key(position: u8, positions: u8, action: crate::controls::Action) -> Option<u8> {
+    let last = positions.saturating_sub(1);
+    match action {
+        crate::controls::Action::PageUp => Some(position.saturating_sub(PAGE_STEP)),
+        crate::controls::Action::PageDown => Some(position.saturating_add(PAGE_STEP).min(last)),
+        crate::controls::Action::ScrollStart => Some(0),
+        crate::controls::Action::ScrollEnd => Some(last),
+        _ => None,
     }
 }
 
@@ -782,8 +798,6 @@ fn slider_pieces(
         bar::piece(ui, assets, KNOB, Vec2::new(x, y), Vec2::ZERO),
         Pickable::IGNORE,
     ));
-    // Not followed (#6890): `cUI_Scrollbar` moves ±5 on Page Up/Page Down, to 0 on Home, and to
-    // the last position on End (`0x752A60`).
     screen
         .spawn((slider, choice::place(rect), Pickable::default()))
         .observe(
@@ -843,10 +857,7 @@ fn button(
     screen
         .spawn((
             foot,
-            word_node(Rect::from_corners(
-                at - Vec2::new(0.0, BUTTON_RISE),
-                at + BUTTON_SIZE - Vec2::new(0.0, BUTTON_RISE),
-            )),
+            word_node(Rect::from_corners(at, at + BUTTON_SIZE), BUTTON_RISE),
             Pickable::default(),
             children![(
                 Text::new(text),
@@ -954,6 +965,43 @@ fn drag(
         {
             levels.moved(kind, moved);
         }
+    }
+}
+
+/// Page Up / Page Down (±5), Home (0), and End (last) on the slider under the pointer
+/// (`cUI_Scrollbar`, `0x752A60`).
+fn scroll_keys(
+    keys: crate::controls::Keys,
+    (pointer, ui_scale, windows): (Option<Res<Pointer>>, Res<UiScale>, Query<&Window>),
+    mut draft: ResMut<Draft>,
+    mut levels: Option<ResMut<crate::volumes::Levels>>,
+) {
+    let action = [
+        crate::controls::Action::PageUp,
+        crate::controls::Action::PageDown,
+        crate::controls::Action::ScrollStart,
+        crate::controls::Action::ScrollEnd,
+    ]
+    .into_iter()
+    .find(|&action| keys.just_pressed(action));
+    let (Some(action), Some(pointer)) = (action, pointer.as_deref()) else {
+        return;
+    };
+    let Some(at) = crate::inventory::screen_point(pointer, &ui_scale, &windows) else {
+        return;
+    };
+    let Some(&(slider, _)) = Slider::ALL.iter().find(|(_, rect)| rect.contains(at)) else {
+        return;
+    };
+    let position = slider.get(&draft.settings);
+    let Some(moved) = scroll_key(position, slider.positions(), action) else {
+        return;
+    };
+    if moved != position {
+        *slider.slot(&mut draft.settings) = moved;
+    }
+    if let (Some(kind), Some(levels)) = (slider.kind(), levels.as_deref_mut()) {
+        levels.moved(kind, moved);
     }
 }
 
@@ -1100,7 +1148,7 @@ impl Plugin for OptionsPlugin {
                     o_key
                         .in_set(crate::frame::Menus)
                         .run_if(in_state(Play::Running)),
-                    (o_again, drag, redraw)
+                    (o_again, drag, scroll_keys, redraw)
                         .chain()
                         .run_if(resource_exists::<Draft>),
                 ),
@@ -1257,5 +1305,50 @@ mod tests {
         press_o(&mut app);
         assert!(app.world().resource::<Asked>().0);
         assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+    }
+
+    #[test]
+    fn slider_scroll_keys_step_by_five_and_jump_to_ends() {
+        use crate::controls::Action;
+        let (slider, rect) = Slider::ALL[1];
+        let n = slider.positions();
+        assert_eq!(scroll_key(64, n, Action::PageUp), Some(59));
+        assert_eq!(scroll_key(2, n, Action::PageUp), Some(0));
+        assert_eq!(scroll_key(64, n, Action::PageDown), Some(69));
+        assert_eq!(scroll_key(123, n, Action::PageDown), Some(125));
+        assert_eq!(scroll_key(64, n, Action::ScrollStart), Some(0));
+        assert_eq!(scroll_key(64, n, Action::ScrollEnd), Some(125));
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::controls::Controls>()
+            .insert_resource(Pointer(Some(rect.center())))
+            .insert_resource(UiScale(1.0))
+            .insert_resource(Draft::of(Settings::default()))
+            .add_systems(Update, scroll_keys);
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+
+        for (key, expected) in [
+            (KeyCode::PageDown, 69),
+            (KeyCode::PageUp, 64),
+            (KeyCode::End, 125),
+            (KeyCode::Home, 0),
+        ] {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            assert_eq!(
+                slider.get(&app.world().resource::<Draft>().settings),
+                expected
+            );
+        }
     }
 }

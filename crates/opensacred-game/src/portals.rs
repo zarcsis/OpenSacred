@@ -307,10 +307,7 @@ fn show(
                         .spawn((
                             CancelButton,
                             UiName::new("UI_NET_CANCEL"),
-                            word_node(Rect::from_corners(
-                                CANCEL_RECT.min - Vec2::new(0.0, BUTTON_RISE),
-                                CANCEL_RECT.max - Vec2::new(0.0, BUTTON_RISE),
-                            )),
+                            word_node(CANCEL_RECT, BUTTON_RISE),
                             Pickable::default(),
                             children![(
                                 Text::new(word(texts, CANCEL_TEXT)),
@@ -715,6 +712,8 @@ mod tests {
             .single(app.world())
             .expect("Cancel button spawned");
         assert_eq!(cancel_node.left, Val::Px(CANCEL_RECT.min.x));
+        assert_eq!(cancel_node.top, Val::Px(CANCEL_RECT.min.y));
+        assert_eq!(cancel_node.height, Val::Px(CANCEL_RECT.height()));
         assert_eq!(cancel_node.width, Val::Px(76.0));
 
         assert_eq!(TITLE_RECT, Rect::new(384.0, 144.0, 640.0, 169.0));

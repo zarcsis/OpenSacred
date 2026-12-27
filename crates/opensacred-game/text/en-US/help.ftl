@@ -63,6 +63,7 @@ help-mouse = Mouse
 help-choose = choose
 help-click = Click
 help-do-it = do it
+help-scroll-list = scroll a list or slider
 help-back = back
 
 ## In the console

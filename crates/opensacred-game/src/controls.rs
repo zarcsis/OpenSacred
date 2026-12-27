@@ -101,6 +101,10 @@ pub enum Action {
     Confirm,
     Next,
     Previous,
+    PageUp,
+    PageDown,
+    ScrollStart,
+    ScrollEnd,
     SendItem,
     Help,
     Overlay,
@@ -150,7 +154,7 @@ const QUOTED: [(&str, Action); 8] = [
 ];
 
 /// Each action: its section, its name in the file, its default keys and what it does.
-const ACTIONS: [(Action, Section, &str, &[&str], &str); 51] = [
+const ACTIONS: [(Action, Section, &str, &[&str], &str); 55] = [
     (
         Action::Walk,
         Section::World,
@@ -458,6 +462,34 @@ const ACTIONS: [(Action, Section, &str, &[&str], &str); 51] = [
         "previous",
         &["ArrowUp", "ArrowLeft"],
         "the menu's item before",
+    ),
+    (
+        Action::PageUp,
+        Section::Interface,
+        "page_up",
+        &["PageUp"],
+        "a list or slider back by five",
+    ),
+    (
+        Action::PageDown,
+        Section::Interface,
+        "page_down",
+        &["PageDown"],
+        "a list or slider on by five",
+    ),
+    (
+        Action::ScrollStart,
+        Section::Interface,
+        "scroll_start",
+        &["Home"],
+        "a list or slider to its start",
+    ),
+    (
+        Action::ScrollEnd,
+        Section::Interface,
+        "scroll_end",
+        &["End"],
+        "a list or slider to its end",
     ),
     (
         Action::SendItem,

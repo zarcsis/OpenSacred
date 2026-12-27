@@ -161,6 +161,15 @@ pub const KEYS: [&[Place]; 2] = [
                     },
                     "help-do-it",
                 ),
+                (
+                    of(&[
+                        Action::PageUp,
+                        Action::PageDown,
+                        Action::ScrollStart,
+                        Action::ScrollEnd,
+                    ]),
+                    "help-scroll-list",
+                ),
                 (of(&[Action::Back]), "help-back"),
             ],
         ),
