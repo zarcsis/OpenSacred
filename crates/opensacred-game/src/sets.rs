@@ -833,7 +833,8 @@ fn put_sound() -> crate::sfx::Play {
 /// empty, so that a weapon there whose model lacks the left hand's socket goes into the right and
 /// the half 1's into the left, and the bar's draw writes the hands back, the set's halves swapped
 /// (`0x6E1690`, `0x5555D7`; docs/decisions/items.md, "Left hand's weapon moved without the kind's
-/// write"); its model loads first where it is not in.
+/// write"; docs/decisions/items.md, "Moved left-hand weapon attaches to Bip01 R Hand"); its model
+/// loads first where it is not in.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,

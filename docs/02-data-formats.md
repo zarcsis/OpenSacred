@@ -756,12 +756,12 @@ Of the 1,038,011 placed statics, 586,002 draw a sprite and 445,943 are miniature
 **The client's changes** (**confirmed** by code 2026-10-27, `0x4293B0`, #1136): as it loads its table, after `Items.pak` and around the overlays, the client changes about a hundred records by hand, and `opensacred-convert tables` makes the same changes before it writes `items.ron` (`item_patches`):
 
 * the angle `+0x57` of the heroes' types 1 to 4 and 6 to 90°, of the Wood Elf's 5 to 0;
-* the flag `0x4000000` of `+0x00` cleared for the types 536 to 538, 543, 545, 591 and 600, and set for 802 and 1338 to 1341;
+* the flag `0x4000000` of `+0x00` cleared for the types 536 to 538, 543, 545, 591 and 600, and set for 1338 to 1341;
 * the id `+0x20` of 58, 135 and 573, and of the gloves below, their own slots;
 * the Gladiator's gloves 4073 to 4075: the flags word `0x80502` (the kind 2, the class 5, the subclass 8) and the category 24; the Seraphim's 4076 and 4082: the same flags, the category 22, and their effects' textures `+0x66`, `fx_multiTexBase04` and `fx_multiTexBase05` (197, 198); the client also names the gloves' models and textures, which `Items.pak` names already;
 * the sound profile `+0x24` of 60 of the types 3105 to 3174, the weapons' (500 a sword, 503, 505 to 509, 516 and 517), 0 for eight of them;
 * `+0x62` 0 for 4277 and 4284 to 4302;
-* after the overlays: the category of 3240 22; for 4304 `+0x61` 2, `+0x62` 0 and `+0x1C` 8804; for 5776 `+0x6A` 0 and the flags word `0x8000000`; `+0x6A` 55 for 5635 and 5769 where it is 0.
+* after the overlays: the category of 3240 22; for 4304 `+0x61` 2, `+0x62` 0 and `+0x1C` 8804; for 5776 `+0x6A` 0 and the flags word `0x8000000`; `+0x6A` 55 for 5635 and 5769 where it is 0; the flag `0x4000000` of `+0x00` set for 802.
 
 Then `0x429950` sets the scale of 24 models (§4.1) and changes a few records more, which `tables` makes too since #2579 (`item_patches`):
 
@@ -774,7 +774,7 @@ It also gives the undead goblins' models (types 142 and 143) copies of the gobli
 Both passes' changes are checked against the user's own `Sacred.exe` (**confirmed** 2026-11-18, #2865): `opensacred-oracle` runs the two passes in its emulator over the table of `Items.pak` with the overlay laid, and a test of `item_patches` on the game files compares what they left with the converter's changes for every type (docs/03 §3.4).
 In 86 types the passes leave 88 runs of bytes that the file does not hold and store the answers of nine lookups by name, seven of the gloves' textures and the two models; the rest of what they write is the file's value already, as the heroes' angles and the eight sound profiles cleared.
 
-An overlay's record goes into the slot that its own `+0x76` names when its category is not 0, its `+0x08` and `+0x66` raised by an offset of its pak's textures and its `+0x70` cleared (`0x429190`).
+An overlay's record goes into the slot that its own 32-bit `+0x76` names when its category (`+0x2E`) is not 0 (overwriting an occupied base entry with a logged warning), its `+0x08` and `+0x66` unconditionally raised by an offset of its pak's textures and its `+0x70` cleared (`0x429190`).
 The offset of `ITEMS0n.PAK` is the sum of the texture manager's counts of the `n + 1` texture paks before its own (from `+0x44`), which for `Items03.pak` is `texture.pak`'s 25,535 slots alone, the others 0 (**confirmed** 2026-10-27 with the driver of #448, #1152): the client numbers `texture03.pak`'s textures from 25,535 in one numbering with `texture.pak`'s.
 `opensacred-convert tables` raises 3999's textures so (its texture is 25,536, `texture03.pak`'s `CAB.TGA`), and the game numbers `texture03.pak`'s textures from 25,535 (`opensacred_data::texture::TEXTURE03_BASE`).
 
