@@ -516,15 +516,11 @@ fn shares(values: &[f32; KINDS]) -> Vec<Piece> {
 }
 
 /// The slowing of a weapon's hands or an armour's pace that a level above the hero's and its
-/// lore makes (`0x5C8B00`, `0x579140`, `0x579470`), each `− x %` of 100 where it is not about 0
-/// or 100 per cent.
+/// lore makes (`0x5C8B00`, `0x579140`, `0x579470`), delegated to
+/// `opensacred_rules::fight::{slows_hands, shortfall, slows, armour_slowing}`, each `− x %` of
+/// 100 where it is not about 0 or 100 per cent.
 fn slowing(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
-    let (v, r) = (f64::from(hero.level), f64::from(item.level));
-    let shortfall = |skill: u8| {
-        let s = f64::from(hero.skill(skill));
-        (r != 0.0 && r > v + s).then(|| ((s + v + 9.0) / (r + 9.0)).powi(2))
-    };
-    let factor = if item.category == WEAPON {
+    let factor = if opensacred_rules::fight::slows_hands(item.category) {
         let family = item.values.family;
         let skill = opensacred_rules::fight::weapon_skill(
             1,
@@ -533,15 +529,20 @@ fn slowing(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
                 weapons: vec![(family, item.record.kind)],
             },
         );
-        Some(("1169", shortfall(skill).unwrap_or(1.0)))
+        let factor = opensacred_rules::fight::shortfall(item.level, hero.level, hero.skill(skill))
+            .unwrap_or(1.0);
+        Some(("1169", factor))
     } else if opensacred_rules::fight::slows(item.category) {
         // Only what lowers the pace, which a cannon does not, though the original's line shows
         // its slowing (#2520; docs/decisions/interface.md, "No slowing line for a cannon").
-        let scale = f64::from(item.values.scale);
-        let x = shortfall(ARMOUR_LORE)
-            .filter(|_| (1.0..=999.0).contains(&scale))
-            .map_or(1.0, |y| 1.0 - (1.0 - y) * scale * 0.01);
-        Some(("1168", x))
+        let factor = opensacred_rules::fight::armour_slowing(
+            item.level,
+            item.values.scale,
+            hero.level,
+            hero.skill(ARMOUR_LORE),
+        )
+        .map_or(1.0, f64::from);
+        Some(("1168", factor))
     } else {
         None
     };
@@ -1447,5 +1448,45 @@ mod tests {
         // A weapon's kind that the class may not hold: the Daemon's bow.
         assert!(refused(&asks(CLASSES, 7), 9) && !refused(&asks(CLASSES, 7), 1));
         assert_eq!(difficulty_step(3 << 24), 2);
+    }
+
+    #[test]
+    fn slowing_uses_rules_for_category_27_and_armour_f32_factor() {
+        let make = |name, category, level, scale| Item {
+            item: 1712,
+            name,
+            category,
+            record: Record::default(),
+            price: 0,
+            buying: false,
+            quality: 0,
+            values: ItemValues {
+                scale,
+                ..ItemValues::default()
+            },
+            level,
+            asked: 0,
+            drink: None,
+            sockets: (0, 0),
+            takers: None,
+            set: None,
+        };
+        let h = hero(&[]);
+        let cat27 = make("Special", 27, 20, 0);
+        let shown: Vec<String> = slowing(&cat27, &h, &words()).iter().map(texts).collect();
+        let expected_hand = opensacred_rules::fight::shortfall(20, h.level, 0).unwrap();
+        assert_eq!(
+            shown,
+            [format!("<1169>: - {:5.2}%", 100.0 - 100.0 * expected_hand)]
+        );
+
+        let armour = make("Plate", 6, 20, 50);
+        let armour_shown: Vec<String> = slowing(&armour, &h, &words()).iter().map(texts).collect();
+        let expected_pace =
+            f64::from(opensacred_rules::fight::armour_slowing(20, 50, h.level, 0).unwrap());
+        assert_eq!(
+            armour_shown,
+            [format!("<1168>: - {:5.2}%", 100.0 - 100.0 * expected_pace)]
+        );
     }
 }

@@ -904,7 +904,7 @@ pub fn combat_with(
         .items
         .iter()
         .enumerate()
-        .filter(|(_, item)| matches!(item.class, 5 | 27))
+        .filter(|(_, item)| slows_hands(item.class))
         .map(|(index, item)| level_of(index, item))
         .max()
         .unwrap_or(0);
@@ -916,12 +916,8 @@ pub fn combat_with(
         .iter()
         .enumerate()
         .filter(|(_, item)| slows(item.class))
-        .filter(|(_, item)| (1..1000).contains(&item.scale))
         .filter_map(|(index, item)| {
-            let q = shortfall(level_of(index, item), v, skill_level(11))?;
-            Some(stored(
-                1.0 - (1.0 - q) * f64::from(item.scale) * PACE_PER_CENT,
-            ))
+            armour_slowing(level_of(index, item), item.scale, v, skill_level(11))
         })
         .fold(1.0_f32, f32::min);
     if armour < 1.0 {
@@ -1018,15 +1014,33 @@ pub fn bounded(value: f32, id: u32, (faster, pace): (bool, bool)) -> f32 {
 /// The double 0.01 by which the pace's factor takes an armour's template's scale (`0x890F58`).
 pub(super) const PACE_PER_CENT: f64 = 0.01;
 
+/// Whether an item of category `category` slows a creature's attack speed when its level exceeds
+/// the holder's level and weapon skill (`0x57C6BB`): weapons (5) and category 27.
+pub fn slows_hands(category: u8) -> bool {
+    matches!(category, 5 | 27)
+}
+
 /// The factor of an item's level `required` short of its holder's level `level` and its skill's
 /// level `skill` (`0x57C6BB`, `0x579FBF`): `((s + v + 9)/(R + 9))²` on the x87 unit, none where
 /// `R` is 0 or within `v + s`.
-pub(super) fn shortfall(required: u32, level: u32, skill: u32) -> Option<f64> {
+pub fn shortfall(required: u32, level: u32, skill: u32) -> Option<f64> {
     let has = level + skill;
     (required != 0 && required > has).then(|| {
         let ratio = (f64::from(has) + 9.0) / (f64::from(required) + 9.0);
         ratio.powf(2.0)
     })
+}
+
+/// The pace factor of an armour item of level `required` and template scale `scale` worn by a
+/// creature of level `level` with armour lore `armour_lore` (`0x579FBF`, `0x57CA0A`):
+/// `1 − (1 − q) · scale · 0.01` stored as `f32` where `scale` lies in `1..1000` and `required`
+/// exceeds `level + armour_lore`; none otherwise.
+pub fn armour_slowing(required: u32, scale: u32, level: u32, armour_lore: u32) -> Option<f32> {
+    if !(1..1000).contains(&scale) {
+        return None;
+    }
+    let q = shortfall(required, level, armour_lore)?;
+    Some(stored(1.0 - (1.0 - q) * f64::from(scale) * PACE_PER_CENT))
 }
 
 /// The own level of an item of the values `values`, the byte `+0x19` that the client works out

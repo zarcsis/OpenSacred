@@ -3,7 +3,7 @@
 **Confirmed** by code in the GOG `Sacred.exe` 2.28 unless marked otherwise.
 Places are pixels of the 1024 × 768 screen, or of the window where it says so, and "image N" is the entry N of the interface's images' table (`0x9ECEB0`, docs/02 §6.7).
 The values are docs/re/fight.md's; the points that each level gives are its "The hero's levels".
-Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`) and `opensacred-rules` (`fight/items`, `fight/skills`, `hero`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`) and `opensacred-rules` (`arts`, `fight/items`, `fight/skills`, `hero`) (generated from the code's citations of this note).
 
 ## The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)
 
@@ -159,7 +159,7 @@ The key `DEFAULT_SKILLS` of `Settings.cfg` starts a new hero with its type's two
 - **The combat art's damage**: `0x6A6550` fills each kind's least and most and their totals of the right button's art of the creature under the column's portrait, else the hero, at its level with its bonus (`0x580A10`), nothing where it holds none.
   The art's id is mapped by the bow (the class `Rundum` arts 1061, `Hardhit` 1062), and a weapon art that casts a spell takes that spell's record (1018→8, 1019→51, 1044→47, 1049→45, 1050→6, 1051→48, 1052→12, 1053→46).
   A spell's kinds are `⌊(e_k)·(m_k + n_k)⌋` of its effects' words `+0x42 + 4k` and `+0x44 + 4k`, `n_k` the spells' `+0xB6` but the weapon's `+0xA6` for 56 and 1018, times the traps' factor for 1049, 1050 and 1052, both ends alike with nothing added.
-  A weapon art's ends are `f·d + 0.5` of the weapon's damages times their multipliers (`+0x96` and `+0xA6`), or of its own values for its own cases, by a switch on its id less 1004 (`0x6A6AB7`, the tables at `0x6A7090` and `0x6A70D8`).
+  A weapon art's ends are `f·d + 0.5` of the weapon's damages times their multipliers (`+0x96` and `+0xA6`, via `0x563FD0` to `0x5641B0`, already halved for two weapons or a class-0 right-hand item), or of its own values for its own cases, by a switch on its id less 1004 (`0x6A6AB7`, the tables at `0x6A7090` and `0x6A70D8`).
   `f` is the record's `W50 = L·[+0x54] + [+0x50]` for 1004, 1009, 1060, 1064, 1068, 1072 and 1076, `W58 = L·[+0x5C] + [+0x58]` for 1008, 1 for 1007, `((0.1·L + 1.5)·100 − 99.5)·0.01` for 1041.
   For 1013 and 1054 `f` is `W50` too, and `d` the damages of the item in hand as hurled rather than the weapon's: the item of `+0x1D4`, else of `+0x1D8`, by its own record (`0x5BEB30(−1)`), through `0x56ACD0(record, 0, buf)` on the stats, with no attacker (`0x6A6E7A`, `0x6A6F28`–`0x6A6FF4`).
   So they take the hurled item's own damages, its glance factor in them and none of the kinds' multipliers (docs/re/arts.md, "The damages of a hurled item").

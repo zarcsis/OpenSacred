@@ -5143,3 +5143,25 @@ fn daemon_battle_form_brakes_movement_pace_after_bounded_and_truncates() {
     assert!((daemon.pace_factor_for(9, &[other_art], &rules) - 1.30).abs() < 1e-6);
     assert!((daemon.pace_factor_for(1, &[form], &rules) - 1.30).abs() < 1e-6);
 }
+
+#[test]
+fn slowing_helpers_match_combat_shortfall_and_armour_bounds() {
+    assert!(slows_hands(5));
+    assert!(slows_hands(27));
+    assert!(!slows_hands(6));
+    assert!(!slows_hands(0));
+
+    assert_eq!(shortfall(0, 0, 0), None);
+    assert_eq!(shortfall(10, 6, 4), None);
+    let q = shortfall(21, 5, 6).expect("21 > 11");
+    let expected_q = (20.0_f64 / 30.0_f64).powi(2);
+    assert!((q - expected_q).abs() < 1e-12);
+
+    assert_eq!(armour_slowing(21, 0, 5, 6), None);
+    assert_eq!(armour_slowing(21, 1000, 5, 6), None);
+    assert_eq!(armour_slowing(11, 50, 5, 6), None);
+    let low_scale = armour_slowing(21, 1, 5, 6).expect("scale 1 slows");
+    let high_scale = armour_slowing(21, 999, 5, 6).expect("scale 999 slows");
+    assert!((f64::from(low_scale) - (1.0 - (1.0 - expected_q) * 0.01)).abs() < 1e-6);
+    assert!((f64::from(high_scale) - (1.0 - (1.0 - expected_q) * 9.99)).abs() < 1e-5);
+}

@@ -687,6 +687,47 @@ pub fn strike_factor(kind: u32, record: &WeaponArt, level: u32, halved: bool) ->
     }
 }
 
+/// The damage multiplier of a weapon art `id` at level in play `level` for the statistics window
+/// (`0x4D1EB0`, `0x6A6550`, `0x563FD0`; docs/re/character.md, "The hovered lines and their
+/// panels"), with `halved` applied where dual-wielding halves strikes ([`held_factor`]):
+/// [`factor`] halved for the regular weapon arts, [`jump_quake`]'s landing factor halved for
+/// `1003`, [`hurl_factor`] for `1083`, `√L/W5C + W58` for `1024` and `1025`,
+/// [`backbreaker_factor`] for `1010`, and `0.0` for any other id.
+pub fn window_level_factor(id: u16, level: u32, weapon: &WeaponArt, halved: bool) -> f64 {
+    match id {
+        1000..=1002
+        | 1012
+        | 1013
+        | 1015..=1017
+        | 1020
+        | 1031
+        | 1033
+        | 1038..=1040
+        | 1054
+        | 1057..=1059
+        | 1061..=1063
+        | 1065..=1067
+        | 1069..=1071
+        | 1073..=1075
+        | 1078..=1080
+        | 1084
+        | 1090..=1092 => f64::from(held_factor(factor(weapon, level), halved)),
+        1003 => f64::from(held_factor(jump_quake(weapon, level).1, halved)),
+        1083 => f64::from(hurl_factor(weapon, level)),
+        1024 | 1025 => {
+            let step = f64::from(weapon.value_58[1]);
+            let root = if step == 0.0 {
+                0.0
+            } else {
+                f64::from(level).sqrt() / step
+            };
+            root + f64::from(weapon.value_58[0])
+        }
+        1010 => f64::from(backbreaker_factor(level)),
+        _ => 0.0,
+    }
+}
+
 /// A creature that an art may strike, as its executor finds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
