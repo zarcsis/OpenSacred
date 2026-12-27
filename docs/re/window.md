@@ -72,8 +72,8 @@ The game reads its input in three ways:
   On a character (its flag's bit 0 set), once the interface's windows have not taken it, upper-case Space, Q, W, E, R and B drink potions (docs/re/inventory.md, §7).
   Without Control, the key under Esc opens the console (where the build allows it), Esc opens the menu, A collects items about the hero (refused in a network game within 100 of its last), P pauses outside a network game, and the keypad's `*` resets zoom to 1.
   With Control, B takes a screenshot, F toggles the flag at `0x182EE38`, X quick-loads and Z quick-saves.
-  The zoom's keypad is polled while the game's time runs and no Shift is held (`cEngine_handleZoomInput`, `0x60DD20`): `+` adds −1.5 times the frame's time to the zoom (`cWorldView_addZoom`), and `-` adds +1.5.
-  Every frame, a zoom other than 0.5, 1 and 2 goes on by 2.5 times the frame's time (half that at 1 and below) away from the last of the three it stood at until it reaches the next, which it is set to.
+  The zoom's keypad is polled while the game's time runs and no Shift is held (`cEngine_handleZoomInput`, `0x60DD20`, **confirmed**): `+` adds −1.5 times the frame's time to the zoom (`cWorldView_addZoom`, `0x628310`), and `-` adds +1.5.
+  Every frame, any zoom other than 0.5, 1 and 2 advances by 2.5 times the frame's time (half at 1 and below) away from the last of those three stops stored at `0x95DCAC` until reaching and snapping to the next stop (`cWorldView_setZoom`, `0x628130`).
   **Seen**: holding keypad `-` for half a second reaches zoom 2, P opens `DEFAULT_BUSYDLG`, F and C toggle the combat arts and combos pages, and O opens the options window (docs/re/evidence/window.md, "Keypad zoom, pause, pages and options hotkeys").
   The game has no key that toggles walking and running: its moving action (`0x4F4770`, at `0x4F5193` and `0x4F6155`) makes a hero's run (gait 2) a walk (1) at every step while Shift is held, and its walk a run once Shift is let go, a horse its player rides too.
 - **The characters**: `WM_CHAR` is posted as an event in both procedures; the menus, the text fields and the game's keys take their letters from it, Escape too (its character 27).
@@ -144,7 +144,10 @@ The manager's input (`cUI_Manager_receiveEvent`, `0x757840`) offers an event to 
 - While bit 4 (`0x10`) of the flags is set in a game, an event goes to the menu over a game (`+0xB0`) and then to the vector `+0x124` alone.
 - Before a game (bit 0), it goes to the main menu (`+0x130`, `cUI_MainMenu`), the hero's choice (`+0x134`, `cUI_Character`), the options (`+0x138`, `cUI_Options`), the saves (`+0x13C`, `cUI_Savegame`) and the network's window (`+0x140`, `cUI_Network`), in this order.
 
-In a game (bit 2), the first of these windows found shown (`0x75893C`–`0x758A9D`, in the table's order) has the event offered to its row's windows alone:
+In a game (bit 2), keyboard events first test Esc via `cUI_Manager::handleEsc` (`0x757C64`, `0x7572C0`), then the console (`+0xA4`) and the hotkey switch (`0x757DDE`–`0x75890A`: C, F, H, I, L, M, N, O, S, T).
+The hotkey switch is blocked only by `+0xB0`, `+0xAC`, `+0xBC`, `0x17EA344`, and `+0x94` (which still allows M and H), not by `+0xB4`, `+0xC4` or `+0xD0`.
+Any non-`0x21`/`0x22`/`0x2B` `cEventUI2` that `handleEsc` or the hotkey switch dispatches back into `cUI_Manager_receiveEvent` enters the modal gate below.
+Then the first of these windows found shown (`0x75893C`–`0x758A9D`, in the table's order) has the event offered to its row's windows alone (**confirmed** and **seen**, docs/re/evidence/window.md, "H, Escape, I and P under UI_WND_PURCHASE and UI_WND_HORSE"):
 
 | Shown | Offered, in order |
 |---|---|
@@ -152,8 +155,8 @@ In a game (bit 2), the first of these windows found shown (`0x75893C`–`0x758A9
 | the hero's window (`+0xD0`, `cUI_Character`) or the options (`+0xBC`, `cUI_Options`) | the one shown, `+0xB0` |
 | the menu over a game (`+0xB0`, `cUI_EscMenu`) | `+0xAC`, `+0xD0`, `+0xB0` |
 | the world map (`+0x94`, `cUI_Megamap`) | the vector `+0x124`, `+0x94`, `+0xAC`, `+0xB0` |
-| the purchase (`+0xB4`, `cUI_Purchase`) | `+0xB4`, `+0xB0`, the event taken whatever they return |
-| the horse's window (`+0xC4`, `cUI_Horse`) | `+0xC4`, `+0xB0`, a mouse event taken whatever they return |
+| the purchase (`+0xB4`, `cUI_Purchase`) | `+0xB4`, `+0xB0`, the event taken whatever they return (`0x758A22`–`0x758A4A`) |
+| the horse's window (`+0xC4`, `cUI_Horse`) | `+0xC4`, `+0xB0`, any non-keyboard event (kinds 1 to 3 and 5) taken whatever they return, so `UI_WND_ESCMENU` (`+0xB0`) opens on Esc and keyboard P reaches the engine while UI events for other windows such as I are swallowed (`0x758A4F`–`0x758A86`) |
 
 With none of them shown, the event goes to the windows of the vector `+0x124` from first to last (`0x7577E0`), then to the players' trade's accept (`0x6EC540`: the object at `+0x110`, its rectangle at `+0x114` to `+0x11E`, tested at the mouse's point), then to the fields in this order (`0x758B1E`–`0x758CC4`):
 
@@ -228,8 +231,10 @@ A control takes a press by its class's input (its table's `+0x10`):
 A window that keeps controls apart offers a press to them by its own input, before or after its children and in the order that the list tells:
 
 - the bar (`cUI_Taskbar2`, `0x6E1BC0`): its children first; then, with bit 2 set, a press over the bar's shape while the cursor holds something (`0x6DFD60`), the art slots (`+0x178`), the weapon slots (`+0x164`), the points' "+" (`+0x18C`) and, while the belt shows, the potions (`+0x258`); the flasks (`+0x604`) and the clips take none (docs/re/interface.md, "Input (`0x6E1BC0`, `0x6DFD60`)");
-  a slot is tested only while its flag 1 is set, and the first that holds the point ends the bar's own part; where the "+" holds the point, its own input answers for the bar;
-  else, while the setting `SHOWPOTIONS` is not 0 (`0x81B280`, at `0x6E1FC2`), every potion whose point test holds takes the press, whatever its flags;
+  a slot is tested only while its flag 1 is set, and the first that holds the point ends the bar's own part.
+  Where the points' "+" (`+0x18C`, 34 × 34 at (898, 10)) holds the point, its input (`0x6E1ECE`, `0x72B560`) plays `UI_CLICK01` (7000), posts event `0x11` (show, flags 5; a no-op when already shown, `0x731CE0`) to `UI_WND_INVENTORY`, clears its glow bit `0x400000` (`0x6E1FA1`–`0x6E1FB3`) and answers for the bar.
+  It stays flagged shown and enabled while inventory is open, where `cUI_StatisticsChar` (`+0xA0`, offered earlier at order 2) covers `(898..=932, 10..=43)` with its 34 × 33 close button `UI_STAT_BTN_BASE` (`+0x210`, `0x6A6110`), leaving only the 1-pixel overhang `y = 44` able to reach `+0x18C` (**confirmed**).
+  Else, while the setting `SHOWPOTIONS` is not 0 (`0x81B280`, at `0x6E1FC2`), every potion whose point test holds takes the press, whatever its flags;
 - the portraits' column (`cUI_Mercenary`, `0x6D6C70`): no child is offered; while it is shown, the hero's horse's button (`+0x1D4`), the hero's portrait (`+0x158`, the right button alone, `0x6D60E0`) and the followers' portraits (`+0x158 + 0x194·k`, k 1 to 4); its rings, bars and bonuses take none;
 - the inventory (`cUI_Inventory3`, `0x6C61C0`): its children first; then its tab sheet (`+0x154`), whose answer stands for the window's; then, where nothing took it, a left press on the sort button (`+0x158`), which sorts on the items' page alone and is taken whatever page is selected;
 - the tab sheet (`cUI_TabSheet`, `0x729770`), a control: it offers the event to its tab control (`+0x78`) alone, with its bit 2 set;
@@ -246,8 +251,10 @@ A window that keeps controls apart offers a press to them by its own input, befo
 - the main menu (`cUI_MainMenu`, `0x7125B0`): its children first; then, while it is shown, the credits' cancel (`+0x18C`) and the labels of its page (the vectors `+0x158`, `+0x164`, `+0x170`), the first taker stopping;
 - the menu over a game (`cUI_EscMenu`, `0x6BBA80`): its children first; then, with bit 2 set and while it is shown, it takes every event wherever its point lies (`0x6BBBB1`), a left press first going to the button embedded at `+0x168` by its rectangle and to each item of its vector `+0x158` by the item's own input;
 - the busy dialog (`cUI_BusyDlg`, `0x721380`): its children first; then, while it is shown, a left press goes by its mode (`+0x154`, docs/re/menus.md, "The busy dialog") to its first button's own input (`+0x238`) in the modes 1, 3, 7 and 8, then to its second's (`+0x17C`) in the modes 2, 3, 5, 6 and 8, the first taker hiding the dialog and running its reaction (`0x7210E0`);
-  then, shown in the modes 5 and 6, a left press inside a row whose bit of `+0x170` is set (the bit k of the row k in the mode 5, k + 14 in the mode 6) is taken, and runs the reaction 4 with that bit's number where it is 0 to 20 or 27: 13 rows, 14 in a network game, down the dialog's rectangle (`+0x158`, `+0x15C`, its width `+0x160`), each as high as the font's `A` and 4 apart;
-  then, where `+0x640` is set (the mode 9), the control at `+0x3BC` is offered the event (**hypothesis**: a list's scroll bar, by the log's `lbxScroll` of the layout `0x722500`);
+  Then, shown in the modes 5 and 6 (`0x721A28`–`0x721A5B`, **confirmed**), a left press inside a row `k` (`0` to `12`, or `0` to `13` in a network game) whose bit of `+0x170` is set (bit `k` in mode 5, `k + 14` in mode 6) is taken and runs reaction 4 with that bit's number.
+  Its switch (`0x721A9C`, allowing `0` to `20` and `27`) tests row index `k` rather than the bit number, so ids `21` to `26` are still posted when their bits are set even though `draw` (`0x722356`–`0x72236F`, table `0x722490`) skips them.
+  Each row spans the dialog's width (`+0x160`) down from (`+0x158`, `+0x15C`), as high as the font's `A` and 4 apart.
+  Then, where `+0x640` is set (the mode 9), the control at `+0x3BC` is offered the event (**hypothesis**: a list's scroll bar, by the log's `lbxScroll` of the layout `0x722500`);
 - the hero's choice (`cUI_Character`, `0x70EE60`): its children first; then its panel's controls and its pedestals (`+0x1B4`, eight) (docs/re/menus.md, "The choice's controls");
 - a tooltip's window (`cUI_Tooltip`, `0x6E74E0`): its children first; then its links, and a press elsewhere inside it is taken.
 
@@ -327,7 +334,8 @@ With the GOG installation's settings the files stay empty except for `log closed
 4. the sound (`0x677190`, its manager at `0x17E9FA4`, destroyed by `0x676770`): its 64 buffers (`+0xB804`, 20 bytes apart) freed without a lock (`0x692CF0`), then `Terminate MSS` (`0x676B10`) under the sound's mutex: the six streams, the 28 samples' handles, the sound pak's handle, the 3D provider and `AIL_shutdown`;
 5. then the other managers (the particle systems', `cParticleSystemManager::~cParticleSystemManager()`, among them), the fonts, the game's own heap (`HeapDestroy` of `0x182EE58`) and the display (`dxDriver7::~dxDriver7()`), and in full screen the display mode.
 
-The sound's mutex is a Win32 mutex at the sound manager's `+0x60`, taken by `0x66FA00` (`WaitForSingleObject` with no timeout) and given back by `0x66FA10` (`ReleaseMutex`), in the sound's functions only (the frame's sound update `0x67A7A0` among them, which the render thread calls).
+The sound's mutex is a Win32 mutex at the sound manager's `+0x60`, taken by `0x66FA00` (`WaitForSingleObject` with no timeout) and given back by `0x66FA10` (`ReleaseMutex`), in the sound's functions only (**confirmed**).
+Among them are both the sound manager's periodic update `0x69B770` (called on the render thread's world tick in `0x60F130` at `0x60F180` and on the UI thread in `cUI_Manager_runThread` at `0x75718C`) and its event handler `0x67A7A0` (called from engine, UI, creature, script and render-pass paths).
 Granny's critical section is taken by `0x66FA40` and left by `0x66FA50`, as is the kernel's (`+0x30`, docs/re/objects.md, "The render thread's frame").
 Granny's update of a frame (`0x401920`, called from the render loop and from the interface's thread in the frames it draws itself) advances Granny's time by the frame's when that is below 1 s, while the game's time runs, and subtracts the frame's time from a countdown (`+0x00`).
 Once that countdown falls below 0, it closes every sequence queued in its list `+0x28` (8 bytes each) under the critical section and resets the countdown from `+0x04`.

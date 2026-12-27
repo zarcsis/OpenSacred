@@ -219,7 +219,7 @@ The status of this part: **confirmed** (`0x6E4DF0`) and **seen**, the names, rec
 ### The buttons (`cUI_Button2`, `0x72B700` draw, `0x72B560` input)
 
 - The taskbar's buttons are toggles: a left click inside plays the button's sound (its `+0x18`), sets the flag `0x10` and runs its first command (show the window, the UI event `0x11`), or clears it and runs the second (hide, `0x12`).
-  The points' "+" (`+0x18C`, built by `0x72A8F0` at `0x6DF5E4`) keeps `UI_CLICK01` (7000) at its `+0x18`, which `0x6E1BC0` plays through `cUI_Button2::input` (`0x6E1ECE`, `0x72B560`) before posting `UI_WND_INVENTORY` event `0x11`.
+  The points' "+" (`+0x18C`, built by `0x72A8F0` at `0x6DF5E4`) keeps `UI_CLICK01` (7000) at its `+0x18`, which `0x6E1BC0` plays through `cUI_Button2::input` (`0x6E1ECE`, `0x72B560`), then posts `UI_WND_INVENTORY` event `0x11` and clears its glow bit `0x400000` (`0x6E1FA1`–`0x6E1FB3`).
 - Without `0x10` the button draws its `+0x64` image (first row of `GUI_main_01`, lit); with it the `+0x54` image (second row, darker, pressed in), so a button stays down while its window is open (**seen**, docs/re/evidence/interface.md, "The bar's buttons pressed").
 - No hover image; hover shows the tooltip, and controls with flag `0x8000000` glow while the pointer is over them: `cUI_Button2` (`0x72C446`) and `cUI_Static2` (`0x753A4B`) end their draws with `0x731F00`, which calls `0x732220(0.3)` (each copy at `⌊12.75 · 0.3⌋/255`) while the hit test holds the cursor.
   Controls taking flag `0x8000000` at their makers:
@@ -403,7 +403,11 @@ Numbers between them are other texts: 9902 and 9903 placeholders; 9906–9912 an
 
 - H toggles bit `0x200` of interface manager flags (`+0x8`) in `cUI_Manager_receiveEvent` (`0x757840`, `xor` at `0x75878C`), either case (`0x84BCE6`), once game windows exist (flag 4) and nothing earlier (busy dialog or console) took the key.
   With Esc menu (`+0xB0`), saves (`+0xAC`), options (`+0xBC`) showing, or network flag `0x17EA344` set (written by `cUI_NetworkInfo`, unread), H does nothing; with world map (`+0x94`) showing, H still toggles help and M closes the map (**seen**, docs/re/evidence/interface.md, "The help in a new game").
-- Help ends on H again, on Esc (consumed alone by `cUI_Manager::handleEsc`, `0x7572C0`), on event `(0x10, 7)` (`0x757A13`, sent when inventory hides at `0x6C6157` or combat master COMBO page hides in `0x6D24A0` at `0x6D2680`), and when game windows rebuild for a new game/load (`(0x10, 4)` clears `0x300`).
+  With `cUI_Purchase` (`+0xB4`) or `cUI_Horse` (`+0xC4`) showing, H still toggles bit `0x200` directly (`0x757DDE`–`0x75878C`), while `cUI_Purchase::onShow` (`0x6DD450`) sets bit `0x100` via `0x75B4D0(0)` so `0x758DC0` draws no tooltips or help boxes until `cUI_Purchase` hides.
+  By contrast, `cUI_Horse::onShow` (`0x6BE330`) leaves bit `0x100` clear so mode-1 help boxes draw over `cUI_Horse` (**confirmed** and **seen**, docs/re/evidence/window.md, "H, Escape, I and P under UI_WND_PURCHASE and UI_WND_HORSE").
+- Help ends on H again, on Esc (consumed directly by `cUI_Manager::handleEsc`, `0x7572C0`, even while `cUI_Purchase` or `cUI_Horse` shows), on event `(0x10, 7)` (`0x757A13`, sent when inventory hides at `0x6C6157` or combat master COMBO page hides in `0x6D24A0` at `0x6D2680`), and when game windows rebuild for a new game/load (`(0x10, 4)` clears `0x300`).
+  With help off, Esc under `cUI_Purchase` sends a recursive hide event for `UI_WND_INVENTORY` that `0x758A22` swallows, so purchase, merchant and inventory stay open without opening `cUI_EscMenu`.
+  With help off, Esc under `cUI_Horse` opens `UI_WND_ESCMENU` over it via `+0xB0` at `0x758A65` (**confirmed** and **seen**, docs/re/evidence/window.md, "H, Escape, I and P under UI_WND_PURCHASE and UI_WND_HORSE").
   Nothing else ends it: no timer, click, or other window (**seen**, docs/re/evidence/interface.md, "The help in a new game").
 - The game runs underneath: toggling sets no pause, and help boxes are non-interactive tooltips, so clicks pass through to the world and windows beneath (**seen**, docs/re/evidence/interface.md, "The help in a new game").
 - While the help is shown, windows open and close as usual, and the mode follows the screen frame by frame (below).

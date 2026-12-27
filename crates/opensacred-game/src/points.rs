@@ -167,7 +167,8 @@ fn draw(
 
 /// A left click on the shown "+" plays `UI_CLICK01` (`7000`; `0x6E1ECE`, `0x72B560`) and opens
 /// the inventory's windows (`inventory`), ignored while a covering modal, pause, or the world map
-/// holds input (`0x75893C`–`0x758A9D`, `0x757840`, `0x6E1BC0`).
+/// holds input (`0x75893C`–`0x758A9D`, `0x757840`, `0x6E1BC0`) or while inventory is already open
+/// (docs/decisions/interface.md, "Points `+` ignores clicks while inventory is open").
 fn click(
     buttons: Res<ButtonInput<MouseButton>>,
     (modals, map): (crate::inventory::Modals, Option<Res<crate::world_map::Map>>),

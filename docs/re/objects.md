@@ -144,7 +144,7 @@ The frame's order (`0x60E350`):
 
 1. while the game's time runs and the local hero is there (`0x603E30`), `0x425290` returns the `cStatsManager` singleton (`0xAA5598`) as `this` for `0x424A60` (`0x60E692`), which takes the frame's time (docs/re/questbook.md, "The statistics' book");
 2. the frame's time added to the float `0xAD6EFC`, and once that is above 0.1 s, the world's tick: the engine's timers (`0x60DF00`), then `0x60F130`, and the float back to 0 (docs/re/ai.md, "The world's tick").
-   `0x60F130` runs the kernel's update (`0x809170`, the kernel at `0x182ED44`) with the tick's time and the world-tick timer pass `0x640B10(0)` at `0x60F173` (docs/re/effects.md, "Each frame");
+   `0x60F130` runs the kernel's update (`0x809170`, the kernel at `0x182ED44`) with the tick's time, the world-tick timer pass `0x640B10(0)` at `0x60F173` (docs/re/effects.md, "Each frame"), and the sound manager's periodic update `0x69B770` at `0x60F180` (docs/re/window.md, "The game's end");
 3. `cEngine_handleZoomInput`;
 4. Granny's update of the frame (`0x401920`, docs/re/window.md, "The game's end"), then the per-frame `0x640B10`, `0x634110`, the weather's (`0x417E70`, `0x41A4F0`) and `0x610380`;
 5. the drawing, the interface and the flip.
