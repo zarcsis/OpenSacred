@@ -799,9 +799,15 @@ fn bonus_line(bonus: &Bonus, leech: f32, words: &Words) -> Option<Line> {
 }
 
 /// The hint of the item's use, grey (the flag 8): a potion's effect and the right button's line
-/// (1012), a rune's (1010) but of the bit 6, a book's (1011), a bridle's.
+/// (1012), a rune's (1010) but of the bit 6, a book's (1011), a bridle's (`UI_HORSE_BRIDDLE_USE`,
+/// whose `<n>` line breaks split into lines via [`crate::talk::shown_text`]).
 fn hint(item: &Item, words: &Words) -> Vec<Line> {
-    let grey = |text: String| Line::of(text, GREY);
+    let grey = |text: String| {
+        crate::talk::shown_text(&text)
+            .split('\n')
+            .map(|line| Line::of(line, GREY))
+            .collect::<Vec<_>>()
+    };
     match item.category {
         POTION => {
             let effect = match (item.drink, potion_key(item.item)) {
@@ -824,12 +830,12 @@ fn hint(item: &Item, words: &Words) -> Vec<Line> {
             effect
                 .into_iter()
                 .chain([words.of("1012")])
-                .map(grey)
+                .flat_map(grey)
                 .collect()
         }
-        RUNE if item.record.word & NO_CLASS == 0 => vec![grey(words.of("1010"))],
-        BOOK => vec![grey(words.of("1011"))],
-        BRIDLE => vec![grey(words.of("UI_HORSE_BRIDDLE_USE"))],
+        RUNE if item.record.word & NO_CLASS == 0 => grey(words.of("1010")),
+        BOOK => grey(words.of("1011")),
+        BRIDLE => grey(words.of("UI_HORSE_BRIDDLE_USE")),
         _ => Vec::new(),
     }
 }
@@ -1160,6 +1166,41 @@ mod tests {
         assert_eq!(
             hint(&potion(5172, Some(Drink::Refills(0.5)))),
             "<POTION_M_YELLOW_USE>"
+        );
+    }
+
+    #[test]
+    fn a_bridles_hint_breaks_on_n_tags() {
+        let bridle = Item {
+            item: 3200,
+            name: "Bridle",
+            category: BRIDLE,
+            record: Record {
+                word: CLASSES,
+                ..Record::default()
+            },
+            price: 0,
+            buying: false,
+            quality: 0,
+            values: ItemValues::default(),
+            level: 0,
+            asked: 0,
+            drink: None,
+            sockets: (0, 0),
+            takers: None,
+            set: None,
+        };
+        let text = |name: &str| {
+            (name == "UI_HORSE_BRIDDLE_USE").then(|| "First line<n>Second line".to_owned())
+        };
+        let art = |_: u32| None;
+        let words = Words {
+            text: &text,
+            art: &art,
+        };
+        assert_eq!(
+            hint(&bridle, &words),
+            vec![Line::of("First line", GREY), Line::of("Second line", GREY)]
         );
     }
 

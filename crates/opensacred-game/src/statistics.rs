@@ -1189,10 +1189,15 @@ const SMALL_FONT_SIZE: f32 = 13.0;
 
 /// The description of the row that the mouse is over in `sheet` (`0x6ABDC6`, `0x6AC14E`): a
 /// skill's name, or a skill to learn, its name (9399 + the skill) and its text (9499 + the
-/// skill); an attribute's name (1090 + k) and its `UI_ATTRIB_*` text. A skill's level has none:
-/// its effects are a panel of their own ([`effects()`], #1715).
+/// skill); an attribute's name (1090 + k) and its `UI_ATTRIB_*` text, with `global.res`'s `<n>`
+/// line breaks expanded (`crate::talk::shown_text`). A skill's level has none: its effects are a
+/// panel of their own ([`effects()`], #1715).
 fn description(texts: &Texts, sheet: &Sheet) -> Option<(String, String)> {
-    let text = |name: &str| texts.named(name).unwrap_or_default().to_owned();
+    let text = |name: &str| {
+        texts
+            .named(name)
+            .map_or_else(String::new, crate::talk::shown_text)
+    };
     let skill = |id: u8| {
         let id = u32::from(id);
         (
@@ -3161,6 +3166,38 @@ mod tests {
         // a row past the list.
         assert_eq!(description(&texts, &sheet(Hover::SkillLevel(1))), None);
         assert_eq!(description(&texts, &sheet(Hover::SkillName(5))), None);
+    }
+
+    #[test]
+    fn a_hovered_description_expands_n_tags_and_strips_colours() {
+        let ftl: String = [
+            ("9420", "Trading"),
+            ("9520", "First part.<n>Second part."),
+            ("1095", "Charisma"),
+            ("UI_ATTRIB_CHARISMA", "<color=FFFFFF80>Line one<n>Line two"),
+        ]
+        .iter()
+        .map(|(name, text)| format!("{} = {text}\n", opensacred_data::text::message(name)))
+        .collect();
+        let texts = Texts::of(&ftl);
+        let sheet = |hover| Sheet {
+            hover,
+            skill_ids: vec![21],
+            candidate_ids: vec![21],
+            ..Sheet::default()
+        };
+        assert_eq!(
+            description(&texts, &sheet(Hover::SkillName(0))),
+            Some(("Trading".to_owned(), "First part.\nSecond part.".to_owned()))
+        );
+        assert_eq!(
+            description(&texts, &sheet(Hover::Learn(0))),
+            Some(("Trading".to_owned(), "First part.\nSecond part.".to_owned()))
+        );
+        assert_eq!(
+            description(&texts, &sheet(Hover::Attribute(5))),
+            Some(("Charisma".to_owned(), "Line one\nLine two".to_owned()))
+        );
     }
 
     #[test]
