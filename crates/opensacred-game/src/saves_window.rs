@@ -120,6 +120,8 @@ const DOWN: (u32, Vec2) = (289, Vec2::new(720.0, 635.0));
 const TRACK: u32 = 288;
 const THUMB: u32 = 286;
 const THUMB_RUN: (f32, f32) = (357.0, 613.0);
+/// Page step of `cUI_Scrollbar` on Page Up / Page Down (`0x752A60`).
+const SCROLL_PAGE: isize = 5;
 /// The buttons, at x 820, 92 × 32, their pieces (the middle stretched over the rectangle, the
 /// ends outside it, each as high as the rectangle, the images' 37 rows squeezed into its 32: seen
 /// on the original's frame at 1,024 × 768, its ends' gems 18 rows high about the row 302 of the
@@ -337,14 +339,60 @@ impl Listing {
     /// One row up or down the list, the scroll bar's place within the list's length; the field
     /// shows its row again (`0x71D8A0`).
     fn scroll(&mut self, down: bool) {
+        self.page(if down { 1 } else { -1 });
+    }
+
+    /// Moves the scroll bar's place by `delta` rows (`0x752A60`), clamped within the list's
+    /// length, resetting the field to its row's own name.
+    fn page(&mut self, delta: isize) {
         let last = self.saves.len().saturating_sub(1);
-        self.place = if down {
-            (self.place + 1).min(last)
-        } else {
-            self.place.saturating_sub(1)
-        };
+        let next = self.place.saturating_add_signed(delta).min(last);
+        if next != self.place {
+            self.place = next;
+        }
         self.typed = None;
     }
+
+    /// Moves the scroll bar's place directly to `place` (`0x752A60`), clamped within the list's
+    /// length.
+    fn scroll_to(&mut self, place: usize) {
+        let last = self.saves.len().saturating_sub(1);
+        let next = place.min(last);
+        if next != self.place {
+            self.place = next;
+            self.typed = None;
+        }
+    }
+}
+
+/// The list position for vertical pointer coordinate `y` along the saves scrollbar track
+/// (`cUI_Scrollbar`, `0x752A60`, `0x7530C0`, `0x753430`).
+fn thumb_place(y: f32, count: usize) -> usize {
+    if count <= 1 {
+        return 0;
+    }
+    let run = (THUMB_RUN.1 - THUMB_RUN.0).max(1.0);
+    let share = ((y - THUMB_RUN.0) / run).clamp(0.0, 0.9999);
+    let count_f = f32::from(u16::try_from(count).unwrap_or(u16::MAX));
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped share in [0, 1) times save count fits in usize"
+    )]
+    let index = (share * count_f).floor().max(0.0) as usize;
+    index.min(count - 1)
+}
+
+/// The interactive vertical track rectangle between the saves scrollbar's up and down arrows.
+fn track_rect(ui: &UiImages) -> Rect {
+    let up_size = ui.size(UP.0);
+    let width = up_size
+        .x
+        .max(ui.size(TRACK).x)
+        .max(ui.size(THUMB).x)
+        .max(16.0);
+    let top = UP.1.y + up_size.y;
+    Rect::from_corners(Vec2::new(UP.1.x, top), Vec2::new(UP.1.x + width, DOWN.1.y))
 }
 
 /// The places that the windows keep between their openings: the menus' and the game's (#1990).
@@ -492,11 +540,7 @@ fn spawn(
                         )],
                     ));
                 }
-                // The scroll bar's track between its arrows, and the arrows.
-                // Not followed (#6889): `cUI_Scrollbar` track and thumb respond to click and drag
-                // (`0x752A60`).
-                // Not followed (#6890): `cUI_Scrollbar` moves ±5 on Page Up/Page Down, to 0 on
-                // Home, and to the last position on End (`0x752A60`).
+                // The scroll bar's track between its arrows, and the arrows (`0x752A60`).
                 let up_size = ui.size(UP.0);
                 screen.spawn((
                     stretched(
@@ -550,10 +594,7 @@ fn spawn(
                     screen
                         .spawn((
                             button,
-                            word_node(Rect::from_corners(
-                                at - Vec2::new(0.0, BUTTON_RISE),
-                                at + BUTTON_SIZE - Vec2::new(0.0, BUTTON_RISE),
-                            )),
+                            word_node(Rect::from_corners(at, at + BUTTON_SIZE), BUTTON_RISE),
                             Pickable::default(),
                             children![(
                                 Text::new(word(texts, button.text())),
@@ -633,16 +674,13 @@ pub(crate) fn stretched(
 /// above the button's middle.
 const WORDS_HEIGHT: f32 = 20.0;
 
-/// The node of a button's word over `rect`, the button's rectangle moved up by its window's rise,
-/// which the cursor lights it in (`cUI_Button2`'s draw, `0x72B700`; docs/re/menus.md, "The
-/// buttons' words (`cUI_Button2`)"; docs/decisions/interface.md, "Texts placed by Bevy's
-/// layout"): the word centred across it, the top of its line ⌊h/2⌋ − 10 rows under the
-/// rectangle's top, where the original's word's rectangle starts. A line of [`WORDS`] pixels set
-/// from there stands its letters on the original's rows (measured: the capitals from 5 rows under
-/// that top, the feet on 18); centred on the button, it stood them two rows higher, over the
-/// saves' window's buttons' top edges.
-pub(crate) fn word_node(rect: Rect) -> Node {
-    let top = (rect.height() / 2.0).floor() - (WORDS_HEIGHT / 2.0).floor();
+/// The node of a text button over its unshifted clickable rectangle `rect`, raising only its word
+/// by `rise` (`cUI_Button2::input` `0x72B560` / `0x732420`, `cUI_Button2::draw` `0x72B700`;
+/// docs/re/menus.md, "The buttons' words (`cUI_Button2`)"; docs/decisions/interface.md, "Texts
+/// placed by Bevy's layout", "Text buttons light over their own rectangle"): the clickable and
+/// hover area stays on `rect`, while the label sits `⌊h/2⌋ − 10 − rise` rows under `rect`'s top.
+pub(crate) fn word_node(rect: Rect, rise: f32) -> Node {
+    let top = ((rect.height() / 2.0).floor() - (WORDS_HEIGHT / 2.0).floor() - rise).max(0.0);
     Node {
         justify_content: JustifyContent::Center,
         align_items: AlignItems::FlexStart,
@@ -1216,11 +1254,30 @@ fn selected_stem(world: &World) -> Option<String> {
 }
 
 /// Enter (`0x71D890`'s action 11): in a game, Save for a list's row whose name was typed and
-/// differs from its save's; else Load.
-fn keys(mut commands: Commands, keys: crate::controls::Keys, listing: Option<Res<Listing>>) {
-    let Some(listing) = listing else {
+/// differs from its save's; else Load. Also handles the scrollbar's Page Up / Page Down (±5),
+/// Home (0), and End (last) keys (`cUI_Scrollbar`, `0x752A60`).
+fn keys(
+    mut commands: Commands,
+    keys: crate::controls::Keys,
+    mut listing: Option<ResMut<Listing>>,
+    questions: Query<(), With<Question>>,
+    console: Option<Res<crate::console::Console>>,
+) {
+    let Some(listing) = listing.as_deref_mut() else {
         return;
     };
+    if questions.is_empty() && crate::console::closed(console) {
+        if keys.just_pressed(crate::controls::Action::PageUp) {
+            listing.page(-SCROLL_PAGE);
+        } else if keys.just_pressed(crate::controls::Action::PageDown) {
+            listing.page(SCROLL_PAGE);
+        } else if keys.just_pressed(crate::controls::Action::ScrollStart) {
+            listing.scroll_to(0);
+        } else if keys.just_pressed(crate::controls::Action::ScrollEnd) {
+            let last = listing.saves.len().saturating_sub(1);
+            listing.scroll_to(last);
+        }
+    }
     if !keys.just_pressed(crate::controls::Action::Confirm) {
         return;
     }
@@ -1233,6 +1290,48 @@ fn keys(mut commands: Commands, keys: crate::controls::Keys, listing: Option<Res
         commands.run_system_cached_with(pressed, Button::Save);
     } else if listing.enabled(Button::Load) {
         commands.run_system_cached_with(pressed, Button::Load);
+    }
+}
+
+/// Clicking or dragging on the saves scrollbar's vertical track or thumb moves the list to the
+/// pointer's share of the run (`cUI_Scrollbar`, `0x752A60`, `0x7530C0`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
+fn drag_scrollbar(
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    (pointer, ui_scale, windows, ui): (
+        Option<Res<crate::hud::Pointer>>,
+        Option<Res<UiScale>>,
+        Query<&Window>,
+        Option<Res<UiImages>>,
+    ),
+    questions: Query<(), With<Question>>,
+    mut listing: ResMut<Listing>,
+    mut dragging: Local<bool>,
+) {
+    let Some(buttons) = buttons.as_deref() else {
+        return;
+    };
+    if !questions.is_empty() || !buttons.pressed(MouseButton::Left) {
+        *dragging = false;
+        return;
+    }
+    let (Some(pointer), Some(ui_scale), Some(ui)) =
+        (pointer.as_deref(), ui_scale.as_deref(), ui.as_deref())
+    else {
+        return;
+    };
+    let Some(at) = crate::inventory::screen_point(pointer, ui_scale, &windows) else {
+        return;
+    };
+    if buttons.just_pressed(MouseButton::Left) && track_rect(ui).contains(at) {
+        *dragging = true;
+    }
+    if *dragging {
+        let next = thumb_place(at.y, listing.saves.len());
+        listing.scroll_to(next);
     }
 }
 
@@ -1357,7 +1456,7 @@ impl Plugin for SavesWindowPlugin {
                     s_key
                         .in_set(crate::frame::Menus)
                         .run_if(in_state(Play::Running)),
-                    (blink, keys, redraw, colour_words)
+                    (blink, keys, drag_scrollbar, redraw, colour_words)
                         .chain()
                         .run_if(resource_exists::<Listing>),
                 ),
@@ -1853,5 +1952,84 @@ mod tests {
             app.world().resource::<Listing>().typed,
             Some("GAME01b".to_owned())
         );
+    }
+
+    #[test]
+    fn word_node_keeps_clickable_rect_unshifted_and_raises_only_text_padding() {
+        let rect = Rect::from_corners(Vec2::new(820.0, 288.0), Vec2::new(912.0, 320.0));
+        let node = word_node(rect, BUTTON_RISE);
+        assert_eq!(node.left, Val::Px(820.0));
+        assert_eq!(node.top, Val::Px(288.0));
+        assert_eq!(node.width, Val::Px(92.0));
+        assert_eq!(node.height, Val::Px(32.0));
+        assert_eq!(node.padding.top, Val::Px(2.0));
+
+        let tall = Rect::from_corners(Vec2::new(604.0, 644.0), Vec2::new(699.0, 681.0));
+        let tall_node = word_node(tall, 3.0);
+        assert_eq!(tall_node.top, Val::Px(644.0));
+        assert_eq!(tall_node.height, Val::Px(37.0));
+        assert_eq!(tall_node.padding.top, Val::Px(5.0));
+    }
+
+    #[test]
+    fn scrollbar_track_click_drag_and_keys_move_the_saves_list() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .insert_resource(crate::controls::Controls::default())
+            .insert_resource(crate::hud::Pointer::default())
+            .insert_resource(UiScale(1.0))
+            .insert_resource(UiImages::for_test_entries(&[
+                (UP.0 as usize, [0, 0, 21, 21], [false; 2]),
+                (TRACK as usize, [0, 0, 21, 20], [false; 2]),
+                (THUMB as usize, [0, 0, 21, 21], [false; 2]),
+            ]))
+            .insert_resource(listing(20))
+            .add_systems(Update, (keys, drag_scrollbar).chain());
+        app.world_mut().spawn(Window {
+            resolution: (1024, 768).into(),
+            ..default()
+        });
+
+        // Keyboard PageDown (+5), PageUp (-5), End (19), Home (0).
+        for (key, expected) in [
+            (KeyCode::PageDown, 5),
+            (KeyCode::PageDown, 10),
+            (KeyCode::PageUp, 5),
+            (KeyCode::End, 19),
+            (KeyCode::Home, 0),
+        ] {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            assert_eq!(app.world().resource::<Listing>().place, expected, "{key:?}");
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+
+        // Track click near the middle of THUMB_RUN jumps place to 10; dragging down moves to 19.
+        let mid_y = (THUMB_RUN.0 + THUMB_RUN.1) / 2.0;
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 =
+            Some(Vec2::new(UP.1.x + 10.0, mid_y));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert_eq!(app.world().resource::<Listing>().place, 10);
+
+        // Keep button held (not just_pressed) and drag to the bottom of the track.
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
+        app.world_mut().resource_mut::<crate::hud::Pointer>().0 =
+            Some(Vec2::new(UP.1.x + 10.0, THUMB_RUN.1));
+        app.update();
+        assert_eq!(app.world().resource::<Listing>().place, 19);
     }
 }

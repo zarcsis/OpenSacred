@@ -227,9 +227,9 @@ const DIFFICULTIES: [&str; 5] = [
     "UI_DIFFICULTY_NIOB",
 ];
 
-/// The longest name the field takes (**hypothesis**: the driver clears the original's with 24
-/// backspaces).
-const NAME_LENGTH: usize = 24;
+/// The longest hero name `UI_EDIT_NAME` accepts (`cUI_Character::0x710270` at `0x710D78` sets
+/// `+0x484 = 63`, `0x3F`; docs/re/menus.md, "The choice's controls").
+const NAME_LENGTH: usize = 63;
 
 /// What the screen holds: what stands on each pedestal, the pedestal chosen and the one under
 /// the cursor, the name typed, the difficulty chosen and those offered, and whether the
@@ -1321,7 +1321,7 @@ fn ask(
         (
             Answer::Cancel,
             crate::busy_dialog::CANCEL,
-            ("1025", "Cancel"),
+            crate::busy_dialog::CANCEL_TEXT,
         ),
     ];
     let spawned = match scope {
@@ -1978,17 +1978,38 @@ fn field(parent: &mut ChildSpawnerCommands, atlases: &Atlases, editable: bool) {
     }
 }
 
-/// The name's field and the name in it.
+/// The name's field and the name in it, clipped horizontally inside `NAME_FIELD`'s width so
+/// names up to [`NAME_LENGTH`] (63) characters scroll without overflowing (`cUI_EditControl`,
+/// `0x737AC0`, `0x7382F0`).
 fn name(parent: &mut ChildSpawnerCommands, atlases: &Atlases, font: &Handle<Font>, editable: bool) {
     field(parent, atlases, editable);
-    parent.spawn((
-        Part::Name,
-        Pickable::IGNORE,
-        line(NAME_AT.x, NAME_FIELD.max.x, NAME_AT.y),
-        Text::new(""),
-        lettering(font),
-        TextColor(TEXT),
-    ));
+    parent
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(NAME_AT.x),
+                top: Val::Px(NAME_AT.y - FOOT_ROW),
+                width: Val::Px(NAME_FIELD.max.x - NAME_AT.x),
+                height: Val::Px(LINE),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_child((
+            Part::Name,
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                ..default()
+            },
+            Text::new(""),
+            TextLayout::no_wrap(),
+            lettering(font),
+            TextColor(TEXT),
+        ));
 }
 
 /// Which choice a panel is under: the Ancaria campaign's classes, whose Import is enabled where
@@ -2704,26 +2725,37 @@ fn show(
 
 /// The name with its caret after it, the caret shown and hidden in turns of `BLINK` of real time,
 /// as the original's edit control's (docs/decisions/interface.md, "Choice name field keeps focus
-/// after picking difficulty"); the Underworld campaign's plain field shows none (seen).
+/// after picking difficulty"), scrolled left when the text exceeds `NAME_FIELD`'s clip width; the
+/// Underworld campaign's plain field shows none (seen).
 fn caret(
     time: Res<Time<Real>>,
     (choice, screen): (Res<Choice>, Option<Res<State<Screen>>>),
     mut shown: Local<Option<bool>>,
-    mut parts: Query<(&Part, &mut Text)>,
+    mut parts: Query<(&Part, &mut Text, &mut Node, Option<&ComputedNode>)>,
 ) {
     let editable = screen.is_some_and(|screen| *screen.get() == Screen::Heroes);
     let on = editable && (time.elapsed().as_millis() / BLINK).is_multiple_of(2);
-    if *shown == Some(on) && !choice.is_changed() {
-        return;
+    let text_changed = *shown != Some(on) || choice.is_changed();
+    if text_changed {
+        *shown = Some(on);
     }
-    *shown = Some(on);
-    for (part, mut text) in &mut parts {
+    let clip_width = NAME_FIELD.max.x - NAME_AT.x;
+    for (part, mut text, mut node, computed) in &mut parts {
         if *part == Part::Name {
-            text.0 = if on {
-                format!("{}_", choice.name)
-            } else {
-                choice.name.clone()
-            };
+            if text_changed {
+                text.0 = if on {
+                    format!("{}_", choice.name)
+                } else {
+                    choice.name.clone()
+                };
+            }
+            if let Some(computed) = computed {
+                let width = computed.size().x * computed.inverse_scale_factor();
+                let left = Val::Px(-(width - clip_width).max(0.0));
+                if node.left != left {
+                    node.left = left;
+                }
+            }
         }
     }
 }

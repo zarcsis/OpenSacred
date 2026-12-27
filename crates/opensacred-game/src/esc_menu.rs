@@ -288,7 +288,11 @@ fn ask(commands: &mut Commands, ui: &UiImages, assets: &AssetServer, texts: Opti
         ),
         &[
             (Answer::Ok, busy_dialog::OK_BESIDE, busy_dialog::OK),
-            (Answer::Cancel, busy_dialog::CANCEL, ("1025", "Cancel")),
+            (
+                Answer::Cancel,
+                busy_dialog::CANCEL,
+                busy_dialog::CANCEL_TEXT,
+            ),
         ],
     );
     for (button, answer) in buttons {

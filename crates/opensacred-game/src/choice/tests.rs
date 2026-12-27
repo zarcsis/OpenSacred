@@ -1199,3 +1199,80 @@ fn difficulty_list_rows_and_erase_button_match_original_geometry_and_ui_name() {
         .collect();
     assert_eq!(erase_names, ["UI_CHAR_ERASE_TOOLTIP"]);
 }
+
+#[test]
+fn name_field_accepts_up_to_63_chars_and_clips_horizontally() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .add_message::<KeyboardInput>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(crate::controls::Controls::default())
+        .insert_resource(Words::default())
+        .insert_resource(Choice {
+            chosen: Some(0),
+            ..Choice::default()
+        })
+        .add_systems(Update, keys);
+
+    let input = "A123456789B123456789C123456789D123456789E123456789F123456789G123456789";
+    assert_eq!(input.len(), 70);
+    for ch in input.chars() {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyA,
+            logical_key: Key::Character(ch.to_string().into()),
+            state: bevy::input::ButtonState::Pressed,
+            text: Some(ch.to_string().into()),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+    app.update();
+    let typed = &app.world().resource::<Choice>().name;
+    assert_eq!(typed.chars().count(), 63);
+    assert_eq!(typed, &input[..63]);
+
+    // `choice::name` places `Part::Name` with `NoWrap` inside an `Overflow::clip()` box of
+    // `NAME_FIELD.max.x - NAME_AT.x` (259 px) and `caret` scrolls it left when wider.
+    let assets = app.world().resource::<AssetServer>().clone();
+    let ui = UiImages::default();
+    let atlases = Atlases::load(&ui, &assets);
+    let font = Handle::<Font>::default();
+    app.world_mut()
+        .commands()
+        .spawn(Node::default())
+        .with_children(|parent| {
+            name(parent, &atlases, &font, true);
+        });
+    app.world_mut().flush();
+
+    let (name_entity, layout, parent) = app
+        .world_mut()
+        .query::<(Entity, &Part, &TextLayout, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(e, p, l, parent)| (*p == Part::Name).then_some((e, *l, parent.parent())))
+        .expect("Part::Name spawned");
+    assert_eq!(layout.linebreak, LineBreak::NoWrap);
+    let clip_node = app.world().get::<Node>(parent).unwrap();
+    assert_eq!(clip_node.overflow, Overflow::clip());
+    assert_eq!(clip_node.width, Val::Px(NAME_FIELD.max.x - NAME_AT.x));
+
+    // Simulate a 400 px wide laid-out name text and verify `caret` shifts `left` to -(400 - 259).
+    app.world_mut()
+        .entity_mut(name_entity)
+        .insert(ComputedNode {
+            size: Vec2::new(400.0, 20.0),
+            unrounded_size: Vec2::new(400.0, 20.0),
+            inverse_scale_factor: 1.0,
+            ..ComputedNode::DEFAULT
+        });
+    let mut scroll_app = app;
+    scroll_app.add_systems(Update, caret);
+    scroll_app.update();
+    let shifted = scroll_app.world().get::<Node>(name_entity).unwrap();
+    assert_eq!(
+        shifted.left,
+        Val::Px(-(400.0 - (NAME_FIELD.max.x - NAME_AT.x)))
+    );
+}

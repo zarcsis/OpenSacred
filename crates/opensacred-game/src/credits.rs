@@ -266,14 +266,10 @@ fn cancel(
         .spawn((
             DespawnOnExit(Screen::Credits),
             UiName::aliased("DEFAULT_BUTTON", "cancel"),
-            word_node(Rect::from_corners(CANCEL_AT, CANCEL_AT + CANCEL_SIZE)),
+            word_node(Rect::from_corners(CANCEL_AT, CANCEL_AT + CANCEL_SIZE), RISE),
             Pickable::default(),
             children![(
                 Cancel,
-                Node {
-                    top: Val::Px(-RISE),
-                    ..default()
-                },
                 Text::new(words),
                 lettering(font, WORDS),
                 TextColor(Color::WHITE),

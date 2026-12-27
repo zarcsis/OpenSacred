@@ -46,10 +46,12 @@ const DARKENED: Color = Color::linear_rgba(0.0, 0.0, 0.0, 0.5);
 /// `cUI_BusyDlg` at `0x7228CA`, `0x722B25` and `0x722C0B`, drawn at `0x72C241`;
 /// docs/re/menus.md, "The busy dialog").
 const HOVER: Color = Color::linear_rgb(1.0, 1.0, 128.0 / 255.0);
-/// The pause's line (`UI_BUSY_PAUSE`) and the OK's text (1024), with the words where the texts
-/// lack them.
+/// The pause's line (`UI_BUSY_PAUSE`) and the dialog's OK (`UI_NET_OK`) and Cancel
+/// (`UI_NET_CANCEL`) keys (`cUI_BusyDlg::0x722500` at `0x722BEE`, `0x722B08`, `0x7228AD`), with
+/// the words where the texts lack them.
 const PAUSE: (&str, &str) = ("UI_BUSY_PAUSE", "Pause");
-pub(crate) const OK: (&str, &str) = ("1024", "OK");
+pub(crate) const OK: (&str, &str) = ("UI_NET_OK", "OK");
+pub(crate) const CANCEL_TEXT: (&str, &str) = ("UI_NET_CANCEL", "Cancel");
 
 /// The words of the text named `name`, else `word`.
 pub(crate) fn word(texts: Option<&Texts>, (name, word): (&str, &str)) -> String {
@@ -136,10 +138,7 @@ pub(crate) fn spawn<B: Component + Copy>(
                         let button = picture
                             .spawn((
                                 answer,
-                                word_node(Rect::from_corners(
-                                    rect.min - Vec2::new(0.0, RISE),
-                                    rect.max - Vec2::new(0.0, RISE),
-                                )),
+                                word_node(rect, RISE),
                                 Pickable::default(),
                                 children![(
                                     Text::new(word(texts, text)),
@@ -467,6 +466,22 @@ mod tests {
             .single(app.world())
             .expect("pause dialog spawns OK button");
         assert_eq!(node.left, Val::Px(OK_ALONE.min.x));
+        assert_eq!(node.top, Val::Px(OK_ALONE.min.y));
         assert_eq!(node.width, Val::Px(76.0));
+        assert_eq!(node.height, Val::Px(37.0));
+        assert_eq!(OK.0, "UI_NET_OK");
+        assert_eq!(CANCEL_TEXT.0, "UI_NET_CANCEL");
+
+        let hash = opensacred_data::text::sacred_hash;
+        let ftl = format!(
+            "id-{} = ConfirmOk\nid-{} = AbortCancel\nid-{} = WrongOk\nid-{} = WrongCancel\n",
+            hash(b"UI_NET_OK"),
+            hash(b"UI_NET_CANCEL"),
+            hash(b"1024"),
+            hash(b"1025"),
+        );
+        let texts = Texts::of(&ftl);
+        assert_eq!(word(Some(&texts), OK), "ConfirmOk");
+        assert_eq!(word(Some(&texts), CANCEL_TEXT), "AbortCancel");
     }
 }

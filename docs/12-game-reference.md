@@ -202,6 +202,10 @@ The defaults of `controls.toml`, each action under its section, its keys named b
 | `[interface]` | `confirm` | `Enter`, `NumpadEnter` | do the menu's choice; end a dialogue's line |
 | `[interface]` | `next` | `ArrowDown`, `ArrowRight` | the menu's next item |
 | `[interface]` | `previous` | `ArrowUp`, `ArrowLeft` | the menu's item before |
+| `[interface]` | `page_up` | `PageUp` | a list or slider back by five |
+| `[interface]` | `page_down` | `PageDown` | a list or slider on by five |
+| `[interface]` | `scroll_start` | `Home` | a list or slider to its start |
+| `[interface]` | `scroll_end` | `End` | a list or slider to its end |
 | `[interface]` | `send_item` | `Shift` | held with a click on an item: the stash's to the backpack, a potion to a follower |
 | `[world]` | `help` | `H` | the keys' help |
 | `[tools]` | `overlay` | `F7` | the debug overlay |
