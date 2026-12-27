@@ -133,7 +133,7 @@ fn add(
     }
     let texts = std::mem::take(&mut shown.0);
     if font.is_none() {
-        *font = crate::files::read(crate::game::FONT).ok();
+        *font = crate::files::read(crate::files::path(crate::game::FONT)).ok();
     }
     let Some(font) = font.as_deref() else {
         warn!("info lines: no font {}", crate::game::FONT);

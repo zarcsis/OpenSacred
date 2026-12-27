@@ -9,6 +9,7 @@
 //! [`read_to_string`], [`open`], [`exists`] and [`read_dir`], which fall back on the file system
 //! for a path outside the assets or before [`init`]. [`loads`] counts the asset server's loads.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
@@ -88,6 +89,17 @@ impl Layers {
         self.archives.len()
     }
 
+    /// `path` resolved under `self.root` when it is relative and does not already start with
+    /// `self.root`, so callers passing relative asset paths (such as `"ui/fonts/antqs__.ttf"`)
+    /// look under the assets directory rather than the process working directory.
+    fn resolve<'a>(&self, path: &'a Path) -> Cow<'a, Path> {
+        if path.is_relative() && !path.starts_with(&self.root) {
+            Cow::Owned(self.root.join(path))
+        } else {
+            Cow::Borrowed(path)
+        }
+    }
+
     /// `path` relative to the assets, as the archives name it, if it is in them.
     fn relative(&self, path: &Path) -> Option<String> {
         name_of(path.strip_prefix(&self.root).unwrap_or(path))
@@ -98,29 +110,44 @@ impl Layers {
         self.archives.iter().find_map(|archive| archive.read(name))
     }
 
-    /// The data of `path`: the loose file's, else an archive's.
+    /// The data of `path`: the loose file's under the assets root, else an archive's.
     pub fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        if path.is_file() {
-            return fs::read(path);
+        let resolved = self.resolve(path);
+        if resolved.is_file() {
+            return fs::read(&*resolved);
         }
         self.relative(path)
             .and_then(|name| self.archived(&name))
             .unwrap_or_else(|| Err(not_found(path)))
     }
 
-    /// Whether `path` is a loose file or an archive's entry.
+    /// Opens `path` for buffered reading: directly from disk when present as a loose file under
+    /// the assets root, else into memory from an archive.
+    pub fn open_file(&self, path: &Path) -> io::Result<Opened> {
+        let resolved = self.resolve(path);
+        if resolved.is_file() {
+            return Ok(Opened::File(BufReader::new(File::open(&*resolved)?)));
+        }
+        self.relative(path)
+            .and_then(|name| self.archived(&name))
+            .unwrap_or_else(|| Err(not_found(path)))
+            .map(|data| Opened::Memory(Cursor::new(data)))
+    }
+
+    /// Whether `path` is a loose file under the assets root or an archive's entry.
     pub fn exists(&self, path: &Path) -> bool {
-        path.exists()
+        self.resolve(path).exists()
             || self
                 .relative(path)
                 .is_some_and(|name| self.archives.iter().any(|a| a.contains(&name)))
     }
 
-    /// The names directly in the directory `dir`, loose or archived, sorted.
+    /// The names directly in the directory `dir`, loose under the assets root or archived, sorted.
     fn names_in(&self, dir: &Path) -> io::Result<BTreeSet<String>> {
         let mut names = BTreeSet::new();
         let mut found = false;
-        if let Ok(entries) = fs::read_dir(dir) {
+        let resolved = self.resolve(dir);
+        if let Ok(entries) = fs::read_dir(&*resolved) {
             found = true;
             for entry in entries.filter_map(Result::ok) {
                 names.insert(entry.file_name().to_string_lossy().into_owned());
@@ -258,10 +285,10 @@ impl Seek for Opened {
 /// Opens the asset file at `path` for reading, buffered.
 pub fn open(path: impl AsRef<Path>) -> io::Result<Opened> {
     let path = path.as_ref();
-    if path.is_file() || layers().is_none() {
-        return Ok(Opened::File(BufReader::new(File::open(path)?)));
+    match layers() {
+        Some(layers) => layers.open_file(path),
+        None => Ok(Opened::File(BufReader::new(File::open(path)?))),
     }
-    read(path).map(|data| Opened::Memory(Cursor::new(data)))
 }
 
 /// The default asset source of Bevy's asset server over the layers: a loose file first, through
@@ -276,6 +303,23 @@ impl AssetFiles {
         Self {
             loose: FileAssetReader::new(root),
         }
+    }
+
+    /// Lists every entry directly in `path`, merging loose files on disk with archived entries
+    /// from `layers` when present, so a loose override directory never hides archived siblings.
+    async fn read_directory_with(
+        &self,
+        path: &Path,
+        layers: Option<&Layers>,
+    ) -> Result<Box<PathStream>, AssetReaderError> {
+        if let Some(layers) = layers {
+            let names = layers
+                .names_in(path)
+                .map_err(|_| AssetReaderError::NotFound(layers.root.join(path)))?;
+            let paths: Vec<PathBuf> = names.into_iter().map(|n| path.join(n)).collect();
+            return Ok(Box::new(stream::iter(paths)));
+        }
+        self.loose.read_directory(path).await
     }
 }
 
@@ -362,17 +406,7 @@ impl AssetReader for AssetFiles {
         &'a self,
         path: &'a Path,
     ) -> Result<Box<PathStream>, AssetReaderError> {
-        match self.loose.read_directory(path).await {
-            Ok(entries) => Ok(entries),
-            Err(AssetReaderError::NotFound(missing)) => {
-                let names = layers()
-                    .and_then(|layers| layers.names_in(&layers.root.join(path)).ok())
-                    .ok_or(AssetReaderError::NotFound(missing))?;
-                let paths: Vec<PathBuf> = names.into_iter().map(|n| path.join(n)).collect();
-                Ok(Box::new(stream::iter(paths)))
-            }
-            Err(e) => Err(e),
-        }
+        self.read_directory_with(path, layers()).await
     }
 
     async fn is_directory<'a>(&'a self, path: &'a Path) -> Result<bool, AssetReaderError> {
@@ -461,6 +495,78 @@ mod tests {
             .into_iter()
             .collect();
         assert_eq!(names, ["balance.ron", "items.ron", "voices.ron"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn relative_asset_paths_resolve_against_root_and_merge_loose_with_archived() {
+        let root = scratch("relative");
+        zip(
+            &root.join("data.zip"),
+            &[
+                ("ui/fonts/antqs__.ttf", b"archived-font"),
+                ("textures/ui/archived.png", b"arch"),
+            ],
+        );
+        fs::create_dir_all(root.join("ui/fonts")).unwrap();
+        fs::write(root.join("ui/fonts/antqs__.ttf"), b"loose-font").unwrap();
+        fs::create_dir_all(root.join("textures/ui")).unwrap();
+        fs::write(root.join("textures/ui/loose_only.png"), b"loose").unwrap();
+
+        let layers = Layers::open(&root).unwrap();
+        // Relative asset paths resolve under `root` rather than CWD: loose override wins over
+        // archive, and loose-only files exist, read, and open directly from disk.
+        assert_eq!(
+            layers.read(Path::new("ui/fonts/antqs__.ttf")).unwrap(),
+            b"loose-font"
+        );
+        assert!(layers.exists(Path::new("textures/ui/loose_only.png")));
+        assert_eq!(
+            layers
+                .read(Path::new("textures/ui/loose_only.png"))
+                .unwrap(),
+            b"loose"
+        );
+        let mut opened = layers
+            .open_file(Path::new("textures/ui/loose_only.png"))
+            .unwrap();
+        assert!(matches!(opened, Opened::File(_)));
+        let mut buf = Vec::new();
+        opened.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf, b"loose");
+
+        let mut arch_opened = layers
+            .open_file(Path::new("textures/ui/archived.png"))
+            .unwrap();
+        assert!(matches!(arch_opened, Opened::Memory(_)));
+        buf.clear();
+        arch_opened.read_to_end(&mut buf).unwrap();
+        assert_eq!(buf, b"arch");
+
+        // Relative `dir` in `names_in` and `AssetFiles::read_directory_with` merges loose siblings
+        // with archived siblings instead of hiding archived entries behind a loose directory.
+        let names: Vec<String> = layers
+            .names_in(Path::new("textures/ui"))
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert_eq!(names, ["archived.png", "loose_only.png"]);
+
+        let reader = AssetFiles::new(&root);
+        let stream = bevy::tasks::futures_lite::future::block_on(
+            reader.read_directory_with(Path::new("textures/ui"), Some(&layers)),
+        )
+        .unwrap();
+        let listed: Vec<PathBuf> = bevy::tasks::futures_lite::future::block_on(
+            bevy::tasks::futures_lite::stream::StreamExt::collect(stream),
+        );
+        assert_eq!(
+            listed,
+            vec![
+                PathBuf::from("textures/ui/archived.png"),
+                PathBuf::from("textures/ui/loose_only.png"),
+            ]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }
