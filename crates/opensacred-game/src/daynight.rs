@@ -1,38 +1,14 @@
 //! Day and night (docs/re/daynight.md): the game's clock, its phases and the night's darkness.
 //!
-//! The clock starts at 08:00 and goes 24 seconds of the day a second, as the original's does
-//! (**hypothesis** for the unit of the frame's time: a day lasts an hour). By the minutes of the
-//! day, the dawn comes at 03:20, the day at 05:20, the dusk at 20:20 and the night at 22:20; the
-//! night's level is 0 by day, 255 by night, and goes between them over the two hours of the dusk
-//! and of the dawn.
-//!
-//! The original colours every point of the world by the light around it and the night's level:
-//! by night a ramp of the light's level, built from the setting `NIGHT_DARKNESS` (50), and
-//! `255 − level` added to each channel, so that the day is white. The game draws the frame first
-//! and then multiplies it by that colour (`night.wesl`, a fullscreen pass): the same for the art,
-//! which the original multiplies by its vertices' colour, if not for its blending. The effects
-//! that the original leaves untinted, the fires and the fireflies, are drawn after the pass by a
-//! camera of their own (`iso::Untinted`, #1191). Each model takes the colour at its place on the
-//! ground into its light before the clamp, as the original's fixed function does
-//! (`Night::colour_at`, `models::Anchors::colour`), and its lit pixels leave the pass by the
-//! frame's alpha (#3693).
-//!
-//! The light's level at a point is 32 and, for every light source whose radius reaches it, the
-//! radius less the distance, at most 223 each and 255 in all, in the pixels of the original's
-//! screen at zoom 1 (`0x41B510`). The sources are the static objects of the types flagged
-//! `0x20000` (the invisible `SimpleLightTiny`, `Small`, `Medium` and `Big`, of radii 220, 300, 450
-//! and 600, some miniatures, the fires), each of its type's radius (`items.pak +0x32`), and the
-//! hero, of radius 1000 − level · 700/255 between the dusk and the dawn, twice that for the Wood
-//! Elf (`0x54A7B0`). In a dungeon (`world.ron`'s `dungeon`, keyx's entries of code 4) the lights
-//! shine at any hour, the hero's of radius 200, and the colour is a grey ramp,
-//! `(blue ramp) · 0.75 + 64`, whatever the night's level. The lamps' glows (`statics`) show from
-//! the dusk to the dawn, (255, 236, 149) at an opacity of half the night's level, and in a
-//! dungeon (255, 218, 43) at 64 out of 255 (`0x62FF60`). A lit torch in the hero's hand makes its
-//! light 300 in a dungeon and half as much again by night, its items' effect of the light grows
-//! it, and each of its followers is lit as a hero of its own (#61); the effects of the world, the
-//! spells and the arts are sources of their own radii ([`Light`], #1092), each at its place in the
-//! world, that of an entity carried by another too (#2909). A ridden horse's light, its rider's,
-//! adds nothing that shows at its rider's place, which the hero's light holds (seen, #2909).
+//! [`Clock`] advances the seconds of the day ([`Phase`], [`Rates`]; docs/decisions/saves.md,
+//! "Calendar date omitted from clock and saves"), [`Dungeons`] tracks dungeon sectors, and
+//! [`Night`] drives the fullscreen lighting pass (`night.wesl`; docs/decisions/drawing.md, "Night
+//! as a pass over the frame", "Night level and hero light radius in floats", "Night darkness held
+//! at 50") with [`Light`], static [`Source`]s (docs/re/drawing.md, "The miniatures";
+//! docs/re/effects.md, "Lights"), and [`HeroLight`] (classes 5 and 7). [`make_glow`] and [`glow`]
+//! tint the lamps' glows (`statics::Glow`, `blended::Veiled`; docs/decisions/drawing.md, "Effects
+//! dimmed by the faded sprites before them"), and [`shadows`] fades static shadows by the night
+//! level. Registered by [`DayNightPlugin`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -72,13 +48,15 @@ const DUSK: f64 = 1220.0;
 const NIGHT: f64 = 1340.0;
 /// The night's level per minute of the dusk and of the dawn (255 over 120 minutes).
 const PER_MINUTE: f64 = 2.125;
-/// `NIGHT_DARKNESS` of the original's settings (`Settings.cfg`, 50), as a fraction.
+/// `NIGHT_DARKNESS` fraction held at the default 50 (docs/decisions/drawing.md, "Night darkness
+/// held at 50").
 const DARKNESS: f32 = 0.5;
 /// The light's level at a point that no light source reaches.
 const DARK: f32 = 32.0;
 /// The type flag of the light sources (`items.pak +0x00`).
 const LIGHT: u32 = 0x20000;
-/// The light sources the pass takes, the nearest the screen's centre first.
+/// The light sources the pass takes, the nearest the screen's centre first
+/// (docs/decisions/drawing.md, "Night as a pass over the frame").
 pub const LIGHTS: usize = 32;
 /// The radius that the frame's table of lights takes a source only above (`0x41B200`,
 /// `0x41B170`; docs/re/daynight.md, "The light").
@@ -168,7 +146,8 @@ pub fn phase(minutes: f64) -> Phase {
     }
 }
 
-/// The night's level at a minute of the day, 0 to 255 (`0x41C2D0`).
+/// The night's level at a minute of the day, 0 to 255 in floats (`0x41C2D0`;
+/// docs/decisions/drawing.md, "Night level and hero light radius in floats").
 pub fn level(minutes: f64) -> f64 {
     match phase(minutes) {
         Phase::Day => 0.0,
@@ -626,9 +605,9 @@ impl Dungeons {
 pub struct GlowTexture(pub String);
 
 /// Makes the glows' material (`statics::Glow`), hidden until the dusk: the texture times the
-/// colour, unlit, blended over what is drawn by its opacity, as the original blends it, over the
-/// other blended things, and dimmed by the faded sprites before it, which the original draws
-/// after it over it by their alpha (`blended::Veiled`, #3889).
+/// colour, unlit, blended over what is drawn by its opacity in [`Layer::Glows`], and dimmed by
+/// faded sprites before it (`blended::Veiled`; docs/decisions/drawing.md, "Effects dimmed by the
+/// faded sprites before them").
 pub fn make_glow(
     mut commands: Commands,
     texture: Option<Res<GlowTexture>>,
@@ -799,10 +778,11 @@ pub struct HeroLight {
 /// The lit torches' types, `TORCH_SMALL_ON` and `TORCH_LARGE_ON` (`0x1600`, `0x1601`).
 const TORCHES: [u32; 2] = [0x1600, 0x1601];
 
-/// The hero's light's radius at the night's level (`0x54A7B0`): in a dungeon 200 at any hour, 300
-/// with a lit torch among its items (`torch`, [`TORCHES`]); elsewhere 700 by day, whatever it
-/// holds, and from the dusk to the dawn 1000 − level · 700/255, doubled where `doubled`, and half
-/// as much again with a torch. The items' light then grows it ([`lit`]).
+/// The hero's light's radius at the night's level (`0x54A7B0`; docs/decisions/drawing.md, "Night
+/// level and hero light radius in floats"): in a dungeon 200 at any hour, 300 with a lit torch
+/// among its items (`torch`, [`TORCHES`]); elsewhere 700 by day, whatever it holds, and from the
+/// dusk to the dawn 1000 − level · 700/255, doubled where `doubled`, and half as much again with
+/// a torch. The items' light then grows it ([`lit`]).
 fn hero_radius(phase: Phase, level: f32, dungeon: bool, (doubled, torch): (bool, bool)) -> f32 {
     if dungeon {
         if torch { 300.0 } else { 200.0 }
@@ -883,7 +863,8 @@ fn taken(radius: f32) -> bool {
     radius > TAKEN_ABOVE
 }
 
-/// Keeps the camera's night by the clock and the light sources on screen.
+/// Keeps the camera's night pass by the clock and up to [`LIGHTS`] nearest light sources on screen
+/// (docs/decisions/drawing.md, "Night as a pass over the frame").
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -924,10 +905,8 @@ pub fn light(
     let hero = hero.iter().next();
     let dungeon = hero.is_some_and(|(_, t, _)| dungeons.holds(t.translation.x, t.translation.z));
     let radius = |doubled, torch| hero_radius(phase(minutes), level, dungeon, (doubled, torch));
-    // The hero's light, grown by its items' light, and its followers', each lit as a hero by its
-    // own items, of a type that doubles none (`0x54A7DE`: a creature of the flags `0x104` whose
-    // master is the player); the followers' items carry no values here, so their light grows
-    // by none.
+    // The hero's light, grown by its items' light ([`lit`]), and its followers' (`0x54A7DE`: a
+    // creature of the flags `0x104` whose master is the player), each using its own lit torch.
     let heroes: Vec<(Vec3, f32)> = hero
         .map(|(_, t, holding)| {
             let torch = holds_torch(sets.as_deref());

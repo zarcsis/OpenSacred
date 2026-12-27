@@ -127,9 +127,9 @@ impl MaterialExtension for Unbiased {
 }
 
 /// A blended [`StandardMaterial`] in its layer, dimmed by the faded sprites before it (`veil`,
-/// `standard.wesl`'s `VEILED`): the lamps' glows, which the original draws right after their
-/// lamps, so that a sprite drawn after a glow, a column that fades about the hero, lies over it by
-/// its alpha (#3889).
+/// `standard.wesl`'s `VEILED`; docs/decisions/drawing.md, "Effects dimmed by the faded sprites
+/// before them"): the lamps' glows, which the original draws right after their lamps, so that a
+/// sprite drawn after a glow, a column that fades about the hero, lies over it by its alpha.
 pub type Veiled = ExtendedMaterial<StandardMaterial, UnderVeil>;
 
 /// The extension of [`Veiled`]: [`Unbiased`]'s, with the veil (`veil::VEIL`) that it reads.
