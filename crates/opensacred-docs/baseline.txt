@@ -223,7 +223,6 @@ phrasing docs/re/movies.md 1
 phrasing docs/re/objects.md 12
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 11
-phrasing docs/re/weather.md 18
 phrasing docs/re/window.md 19
 header crates/opensacred-convert/src/build.rs 1
 header crates/opensacred-convert/src/ktx.rs 1
@@ -347,7 +346,6 @@ line docs/re/questbook.md 7
 line docs/re/sets.md 14
 line docs/re/traces.md 1
 line docs/re/trade.md 8
-line docs/re/weather.md 11
 line docs/re/window.md 14
 size crates/opensacred-rules/src/minds.rs 1
 size crates/opensacred-rules/src/minds/tests.rs 1
@@ -366,5 +364,4 @@ seen docs/re/questbook.md 5
 seen docs/re/sound.md 5
 seen docs/re/traces.md 1
 seen docs/re/trade.md 10
-seen docs/re/weather.md 2
 seen docs/re/window.md 3

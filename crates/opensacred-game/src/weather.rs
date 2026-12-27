@@ -29,8 +29,9 @@ use crate::{files, hero, paths};
 /// The seed of the storm's lightning's `rand()` (**estimate**: any).
 const SEED: usize = 0x5C;
 
-/// The rolls of `tables/weather_rolls.ron`, none for assets converted before it (#1072): every
-/// time is then infinite, so that no weather comes.
+/// The rolls of `tables/weather_rolls.ron`, empty when the file is absent: `Weather::roll` then
+/// returns `0`, so weather runs at its shortest durations and least intensity
+/// (docs/decisions/weather.md, "Weather times span their range").
 #[derive(Resource, Default)]
 pub struct Rolls(Vec<u8>);
 
@@ -39,7 +40,10 @@ impl Rolls {
     pub fn read(assets: &Path) -> anyhow::Result<Self> {
         let path = assets.join("tables").join(WEATHER_ROLLS);
         if !files::exists(&path) {
-            bevy::log::warn!("weather: no {}; no weather comes", path.display());
+            bevy::log::warn!(
+                "weather: no {}; weather runs at shortest durations and least intensity",
+                path.display()
+            );
             return Ok(Self::default());
         }
         let text = files::read_to_string(&path)
