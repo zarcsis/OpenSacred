@@ -1292,7 +1292,7 @@ fn rebuild(
 
 /// `L`, the bar's book button and Esc show and hide the book, with their sounds, the button with
 /// its click; the book's show hides the inventory, and the inventory's show the book; neither
-/// while the world map shows (`0x757840`).
+/// while the world map or a covering modal shows (`0x757840`, `0x7572C0`).
 #[expect(
     clippy::too_many_arguments,
     reason = "the keys, the click, the windows it hides and its sounds"
@@ -1305,9 +1305,9 @@ pub(crate) fn toggle(
     mut book: ResMut<Book>,
     mut inventory: ResMut<crate::inventory::Shown>,
     mut sounds: MessageWriter<sfx::Play>,
-    map: Res<crate::world_map::Map>,
+    (map, modals): (Res<crate::world_map::Map>, crate::inventory::Modals),
 ) {
-    if map.shown {
+    if map.shown || modals.blocks() {
         return;
     }
     let pressed = keys.take(crate::controls::Action::QuestBook);
@@ -1409,12 +1409,13 @@ fn click(
     (texts, measures): (Option<Res<Texts>>, Res<Measures>),
     mut live: Option<NonSendMut<crate::scripts::Live>>,
     mut sounds: MessageWriter<sfx::Play>,
+    modals: crate::inventory::Modals,
 ) {
     let (left, right) = (
         buttons.just_pressed(MouseButton::Left),
         buttons.just_pressed(MouseButton::Right),
     );
-    if !book.shown || !(left || right) {
+    if !book.shown || modals.blocks() || !(left || right) {
         return;
     }
     let Some(at) = screen_point(&pointer, &ui_scale, &windows) else {

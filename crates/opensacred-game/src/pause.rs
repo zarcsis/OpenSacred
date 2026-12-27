@@ -68,6 +68,15 @@ impl Halt {
     pub(crate) fn held(&self) -> bool {
         self.held
     }
+
+    /// A held script pause (`GameActive 0`) for modal-gating tests.
+    #[cfg(test)]
+    pub(crate) fn for_test_held() -> Self {
+        Self {
+            asked: None,
+            held: true,
+        }
+    }
 }
 
 /// How long the sound takes to fade out and in.

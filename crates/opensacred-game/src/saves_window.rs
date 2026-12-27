@@ -177,6 +177,22 @@ pub struct Listing {
     typed: Option<String>,
 }
 
+#[cfg(test)]
+impl Listing {
+    /// An empty saves listing resource for modal-gating tests.
+    pub(crate) fn for_test() -> Self {
+        Self {
+            mode: Mode::Save,
+            quick: None,
+            saves: Vec::new(),
+            place: 0,
+            selected: 0,
+            pattern: String::new(),
+            typed: None,
+        }
+    }
+}
+
 /// The button under the cursor, whose word is lit: apart from the [`Listing`], whose change makes
 /// the rows anew (#2668).
 #[derive(Resource, Default)]
