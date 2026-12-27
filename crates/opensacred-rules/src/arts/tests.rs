@@ -3461,6 +3461,9 @@ fn an_arts_clip_blends_in_over_its_blend_over_its_rate_at_most_a_fifth_of_a_seco
     assert!((clip_blend(0.5, 2.5) - 0.2).abs() < 1e-6);
     assert!((clip_blend(0.5, 1.54) - 0.2).abs() < 1e-6);
     assert!((clip_blend(0.15, 1.0) - 0.15).abs() < 1e-6);
+    // Effect-15 time factor (`+0x2C9`) divides the blend together with rate (`0x593320`, #6767).
+    assert!((clip_blend(0.2, 2.0 * 0.5) - 0.2).abs() < 1e-6);
+    assert!((clip_blend(0.2, 2.0 * 0.8) - 0.125).abs() < 1e-6);
     // No rate blends over the longest.
     assert!((clip_blend(0.5, 0.0) - 0.2).abs() < 1e-6);
     // Most executors give 0.5; the jumps 0.15, the Wood Elf's three 0.25, the changeling 0.25,

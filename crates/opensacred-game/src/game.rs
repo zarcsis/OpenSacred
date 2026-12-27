@@ -757,6 +757,7 @@ fn load(
     hero.floor = floor;
     hero.stance = clips.stance;
     hero.attacks = clips.attacks;
+    hero.attacks_stand_in = clips.attacks_stand_in;
     hero.bolts = clips.bolts;
     hero.arts = clips.arts;
     hero.size = opensacred_rules::minds::size(class.creature(), held_class != 0);
@@ -1044,6 +1045,7 @@ pub(crate) fn clips_of_slots(
         gait_fallbacks,
         stance,
         attacks,
+        attacks_stand_in: stand_in,
         bolts,
         arts,
         dying,

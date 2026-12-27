@@ -58,8 +58,11 @@ impl Plugin for KnockDownPlugin {
 /// (`0x54E6D0(1, 0)` on each of `0xAD3CE0`, `opensacred_rules::minds::Mind::hero_falls`).
 fn fall(
     mut commands: Commands,
-    clips: Option<Res<Clips>>,
-    speed: Res<GameSpeed>,
+    (clips, speed, factors): (
+        Option<Res<Clips>>,
+        Res<GameSpeed>,
+        Option<Res<crate::motions::Factors>>,
+    ),
     nearest: Res<crate::crowd::Nearest>,
     mut heroes: Query<(Entity, &mut Body, &mut Transform, &Downed), Added<Downed>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
@@ -77,13 +80,14 @@ fn fall(
         if toward != Vec3::ZERO {
             transform.rotation = crate::hero::facing(toward);
         }
-        if let Some((node, _)) = clips.as_deref().and_then(|clips| clips.knocked.clone())
+        if let Some((node, clip)) = clips.as_deref().and_then(|clips| clips.knocked.clone())
             && let Some(player) = clips.as_deref().and_then(|clips| clips.player)
             && let Ok((mut player, mut transitions)) = players.get_mut(player)
         {
+            let factor = factors.as_deref().map_or(1.0, |factors| factors.of(&clip));
             transitions
                 .play(&mut player, node, BLEND)
-                .set_speed(speed.0);
+                .set_speed(speed.0 * factor);
         }
         for &creature in &nearest.hostiles {
             commands
@@ -236,6 +240,10 @@ fn pushed(
     mut commands: Commands,
     clips: Option<Res<Clips>>,
     speed: Res<GameSpeed>,
+    (graphs, factors): (
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
+    ),
     nearest: Option<Res<crate::crowd::Nearest>>,
     mut heroes: Query<
         (
@@ -291,12 +299,15 @@ fn pushed(
             let riding = seat.and_then(crate::riding::Seat::ridden).is_some();
             let standing = clips.standing(nearest, holding, (riding, effects, shooed));
             if transitions.get_main_animation() != Some(standing) {
+                let factor = factors.as_deref().map_or(1.0, |factors| {
+                    factors.of_node(graphs.as_deref(), clips.graph(), standing)
+                });
                 // Unblended knock-stop exception (docs/decisions/motions.md, "Gaits' and stances'
                 // clips blended over 0.15 s").
                 transitions
                     .play(&mut player, standing, std::time::Duration::ZERO)
                     .repeat()
-                    .set_speed(speed.0);
+                    .set_speed(speed.0 * factor);
             }
         }
     }

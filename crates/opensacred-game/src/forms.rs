@@ -40,6 +40,9 @@ pub struct Clips {
     pub gait_fallbacks: [bool; 2],
     pub stance: Option<String>,
     pub attacks: Vec<(String, [f32; 2])>,
+    /// Whether `attacks` are an `0x4118B0` stand-in timed by `INVALID_MOTION` record 0 (factor
+    /// `1.0`, never the stand-in clip's own factor; `0x413610`).
+    pub attacks_stand_in: bool,
     /// The shots' clips of the bolts, the railgun's (slot 164) and the BFG's (145), with their
     /// hits' fractions (`0x4DCB80`, #1371).
     pub bolts: [Option<(String, [f32; 2])>; 2],

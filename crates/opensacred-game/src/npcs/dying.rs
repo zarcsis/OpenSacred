@@ -247,10 +247,12 @@ pub(crate) fn die(
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     catchers: Query<(&Transform, &hero::Body, &crate::effects::Effects), Without<Npc>>,
-    (speed, settings, mut dice): (
+    (speed, settings, mut dice, graphs, factors): (
         Res<hero::GameSpeed>,
         Option<Res<crate::settings::Settings>>,
         ResMut<DyingDice>,
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
     ),
 ) {
     let detail = crate::settings::detail(settings.as_deref());
@@ -353,7 +355,10 @@ pub(crate) fn die(
             let (blend, speed) = if dies.fallen {
                 (Duration::ZERO, FALLEN_SPEED)
             } else {
-                (BLEND, speed.0)
+                let factor = factors.as_deref().map_or(1.0, |factors| {
+                    factors.of_node(graphs.as_deref(), &graph.graph, node)
+                });
+                (BLEND, speed.0 * factor)
             };
             transitions.play(&mut player, node, blend).set_speed(speed);
         }

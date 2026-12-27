@@ -1393,7 +1393,7 @@ fn mounted_parry_slot_169_plays_to_completion_without_defending_early_cutoff() {
             fun: [None; 4],
             attacks: Vec::new(),
             dying: Vec::new(),
-            scripted: HashMap::from([(slot, (node, handle.clone()))]),
+            scripted: HashMap::from([(slot, (node, handle.clone(), false))]),
             layered: None,
         };
         app.world_mut()
@@ -1577,4 +1577,378 @@ fn ended_plain_and_bolt_shots_blend_standing_clip_over_shot_end_blend() {
         );
         assert!(!kept);
     }
+}
+
+#[test]
+fn dying_and_stand_in_strikes_respect_motions_factors() {
+    // `0x413610` (#6764): NPC dying clip scales by `motions::Factors`, while stand-in melee
+    // attacks (`names.stand_in`) and `BoltClip::Plays` stand-ins suppress `Factors` (`1.0`).
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+    .init_asset::<Gltf>()
+    .insert_resource(hero::GameSpeed(1.25))
+    .init_resource::<WorldTick>()
+    .init_resource::<crowd::Nearest>()
+    .init_resource::<crate::motions::Factors>()
+    .init_resource::<crate::motions::Releases>()
+    .init_resource::<DyingDice>()
+    .add_message::<fight::Hit>()
+    .add_message::<arrows::Loose>()
+    .add_message::<crate::bolts::Fire>()
+    .add_message::<crate::sfx::Blow>()
+    .add_message::<crate::sfx::Gunfire>()
+    .add_message::<crate::voices::Speak>()
+    .add_systems(Update, (dying::die, strike));
+
+    let mut anim = AnimationClip::default();
+    anim.set_duration(2.0);
+    let h_die = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim.clone());
+    let h_atk = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim);
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(h_die.id(), 1.5);
+    app.world_mut()
+        .resource_mut::<crate::motions::Factors>()
+        .insert_for_test(h_atk.id(), 2.0);
+
+    let gltf = app.world_mut().resource_mut::<Assets<Gltf>>().add(Gltf {
+        scenes: Vec::new(),
+        named_scenes: Default::default(),
+        meshes: Vec::new(),
+        named_meshes: Default::default(),
+        materials: Vec::new(),
+        named_materials: Default::default(),
+        nodes: Vec::new(),
+        named_nodes: Default::default(),
+        skins: Vec::new(),
+        named_skins: Default::default(),
+        default_scene: None,
+        animations: vec![h_atk.clone()],
+        named_animations: [("ATK_1H".into(), h_atk.clone())].into_iter().collect(),
+        source: None,
+    });
+    let mut npcs = bare_npcs();
+    npcs.slots
+        .insert("m.glb".into(), motions::Slots::of([(84, "ATK_1H")]));
+    app.insert_resource(npcs);
+
+    let spawn_with_graph = |world: &mut bevy::prelude::World, stand_in: bool| {
+        let mut graph = AnimationGraph::new();
+        let root = graph.root;
+        let idle = graph.add_clip(h_atk.clone(), 1.0, root);
+        let idle_again = graph.add_clip(h_atk.clone(), 1.0, root);
+        let die_node = graph.add_clip(h_die.clone(), 1.0, root);
+        let atk_node = graph.add_clip(h_atk.clone(), 1.0, root);
+        let graph_handle = world.resource_mut::<Assets<AnimationGraph>>().add(graph);
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, idle, Duration::ZERO).repeat();
+        let player_ent = world
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id();
+        let clips = Clips {
+            graph: graph_handle,
+            idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: None,
+            idle_again,
+            stance_again: None,
+            talk: None,
+            fun: [None; 4],
+            attacks: vec![(atk_node, h_atk.clone(), [0.5, 0.0])],
+            dying: vec![(opensacred_rules::undead::DYING_A, die_node)],
+            scripted: HashMap::new(),
+            layered: None,
+        };
+        let names = ClipNames {
+            stand_in,
+            ..ClipNames::default()
+        };
+        let npc = Npc {
+            gltf: gltf.clone(),
+            model: "m.glb".into(),
+            names,
+            graph: Some(clips),
+            player: Some(player_ent),
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            time: 1.0,
+            stilled: None,
+        };
+        (npc, player_ent, die_node, atk_node)
+    };
+
+    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    // 1. Dying NPC gets `GameSpeed * 1.5`.
+    let (die_npc, die_player, die_node, _) = spawn_with_graph(app.world_mut(), false);
+    app.world_mut().spawn((die_npc, Dies::default()));
+    // 2. Stand-in melee strike suppresses `2.0` -> `GameSpeed * 1.0`.
+    let (melee_npc, melee_player, _, melee_node) = spawn_with_graph(app.world_mut(), true);
+    app.world_mut().spawn((
+        melee_npc,
+        Strikes::at(target, 0),
+        GlobalTransform::default(),
+    ));
+    // 3. `BoltClip::Plays` stand-in (lacking slot `145` -> stand-in `84`) suppresses `2.0`.
+    let (bolt_npc, bolt_player, _, _) = spawn_with_graph(app.world_mut(), false);
+    let mut bolt_strike = Strikes::shot(target, 0, 1.0);
+    bolt_strike.bolt = Some(opensacred_rules::arts::Bolt::Bfg);
+    bolt_strike.fires = Some(opensacred_rules::arts::Bolt::Bfg);
+    let bolt_ent = app
+        .world_mut()
+        .spawn((bolt_npc, bolt_strike, GlobalTransform::default()))
+        .id();
+
+    app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+    app.update();
+
+    let die_speed = app
+        .world()
+        .get::<AnimationPlayer>(die_player)
+        .unwrap()
+        .animation(die_node)
+        .unwrap()
+        .speed();
+    assert!(
+        (die_speed - 1.25 * 1.5).abs() < 1e-4,
+        "dying speed {die_speed}"
+    );
+    let melee_speed = app
+        .world()
+        .get::<AnimationPlayer>(melee_player)
+        .unwrap()
+        .animation(melee_node)
+        .unwrap()
+        .speed();
+    assert!(
+        (melee_speed - 1.25).abs() < 1e-4,
+        "stand-in melee speed {melee_speed}"
+    );
+    let (bolt_node, ..) = app
+        .world()
+        .get::<Strikes>(bolt_ent)
+        .unwrap()
+        .playing
+        .unwrap();
+    let bolt_speed = app
+        .world()
+        .get::<AnimationPlayer>(bolt_player)
+        .unwrap()
+        .animation(bolt_node)
+        .unwrap()
+        .speed();
+    let expected_bolt = 1.25 * opensacred_rules::arts::Bolt::Bfg.rate(1.0);
+    assert!(
+        (bolt_speed - expected_bolt).abs() < 1e-4,
+        "stand-in bolt speed {bolt_speed} vs {expected_bolt}"
+    );
+}
+
+#[test]
+fn slowed_npc_includes_time_factor_in_strike_and_script_clip_blend() {
+    // `0x593320` (#6767): `clip_blend` divides by `rate * npc.time` (`+0x2C9`), so an NPC slowed
+    // to `time = 0.5` at `rate = 2.0` blends over `0.2 s` (`clip_blend(0.2, 2.0 * 0.5)`), not
+    // `0.1 s`, in both `striking::strike` and `script_clips`.
+    use bevy::asset::AssetApp;
+    use bevy::time::TimeUpdateStrategy;
+
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        50,
+    )))
+    .init_asset::<Gltf>()
+    .insert_resource(bare_npcs())
+    .insert_resource(hero::GameSpeed(1.0))
+    .init_resource::<WorldTick>()
+    .init_resource::<crowd::Nearest>()
+    .init_resource::<crate::motions::Factors>()
+    .init_resource::<crate::motions::Releases>()
+    .add_message::<ArtHit>()
+    .add_message::<fight::Hit>()
+    .add_message::<arrows::Loose>()
+    .add_message::<crate::bolts::Fire>()
+    .add_message::<crate::sfx::Blow>()
+    .add_message::<crate::sfx::Gunfire>()
+    .add_message::<crate::voices::Speak>()
+    .add_systems(Update, (strike, script_clips));
+
+    let mut anim = AnimationClip::default();
+    anim.set_duration(2.0);
+    let handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(anim);
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let [idle, idle_again, atk_node, def_node] =
+        [(); 4].map(|()| graph.add_clip(handle.clone(), 1.0, root));
+    let graph_handle = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+
+    let spawn_player = |world: &mut bevy::prelude::World| {
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, idle, Duration::ZERO).repeat();
+        world
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph_handle.clone()),
+            ))
+            .id()
+    };
+    let combat = fight::Combat(opensacred_rules::fight::Combat {
+        attack: 10.0,
+        defence: 10.0,
+        damage: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 200.0,
+        pace: 100.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+        attack_base: 10.0,
+        defence_base: 10.0,
+    });
+    let target = app.world_mut().spawn(GlobalTransform::default()).id();
+    let strike_player = spawn_player(app.world_mut());
+    let script_player = spawn_player(app.world_mut());
+    app.world_mut().spawn((
+        Npc {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: Some(Clips {
+                graph: graph_handle.clone(),
+                idle,
+                walk: None,
+                run: None,
+                fly: None,
+                stance: None,
+                idle_again,
+                stance_again: None,
+                talk: None,
+                fun: [None; 4],
+                attacks: vec![(atk_node, handle.clone(), [0.5, 0.0])],
+                dying: Vec::new(),
+                scripted: HashMap::new(),
+                layered: None,
+            }),
+            player: Some(strike_player),
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            time: 0.5,
+            stilled: None,
+        },
+        combat,
+        Strikes::at(target, 0),
+        GlobalTransform::default(),
+    ));
+    app.world_mut().spawn((
+        Npc {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: Some(Clips {
+                graph: graph_handle,
+                idle,
+                walk: None,
+                run: None,
+                fly: None,
+                stance: None,
+                idle_again,
+                stance_again: None,
+                talk: None,
+                fun: [None; 4],
+                attacks: Vec::new(),
+                dying: Vec::new(),
+                scripted: HashMap::from([(55, (def_node, handle, false))]),
+                layered: None,
+            }),
+            player: Some(script_player),
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            time: 0.5,
+            stilled: None,
+        },
+        combat,
+        ScriptClip::played(55, 1),
+    ));
+
+    // Update 1 (`dt = 0`): starts both blends over `0.2 s`.
+    app.world_mut().resource_mut::<WorldTick>().gather(0.2);
+    app.update();
+    // Updates 2 & 3 (`+0.10 s` total into `0.20 s` blend -> weight ~0.50, not ~1.0 / ~0.80).
+    app.update();
+    app.update();
+
+    let strike_weight = app
+        .world()
+        .get::<AnimationPlayer>(strike_player)
+        .unwrap()
+        .animation(atk_node)
+        .map(ActiveAnimation::weight)
+        .unwrap_or_default();
+    let script_weight = app
+        .world()
+        .get::<AnimationPlayer>(script_player)
+        .unwrap()
+        .animation(def_node)
+        .map(ActiveAnimation::weight)
+        .unwrap_or_default();
+    assert!(
+        (strike_weight - 0.50).abs() < 0.03,
+        "expected ~0.50 strike weight over 0.2 s slowed blend, got {strike_weight}"
+    );
+    assert!(
+        (script_weight - 0.50).abs() < 0.03,
+        "expected ~0.50 script weight over 0.2 s slowed blend, got {script_weight}"
+    );
 }

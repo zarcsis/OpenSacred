@@ -80,6 +80,9 @@ pub struct ArtClipName {
     pub halved: bool,
     /// The blend its executor gives the player (`opensacred_rules::arts::ArtAction`).
     pub blend: f32,
+    /// Whether this clip is an `0x4118B0` stand-in (timed by `INVALID_MOTION` record 0, factor
+    /// `1.0`).
+    pub stand_in: bool,
 }
 
 /// An art's action's clip in the hero's graph: its node and clip, none for one of its attacks'.
@@ -94,6 +97,9 @@ pub struct ArtNode {
     pub cast: bool,
     pub halved: bool,
     pub blend: f32,
+    /// Whether this clip is an `0x4118B0` stand-in (factor `1.0`, not the stand-in clip's own
+    /// factor).
+    pub stand_in: bool,
 }
 
 /// A strike's clip in the hero's graph: its node, its clip and the fractions at which it hits.
@@ -127,6 +133,9 @@ pub struct Hero {
     /// The model's attack clips for what it holds (`motions::Slots::hero_attacks`) and the
     /// fractions of each at which it hits (`attack`).
     pub attacks: Vec<(String, [f32; 2])>,
+    /// Whether [`Self::attacks`] are `0x4118B0` stand-in clips (factor `1.0`, not the stand-in
+    /// clip's own factor).
+    pub attacks_stand_in: bool,
     /// The model's shots of the bolts, the railgun's and the BFG's, and their hits' fractions
     /// (`forms::Clips::bolts`, #1371).
     pub bolts: [Option<(String, [f32; 2])>; 2],
@@ -217,6 +226,7 @@ impl Hero {
             run,
             stance: None,
             attacks: Vec::new(),
+            attacks_stand_in: false,
             bolts: [None, None],
             arts: Vec::new(),
             held: Vec::new(),
@@ -263,6 +273,7 @@ impl Hero {
         self.gait_fallbacks = form.clips.gait_fallbacks;
         self.stance.clone_from(&form.clips.stance);
         self.attacks.clone_from(&form.clips.attacks);
+        self.attacks_stand_in = form.clips.attacks_stand_in;
         self.bolts.clone_from(&form.clips.bolts);
         self.arts.clone_from(&form.clips.arts);
         self.dying.clone_from(&form.clips.dying);
@@ -765,6 +776,9 @@ pub struct Clips {
     moving: [(Handle<AnimationClip>, AnimationNodeIndex); 2],
     /// The attack clips' nodes, the clips and the fractions at which they hit.
     pub attacks: Vec<Strike>,
+    /// Whether [`Self::attacks`] are `0x4118B0` stand-in clips (factor `1.0`, not the stand-in
+    /// clip's own factor).
+    pub attacks_stand_in: bool,
     /// The bolts' shots' nodes, clips and fractions, the railgun's and the BFG's (#1371).
     pub bolts: [Option<Strike>; 2],
     /// The arts' actions' clips (`making`, #509).
@@ -793,15 +807,16 @@ pub struct Clips {
     /// hands, #4203).
     carried: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The clips of slots that the scripts' `PlayAnim`s played on the hero, added to its graph as
-    /// they come (`0x4A2550`, `0x544B6A`).
-    scripted: std::collections::HashMap<u16, (AnimationNodeIndex, Handle<AnimationClip>)>,
+    /// they come (`0x4A2550`, `0x544B6A`), with whether each came from an `0x4118B0` stand-in.
+    scripted: std::collections::HashMap<u16, (AnimationNodeIndex, Handle<AnimationClip>, bool)>,
     /// The entity of the model's animation player.
     pub player: Option<Entity>,
 }
 
 impl Clips {
-    /// The node and clip of the motion slot `slot` on the hero's model in its graph, added on
-    /// first use (`0x4A2550`, `0x544B6A`); none where the model lacks the slot.
+    /// The node, clip and stand-in flag of the motion slot `slot` on the hero's model in its
+    /// graph, added on first use (`0x4A2550`, `0x544B6A`, `0x4118B0`, `0x593320`); none where
+    /// the model lacks the slot and any fallback.
     pub(crate) fn script_clip(
         &mut self,
         slot: u16,
@@ -809,17 +824,19 @@ impl Clips {
         gltf: &Handle<Gltf>,
         data: &crate::npcs::Npcs,
         (gltfs, graphs): (&Assets<Gltf>, &mut Assets<AnimationGraph>),
-    ) -> Option<(AnimationNodeIndex, Handle<AnimationClip>)> {
+    ) -> Option<(AnimationNodeIndex, Handle<AnimationClip>, bool)> {
         if let Some(scripted) = self.scripted.get(&slot) {
             return Some(scripted.clone());
         }
-        // Not followed (#6766): 0x4118B0 substitutes 89/84/79 (timed by record 0) for lacking
-        // slots 79..=153, and 0x593320 falls back from lacking 174 to 173.
-        let name = data.slot_name(model, slot)?;
+        let (name, stand_in) = data.resolve_slot(model, slot)?;
         let handle = gltfs.get(gltf)?.named_animations.get(name)?.clone();
         let mut graph_asset = graphs.get_mut(&self.graph)?;
         let root = graph_asset.root;
-        let added = (graph_asset.add_clip(handle.clone(), 1.0, root), handle);
+        let added = (
+            graph_asset.add_clip(handle.clone(), 1.0, root),
+            handle,
+            stand_in,
+        );
         self.scripted.insert(slot, added.clone());
         Some(added)
     }
@@ -835,6 +852,7 @@ impl Clips {
             stance: None,
             moving: [(Handle::default(), node(1)), (Handle::default(), node(2))],
             attacks: Vec::new(),
+            attacks_stand_in: false,
             bolts: [None, None],
             arts: Vec::new(),
             dying: Vec::new(),
@@ -907,6 +925,11 @@ impl Clips {
     /// Its graph, which a new model or new clips make anew ([`spawn`]).
     pub fn graph_id(&self) -> AssetId<AnimationGraph> {
         self.graph.id()
+    }
+
+    /// Its animation graph handle, for looking up a node's clip in [`crate::motions::Factors`].
+    pub(crate) fn graph(&self) -> &Handle<AnimationGraph> {
+        &self.graph
     }
 
     /// The node of `clip` among the clips that an art plays ([`Self::played`]), none where it
@@ -1267,6 +1290,7 @@ pub fn spawn(
                 cast: art.cast,
                 halved: art.halved,
                 blend: art.blend,
+                stand_in: art.stand_in,
             })
             .collect();
         commands.insert_resource(Clips {
@@ -1279,6 +1303,7 @@ pub fn spawn(
                 .zip(&nodes[3 + stances..])
                 .map(|((clip, fractions), &node)| (node, clip, fractions))
                 .collect(),
+            attacks_stand_in: hero.attacks_stand_in,
             dying: dying_slots
                 .into_iter()
                 .zip(
@@ -1414,6 +1439,10 @@ pub fn facing(direction: Vec3) -> Quat {
 
 /// Starts the idle clip on the model's animation player when the scene creates it; the players
 /// of other models (the NPCs') are not the hero's.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources as arguments"
+)]
 pub fn animate(
     mut commands: Commands,
     clips: Option<ResMut<Clips>>,
@@ -1421,11 +1450,18 @@ pub fn animate(
     parents: Query<&ChildOf>,
     bodies: Query<(), With<Body>>,
     mut ready: ResMut<Ready>,
-    speed: Res<GameSpeed>,
+    (speed, graphs, factors): (
+        Res<GameSpeed>,
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
+    ),
 ) {
     let Some(mut clips) = clips else {
         return;
     };
+    let factor = factors.as_deref().map_or(1.0, |factors| {
+        factors.of_node(graphs.as_deref(), clips.graph(), clips.idle)
+    });
     for (entity, mut player) in &mut players {
         if !parents
             .iter_ancestors(entity)
@@ -1437,7 +1473,7 @@ pub fn animate(
         transitions
             .play(&mut player, clips.idle, Duration::ZERO)
             .repeat()
-            .set_speed(speed.0);
+            .set_speed(speed.0 * factor);
         commands
             .entity(entity)
             .insert((AnimationGraphHandle(clips.graph.clone()), transitions));
@@ -2777,7 +2813,12 @@ impl Fallen {
 pub fn fall(
     mut commands: Commands,
     time: Res<Time>,
-    (hero, clips): (Res<Hero>, Option<Res<Clips>>),
+    (hero, clips, graphs, factors): (
+        Res<Hero>,
+        Option<Res<Clips>>,
+        Option<Res<Assets<AnimationGraph>>>,
+        Option<Res<crate::motions::Factors>>,
+    ),
     (speed, mut pack, home, difficulty): (
         Res<GameSpeed>,
         Option<ResMut<crate::pickup::Pack>>,
@@ -2805,6 +2846,11 @@ pub fn fall(
 ) {
     let Some(clips) = clips else {
         return;
+    };
+    let clip_factor = |node| {
+        factors.as_deref().map_or(1.0, |factors| {
+            factors.of_node(graphs.as_deref(), clips.graph(), node)
+        })
     };
     for (entity, mut transform, mut body, mut dies, fallen, (health, downed, seat)) in &mut bodies {
         let player = clips.player.and_then(|player| players.get_mut(player).ok());
@@ -2852,7 +2898,7 @@ pub fn fall(
                 info!("hero: the hero dies by its slot {slot}");
                 transitions
                     .play(&mut player, node, BLEND)
-                    .set_speed(speed.0);
+                    .set_speed(speed.0 * clip_factor(node));
             }
             info!("hero: the hero falls");
             continue;
@@ -2925,7 +2971,7 @@ pub fn fall(
             transitions
                 .play(&mut player, clips.idle, BLEND)
                 .repeat()
-                .set_speed(speed.0);
+                .set_speed(speed.0 * clip_factor(clips.idle));
         }
         body.moving = None;
         info!("hero: the hero rises again");

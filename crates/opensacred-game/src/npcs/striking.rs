@@ -244,8 +244,9 @@ pub(super) const LACKING: &str = motions::LACKING;
 /// models' clip getter `0x4118B0`; docs/re/motions.md, "Where the model lacks the slot"; #3303).
 pub(super) enum BoltClip {
     /// The clip of its slot, at the fractions of its name, or, where the model lacks the slot, of
-    /// its first stand-in that the model has (`minds::stand_ins`), at the fractions of [`LACKING`].
-    Plays(AnimationNodeIndex, Handle<AnimationClip>, [f32; 2]),
+    /// its first stand-in that the model has (`0x4118B0`, `minds::stand_ins`), at the fractions of
+    /// [`LACKING`], together with whether it is a stand-in (factor `1.0`).
+    Plays(AnimationNodeIndex, Handle<AnimationClip>, [f32; 2], bool),
     /// None, the slot lacking without a stand-in (the railgun's 164): the clip in play goes on.
     Kept,
 }
@@ -263,21 +264,20 @@ pub(super) fn bolt_clip(
             .copied()
             .unwrap_or_default()
     };
-    if let Some((node, clip)) = slot_clip(npc, bolt.slot(), data, (gltfs, &mut *graphs)) {
-        let own = data
-            .slots
+    let Some((node, clip, stand_in)) = slot_clip(npc, bolt.slot(), data, (gltfs, &mut *graphs))
+    else {
+        return BoltClip::Kept;
+    };
+    let hits = if stand_in {
+        fractions(LACKING)
+    } else {
+        data.slots
             .get(&npc.model)
             .and_then(|slots| slots.slot(bolt.slot()))
             .map(fractions)
-            .unwrap_or_default();
-        return BoltClip::Plays(node, clip, own);
-    }
-    for &slot in minds::stand_ins(bolt.slot()) {
-        if let Some((node, clip)) = slot_clip(npc, slot, data, (gltfs, &mut *graphs)) {
-            return BoltClip::Plays(node, clip, fractions(LACKING));
-        }
-    }
-    BoltClip::Kept
+            .unwrap_or_default()
+    };
+    BoltClip::Plays(node, clip, hits, stand_in)
 }
 
 /// Holds each medium spider in its shot (`creature_casts::ShotHeld`, #3697): at each world tick,
@@ -375,9 +375,19 @@ pub(super) fn paced(
         if let Some(active) = player.animation_mut(main)
             && minds::search_paces(active.elapsed())
         {
-            let factor = factors.as_deref().map_or(1.0, |factors| {
-                factors.of_node(graphs.as_deref(), &graph.graph, main)
-            });
+            let stand_in_clip = (npc.names.stand_in
+                && graph.attacks.iter().any(|&(node, ..)| node == main))
+                || graph
+                    .scripted
+                    .values()
+                    .any(|&(node, _, stand_in)| stand_in && node == main);
+            let factor = if stand_in_clip {
+                1.0
+            } else {
+                factors.as_deref().map_or(1.0, |factors| {
+                    factors.of_node(graphs.as_deref(), &graph.graph, main)
+                })
+            };
             bevy::log::debug!("npcs: {entity}'s search sets its clip in play to its pace's rate");
             active.set_speed(speed.0 * npc.pace * factor);
         }
@@ -587,6 +597,7 @@ pub(super) fn strike(
                             .get_main_animation()
                             .and_then(|main| graph.again(main))
                         {
+                            let factor = factors.of_node(Some(&*graphs), &graph.graph, again);
                             transitions
                                 .play(
                                     &mut player,
@@ -594,16 +605,21 @@ pub(super) fn strike(
                                     Duration::from_secs_f32(minds::SHOT_END_BLEND),
                                 )
                                 .repeat()
-                                .set_speed(speed.0);
+                                .set_speed(speed.0 * factor);
                         }
                     }
                 }
                 continue;
             }
             let index = usize::try_from(strikes.choice).unwrap_or(0) % graph.attacks.len();
-            let (node, clip, fractions) = match bolt_clip {
-                Some(BoltClip::Plays(node, clip, fractions)) => (node, clip, fractions),
-                _ => graph.attacks[index].clone(),
+            let (node, clip, fractions, stand_in) = match bolt_clip {
+                Some(BoltClip::Plays(node, clip, fractions, stand_in)) => {
+                    (node, clip, fractions, stand_in)
+                }
+                _ => {
+                    let (node, clip, fractions) = graph.attacks[index].clone();
+                    (node, clip, fractions, npc.names.stand_in)
+                }
             };
             let length = clips.get(&clip).map_or(1.0, AnimationClip::duration);
             // At its attack speed (`0x4E4CF0`), a shot's times its chain (`0x4DCB80`).
@@ -619,23 +635,21 @@ pub(super) fn strike(
             });
             let rate = clip_rate(attack, chain, share, strikes.bolt);
             // Times its motion's own factor, the bows' and the crossbows' of some types
-            // (`0x413610`, #3567).
-            let factor = factors.of(&clip);
+            // (`0x413610`, #3567); `1.0` for an `0x4118B0` stand-in (`INVALID_MOTION` record 0).
+            let factor = if stand_in { 1.0 } else { factors.of(&clip) };
             if factor != 1.0 {
                 bevy::log::debug!("npcs: {entity}'s strike takes its motion's own factor {factor}");
             }
-            // Blended in over its blend over its rate, its motion's own factor not in it, at most
-            // 0.2 s (`0x593320`): a shot's, a gun's none as no creature takes the stance's bit;
-            // a strike's, the first of its attack's or a chained one's.
+            // Blended in over its blend over `rate * npc.time`, its motion's own factor not in it,
+            // at most 0.2 s (`0x593320`): a shot's, a gun's none as no creature takes the stance's
+            // bit; a strike's, the first of its attack's or a chained one's.
             let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
             let wanted = if strikes.shot.is_some() {
                 opensacred_rules::minds::shot_blend(strikes.bolt, gun, false)
             } else {
                 opensacred_rules::minds::strike_blend(strikes.opens)
             };
-            // Not followed (#6767): 0x593320 divides blend by rate * +0x2C9 (npc.time) before
-            // capping at 0.2 s; callers omit npc.time.
-            let blend = opensacred_rules::arts::clip_blend(wanted, rate);
+            let blend = opensacred_rules::arts::clip_blend(wanted, rate * npc.time);
             // Outgoing clip keeps its own speed during the fade (docs/decisions/motions.md,
             // "Outgoing clip keeps its speed during a blend").
             transitions

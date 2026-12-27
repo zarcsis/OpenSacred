@@ -374,6 +374,28 @@ impl Slots {
         self.0.get(&slot).map(String::as_str)
     }
 
+    /// Resolves `slot` as `0x593320` and `0x4118B0` do (docs/re/motions.md, "Where the model
+    /// lacks the slot"): exact slot first, then `174 -> 173` (non-stand-in), then `0x4118B0`
+    /// stand-ins (`89`, `84`, `79`) for lacking slots `79..=153` (`stand_in == true`, timed by
+    /// [`LACKING`] record 0 with factor `1.0`).
+    pub fn resolve_slot(&self, slot: u16) -> Option<(&str, bool)> {
+        if let Some(name) = self.slot(slot) {
+            return Some((name, false));
+        }
+        if slot == opensacred_rules::undead::DYING_B
+            && let Some(name) = self.slot(opensacred_rules::undead::DYING_A)
+        {
+            return Some((name, false));
+        }
+        if let Some(name) = opensacred_rules::minds::stand_ins(slot)
+            .iter()
+            .find_map(|&other| self.slot(other))
+        {
+            return Some((name, true));
+        }
+        None
+    }
+
     /// The rider's strike from the saddle with a weapon of `class` (`0x5467A0`'s action 4 on
     /// horseback, #2302): a crossbow's (the classes 12 and 14) 234; a bow's (7 and 13) 195, else
     /// 196; another's 194, else 193; none where the model has none.
@@ -909,5 +931,21 @@ mod tests {
         assert_eq!(Slots::default().clip(Action::Stand, 0), None);
         assert!(Slots::parse(b"{}").unwrap().0.is_empty());
         assert!(Slots::parse(b"not json").is_err());
+    }
+
+    #[test]
+    fn resolve_slot_applies_174_to_173_and_stand_ins_for_79_to_153() {
+        // `0x593320` (`174 -> 173`) and `0x4118B0` (`79..=153 -> 89/84/79`, #6766).
+        let slots = Slots::of([(79, "BH"), (84, "1H"), (173, "DIE_A")]);
+        assert_eq!(slots.resolve_slot(84), Some(("1H", false)));
+        assert_eq!(slots.resolve_slot(174), Some(("DIE_A", false)));
+        assert_eq!(slots.resolve_slot(104), Some(("1H", true)));
+        assert_eq!(slots.resolve_slot(145), Some(("1H", true)));
+        assert_eq!(slots.resolve_slot(54), None);
+        assert_eq!(slots.resolve_slot(172), None);
+        assert_eq!(slots.resolve_slot(154), None);
+
+        let with_89 = Slots::of([(79, "BH"), (84, "1H"), (89, "2H")]);
+        assert_eq!(with_89.resolve_slot(104), Some(("2H", true)));
     }
 }

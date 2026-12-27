@@ -711,6 +711,7 @@ fn the_dwarfs_guns_play_at_his_casts_rate() {
         cast: name.cast,
         halved: name.halved,
         blend: name.blend,
+        stand_in: name.stand_in,
     };
     for style in [Style::Flamer, Style::Mortar, Style::Cannon] {
         let gun = node(guns.iter().find(|clip| clip.style == style).unwrap());
@@ -2176,6 +2177,7 @@ fn a_rundum_strikes_about_its_bone_from_its_first_tick_past_its_clips_blend() {
             cast: false,
             halved: false,
             blend: 0.2,
+            stand_in: false,
         });
         let target = stage.creature(Vec3::X * 500.0, true, 40);
         stage.app.world_mut().entity_mut(stage.hero).insert(Making {
@@ -2332,6 +2334,7 @@ fn backbreaker_skips_stun_and_hold_without_neck_and_throws_a_dead_held_target() 
             cast: false,
             halved: false,
             blend: 0.2,
+            stand_in: false,
         });
     };
 
@@ -4730,6 +4733,7 @@ fn awakening_and_dash_step_around_single_closed_cell_via_straight() {
             cast: false,
             halved: false,
             blend: 0.0,
+            stand_in: false,
         });
         stage.app.insert_resource(clips);
         stage
@@ -4790,6 +4794,7 @@ fn awakening_and_dash_step_around_single_closed_cell_via_straight() {
             cast: false,
             halved: false,
             blend: 0.0,
+            stand_in: false,
         });
         stage.app.insert_resource(clips);
         stage
@@ -5050,6 +5055,7 @@ fn art_clip_attack_picks_first_clip_four_times_in_five() {
             cast: false,
             halved: false,
             blend: 0.15,
+            stand_in: false,
         }];
     }
     let foe = stage.creature(Vec3::X * 50.0, true, 100);
@@ -5081,4 +5087,78 @@ fn art_clip_attack_picks_first_clip_four_times_in_five() {
         (140..=180).contains(&first),
         "expected ~80% first slot (140..=180), got {first}/200 (second={second})"
     );
+}
+
+#[test]
+fn choosing_clips_uses_stand_in_with_lacking_points_and_order_suppresses_stand_in_factors() {
+    // `0x4118B0` (#6766, #6764): lacking art slots in `79..=153` resolve stand-ins (`89`, `84`,
+    // `79`) timed by `INVALID_MOTION` record 0 with `stand_in == true`, and `making::order`
+    // suppresses `motions::Factors` on both stand-in art clips and stand-in `ArtClip::Attack`.
+    let slots = Slots::of([(84, "ATK_1H")]);
+    let points = HashMap::from([
+        ("ATK_1H".to_owned(), vec![0.7]),
+        (crate::motions::LACKING.to_owned(), vec![0.25]),
+    ]);
+    let chosen = super::clips(8, 13, Some(&slots), &points);
+    let mortar = chosen
+        .iter()
+        .find(|clip| clip.style == Style::Mortar)
+        .expect("Dwarf mortar action");
+    assert_eq!(mortar.clip.as_deref(), Some("ATK_1H"));
+    assert!(mortar.stand_in);
+    assert_eq!(mortar.points, vec![0.25]);
+
+    // Check `making::order` factor suppression for stand-in `ArtClip::Attack` (`attacks_stand_in`)
+    // vs non-stand-in.
+    let run_speed = |attacks_stand_in: bool| {
+        let record = weapon_art(1001, [10.0, 5.0], [0.0; 2], ([0, 0], [0, 0]));
+        let mut stage = Stage::new(1, record);
+        let node = AnimationNodeIndex::new(20);
+        let clip = stage
+            .app
+            .world_mut()
+            .resource_mut::<Assets<AnimationClip>>()
+            .add(AnimationClip::default());
+        stage
+            .app
+            .world_mut()
+            .resource_mut::<crate::motions::Factors>()
+            .insert_for_test(clip.id(), 1.5);
+        {
+            let mut clips = stage.app.world_mut().resource_mut::<Clips>();
+            clips.attacks = vec![(node, clip, [0.4, 0.0])];
+            clips.attacks_stand_in = attacks_stand_in;
+            clips.arts = vec![crate::hero::ArtNode {
+                style: Style::Hardhit,
+                node: None,
+                clip: None,
+                points: Vec::new(),
+                rate: 1.0,
+                fixed: true,
+                cast: false,
+                halved: false,
+                blend: 0.15,
+                stand_in: false,
+            }];
+        }
+        let foe = stage.creature(Vec3::X * 50.0, true, 100);
+        stage.app.world_mut().entity_mut(stage.hero).insert(Making {
+            art: 1001,
+            target: foe,
+            point: Some(Vec3::X * 50.0),
+            level: Some(1),
+        });
+        stage.app.world_mut().resource_mut::<WorldTick>().seconds = Some(0.1);
+        stage.app.update();
+        stage
+            .app
+            .world()
+            .get::<AnimationPlayer>(stage.player)
+            .unwrap()
+            .animation(node)
+            .unwrap()
+            .speed()
+    };
+    assert!((run_speed(true) - 1.0).abs() < 1e-4);
+    assert!((run_speed(false) - 1.5).abs() < 1e-4);
 }

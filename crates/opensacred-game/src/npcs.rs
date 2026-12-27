@@ -1123,9 +1123,10 @@ impl Plugin for NpcsPlugin {
 }
 
 impl Npcs {
-    /// The clip name of motion slot `slot` on `model`, none where the model lacks the slot.
-    pub(crate) fn slot_name(&self, model: &str, slot: u16) -> Option<&str> {
-        self.slots.get(model)?.slot(slot)
+    /// Resolves motion slot `slot` on `model` (`motions::Slots::resolve_slot`), returning its clip
+    /// name and whether it is an `0x4118B0` stand-in (timed by `LACKING` record 0, factor `1.0`).
+    pub(crate) fn resolve_slot(&self, model: &str, slot: u16) -> Option<(&str, bool)> {
+        self.slots.get(model)?.resolve_slot(slot)
     }
 }
 

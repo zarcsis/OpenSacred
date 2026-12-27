@@ -551,6 +551,8 @@ pub(super) fn advance<'a>(
         speed,
         rules,
         animations,
+        factors,
+        graphs,
         leaps,
         heights,
         nearest,
@@ -617,10 +619,11 @@ pub(super) fn advance<'a>(
     } else if playing.graph != clips.graph_id() && playing.stance.is_some() {
         // The hero's clips made anew while its stance blends in: the new graph's stance at
         // once.
+        let factor = factors.of_node(Some(&**graphs), clips.graph(), standing);
         transitions
             .play(player, standing, Duration::ZERO)
             .repeat()
-            .set_speed(speed.0);
+            .set_speed(speed.0 * factor);
         playing.graph = clips.graph_id();
     } else if playing.graph != clips.graph_id() {
         // The hero's clips made anew under it, its model kept, as the BFG comes into the
@@ -670,10 +673,11 @@ pub(super) fn advance<'a>(
                 fight::attack_speed(combat, frenzy, (arts.kind, effects, Some(&*rules)));
             let blend = arts::stance_blend(arts.kind, playing.style, quickened);
             if playing.stance.is_none() && arts::stance_starts(left, blend) {
+                let factor = factors.of_node(Some(&**graphs), clips.graph(), standing);
                 transitions
                     .play(player, standing, Duration::from_secs_f32(blend))
                     .repeat()
-                    .set_speed(speed.0);
+                    .set_speed(speed.0 * factor);
                 playing.stance = Some(0);
             }
             seek / playing.length
