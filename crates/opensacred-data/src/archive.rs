@@ -393,9 +393,9 @@ impl Writer {
         Ok(())
     }
 
-    /// Writes the central directory and closes the archive: an archive of 65,535 entries or more
-    /// counts them in ZIP64's end record and its locator before the end record, which holds the
-    /// count 65,535.
+    /// Writes the central directory, flushes and syncs the file to disk, and closes the archive:
+    /// an archive of 65,535 entries or more counts them in ZIP64's end record and its locator
+    /// before the end record, which holds the count 65,535.
     pub fn finish(mut self) -> io::Result<()> {
         let size = u32_of(u64::try_from(self.central.len()).map_err(|_| too_large())?)?;
         let offset = u32_of(self.offset)?;
@@ -430,7 +430,8 @@ impl Writer {
         self.file.write_all(&size.to_le_bytes())?;
         self.file.write_all(&offset.to_le_bytes())?;
         self.file.write_all(&[0, 0])?;
-        self.file.flush()
+        self.file.flush()?;
+        self.file.get_ref().sync_all()
     }
 }
 

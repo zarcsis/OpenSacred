@@ -449,14 +449,10 @@ impl SettingsFile {
                 }
             }
         }
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| anyhow!("creating {}: {e}", dir.display()))?;
-        }
-        // Written beside and renamed, so that a crash leaves the old file or the new one.
-        let temporary = path.with_extension("toml.new");
-        fs::write(&temporary, self.document.to_string())
-            .map_err(|e| anyhow!("writing {}: {e}", temporary.display()))?;
-        fs::rename(&temporary, path).map_err(|e| anyhow!("writing {}: {e}", path.display()))
+        // Written to a unique sibling, synced to disk, and renamed, so a crash leaves the old
+        // file or the new one whole.
+        crate::files::write_atomic(path, self.document.to_string().as_bytes())
+            .map_err(|e| anyhow!("writing {}: {e}", path.display()))
     }
 }
 

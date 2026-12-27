@@ -1198,12 +1198,11 @@ impl Controls {
     }
 }
 
-/// Writes `text` to `path`, its directory made.
+/// Writes `text` to `path` durably and atomically ([`crate::files::write_atomic`]), creating its
+/// parent directory if needed.
 fn write(path: &Path, text: &str) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| anyhow!("creating {}: {e}", dir.display()))?;
-    }
-    fs::write(path, text).map_err(|e| anyhow!("writing {}: {e}", path.display()))
+    crate::files::write_atomic(path, text.as_bytes())
+        .map_err(|e| anyhow!("writing {}: {e}", path.display()))
 }
 
 /// What was wrong with the file, logged once the log is up.

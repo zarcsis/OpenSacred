@@ -787,15 +787,15 @@ pub(crate) fn part_of<T: DeserializeOwned>(archive: &Archive, name: &str) -> Res
 }
 
 /// Writes the ZIP of `entries` at `path` (#4095), each a name and its bytes, deflated but a PNG:
-/// into a file beside it first, renamed over it once whole, so that a write that fails leaves
-/// what `path` held as it was.
+/// into a unique sibling file synced to disk (`Writer::finish`) and renamed over `path` once
+/// whole, so that a write that fails or crashes leaves what `path` held as it was.
 pub(crate) fn write_parts(path: &Path, entries: &[(&str, &[u8])]) -> Result<()> {
-    if let Some(dir) = path.parent() {
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
         fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
     }
-    let mut partial = path.as_os_str().to_owned();
-    partial.push(".partial");
-    let partial = PathBuf::from(partial);
+    let partial = crate::files::partial_path(path);
     let zip = || -> std::io::Result<()> {
         let mut writer = Writer::create(&partial)?;
         for (name, data) in entries {
@@ -806,8 +806,8 @@ pub(crate) fn write_parts(path: &Path, entries: &[(&str, &[u8])]) -> Result<()> 
     };
     let written = zip();
     if written.is_err() {
-        // What was written of the file beside it goes; where that fails too, the next
-        // save's write takes the file over.
+        // What was written of the file beside it goes; where that fails too, the next save's
+        // write uses its own unique sibling path.
         fs::remove_file(&partial).ok();
     }
     written.with_context(|| format!("writing {}", path.display()))
