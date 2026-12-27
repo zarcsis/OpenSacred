@@ -1563,8 +1563,7 @@ pub(crate) fn spawn_live_tip_right_in(
 #[derive(Component)]
 struct TipLeft(Vec2);
 
-/// A tooltip beside the cursor (a horse's description, `0x611E70`, #2936): the middle of its
-/// window's left side, kept 16 pixels within the screen.
+/// A tooltip anchored by the middle of its left side, kept 16 pixels within the screen.
 #[derive(Component)]
 struct TipBeside(Vec2);
 

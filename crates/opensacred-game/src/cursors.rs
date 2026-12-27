@@ -1,24 +1,24 @@
-//! The cursor's looks over the world (#1147; docs/re/cursor.md): at each frame of a game, what
-//! lies under the cursor as a left click takes it (`attack`, `talk`, `pickup`, `doors`) chooses
-//! the original's picture, as `cEngine::updateWorldCursor` (`0x611E70`) does: over a living foe
-//! the sword, the bow with a bow or a crossbow in a hand, the pistol with a gun (`MOUSE_ATTACK`,
+//! The cursor's looks over the world (docs/re/cursor.md): at each frame of a game, what lies under
+//! the cursor (`under_cursor`, `attack`, `talk`, `pickup`, `doors`, `stargates::Gate`) chooses the
+//! original's picture, as `cEngine::updateWorldCursor` (`0x611E70`) does: over a living foe the
+//! sword, the bow with a bow or a crossbow in a hand, or the pistol with a gun (`MOUSE_ATTACK`,
 //! `MOUSE_ATTACKA`, `MOUSE_GUN`); over another creature a trader's sign by its trades, else the
 //! speech bubble where it has a dialogue (`MOUSE_TRADER`, `MOUSE_COMBO`, `MOUSE_BLACKSMITH`,
 //! `MOUSE_HORSETRADER`, `MOUSE_DIALOG04`); the hand over an item, lying on the ground or still in
-//! flight (#1647), over a door, over a container that opens (#1380) and over a hidden stash or a
-//! mouse event of the scripts (#1518, `stashes`; `mouse_action`), and over the teleports, the
-//! stairs and the cells before them that `bin/treppe.bin` sends a click on to them (`0x616AD0`,
-//! `0xAB4498`, #2508); else, over the interface and outside a game, the arrow (`MOUSE_MAIN`); and
-//! the pin while the world map's pin's mode holds (`MOUSE_PUSHPIN`, #1569), else at its screen's
-//! edges their arrows (`MOUSE_DIRN` …, #2933). `hud` puts the picture on the window. Beside the hand over an item, the item's name, and over a stash its text.
-//! The same choice tells the foe under the cursor, whose panel shows ([`Foe`], #1459), what the
-//! hover highlights ([`Highlit`], #1460) and whether the cursor glows, the right button's art
-//! ready for what lies under it ([`Glow`], #1461).
+//! flight, over a door, an active stargate, a container that opens, a hidden stash or mouse event
+//! (`stashes::cell_at_zero`, `stashes::find_unboxed`; text-only events keep `Look::Arrow` while
+//! showing [`Named`]), and over teleports, stairs and `bin/treppe.bin` cells (`0x616AD0`,
+//! `0xAB4498`); else, over the interface and outside a game, the arrow (`MOUSE_MAIN`); and the pin
+//! while the world map's pin mode holds (`MOUSE_PUSHPIN`), else edge arrows at its screen edges
+//! (`MOUSE_DIRN` …). `hud` puts the picture on the window. Beside the hand over an item, the item's
+//! name, and over a stash its text.
+//! The same choice tells the foe under the cursor ([`Foe`]), what the hover highlights
+//! ([`Highlit`]) and whether the cursor glows ([`Glow`]).
 //!
 //! Over a horse that is no foe, its owner's and the riding's look and its description beside the
-//! cursor (#2936, [`horse_look`]).
+//! cursor ([`horse_look`]).
 //!
-//! An item's name is never red: no code sets the bit `0x20` of an item's `+0x14` (#2937).
+//! An item's name is never red: no code sets the bit `0x20` of an item's `+0x14`.
 
 use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
@@ -224,9 +224,7 @@ fn horse_look(owner: crate::riding::Owner, may: bool, rides: bool, shift: bool) 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Described(pub Option<Entity>);
 
-/// The description's left side's middle from the cursor, in the original's pixels (`0x611E70`:
-/// the point 32 above the cursor; **measured**: the panel's left 24 right of it, as the items'
-/// names beside the cursor).
+/// Current horse-description anchor offset from the cursor, in the original's pixels.
 const DESCRIBED_AT: Vec2 = Vec2::new(24.0, -32.0);
 
 /// The description of the horse under the cursor, beside it (`0x55C9F0`, the style `0x20B`),
@@ -277,23 +275,23 @@ fn describe_horse(
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown(pub Look);
 
-/// The living foe under the cursor, nearest its line of sight, whose panel the interface shows
-/// (`foe_panel`, #1459).
+/// The living foe under the cursor picked by `under_cursor`, whose panel the interface shows
+/// (`foe_panel`).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Foe(pub Option<Entity>);
 
-/// What lies under the cursor that the original highlights, a foe or a container under the hand
-/// (`+0x14` bit `0x20000000`; `hover`, #1460).
+/// The entity currently pulsed by `hover` (`+0x14` bit `0x20000000`; docs/re/cursor.md,
+/// "The point, the size, the tint and the buttons"): currently a hovered foe or container.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Highlit(pub Option<Entity>);
 
-/// Whether the cursor glows (`hud`, #1461): the right button's selected art may be made now and
+/// Whether the cursor glows (`hud`): the right button's selected art may be made now and
 /// admits what lies under the cursor, nothing on the cursor (`0x612DE3`: `0x580DF0`, `0x51D840`).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Glow(pub bool);
 
-/// What lies under the cursor that an art's launch asks for ([`admits`]): a foe, the hero
-/// himself nearer the cursor's line than a foe, and a dead creature, as the right button picks
+/// What lies under the cursor (`under_cursor`) that an art's launch asks for ([`admits`]): a foe,
+/// the hero, a follower, another living creature, or a dead creature, as the right button picks
 /// them (`making::aim`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Under {
@@ -424,12 +422,12 @@ fn creature_look(trades: u32, dialogue: bool) -> Option<Look> {
 }
 
 /// The cursor's look at each frame: the arrow outside a game, while a dialogue's window shows and
-/// over the interface; else by what the cursor picks, as a click takes it (`under_cursor`,
-/// `0x626C50`): a living foe its weapons' look, a creature of a dialogue or a trader its own, an
-/// item, lying or in flight, a door, a container that opens and an event of a box the hand; with
-/// nothing picked, a hidden stash without a box near the cursor's line of sight the hand, then
-/// the teleport or the stairs of the cell a click sends the hero to (`pick`); the pin whatever
-/// lies there while the world map's pin's mode holds.
+/// over the interface; else by what `under_cursor` picks (`0x626C50`): a living foe its weapons'
+/// look, a horse its riding/owner look, another creature its trader or dialogue look, an item, a
+/// door, an active stargate (`stargates::Gate`), a container that opens, or a mouse event/hidden
+/// stash (`stashes::cell_at_zero` / `stashes::find_unboxed`; text-only events return
+/// `Look::Arrow` while keeping [`Named`]), then the teleport or stairs of the cell a click sends
+/// the hero to (`pick`); the pin or edge arrow while the world map's pin mode or edges hold.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -548,6 +546,8 @@ fn choose(
                 let (_, _, mind, health, talk, trades) = creatures.get(entity).ok()?;
                 (health.current > 0).then_some((entity, mind, talk, trades))
             });
+            // Not followed (#6945): in a network game (0x182EBEC), Shift over another peaceful
+            // player's hero (+0x200 bit 0x40, 0x548FB0) sets hover highlight alone (0x611E70).
             foe_under = creature
                 .filter(|(_, mind, talk, _)| talk.is_none() && mind.hostile())
                 .map(|(entity, ..)| entity);
@@ -695,8 +695,6 @@ fn choose(
             let art = opensacred_rules::arts::right_button(art, arts.kind, |key| {
                 effects.is_some_and(|effects| effects.holds_any(&[key]))
             });
-            // The mortar's point, the foe's place, else the ground's under the cursor at the
-            // hero's height, on the hero's floor and reached where it must be (`0x51D840`).
             let launch = crate::making::launch(arts, art);
             let mortar =
                 opensacred_rules::arts::style(art) == Some(opensacred_rules::arts::Style::Mortar);

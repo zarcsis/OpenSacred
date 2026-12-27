@@ -163,6 +163,7 @@ fn shows(
         (Option<&ScriptName>, Option<&Called>),
     )>,
 ) -> Option<(Shows, f32)> {
+    // Not followed (#6946): suppress the foe panel while cUI_NetworkInfo (+0xC8) shows (0x75C310).
     if inventory || settings.is_some_and(|settings| !settings.interface.enemy_info) {
         return None;
     }

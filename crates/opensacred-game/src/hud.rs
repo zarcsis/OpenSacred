@@ -28,8 +28,9 @@ use crate::fixed_step::LoadTracked as _;
 /// The height of the original's screen, which the interface is laid out on.
 const SCREEN_HEIGHT: f32 = 768.0;
 
-/// The original's cursors (`cursors::Look`): each picture in the top left 32 × 32 of its 64 × 64
-/// image, its point at the corner, the pin's in its middle (`Look::spot`).
+/// Default cursor crop side in original pixels (`Look::side()` takes `48 × 48` for
+/// `Look::Edge(_)` and `32 × 32` for the rest; `Look::spot()` sets edge arrow tips and the
+/// pushpin's centre).
 const CURSOR_SIDE: usize = 32;
 
 /// The interface's images.
@@ -113,10 +114,10 @@ pub(crate) fn byte(share: f32) -> u8 {
     (share.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// `square`, `side` × `side` RGBA, with the original's glow about it, `GLOW_REACH` wider on each
-/// side: the picture drawn again at the offsets −6 to +6 by 2 on both axes, 49 times, its colours
-/// added at the alpha 8/255, then the picture over them (#1461). A system's cursor blends rather
-/// than adds, so the light added is given as a colour of its own alpha, its brightest channel.
+/// `square`, `side` × `side` RGBA, with the original's glow pre-baked about it, `GLOW_REACH` wider
+/// on each side: the picture accumulated at offsets −6 to +6 by 2 on both axes, 49 times, at alpha
+/// `GLOW_ALPHA`, then the picture over them (docs/decisions/interface.md,
+/// "Cursor glow pre-baked for alpha blending").
 fn glowing(square: &[u8], side: usize) -> (Vec<u8>, usize) {
     let wide = side + 2 * GLOW_REACH;
     let mut light = vec![[0.0_f32; 3]; wide * wide];
@@ -320,11 +321,11 @@ fn scaled_point(value: u16, percent: u32) -> u16 {
     u16::try_from(scaled).unwrap_or(u16::MAX)
 }
 
-/// Puts the original's cursor that `cursors` chooses on the window, scaled with the system's
-/// display scale, its point at the top left (`0x6548A0`), the pin's in its middle (`Look::spot`),
-/// and makes it again when either changes: the scale is not known yet at the start, and a window
-/// moved to another monitor takes that monitor's. A picture made is kept for its scale; one whose
-/// texture is missing shows the arrow.
+/// Puts the original's cursor that `cursors` chooses on the window, cropped by `Look::side()`
+/// (`48 × 48` for `Look::Edge(_)`, `32 × 32` for the rest), scaled with the system's display
+/// scale, and anchored by `Look::spot()` (top-left for most, centre for the pushpin, tip for
+/// edge arrows; `0x6548A0`). Rebuilds when look, glow or display scale changes; a missing texture
+/// falls back to the arrow.
 fn cursor(
     mut commands: Commands,
     hud: Res<Hud>,

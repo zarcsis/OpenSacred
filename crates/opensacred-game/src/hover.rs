@@ -1,10 +1,8 @@
-//! The hover's highlight (#1460; docs/re/cursor.md, "The point, the size, the tint and the
-//! buttons"): the foe under the cursor, or the container under the hand, takes the original's
-//! `+0x14` bit `0x20000000`, which the world's drawing reads (`0x62FE03`): its light's ambient
-//! share, 0.8 of its colour otherwise and 0.3 for a creature's (#3108), pulses from 1.0 down to
-//! 0.2 and back every 0.4 s (`0x642FD0`). Every model's share is kept in its slot
-//! (`models::Anchors::light`), by which `standard.wesl` sums the fixed function's light of it
-//! (#3692).
+//! The hover's highlight (docs/re/cursor.md, "The point, the size, the tint and the buttons"):
+//! pulses the ambient light share of the entity named by [`Highlit`] (following `+0x14` bit
+//! `0x20000000`, `0x62FE03`) from 1.0 down to 0.2 and back every 0.4 s (`0x642FD0`), while other
+//! models keep 0.8 (or 0.3 for creatures). Every model's share is kept in its slot
+//! (`models::Anchors::light`), by which `standard.wesl` sums the fixed function's light of it.
 
 use bevy::prelude::*;
 
