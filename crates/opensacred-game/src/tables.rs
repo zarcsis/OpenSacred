@@ -2,7 +2,8 @@
 //! `weapons.ron`, `creatures.ron`, `motions.ron`, `balance.ron`, `type_names.ron`,
 //! `mercenaries.ron`, `stairs.ron`, `item_sets.ron`, `weapon_modifiers.ron`, `runes.ron`,
 //! `armour_switches.ron`, `weapon_groups.ron`, `portraits.ron`, `boss_drops.ron`, `voices.ron`,
-//! `idle_noises.ron`, `ui_images.ron`, `figures.ron`), and the rules' own table of `rules/` (`hero.ron`, the game's defaults where
+//! `idle_noises.ron`, `ui_images.ron`, `figures.ron`, `weather_rolls.ron`), and the rules' own
+//! table of `rules/` (`hero.ron`, the game's defaults where
 //! the assets hold none; docs/13 §2.2): each read and parsed once, when first asked for, and
 //! shared through `sectors::Shared` (#830, #6062).
 
@@ -15,7 +16,8 @@ use opensacred_data::tables::{
     ARMOUR_SWITCHES, BALANCE, BOSS_DROPS, Balance, BossDrop, CREATURES, Creature, FIGURES, Figure,
     IDLE_NOISES, ITEM_SETS, ITEMS, IdleNoises, Item, ItemSet, MERCENARIES, MOTIONS, Mercenary,
     Motion, PORTRAITS, Portraits, RUNES, STAIRS, Stair, TYPE_NAMES, TypeName, UI_IMAGES, UiImage,
-    VOICES, Voices, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, Weapon, WeaponModifier,
+    VOICES, Voices, WEAPON_GROUPS, WEAPON_MODIFIERS, WEAPONS, WEATHER_ROLLS, Weapon,
+    WeaponModifier,
 };
 use opensacred_rules::hero::{HERO, Hero};
 use serde::de::DeserializeOwned;
@@ -54,6 +56,7 @@ pub struct Tables {
     idle_noises: Parsed<IdleNoises>,
     ui_images: Parsed<Vec<UiImage>>,
     figures: Parsed<Vec<Figure>>,
+    weather_rolls: Parsed<Vec<u8>>,
     /// `stairs.ron` by its cells and floors.
     stairs_by_cell: OnceLock<HashMap<(u16, u16, u8), [u16; 2]>>,
 }
@@ -84,6 +87,7 @@ impl Tables {
             idle_noises: OnceLock::new(),
             ui_images: OnceLock::new(),
             figures: OnceLock::new(),
+            weather_rolls: OnceLock::new(),
             stairs_by_cell: OnceLock::new(),
         }
     }
@@ -230,6 +234,12 @@ impl Tables {
     /// `figures.ron`, the hero-choice showcase figures (`0x9E3248`).
     pub fn figures(&self) -> Result<&[Figure]> {
         self.parsed(&self.figures, FIGURES).map(Vec::as_slice)
+    }
+
+    /// `weather_rolls.ron`, `Sacred.exe`'s 256 weather and flier roll bytes (`0x95FA84`).
+    pub fn weather_rolls(&self) -> Result<&[u8]> {
+        self.parsed(&self.weather_rolls, WEATHER_ROLLS)
+            .map(Vec::as_slice)
     }
 
     /// `rules/hero.ron`, the rules' own table of the hero, within its fields' ranges
@@ -392,6 +402,7 @@ mod tests {
             "[(class: 3, items: (1726, 0, 4054, 0, 0, 0, 0, 0), position: (-100.0, -82.5, -59.0), turn: -30.0, floats_34: (-80.0, 90.0, 40.0), window: (35.0, 320.0, 120.0, 320.0))]",
         )
         .unwrap();
+        std::fs::write(dir.join("tables").join(WEATHER_ROLLS), "[12, 34, 56]").unwrap();
         std::fs::create_dir_all(dir.join("textures").join("texture")).unwrap();
         std::fs::write(
             dir.join("textures")
@@ -412,6 +423,7 @@ mod tests {
         let idle_noises = tables.idle_noises().unwrap();
         let ui_images = tables.ui_images().unwrap();
         let figures = tables.figures().unwrap();
+        let weather_rolls = tables.weather_rolls().unwrap();
         assert_eq!(runes, &[100, 200]);
         assert_eq!(switches, &[vec![[1, 2]]]);
         assert_eq!(groups, &[vec![10, 20]]);
@@ -422,12 +434,16 @@ mod tests {
         assert_eq!(ui_images[0].texture, "gui");
         assert_eq!(figures.len(), 1);
         assert_eq!(figures[0].class, 3);
-        // `Voices::read` and `bar::UiImages::read` load through `Tables` and still work after
-        // files vanish, while a directory without `ui_images.ron` falls back to an empty table.
+        assert_eq!(weather_rolls, &[12, 34, 56]);
+        // `Voices::read`, `bar::UiImages::read`, and `weather::Rolls::read` load through `Tables`
+        // and still work after files vanish, while a directory without `ui_images.ron` or
+        // `weather_rolls.ron` falls back to an empty table.
         let loaded = crate::voices::Voices::read(&tables).unwrap();
         assert!(loaded.has_voice(76));
         let bar_images = crate::bar::UiImages::read(&tables, &dir).unwrap();
         assert_eq!(bar_images.size(0), bevy::math::Vec2::new(16.0, 16.0));
+        let rolls = crate::weather::Rolls::read(&tables).unwrap();
+        assert_eq!(rolls.as_slice(), &[12, 34, 56]);
         // Files removed: every cached table still returns the identical slice/reference.
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(std::ptr::eq(sets, tables.item_sets().unwrap()));
@@ -441,8 +457,15 @@ mod tests {
         assert!(std::ptr::eq(idle_noises, tables.idle_noises().unwrap()));
         assert!(std::ptr::eq(ui_images, tables.ui_images().unwrap()));
         assert!(std::ptr::eq(figures, tables.figures().unwrap()));
-        // Missing `tables/ui_images.ron` yields an empty table without error.
+        assert!(std::ptr::eq(weather_rolls, tables.weather_rolls().unwrap()));
+        assert_eq!(
+            crate::weather::Rolls::read(&tables).unwrap().as_slice(),
+            &[12, 34, 56]
+        );
+        // Missing `tables/ui_images.ron` or `tables/weather_rolls.ron` yields an empty table.
         let empty = crate::bar::UiImages::read(&Tables::new(&dir), &dir).unwrap();
         assert_eq!(empty.size(0), bevy::math::Vec2::ZERO);
+        let empty_rolls = crate::weather::Rolls::read(&Tables::new(&dir)).unwrap();
+        assert!(empty_rolls.as_slice().is_empty());
     }
 }
