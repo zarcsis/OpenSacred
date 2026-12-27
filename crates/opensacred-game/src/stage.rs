@@ -258,21 +258,22 @@ fn put_up(world: &mut World) {
 }
 
 /// The first of the item types `items` that is neither a weapon nor a shield, which the stand's
-/// creature cannot hold: by the category (docs/02 §6.1) of the `items.pak` record that it shows,
-/// its own or its nearest ancestor's ([`npcs::shown`]), as the assets' tables `data` give them.
+/// creature cannot hold: by the category (docs/02 §6.1) of the `items.pak` record that it shows
+/// (`opensacred_rules::drops::resolve_item_slots`, `0x4257A0`), as the assets' tables `data` give
+/// them.
 pub fn unheld(data: &Shared, items: &[u32]) -> Result<Option<u32>, String> {
     let error = |e: anyhow::Error| format!("{e:#}");
     let records = data.tables.items().map_err(error)?;
     let weapons = data.tables.weapons().map_err(error)?;
-    let parent = |item| {
-        weapons
-            .iter()
-            .find(|weapon| weapon.id == item)
-            .map(|weapon| weapon.parent)
-    };
-    let record = |item| records.iter().find(|record| record.slot == item);
+    let by_slot: std::collections::HashMap<u32, &opensacred_data::tables::Item> =
+        records.iter().map(|record| (record.slot, record)).collect();
+    let resolved =
+        opensacred_rules::drops::resolve_item_slots(records.iter().map(|r| r.slot), weapons);
     Ok(first_unheld(items, |item| {
-        npcs::shown(item, parent, record).map_or(0, npcs::category)
+        resolved
+            .get(&item)
+            .and_then(|root| by_slot.get(root))
+            .map_or(0, |record| npcs::category(record))
     }))
 }
 

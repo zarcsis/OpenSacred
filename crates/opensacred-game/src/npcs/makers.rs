@@ -73,9 +73,12 @@ pub(super) struct Makers {
     pub(super) switches: Vec<Vec<[u32; 2]>>,
     pub(super) items: HashMap<u32, Item>,
     pub(super) kinds: HashMap<u32, u8>,
-    /// Each `Weapon.pak` type's parent (`+0x24`), 0 for none: a derived type shows its root's
-    /// item ([`Makers::record`]).
+    /// Each `Weapon.pak` type's parent (`+0x24`), 0 for none.
     pub(super) parents: HashMap<u32, u32>,
+    /// Each item type's resolved `Items.pak` slot from `Weapon.pak` load-order copy
+    /// (`opensacred_rules::drops::resolve_item_slots`, `0x4257A0`); populated by `Npcs::read`,
+    /// `None` in synthetic test fixtures without a `Weapon.pak` table.
+    pub(super) resolved: Option<HashMap<u32, u32>>,
     pub(super) models: HashMap<String, String>,
     pub(super) textures: HashMap<u32, String>,
     pub(super) speeds: HashMap<u32, [u16; 2]>,
@@ -879,10 +882,9 @@ impl Makers {
         }
     }
 
-    /// The model that a creature wears of the item `item` of the record `record` on its
-    /// skeleton, in the first slot of its category; none for a ring, an amulet or the back's,
-    /// which a creature carries on a bone of its own, not on its skeleton ([`ATTACHED`]), or
-    /// without a model.
+    /// The model that a creature wears on its skeleton or carries on its back for the item `item`
+    /// of the record `record`, in the first slot of its category (`0x401A70`, `0x44C980`,
+    /// `0x555300`); none for weapons, shields, rings ([`ATTACHED`]), or records without a model.
     pub(super) fn worn_model(&self, item: u32, record: &Item) -> Option<Held> {
         let category = category(record);
         if ATTACHED.contains(&category) {
@@ -896,18 +898,22 @@ impl Makers {
                 number => self.textures.get(&number).cloned(),
             },
             hand: Hand::Right,
-            mount: Mount::Worn,
+            mount: non_hand_mount(category),
             slot: opensacred_rules::equipment::slot_for(category, |_| false),
         })
     }
 
-    /// The `items.pak` record that an item of the type `item` shows ([`shown`]).
+    /// The `items.pak` record that an item of the type `item` shows
+    /// (`opensacred_rules::drops::resolve_item_slots`, `0x4257A0`).
     pub(super) fn record(&self, item: u32) -> Option<&Item> {
-        shown(
-            item,
-            |item| self.parents.get(&item).copied(),
-            |item| self.items.get(&item),
-        )
+        if let Some(resolved) = &self.resolved {
+            return resolved.get(&item).and_then(|root| self.items.get(root));
+        }
+        std::iter::successors(Some(item), |&id| {
+            self.parents.get(&id).copied().filter(|&p| p != 0)
+        })
+        .take(8)
+        .find_map(|id| self.items.get(&id))
     }
 
     /// The placement `placement` of a `CreateNPC`'s creature made at the level `level`, each
@@ -980,21 +986,6 @@ impl Armoury<'_> {
         };
         self.catalogue.choose(wanted, self.hero, dice)
     }
-}
-
-/// The `items.pak` record that an item of the type `item` shows: its own, or for a derived type
-/// its nearest ancestor's that has one (`Weapon.pak +0x24`), as [`gear_table`] finds it; a type's
-/// parent by `parent`, 0 for none, and its own record by `record`.
-pub(crate) fn shown<'a>(
-    item: u32,
-    parent: impl Fn(u32) -> Option<u32>,
-    record: impl Fn(u32) -> Option<&'a Item>,
-) -> Option<&'a Item> {
-    std::iter::successors(Some(item), |&item| {
-        parent(item).filter(|&parent| parent != 0)
-    })
-    .take(8)
-    .find_map(record)
 }
 
 /// The shots of a model of the clips' slots `slots`: whether it has a crossbow's and a bow's.

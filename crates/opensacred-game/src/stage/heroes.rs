@@ -200,26 +200,29 @@ pub fn holders(set: u8, weapons: &[(u32, u8)]) -> Option<Vec<u32>> {
 }
 
 /// The weapons that the stand can put in a hand, each its type and its kind (`Weapon.pak
-/// +0x1E`): those whose record of the items' table that they show, their own or their nearest
-/// ancestor's ([`crate::npcs::shown`]), is a weapon's ([`crate::npcs::WEAPON`]) with a model; the
-/// types of no parent first, then the derived ones, each by its type.
+/// +0x1E`): those whose resolved `Items.pak` record
+/// (`opensacred_rules::drops::resolve_item_slots`, `0x4257A0`) is a weapon's
+/// ([`crate::npcs::WEAPON`]) with a model; the types of no parent first, then the derived ones,
+/// each by its type.
 fn shown_weapons(data: &Shared) -> Result<Vec<(u32, u8)>, String> {
     let error = |e: anyhow::Error| format!("{e:#}");
     let items = data.tables.items().map_err(error)?;
     let models = crate::npcs::model_files(&data.assets).map_err(error)?;
     let weapons = data.tables.weapons().map_err(error)?;
-    let parents: HashMap<u32, u32> = weapons.iter().map(|w| (w.id, w.parent)).collect();
     let records: HashMap<u32, &opensacred_data::tables::Item> =
         items.iter().map(|item| (item.slot, item)).collect();
-    let parent = |item| parents.get(&item).copied();
-    let record = |item| records.get(&item).copied();
+    let resolved =
+        opensacred_rules::drops::resolve_item_slots(items.iter().map(|i| i.slot), weapons);
     let mut shown: Vec<(bool, u32, u8)> = weapons
         .iter()
         .filter(|weapon| {
-            crate::npcs::shown(weapon.id, parent, record).is_some_and(|item| {
-                item.category() == crate::npcs::WEAPON
-                    && models.contains_key(&item.name.to_ascii_uppercase())
-            })
+            resolved
+                .get(&weapon.id)
+                .and_then(|root| records.get(root))
+                .is_some_and(|item| {
+                    item.category() == crate::npcs::WEAPON
+                        && models.contains_key(&item.name.to_ascii_uppercase())
+                })
         })
         .map(|weapon| (weapon.parent != 0, weapon.id, weapon.bytes_1c[2]))
         .collect();

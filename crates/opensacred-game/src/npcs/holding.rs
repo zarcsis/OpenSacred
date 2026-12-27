@@ -20,11 +20,24 @@ pub(super) const OGRE: &str = "_OGRE";
 pub(super) const GUARDS_WEAPONS: [u32; 5] = [3651, 3652, 3655, 3656, 3657];
 /// The creature type that holds [`GUARDS_WEAPONS`] as any weapon (`0x555868`'s test of `+0x10`).
 pub(super) const GUARDS_BY_HAND: u32 = 207;
-/// The categories of the items that a creature does not wear on its skeleton but holds or carries
-/// on a bone of its own: the weapons and the shields, the rings (not drawn:
-/// docs/decisions/items.md, "Rings not drawn on hands"), the amulets and the back's
-/// (docs/re/equipment.md, "The bones").
-pub(super) const ATTACHED: [u8; 5] = [WEAPON, SHIELD, 8, 20, 25];
+/// The categories of rings and wings (`items.pak +0x2E`).
+const RING: u8 = 8;
+pub(super) const BACK_CATEGORY: u8 = 25;
+/// The categories of items never worn on the skeleton or attached on the back by `worn_gear`,
+/// `Makers::worn_model` and `fills::arm_by_rules`: weapons, shields, and rings (rings are not
+/// drawn: docs/decisions/items.md, "Rings not drawn on hands"; docs/re/equipment.md, "The bones").
+pub(super) const ATTACHED: [u8; 3] = [WEAPON, SHIELD, RING];
+
+/// Where a non-hand item of `category` mounts (`0x401A70`, `0x44C980`, `0x555300`): wings
+/// (`25`) attach on the back (`Bip01 Spine2`), while worn slots including amulets (`20`) merge
+/// onto the skeleton.
+pub(super) fn non_hand_mount(category: u8) -> Mount {
+    if category == BACK_CATEGORY {
+        Mount::Back
+    } else {
+        Mount::Worn
+    }
+}
 /// The flag of a creature that casts no shadow (`Creature.pak +0x06`, `0x426D30`).
 pub(super) const NO_SHADOW: u8 = 0x10;
 pub(super) use opensacred_rules::equipment::{BOW, CROSSBOW, GUNS, RANGED};
@@ -419,10 +432,9 @@ pub(super) fn by_family(
     items.get(&choice[pick]).map_or(0, |item| item.sound())
 }
 
-/// The gear of the items of the types `slots`, which are their `items.pak` slots: a fixed item,
-/// a record of `Weapon.pak` without an `items.pak` slot of its own, as the heroes' templates' are,
-/// takes its parent's (`+0x24`), its model and its category, as the client copies the parent's
-/// definition into the child (docs/02 §6.2; #488).
+/// The gear of the items of the types `slots`, resolved through `Weapon.pak` in load order as
+/// `0x4257A0` copies each parent's entry onto its child's
+/// (`opensacred_rules::drops::resolve_item_slots`; docs/re/equipment.md, "The item's model").
 pub(super) fn gear_table<'a>(
     items: &HashMap<u32, &Item>,
     weapons: &[opensacred_data::tables::Weapon],
@@ -435,17 +447,12 @@ pub(super) fn gear_table<'a>(
     let parents: HashMap<u32, u32> = weapons.iter().map(|w| (w.id, w.parent)).collect();
     let records: HashMap<u32, &opensacred_data::tables::Weapon> =
         weapons.iter().map(|w| (w.id, w)).collect();
-    let record = |slot: u32| {
-        std::iter::successors(Some(slot), |slot| {
-            parents.get(slot).copied().filter(|&parent| parent != 0)
-        })
-        .take(8)
-        .find_map(|slot| items.get(&slot).copied())
-    };
+    let resolved = opensacred_rules::drops::resolve_item_slots(items.keys().copied(), weapons);
     slots
         .into_iter()
         .filter_map(|&slot| {
-            let item = record(slot)?;
+            let root = resolved.get(&slot)?;
+            let item = items.get(root).copied()?;
             let gear = Gear {
                 category: category(item),
                 kind: kinds.get(&slot).copied(),
@@ -543,12 +550,12 @@ pub(super) fn showcase(gear: &HashMap<u32, Gear>, slots: &[(u8, u32)]) -> (u8, V
     (class_of(&holding), held)
 }
 
-/// The items of `worn` that their wearer wears on its skeleton: those not in its hands
-/// (`holding`) whose categories it does not carry on a bone ([`ATTACHED`]), each with its model
-/// and texture (#1131), in the first slot that takes its category (#1307). A template's are the
-/// class's own cosmetic items, which its default
-/// (`0x426580`) also gives: the Seraphim's hair, the Gladiator's belt, the Battle Mage's hood, the
-/// Vampiress's hair and the Dwarf's goggles (docs/re/equipment.md).
+/// The items of `worn` that their wearer wears on its skeleton or carries on its back: those not
+/// in its hands (`holding`) whose categories are not in [`ATTACHED`] (`0x401A70`, `0x44C980`,
+/// `0x555300`), each with its model and texture in the first slot that takes its category. A
+/// template's are the class's own cosmetic items, which its default (`0x426580`) also gives: the
+/// Seraphim's hair, the Gladiator's belt, the Battle Mage's hood, the Vampiress's hair and the
+/// Dwarf's goggles (docs/re/equipment.md).
 pub(super) fn worn_gear(gear: &HashMap<u32, Gear>, worn: &[Worn], holding: &[InHand]) -> Vec<Held> {
     worn.iter()
         .filter(|worn| !holding.iter().any(|held| held.item == worn.item))
@@ -562,7 +569,7 @@ pub(super) fn worn_gear(gear: &HashMap<u32, Gear>, worn: &[Worn], holding: &[InH
                 model: gear.model.clone()?,
                 texture: gear.texture.clone(),
                 hand: Hand::Right,
-                mount: Mount::Worn,
+                mount: non_hand_mount(gear.category),
                 slot: opensacred_rules::equipment::slot_for(gear.category, |_| false),
             })
         })

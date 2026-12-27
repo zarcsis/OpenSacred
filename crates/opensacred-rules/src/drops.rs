@@ -87,6 +87,32 @@ const EXCLUDED_TOO: u32 = 0x0010_0000;
 const UNLISTED: u32 = 0x0A00_0000;
 /// The types the items table holds room for (`0x425EA0`).
 pub const TABLE: u32 = 0x7E60;
+
+/// Resolves each `Items.pak` and derived `Weapon.pak` item id to the `Items.pak` root slot whose
+/// 128-byte entry it holds (`0x4257A0`): starts from `base_slots`, then in `weapons`'s file order
+/// copies `parent`'s resolved slot into `id` whenever both lie in `1..TABLE`, overwriting an
+/// occupied child or clearing it where `parent` has no slot.
+pub fn resolve_item_slots(
+    base_slots: impl IntoIterator<Item = u32>,
+    weapons: &[Weapon],
+) -> HashMap<u32, u32> {
+    let mut slots: HashMap<u32, u32> = base_slots.into_iter().map(|slot| (slot, slot)).collect();
+    for weapon in weapons {
+        let (id, parent) = (weapon.id, weapon.parent);
+        if !(1..TABLE).contains(&id) || !(1..TABLE).contains(&parent) {
+            continue;
+        }
+        match slots.get(&parent).copied() {
+            Some(slot) => {
+                slots.insert(id, slot);
+            }
+            None => {
+                slots.remove(&id);
+            }
+        }
+    }
+    slots
+}
 /// The type whose category the loader of `Weapon.pak` sets, whatever `items.pak` says
 /// (`0x434100`): the gladiator's armour `gladarmor01.grn`, of the category 21 on file, 6.
 pub const RECATEGORISED: (u32, u8) = (4053, 6);
@@ -1264,20 +1290,9 @@ impl Catalogue {
                 (weapon.id, record)
             })
             .collect();
-        // Each type's entry, by the slot whose record it holds.
+        // Each type's entry, by the slot whose record it holds (`0x4257A0`).
         let by_slot: HashMap<u32, &Item> = items.iter().map(|item| (item.slot, item)).collect();
-        let mut slots: HashMap<u32, u32> =
-            items.iter().map(|item| (item.slot, item.slot)).collect();
-        for weapon in weapons {
-            let (id, parent) = (weapon.id, weapon.parent);
-            if !(1..TABLE).contains(&id) || !(1..TABLE).contains(&parent) {
-                continue;
-            }
-            match slots.get(&parent).copied() {
-                Some(slot) => slots.insert(id, slot),
-                None => slots.remove(&id),
-            };
-        }
+        let slots = resolve_item_slots(items.iter().map(|item| item.slot), weapons);
         let entry = |item: u32| slots.get(&item).and_then(|slot| by_slot.get(slot).copied());
         let category = |item: u32| {
             let slot = *slots.get(&item)?;
