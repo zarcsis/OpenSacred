@@ -373,6 +373,14 @@ impl Shown {
         }
     }
 
+    /// A window with root entity `root`, for tests checking `veil` visibility toggling.
+    pub(crate) fn with_root(root: Entity) -> Self {
+        Shown {
+            root,
+            ..Self::of(Entity::PLACEHOLDER)
+        }
+    }
+
     /// A window with one button and the creature `creature`, for tests of buttoned-dialogue
     /// guards such as `M` on the world map.
     pub(crate) fn with_buttons(creature: Entity) -> Self {
@@ -1646,12 +1654,16 @@ fn dismiss(
 /// where its pause's window darkens the dialogue's with the rest of the screen (seen, #2877).
 /// The pauses that show no menu leave it: the scripts' own, under which a tip's window waits,
 /// and the key P's.
-fn veil(
+pub(crate) fn veil(
     shown: Option<Res<Shown>>,
     play: Option<Res<State<crate::pause::Play>>>,
     (still, busy): (
         Option<Res<crate::pause::Still>>,
         Option<Res<crate::pause::Busy>>,
+    ),
+    (movie, pending): (
+        Option<Res<crate::movies::Movie>>,
+        Option<Res<crate::movies::Pending>>,
     ),
     mut windows: Query<&mut Visibility>,
 ) {
@@ -1661,8 +1673,9 @@ fn veil(
     let menu = play.is_some_and(|play| *play.get() == crate::pause::Play::Paused)
         && !still.is_some_and(|still| still.0)
         && !busy.is_some_and(|busy| busy.0);
+    let hidden = menu || crate::movies::busy(movie.as_deref(), pending.as_deref());
     if let Ok(mut visibility) = windows.get_mut(shown.root) {
-        visibility.set_if_neq(if menu {
+        visibility.set_if_neq(if hidden {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -1728,9 +1741,16 @@ pub(crate) fn popups(
     mut commands: Commands,
     mut popups: ResMut<scripts::Popups>,
     shown: Option<Res<Shown>>,
+    (movie, pending): (
+        Option<Res<crate::movies::Movie>>,
+        Option<Res<crate::movies::Pending>>,
+    ),
     mut heroes: Query<(Entity, &mut Body)>,
 ) {
-    if shown.is_some() || popups.0.is_empty() {
+    if shown.is_some()
+        || popups.0.is_empty()
+        || crate::movies::busy(movie.as_deref(), pending.as_deref())
+    {
         return;
     }
     let Some((hero, mut body)) = heroes.iter_mut().next() else {
