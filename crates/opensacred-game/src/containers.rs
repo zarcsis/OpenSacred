@@ -347,9 +347,7 @@ fn open(
                     Err(e) => warn!("containers: {e}"),
                 }
                 let fills = take_fills(world);
-                if let Err(e) = world.run_system_cached_with(fill, (opened, fills)) {
-                    warn!("containers: {e}");
-                }
+                run_fills(world, Some(opened), fills);
             });
         }
         container.emptied = true;
@@ -360,7 +358,7 @@ fn open(
 /// The record of `FillChest` (`0x4A02A0`) and its operands' tags: a container's name (`0x01`), a
 /// type (`0x02`), the value (`0x53`), the count of books (`0x86`), the count of random items
 /// (`0x57`), and the forced key-15 flag (`0x9E`).
-const FILL_CHEST: u16 = 78;
+pub(crate) const FILL_CHEST: u16 = 78;
 const NAME: u8 = 0x01;
 const ITEM: u8 = 0x02;
 const VALUE: u8 = 0x53;
@@ -376,11 +374,8 @@ const HERO_ID: u32 = 1;
 const FILL_ROLL: usize = 0x4A02;
 
 /// Takes the `FillChest`s that a container's function ran out of the world's records, which a
-/// container's fill carries out (`fill`).
+/// container's fill carries out ([`run_fills`]).
 fn take_fills(world: &mut World) -> Vec<Record> {
-    // Not followed (#6798): FillChest operand 0x01 does not look up a target container by name
-    // (0x464BD0), and FillChest records emitted outside a container's Take: function are dropped
-    // by npcs::running::script_records.
     let Some(mut records) = world.get_resource_mut::<crate::scripts::WorldRecords>() else {
         return Vec::new();
     };
@@ -389,6 +384,31 @@ fn take_fills(world: &mut World) -> Vec<Record> {
         .partition(|record| record.kind == FILL_CHEST);
     records.0 = others;
     fills
+}
+
+/// Runs `FillChest` records `fills` (`0x4A02A0`) for an opened container `opened` or for
+/// container names resolved from operand `0x01` (`0x464BD0`, including fills emitted outside a
+/// container's `Take:` function).
+pub(crate) fn run_fills(world: &mut World, opened: Option<Entity>, fills: Vec<Record>) {
+    if fills.is_empty() {
+        return;
+    }
+    if let Err(e) = world.run_system_cached_with(fill, (opened, fills)) {
+        warn!("containers: {e}");
+    }
+}
+
+/// The lower-cased container name carried by a `FillChest`'s `0x01` operand (`0x464BD0`), if any.
+fn fill_target(record: &Record) -> Option<String> {
+    let RecordBody::Operands(ops) = &record.body else {
+        return None;
+    };
+    ops.iter().find_map(|op| match (op.tag, &op.value) {
+        (NAME, Value::Str(name) | Value::Name(name)) if !name.is_empty() => {
+            Some(name.to_ascii_lowercase())
+        }
+        _ => None,
+    })
 }
 
 /// A `FillChest`'s operands ([`Fill`]).
@@ -413,8 +433,6 @@ fn fill_of(record: &Record) -> Fill {
         randoms: number(RANDOMS)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0),
-        // Not followed (#6798): FillChest operand 0x01 discards the target container's name string
-        // rather than looking it up via 0x464BD0.
         named: ops.iter().any(|op| op.tag == NAME),
         forced: ops.iter().any(|op| op.tag == FORCED),
     }
@@ -444,7 +462,16 @@ type Opener<'w> = (
 /// The containers, the difficulty, the ground and the creatures standing on it, about which a
 /// container's fill raises its creature.
 type Around<'w, 's> = (
-    Query<'w, 's, (&'static Object, &'static Container)>,
+    Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Object,
+            &'static Container,
+            Option<&'static crate::npcs::ObjectName>,
+        ),
+    >,
     Option<Res<'w, crate::game::Difficulty>>,
     Res<'w, Heights>,
     Option<Res<'w, crate::crowd::Crowd>>,
@@ -464,30 +491,25 @@ type Hero = (
     ),
 );
 
-/// Fills the container `opened` by its `FillChest`s `fills` (`0x4A02A0`) and throws what it holds
-/// to the hero (`0x5C9BA0`): its items made by the item maker of the contents at their levels and
-/// keys (`0x5D57C0`, #2858) and its gold, each flying from the container to a point `R(20, 50)`
-/// from the hero along each axis, and a creature raised about the hero ([`raise`]).
+/// Fills each `FillChest` record's target container (`0x4A02A0`)—either the container named by
+/// operand `0x01` (`0x464BD0`) or `opened`—and throws what it holds to the hero (`0x5C9BA0`): its
+/// items made by the item maker of the contents at their levels and keys (`0x5D57C0`, #2858) and
+/// its gold, each flying from that target container to a point `R(20, 50)` from the hero along
+/// each axis, and a creature raised about the hero ([`raise`]).
 fn fill(
-    In((opened, fills)): In<(Entity, Vec<Record>)>,
+    In((opened, fills)): In<(Option<Entity>, Vec<Record>)>,
     mut commands: Commands,
     (tables, mut dice, assets, npcs): Making,
     (experience, pack, chest, sets, arts, mut given, played): Opener,
     (containers, difficulty, heights, crowd, passes): Around,
-    heroes: Query<Hero>,
-    lying: Query<&crate::drops::Lying>,
+    (heroes, lying, live): (
+        Query<Hero>,
+        Query<&crate::drops::Lying>,
+        Option<NonSend<crate::scripts::Live>>,
+    ),
 ) {
-    let (
-        Some(tables),
-        Some(npcs),
-        Ok((at, container)),
-        Some((hero, hero_at, base, body, (holding, combat))),
-    ) = (
-        tables.as_deref(),
-        npcs.as_deref(),
-        containers.get(opened),
-        heroes.iter().next(),
-    )
+    let (Some(tables), Some(npcs), Some((hero, hero_at, base, body, (holding, combat)))) =
+        (tables.as_deref(), npcs.as_deref(), heroes.iter().next())
     else {
         return;
     };
@@ -496,6 +518,10 @@ fn fill(
     }
     let level = experience.0.level;
     let difficulty = difficulty.map(|d| d.0).unwrap_or_default();
+    let spawn_item = live.as_deref().map_or(
+        opensacred_rules::containers::DEFAULT_SPAWN_ITEM,
+        crate::scripts::Live::spawn_item,
+    );
     let mut opener = crate::drops::hero(base, level);
     crate::drops::carrying(
         &mut opener,
@@ -510,20 +536,6 @@ fn fill(
             .items
             .iter()
             .any(|(_, dropped)| (5101..=5106).contains(&dropped.item));
-    // The seed of the hero and the container (`0x4A0705`), re-seeded fresh per `FillChest` record.
-    let seed = opensacred_rules::containers::seed(
-        (base.id, HERO_ID, experience.0.points),
-        (
-            whole(at.at.x),
-            whole(at.at.z),
-            u32::try_from(container.index).unwrap_or(u32::MAX),
-        ),
-    );
-    let seed_lo = u32::try_from(seed & 0xFFFF_FFFF).unwrap_or(0);
-    let seed_hi = u32::try_from(seed >> 32).unwrap_or(0);
-    // The levels of the container's sector, which hold its items' (`0x5D57C0`), and of the
-    // hero's, which hold its gold's (`0x4A0CE5`).
-    let (sector, levels) = npcs.levels_at(at.at);
     let bonus = crate::drops::opener_bonus(
         tables,
         played
@@ -536,22 +548,57 @@ fn fill(
         Drop(Box<opensacred_rules::drops::Dropped>),
         Creature(u32),
     }
-    let mut made = Vec::new();
-    {
-        let mut opening = Opening {
-            hero: &opener,
-            gold_level: npcs.gold_level(level, hero_at.translation),
-            sector,
-            levels,
-            bonus,
-            rules: tables.rules(),
-            raises: Opening::raising(container.kind),
-            icon_in_world,
-            given: &mut given.0,
+    let hero_point = hero_at.translation;
+    let gold_level = npcs.gold_level(level, hero_point);
+    for record in &fills {
+        let target = match fill_target(record) {
+            Some(name) => {
+                let found = containers
+                    .iter()
+                    .find(|(.., object_name)| object_name.is_some_and(|n| n.0 == name))
+                    .map(|(entity, ..)| entity);
+                if found.is_none() {
+                    warn!("containers: FillChest target {name:?} not found");
+                }
+                found
+            }
+            None => opened,
         };
-        for record in &fills {
-            let mut rolls = opensacred_rules::spawning::Rng::of(seed_lo, seed_hi, FILL_ROLL);
-            made.extend(opensacred_rules::containers::fill(
+        let Some(target) = target else {
+            continue;
+        };
+        let Ok((_, at, container, _)) = containers.get(target) else {
+            continue;
+        };
+        // The seed of the hero and the container (`0x4A0705`), re-seeded fresh per `FillChest`.
+        let seed = opensacred_rules::containers::seed(
+            (base.id, HERO_ID, experience.0.points),
+            (
+                whole(at.at.x),
+                whole(at.at.z),
+                u32::try_from(container.index).unwrap_or(u32::MAX),
+            ),
+        );
+        let seed_lo = u32::try_from(seed & 0xFFFF_FFFF).unwrap_or(0);
+        let seed_hi = u32::try_from(seed >> 32).unwrap_or(0);
+        // The levels of the container's sector, which hold its items' (`0x5D57C0`), and of the
+        // hero's, which hold its gold's (`0x4A0CE5`).
+        let (sector, levels) = npcs.levels_at(at.at);
+        let mut rolls = opensacred_rules::spawning::Rng::of(seed_lo, seed_hi, FILL_ROLL);
+        let made = {
+            let mut opening = Opening {
+                hero: &opener,
+                gold_level,
+                sector,
+                levels,
+                bonus,
+                rules: tables.rules(),
+                spawn_item,
+                raises: Opening::raising(container.kind),
+                icon_in_world,
+                given: &mut given.0,
+            };
+            opensacred_rules::containers::fill(
                 &fill_of(record),
                 &mut opening,
                 tables.catalogue(),
@@ -579,47 +626,46 @@ fn fill(
                         Some((Built::Drop(Box::new(dropped)), worth))
                     }
                 },
-            ));
-        }
-    }
-    let hero_point = hero_at.translation;
-    for content in made {
-        let dropped = match content {
-            Built::Drop(dropped) => *dropped,
-            Built::Creature(creature) => {
-                // The point that `FillChest` asks for is two of its own values, which no test
-                // passes (`0x4A07D0`): the first free point about the hero.
-                let place = crate::paths::about_hero(
-                    (passes.of(hero), hero_point, body.level()),
-                    (&heights, crowd.as_deref()),
-                    false,
-                );
-                raise(&mut commands, creature, place, level);
-                continue;
+            )
+        };
+        for content in made {
+            let dropped = match content {
+                Built::Drop(dropped) => *dropped,
+                Built::Creature(creature) => {
+                    // The point that `FillChest` asks for is two of its own values, which no test
+                    // passes (`0x4A07D0`): the first free point about the hero.
+                    let place = crate::paths::about_hero(
+                        (passes.of(hero), hero_point, body.level()),
+                        (&heights, crowd.as_deref()),
+                        false,
+                    );
+                    raise(&mut commands, creature, place, level);
+                    continue;
+                }
+            };
+            // `cChest3D::dropItems` (`0x5C9F2A`–`0x5C9F51`): every thrown category-28 rune
+            // increments player statistics `+0x5710` (`0x424690`).
+            if dropped.kind == opensacred_rules::drops::Kind::Rune {
+                given.one_more();
             }
-        };
-        // `cChest3D::dropItems` (`0x5C9F2A`–`0x5C9F51`): every thrown category-28 rune increments
-        // player statistics `+0x5710` (`0x424690`).
-        if dropped.kind == opensacred_rules::drops::Kind::Rune {
-            given.one_more();
+            // `0x4A1439` re-seeds from time before `0x5C9BA0` draws the landing offsets.
+            let mut aside = || {
+                let along = dice.0.below(LANDS_TO - LANDS_FROM + 1) + LANDS_FROM;
+                let along = f32::from(u16::try_from(along).unwrap_or(0));
+                if dice.0.below(2) == 0 { along } else { -along }
+            };
+            let to = hero_point + Vec3::new(aside(), 0.0, aside());
+            debug!(
+                "containers: {target} throws {} at {} of the key {} ({})",
+                dropped.item, dropped.level, dropped.key, dropped.amount
+            );
+            crate::drops::throw_to(
+                &mut commands,
+                (&assets, tables),
+                (at.at, to, body.level()),
+                dropped,
+            );
         }
-        // `0x4A1439` re-seeds from time before `0x5C9BA0` draws the landing offsets.
-        let mut aside = || {
-            let along = dice.0.below(LANDS_TO - LANDS_FROM + 1) + LANDS_FROM;
-            let along = f32::from(u16::try_from(along).unwrap_or(0));
-            if dice.0.below(2) == 0 { along } else { -along }
-        };
-        let to = hero_point + Vec3::new(aside(), 0.0, aside());
-        debug!(
-            "containers: {opened} throws {} at {} of the key {} ({})",
-            dropped.item, dropped.level, dropped.key, dropped.amount
-        );
-        crate::drops::throw_to(
-            &mut commands,
-            (&assets, tables),
-            (at.at, to, body.level()),
-            dropped,
-        );
     }
 }
 
@@ -1297,7 +1343,7 @@ mod tests {
                 Body::standing(),
             ));
             app.world_mut()
-                .run_system_once_with(fill, (chest, vec![record(), record()]))
+                .run_system_once_with(fill, (Some(chest), vec![record(), record()]))
                 .unwrap();
 
             let mut q = app
@@ -1390,12 +1436,220 @@ mod tests {
                 Body::standing(),
             ));
             app.world_mut()
-                .run_system_once_with(fill, (chest, vec![record_of(5394), record_of(2149)]))
+                .run_system_once_with(fill, (Some(chest), vec![record_of(5394), record_of(2149)]))
                 .unwrap();
             app.world().resource::<crate::rewards::RunesGiven>().0
         };
 
         assert_eq!(run_with(5), 6);
         assert_eq!(run_with(65_534), 65_534);
+    }
+
+    #[test]
+    fn fill_resolves_0x01_named_container_and_handles_world_records_outside_take() {
+        // `0x4A02A0`, `0x464BD0` (#6798) and `BalanceSpawnItem` (`0x475EBE`, #6797):
+        // A `FillChest` naming container B via `0x01` throws from B's position (even while
+        // container A opens, or when emitted into `WorldRecords` outside `Take:`), and respects
+        // live `BalanceSpawnItem` weights from `scripts::Live`.
+        use opensacred_data::netscript::Operand;
+        use opensacred_data::tables::Item;
+        use opensacred_rules::fight::Base;
+
+        let item_row = |slot, category: u8| Item {
+            slot,
+            kind: 0,
+            class: 0,
+            subclass: 0,
+            name: String::new(),
+            texture: 0,
+            sprite: 0,
+            byte_03: 0,
+            words_08: [0; 2],
+            words_14: [0, 0, 0, 0, 0, 0, u32::from(category) << 16, 0],
+            bytes_34: [0; 3],
+            byte_57: 0,
+            words_58: [0; 10],
+        };
+        let make_app = |spawn_weights: Option<&str>| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .insert_resource(
+                    crate::drops::Tables::of_items(&[(5132, 15, 0), (2149, 5, 0)])
+                        .with_catalogue(&[item_row(5132, 15), item_row(2149, 5)]),
+                )
+                .insert_resource(crate::drops::Dice(opensacred_rules::spawning::Rng::of(
+                    1, 2, 3,
+                )))
+                .insert_resource(Npcs::bare(&[]))
+                .insert_resource(crate::fight::Experience(
+                    opensacred_rules::fight::Experience::default(),
+                ))
+                .init_resource::<crate::pickup::Pack>()
+                .init_resource::<crate::rewards::RunesGiven>()
+                .insert_resource(Heights::row(&[0x40; 16]));
+            if let Some(body) = spawn_weights {
+                let mut live = crate::scripts::live_of(&[(
+                    "balance.luau",
+                    &format!(
+                        "local F = {{}}\nF[\"set\"] = function()\n{body}\nreturn true\nend\nreturn F"
+                    ),
+                )]);
+                live.run_named("set");
+                app.insert_non_send(live);
+            }
+            app
+        };
+
+        let pos_a = crate::iso::ground(1.5, 0.5);
+        let pos_b = crate::iso::ground(10.5, 0.5);
+        let hero_pos = crate::iso::ground(5.5, 0.5);
+
+        // 1. Named `0x01` inside `Take:` of container A targets container B (throws from `pos_b`).
+        let mut app = make_app(Some(
+            "balance_spawn_item { _0B = { -1, 101, 20, 0, 0, 0, 0, 0 } }",
+        ));
+        let chest_a = app
+            .world_mut()
+            .spawn((
+                Object {
+                    at: pos_a,
+                    level: None,
+                },
+                Container::new(5201, Handle::default(), (None, None), 1, false),
+                crate::npcs::ObjectName("chest_a".to_owned()),
+            ))
+            .id();
+        app.world_mut().spawn((
+            Object {
+                at: pos_b,
+                level: None,
+            },
+            Container::new(5201, Handle::default(), (None, None), 2, false),
+            crate::npcs::ObjectName("chest_b".to_owned()),
+        ));
+        app.world_mut().spawn((
+            Transform::from_translation(hero_pos),
+            crate::fight::Base(Base::default()),
+            Body::standing(),
+        ));
+        let named_record = Record {
+            kind: FILL_CHEST,
+            body: RecordBody::Operands(vec![
+                Operand {
+                    tag: NAME,
+                    value: Value::Str("Chest_B".to_owned()),
+                },
+                Operand {
+                    tag: VALUE,
+                    value: Value::I32(500),
+                },
+            ]),
+        };
+        let missing_record = Record {
+            kind: FILL_CHEST,
+            body: RecordBody::Operands(vec![
+                Operand {
+                    tag: NAME,
+                    value: Value::Str("No_Such_Chest".to_owned()),
+                },
+                Operand {
+                    tag: VALUE,
+                    value: Value::I32(500),
+                },
+            ]),
+        };
+        run_fills(
+            app.world_mut(),
+            Some(chest_a),
+            vec![named_record.clone(), missing_record],
+        );
+        let thrown: Vec<Vec3> = app
+            .world_mut()
+            .query_filtered::<&Transform, With<crate::drops::Flying>>()
+            .iter(app.world())
+            .map(|t| t.translation)
+            .collect();
+        assert_eq!(thrown.len(), 1);
+        assert!((thrown[0].xz() - pos_b.xz()).length() < 1.0);
+
+        // 2. Setting `B[0] = 100` via `BalanceSpawnItem` makes every value roll empty.
+        let mut empty_app = make_app(Some(
+            "balance_spawn_item { _0B = { 100, 101, 20, 0, 0, 0, 0, 0 } }",
+        ));
+        empty_app.world_mut().spawn((
+            Object {
+                at: pos_b,
+                level: None,
+            },
+            Container::new(5201, Handle::default(), (None, None), 2, false),
+            crate::npcs::ObjectName("chest_b".to_owned()),
+        ));
+        empty_app.world_mut().spawn((
+            Transform::from_translation(hero_pos),
+            crate::fight::Base(Base::default()),
+            Body::standing(),
+        ));
+        run_fills(empty_app.world_mut(), None, vec![named_record.clone()]);
+        let empty_thrown = empty_app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::drops::Flying>>()
+            .iter(empty_app.world())
+            .count();
+        assert_eq!(empty_thrown, 0);
+
+        // 3. `FillChest` emitted into `WorldRecords` outside `Take:` is dispatched by
+        // `npcs::script_records` and throws from container B without staying in `WorldRecords`.
+        let mut world_app = make_app(Some(
+            "balance_spawn_item { _0B = { -1, 101, 20, 0, 0, 0, 0, 0 } }",
+        ));
+        world_app
+            .insert_resource(crate::sectors::Streamer::empty(std::sync::Arc::new(
+                crate::sectors::Shared {
+                    assets: std::path::PathBuf::new(),
+                    world: opensacred_data::world::World {
+                        sectors: Vec::new(),
+                        sheets: Vec::new(),
+                        atlases: Vec::new(),
+                        assembled_from: Vec::new(),
+                    },
+                    sprites: opensacred_data::world::Sprites {
+                        sprites: Vec::new(),
+                    },
+                    tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+                    shadows: None,
+                },
+            )))
+            .init_resource::<crate::npcs::AreaChanges>()
+            .init_resource::<crate::npcs::Morphs>()
+            .init_resource::<crate::npcs::ScriptAttacks>()
+            .init_resource::<crate::creature_casts::PendingCasts>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(crate::scripts::WorldRecords(vec![named_record]))
+            .add_message::<crate::scripts::ScriptLine>()
+            .add_message::<crate::pickup::Taken>()
+            .add_message::<sfx::Play>()
+            .add_systems(Update, crate::npcs::script_records);
+        world_app.world_mut().spawn((
+            Object {
+                at: pos_b,
+                level: None,
+            },
+            Container::new(5201, Handle::default(), (None, None), 2, false),
+            crate::npcs::ObjectName("chest_b".to_owned()),
+        ));
+        world_app.world_mut().spawn((
+            Transform::from_translation(hero_pos),
+            crate::fight::Base(Base::default()),
+            Body::standing(),
+        ));
+        world_app.update();
+        let outside_thrown: Vec<Vec3> = world_app
+            .world_mut()
+            .query_filtered::<&Transform, With<crate::drops::Flying>>()
+            .iter(world_app.world())
+            .map(|t| t.translation)
+            .collect();
+        assert_eq!(outside_thrown.len(), 1);
+        assert!((outside_thrown[0].xz() - pos_b.xz()).length() < 1.0);
     }
 }

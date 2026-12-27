@@ -1060,6 +1060,11 @@ impl Live {
             .filter(|name| !opensacred_scripts::refused(name))
     }
 
+    /// Live `BalanceSpawnItem` (107, `0x475EBE`) weights for container fills (`containers::fill`).
+    pub fn spawn_item(&self) -> [i64; 8] {
+        self.state.spawn_item.0
+    }
+
     /// Where the base trigger `trigger` leads, where its function begins with a `Teleport`
     /// (`Index::leads`, #3419): the first of its functions, as the markers' ways read it from
     /// the map of the triggers' functions by the name, case aside (`0x4C5DB0`); a place's name
@@ -3045,9 +3050,12 @@ impl Host for Recorder<'_> {
                 }
                 Handled::Done
             }
-            // Not followed (#6797): BalanceSpawnItem (107, 0x475EBE) is not read from the scripts;
-            // SPAWN_ITEM hardcodes the 20-tree values instead of starting from 0x4614CB's default
-            // [25, 45, 30, 10, 50, 50, 50, 50] and applying script updates.
+            // `BalanceSpawnItem` (107, `0x475EBE`; docs/re/containers.md, "The contents
+            // (`FillChest`)"): updates the eight container-fill weights from `_0B`.
+            "balance_spawn_item" => {
+                self.state.spawn_item.set(&tags.numbers("_0B"));
+                Handled::Done
+            }
             _ => Handled::Done,
         }
     }

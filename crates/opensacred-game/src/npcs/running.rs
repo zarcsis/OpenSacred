@@ -105,7 +105,21 @@ pub(crate) fn script_records(
     let Some(mut records) = records else {
         return;
     };
-    let mut records = std::mem::take(&mut records.0);
+    let records = std::mem::take(&mut records.0);
+    if records.is_empty() {
+        return;
+    }
+    // `FillChest` (78, `0x4A02A0`) emitted outside a container's `Take:` function goes to
+    // `containers::run_fills` so named-container fills run instead of being dropped or persisted
+    // in `npcs.records`.
+    let (fills, mut records): (Vec<Record>, Vec<Record>) = records
+        .into_iter()
+        .partition(|record| record.kind == crate::containers::FILL_CHEST);
+    if !fills.is_empty() {
+        commands.queue(move |world: &mut bevy::prelude::World| {
+            crate::containers::run_fills(world, None, fills);
+        });
+    }
     if records.is_empty() {
         return;
     }
