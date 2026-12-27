@@ -1730,28 +1730,24 @@ pub(crate) fn throw_disarmed(
     tables: Option<Res<Tables>>,
     mut dice: ResMut<Dice>,
     assets: Res<AssetServer>,
-) {
-    let Some(tables) = tables else {
-        return;
-    };
-    let Some(mut dropped) = drops::thrown(
+) -> Option<Entity> {
+    let tables = tables?;
+    let mut dropped = drops::thrown(
         (&tables.catalogue, &tables.templates),
         (tables.rules.sockets(), drops::Difficulty::default()),
         (item, level, PLAIN_KEY, 1),
         &mut dice.0,
-    ) else {
-        return;
-    };
+    )?;
     if values.is_some() {
         dropped.values = values;
     }
     let flight = Flight::disarmed([at.x, at.z, at.y / up(1.0)], &mut dice.0);
-    lay(
+    Some(lay(
         &mut commands,
         (&assets, &tables),
         (flight, floor, false),
         dropped,
-    );
+    ))
 }
 
 /// Throws `dropped`, an item a creature wore, down from the point `at` on `floor`, as a disarmed

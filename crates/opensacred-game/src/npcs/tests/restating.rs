@@ -762,3 +762,102 @@ fn raised_level_clamps_grade_to_most_level() {
     assert_eq!(world.get::<fight::Health>(entity).unwrap().level, 20);
     assert_eq!(world.get::<ai::Mind>(entity).unwrap().level, 20);
 }
+
+#[test]
+fn hero_teleport_to_6300_1425_spawns_or_moves_shaddar_and_appends_gamefinalwin81() {
+    let mut world = bevy::prelude::World::new();
+    let mut npcs = bare_npcs();
+    npcs.templates.insert(
+        SHADDAR,
+        Placement {
+            cell: (100, 100),
+            creature: (SHADDAR, 0, crowd::HOSTILE),
+            class: 1,
+            side: 2,
+            speed: [70.0, 140.0],
+            ..Placement::default()
+        },
+    );
+    world.insert_resource(npcs);
+    world.insert_resource(Heights::default());
+    world.insert_resource(buildings::Buildings::default());
+
+    let hero = world
+        .spawn((Transform::default(), hero::Body::standing()))
+        .id();
+    let target = iso::ground(6300.5, 1425.5);
+
+    // 1. No `res:17548` exists yet: hero teleport to (6300, 1425) spawns type 700 at (6287, 1437)
+    //    floor 0 with `ScriptName("res:17548")` and `OnDeath` holding `"GAMEFINALWIN81"`.
+    {
+        let mut entity = world.entity_mut(hero);
+        let mut transform = *entity.get::<Transform>().unwrap();
+        let mut body = entity.get_mut::<hero::Body>().unwrap();
+        body.put(&mut transform, target, hero::Arrival::On(Some(0)));
+        *entity.get_mut::<Transform>().unwrap() = transform;
+    }
+    finale_shaddar(&mut world);
+
+    let shaddars: Vec<(Entity, Transform, ScriptName, OnDeath, u32)> = world
+        .query::<(Entity, &Transform, &ScriptName, &OnDeath, &ai::Mind)>()
+        .iter(&world)
+        .filter(|(_, _, name, _, _)| name.0 == FINALE_SHADDAR_NAME)
+        .map(|(e, t, n, d, m)| (e, *t, n.clone(), d.clone(), m.creature))
+        .collect();
+    assert_eq!(shaddars.len(), 1);
+    let (shaddar, transform, _, mut on_death, creature_id) = shaddars[0].clone();
+    assert_eq!(creature_id, SHADDAR);
+    assert_eq!(
+        paths::cell_of(transform.translation.x, transform.translation.z),
+        (
+            i32::try_from(FINALE_SHADDAR_CELL.0).unwrap(),
+            i32::try_from(FINALE_SHADDAR_CELL.1).unwrap()
+        )
+    );
+    assert_eq!(on_death.0.take().as_deref(), Some(FINALE_SHADDAR_DEATH));
+    let hero_pos = world.get::<Transform>(hero).unwrap().translation;
+    assert_eq!(paths::cell_of(hero_pos.x, hero_pos.z), (6300, 1425));
+
+    // 2. Existing `res:17548` elsewhere with a prior death function: no duplicate is spawned,
+    //    existing creature moves to (6287, 1437) floor 0, and `GAMEFINALWIN81` is appended.
+    world.get_mut::<Transform>(shaddar).unwrap().translation = iso::ground(500.5, 500.5);
+    let mut prior = DeathFunctions::default();
+    prior.add("PRIOR_DEATH");
+    world.get_mut::<OnDeath>(shaddar).unwrap().0 = prior;
+    {
+        let mut entity = world.entity_mut(hero);
+        let mut transform = *entity.get::<Transform>().unwrap();
+        let mut body = entity.get_mut::<hero::Body>().unwrap();
+        body.put(&mut transform, target, hero::Arrival::On(Some(0)));
+        *entity.get_mut::<Transform>().unwrap() = transform;
+    }
+    finale_shaddar(&mut world);
+
+    let count = world
+        .query::<&ScriptName>()
+        .iter(&world)
+        .filter(|name| name.0 == FINALE_SHADDAR_NAME)
+        .count();
+    assert_eq!(count, 1);
+    let moved = world.get::<Transform>(shaddar).unwrap().translation;
+    assert_eq!(
+        paths::cell_of(moved.x, moved.z),
+        (
+            i32::try_from(FINALE_SHADDAR_CELL.0).unwrap(),
+            i32::try_from(FINALE_SHADDAR_CELL.1).unwrap()
+        )
+    );
+    let mut updated = world.get::<OnDeath>(shaddar).unwrap().0.clone();
+    // `DeathFunctions::add` preserves the prior entry first and appends `GAMEFINALWIN81`.
+    assert!(updated.holds());
+    let first = updated.take();
+    assert_eq!(first.as_deref(), Some("PRIOR_DEATH"));
+    // Check that `GAMEFINALWIN81` was actually present in the list before `take()` cleared it.
+    let mut list = world.get::<OnDeath>(shaddar).unwrap().0.clone();
+    let json = serde_json::to_string(&list).unwrap();
+    assert!(
+        json.contains("PRIOR_DEATH") && json.contains(FINALE_SHADDAR_DEATH),
+        "{json}"
+    );
+    let _ = list.take();
+}

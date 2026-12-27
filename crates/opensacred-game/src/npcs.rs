@@ -125,8 +125,8 @@ mod states;
 mod striking;
 mod walking;
 
-pub(crate) use added::Remakes;
 pub use added::*;
+pub(crate) use added::{Remakes, ensure_finale_shaddar};
 pub use animating::*;
 pub use arms::*;
 pub use doors::*;
@@ -1100,7 +1100,7 @@ impl Plugin for NpcsPlugin {
             .add_systems(
                 Update,
                 (
-                    script_records,
+                    (script_records, finale_shaddar).chain(),
                     taken_items,
                     (region_changes, morph).chain(),
                     script_states,

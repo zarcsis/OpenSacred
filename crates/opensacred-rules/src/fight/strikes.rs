@@ -797,6 +797,35 @@ pub fn caging_chance(value: f32) -> f32 {
     to_f32(u32::try_from(faces).unwrap_or(CRITICAL_FACES)) / to_f32(CRITICAL_FACES)
 }
 
+/// Skill id of Disarming (`0x4EA702`, `0x582450(23, 0)`).
+pub const DISARMING_SKILL: u8 = 23;
+/// Skill id of Weapon Lore (`0x4EA702`, `0x582450(2, 0)`).
+pub const WEAPON_LORE_SKILL: u8 = 2;
+/// Faces of the melee disarming roll (`rand() % 10000`, `0x4EA702`).
+pub const DISARM_ROLL_FACES: u32 = 10_000;
+/// Maximum melee disarming chance (`min(9999, ...)`, `0x4EA702`).
+pub const DISARM_MAX_CHANCE: u32 = 9_999;
+
+/// Melee disarming chance out of [`DISARM_ROLL_FACES`] (`0x4EA702`; docs/re/objects.md,
+/// "Making creatures, kills and drops"):
+/// `min(9999, trunc((attacker_disarming * 1.1f) / (target_weapon_lore + 1.0f) * 100.0f))`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "non-negative ratio clamped to 0..=9999 before truncation"
+)]
+pub fn melee_disarm_chance(attacker_disarming: u8, target_weapon_lore: u8) -> u32 {
+    let raw = ((f32::from(attacker_disarming) * 1.1_f32)
+        / (f32::from(target_weapon_lore) + 1.0_f32)
+        * 100.0_f32) as u32;
+    raw.min(DISARM_MAX_CHANCE)
+}
+
+/// Whether `roll` triggers melee disarming (`(roll % 10000) < chance`, `0x4EA702`).
+pub fn melee_disarms(attacker_disarming: u8, target_weapon_lore: u8, roll: u32) -> bool {
+    (roll % DISARM_ROLL_FACES) < melee_disarm_chance(attacker_disarming, target_weapon_lore)
+}
+
 /// The items' effect of the terror (`SCHRECKEN_NEU`, `0x354`), by which the hero's look kills
 /// the weak hostile creatures at once ([`Rules::terror_threshold`], [`terrifies`]).
 pub const TERROR: u32 = 852;
@@ -1204,5 +1233,23 @@ mod tests {
         // None where fire does not strictly exceed resistance.
         assert_eq!(spared_by_fire(&landed(7.0, 7.0, 7.0)), None);
         assert_eq!(spared_by_fire(&landed(3.0, 7.0, 3.0)), None);
+    }
+
+    #[test]
+    fn melee_disarm_chance_matches_0x4ea702_and_roll_boundaries() {
+        assert_eq!(melee_disarm_chance(0, 0), 0);
+        assert_eq!(melee_disarm_chance(1, 0), 110);
+        assert_eq!(melee_disarm_chance(1, 1), 55);
+        assert_eq!(melee_disarm_chance(10, 0), 1100);
+        assert_eq!(melee_disarm_chance(10, 10), 100);
+        assert_eq!(melee_disarm_chance(90, 0), 9900);
+        assert_eq!(melee_disarm_chance(91, 0), DISARM_MAX_CHANCE);
+        assert_eq!(melee_disarm_chance(255, 0), DISARM_MAX_CHANCE);
+
+        assert!(!melee_disarms(0, 0, 0));
+        assert!(melee_disarms(10, 10, 99));
+        assert!(!melee_disarms(10, 10, 100));
+        assert!(melee_disarms(10, 10, DISARM_ROLL_FACES + 99));
+        assert!(!melee_disarms(10, 10, DISARM_ROLL_FACES + 100));
     }
 }

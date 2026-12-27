@@ -4584,3 +4584,151 @@ fn ranged_split_checks_room_beside_the_struck_creature_not_the_hero() {
         "split must not place beside the hero when the struck creature has no room (hp={hp_hero_open})"
     );
 }
+
+#[test]
+fn melee_disarming_throws_hand_without_minus_one_penalty_and_skips_protected_targets() {
+    use opensacred_rules::equipment::{LEFT_HAND, RIGHT_HAND};
+    const WEAPON: u8 = 5;
+
+    // Build minimal drop tables containing weapon item 1711 so `drops::throw_disarmed` spawns it.
+    let item_1711 = opensacred_data::tables::Item {
+        slot: 1711,
+        kind: 0,
+        class: 0,
+        subclass: 0,
+        name: "sword".into(),
+        texture: 0,
+        sprite: 0,
+        byte_03: 0,
+        words_08: [0; 2],
+        words_14: [0; 8],
+        bytes_34: [0; 3],
+        byte_57: 0,
+        words_58: [0; 10],
+    };
+    let make_tables = || {
+        crate::drops::Tables::of_items(&[(1711, WEAPON, 0)])
+            .with_catalogue(std::slice::from_ref(&item_1711))
+    };
+
+    let make_app = |drop_tables: crate::drops::Tables| {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .init_asset::<Image>()
+            .init_resource::<Rules>()
+            .init_resource::<Experience>()
+            .insert_resource(Dice(Rng::of(1, 2, 3)))
+            .insert_resource(crate::drops::Dice(Rng::of(4, 5, 6)))
+            .insert_resource(drop_tables)
+            .add_message::<Hit>()
+            .add_message::<Kill>()
+            .add_message::<Struck>()
+            .add_message::<SetBlow>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<crate::drops::PileFromHit>()
+            .add_message::<crate::remarks::Remark>()
+            .add_systems(Update, resolve);
+        app
+    };
+
+    // 1. Hero with high Disarming (skill 23 = 91 -> 9999/10000) hits a living armed goblin:
+    //    throws hand weapon without `disarmed: true` penalty and queues `DisarmRecovery`.
+    let mut app = make_app(make_tables());
+    let mut hero_base = opensacred_rules::fight::Base::default();
+    hero_base.skills[0] = opensacred_rules::fight::DISARMING_SKILL;
+    hero_base.levels[0] = 91;
+    let hero = app
+        .world_mut()
+        .spawn((
+            Body::standing(),
+            Base(hero_base),
+            fighter(500.0, 10.0, 10.0),
+            GlobalTransform::IDENTITY,
+        ))
+        .id();
+    let foe_arms = crate::npcs::Arms::for_test(
+        opensacred_rules::fight::Base::default(),
+        &[(1711, WEAPON, None)],
+        &[],
+    );
+    let mut foe_mind = crate::ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (76, 8),
+    );
+    foe_mind.side = 8;
+    let foe = app
+        .world_mut()
+        .spawn((
+            fighter(10.0, 1.0, 5.0),
+            Health {
+                current: 500,
+                most: 500,
+                level: 1,
+            },
+            foe_mind,
+            foe_arms.clone(),
+            GlobalTransform::IDENTITY,
+        ))
+        .id();
+    app.world_mut().write_message(hit_of(hero, foe, None));
+    app.update();
+
+    let rearm = app
+        .world()
+        .get::<crate::npcs::Rearms>(foe)
+        .expect("melee disarm queues Rearms on target");
+    assert!(
+        !rearm.is_disarmed_penalty(),
+        "explicit-slot melee disarm must skip fight::disarmed -1 multipliers"
+    );
+    let recovery = app
+        .world()
+        .get::<crate::ai::DisarmRecovery>(foe)
+        .expect("living target gets 2 s DisarmRecovery");
+    assert!((recovery.delay - opensacred_rules::minds::DISARM_RECOVERY_DELAY).abs() < 1e-6);
+    assert!(
+        app.world()
+            .get::<crate::drops::Lying>(recovery.item)
+            .is_some()
+    );
+
+    // 2. Direct `throw_hand` refuses heroes, followers, and `RisesAgain` creatures.
+    let mut world = World::new();
+    world.insert_resource(crate::drops::Dice(Rng::of(7, 8, 9)));
+    world.insert_resource(make_tables());
+    let hero_ent = world
+        .spawn((
+            Body::standing(),
+            foe_arms.clone(),
+            GlobalTransform::IDENTITY,
+        ))
+        .id();
+    let follower_ent = world
+        .spawn((
+            crate::followers::Follower::of(hero_ent),
+            foe_arms.clone(),
+            GlobalTransform::IDENTITY,
+        ))
+        .id();
+    let rises_ent = world
+        .spawn((crate::npcs::RisesAgain, foe_arms, GlobalTransform::IDENTITY))
+        .id();
+    for protected in [hero_ent, follower_ent, rises_ent] {
+        assert_eq!(
+            crate::npcs::throw_hand(&mut world, protected, RIGHT_HAND),
+            None
+        );
+        assert_eq!(
+            crate::npcs::throw_hand(&mut world, protected, LEFT_HAND),
+            None
+        );
+        assert!(world.get::<crate::npcs::Rearms>(protected).is_none());
+    }
+}

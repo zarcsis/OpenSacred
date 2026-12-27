@@ -13274,3 +13274,24 @@ fn npc_strikes_pushes_and_shots_consume_no_attack_clip_rng() {
     );
     assert_eq!(shot_rng.taken(), 0);
 }
+
+#[test]
+fn disarm_recovery_swaps_right_to_empty_left_and_wakes_for_pickup_otherwise() {
+    assert_eq!(
+        disarm_recovery(false, true),
+        DisarmRecovery::SwapRightToLeft
+    );
+    assert_eq!(disarm_recovery(true, true), DisarmRecovery::RecoverDropped);
+    assert_eq!(disarm_recovery(true, false), DisarmRecovery::RecoverDropped);
+    assert_eq!(
+        disarm_recovery(false, false),
+        DisarmRecovery::RecoverDropped
+    );
+
+    let mut creature = goblin();
+    creature.flags = 0;
+    creature.awake = false;
+    creature.wake_for_recovery();
+    assert_eq!(creature.flags & crate::ways::HOSTILE, crate::ways::HOSTILE);
+    assert!(!creature.dormant(false));
+}

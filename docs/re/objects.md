@@ -3,7 +3,7 @@
 Read from the GOG `Sacred.exe` 2.28 and its community labels (`sacred-sdk`, **community-reported**).
 Status: **confirmed** on the code unless marked otherwise.
 Distances are in world units, 53.66563 a cell.
-Implemented in no module (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`fight`, `hero`, `npcs/added`) and `opensacred-rules` (`fight/strikes`) (generated from the code's citations of this note).
 
 ## The objects' table
 

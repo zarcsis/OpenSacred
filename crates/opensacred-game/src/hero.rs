@@ -462,7 +462,15 @@ pub struct Body {
     /// script's `Teleport` or its rise ([`Self::put`]), each of which carries its followers
     /// (`followers::keep`).
     engine_puts: u32,
+    /// Set by [`Self::put`] when teleporting the hero to [`FINALE_HERO_CELL`] (`(6300, 1425)`,
+    /// `sdk_ENGINE_TP` `0x54D9E3`–`0x54DBA5`) until `npcs::ensure_finale_shaddar` ensures Shaddar
+    /// (`res:17548`) stands at `(6287, 1437)` floor 0 with `GAMEFINALWIN81`.
+    finale_shaddar: bool,
 }
+
+/// Hero teleport cell that triggers `sdk_ENGINE_TP`'s Shaddar finale safeguard (`0x189C`, `0x591`;
+/// `0x54D9E3`–`0x54DBA5`; docs/re/objects.md).
+pub(crate) const FINALE_HERO_CELL: (i32, i32) = (6300, 1425);
 
 /// A hero that flies, for a test (the command `fly`, #526): it goes straight where it is sent,
 /// through walls and buildings and over water, on the ground's level, and goes nowhere else on its
@@ -506,6 +514,7 @@ impl Body {
             just_placed: false,
             placed: 0,
             engine_puts: 0,
+            finale_shaddar: false,
         }
     }
 
@@ -734,15 +743,22 @@ impl Body {
     /// its home, going nowhere: it lands on the cell there as `arrival` says once the sectors
     /// about it are in ([`land`]), and its next step is tested, as after the engine's teleport
     /// (`sdk_ENGINE_TP`, `0x54D9D0`; docs/decisions/netscript.md, "Hero's script teleports land on
-    /// their cell").
+    /// their cell"). Teleporting to [`FINALE_HERO_CELL`] (`(6300, 1425)`) flags Shaddar's finale
+    /// safeguard (`0x54D9E3`–`0x54DBA5`; `npcs::ensure_finale_shaddar`).
     pub fn put(&mut self, transform: &mut Transform, position: Vec3, arrival: Arrival) {
-        // Not followed (#7026): ensuring Shaddar (res:17548, type 700) stands at (6287, 1437)
-        // floor 0 with OnDeath GAMEFINALWIN81 when a hero teleports to (6300, 1425)
-        // (sdk_ENGINE_TP, 0x54D9E3–0x54DBA5).
+        let cell = paths::cell_of(position.x, position.z);
+        if cell == FINALE_HERO_CELL {
+            self.finale_shaddar = true;
+        }
         self.teleport(transform, position);
         self.engine_puts = self.engine_puts.wrapping_add(1);
-        self.landing = Some((paths::cell_of(position.x, position.z), arrival));
+        self.landing = Some((cell, arrival));
         self.just_placed = true;
+    }
+
+    /// Consumes the pending [`FINALE_HERO_CELL`] Shaddar safeguard flag set by [`Self::put`].
+    pub(crate) fn take_finale_shaddar(&mut self) -> bool {
+        std::mem::take(&mut self.finale_shaddar)
     }
 
     /// Whether its next step is tested as a placement's first ([`run`]), which a save keeps.
@@ -1409,6 +1425,7 @@ pub fn spawn(
             just_placed: false,
             placed: 0,
             engine_puts: 0,
+            finale_shaddar: false,
         },
         models::Ordered::default(),
         shadows::Casts,

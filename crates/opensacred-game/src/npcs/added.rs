@@ -1716,3 +1716,272 @@ pub(crate) fn lift(commands: &mut Commands, entity: Entity, stashed: &Stashed) {
         .insert((mind, stashed.way));
     crate::bodies::stands_again(&mut lifted);
 }
+
+/// Script ref name (`0x448C`), destination cell, and appended death function for Shaddar when a
+/// hero teleports to `(6300, 1425)` (`sdk_ENGINE_TP`, `0x54D9E3`–`0x54DBA5`; docs/re/objects.md).
+pub(crate) const FINALE_SHADDAR_NAME: &str = "res:17548";
+pub(crate) const FINALE_SHADDAR_CELL: (u32, u32) = (6287, 1437);
+pub(crate) const FINALE_SHADDAR_DEATH: &str = "GAMEFINALWIN81";
+
+/// Ensures Shaddar (`res:17548`, type `700`) stands at `(6287, 1437)` floor 0 with
+/// `GAMEFINALWIN81` appended to its `OnDeath(DeathFunctions)` (`sdk_ENGINE_TP`,
+/// `0x54D9E3`–`0x54DBA5`; docs/re/objects.md).
+pub(crate) fn ensure_finale_shaddar(world: &mut bevy::prelude::World) {
+    let side = u32::try_from(SIDE).unwrap_or(64);
+    let target_sector = (FINALE_SHADDAR_CELL.0 / side, FINALE_SHADDAR_CELL.1 / side);
+    let mut pos = iso::ground(
+        FINALE_SHADDAR_CELL.0 as f32 + 0.5,
+        FINALE_SHADDAR_CELL.1 as f32 + 0.5,
+    );
+    if let Some(y) = world
+        .get_resource::<Heights>()
+        .and_then(|heights| heights.standing(pos.x, pos.z, None))
+    {
+        pos.y = y;
+    }
+
+    // 1. Existing spawned creature with `ScriptName("res:17548")`.
+    let existing = {
+        let mut query =
+            world.query_filtered::<(Entity, &ScriptName), (With<ai::Mind>, Without<Remade>)>();
+        query
+            .iter(world)
+            .find(|(_, name)| name.0.eq_ignore_ascii_case(FINALE_SHADDAR_NAME))
+            .map(|(entity, _)| entity)
+    };
+    if let Some(shaddar) = existing {
+        if world.contains_resource::<Heights>() {
+            world.resource_scope::<Heights, _>(|world, heights| {
+                let mut moved_all = false;
+                if let Ok((mut transform, mut way, mut layered)) = world
+                    .query::<(
+                        &mut Transform,
+                        &mut crowd::InTheWay,
+                        &mut buildings::Layered,
+                    )>()
+                    .get_mut(world, shaddar)
+                {
+                    put_now(
+                        &heights,
+                        (&mut transform, &mut way, &mut layered),
+                        pos,
+                        None,
+                    );
+                    moved_all = true;
+                }
+                if let Ok(mut entity) = world.get_entity_mut(shaddar) {
+                    if !moved_all && let Some(mut transform) = entity.get_mut::<Transform>() {
+                        transform.translation = pos;
+                    }
+                    let moved = entity.get::<Transform>().copied();
+                    if let (Some(moved), Some(mut global)) =
+                        (moved, entity.get_mut::<GlobalTransform>())
+                    {
+                        *global = GlobalTransform::from(moved);
+                    }
+                    entity.remove::<Walk>().insert(JustPlaced);
+                }
+            });
+        } else if let Ok(mut entity) = world.get_entity_mut(shaddar) {
+            if let Some(mut transform) = entity.get_mut::<Transform>() {
+                transform.translation = pos;
+            }
+            let moved = entity.get::<Transform>().copied();
+            if let (Some(moved), Some(mut global)) = (moved, entity.get_mut::<GlobalTransform>()) {
+                *global = GlobalTransform::from(moved);
+            }
+            entity.remove::<Walk>().insert(JustPlaced);
+        }
+        if let Ok(mut entity) = world.get_entity_mut(shaddar) {
+            if let Some(mut on_death) = entity.get_mut::<OnDeath>() {
+                on_death.0.add(FINALE_SHADDAR_DEATH);
+            } else {
+                let mut functions = DeathFunctions::default();
+                functions.add(FINALE_SHADDAR_DEATH);
+                entity.insert(OnDeath(functions));
+            }
+            if let Some(mut placed) = entity.get_mut::<Placed>() {
+                placed.at = target_sector;
+            }
+        }
+        return;
+    }
+
+    // 2. Existing away/unspawned placement with name `res:17548`.
+    if let Some(mut npcs) = world.get_resource_mut::<Npcs>() {
+        let away = (0..npcs.placements.len()).rev().find(|&idx| {
+            let p = &npcs.placements[idx];
+            !p.object
+                && !p.ended
+                && !npcs.removed.contains(&idx)
+                && p.name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(FINALE_SHADDAR_NAME))
+        });
+        if let Some(idx) = away {
+            npcs.placements[idx].cell = FINALE_SHADDAR_CELL;
+            npcs.placements[idx].layer = 0;
+            npcs.placements[idx].on_death.add(FINALE_SHADDAR_DEATH);
+            if let Some(Some(stood)) = npcs.kept.went.get_mut(&idx) {
+                stood.cell = FINALE_SHADDAR_CELL;
+                stood.layer = 0;
+            }
+            npcs.left.remove(&idx);
+            npcs.file_under(idx, target_sector);
+            if npcs.spawned.contains(&target_sector)
+                && !npcs.kept.out.contains(&idx)
+                && !npcs.pending.contains(&idx)
+            {
+                npcs.pending.push(idx);
+            }
+            return;
+        }
+    }
+
+    // 3. Missing: spawn Shaddar (creature type 700) at (6287, 1437) floor 0 with `res:17548` and
+    //    `GAMEFINALWIN81` (`sdk_CREATE(700, pos, 0, 1, 0)`).
+    let assets_path = world
+        .get_resource::<crate::game::Data>()
+        .map(|data| data.0.assets.clone())
+        .unwrap_or_default();
+    let request = Spawn {
+        creature: SHADDAR,
+        cells: vec![FINALE_SHADDAR_CELL],
+        floor: 0,
+        level: None,
+        rank: fight::Rank::Common,
+        hostile: None,
+        immortal: false,
+        roams: false,
+        heading: None,
+        items: Vec::new(),
+    };
+    let hero_level = world
+        .get_resource::<fight::Experience>()
+        .map_or(fight::HERO_LEVEL, |exp| exp.level);
+    let hero_holding = {
+        let mut holding = world.query_filtered::<&fight::Holding, With<hero::Body>>();
+        holding.iter(world).next().cloned()
+    };
+    let played = world
+        .get_resource::<drops::Survival>()
+        .map(|survival| survival.time(hero_holding.as_ref()))
+        .unwrap_or_default();
+    let Some(mut npcs) = world.remove_resource::<Npcs>() else {
+        return;
+    };
+    let made = npcs.requested(&request, &assets_path);
+    let Ok(mut placement) = made else {
+        if let Err(err) = made {
+            bevy::log::warn!("npcs: finale Shaddar ({SHADDAR}) could not spawn: {err}");
+        }
+        world.insert_resource(npcs);
+        return;
+    };
+    placement.cell = FINALE_SHADDAR_CELL;
+    placement.layer = 0;
+    placement.name = Some(FINALE_SHADDAR_NAME.to_owned());
+    placement.on_death.add(FINALE_SHADDAR_DEATH);
+    let values = npcs.values.get(&target_sector).copied().unwrap_or_default();
+    let level = {
+        let level = npcs.scripted_level(&placement, hero_level, played);
+        placement.made_level(level, (hero_level, played), &values, &npcs.fight)
+    };
+    let had_heights = world.remove_resource::<Heights>();
+    let default_heights = Heights::default();
+    let heights = had_heights.as_ref().unwrap_or(&default_heights);
+    let had_states = world.remove_resource::<buildings::Buildings>();
+    let default_states = buildings::Buildings::default();
+    let states = had_states.as_ref().unwrap_or(&default_states);
+    let entity = if let Some(assets) = world.get_resource::<AssetServer>().cloned() {
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let entity = {
+            let mut commands = Commands::new(&mut queue, world);
+            let entity = spawn(
+                &mut commands,
+                &placement,
+                heights,
+                states,
+                &assets,
+                (
+                    level,
+                    &npcs.fight,
+                    (&npcs.items, &npcs.sockets),
+                    &npcs.horses,
+                ),
+            );
+            let placed = Placed {
+                at: target_sector,
+                source: Source::Filled(Box::new(placement.clone())),
+            };
+            npcs.kept.spawned(&placed);
+            commands.entity(entity).insert(placed);
+            entity
+        };
+        queue.apply(world);
+        entity
+    } else {
+        let placed = Placed {
+            at: target_sector,
+            source: Source::Filled(Box::new(placement.clone())),
+        };
+        npcs.kept.spawned(&placed);
+        let layered = buildings::Layered::at(heights, pos.x, pos.z, None);
+        let mut mind = ai::Mind::new(
+            pos,
+            placement.creature.2,
+            placement.made,
+            placement.group,
+            placement.speed,
+            (placement.creature.0, placement.class),
+        );
+        mind.side = placement.side;
+        mind.level = level;
+        world
+            .spawn((
+                Transform::from_translation(pos),
+                GlobalTransform::from(Transform::from_translation(pos)),
+                layered,
+                mind,
+                ScriptName(FINALE_SHADDAR_NAME.to_owned()),
+                OnDeath(placement.on_death.clone()),
+                placed,
+                bevy::prelude::DespawnOnExit(crate::game::AppState::InGame),
+            ))
+            .id()
+    };
+    if let Some(heights) = had_heights {
+        world.insert_resource(heights);
+    }
+    if let Some(states) = had_states {
+        world.insert_resource(states);
+    }
+    if let Some(mut streamer) = world.remove_resource::<Streamer>() {
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        {
+            let mut commands = Commands::new(&mut queue, world);
+            streamer.adopt(&mut commands, target_sector, entity);
+        }
+        queue.apply(world);
+        world.insert_resource(streamer);
+    }
+    world.insert_resource(npcs);
+}
+
+/// Runs [`ensure_finale_shaddar`] whenever any hero [`hero::Body::put`] landed on
+/// [`hero::FINALE_HERO_CELL`] (`(6300, 1425)`).
+pub(super) fn finale_shaddar(world: &mut bevy::prelude::World) {
+    let triggered = {
+        let mut bodies = world.query::<&mut hero::Body>();
+        let mut any = false;
+        for mut body in bodies.iter_mut(world) {
+            if body.take_finale_shaddar() {
+                any = true;
+            }
+        }
+        any
+    };
+    if triggered {
+        ensure_finale_shaddar(world);
+    }
+}

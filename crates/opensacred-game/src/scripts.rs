@@ -3587,6 +3587,7 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
         heading,
     } = teleports.last()?;
     let mut heroes = world.query::<(&mut Transform, &mut Body)>();
+    let mut trigger_finale = false;
     let line = heroes
         .iter_mut(world)
         .next()
@@ -3596,12 +3597,16 @@ fn hand_world(world: &mut World, effects: Effects) -> Option<String> {
                 iso::ground(x as f32 + 0.5, y as f32 + 0.5),
                 Arrival::On(Some(layer)),
             );
+            trigger_finale = body.take_finale_shaddar();
             // Turned to the record's heading, as `put` turns it (#1372).
             if let Some(degrees) = heading {
                 transform.rotation = crate::hero::facing(crate::npcs::heading(f32::from(degrees)));
             }
             format!("the hero teleports to {x},{y} on layer {layer}, turned to {heading:?}")
         });
+    if trigger_finale {
+        crate::npcs::ensure_finale_shaddar(world);
+    }
     if let Some(mut live) = world.get_non_send_mut::<Live>() {
         live.at = Some((x, y));
     }
