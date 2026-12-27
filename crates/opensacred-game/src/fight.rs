@@ -699,6 +699,7 @@ type TargetData = (
     (
         Has<Immortal>,
         Option<&'static crate::ai::Mind>,
+        Option<&'static crate::crowd::InTheWay>,
         Option<&'static Holding>,
         Option<&'static crate::npcs::Arms>,
         Option<&'static crate::riding::Seat>,
@@ -764,8 +765,8 @@ pub(crate) struct Around<'w, 's> {
     heights: Option<Res<'w, crate::terrain::Heights>>,
     /// The creatures that stand in the cells.
     crowd: Option<Res<'w, crate::crowd::Crowd>>,
-    /// The heroes' levels and sizes, by which a split's new creature is placed.
-    heroes: Query<'w, 's, (&'static Body, Option<&'static crate::hero::Size>)>,
+    /// The heroes, for telling whether a ridden horse carries one.
+    heroes: Query<'w, 's, (), With<Body>>,
     /// Creature base records attached as components (heroes), for `Creature.pak` opponent-class
     /// bonuses (`0x568D70`).
     bases: Query<'w, 's, &'static Base>,
@@ -858,8 +859,6 @@ struct Striker<'a> {
     mind: Option<&'a crate::ai::Mind>,
     /// Where it stands.
     from: Vec3,
-    /// Where it faces, a direction on the ground.
-    facing: Vec3,
     /// Its rank, a boss's or a champion's.
     ranked: Option<&'a Ranked>,
     /// Whom it follows.
@@ -885,6 +884,10 @@ struct StruckOne<'a> {
     combat: &'a Combat,
     /// Where it stands.
     at: Vec3,
+    /// Where it faces, a direction on the ground.
+    facing: Vec3,
+    /// The level it stands on, the ground's where it has none.
+    on: crate::terrain::Level,
     /// The experience it is worth.
     worth: Option<&'a Worth>,
     /// Whether it is a player's hero.
@@ -1083,6 +1086,7 @@ fn apply_hit(
             (
                 immortal,
                 victim,
+                struck_way,
                 guarded,
                 struck_arms,
                 seat,
@@ -1108,7 +1112,6 @@ fn apply_hit(
             hero,
             mind,
             from: from.translation(),
-            facing: from.rotation() * Vec3::X,
             ranked,
             follower,
             holding,
@@ -1123,6 +1126,8 @@ fn apply_hit(
         struck: StruckOne {
             combat: defender,
             at: at.translation(),
+            facing: at.rotation() * Vec3::X,
+            on: struck_way.and_then(|way| way.level),
             worth,
             hero: hero_hit,
             rank,
@@ -2354,11 +2359,38 @@ fn rare_effects(
     (damage, thrown_off)
 }
 
+/// The place for a split's new creature around `struck` (`0x56F0B7`–`0x56F164`;
+/// docs/decisions/fight.md, "The split places its new creature beside the struck one"): the first
+/// point outside the struck creature's own cell whose cell is walkable on `level` and free of
+/// blocking creatures, among the 360 angles tried from `struck`'s place and heading at its own
+/// reach (`opensacred_rules::minds::reach_f32(size, size)`).
+fn split_place(
+    struck: Entity,
+    (at, facing, size, level): (Vec3, Vec3, u32, crate::terrain::Level),
+    (heights, crowd): (&crate::terrain::Heights, &crate::crowd::Crowd),
+) -> Option<Vec3> {
+    use opensacred_rules::{fight::split, minds::Spot};
+    let reach = opensacred_rules::minds::reach_f32(size, size);
+    let heading = split::screen_heading(Spot::new(facing.x, facing.z));
+    let from = Spot::new(at.x, at.z);
+    let own = crate::paths::cell_of(from.x, from.y);
+    split::places(from, heading, reach)
+        .find(|place| {
+            let cell = crate::paths::cell_of(place.x, place.y);
+            cell != own
+                && heights.walkable_on(cell, level)
+                && !crowd.stops(cell, level, struck, false)
+        })
+        .map(|place| Vec3::new(place.x, at.y, place.y))
+}
+
 /// The split of a creature that the hero strikes, of its items' bonus 846 `value`
-/// (`0x56F011`–`0x56F679`, [`opensacred_rules::fight::split`]): where the struck one may be split
-/// and the roll holds, a new creature of its type stands on the first cell that it may stand on
-/// of the points tried from the hero's place and heading at their reach, on the hero's level;
-/// the struck one's `health` is halved, and the new one made with it ([`crate::splits::make`]).
+/// (`0x56F011`–`0x56F679`, [`opensacred_rules::fight::split`]; docs/decisions/fight.md, "The
+/// split places its new creature beside the struck one"): where the struck one may be split and
+/// the roll holds, a new creature of its type stands on the first cell other than the struck
+/// one's own that it may stand on of the points tried from the struck creature's place and
+/// heading at its own reach, on the struck creature's level ([`split_place`]); the struck one's
+/// `health` is halved, and the new one made with it ([`crate::splits::make`]).
 fn split(
     commands: &mut Commands,
     strike: &Strike,
@@ -2366,7 +2398,7 @@ fn split(
     (health, around): (&mut Health, &Around),
     dice: &mut Rng,
 ) {
-    use opensacred_rules::{fight::split, minds::Spot};
+    use opensacred_rules::fight::split;
     let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
     let Some(mind) = struck.mind else {
         return;
@@ -2378,23 +2410,15 @@ fn split(
     {
         return;
     }
-    let (Some(heights), Some(crowd), Ok((body, size))) = (
-        around.heights.as_deref(),
-        around.crowd.as_deref(),
-        around.heroes.get(hit.attacker),
-    ) else {
+    let (Some(heights), Some(crowd)) = (around.heights.as_deref(), around.crowd.as_deref()) else {
         return;
     };
-    let level = body.level();
-    let hero_size = size.map_or(opensacred_rules::minds::SIZE, |size| size.0);
-    let reach = opensacred_rules::minds::reach_f32(mind.size(), hero_size);
-    let heading = split::screen_heading(Spot::new(striker.facing.x, striker.facing.z));
-    let from = Spot::new(striker.from.x, striker.from.z);
-    // The first point whose cell the struck creature may stand on (`0x4F7DD0`, `0x56F164`).
-    let Some(place) = split::places(from, heading, reach).find(|place| {
-        let cell = crate::paths::cell_of(place.x, place.y);
-        heights.walkable_on(cell, level) && !crowd.stops(cell, level, hit.target, false)
-    }) else {
+    let level = struck.on;
+    let Some(at) = split_place(
+        hit.target,
+        (struck.at, struck.facing, mind.size(), level),
+        (heights, crowd),
+    ) else {
         debug!(
             "fight: {} splits {}, which has no room",
             hit.attacker, hit.target
@@ -2409,7 +2433,7 @@ fn split(
     health.current = half;
     let made = crate::splits::Split {
         struck: hit.target,
-        at: Vec3::new(place.x, striker.from.y, place.y),
+        at,
         level,
         health: half,
     };
